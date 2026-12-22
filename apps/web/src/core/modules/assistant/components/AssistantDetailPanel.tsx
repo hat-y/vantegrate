@@ -164,11 +164,6 @@ export default function AssistantDetailPanel({
           className="bg-status-danger/10 border border-status-danger/40 rounded-xl p-4 text-sm text-status-danger"
         >
           <p>{save.message}</p>
-          {save.code ? (
-            <p className="mt-1 text-xs">
-              Código: <span className="font-mono">{save.code}</span>
-            </p>
-          ) : null}
         </div>
       ) : null}
 

@@ -10,6 +10,7 @@ const LABEL_CLASS = 'text-xs font-semibold uppercase tracking-wider text-text-mu
 /** «Mi perfil» (user-profile S3): for every signed-in user, outside Setup. */
 export default async function AccountPage() {
   const me = await fetchMe();
+  if (me.kind === 'error') throw new Error('No se pudo cargar tu sesión.');
   if (me.kind !== 'ok') return null; // the (app) layout already refuses sessions without /me
   const { user } = me;
   const permissionSet = user.permissionSetLabel?.trim() || 'Sin conjunto de permisos';

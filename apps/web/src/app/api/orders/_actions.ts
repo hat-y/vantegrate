@@ -70,7 +70,7 @@ export async function handleOrderAction(
     const code = (err as { code?: unknown })?.code;
     if (status === 401) return fail(401, 'UNAUTHORIZED', 'No autorizado.');
     if (status === 403) {
-      return fail(403, typeof code === 'string' ? code : 'FORBIDDEN', (err as Error).message);
+      return fail(403, typeof code === 'string' ? code : 'FORBIDDEN', errorText({ status: 403 }));
     }
     return fail(503, 'PERMISSIONS_UNAVAILABLE', 'No se pudieron cargar tus permisos. Intentá de nuevo.');
   }

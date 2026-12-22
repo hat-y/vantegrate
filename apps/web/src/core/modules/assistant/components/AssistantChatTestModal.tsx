@@ -9,6 +9,7 @@ import Modal from '@/core/components/ui/Modal';
 import type { AssistantChatTestResponse } from '@/core/types/assistantRuntime';
 import { chatTestAssistantRuntimeConfigAction } from '@/core/modules/assistant/lib/assistantRuntimeActions';
 import { buildRepresentativeSession } from './assistantRuntimeHelpers';
+import { userMessage } from '@/core/lib/errors/userError';
 
 type ChatState =
   | { kind: 'idle' }
@@ -45,18 +46,21 @@ export default function AssistantChatTestModal({
     const trimmed = message.trim();
     if (!trimmed) return;
     setState({ kind: 'sending' });
-    const result = await chatTestAssistantRuntimeConfigAction({
-      id: configId,
-      message: trimmed,
-      session: buildRepresentativeSession(),
-    });
-    if (result.ok) {
-      setState({ kind: 'reply', value: result.value });
-    } else {
+    try {
+      const result = await chatTestAssistantRuntimeConfigAction({
+        id: configId,
+        message: trimmed,
+        session: buildRepresentativeSession(),
+      });
+      if (result.ok) {
+        setState({ kind: 'reply', value: result.value });
+      } else {
+        setState({ kind: 'error', message: result.error, code: result.code });
+      }
+    } catch (err) {
       setState({
         kind: 'error',
-        message: result.error,
-        code: result.code,
+        message: userMessage(err, 'No se pudo probar el agente. Intentá de nuevo.'),
       });
     }
   }, [configId, message]);
@@ -112,11 +116,6 @@ export default function AssistantChatTestModal({
             className="bg-status-danger/10 border border-status-danger/40 rounded-xl p-4 text-sm text-status-danger"
           >
             <p>{state.message}</p>
-            {state.code ? (
-              <p className="mt-1 text-xs">
-                Código: <span className="font-mono">{state.code}</span>
-              </p>
-            ) : null}
           </div>
         ) : null}
 

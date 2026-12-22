@@ -41,11 +41,6 @@ export default function AssistantPreviewModal({
           className="bg-status-danger/10 border border-status-danger/40 rounded-xl p-4 text-sm text-status-danger"
         >
           <p>{state.message}</p>
-          {state.code ? (
-            <p className="mt-1 text-xs">
-              Código: <span className="font-mono">{state.code}</span>
-            </p>
-          ) : null}
         </div>
       ) : null}
       {state.kind === 'ready' ? (

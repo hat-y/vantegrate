@@ -10,6 +10,9 @@ const { requireCapability, authorize } = vi.hoisted(() => ({
   authorize: vi.fn(),
 }));
 vi.mock('@/core/lib/permissions/requireCapability', () => ({ requireCapability }));
+vi.mock('@/core/lib/permissions/fetchEffectiveGrants', () => ({
+  fetchEffectiveGrants: async () => [],
+}));
 vi.mock('@/core/auth/requireAppAccess', () => ({
   requireAppAccess: vi.fn().mockResolvedValue(undefined),
 }));

@@ -7,6 +7,7 @@ import {
   resolveApiNameFromPath,
 } from '../_shared';
 import { requireCapability } from '@/core/lib/permissions/requireCapability';
+import { fetchEffectiveGrants } from '@/core/lib/permissions/fetchEffectiveGrants';
 import { CustomObjectError } from '@/core/types/customObjects';
 import { proxyToBackend } from '@/core/lib/backend/proxy';
 
@@ -100,6 +101,27 @@ function permissionErrorToResponse(err: unknown, recordLevel: boolean): NextResp
   );
 }
 
+/** A permission read that failed also denies, but says so instead of «sin permisos». */
+async function permissionsUnreadable(cookieHeader: string): Promise<NextResponse | null> {
+  try {
+    await fetchEffectiveGrants(cookieHeader);
+    return null;
+  } catch (err) {
+    const status = (err as { status?: unknown })?.status === 401 ? 401 : 503;
+    const code = status === 401 ? 'UNAUTHORIZED' : 'PERMISSIONS_UNAVAILABLE';
+    const message = errorText({ status, code });
+    return NextResponse.json(
+      {
+        statusCode: status,
+        error: status === 401 ? 'Unauthorized' : 'Service Unavailable',
+        message,
+        code,
+      },
+      { status },
+    );
+  }
+}
+
 async function proxy(req: NextRequest, pathSegments: string[]) {
   const auth = await authorizeObjectsRequest();
   if (!auth.ok) return auth.response;
@@ -131,7 +153,10 @@ async function proxy(req: NextRequest, pathSegments: string[]) {
   try {
     await requireCapability({ apiName, capability });
   } catch (err) {
-    return permissionErrorToResponse(err, isRecordLevelPath(pathSegments));
+    return (
+      (await permissionsUnreadable(auth.cookieHeader)) ??
+      permissionErrorToResponse(err, isRecordLevelPath(pathSegments))
+    );
   }
 
   const upstream = new URL(buildUpstreamUrl(req, pathSegments, '/api/v1/objects'));

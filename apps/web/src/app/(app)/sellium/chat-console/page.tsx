@@ -6,21 +6,17 @@
 
 import { chatClient } from '@/core/modules/chat/lib/chatClient';
 import ChatInboxEmptyPane from '@/core/modules/chat/pages/ChatInboxEmptyPane';
+import { LoadError } from '@/core/components/errors/ErrorScreen';
+import { userMessage } from '@/core/lib/errors/userError';
 
 export default async function SelliumChatConsoleRoute() {
-  let conversationCount = 0;
-  let error: string | null = null;
+  let conversationCount: number;
   try {
     const list = await chatClient.listConversations({ limit: 50 });
     conversationCount = list.conversations.length;
   } catch (err) {
-    error = err instanceof Error ? err.message : String(err);
+    return <LoadError message={userMessage(err, 'No se pudieron cargar las conversaciones.')} />;
   }
 
-  return (
-    <ChatInboxEmptyPane
-      conversationCount={conversationCount}
-      error={error}
-    />
-  );
+  return <ChatInboxEmptyPane conversationCount={conversationCount} />;
 }

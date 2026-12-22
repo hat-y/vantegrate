@@ -25,7 +25,7 @@ async function proxy(req: NextRequest, pathSegments: string[]) {
         return NextResponse.json(
           {
             statusCode: err.statusCode,
-            error: err.statusCode === 401 ? 'Unauthorized' : 'Forbidden',
+            error: { 401: 'Unauthorized', 503: 'Service Unavailable' }[err.statusCode] ?? 'Forbidden',
             message: userMessage(err, APP_UNAVAILABLE),
             code: err.code,
           },
