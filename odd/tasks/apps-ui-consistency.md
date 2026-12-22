@@ -26,7 +26,7 @@ Branch `feat/apps-ui-consistency`. Everything in `core`, web only: no API, grant
 - [x] T5 (S8, S9) Guard test, DESIGN.md, recapture at 390, 1280 and 1440 px, check.sh — inline
 - [x] T6 (S12, S13) Tab dragging and open tabs on phones — worker
 - [x] T7 (S11) Live list width in the console — inline
-- [ ] T8 (S10) Setup home: directions, then the picked one — inline
+- [ ] T8 (S10) Setup home — moved to its own PR, after the user picks the design
 
 ## Log
 - L1 (user, verbatim): "Ahora podes ver las aplicaciones tipo Sellium y Arconte y ver sus coherencias visuales asi como hicimos aca? Acordate siempre tambien mobile y laptop. [...]"
@@ -45,3 +45,4 @@ Branch `feat/apps-ui-consistency`. Everything in `core`, web only: no API, grant
 - L14 (user) "Ninguno me gusto" about A, B and C: too much text at once, generic, repeats the side menu, and the card and icon style. Asked which outcome: "Haceme todos los visaules esos". Added 04-con-aire, 05-mi-empresa, 06-directo, 07-como-el-telefono and 08-ventana-rapida.
 - L15 T6 root causes: drop index counted the dragged tab; drops outside the bar or over the pinned group were ignored; equal `openedAt` gave no new position; a second window wrote its old order back. The worker edited `app/(app)/AppShell.tsx` (the surface named a path that does not exist); accepted. Left: hidden duplicate tabs when a saved screen key differs, and pin state does not reach another open window.
 - L16 (user): "Me gusta muchisimo el G, podes mostrarme como quedaria todo asi? Ademas del inicio del setup?" Chosen direction: 07-como-el-telefono. Navigable prototype of all Setup in `design/setup-como-telefono/`.
+- L17 (user): "Publiquemos lo hecho pero este setup literal cambia todo lo que tengo hoy en vantegrateos, o sea no se parece en nada a vantegrateos. Por que lo harias asi? Por otra parte me gusto tambien quizas una combinacion del estilo libre con este. Pero por ejemplo aca me cambia hastae l fondo que supongo que esta bien para que combine los colores pero decis que esta bien??" Decision: this PR ships without the new Setup (T8 moves to its own PR). The next design keeps the real shell, warm canvas and palette, and mixes the air of 04-con-aire with the list of 07.
