@@ -1,5 +1,6 @@
 'use client';
 
+import { LoadFailure } from '../ui/LoadFailure';
 import React from 'react';
 import { Check, Minus } from 'lucide-react';
 import DataTable, { type DataTableColumn } from '@/core/components/ui/DataTable';
@@ -125,6 +126,7 @@ export function AbilitiesSection({
   abilities,
   loadingText = 'Calculando lo que puede hacer…',
   emptyText,
+  onRetry,
   children,
 }: {
   hint: string;
@@ -132,12 +134,16 @@ export function AbilitiesSection({
   abilities: Abilities | null;
   loadingText?: string;
   emptyText: string;
+  /** Set when what the list is worked out from could not be loaded. */
+  onRetry?: () => void;
   /** What goes under the tables (what an exception takes away). */
   children?: React.ReactNode;
 }) {
   return (
     <SetupSection id="que-puede-hacer" title="Qué puede hacer" hint={hint}>
-      {!abilities ? (
+      {onRetry ? (
+        <LoadFailure message="No se pudo calcular lo que puede hacer." onRetry={onRetry} />
+      ) : !abilities ? (
         <p className="text-sm text-text-muted">{loadingText}</p>
       ) : canDoNothing(abilities) ? (
         <p className="text-sm text-text-muted">{emptyText}</p>

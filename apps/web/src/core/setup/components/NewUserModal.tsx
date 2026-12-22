@@ -1,5 +1,6 @@
 'use client';
 
+import { userMessage } from '@/core/lib/errors/userError';
 import React, { useId, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { UserPlus } from 'lucide-react';
@@ -74,7 +75,7 @@ export function NewUserModal({ open, onClose, onInvited, onSavedWithoutEmail }: 
       } else {
         const onEmail = fieldErrorFor(e, '/email');
         if (onEmail) setEmailError(onEmail);
-        else setFormError(e.message || 'No se pudo crear el usuario. Intentá de nuevo.');
+        else setFormError(userMessage(err, 'No se pudo crear el usuario. Intentá de nuevo.'));
       }
     } finally {
       setPending(false);

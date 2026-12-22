@@ -1,5 +1,7 @@
 'use client';
 
+import { LoadFailure } from '@/core/setup/components/ui/LoadFailure';
+import { userMessage } from '@/core/lib/errors/userError';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
@@ -55,7 +57,7 @@ const APP_LICENCES: { slug: string; modules: readonly string[] }[] = [
 const ME_MODULES_KEY = ['setup', 'vantios', 'me-modules'] as const;
 
 /** Slugs of the apps the tenant is licensed for, from `/api/auth/me`; none until it loads (or if it fails). */
-function useLicensedApps(): string[] {
+function useLicensedApps(): { apps: string[]; failed: boolean; retry: () => void } {
   const me = useQuery({
     queryKey: ME_MODULES_KEY,
     queryFn: async () => {
@@ -67,7 +69,11 @@ function useLicensedApps(): string[] {
     retry: false,
   });
   const modules = me.data ?? [];
-  return APP_LICENCES.filter((a) => a.modules.some((m) => modules.includes(m))).map((a) => a.slug);
+  return {
+    apps: APP_LICENCES.filter((a) => a.modules.some((m) => modules.includes(m))).map((a) => a.slug),
+    failed: me.isError,
+    retry: () => void me.refetch(),
+  };
 }
 
 const BA_ZONE = 'America/Argentina/Buenos_Aires';
@@ -119,12 +125,24 @@ function PageHeader({ tenantName, actions }: { tenantName: string; actions?: Rea
   );
 }
 
-function ReviewPanel({ review, hasDraft }: { review: VantiosReviewDto | null; hasDraft: boolean }) {
+function ReviewPanel({
+  review,
+  hasDraft,
+  failed,
+  onRetry,
+}: {
+  review: VantiosReviewDto | null;
+  hasDraft: boolean;
+  failed: boolean;
+  onRetry: () => void;
+}) {
   return (
     <Section id="checks" title="Revisión antes de publicar" description="Se actualiza mientras escribís.">
       <div aria-live="polite">
         {!hasDraft ? (
           <p className="text-sm text-text-muted">Todavía no hay cambios para revisar.</p>
+        ) : !review && failed ? (
+          <LoadFailure message="No se pudo revisar el borrador." onRetry={onRetry} />
         ) : !review ? (
           <p className="text-sm text-text-muted">Revisando…</p>
         ) : (
@@ -272,12 +290,14 @@ function VersionsMenu({
   versions,
   loading,
   failed,
+  onRetry,
   onRestore,
   restoring,
 }: {
   versions: VantiosProfileVersionSummaryDto[] | undefined;
   loading: boolean;
   failed: boolean;
+  onRetry: () => void;
   onRestore: (version: number) => Promise<void>;
   restoring: number | null;
 }) {
@@ -366,9 +386,7 @@ function VersionsMenu({
           {loading ? (
             <p className="text-sm text-text-muted">Cargando versiones…</p>
           ) : failed ? (
-            <p role="alert" className="text-sm text-status-danger">
-              No se pudo cargar el historial de versiones.
-            </p>
+            <LoadFailure message="No se pudo cargar el historial de versiones." onRetry={onRetry} />
           ) : !versions || versions.length === 0 ? (
             <p className="text-sm text-text-muted">Todavía no hay versiones.</p>
           ) : (
@@ -465,6 +483,7 @@ function ProfileEditor({
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saveState, setSaveState] = useState<SaveState>('idle');
   const [review, setReview] = useState<VantiosReviewDto | null>(null);
+  const [reviewFailed, setReviewFailed] = useState(false);
   const [draftDiff, setDraftDiff] = useState<VantiosFieldDiffDto[] | 'loading' | 'error' | null>(null);
   const [publishing, setPublishing] = useState(false);
   const [restoring, setRestoring] = useState<number | null>(null);
@@ -482,8 +501,10 @@ function ProfileEditor({
   const refreshReview = useCallback(async () => {
     try {
       setReview(await vantiosAdmin.review());
+      setReviewFailed(false);
     } catch {
       setReview(null);
+      setReviewFailed(true);
     }
   }, []);
 
@@ -496,7 +517,9 @@ function ProfileEditor({
       .then((fresh) => {
         if (!cancelled) setReview(fresh);
       })
-      .catch(() => undefined);
+      .catch(() => {
+        if (!cancelled) setReviewFailed(true);
+      });
     return () => {
       cancelled = true;
     };
@@ -607,7 +630,7 @@ function ProfileEditor({
     } catch (err) {
       toast({
         title: 'No se pudo publicar.',
-        description: err instanceof Error ? err.message : undefined,
+        description: userMessage(err, 'Revisá tu conexión e intentá de nuevo.'),
         type: 'error',
       });
     } finally {
@@ -630,7 +653,7 @@ function ProfileEditor({
     } catch (err) {
       toast({
         title: 'No se pudo volver a esa versión.',
-        description: err instanceof Error ? err.message : undefined,
+        description: userMessage(err, 'Revisá tu conexión e intentá de nuevo.'),
         type: 'error',
       });
     } finally {
@@ -649,7 +672,7 @@ function ProfileEditor({
   };
 
   const addendum = (slug: string) => content.appAddenda[slug] ?? '';
-  const appsWithAddendum = licensedApps;
+  const appsWithAddendum = licensedApps.apps;
   const totalChars =
     content.about.length +
     content.glossary.length +
@@ -711,6 +734,7 @@ function ProfileEditor({
             versions={versions.data}
             loading={versions.isPending}
             failed={versions.isError}
+            onRetry={() => void versions.refetch()}
             onRestore={restore}
             restoring={restoring}
           />
@@ -955,7 +979,18 @@ function ProfileEditor({
             </div>
           </section>
 
-          <ReviewPanel review={review} hasDraft={Boolean(draft)} />
+          <ReviewPanel
+            review={review}
+            hasDraft={Boolean(draft)}
+            failed={reviewFailed}
+            onRetry={() => void refreshReview()}
+          />
+          {licensedApps.failed ? (
+            <LoadFailure
+              message="No se pudieron cargar las apps de tu organización, así que faltan sus instrucciones."
+              onRetry={licensedApps.retry}
+            />
+          ) : null}
           <CommonLayers coreLayers={profile.coreLayers ?? []} />
         </div>
 
@@ -1010,7 +1045,7 @@ export function VantiosInstructionsPage({
               role="alert"
               className="rounded-xl border border-status-danger/40 bg-status-danger/10 p-5 text-sm text-status-danger"
             >
-              <p>{query.error?.message || 'No se pudieron cargar las instrucciones.'}</p>
+              <p>{userMessage(query.error, 'No se pudieron cargar las instrucciones.')}</p>
               <button type="button" className={`${btnPrimary} mt-3`} onClick={() => void query.refetch()}>
                 Reintentar
               </button>

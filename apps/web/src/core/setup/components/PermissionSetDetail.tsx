@@ -5,7 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Copy, Trash2 } from 'lucide-react';
 import { ConfirmDialog } from '@/core/components/ui/ConfirmDialog';
 import { useToast } from '@/core/components/ui/Toast';
-import { useVantiosActions } from '@/core/modules/vantios/setup/VantiosActionGrantsPane';
+import { actionsFailed, useVantiosActions } from '@/core/modules/vantios/setup/VantiosActionGrantsPane';
 import { fetchObjectCatalog, fetchTabCatalog, updatePermissionSet } from '../permissions/client';
 import {
   paneOfTab,
@@ -111,6 +111,12 @@ function PermissionSetDetailInner({
   );
   const tabs = tabCatalogQuery.data?.tabs ?? EMPTY_TABS;
   const vantiosActions = vantios.isSuccess ? vantios.data : undefined;
+  const catalogsFailed = objectCatalogQuery.isError || tabCatalogQuery.isError || actionsFailed(vantios);
+  const retryCatalogs = () => {
+    void objectCatalogQuery.refetch();
+    void tabCatalogQuery.refetch();
+    void vantios.refetch();
+  };
 
   const base = useMemo(() => norm(set.grants), [set.grants]);
   const grants = draft ?? base;
@@ -262,6 +268,7 @@ function PermissionSetDetailInner({
           <SummaryTab
             set={set}
             abilities={abilities}
+            onRetryAbilities={catalogsFailed ? retryCatalogs : undefined}
             label={label}
             description={description}
             onLabelChange={(next) => setMetaDraft({ label: next, description })}

@@ -1,6 +1,9 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import { listPermissionSetGroups } from '../permissions/client';
+import { LoadFailure } from './ui/LoadFailure';
+import { userMessage } from '@/core/lib/errors/userError';
+import React, { useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { ConfirmDialog } from '@/core/components/ui/ConfirmDialog';
 import { useToast } from '@/core/components/ui/Toast';
@@ -70,13 +73,6 @@ function normalizeGroup(
   };
 }
 
-function errorMessage(err: unknown, fallback: string): string {
-  if (err && typeof err === 'object' && 'message' in err) {
-    return String((err as SetupApiError).message);
-  }
-  return fallback;
-}
-
 const LIST_HREF = '/setup/administracion/permission-set-groups';
 const BASE_CRUMBS = [{ label: 'Configuración', href: '/setup' }, { label: 'Personas y acceso' }];
 
@@ -118,12 +114,22 @@ export function PermissionSetGroupsPage({
     if (!urlKey && mode.kind === 'detail') setMode({ kind: 'list' });
   }
 
-  useEffect(() => {
-    if (initialError?.message) {
-      toast({ title: initialError.message, type: 'error' });
+  // A failed load is not an empty list: it says so until a retry brings the list.
+  const [loadError, setLoadError] = useState<string | null>(() =>
+    initialError ? userMessage(initialError, 'No se pudieron cargar los grupos de conjuntos.') : null,
+  );
+  const [retrying, setRetrying] = useState(false);
+  const retryLoad = async () => {
+    setRetrying(true);
+    try {
+      setGroups(await listPermissionSetGroups());
+      setLoadError(null);
+    } catch (err) {
+      setLoadError(userMessage(err, 'No se pudieron cargar los grupos de conjuntos.'));
+    } finally {
+      setRetrying(false);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- show once on mount
-  }, []);
+  };
 
   const goList = () => {
     setMode({ kind: 'list' });
@@ -161,7 +167,7 @@ export function PermissionSetGroupsPage({
     try {
       await deletePermissionSetGroup(target.key);
     } catch (err) {
-      toast({ title: errorMessage(err, `No se pudo eliminar «${target.label}».`), type: 'error' });
+      toast({ title: userMessage(err, `No se pudo eliminar «${target.label}».`), type: 'error' });
       return;
     }
     setGroups((prev) => prev.filter((item) => item.key !== target.key));
@@ -183,13 +189,17 @@ export function PermissionSetGroupsPage({
               </button>
             }
           />
-          <PermissionSetGroupList
-            groups={groups}
-            onOpen={openDetail}
-            onClone={openClone}
-            onDelete={setDeleting}
-            onCreate={openCreate}
-          />
+          {loadError ? (
+            <LoadFailure message={loadError} busy={retrying} onRetry={() => void retryLoad()} />
+          ) : (
+            <PermissionSetGroupList
+              groups={groups}
+              onOpen={openDetail}
+              onClone={openClone}
+              onDelete={setDeleting}
+              onCreate={openCreate}
+            />
+          )}
         </>
       ) : null}
 

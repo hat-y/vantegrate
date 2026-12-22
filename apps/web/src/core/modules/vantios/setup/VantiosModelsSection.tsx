@@ -1,5 +1,6 @@
 'use client';
 
+import { userMessage } from '@/core/lib/errors/userError';
 import React, { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { VantiosModelsSettingsDto } from '@vantegrate/api-types';
@@ -60,7 +61,7 @@ function useModelsEditor(initial: VantiosModelsSettingsDto, onSaved: (saved: Van
       } else {
         toast({
           title: 'No se pudo guardar. Tus cambios siguen acá.',
-          description: err instanceof Error ? err.message : undefined,
+          description: userMessage(err, 'Revisá tu conexión e intentá de nuevo.'),
           type: 'error',
         });
       }
@@ -249,7 +250,7 @@ export function VantiosModelsSection({
     return (
       <section id="modelos" className={cardClass} aria-label="Modelos">
         <div role="alert" className="text-sm text-status-danger">
-          <p>{query.error.message || 'No se pudieron cargar los modelos.'}</p>
+          <p>{userMessage(query.error, 'No se pudieron cargar los modelos.')}</p>
           <button type="button" className={`${btnPrimary} mt-3`} onClick={() => void query.refetch()}>
             Reintentar
           </button>

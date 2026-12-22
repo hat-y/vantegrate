@@ -1,5 +1,6 @@
 'use client';
 
+import { userMessage } from '@/core/lib/errors/userError';
 import React, { useEffect, useRef, useState } from 'react';
 import Modal from '@/core/components/ui/Modal';
 import { useToast } from '@/core/components/ui/Toast';
@@ -86,7 +87,7 @@ function DeleteBody({
         setBlocked(true);
       } else {
         toast({
-          title: e?.message || 'No se pudo eliminar el conjunto.',
+          title: userMessage(err, 'No se pudo eliminar el conjunto. Intentá de nuevo.'),
           type: 'error',
           action: { label: 'Reintentar', onClick: () => void run() },
         });

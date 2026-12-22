@@ -128,8 +128,7 @@ function SavedArtifactsViewInner({
     return items.filter((item) => item.appSlug.toLowerCase() === effectiveFilter);
   }, [items, effectiveFilter]);
 
-  const problem =
-    actionError ?? (query.isError ? 'No pudimos cargar tus elementos guardados.' : null);
+  const loadFailed = query.isError && items.length === 0;
 
   const handleRefresh = (id: string) => {
     setActionError(null);
@@ -163,7 +162,7 @@ function SavedArtifactsViewInner({
           aria-pressed={effectiveFilter === 'all'}
           onClick={() => setFilter('all')}
         >
-          Todos ({items.length})
+          {loadFailed ? 'Todos' : `Todos (${items.length})`}
         </button>
         <button
           type="button"
@@ -193,15 +192,23 @@ function SavedArtifactsViewInner({
         ) : null}
       </div>
 
-      {problem ? (
+      {actionError ? (
         <p className="vantios-inline-error" role="alert">
-          {problem}
+          {actionError}
         </p>
+      ) : null}
+      {query.isError ? (
+        <div className="vantios-hmore" role="alert">
+          <p className="vantios-inline-error">No pudimos cargar tus elementos guardados.</p>
+          <button type="button" className="vantios-btn" onClick={() => void query.refetch()}>
+            Reintentar
+          </button>
+        </div>
       ) : null}
 
       {query.isPending && items.length === 0 ? (
         <p className="vantios-hnote">Cargando guardados…</p>
-      ) : filtered.length === 0 ? (
+      ) : loadFailed ? null : filtered.length === 0 ? (
         <p className="vantios-hnote">Todavía no guardaste reportes ni análisis con estos filtros.</p>
       ) : (
         filtered.map((item) => {

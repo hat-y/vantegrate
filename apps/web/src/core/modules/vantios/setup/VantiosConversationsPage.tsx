@@ -1,5 +1,6 @@
 'use client';
 
+import { userMessage } from '@/core/lib/errors/userError';
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { AlertCircle, Search, ThumbsDown } from 'lucide-react';
@@ -535,7 +536,7 @@ function ConversationsList({
               ) : query.isError ? (
                 <div className="px-5 py-8 text-center">
                   <p role="alert" className="text-sm text-status-danger">
-                    {query.error.message || 'No se pudieron cargar las conversaciones.'}
+                    {userMessage(query.error, 'No se pudieron cargar las conversaciones.')}
                   </p>
                   <button type="button" className={`${btnPrimary} mt-3`} onClick={() => void query.refetch()}>
                     Reintentar

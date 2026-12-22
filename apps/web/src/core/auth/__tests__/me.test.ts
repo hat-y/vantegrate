@@ -17,7 +17,7 @@ vi.mock('next/navigation', () => ({
   },
 }));
 
-import { canManageSetup, fetchMe, redirectWithoutSession } from '../me';
+import { canManageSetup, fetchMe, redirectWithoutSession, requireSetupManage } from '../me';
 
 let stub: Awaited<ReturnType<typeof startStubBackend>>;
 async function start(r: Parameters<typeof startStubBackend>[0]) {
@@ -129,5 +129,31 @@ describe('«Ver como» in /me and the page refresh gate', () => {
     await expect(redirectWithoutSession({ kind: 'rejected' })).rejects.toThrow(
       'REDIRECT:/api/auth/refresh?next=%2Finicio',
     );
+  });
+});
+
+describe('requireSetupManage', () => {
+  it.each([500, 503])('a /me %s is an error to retry, not a redirect', async (status) => {
+    await start({ status, body: '{}' });
+    await expect(requireSetupManage()).rejects.toThrow('No se pudo cargar tu sesión.');
+  });
+
+  it('a network failure is an error to retry', async () => {
+    await start({ status: 200, body: '{}' });
+    await stub.close();
+    await expect(requireSetupManage()).rejects.toThrow('No se pudo cargar tu sesión.');
+  });
+
+  it('a /me 403 still redirects away', async () => {
+    await start({ status: 403, body: '{}' });
+    await expect(requireSetupManage()).rejects.toThrow('REDIRECT:/inicio');
+  });
+
+  it('keeps the redirect for a person without setup:manage and passes one with it', async () => {
+    await start(me([]));
+    await expect(requireSetupManage()).rejects.toThrow('REDIRECT:/inicio');
+    await stub.close();
+    await start(me(['setup:manage']));
+    await expect(requireSetupManage()).resolves.toBeUndefined();
   });
 });

@@ -1,12 +1,13 @@
 'use client';
 
+import { userMessage } from '@/core/lib/errors/userError';
 import React, { useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { ChevronRight, Settings, X } from 'lucide-react';
 import { TABS_CONFIG } from '@/core/tabs-config';
 import { VantegrateCatalogAdapter, hrefFor } from '@/core/tabs/VantegrateCatalogAdapter';
-import { useLauncherNavigation } from '@/core/navigation/useLauncherNavigation';
+import { NAVIGATION_ERROR_MESSAGE, useLauncherNavigation } from '@/core/navigation/useLauncherNavigation';
 import { useTabs } from '@/core/tabs/useTabs';
 import { AppIcon } from '@/core/components/AppIcon';
 import {
@@ -31,7 +32,7 @@ export function MobileAppsDrawer({
   canManageSetup,
 }: MobileAppsDrawerProps) {
   const pathname = usePathname();
-  const { apps: rawApps, error } = useLauncherNavigation();
+  const { apps: rawApps, error, refresh } = useLauncherNavigation();
   const { state } = useTabs();
 
   useEffect(() => {
@@ -90,9 +91,12 @@ export function MobileAppsDrawer({
 
         <div className="flex-1 space-y-5 overflow-y-auto px-4 py-4 pb-20">
           {error ? (
-            <p role="alert" className="rounded-lg border border-status-danger/30 bg-surface-alt p-3 text-sm text-status-danger">
-              {error.message}
-            </p>
+            <div role="alert" className="rounded-lg border border-status-danger/30 bg-surface-alt p-3 text-sm text-status-danger">
+              <p>{userMessage(error, NAVIGATION_ERROR_MESSAGE)}</p>
+              <button type="button" className="mt-2 font-semibold underline underline-offset-4" onClick={() => void refresh()}>
+                Reintentar
+              </button>
+            </div>
           ) : (
             <VantegrateCatalogAdapter
               config={TABS_CONFIG}

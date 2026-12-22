@@ -63,6 +63,14 @@ export function DefaultAppSelect({ id, value, onChange, disabled, error }: Defau
       <p id={`${id}-help`} className="mt-1 text-sm text-text-muted">
         {DEFAULT_APP_HELP}
       </p>
+      {apps.isError ? (
+        <p role="alert" className="mt-1 text-sm font-medium text-status-danger">
+          <span>No se pudieron cargar las aplicaciones.</span>{' '}
+          <button type="button" className="underline underline-offset-4" onClick={() => void apps.refetch()}>
+            Reintentar
+          </button>
+        </p>
+      ) : null}
       {error ? (
         <p id={`${id}-error`} role="alert" className="mt-1 text-sm font-medium text-status-danger">
           {error}

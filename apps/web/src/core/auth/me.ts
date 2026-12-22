@@ -4,6 +4,7 @@ import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import type { ActingAs, MeUser } from '@vantegrate/api-types';
 import { backendFetch } from '@/core/lib/backend/backendFetch';
+import { SafeError } from '@/core/lib/errors/userError';
 import { VANTIOS_CONVERSATIONS_PERMISSION, VANTIOS_MODELS_PERMISSION } from '@/core/setup/vantiosSection';
 import { SESSION_COOKIE_NAME, REFRESH_COOKIE_NAME, LOGIN_AS_COOKIE } from './session-cookie';
 import {
@@ -23,8 +24,8 @@ export type MeResult =
   | { kind: 'no-session' }
   /** A session cookie the backend refuses (expired / revoked). */
   | { kind: 'rejected' }
-  /** /me could not be loaded or is malformed: callers must fail closed. */
-  | { kind: 'error' };
+  /** /me could not be loaded or is malformed (`denied`: a 403): callers must fail closed. */
+  | { kind: 'error'; denied?: true };
 
 const ME_TIMEOUT_MS = 5_000;
 
@@ -46,6 +47,7 @@ export const fetchMe = cache(async (): Promise<MeResult> => {
       signal: controller.signal,
     });
     if (res.status === 401) return { kind: 'rejected' };
+    if (res.status === 403) return { kind: 'error', denied: true };
     if (!res.ok) return { kind: 'error' };
     const body = (await res.json()) as {
       user?: Partial<MeUser>;
@@ -155,5 +157,7 @@ export async function requireSetupManage(): Promise<void> {
   if (me.kind === 'no-session' || me.kind === 'rejected') {
     await redirectWithoutSession(me);
   }
+  // A failed read is not a missing permission: the error screen offers to retry.
+  if (me.kind === 'error' && !me.denied) throw new SafeError('No se pudo cargar tu sesión.');
   if (!canManageSetup(me)) redirect('/inicio');
 }

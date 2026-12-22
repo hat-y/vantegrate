@@ -1,5 +1,6 @@
 'use client';
 
+import { userMessage } from '@/core/lib/errors/userError';
 import React, { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import DataTable, { type DataTableColumn } from '@/core/components/ui/DataTable';
@@ -17,7 +18,7 @@ import {
 } from '../../permissions/client';
 import { formatAuditDate } from '../../permissions/formatAuditDate';
 import { isAssignableUserRow } from '../../permissions/objectCatalog';
-import type { AssignableUserDto, PermissionSetAssignmentDto, SetupApiError } from '../../permissions/types';
+import type { AssignableUserDto, PermissionSetAssignmentDto } from '../../permissions/types';
 import { plural } from '../permission-sets/permissionSetMeta';
 import { SetupFilter, SetupList, SetupRowCard, SetupSearch, setupBtn, setupBtnPrimary } from '../ui';
 
@@ -25,10 +26,6 @@ type Assignment = Pick<PermissionSetAssignmentDto, 'userId' | 'grantedAt'>;
 
 const EMPTY_ASSIGNMENTS: Assignment[] = [];
 const EMPTY_USERS: AssignableUserDto[] = [];
-
-function messageOf(err: unknown, fallback: string): string {
-  return err && typeof err === 'object' && 'message' in err ? String((err as SetupApiError).message) : fallback;
-}
 
 type Confirm =
   | { kind: 'revoke'; user: AssignableUserDto }
@@ -143,7 +140,7 @@ export function PeopleAssignments({
     try {
       await api.grant(u.id, itemKey);
     } catch (err) {
-      toast({ title: messageOf(err, `No se pudo asignar a ${nameOf(u)}.`), type: 'error' });
+      toast({ title: userMessage(err, `No se pudo asignar a ${nameOf(u)}.`), type: 'error' });
       setBusy(false);
       return;
     }
@@ -157,7 +154,7 @@ export function PeopleAssignments({
     try {
       await api.revoke(u.id, itemKey);
     } catch (err) {
-      toast({ title: messageOf(err, `No se pudo quitar a ${nameOf(u)}.`), type: 'error' });
+      toast({ title: userMessage(err, `No se pudo quitar a ${nameOf(u)}.`), type: 'error' });
       setBusy(false);
       return;
     }
@@ -200,7 +197,7 @@ export function PeopleAssignments({
       }
       if (ok > 0) await refresh();
     } catch (err) {
-      toast({ title: messageOf(err, 'No se pudo completar la acción. Reintentá.'), type: 'error' });
+      toast({ title: userMessage(err, 'No se pudo completar la acción. Reintentá.'), type: 'error' });
     } finally {
       setBusy(false);
     }
@@ -376,7 +373,7 @@ export function PeopleAssignments({
     >
       {assignmentsQuery.isError ? (
         <div role="alert" className="space-y-3 p-5 text-sm text-status-danger">
-          <p>{messageOf(assignmentsQuery.error, 'No se pudieron cargar las personas.')}</p>
+          <p>{userMessage(assignmentsQuery.error, 'No se pudieron cargar las personas.')}</p>
           <button type="button" className={setupBtn} onClick={() => void assignmentsQuery.refetch()}>
             Reintentar
           </button>

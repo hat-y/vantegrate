@@ -10,6 +10,8 @@ import type { Abilities } from '../abilities/model';
 export interface SummaryTabProps {
   set: PermissionSetDto;
   abilities: Abilities;
+  /** Set when a catalogue the abilities come from could not be loaded. */
+  onRetryAbilities?: () => void;
   label: string;
   description: string;
   onLabelChange: (next: string) => void;
@@ -17,7 +19,7 @@ export interface SummaryTabProps {
 }
 
 /** «Resumen»: what the draft lets the set do (generated, never typed) and the set's own data. */
-export function SummaryTab({ set, abilities, label, description, onLabelChange, onDescriptionChange }: SummaryTabProps) {
+export function SummaryTab({ set, abilities, onRetryAbilities, label, description, onLabelChange, onDescriptionChange }: SummaryTabProps) {
   const modifiedBy = set.lastModifiedBy?.trim();
   const labelError = label.trim() ? undefined : 'El nombre no puede quedar vacío.';
   return (
@@ -25,6 +27,7 @@ export function SummaryTab({ set, abilities, label, description, onLabelChange, 
       <AbilitiesSection
         hint="Se genera solo a partir de «Datos» y «Apps y acciones»: no se escribe a mano."
         abilities={abilities}
+        onRetry={onRetryAbilities}
         emptyText="Todavía no tiene permisos. Elegilos en «Datos» y en «Apps y acciones»."
       />
 

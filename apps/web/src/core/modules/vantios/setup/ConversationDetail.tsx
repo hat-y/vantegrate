@@ -1,5 +1,6 @@
 'use client';
 
+import { userMessage } from '@/core/lib/errors/userError';
 import React, { useCallback, useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -449,7 +450,7 @@ export function ConversationDetail({ id, onBack }: { id: string; onBack: () => v
         try {
           text = await exportText();
         } catch (error) {
-          const message = error instanceof Error ? error.message : 'No se pudo preparar el texto.';
+          const message = userMessage(error, 'No se pudo preparar el texto. Intentá de nuevo.');
           toast({ title: 'No se pudo copiar', description: message, type: 'error' });
           setStatus('No se pudo copiar.');
           return;
@@ -475,7 +476,7 @@ export function ConversationDetail({ id, onBack }: { id: string; onBack: () => v
     try {
       setModal({ open: true, text: await exportText(), error: null });
     } catch (error) {
-      setModal({ open: true, text: null, error: error instanceof Error ? error.message : 'No se pudo cargar el texto.' });
+      setModal({ open: true, text: null, error: userMessage(error, 'No se pudo cargar el texto. Cerrá e intentá de nuevo.') });
     }
   }, [exportText]);
 
@@ -495,8 +496,13 @@ export function ConversationDetail({ id, onBack }: { id: string; onBack: () => v
             ? 'Esta conversación ya no existe: la persona la borró o venció su retención.'
             : forbidden
               ? 'No tenés permiso para ver esta conversación.'
-              : query.error?.message || 'No se pudo abrir la conversación.'}
+              : userMessage(query.error, 'No se pudo abrir la conversación.')}
         </p>
+        {notFound || forbidden ? null : (
+          <button type="button" className={btnPrimary} onClick={() => void query.refetch()}>
+            Reintentar
+          </button>
+        )}
       </div>
     );
   }

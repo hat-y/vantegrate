@@ -1,5 +1,6 @@
 'use client';
 
+import { userMessage } from '@/core/lib/errors/userError';
 import React, { memo, useState } from 'react';
 import Link from 'next/link';
 import ReactMarkdown from 'react-markdown';
@@ -416,7 +417,7 @@ export const MessageRow = memo(function MessageRow({
         ) : null}
         {error ? (
           <div className="vantios-err" role="alert">
-            <span>{error.message}</span>
+            <span>{userMessage(error, 'El turno no se pudo completar.')}</span>
             {error.retryable ? (
               <button type="button" onClick={() => onResume(message.id)}>
                 Retomar

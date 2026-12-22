@@ -151,7 +151,7 @@ describe('CurrencySettingsPage', () => {
     await screen.findByRole('radio', { name: USD });
     fireEvent.click(radio(USD));
     fireEvent.click(saveButton());
-    await screen.findByText('Error interno');
+    await screen.findByText('No se pudo guardar la moneda. Intentá de nuevo.');
     expect(fake.stored).toBe('ARS');
     expect(radio(USD).checked).toBe(true);
     await waitFor(() => expect(saveButton().disabled).toBe(false));

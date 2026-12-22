@@ -1,3 +1,4 @@
+import { SafeError } from '@/core/lib/errors/userError';
 import type { NavApp } from './types';
 import { navigationToNavApps, parseNavigationDto } from './fromBackend';
 
@@ -73,7 +74,7 @@ async function load(mine: number, retry: boolean): Promise<void> {
       const delay = retry ? REFRESH_RETRY_DELAYS_MS[attempt] : undefined;
       if (delay === undefined) {
         loadedAt = 0;
-        publish({ apps: [], status: 'error', error: new Error(NAVIGATION_ERROR_MESSAGE) });
+        publish({ apps: [], status: 'error', error: new SafeError(NAVIGATION_ERROR_MESSAGE) });
         return;
       }
       await new Promise<void>((resolve) => setTimeout(resolve, delay));

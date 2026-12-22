@@ -1,5 +1,6 @@
 'use client';
 
+import { userMessage } from '@/core/lib/errors/userError';
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -128,7 +129,7 @@ export function ResetPasswordForm() {
           reason: body.code === 'LINK_EXPIRED' ? 'expired' : 'invalid',
         });
       } else {
-        setError(body.error || 'No se pudo guardar la contraseña. Intentá de nuevo.');
+        setError(userMessage(body.error, 'No se pudo guardar la contraseña. Intentá de nuevo.'));
       }
     } catch {
       setError(RESET_MESSAGES.connection);

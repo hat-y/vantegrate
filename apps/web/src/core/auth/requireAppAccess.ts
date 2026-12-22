@@ -30,6 +30,14 @@ export function appNameForCorePath(
 
 const PERMISSIONS_UNAVAILABLE_CODE = 'PERMISSIONS_UNAVAILABLE';
 
+function permissionsUnavailable(): CustomObjectError {
+  return new CustomObjectError(
+    503,
+    PERMISSIONS_UNAVAILABLE_CODE,
+    'No se pudieron cargar tus permisos. Intentá de nuevo.',
+  );
+}
+
 /**
  * Grants of the session, `null` without a session cookie. A /me failure is
  * NOT an empty grant list: 401 stays 401, anything else throws 503
@@ -45,11 +53,7 @@ async function loadSessionGrants(): Promise<readonly string[] | null> {
     if ((err as { status?: number })?.status === 401) {
       throw new CustomObjectError(401, 'UNAUTHORIZED', 'No autorizado.');
     }
-    throw new CustomObjectError(
-      503,
-      PERMISSIONS_UNAVAILABLE_CODE,
-      'No se pudieron cargar tus permisos. Intentá de nuevo.',
-    );
+    throw permissionsUnavailable();
   }
 }
 
@@ -73,10 +77,12 @@ export async function assertAppAccessOrRedirect(appName: string): Promise<void> 
   try {
     grants = await fetchEffectiveGrants(`vantegrate_session=${token}`);
   } catch (err) {
-    // Fail-closed: a session the backend refuses goes to login, any other
-    // /me failure is treated as "no access to this app".
-    if ((err as { status?: number })?.status === 401) redirect('/api/auth/logout');
-    redirect(appDeniedPath(appName));
+    // Fail-closed: nothing of the app renders. Only a 403 is a denial; a server or
+    // network failure reaches the error screen, which offers to retry.
+    const status = (err as { status?: number })?.status;
+    if (status === 401) redirect('/api/auth/logout');
+    if (status === 403) redirect(appDeniedPath(appName));
+    throw permissionsUnavailable();
   }
   if (!effectiveAppAccess(grants, appName)) {
     redirect(appDeniedPath(appName));

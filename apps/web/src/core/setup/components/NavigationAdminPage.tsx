@@ -1,5 +1,6 @@
 'use client';
 
+import { SafeError, errorText, parseProblem, userMessage } from '@/core/lib/errors/userError';
 import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowDown, ArrowUp, Eye, EyeOff, Pencil, Plus } from 'lucide-react';
@@ -59,7 +60,7 @@ const POINTER_MESSAGES: Record<string, string> = {
   '/objectApiName': 'El nombre API del objeto no es válido.',
 };
 
-export class NavigationApiError extends Error {
+export class NavigationApiError extends SafeError {
   readonly status: number;
   readonly code?: string;
   constructor(message: string, status: number, code?: string) {
@@ -71,33 +72,20 @@ export class NavigationApiError extends Error {
 }
 
 async function toError(res: Response): Promise<NavigationApiError> {
-  let body: {
-    code?: string;
-    error?: string;
-    errors?: { pointer?: string }[];
-  } = {};
-  try {
-    body = (await res.json()) as typeof body;
-  } catch {
-    // non-JSON body: generic message below
-  }
+  const body = parseProblem(await res.text().catch(() => '')) ?? {};
   const code = typeof body.code === 'string' ? body.code : undefined;
   let message: string | undefined;
   if (code === 'VALIDATION_ERROR') {
-    const pointer = body.errors?.find((item) => typeof item.pointer === 'string')?.pointer;
+    const errors = (Array.isArray(body.errors) ? body.errors : []) as { pointer?: unknown }[];
+    const pointer = errors.find((item) => typeof item.pointer === 'string')?.pointer as string | undefined;
     message = (pointer && POINTER_MESSAGES[pointer]) || 'Los datos enviados no son válidos.';
-  } else if (code && CODE_MESSAGES[code]) {
+  } else if (code) {
     message = CODE_MESSAGES[code];
-  } else if (!code && typeof body.error === 'string') {
-    // BFF-owned errors (401/403/503) are already Spanish.
-    message = body.error;
   }
-  if (!message) {
-    message =
-      res.status === 403
-        ? CODE_MESSAGES.FORBIDDEN
-        : `No se pudo completar la operación (error ${res.status}).`;
-  }
+  message ??=
+    res.status === 403
+      ? CODE_MESSAGES.FORBIDDEN
+      : errorText({ status: res.status, code, detail: body.detail ?? body.error });
   return new NavigationApiError(message, res.status, code);
 }
 
@@ -588,7 +576,7 @@ export function NavigationAdminPage() {
       toast({ title: done, type: 'success' });
       return true;
     } catch (err) {
-      const text = err instanceof Error ? err.message : 'No se pudo completar la operación.';
+      const text = userMessage(err, 'No se pudo completar la operación.');
       setErrors((prev) => ({ ...prev, [scope]: text }));
       return false;
     }
@@ -615,7 +603,7 @@ export function NavigationAdminPage() {
           role="alert"
           className="rounded-xl border border-status-danger/40 bg-status-danger/10 p-5 text-sm text-status-danger"
         >
-          <p>{query.error.message || 'No se pudo cargar la navegación.'}</p>
+          <p>{userMessage(query.error, 'No se pudo cargar la navegación.')}</p>
           <button type="button" className={`${setupBtnPrimary} mt-3`} onClick={() => void query.refetch()}>
             Reintentar
           </button>

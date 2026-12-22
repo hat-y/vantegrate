@@ -1,5 +1,6 @@
 'use client';
 
+import { userMessage } from '@/core/lib/errors/userError';
 import React, { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { VantiosAppModelsDto, VantiosModelsSettingsDto } from '@vantegrate/api-types';
@@ -87,7 +88,7 @@ function AppModelsCard({ app, current }: { app: VantiosAppSlug; current: Vantios
       } else {
         toast({
           title: kind === 'save' ? 'No se pudo guardar. Tus cambios siguen acá.' : 'No se pudo restaurar.',
-          description: err instanceof Error ? err.message : undefined,
+          description: userMessage(err, 'Revisá tu conexión e intentá de nuevo.'),
           type: 'error',
         });
       }
@@ -250,7 +251,7 @@ export function VantiosAppModelsSection({ app }: { app: VantiosAppSlug }) {
     return (
       <section id="modelo-ia" className={cardClass} aria-label="Modelo de IA">
         <div role="alert" className="text-sm text-status-danger">
-          <p>{query.error.message || 'No se pudo cargar el modelo de IA.'}</p>
+          <p>{userMessage(query.error, 'No se pudo cargar el modelo de IA.')}</p>
           <button type="button" className={`${btnPrimary} mt-3`} onClick={() => void query.refetch()}>
             Reintentar
           </button>

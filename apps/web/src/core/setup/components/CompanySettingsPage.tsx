@@ -1,5 +1,6 @@
 'use client';
 
+import { userMessage } from '@/core/lib/errors/userError';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ImageIcon, RotateCcw, Trash2, Upload } from 'lucide-react';
@@ -151,7 +152,7 @@ export function CompanySettingsPage() {
         setFieldErrors(err.fieldErrors);
       }
       toast({
-        title: err instanceof Error ? err.message : 'No se pudieron guardar los cambios.',
+        title: userMessage(err, 'No se pudieron guardar los cambios. Intentá de nuevo.'),
         type: 'error',
       });
     },
@@ -269,7 +270,7 @@ export function CompanySettingsPage() {
           role="alert"
           className="rounded-xl border border-status-danger/40 bg-status-danger/10 p-5 text-sm text-status-danger"
         >
-          <p>{query.error?.message || 'No se pudieron cargar los datos de la empresa.'}</p>
+          <p>{userMessage(query.error, 'No se pudieron cargar los datos de la empresa.')}</p>
           <button
             type="button"
             className={`${setupBtnPrimary} mt-3`}

@@ -19,7 +19,8 @@ interface HistoryProps {
   appIcons: Record<string, string | null>;
   /** The conversation being answered right now cannot be deleted under the run. */
   busy: boolean;
-  onOpen: (threadId: string) => void;
+  /** Resolves `false` when the conversation could not be read. */
+  onOpen: (threadId: string) => Promise<boolean>;
   /** A conversation was deleted (the open one resets the panel to a new conversation). */
   onDeleted: (threadId: string) => void;
 }
@@ -46,6 +47,8 @@ export function HistoryView({ currentThreadId, appIcons, busy, onOpen, onDeleted
   const [saving, setSaving] = useState(false);
   const [toDelete, setToDelete] = useState<ThreadSummary | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const [listFailed, setListFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -57,14 +60,22 @@ export function HistoryView({ currentThreadId, appIcons, busy, onOpen, onDeleted
         if (cancelled) return;
         setThreads(page.items);
         setCursor(page.nextCursor);
+        setListFailed(false);
       } catch {
-        if (!cancelled) setThreads(null);
+        if (cancelled) return;
+        setThreads(null);
+        setListFailed(true);
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [attempt]);
+
+  const open = async (id: string) => {
+    setProblem(null);
+    if (!(await onOpen(id)) && !busy) setProblem('No se pudo abrir la conversación. Probá de nuevo.');
+  };
 
   const loadMore = async () => {
     if (!cursor || loadingMore) return;
@@ -153,8 +164,18 @@ export function HistoryView({ currentThreadId, appIcons, busy, onOpen, onDeleted
           onChange={(event) => setQuery(event.target.value)}
         />
       </label>
+      {listFailed ? (
+        <div className="vantios-hmore" role="alert">
+          <p className="vantios-hnote">No se pudo cargar el historial.</p>
+          <button type="button" className="vantios-btn" onClick={() => setAttempt((n) => n + 1)}>
+            Reintentar
+          </button>
+        </div>
+      ) : null}
       {items.length === 0 ? (
-        <p className="vantios-hnote">Todavía no hay conversaciones.</p>
+        listFailed ? null : (
+          <p className="vantios-hnote">Todavía no hay conversaciones.</p>
+        )
       ) : (
         <ul className="vantios-hlist">
           {items.map((t) => (
@@ -186,7 +207,7 @@ export function HistoryView({ currentThreadId, appIcons, busy, onOpen, onDeleted
                   type="button"
                   className="vantios-hitem"
                   aria-current={t.id === currentThreadId ? 'true' : undefined}
-                  onClick={() => onOpen(t.id)}
+                  onClick={() => void open(t.id)}
                 >
                   {t.appSlug && appIcons[t.appSlug] ? (
                     <AppIcon name={appIcons[t.appSlug]} size={18} aria-label="" />

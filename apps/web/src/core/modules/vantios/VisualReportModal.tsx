@@ -22,6 +22,7 @@ export interface VisualReportModalProps {
   report: VantiosVisualReportDto | null;
   saved: boolean;
   saving?: boolean;
+  saveError?: string | null;
   onClose: () => void;
   onSave: (report: VantiosVisualReportDto) => void;
 }
@@ -40,6 +41,7 @@ export function VisualReportModal({
   report,
   saved,
   saving = false,
+  saveError = null,
   onClose,
   onSave,
 }: VisualReportModalProps) {
@@ -353,6 +355,12 @@ export function VisualReportModal({
             </button>
           </div>
         </div>
+
+        {saveError ? (
+          <p className="vantios-inline-error" role="alert">
+            {saveError}
+          </p>
+        ) : null}
 
         {isSingleChart ? (
           <div className="vantios-mcard">

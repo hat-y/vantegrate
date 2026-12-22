@@ -6,7 +6,7 @@ import { useQuery } from '@tanstack/react-query';
 import type { VantiosActionDto } from '@vantegrate/api-types';
 import { ActionSwitchRow } from '@/core/setup/components/permission-set-detail/ActionSwitchRow';
 import { PanelSection } from '@/core/setup/components/permission-set-detail/presentation/PanelSection';
-import { ACTIONS_KEY, vantiosAdmin } from './adminClient';
+import { ACTIONS_KEY, AdminApiError, vantiosAdmin } from './adminClient';
 
 /** Display order and name of the apps of the write actions (the key prefix of each action). */
 const ACTION_APPS: Record<string, string> = {
@@ -269,4 +269,9 @@ export function VantiosActionGrantsPane({ actions, grants, query = '', onToggle 
       </div>
     </PanelSection>
   );
+}
+
+/** The server or the network failed; a 4xx only means this organization or person has no VantiOS group. */
+export function actionsFailed(query: ReturnType<typeof useVantiosActions>): boolean {
+  return query.isError && !(query.error instanceof AdminApiError && query.error.status < 500);
 }

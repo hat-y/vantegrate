@@ -1,9 +1,10 @@
 'use client';
 
+import { userMessage } from '@/core/lib/errors/userError';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { VantiosAttachmentConfigDto } from '@vantegrate/api-types';
 import type { ChatAttachment } from './chatTypes';
-import { UploadError, deleteAttachment, uploadAttachment, validateFile } from './attachments';
+import { deleteAttachment, uploadAttachment, validateFile } from './attachments';
 
 export interface PendingFile {
   uid: string;
@@ -56,8 +57,7 @@ export function useAttachments(
       } catch (err) {
         patch(uid, {
           status: 'error',
-          error:
-            err instanceof UploadError ? err.message : 'No se pudo subir el archivo. Probá de nuevo.',
+          error: userMessage(err, 'No se pudo subir el archivo. Probá de nuevo.'),
         });
       }
     },
