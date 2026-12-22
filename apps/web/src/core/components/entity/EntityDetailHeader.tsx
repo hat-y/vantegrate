@@ -120,7 +120,7 @@ export default function EntityDetailHeader({
       <nav aria-label="Migas de pan" className="text-sm text-text-muted">
         <Link
           href={`/sellium/${slug}`}
-          className="hover:text-primary hover:underline font-medium"
+          className="inline-flex min-h-11 items-center hover:text-primary hover:underline font-medium sm:min-h-0"
         >
           {pluralLabelEs(objectKey, objectLabels)}
         </Link>
@@ -131,9 +131,9 @@ export default function EntityDetailHeader({
       </nav>
 
       <header className="rounded-xl border border-border-subtle bg-surface overflow-hidden">
-        <div className="flex items-start justify-between gap-4 px-5 pt-5 pb-4 bg-surface-workspace/40">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4 px-5 pt-5 pb-4 bg-surface-workspace/40">
           <div className="space-y-2 min-w-0">
-            <h1 className="font-display text-2xl font-bold text-text-main tracking-tight truncate">
+            <h1 className="font-display text-2xl font-bold text-text-main tracking-tight break-words sm:truncate">
               {recordLabel}
             </h1>
             {statusField && statusValue && statusOptions.length === 0 ? (
@@ -148,7 +148,7 @@ export default function EntityDetailHeader({
                 <button
                   type="button"
                   onClick={onEditClick}
-                  className="inline-flex items-center min-h-9 px-3 rounded-md text-sm font-semibold text-white bg-primary hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2"
+                  className="inline-flex items-center min-h-11 sm:min-h-9 px-3 rounded-md text-sm font-semibold text-white bg-primary hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2"
                   data-testid="entity-detail-edit"
                   title="Atajo: E"
                 >

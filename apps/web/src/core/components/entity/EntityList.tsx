@@ -1,13 +1,13 @@
 // ---------------------------------------------------------------------------
 // EntityList.tsx — metadata-driven paginated listing surface.
 //
-// Columns derive from listFields(objectKey) (sorted by displayOrder), capped
-// to a primary set so the registry stays scannable. Rows come from
+// Columns derive from listFields(objectKey); without `?fields=` or a saved
+// view, `defaultListFields` picks them. Rows come from
 // listRecords. The Name (or first) column links to detail; Acciones is an
 // overflow menu (edit modal + delete).
 //
 // PR3a wiring (design #747 §4.1):
-//   • TableHeader renders <SortableHeader> for every primary column.
+//   • Every column header sorts (<SortableHeader>).
 //   • <Pagination> sits below the table; the parent EntityList computes the
 //     prev/next hrefs from the URL state and the response envelope.
 //   • The client-side `?q` needle loop (the page-scoped "coincidencias en
@@ -47,13 +47,13 @@ import {
   isInvalidSortKey,
 } from '@/core/types/customObjects';
 import StatusBadge from '@/core/components/ui/StatusBadge';
+import PageHeader from '@/core/components/ui/PageHeader';
 import CreateEntityButton from './CreateEntityButton';
 import EntityListRowActions from './EntityListRowActions';
 import FieldView from './FieldView';
-import SortableHeader from './SortableHeader';
 import Pagination from './Pagination';
 import EntityListClient from './EntityListClient';
-import EntityListBulkTable from './EntityListBulkTable';
+import EntityListBulkTable, { type EntityListColumn } from './EntityListBulkTable';
 import EntityListHotkeys from './EntityListHotkeys';
 import {
   displayFieldLabel,
@@ -62,7 +62,15 @@ import {
 } from '@/core/lib/registry/entityLabels';
 import { resolveObjectLabelInfo } from '@/core/lib/registry/objectLabels';
 import { statusVariant } from '@/core/components/ui/statusVariant';
-import { labelForPicklistValue } from '@/core/lib/registry/picklistLabels';
+import {
+  labelForPicklistValue,
+  listLabelForPicklistValue,
+} from '@/core/lib/registry/picklistLabels';
+import {
+  MONEY_CENTS_FIELDS,
+  defaultListFields,
+  fieldBaseName,
+} from '@/core/lib/registry/defaultListColumns';
 import { listViewPreferences } from '@/core/lib/viewPreferencesClient';
 import { looksLikeOrderReference } from '@/core/lib/registry/looksLikeOrderReference';
 import { clauseToListFilterEntry } from '@/core/lib/filterOperators';
@@ -90,7 +98,6 @@ export interface EntityListProps {
   canDelete?: boolean;
 }
 
-const MAX_PRIMARY_COLUMNS = 10;
 const DEFAULT_PAGE_SIZE = 20;
 const PAGE_SIZE_CAP = 100;
 const UNREADABLE_ROW_TITLE = 'No tenés permiso para ver este registro';
@@ -213,19 +220,6 @@ function sortedFields(fields: FieldDefinition[]): FieldDefinition[] {
   return [...fields].sort((a, b) => a.displayOrder - b.displayOrder);
 }
 
-/** Prefer Name + status, then remaining fields up to MAX_PRIMARY_COLUMNS. */
-function primaryListFields(fields: FieldDefinition[]): FieldDefinition[] {
-  const ordered = sortedFields(fields);
-  const name =
-    ordered.find((f) => f.apiName === 'Name' || f.apiName === 'name') ?? null;
-  const status = ordered.find((f) => f.apiName === 'status') ?? null;
-  const rest = ordered.filter((f) => f !== name && f !== status);
-  return [name, status, ...rest].filter((f): f is FieldDefinition => f != null).slice(
-    0,
-    MAX_PRIMARY_COLUMNS,
-  );
-}
-
 function isNameField(field: FieldDefinition): boolean {
   return field.apiName === 'Name' || field.apiName === 'name';
 }
@@ -239,7 +233,7 @@ function resolveVisibleColumns(
   allFields: FieldDefinition[],
   requested: string[],
 ): FieldDefinition[] {
-  if (requested.length === 0) return primaryListFields(allFields);
+  if (requested.length === 0) return defaultListFields(allFields);
 
   const byApi = new Map(allFields.map((f) => [f.apiName, f]));
   const out: FieldDefinition[] = [];
@@ -257,28 +251,37 @@ function resolveVisibleColumns(
     out.push(field);
     seen.add(field.apiName);
   }
-  return out.length > 0 ? out : primaryListFields(allFields);
+  return out.length > 0 ? out : defaultListFields(allFields);
 }
 
 function renderCellValue(
   record: RecordEnvelope,
   field: FieldDefinition,
-  lookupOptions?: Record<string, Array<{ value: string; label: string }>>,
+  lookupOptions: Record<string, Array<{ value: string; label: string }>> | undefined,
+  /** Code written before an amount; empty when the currency has its own column. */
+  currency: string,
 ): ReactNode {
   const value = scalarCellValue(record, field.apiName, field.kind);
   if (value == null || value === '') return '—';
   if (field.kind === 'lookup' || lookupOptions?.[field.apiName] != null) {
     return (
-      <FieldView
-        field={field}
-        value={value}
-        lookupOptions={lookupOptions}
-        lookupQty={lineQtyByLookupId(record, field.apiName)}
-      />
+      <div className="truncate [&>span]:max-w-full [&>span]:flex-nowrap">
+        <FieldView
+          field={field}
+          value={value}
+          lookupOptions={lookupOptions}
+          lookupQty={lineQtyByLookupId(record, field.apiName)}
+        />
+      </div>
     );
   }
   if (field.kind === 'number') {
-    return <FieldView field={field} value={value} />;
+    return (
+      <>
+        {currency && MONEY_CENTS_FIELDS.has(field.apiName) ? `${currency} ` : null}
+        <FieldView field={field} value={value} />
+      </>
+    );
   }
   if (field.apiName === 'status' || field.apiName === 'Status') {
     const status = String(value);
@@ -288,16 +291,33 @@ function renderCellValue(
       </StatusBadge>
     );
   }
-  if (field.kind === 'picklist') {
-    return labelForPicklistValue(field, value);
-  }
   if (typeof value === 'boolean') return value ? 'Sí' : 'No';
-  const text = String(value);
+  const text =
+    field.kind === 'picklist' ? listLabelForPicklistValue(field, value) : String(value);
   return (
-    <span className="block max-w-[18rem] truncate" title={text.length > 40 ? text : undefined}>
+    <span className="block truncate" title={text}>
       {text}
     </span>
   );
+}
+
+function columnLayout(
+  field: FieldDefinition,
+  isName: boolean,
+): Pick<EntityListColumn, 'align' | 'width' | 'minWidth' | 'role'> {
+  if (isName) return { role: 'name', minWidth: 220 };
+  if (fieldBaseName(field.apiName) === 'status') return { role: 'status', width: 130 };
+  if (field.kind === 'number') {
+    return { align: 'right', width: MONEY_CENTS_FIELDS.has(field.apiName) ? 170 : 120 };
+  }
+  if (field.kind === 'picklist' || field.kind === 'boolean' || field.kind === 'date') {
+    return { width: 130 };
+  }
+  const maxLength = (field.config as { maxLength?: number } | null)?.maxLength;
+  if (field.kind === 'text' && /e-?mail|correo/i.test(field.apiName)) return { width: 260 };
+  // Codes and phones keep a fixed width so names get the room.
+  if (field.kind === 'text' && maxLength && maxLength <= 60) return { width: 160 };
+  return { minWidth: 150 };
 }
 
 function ListChrome({
@@ -329,29 +349,29 @@ function ListChrome({
   return (
     <div className="space-y-5" data-testid="entity-list">
       <EntityListHotkeys />
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="font-display text-2xl font-bold text-text-main tracking-tight">
-          {pluralLabelEs(objectKey, objectLabels)}
-        </h1>
-        <div className="flex shrink-0 items-center gap-3">
-          {canDelete ? (
-            <Link
-              href="?bin=1"
-              data-testid="recycle-bin-link"
-              className="text-sm font-medium text-text-muted hover:text-primary hover:underline"
-            >
-              Papelera de reciclaje
-            </Link>
-          ) : null}
-          <CreateEntityButton
-            objectKey={objectKey}
-            slug={slug}
-            fields={fields}
-            lookupOptions={lookupOptions}
-            objectLabels={objectLabels}
-          />
-        </div>
-      </header>
+      <PageHeader
+        title={pluralLabelEs(objectKey, objectLabels)}
+        actions={
+          <>
+            {canDelete ? (
+              <Link
+                href="?bin=1"
+                data-testid="recycle-bin-link"
+                className="inline-flex h-11 items-center rounded-md border border-border-subtle bg-surface px-3 text-sm font-semibold text-text-main hover:border-primary/40 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 sm:h-9"
+              >
+                Papelera de reciclaje
+              </Link>
+            ) : null}
+            <CreateEntityButton
+              objectKey={objectKey}
+              slug={slug}
+              fields={fields}
+              lookupOptions={lookupOptions}
+              objectLabels={objectLabels}
+            />
+          </>
+        }
+      />
       <p className="sr-only" aria-live="polite">
         Atajos: barra diagonal enfoca la búsqueda; N abre Nuevo.
       </p>
@@ -388,6 +408,8 @@ function EmptyState({
   objectLabels,
   lookupOptions,
   canDelete,
+  filtered,
+  clearable,
 }: {
   objectKey: string;
   slug: string;
@@ -399,6 +421,10 @@ function EmptyState({
   objectLabels?: ObjectLabelInfo;
   lookupOptions?: Record<string, Array<{ value: string; label: string }>>;
   canDelete: boolean;
+  /** A search or a filter is on: the object may well have records. */
+  filtered: boolean;
+  /** The filters are in the URL: leaving it clears them. A saved view would bring its own back. */
+  clearable: boolean;
 }) {
   return (
     <ListChrome
@@ -418,11 +444,21 @@ function EmptyState({
         className="flex flex-col items-center justify-center px-4 py-16 text-center"
       >
         <p className="text-lg text-text-muted">
-          Todavía no hay {pluralLabelEs(objectKey, objectLabels).toLowerCase()}
+          {filtered
+            ? 'No encontramos resultados'
+            : `Todavía no hay ${pluralLabelEs(objectKey, objectLabels).toLowerCase()}`}
         </p>
         <p className="mt-1 text-sm text-text-subtle">
-          Creá el primero con + Nuevo.
+          {filtered ? 'Probá con otra búsqueda o cambiá los filtros.' : 'Creá el primero con + Nuevo.'}
         </p>
+        {clearable ? (
+          <Link
+            href={`/sellium/${slug}`}
+            className="mt-4 inline-flex min-h-11 items-center rounded-md border border-border-subtle bg-surface px-4 text-sm font-semibold text-text-main hover:bg-surface-alt focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 sm:min-h-9"
+          >
+            Quitar búsqueda y filtros
+          </Link>
+        ) : null}
       </div>
     </ListChrome>
   );
@@ -687,7 +723,7 @@ export default async function EntityList({
     (f) => fieldCapabilitiesFromGrants(objectKey, f.apiName, grants).canRead,
   );
   const ordered = sortedFields(readableFields);
-  const defaultColumnFields = primaryListFields(readableFields);
+  const defaultColumnFields = defaultListFields(readableFields);
   const defaultColumns = defaultColumnFields.map((f) => f.apiName);
   const columns = resolveVisibleColumns(readableFields, resolved.fields);
   const rowDisabled = !canRead;
@@ -726,6 +762,10 @@ export default async function EntityList({
           objectLabels={objectLabels}
           lookupOptions={lookupOptions}
           canDelete={canDelete}
+          filtered={Boolean(url.activeSearch) || Object.keys(resolved.filters).length > 0}
+          clearable={
+            Boolean(url.activeSearch) || [...url.flatParams.keys()].some((k) => k.startsWith('filter'))
+          }
         />
       </>
     );
@@ -791,76 +831,48 @@ export default async function EntityList({
       >
         <EntityListBulkTable
           objectKey={objectKey}
-          columnCount={columns.length + 1}
-          headerCells={
-            <>
-              {columns.map((field) => (
-                <SortableHeader
-                  key={field.id}
-                  fieldApiName={field.apiName}
-                  label={displayFieldLabel(field)}
-                  fieldId={field.id}
-                  objectApiName={objectKey}
-                />
-              ))}
-              <th key="actions" className="px-4 py-3 font-semibold w-14" scope="col">
-                <span className="sr-only">Acciones</span>
-              </th>
-            </>
-          }
+          columns={columns.map((field) => ({
+            key: field.id,
+            label: displayFieldLabel(field),
+            sort: { objectApiName: objectKey, fieldApiName: field.apiName },
+            ...columnLayout(field, nameColumn?.id === field.id),
+          }))}
           rows={result.items.map((record) => {
-            const actionControl = (
-              <EntityListRowActions
-                objectKey={objectKey}
-                slug={slug}
-                fields={fields}
-                record={record}
-                lookupOptions={lookupOptions}
-              />
-            );
-            const cardFields = columns.map((field) => {
-              const content = renderCellValue(record, field, lookupOptions);
-              const isPrimary = nameColumn?.id === field.id;
-              const primaryValue = isPrimary
-                ? String(record?.data?.[nameColumn?.apiName ?? ''] ?? '')
-                : '';
-              const isRefPrimary = looksLikeOrderReference(primaryValue);
-              return {
-                key: field.id,
-                label: displayFieldLabel(field),
-                isPrimary,
-                value: isPrimary ? (
-                  <Link
-                    href={`/sellium/${slug}/${record.id}`}
-                    className={
-                      isRefPrimary
-                        ? 'font-mono text-xs text-primary hover:underline block max-w-[18rem] truncate'
-                        : 'font-semibold text-primary hover:underline block max-w-[18rem] truncate'
-                    }
-                  >
-                    {content}
-                  </Link>
-                ) : (
-                  content
-                ),
-              };
-            });
+            const currency = columns.some((f) => fieldBaseName(f.apiName) === 'currency')
+              ? ''
+              : String(record.data?.currency ?? '');
             return {
               record,
               disabled: rowDisabled,
               disabledTitle: rowDisabled ? UNREADABLE_ROW_TITLE : undefined,
-              cardFields,
-              cardActions: actionControl,
-              cells: cardFields.map((cf) => (
-                <td key={cf.key} className="px-4 py-3.5 text-text-main">
-                  {cf.value}
-                </td>
-              )),
               actions: (
-                <td key="actions" className="px-4 py-3.5 text-right">
-                  {actionControl}
-                </td>
+                <EntityListRowActions
+                  objectKey={objectKey}
+                  slug={slug}
+                  fields={fields}
+                  record={record}
+                  lookupOptions={lookupOptions}
+                />
               ),
+              cells: columns.map((field) => {
+                const content = renderCellValue(record, field, lookupOptions, currency);
+                if (nameColumn?.id !== field.id) return { content, empty: content === '—' };
+                const primaryValue = String(record?.data?.[field.apiName] ?? '');
+                return {
+                  content: (
+                    <Link
+                      href={`/sellium/${slug}/${record.id}`}
+                      className={
+                        looksLikeOrderReference(primaryValue)
+                          ? 'font-mono text-xs text-primary hover:underline block truncate'
+                          : 'font-semibold text-primary hover:underline block truncate'
+                      }
+                    >
+                      {content}
+                    </Link>
+                  ),
+                };
+              }),
             };
           })}
         />
@@ -873,17 +885,8 @@ export default async function EntityList({
           mode={paginationMode}
           currentPage={legacyPage}
           totalPages={totalPages}
+          total={totalCount}
         />
-        {totalCount !== undefined && totalPages !== undefined && (
-          <p
-            data-testid="entity-list-total"
-            className="border-t border-border-subtle px-4 py-2 text-xs text-text-muted"
-          >
-            {`Página ${legacyPage} de ${totalPages} · ${totalCount} ${
-              totalCount === 1 ? 'registro' : 'registros'
-            } en total`}
-          </p>
-        )}
     </ListChrome>
     </>
   );

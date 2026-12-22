@@ -6,8 +6,11 @@ import { sumLines, type LineDraft, type LineField } from '../lib/review';
 import { Btn, Card, FOCUS } from './ui';
 
 const CELL =
-  'h-8 w-full rounded-lg border border-border-strong bg-surface px-2 text-sm disabled:cursor-not-allowed disabled:bg-surface-alt disabled:text-text-muted';
+  'h-11 sm:h-9 w-full rounded-lg border border-border-strong bg-surface px-2 text-sm disabled:cursor-not-allowed disabled:bg-surface-alt disabled:text-text-muted';
 const TH = 'px-3 py-3 text-xs font-semibold uppercase leading-4 tracking-wider whitespace-nowrap overflow-hidden text-ellipsis';
+
+const TD = 'border-t border-border-subtle px-3 py-2 @max-[639px]:block @max-[639px]:border-0 @max-[639px]:p-0';
+const TD_WIDE = `${TD} @max-[639px]:col-span-2`;
 
 const NUMERIC: LineField[] = ['quantity', 'unitPrice', 'vatRate', 'amount'];
 
@@ -78,15 +81,15 @@ export default function LinesTab({
   }
 
   return (
-    <Card aria-labelledby="arconte-lines-title">
+    <Card aria-labelledby="arconte-lines-title" className="@container">
       <div className="flex min-h-[50px] items-center gap-2 border-b border-border-subtle px-5 py-3">
         <h2 id="arconte-lines-title" className="flex-1 font-display text-sm font-bold leading-5 tracking-tight">
           Renglones
         </h2>
         <span className="text-xs text-text-muted">Suma: {total}</span>
       </div>
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[1060px] table-fixed border-collapse text-left">
+      <div className="relative overflow-x-auto">
+        <table className="w-full min-w-[1060px] table-fixed border-collapse text-left @max-[639px]:block @max-[639px]:min-w-0">
           <caption className="sr-only">Renglones del documento</caption>
           <colgroup>
             <col style={{ width: 92 }} />
@@ -99,7 +102,7 @@ export default function LinesTab({
             <col style={{ width: 150 }} />
             <col style={{ width: 56 }} />
           </colgroup>
-          <thead className="bg-surface-alt/60">
+          <thead className="bg-surface-alt/60 @max-[639px]:sr-only">
             <tr>
               <th scope="col" className={TH}>Renglón</th>
               <th scope="col" className={TH}>Código</th>
@@ -114,9 +117,13 @@ export default function LinesTab({
               </th>
             </tr>
           </thead>
-          <tbody>
+          <tbody className="@max-[639px]:block">
             {lines.map((l, i) => {
               const cell = (field: LineField, label: string, extra = '') => (
+                <>
+                <span aria-hidden="true" className="mb-1 hidden text-xs font-semibold text-text-muted @max-[639px]:block">
+                  {label}
+                </span>
                 <input
                   type="text"
                   value={l[field]}
@@ -127,18 +134,23 @@ export default function LinesTab({
                   onBlur={() => tidy(l.uid, field)}
                   className={`${CELL} ${NUMERIC.includes(field) ? 'text-right tabular-nums' : ''} ${extra} ${FOCUS}`}
                 />
+                </>
               );
               return (
-                <tr key={l.uid} data-testid="arconte-line">
-                  <td className="border-t border-border-subtle px-3 py-2 text-xs tabular-nums text-text-muted">Renglón {i + 1}</td>
-                  <td className="border-t border-border-subtle px-3 py-2">{cell('code', 'Código', 'font-mono text-[13px]')}</td>
-                  <td className="border-t border-border-subtle px-3 py-2">{cell('description', 'Descripción')}</td>
-                  <td className="border-t border-border-subtle px-3 py-2">{cell('quantity', 'Cantidad')}</td>
-                  <td className="border-t border-border-subtle px-3 py-2">{cell('unit', 'Unidad')}</td>
-                  <td className="border-t border-border-subtle px-3 py-2">{cell('unitPrice', 'Precio unitario')}</td>
-                  <td className="border-t border-border-subtle px-3 py-2">{cell('vatRate', 'IVA %')}</td>
-                  <td className="border-t border-border-subtle px-3 py-2">{cell('amount', 'Importe')}</td>
-                  <td className="border-t border-border-subtle px-3 py-2">
+                <tr
+                  key={l.uid}
+                  data-testid="arconte-line"
+                  className="@max-[639px]:grid @max-[639px]:grid-cols-2 @max-[639px]:items-center @max-[639px]:gap-2 @max-[639px]:border-t @max-[639px]:border-border-subtle @max-[639px]:p-3"
+                >
+                  <td className={`${TD} text-xs tabular-nums text-text-muted`}>Renglón {i + 1}</td>
+                  <td className={`${TD_WIDE} @max-[639px]:order-1`}>{cell('code', 'Código', 'font-mono text-[13px]')}</td>
+                  <td className={`${TD_WIDE} @max-[639px]:order-1`}>{cell('description', 'Descripción')}</td>
+                  <td className={`${TD} @max-[639px]:order-1`}>{cell('quantity', 'Cantidad')}</td>
+                  <td className={`${TD} @max-[639px]:order-1`}>{cell('unit', 'Unidad')}</td>
+                  <td className={`${TD} @max-[639px]:order-1`}>{cell('unitPrice', 'Precio unitario')}</td>
+                  <td className={`${TD} @max-[639px]:order-1`}>{cell('vatRate', 'IVA %')}</td>
+                  <td className={`${TD_WIDE} @max-[639px]:order-1`}>{cell('amount', 'Importe')}</td>
+                  <td className={`${TD} @max-[639px]:justify-self-end`}>
                     <Btn
                       variant="ghost"
                       size="icon"
@@ -159,7 +171,7 @@ export default function LinesTab({
       {lines.length === 0 ? (
         <p className="px-5 py-6 text-text-muted">Arconte no leyó renglones en este documento.</p>
       ) : null}
-      <div className="flex items-center gap-3 border-t border-border-subtle px-5 py-3.5">
+      <div className="flex flex-wrap items-center gap-3 border-t border-border-subtle px-5 py-3.5">
         <Btn disabled={locked} onClick={add}>
           <Plus className="size-4" aria-hidden="true" />
           Agregar renglón

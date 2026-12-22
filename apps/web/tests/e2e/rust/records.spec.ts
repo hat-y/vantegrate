@@ -82,7 +82,7 @@ test.describe('records: Customer', () => {
       const panel = page.getByRole('tabpanel', { name: 'Clientes' });
       const pager = panel.getByTestId('pagination');
       await expect(pager).toHaveAttribute('data-mode', 'legacy');
-      await expect(panel.getByTestId('pagination-count')).toHaveText('2 registros');
+      await expect(panel.getByTestId('pagination-count')).toHaveText(/^Mostrando 1–2 de \d+ registros$/);
       await expect(panel.getByTestId('pagination-prev-disabled')).toBeVisible();
       await panel.getByTestId('pagination-next').click();
       await expect(page).toHaveURL(/page=2/);

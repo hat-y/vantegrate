@@ -19,6 +19,7 @@ import {
   type DataTableSort,
   type SortDirection,
 } from '@/core/components/ui/DataTable';
+import PageHeader from '@/core/components/ui/PageHeader';
 import { useToast } from '@/core/components/ui/Toast';
 import { userMessage } from '@/core/lib/errors/userError';
 import { arconteDocuments, exportDocuments } from '../lib/client';
@@ -423,6 +424,36 @@ export default function InboxPage() {
   const columnsRef = useDismiss(columnsOpen, closeColumns);
   const columnsTrap = useFocusTrap<HTMLDivElement>(columnsOpen);
 
+  // On a phone the states are one row that scrolls inside the card.
+  const statesRef = useRef<HTMLElement>(null);
+  const [statesMore, setStatesMore] = useState({ left: false, right: false });
+  const measureStates = useCallback(() => {
+    const el = statesRef.current;
+    if (!el) return;
+    const left = el.scrollLeft > 2;
+    const right = el.scrollWidth - el.clientWidth - el.scrollLeft > 2;
+    setStatesMore((prev) => (prev.left === left && prev.right === right ? prev : { left, right }));
+  }, []);
+  const countsLoaded = Boolean(list.data);
+  useEffect(() => {
+    const el = statesRef.current;
+    const chip = el?.querySelector('[aria-pressed="true"]');
+    if (!el || !chip) return;
+    const row = el.getBoundingClientRect();
+    const box = chip.getBoundingClientRect();
+    // Only the row moves: scrollIntoView would move the page too.
+    if (box.left < row.left) el.scrollLeft -= row.left - box.left + 32;
+    else if (box.right > row.right) el.scrollLeft += box.right - row.right + 32;
+    measureStates();
+  }, [filter, countsLoaded, measureStates]);
+  useEffect(() => {
+    const el = statesRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(measureStates);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [measureStates]);
+
   const base = list.data;
   const baseCount = base?.total ?? 0;
   const hasExtraFilters = Boolean(
@@ -454,75 +485,75 @@ export default function InboxPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="font-display text-2xl font-bold tracking-tight text-text-main @max-[639px]/workspace:text-xl">
-          Mesa de entrada
-        </h1>
-        <div className="flex flex-wrap items-center gap-2 @max-[639px]/workspace:grid @max-[639px]/workspace:w-full @max-[639px]/workspace:grid-cols-2">
-          <div ref={menuRef} className="relative">
-            <Btn
-              aria-haspopup="menu"
-              aria-expanded={menuOpen}
-              disabled={unknown || exportCount === 0 || exporting || !access.readAll}
-              title={
-                unavailable
-                  ? 'No se pudieron cargar tus permisos.'
-                  : access.readAll
-                  ? 'Exporta los documentos que tildaste, o todos los aprobados si no tildaste ninguno, y los marca como exportados'
-                  : 'Exportar escribe todos los campos: necesitás permiso de lectura sobre todos.'
-              }
-              className="@max-[639px]/workspace:min-h-11 @max-[639px]/workspace:w-full @max-[639px]/workspace:!px-2.5 @max-[639px]/workspace:!text-xs"
-              onClick={() => setMenuOpen((o) => !o)}
-            >
-              <Download className="size-4 shrink-0" aria-hidden="true" />
-              <span className="truncate">
-                {selected.size
-                  ? `Exportar seleccionados (${selected.size})`
-                  : `Exportar aprobados (${unknown ? '—' : readyToExport})`}
-              </span>
-              <ChevronDown className="size-4 shrink-0" aria-hidden="true" />
-            </Btn>
-            {menuOpen ? (
-              <ul
-                ref={menuTrap}
-                role="menu"
-                aria-label="Formato de exportación"
-                className="absolute right-0 top-11 z-40 m-0 min-w-[300px] max-w-[calc(100vw-2rem)] list-none rounded-xl border border-border-subtle bg-surface p-1 shadow-modal"
+      <PageHeader
+        title="Mesa de entrada"
+        actions={
+          <div className="flex flex-wrap items-center gap-2 max-sm:w-full max-sm:flex-col max-sm:items-stretch">
+            <div ref={menuRef} className="relative">
+              <Btn
+                aria-haspopup="menu"
+                aria-expanded={menuOpen}
+                disabled={unknown || exportCount === 0 || exporting || !access.readAll}
+                title={
+                  unavailable
+                    ? 'No se pudieron cargar tus permisos.'
+                    : access.readAll
+                    ? 'Exporta los documentos que tildaste, o todos los aprobados si no tildaste ninguno, y los marca como exportados'
+                    : 'Exportar escribe todos los campos: necesitás permiso de lectura sobre todos.'
+                }
+                className="max-sm:w-full"
+                onClick={() => setMenuOpen((o) => !o)}
               >
-                <li
-                  role="presentation"
-                  className="mb-1 border-b border-border-subtle p-2 text-xs leading-4 text-text-muted"
-                >
+                <Download className="size-4 shrink-0" aria-hidden="true" />
+                <span className="truncate">
                   {selected.size
-                    ? `Se exportan los ${selected.size} documentos tildados.`
-                    : `Se exportan los ${readyToExport} documentos aprobados.`}
-                </li>
-                {EXPORT_FORMATS.map((f, i) => (
-                  <li role="none" key={f.key}>
-                    <button
-                      role="menuitem"
-                      type="button"
-                      autoFocus={i === 0}
-                      className={`flex min-h-9 w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-surface-alt ${FOCUS}`}
-                      onClick={() => void runExport(f)}
-                    >
-                      {f.label}
-                      <small className="ml-auto text-xs text-text-muted">{f.ext}</small>
-                    </button>
+                    ? `Exportar seleccionados (${selected.size})`
+                    : `Exportar aprobados (${unknown ? '—' : readyToExport})`}
+                </span>
+                <ChevronDown className="size-4 shrink-0" aria-hidden="true" />
+              </Btn>
+              {menuOpen ? (
+                <ul
+                  ref={menuTrap}
+                  role="menu"
+                  aria-label="Formato de exportación"
+                  className="absolute right-0 top-12 sm:top-11 z-40 m-0 min-w-[300px] max-w-[calc(100vw-2rem)] list-none rounded-xl border border-border-subtle bg-surface p-1 shadow-modal"
+                >
+                  <li
+                    role="presentation"
+                    className="mb-1 border-b border-border-subtle p-2 text-xs leading-4 text-text-muted"
+                  >
+                    {selected.size
+                      ? `Se exportan los ${selected.size} documentos tildados.`
+                      : `Se exportan los ${readyToExport} documentos aprobados.`}
                   </li>
-                ))}
-              </ul>
-            ) : null}
+                  {EXPORT_FORMATS.map((f, i) => (
+                    <li role="none" key={f.key}>
+                      <button
+                        role="menuitem"
+                        type="button"
+                        autoFocus={i === 0}
+                        className={`flex min-h-11 w-full items-center gap-2 rounded-md sm:min-h-9 px-2 py-1.5 text-left text-sm hover:bg-surface-alt ${FOCUS}`}
+                        onClick={() => void runExport(f)}
+                      >
+                        {f.label}
+                        <small className="ml-auto text-xs text-text-muted">{f.ext}</small>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
+            <Btn
+              variant="primary"
+              className="max-sm:order-first max-sm:w-full"
+              onClick={() => fileInput.current?.click()}
+            >
+              + Subir documentos
+            </Btn>
           </div>
-          <Btn
-            variant="primary"
-            className="@max-[639px]/workspace:min-h-11 @max-[639px]/workspace:w-full @max-[639px]/workspace:!px-2.5 @max-[639px]/workspace:!text-xs"
-            onClick={() => fileInput.current?.click()}
-          >
-            + Subir documentos
-          </Btn>
-        </div>
-      </div>
+        }
+      />
 
       {/* Full-width dropzone on desktop/laptop/tablet; hidden on narrow mobile where "+ Subir documentos" is primary */}
       <section
@@ -607,7 +638,7 @@ export default function InboxPage() {
               onKeyDown={(ev) => {
                 if (ev.key === 'Escape') setSearch('');
               }}
-              className={`h-9 w-full rounded-md border border-border-subtle bg-surface pl-9 pr-3 text-sm placeholder:text-text-muted @max-[639px]/workspace:h-10 ${FOCUS}`}
+              className={`h-11 sm:h-9 w-full rounded-md border border-border-subtle bg-surface pl-9 pr-3 text-sm placeholder:text-text-muted ${FOCUS}`}
             />
           </div>
 
@@ -624,7 +655,7 @@ export default function InboxPage() {
                 aria-label="Ordenar documentos"
                 value={sortParam ?? ''}
                 onChange={(ev) => setSortChoice(readSort(ev.target.value || null))}
-                className={`h-10 w-full rounded-md border border-border-subtle bg-surface px-2.5 text-xs font-semibold text-text-main ${FOCUS}`}
+                className={`h-11 sm:h-9 w-full rounded-md border border-border-subtle bg-surface px-2.5 text-xs font-semibold text-text-main ${FOCUS}`}
               >
                 <option value="">Ordenar: Recientes</option>
                 <option value="supplierName:asc">Proveedor (A–Z)</option>
@@ -688,7 +719,7 @@ export default function InboxPage() {
               type="button"
               aria-label={`Quitar filtro de origen ${SOURCE_LABEL[origin]}`}
               onClick={() => clearSingleParam('source')}
-              className={`inline-flex items-center gap-1 rounded-md border border-primary/30 bg-primary-soft px-2.5 py-1 text-xs font-semibold text-primary hover:border-primary/50 ${FOCUS}`}
+              className={`inline-flex min-h-11 items-center gap-1 rounded-md border sm:min-h-0 border-primary/30 bg-primary-soft px-2.5 py-1 text-xs font-semibold text-primary hover:border-primary/50 ${FOCUS}`}
             >
               Origen: {SOURCE_LABEL[origin]}
               <X className="size-3" aria-hidden="true" />
@@ -699,7 +730,7 @@ export default function InboxPage() {
               type="button"
               aria-label={`Quitar filtro de tipo ${DOCUMENT_TYPE_LABEL[validDocType]}`}
               onClick={() => clearSingleParam('documentType')}
-              className={`inline-flex items-center gap-1 rounded-md border border-primary/30 bg-primary-soft px-2.5 py-1 text-xs font-semibold text-primary hover:border-primary/50 ${FOCUS}`}
+              className={`inline-flex min-h-11 items-center gap-1 rounded-md border sm:min-h-0 border-primary/30 bg-primary-soft px-2.5 py-1 text-xs font-semibold text-primary hover:border-primary/50 ${FOCUS}`}
             >
               Tipo: {DOCUMENT_TYPE_LABEL[validDocType]}
               <X className="size-3" aria-hidden="true" />
@@ -710,7 +741,7 @@ export default function InboxPage() {
               type="button"
               aria-label={`Quitar filtro de proveedor ${supplier}`}
               onClick={() => clearSingleParam('supplier')}
-              className={`inline-flex items-center gap-1 rounded-md border border-primary/30 bg-primary-soft px-2.5 py-1 text-xs font-semibold text-primary hover:border-primary/50 ${FOCUS}`}
+              className={`inline-flex min-h-11 items-center gap-1 rounded-md border sm:min-h-0 border-primary/30 bg-primary-soft px-2.5 py-1 text-xs font-semibold text-primary hover:border-primary/50 ${FOCUS}`}
             >
               Proveedor: {supplier}
               <X className="size-3" aria-hidden="true" />
@@ -721,7 +752,7 @@ export default function InboxPage() {
               type="button"
               aria-label="Quitar filtro de total mínimo"
               onClick={() => clearSingleParam('minTotal')}
-              className={`inline-flex items-center gap-1 rounded-md border border-primary/30 bg-primary-soft px-2.5 py-1 text-xs font-semibold text-primary hover:border-primary/50 ${FOCUS}`}
+              className={`inline-flex min-h-11 items-center gap-1 rounded-md border sm:min-h-0 border-primary/30 bg-primary-soft px-2.5 py-1 text-xs font-semibold text-primary hover:border-primary/50 ${FOCUS}`}
             >
               Total ≥ {minTotal}
               <X className="size-3" aria-hidden="true" />
@@ -732,7 +763,7 @@ export default function InboxPage() {
               type="button"
               aria-label="Quitar filtro de total máximo"
               onClick={() => clearSingleParam('maxTotal')}
-              className={`inline-flex items-center gap-1 rounded-md border border-primary/30 bg-primary-soft px-2.5 py-1 text-xs font-semibold text-primary hover:border-primary/50 ${FOCUS}`}
+              className={`inline-flex min-h-11 items-center gap-1 rounded-md border sm:min-h-0 border-primary/30 bg-primary-soft px-2.5 py-1 text-xs font-semibold text-primary hover:border-primary/50 ${FOCUS}`}
             >
               Total ≤ {maxTotal}
               <X className="size-3" aria-hidden="true" />
@@ -743,7 +774,7 @@ export default function InboxPage() {
               type="button"
               aria-label="Quitar filtro de fecha desde"
               onClick={() => clearSingleParam('dateFrom')}
-              className={`inline-flex items-center gap-1 rounded-md border border-primary/30 bg-primary-soft px-2.5 py-1 text-xs font-semibold text-primary hover:border-primary/50 ${FOCUS}`}
+              className={`inline-flex min-h-11 items-center gap-1 rounded-md border sm:min-h-0 border-primary/30 bg-primary-soft px-2.5 py-1 text-xs font-semibold text-primary hover:border-primary/50 ${FOCUS}`}
             >
               Fecha ≥ {dateFrom}
               <X className="size-3" aria-hidden="true" />
@@ -754,7 +785,7 @@ export default function InboxPage() {
               type="button"
               aria-label="Quitar filtro de fecha hasta"
               onClick={() => clearSingleParam('dateTo')}
-              className={`inline-flex items-center gap-1 rounded-md border border-primary/30 bg-primary-soft px-2.5 py-1 text-xs font-semibold text-primary hover:border-primary/50 ${FOCUS}`}
+              className={`inline-flex min-h-11 items-center gap-1 rounded-md border sm:min-h-0 border-primary/30 bg-primary-soft px-2.5 py-1 text-xs font-semibold text-primary hover:border-primary/50 ${FOCUS}`}
             >
               Fecha ≤ {dateTo}
               <X className="size-3" aria-hidden="true" />
@@ -765,7 +796,7 @@ export default function InboxPage() {
               type="button"
               aria-label={`Quitar búsqueda «${query}»`}
               onClick={() => setSearch('')}
-              className={`inline-flex items-center gap-1 rounded-md border border-border-subtle bg-surface px-2.5 py-1 text-xs font-medium hover:border-primary/40 ${FOCUS}`}
+              className={`inline-flex min-h-11 items-center gap-1 rounded-md border sm:min-h-0 border-border-subtle bg-surface px-2.5 py-1 text-xs font-medium hover:border-primary/40 ${FOCUS}`}
             >
               Búsqueda: {query}
               <X className="size-3 text-text-muted" aria-hidden="true" />
@@ -776,7 +807,7 @@ export default function InboxPage() {
               type="button"
               aria-label="Quitar orden"
               onClick={() => setSortChoice(null)}
-              className={`inline-flex items-center gap-1 rounded-md border border-border-subtle bg-surface px-2.5 py-1 text-xs font-medium hover:border-primary/40 ${FOCUS}`}
+              className={`inline-flex min-h-11 items-center gap-1 rounded-md border sm:min-h-0 border-border-subtle bg-surface px-2.5 py-1 text-xs font-medium hover:border-primary/40 ${FOCUS}`}
             >
               Orden: {SORT_LABELS[sort.key] ?? sort.key} ({sort.direction === 'asc' ? 'asc' : 'desc'})
               <X className="size-3 text-text-muted" aria-hidden="true" />
@@ -786,57 +817,73 @@ export default function InboxPage() {
             <button
               type="button"
               onClick={clearAllExtraFilters}
-              className="rounded px-1 text-xs font-semibold text-primary hover:underline"
+              className="min-h-11 rounded px-1 text-xs font-semibold text-primary hover:underline sm:min-h-0"
             >
               Limpiar
             </button>
           ) : null}
         </div>
 
-        <nav
-          aria-label="Estados"
-          className="flex items-center gap-2 overflow-x-auto border-b border-border-subtle px-4 py-2.5 @max-[639px]/workspace:px-3"
-        >
-          {FILTERS.map((f) => (
-            <span key={f.key} className="contents">
-              {f.key === 'alerts' ? (
-                <span aria-hidden="true" className="mx-1 h-5 w-px shrink-0 bg-border-subtle" />
-              ) : null}
-              <button
-                type="button"
-                aria-pressed={filter === f.key}
-                onClick={() => setFilter(f.key)}
-                className={[
-                  'inline-flex min-h-8 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border px-3 text-xs font-semibold transition-colors',
-                  FOCUS,
-                  filter === f.key
-                    ? 'border-primary bg-primary text-white'
-                    : 'border-border-subtle bg-surface hover:border-primary/40',
-                ].join(' ')}
-              >
-                {f.dot ? (
-                  <span
-                    aria-hidden="true"
-                    className={[
-                      'size-2 rounded-full',
-                      f.dot,
-                      filter === f.key ? 'ring-2 ring-white' : '',
-                    ].join(' ')}
-                  />
+        <div className="relative min-w-0 border-b border-border-subtle">
+          {statesMore.left ? (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-0 left-0 z-10 w-4 bg-gradient-to-r from-deep-navy/10 to-transparent"
+            />
+          ) : null}
+          {statesMore.right ? (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-0 right-0 z-10 w-6 bg-gradient-to-l from-deep-navy/12 to-transparent"
+            />
+          ) : null}
+          <nav
+            ref={statesRef}
+            onScroll={measureStates}
+            aria-label="Estados"
+            className="flex items-center gap-2 overflow-x-auto overscroll-x-contain px-4 py-2.5 @max-[639px]/workspace:px-3 @min-[640px]/workspace:flex-wrap"
+          >
+            {FILTERS.map((f) => (
+              <span key={f.key} className="contents">
+                {f.key === 'alerts' ? (
+                  <span aria-hidden="true" className="mx-1 h-5 w-px shrink-0 bg-border-subtle" />
                 ) : null}
-                <span>{f.label}</span>
-                <span
+                <button
+                  type="button"
+                  aria-pressed={filter === f.key}
+                  onClick={() => setFilter(f.key)}
                   className={[
-                    'tabular-nums',
-                    filter === f.key ? 'text-white' : 'text-text-muted',
+                    'inline-flex min-h-11 sm:min-h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border px-3 text-xs font-semibold transition-colors',
+                    FOCUS,
+                    filter === f.key
+                      ? 'border-primary bg-primary text-white'
+                      : 'border-border-subtle bg-surface hover:border-primary/40',
                   ].join(' ')}
                 >
-                  {countOf(f.key)}
-                </span>
-              </button>
-            </span>
-          ))}
-        </nav>
+                  {f.dot ? (
+                    <span
+                      aria-hidden="true"
+                      className={[
+                        'size-2 rounded-full',
+                        f.dot,
+                        filter === f.key ? 'ring-2 ring-white' : '',
+                      ].join(' ')}
+                    />
+                  ) : null}
+                  <span>{f.label}</span>
+                  <span
+                    className={[
+                      'tabular-nums',
+                      filter === f.key ? 'text-white' : 'text-text-muted',
+                    ].join(' ')}
+                  >
+                    {countOf(f.key)}
+                  </span>
+                </button>
+              </span>
+            ))}
+          </nav>
+        </div>
 
         {list.isError && list.data ? (
           <p role="alert" className="border-b border-border-subtle px-4 py-2 text-xs text-status-danger">

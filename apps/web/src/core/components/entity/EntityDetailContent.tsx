@@ -158,7 +158,7 @@ export default function EntityDetailContent({
           </p>
           <button
             type="button"
-            className="inline-flex items-center min-h-9 px-3.5 rounded-md text-sm font-semibold text-white bg-primary hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2"
+            className="inline-flex items-center min-h-11 sm:min-h-9 px-3.5 rounded-md text-sm font-semibold text-white bg-primary hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2"
             onClick={() => setShowEmpty(true)}
             data-testid="entity-detail-complete-profile"
           >
@@ -221,7 +221,7 @@ export default function EntityDetailContent({
         <div className="pt-1">
           <button
             type="button"
-            className="text-xs font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-sm"
+            className="min-h-11 sm:min-h-9 text-xs font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-sm"
             onClick={() => setShowEmpty((v) => !v)}
             data-testid="entity-detail-toggle-empty"
           >

@@ -16,6 +16,7 @@ import { resolveLookupTarget } from '@/core/lib/registry/lookupTarget';
 import { resolveEntitySlug } from '@/core/lib/registry/discoverRelatedLists';
 import { labelForPicklistValue } from '@/core/lib/registry/picklistLabels';
 import { asLookupIds, formatLookupQtyLabel } from '@/core/lib/registry/relatedListValues';
+import { MONEY_CENTS_FIELDS } from '@/core/lib/registry/defaultListColumns';
 
 export interface FieldViewProps {
   field: FieldDefinition;
@@ -34,7 +35,7 @@ function formatNumber(value: unknown): string {
   return n.toLocaleString('es-AR');
 }
 
-function formatMoneyCents(value: unknown): string {
+export function formatMoneyCents(value: unknown): string {
   const n = Number(value);
   if (!Number.isFinite(n)) return formatNumber(value);
   return (n / 100).toLocaleString('es-AR', {
@@ -43,7 +44,6 @@ function formatMoneyCents(value: unknown): string {
   });
 }
 
-const MONEY_CENTS_API = new Set(['priceCents', 'totalCents', 'unitPriceCents']);
 const IMAGE_LIST_API = new Set(['imageKeys', 'images', 'ImageKeys']);
 
 function formatDate(value: unknown, config: unknown): string {
@@ -161,7 +161,7 @@ export default function FieldView({
 
   switch (field.kind) {
     case 'number':
-      if (MONEY_CENTS_API.has(field.apiName)) {
+      if (MONEY_CENTS_FIELDS.has(field.apiName)) {
         return <span>{formatMoneyCents(value)}</span>;
       }
       return <span>{formatNumber(value)}</span>;

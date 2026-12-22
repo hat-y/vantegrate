@@ -71,7 +71,7 @@ export default function ChatFilterPanelTrigger({
         data-testid="chat-filter-panel-trigger"
         onClick={() => (open ? closeAndRefocus() : openPanel())}
         className={[
-          'relative inline-flex h-9 w-9 items-center justify-center rounded-lg border transition-colors',
+          'relative inline-flex h-9 w-9 max-md:h-11 max-md:w-11 items-center justify-center rounded-lg border transition-colors',
           activeCount > 0
             ? 'border-primary/30 bg-primary-soft text-primary'
             : 'border-border-subtle text-text-muted hover:bg-surface-alt',

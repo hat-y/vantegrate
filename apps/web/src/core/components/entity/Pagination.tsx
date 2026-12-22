@@ -1,7 +1,7 @@
 // ---------------------------------------------------------------------------
-// Pagination.tsx — RSC for the EntityList pagination control (PR3a).
+// Pagination.tsx — client component for the EntityList pagination control (PR3a).
 //
-// Renders <a href> for prev/next so the control works without JavaScript
+// The `DataTablePagination` look over links, so the control works without JavaScript
 // (progressive enhancement, design D4). The PageSizeSelector is the only
 // Client child — it writes the URL via useListViewState().setPageSize.
 //
@@ -16,7 +16,15 @@
 // REQ-FE-PAGE-001..005.
 // ---------------------------------------------------------------------------
 
+'use client';
+
 import Link from 'next/link';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
+import {
+  DataTableFooter,
+  PAGER_BUTTON,
+  pageRangeLabel,
+} from '@/core/components/ui/DataTable';
 import PaginationPageSizeSelector from './PaginationPageSizeSelector';
 import { Suspense, type ReactNode } from 'react';
 
@@ -38,6 +46,11 @@ export interface PaginationProps {
   /** Page numbers to render in legacy mode (pre-computed by the parent). */
   pageNumbers?: number[];
   mode: PaginationMode;
+  /** Records in the whole result, when the list knows it. */
+  total?: number;
+  /** What is being counted. */
+  noun?: { one: string; other: string };
+  countTestId?: string;
 }
 
 const PAGE_NUMBERS_CAP = 10;
@@ -84,7 +97,7 @@ function buildPageHref(
   page: number,
   baseParams?: URLSearchParams,
 ): string {
-  // The component is a leaf RSC — it does not own URL state. The parent
+  // The component is a leaf — it does not own URL state. The parent
   // passes pre-computed prevHref/nextHref; this helper is exported for
   // EntityList to call when rendering legacy page numbers. `baseParams`
   // are the current search params (q, sort, filters, pageSize, ...): all
@@ -114,48 +127,36 @@ function paramsFromHrefs(...hrefs: Array<string | null>): URLSearchParams {
   return new URLSearchParams(q >= 0 ? href.slice(q + 1) : '');
 }
 
-function renderPrevButton(href: string | null, label = 'Anterior'): ReactNode {
-  if (href === null) {
-    return (
-      <span
-        data-testid="pagination-prev-disabled"
-        aria-disabled="true"
-        className="cursor-not-allowed rounded-md border border-border-subtle bg-surface-alt px-3 py-1.5 text-xs text-text-subtle"
-      >
-        {label}
-      </span>
-    );
-  }
-  return (
-    <Link
-      data-testid="pagination-prev"
-      href={href}
-      className="rounded-md border border-border-subtle bg-surface px-3 py-1.5 text-xs text-text-main hover:border-primary hover:text-primary"
-    >
-      {label}
-    </Link>
-  );
-}
+const LINK_BUTTON = `${PAGER_BUTTON} h-11 sm:h-9`;
+const PAGE_LINK =
+  'inline-flex h-11 min-w-11 items-center justify-center rounded-md border px-2 font-semibold tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 sm:h-9 sm:min-w-9';
 
-function renderNextButton(href: string | null, label = 'Siguiente'): ReactNode {
+function renderStep(
+  side: 'prev' | 'next',
+  href: string | null,
+  label: string,
+): ReactNode {
+  const content = (
+    <>
+      {side === 'prev' ? <ChevronLeft className="size-3.5" aria-hidden="true" /> : null}
+      <span>{label}</span>
+      {side === 'next' ? <ChevronRight className="size-3.5" aria-hidden="true" /> : null}
+    </>
+  );
   if (href === null) {
     return (
       <span
-        data-testid="pagination-next-disabled"
+        data-testid={`pagination-${side}-disabled`}
         aria-disabled="true"
-        className="cursor-not-allowed rounded-md border border-border-subtle bg-surface-alt px-3 py-1.5 text-xs text-text-subtle"
+        className={LINK_BUTTON}
       >
-        {label}
+        {content}
       </span>
     );
   }
   return (
-    <Link
-      data-testid="pagination-next"
-      href={href}
-      className="rounded-md border border-border-subtle bg-surface px-3 py-1.5 text-xs text-text-main hover:border-primary hover:text-primary"
-    >
-      {label}
+    <Link data-testid={`pagination-${side}`} href={href} className={LINK_BUTTON}>
+      {content}
     </Link>
   );
 }
@@ -170,11 +171,16 @@ export default function Pagination({
   totalPages,
   pageNumbers,
   mode,
+  total,
+  noun = { one: 'registro', other: 'registros' },
+  countTestId = 'pagination-count',
 }: PaginationProps) {
+  const counted = (n: number) => (n === 1 ? noun.one : noun.other);
   const countLabel =
-    itemCount === 1 ? '1 registro' : `${itemCount} registros`;
+    total === undefined
+      ? `${itemCount} ${counted(itemCount)}`
+      : pageRangeLabel(currentPage ?? 1, pageSize, total, counted(total));
 
-  // Legacy mode renders page numbers; cursor mode does not.
   const numbers =
     mode === 'legacy' && totalPages !== undefined && totalPages > 1
       ? ellipsize(pageNumbers && pageNumbers.length > 0 ? pageNumbers : pageNumberList(currentPage ?? 1, totalPages))
@@ -183,26 +189,31 @@ export default function Pagination({
   const baseParams = paramsFromHrefs(nextHref, prevHref);
 
   return (
-    <div
+    <DataTableFooter
       data-testid="pagination"
       data-mode={mode}
-      className="flex flex-col gap-3 border-t border-border-subtle px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between"
+      summary={
+        <span className="tabular-nums" data-testid={countTestId}>
+          {countLabel}
+        </span>
+      }
     >
-      <p className="text-xs text-text-muted" data-testid="pagination-count">
-        {countLabel}
-      </p>
+      <Suspense fallback={null}>
+        <PaginationPageSizeSelector objectApiName={apiName} defaultSize={pageSize} />
+      </Suspense>
 
-      <div className="flex flex-wrap items-center gap-2">
-        {renderPrevButton(prevHref)}
+      <div className="flex flex-wrap items-center gap-1.5">
+        {/* Without a total the only page behind this one that can be addressed is the first. */}
+        {renderStep('prev', prevHref, mode === 'cursor' ? 'Inicio' : 'Anterior')}
 
-        {mode === 'legacy' && totalPages !== undefined && totalPages > 1 && (
+        {numbers.length > 0 ? (
           <ol className="flex items-center gap-1" data-testid="pagination-pages">
             {numbers.map((n, i) =>
               n === '…' ? (
                 <li
                   key={`ellipsis-${i}`}
                   data-testid="pagination-ellipsis"
-                  className="px-1 text-xs text-text-subtle"
+                  className="px-1 text-text-subtle"
                   aria-hidden="true"
                 >
                   …
@@ -215,8 +226,8 @@ export default function Pagination({
                     aria-current={n === currentPage ? 'page' : undefined}
                     className={
                       n === currentPage
-                        ? 'rounded-md border border-primary bg-primary px-2.5 py-1 text-xs text-white'
-                        : 'rounded-md border border-border-subtle bg-surface px-2.5 py-1 text-xs text-text-main hover:border-primary hover:text-primary'
+                        ? `${PAGE_LINK} border-primary bg-primary text-white`
+                        : `${PAGE_LINK} border-border-subtle bg-surface text-text-main hover:border-primary hover:text-primary`
                     }
                   >
                     {n}
@@ -225,15 +236,15 @@ export default function Pagination({
               ),
             )}
           </ol>
-        )}
+        ) : mode === 'legacy' ? (
+          <span className="px-1.5 tabular-nums font-medium text-text-main">
+            {currentPage ?? 1} / {totalPages ?? 1}
+          </span>
+        ) : null}
 
-        {renderNextButton(nextHref)}
+        {renderStep('next', nextHref, 'Siguiente')}
       </div>
-
-      <Suspense fallback={null}>
-        <PaginationPageSizeSelector objectApiName={apiName} defaultSize={pageSize} />
-      </Suspense>
-    </div>
+    </DataTableFooter>
   );
 }
 

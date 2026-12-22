@@ -62,11 +62,24 @@ export default function MessageComposer({
   useLayoutEffect(() => {
     const el = textareaRef.current;
     if (!el) return;
-    el.style.height = 'auto';
-    const thread = el.closest<HTMLElement>('[data-chat-thread]');
-    const max = thread && thread.clientHeight > 0 ? Math.floor(thread.clientHeight / 2) : 160;
-    el.style.height = `${Math.min(el.scrollHeight, max)}px`;
-    el.style.overflowY = el.scrollHeight > max ? 'auto' : 'hidden';
+    const fit = () => {
+      el.style.height = 'auto';
+      const thread = el.closest<HTMLElement>('[data-chat-thread]');
+      const max = thread && thread.clientHeight > 0 ? Math.floor(thread.clientHeight / 2) : 160;
+      el.style.height = `${Math.min(el.scrollHeight, max)}px`;
+      el.style.overflowY = el.scrollHeight > max ? 'auto' : 'hidden';
+    };
+    fit();
+    if (typeof ResizeObserver === 'undefined') return;
+    // The frame may still be settling on the first pass: a new width wraps the text again.
+    let width = el.clientWidth;
+    const ro = new ResizeObserver(() => {
+      if (el.clientWidth === width) return;
+      width = el.clientWidth;
+      fit();
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
   }, [text]);
 
   const canSend = canUseChatTool(perms, CHAT_TOOL.send);

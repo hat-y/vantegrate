@@ -1,20 +1,24 @@
+'use client';
+
 /**
- * Chat inbox empty pane — right side when no conversation is open.
+ * Chat inbox empty pane — right side when no conversation is open. The same in Sellium and in
+ * Arconte: a route that did not count the conversations reads the list the console already loads.
  */
 
+import { useInfiniteQuery } from '@tanstack/react-query';
+import { chatKeys } from '@/core/modules/chat/lib/chatConsoleQueries';
+import type { ConversationPages } from '@/core/modules/chat/lib/chatConsoleQueries';
 import EmptyState from '@/core/components/ui/EmptyState';
 import RetryButton from '@/core/modules/chat/components/RetryButton';
 import { userMessage } from '@/core/lib/errors/userError';
 
 export default function ChatInboxEmptyPane({
-  conversationCount = 0,
+  conversationCount,
   error = null,
 }: {
   conversationCount?: number;
   error?: string | null;
 }) {
-  const hasChats = conversationCount > 0;
-
   if (error) {
     return (
       <section className="flex-grow bg-surface rounded-2xl border border-border-subtle shadow-card flex items-center justify-center p-8">
@@ -28,6 +32,23 @@ export default function ChatInboxEmptyPane({
     );
   }
 
+  return conversationCount === undefined ? <ListedPane /> : <Pane hasChats={conversationCount > 0} />;
+}
+
+function ListedPane() {
+  const list = useInfiniteQuery<unknown, Error, ConversationPages, readonly unknown[], string | undefined>({
+    queryKey: chatKeys.conversations('all', '', 'sellium', undefined),
+    // Only reads. Without a `queryFn` of its own a refresh uses the console's; `skipToken` would break it.
+    enabled: false,
+    initialPageParam: undefined,
+    getNextPageParam: () => undefined,
+  });
+  // Only a list that was read and came back empty says there are no conversations.
+  const empty = list.data?.pages.every((page) => page.conversations.length === 0) ?? false;
+  return <Pane hasChats={!empty} />;
+}
+
+function Pane({ hasChats }: { hasChats: boolean }) {
   return (
     <section className="flex-grow bg-surface rounded-2xl border border-border-subtle shadow-card flex items-center justify-center p-8 relative overflow-hidden">
       <EmptyState

@@ -21,12 +21,14 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type ReactNode,
 } from 'react';
 import { flushSync } from 'react-dom';
 import { usePathname } from 'next/navigation';
 import { useBreakpoint } from '@/core/hooks/useBreakpoint';
 import { useLocalStorage } from '@/core/hooks/useLocalStorage';
+import { useMounted } from '../lib/useMounted';
 import {
   ChatConsoleChromeContext,
   type ChatConsoleChrome,
@@ -69,6 +71,7 @@ export default function ChatConsoleLayout({
   const breakpoint = useBreakpoint();
   const { mode } = useChatConsoleMode();
   const phone = breakpoint === 'phone';
+  const mounted = useMounted();
   const tablet = breakpoint === 'tablet';
   const threadOpen = hasOpenThread(usePathname());
 
@@ -189,11 +192,12 @@ export default function ChatConsoleLayout({
         // Arconte keeps the OS accent of its own app; Sellium remaps it to its emerald.
         data-accent={mode === 'sellium' ? 'sellium' : undefined}
         data-breakpoint={breakpoint}
+        style={{ '--chat-list-width': `${listWidth}px` } as CSSProperties}
         // Full-bleed: AppShell centers <main> (max-w-7xl + padding); this frame
         // spans the viewport width and cancels the vertical padding instead.
         className={`relative -my-8 ml-[calc(50%-50vw)] h-[calc(100dvh-8rem)] w-screen overflow-hidden ${
           phone ? 'grid grid-cols-1 grid-rows-[minmax(0,1fr)]' : 'flex'
-        }`}
+        } ${mounted ? '' : 'invisible'}`}
       >
         <div
           data-testid="chat-list-pane"
@@ -208,6 +212,9 @@ export default function ChatConsoleLayout({
           <ChatListDivider
             value={listWidth}
             max={max}
+            onPreview={(width) =>
+              frameRef.current?.style.setProperty('--chat-list-width', `${width}px`)
+            }
             onCommit={(next) => setListPref(clampListWidth(next, max))}
           />
         ) : tablet ? (

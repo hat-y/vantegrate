@@ -47,3 +47,12 @@ export function labelForPicklistValue(
   const found = picklistOptionsFromField(field).find((o) => o.value === text);
   return found?.label ?? humanizePicklistValue(text);
 }
+
+/** In a list, an option labelled «CODE — Name» shows only its code. */
+export function listLabelForPicklistValue(
+  field: Pick<FieldDefinition, 'config'> | { config?: unknown },
+  value: unknown,
+): string {
+  const label = labelForPicklistValue(field, value);
+  return label.startsWith(`${String(value)} — `) ? String(value) : label;
+}

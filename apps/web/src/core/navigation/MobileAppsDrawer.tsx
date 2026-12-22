@@ -3,12 +3,13 @@
 import { userMessage } from '@/core/lib/errors/userError';
 import React, { useEffect } from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
-import { ChevronRight, Settings, X } from 'lucide-react';
+import { usePathname, useRouter } from 'next/navigation';
+import { ChevronRight, Pin, Settings, X } from 'lucide-react';
 import { TABS_CONFIG } from '@/core/tabs-config';
 import { VantegrateCatalogAdapter, hrefFor } from '@/core/tabs/VantegrateCatalogAdapter';
 import { NAVIGATION_ERROR_MESSAGE, useLauncherNavigation } from '@/core/navigation/useLauncherNavigation';
 import { useTabs } from '@/core/tabs/useTabs';
+import { useBarTabs } from '@/core/tabs/hooks/useBarTabs';
 import { AppIcon } from '@/core/components/AppIcon';
 import {
   iconForNavTab,
@@ -34,6 +35,12 @@ export function MobileAppsDrawer({
   const pathname = usePathname();
   const { apps: rawApps, error, refresh } = useLauncherNavigation();
   const { state } = useTabs();
+  const router = useRouter();
+  const openTabs = useBarTabs();
+  const appLabel = (appName: string): string | undefined =>
+    rawApps.length > 1
+      ? rawApps.find((app) => app.NAME.toLowerCase() === appName.toLowerCase())?.LABEL
+      : undefined;
 
   useEffect(() => {
     if (!open) return;
@@ -83,13 +90,71 @@ export function MobileAppsDrawer({
             type="button"
             aria-label="Cerrar aplicaciones"
             onClick={onClose}
-            className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-border-subtle bg-surface text-text-main hover:bg-surface-alt focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            className="grid h-11 w-11 shrink-0 place-items-center rounded-lg border border-border-subtle bg-surface text-text-main hover:bg-surface-alt focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
         </header>
 
-        <div className="flex-1 space-y-5 overflow-y-auto px-4 py-4 pb-20">
+        <div className="flex-1 space-y-5 overflow-x-hidden overflow-y-auto overscroll-contain px-4 py-4 pb-[calc(5rem+env(safe-area-inset-bottom))]">
+          {openTabs.items.length > 0 ? (
+            <section aria-labelledby="mobile-open-tabs" className="space-y-2">
+              <h3 id="mobile-open-tabs" className="text-xs font-bold uppercase tracking-wider text-text-muted">
+                Pestañas abiertas
+              </h3>
+              <ul className="space-y-1.5">
+                {openTabs.items.map((tab) => {
+                  const Icon = iconForNavTab({ SLUG: tab.tabSlug, COMPONENT_KEY: tab.componentKey });
+                  const app = appLabel(tab.appName);
+                  return (
+                    <li
+                      key={tab.id}
+                      className={[
+                        'flex items-center rounded-xl border',
+                        tab.active ? 'border-primary bg-surface-alt' : 'border-border-subtle bg-surface',
+                      ].join(' ')}
+                    >
+                      <Link
+                        href={tab.href}
+                        aria-current={tab.active ? 'page' : undefined}
+                        onClick={(e) => {
+                          e.preventDefault();
+                          openTabs.activate(tab.id);
+                          router.push(tab.href);
+                          onClose();
+                        }}
+                        className="flex min-h-11 min-w-0 flex-1 items-center gap-2.5 rounded-xl px-3 py-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                      >
+                        <Icon className="h-4 w-4 shrink-0 text-text-muted" aria-hidden="true" />
+                        <span className="min-w-0 flex-1">
+                          <span
+                            className={`block truncate text-sm font-semibold ${tab.active ? 'text-primary' : 'text-text-main'}`}
+                          >
+                            {tab.label}
+                          </span>
+                          {app ? <span className="block truncate text-xs text-text-muted">{app}</span> : null}
+                        </span>
+                        {tab.pinned ? (
+                          <Pin className="h-4 w-4 shrink-0 -rotate-45 text-primary" role="img" aria-label="Fijada" />
+                        ) : null}
+                      </Link>
+                      {tab.closeable ? (
+                        <button
+                          type="button"
+                          aria-label={`Cerrar ${tab.label}`}
+                          onClick={() => openTabs.close(tab.id)}
+                          className="grid h-11 w-11 shrink-0 place-items-center rounded-xl text-text-muted hover:bg-surface-alt hover:text-text-main focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                        >
+                          <X className="h-4 w-4" aria-hidden="true" />
+                        </button>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          ) : null}
+
           {error ? (
             <div role="alert" className="rounded-lg border border-status-danger/30 bg-surface-alt p-3 text-sm text-status-danger">
               <p>{userMessage(error, NAVIGATION_ERROR_MESSAGE)}</p>

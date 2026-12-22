@@ -17,7 +17,7 @@ import {
 } from '../lib/console';
 import { FOCUS } from './ui';
 
-const FIELD = 'h-8 w-full rounded-lg border border-border-subtle bg-surface px-2 text-sm';
+const FIELD = 'h-11 sm:h-9 w-full rounded-lg border border-border-subtle bg-surface px-2 text-sm';
 
 export default function ConsoleFilters({
   filters,
@@ -35,7 +35,7 @@ export default function ConsoleFilters({
         aria-expanded={open}
         aria-controls="arconte-console-filters"
         onClick={() => setOpen((on) => !on)}
-        className={`inline-flex h-8 items-center gap-1.5 rounded-lg border border-border-subtle px-2.5 text-xs font-medium text-text-main ${FOCUS}`}
+        className={`inline-flex h-11 sm:h-9 items-center gap-1.5 rounded-lg border border-border-subtle px-2.5 text-xs font-medium text-text-main ${FOCUS}`}
       >
         <Filter className="size-3.5" aria-hidden /> Filtros de Arconte
         {count > 0 ? (

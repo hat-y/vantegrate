@@ -75,6 +75,51 @@ describe('list/thread divider', () => {
     expect(screen.getByRole('separator').getAttribute('aria-valuenow')).toBe('924');
   });
 
+  it('moves the list with the pointer, and saves only when it is released', () => {
+    setViewport(1600);
+    setFrameWidth(1600);
+    render(frame());
+    const divider = screen.getByRole('separator');
+    const live = () => screen.getByTestId('chat-console-frame').style.getPropertyValue('--chat-list-width');
+    const saved = () => window.localStorage.getItem('vantegrate.chat.console.u1.listWidth');
+
+    fireEvent.pointerDown(divider, { pointerId: 1, clientX: 600 });
+    fireEvent.pointerMove(divider, { pointerId: 1, clientX: 650 });
+    expect(live()).toBe('410px');
+    expect(divider.getAttribute('aria-valuenow')).toBe('410');
+    fireEvent.pointerMove(divider, { pointerId: 1, clientX: 100 });
+    expect(live()).toBe('300px');
+    fireEvent.pointerMove(divider, { pointerId: 1, clientX: 700 });
+    expect(live()).toBe('460px');
+    expect(saved()).toBeNull();
+    fireEvent.pointerUp(divider, { pointerId: 1 });
+    expect(live()).toBe('460px');
+    expect(saved()).toBe('460');
+  });
+
+  it('does not let the browser start dragging the chat beside it', () => {
+    setViewport(1600);
+    setFrameWidth(1600);
+    render(frame());
+    const divider = screen.getByRole('separator');
+    expect(fireEvent.mouseDown(divider)).toBe(false);
+    expect(document.activeElement).toBe(divider);
+  });
+
+  it('Escape puts the list back where it was', () => {
+    setViewport(1600);
+    setFrameWidth(1600);
+    render(frame());
+    const divider = screen.getByRole('separator');
+    fireEvent.pointerDown(divider, { pointerId: 1, clientX: 600 });
+    fireEvent.pointerMove(divider, { pointerId: 1, clientX: 700 });
+    fireEvent.keyDown(divider, { key: 'Escape' });
+    fireEvent.pointerUp(divider, { pointerId: 1 });
+    expect(divider.getAttribute('aria-valuenow')).toBe('360');
+    expect(screen.getByTestId('chat-console-frame').style.getPropertyValue('--chat-list-width')).toBe('360px');
+    expect(window.localStorage.getItem('vantegrate.chat.console.u1.listWidth')).toBeNull();
+  });
+
   it('keeps each user preference apart and restores the default on double click', () => {
     setViewport(1600);
     setFrameWidth(1600);

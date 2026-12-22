@@ -329,46 +329,44 @@ export function reducer(state: TabsState, action: TabsAction): TabsState {
       );
       if (fromIndex === toIndex) return state;
 
-      // Simulate the move to find the new neighbors: remove the moved
-      // tab, then look at what's directly before and after toIndex in
-      // the resulting list.
-      const withoutMoved = [
-        ...sameGroup.slice(0, fromIndex),
-        ...sameGroup.slice(fromIndex + 1),
-      ];
-      const before =
-        toIndex > 0 ? withoutMoved[toIndex - 1] : undefined;
-      const after =
-        toIndex < withoutMoved.length ? withoutMoved[toIndex] : undefined;
+      const order = sameGroup.filter((t) => t.id !== action.id);
+      order.splice(toIndex, 0, target);
+      const before = order[toIndex - 1];
+      const after = order[toIndex + 1];
 
-      // Compute a timestamp that lands the moved tab at toIndex. Edge
-      // cases: at the start (< first), at the end (> last), or between
-      // two existing timestamps (average). orderForBar breaks ties by
-      // id, so any timestamp that differs produces a deterministic order.
-      let newTimestamp: number;
-      if (before && after) {
-        newTimestamp = (sortKey(before) + sortKey(after)) / 2;
-      } else if (before) {
-        newTimestamp = sortKey(before) + 1;
-      } else if (after) {
-        newTimestamp = sortKey(after) - 1;
+      const moved =
+        before && after
+          ? (sortKey(before) + sortKey(after)) / 2
+          : before
+            ? sortKey(before) + 1
+            : sortKey(after) - 1;
+
+      const keys = new Map<TabId, number>();
+      if ((!before || sortKey(before) < moved) && (!after || moved < sortKey(after))) {
+        keys.set(target.id, moved);
       } else {
-        newTimestamp = Date.now();
+        // Equal or adjacent timestamps leave no room between neighbours: space them out again.
+        let previous = -Infinity;
+        for (const t of order) {
+          const own = t !== target ? sortKey(t) : before ? sortKey(before) : sortKey(after) - 1;
+          previous = Math.max(own, previous + 1);
+          if (previous !== sortKey(t)) keys.set(t.id, previous);
+        }
       }
-
-      const updatedTab: Tab = target.pinned
-        ? { ...target, pinnedAt: newTimestamp }
-        : { ...target, openedAt: newTimestamp };
 
       const { nextLamport, version } = freshVersion(state);
       return {
         ...state,
         localLamport: nextLamport,
-        tabs: state.tabs.map((t) =>
-          t.id === action.id
-            ? { ...updatedTab, membershipVersion: version }
-            : t,
-        ),
+        tabs: state.tabs.map((t) => {
+          const key = keys.get(t.id);
+          if (key === undefined) return t;
+          return {
+            ...t,
+            ...(t.pinned ? { pinnedAt: key } : { openedAt: key }),
+            membershipVersion: version,
+          };
+        }),
       };
     }
 
@@ -410,9 +408,13 @@ export function reducer(state: TabsState, action: TabsAction): TabsState {
 
         const local = localByRoute.get(rk);
         if (local) {
-          // Collapse to local entry — local id / openedAt / label win.
+          // Collapse to local entry — local id / label win. The order of the same tab follows
+          // the newer version, or this window would write an old order back over a reorder.
+          const reordered =
+            local.id === R.id && compareLamport(R.membershipVersion, local.membershipVersion) > 0;
           merged.push({
             ...local,
+            ...(reordered ? { openedAt: R.openedAt, pinnedAt: R.pinnedAt } : {}),
             membershipVersion: maxLamport(local.membershipVersion, R.membershipVersion),
           });
         } else {

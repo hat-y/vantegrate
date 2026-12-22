@@ -132,7 +132,7 @@ export function ChangePasswordForm({
             </p>
           ) : null}
         </div>
-        <button type="submit" disabled={!canSave} className={SUBMIT_CLASS}>
+        <button type="submit" disabled={!canSave} className={embedded ? `${SUBMIT_CLASS} sm:h-9` : SUBMIT_CLASS}>
           {loading ? 'Guardando...' : 'Cambiar contraseña'}
         </button>
       </form>

@@ -1,15 +1,12 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname } from 'next/navigation';
 import { useTabs } from '@/core/tabs/useTabs';
-import {
-  WorkspaceTabBar,
-  type WorkspaceTabItem,
-} from '@/core/tabs/components/WorkspaceTabBar';
-import { orderForBar } from '@/core/tabs/orderForBar';
+import { WorkspaceTabBar } from '@/core/tabs/components/WorkspaceTabBar';
+import { useBarTabs } from '@/core/tabs/hooks/useBarTabs';
 import { SuiteBarIcons } from '@/core/components/ui/SuiteBarIcons';
 import { AppLauncher } from '@/core/navigation/AppLauncher';
 import { MobileBottomNav } from '@/core/navigation/MobileBottomNav';
@@ -18,7 +15,6 @@ import { ActiveAppBadge } from '@/core/components/ui/ActiveAppBadge';
 import GlobalSearch from '@/core/components/ui/GlobalSearch';
 import { UserProfileDropdown } from '@/core/components/ui/UserProfileDropdown';
 import { VantiosChat } from '@/core/modules/vantios/VantiosChat';
-import { buildTabHref } from '@/core/tabs/VantegrateCatalogAdapter';
 import { installJwt401Interceptor } from '@/core/tabs/hooks/useLogoutCleanup';
 import { useLogout } from '@/core/auth/useLogout';
 import { LoginAsBanner } from '@/core/components/LoginAsBanner';
@@ -48,7 +44,6 @@ export default function AppShell({
   actingAsName = null,
 }: AppShellProps) {
   const pathname = usePathname();
-  const router = useRouter();
   const tabs = useTabs();
   const [vantiosOpen, setVantiosOpen] = useState(false);
   const [appsDrawerOpen, setAppsDrawerOpen] = useState(false);
@@ -107,60 +102,7 @@ export default function AppShell({
     return detach;
   }, [tabs]);
 
-  // Display tabs = persisted tabs from the store.
-  // The store is seeded by the launcher (explicit user picks) and by
-  // TabsAutoTrack (implicit route navigation). At most one tab is active,
-  // decided by the current pathname.
-  //
-  // `buildTabHref` is the canonical URL builder — reused with the launcher
-  // so the URL the launcher navigates to matches the URL we highlight.
-  // Without this, root-level tabs (customers/products/orders) would
-  // compute href `/sellium/<slug>` here but the launcher pushes `/<slug>`,
-  // so the workspace tab never lights up.
-  const displayTabs = useMemo<WorkspaceTabItem[]>(() => {
-    const out: WorkspaceTabItem[] = [];
-    const seenByRoute = new Set<string>();
-    const routeKey = (appName: string, tabSlug: string): string =>
-      `${appName.toLowerCase()}|${tabSlug.toLowerCase()}`;
-
-    // Use orderForBar to sort state.tabs by (pinnedAt ?? openedAt ASC,
-    // id ASC) within pinned and normal blocks before converting to bar
-    // items. The pinnedAt field is what drives the pinned-block order
-    // (a tab pinned after another sits to its right, regardless of when
-    // it was originally opened). It MUST be propagated to the
-    // WorkspaceTabItem below, otherwise the bar re-sorts on openedAt
-    // and the pin order is lost.
-    const { pinned, normal } = orderForBar(tabs.state.tabs);
-    const ordered = [...pinned, ...normal];
-
-    for (const t of ordered) {
-      const key = routeKey(t.appName, t.tabSlug);
-      if (seenByRoute.has(key)) continue;
-      seenByRoute.add(key);
-
-      const href = buildTabHref(t.appName, t.tabSlug);
-
-      out.push({
-        id: t.id,
-        label: t.label,
-        pinned: t.pinned,
-        closeable: !t.pinned,
-        openedAt: t.openedAt,
-        pinnedAt: t.pinnedAt,
-        href,
-        active: pathname === href,
-        openedFrom: t.openedFrom,
-      });
-    }
-
-    return out;
-  }, [pathname, tabs.state.tabs]);
-
-  const handleActivate = (id: string): void => {
-    if (tabs.state.tabs.some((t) => t.id === id)) {
-      tabs.activateTab(id);
-    }
-  };
+  const { items: displayTabs, activate, close } = useBarTabs();
 
   return (
     <div
@@ -228,36 +170,11 @@ export default function AppShell({
           </div>
           <WorkspaceTabBar
             tabs={displayTabs}
-            onActivate={handleActivate}
+            onActivate={activate}
             onPin={tabs.pinTab}
             onUnpin={tabs.unpinTab}
             onMove={tabs.moveTab}
-            onClose={(id) => {
-              const item = displayTabs.find((t) => t.id === id);
-              if (item && !item.closeable) return;
-              // Mirror the reducer's pickNeighbor semantics, but
-              // computed against the *visible* workspace (which
-              // is built from state.tabs). When the closed tab was the active
-              // one we navigate to the next-or-previous neighbor
-              // so the URL doesn't get stranded on a route whose
-              // tab no longer exists.
-              const wasActive = !!item?.href && pathname === item.href;
-              tabs.closeTab(id);
-              if (wasActive) {
-                const remaining = displayTabs.filter((t) => t.id !== id);
-                const closedIdx = displayTabs.findIndex((t) => t.id === id);
-                const nextTab =
-                  remaining[closedIdx] ?? remaining[closedIdx - 1] ?? null;
-                if (nextTab && nextTab.href) {
-                  router.push(nextTab.href);
-                } else {
-                  // No tab left to navigate to: the landing route picks
-                  // the app so the URL doesn't stay stranded on the
-                  // closed tab's route.
-                  router.push('/inicio');
-                }
-              }
-            }}
+            onClose={close}
             className="flex-1 min-w-0"
           />
         </div>

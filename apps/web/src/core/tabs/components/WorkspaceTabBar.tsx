@@ -1,8 +1,10 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import { flushSync } from 'react-dom';
 import Link from 'next/link';
 import { Pin, PinOff, ChevronLeft, ChevronRight } from 'lucide-react';
+import { glide, useTabDrag } from './useTabDrag';
 
 export interface WorkspaceTabItem {
   id: string;
@@ -27,8 +29,8 @@ export interface WorkspaceTabBarProps {
   onPin?: (id: string) => void;
   onUnpin?: (id: string) => void;
   /**
-   * Reorder callback fired when the user drops a tab at a new
-   * position via drag and drop, or via Ctrl/Cmd+Shift+Arrow.
+   * Reorder callback fired when the user releases a dragged tab at a new
+   * position, or via Ctrl/Cmd+Shift+Arrow.
    * `toIndex` is the position within the tab's group (pinned or
    * normal) in the visible order. Omit to disable reordering.
    */
@@ -82,13 +84,6 @@ export function WorkspaceTabBar(props: WorkspaceTabBarProps) {
     return () => window.clearInterval(id);
   }, [hasHighlightable, highlightWindowMs]);
 
-  // Sizes of each group (pinned vs normal) — used by the drop
-  // indicator to know whether a tab is the last in its group.
-  const pinnedCount = React.useMemo(
-    () => tabs.filter((t) => t.pinned).length,
-    [tabs],
-  );
-
   const sorted = React.useMemo(() => {
     // Pinned block: order by pinnedAt (pin time), falling back to openedAt
     // for legacy items that lack pinnedAt.
@@ -104,24 +99,9 @@ export function WorkspaceTabBar(props: WorkspaceTabBarProps) {
     return [...pinned, ...others];
   }, [tabs]);
 
-  // Drag-and-drop state. We track which tab is being dragged and
-  // which group it's hovering over; the drop indicator is the visual
-  // feedback for the user.
-  const [draggingId, setDraggingId] = useState<string | null>(null);
-  const [dropTarget, setDropTargetState] = useState<{
-    group: 'pinned' | 'normal';
-    index: number; // index within that group in the visible order
-  } | null>(null);
-
-  const lastDropTargetRef = React.useRef<{
-    group: 'pinned' | 'normal';
-    index: number;
-  } | null>(null);
-
-  const setDropTarget = (target: { group: 'pinned' | 'normal'; index: number } | null) => {
-    lastDropTargetRef.current = target;
-    setDropTargetState(target);
-  };
+  const scrollRef = React.useRef<HTMLDivElement>(null);
+  const announceRef = React.useRef<HTMLDivElement>(null);
+  const startDrag = useTabDrag(scrollRef, sorted, onMove);
 
   // Roving tabindex + keyboard navigation (W3C ARIA APG tabs pattern,
   // manual activation). We keep `focusedIndex` internal to the bar so
@@ -177,7 +157,15 @@ export function WorkspaceTabBar(props: WorkspaceTabBarProps) {
       if (newIndex < groupStart || newIndex > groupEnd) return;
 
       e.preventDefault();
-      onMove(id, current.pinned ? newIndex : newIndex - groupStart);
+      const list = e.currentTarget;
+      const slot = pill.closest<HTMLElement>('[data-tab-slot]') ?? undefined;
+      slot?.setAttribute('data-dragging', '');
+      glide(list, () => flushSync(() => onMove(id, current.pinned ? newIndex : newIndex - groupStart)), slot);
+      // Moving the node can drop the focus.
+      pill.focus();
+      if (announceRef.current) {
+        announceRef.current.textContent = `${current.label}, posición ${newIndex + 1} de ${sorted.length}`;
+      }
       return;
     }
 
@@ -216,7 +204,6 @@ export function WorkspaceTabBar(props: WorkspaceTabBarProps) {
     pillRefs.current[nextIdx]?.focus();
   };
 
-  const scrollRef = React.useRef<HTMLDivElement>(null);
   const [canScrollLeft, setCanScrollLeft] = useState(false);
   const [canScrollRight, setCanScrollRight] = useState(false);
 
@@ -271,111 +258,44 @@ export function WorkspaceTabBar(props: WorkspaceTabBarProps) {
         role="tablist"
         aria-label="Pestañas"
         onKeyDown={handleKeyDown}
-        onDragOver={(e) => {
-          if (!onMove || !draggingId) return;
-          e.preventDefault();
-          e.dataTransfer.dropEffect = 'move';
-        }}
-        onDrop={(e) => {
-          if (!onMove || !draggingId) return;
-          e.preventDefault();
-          const target = dropTarget || lastDropTargetRef.current;
-          if (target) {
-            const dragTab = tabs.find((t) => t.id === draggingId);
-            if (dragTab && (dragTab.pinned ? 'pinned' : 'normal') === target.group) {
-              onMove(draggingId, target.index);
-            }
-          }
-          setDraggingId(null);
-          setDropTarget(null);
-        }}
-        className="h-full flex items-center gap-1.5 overflow-x-auto overflow-y-hidden scroll-smooth w-full px-2 scrollbar-hide"
+        className="h-full flex items-center gap-3 overflow-x-auto overflow-y-hidden scroll-smooth w-full px-2 scrollbar-hide"
         style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
       >
       {sorted.map((t, idx) => {
-        const isPinned = t.pinned;
-        const group: 'pinned' | 'normal' = isPinned ? 'pinned' : 'normal';
-        // Compute this tab's position within its group (for drop calc).
-        const groupIndex = sorted
-          .slice(0, idx + 1)
-          .filter((x) => (x.pinned ? 'pinned' : 'normal') === group).length - 1;
-        const groupSize = group === 'pinned' ? pinnedCount : tabs.length - pinnedCount;
-        // Drop zone: render ONE indicator at a time. When the drop
-        // position falls BETWEEN two tabs, only the next tab shows
-        // its `showDropBefore` indicator. Only the very last tab in
-        // the group shows `showDropAfter` (so a drop at the end has
-        // a visible target). This avoids the bug where both the
-        // trailing edge of tab A AND the leading edge of tab B
-        // would render an indicator at the same insertion point.
-        const isLastInGroup = groupIndex === groupSize - 1;
-        const showDropBefore =
-          dropTarget?.group === group &&
-          dropTarget.index === groupIndex;
-        const showDropAfter =
-          dropTarget?.group === group &&
-          dropTarget.index === groupIndex + 1 &&
-          isLastInGroup;
         const isJustOpened =
           t.openedFrom === 'launcher' &&
           t.openedAt !== undefined &&
           now - t.openedAt < highlightWindowMs;
 
         return (
-          <React.Fragment key={t.id}>
-            <DropIndicator active={showDropBefore} />
-            <div
-              className={[
-                'shrink-0 transition-all duration-200 ease-out',
-                draggingId === t.id ? 'opacity-30 scale-95' : 'opacity-100 scale-100',
-              ].join(' ')}
-            >
-              <WorkspaceTabPill
-                item={t}
-                highlight={isJustOpened}
-                canDrag={onMove !== undefined}
-                isFocused={idx === focusedIndex}
-                pillRef={(el) => {
-                  pillRefs.current[idx] = el;
-                }}
-                onActivate={() => onActivate(t.id)}
-                onClose={onClose ? () => onClose(t.id) : undefined}
-                onTogglePin={
-                  onPin && onUnpin
-                    ? () => (t.pinned ? onUnpin(t.id) : onPin(t.id))
-                    : undefined
-                }
-                onDragStart={() => {
-                  setDraggingId(t.id);
-                  setDropTarget(null);
-                }}
-                onDragEnd={() => {
-                  setDraggingId(null);
-                  setDropTarget(null);
-                }}
-                onDragOver={(e) => {
-                  if (!onMove) return;
-                  if (draggingId === null) return;
-                  e.preventDefault();
-                  e.dataTransfer.dropEffect = 'move';
-                  // Decide before/after based on cursor X vs midpoint.
-                  const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-                  const midX = rect.left + rect.width / 2;
-                  const after = e.clientX > midX;
-                  setDropTarget({
-                    group,
-                    index: after ? groupIndex + 1 : groupIndex,
-                  });
-                }}
-                onContainerDragLeave={() => {
-                  // Do not aggressively clear ref so drop can complete if cursor is near boundary
-                }}
-              />
-            </div>
-            {isLastInGroup && <DropIndicator active={showDropAfter} />}
-          </React.Fragment>
+          <div
+            key={t.id}
+            data-tab-slot={t.id}
+            data-pinned={t.pinned || undefined}
+            onPointerDown={onMove ? startDrag : undefined}
+            onDragStart={(e) => e.preventDefault()}
+            className="relative shrink-0 rounded-lg data-[dragging]:z-20 data-[dragging]:bg-surface data-[dragging]:shadow-md"
+          >
+            <WorkspaceTabPill
+              item={t}
+              highlight={isJustOpened}
+              isFocused={idx === focusedIndex}
+              pillRef={(el) => {
+                pillRefs.current[idx] = el;
+              }}
+              onActivate={() => onActivate(t.id)}
+              onClose={onClose ? () => onClose(t.id) : undefined}
+              onTogglePin={
+                onPin && onUnpin
+                  ? () => (t.pinned ? onUnpin(t.id) : onPin(t.id))
+                  : undefined
+              }
+            />
+          </div>
         );
       })}
       </div>
+      <div ref={announceRef} role="status" aria-live="polite" className="sr-only" />
 
       {canScrollRight && (
         <button
@@ -391,27 +311,9 @@ export function WorkspaceTabBar(props: WorkspaceTabBarProps) {
   );
 }
 
-/**
- * Vertical 1px primary bar shown between two tabs to indicate
- * "the drop will land here". Width 3px so it's tappable visually
- * without taking real estate.
- */
-function DropIndicator({ active }: { active: boolean }): React.ReactElement {
-  return (
-    <div
-      aria-hidden="true"
-      data-testid="workspace-tab-drop-indicator"
-      className={`shrink-0 self-stretch my-1 transition-all duration-200 ease-out ${
-        active ? 'w-1 bg-primary opacity-100 mx-1 rounded-full' : 'w-0 opacity-0'
-      }`}
-    />
-  );
-}
-
 interface WorkspaceTabPillProps {
   item: WorkspaceTabItem;
   highlight: boolean;
-  canDrag: boolean;
   /** True when this pill is the focused pill in the bar (roving tabindex). */
   isFocused: boolean;
   /** Stores the rendered tab element (Link or button) into the bar's ref array. */
@@ -419,27 +321,19 @@ interface WorkspaceTabPillProps {
   onActivate: () => void;
   onClose?: () => void;
   onTogglePin?: () => void;
-  onDragStart?: () => void;
-  onDragEnd?: () => void;
-  onDragOver?: (e: React.DragEvent<HTMLElement>) => void;
-  onContainerDragLeave?: () => void;
 }
 
 function WorkspaceTabPill(props: WorkspaceTabPillProps) {
   const {
     item,
     highlight,
-    canDrag,
     isFocused,
     pillRef,
     onActivate,
     onClose,
     onTogglePin,
-    onDragStart,
-    onDragEnd,
-    onDragOver,
   } = props;
-  const { label, href, active, pinned, closeable, id } = item;
+  const { label, href, active, pinned, closeable } = item;
   const closeLabel = !closeable
     ? 'Esta página no se puede cerrar.'
     : `Cerrar ${label}`;
@@ -461,6 +355,7 @@ function WorkspaceTabPill(props: WorkspaceTabPillProps) {
       {pinned && onTogglePin ? (
         <button
           type="button"
+          data-tab-control
           onClick={(e) => {
             e.preventDefault();
             e.stopPropagation();
@@ -507,6 +402,7 @@ function WorkspaceTabPill(props: WorkspaceTabPillProps) {
   // achieved by dropping the previous opacity-0 base class.
   const controlsEl = (
     <span
+      data-tab-control
       // Stop here so that the wrapper inherits `group` for hover/focus
       // signaling and keeps the controls laid out together.
       className="ml-1 flex items-center gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity"
@@ -575,25 +471,6 @@ function WorkspaceTabPill(props: WorkspaceTabPillProps) {
     </span>
   );
 
-  // The draggable attribute and handlers attach to whichever element
-  // we render (link or button). For non-draggable pills
-  // (or when onMove is not provided) we just don't set the attribute.
-  const dragProps = canDrag
-    ? {
-        draggable: true as const,
-        onDragStart: (e: React.DragEvent<HTMLElement>) => {
-          // Use the tab id as the data payload so the drop handler
-          // can also read it defensively (we already pass it via
-          // closures, but dataTransfer makes the contract explicit).
-          e.dataTransfer.setData('text/plain', id);
-          e.dataTransfer.effectAllowed = 'move';
-          onDragStart?.();
-        },
-        onDragEnd: () => onDragEnd?.(),
-        onDragOver: (e: React.DragEvent<HTMLElement>) => onDragOver?.(e),
-      }
-    : {};
-
   // ARIA tabs contract: every pill has role="tab", aria-selected,
   // aria-controls="workspace-tab-panel", a stable id matching item.id,
   // and a roving tabindex (0 for the active or focused pill, -1
@@ -623,12 +500,13 @@ function WorkspaceTabPill(props: WorkspaceTabPillProps) {
 
   if (href) {
     return (
-      <span className={outerClass} {...dragProps}>
+      <span className={outerClass}>
         <Link
           href={href}
           prefetch
           ref={pillRef as React.Ref<HTMLAnchorElement>}
           onClick={onActivate}
+          draggable={false}
           className={innerInteractiveClass}
           title={label}
           aria-current={active ? 'page' : undefined}
@@ -643,7 +521,7 @@ function WorkspaceTabPill(props: WorkspaceTabPillProps) {
   }
 
   return (
-    <span className={outerClass} {...dragProps}>
+    <span className={outerClass}>
       <button
         ref={pillRef as React.Ref<HTMLButtonElement>}
         type="button"

@@ -104,14 +104,13 @@ export default function UploadPanel({
         <Btn
           variant="ghost"
           size="icon"
-          className="!size-7"
           aria-label={minimized ? 'Expandir panel de subida' : 'Minimizar panel de subida'}
           aria-expanded={!minimized}
           onClick={() => setMinimized((m) => !m)}
         >
           <Minus className="size-4" aria-hidden="true" />
         </Btn>
-        <Btn variant="ghost" size="icon" className="!size-7" aria-label="Cerrar panel de subida" onClick={onClose}>
+        <Btn variant="ghost" size="icon" aria-label="Cerrar panel de subida" onClick={onClose}>
           <X className="size-4" aria-hidden="true" />
         </Btn>
       </div>

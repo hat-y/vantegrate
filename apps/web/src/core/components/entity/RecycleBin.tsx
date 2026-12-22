@@ -12,6 +12,7 @@ import Link from 'next/link';
 import { listRecords } from '@/core/lib/customObjectsClient';
 import type { RecordListOffsetEnvelope } from '@/core/types/customObjects';
 import { pluralLabelEs, type ObjectLabelInfo } from '@/core/lib/registry/entityLabels';
+import PageHeader from '@/core/components/ui/PageHeader';
 import Pagination from './Pagination';
 import RecycleBinTable, { type RecycleBinRow } from './RecycleBinTable';
 
@@ -60,18 +61,18 @@ export default async function RecycleBin({
 }: RecycleBinProps) {
   const plural = pluralLabelEs(objectKey, objectLabels);
   const header = (
-    <header className="flex flex-wrap items-center justify-between gap-3">
-      <h1 className="font-display text-2xl font-bold text-text-main tracking-tight">
-        Papelera de reciclaje · {plural}
-      </h1>
-      <Link
-        href={`/sellium/${slug}`}
-        data-testid="recycle-bin-back"
-        className="text-sm font-medium text-primary hover:underline"
-      >
-        Volver a {plural}
-      </Link>
-    </header>
+    <PageHeader
+      title={`Papelera de reciclaje · ${plural}`}
+      actions={
+        <Link
+          href={`/sellium/${slug}`}
+          data-testid="recycle-bin-back"
+          className="inline-flex h-11 items-center rounded-md border border-border-subtle bg-surface px-3 text-sm font-semibold text-text-main hover:border-primary/40 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 sm:h-9"
+        >
+          Volver a {plural}
+        </Link>
+      }
+    />
   );
 
   if (!canDelete) {
@@ -109,24 +110,19 @@ export default async function RecycleBin({
       <div className="rounded-xl border border-border-subtle bg-surface shadow-card overflow-hidden">
         <RecycleBinTable objectKey={objectKey} rows={rows} />
         {rows.length > 0 ? (
-          <>
-            <Pagination
-              apiName={objectKey} /* arch-guard-exempt: forwards the generic object key, no per-object branching */
-              prevHref={page > 1 ? pageHref(viewParams, page - 1, pageSize) : null}
-              nextHref={page < totalPages ? pageHref(viewParams, page + 1, pageSize) : null}
-              itemCount={rows.length}
-              pageSize={pageSize}
-              mode="legacy"
-              currentPage={result.page}
-              totalPages={totalPages}
-            />
-            <p
-              data-testid="recycle-bin-total"
-              className="border-t border-border-subtle px-4 py-2 text-xs text-text-muted"
-            >
-              {`${result.total} ${result.total === 1 ? 'registro eliminado' : 'registros eliminados'}`}
-            </p>
-          </>
+          <Pagination
+            apiName={objectKey} /* arch-guard-exempt: forwards the generic object key, no per-object branching */
+            prevHref={page > 1 ? pageHref(viewParams, page - 1, pageSize) : null}
+            nextHref={page < totalPages ? pageHref(viewParams, page + 1, pageSize) : null}
+            itemCount={rows.length}
+            pageSize={pageSize}
+            mode="legacy"
+            currentPage={result.page}
+            totalPages={totalPages}
+            total={result.total}
+            noun={{ one: 'registro eliminado', other: 'registros eliminados' }}
+            countTestId="recycle-bin-total"
+          />
         ) : null}
       </div>
     </div>

@@ -7,7 +7,7 @@
  * a literal color.
  */
 
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import type { ArconteInsightsSlice } from '../lib/contract';
 import { SOURCE_LONG_LABEL, STATUS_LABEL, type DocumentSource, type DocumentStatus } from '../lib/contract';
 import { formatNumber, isoToDmy } from '../lib/format';
@@ -24,12 +24,12 @@ interface Point {
   slice: ArconteInsightsSlice;
 }
 
-function pointsOf(series: ArconteInsightsSlice[]): Point[] {
+function pointsOf(series: ArconteInsightsSlice[], w: number): Point[] {
   const max = Math.max(1, ...series.map((s) => s.total)) * 1.15;
-  const width = W - PX * 2;
+  const width = w - PX * 2;
   const height = H - PT - PB;
   return series.map((slice, i) => ({
-    x: series.length === 1 ? W / 2 : PX + (i / (series.length - 1)) * width,
+    x: series.length === 1 ? w / 2 : PX + (i / (series.length - 1)) * width,
     y: H - PB - (slice.total / max) * height,
     slice,
   }));
@@ -47,15 +47,28 @@ function curve(p: Point[]): string {
 /** Documents received per day or week. Left/right arrows, Home and End move the cursor. */
 export function VolumeChart({ series, weekly }: { series: ArconteInsightsSlice[]; weekly: boolean }) {
   const [picked, setPicked] = useState<number | null>(null);
+  const boxRef = useRef<HTMLDivElement>(null);
+  // Drawn at the measured width, so the axis text keeps its size on a phone.
+  const [w, setW] = useState(W);
+  useLayoutEffect(() => {
+    const el = boxRef.current;
+    if (!el) return;
+    const fit = () => setW(el.clientWidth || W);
+    fit();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   const last = series.length - 1;
   const sel = Math.min(picked ?? last, last);
   const total = series.reduce((sum, s) => sum + s.total, 0);
-  const p = pointsOf(series);
+  const p = pointsOf(series, w);
   const cur = p[sel];
   const unit = weekly ? 'la semana del' : 'el';
   const line = curve(p);
   const area = `${line} L ${p[last].x},${H - PB} L ${p[0].x},${H - PB} Z`;
-  const step = Math.ceil(p.length / 7);
+  const step = Math.ceil(p.length / Math.max(2, Math.floor(w / 100)));
 
   return (
     <div>
@@ -68,6 +81,7 @@ export function VolumeChart({ series, weekly }: { series: ArconteInsightsSlice[]
         </span>
       </div>
       <div
+        ref={boxRef}
         tabIndex={0}
         role="group"
         aria-label={`Gráfico de documentos recibidos ${weekly ? 'por semana' : 'por día'}: ${formatNumber(total, 0, 0)} en el período. Con las flechas izquierda y derecha recorrés los valores.`}
@@ -76,7 +90,7 @@ export function VolumeChart({ series, weekly }: { series: ArconteInsightsSlice[]
         onMouseMove={(ev) => {
           const box = ev.currentTarget.getBoundingClientRect();
           if (!box.width) return;
-          const x = ((ev.clientX - box.left) / box.width) * W;
+          const x = ((ev.clientX - box.left) / box.width) * w;
           let best = 0;
           let dist = Infinity;
           p.forEach((q, i) => {
@@ -95,7 +109,7 @@ export function VolumeChart({ series, weekly }: { series: ArconteInsightsSlice[]
           setPicked(Math.max(0, Math.min(last, next)));
         }}
       >
-        <svg viewBox={`0 0 ${W} ${H}`} aria-hidden="true" className="block h-auto w-full overflow-visible text-primary">
+        <svg viewBox={`0 0 ${w} ${H}`} aria-hidden="true" className="block h-auto w-full overflow-visible text-primary">
           <defs>
             <linearGradient id="arconte-volume-fill" x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stopColor="currentColor" stopOpacity="0.25" />
@@ -104,7 +118,7 @@ export function VolumeChart({ series, weekly }: { series: ArconteInsightsSlice[]
           </defs>
           {[0, 0.25, 0.5, 0.75, 1].map((f) => {
             const y = PT + f * (H - PT - PB);
-            return <line key={f} x1={PX} x2={W - PX} y1={y} y2={y} className="stroke-border-subtle" strokeDasharray="4 4" />;
+            return <line key={f} x1={PX} x2={w - PX} y1={y} y2={y} className="stroke-border-subtle" strokeDasharray="4 4" />;
           })}
           <path d={area} fill="url(#arconte-volume-fill)" />
           <path d={line} fill="none" className="stroke-primary" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" />
@@ -121,7 +135,7 @@ export function VolumeChart({ series, weekly }: { series: ArconteInsightsSlice[]
           <circle cx={cur.x} cy={cur.y} r={10} className="fill-primary" fillOpacity={0.15} />
           <circle cx={cur.x} cy={cur.y} r={5} className="fill-surface stroke-primary" strokeWidth={3} />
           {p.map((q, i) =>
-            i % step === 0 || i === last ? (
+            (i % step === 0 && last - i >= step) || i === last ? (
               <text key={q.slice.key} x={q.x} y={H - 12} textAnchor="middle" className="fill-text-muted text-xs font-semibold">
                 {isoToDmy(q.slice.key)}
               </text>

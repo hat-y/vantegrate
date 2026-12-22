@@ -158,7 +158,7 @@ function Group({
 }) {
   return (
     <details data-testid={testId} className="group border-t border-border-subtle">
-      <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-2 text-[13px] font-semibold leading-5 text-text-muted hover:bg-surface-alt [&::-webkit-details-marker]:hidden">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 px-4 py-2 sm:min-h-0 text-[13px] font-semibold leading-5 text-text-muted hover:bg-surface-alt [&::-webkit-details-marker]:hidden">
         <span className={ok ? 'text-status-success' : ''}>{icon}</span>
         <span>{count}</span>
         <span className="min-w-0 flex-1 truncate text-xs font-normal">{preview}</span>
@@ -255,9 +255,9 @@ export default function ToResolvePanel({
       </div>
 
       {dirty && !readOnly ? (
-        <div className="flex items-center gap-2.5 bg-status-info-soft px-4 py-2 text-xs font-medium leading-4 text-status-info">
+        <div className="flex flex-wrap items-center gap-2.5 bg-status-info-soft px-4 py-2 text-xs font-medium leading-4 text-status-info">
           <Info className="size-4" aria-hidden="true" />
-          <span className="flex-1">Hay cambios sin guardar. Las validaciones se recalculan al guardar.</span>
+          <span className="min-w-[180px] flex-1">Hay cambios sin guardar. Las validaciones se recalculan al guardar.</span>
           <Btn size="sm" disabled={!canSave || saving} onClick={onSave}>
             Guardar y revalidar
           </Btn>
@@ -270,7 +270,17 @@ export default function ToResolvePanel({
         </p>
       ) : null}
 
-      {errors.length === 0 && !hiddenErrors ? (
+      {errors.length === 0 && !hiddenErrors && doc.status === 'error' ? (
+        <div className="flex items-center gap-2.5 bg-status-warning-soft px-4 py-3 text-status-warning">
+          <TriangleAlert className="size-5 shrink-0" aria-hidden="true" />
+          <div className="flex min-w-0 flex-col">
+            <b className="font-display text-sm font-bold leading-5">Todavía no se puede aprobar</b>
+            <span className="text-xs leading-4">Arconte no pudo leer el documento: releelo para poder aprobarlo.</span>
+          </div>
+        </div>
+      ) : null}
+
+      {errors.length === 0 && !hiddenErrors && doc.status !== 'error' && doc.status !== 'processing' ? (
         <div className="flex items-center gap-2.5 bg-status-success-soft px-4 py-3 text-status-success">
           <CircleCheck className="size-5" aria-hidden="true" />
           <div className="flex flex-col">
@@ -305,7 +315,7 @@ export default function ToResolvePanel({
                       type="button"
                       aria-label={`Ir al campo: ${shortOf(k)}`}
                       onClick={() => onGo(k)}
-                      className="mr-1 mt-1 h-5 rounded border border-status-warning/30 bg-status-warning-soft px-1.5 text-xs font-semibold tabular-nums text-status-warning hover:border-status-warning"
+                      className="mr-1 mt-1 h-11 sm:h-5 rounded border border-status-warning/30 bg-status-warning-soft px-1.5 text-xs font-semibold tabular-nums text-status-warning hover:border-status-warning"
                     >
                       {shortOf(k)}
                     </button>

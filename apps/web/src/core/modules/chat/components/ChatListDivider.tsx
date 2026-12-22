@@ -2,29 +2,38 @@
 
 /**
  * Draggable list/thread divider (WAI-ARIA window splitter).
- * Pointer drag previews the width and commits on release; the keyboard
+ * The list follows the pointer (`onPreview`) and the width is saved on release; the keyboard
  * (arrows ±16, Home = min, End = max) commits on every key.
  */
 
 import { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
-import { KEY_STEP, LIST_DEFAULT, LIST_MIN } from './chatConsoleModel';
+import { KEY_STEP, LIST_DEFAULT, LIST_MIN, clampListWidth } from './chatConsoleModel';
 
 export interface ChatListDividerProps {
   value: number;
   max: number;
   onCommit: (next: number) => void;
+  onPreview: (width: number) => void;
 }
 
 export default function ChatListDivider({
   value,
   max,
   onCommit,
+  onPreview,
 }: ChatListDividerProps) {
   const [dragWidth, setDragWidth] = useState<number | null>(null);
   const start = useRef<{ x: number; width: number } | null>(null);
   const shown = dragWidth ?? value;
 
   function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
+    if (e.key === 'Escape' && start.current) {
+      e.preventDefault();
+      onPreview(start.current.width);
+      start.current = null;
+      setDragWidth(null);
+      return;
+    }
     let next: number;
     if (e.key === 'ArrowLeft') next = shown - KEY_STEP;
     else if (e.key === 'ArrowRight') next = shown + KEY_STEP;
@@ -36,13 +45,16 @@ export default function ChatListDivider({
   }
 
   function onPointerDown(e: PointerEvent<HTMLDivElement>) {
+    if (e.button > 0) return;
     start.current = { x: e.clientX, width: value };
     e.currentTarget.setPointerCapture?.(e.pointerId);
   }
 
   function onPointerMove(e: PointerEvent<HTMLDivElement>) {
     if (!start.current) return;
-    setDragWidth(start.current.width + (e.clientX - start.current.x));
+    const next = clampListWidth(start.current.width + (e.clientX - start.current.x), max);
+    setDragWidth(next);
+    onPreview(next);
   }
 
   function endDrag() {
@@ -63,6 +75,11 @@ export default function ChatListDivider({
       tabIndex={0}
       title="Arrastrá para cambiar el ancho · doble clic para restaurar"
       onKeyDown={onKeyDown}
+      onMouseDown={(e) => {
+        // Otherwise the browser selects text, drags the link beside it and cancels the pointer.
+        e.preventDefault();
+        e.currentTarget.focus({ preventScroll: true });
+      }}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={endDrag}
@@ -72,7 +89,9 @@ export default function ChatListDivider({
     >
       <span
         aria-hidden
-        className="h-10 w-1 rounded-sm bg-border-strong group-hover:bg-text-muted"
+        className={`w-1 rounded-sm transition-colors ${
+          dragWidth === null ? 'h-10 bg-border-strong group-hover:bg-text-muted' : 'h-full bg-primary'
+        }`}
       />
     </div>
   );

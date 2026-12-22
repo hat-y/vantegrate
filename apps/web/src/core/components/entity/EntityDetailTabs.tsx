@@ -173,8 +173,8 @@ function TabButton({
       onClick={onSelect}
       className={
         active
-          ? 'relative px-4 py-2.5 text-sm font-bold text-primary border-b-2 border-primary -mb-px focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2'
-          : 'relative px-4 py-2.5 text-sm font-semibold text-text-muted hover:text-text-main border-b-2 border-transparent -mb-px focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2'
+          ? 'relative min-h-11 px-4 py-2.5 sm:min-h-9 text-sm font-bold text-primary border-b-2 border-primary -mb-px focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2'
+          : 'relative min-h-11 px-4 py-2.5 sm:min-h-9 text-sm font-semibold text-text-muted hover:text-text-main border-b-2 border-transparent -mb-px focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2'
       }
     >
       {label}
