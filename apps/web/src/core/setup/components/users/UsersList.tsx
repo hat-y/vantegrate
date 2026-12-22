@@ -52,7 +52,7 @@ export function UsersList({
   );
 
   return (
-    <section aria-label="Lista de usuarios" className="space-y-3">
+    <section aria-label="Lista de usuarios" className="space-y-3 rounded-xl border border-border-subtle bg-surface p-5">
       <div className="flex flex-wrap items-end gap-3">
         <div className="relative min-w-60 flex-1">
           <Search
@@ -95,13 +95,13 @@ export function UsersList({
       ) : null}
 
       {rows.length === 0 ? (
-        <p className="rounded-xl border border-border-subtle bg-surface p-5 text-sm text-text-muted">
+        <p className="text-sm text-text-muted">
           {users.length === 0
             ? 'Todavía no hay usuarios.'
             : 'Ninguna persona coincide con la búsqueda.'}
         </p>
       ) : (
-        <div className="relative overflow-x-auto rounded-xl border border-border-subtle bg-surface">
+        <div className={setupStack.wrap}>
           <table className={`${setupTable} ${setupStack.table} md:min-w-[48rem]`}>
             <caption className="sr-only">Usuarios</caption>
             <colgroup className={setupStack.wide}>
@@ -111,7 +111,7 @@ export function UsersList({
               <col className={setupCol.status} />
             </colgroup>
             <thead className={setupStack.wide}>
-              <tr className="border-b border-border-subtle bg-surface-alt">
+              <tr className="border-b border-border-subtle">
                 {['Nombre', 'Email', 'Conjuntos', 'Estado'].map((h) => (
                   <th key={h} scope="col" className={setupTh}>
                     {h}
@@ -127,7 +127,7 @@ export function UsersList({
                   <tr
                     key={user.id}
                     onClick={() => onOpen(user)}
-                    className={`cursor-pointer hover:bg-surface-alt max-md:px-4 ${setupStack.row}`}
+                    className={`cursor-pointer hover:bg-surface-alt ${setupStack.row}`}
                   >
                     <td className={`${setupTdName} font-semibold ${setupStack.cell}`}>
                       <button

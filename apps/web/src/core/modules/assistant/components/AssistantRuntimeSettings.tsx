@@ -460,11 +460,11 @@ export default function AssistantRuntimeSettings({
 
   if (notConfigured) {
     return (
-      <section className="p-6 space-y-4">
+      <section className="space-y-6">
         <PageHeader />
         <div
           role="status"
-          className="bg-surface border border-border-subtle rounded-xl p-8 text-sm text-text-main"
+          className="bg-surface border border-border-subtle rounded-xl p-5 text-sm text-text-main"
         >
           <p className="font-semibold">
             El asistente del chat todavía no está conectado en este entorno.
@@ -479,7 +479,7 @@ export default function AssistantRuntimeSettings({
 
   if (initialError) {
     return (
-      <section className="p-6 space-y-4">
+      <section className="space-y-6">
         <PageHeader />
         <div
           role="alert"
@@ -496,12 +496,12 @@ export default function AssistantRuntimeSettings({
 
   if (items.length === 0) {
     return (
-      <section className="p-6 space-y-4">
+      <section className="space-y-6">
         <PageHeader />
         <AssistantGuardrailsBanner />
         <div
           role="status"
-          className="bg-surface border border-border-subtle rounded-xl p-8 text-sm text-text-main"
+          className="bg-surface border border-border-subtle rounded-xl p-5 text-sm text-text-main"
         >
           <p className="font-semibold">
             Todavía no hay versiones del asistente del chat.
@@ -518,7 +518,7 @@ export default function AssistantRuntimeSettings({
 
   return (
     <section
-      className="p-6 space-y-6"
+      className="space-y-6"
       aria-busy={lifecyclePending || undefined}
     >
       <PageHeader />
@@ -541,7 +541,7 @@ export default function AssistantRuntimeSettings({
         </div>
       ) : null}
 
-      <div className="grid grid-cols-1 md:grid-cols-[16rem_1fr] gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-[18rem_minmax(0,1fr)] gap-6">
         <AssistantVersionList
           items={items}
           selectedId={selectedId}

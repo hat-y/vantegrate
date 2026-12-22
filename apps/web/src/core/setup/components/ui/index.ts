@@ -1,4 +1,4 @@
-export { setupBtn, setupBtnPrimary, setupInput } from './controls';
+export { setupBtn, setupBtnPrimary, setupIconBtn, setupInput, setupLabel } from './controls';
 export { SetupPageHeader } from './SetupPageHeader';
 export { SetupSection } from './SetupSection';
 export { SetupField } from './SetupField';

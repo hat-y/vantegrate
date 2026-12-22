@@ -295,7 +295,7 @@ export function PermissionSetGroupsPage({
               </button>
             }
           />
-          <div className="space-y-3">
+          <div className="space-y-3 rounded-xl border border-border-subtle bg-surface p-5">
             <div className="flex flex-wrap items-end justify-between gap-3">
               <div className="min-w-56 flex-1 sm:max-w-md">
                 <label htmlFor="psg-list-find" className="mb-1 block text-sm font-semibold text-text-main">
@@ -316,7 +316,7 @@ export function PermissionSetGroupsPage({
             </div>
 
             {groups.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-border-subtle bg-surface px-6 py-10 text-center">
+              <div className="rounded-lg border border-dashed border-border-subtle px-6 py-10 text-center">
                 <h2 className="text-sm font-semibold text-text-main">Todavía no hay grupos</h2>
                 <p className="mx-auto mt-1 max-w-md text-sm text-text-muted">
                   Creá uno para dar varios conjuntos de permisos juntos a un equipo.
@@ -326,11 +326,11 @@ export function PermissionSetGroupsPage({
                 </button>
               </div>
             ) : filteredGroups.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-border-subtle bg-surface px-6 py-8 text-center text-sm text-text-muted">
+              <div className="rounded-lg border border-dashed border-border-subtle px-6 py-8 text-center text-sm text-text-muted">
                 Ningún grupo coincide con “{listFind}”.
               </div>
             ) : (
-              <div className="relative overflow-x-auto rounded-xl border border-border-subtle bg-surface">
+              <div className={setupStack.wrap}>
                 <table className={`${setupTable} ${setupStack.table} md:min-w-[48rem]`}>
                   <caption className="sr-only">Grupos de conjuntos</caption>
                   <colgroup className={setupStack.wide}>
@@ -353,7 +353,7 @@ export function PermissionSetGroupsPage({
                   </thead>
                   <tbody className={setupStack.body}>
                     {filteredGroups.map((group) => (
-                      <tr key={group.id} className={`border-b border-border-subtle last:border-b-0 max-md:px-4 ${setupStack.row}`}>
+                      <tr key={group.id} className={`border-b border-border-subtle last:border-b-0 ${setupStack.row}`}>
                         <th scope="row" className={`${setupTdName} ${setupStack.cell}`}>
                           <button
                             type="button"

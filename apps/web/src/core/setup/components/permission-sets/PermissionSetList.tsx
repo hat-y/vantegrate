@@ -101,7 +101,7 @@ export function PermissionSetList({ sets, onOpen, onClone, onDelete, onCreate }:
   return (
     <section
       aria-label="Lista de conjuntos"
-      className="space-y-3 rounded-xl border border-border-subtle bg-surface p-4 shadow-card"
+      className="space-y-3 rounded-xl border border-border-subtle bg-surface p-5"
     >
       <div role="search" aria-label="Buscar y filtrar conjuntos" className="flex flex-wrap items-end gap-3">
         <div className="min-w-[14rem] flex-1">

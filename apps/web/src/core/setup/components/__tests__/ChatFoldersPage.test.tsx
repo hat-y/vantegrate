@@ -105,7 +105,7 @@ describe('ChatFoldersPage layout and destructive actions', () => {
     expect(
       screen.getByText(/Las conversaciones nuevas se acomodan solas según estas reglas, de arriba hacia abajo\./),
     ).toBeTruthy();
-    expect(screen.getByText(/La consola de chat es una sola: es la de Sellium/)).toBeTruthy();
+    expect(screen.getByText(/la consola de chat, que es una sola: Sellium y Arconte muestran la misma/)).toBeTruthy();
   });
 
   it('summarises, under each folder, the rules that send chats to it in plain words', () => {
