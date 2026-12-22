@@ -75,6 +75,11 @@ describe('Setup > VantiOS > Resumen', () => {
       'Camila Ferreyra30 %',
       'Martín Acosta17 %',
     ]);
+    expect(within(list).getByRole('link', { name: 'Julián Benítez' }).getAttribute('href')).toBe(
+      '/setup/administracion/users?user=u1',
+    );
+    expect(panel().querySelector('svg.vantios-logo')).toBeTruthy();
+    expect(document.querySelector('.vantios-mark')).toBeNull();
     const query = new URL(urls.find((u) => u.includes('/conversations?'))!, 'http://x').searchParams;
     expect(query.get('desde')).toMatch(/^\d{4}-\d{2}-01$/);
     expect(query.get('por_pagina')).toBe('1');

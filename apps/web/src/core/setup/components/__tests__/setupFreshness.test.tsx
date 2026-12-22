@@ -123,8 +123,10 @@ describe('the menu follows the changes made in Setup', () => {
         />
       </SetupShell>,
     );
-    fireEvent.change(await screen.findByDisplayValue('Ventas'), { target: { value: 'Comercial' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Editar' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    fireEvent.change(dialog.getByLabelText('Nombre'), { target: { value: 'Comercial' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Guardar' }));
     await waitFor(() => expect(menu()).toEqual(['Nueva']));
     await waitFor(() => expect(nav.refresh).toHaveBeenCalled());
   });

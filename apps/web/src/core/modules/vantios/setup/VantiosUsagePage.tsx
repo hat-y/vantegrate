@@ -23,12 +23,13 @@ import {
   sharePercent,
 } from './usageMath';
 import {
+  PersonLink,
   SetupBoxRow,
   SetupPanel,
   SetupPanelStat,
   SetupPanelStats,
 } from '@/core/setup/components/ui';
-import { VantiosMark } from '../parts';
+import { VantiosLogo } from '../VantiosLogo';
 import { AppCard, MODEL_PAGE, PeopleCard, TierCard } from './usageBreakdown';
 import { LimitSections } from './usageLimits';
 
@@ -148,7 +149,7 @@ function UsageForm({ initial, canChooseModels }: { initial: VantiosSettingsDto; 
         <>
           <SetupPanel
             id="consumo"
-            icon={<VantiosMark size={32} />}
+            icon={<VantiosLogo size={36} />}
             title={`${usd(spent)} de ${formatUsd(draft.monthlyBudgetCents)}`}
             subtitle={`Gastado al ${todayDay} de ${monthName(month)}`}
             status={status}
@@ -180,7 +181,12 @@ function UsageForm({ initial, canChooseModels }: { initial: VantiosSettingsDto; 
                 value={topUser && spent > 0 ? `${sharePercent(topUser.costMicroUsd, spent)} %` : '—'}
                 hint={
                   topUser && spent > 0
-                    ? `${topUser.name} · ${usage.users.length} ${usage.users.length === 1 ? 'persona lo usó' : 'personas lo usaron'}`
+                    ? (
+                        <>
+                          <PersonLink id={topUser.userId} name={topUser.name} className="text-inherit" />
+                          {` · ${usage.users.length} ${usage.users.length === 1 ? 'persona lo usó' : 'personas lo usaron'}`}
+                        </>
+                      )
                     : 'Nadie lo usó todavía'
                 }
               />

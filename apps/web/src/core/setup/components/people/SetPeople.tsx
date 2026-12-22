@@ -10,6 +10,7 @@ import { userMessage } from '@/core/lib/errors/userError';
 import { plural } from '../permission-sets/permissionSetMeta';
 import {
   SetupFilter,
+  PersonLink,
   SetupInitials,
   SetupList,
   SetupRowCard,
@@ -106,8 +107,8 @@ export function SetPeople({
   const identity = ({ user }: SetPerson) => (
     <span className="min-w-0">
       <span className="flex items-center gap-2">
-        <span className="truncate font-semibold text-text-main" title={user.displayName}>
-          {nameOf(user)}
+        <span className="flex min-w-0 font-semibold">
+          <PersonLink id={user.id} name={nameOf(user)} />
         </span>
         {user.isActive ? null : <StatusBadge status="neutral">Inactivo</StatusBadge>}
       </span>

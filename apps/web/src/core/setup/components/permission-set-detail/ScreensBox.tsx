@@ -212,7 +212,13 @@ export function ScreensBox({
           aria-label={`${PERM_LABEL[action]} ${row.label}`}
           checked={isOn(row, action)}
           disabled={locked || blocked}
-          title={blocked ? `Primero marcá ${join(missing.map((d) => PERM_LABEL[d]))}` : undefined}
+          title={
+            blocked
+              ? `Primero marcá ${join(missing.map((d) => PERM_LABEL[d]))}`
+              : action === 'delete'
+                ? 'Permiso delicado: elimina datos y no se puede deshacer.'
+                : undefined
+          }
           onChange={(e) => togglePerm(screen, row, action, e.target.checked)}
           className={`size-4 ${action === 'delete' ? 'accent-status-warning' : 'accent-primary'}`}
         />
@@ -227,6 +233,7 @@ export function ScreensBox({
     return (
       <select
         aria-label={`Registros de ${row.label}`}
+        title={current === 'own' ? undefined : 'Permiso delicado: ve o cambia los registros de otras personas.'}
         className={`${setupInput} ${current === 'own' ? '' : '!border-status-warning'}`}
         disabled={locked}
         value={current}

@@ -7,6 +7,7 @@ import { Globe } from 'lucide-react';
 import type { ViewContext } from './chatTypes';
 
 /**
+ * The ANIMATED mark, only for the chat (panel header and messages); anywhere else use `VantiosLogo`.
  * The VantiOS mark as inline SVG (geometry of the brand-kit chat button). Colours come from the
  * --color-vantios-* tokens via vantios.css; only the arc rotates (CSS `transform`, see
  * `--vantios-mark-spin`).

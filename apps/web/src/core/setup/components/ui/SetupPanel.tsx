@@ -85,7 +85,7 @@ export function SetupPanelStat({
 }: {
   label: string;
   value: React.ReactNode;
-  hint?: string;
+  hint?: React.ReactNode;
   /** Between the label and the hint, for example a bar. */
   children?: React.ReactNode;
 }) {

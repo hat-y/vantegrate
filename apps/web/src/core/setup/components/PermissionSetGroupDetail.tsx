@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Pencil } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   OBJECT_CATALOG_KEY,
@@ -33,6 +34,7 @@ import { sameGrants } from './permission-set-detail/model';
 import { effectiveResult, unionOf } from './permission-set-groups/effective';
 import { ExceptionsSection } from './permission-set-groups/ExceptionsSection';
 import { SetPeople } from './people/SetPeople';
+import { MetaWindow } from './MetaWindow';
 import { IncludedSetsSection } from './permission-set-groups/IncludedSetsSection';
 import { GroupSummaryTab } from './permission-set-groups/GroupSummaryTab';
 import { buildApps } from './permission-set-detail/catalogue';
@@ -42,6 +44,7 @@ import {
   SetupPageHeader,
   SetupTabs,
   plainDescription,
+  setupBtn,
   setupPanelId,
   setupTabId,
   useUnsavedChangesGuard,
@@ -81,9 +84,9 @@ export interface PermissionSetGroupDetailProps {
 
 /**
  * A group of permission sets, with the shape of a set: header, tabs and ONE save bar. The included
- * sets, the exceptions, the starting app and the name are one draft; «Guardar cambios» sends the
- * requests the endpoints need (components, the exception set, the group). The draft lives only while
- * this group is open. «Personas» acts at once, like in a set.
+ * sets, the exceptions and the starting app are one draft; «Guardar cambios» sends the requests the
+ * endpoints need (components, the exception set, the group). The name and description are edited in
+ * their own window. The draft lives only while this group is open. «Personas» acts at once, like in a set.
  */
 export function PermissionSetGroupDetail(props: PermissionSetGroupDetailProps) {
   return <PermissionSetGroupDetailInner key={props.group.key} {...props} />;
@@ -110,7 +113,7 @@ function PermissionSetGroupDetailInner({ group, onGroupUpdated, onClone, onDelet
   const [setsDraft, setSetsDraft] = useState<string[] | null>(null);
   const [mutesDraft, setMutesDraft] = useState<string[] | null>(null);
   const [appDraft, setAppDraft] = useState<string | null | undefined>(undefined);
-  const [metaDraft, setMetaDraft] = useState<{ label: string; description: string } | null>(null);
+  const [editingName, setEditingName] = useState(false);
   const [appError, setAppError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -166,11 +169,6 @@ function PermissionSetGroupDetailInner({ group, onGroupUpdated, onClone, onDelet
   );
   const mutesDirty = mutingReady && !sameGrants(mutes, baseMutes);
 
-  const label = metaDraft?.label ?? saved.label;
-  const description = metaDraft?.description ?? saved.description ?? '';
-  const metaDirty =
-    metaDraft !== null &&
-    (metaDraft.label.trim() !== saved.label.trim() || metaDraft.description.trim() !== (saved.description ?? '').trim());
   const savedApp = saved.defaultAppSlug ?? null;
   const app = appDraft === undefined ? savedApp : appDraft;
   const appDirty = appDraft !== undefined && appDraft !== savedApp;
@@ -179,11 +177,10 @@ function PermissionSetGroupDetailInner({ group, onGroupUpdated, onClone, onDelet
     setsDirty ? 'Conjuntos incluidos' : null,
     mutesDirty ? 'Excepciones' : null,
     appDirty ? 'Al entrar se abre' : null,
-    metaDirty ? 'Datos del grupo' : null,
   ].filter((n): n is string => n !== null);
   const dirty = dirtyNames.length > 0;
   const dirtyTab: Record<GroupTab, boolean> = {
-    resumen: appDirty || metaDirty,
+    resumen: appDirty,
     conjuntos: setsDirty || mutesDirty,
     personas: false,
   };
@@ -236,7 +233,6 @@ function PermissionSetGroupDetailInner({ group, onGroupUpdated, onClone, onDelet
     setSetsDraft(null);
     setMutesDraft(null);
     setAppDraft(undefined);
-    setMetaDraft(null);
     setAppError(null);
   };
 
@@ -246,13 +242,21 @@ function PermissionSetGroupDetailInner({ group, onGroupUpdated, onClone, onDelet
     return next;
   };
 
+  // The name has its own window and request: the changes not saved yet stay as they are.
+  const saveName = async (label: string, description: string | null) => {
+    const updated = await updatePermissionSetGroup(saved.key, { label, description });
+    const next = commit({
+      ...saved,
+      ...updated,
+      componentSets: Array.isArray(updated.componentSets) ? updated.componentSets : saved.componentSets,
+    });
+    accessChanged(queryClient);
+    toast({ title: `Guardaste los cambios de «${next.label}».`, type: 'success' });
+  };
+
   const saveRef = useRef<() => void>(() => {});
   const save = async () => {
     if (saving || !dirty) return;
-    if (!label.trim()) {
-      openTab('resumen');
-      return;
-    }
     if ((setsDirty || mutesDirty) && !(setsReady && mutingReady)) return;
     setSaving(true);
     setAppError(null);
@@ -305,12 +309,9 @@ function PermissionSetGroupDetailInner({ group, onGroupUpdated, onClone, onDelet
         }
         done.push('excepciones');
       }
-      if (metaDirty || appDirty) {
-        const updated = await updatePermissionSetGroup(current.key, {
-          ...(metaDirty ? { label: label.trim(), description: description.trim() || null } : {}),
-          // Absent = unchanged, null = clear (PUT is partial).
-          ...(appDirty ? { defaultAppSlug: app } : {}),
-        });
+      if (appDirty) {
+        // Absent = unchanged, null = clear (PUT is partial).
+        const updated = await updatePermissionSetGroup(current.key, { defaultAppSlug: app });
         done.push('datos del grupo');
         current = commit({
           ...current,
@@ -370,6 +371,12 @@ function PermissionSetGroupDetailInner({ group, onGroupUpdated, onClone, onDelet
           { label: saved.label },
         ]}
         title={saved.label}
+        badge={
+          <button type="button" className={setupBtn} disabled={saving} onClick={() => setEditingName(true)}>
+            <Pencil className="size-4" aria-hidden="true" />
+            Editar
+          </button>
+        }
         description={plainDescription(saved.description) ?? 'Sin descripción.'}
       />
       <SetupTabs
@@ -392,10 +399,6 @@ function PermissionSetGroupDetailInner({ group, onGroupUpdated, onClone, onDelet
             appOpens={summary && app ? isEntered(summary.union.filter((g) => !mutes.includes(g)), app) : undefined}
             phraseOf={phraseOf}
             onRetry={summaryFailed ? retrySummary : undefined}
-            label={label}
-            description={description}
-            onLabelChange={(next) => setMetaDraft({ label: next, description })}
-            onDescriptionChange={(next) => setMetaDraft({ label, description: next })}
             app={app}
             onAppChange={setAppDraft}
             appError={appError}
@@ -445,6 +448,19 @@ function PermissionSetGroupDetailInner({ group, onGroupUpdated, onClone, onDelet
       </div>
 
       <SaveBar dirty={dirty} saving={saving} dirtyTabs={dirtyNames} onDiscard={discard} onSave={() => void save()} />
+
+      {editingName ? (
+        <MetaWindow
+          internalName={saved.key}
+          modifiedBy={saved.lastModifiedBy ?? undefined}
+          updatedAt={saved.updatedAt}
+          label={saved.label}
+          description={saved.description ?? ''}
+          about="Cómo se muestra este grupo."
+          onSave={saveName}
+          onClose={() => setEditingName(false)}
+        />
+      ) : null}
 
       <ConfirmDialog
         open={guard.pendingHref !== null}

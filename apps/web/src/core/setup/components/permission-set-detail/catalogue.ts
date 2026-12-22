@@ -42,6 +42,13 @@ export const SETUP_ACTIONS: ActionEntry[] = [
     group: 'Organización',
     sensitive: true,
   },
+  {
+    key: 'tool.user-photos:execute',
+    label: 'Cambiar la foto de otras personas',
+    hint: 'Poner, reemplazar y quitar la foto de otra persona. La propia la cambia cada uno. Además hace falta «Administrar Configuración».',
+    group: 'Organización',
+    sensitive: true,
+  },
 ];
 
 export type ScreenEntry = {
@@ -220,12 +227,6 @@ export function gatedKeys(app: AppEntry): string[] {
     }),
   );
   return appKeys(app).filter((k) => !CONFIG_PAGE_GRANTS.has(k) && !free.has(k));
-}
-
-/** The grants no control of the screen stands for. */
-export function unlistedGrants(grants: ReadonlyArray<string>, apps: ReadonlyArray<AppEntry>): string[] {
-  const listed = new Set(apps.flatMap(appKeys));
-  return grants.filter((g) => !listed.has(g));
 }
 
 /** The app a saved or deep-linked place points at, or `null` for the list of apps. */

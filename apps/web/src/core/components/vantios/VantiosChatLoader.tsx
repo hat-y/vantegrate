@@ -14,7 +14,7 @@ import React, {
   useSyncExternalStore,
   type ComponentType,
 } from 'react';
-import { VantiosMark } from '@/core/modules/vantios/parts';
+import { VantiosFab } from '@/core/modules/vantios/VantiosFab';
 import { isVantiosShortcut, vantiosShortcutLabel } from '@/core/modules/vantios/sse';
 import type { VantiosChatProps } from '@/core/modules/vantios/VantiosChat';
 import '@/core/modules/vantios/vantios.css';
@@ -131,27 +131,17 @@ export function VantiosChatLoader({
     <>
       {/* On a phone the button is the one of the bottom bar. */}
       {mobile ? null : (
-        <div className="vantios-fab-wrap">
-          <button
-            type="button"
-            className="vantios-fab"
-            aria-label="Abrir VantiOS"
-            aria-keyshortcuts="Meta+J Control+J"
-            aria-expanded={open}
-            aria-busy={open && !failed}
-            onMouseEnter={prefetch}
-            onFocus={prefetch}
-            onClick={() => {
-              setFailed(false);
-              onOpenChange(true);
-            }}
-          >
-            <VantiosMark size={52} />
-          </button>
-          <span className="vantios-fab-tip" aria-hidden="true">
-            Preguntale a VantiOS<kbd className="vantios-kbd">{shortcutLabel}</kbd>
-          </span>
-        </div>
+        <VantiosFab
+          shortcutLabel={shortcutLabel}
+          aria-expanded={open}
+          aria-busy={open && !failed}
+          onMouseEnter={prefetch}
+          onFocus={prefetch}
+          onClick={() => {
+            setFailed(false);
+            onOpenChange(true);
+          }}
+        />
       )}
       {open ? (
         <div className="fixed bottom-24 right-4 z-50 flex items-center gap-3 rounded-lg border border-border-subtle bg-surface px-4 py-3 text-sm text-text-main shadow-card md:right-28 md:bottom-7">

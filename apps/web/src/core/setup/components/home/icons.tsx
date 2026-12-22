@@ -5,8 +5,7 @@ import React from 'react';
 import { AppIcon } from '@/core/components/AppIcon';
 import '@/core/components/icons';
 import { useClientBrand } from '@/core/auth/clientBrand';
-import { VantiosMark } from '@/core/modules/vantios/parts';
-import '@/core/modules/vantios/vantios.css';
+import { VantiosLogo } from '@/core/modules/vantios/VantiosLogo';
 
 /** Two-tone icons of the areas: navy strokes (`currentColor`) with one gold part. */
 const AREAS: Record<string, React.ReactNode> = {
@@ -71,7 +70,7 @@ export function AppMark({ app, size = 22 }: { app: SetupAppId; size?: number }) 
   return (
     <span aria-hidden="true" className="grid shrink-0 place-items-center">
       {app === 'vantios' ? (
-        <VantiosMark size={size} />
+        <VantiosLogo size={size} />
       ) : (
         <AppIcon name={app === 'sellium' ? 'chat_bubble' : 'arconte'} size={size} />
       )}

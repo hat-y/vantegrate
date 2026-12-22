@@ -324,7 +324,9 @@ describe('save retries only what is missing', () => {
     renderDetail(withMuting);
     await ready();
     removeSet('Ventas'); // keeps one request per kind: components DELETE, exception, group PUT
-    fireEvent.change(within(section('Datos del grupo')).getByLabelText('Nombre'), { target: { value: 'Equipo 2' } });
+    const app = within(section('Datos del grupo')).getByLabelText('Aplicación inicial');
+    await within(app).findByRole('option', { name: 'Arconte' });
+    fireEvent.change(app, { target: { value: 'arconte' } });
     putReply = () => json({ message: 'x', code: 'BOOM' }, 500);
     save();
     expect(await screen.findByText('No se pudo guardar. Reintentá.')).toBeTruthy();
@@ -332,7 +334,7 @@ describe('save retries only what is missing', () => {
     putReply = null;
     calls.length = 0;
     fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
-    expect(await screen.findByText('Guardaste los cambios de «Equipo 2».', {}, { timeout: 5000 })).toBeTruthy();
+    expect(await screen.findByText('Guardaste los cambios de «Equipo».', {}, { timeout: 5000 })).toBeTruthy();
     expect(writes().map((c) => `${c.method} ${c.url}`)).toEqual(['PUT /api/setup/permission-set-groups/team']);
   });
 

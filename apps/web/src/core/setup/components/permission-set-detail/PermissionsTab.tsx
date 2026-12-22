@@ -6,7 +6,6 @@ import { objectHasRecordPage } from '@/core/lib/registry/recordPages';
 import { grantsToMatrix } from '../../permissions/grantsMatrix';
 import type { SetupObjectCatalog } from '../../permissions/objectCatalog';
 import type { TabCatalogEntry } from '../../permissions/tabCatalog';
-import { plural } from '../permission-sets/permissionSetMeta';
 import { CONFIG_PAGE_GRANTS, entranceKey, isEntered, setEntered } from '../../permissions/entrances';
 import { SwitchRow, setupInput } from '../ui';
 import { SensiblePill } from './SensiblePill';
@@ -14,7 +13,7 @@ import { LoadFailure } from '../ui/LoadFailure';
 import { ActionsBox } from './ActionsBox';
 import { AppIndex, type IndexView } from './AppIndex';
 import { ScreensBox } from './ScreensBox';
-import { appKeys, gatedKeys, SETUP_APP, unlistedGrants, type AppEntry } from './catalogue';
+import { appKeys, gatedKeys, SETUP_APP, type AppEntry } from './catalogue';
 import { appStats, getsInto } from './controls';
 import { joinNames } from '../../users/summary';
 import { lowerFirst } from '../permission-set-groups/grantPhrase';
@@ -58,7 +57,6 @@ export function PermissionsTab({
   }
 
   const rows = new Map(grantsToMatrix(grants, catalog.objects).map((r) => [r.resource, r]));
-  const unlisted = unlistedGrants(grants, apps);
   const changed = new Set([
     ...grants.filter((g) => !baseGrants.includes(g)),
     ...baseGrants.filter((g) => !grants.includes(g)),
@@ -173,15 +171,6 @@ export function PermissionsTab({
           onOpen={(id) => onOpen(id)}
         />
       )}
-      {unlisted.length > 0 ? (
-        <p data-testid="unlisted-grants" className="max-w-[56ch] rounded-lg border border-border-subtle bg-surface px-4 py-3 text-sm text-text-main">
-          Este conjunto tiene {plural(unlisted.length, 'permiso', 'permisos')} que esta pantalla no muestra. {unlisted.length === 1 ? 'Se conserva' : 'Se conservan'} al guardar.
-        </p>
-      ) : null}
-      <p className="max-w-[48ch] text-sm text-text-muted">
-        <span className="font-semibold text-status-warning">En naranja</span>, los permisos delicados: eliminar, ver o
-        cambiar lo de todos y lo que no se puede deshacer.
-      </p>
     </div>
   );
 }

@@ -6,10 +6,11 @@ const OWN_ENTRANCE: Record<string, string> = {
   setup: 'setup:manage',
 };
 
-/** Model and conversation pages ask for the VantiOS licence, not for opening VantiOS (vantios/admin.rs, conversations.rs). */
+/** Model, conversation and consumption pages ask for the VantiOS licence, not for opening VantiOS (vantios/admin.rs, conversations.rs). */
 export const VANTIOS_PAGE_GRANTS: ReadonlySet<string> = new Set([
   'tool.vantios-models:execute',
   'tool.vantios-conversations:execute',
+  'tool.vantios-usage:execute',
 ]);
 
 /**
@@ -21,6 +22,7 @@ export const CONFIG_PAGE_GRANTS: ReadonlySet<string> = new Set([
   'tool.external-credentials:execute',
   'tool.email-mailbox:execute',
   'tool.login-as:execute',
+  'tool.user-photos:execute',
 ]);
 
 /**

@@ -78,9 +78,9 @@ test.describe('VantiOS chat', () => {
     try {
       const fab = page.getByRole('button', { name: 'Abrir VantiOS' });
       await expect(fab).toBeVisible();
-      // S1: the VantiOS SVG mark (spinning arc), not an image.
-      await expect(fab.locator('svg.vantios-mark')).toBeVisible();
-      await expect(fab.locator('svg.vantios-mark .vantios-mark-arc')).toHaveCount(1);
+      // S19b: the button is outside the chat, so it carries the static mark, not an image.
+      await expect(fab.locator('svg.vantios-logo')).toBeVisible();
+      await expect(fab.locator('.vantios-mark')).toHaveCount(0);
       await page.waitForLoadState('networkidle');
       await shot(page, info, 'desktop-1-closed');
 

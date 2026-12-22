@@ -191,8 +191,7 @@ describe('header of a set', () => {
     );
     expect(document.querySelector('a[href="/setup/administracion"]')).toBeNull();
     expect(screen.getAllByText('Atienden clientes').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('ventas').length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/Modificado por Lucía Fernández/).length).toBeGreaterThan(0);
+    expect(screen.getByRole('button', { name: 'Editar' })).toBeTruthy();
     expect(document.body.textContent).not.toContain('Last Modified By');
     fireEvent.click(screen.getByRole('button', { name: 'Clonar' }));
     fireEvent.click(screen.getByRole('button', { name: 'Eliminar' }));
@@ -622,57 +621,29 @@ describe('Resumen', () => {
     expect(screen.queryByRole('button', { name: 'Ver en Datos' })).toBeNull();
   });
 
-  it('shows «Nombre y descripción» with Nombre and Descripción first and one secondary line', async () => {
+  it('shows the internal name and who modified it only inside the window of the name', async () => {
     renderEditor();
     await loaded();
-    const section = within(screen.getByRole('region', { name: 'Nombre y descripción' }));
-    expect(section.getByLabelText('Nombre')).toBeTruthy();
-    expect(section.getByLabelText('Descripción')).toBeTruthy();
-    expect(section.getByText('Nombre interno').closest('p')!.textContent).toMatch(
+    expect(screen.queryByText(/Modificado por/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Editar' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByText('Nombre interno').closest('p')!.textContent).toMatch(
       /^Nombre interno ventas · Modificado por Lucía Fernández · \S.+/,
     );
-    expect(section.queryByText('Creado')).toBeNull();
+    expect(dialog.queryByText('Creado')).toBeNull();
   });
 
-  it('edits the name and description in «Nombre y descripción» through the same save bar', async () => {
+  it('keeps the window open, with what was typed, when the name cannot be saved', async () => {
+    putReply = () => json({ message: 'x', code: 'BOOM' }, 500);
     renderEditor();
     await loaded();
-    const section = within(screen.getByRole('region', { name: 'Nombre y descripción' }));
-    fireEvent.change(section.getByLabelText('Nombre'), { target: { value: 'Ventas Norte' } });
-    fireEvent.change(section.getByLabelText('Descripción'), { target: { value: '  ' } });
-    expect(bar()?.textContent).toContain('En Resumen.');
-    fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
-    await waitFor(() => expect(puts).toHaveLength(1));
-    expect(puts[0].body).toEqual({ label: 'Ventas Norte', description: null });
-    expect(await screen.findByText('Guardaste los cambios de «Ventas Norte».')).toBeTruthy();
-    expect(screen.getByRole('heading', { level: 1, name: 'Ventas Norte' })).toBeTruthy();
-  });
-
-  it('refuses an empty name: says why and sends nothing', async () => {
-    renderEditor();
-    await loaded();
-    const section = within(screen.getByRole('region', { name: 'Nombre y descripción' }));
-    fireEvent.change(section.getByLabelText('Nombre'), { target: { value: ' ' } });
-    expect(screen.getByText('El nombre no puede quedar vacío.')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
-    expect(puts).toHaveLength(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Editar' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    fireEvent.change(dialog.getByLabelText('Nombre'), { target: { value: 'Ventas Norte' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Guardar' }));
+    expect(await dialog.findByRole('alert')).toBeTruthy();
+    expect((dialog.getByLabelText('Nombre') as HTMLInputElement).value).toBe('Ventas Norte');
+    expect(screen.queryByRole('heading', { level: 1, name: 'Ventas Norte' })).toBeNull();
     expect(screen.queryByText(/Guardaste los cambios/)).toBeNull();
-  });
-
-  it('sends label, description and grants together when both changed', async () => {
-    renderEditor();
-    await openData();
-    fireEvent.click(level('Cliente', 'Sin acceso'));
-    openTab('Resumen');
-    fireEvent.change(
-      within(screen.getByRole('region', { name: 'Nombre y descripción' })).getByLabelText('Descripción'),
-      { target: { value: 'Nueva' } },
-    );
-    expect(bar()?.textContent).toContain('En Resumen y Permisos.');
-    fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
-    await waitFor(() => expect(puts).toHaveLength(1));
-    expect(puts[0].body.label).toBe('Ventas');
-    expect(puts[0].body.description).toBe('Nueva');
-    expect(puts[0].body.grants).toEqual(['setup:manage', 'tab.sellium.chat-console:available', 'tool.chat-console-read:execute', CONFIRM].sort());
   });
 });

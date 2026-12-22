@@ -52,6 +52,9 @@ describe('Setup > VantiOS > Conversaciones: the table (artboard 05, state 1)', (
     const cells = within(first).getAllByRole('cell');
     expect(cells[0].textContent).toContain('Facturas de noviembre');
     expect(cells[1].textContent).toBe('Marcela Ibáñez');
+    expect(within(cells[1]).getByRole('link', { name: 'Marcela Ibáñez' }).getAttribute('href')).toBe(
+      '/setup/administracion/users?user=u1',
+    );
     expect(cells[2].textContent).toBe('10 dicjue 16:42');
     expect(within(first).getByText('Arconte')).toBeTruthy();
     expect(cells.slice(3, 7).map((c) => c.textContent)).toEqual(['5', '6', 'US$\u00A00,0021', '7,6\u00A0s']);

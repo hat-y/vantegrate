@@ -4,7 +4,7 @@ import { ACTIONS_KEY, AdminApiError, vantiosAdmin } from './adminClient';
 /**
  * Grants of VantiOS that are not write actions (S26): a normal grant like any other, included in
  * the administrator sets and assignable here. `tool.vantios-models:execute` opens Setup › VantiOS ›
- * Modelos; `tool.external-credentials:execute` opens Setup › Credenciales externas (S12, tenant-level, not
+ * Modelos; `tool.vantios-usage:execute` reads the consumption without administering (vantios/admin.rs); `tool.external-credentials:execute` opens Setup › Credenciales externas (S12, tenant-level, not
  * VantiOS-only); `tool.vantios-conversations:execute` opens Setup › VantiOS › Conversaciones (S27);
  * `tool.vantios-attachments:execute` lets a person attach files (the organization setting too, S8);
  * `tool.vantios-voice:execute` lets a person send voice notes (the setting too);
@@ -22,6 +22,12 @@ export const VANTIOS_SETTING_GRANTS: ReadonlyArray<{ grantKey: string; label: st
     grantKey: 'tool.vantios-models:execute',
     label: 'Modelos',
     description: 'Ver y cambiar los modelos de VantiOS. Además hace falta «Administrar Configuración».',
+  },
+  {
+    grantKey: 'tool.vantios-usage:execute',
+    label: 'Ver consumo',
+    description:
+      'Ver cuánto gasta el equipo con VantiOS, en «Consumo y topes». No deja cambiar el presupuesto ni los topes, y quien tiene «Administrar Configuración» ya lo ve sin este permiso. Además hace falta «Administrar Configuración».',
   },
   {
     grantKey: 'tool.vantios-conversations:execute',

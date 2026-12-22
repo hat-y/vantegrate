@@ -204,8 +204,11 @@ describe('saving only the description never sends sets or exceptions', () => {
     expect(saveBar()).toBeNull();
     expect(screen.queryByRole('button', { name: 'Guardar cambios' })).toBeNull();
     expect(writes()).toEqual([]);
-    fireEvent.change(screen.getByLabelText('Descripción'), { target: { value: 'Para vender' } });
-    await save();
+    fireEvent.click(screen.getByRole('button', { name: 'Editar' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    fireEvent.change(dialog.getByLabelText('Descripción'), { target: { value: 'Para vender' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Guardar' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(writes()).toEqual([
       { method: 'PUT', url: '/api/setup/permission-set-groups/team', body: { label: 'Equipo', description: 'Para vender' } },
     ]);
@@ -410,9 +413,11 @@ describe('more than one of each', () => {
 
   it('keeps a typed name when the description changes after it', async () => {
     await open();
-    fireEvent.change(screen.getByLabelText('Nombre'), { target: { value: 'Otro' } });
-    fireEvent.change(screen.getByLabelText('Descripción'), { target: { value: 'D' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Editar' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    fireEvent.change(dialog.getByLabelText('Nombre'), { target: { value: 'Otro' } });
+    fireEvent.change(dialog.getByLabelText('Descripción'), { target: { value: 'D' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Guardar' }));
     await screen.findByText('Guardaste los cambios de «Otro».');
     expect(writes()).toEqual([
       { method: 'PUT', url: '/api/setup/permission-set-groups/team', body: { label: 'Otro', description: 'D' } },

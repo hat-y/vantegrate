@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ToastProvider } from '@/core/components/ui/Toast';
 import type { CompanyProfileDto } from '@vantegrate/api-types';
@@ -321,15 +321,18 @@ describe('CompanySettingsPage (Setup → Empresa → Datos de la empresa)', () =
     expect(screen.queryByRole('button', { name: /^Zona horaria/ })).toBeNull();
   });
 
-  it('lists the optional data that is missing and opens its window', async () => {
+  it('says what is missing only in its own row, in two columns that hold everything', async () => {
     fakeApi({ profile: { ...BASE_PROFILE, supportEmail: undefined, website: undefined } });
     renderPage();
-    const missing = await screen.findByRole('region', { name: 'Falta cargar' });
-    expect(within(missing).getAllByRole('button').map((b) => b.textContent)).toEqual([
-      expect.stringContaining('Correo de soporte'),
-      expect.stringContaining('Sitio web'),
-    ]);
-    fireEvent.click(within(missing).getByRole('button', { name: /Sitio web/ }));
+    const site = await screen.findByRole('button', { name: /^Sitio web/ });
+    expect(site.textContent).toContain('Agregar');
+    expect(screen.queryByRole('region', { name: 'Falta cargar' })).toBeNull();
+    expect(screen.queryByText('Falta cargar')).toBeNull();
+    // The currency sits under the preview, so neither column is left half empty.
+    const preview = screen.getByRole('region', { name: 'Así ven el inicio de sesión' });
+    expect(preview.parentElement?.contains(screen.getByRole('radio', { name: /Peso argentino/ }))).toBe(true);
+    expect(preview.parentElement?.contains(site)).toBe(false);
+    fireEvent.click(site);
     expect(screen.getByLabelText('Sitio web (opcional)')).toBeTruthy();
   });
 });

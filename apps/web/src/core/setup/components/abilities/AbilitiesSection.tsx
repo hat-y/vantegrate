@@ -31,16 +31,18 @@ const accessText = (row: ScreenAbility): string | null =>
 /** The tables fit the narrow column of a person; under this width each row becomes a block. */
 const CARDS_UNDER = 540;
 
+const SENSITIVE = 'Permiso delicado: borra datos, alcanza registros de otras personas o no se puede deshacer';
+
 function Mark({ on, sensitive }: { on: boolean; sensitive: boolean }) {
   const Icon = on ? Check : Minus;
   return (
-    <span className="inline-flex justify-center">
+    <span className="inline-flex justify-center" title={on && sensitive ? SENSITIVE : undefined}>
       <Icon
         aria-hidden="true"
         strokeWidth={on ? 2.5 : 2}
         className={`size-4 ${on ? (sensitive ? 'text-status-warning' : 'text-primary') : 'text-border-strong'}`}
       />
-      <span className="sr-only">{on ? 'Sí' : 'No'}</span>
+      <span className="sr-only">{on ? (sensitive ? 'Sí, permiso delicado' : 'Sí') : 'No'}</span>
     </span>
   );
 }
@@ -77,7 +79,14 @@ function Actions({ actions }: { actions: ReadonlyArray<ScreenAction> }) {
       {actions.map((action, i) => (
         <React.Fragment key={action.label}>
           {i > 0 ? ' · ' : ''}
-          <span className={action.sensitive ? 'font-semibold text-status-warning' : ''}>{action.label}</span>
+          {action.sensitive ? (
+            <span className="font-semibold text-status-warning" title={SENSITIVE}>
+              {action.label}
+              <span className="sr-only"> (permiso delicado)</span>
+            </span>
+          ) : (
+            <span>{action.label}</span>
+          )}
         </React.Fragment>
       ))}
     </>
@@ -121,8 +130,8 @@ const FRAME = 'overflow-hidden rounded-lg border border-border-subtle';
 /**
  * «Qué puede hacer»: the one way to read permissions in the Setup, for a set, a group and a person.
  * A grid of the data (object x permission) and, under it, the screens of each app with their actions.
- * It is generated, never typed. What deletes data or reaches other people's records is orange, and one
- * line says so.
+ * It is generated, never typed. What deletes data or reaches other people's records is orange and says
+ * so in its name.
  */
 export function AbilitiesSection({
   hint,
@@ -204,10 +213,6 @@ export function AbilitiesSection({
               />
             </div>
           ) : null}
-          <p className="max-w-[56ch] text-sm text-text-muted">
-            <span className="font-semibold text-status-warning">En naranja</span>: borra datos, alcanza registros de otras
-            personas o no se puede deshacer.
-          </p>
         </>
       )}
       {children}

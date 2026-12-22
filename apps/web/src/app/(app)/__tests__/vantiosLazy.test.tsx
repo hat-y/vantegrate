@@ -3,7 +3,7 @@
 // The VantiOS panel is fetched on first use; its button is there from the start. The chunk loader is
 // the network seam here (a failed chunk is a failed request); the API is faked at fetch.
 import React from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { VantiosChatLoader, type LoadVantios } from '@/core/components/vantios/VantiosChatLoader';
 import { resetNavigationStore } from '@/core/navigation/navigationStore';
@@ -11,6 +11,11 @@ import { resetNavigationStore } from '@/core/navigation/navigationStore';
 vi.mock('next/navigation', () => ({ usePathname: () => '/inicio', useRouter: () => ({ push: vi.fn() }) }));
 
 const real: LoadVantios = () => import('@/core/modules/vantios/VantiosChat');
+
+// Compiled once ahead: on a busy machine the first import takes longer than a `waitFor` allows.
+beforeAll(async () => {
+  await real();
+}, 60_000);
 
 beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 404 })));
@@ -38,6 +43,12 @@ describe('VantiosChatLoader', () => {
     expect(button().getAttribute('aria-expanded')).toBe('false');
     expect(load).not.toHaveBeenCalled();
     expect(panel()).toBeNull();
+  });
+
+  it('el botón lleva la marca fija, no la animada', () => {
+    render(<Shell load={real} />);
+    expect(button().querySelector('svg.vantios-logo')?.getAttribute('aria-hidden')).toBe('true');
+    expect(button().querySelector('.vantios-mark')).toBeNull();
   });
 
   it('lo trae al pasar por encima, sin montarlo', () => {

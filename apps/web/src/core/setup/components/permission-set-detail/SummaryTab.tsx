@@ -2,10 +2,9 @@
 
 import React, { useState } from 'react';
 import { Check, Copy, Lock, Trash2 } from 'lucide-react';
-import { formatAuditDate } from '../../permissions/formatAuditDate';
 import type { PermissionSetDto } from '../../permissions/types';
 import type { SummaryLine } from '../../users/summary';
-import { SetupBoxRow, SetupField, SetupPanelColumns, SetupSection, setupBtn, setupInput } from '../ui';
+import { PeopleNames, SetupBoxRow, SetupPanelColumns, SetupSection, setupBtn } from '../ui';
 import { LoadFailure } from '../ui/LoadFailure';
 import { AbilitiesSection } from '../abilities/AbilitiesSection';
 import type { Abilities } from '../abilities/model';
@@ -16,7 +15,7 @@ import type { SetFigures } from './summaryFigures';
 const textButton =
   'inline-flex min-h-11 items-center rounded text-sm font-semibold text-primary underline decoration-panel-accent decoration-2 underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:min-h-6';
 
-function Figure({ value, label, hint, share }: { value: string; label: string; hint: string; share?: [number, number] }) {
+function Figure({ value, label, hint, share }: { value: string; label: string; hint: React.ReactNode; share?: [number, number] }) {
   return (
     <div className="min-w-0">
       <p className="font-display text-3xl font-bold tabular-nums">{value}</p>
@@ -61,25 +60,20 @@ export interface SummaryTabProps {
   figures: SetFigures | null;
   /** Set when a catalogue the abilities come from could not be loaded. */
   onRetryAbilities?: () => void;
-  label: string;
-  description: string;
-  onLabelChange: (next: string) => void;
-  onDescriptionChange: (next: string) => void;
   onEditPermissions: () => void;
   onClone: () => void;
   onDelete: () => void;
 }
 
-/** «Resumen»: what the draft lets the set do (generated, never typed) and the set's own data. */
+/** «Resumen»: what the draft lets the set do (generated, never typed). */
 export function SummaryTab(props: SummaryTabProps) {
-  const { set, abilities, figures, onRetryAbilities, label, description } = props;
+  const { set, abilities, figures, onRetryAbilities } = props;
   const [detail, setDetail] = useState(false);
   const people = useSetPeople(set.key);
   const holders = people.data?.people;
   // The list of people is fresher than the total that came with the set.
   const count = holders && !people.data?.groupsFailed ? holders.length : (set.peopleTotal ?? holders?.length);
-  const holderNames = holders?.map((p) => p.user.displayName) ?? [];
-  const modifiedBy = set.lastModifiedBy?.trim();
+  const holderNames = holders?.map((p) => ({ id: p.user.id, name: p.user.displayName })) ?? [];
   const managed = set.managedByRepo === true;
   const change = (
     <button type="button" className={textButton} onClick={props.onEditPermissions}>
@@ -123,9 +117,7 @@ export function SummaryTab(props: SummaryTabProps) {
                   ? count
                     ? 'Mirá «Personas»'
                     : 'Todavía nadie'
-                  : holderNames.length > 2
-                    ? `${holderNames.slice(0, 2).join(', ')} y ${holderNames.length - 2} más`
-                    : holderNames.join(' y ')
+                  : <PeopleNames people={holderNames} max={2} />
               }
             />
             <Figure
@@ -177,37 +169,6 @@ export function SummaryTab(props: SummaryTabProps) {
         </>
       )}
 
-      <SetupSection id="datos-del-conjunto" title="Nombre y descripción">
-        <div className="grid gap-4 md:grid-cols-2">
-          <SetupField id="ps-meta-label" label="Nombre" error={label.trim() ? undefined : 'El nombre no puede quedar vacío.'}>
-            {(aria) => (
-              <input
-                {...aria}
-                className={setupInput}
-                value={label}
-                onChange={(e) => props.onLabelChange(e.target.value)}
-                autoComplete="off"
-              />
-            )}
-          </SetupField>
-          <SetupField id="ps-meta-description" label="Descripción">
-            {(aria) => (
-              <textarea
-                {...aria}
-                rows={3}
-                className={`${setupInput} min-h-20 resize-y`}
-                value={description}
-                onChange={(e) => props.onDescriptionChange(e.target.value)}
-              />
-            )}
-          </SetupField>
-        </div>
-        <p className="border-t border-border-subtle pt-3 text-sm text-text-muted" suppressHydrationWarning>
-          <span>Nombre interno</span> <span className="font-mono text-text-main">{set.key}</span>
-          {modifiedBy ? ` · Modificado por ${modifiedBy}` : ''}
-          {set.updatedAt ? ` · ${formatAuditDate(set.updatedAt)}` : ''}
-        </p>
-      </SetupSection>
     </div>
   );
 }

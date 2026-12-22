@@ -154,6 +154,7 @@ export default {
     state('muchas excepciones', sets, manyMutes),
     state('resumen con muchas excepciones', open, manyMutes),
     state('personas', persons),
+    state('ventana nombre y descripción', inWindow(open, 'Editar', 'Nombre y descripción')),
     state('ventana asignar', inWindow(persons, 'Asignar personas', 'Asignar personas')),
     state('ventana nuevo', inWindow(withGroups, 'Nuevo grupo', 'Nuevo grupo')),
     state('ventana agregar conjunto', inWindow(sets, 'Agregar conjunto', 'Agregar conjunto')),
@@ -167,7 +168,7 @@ export default {
     }),
     state('ventana salir sin guardar', async (page) => {
       await open(page);
-      await page.getByRole('textbox', { name: 'Descripción' }).fill('Cambio sin guardar');
+      await page.getByRole('combobox', { name: 'Aplicación inicial' }).selectOption({ index: 1 });
       await page.getByRole('navigation', { name: 'Migas' }).getByRole('link', { name: 'Grupos de conjuntos' }).click();
       await dialog(page, 'Tenés cambios sin guardar');
     }),

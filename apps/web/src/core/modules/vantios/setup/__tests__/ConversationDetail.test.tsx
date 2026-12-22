@@ -58,7 +58,12 @@ describe('a conversation (artboard 05, state 2)', () => {
   it('shows who, the app, when and the totals of the conversation in one strip', async () => {
     await open();
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Facturas de noviembre y pedido de Almacén Don Raúl');
-    expect(screen.getByText('Marcela Ibáñez')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Marcela Ibáñez' }).getAttribute('href')).toBe(
+      '/setup/administracion/users?user=u1',
+    );
+    // The replay is a page of Setup, not the chat: its marks do not move.
+    expect(document.querySelector('svg.vantios-logo')).toBeTruthy();
+    expect(document.querySelector('.vantios-mark')).toBeNull();
     expect(screen.getByText('jue 10 dic, 16:42')).toBeTruthy();
     expect(screen.getByText(sp(`US$${NB}0,0021`))).toBeTruthy();
     expect(screen.getByText(sp(`38,2${NB}s`))).toBeTruthy();

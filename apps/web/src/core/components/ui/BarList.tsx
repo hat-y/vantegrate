@@ -3,7 +3,7 @@ import React from 'react';
 /** A ranked horizontal bar: `value` sizes it; the rest are the texts around it. */
 export interface BarItem {
   key: string;
-  label: string;
+  label: React.ReactNode;
   value: number;
   detail?: string;
   amount?: string;

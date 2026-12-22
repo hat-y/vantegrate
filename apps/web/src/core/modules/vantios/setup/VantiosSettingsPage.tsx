@@ -5,7 +5,7 @@ import Link from 'next/link';
 import type { VantiosSettingsDto, VantiosSuggestedQuestion } from '@vantegrate/api-types';
 import { useConfirm } from '@/core/components/ui/ConfirmDialog';
 import { SetupColumns, SetupSection } from '@/core/setup/components/ui';
-import { VantiosMark } from '../parts';
+import { VantiosLogo } from '../VantiosLogo';
 import { EditorForm, SettingsPageFrame, useSettingsEditor } from './settingsEditor';
 import { Field, Section, SwitchRow, btn, inputClass } from './ui';
 
@@ -290,7 +290,7 @@ function Preview({ name, questions }: { name: string; questions: VantiosSuggeste
     <SetupSection id="preview" title="Así lo ve tu equipo">
       <div className="space-y-3 rounded-lg bg-surface-alt p-4 text-sm">
         <p className="flex items-center gap-2 font-semibold text-text-main">
-          <VantiosMark size={24} />
+          <VantiosLogo size={24} />
           <span className="min-w-0 [overflow-wrap:anywhere]">{name}</span>
         </p>
         <p className="w-fit rounded-lg border border-border-subtle bg-surface px-3 py-2 text-text-main">

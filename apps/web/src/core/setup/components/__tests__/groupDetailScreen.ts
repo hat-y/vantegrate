@@ -24,7 +24,7 @@ export function gridLines(root: HTMLElement): string[] {
   return rows.flatMap((row) => {
     const allowed = within(row)
       .getAllByRole('cell')
-      .flatMap((cell, i) => (cell.textContent === 'Sí' ? [names[i]] : []));
+      .flatMap((cell, i) => ((cell.textContent ?? '').startsWith('Sí') ? [names[i]] : []));
     return allowed.length > 0 ? [`${within(row).getByRole('rowheader').textContent} · ${allowed.join(', ')}`] : [];
   });
 }

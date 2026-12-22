@@ -6,6 +6,7 @@ import { AlertCircle, ThumbsDown } from 'lucide-react';
 import type { VantiosConversationListDto, VantiosConversationSummaryDto } from '@vantegrate/api-types';
 import DataTable, { type DataTableColumn } from '@/core/components/ui/DataTable';
 import {
+  PersonLink,
   SetupFilter,
   SetupList,
   SetupPageHeader,
@@ -178,8 +179,8 @@ export function ConversationsList({
       headerClassName: HEAD,
       sortable: true,
       cell: (row) => (
-        <span className="block truncate" title={row.personName}>
-          {row.personName}
+        <span className="flex min-w-0">
+          <PersonLink id={row.personId} name={row.personName} />
         </span>
       ),
     },
@@ -393,7 +394,10 @@ export function ConversationsList({
                       <SetupRowCard
                         title={titleOf(row)}
                         lines={[
-                          `${row.personName} · ${when.day} · ${when.sub}`,
+                          <span key="who" className="flex flex-wrap items-center gap-x-1">
+                            <PersonLink id={row.personId} name={row.personName} />
+                            <span>{`· ${when.day} · ${when.sub}`}</span>
+                          </span>,
                           `${row.turns} ${row.turns === 1 ? 'turno' : 'turnos'} · ${row.toolCalls} ${row.toolCalls === 1 ? 'herramienta' : 'herramientas'} · ${formatUsdMicro(row.costMicroUsd)}`,
                           <StatePills key="state" row={row} />,
                         ]}

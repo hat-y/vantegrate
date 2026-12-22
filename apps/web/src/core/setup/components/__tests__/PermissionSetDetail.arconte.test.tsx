@@ -221,7 +221,9 @@ describe('Arconte app-level actions in «Permisos»', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Ver detalle' }));
     const row = within(screen.getByRole('table', { name: 'Apps y acciones' })).getByRole('row', { name: /^Toda la app/ });
     expect(row.textContent).toContain('Arconte');
-    expect(row.textContent).toContain('Ver documentos · Eliminar documentos · Aprobar facturas · Exportar facturas aprobadas');
+    expect(row.textContent).toContain(
+      'Ver documentos · Eliminar documentos (permiso delicado) · Aprobar facturas (permiso delicado) · Exportar facturas aprobadas (permiso delicado)',
+    );
     expect(screen.queryByRole('note')).toBeNull();
     expect(document.body.textContent).not.toContain('En Arconte puede eliminar documentos');
   });

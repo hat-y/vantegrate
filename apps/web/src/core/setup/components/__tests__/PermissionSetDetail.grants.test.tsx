@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // S6: the screen changes how grants are shown, never what they are. (a) opening, walking and saving an
 // unrelated change sends no grant; (b) every grant of the catalogue can be seen and switched, changing
-// what the model changes and nothing else; (c) a grant with no control is kept and announced.
+// what the model changes and nothing else. Unknown grants: PermissionSetDetail.afterTrying.test.tsx.
 import React, { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -180,7 +180,7 @@ const save = async () => {
 };
 
 describe('(a) opening and saving changes no grant', () => {
-  it.each(Object.entries(FIXTURES))('%s: walking every tab, app and field panel saves only the description', async (_name, grants) => {
+  it.each(Object.entries(FIXTURES))('%s: walking every tab, app and field panel, then renaming, sends no grant', async (_name, grants) => {
     await open(grants);
     const names = appNames();
     for (const name of names) {
@@ -191,8 +191,11 @@ describe('(a) opening and saving changes no grant', () => {
     openTab('Personas');
     openTab('Resumen');
     expect(screen.queryByRole('button', { name: 'Guardar cambios' })).toBeNull();
-    fireEvent.change(screen.getByLabelText('Descripción'), { target: { value: 'Otra' } });
-    expect(await save()).toEqual({ label: 'Ventas', description: 'Otra' });
+    fireEvent.click(screen.getByRole('button', { name: 'Editar' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    fireEvent.change(dialog.getByLabelText('Descripción'), { target: { value: 'Otra' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Guardar' }));
+    await waitFor(() => expect(puts).toEqual([{ label: 'Ventas', description: 'Otra' }]));
   });
 
   it('a set managed by the system cannot change any grant', async () => {
@@ -365,24 +368,6 @@ describe('(b) every grant of the catalogue can be switched, and only it changes'
     openApp('Sellium');
     expect((screen.getByRole('combobox', { name: 'Registros de Pedido' }) as HTMLSelectElement).value).toBe(value);
     expect(screen.queryByRole('button', { name: 'Guardar cambios' })).toBeNull();
-  });
-});
-
-describe('(c) a grant with no control is kept and announced', () => {
-  it('says how many there are, never their keys, and keeps them through a change', async () => {
-    const hidden = ['ghosts:read', 'tool.ghost:execute'];
-    await open([...hidden, 'orders:read']);
-    const note = screen.getByTestId('unlisted-grants');
-    expect(note.textContent).toContain('2 permisos que esta pantalla no muestra');
-    expect(note.textContent).not.toMatch(/ghost|tool\./);
-    openApp('Sellium');
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Crear Pedido' }));
-    expect((await save()).grants).toEqual(expect.arrayContaining(hidden));
-  });
-
-  it('says nothing when every grant has a control', async () => {
-    await open(['orders:read']);
-    expect(screen.queryByTestId('unlisted-grants')).toBeNull();
   });
 });
 

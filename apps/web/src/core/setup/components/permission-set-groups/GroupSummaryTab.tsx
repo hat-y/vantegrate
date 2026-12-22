@@ -4,19 +4,17 @@ import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Check, Copy, Lock, Trash2 } from 'lucide-react';
 import { assignmentsQuery } from '../../queryKeys';
-import { formatAuditDate } from '../../permissions/formatAuditDate';
 import type { PermissionSetGroupDto } from '../../permissions/types';
 import type { SummaryLine } from '../../users/summary';
 import {
+  PeopleNames,
   SetupBoxRow,
-  SetupField,
   SetupPanelColumns,
   SetupPanelStat,
   SetupRow,
   SetupRows,
   SetupSection,
   setupBtn,
-  setupInput,
 } from '../ui';
 import { LoadFailure } from '../ui/LoadFailure';
 import { AbilitiesSection } from '../abilities/AbilitiesSection';
@@ -61,10 +59,6 @@ export interface GroupSummaryTabProps {
   phraseOf: (key: string) => string;
   /** Set when something the summary is worked out from could not be loaded. */
   onRetry?: () => void;
-  label: string;
-  description: string;
-  onLabelChange: (next: string) => void;
-  onDescriptionChange: (next: string) => void;
   app: string | null;
   /** Whether what the group gives opens that app; `undefined` while it is not known. */
   appOpens?: boolean;
@@ -75,9 +69,9 @@ export interface GroupSummaryTabProps {
   onDelete: () => void;
 }
 
-/** «Resumen»: what the draft lets the people of the group do, and the group's own data. */
+/** «Resumen»: what the draft lets the people of the group do, and the app they start in. */
 export function GroupSummaryTab(props: GroupSummaryTabProps) {
-  const { group, setNames, result, figures, label, description, app } = props;
+  const { group, setNames, result, figures, app } = props;
   const [detail, setDetail] = useState(false);
   const people = useQuery({ ...assignmentsQuery('group', group.key), refetchOnMount: 'always' });
   const holders = Array.isArray(people.data) ? people.data : null;
@@ -86,7 +80,6 @@ export function GroupSummaryTab(props: GroupSummaryTabProps) {
   const appLabel = apps.data?.find((a) => a.slug === app)?.label ?? app;
   const cut = result?.cut ?? [];
   const cutPhrases = cut.map((line) => props.phraseOf(line.key));
-  const modifiedBy = group.lastModifiedBy?.trim();
   const cannot: SummaryLine[] = [
     ...cutPhrases.map((title) => ({ allowed: false, title, detail: 'Por la excepción de este grupo' })),
     ...(figures?.cannot ?? []),
@@ -119,7 +112,7 @@ export function GroupSummaryTab(props: GroupSummaryTabProps) {
         <SetupPanelStat
           value={count ?? '—'}
           label={count === 1 ? 'Persona' : 'Personas'}
-          hint={count === 0 ? 'Todavía nadie' : holders ? names(holders.map((p) => p.displayName || p.email)) : undefined}
+          hint={count === 0 ? 'Todavía nadie' : holders ? <PeopleNames people={holders.map((p) => ({ id: p.userId, name: p.displayName || p.email }))} max={3} /> : undefined}
         />
         {app ? <SetupPanelStat value={appLabel} label="Se abre al entrar" hint={props.appOpens === false ? 'Este grupo no la puede abrir' : 'La primera vez que entran'} /> : null}
       </SetupPanelColumns>
@@ -175,44 +168,14 @@ export function GroupSummaryTab(props: GroupSummaryTabProps) {
       )}
 
       <SetupSection id="datos-del-grupo" title="Datos del grupo">
-        <div className="grid items-start gap-4 md:grid-cols-2">
-          <SetupField id="psg-meta-label" label="Nombre" error={label.trim() ? undefined : 'El nombre no puede quedar vacío.'}>
-            {(aria) => (
-              <input
-                {...aria}
-                className={setupInput}
-                value={label}
-                onChange={(e) => props.onLabelChange(e.target.value)}
-                autoComplete="off"
-              />
-            )}
-          </SetupField>
-          <SetupField id="psg-meta-description" label="Descripción">
-            {(aria) => (
-              <textarea
-                {...aria}
-                rows={3}
-                className={`${setupInput} min-h-20 resize-y`}
-                value={description}
-                onChange={(e) => props.onDescriptionChange(e.target.value)}
-              />
-            )}
-          </SetupField>
-          <div className="max-w-[52ch] text-sm">
-            <DefaultAppSelect
-              id="psg-default-app"
-              value={app}
-              onChange={props.onAppChange}
-              disabled={props.saving}
-              error={props.appError}
-            />
-          </div>
-        </div>
-        <p className="border-t border-border-subtle pt-3 text-sm text-text-muted" suppressHydrationWarning>
-          <span>Nombre interno</span> <span className="font-mono text-text-main">{group.key}</span>
-          {modifiedBy ? ` · Modificado por ${modifiedBy}` : ''}
-          {group.updatedAt ? ` · ${formatAuditDate(group.updatedAt)}` : ''}
-        </p>
+        <DefaultAppSelect
+          id="psg-default-app"
+          layout="row"
+          value={app}
+          onChange={props.onAppChange}
+          disabled={props.saving}
+          error={props.appError}
+        />
       </SetupSection>
     </div>
   );

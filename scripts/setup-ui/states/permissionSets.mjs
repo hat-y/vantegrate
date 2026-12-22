@@ -108,6 +108,15 @@ export default {
       },
     },
     {
+      // A set of the system only shows them («Ver datos»).
+      name: 'ventana nombre y descripción',
+      act: async (page) => {
+        await open(page);
+        await page.getByRole('button', { name: /^(Editar|Ver datos)$/ }).click();
+        await dialog(page, 'Nombre y descripción');
+      },
+    },
+    {
       name: 'ventana nuevo',
       act: async (page) => {
         await page.getByRole('button', { name: 'Nuevo conjunto' }).click();

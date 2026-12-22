@@ -225,7 +225,7 @@ async function ready() {
 }
 
 describe('group detail: header and copy (S10)', () => {
-  it('shows the way back to the list of groups, and «Modificado por»', async () => {
+  it('shows the way back to the list of groups, and «Modificado por» in the window of the name', async () => {
     renderDetail({ ...withMuting, lastModifiedBy: 'Lucía', updatedAt: AT } as PermissionSetGroupDto);
     const crumbs = screen.getByRole('navigation', { name: 'Migas' });
     expect(crumbs.textContent).toBe('Grupos de conjuntos');
@@ -233,7 +233,11 @@ describe('group detail: header and copy (S10)', () => {
       '/setup/administracion/permission-set-groups',
     );
     expect(screen.getByRole('heading', { level: 1, name: 'Equipo' })).toBeTruthy();
-    expect(screen.getByText(/Modificado por Lucía/)).toBeTruthy();
+    expect(screen.queryByText(/Modificado por/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Editar' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByText(/Modificado por Lucía/)).toBeTruthy();
+    expect(dialog.getByText('team')).toBeTruthy();
     expect(document.body.textContent).not.toContain('Last Modified By');
   });
 
@@ -245,7 +249,10 @@ describe('group detail: header and copy (S10)', () => {
       expect(section(name)).toBeTruthy();
       expect(document.body.textContent).not.toMatch(/silenci|muting/i);
     }
-    expect(within(section('Datos del grupo')).getByLabelText('Aplicación inicial')).toBeTruthy();
+    const data = within(section('Datos del grupo'));
+    expect(data.getByLabelText('Aplicación inicial')).toBeTruthy();
+    expect(data.queryByRole('textbox')).toBeNull();
+    expect(data.queryByText('Nombre interno')).toBeNull();
   });
 
   it('marks the tab that holds unsaved changes and names the sections in the save bar', async () => {
@@ -457,12 +464,28 @@ describe('group detail: «Al entrar se abre» (S10)', () => {
     expect(screen.queryByText(/Guardaste los cambios/)).toBeNull();
   });
 
-  it('edits the name from «Datos del grupo» in the same bar', async () => {
+  it('edits the name in its own window and keeps the other changes pending', async () => {
     renderDetail(withoutMuting);
-    fireEvent.change(await screen.findByLabelText('Nombre'), { target: { value: 'Equipo comercial' } });
+    const select = await screen.findByLabelText('Aplicación inicial');
+    await within(select).findByRole('option', { name: 'Arconte' });
+    fireEvent.change(select, { target: { value: 'arconte' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Editar' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    fireEvent.change(dialog.getByLabelText('Nombre'), { target: { value: 'Equipo comercial' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Guardar' }));
+    await screen.findByRole('heading', { level: 1, name: 'Equipo comercial' });
+    expect(writes().map((w) => w.body)).toEqual([{ label: 'Equipo comercial', description: null }]);
+    expect((screen.getByLabelText('Aplicación inicial') as HTMLSelectElement).value).toBe('arconte');
     fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
-    await waitFor(() => expect(writes()).toHaveLength(1));
-    expect(writes()[0]?.body).toEqual({ label: 'Equipo comercial', description: null });
+    await waitFor(() => expect(writes()).toHaveLength(2));
+    expect(writes()[1]?.body).toEqual({ defaultAppSlug: 'arconte' });
+  });
+
+  it('the people of the group link to their page', async () => {
+    renderDetail(withMuting);
+    section('Personas');
+    const link = await screen.findByRole('link', { name: 'Beto' });
+    expect(link.getAttribute('href')).toBe(`/setup/administracion/users?user=${BETO}`);
   });
 });
 

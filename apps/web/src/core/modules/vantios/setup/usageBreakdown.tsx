@@ -5,7 +5,7 @@ import Link from 'next/link';
 import type { VantiosModelsSettingsDto, VantiosUsageDto } from '@vantegrate/api-types';
 import { BarList } from '@/core/components/ui/BarList';
 import DataTable, { type DataTableColumn } from '@/core/components/ui/DataTable';
-import { SetupRowCard, SetupSection } from '@/core/setup/components/ui';
+import { PersonLink, SetupRowCard, SetupSection } from '@/core/setup/components/ui';
 import { VANTIOS_USER_CAP_UI_ENABLED } from './flags';
 import { formatUsd } from './money';
 import { tiersUsing } from './tiers';
@@ -78,9 +78,9 @@ const personColumns = (total: number): DataTableColumn<VantiosUsageDto['users'][
     minWidth: 170,
     rowHeader: true,
     cell: (u) => (
-      <b className="block truncate font-semibold text-text-main" title={u.name}>
-        {u.name}
-      </b>
+      <span className="flex min-w-0 font-semibold">
+        <PersonLink id={u.userId} name={u.name} />
+      </span>
     ),
   },
   {
@@ -214,7 +214,7 @@ export function PeopleCard({ usage }: { usage: VantiosUsageDto }) {
             cardBreakpoint={CARDS_UNDER}
             renderMobileCard={(u) => (
               <SetupRowCard
-                title={u.name}
+                title={<PersonLink id={u.userId} name={u.name} />}
                 lines={[
                   `${sharePercent(u.costMicroUsd, total)} % del gasto`,
                   VANTIOS_USER_CAP_UI_ENABLED ? <CapState key="cap" user={u} /> : null,

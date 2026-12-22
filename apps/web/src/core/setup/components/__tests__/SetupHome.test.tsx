@@ -214,6 +214,10 @@ describe('Summary of the company', () => {
       '/setup/administracion/users',
     );
     expect(within(people).getByText('AR')).toBeTruthy();
+    // Each row leads to the person.
+    expect(within(people).getByRole('link', { name: /Lucía Gómez/ }).getAttribute('href')).toBe(
+      '/setup/administracion/users?user=u0',
+    );
     // What they hold, and the address for who holds nothing.
     expect(await within(people).findByText('Vendedor')).toBeTruthy();
     expect(within(people).getByText('u1@bravik.example')).toBeTruthy();

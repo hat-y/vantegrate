@@ -9,10 +9,9 @@ import { COMPANY_PROFILE_QUERY_KEY, CompanyApiError, companyLogoSrc, fetchCompan
 import { FieldModal } from './company/FieldModal';
 import { LoginPreview } from './company/LoginPreview';
 import { LogoModal } from './company/LogoModal';
-import { MissingData } from './company/MissingData';
 import { CONTACT_FIELDS, NAME_FIELD, TIMEZONE_FIELD, timezoneName, type FieldSpec } from './company/profile';
 import { useCurrencyChoice } from './company/useCurrencyChoice';
-import { SaveBar, SetupColumns, SetupPageHeader, SetupRadio, useUnsavedChangesGuard, SetupGroup, SetupValueRow } from './ui';
+import { SaveBar, SetupPageHeader, SetupRadio, useUnsavedChangesGuard, SetupGroup, SetupValueRow } from './ui';
 import { LoadFailure } from './ui/LoadFailure';
 
 /**
@@ -29,7 +28,6 @@ export function CompanySettingsPage() {
   const profile = company.data;
   const forbidden = company.error instanceof CompanyApiError && company.error.status === 403;
   const loading = company.isPending || currency.query.isPending;
-  const missing = profile ? CONTACT_FIELDS.filter((field) => !profile[field.id]) : [];
   const showCurrency = !currency.forbidden;
   const close = () => setOpen(null);
 
@@ -102,24 +100,9 @@ export function CompanySettingsPage() {
             />
           ) : null}
           {profile ? (
-            <SetupColumns
-              aside={
-                <>
-                  <section
-                    aria-labelledby="h-company-login"
-                    data-setup-box=""
-                    className="space-y-4 rounded-xl border border-border-subtle bg-surface p-4 sm:p-5"
-                  >
-                    <h2 id="h-company-login" className="font-display text-base font-semibold text-primary">
-                      Así ven el inicio de sesión
-                    </h2>
-                    <LoginPreview name={profile.displayName} logoSrc={companyLogoSrc(profile)} />
-                    <p className="text-sm text-text-muted">Cambia solo cuando cambiás el nombre o el logo.</p>
-                  </section>
-                  {missing.length > 0 ? <MissingData fields={missing} onOpen={setOpen} /> : null}
-                </>
-              }
-            >
+            // Two columns of the same weight: what is filled in, and what shows or goes with it.
+            <div className="grid gap-5 @[960px]/workspace:grid-cols-2 @[960px]/workspace:items-start">
+              <div className="min-w-0 space-y-5">
               <SetupGroup id="identity" title="Identidad" hint="Lo que ve tu equipo al entrar.">
                 <SetupValueRow label={NAME_FIELD.row} onClick={() => setOpen(NAME_FIELD)}>
                   {profile.displayName}
@@ -135,8 +118,22 @@ export function CompanySettingsPage() {
                   </SetupValueRow>
                 ))}
               </SetupGroup>
-              {region}
-            </SetupColumns>
+              </div>
+              <div className="min-w-0 space-y-5">
+                <section
+                  aria-labelledby="h-company-login"
+                  data-setup-box=""
+                  className="space-y-4 rounded-xl border border-border-subtle bg-surface p-4 sm:p-5"
+                >
+                  <h2 id="h-company-login" className="font-display text-base font-semibold text-primary">
+                    Así ven el inicio de sesión
+                  </h2>
+                  <LoginPreview name={profile.displayName} logoSrc={companyLogoSrc(profile)} />
+                  <p className="text-sm text-text-muted">Cambia solo cuando cambiás el nombre o el logo.</p>
+                </section>
+                {region}
+              </div>
+            </div>
           ) : showCurrency ? (
             region
           ) : null}

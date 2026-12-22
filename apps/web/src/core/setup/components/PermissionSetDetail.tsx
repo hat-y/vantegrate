@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Pencil } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { OBJECT_CATALOG_KEY, TAB_CATALOG_KEY, accessChanged } from '../queryKeys';
 import Modal from '@/core/components/ui/Modal';
@@ -18,7 +19,8 @@ import { appOfPane, buildApps } from './permission-set-detail/catalogue';
 import { setFigures } from './permission-set-detail/summaryFigures';
 import { buildAbilities } from './abilities/model';
 import { SetPeople } from './people/SetPeople';
-import { dirtyTabsOf, norm, sameGrants, withSeededFields } from './permission-set-detail/model';
+import { MetaWindow } from './MetaWindow';
+import { dirtyTabsOf, norm, withSeededFields } from './permission-set-detail/model';
 import {
   SaveBar,
   SetupPageHeader,
@@ -56,8 +58,8 @@ export interface PermissionSetDetailProps {
 
 /**
  * A permission set: header, three tabs and ONE save bar. Every tab edits the same draft of the
- * grants (plus the name and description); «Guardar cambios» sends them in a single PUT. The draft
- * lives only while this set is open: another set, or leaving the page, starts clean.
+ * grants; «Guardar cambios» sends them in a single PUT. The name and description are edited in their
+ * own window, which saves on its own. The draft lives only while this set is open.
  */
 export function PermissionSetDetail(props: PermissionSetDetailProps) {
   return <PermissionSetDetailInner key={props.set.key} {...props} />;
@@ -83,7 +85,7 @@ function PermissionSetDetailInner({
   }
   const tab = viewOf(tabOfPane(place));
   const [draft, setDraft] = useState<string[] | null>(null);
-  const [metaDraft, setMetaDraft] = useState<{ label: string; description: string } | null>(null);
+  const [editingName, setEditingName] = useState(false);
   const [saving, setSaving] = useState(false);
 
   const objectCatalogQuery = useQuery({
@@ -115,20 +117,11 @@ function PermissionSetDetailInner({
 
   const base = useMemo(() => norm(set.grants), [set.grants]);
   const grants = draft ?? base;
-  const label = metaDraft?.label ?? set.label;
-  const description = metaDraft?.description ?? set.description ?? '';
-
-  const metaDirty =
-    metaDraft !== null &&
-    (metaDraft.label.trim() !== set.label.trim() ||
-      metaDraft.description.trim() !== (set.description ?? '').trim());
-  const grantsDirty = draft !== null && !sameGrants(draft, base);
   const dirtyTabs = useMemo<ViewTab[]>(() => {
     const dirty = new Set<ViewTab>();
-    if (metaDirty) dirty.add('resumen');
     if (draft) for (const t of dirtyTabsOf(base, draft, catalog)) dirty.add(viewOf(t));
     return TAB_ORDER.filter((t) => dirty.has(t));
-  }, [metaDirty, draft, base, catalog]);
+  }, [draft, base, catalog]);
   const dirty = dirtyTabs.length > 0;
   const guard = useUnsavedChangesGuard(dirty);
 
@@ -150,9 +143,19 @@ function PermissionSetDetailInner({
     [onPaneChange],
   );
 
-  const discard = () => {
-    setDraft(null);
-    setMetaDraft(null);
+  const discard = () => setDraft(null);
+
+  // The name has its own window and request: the grants not saved yet stay as they are.
+  const saveName = async (label: string, description: string | null) => {
+    const updated = await updatePermissionSet(set.key, { label, description });
+    const next: PermissionSetDto = {
+      ...set,
+      ...updated,
+      grants: Array.isArray(updated.grants) ? updated.grants : set.grants,
+    };
+    onSetUpdated(next);
+    accessChanged(queryClient);
+    toast({ title: `Guardaste los cambios de «${next.label}».`, type: 'success' });
   };
 
   const saveRef = useRef<() => void>(() => {});
@@ -161,19 +164,8 @@ function PermissionSetDetailInner({
   const savingRef = useRef(false);
   const save = async () => {
     if (savingRef.current || !dirty) return;
-    if (!label.trim()) {
-      go({ id: 'overview' });
-      return;
-    }
-    const body: { label?: string; description?: string | null; grants?: string[] } = {};
-    if (metaDirty) {
-      body.label = label.trim();
-      body.description = description.trim() || null;
-    }
-    if (grantsDirty && draft) {
-      const dataChanged = dirtyTabsOf(base, draft, catalog).includes('datos');
-      body.grants = dataChanged ? withSeededFields(draft, catalog) : norm(draft);
-    }
+    const dataChanged = dirtyTabsOf(base, draft!, catalog).includes('datos');
+    const body = { grants: dataChanged ? withSeededFields(draft!, catalog) : norm(draft!) };
     savingRef.current = true;
     setSaving(true);
     try {
@@ -181,13 +173,12 @@ function PermissionSetDetailInner({
       const next: PermissionSetDto = {
         ...set,
         ...updated,
-        grants: Array.isArray(updated.grants) ? updated.grants : (body.grants ?? set.grants),
+        grants: Array.isArray(updated.grants) ? updated.grants : body.grants,
       };
       setDraft(null);
-      setMetaDraft(null);
       onSetUpdated(next);
       accessChanged(queryClient);
-      toast({ title: `Guardaste los cambios de «${next.label || label.trim()}».`, type: 'success' });
+      toast({ title: `Guardaste los cambios de «${next.label}».`, type: 'success' });
     } catch {
       toast({
         title: 'No se pudo guardar. Reintentá.',
@@ -224,7 +215,15 @@ function PermissionSetDetailInner({
           { label: set.label },
         ]}
         title={set.label}
-        badge={managed ? <ManagedBadge /> : undefined}
+        badge={
+          <>
+            {managed ? <ManagedBadge /> : null}
+            <button type="button" className={setupBtn} disabled={saving} onClick={() => setEditingName(true)}>
+              <Pencil className="size-4" aria-hidden="true" />
+              {managed ? 'Ver datos' : 'Editar'}
+            </button>
+          </>
+        }
         description={plainDescription(set.description) ?? 'Sin descripción.'}
       />
       <SetupTabs
@@ -243,10 +242,6 @@ function PermissionSetDetailInner({
             abilities={loadingCatalogs ? null : abilities}
             figures={loadingCatalogs ? null : figures}
             onRetryAbilities={catalogsFailed ? retryCatalogs : undefined}
-            label={label}
-            description={description}
-            onLabelChange={(next) => setMetaDraft({ label: next, description })}
-            onDescriptionChange={(next) => setMetaDraft({ label, description: next })}
             onEditPermissions={() => go({ id: 'apps' })}
             onClone={onClone}
             onDelete={onDelete}
@@ -272,6 +267,20 @@ function PermissionSetDetailInner({
       </div>
 
       <SaveBar dirty={dirty} saving={saving} dirtyTabs={dirtyTabs.map((t) => TAB_LABEL[t])} onDiscard={discard} onSave={() => void save()} />
+
+      {editingName ? (
+        <MetaWindow
+          internalName={set.key}
+          modifiedBy={set.lastModifiedBy ?? undefined}
+          updatedAt={set.updatedAt}
+          label={set.label}
+          description={set.description ?? ''}
+          about="Cómo se muestra este conjunto de permisos."
+          readOnly={managed}
+          onSave={saveName}
+          onClose={() => setEditingName(false)}
+        />
+      ) : null}
 
       <Modal
         open={guard.pendingHref !== null}

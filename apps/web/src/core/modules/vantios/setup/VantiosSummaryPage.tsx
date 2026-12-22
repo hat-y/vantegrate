@@ -8,6 +8,7 @@ import { useUsers } from '@/core/setup/components/home/data';
 import { HomeFailure, HomeSkeleton } from '@/core/setup/components/home/HomeBox';
 import { useSource, type Source } from '@/core/setup/components/home/source';
 import {
+  PersonLink,
   SetupPageHeader,
   SetupPanel,
   SetupPanelStat,
@@ -15,7 +16,7 @@ import {
   SetupSection,
   setupPanelBtn,
 } from '@/core/setup/components/ui';
-import { VantiosMark } from '../parts';
+import { VantiosLogo } from '../VantiosLogo';
 import {
   CONVERSATIONS_KEY,
   MODELS_KEY,
@@ -138,7 +139,7 @@ export function VantiosSummaryPage() {
         id="vantios"
         title="VantiOS"
         subtitle={month ? `Uso · ${month}` : 'Uso del mes'}
-        icon={<VantiosMark size={32} />}
+        icon={<VantiosLogo size={36} />}
         status={state}
       >
         <div className="[&>div]:min-h-32">
@@ -194,7 +195,7 @@ export function VantiosSummaryPage() {
               max={total}
               bars={users.slice(0, 3).map((u) => ({
                 key: u.userId,
-                label: u.name,
+                label: <PersonLink id={u.userId} name={u.name} />,
                 value: u.costMicroUsd,
                 amount: `${sharePercent(u.costMicroUsd, total)} %`,
               }))}

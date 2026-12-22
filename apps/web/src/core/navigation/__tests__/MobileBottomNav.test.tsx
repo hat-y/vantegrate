@@ -168,6 +168,9 @@ describe('MobileBottomNav & MobileAppsDrawer', () => {
       'Apps',
     ]);
 
+    const vantios = within(nav).getByRole('button', { name: 'VantiOS' });
+    expect(vantios.querySelector('svg.vantios-logo')).toBeTruthy();
+    expect(vantios.querySelector('.vantios-mark')).toBeNull();
     expect(within(nav).getByRole('button', { name: 'Panel' }).getAttribute('aria-current')).toBe('page');
     fireEvent.click(within(nav).getByRole('button', { name: 'Consola' }));
     expect(openTabOrFocusMock).toHaveBeenCalledWith(

@@ -17,4 +17,5 @@ export { SaveBar } from './SaveBar';
 export { useUnsavedChangesGuard } from './useUnsavedChangesGuard';
 export { CellText, plainDescription } from './table';
 export { DraftModal } from './DraftModal';
+export { PersonLink, PeopleNames, userPageHref } from './PersonLink';
 export { SetupGroup, SetupValueRow } from './SetupGroup';

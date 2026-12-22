@@ -85,7 +85,7 @@ describe('Setup > VantiOS > Consumo y topes', () => {
 
     const top = kpi('Mayor parte del gasto');
     expect(within(top).getByText('52 %')).toBeTruthy();
-    expect(within(top).getByText('Julián Benítez · 3 personas lo usaron')).toBeTruthy();
+    expect(top.textContent).toContain('Julián Benítez · 3 personas lo usaron');
     expect(screen.getByText('Se renueva el 1 de enero. Aviso al 80 % (US$ 120,00).')).toBeTruthy();
   });
 
@@ -165,6 +165,14 @@ describe('Setup > VantiOS > Consumo y topes', () => {
     const rows = within(table).getAllByRole('row').slice(1);
     expect(rows).toHaveLength(3);
     const julian = within(table).getByRole('rowheader', { name: 'Julián Benítez' }).closest('tr') as HTMLElement;
+    expect(within(julian).getByRole('link', { name: 'Julián Benítez' }).getAttribute('href')).toBe(
+      '/setup/administracion/users?user=u1',
+    );
+    // The panel names who spends the most, also as a link; the mark of VantiOS is the static one.
+    const panel = screen.getByRole('region', { name: 'US$ 41,20 de US$ 150,00' });
+    expect(within(panel).getByRole('link', { name: 'Julián Benítez' })).toBeTruthy();
+    expect(panel.querySelector('svg.vantios-logo')).toBeTruthy();
+    expect(document.querySelector('.vantios-mark')).toBeNull();
     expect(within(julian).getByText('US$ 21,60')).toBeTruthy();
     expect(within(julian).getByText('52 %')).toBeTruthy();
     expect(within(julian).getByRole('progressbar', { name: 'Parte del gasto de Julián Benítez' }).getAttribute('aria-valuenow')).toBe('52');

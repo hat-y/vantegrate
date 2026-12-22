@@ -18,6 +18,7 @@ import type {
 import Modal from '@/core/components/ui/Modal';
 import { useToast } from '@/core/components/ui/Toast';
 import { SetupBreadcrumbs } from '@/core/setup/components/SetupBreadcrumbs';
+import { PersonLink } from '@/core/setup/components/ui';
 import type { ChatMessage, ConfirmState, ToolStep } from '../chatTypes';
 import { MessageRow } from '../MessageRow';
 import '../vantios.css';
@@ -301,7 +302,9 @@ export function ConversationDetail({ id, onBack }: { id: string; onBack: () => v
           >
             {initials(person)}
           </span>
-          <b className="font-semibold text-text-main">{person}</b>
+          <span className="font-semibold">
+            <PersonLink id={conversation.personId} name={person} />
+          </span>
         </span>
         {conversation.appSlug ? (
           <span className="rounded border border-border-strong bg-surface px-2 text-xs font-semibold text-text-main">
@@ -443,9 +446,9 @@ export function ConversationDetail({ id, onBack }: { id: string; onBack: () => v
                   ) : null}
                   <span className="h-px flex-1 bg-border-subtle" />
                 </div>
-                <MessageRow message={user} username={person} showSteps onResume={noop} onDecide={noop} />
+                <MessageRow staticMark message={user} username={person} showSteps onResume={noop} onDecide={noop} />
                 {turn.answer || turn.toolCalls.length > 0 || hasError(turn) ? (
-                  <MessageRow message={assistant} username={person} showSteps onResume={noop} onDecide={noop} />
+                  <MessageRow staticMark message={assistant} username={person} showSteps onResume={noop} onDecide={noop} />
                 ) : (
                   <p className="text-xs text-text-muted">No hubo respuesta.</p>
                 )}
