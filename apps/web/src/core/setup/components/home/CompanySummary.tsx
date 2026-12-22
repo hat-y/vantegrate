@@ -8,7 +8,7 @@ import { CURRENCY_QUERY_KEY, fetchDefaultCurrency } from '../../currency/client'
 import { companyLogoSrc } from '../../company/client';
 import { loadUserAccess, USER_ACCESS_QUERY_KEY } from '../../users/access';
 import { LoadFailure } from '../ui/LoadFailure';
-import { SetupBoxRow, SetupPageHeader, SetupPanel } from '../ui';
+import {  SetupBoxRow,  SetupInitials,  SetupPageHeader,  SetupPanel,  SetupPanelFacts,  SetupRow,  SetupRows,  setupPanelBtnMain,} from '../ui';
 import { AppStatesBox, ReviewBox } from './boxes';
 import {
   HREF,
@@ -20,7 +20,7 @@ import {
   type Access,
   type HomeProps,
 } from './data';
-import { HomeBox, HomeFailure, HomeNote, HomeRow, HomeRows, HomeSkeleton } from './HomeBox';
+import { HomeBox, HomeFailure, HomeNote, HomeSkeleton } from './HomeBox';
 import { AreaIcon, CompanyMark } from './icons';
 import { useSource } from './source';
 
@@ -66,21 +66,14 @@ function CompanyPanel({ access, company }: { access: Access; company: ReturnType
         access.pages.has(HREF.company) ? (
           <Link
             href={HREF.company}
-            className="inline-flex min-h-11 w-full items-center justify-center rounded-lg bg-panel-accent px-5 text-sm font-semibold text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-panel-fg sm:w-auto"
+            className={`${setupPanelBtnMain} w-full sm:w-auto`}
           >
             Editar datos
           </Link>
         ) : null
       }
     >
-      <dl className="mt-5 grid grid-cols-2 gap-4 border-t border-panel-line pt-5 @[720px]/workspace:grid-cols-4">
-        {fields.map(([label, value]) => (
-          <div key={label} className="min-w-0">
-            <dt className="text-sm text-panel-muted">{label}</dt>
-            <dd className="mt-1 font-semibold [overflow-wrap:anywhere]">{value}</dd>
-          </div>
-        ))}
-      </dl>
+      <SetupPanelFacts facts={fields} />
     </SetupPanel>
   );
 }
@@ -113,9 +106,9 @@ function RecentBox({ access }: { access: Access }) {
       ) : recent.length === 0 ? (
         <HomeNote>Todavía no entraste a ninguna página.</HomeNote>
       ) : (
-        <HomeRows>
+        <SetupRows>
           {recent.map((visit) => (
-            <HomeRow
+            <SetupRow
               key={visit.href}
               href={visit.href}
               lead={
@@ -128,18 +121,11 @@ function RecentBox({ access }: { access: Access }) {
               aside={visitedAt(visit.at)}
             />
           ))}
-        </HomeRows>
+        </SetupRows>
       )}
     </HomeBox>
   );
 }
-
-const initials = (name: string) =>
-  name
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((word) => word.charAt(0).toUpperCase())
-    .join('');
 
 function PeopleBox({ access }: { access: Access }) {
   const users = useUsers();
@@ -166,23 +152,19 @@ function PeopleBox({ access }: { access: Access }) {
       ) : users.state === 'failed' ? (
         <HomeFailure message="No pudimos cargar las personas." busy={users.busy} onRetry={users.retry} />
       ) : (
-        <HomeRows>
+        <SetupRows>
           {all
             .filter((user) => user.isActive)
             .slice(0, 3)
             .map((user) => (
-              <HomeRow
+              <SetupRow
                 key={user.id}
-                lead={
-                  <span className="grid size-8 place-items-center rounded-full bg-primary-soft text-xs font-semibold text-primary">
-                    {initials(user.displayName)}
-                  </span>
-                }
+                lead={<SetupInitials name={user.displayName} />}
                 title={user.displayName}
                 detail={holds(user.id) || user.email}
               />
             ))}
-        </HomeRows>
+        </SetupRows>
       )}
     </HomeBox>
   );

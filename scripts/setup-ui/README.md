@@ -25,7 +25,7 @@ No guarda nada: fuera de las lecturas solo salen el ingreso y la renovación de 
 
 ## Agregar pantallas
 
-Sumar la ruta a `ROUTES` en `check-rules.mjs`. La base de la demo casi no tiene datos: si la pantalla se ve distinta cuando los hay, sumar ese estado a `STATES` en `states.mjs`, que cambia la respuesta solo dentro del navegador. Sus capturas terminan en `-con-datos`.
+Sumar la ruta a `ROUTES` en `check-rules.mjs`. La base de la demo casi no tiene datos: si la pantalla se ve distinta cuando los hay, sumar ese estado a `STATES` en `states.mjs` (o a su archivo en `states/`), que cambia la respuesta solo dentro del navegador. `act(page)` entra a un detalle o abre una ventana antes de medir. La captura termina con el nombre del estado.
 
 La pantalla marca:
 

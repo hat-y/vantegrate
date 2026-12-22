@@ -37,7 +37,7 @@ export function SetupSection({
         <h2 id={`h-${id}`} className="font-display text-base font-semibold text-primary">
           {title}
         </h2>
-        {hint ? <p className="mt-1 max-w-[65ch] text-sm text-text-muted">{hint}</p> : null}
+        {hint ? <p className="mt-1 max-w-[56ch] text-sm text-text-muted">{hint}</p> : null}
       </div>
       {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
     </header>

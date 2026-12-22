@@ -39,22 +39,28 @@ export function SetupList({
       className="overflow-hidden rounded-xl border border-border-subtle bg-surface"
     >
       {title ? (
-        <header className="px-5 pb-2 pt-5">
+        <header className="px-4 pb-2 pt-5 sm:px-5">
           <h2 id={headingId} className="font-display text-base font-semibold text-primary">
             {title}
           </h2>
-          {hint ? <p className="mt-1 max-w-[65ch] text-sm text-text-muted">{hint}</p> : null}
+          {hint ? <p className="mt-1 max-w-[56ch] text-sm text-text-muted">{hint}</p> : null}
         </header>
       ) : null}
       {filters ? (
-        <div role="search" className="flex flex-wrap items-end gap-3 px-4 py-3">
+        <div role="search" className="flex flex-wrap items-end gap-3 px-4 py-3 sm:px-5">
           {filters}
         </div>
       ) : null}
       {bulk}
-      <div className={filters || title ? 'border-t border-border-subtle' : ''}>{children}</div>
+      <div
+        className={`sm:[&_:is(td,th):first-child]:pl-5 sm:[&_:is(td,th):last-child]:pr-5 ${
+          filters || title ? 'border-t border-border-subtle' : ''
+        }`}
+      >
+        {children}
+      </div>
       {count ? (
-        <p role="status" className="border-t border-border-subtle px-4 py-2 text-sm text-text-muted">
+        <p role="status" className="border-t border-border-subtle px-4 py-3 text-sm text-text-muted sm:px-5">
           {count}
         </p>
       ) : null}
@@ -123,7 +129,7 @@ export function SetupFilter({
     <div
       className={`flex min-w-0 flex-col gap-1 max-sm:min-w-32 max-sm:flex-1 sm:flex-row sm:items-center sm:gap-2 ${className}`}
     >
-      <label htmlFor={id} className="shrink-0 text-sm font-medium text-text-muted">
+      <label htmlFor={id} className="shrink-0 text-sm text-text-muted">
         {label}
       </label>
       <select
@@ -145,7 +151,7 @@ export function SetupFilter({
 
 /** Name of a row that opens it. */
 export const setupRowLink =
-  'block max-w-full truncate rounded text-left font-semibold text-text-main max-sm:-my-1 max-sm:py-3 hover:text-primary hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary';
+  'block max-w-full truncate rounded text-left font-semibold text-text-main max-sm:-my-1 max-sm:py-3 sm:py-0.5 hover:text-primary hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary';
 
 /**
  * A row of a `DataTable` on a phone (`renderMobileCard`): name first, its details under it in muted

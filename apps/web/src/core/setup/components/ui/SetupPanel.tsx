@@ -94,3 +94,17 @@ export function SetupPanelStat({
     </div>
   );
 }
+
+/** Facts under the headline of a panel: name over value, two per row on a phone, four on a computer. */
+export function SetupPanelFacts({ facts }: { facts: ReadonlyArray<readonly [label: string, value: React.ReactNode]> }) {
+  return (
+    <dl className="mt-5 grid grid-cols-2 gap-4 border-t border-panel-line pt-5 @[720px]/workspace:grid-cols-4">
+      {facts.map(([label, value]) => (
+        <div key={label} className="min-w-0">
+          <dt className="text-sm text-panel-muted">{label}</dt>
+          <dd className="mt-1 font-semibold [overflow-wrap:anywhere]">{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}

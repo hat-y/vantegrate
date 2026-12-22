@@ -115,7 +115,8 @@ function inPage({ tokens, phone }) {
     let gradient = [];
     for (let a = e; a; a = a.parentElement) {
       const s = css(a);
-      if (s.backgroundImage.includes('gradient')) {
+      // A gradient with its own size is a drawing (the arrow of a select), not the background of the text.
+      if (s.backgroundImage.includes('gradient') && /^(auto|cover)/.test(s.backgroundSize)) {
         gradient = (s.backgroundImage.match(/(?:rgba?|oklab|oklch|color)\([^()]*\)/g) ?? []).map(rgba).filter((c) => c[3] === 1);
         if (gradient.length) break;
       }
@@ -302,6 +303,8 @@ function inPage({ tokens, phone }) {
     return rgba(s.backgroundColor)[3] > 0 || (px(s.borderLeftWidth) > 0 && s.borderLeftStyle !== 'none');
   };
   for (const box of boxes) {
+    // A centred notice has no left edge to line up.
+    if (css(box).textAlign === 'center') continue;
     const outer = rect(box);
     const inner = outer.left + px(css(box).borderLeftWidth);
     const xs = [];

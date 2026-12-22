@@ -14,6 +14,9 @@ export const ROUTES = [
   '/setup/sellium/modelo-ia',
   '/setup/arconte/modelo-ia',
   '/setup/administracion/vantios-consumo',
+  '/setup/administracion/users',
+  '/setup/administracion/correo',
+  '/setup/administracion/credenciales-externas',
 ];
 
 const EXAMPLES = 8;
@@ -134,9 +137,12 @@ async function run() {
           add('pantalla cargada', `${at}: terminó en ${landed.pathname}`);
           continue;
         }
-        if (state?.choose) await page.getByRole('radio', { name: state.choose }).check();
+        if (state?.act) {
+          await state.act(page);
+          await loaded(page).catch(() => add('pantalla cargada', `${at}: no terminó de cargar`));
+        }
         if (shots) {
-          const file = `${route.replace(/^\//, '').replaceAll('/', '-')}-${viewport.width}${state ? '-con-datos' : ''}.png`;
+          const file = `${route.replace(/^\//, '').replaceAll('/', '-')}-${viewport.width}${state ? `-${state.name.normalize('NFD').replace(/[^a-z0-9]+/gi, '-')}` : ''}.png`;
           await page.screenshot({ path: path.join(shots, file), fullPage: true });
         }
         const result = await measureScreen(page, { tokens });

@@ -401,7 +401,7 @@ export default function DataTable<T>({
                             type="button"
                             onClick={() => onSortChange!(nextSortState(sort, col.key))}
                             className={[
-                              'inline-flex max-w-full items-center gap-1 rounded px-1 -mx-1 min-h-9 -my-2.5 uppercase tracking-wider transition-colors hover:bg-border-subtle/70 hover:text-text-main focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
+                              'inline-flex max-w-full items-center gap-1 rounded px-1 -mx-1 min-h-9 -my-2 uppercase tracking-wider transition-colors hover:bg-border-subtle/70 hover:text-text-main focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
                               col.align === 'right' ? 'flex-row-reverse' : '',
                               isActive ? 'text-primary' : '',
                             ]

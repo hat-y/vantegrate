@@ -1,8 +1,9 @@
 'use client';
 
 import React from 'react';
+import { SetupRow, SetupRows } from '../ui';
 import { AppMark } from './icons';
-import { HomeBox, HomeFailure, HomeNote, HomeRow, HomeRows, HomeSkeleton } from './HomeBox';
+import { HomeBox, HomeFailure, HomeNote, HomeSkeleton } from './HomeBox';
 import { HREF, type useAppStates, type Review } from './data';
 
 /** «Para revisar»: only what is waiting, never a row with a zero. */
@@ -15,9 +16,9 @@ export function ReviewBox({ review }: { review: Review }) {
       ) : (
         <>
           {review.signals.length > 0 ? (
-            <HomeRows>
+            <SetupRows>
               {review.signals.map((signal) => (
-                <HomeRow
+                <SetupRow
                   key={signal.key}
                   href={signal.href}
                   lead={
@@ -29,7 +30,7 @@ export function ReviewBox({ review }: { review: Review }) {
                   detail={signal.detail}
                 />
               ))}
-            </HomeRows>
+            </SetupRows>
           ) : review.failed ? null : (
             <HomeNote>No hay nada pendiente.</HomeNote>
           )}
@@ -59,9 +60,9 @@ export function AppStatesBox({
         <HomeSkeleton />
       ) : (
         <>
-          <HomeRows>
+          <SetupRows>
             {states.apps.map((app) => (
-              <HomeRow
+              <SetupRow
                 key={app.app}
                 href={app.href}
                 lead={<AppMark app={app.app} size={28} />}
@@ -70,7 +71,7 @@ export function AppStatesBox({
                 aside={app.status}
               />
             ))}
-          </HomeRows>
+          </SetupRows>
           {states.failed ? (
             <HomeFailure message="No pudimos ver el estado de todas." busy={states.busy} onRetry={states.retry} />
           ) : null}

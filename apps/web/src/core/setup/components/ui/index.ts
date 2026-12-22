@@ -1,10 +1,11 @@
-export { setupBtn, setupBtnPrimary, setupIconBtn, setupInput, setupLabel } from './controls';
+export { setupBtn, setupBtnPrimary, setupIconBtn, setupInput, setupLabel, setupPanelBtn, setupPanelBtnMain } from './controls';
 export { SetupPageHeader } from './SetupPageHeader';
 export { SetupEmpty } from './SetupEmpty';
 export { SetupFilter, SetupList, SetupRowCard, SetupSearch, setupRowLink } from './SetupList';
 export { SetupRowMenu, type SetupRowMenuItem } from './SetupRowMenu';
 export { SetupSection } from './SetupSection';
-export { SetupPanel, SetupPanelColumns, SetupPanelStats, SetupPanelStat } from './SetupPanel';
+export { SetupPanel, SetupPanelColumns, SetupPanelFacts, SetupPanelStats, SetupPanelStat } from './SetupPanel';
+export { SetupInitials, SetupRow, SetupRows } from './SetupRows';
 export { SetupBoxRow, SetupColumns } from './SetupLayout';
 export { SetupRadio } from './SetupRadio';
 export { SetupField } from './SetupField';

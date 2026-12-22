@@ -1,3 +1,7 @@
+import credentials from './states/credentials.mjs';
+import mail from './states/mail.mjs';
+import users from './states/users.mjs';
+
 // Extra states of a screen. The demo database has no VantiOS spend, so without them only the empty
 // screens would be measured. The answers are changed inside the browser: nothing is written.
 const USD = 1_000_000;
@@ -50,12 +54,18 @@ const summary = {
 };
 const withPending = [{ name: 'con pendientes', answers: summary }];
 
-/** Per route: `answers` maps the end of an API path to a change of its body; `choose` picks a radio. */
+const own = (page) => page.getByRole('radio', { name: 'Uno propio' }).check();
+
+/** Per route: `answers` maps the end of an API path to a change of its body; `act(page)` then clicks
+ * its way to a detail page or a window. It must never save. */
 export const STATES = {
   '/setup': withPending,
   '/setup/resumen': withPending,
   '/setup/aplicaciones': withPending,
-  '/setup/sellium/modelo-ia': [{ name: 'modelo propio, con gasto', answers, choose: 'Uno propio' }],
-  '/setup/arconte/modelo-ia': [{ name: 'modelo propio, con gasto', answers, choose: 'Uno propio' }],
+  '/setup/sellium/modelo-ia': [{ name: 'modelo propio, con gasto', answers, act: own }],
+  '/setup/arconte/modelo-ia': [{ name: 'modelo propio, con gasto', answers, act: own }],
   '/setup/administracion/vantios-consumo': [{ name: 'con gasto', answers }],
+  ...users,
+  ...mail,
+  ...credentials,
 };
