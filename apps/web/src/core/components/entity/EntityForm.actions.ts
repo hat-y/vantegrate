@@ -10,6 +10,7 @@ import { CustomObjectError } from '@/core/types/customObjects';
 import { requireCapability } from '@/core/lib/permissions/requireCapability';
 import { fieldCapabilitiesFromGrants } from '@/core/lib/permissions/fieldCapabilitiesFromGrants';
 import { humanizeErrorCode, humanizeIssue } from '@/core/lib/errors/errorCopy';
+import { userMessage } from '@/core/lib/errors/userError';
 import { valueFromFormData } from '@/core/lib/registry/forms/formDataCoercion';
 import type {
   FieldDefinition,
@@ -61,7 +62,7 @@ function errorState(error: unknown, fields?: FieldDefinition[]): ActionState {
 
   return {
     kind: 'error',
-    error: error instanceof Error ? error.message : 'Error desconocido al guardar.',
+    error: userMessage(error, 'Error desconocido al guardar.'),
   };
 }
 

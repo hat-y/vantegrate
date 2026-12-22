@@ -31,6 +31,7 @@
 // `src/core/types/assistantRuntime.ts` for that reason.
 // ---------------------------------------------------------------------------
 
+import { safeFieldDetail, userMessage } from "@/core/lib/errors/userError";
 import "server-only";
 import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
@@ -92,15 +93,20 @@ function errorFromCaught(err: unknown): ActionResult<never> {
   if (err instanceof AssistantRuntimeError) {
     return {
       ok: false,
-      error: err.message,
+      error: userMessage(err, "Acción no completada."),
       code: err.code,
       ...(Array.isArray(err.issues)
-        ? { issues: err.issues as ActionValidationIssue[] }
+        ? {
+            issues: (err.issues as ActionValidationIssue[]).map((issue) => ({
+              ...issue,
+              message: safeFieldDetail(issue.message ?? ""),
+            })),
+          }
         : {}),
     };
   }
   if (err instanceof Error) {
-    return { ok: false, error: err.message, code: "INTERNAL_ERROR" };
+    return { ok: false, error: userMessage(err, "Acción no completada."), code: "INTERNAL_ERROR" };
   }
   return { ok: false, error: "Acción no completada.", code: "INTERNAL_ERROR" };
 }

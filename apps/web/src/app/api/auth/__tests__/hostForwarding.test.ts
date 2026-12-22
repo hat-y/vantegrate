@@ -65,14 +65,14 @@ describe('auth BFF routes forward the public Host (tenant by subdomain)', () => 
     expect(stub.requests[0].headers.host).toBe(HOST);
   });
 
-  it('me: forwards Host and cookie, and relays the problem detail as the message', async () => {
+  it('me: forwards Host and cookie, and relays the problem as a safe message', async () => {
     const res = await me(
       new Request('http://localhost:3000/api/auth/me', {
         headers: { host: HOST, cookie: 'vantegrate_session=sess' },
       }),
     );
     expect(res.status).toBe(401);
-    expect(await res.json()).toEqual({ error: 'Invalid or expired token' });
+    expect(await res.json()).toEqual({ error: 'Tu sesión venció. Iniciá sesión de nuevo.' });
     expect(stub.requests[0].headers.host).toBe(HOST);
     expect(stub.requests[0].headers.cookie).toBe('vantegrate_session=sess');
   });

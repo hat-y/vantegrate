@@ -10,6 +10,7 @@
 // reads them from env inside the client module.
 // ---------------------------------------------------------------------------
 
+import { safeFieldDetail, userMessage } from "@/core/lib/errors/userError";
 import "server-only";
 import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
@@ -86,10 +87,15 @@ function errorFromCaught(err: unknown): ActionResult<never> {
   if (err instanceof AssistantRuntimeError) {
     return {
       ok: false,
-      error: err.message,
+      error: userMessage(err, "Acción no completada."),
       code: err.code,
       ...(Array.isArray(err.issues)
-        ? { issues: err.issues as ActionValidationIssue[] }
+        ? {
+            issues: (err.issues as ActionValidationIssue[]).map((issue) => ({
+              ...issue,
+              message: safeFieldDetail(issue.message ?? ""),
+            })),
+          }
         : {}),
     };
   }

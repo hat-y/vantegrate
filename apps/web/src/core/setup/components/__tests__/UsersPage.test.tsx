@@ -510,7 +510,7 @@ describe('Setup › Usuarios: detalle (dos columnas)', () => {
     const dialog = await chooseInAssign('Un conjunto', 'Soporte');
     fake.mutateReply = { status: 500, body: { code: 'INTERNAL', message: 'falló el servidor' } };
     fireEvent.click(within(dialog).getByRole('button', { name: 'Asignar' }));
-    expect(await screen.findByText('falló el servidor')).toBeTruthy();
+    expect(await screen.findByText('Ocurrió un error en el servidor. Intentá de nuevo.')).toBeTruthy();
     fake.mutateReply = null;
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));

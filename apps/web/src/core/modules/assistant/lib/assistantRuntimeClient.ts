@@ -26,40 +26,21 @@ import {
   type AssistantRuntimeConfig,
   type AssistantRuntimeConfigListEnvelope,
 } from "@/core/types/assistantRuntime";
+import { BackendError } from "@/core/lib/errors/userError";
 import { resolveAssistantRuntimeTarget } from "./assistantRuntimeTarget";
 
 // ---------------------------------------------------------------------------
-// Internal: decode backServerFetch errors into AssistantRuntimeError
+// Internal: decode failed backend calls into AssistantRuntimeError
 // ---------------------------------------------------------------------------
 
 function decodeError(err: unknown): unknown {
-  if (err instanceof AssistantRuntimeError) return err;
-  if (!(err instanceof Error)) return err;
-  // backServerFetch throws `Error('backend returned <status>: <body>')`.
-  // The `s` flag (dotAll) is not available in our ES2017 target; use [\s\S]
-  // for cross-line matching instead.
-  const match = err.message.match(/backend returned (\d+): ([\s\S]+)/);
-  if (!match) return err;
-  const statusCode = parseInt(match[1]!, 10);
-  const raw = match[2]!;
-  try {
-    const body = JSON.parse(raw) as {
-      statusCode?: number;
-      code?: string;
-      message?: string;
-      issues?: unknown;
-    };
-    return new AssistantRuntimeError(
-      statusCode,
-      typeof body.code === "string" ? body.code : "UNKNOWN_ERROR",
-      typeof body.message === "string" ? body.message : raw,
-      body.issues,
-    );
-  } catch {
-    // Body wasn't a JSON envelope — re-throw the original wire error so
-    // the consumer can still see what the backend actually said.
-    return err;
-  }
+  if (!(err instanceof BackendError) || !err.body) return err;
+  return new AssistantRuntimeError(
+    err.status,
+    err.code ?? "UNKNOWN_ERROR",
+    err.message,
+    err.body.issues,
+  );
 }
 
 async function unwrap<T>(promise: Promise<T>): Promise<T> {

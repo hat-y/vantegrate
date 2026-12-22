@@ -395,14 +395,14 @@ describe('Setup > VantiOS > Consumo y topes > Modelos', () => {
       json(
         {
           code: 'VALIDATION_ERROR',
-          errors: [{ pointer: '/standardModel', detail: 'El modelo principal «x/y» no está en el catálogo de OpenRouter. Elegí uno de la lista.' }],
+          errors: [{ pointer: '/standardModel', detail: 'El modelo principal «x/y» no está en el catálogo de modelos. Elegí uno de la lista.' }],
         },
         400,
       );
     await renderWithModels();
     fireEvent.click(within(picker('Modelo principal')).getByRole('button', { name: /Vendor: Free/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Guardar modelos' }));
-    const error = await screen.findByText(/«x\/y» no está en el catálogo de OpenRouter/);
+    const error = await screen.findByText(/«x\/y» no está en el catálogo de modelos/);
     expect(screen.getByRole('searchbox', { name: 'Modelo principal' }).getAttribute('aria-describedby')).toContain(error.id);
     expect(savedBar()).not.toBeNull();
   });

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authorizeCoreRequest } from '@/app/api/core/_shared';
+import { adaptProblemResponse } from '@/core/lib/backend/problem';
 import { streamBackend } from '../streamBackend';
 
 export const dynamic = 'force-dynamic';
@@ -43,8 +44,12 @@ async function relay(req: NextRequest, path: string[], method: string) {
     });
   } catch (err) {
     if (req.signal.aborted) return new NextResponse(null, { status: 499 });
-    throw err;
+    console.error('[ai] backend unreachable', err);
+    const error = 'No se pudo contactar el servidor. Intentá de nuevo.';
+    return NextResponse.json({ error, message: error, detail: error }, { status: 502 });
   }
+  // Only failures are read: a successful answer keeps streaming untouched.
+  if (raw.status >= 400) raw = await adaptProblemResponse(raw);
   const type = raw.headers.get('content-type') ?? 'application/json';
   const out = new Headers({
     'Cache-Control': 'no-store',

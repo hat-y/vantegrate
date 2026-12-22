@@ -192,7 +192,7 @@ describe('Setup de Arconte', () => {
     );
     open('pantallas');
     const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toContain('No disponible.');
+    expect(alert.textContent).toContain('Ocurrió un error en el servidor. Intentá de nuevo.');
     fail = false;
     fireEvent.click(within(alert).getByRole('button', { name: 'Reintentar' }));
     expect(await screen.findByLabelText('Minutos que lleva cargar un documento a mano')).toBeTruthy();

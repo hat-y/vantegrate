@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authorizeCoreRequest } from '../../core/_shared';
 import { requireAppAccess } from '@/core/auth/requireAppAccess';
+import { userMessage } from '@/core/lib/errors/userError';
 import { CustomObjectError } from '@/core/types/customObjects';
 import { isProxyMethod, proxyToBackend } from '@/core/lib/backend/proxy';
 
@@ -25,6 +26,8 @@ function isFileResponse(method: string, segments: string[]): boolean {
   );
 }
 
+const APP_UNAVAILABLE = 'No se pudo verificar tu acceso. Intentá de nuevo.';
+
 async function proxy(req: NextRequest, pathSegments: string[]) {
   const auth = await authorizeCoreRequest();
   if (!auth.ok) return auth.response;
@@ -37,7 +40,7 @@ async function proxy(req: NextRequest, pathSegments: string[]) {
         {
           statusCode: err.statusCode,
           error: err.statusCode === 401 ? 'Unauthorized' : 'Forbidden',
-          message: err.message,
+          message: userMessage(err, APP_UNAVAILABLE),
           code: err.code,
         },
         { status: err.statusCode },

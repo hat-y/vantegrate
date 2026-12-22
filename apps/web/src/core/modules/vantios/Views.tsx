@@ -1,5 +1,6 @@
 'use client';
 
+import { userMessage } from '@/core/lib/errors/userError';
 import React, { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { Globe, Pencil, Search, Trash2 } from 'lucide-react';
 import type { ThreadSummary } from './chatTypes';
@@ -345,7 +346,7 @@ export function PrefsView({
       if (res.status === 403) {
         setCanDelete(false);
         const body = (await res.json().catch(() => ({}))) as { detail?: string };
-        setProblem(body.detail ?? 'Tu organización no permite borrar el historial.');
+        setProblem(userMessage(body.detail, 'Tu organización no permite borrar el historial.'));
         return;
       }
       if (!res.ok) throw new Error('delete failed');

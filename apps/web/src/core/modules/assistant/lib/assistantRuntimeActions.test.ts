@@ -177,7 +177,7 @@ describe('listAssistantRuntimeConfigsAction', () => {
     expect(result.ok).toBe(false);
     if (!result.ok) {
       expect(result.code).toBe('BACKEND_UNAVAILABLE');
-      expect(result.error).toBe('down');
+      expect(result.error).toBe('Acción no completada.');
     }
   });
 
@@ -188,7 +188,7 @@ describe('listAssistantRuntimeConfigsAction', () => {
     expect(result.ok).toBe(false);
     if (!result.ok) {
       expect(result.code).toBe('INTERNAL_ERROR');
-      expect(result.error).toBe('boom');
+      expect(result.error).toBe('Acción no completada.');
     }
   });
 
@@ -284,7 +284,7 @@ describe('patchAssistantRuntimeConfigAction', () => {
     expect(result.ok).toBe(false);
     if (!result.ok) {
       expect(result.issues).toEqual([
-        { path: 'templateMarkdown', message: 'unknown placeholder foo' },
+        { path: 'templateMarkdown', message: 'revisá el valor ingresado' },
       ]);
     }
   });

@@ -23,16 +23,16 @@ describe('adaptProblemResponse', () => {
     expect(out.headers.get('content-type')).toBe('application/json');
     const body = await out.json();
     expect(body).toMatchObject({
-      message: 'Order is not draft',
+      message: 'Revisá los datos ingresados.',
       code: 'ORDER_NOT_DRAFT',
       status: 422,
       statusCode: 422,
-      title: 'Unprocessable Entity',
-      error: 'Unprocessable Entity',
+      error: 'Revisá los datos ingresados.',
     });
+    expect(body).not.toHaveProperty('title');
   });
 
-  it('keeps extension members such as field errors and traceId', async () => {
+  it('keeps extension members such as field errors (never traceId or instance)', async () => {
     const errors = [{ pointer: '/data/name', detail: 'required' }];
     const out = await adaptProblemResponse(
       problem({
@@ -46,10 +46,10 @@ describe('adaptProblemResponse', () => {
       }, 400),
     );
     const body = await out.json();
-    expect(body.errors).toEqual(errors);
-    expect(body.traceId).toBe('t-1');
-    expect(body.instance).toBe('/api/v1/x');
-    expect(body.message).toBe('Validation failed');
+    expect(body.errors).toEqual([{ pointer: '/data/name', detail: 'este campo es obligatorio' }]);
+    expect(body).not.toHaveProperty('traceId');
+    expect(body).not.toHaveProperty('instance');
+    expect(body.message).toBe('Revisá los datos ingresados.');
   });
 
   it('falls back to Spanish copy (never the English title) when detail is missing', async () => {
@@ -98,18 +98,18 @@ describe('adaptProblemResponse', () => {
   it('keeps the backend detail when present, even with a known code', async () => {
     const body = await (
       await adaptProblemResponse(
-        problem({ title: 'Not Found', detail: 'Detalle', code: 'RECORD_NOT_FOUND' }, 404),
+        problem({ title: 'Not Found', detail: 'El registro está archivado.', code: 'RECORD_NOT_FOUND' }, 404),
       )
     ).json();
-    expect(body.message).toBe('Detalle');
+    expect(body.message).toBe('El registro está archivado.');
   });
 
   it('accepts a content type with parameters', async () => {
-    const res = new Response(JSON.stringify({ title: 'T', detail: 'D' }), {
+    const res = new Response(JSON.stringify({ title: 'T', detail: 'El dato no es válido.' }), {
       status: 400,
       headers: { 'content-type': 'application/problem+json; charset=utf-8' },
     });
-    expect((await (await adaptProblemResponse(res)).json()).message).toBe('D');
+    expect((await (await adaptProblemResponse(res)).json()).message).toBe('El dato no es válido.');
   });
 
   it('keeps ETag and other headers of the problem response', async () => {
@@ -147,13 +147,58 @@ describe('adaptProblemResponse', () => {
     expect(await adaptProblemResponse(original)).toBe(original);
   });
 
-  it('does not crash on a problem content type with an unparsable body', async () => {
+  it('rewrites a problem content type with an unparsable body', async () => {
     const res = new Response('<html>', {
       status: 502,
       headers: { 'content-type': 'application/problem+json' },
     });
     const out = await adaptProblemResponse(res);
     expect(out.status).toBe(502);
-    expect(await out.text()).toBe('<html>');
+    expect(await out.text()).not.toContain('<html>');
+  });
+});
+
+describe('adaptProblemResponse never relays internal text', () => {
+  it('replaces an unsafe detail and drops title, instance and traceId', async () => {
+    const out = await adaptProblemResponse(
+      problem(
+        {
+          title: 'Internal Server Error',
+          status: 500,
+          detail: 'n8n returned HTTP 500',
+          code: 'INTERNAL_ERROR',
+          instance: '/api/v1/x',
+          traceId: 't-1',
+        },
+        500,
+      ),
+    );
+    const copy = 'Ocurrió un error en el servidor. Intentá de nuevo.';
+    expect(await out.json()).toEqual({
+      status: 500,
+      statusCode: 500,
+      code: 'INTERNAL_ERROR',
+      message: copy,
+      error: copy,
+      detail: copy,
+    });
+  });
+
+  it.each([
+    ['text/plain', 500, 'thread panicked at src/main.rs'],
+    ['text/html', 502, '<html>nginx 127.0.0.1:3001</html>'],
+    ['application/json', 500, '{"message":"relation \\"x\\" does not exist"}'],
+    ['text/plain', 415, 'Expected request with `Content-Type: application/json`'],
+  ])('rewrites a %s %i answer that is not a problem', async (type, status, text) => {
+    const out = await adaptProblemResponse(
+      new Response(text, { status, headers: { 'content-type': type } }),
+    );
+    expect(out.status).toBe(status);
+    expect(out.headers.get('content-type')).toBe('application/json');
+    const body = await out.json();
+    expect(body.statusCode).toBe(status);
+    expect(body.error).toBe(body.message);
+    expect(body.message).toMatch(/[áéíóúñ]/);
+    expect(JSON.stringify(body)).not.toMatch(/panicked|nginx|relation|Content-Type/);
   });
 });

@@ -1,4 +1,5 @@
 import type { VantiosAttachmentConfigDto, VantiosAttachmentDto } from '@vantegrate/api-types';
+import { SafeError, errorText } from '@/core/lib/errors/userError';
 
 /** The file extensions the Composer offers; the backend checks the real type of the bytes. */
 export const ATTACHMENT_EXTENSIONS = ['png', 'jpg', 'jpeg', 'webp', 'pdf', 'docx', 'txt', 'md'] as const;
@@ -38,8 +39,8 @@ export function validateFile(file: { name: string; size: number }, maxMb: number
 
 async function problemDetail(res: Response, fallback: string): Promise<string> {
   try {
-    const body = (await res.json()) as { detail?: string };
-    return body.detail ?? fallback;
+    const body = (await res.json()) as { detail?: string; code?: string };
+    return errorText({ status: res.status, code: body.code, detail: body.detail, fallback });
   } catch {
     return fallback;
   }
@@ -56,7 +57,7 @@ export async function fetchAttachmentConfig(): Promise<VantiosAttachmentConfigDt
   }
 }
 
-export class UploadError extends Error {}
+export class UploadError extends SafeError {}
 
 /** Uploads one file into the conversation; throws an `UploadError` with a message in Spanish. */
 export async function uploadAttachment(

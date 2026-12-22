@@ -1,5 +1,6 @@
 import { cookies } from 'next/headers';
 import { backendFetch } from '@/core/lib/backend/backendFetch';
+import { BackendError, parseProblem } from '@/core/lib/errors/userError';
 
 /**
  * Server-side fetch for RSC: reads the session cookie, forwards it as a
@@ -34,31 +35,63 @@ async function serverFetch<T>(prefix: string, path: string, init: RequestInit): 
   const cookieStore = await cookies();
   const sessionToken = cookieStore.get('vantegrate_session')?.value;
   const cookieHeader = sessionToken ? `vantegrate_session=${sessionToken}` : '';
-  // Public Host of the ambient request goes to the backend (tenant by
-  // subdomain); base URL comes from the single resolver.
-  const res = await backendFetch(null, `${prefix}${path.startsWith('/') ? path : `/${path}`}`, {
-    method: init.method,
-    body: typeof init.body === 'string' ? init.body : undefined,
-    signal: init.signal ?? undefined,
-    headers: {
-      ...(init.body != null ? { 'Content-Type': 'application/json' } : {}),
-      ...(cookieHeader ? { Cookie: cookieHeader } : {}),
-      ...((init.headers as Record<string, string> | undefined) ?? {}),
-    },
-  });
+  const method = init.method ?? 'GET';
+  // The query string can carry personal data (searches): it stays out of the log.
+  const where = `${prefix}${path.startsWith('/') ? path : `/${path}`}`;
+  const logged = { method, path: where.split('?')[0] };
+  let res: Response;
+  let text = '';
+  try {
+    // Public Host of the ambient request goes to the backend (tenant by
+    // subdomain); base URL comes from the single resolver.
+    res = await backendFetch(null, where, {
+      method: init.method,
+      body: typeof init.body === 'string' ? init.body : undefined,
+      signal: init.signal ?? undefined,
+      headers: {
+        ...(init.body != null ? { 'Content-Type': 'application/json' } : {}),
+        ...(cookieHeader ? { Cookie: cookieHeader } : {}),
+        ...((init.headers as Record<string, string> | undefined) ?? {}),
+      },
+    });
+    // Soft-delete / restore (and other void endpoints) return 204 with an empty
+    // body. Calling res.json() on that throws SyntaxError and surfaces a false
+    // failure to the user even though the mutation succeeded.
+    if (res.status !== 204 && res.headers?.get('content-length') !== '0') {
+      text = await res.text();
+    }
+  } catch (err: unknown) {
+    // Next control flow (redirect, notFound, dynamic usage) travels as an error with a digest.
+    if (typeof (err as { digest?: unknown })?.digest === 'string' || init.signal?.aborted) {
+      throw err;
+    }
+    console.error('[backend] unreachable', { ...logged, cause: causeOf(err) });
+    throw new BackendError(502);
+  }
   if (!res.ok) {
-    throw new Error(`backend returned ${res.status}: ${await res.text()}`);
+    const body = parseProblem(text);
+    if (res.status >= 500) {
+      console.error('[backend] failure', {
+        ...logged,
+        status: res.status,
+        code: body?.code,
+        traceId: body?.traceId,
+      });
+    }
+    throw new BackendError(res.status, body);
   }
-  // Soft-delete / restore (and other void endpoints) return 204 with an empty
-  // body. Calling res.json() on that throws SyntaxError and surfaces a false
-  // failure to the user even though the mutation succeeded.
-  if (res.status === 204 || res.headers.get('content-length') === '0') {
-    return undefined as T;
-  }
-  const text = await res.text();
   if (!text) {
     return undefined as T;
   }
-  return JSON.parse(text) as T;
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    console.error('[backend] unreadable answer', { ...logged, status: res.status });
+    throw new BackendError(502);
+  }
 }
 
+function causeOf(err: unknown): string {
+  const e = err as { name?: unknown; message?: unknown; cause?: { code?: unknown } };
+  return [e?.name, e?.cause?.code, e?.message].filter(Boolean).join(' ');
+}

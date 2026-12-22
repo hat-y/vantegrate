@@ -215,7 +215,7 @@ describe('Estadísticas', () => {
     });
     renderWithProviders(<InsightsPage />);
     const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toContain('El servidor no respondió.');
+    expect(alert.textContent).toContain('Ocurrió un error en el servidor. Intentá de nuevo.');
     fail = false;
     fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
     await waitFor(() => expect(kpi('received')).toBe('214'));

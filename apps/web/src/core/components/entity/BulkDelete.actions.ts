@@ -1,5 +1,6 @@
 'use server';
 
+import { userMessage } from '@/core/lib/errors/userError';
 import { softDeleteRecord } from '@/core/lib/customObjectsClient';
 
 /**
@@ -19,7 +20,7 @@ export async function bulkDeleteEntities(input: {
       return {
         deleted,
         failedId: recordId,
-        error: err instanceof Error ? err.message : 'No se pudo eliminar',
+        error: userMessage(err, 'No se pudo eliminar'),
       };
     }
   }

@@ -1,3 +1,4 @@
+import { errorText } from '@/core/lib/errors/userError';
 import { NextRequest, NextResponse } from 'next/server';
 import {
   authorizeObjectsRequest,
@@ -77,14 +78,17 @@ function permissionErrorToResponse(err: unknown, recordLevel: boolean): NextResp
   if (err && typeof err === 'object' && 'code' in err && 'statusCode' in err) {
     const statusCode = Number((err as { statusCode?: unknown }).statusCode) || 500;
     const code = String((err as { code?: unknown }).code ?? 'UNKNOWN');
-    const message = (err as { message?: unknown }).message ?? '';
     const finalStatus = code === 'OBJECT_NOT_FOUND' && recordLevel ? 404 : statusCode;
     const finalCode = code === 'OBJECT_NOT_FOUND' && recordLevel ? 'RECORD_NOT_FOUND' : code;
     return NextResponse.json(
       {
         statusCode: finalStatus,
         error: finalStatus === 404 ? 'Not Found' : 'Forbidden',
-        message,
+        message: errorText({
+          status: finalStatus,
+          code: finalCode,
+          detail: (err as { message?: unknown }).message,
+        }),
         code: finalCode,
       },
       { status: finalStatus },
@@ -115,9 +119,8 @@ async function proxy(req: NextRequest, pathSegments: string[]) {
   let apiName: string;
   try {
     apiName = resolveApiNameFromPath(pathSegments);
-  } catch (err) {
-    const reason = err instanceof Error ? err.message : String(err);
-    return NextResponse.json({ error: reason }, { status: 400 });
+  } catch {
+    return NextResponse.json({ error: 'Ruta inválida.' }, { status: 400 });
   }
 
   const capability = methodToCapability(req.method, pathSegments);

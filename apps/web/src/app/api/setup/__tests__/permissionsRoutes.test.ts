@@ -336,7 +336,7 @@ describe('setup permissions BFF -> Rust /api/v1', () => {
     process.env.BACK_URL = stub.url;
     const res = await users.GET(req('GET'));
     expect(res.status).toBe(403);
-    expect(await res.json()).toMatchObject({ message: 'setup:manage required', code: 'FORBIDDEN' });
+    expect(await res.json()).toMatchObject({ message: 'No tenés permisos para realizar esta acción.', code: 'FORBIDDEN' });
   });
 
   it('keeps the 204 of an unassign empty', async () => {

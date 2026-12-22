@@ -95,7 +95,7 @@ describe('/api/core/[...path] proxy', () => {
     expect(res.status).toBe(412);
     const body = await res.json();
     expect(body).toMatchObject({
-      message: 'stale view',
+      message: 'Los datos cambiaron desde que los abriste. Recargá e intentá de nuevo.',
       code: 'VIEW_STALE',
       errors: [{ pointer: '/etag' }],
     });

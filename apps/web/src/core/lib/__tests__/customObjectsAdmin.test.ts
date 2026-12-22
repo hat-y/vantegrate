@@ -9,6 +9,7 @@
 // black-box checks live in customObjectsAdmin.rust.test.ts.
 
 import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { BackendError } from '@/core/lib/errors/userError';
 import { CustomObjectError } from '@/core/types/customObjects';
 
 const backServerFetch = vi.fn();
@@ -228,7 +229,7 @@ describe('error decode', () => {
   it('decodes a backend error envelope into CustomObjectError', async () => {
     backServerFetch.mockResolvedValueOnce(makeObject());
     backServerFetch.mockRejectedValueOnce(
-      new Error('backend returned 409: {"code":"FIELD_ALREADY_DISABLED","message":"x"}'),
+      new BackendError(409, { code: 'FIELD_ALREADY_DISABLED', message: 'x' }),
     );
     await expect(disableFieldService('Customer', 'f-1')).rejects.toBeInstanceOf(
       CustomObjectError,

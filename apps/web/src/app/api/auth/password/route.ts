@@ -92,15 +92,19 @@ async function call(
       body: payload,
       signal: controller.signal,
     });
+    // Compared with the backend's own wording, so it is read before the adapter translates it.
+    const upstream = (await raw.clone().json().catch(() => null)) as {
+      detail?: string;
+      message?: string;
+    } | null;
     const res = await adaptProblemResponse(raw);
     const body = (await res.json().catch(() => ({}))) as {
-      message?: string;
       code?: string;
       errors?: { pointer?: string; detail?: unknown }[];
     } & Partial<ChangePasswordResponse>;
     return {
       status: res.status,
-      message: body.message,
+      message: upstream?.detail ?? upstream?.message,
       code: body.code,
       weakness: weaknessFromErrors(body.errors),
       revoked: body.revoked,

@@ -74,7 +74,11 @@ describe('POST /api/chat/conversations/[id]/summarize (T65 Next BFF route)', () 
     };
     const res = await summarize.POST(incoming('POST', `/api/chat/conversations/${ID}/summarize`), ctx());
     expect(res.status).toBe(status);
-    expect(await res.json()).toMatchObject({ statusCode: status, error: title, message: `detail ${code}`, code, traceId: 't1' });
+    const body = (await res.json()) as { message: string; error: string };
+    expect(body).toMatchObject({ statusCode: status, code });
+    expect(body.error).toBe(body.message);
+    expect(body).not.toHaveProperty('traceId');
+    expect(body.message).not.toContain(code);
   });
 
   it('answers 401 and never reaches the backend without a valid session', async () => {
@@ -123,7 +127,7 @@ describe('the other console routes', () => {
     };
     const res = await assign.POST(incoming('POST', `/api/chat/conversations/${ID}/assign`, { body: '{"userId":null}' }), ctx());
     expect(res.status).toBe(409);
-    expect(await res.json()).toMatchObject({ code: 'USER_INACTIVE', message: 'user is inactive' });
+    expect(await res.json()).toMatchObject({ code: 'USER_INACTIVE', message: 'La persona está desactivada.' });
   });
 
   it('read forwards upTo', async () => {
@@ -217,7 +221,7 @@ describe('GET /api/chat/folders (chatProxy)', () => {
     };
     const res = await folders.GET(incoming('GET', '/api/chat/folders'));
     expect(res.status).toBe(403);
-    expect(await res.json()).toMatchObject({ code: 'FORBIDDEN', message: 'missing tool' });
+    expect(await res.json()).toMatchObject({ code: 'FORBIDDEN', message: 'No tenés permisos para realizar esta acción.' });
   });
 });
 

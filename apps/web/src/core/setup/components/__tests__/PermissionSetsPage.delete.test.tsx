@@ -124,7 +124,7 @@ describe('delete dialog', () => {
     openDelete('Vendedores');
     await screen.findByText(/nadie pierde permisos/);
     fireEvent.click(confirmBtn());
-    await screen.findByText('Servicio caído');
+    await screen.findByText('Ocurrió un error en el servidor. Intentá de nuevo.');
     deleteAnswer = () => new Response(null, { status: 204 });
     fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
     await screen.findByText('Eliminaste «Vendedores»');

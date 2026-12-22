@@ -24,6 +24,7 @@
 //   restoreObjectService       (POST /objects/:id/restore)
 // ---------------------------------------------------------------------------
 
+import { BackendError } from '@/core/lib/errors/userError';
 import { backServerFetch } from '@/core/lib/backServerFetch';
 import {
   collectObjectPages,
@@ -130,14 +131,9 @@ function validateAdminFieldList(raw: unknown[], apiName: string): FieldDefinitio
 
 function tryDecodeAdminError(err: unknown): CustomObjectError | null {
   if (err instanceof CustomObjectError) return err;
-  if (!(err instanceof Error)) return null;
-  const match = err.message.match(/backend returned (\d+): ([\s\S]+)/);
-  if (!match) return null;
-  try {
-    return CustomObjectError.fromProblem(parseInt(match[1], 10), JSON.parse(match[2]));
-  } catch {
-    return null;
-  }
+  return err instanceof BackendError && err.body
+    ? CustomObjectError.fromProblem(err.status, err.body)
+    : null;
 }
 
 const ADMIN = '/admin/custom-objects';

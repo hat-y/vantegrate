@@ -22,6 +22,7 @@
  * rating, carpeta) viven en el BFF `/api/chat/*` (chatProxy), no acá.
  */
 
+import { BackendError, parseProblem } from '@/core/lib/errors/userError';
 import 'server-only';
 import { cookies } from 'next/headers';
 import type {
@@ -155,7 +156,7 @@ async function request<T>(
 
     if (!res.ok) {
       const text = await res.text();
-      throw new Error(`chat backend devolvió ${res.status}: ${text}`);
+      throw new BackendError(res.status, parseProblem(text));
     }
     if (res.status === 204) {
       return undefined as T;

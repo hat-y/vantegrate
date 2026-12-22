@@ -1,4 +1,5 @@
 import type { CompanyProfileDto, UpdateCompanyProfileRequest } from '@vantegrate/api-types';
+import { SafeError, errorText, safeFieldDetail, type ProblemBody } from '@/core/lib/errors/userError';
 import { buildBrandLogoUrl } from '@/core/auth/clientBrand';
 
 export const COMPANY_PROFILE_QUERY_KEY = ['setup', 'settings', 'company'] as const;
@@ -27,7 +28,7 @@ export const COMPANY_TIMEZONES: readonly TimezoneOption[] = [
   { value: 'UTC', label: 'UTC (Tiempo universal coordinado)' },
 ];
 
-export class CompanyApiError extends Error {
+export class CompanyApiError extends SafeError {
   readonly status: number;
   readonly code?: string;
   readonly fieldErrors: Record<string, string>;
@@ -47,31 +48,29 @@ export class CompanyApiError extends Error {
 }
 
 async function parseError(res: Response): Promise<CompanyApiError> {
-  let message = `Error ${res.status}`;
-  let code: string | undefined;
-  const fieldErrors: Record<string, string> = {};
+  let body: ProblemBody = {};
   try {
-    const body = (await res.json()) as {
-      error?: string;
-      message?: string;
-      detail?: string;
-      code?: string;
-      errors?: Array<{ pointer?: string; detail?: string }>;
-    };
-    code = body.code;
-    message = body.detail ?? body.message ?? body.error ?? message;
-    if (Array.isArray(body.errors)) {
-      for (const item of body.errors) {
-        if (item.pointer && item.detail) {
-          const key = item.pointer.replace(/^\//, '');
-          if (key && !fieldErrors[key]) fieldErrors[key] = item.detail;
-        }
+    body = ((await res.json()) ?? {}) as ProblemBody;
+  } catch {
+    // Non-JSON body: the status copy is all there is.
+  }
+  const code = typeof body.code === 'string' ? body.code : undefined;
+  const fieldErrors: Record<string, string> = {};
+  if (Array.isArray(body.errors)) {
+    for (const item of body.errors as Array<{ pointer?: string; detail?: string }>) {
+      if (item.pointer && item.detail) {
+        const key = item.pointer.replace(/^\//, '');
+        if (key && !fieldErrors[key]) fieldErrors[key] = safeFieldDetail(item.detail);
       }
     }
-  } catch {
-    // Non-JSON body: keep generic status message.
   }
-  return new CompanyApiError(message, res.status, code, fieldErrors);
+  const detail = body.detail ?? body.message ?? body.error;
+  return new CompanyApiError(
+    errorText({ status: res.status, code, detail }),
+    res.status,
+    code,
+    fieldErrors,
+  );
 }
 
 const URL_COMPANY = '/api/setup/settings/company';

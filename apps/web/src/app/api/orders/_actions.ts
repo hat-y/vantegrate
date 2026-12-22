@@ -3,6 +3,7 @@ import { proxyToBackend } from '@/core/lib/backend/proxy';
 import { isOrderAction, sqlOrderActionPath } from '@/core/lib/registry/sqlOrderHelpers';
 import { fetchEffectiveGrants } from '@/core/lib/permissions/fetchEffectiveGrants';
 import { errorCopyForCode } from '@/core/lib/errors/errorCopy';
+import { errorText } from '@/core/lib/errors/userError';
 import { authorizeObjectsRequest } from '../objects/_shared';
 
 /**
@@ -32,7 +33,7 @@ async function localize(res: NextResponse): Promise<NextResponse> {
   try {
     parsed = JSON.parse(text);
   } catch {
-    return new NextResponse(text, { status: res.status, headers: res.headers });
+    return fail(res.status, 'INTERNAL_ERROR', errorText({ status: res.status }));
   }
   const code =
     parsed && typeof parsed === 'object' ? (parsed as { code?: unknown }).code : undefined;

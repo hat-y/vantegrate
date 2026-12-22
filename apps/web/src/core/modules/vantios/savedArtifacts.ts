@@ -1,3 +1,4 @@
+import { SafeError } from '@/core/lib/errors/userError';
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import type {
   VantiosRefreshArtifactRequest,
@@ -38,7 +39,7 @@ export async function listSavedArtifacts(opts?: {
   if (opts?.app && opts.app !== 'all') params.set('app', opts.app);
   const qs = params.toString();
   const res = await fetch(`/api/ai/saved${qs ? `?${qs}` : ''}`, { signal: opts?.signal });
-  if (!res.ok) throw new Error('No pudimos cargar tus elementos guardados.');
+  if (!res.ok) throw new SafeError('No pudimos cargar tus elementos guardados.');
   const data = (await res.json()) as VantiosSavedArtifactListDto;
   return data.items ?? [];
 }
@@ -60,13 +61,13 @@ export async function saveVisualReportArtifact(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
-  if (!res.ok) throw new Error('No se pudo guardar el reporte.');
+  if (!res.ok) throw new SafeError('No se pudo guardar el reporte.');
   return (await res.json()) as VantiosSavedArtifactDto;
 }
 
 export async function deleteSavedArtifact(id: string): Promise<void> {
   const res = await fetch(`/api/ai/saved/${encodeURIComponent(id)}`, { method: 'DELETE' });
-  if (!res.ok && res.status !== 404) throw new Error('No se pudo quitar el elemento.');
+  if (!res.ok && res.status !== 404) throw new SafeError('No se pudo quitar el elemento.');
 }
 
 export async function refreshSavedArtifact(
@@ -78,7 +79,7 @@ export async function refreshSavedArtifact(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(overrides ?? {}),
   });
-  if (!res.ok) throw new Error('No pudimos actualizar los datos.');
+  if (!res.ok) throw new SafeError('No pudimos actualizar los datos.');
   return (await res.json()) as VantiosSavedArtifactDto;
 }
 
@@ -94,7 +95,7 @@ export async function queryVisualReport(
     body: JSON.stringify(body),
     signal,
   });
-  if (!res.ok) throw new Error('No pudimos actualizar el período.');
+  if (!res.ok) throw new SafeError('No pudimos actualizar el período.');
   return (await res.json()) as VantiosVisualReportDto;
 }
 

@@ -11,6 +11,7 @@
 // outgoing method + headers, and (c) the decoded payload shape.
 // ---------------------------------------------------------------------------
 
+import { BackendError } from '@/core/lib/errors/userError';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('@/core/lib/backServerFetch', () => ({
@@ -66,7 +67,7 @@ describe('viewPreferencesClient.listViewPreferences', () => {
 
   it('returns [] on 404 (no view preferences yet)', async () => {
     vi.mocked(backServerFetch).mockRejectedValueOnce(
-      new Error('backend returned 404: {}'),
+      new BackendError(404, {}),
     );
     const out = await listViewPreferences('Order');
     expect(out).toEqual([]);
@@ -74,9 +75,9 @@ describe('viewPreferencesClient.listViewPreferences', () => {
 
   it('throws CustomObjectError on 5xx', async () => {
     vi.mocked(backServerFetch).mockRejectedValueOnce(
-      new Error('backend returned 502: {"message":"bad gateway"}'),
+      new BackendError(502, { message: 'bad gateway' }),
     );
-    await expect(listViewPreferences('Order')).rejects.toThrow(/bad gateway|502/);
+    await expect(listViewPreferences('Order')).rejects.toThrow('No se pudo contactar el servidor. Intentá de nuevo.');
   });
 
   it('encodes the apiName in the URL', async () => {

@@ -13,6 +13,8 @@
 //   - String literal unions mirror the values the Rust validator accepts.
 // ---------------------------------------------------------------------------
 
+import { SafeError, errorText } from "@/core/lib/errors/userError";
+
 import type {
   AssistantChatTestDto,
   AssistantChatTestRealDto,
@@ -293,7 +295,7 @@ export interface AssistantErrorEnvelope {
  * for the assistant-runtime surface but does not depend on the custom-objects
  * module so the two domains stay independent.
  */
-export class AssistantRuntimeError extends Error {
+export class AssistantRuntimeError extends SafeError {
   readonly statusCode: number;
   readonly code: string;
   readonly issues?: unknown;
@@ -316,7 +318,7 @@ export class AssistantRuntimeError extends Error {
     return new AssistantRuntimeError(
       envelope.statusCode,
       envelope.code,
-      envelope.message,
+      errorText({ status: envelope.statusCode, code: envelope.code, detail: envelope.message }),
       envelope.issues,
     );
   }

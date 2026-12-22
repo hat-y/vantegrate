@@ -5,6 +5,8 @@
 // composed, never redefined), the error decoder and UI helpers.
 // ---------------------------------------------------------------------------
 
+import { SafeError, errorText } from '@/core/lib/errors/userError';
+
 import type {
   FieldDefinition as GeneratedFieldDefinition,
   ObjectDefinition,
@@ -120,7 +122,7 @@ interface BackendErrorEnvelope {
  * Typed decoder over the backend's { statusCode, error, message, code, issues? } envelope.
  * Throw site is only in customObjectsFetch; UI consumers catch and dispatch by code.
  */
-export class CustomObjectError extends Error {
+export class CustomObjectError extends SafeError {
   readonly statusCode: number;
   readonly code: string;
   readonly issues?: unknown;
@@ -151,15 +153,9 @@ export class CustomObjectError extends Error {
             path: pointerToField(e.pointer as string),
             message: typeof e.detail === 'string' ? e.detail : '',
           }));
-    const backendMessage =
-      typeof b.message === 'string'
-        ? b.message
-        : typeof b.detail === 'string'
-          ? b.detail
-          : typeof b.title === 'string'
-            ? b.title
-            : 'Error';
-    const message = spanishMessage(code, issues) ?? backendMessage;
+    const message =
+      spanishMessage(code, issues) ??
+      errorText({ status, code: b.code, detail: b.message ?? b.detail });
     return new CustomObjectError(
       status,
       code,
@@ -173,7 +169,7 @@ export class CustomObjectError extends Error {
     return new CustomObjectError(
       envelope.statusCode,
       envelope.code,
-      envelope.message,
+      errorText({ status: envelope.statusCode, code: envelope.code, detail: envelope.message }),
       envelope.issues,
     );
   }

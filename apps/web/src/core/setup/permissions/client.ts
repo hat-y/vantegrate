@@ -1,3 +1,4 @@
+import { errorText, safeFieldDetail } from '@/core/lib/errors/userError';
 import type {
   AssignmentsResponse,
   CreateGroupRequest,
@@ -33,7 +34,7 @@ function normalizeSet(raw: PermissionSetDto): PermissionSetDto {
 }
 
 export async function parseError(res: Response): Promise<SetupApiError> {
-  let message = `Error ${res.status}`;
+  let detail: string | undefined;
   let code: string | undefined;
   let fieldErrors: SetupFieldError[] | undefined;
   try {
@@ -51,16 +52,17 @@ export async function parseError(res: Response): Promise<SetupApiError> {
       );
     }
     if (fieldErrors?.length) {
-      message = fieldErrors[0].detail;
+      fieldErrors = fieldErrors.map((e) => ({ ...e, detail: safeFieldDetail(e.detail) }));
+      detail = fieldErrors[0].detail;
     } else if (code === 'VALIDATION_ERROR') {
-      message =
-        'No se pudo guardar: un permiso de campo o tab no tenía un formato válido.';
+      detail = 'No se pudo guardar: un permiso de campo o tab no tenía un formato válido.';
     } else {
-      message = body.message ?? body.error ?? message;
+      detail = body.message ?? body.error;
     }
   } catch {
     // ignore non-JSON
   }
+  const message = errorText({ status: res.status, code, detail });
   return { message, code, status: res.status, ...(fieldErrors?.length ? { fieldErrors } : {}) };
 }
 

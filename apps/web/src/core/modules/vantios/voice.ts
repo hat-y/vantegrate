@@ -1,3 +1,4 @@
+import { SafeError, errorText, parseProblem } from '@/core/lib/errors/userError';
 import type { VantiosVoiceConfigDto, VantiosVoiceTranscriptDto } from '@vantegrate/api-types';
 
 /** `0:05`, `1:30`, `10:00`. */
@@ -53,7 +54,7 @@ export async function fetchVoiceConfig(): Promise<VantiosVoiceConfigDto | null> 
   }
 }
 
-export class VoiceError extends Error {}
+export class VoiceError extends SafeError {}
 
 /**
  * Sends the recording to be transcribed (the audio is not kept by the server) and returns the
@@ -79,14 +80,15 @@ export async function transcribeVoice(
     throw new VoiceError('No se pudo enviar la nota de voz. Revisá tu conexión y probá de nuevo.');
   }
   if (!res.ok) {
-    let detail = 'No se pudo transcribir la nota de voz. Probá de nuevo.';
-    try {
-      const body = (await res.json()) as { detail?: string };
-      if (body.detail) detail = body.detail;
-    } catch {
-      // Keep the generic sentence.
-    }
-    throw new VoiceError(detail);
+    const body = parseProblem(await res.text().catch(() => ''));
+    throw new VoiceError(
+      errorText({
+        status: res.status,
+        code: body?.code,
+        detail: body?.detail,
+        fallback: 'No se pudo transcribir la nota de voz. Probá de nuevo.',
+      }),
+    );
   }
   return (await res.json()) as VantiosVoiceTranscriptDto;
 }
