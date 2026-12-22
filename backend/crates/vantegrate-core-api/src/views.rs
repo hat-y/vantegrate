@@ -573,7 +573,7 @@ fn default_conflict(e: &vantegrate_core_store::StoreError) -> ApiError {
         ApiError::new(
             StatusCode::CONFLICT,
             "VIEW_DEFAULT_ALREADY_EXISTS",
-            "Another default view of this object was saved at the same time",
+            "Se guardó otra vista predeterminada al mismo tiempo. Probá de nuevo.",
         )
     } else {
         internal(e)
@@ -632,7 +632,7 @@ async fn create(
         return Err(ApiError::new(
             StatusCode::CONFLICT,
             "VIEW_LIMIT_REACHED",
-            format!("A user can keep at most {MAX_VIEWS_PER_OBJECT} views of one object"),
+            format!("Podés guardar hasta {MAX_VIEWS_PER_OBJECT} vistas por objeto"),
         ));
     }
     let row = tx

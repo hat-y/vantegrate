@@ -743,7 +743,8 @@ fn message_dto(m: ChatMessage, delivery: Option<DeliveryInfo>) -> ChatMessageDto
             Some(d.status),
             d.delivered_at.map(iso),
             d.read_at.map(iso),
-            d.last_error,
+            d.last_error
+                .map(|e| crate::chat_dispatch::delivery_error(&e).to_string()),
         ),
         None => (None, None, None, None),
     };

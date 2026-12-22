@@ -839,14 +839,19 @@ async fn chat_test_real(
         "adjuntos": [], "wamids": [], "tenant": guard.principal.tenant.slug(),
         "entorno": environment,
     });
-    let answer = state.outbound.n8n()?.post(&request).await?;
+    let answer = state
+        .outbound
+        .n8n()
+        .map_err(chat_flow_error)?
+        .post(&request)
+        .await
+        .map_err(chat_flow_error)?;
     let text = answer.body.as_ref().map(reply_text).unwrap_or_default();
     if text.is_empty() {
-        return Err(OutboundError::Malformed {
+        return Err(chat_flow_error(OutboundError::Malformed {
             target: Target::N8n,
             reason: "no assistant text in the reply",
-        }
-        .into());
+        }));
     }
     Ok(Json(AssistantChatTestRealDto {
         messages: transcript(&prompt, &req.message, &text),
@@ -856,6 +861,17 @@ async fn chat_test_real(
         session_id,
         used_config: "published".to_string(),
     }))
+}
+
+/// The chat workflow is an n8n webhook too, so its failures are not told as reading failures.
+fn chat_flow_error(e: OutboundError) -> ApiError {
+    let detail = match e {
+        OutboundError::NotConfigured(_) => "El flujo del asistente no está configurado.",
+        _ => "No se pudo obtener respuesta del flujo del asistente. Probá de nuevo.",
+    };
+    let mut api = ApiError::from(e);
+    api.detail = detail.into();
+    api
 }
 
 // ---- n8n -----------------------------------------------------------------------------------

@@ -219,13 +219,7 @@ pub(crate) async fn list(
         .map(|row| {
             let dto = shape(&principal, &object, row, projection.as_deref());
             // Never a silent `null` item: a row that cannot be serialized fails the request (T25).
-            serde_json::to_value(dto).map_err(|e| {
-                ApiError::new(
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    crate::error::code::INTERNAL_ERROR,
-                    format!("record serialization failed: {e}"),
-                )
-            })
+            serde_json::to_value(dto).map_err(|e| ApiError::internal(&e))
         })
         .collect::<Result<_, _>>()?;
     if params.legacy {

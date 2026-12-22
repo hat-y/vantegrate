@@ -148,9 +148,10 @@ fn not_in_a_view() -> ApiError {
 }
 
 pub(crate) fn not_json(e: &serde_json::Error) -> ApiError {
+    tracing::debug!(error = %e, "request body rejected");
     ApiError::validation(vec![FieldError {
         pointer: String::new(),
-        detail: format!("request body is not valid JSON for this route: {e}"),
+        detail: "Los datos enviados no tienen el formato esperado.".into(),
     }])
 }
 
@@ -530,7 +531,7 @@ async fn register(
         Some(key) if !vantegrate_core_types::roles::is_valid_role_key(key) => {
             return Err(ApiError::conflict(
                 code::UNKNOWN_ROLE,
-                format!("Unknown role: {key}"),
+                format!("No existe el rol '{key}'"),
             ));
         }
         Some(key) => {
@@ -545,7 +546,7 @@ async fn register(
                 .map_err(|e| internal(&e))?;
             Some((
                 id.ok_or_else(|| {
-                    ApiError::conflict(code::UNKNOWN_ROLE, format!("Unknown role: {key}"))
+                    ApiError::conflict(code::UNKNOWN_ROLE, format!("No existe el rol '{key}'"))
                 })?,
                 key.to_string(),
             ))

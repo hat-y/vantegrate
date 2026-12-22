@@ -47,7 +47,7 @@ use chrono::NaiveDate;
 use serde_json::{Value, json};
 use uuid::Uuid;
 use vantegrate_core_jobs::{JobContext, JobError, JobRunner};
-use vantegrate_core_outbound::{N8nClient, Outbound, OutboundError};
+use vantegrate_core_outbound::{N8nClient, Outbound};
 use vantegrate_core_storage::{ObjectKey, ObjectStore, Scope, Storage};
 use vantegrate_core_store::Store;
 use vantegrate_core_store::arconte_documents::{ArconteLineRow, ArconteSettingsRow, PatchValue};
@@ -58,6 +58,7 @@ use vantegrate_core_types::modules;
 use crate::arconte::map_n8n;
 use crate::arconte_documents::{default_settings, feature_on, unique_key_of};
 use crate::error::ApiError;
+use crate::error::outbound_detail;
 use crate::permission_sets::internal;
 
 pub const QUEUE: &str = "arconte.read";
@@ -661,19 +662,6 @@ fn reread_validation(outcome: Option<&Reconciled>) -> Value {
 
 // ── n8n ────────────────────────────────────────────────────────────────────────────────────────
 
-fn outbound_message(e: &OutboundError) -> &'static str {
-    match e {
-        OutboundError::NotConfigured(_) => "La lectura de documentos no está configurada.",
-        OutboundError::Timeout(_) => {
-            "La lectura tardó demasiado en responder. Probá volver a procesar el documento."
-        }
-        OutboundError::Malformed { .. } => "La respuesta del servicio de lectura no es válida.",
-        _ => {
-            "No se pudo conectar con el servicio de lectura. Probá volver a procesar el documento."
-        }
-    }
-}
-
 /// One call to the n8n workflow with `model`; `note` is appended to the prompt (re-reading).
 async fn read_once(
     client: &N8nClient,
@@ -691,7 +679,7 @@ async fn read_once(
     };
     let answer = sent.map_err(|e| {
         tracing::warn!(event = "arconte.read.n8n", error = %e, model);
-        outbound_message(&e).to_string()
+        outbound_detail(&e).to_string()
     })?;
     let result = map_n8n(answer.body.as_ref(), model, mime);
     let Some(documento) = result.documento.filter(|_| result.ok) else {
@@ -732,7 +720,7 @@ async fn read_document(
     }
     let client = outbound
         .arconte()
-        .map_err(|e| outbound_message(&e).to_string())?;
+        .map_err(|e| outbound_detail(&e).to_string())?;
     let mime = content_type
         .map(str::to_string)
         .or(object.content_type)

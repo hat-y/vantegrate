@@ -463,7 +463,7 @@ async fn change_email(
         EmailChangeRequest::Same => {
             return Err(ApiError::validation(vec![FieldError {
                 pointer: "/email".into(),
-                detail: "email must differ from the current one".into(),
+                detail: "El email tiene que ser distinto del actual".into(),
             }]));
         }
         EmailChangeRequest::InUse => return Err(email_in_use()),
@@ -516,9 +516,9 @@ async fn change_email(
     {
         return Err(mail_not_sent(
             match stage {
-                EmailChangeStage::Notice => "the change was not requested",
+                EmailChangeStage::Notice => "No se pidió el cambio",
                 EmailChangeStage::Confirmation => {
-                    "the change was not requested (the owner of the current address was told)"
+                    "No se pidió el cambio (ya se avisó a la dirección actual)"
                 }
             },
             &e,

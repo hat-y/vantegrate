@@ -258,7 +258,7 @@ pub(crate) async fn upload(
             ApiError::new(
                 StatusCode::PAYLOAD_TOO_LARGE,
                 code::PAYLOAD_TOO_LARGE,
-                format!("request body exceeds {UPLOAD_BODY_LIMIT} bytes"),
+                "Los archivos superan el tamaño máximo permitido",
             )
         })?;
     let files = read_files(&parts.headers, &bytes)?;

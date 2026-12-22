@@ -5,6 +5,8 @@
 
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
+use vantegrate_core_outbound::{OutboundError, Target};
+use vantegrate_core_storage::StorageError;
 use vantegrate_core_types::FieldError;
 
 /// Stable machine-readable codes (ADR-0001 D2 `code` extension).
@@ -449,22 +451,77 @@ impl ApiError {
     }
 }
 
+/// What a person is told about a failed outbound call; the cause is logged, never sent.
+/// `N8n` is told as document reading; the chat workflow overrides it.
+pub(crate) fn outbound_detail(e: &OutboundError) -> &'static str {
+    use OutboundError as E;
+    let target = match e {
+        E::NotConfigured(target) | E::Timeout(target) | E::Unreachable(target) => *target,
+        E::Status { target, .. }
+        | E::ResponseTooLarge { target, .. }
+        | E::Malformed { target, .. } => *target,
+    };
+    match (target, e) {
+        (Target::N8n, E::NotConfigured(_)) => "La lectura de documentos no está configurada.",
+        (Target::N8n, E::Timeout(_)) => {
+            "La lectura tardó demasiado en responder. Probá volver a procesar el documento."
+        }
+        (Target::N8n, E::Malformed { .. }) => "La respuesta del servicio de lectura no es válida.",
+        (Target::N8n, _) => {
+            "No se pudo conectar con el servicio de lectura. Probá volver a procesar el documento."
+        }
+        (Target::OpenRouter, E::NotConfigured(_)) => {
+            "El servicio de inteligencia artificial no está configurado."
+        }
+        (Target::OpenRouter, E::Timeout(_)) => {
+            "El servicio de inteligencia artificial tardó demasiado en responder. Probá de nuevo."
+        }
+        (Target::OpenRouter, E::Malformed { .. }) => {
+            "El servicio de inteligencia artificial devolvió una respuesta que no es válida. Probá de nuevo."
+        }
+        (Target::OpenRouter, _) => {
+            "No se pudo completar el pedido al servicio de inteligencia artificial. Probá de nuevo."
+        }
+        (Target::Meta, E::NotConfigured(_)) => "La integración de WhatsApp no está configurada.",
+        (Target::Meta, E::Timeout(_)) => "WhatsApp tardó demasiado en responder. Probá de nuevo.",
+        (Target::Meta, E::Malformed { .. }) => {
+            "WhatsApp devolvió una respuesta que no es válida. Probá de nuevo."
+        }
+        (Target::Meta, _) => "No se pudo conectar con WhatsApp. Probá de nuevo.",
+    }
+}
+
+fn storage_detail(e: &StorageError) -> &'static str {
+    match e {
+        StorageError::NotConfigured => "El almacenamiento de archivos no está configurado.",
+        StorageError::TooLarge { .. } => "El archivo supera el tamaño máximo permitido.",
+        StorageError::ContentTypeNotAllowed => "Ese tipo de archivo no está permitido.",
+        StorageError::NotFound => "No se encontró el archivo.",
+        StorageError::InvalidKey | StorageError::InvalidExpiry => "No se pudo acceder al archivo.",
+        StorageError::Upstream(_) => {
+            "No se pudo acceder al almacenamiento de archivos. Probá de nuevo."
+        }
+    }
+}
+
 /// 502 `UPSTREAM_ERROR` / `UPSTREAM_MALFORMED`, 504 `UPSTREAM_TIMEOUT`, 503
-/// `UPSTREAM_NOT_CONFIGURED` (ADR-0001 D42). The detail never carries upstream bodies or URLs.
-impl From<vantegrate_core_outbound::OutboundError> for ApiError {
-    fn from(e: vantegrate_core_outbound::OutboundError) -> Self {
+/// `UPSTREAM_NOT_CONFIGURED` (ADR-0001 D42).
+impl From<OutboundError> for ApiError {
+    fn from(e: OutboundError) -> Self {
+        tracing::warn!(error = %e, "outbound call failed");
         let status = StatusCode::from_u16(e.http_status()).unwrap_or(StatusCode::BAD_GATEWAY);
-        Self::new(status, e.code(), e.to_string())
+        Self::new(status, e.code(), outbound_detail(&e))
     }
 }
 
 /// 503 `STORAGE_NOT_CONFIGURED`, 502 `STORAGE_ERROR`, 413 `STORAGE_OBJECT_TOO_LARGE`, 415
 /// `STORAGE_CONTENT_TYPE_NOT_ALLOWED`, 404 `STORAGE_OBJECT_NOT_FOUND`, 400 `STORAGE_INVALID_KEY` /
-/// `STORAGE_INVALID_EXPIRY` (ADR-0001 D43). The detail never carries endpoints, keys or signed URLs.
-impl From<vantegrate_core_storage::StorageError> for ApiError {
-    fn from(e: vantegrate_core_storage::StorageError) -> Self {
+/// `STORAGE_INVALID_EXPIRY` (ADR-0001 D43).
+impl From<StorageError> for ApiError {
+    fn from(e: StorageError) -> Self {
+        tracing::warn!(error = %e, "storage call failed");
         let status = StatusCode::from_u16(e.http_status()).unwrap_or(StatusCode::BAD_GATEWAY);
-        Self::new(status, e.code(), e.to_string())
+        Self::new(status, e.code(), storage_detail(&e))
     }
 }
 
@@ -484,34 +541,142 @@ impl IntoResponse for ApiError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vantegrate_core_storage::StorageError;
+
+    fn check<E: std::fmt::Debug>(cause: &E, api: ApiError, status: u16, code: &str, detail: &str) {
+        assert_eq!(
+            (api.status.as_u16(), api.code, api.detail.as_str()),
+            (status, code, detail),
+            "{cause:?}"
+        );
+        for internal in ["n8n", "OpenRouter", "Meta", "HTTP", "object", "provider"] {
+            assert!(!api.detail.contains(internal), "{cause:?}: {}", api.detail);
+        }
+    }
 
     #[test]
-    fn storage_errors_map_to_their_status_and_stable_code() {
-        for (err, status, code) in [
-            (StorageError::NotConfigured, 503, "STORAGE_NOT_CONFIGURED"),
+    fn outbound_errors_answer_spanish_with_the_same_status_and_code() {
+        const AI: &str = "El servicio de inteligencia artificial";
+        for target in [Target::N8n, Target::OpenRouter, Target::Meta] {
+            let [off, slow, down, bad] = match target {
+                Target::N8n => [
+                    "La lectura de documentos no está configurada.".to_string(),
+                    "La lectura tardó demasiado en responder. Probá volver a procesar el documento."
+                        .to_string(),
+                    "No se pudo conectar con el servicio de lectura. Probá volver a procesar el documento."
+                        .to_string(),
+                    "La respuesta del servicio de lectura no es válida.".to_string(),
+                ],
+                Target::OpenRouter => [
+                    format!("{AI} no está configurado."),
+                    format!("{AI} tardó demasiado en responder. Probá de nuevo."),
+                    "No se pudo completar el pedido al servicio de inteligencia artificial. Probá de nuevo."
+                        .to_string(),
+                    format!("{AI} devolvió una respuesta que no es válida. Probá de nuevo."),
+                ],
+                Target::Meta => [
+                    "La integración de WhatsApp no está configurada.".to_string(),
+                    "WhatsApp tardó demasiado en responder. Probá de nuevo.".to_string(),
+                    "No se pudo conectar con WhatsApp. Probá de nuevo.".to_string(),
+                    "WhatsApp devolvió una respuesta que no es válida. Probá de nuevo.".to_string(),
+                ],
+            };
+            for (err, status, code, detail) in [
+                (
+                    OutboundError::NotConfigured(target),
+                    503,
+                    "UPSTREAM_NOT_CONFIGURED",
+                    &off,
+                ),
+                (
+                    OutboundError::Timeout(target),
+                    504,
+                    "UPSTREAM_TIMEOUT",
+                    &slow,
+                ),
+                (
+                    OutboundError::Unreachable(target),
+                    502,
+                    "UPSTREAM_ERROR",
+                    &down,
+                ),
+                (
+                    OutboundError::Status {
+                        target,
+                        status: 500,
+                    },
+                    502,
+                    "UPSTREAM_ERROR",
+                    &down,
+                ),
+                (
+                    OutboundError::ResponseTooLarge { target, limit: 5 },
+                    502,
+                    "UPSTREAM_ERROR",
+                    &down,
+                ),
+                (
+                    OutboundError::Malformed {
+                        target,
+                        reason: "body is not JSON",
+                    },
+                    502,
+                    "UPSTREAM_MALFORMED",
+                    &bad,
+                ),
+            ] {
+                check(&err, ApiError::from(err.clone()), status, code, detail);
+            }
+        }
+    }
+
+    #[test]
+    fn storage_errors_answer_spanish_with_their_status_and_stable_code() {
+        const NO_ACCESS: &str = "No se pudo acceder al archivo.";
+        for (err, status, code, detail) in [
+            (
+                StorageError::NotConfigured,
+                503,
+                "STORAGE_NOT_CONFIGURED",
+                "El almacenamiento de archivos no está configurado.",
+            ),
             (
                 StorageError::TooLarge { limit: 5 },
                 413,
                 "STORAGE_OBJECT_TOO_LARGE",
+                "El archivo supera el tamaño máximo permitido.",
             ),
             (
                 StorageError::ContentTypeNotAllowed,
                 415,
                 "STORAGE_CONTENT_TYPE_NOT_ALLOWED",
+                "Ese tipo de archivo no está permitido.",
             ),
-            (StorageError::NotFound, 404, "STORAGE_OBJECT_NOT_FOUND"),
-            (StorageError::InvalidKey, 400, "STORAGE_INVALID_KEY"),
-            (StorageError::InvalidExpiry, 400, "STORAGE_INVALID_EXPIRY"),
+            (
+                StorageError::NotFound,
+                404,
+                "STORAGE_OBJECT_NOT_FOUND",
+                "No se encontró el archivo.",
+            ),
+            (
+                StorageError::InvalidKey,
+                400,
+                "STORAGE_INVALID_KEY",
+                NO_ACCESS,
+            ),
+            (
+                StorageError::InvalidExpiry,
+                400,
+                "STORAGE_INVALID_EXPIRY",
+                NO_ACCESS,
+            ),
             (
                 StorageError::Upstream("provider unreachable"),
                 502,
                 "STORAGE_ERROR",
+                "No se pudo acceder al almacenamiento de archivos. Probá de nuevo.",
             ),
         ] {
-            let api = ApiError::from(err.clone());
-            assert_eq!((api.status.as_u16(), api.code), (status, code), "{err:?}");
-            assert_eq!(api.detail, err.to_string());
+            check(&err, ApiError::from(err.clone()), status, code, detail);
         }
     }
 }

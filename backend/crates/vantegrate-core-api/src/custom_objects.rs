@@ -401,7 +401,7 @@ async fn create(
         .ok_or_else(|| {
             ApiError::conflict(
                 "OBJECT_ALREADY_EXISTS",
-                "An object with this apiName already exists",
+                "Ya existe un objeto con ese nombre interno",
             )
         })?;
     tx.insert_name_field(created.id, "Name__c")
@@ -500,7 +500,7 @@ async fn set_active(
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
             "BUILTIN_OBJECT_NOT_DISABLEABLE",
-            "Built-in objects cannot be disabled",
+            "Los objetos estándar no se pueden deshabilitar",
         ));
     }
     let Some(updated) = tx

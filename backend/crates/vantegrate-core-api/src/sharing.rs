@@ -88,7 +88,7 @@ async fn open_shareable(
     );
     if !(admin || modify_all || row.owner_id == Some(user)) {
         return Err(ApiError::forbidden(
-            "only the record owner, a modify_all holder or an administrator can share this record",
+            "Solo pueden compartir este registro su dueño, un administrador o quien pueda modificar todos",
         ));
     }
     Ok((tx, object, row))
@@ -147,7 +147,7 @@ async fn create(
         );
         err.errors = vec![vantegrate_core_types::FieldError {
             pointer: "/userId".into(),
-            detail: "no such user".into(),
+            detail: "No se encontró el usuario".into(),
         }];
         return Err(err);
     }
@@ -158,7 +158,7 @@ async fn create(
         .ok_or_else(|| {
             ApiError::conflict(
                 "SHARE_ALREADY_EXISTS",
-                "Record already shared with this user",
+                "El registro ya está compartido con esa persona",
             )
         })?;
     let dto = share.dto();

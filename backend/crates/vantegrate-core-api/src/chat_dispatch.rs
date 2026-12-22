@@ -51,6 +51,14 @@ pub const MAX_ATTEMPTS: i32 = 5;
 /// A `sending` row untouched for this long (its claimer died) is claimed again; longer than a
 /// full batch of slow Meta calls.
 pub const STALE_AFTER_SECS: i64 = 600;
+const CONTACT_BLOCKED: &str = "contact is blocked";
+const NO_INTEGRATIONS: &str = "channel integrations are not configured on this server";
+const NO_LINE: &str = "no active WhatsApp line is configured";
+const BAD_CREDENTIALS: &str = "the stored Meta credentials cannot be opened";
+const NO_TOKEN: &str = "no Meta access token is configured";
+const UNSUPPORTED_CHANNEL: &str = "channel not supported";
+const MESSAGE_GONE: &str = "the message no longer exists";
+const MESSAGE_EMPTY: &str = "the message is empty";
 /// `last_error` of a 131047 refusal; starts with the code so the retry route recognizes it.
 pub const WINDOW_CLOSED_ERROR: &str = "131047: outside the 24 h window";
 
@@ -193,7 +201,7 @@ impl Dispatcher {
             let verdict = if target
                 .is_some_and(|t| blocked.contains(&(row.channel.clone(), t.session_key.clone())))
             {
-                Verdict::Dead("contact is blocked".into())
+                Verdict::Dead(CONTACT_BLOCKED.into())
             } else {
                 self.deliver(row, target, &access).await
             };
@@ -245,22 +253,20 @@ impl Dispatcher {
 
     async fn meta_access(&self, tx: &mut TenantTx) -> Result<MetaAccess, StoreError> {
         let Some(keys) = &self.keys else {
-            return Ok(Err(
-                "channel integrations are not configured on this server".into(),
-            ));
+            return Ok(Err(NO_INTEGRATIONS.into()));
         };
         let line =
             tx.list_channel_lines().await?.into_iter().find(|l| {
                 l.channel == "Whatsapp" && l.provider == PROVIDER_META_CLOUD && l.is_active
             });
         let Some(line) = line else {
-            return Ok(Err("no active WhatsApp line is configured".into()));
+            return Ok(Err(NO_LINE.into()));
         };
         let credentials = match tx.load_channel_credentials(keys, PROVIDER_META_CLOUD).await {
             Ok(c) => c,
             Err(e) => {
                 tracing::error!(error = %e, "chat dispatcher: opening the channel credentials failed");
-                return Ok(Err("the stored Meta credentials cannot be opened".into()));
+                return Ok(Err(BAD_CREDENTIALS.into()));
             }
         };
         Ok(match credentials.access_token {
@@ -268,7 +274,7 @@ impl Dispatcher {
                 phone_number_id: line.external_line_id,
                 token: Secret::new(token.expose()),
             }),
-            None => Err("no Meta access token is configured".into()),
+            None => Err(NO_TOKEN.into()),
         })
     }
 
@@ -283,7 +289,7 @@ impl Dispatcher {
             // The widget reads the history: stored is delivered.
             "Web" => Verdict::Sent(None),
             "Whatsapp" => self.send_whatsapp(target, access).await,
-            _ => Verdict::Dead("channel not supported".into()),
+            _ => Verdict::Dead(UNSUPPORTED_CHANNEL.into()),
         }
     }
 
@@ -293,7 +299,7 @@ impl Dispatcher {
             Err(reason) => return Verdict::Retry(reason.clone()),
         };
         let Some(target) = target else {
-            return Verdict::Dead("the message no longer exists".into());
+            return Verdict::Dead(MESSAGE_GONE.into());
         };
         // The customer's number as Meta first reported it; the session key is the normalized one.
         let to = target
@@ -303,7 +309,7 @@ impl Dispatcher {
             .unwrap_or(&target.session_key);
         let bubbles = split_bubbles(&target.text);
         if bubbles.is_empty() {
-            return Verdict::Dead("the message is empty".into());
+            return Verdict::Dead(MESSAGE_EMPTY.into());
         }
         let mut wamid = None;
         for (index, bubble) in bubbles.iter().enumerate() {
@@ -366,6 +372,24 @@ impl Dispatcher {
     }
 }
 
+/// What a reader of the message is told; the stored text stays for logs and the retry route.
+pub(crate) fn delivery_error(stored: &str) -> &'static str {
+    if stored.starts_with(WINDOW_CLOSED_PREFIX) {
+        return "Pasaron más de 24 horas desde el último mensaje de la persona: tiene que volver a escribir.";
+    }
+    match stored {
+        CONTACT_BLOCKED => "El contacto está bloqueado.",
+        NO_LINE => "No hay una línea de WhatsApp activa.",
+        NO_TOKEN | BAD_CREDENTIALS | NO_INTEGRATIONS => {
+            "La integración de WhatsApp no está configurada."
+        }
+        UNSUPPORTED_CHANNEL => "Este canal no admite envíos.",
+        MESSAGE_GONE => "El mensaje ya no existe.",
+        MESSAGE_EMPTY => "El mensaje está vacío.",
+        _ => "No se pudo entregar el mensaje.",
+    }
+}
+
 /// Meta's refusal as a verdict: 131047 is dead with the window reason, any other permanent error
 /// is dead with its code and title, a retryable one is retried.
 pub fn failure(error: &MetaError) -> Verdict {
@@ -382,6 +406,36 @@ pub fn failure(error: &MetaError) -> Verdict {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stored_delivery_error_is_told_in_spanish() {
+        const UNSET: &str = "La integración de WhatsApp no está configurada.";
+        const FAILED: &str = "No se pudo entregar el mensaje.";
+        for (stored, told) in [
+            (
+                WINDOW_CLOSED_ERROR,
+                "Pasaron más de 24 horas desde el último mensaje de la persona: tiene que volver a escribir.",
+            ),
+            ("contact is blocked", "El contacto está bloqueado."),
+            (
+                "no active WhatsApp line is configured",
+                "No hay una línea de WhatsApp activa.",
+            ),
+            ("no Meta access token is configured", UNSET),
+            ("the stored Meta credentials cannot be opened", UNSET),
+            (
+                "channel integrations are not configured on this server",
+                UNSET,
+            ),
+            ("channel not supported", "Este canal no admite envíos."),
+            ("the message no longer exists", "El mensaje ya no existe."),
+            ("the message is empty", "El mensaje está vacío."),
+            ("Meta answered HTTP 500", FAILED),
+            ("190: Invalid OAuth access token", FAILED),
+        ] {
+            assert_eq!(delivery_error(stored), told, "{stored}");
+        }
+    }
 
     #[test]
     fn meta_refusals_map_to_the_row_outcome() {

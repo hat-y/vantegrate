@@ -224,7 +224,7 @@ async fn create(
     if !created {
         return Err(ApiError::conflict(
             code::DUPLICATE_GROUP,
-            format!("Permission set group already exists: {}", req.key),
+            format!("Ya existe un grupo de conjuntos de permisos '{}'", req.key),
         ));
     }
     let id = group_id(&mut tx, &req.key).await?;

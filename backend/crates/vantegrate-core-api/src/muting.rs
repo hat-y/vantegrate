@@ -164,13 +164,13 @@ async fn create(
     let key_taken = || {
         ApiError::conflict(
             code::DUPLICATE_MUTING_SET,
-            format!("Muting permission set already exists: {}", input.key),
+            format!("Ya existe un conjunto de silenciado '{}'", input.key),
         )
     };
     let group_taken = || {
         ApiError::conflict(
             code::GROUP_HAS_MUTING_SET,
-            format!("Group '{group_key}' already has a muting permission set"),
+            format!("El grupo '{group_key}' ya tiene un conjunto de silenciado"),
         )
     };
     if tx
