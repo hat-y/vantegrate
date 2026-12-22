@@ -44,6 +44,76 @@
       "tradeoff": "La más tranquila; para lo menos frecuente hay que abrir una pestaña",
       "width": 390,
       "height": 1250
+    },
+    {
+      "file": "04-con-aire-laptop.html",
+      "title": "D · Con aire: un buscador y seis áreas · laptop",
+      "tradeoff": "La más limpia; el menú lateral aparece recién al entrar a un área",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "04-con-aire-celular.html",
+      "title": "D · Con aire: un buscador y seis áreas · celular",
+      "tradeoff": "La más limpia; el menú lateral aparece recién al entrar a un área",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "05-mi-empresa-laptop.html",
+      "title": "E · Mi empresa: un resumen visual · laptop",
+      "tradeoff": "La que tiene más marca; necesita traer datos reales para armarse",
+      "width": 1280,
+      "height": 850
+    },
+    {
+      "file": "05-mi-empresa-celular.html",
+      "title": "E · Mi empresa: un resumen visual · celular",
+      "tradeoff": "La que tiene más marca; necesita traer datos reales para armarse",
+      "width": 390,
+      "height": 1010
+    },
+    {
+      "file": "06-directo-laptop.html",
+      "title": "F · Directo: sin página de inicio · laptop",
+      "tradeoff": "Un clic menos: abre lo último que usaste. El menú pasa a ser el protagonista, en azul",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "06-directo-celular.html",
+      "title": "F · Directo: sin página de inicio · celular",
+      "tradeoff": "Un clic menos: abre lo último que usaste. El menú pasa a ser el protagonista, en azul",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "07-como-el-telefono-laptop.html",
+      "title": "G · Como los ajustes del teléfono · laptop",
+      "tradeoff": "Todos saben usarla sin aprender nada; el menú y el inicio son la misma cosa",
+      "width": 1280,
+      "height": 900
+    },
+    {
+      "file": "07-como-el-telefono-celular.html",
+      "title": "G · Como los ajustes del teléfono · celular",
+      "tradeoff": "Todos saben usarla sin aprender nada; el menú y el inicio son la misma cosa",
+      "width": 390,
+      "height": 960
+    },
+    {
+      "file": "08-ventana-rapida-laptop.html",
+      "title": "H · Ventana rápida: sin salir de donde estás · laptop",
+      "tradeoff": "Rapidísima para quien ya sabe qué busca; menos guía para quien entra por primera vez",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "08-ventana-rapida-celular.html",
+      "title": "H · Ventana rápida: sin salir de donde estás · celular",
+      "tradeoff": "Rapidísima para quien ya sabe qué busca; menos guía para quien entra por primera vez",
+      "width": 390,
+      "height": 844
     }
   ]
 }
