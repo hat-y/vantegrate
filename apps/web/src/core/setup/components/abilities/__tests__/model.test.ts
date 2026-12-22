@@ -39,6 +39,7 @@ describe('the data', () => {
 describe('the screens', () => {
   it('lists only the screens it opens, whether they are in the menu, and their actions', () => {
     const { screens } = abilities([
+      'app.sellium:visible',
       'tab.sellium.chat-console:available',
       'tab.sellium.panel:available',
       'tab.sellium.panel:visible',
@@ -63,7 +64,7 @@ describe('the screens', () => {
 
   it('puts the actions of the shared console under the app that opens it, once', () => {
     const { screens } = abilities(
-      ['tab.arconte.consola:available', 'tool.chat-console-read:execute'],
+      ['app.arconte:visible', 'tab.arconte.consola:available', 'tool.chat-console-read:execute'],
       [CONSOLE, ARCONTE_CONSOLE],
     );
     expect(screens).toMatchObject([{ app: 'Arconte', name: 'Consola', access: 'open', actions: [{ label: 'Ver conversaciones' }] }]);
@@ -75,7 +76,7 @@ describe('the screens', () => {
   });
 
   it('gives the actions of an app itself their own row and marks the ones that cannot be undone', () => {
-    const { screens } = abilities(['arconte_documents:read', 'arconte_documents:delete'], [ARCONTE_CONSOLE]);
+    const { screens } = abilities(['app.arconte:visible', 'arconte_documents:read', 'arconte_documents:delete'], [ARCONTE_CONSOLE]);
     expect(screens).toEqual([
       {
         id: 'arconte/*',
@@ -100,19 +101,48 @@ describe('the screens', () => {
       requiredCapability: 'x:y',
       reversible: false,
     } as never;
-    const { screens } = abilities(['tool.vantios-arconte-approve:execute', 'tool.vantios-models:execute'], [], [approve]);
+    const { screens } = abilities(['tool.vantios:execute', 'tool.vantios-arconte-approve:execute', 'tool.vantios-models:execute'], [], [approve]);
     expect(screens).toEqual([
       {
         id: 'vantios/*',
         app: 'VantiOS',
         name: APP_WIDE,
-        access: null,
+        access: 'menu',
         actions: [
           { label: 'Modelos', sensitive: false },
           { label: 'Aprobar documento', sensitive: true },
         ],
       },
     ]);
+  });
+});
+
+describe('a screen opens by the rule of the server', () => {
+  const CLIENTS = tab('sellium', 'Sellium', 'customers', 'Clientes');
+  const access = (grants: string[], tabs: TabCatalogEntry[]) =>
+    abilities(grants, tabs).screens.map((s) => [s.name, s.access]);
+
+  it('never without the grant of the app, and never when the app is closed for them', () => {
+    const inside = ['tab.sellium.panel:available', 'tab.sellium.panel:visible'];
+    expect(access(inside, [PANEL])).toEqual([['Panel', 'closed']]);
+    expect(access([...inside, 'app.sellium:visible', 'app.sellium:hidden'], [PANEL])).toEqual([['Panel', 'closed']]);
+    expect(access([...inside, 'app.sellium:visible'], [PANEL])).toEqual([['Panel', 'menu']]);
+  });
+
+  it('with its records and nothing else, when it shows an object', () => {
+    expect(access(['app.sellium:visible', 'customers:read'], [CLIENTS])).toEqual([['Clientes', 'menu']]);
+    expect(access(['app.sellium:visible', 'tab.sellium.customers:visible', 'tab.sellium.customers:available'], [CLIENTS])).toEqual([
+      ['Clientes', 'closed'],
+    ]);
+  });
+
+  it('the console needs its own reading grant', () => {
+    expect(access(['app.sellium:visible', 'tab.sellium.chat-console:available'], [CONSOLE])).toEqual([['Consola', 'closed']]);
+  });
+
+  it('VantiOS is one row that opens only with its own grant', () => {
+    expect(access(['tool.vantios-models:execute'], [])).toEqual([[APP_WIDE, 'closed']]);
+    expect(access(['tool.vantios:execute'], [])).toEqual([[APP_WIDE, 'menu']]);
   });
 });
 

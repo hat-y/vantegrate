@@ -7,6 +7,7 @@ import type { TabCatalogEntry } from '../../permissions/tabCatalog';
 import { grantsToFieldMatrix } from '../../permissions/grantsMatrix';
 import type { SetupObjectCatalog } from '../../permissions/objectCatalog';
 import { isOn, rowWithPermission, tabAccessOf } from './model';
+import { isEntered } from '../../permissions/entrances';
 import { appKeys, type AppEntry, type ScreenEntry } from './catalogue';
 import { lowerFirst } from '../permission-set-groups/grantPhrase';
 
@@ -60,7 +61,7 @@ export function fieldsSummary(grants: ReadonlyArray<string>, catalog: SetupObjec
 
 /* ------------------------------ one app in the list ------------------------------ */
 
-export type Access = 'Sin acceso' | 'Parcial' | 'Completo';
+export type Access = 'Sin acceso' | 'No la abre' | 'Parcial' | 'Completo';
 
 export type AppStats = {
   screens: string;
@@ -100,7 +101,13 @@ export function appStats(
     screens: tabs.length > 0 ? `${open} de ${tabs.length}` : '—',
     data: dataPhrase(data),
     actions: app.actions.length > 0 ? `${done} de ${app.actions.length}` : '—',
-    access: all ? 'Completo' : appKeys(app).some((k) => held.has(k)) ? 'Parcial' : 'Sin acceso',
+    access: !appKeys(app).some((k) => held.has(k))
+      ? 'Sin acceso'
+      : !isEntered(held, app.id)
+        ? 'No la abre'
+        : all
+          ? 'Completo'
+          : 'Parcial',
     sensitive:
       app.actions.filter((a) => a.sensitive && held.has(a.key)).length +
       data.reduce((n, row) => n + [row.canDelete, row.canViewAll, row.canModifyAll].filter(Boolean).length, 0),

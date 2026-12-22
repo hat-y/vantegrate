@@ -66,6 +66,8 @@ export interface GroupSummaryTabProps {
   onLabelChange: (next: string) => void;
   onDescriptionChange: (next: string) => void;
   app: string | null;
+  /** Whether what the group gives opens that app; `undefined` while it is not known. */
+  appOpens?: boolean;
   onAppChange: (slug: string | null) => void;
   appError: string | null;
   saving: boolean;
@@ -124,7 +126,7 @@ export function GroupSummaryTab(props: GroupSummaryTabProps) {
           label={count === 1 ? 'Persona' : 'Personas'}
           hint={count === 0 ? 'Todavía nadie' : holders ? names(holders.map((p) => p.displayName || p.email)) : undefined}
         />
-        {app ? <SetupPanelStat value={appLabel} label="Se abre al entrar" hint="La primera vez que entran" /> : null}
+        {app ? <SetupPanelStat value={appLabel} label="Se abre al entrar" hint={props.appOpens === false ? 'Este grupo no la puede abrir' : 'La primera vez que entran'} /> : null}
       </SetupPanelColumns>
 
       {props.onRetry ? (
@@ -172,7 +174,7 @@ export function GroupSummaryTab(props: GroupSummaryTabProps) {
             <Lines lines={figures.can} empty="Todavía no pueden hacer nada: agregá un conjunto en «Conjuntos»." />
           </SetupSection>
           <SetupSection id="que-no-puede" title="Qué no puede">
-            <Lines lines={cannot} empty="Pueden hacer de todo." />
+            <Lines lines={cannot} empty="Nada para destacar." />
           </SetupSection>
         </SetupBoxRow>
       )}

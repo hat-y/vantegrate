@@ -19,6 +19,7 @@ import {
 } from '../permissions/client';
 import { FALLBACK_OBJECT_CATALOG, type SetupObjectCatalog } from '../permissions/objectCatalog';
 import type { TabCatalogEntry } from '../permissions/tabCatalog';
+import { isEntered } from '../permissions/entrances';
 import { fieldErrorFor } from '../permissions/types';
 import type { MutingSetDto, PermissionSetGroupDto } from '../permissions/types';
 import { grantPhrase, type CatalogContext } from './permission-set-groups/grantPhrase';
@@ -379,6 +380,7 @@ function PermissionSetGroupDetailInner({ group, onGroupUpdated, onClone, onDelet
             )}
             result={summary}
             figures={figures}
+            appOpens={summary && app ? isEntered(summary.union.filter((g) => !mutes.includes(g)), app) : undefined}
             phraseOf={phraseOf}
             onRetry={summaryFailed ? retrySummary : undefined}
             label={label}

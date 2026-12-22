@@ -92,12 +92,12 @@ test.describe('VantiOS · Conversaciones', () => {
       await shot(page, info, 'conv-2-table');
 
       // «Marcadas 👎» keeps it; «Con error» drops it.
-      await page.getByRole('group', { name: 'Solo' }).getByRole('button', { name: /Marcadas/ }).click();
+      const result = page.getByLabel('Resultado', { exact: true });
+      await result.selectOption({ label: 'Marcadas como malas' });
       await expect(row).toHaveCount(1);
-      await page.getByRole('group', { name: 'Solo' }).getByRole('button', { name: /Marcadas/ }).click();
-      await page.getByRole('group', { name: 'Solo' }).getByRole('button', { name: /Con error/ }).click();
+      await result.selectOption({ label: 'Con error' });
       await expect(row).toHaveCount(0);
-      await page.getByRole('group', { name: 'Solo' }).getByRole('button', { name: /Con error/ }).click();
+      await result.selectOption({ label: 'Todos' });
       await expect(row).toHaveCount(1);
 
       // 3. Open it: the chat on the right, what happened behind it on the left (state 2).

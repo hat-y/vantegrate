@@ -170,7 +170,7 @@ export function SummaryTab(props: SummaryTabProps) {
                 <Lines lines={figures.can} empty="Todavía no puede hacer nada." />
               </SetupSection>
               <SetupSection id="que-no-puede" title="Qué no puede" actions={change}>
-                <Lines lines={figures.cannot} empty="Puede hacer de todo." />
+                <Lines lines={figures.cannot} empty="Nada para destacar." />
               </SetupSection>
             </SetupBoxRow>
           )}

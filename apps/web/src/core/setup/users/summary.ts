@@ -24,10 +24,12 @@ function objectLines(objects: ReadonlyArray<ObjectAbility>): SummaryLine[] {
   for (const { label, can } of objects) {
     if (can.size === 0) continue;
     const verbs = joinNames(VERBS.filter(([action]) => can.has(action)).map(([, verb]) => PRESENT[verb]));
+    // Without one of these it can neither list nor change anything of it.
+    if (!verbs) continue;
     const others = can.has('view_all') || can.has('modify_all');
     const limit = can.has('modify_all') ? null : !can.has('create') && !can.has('edit') && !can.has('delete') ? 'cambiarlos' : can.has('delete') ? null : 'eliminarlos';
     const detail = [limit ? `No puede ${limit}` : null, others ? 'Incluye los de otras personas' : null].filter(Boolean).join('. ');
-    const title = verbs ? verbs.charAt(0).toUpperCase() + verbs.slice(1) : 'Accede';
+    const title = verbs.charAt(0).toUpperCase() + verbs.slice(1);
     const key = `${title}|${detail}`;
     const group = groups.get(key) ?? { title, detail: detail || undefined, names: [] };
     group.names.push(label);
@@ -42,7 +44,7 @@ function objectLines(objects: ReadonlyArray<ObjectAbility>): SummaryLine[] {
 
 /**
  * The effective abilities in a few plain lines: the data first, then each app of the company
- * (`apps`, by label). An app with neither a screen nor an action is said to be closed.
+ * (`apps`, by label). An app is said to be closed when nothing of it opens, whatever is held inside.
  */
 export function summarize({ objects, screens }: Abilities, apps: ReadonlyArray<string>): SummaryLine[] {
   const entered: SummaryLine[] = [];
@@ -50,9 +52,13 @@ export function summarize({ objects, screens }: Abilities, apps: ReadonlyArray<s
   for (const app of new Set([...apps, ...screens.map((s) => s.app)])) {
     const mine = screens.filter((s) => s.app === app);
     const open = mine.filter((s) => s.access === 'menu' || s.access === 'open');
-    const actions = mine.flatMap((s) => s.actions.map((a) => a.label));
+    const actions = mine.filter((s) => s.access !== 'closed').flatMap((s) => s.actions.map((a) => a.label));
     if (open.length === 0 && actions.length === 0) {
-      closed.push({ allowed: false, title: `No entra a ${app}` });
+      closed.push({
+        allowed: false,
+        title: `No entra a ${app}`,
+        detail: mine.length > 0 ? 'Tiene permisos adentro que así no puede usar' : undefined,
+      });
       continue;
     }
     const names = [...open.filter((s) => s.name !== APP_WIDE).map((s) => s.name), ...actions];

@@ -49,6 +49,7 @@ let allSets: PermissionSet[];
 let group: Group;
 let muting: MutingSet | null;
 let people: string[];
+let tabs: object[];
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -57,7 +58,7 @@ const component = (s: PermissionSet) => ({ id: s.id, key: s.key, label: s.label 
 function server(url: string, method: string, body: unknown): Response {
   if (url === '/api/setup/navigation') return json({ apps: [{ slug: 'sellium', label: 'Sellium', sortOrder: 1, isActive: true, tabs: [] }] });
   if (url === '/api/setup/object-catalog') return json(catalog);
-  if (url === '/api/setup/tab-catalog') return json({ tabs: [] });
+  if (url === '/api/setup/tab-catalog') return json({ tabs });
   if (url === '/api/setup/vantios/actions') return json({ message: 'no' }, 403);
   if (url === '/api/setup/permission-sets') return json(allSets);
   if (url === '/api/setup/users') {
@@ -95,6 +96,7 @@ beforeEach(() => {
   pending = 0;
   allSets = [sales, billing];
   people = ['ana'];
+  tabs = [];
   muting = null;
   vi.stubGlobal(
     'fetch',
@@ -298,5 +300,91 @@ describe('removing a set whose permissions have exceptions', () => {
     fireEvent.click(within(saveBar()!).getByRole('button', { name: 'Descartar' }));
     expect(saveBar()).toBeNull();
     expect(writes()).toEqual([]);
+  });
+});
+
+const ordersTab = { tabId: 't-orders', tabSlug: 'orders', tabLabel: 'Pedidos', appName: 'sellium', appLabel: 'Sellium', permApp: 'sellium', permTab: 'orders' };
+const panelTab = { tabId: 't-panel', tabSlug: 'panel', tabLabel: 'Panel', appName: 'sellium', appLabel: 'Sellium', permApp: 'sellium', permTab: 'panel' };
+const canDo = () => screen.getByRole('region', { name: 'Qué puede hacer' }).textContent ?? '';
+
+describe('the summary never says more than the server gives', () => {
+  const seller = set('seller', 'Vendedor', ['orders:read', 'orders:view_all', 'app.sellium:visible', 'tab.sellium.panel:available', 'tab.sellium.panel:visible']);
+
+  it('says they use an app the group opens, and not once an exception takes it away', async () => {
+    tabs = [panelTab, ordersTab];
+    allSets = [seller];
+    await open({ sets: [seller] });
+    expect(canDo()).toContain('Usa Sellium');
+    cleanup();
+    await open({ sets: [seller], mutes: ['app.sellium:visible'] });
+    expect(canDo()).not.toContain('Usa Sellium');
+  });
+
+  it('does not say they reach data whose «Ver» the exception takes away', async () => {
+    allSets = [seller];
+    await open({ sets: [seller], mutes: ['orders:read'] });
+    expect(canDo()).not.toContain('Accede');
+  });
+
+  it('does not say they can do everything when they cannot create', async () => {
+    tabs = [ordersTab];
+    const eraser = set('eraser', 'Baja', ['orders:read', 'orders:delete', 'orders:view_all', 'app.sellium:visible']);
+    allSets = [eraser];
+    await open({ sets: [eraser] });
+    expect(document.body.textContent).not.toContain('hacer de todo');
+  });
+});
+
+describe('people of a group', () => {
+  it('can be selected on a phone card too', async () => {
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(358);
+    await open();
+    openTab(/^Personas/);
+    await settle();
+    const card = within(screen.getByTestId('data-table-cards'));
+    fireEvent.click(card.getByRole('checkbox', { name: 'Seleccionar ana' }));
+    expect(screen.getByText('1 seleccionada')).toBeTruthy();
+    vi.restoreAllMocks();
+  });
+});
+
+describe('more than one of each', () => {
+  const stock = set('stock', 'Depósito', ['customers:read']);
+  const drop = (setKey: string) => ({ method: 'DELETE', url: COMPONENTS, body: { setKey } });
+
+  it('removes only the set asked for', async () => {
+    allSets = [sales, billing, stock];
+    await open({ sets: [sales, billing, stock] });
+    removeSet('Facturación');
+    await save();
+    expect(writes()).toEqual([drop('billing')]);
+  });
+
+  it('removes two sets in one save', async () => {
+    allSets = [sales, billing, stock];
+    await open({ sets: [sales, billing, stock] });
+    removeSet('Facturación');
+    removeSet('Depósito');
+    await save();
+    expect(writes()).toEqual([drop('billing'), drop('stock')]);
+  });
+
+  it('offers a set managed by the system', async () => {
+    allSets = [sales, set('system', 'Sistema', ['orders:read'], { managedByRepo: true })];
+    await open();
+    addSet('Sistema');
+    await save();
+    expect(writes()).toEqual([{ method: 'POST', url: COMPONENTS, body: { setKey: 'system' } }]);
+  });
+
+  it('keeps a typed name when the description changes after it', async () => {
+    await open();
+    fireEvent.change(screen.getByLabelText('Nombre'), { target: { value: 'Otro' } });
+    fireEvent.change(screen.getByLabelText('Descripción'), { target: { value: 'D' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+    await screen.findByText('Guardaste los cambios de «Otro».');
+    expect(writes()).toEqual([
+      { method: 'PUT', url: '/api/setup/permission-set-groups/team', body: { label: 'Otro', description: 'D' } },
+    ]);
   });
 });

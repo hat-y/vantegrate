@@ -17,12 +17,31 @@ import { OBJECT_MATRIX_ACTIONS } from '../../permissions/grantsMatrix';
 import type { FieldCatalogEntry, ObjectCatalogEntry, SetupObjectCatalog } from '../../permissions/objectCatalog';
 import { findTabsForResource, tabGrantKey, type TabCatalogEntry } from '../../permissions/tabCatalog';
 import type { DetailPane } from '../../permissions/detailPane';
+import { entranceKeys } from '../../permissions/entrances';
 import { FEATURE_ACTION_HINT } from './model';
 
 export const VANTIOS_APP = 'vantios';
 /** Where the grants that belong to no app are listed. */
 export const SETUP_APP = 'setup';
 const NO_APP_GRANT = 'tool.external-credentials:execute';
+
+/** Grants of Configuración that belong to no app and to no page of their own. */
+const SETUP_ACTIONS: ActionEntry[] = [
+  {
+    key: 'tool.email-mailbox:execute',
+    label: 'Casillas de correo',
+    hint: 'Crear y cambiar las casillas que reciben los documentos.',
+    group: 'Organización',
+    sensitive: false,
+  },
+  {
+    key: 'tool.login-as:execute',
+    label: 'Ver como otra persona',
+    hint: 'Entrar a la app como la ve otra persona, para ayudarla. Queda registrado.',
+    group: 'Organización',
+    sensitive: true,
+  },
+];
 
 export type ScreenEntry = {
   id: string;
@@ -154,7 +173,7 @@ export function buildApps({ catalog, tabs, vantios }: CatalogueInput): AppEntry[
     else orphans.push(dataOnly(object));
   }
   const noApp = VANTIOS_SETTING_GRANTS.find((g) => g.grantKey === NO_APP_GRANT)!;
-  apps.push({ id: SETUP_APP, label: 'Configuración', screens: orphans, actions: [{ ...settingAction(noApp), group: 'Organización' }] });
+  apps.push({ id: SETUP_APP, label: 'Configuración', screens: orphans, actions: [{ ...settingAction(noApp), group: 'Organización' }, ...SETUP_ACTIONS] });
   return apps;
 }
 
@@ -176,6 +195,7 @@ const screenKeys = (screen: ScreenEntry): string[] => [
 ];
 
 export const appKeys = (app: AppEntry): string[] => [
+  ...entranceKeys(app.id),
   ...app.screens.flatMap(screenKeys),
   ...app.actions.map((a) => a.key),
 ];
@@ -184,25 +204,6 @@ export const appKeys = (app: AppEntry): string[] => [
 export function unlistedGrants(grants: ReadonlyArray<string>, apps: ReadonlyArray<AppEntry>): string[] {
   const listed = new Set(apps.flatMap(appKeys));
   return grants.filter((g) => !listed.has(g));
-}
-
-const KNOWN: Record<string, string> = {
-  'setup:manage': 'Administrar Configuración',
-  'tool.vantios:execute': 'Usar VantiOS',
-  'tool.login-as:execute': 'Ver como otra persona',
-  'tool.email-mailbox:execute': 'Casillas de correo',
-};
-
-/** «Usar VantiOS y 2 más»: only the names a person would know. */
-export function unlistedNames(grants: ReadonlyArray<string>, apps: ReadonlyArray<AppEntry>): string {
-  const names = grants.flatMap((g) => {
-    const opens = /^app\.(.+):visible$/.exec(g);
-    const app = opens ? apps.find((a) => a.id === opens[1]) : undefined;
-    return app ? `Abrir la app ${app.label}` : (KNOWN[g] ?? []);
-  });
-  const rest = grants.length - names.length;
-  if (names.length === 0) return '';
-  return rest > 0 ? `${names.join(', ')} y ${rest} más` : names.join(', ');
 }
 
 /** The app a saved or deep-linked place points at, or `null` for the list of apps. */

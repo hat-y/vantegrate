@@ -35,6 +35,16 @@ function objectPhrase(action: ObjectMatrixAction, objectLabel: string): string {
 
 const OBJECT_ACTION_SET: ReadonlySet<string> = new Set(OBJECT_MATRIX_ACTIONS);
 
+/** A grant key is a technical detail: it is never shown. */
+const UNKNOWN = 'Un permiso que esta pantalla no conoce';
+
+const OTHER_GRANTS: Record<string, string> = {
+  'setup:manage': 'Administrar Configuración',
+  'tool.vantios:execute': 'Usar VantiOS',
+  'tool.login-as:execute': 'Ver como otra persona',
+  'tool.email-mailbox:execute': 'Casillas de correo',
+};
+
 /** The phrase of any grant key; a key the catalogs do not know is shown as it is. */
 export function grantPhrase(key: string, ctx: CatalogContext): string {
   const [left = '', action = ''] = key.split(':');
@@ -44,7 +54,7 @@ export function grantPhrase(key: string, ctx: CatalogContext): string {
   if (appAccess && action === 'visible') {
     const appName = appAccess[1];
     const label = ctx.tabs.find((t) => t.appName === appName)?.appLabel;
-    return label ? `Abrir la app ${label}` : key;
+    return label ? `Abrir la app ${label}` : UNKNOWN;
   }
   const tab = /^tab\.([^.]+)\.(.+)$/.exec(left);
   if (tab && (action === 'available' || action === 'visible')) {
@@ -54,9 +64,9 @@ export function grantPhrase(key: string, ctx: CatalogContext): string {
         ? `Abrir ${entry.tabLabel} (${entry.appLabel})`
         : `Ver ${entry.tabLabel} (${entry.appLabel}) en el menú`;
     }
-    return key;
+    return UNKNOWN;
   }
-  if (left.includes('.')) {
+  if (left.includes('.') && !left.startsWith('tool.')) {
     const field = ctx.catalog.fields.find(
       (f) =>
         fieldGrantKey(f.resource, f.fieldApiName, 'read') === key ||
@@ -65,7 +75,7 @@ export function grantPhrase(key: string, ctx: CatalogContext): string {
     if (field) {
       return `${action === 'edit' ? 'Editar' : 'Ver'} el campo ${field.fieldLabel} de ${lower(field.objectLabel)}`;
     }
-    return key;
+    return UNKNOWN;
   }
   const object = ctx.catalog.objects.find((o) => o.resource === left);
   if (object && OBJECT_ACTION_SET.has(action)) return objectPhrase(action as ObjectMatrixAction, object.label);
@@ -79,5 +89,5 @@ export function grantPhrase(key: string, ctx: CatalogContext): string {
   if (vantios) return vantios.label;
   const setting = VANTIOS_SETTING_GRANTS.find((g) => g.grantKey === key);
   if (setting) return `${setting.label} (VantiOS)`;
-  return key;
+  return OTHER_GRANTS[key] ?? UNKNOWN;
 }

@@ -285,6 +285,7 @@ test.describe('permissions', () => {
         // Back returns to the list of apps.
         await page.getByRole('button', { name: 'Todas las apps' }).click();
         await expect(page.getByRole('table', { name: 'Apps' })).toBeVisible();
+        await expect(page).toHaveURL(/pane=apps$/);
         await page.goBack();
         await expect(screens).toBeVisible();
       } finally {

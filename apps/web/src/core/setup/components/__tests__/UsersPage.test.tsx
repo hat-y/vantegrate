@@ -516,7 +516,7 @@ describe('Setup › Usuarios: detalle (dos columnas)', () => {
       expect(within(can()).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
         'Ve: Documentos de Arconte y ProductoNo puede cambiarlos',
         'Ve y elimina: Pedido',
-        'ArconteVer documentos',
+        'No entra a ArconteTiene permisos adentro que así no puede usar',
       ]),
     );
     expect(within(can()).queryByRole('table')).toBeNull();

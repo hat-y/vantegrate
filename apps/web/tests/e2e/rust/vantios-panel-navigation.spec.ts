@@ -127,14 +127,15 @@ test.describe('VantiOS panel across navigation', () => {
       await page.setViewportSize({ width: 390, height: 844 });
       await page.goto(tenantUrl('bravik', '/setup'));
       await page.waitForLoadState('networkidle');
-      await page.getByRole('button', { name: 'Abrir VantiOS' }).click({ force: true });
+      const open = page.getByRole('navigation', { name: 'Navegación móvil' }).getByRole('button', { name: 'VantiOS' });
+      await open.click({ force: true });
       const panel = page.locator('#vantios-panel');
       await expect(panel).toHaveAttribute('data-open', 'true');
       await page.keyboard.press('Escape');
       await expect(panel).toHaveAttribute('data-open', 'false');
       await page.goto(tenantUrl('bravik', '/sellium/pedidos'));
       await page.waitForLoadState('networkidle');
-      await page.getByRole('button', { name: 'Abrir VantiOS' }).click({ force: true });
+      await open.click({ force: true });
       await expect(panel).toHaveAttribute('data-open', 'true');
       await expect(async () => {
         const m = await measure(page);

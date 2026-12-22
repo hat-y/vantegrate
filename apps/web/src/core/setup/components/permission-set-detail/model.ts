@@ -392,7 +392,9 @@ export function dirtyTabsOf(
   if (!sameGrants(part(base, (k) => isDataGrant(k, catalog)), part(draft, (k) => isDataGrant(k, catalog)))) {
     out.push('datos');
   }
-  if (!sameGrants(part(base, isAppsGrant), part(draft, isAppsGrant))) out.push('apps');
+  // Whatever is not data: an entrance or a grant of no app counts as a change too.
+  const rest = (k: string) => !isDataGrant(k, catalog);
+  if (!sameGrants(part(base, rest), part(draft, rest))) out.push('apps');
   return out;
 }
 

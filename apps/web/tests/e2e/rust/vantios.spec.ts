@@ -53,10 +53,10 @@ async function clickSave(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Guardar cambios', exact: true }).click();
 }
 
-/** The operator set's «Apps y acciones» tab, through its deep link (`?key=…&pane=vantios`). */
+/** The operator set's VantiOS permissions, through its deep link (`?key=…&pane=vantios`). */
 async function openVantiosPane(page: Page): Promise<void> {
   await page.goto(tenantUrl('bravik', '/setup/administracion/permission-sets?key=operator&pane=vantios'));
-  await expect(page.getByRole('heading', { name: 'Lo que VantiOS puede hacer por esta persona' }).first()).toBeVisible();
+  await expect(page.getByRole('switch', { name: 'Abrir VantiOS' })).toBeVisible();
 }
 
 /** Takes orders.confirm away from the operator set again, leaving the seed as it was. */
@@ -173,8 +173,8 @@ test.describe('VantiOS chat', () => {
   test('mobile: bottom tab opens the sheet, composer focused, close returns', async ({ browser }, info) => {
     const { context, page } = await loginIn(browser, USERS.bravikAdmin, true);
     try {
-      const tabbar = page.getByRole('navigation', { name: 'VantiOS' });
-      const tab = tabbar.getByRole('button', { name: 'Abrir VantiOS' });
+      const tabbar = page.getByRole('navigation', { name: 'Navegación móvil' });
+      const tab = tabbar.getByRole('button', { name: 'VantiOS' });
       await expect(tab).toBeVisible();
       await page.waitForLoadState('networkidle');
       await shot(page, info, 'mobile-1-tab');
@@ -357,7 +357,7 @@ test.describe('VantiOS chat', () => {
 
       // The editor lists it in the VantiOS pane as any other VantiOS grant.
       await page.goto(tenantUrl('bravik', `/setup/administracion/permission-sets?key=${setKey}&pane=vantios`));
-      await expect(page.getByRole('switch', { name: 'VantiOS · Modelos' })).not.toBeChecked();
+      await expect(page.getByRole('switch', { name: 'Modelos', exact: true })).not.toBeChecked();
       await expect(page.getByText('Ver y cambiar los modelos de VantiOS')).toBeVisible();
     } finally {
       // Restore the seed whatever happened above: the operator keeps no extra set.

@@ -7,7 +7,8 @@ import {
 } from '../../permissions/featureCatalog';
 import { grantsToMatrix, type ObjectMatrixAction } from '../../permissions/grantsMatrix';
 import type { SetupObjectCatalog } from '../../permissions/objectCatalog';
-import { grantsToTabMatrix, type TabCatalogEntry } from '../../permissions/tabCatalog';
+import { findTabsForResource, grantsToTabMatrix, type TabCatalogEntry } from '../../permissions/tabCatalog';
+import { isEntered } from '../../permissions/entrances';
 import { levelLabel, levelOfRow, onPerms } from '../permission-set-detail/model';
 
 /** What some grants allow over the records of one object. */
@@ -37,7 +38,9 @@ export const APP_WIDE = 'Toda la app';
 
 /**
  * What a list of grants really lets someone do, ready to show: every object of the catalogue, and only
- * the screens and actions they have. A set, a group and a person all go through here.
+ * the screens and actions they have. A set, a group and a person all go through here. A screen opens by
+ * the rule of the server (core-api/src/navigation.rs): the app is open to them and, for a screen of an
+ * object, they read its records; for the console, they read it; for the rest, its own grant.
  */
 export function buildAbilities(input: {
   grants: ReadonlyArray<string>;
@@ -57,7 +60,23 @@ export function buildAbilities(input: {
     }),
   );
 
-  const tabRows = grantsToTabMatrix(grants, tabs);
+  const dataOf = new Map<string, ObjectAbility>();
+  for (const object of catalog.objects) {
+    const ability = objects.find((o) => o.resource === object.resource);
+    for (const app of new Set(tabs.map((t) => t.appName))) {
+      const [tab] = findTabsForResource(tabs.filter((t) => t.appName === app), object.resource, object.apiName);
+      if (tab && ability) dataOf.set(tab.tabId, ability);
+    }
+  }
+  const tabRows = grantsToTabMatrix(grants, tabs).map((row) => {
+    const data = dataOf.get(row.tabId);
+    const feature = findFeatureForTabSlug(row.tabSlug);
+    const usable = data
+      ? data.can.has('read') || data.can.has('view_all') || data.can.has('modify_all')
+      : row.available && (!feature || held.has(featureGrantKey(feature.resource, 'read')));
+    const opens = usable && isEntered(held, row.appName);
+    return { ...row, given: row.available, available: opens, visible: opens && (data !== undefined || row.visible) };
+  });
   const openFeatures = new Set<string>();
   for (const row of tabRows) {
     const feature = row.available ? findFeatureForTabSlug(row.tabSlug) : undefined;
@@ -85,7 +104,7 @@ export function buildAbilities(input: {
       const id = `${row.appName}/${row.tabSlug}`;
       const here =
         feature !== undefined && doing.length > 0 && (row.available || closedOwner.get(feature.id) === id);
-      if (!row.available && !here) continue;
+      if (!row.available && !row.given && !here) continue;
       screens.push({
         id,
         app: row.appLabel,
@@ -100,7 +119,8 @@ export function buildAbilities(input: {
         id: `${appName}/*`,
         app: tabs.find((t) => t.appName === appName)!.appLabel,
         name: APP_WIDE,
-        access: null,
+        // Every route of Arconte asks for the app as well.
+        access: appName === 'arconte' && !isEntered(held, appName) ? 'closed' : null,
         actions: own.map((a) => ({ label: a.label, sensitive: a.sensitive })),
       });
     }
@@ -112,8 +132,9 @@ export function buildAbilities(input: {
       .filter((a) => held.has(a.grantKey))
       .map((a) => ({ label: a.label, sensitive: !a.reversible })),
   ];
-  if (vantios.length > 0) {
-    screens.push({ id: 'vantios/*', app: 'VantiOS', name: APP_WIDE, access: null, actions: vantios });
+  const usesVantios = isEntered(held, 'vantios');
+  if (vantios.length > 0 || usesVantios) {
+    screens.push({ id: 'vantios/*', app: 'VantiOS', name: APP_WIDE, access: usesVantios ? 'menu' : 'closed', actions: vantios });
   }
 
   return { objects, screens };

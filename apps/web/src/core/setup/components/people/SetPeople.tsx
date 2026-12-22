@@ -85,6 +85,13 @@ export function SetPeople({
     setSelected(new Set());
   };
 
+  const toggle = (id: string, on: boolean) => {
+    const next = new Set(selected);
+    if (on) next.add(id);
+    else next.delete(id);
+    setSelected(next);
+  };
+
   const menu = (p: SetPerson) => {
     const items: SetupRowMenuItem[] = p.groups.map((g) => ({
       label: `Ver el grupo «${g.label}»`,
@@ -228,12 +235,7 @@ export function SetPeople({
                 isRowSelectable: (p) => p.direct,
                 selectAllLabel: 'Seleccionar todas las visibles',
                 selectRowLabel: (p) => `Seleccionar ${nameOf(p.user)}`,
-                onToggleRow: (id, on) => {
-                  const next = new Set(selected);
-                  if (on) next.add(id);
-                  else next.delete(id);
-                  setSelected(next);
-                },
+                onToggleRow: toggle,
                 onToggleAll: (on) => setSelected(new Set(on ? shown.filter((p) => p.direct).map((p) => p.user.id) : [])),
               }}
               emptyNode={
@@ -242,7 +244,27 @@ export function SetPeople({
                 </p>
               }
               renderMobileCard={(p) => (
-                <SetupRowCard leading={<SetupInitials name={nameOf(p.user)} />} title={identity(p)} lines={[isGroup ? `Desde el ${dayOf(p.since)}` : how(p)]} aside={menu(p)} />
+                <SetupRowCard
+                  leading={
+                    p.direct ? (
+                      <label className="grid size-11 place-items-center">
+                        <input
+                          type="checkbox"
+                          className="accent-primary"
+                          aria-label={`Seleccionar ${nameOf(p.user)}`}
+                          checked={selected.has(p.user.id)}
+                          disabled={actions.busy}
+                          onChange={(e) => toggle(p.user.id, e.target.checked)}
+                        />
+                      </label>
+                    ) : (
+                      <SetupInitials name={nameOf(p.user)} />
+                    )
+                  }
+                  title={identity(p)}
+                  lines={[isGroup ? `Desde el ${dayOf(p.since)}` : how(p)]}
+                  aside={menu(p)}
+                />
               )}
             />
           </div>

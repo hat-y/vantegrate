@@ -595,6 +595,8 @@ describe('Resumen', () => {
   it('generates a calm «Qué puede hacer» from the draft: one grid, no pills, no sensitive banner', async () => {
     renderEditor();
     await openData();
+    await openApp('Sellium');
+    fireEvent.click(sw('Abrir Sellium'));
     openTab('Resumen');
     expect(screen.getByRole('heading', { name: 'Qué puede hacer' })).toBeTruthy();
     expect(screen.queryByText('Sin permisos sensibles')).toBeNull();

@@ -4,7 +4,6 @@ import { summarize } from '../../users/summary';
 import type { Abilities } from '../abilities/model';
 import { SETUP_APP, type AppEntry } from './catalogue';
 import { lowerFirst } from '../permission-set-groups/grantPhrase';
-import { entryOf } from './controls';
 
 export type Share = { have: number; of: number; names: string };
 
@@ -28,11 +27,9 @@ export function setFigures(abilities: Abilities, apps: ReadonlyArray<AppEntry>, 
   const unseen = objects.filter((o) => !o.can.has('read'));
 
   const real = apps.filter((a) => a.id !== SETUP_APP);
-  // An app with screens is open through them: an action shared with another app does not open it.
-  const used = real.filter((app) => {
-    const tabs = app.screens.flatMap((s) => s.tab ?? []);
-    return tabs.length > 0 ? tabs.some((t) => entryOf(grants, t) !== 'no') : app.actions.some((a) => held.has(a.key));
-  });
+  const used = real.filter((app) =>
+    abilities.screens.some((s) => s.app === app.label && (s.access === 'menu' || s.access === 'open')),
+  );
 
   const deletes = objects.filter((o) => o.can.has('delete')).length;
   const others = objects.filter((o) => o.can.has('view_all') || o.can.has('modify_all')).length;

@@ -6,12 +6,14 @@ import { grantsToMatrix } from '../../permissions/grantsMatrix';
 import type { SetupObjectCatalog } from '../../permissions/objectCatalog';
 import type { TabCatalogEntry } from '../../permissions/tabCatalog';
 import { plural } from '../permission-sets/permissionSetMeta';
-import { setupInput } from '../ui';
+import { entranceKey, isEntered, setEntered } from '../../permissions/entrances';
+import { SwitchRow, setupInput } from '../ui';
+import { SensiblePill } from './ActionSwitchRow';
 import { LoadFailure } from '../ui/LoadFailure';
 import { ActionsBox } from './ActionsBox';
 import { AppIndex, type IndexView } from './AppIndex';
 import { ScreensBox } from './ScreensBox';
-import { appKeys, unlistedGrants, unlistedNames, type AppEntry } from './catalogue';
+import { appKeys, SETUP_APP, unlistedGrants, type AppEntry } from './catalogue';
 import { appStats } from './controls';
 
 /** «Permisos»: the apps of the set and, inside one, its screens, data and actions. */
@@ -54,7 +56,6 @@ export function PermissionsTab({
 
   const rows = new Map(grantsToMatrix(grants, catalog.objects).map((r) => [r.resource, r]));
   const unlisted = unlistedGrants(grants, apps);
-  const names = unlistedNames(unlisted, apps);
   const changed = new Set([
     ...grants.filter((g) => !baseGrants.includes(g)),
     ...baseGrants.filter((g) => !grants.includes(g)),
@@ -85,6 +86,26 @@ export function PermissionsTab({
             </label>
           </div>
           <h2 className="font-display text-base font-semibold text-primary">{open.label}</h2>
+          <section aria-label={`Entrada a ${open.label}`} data-setup-box="" className="rounded-xl border border-border-subtle bg-surface p-4 sm:p-5 [&>div]:py-0">
+            <SwitchRow
+              id={`ps-enter-${open.id}`}
+              label={open.id === SETUP_APP ? 'Administrar Configuración' : `Abrir ${open.label}`}
+              badge={open.id === SETUP_APP ? <SensiblePill /> : undefined}
+              hint={
+                open.id === SETUP_APP
+                  ? 'Entra a Configuración y cambia personas, permisos y datos de la empresa.'
+                  : 'Sin esto no la ve, aunque tenga permisos adentro.'
+              }
+              note={
+                !isEntered(grants, open.id) && appKeys(open).some((k) => k !== entranceKey(open.id) && grants.includes(k))
+                  ? 'Hoy tiene permisos adentro que no puede usar.'
+                  : undefined
+              }
+              checked={isEntered(grants, open.id)}
+              disabled={locked}
+              onChange={(on) => onChange(setEntered(grants, open.id, on))}
+            />
+          </section>
           {open.screens.length > 0 ? (
             <ScreensBox
               key={`screens-${open.id}`}
@@ -123,8 +144,7 @@ export function PermissionsTab({
       )}
       {unlisted.length > 0 ? (
         <p data-testid="unlisted-grants" className="max-w-[56ch] rounded-lg border border-border-subtle bg-surface px-4 py-3 text-sm text-text-main">
-          Este conjunto tiene {plural(unlisted.length, 'permiso', 'permisos')} que esta pantalla no muestra
-          {names ? `: ${names}` : ''}. {unlisted.length === 1 ? 'Se conserva' : 'Se conservan'} al guardar.
+          Este conjunto tiene {plural(unlisted.length, 'permiso', 'permisos')} que esta pantalla no muestra. {unlisted.length === 1 ? 'Se conserva' : 'Se conservan'} al guardar.
         </p>
       ) : null}
       <p className="max-w-[48ch] text-sm text-text-muted">

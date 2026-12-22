@@ -344,13 +344,12 @@ describe('(b) every grant of the catalogue can be switched, and only it changes'
 });
 
 describe('(c) a grant with no control is kept and announced', () => {
-  it('says how many there are, names the ones it can, and keeps them through a change', async () => {
-    const hidden = ['setup:manage', 'tool.vantios:execute', 'ghosts:read'];
+  it('says how many there are, never their keys, and keeps them through a change', async () => {
+    const hidden = ['ghosts:read', 'tool.ghost:execute'];
     await open([...hidden, 'orders:read']);
     const note = screen.getByTestId('unlisted-grants');
-    expect(note.textContent).toContain('3 permisos que esta pantalla no muestra');
-    expect(note.textContent).toContain('Administrar Configuración');
-    expect(note.textContent).not.toMatch(/ghosts|tool\.|setup:/);
+    expect(note.textContent).toContain('2 permisos que esta pantalla no muestra');
+    expect(note.textContent).not.toMatch(/ghost|tool\./);
     openApp('Sellium');
     fireEvent.click(screen.getByRole('checkbox', { name: 'Crear Pedido' }));
     expect((await save()).grants).toEqual(expect.arrayContaining(hidden));
@@ -401,7 +400,7 @@ describe('(d) bulk controls, people and notes', () => {
     await open([]);
     openApp('Arconte');
     fireEvent.click(screen.getByRole('button', { name: 'Permitir todo' }));
-    const off = screen.getAllByRole('switch').filter((s) => s.getAttribute('aria-checked') !== 'true');
+    const off = within(screen.getByRole('table', { name: 'Acciones' })).getAllByRole('switch').filter((s) => s.getAttribute('aria-checked') !== 'true');
     expect(off).toEqual([]);
   });
 
@@ -445,5 +444,42 @@ describe('(d) bulk controls, people and notes', () => {
     const grants = (await save()).grants!;
     expect(grants).toContain('customers.name:read');
     expect(grants).not.toContain('customers.name:edit');
+  });
+});
+
+describe('(e) the entrance of each app', () => {
+  it.each([
+    ['Sellium', 'Abrir Sellium', 'app.sellium:visible'],
+    ['Arconte', 'Abrir Arconte', 'app.arconte:visible'],
+    ['VantiOS', 'Abrir VantiOS', 'tool.vantios:execute'],
+    ['Configuración', 'Administrar Configuración', 'setup:manage'],
+  ])('%s opens and closes with one switch', async (app, name, key) => {
+    await open(['ghosts:read']);
+    openApp(app);
+    fireEvent.click(screen.getByRole('switch', { name }));
+    expect((await save()).grants).toEqual(['ghosts:read', key].sort());
+    cleanup();
+    puts = [];
+    await open(['ghosts:read', key]);
+    openApp(app);
+    fireEvent.click(screen.getByRole('switch', { name }));
+    expect((await save()).grants).toEqual(['ghosts:read']);
+  });
+
+  it('opening an app that was closed for them lifts the closing', async () => {
+    await open(['app.sellium:hidden', 'app.sellium:visible']);
+    openApp('Sellium');
+    const enter = screen.getByRole('switch', { name: 'Abrir Sellium' });
+    expect(enter.getAttribute('aria-checked')).toBe('false');
+    fireEvent.click(enter);
+    expect((await save()).grants).toEqual(['app.sellium:visible']);
+  });
+
+  it('says it when there are permissions inside an app it does not open', async () => {
+    await open(['orders:read']);
+    openTab('Permisos');
+    expect(screen.getByRole('row', { name: /Sellium/ }).textContent).toContain('No la abre');
+    openApp('Sellium');
+    expect(screen.getByRole('region', { name: 'Entrada a Sellium' }).textContent).toContain('que no puede usar');
   });
 });
