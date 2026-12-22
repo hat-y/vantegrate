@@ -86,16 +86,6 @@ export function useSettingsEditor(initial: VantiosSettingsDto) {
     else setCapInput(capText(capParsed));
   };
 
-  /**
-   * The models were saved on their own endpoint (Modelos section): take them in without making the
-   * draft dirty, so the next settings save (which carries them too) does not bring the old ones back.
-   */
-  const applyModels = (models: Pick<VantiosSettingsDto, 'standardModel' | 'lightModel'>) => {
-    setSaved((s) => ({ ...s, ...models }));
-    setDraft((d) => ({ ...d, ...models }));
-    queryClient.setQueryData<VantiosSettingsDto>(SETTINGS_KEY, (s) => (s ? { ...s, ...models } : s));
-  };
-
   const discard = () => {
     setDraft(saved);
     setBudgetText(formatCents(saved.monthlyBudgetCents));
@@ -159,12 +149,11 @@ export function useSettingsEditor(initial: VantiosSettingsDto) {
     onCapChange,
     onCapBlur,
     discard,
-    applyModels,
     save,
   };
 }
 
-/** What the save bar needs of an editor (the settings editor and the models editor share it). */
+/** What the save bar needs of an editor. */
 export type BarEditor = Pick<SettingsEditor, 'dirty' | 'saving' | 'discard' | 'save'>;
 
 /** The `<form>` of a settings page: Enter and Guardar save; the bar shows while there are changes. */
@@ -221,7 +210,7 @@ export function SettingsPageFrame({
         description={description}
       />
       {query.isPending ? (
-        <p className="text-sm text-text-muted">Cargando configuración de VantiOS…</p>
+        <p className="min-h-dvh text-sm text-text-muted">Cargando configuración de VantiOS…</p>
       ) : forbidden ? (
         <p role="alert" data-setup-box="" className="rounded-xl border border-border-subtle bg-surface p-5 text-sm text-text-main">
           No tenés permiso para configurar VantiOS. Pedile acceso de administración a quien gestione tu
@@ -230,6 +219,7 @@ export function SettingsPageFrame({
       ) : query.isError ? (
         <div
           role="alert"
+          data-setup-box=""
           className="rounded-xl border border-status-danger/40 bg-status-danger/10 p-5 text-sm text-status-danger"
         >
           <p>{userMessage(query.error, 'No se pudo cargar la configuración.')}</p>

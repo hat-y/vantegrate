@@ -41,6 +41,7 @@ function renderPage() {
 const lists = () => api.urls.filter((u) => u.startsWith('/api/setup/vantios/conversations?'));
 const lastList = () => new URL(lists().at(-1)!, 'http://x').searchParams;
 const table = () => screen.getByRole('table', { name: /Conversaciones de VantiOS/ });
+const result = (value: string) => fireEvent.change(screen.getByLabelText('Resultado'), { target: { value } });
 const rowOf = (name: RegExp) => within(table()).getByText(name).closest('tr') as HTMLElement;
 
 describe('Setup > VantiOS > Conversaciones: the table (artboard 05, state 1)', () => {
@@ -49,14 +50,15 @@ describe('Setup > VantiOS > Conversaciones: the table (artboard 05, state 1)', (
     await screen.findByText('Ventas de la semana por vendedor');
     const first = rowOf(/Facturas de noviembre/);
     const cells = within(first).getAllByRole('cell');
-    expect(cells[0].textContent).toBe('10 dicjue 16:42');
+    expect(cells[0].textContent).toContain('Facturas de noviembre');
     expect(cells[1].textContent).toBe('Marcela Ibáñez');
+    expect(cells[2].textContent).toBe('10 dicjue 16:42');
     expect(within(first).getByText('Arconte')).toBeTruthy();
     expect(cells.slice(3, 7).map((c) => c.textContent)).toEqual(['5', '6', 'US$\u00A00,0021', '7,6\u00A0s']);
     expect(within(first).getByText('Con error')).toBeTruthy();
-    expect(within(first).getByText('Marcada')).toBeTruthy();
+    expect(within(first).getByText('Marcada como mala')).toBeTruthy();
     const second = rowOf(/Ventas de la semana/);
-    expect(within(second).getByText('OK')).toBeTruthy();
+    expect(within(second).getByText('Bien')).toBeTruthy();
     expect(within(second).getByText('Sellium')).toBeTruthy();
   });
 
@@ -68,9 +70,9 @@ describe('Setup > VantiOS > Conversaciones: the table (artboard 05, state 1)', (
     expect(within(stat('Conversaciones')).getByText('2')).toBeTruthy();
     expect(stat('Con error').textContent).toContain('1');
     expect(stat('Con error').textContent).toContain('50');
-    expect(within(stat('Marcadas 👎')).getByText('1')).toBeTruthy();
+    expect(within(stat('Marcadas como malas')).getByText('1')).toBeTruthy();
     expect(within(stat('Costo')).getByText('US$ 0,0151')).toBeTruthy();
-    expect(within(stat('Latencia promedio')).getByText('5,5 s')).toBeTruthy();
+    expect(within(stat('Demora promedio')).getByText('5,5 s')).toBeTruthy();
   });
 
   it('asks the server for the last 30 days, newest first, 25 per page', async () => {
@@ -100,15 +102,18 @@ describe('Setup > VantiOS > Conversaciones: the table (artboard 05, state 1)', (
       expect(desde).toBe(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date()));
     });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Sellium' }));
+    fireEvent.change(screen.getByLabelText('App'), { target: { value: 'sellium' } });
     await waitFor(() => expect(lastList().get('app')).toBe('sellium'));
-    expect(screen.getByRole('button', { name: 'Sellium' }).getAttribute('aria-pressed')).toBe('true');
 
-    const only = screen.getByRole('group', { name: 'Solo' });
-    fireEvent.click(within(only).getByRole('button', { name: /Con error/ }));
+    result('error');
     await waitFor(() => expect(lastList().get('con_error')).toBe('true'));
-    fireEvent.click(within(only).getByRole('button', { name: /Marcadas/ }));
+    expect(lastList().get('marcadas_negativo')).toBeNull();
+    result('mala');
     await waitFor(() => expect(lastList().get('marcadas_negativo')).toBe('true'));
+    expect(lastList().get('con_error')).toBeNull();
+    result('ambas');
+    await waitFor(() => expect(lastList().get('con_error')).toBe('true'));
+    expect(lastList().get('marcadas_negativo')).toBe('true');
 
     fireEvent.change(screen.getByLabelText('Buscar en el texto'), { target: { value: ' arconte.insights ' } });
     await waitFor(() => expect(lastList().get('q')).toBe('arconte.insights'));
@@ -118,7 +123,7 @@ describe('Setup > VantiOS > Conversaciones: the table (artboard 05, state 1)', (
     renderPage();
     await screen.findByText('Ventas de la semana por vendedor');
     const header = (name: string) => within(table()).getByRole('columnheader', { name: new RegExp(name) });
-    expect(header('Fecha').getAttribute('aria-sort')).toBe('descending');
+    expect(header('Cuándo').getAttribute('aria-sort')).toBe('descending');
     fireEvent.click(within(header('Costo')).getByRole('button'));
     await waitFor(() => expect(lastList().get('orden')).toBe('costo'));
     expect(lastList().get('dir')).toBe('desc');
@@ -126,7 +131,7 @@ describe('Setup > VantiOS > Conversaciones: the table (artboard 05, state 1)', (
     fireEvent.click(within(header('Costo')).getByRole('button'));
     await waitFor(() => expect(lastList().get('dir')).toBe('asc'));
     expect(header('Costo').getAttribute('aria-sort')).toBe('ascending');
-    expect(header('Fecha').getAttribute('aria-sort')).toBe('none');
+    expect(header('Cuándo').getAttribute('aria-sort')).toBe('none');
     fireEvent.click(within(header('Persona')).getByRole('button'));
     await waitFor(() => expect(lastList().get('orden')).toBe('persona'));
     expect(lastList().get('dir')).toBe('asc');
@@ -143,7 +148,7 @@ describe('Setup > VantiOS > Conversaciones: the table (artboard 05, state 1)', (
     await waitFor(() => expect(lastList().get('pagina')).toBe('2'));
     await waitFor(() => expect(screen.getByText('Mostrando 26–27 de 60 conversaciones')).toBeTruthy());
     // A filter goes back to the first page.
-    fireEvent.click(within(screen.getByRole('group', { name: 'Solo' })).getByRole('button', { name: /Con error/ }));
+    result('error');
     await waitFor(() => expect(lastList().get('pagina')).toBe('1'));
   });
 
@@ -152,7 +157,7 @@ describe('Setup > VantiOS > Conversaciones: the table (artboard 05, state 1)', (
     renderPage();
     await screen.findByText('No hay conversaciones con estos filtros');
     expect(screen.queryByRole('button', { name: 'Limpiar filtros', hidden: false })).toBeTruthy();
-    fireEvent.click(within(screen.getByRole('group', { name: 'Solo' })).getByRole('button', { name: /Con error/ }));
+    result('error');
     await waitFor(() => expect(lastList().get('con_error')).toBe('true'));
     fireEvent.click(screen.getAllByRole('button', { name: 'Limpiar filtros' })[0]);
     await waitFor(() => expect(lastList().get('con_error')).toBeNull());
@@ -207,13 +212,13 @@ describe('opening a conversation (state 2) and coming back', () => {
   it('keeps the filters while a conversation is open', async () => {
     renderPage();
     await screen.findByText('Ventas de la semana por vendedor');
-    fireEvent.click(within(screen.getByRole('group', { name: 'Solo' })).getByRole('button', { name: /Con error/ }));
+    result('error');
     await waitFor(() => expect(lastList().get('con_error')).toBe('true'));
     fireEvent.click(within(table()).getByRole('button', { name: /Facturas de noviembre/ }));
     await screen.findByRole('heading', { level: 1, name: /Facturas de noviembre/ });
     fireEvent.keyDown(document, { key: 'Escape' });
     await screen.findByRole('heading', { level: 1, name: 'Conversaciones' });
-    expect(within(screen.getByRole('group', { name: 'Solo' })).getByRole('button', { name: /Con error/ }).getAttribute('aria-pressed')).toBe('true');
+    expect((screen.getByLabelText('Resultado') as HTMLSelectElement).value).toBe('error');
   });
 
   it('opens a conversation straight from a link with ?c= and goes back to the table without leaving the page', async () => {

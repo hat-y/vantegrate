@@ -219,7 +219,7 @@ describe('Instrucciones por cliente', () => {
   it('puts the draft status strip below the header, not on the title line, with who edits, when, and what is live', async () => {
     fake.draft = version(8, VantiosProfileStatus.Draft, content({ about: 'Nuevo texto' }));
     await renderPage();
-    const title = screen.getByRole('heading', { level: 1, name: 'Instrucciones por cliente' });
+    const title = screen.getByRole('heading', { level: 1, name: 'Instrucciones' });
     const header = title.closest('header') as HTMLElement;
     const bar = strip();
     expect(header.contains(bar)).toBe(false);
@@ -243,7 +243,7 @@ describe('Instrucciones por cliente', () => {
   it('has exactly three tabs, with the first one open on Quiénes somos and Palabras propias', async () => {
     await renderPage();
     const tabs = within(screen.getByRole('tablist', { name: 'Bloques del perfil' })).getAllByRole('tab');
-    expect(tabs.map((t) => t.textContent)).toEqual(['Sobre el negocio', 'Reglas', 'Tono']);
+    expect(tabs.map((t) => t.textContent)).toEqual(['Negocio', 'Reglas', 'Tono']);
     expect(tabs[0].getAttribute('aria-selected')).toBe('true');
     expect(screen.getByLabelText('Palabras propias')).toBeTruthy();
     expect(screen.getByText(/Una por línea: palabra = qué significa\. Por ejemplo: OC = orden de compra/)).toBeTruthy();
@@ -252,7 +252,7 @@ describe('Instrucciones por cliente', () => {
 
   it('moves between tabs with the arrow keys', async () => {
     await renderPage();
-    fireEvent.keyDown(screen.getByRole('tab', { name: 'Sobre el negocio' }), { key: 'ArrowRight' });
+    fireEvent.keyDown(screen.getByRole('tab', { name: 'Negocio' }), { key: 'ArrowRight' });
     expect(screen.getByRole('tab', { name: 'Reglas' }).getAttribute('aria-selected')).toBe('true');
     expect(screen.getByLabelText('Reglas generales')).toBeTruthy();
     fireEvent.keyDown(screen.getByRole('tab', { name: 'Reglas' }), { key: 'End' });
@@ -384,7 +384,7 @@ describe('Instrucciones por cliente', () => {
     await renderPage();
     fireEvent.change(about(), { target: { value: 'a'.repeat(2001) } });
     expect(screen.getByText('2001 / 2000 · te pasás por 1')).toBeTruthy();
-    expect(screen.getByRole('tab', { name: /Sobre el negocio.*Se pasa/ })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: /Negocio.*Se pasa/ })).toBeTruthy();
     fireEvent.change(about(), { target: { value: 'a'.repeat(2000) } });
     expect(screen.queryByRole('tab', { name: /Se pasa/ })).toBeNull();
 

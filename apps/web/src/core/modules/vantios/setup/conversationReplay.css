@@ -1,0 +1,33 @@
+/*
+ * The chat of a conversation, replayed inside Setup: the panel's own sizes (../vantios.css) moved
+ * onto the Setup scale (12/16 and 14/20, spaces of 4 px, finger-sized targets on a phone).
+ */
+[data-chat-replay] .vantios-bub {
+  padding: 8px 12px;
+}
+[data-chat-replay] .vantios-avatar {
+  line-height: 16px;
+}
+[data-chat-replay] .vantios-ma {
+  gap: 8px;
+}
+[data-chat-replay] .vantios-used summary {
+  padding: 8px 12px;
+}
+[data-chat-replay] .vantios-tl {
+  gap: 8px;
+  margin-top: 8px;
+}
+[data-chat-replay] .vantios-tl li {
+  padding: 8px 12px;
+}
+[data-chat-replay] .vantios-err {
+  padding: 8px 12px;
+  font-size: 14px;
+  line-height: 20px;
+}
+@media (max-width: 639px) {
+  [data-chat-replay] .vantios-used summary {
+    min-height: 44px;
+  }
+}

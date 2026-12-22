@@ -36,10 +36,10 @@ const PICKERS = [
 type Pending = 'save' | 'restore' | null;
 
 /**
- * «Modelo de IA» of one app (S13): the principal and savings model VantiOS uses inside that app.
- * Without a choice of its own the app uses the models of Consumo y topes (the section says which).
- * Saving and going back to Consumo y topes both ask for confirmation; the server validates the
- * models against the same catalogue as Consumo y topes. The page exists only with the grant
+ * «Modelo de IA» of one app (S13): the two models VantiOS uses inside that app.
+ * Without a choice of its own the app uses the general models (the section says which).
+ * Saving and going back to the general ones both ask for confirmation; the server validates the
+ * models against the same catalogue as the general ones. The page exists only with the grant
  * `tool.vantios-models:execute`; a 403 of the API (the grant was taken away) draws nothing but a note.
  */
 function AppModelsCard({ app, current }: { app: VantiosAppSlug; current: VantiosAppModelsDto }) {
@@ -92,7 +92,7 @@ function AppModelsCard({ app, current }: { app: VantiosAppSlug; current: Vantios
         toast({ title: `Modelo de IA de ${name} guardado`, type: 'success' });
       } else {
         finish(await vantiosAdmin.deleteAppModels(app));
-        toast({ title: `${name} vuelve a usar el modelo de Consumo y topes`, type: 'success' });
+        toast({ title: `${name} vuelve a usar el modelo general`, type: 'success' });
       }
     } catch (err) {
       if (kind === 'save' && err instanceof AdminApiError && Object.keys(err.fieldErrors).length > 0) {
@@ -157,15 +157,13 @@ function AppModelsCard({ app, current }: { app: VantiosAppSlug; current: Vantios
                 error={errors[`/${tier.field}`]}
               >
                 {(aria) => (
-                  <div role="group" aria-label={tier.label}>
-                    <ModelPicker
-                      id={aria.id}
-                      aria={aria}
-                      value={draft[tier.field]}
-                      onChange={(v) => update({ [tier.field]: v })}
-                      state={catalogState}
-                    />
-                  </div>
+                  <ModelPicker
+                    id={aria.id}
+                    aria={aria}
+                    value={draft[tier.field]}
+                    onChange={(v) => update({ [tier.field]: v })}
+                    state={catalogState}
+                  />
                 )}
               </Field>
             ))}
@@ -189,7 +187,7 @@ function AppModelsCard({ app, current }: { app: VantiosAppSlug; current: Vantios
         onConfirm={() => void run('save')}
         title={`Guardar el modelo de ${name}`}
         description={`VantiOS usará estos modelos solo en ${name}`}
-        message={`${name} usará ${label(draft.standardModel)} como principal y ${label(draft.lightModel)} como modelo de ahorro. Vale desde la próxima consulta.`}
+        message={`${name} usará ${label(draft.standardModel)} para responder y ${label(draft.lightModel)} al llegar al tope. Vale desde la próxima consulta.`}
         confirmLabel="Guardar"
         cancelLabel="Cancelar"
       />
@@ -198,9 +196,9 @@ function AppModelsCard({ app, current }: { app: VantiosAppSlug; current: Vantios
         onClose={() => setPending(null)}
         onCancel={() => setPending(null)}
         onConfirm={() => void run('restore')}
-        title="Volver al modelo de Consumo y topes"
+        title="Volver al modelo general"
         description={`${name} deja de tener un modelo propio`}
-        message={`Se borra la elección de ${name}: VantiOS usará ${label(current.tenantStandardModel)} y ${label(current.tenantLightModel)}, los de Consumo y topes.`}
+        message={`Se borra la elección de ${name}: VantiOS usará ${label(current.tenantStandardModel)} y ${label(current.tenantLightModel)}, los generales.`}
         confirmLabel="Volver"
         cancelLabel="Cancelar"
         destructive

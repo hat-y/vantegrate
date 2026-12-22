@@ -4,6 +4,8 @@ import React from 'react';
 import Link from 'next/link';
 import type { VantiosSettingsDto, VantiosSuggestedQuestion } from '@vantegrate/api-types';
 import { useConfirm } from '@/core/components/ui/ConfirmDialog';
+import { SetupColumns, SetupSection } from '@/core/setup/components/ui';
+import { VantiosMark } from '../parts';
 import { EditorForm, SettingsPageFrame, useSettingsEditor } from './settingsEditor';
 import { Field, Section, SwitchRow, btn, inputClass } from './ui';
 
@@ -52,6 +54,8 @@ function GeneralForm({ initial }: { initial: VantiosSettingsDto }) {
 
   return (
     <EditorForm editor={editor}>
+      <SetupColumns aside={<Preview name={draft.displayName} questions={draft.suggestedQuestions} />}>
+      <div className="space-y-6 [&_p]:max-w-[56ch]">
       {!draft.enabled ? (
         <p
           role="status"
@@ -61,21 +65,20 @@ function GeneralForm({ initial }: { initial: VantiosSettingsDto }) {
         </p>
       ) : null}
 
-      <Section
-        id="general"
-        title="General"
-        description="Quién ve VantiOS y cómo se presenta. Los cambios se aplican a todo el tenant."
-      >
+      <Section id="general" title="Estado" description="Apagado, nadie lo ve.">
         <SwitchRow
           id="enabled"
-          label="VantiOS habilitado"
+          label="VantiOS encendido"
           hint="Muestra el botón flotante y el panel de chat en todas las apps."
           checked={draft.enabled}
           onChange={(next) => void toggleEnabled(next)}
         />
+      </Section>
+
+      <Section id="presentacion" title="Presentación" description="Cómo saluda a tu equipo.">
         <Field
           id="displayName"
-          label="Nombre visible del asistente"
+          label="Nombre del asistente"
           hint="Es el nombre que aparece en el encabezado del panel."
           error={errors['/displayName']}
         >
@@ -93,20 +96,20 @@ function GeneralForm({ initial }: { initial: VantiosSettingsDto }) {
         <p className="text-sm text-text-muted">
           El contexto del negocio (quiénes son, glosario, reglas y tono) se edita en{' '}
           <Link href="/setup/administracion/vantios-instrucciones" className="font-semibold text-primary underline">
-            Instrucciones por cliente
+            Instrucciones
           </Link>
           .
         </p>
-        <h3 className="font-display text-base font-semibold text-text-main">Preguntas sugeridas</h3>
+        <h3 className="text-sm font-semibold text-text-main">Preguntas sugeridas</h3>
         <p className="-mt-2 text-sm text-text-muted">
           Aparecen como atajos cuando se abre un chat vacío, según la app donde esté la persona. Hasta{' '}
           {MAX_QUESTIONS_PER_APP} por app.
         </p>
-        <div className="grid gap-6 md:grid-cols-2">
+        <div className="grid gap-6 xl:grid-cols-2">
           {APPS.map((app) => {
             const items = questionsOf(app.slug);
             return (
-              <div key={app.slug} className="space-y-2">
+              <div key={app.slug} className="min-w-0 space-y-2">
                 <h4 className="text-sm font-semibold text-text-main">{app.label}</h4>
                 <ul className="space-y-2" aria-label={`Preguntas sugeridas de ${app.label}`}>
                   {items.map(({ q, index }, position) => {
@@ -115,7 +118,7 @@ function GeneralForm({ initial }: { initial: VantiosSettingsDto }) {
                       errors[`/suggestedQuestions/${index}/text`] ?? errors[`/suggestedQuestions/${index}`];
                     return (
                       <li key={index} className="flex items-start gap-2">
-                        <div className="flex-1">
+                        <div className="min-w-0 flex-1">
                           <label htmlFor={id} className="sr-only">
                             Pregunta sugerida {position + 1} de {app.label}
                           </label>
@@ -170,12 +173,12 @@ function GeneralForm({ initial }: { initial: VantiosSettingsDto }) {
 
       <Section
         id="privacidad"
-        title="Privacidad y retención"
-        description="Qué se guarda de las conversaciones y qué sale hacia el modelo."
+        title="Privacidad"
+        description="Qué se guarda y quién lo borra."
       >
         <Field
           id="retentionDays"
-          label="Conservar conversaciones"
+          label="Guardar conversaciones"
           hint="Pasado ese plazo, se borran automáticamente."
           error={errors['/retentionDays']}
         >
@@ -244,7 +247,7 @@ function GeneralForm({ initial }: { initial: VantiosSettingsDto }) {
         ) : null}
         <SwitchRow
           id="allowUserHistoryDelete"
-          label="Permitir que cada persona borre su propio historial"
+          label="Cada uno puede borrar su historial"
           hint="Desde el panel de VantiOS, en «Historial»."
           checked={draft.allowUserHistoryDelete}
           onChange={(v) => update({ allowUserHistoryDelete: v })}
@@ -274,8 +277,39 @@ function GeneralForm({ initial }: { initial: VantiosSettingsDto }) {
         </button>
       </Section>
 
+      </div>
+      </SetupColumns>
       {dialog}
     </EditorForm>
+  );
+}
+
+/** The empty chat of the panel, with the draft's name and suggested questions. */
+function Preview({ name, questions }: { name: string; questions: VantiosSuggestedQuestion[] }) {
+  return (
+    <SetupSection id="preview" title="Así lo ve tu equipo">
+      <div className="space-y-3 rounded-lg bg-surface-alt p-4 text-sm">
+        <p className="flex items-center gap-2 font-semibold text-text-main">
+          <VantiosMark size={24} />
+          <span className="min-w-0 [overflow-wrap:anywhere]">{name}</span>
+        </p>
+        <p className="w-fit rounded-lg border border-border-subtle bg-surface px-3 py-2 text-text-main">
+          Hola. ¿En qué te ayudo?
+        </p>
+        <ul className="flex flex-col items-start gap-2">
+          {questions
+            .filter((q) => q.text.trim())
+            .map((q, index) => (
+              <li
+                key={index}
+                className="rounded-2xl border border-border-subtle bg-surface px-3 py-1 text-primary [overflow-wrap:anywhere]"
+              >
+                {q.text}
+              </li>
+            ))}
+        </ul>
+      </div>
+    </SetupSection>
   );
 }
 
@@ -288,8 +322,8 @@ function GeneralForm({ initial }: { initial: VantiosSettingsDto }) {
 export function VantiosSettingsPage() {
   return (
     <SettingsPageFrame
-      title="General"
-      description="Cómo se presenta VantiOS, qué preguntas sugiere y qué se guarda de las conversaciones."
+      title="VantiOS en general"
+      description="Cómo se presenta y qué guarda."
     >
       {(settings) => <GeneralForm initial={settings} />}
     </SettingsPageFrame>
