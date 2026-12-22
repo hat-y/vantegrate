@@ -106,7 +106,24 @@ type Ctx = { params: Promise<{ path: string[] }> };
 
 export async function GET(req: NextRequest, ctx: Ctx) {
   const { path } = await ctx.params;
-  return proxy(req, path ?? []);
+  const segments = path ?? [];
+  const res = await proxy(req, segments);
+  const opensInBrowser =
+    isFileResponse('GET', segments) && (req.headers.get('accept') ?? '').includes('text/html');
+  return res.status >= 400 && opensInBrowser ? readableFailure(res) : res;
+}
+
+/** The viewer and «Abrir archivo» paint the answer as is: a person reads a sentence, not JSON. */
+async function readableFailure(res: Response): Promise<Response> {
+  const body: unknown = await res.json().catch(() => null);
+  const headers = new Headers(res.headers);
+  headers.delete('content-length');
+  headers.set('content-type', 'text/plain; charset=utf-8');
+  headers.set('cache-control', 'no-store');
+  return new Response(userMessage(body, 'No se pudo abrir el archivo. Intentá de nuevo.'), {
+    status: res.status,
+    headers,
+  });
 }
 export async function POST(req: NextRequest, ctx: Ctx) {
   const { path } = await ctx.params;

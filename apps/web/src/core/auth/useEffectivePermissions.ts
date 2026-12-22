@@ -1,6 +1,6 @@
 'use client';
 
-import { userMessage } from '@/core/lib/errors/userError';
+import { BackendError, userMessage } from '@/core/lib/errors/userError';
 import { useEffect, useState } from 'react';
 
 type MeState = {
@@ -29,7 +29,7 @@ export function useEffectivePermissions(): MeState {
       try {
         const res = await fetch('/api/auth/me', { cache: 'no-store' });
         if (!res.ok) {
-          throw new Error(`HTTP ${res.status}`);
+          throw new BackendError(res.status, null, 'No se pudieron cargar tus permisos.');
         }
         const body = (await res.json()) as {
           user?: { permissions?: string[]; role_key?: string };

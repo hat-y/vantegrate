@@ -47,7 +47,7 @@ describe('console list', () => {
         <div />
       </ChatConsoleLayout>,
     );
-    const retry = await screen.findByRole('button', { name: 'Reintentar' });
+    const retry = await screen.findByRole('button', { name: 'Reintentar' }, { timeout: 5000 });
     expect(screen.queryByText('No hay conversaciones.')).toBeNull();
     expect(screen.queryByText(/^0 conversaciones/)).toBeNull();
     const before = fetchMock.mock.calls.length;

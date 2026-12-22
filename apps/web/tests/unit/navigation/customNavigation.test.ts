@@ -64,14 +64,20 @@ describe('resolveCustomNavigation', () => {
     expect(await resolveCustomNavigation('user')).toEqual([]);
   });
 
-  it('backend error, malformed body or unreachable backend -> nothing', async () => {
+  it('backend error, malformed body or unreachable backend -> a safe failure, never an empty menu', async () => {
+    const safe = { userSafe: true, message: expect.not.stringMatching(/backend|127\.0|ECONN|500/) };
     await serve({ status: 500, body: '{}' });
-    expect(await resolveCustomNavigation('admin')).toEqual([]);
+    await expect(resolveCustomNavigation('admin')).rejects.toMatchObject(safe);
     await stub!.close();
     stub = await startStubBackend({ body: '{"apps":"x"}' });
     process.env.BACK_URL = stub.url;
-    expect(await resolveCustomNavigation('admin')).toEqual([]);
+    await expect(resolveCustomNavigation('admin')).rejects.toMatchObject(safe);
     await stub.close();
+    await expect(resolveCustomNavigation('admin')).rejects.toMatchObject(safe);
+  });
+
+  it('a denied user has an empty menu, not a failure', async () => {
+    await serve({ status: 403, body: '{}' });
     expect(await resolveCustomNavigation('admin')).toEqual([]);
   });
 

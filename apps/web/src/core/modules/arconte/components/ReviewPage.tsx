@@ -76,7 +76,7 @@ function messageOf(err: unknown): string {
 function refusedFields(err: ArconteRequestError): string {
   const labels = err.fields.map((f) => f.pointer.replace(/^\//, '')).map((k) => (k === 'lines' ? 'Renglones' : labelOf(k)));
   const unique = [...new Set(labels)];
-  return unique.length ? `No se guardó: ${unique.join(', ')}.` : err.message;
+  return unique.length ? `No se guardó: ${unique.join(', ')}.` : messageOf(err);
 }
 
 export default function ReviewPage({ id }: { id: string }) {

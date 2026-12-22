@@ -283,7 +283,7 @@ function AssistantEditor({
       } catch (err) {
         return {
           ok: false,
-          error: err instanceof Error ? err.message : "refresh_failed",
+          error: userMessage(err, "No se pudo actualizar la configuración. Intentá de nuevo."),
         };
       }
     },
