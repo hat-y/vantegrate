@@ -341,4 +341,15 @@ describe('ChatFoldersPage windows and counts', () => {
     show([], [], 0);
     expect(screen.queryByRole('region', { name: 'Chats por carpeta' })).toBeNull();
   });
+
+  it('says that a rule of an archived folder does not apply', () => {
+    const folder = { id: 'f1', key: 'f1', label: 'Vieja', sortOrder: 0, archivedAt: '2026-01-01T00:00:00Z', conversationCount: 0 };
+    const rule = { id: 'r1', folderId: 'f1', name: 'Web a Vieja', priority: 10, enabled: true, matchChannel: 'Web' };
+    render(
+      <ToastProvider>
+        <ChatFoldersPage initialFolders={[folder as never]} initialRules={[rule as never]} />
+      </ToastProvider>,
+    );
+    expect(screen.getByText('Web a Vieja').closest('li')?.textContent).toContain('no se aplica: la carpeta está archivada');
+  });
 });

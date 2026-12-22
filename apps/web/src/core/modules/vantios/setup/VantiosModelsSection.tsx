@@ -27,7 +27,7 @@ import {
 import { Field, btnPrimary, cardClass, inputClass } from './ui';
 
 const PICKERS = [
-  { key: 'standard', field: 'standardModel', label: 'Para responder', hint: 'El que se usa siempre.' },
+  { key: 'standard', field: 'standardModel', label: 'Para responder', hint: 'El que se usa mientras no se llega al tope.' },
   {
     key: 'light',
     field: 'lightModel',

@@ -310,7 +310,7 @@ describe('CompanySettingsPage (Setup → Empresa → Datos de la empresa)', () =
     const first = renderPage();
     await screen.findByRole('button', { name: /^Zona horaria/ });
     await waitFor(() => expect(screen.queryByRole('radio')).toBeNull());
-    expect(screen.queryByText(/usan esta moneda/)).toBeNull();
+    expect(screen.queryByText(/La usan los productos nuevos/)).toBeNull();
     first.unmount();
 
     fakeApi({ company: 403 });

@@ -24,6 +24,7 @@ export function RuleList({
 }) {
   // The order the server applies them in: the first that matches wins.
   const sorted = [...rules].sort((a, b) => b.priority - a.priority || b.id.localeCompare(a.id));
+  const folderOf = (rule: ChatFolderRule) => folders.find((f) => f.id === rule.folderId);
   return (
     <SetupSection id="reglas" title="Reglas" hint="Si coinciden dos, vale la de más arriba.">
       <ListBox
@@ -39,8 +40,10 @@ export function RuleList({
             key={r.id}
             label={`Regla ${r.name}`}
             title={<span className="[overflow-wrap:anywhere]">{r.name}</span>}
-            detail={`${describeRule(r)} Prioridad ${r.priority}${r.enabled ? '' : ' · desactivada'}`}
-            aside={folders.find((f) => f.id === r.folderId)?.label ?? r.folderId}
+            detail={`${describeRule(r)} Prioridad ${r.priority}${r.enabled ? '' : ' · desactivada'}${
+              folderOf(r)?.archivedAt ? ' · no se aplica: la carpeta está archivada' : ''
+            }`}
+            aside={folderOf(r)?.label ?? r.folderId}
             menu={
               canWrite ? (
                 <SetupRowMenu

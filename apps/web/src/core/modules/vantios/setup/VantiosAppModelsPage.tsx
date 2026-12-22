@@ -29,7 +29,7 @@ const nf0 = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 0 });
 const usd = (micro: number) => formatUsd(microToCents(micro));
 
 const PICKERS = [
-  { key: 'standard', field: 'standardModel', label: 'Para responder', hint: 'El que se usa siempre.' },
+  { key: 'standard', field: 'standardModel', label: 'Para responder', hint: 'El que se usa mientras no se llega al tope.' },
   { key: 'light', field: 'lightModel', label: 'Al llegar al tope', hint: 'Más barato, para no dejar de responder.' },
 ] as const;
 
