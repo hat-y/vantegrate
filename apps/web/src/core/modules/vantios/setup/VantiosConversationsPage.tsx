@@ -289,7 +289,7 @@ function ConversationsList({
     {
       key: 'titulo',
       header: 'Conversación',
-      minWidth: 200,
+      minWidth: 160,
       headerClassName: HEAD,
       sortable: true,
       cell: (row) => (
@@ -302,7 +302,7 @@ function ConversationsList({
     {
       key: 'turnos',
       header: 'Turnos',
-      width: 86,
+      width: 100,
       align: 'right',
       headerClassName: HEAD,
       sortable: true,
@@ -312,7 +312,7 @@ function ConversationsList({
     {
       key: 'herramientas',
       header: 'Herramientas',
-      width: 122,
+      width: 138,
       align: 'right',
       headerClassName: HEAD,
       sortable: true,
@@ -332,7 +332,7 @@ function ConversationsList({
     {
       key: 'latencia',
       header: 'Latencia',
-      width: 96,
+      width: 110,
       align: 'right',
       headerClassName: HEAD,
       sortable: true,

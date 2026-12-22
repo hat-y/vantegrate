@@ -48,6 +48,17 @@ describe('SetupRowMenu', () => {
     expect(screen.queryByRole('menu')).toBeNull();
   });
 
+  it('stays open and follows its button when the table under it scrolls', () => {
+    const { button } = setup();
+    fireEvent.click(button);
+    const menu = screen.getByRole('menu');
+    button.getBoundingClientRect = () => ({ top: 100, bottom: 136, right: 500, left: 464 }) as DOMRect;
+    fireEvent.scroll(document.body);
+    expect(screen.getByRole('menu')).toBe(menu);
+    expect(menu.style.top).toBe('140px');
+    expect(menu.style.left).toBe('324px');
+  });
+
   it('closes with a click outside', () => {
     const { button } = setup();
     fireEvent.click(button);

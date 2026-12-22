@@ -20,13 +20,26 @@ const WIDTH = 176;
 
 /**
  * The «···» of a row. The menu renders in <body> with fixed coordinates: a table that scrolls sideways
- * would otherwise cut it. Escape and a click outside close it, and the focus goes back to the button.
+ * would otherwise cut it. It follows its button when something scrolls. Escape and a click outside close
+ * it, and the focus goes back to the button.
  */
 export function SetupRowMenu({ label, items }: { label: string; items: ReadonlyArray<SetupRowMenuItem> }) {
   const [at, setAt] = useState<{ top: number; left: number } | null>(null);
   const button = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const open = at !== null;
+
+  /** Under the button, or over it when it does not fit; right edges aligned. */
+  const place = useCallback(() => {
+    const box = button.current?.getBoundingClientRect();
+    if (!box) return;
+    const height = items.length * 44 + 16;
+    const fitsBelow = box.bottom + 4 + height <= window.innerHeight;
+    setAt({
+      top: fitsBelow ? box.bottom + 4 : Math.max(8, box.top - 4 - height),
+      left: Math.max(8, box.right - WIDTH),
+    });
+  }, [items.length]);
 
   const close = useCallback((refocus: boolean) => {
     setAt(null);
@@ -35,7 +48,7 @@ export function SetupRowMenu({ label, items }: { label: string; items: ReadonlyA
 
   useEffect(() => {
     if (!open) return;
-    menu.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
+    menu.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true });
     const away = (event: MouseEvent) => {
       const target = event.target as Node;
       if (!menu.current?.contains(target) && !button.current?.contains(target)) close(false);
@@ -51,32 +64,19 @@ export function SetupRowMenu({ label, items }: { label: string; items: ReadonlyA
       const now = all.indexOf(document.activeElement as HTMLButtonElement);
       all[(now + (event.key === 'ArrowDown' ? 1 : -1) + all.length) % all.length]?.focus();
     };
-    const gone = () => close(false);
     document.addEventListener('mousedown', away);
     document.addEventListener('keydown', onKeyDown);
-    window.addEventListener('scroll', gone, true);
-    window.addEventListener('resize', gone);
+    window.addEventListener('scroll', place, true);
+    window.addEventListener('resize', place);
     return () => {
       document.removeEventListener('mousedown', away);
       document.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('scroll', gone, true);
-      window.removeEventListener('resize', gone);
+      window.removeEventListener('scroll', place, true);
+      window.removeEventListener('resize', place);
     };
-  }, [open, close]);
+  }, [open, close, place]);
 
-  const toggle = () => {
-    if (open) {
-      close(false);
-      return;
-    }
-    const box = button.current!.getBoundingClientRect();
-    const height = items.length * 44 + 16;
-    const fitsBelow = box.bottom + 4 + height <= window.innerHeight;
-    setAt({
-      top: fitsBelow ? box.bottom + 4 : Math.max(8, box.top - 4 - height),
-      left: Math.max(8, box.right - WIDTH),
-    });
-  };
+  const toggle = () => (open ? close(false) : place());
 
   return (
     <>
