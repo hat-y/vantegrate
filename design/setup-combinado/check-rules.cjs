@@ -56,7 +56,7 @@ const SCALE = { 12: 16, 14: 20, 16: 24, 20: 28, 24: 32, 30: 36 };
           if (Object.values(rows).some((x) => Math.max(...x) - Math.min(...x) > 1)) bad('filas parejas', JSON.stringify(rows));
         }
         const min = phone ? 44 : 24;
-        for (const e of [...document.querySelectorAll('.det button, .det input, .det a')].filter(vis)) {
+        for (const e of [...(document.querySelector('[role=dialog]') || det).querySelectorAll('button, input, a')].filter(vis)) {
           e.scrollIntoView({ block: 'center' });
           const b = e.getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2, d = min / 2 - 1;
           const label = e.closest('label') || e;

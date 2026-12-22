@@ -45,6 +45,7 @@ Las reglas medibles se comprueban con `node design/setup-combinado/check-rules.c
 | Respuestas con error | Calidad | Falta confirmar si se registra |
 | Último ingreso | — | Se puede calcular; falta el backend |
 | Último uso de una credencial | — | No se registra |
+| Foto de perfil, cargo, teléfono, preferencias propias | — | No existen: columna, subida y permisos nuevos |
 | Entraste hace poco | — | Solo en el navegador de cada persona |
 
 ## Componentes
