@@ -161,7 +161,8 @@ export default {
     state('ventana eliminar', inWindow(open, 'Eliminar', `Eliminar «${GROUP}»`)),
     state('ventana quitar persona', async (page) => {
       await persons(page);
-      await page.locator('main').getByRole('button', { name: 'Quitar', exact: true }).first().click();
+      await page.locator('main').getByRole('button', { name: /^Acciones de «/ }).first().click();
+  await page.getByRole('menuitem', { name: 'Quitar' }).click();
       await page.getByRole('dialog').waitFor();
     }),
     state('ventana salir sin guardar', async (page) => {
