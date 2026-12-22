@@ -76,7 +76,8 @@ export function SummaryTab(props: SummaryTabProps) {
   const [detail, setDetail] = useState(false);
   const people = useSetPeople(set.key);
   const holders = people.data?.people;
-  const count = typeof set.peopleTotal === 'number' ? set.peopleTotal : holders?.length;
+  // The list of people is fresher than the total that came with the set.
+  const count = holders && !people.data?.groupsFailed ? holders.length : (set.peopleTotal ?? holders?.length);
   const holderNames = holders?.map((p) => p.user.displayName) ?? [];
   const modifiedBy = set.lastModifiedBy?.trim();
   const managed = set.managedByRepo === true;

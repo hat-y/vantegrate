@@ -14,6 +14,8 @@ export type SetPerson = {
   user: AssignableUserDto;
   /** Assigned to the person themselves. */
   direct: boolean;
+  /** When it was assigned to them, if it was. */
+  since?: string;
   /** Groups that include the set and have this person. */
   groups: { key: string; label: string }[];
 };
@@ -39,12 +41,13 @@ export function useSetPeople(setKey: string) {
         listAssignableUsers(),
         loadGroups(setKey).catch(() => null),
       ]);
-      const direct = new Set(assignments.map((a) => a.userId));
+      const direct = new Map(assignments.map((a) => [a.userId, a.grantedAt]));
       const assignable = users.filter(isAssignableUserRow);
       const people: SetPerson[] = assignable
         .map((user) => ({
           user,
           direct: direct.has(user.id),
+          since: direct.get(user.id),
           groups: (groups ?? []).filter((g) => g.userIds.has(user.id)).map(({ key, label }) => ({ key, label })),
         }))
         .filter((p) => p.direct || p.groups.length > 0);

@@ -104,10 +104,16 @@ const BASE: PermissionSetDto = {
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
+const USERS = [
+  { id: 'u1', email: 'ana@x.com', displayName: 'Ana', isActive: true },
+  { id: 'u2', email: 'bob@x.com', displayName: 'Bob', isActive: true },
+];
+let assigned: Array<{ userId: string; grantedAt: string }>;
 let puts: Array<{ grants?: string[]; description?: string | null; label?: string }>;
 
 beforeEach(() => {
   puts = [];
+  assigned = [];
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string, init?: RequestInit) => {
@@ -119,8 +125,12 @@ beforeEach(() => {
         puts.push(body);
         return json({ ...BASE, ...body, grants: body.grants ?? undefined });
       }
-      if (url.endsWith('/assignments')) return json({ assignments: [] });
-      if (url === '/api/setup/users') return json({ users: [] });
+      if (init?.method === 'POST') {
+        assigned = [{ userId: 'u1', grantedAt: AT }];
+        return json({});
+      }
+      if (url.includes('permission-sets/ventas/assignments')) return json({ assignments: assigned });
+      if (url === '/api/setup/users') return json({ users: USERS });
       if (url === '/api/setup/permission-set-groups') return json({ groups: [] });
       return json({ message: `unexpected ${url}` }, 500);
     }),
@@ -349,5 +359,91 @@ describe('(c) a grant with no control is kept and announced', () => {
   it('says nothing when every grant has a control', async () => {
     await open(['orders:read']);
     expect(screen.queryByTestId('unlisted-grants')).toBeNull();
+  });
+});
+
+describe('(d) bulk controls, people and notes', () => {
+  const pickAna = async () => {
+    openTab('Personas');
+    fireEvent.click(await screen.findByRole('button', { name: 'Asignar personas' }));
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Ana' }));
+  };
+
+  it('counts the person just assigned', async () => {
+    await open([], { peopleTotal: 0 } as Partial<PermissionSetDto>);
+    await pickAna();
+    fireEvent.click(screen.getByRole('button', { name: 'Asignar' }));
+    await screen.findByText('1 de 1 persona');
+    openTab('Resumen');
+    expect(screen.getByRole('tabpanel').textContent).toContain('1Persona lo tiene');
+  });
+
+  it('keeps in sight whoever is about to be assigned, also while searching', async () => {
+    await open([]);
+    await pickAna();
+    fireEvent.change(screen.getByLabelText('Buscar por nombre o correo'), { target: { value: 'bob' } });
+    expect(screen.getByRole('checkbox', { name: 'Ana' })).toBeTruthy();
+    expect(screen.getByRole('checkbox', { name: 'Bob' })).toBeTruthy();
+  });
+
+  it('«Permitir todo» never allows an action without what it needs', async () => {
+    await open([]);
+    openApp('Arconte');
+    fireEvent.change(screen.getAllByRole('combobox', { name: 'Mostrar' }).at(-1)!, { target: { value: 'sensitive' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Permitir todo' }));
+    const grants = screen.queryByRole('button', { name: 'Guardar cambios' }) ? (await save()).grants! : [];
+    for (const action of APP_LEVEL_ACTIONS.filter((a) => grants.includes(a.key))) {
+      expect(grants).toEqual(expect.arrayContaining([...action.dependsOn]));
+    }
+  });
+
+  it('«Permitir todo» with everything in sight allows all of it', async () => {
+    await open([]);
+    openApp('Arconte');
+    fireEvent.click(screen.getByRole('button', { name: 'Permitir todo' }));
+    const off = screen.getAllByRole('switch').filter((s) => s.getAttribute('aria-checked') !== 'true');
+    expect(off).toEqual([]);
+  });
+
+  it('says that «Modificar los de todos» was removed', async () => {
+    await open(['orders:read', 'orders:modify_all']);
+    openApp('Sellium');
+    choose('Registros de Pedido', 'own');
+    expect(screen.getAllByRole('status').map((n) => n.textContent).join(' ')).toContain('Modificar los de todos');
+  });
+
+  it('«Permitir todo» touches exactly what is shown', async () => {
+    await open(['ghosts:read']);
+    openApp('Sellium');
+    fireEvent.change(screen.getByLabelText('Buscar una acción'), { target: { value: 'Tomar control' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Permitir todo' }));
+    expect((await save()).grants).toEqual(['ghosts:read', 'tool.chat-console-take-control:execute']);
+  });
+
+  it.each([
+    ['Solo ver', ['customers:read']],
+    ['Ver y editar', ['customers:create', 'customers:edit', 'customers:read']],
+    ['Control total', OBJECT_MATRIX_ACTIONS.map((a) => `customers:${a}`)],
+  ])('the level «%s» writes its own permissions and keeps the rest', async (level, perms) => {
+    await open(['setup:manage']);
+    openApp('Sellium');
+    openFields('Cliente');
+    fireEvent.click(screen.getByRole('button', { name: level }));
+    const grants = (await save()).grants!;
+    expect(grants.filter((g) => !g.startsWith('customers.')).sort()).toEqual([...perms, 'setup:manage'].sort());
+  });
+
+  it.each(['radio', 'todos'])('«Ver» on fields by %s never writes edit', async (how) => {
+    await open(['customers:read', 'customers:edit', 'customers.name:read', 'customers.name:edit']);
+    openApp('Sellium');
+    openFields('Cliente');
+    fireEvent.click(
+      how === 'radio'
+        ? screen.getByRole('radio', { name: 'Cliente · Nombre: ver' })
+        : within(screen.getByRole('group', { name: 'Aplicar a todos los campos' })).getByRole('button', { name: 'Ver' }),
+    );
+    const grants = (await save()).grants!;
+    expect(grants).toContain('customers.name:read');
+    expect(grants).not.toContain('customers.name:edit');
   });
 });

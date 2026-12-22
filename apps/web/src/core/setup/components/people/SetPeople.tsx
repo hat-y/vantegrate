@@ -27,8 +27,10 @@ import { useSetPeople, type SetPerson } from './useSetPeople';
 const GROUPS_HREF = '/setup/administracion/permission-set-groups';
 type State = 'all' | 'active' | 'inactive';
 
-const how = ({ direct, groups }: SetPerson) =>
-  [direct ? 'Asignado a la persona' : null, ...groups.map((g) => `Grupo «${g.label}»`)].filter(Boolean).join(' · ');
+const SINCE = new Intl.DateTimeFormat('es-AR', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'America/Argentina/Buenos_Aires' });
+
+const how = ({ direct, since, groups }: SetPerson) =>
+  [direct ? `Asignado a la persona${since ? ` el ${SINCE.format(new Date(since))}` : ''}` : null, ...groups.map((g) => `Grupo «${g.label}»`)].filter(Boolean).join(' · ');
 
 /**
  * «Personas» of a set: who has it and how. Assigning and removing act at once (they are their own

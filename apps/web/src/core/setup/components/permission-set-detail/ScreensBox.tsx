@@ -181,8 +181,11 @@ export function ScreensBox({
         disabled={locked}
         value={current}
         onChange={(e) => {
-          commit(row, rowWithRecords(row, e.target.value as Records));
-          setNote('');
+          const next = e.target.value as Records;
+          commit(row, rowWithRecords(row, next));
+          setNote(
+            current === 'modify_only' && next !== 'modify' ? `En «${row.label}» se quitó «Modificar los de todos».` : '',
+          );
         }}
       >
         {(Object.keys(RECORDS_LABEL) as Records[])

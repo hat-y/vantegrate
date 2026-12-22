@@ -92,8 +92,24 @@ export function ActionsBox({
     { key: 'what', header: 'Qué permite', minWidth: 220, cellClassName: '!whitespace-normal', cell: what },
     { key: 'on', header: 'Permitida', width: 168, align: 'right', cell: (a) => <span className="flex justify-end">{control(a)}</span> },
   ];
-  const bulk = (on: boolean) => () => {
-    onChange(setGrantsOn(grants, shown.map((a) => a.key), on));
+  const allowShown = () => {
+    let next = [...grants];
+    let waiting = shown.filter((a) => !held.has(a.key));
+    for (;;) {
+      const ready = waiting.filter((a) => !a.appAction || missingForAction(next, a.appAction).length === 0);
+      if (ready.length === 0) break;
+      next = setGrantsOn(next, ready.map((a) => a.key), true);
+      waiting = waiting.filter((a) => !ready.includes(a));
+    }
+    onChange(next);
+    setNote(
+      waiting.length > 0
+        ? `No se ${waiting.length === 1 ? 'permitió' : 'permitieron'} ${waiting.map((a) => `«${a.label}»`).join(', ')}: ${waiting.length === 1 ? 'necesita' : 'necesitan'} otra acción que no está permitida.`
+        : '',
+    );
+  };
+  const removeShown = () => {
+    onChange(setGrantsOn(grants, shown.map((a) => a.key), false));
     setNote('');
   };
 
@@ -113,10 +129,10 @@ export function ActionsBox({
           <SetupFilter id="ps-action-show" label="Mostrar" value={show} onChange={(v) => setShow(v as Show)} options={SHOW_OPTIONS} />
           {app.id !== VANTIOS_APP && !locked ? (
             <>
-              <button type="button" className={setupBtn} onClick={bulk(true)}>
+              <button type="button" className={setupBtn} onClick={allowShown}>
                 Permitir todo
               </button>
-              <button type="button" className={setupBtn} onClick={bulk(false)}>
+              <button type="button" className={setupBtn} onClick={removeShown}>
                 Quitar todo
               </button>
             </>

@@ -24,7 +24,8 @@ export function AssignPeopleModal({
   const [query, setQuery] = useState('');
   const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set());
   const q = query.trim().toLowerCase();
-  const shown = candidates.filter((u) => !q || `${u.displayName} ${u.email}`.toLowerCase().includes(q));
+  // Whoever is picked stays in the list: nobody is assigned out of sight.
+  const shown = candidates.filter((u) => picked.has(u.id) || !q || `${u.displayName} ${u.email}`.toLowerCase().includes(q));
   const chosen = candidates.filter((u) => picked.has(u.id));
 
   return (
