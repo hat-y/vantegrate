@@ -14,7 +14,7 @@ import { MobileAppsDrawer } from '@/core/navigation/MobileAppsDrawer';
 import { ActiveAppBadge } from '@/core/components/ui/ActiveAppBadge';
 import GlobalSearch from '@/core/components/ui/GlobalSearch';
 import { UserProfileDropdown } from '@/core/components/ui/UserProfileDropdown';
-import { VantiosChat } from '@/core/modules/vantios/VantiosChat';
+import { VantiosChatLoader } from '@/core/components/vantios/VantiosChatLoader';
 import { installJwt401Interceptor } from '@/core/tabs/hooks/useLogoutCleanup';
 import { useLogout } from '@/core/auth/useLogout';
 import { LoginAsBanner } from '@/core/components/LoginAsBanner';
@@ -211,11 +211,10 @@ export default function AppShell({
       />
       {actingAsName ? <LoginAsBanner userName={actingAsName} /> : null}
       {vantios ? (
-        <VantiosChat
+        <VantiosChatLoader
           username={username}
           open={vantiosOpen}
           onOpenChange={handleVantiosOpenChange}
-          embeddedInBottomNav
         />
       ) : null}
     </div>

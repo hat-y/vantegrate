@@ -12,9 +12,10 @@
 // unmount the button mid-confirm (Eliminar appears to do nothing).
 // ---------------------------------------------------------------------------
 
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { MoreVertical } from 'lucide-react';
+import { useMenuKeyboard } from '@/core/hooks/useMenuKeyboard';
 import DeleteEntityButton from './DeleteEntityButton';
 import { usePermissions } from './PermissionProvider';
 
@@ -41,6 +42,14 @@ export default function EntityActionsMenu({
   const menuRef = useRef<HTMLDivElement>(null);
   const deleteTriggerRef = useRef<HTMLButtonElement>(null);
   const menuId = useId();
+  const { triggerRef, menuRef: attachItems, onTriggerKeyDown, onMenuKeyDown, returnFocus } = useMenuKeyboard(open, setOpen);
+  const attachMenu = useCallback(
+    (node: HTMLDivElement | null) => {
+      menuRef.current = node;
+      attachItems(node);
+    },
+    [attachItems],
+  );
 
   useLayoutEffect(() => {
     if (!open || !rootRef.current) {
@@ -96,6 +105,7 @@ export default function EntityActionsMenu({
   }, [open]);
 
   const requestDelete = () => {
+    returnFocus();
     setOpen(false);
     // Defer until after the portal unmounts so the stable trigger (outside
     // the menu) owns the confirm + soft-delete lifecycle.
@@ -106,7 +116,8 @@ export default function EntityActionsMenu({
     open && coords
       ? createPortal(
           <div
-            ref={menuRef}
+            ref={attachMenu}
+            onKeyDown={onMenuKeyDown}
             id={menuId}
             role="menu"
             style={{ top: coords.top, left: coords.left }}
@@ -120,6 +131,7 @@ export default function EntityActionsMenu({
                 className="block w-full min-h-11 sm:min-h-9 px-3 py-2 text-left text-sm text-text-main hover:bg-surface-alt transition-colors focus-visible:outline-none focus-visible:bg-surface-alt"
                 data-testid="entity-actions-edit"
                 onClick={() => {
+                  returnFocus();
                   setOpen(false);
                   onEdit?.();
                 }}
@@ -152,6 +164,8 @@ export default function EntityActionsMenu({
       data-testid="entity-actions-menu"
     >
       <button
+        ref={triggerRef}
+        onKeyDown={onTriggerKeyDown}
         type="button"
         aria-haspopup="menu"
         aria-expanded={open}

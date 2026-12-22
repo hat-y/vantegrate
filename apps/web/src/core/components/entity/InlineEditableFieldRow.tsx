@@ -69,6 +69,9 @@ export default function InlineEditableFieldRow({
     [value],
   );
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [picked, setPicked] = useState<{ value: string; label: string } | null>(null);
+  // What a screen reader hears after a save.
+  const [announce, setAnnounce] = useState('');
   const [, startTransition] = useTransition();
   const cellRef = useRef<HTMLDivElement>(null);
   const mountedRef = useRef(true);
@@ -127,10 +130,12 @@ export default function InlineEditableFieldRow({
       if (result.kind === 'ok') {
         setErrorMessage(null);
         setMode('view');
+        setAnnounce('Guardado');
         onSaved(result.nextValue);
       } else {
         setErrorMessage(result.message);
         setMode('error');
+        setAnnounce('Error al guardar');
         onError?.(result.code, result.message);
       }
     });
@@ -172,9 +177,15 @@ export default function InlineEditableFieldRow({
     cancel();
   };
 
+  // A record found by searching is not in `lookupOptions`: keep its name until the page reloads.
   const lookupMap =
     lookupOptions != null
-      ? { [field.apiName]: lookupOptions }
+      ? {
+          [field.apiName]:
+            picked && !lookupOptions.some((o) => o.value === picked.value)
+              ? [...lookupOptions, picked]
+              : lookupOptions,
+        }
       : undefined;
 
   const editingBody = (
@@ -188,6 +199,7 @@ export default function InlineEditableFieldRow({
         value={localValue}
         mode="edit"
         onChange={setLocalValue}
+        onPick={setPicked}
         error={mode === 'error' ? (errorMessage ?? undefined) : undefined}
         lookupOptions={lookupMap}
       />
@@ -225,18 +237,6 @@ export default function InlineEditableFieldRow({
       : mode === 'error'
         ? 'Error al guardar'
         : '';
-  const prevModeRef = useRef<InlineEditMode>(mode);
-  const [announce, setAnnounce] = useState<string>('');
-  useEffect(() => {
-    if (prevModeRef.current === 'saving' && mode === 'view') {
-      setAnnounce('Guardado');
-    }
-    if (mode === 'error' && prevModeRef.current !== 'error') {
-      setAnnounce('Error al guardar');
-    }
-    prevModeRef.current = mode;
-  }, [mode]);
-
   return (
     <div
       ref={cellRef}

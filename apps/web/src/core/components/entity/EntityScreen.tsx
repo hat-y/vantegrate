@@ -102,29 +102,26 @@ async function EntityScreenBody({
     // Parallelize schema + record + related lists — related discovery walks
     // other object schemas but must not serialize behind the parent fetch.
     try {
-      const [fieldsResult, recordResult, relatedResult, labelsResult] =
-        await Promise.all([
-          listFields(objectKey),
-          recordId
-            ? getRecord({ apiName: objectKey, recordId }).catch((err: unknown) => {
-                if (err instanceof CustomObjectError && err.statusCode === 404) notFound();
-                throw err;
-              })
-            : Promise.resolve(null),
-          recordId
-            ? loadRelatedListsForRecord(objectKey, recordId)
-            : Promise.resolve([] as RelatedListPayload[]),
-          resolveObjectLabelInfo(objectKey),
-        ]);
-      fields = fieldsResult;
-      record = recordResult;
-      relatedLists = relatedResult;
-      objectLabels = labelsResult;
-
-      lookupOptions = await hydrateLookupFieldOptions(
-        fields,
-        record ? [record] : [],
+      const fieldsLoad = listFields(objectKey);
+      const recordLoad = recordId
+        ? getRecord({ apiName: objectKey, recordId }).catch((err: unknown) => {
+            if (err instanceof CustomObjectError && err.statusCode === 404) notFound();
+            throw err;
+          })
+        : Promise.resolve(null);
+      // The names of its references wait only for what they need, not for the related lists.
+      const optionsLoad = Promise.all([fieldsLoad, recordLoad]).then(([loaded, found]) =>
+        hydrateLookupFieldOptions(loaded, found ? [found] : []),
       );
+      [fields, record, relatedLists, objectLabels, lookupOptions] = await Promise.all([
+        fieldsLoad,
+        recordLoad,
+        recordId
+          ? loadRelatedListsForRecord(objectKey, recordId)
+          : Promise.resolve([] as RelatedListPayload[]),
+        resolveObjectLabelInfo(objectKey),
+        optionsLoad,
+      ]);
     } catch (err) {
       // Refused by the server (a 404 is already «no encontrado»).
       if (err instanceof CustomObjectError && err.statusCode === 403) {

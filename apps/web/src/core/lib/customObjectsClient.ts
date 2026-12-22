@@ -8,6 +8,7 @@
 // ---------------------------------------------------------------------------
 
 import { cache } from 'react';
+import { createLimiter, REFERENCE_CONCURRENCY } from './concurrency';
 import { lookupIssueText, recordName } from './registry/lookupNames';
 import type { LookupOption } from '@/core/components/forms/lookupOptions';
 import { redirect } from 'next/navigation';
@@ -534,7 +535,8 @@ export async function getLookupOptions(
  * `*Id` text FKs whose target object exists), and ensure any IDs already
  * present on `records` resolve to a display name (not a UUID).
  * The dropdown list is capped; specific record IDs are fetched individually
- * when missing from that page.
+ * (once each, a few at a time) when missing from that page: the list has no
+ * filter by id.
  */
 export async function hydrateLookupFieldOptions(
   fields: ReadonlyArray<FieldDefinition>,
@@ -578,7 +580,8 @@ export async function hydrateLookupFieldOptions(
   const uniqueTargets = Array.from(new Set(lookupTargets.values()));
   const fetched = await Promise.all(
     uniqueTargets.map(async (target) => {
-      const options = await getLookupOptions(target);
+      // The biggest page the API allows: every name in it is one request saved.
+      const options = await getLookupOptions(target, 100);
       return [target, options] as const;
     }),
   );
@@ -609,12 +612,13 @@ export async function hydrateLookupFieldOptions(
   }
 
   const issues = new Map<string, string>();
+  const limit = createLimiter(REFERENCE_CONCURRENCY);
   await Promise.all(
     Array.from(missingByTarget.entries()).map(async ([target, ids]) => {
       const known = optionsByTarget.get(target) ?? new Map();
       optionsByTarget.set(target, known);
       await Promise.all(
-        Array.from(ids).map(async (id) => {
+        Array.from(ids).map((id) => limit(async () => {
           try {
             const record = await getRecord({ apiName: target, recordId: id });
             known.set(id, recordName(record));
@@ -623,7 +627,7 @@ export async function hydrateLookupFieldOptions(
             if (typeof (err as { digest?: unknown })?.digest === 'string') throw err;
             issues.set(`${target}:${id}`, lookupIssueText(err));
           }
-        }),
+        })),
       );
     }),
   );

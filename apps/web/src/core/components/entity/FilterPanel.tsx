@@ -361,13 +361,6 @@ export default function FilterPanel({
     }
   }, [showLogic, logicMode, customLogic, completeCount, incompleteCount]);
 
-  // Dropping below 2 rows collapses the editor (AND implícito).
-  useEffect(() => {
-    if (!canOfferLogic && logicEditorOpen) {
-      onLogicEditorClose();
-    }
-  }, [canOfferLogic, logicEditorOpen, onLogicEditorClose]);
-
   const recomputePosition = (): void => {
     const trigger = triggerRef.current;
     if (!trigger) return;
@@ -453,7 +446,10 @@ export default function FilterPanel({
   };
 
   const removeCriterion = (id: string): void => {
-    onChange(criteria.filter((c) => c.id !== id));
+    const next = criteria.filter((c) => c.id !== id);
+    onChange(next);
+    // Custom logic needs two rows: with fewer it goes back to «all of them».
+    if (next.length < 2 && logicEditorOpen) onLogicEditorClose();
   };
 
   const headerHint =

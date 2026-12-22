@@ -24,12 +24,12 @@
 //   with EntityScreen (server-side hydration).
 // ---------------------------------------------------------------------------
 
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import ModelCombobox from '@/core/components/forms/ModelCombobox';
 import { resolveLookupTarget } from '@/core/lib/registry/lookupTarget';
 import { LOOKUP_FAILED } from '@/core/lib/registry/lookupNames';
-import { useLookupOptionsQuery } from './useLookupOptions';
-import type { LookupOption } from './lookupOptions';
+import { useLookupOptionsQuery, useLookupSearch } from './useLookupOptions';
+import { LOOKUP_PAGE_SIZE, type LookupOption } from './lookupOptions';
 import type { FieldDefinition } from '@/core/types/customObjects';
 
 // ---------------------------------------------------------------------------
@@ -43,6 +43,8 @@ export interface LookupFieldProps {
   error?: string;
   /** Server-hydrated catalogue. Empty/omitted → fetch the lookup target. */
   options?: LookupOption[];
+  /** The chosen record itself, which may come from a server search and not be in `options`. */
+  onPick?: (option: LookupOption) => void;
 }
 
 // ---------------------------------------------------------------------------
@@ -71,23 +73,49 @@ export default function LookupField({
   onChange,
   error,
   options,
+  onPick,
 }: LookupFieldProps) {
   const target = resolveLookupTarget(field);
   const currentId = typeof value === 'string' ? value : '';
   const { options: resolvedOptions, failed, retry } = useLookupOptionsQuery(target, options);
 
+  const capped = resolvedOptions.filter((o) => !o.unresolved).length >= LOOKUP_PAGE_SIZE;
+  const search = useLookupSearch(target, capped);
+  const found = search.result;
+  const [picked, setPicked] = useState<LookupOption | null>(null);
+
   // Everything goes by id: two records may share a name. A reference without a name (unresolved,
   // or outside the catalogue) keeps its id in the form, shows why, and is not a choice.
-  const { ids, labelOf } = useMemo(() => {
-    const names = new Map<string, string>();
-    for (const opt of resolvedOptions) {
-      if (!names.has(opt.value) || !opt.unresolved) names.set(opt.value, opt.label);
+  const { ids, labelOf, byId } = useMemo(() => {
+    const byId = new Map<string, LookupOption>();
+    for (const opt of [...resolvedOptions, ...(found?.options ?? []), ...(picked ? [picked] : [])]) {
+      if (!byId.has(opt.value) || !opt.unresolved) byId.set(opt.value, opt);
     }
     return {
-      ids: resolvedOptions.filter((o) => !o.unresolved).map((o) => o.value),
-      labelOf: (id: string) => (id ? (names.get(id) ?? LOOKUP_FAILED) : ''),
+      byId,
+      ids: (found?.options ?? resolvedOptions).filter((o) => !o.unresolved).map((o) => o.value),
+      labelOf: (id: string) => (id ? (byId.get(id)?.label ?? LOOKUP_FAILED) : ''),
     };
-  }, [resolvedOptions]);
+  }, [resolvedOptions, found, picked]);
+
+  const note = !capped
+    ? undefined
+    : search.pending
+      ? 'Buscando…'
+      : search.failed
+        ? 'No se pudo buscar. Se muestran las opciones cargadas.'
+        : found
+          ? found.more
+            ? 'Hay más resultados. Escribí más para acotar.'
+            : undefined
+          : 'Hay más: escribí para buscar.';
+
+  const choose = (id: string) => {
+    const option = byId.get(id);
+    setPicked(option ?? null);
+    if (option) onPick?.(option);
+    onChange(id);
+  };
 
   if (!target) {
     // Dev-facing warning: the field carries no target objectKey and no
@@ -123,7 +151,12 @@ export default function LookupField({
         options={ids}
         labelOf={labelOf}
         allowFreeEntry={false}
-        onChange={onChange}
+        onChange={choose}
+        search={
+          capped
+            ? { onType: search.onType, matched: Boolean(found), pending: search.pending, note }
+            : undefined
+        }
         placeholder="Buscar…"
       />
       {failed ? (

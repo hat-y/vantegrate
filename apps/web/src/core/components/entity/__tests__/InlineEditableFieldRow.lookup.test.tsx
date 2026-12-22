@@ -71,4 +71,38 @@ describe('referencia editada en el lugar', () => {
     await waitFor(() => expect(patch).toHaveBeenCalledTimes(1));
     expect(patch).toHaveBeenCalledWith(expect.objectContaining({ value: 'id-B' }));
   });
+
+  it('un registro hallado buscando en el servidor se ve con su nombre al guardarlo', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({
+        ok: true,
+        json: async () => ({ items: [{ id: 'far', data: { Name: 'Zeta SA' } }], nextCursor: null }),
+      })),
+    );
+    function Row() {
+      const [value, setValue] = React.useState<unknown>('id-0');
+      return (
+        <InlineEditableFieldRow
+          field={field}
+          value={value}
+          recordId="r1"
+          apiName="Contact"
+          lookupOptions={Array.from({ length: 100 }, (_, i) => ({ value: `id-${i}`, label: `Cliente ${i}` }))}
+          onSaved={setValue}
+        />
+      );
+    }
+    renderWithQuery(<Row />);
+    fireEvent.click(screen.getByTestId('inline-field-customerId-trigger'));
+    const box = screen.getByRole('combobox');
+    act(() => box.focus());
+    fireEvent.change(box, { target: { value: 'Zeta' } });
+    fireEvent.mouseDown(await screen.findByRole('option', { name: 'Zeta SA' }));
+    fireEvent.click(screen.getByTestId('inline-field-save'));
+    await waitFor(() => expect(screen.getByTestId('inline-field-customerId').textContent).toContain('Zeta SA'));
+    await waitFor(() => expect(screen.queryByRole('combobox')).toBeNull());
+    expect(screen.getByTestId('inline-field-customerId').textContent).toContain('Zeta SA');
+    vi.unstubAllGlobals();
+  });
 });

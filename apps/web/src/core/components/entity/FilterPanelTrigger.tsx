@@ -100,6 +100,8 @@ export default function FilterPanelTrigger({
     // Reveal the editor only when the URL already carries non-default logic
     // (same idea as Salesforce keeping Filter Logic visible after you set it).
     setLogicEditorOpen(mode !== 'and');
+    // Custom logic needs two rows.
+    if (criteria.length < 2) closeLogicEditor();
     setOpen(true);
   };
 

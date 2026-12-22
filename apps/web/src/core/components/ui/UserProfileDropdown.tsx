@@ -4,6 +4,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import Link from 'next/link';
 import { useLogout } from '@/core/auth/useLogout';
 import { LogOut, Settings, User } from 'lucide-react';
+import { useMenuKeyboard } from '@/core/hooks/useMenuKeyboard';
 
 interface UserProfileDropdownProps {
   username: string;
@@ -23,6 +24,7 @@ export function UserProfileDropdown({
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const logout = useLogout();
+  const { triggerRef, menuRef: attachItems, onTriggerKeyDown, onMenuKeyDown } = useMenuKeyboard(open, setOpen);
   const profileLabel = permissionSetLabel?.trim() || 'Sin conjunto de permisos';
 
   useEffect(() => {
@@ -48,6 +50,8 @@ export function UserProfileDropdown({
   return (
     <div ref={containerRef} className="relative z-50">
       <button
+        ref={triggerRef}
+        onKeyDown={onTriggerKeyDown}
         type="button"
         aria-haspopup="menu"
         aria-expanded={open}
@@ -71,6 +75,8 @@ export function UserProfileDropdown({
       {open && (
         <div
           role="menu"
+          ref={attachItems}
+          onKeyDown={onMenuKeyDown}
           aria-label="Menú de cuenta"
           className="absolute right-0 top-full mt-1 w-56 bg-surface border border-border-subtle rounded-xl shadow-card py-2 z-50 animate-in fade-in zoom-in-95 duration-100"
         >

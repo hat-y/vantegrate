@@ -378,11 +378,8 @@ export function EntityFormInner({
   }, [state, ordered, values]);
 
   function setField(apiName: string, next: unknown) {
-    setValues((current) => {
-      const merged = { ...current, [apiName]: next };
-      onDirtyChange?.(isDirty(merged, initialValues));
-      return merged;
-    });
+    // The parent hears about it from the effect on `values`; an updater must not call out.
+    setValues((current) => ({ ...current, [apiName]: next }));
   }
 
   // Build the initial-values snapshot once for the dirty comparison.

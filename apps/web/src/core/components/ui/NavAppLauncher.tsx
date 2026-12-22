@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useTabs } from '@/core/tabs/useTabs';
 import { usePathname } from 'next/navigation';
 import type { NavApp, NavTab } from '@/core/tabs/types';
+import { useMenuKeyboard } from '@/core/hooks/useMenuKeyboard';
 import { buildTabHref } from '@/core/tabs/VantegrateCatalogAdapter';
 
 // Pre-PR9: local duplicated helpers — restored for the 2-commit split
@@ -29,7 +30,7 @@ export function NavAppLauncher({ app }: NavAppLauncherProps) {
   const tabs = useTabs();
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
+  const { triggerRef, menuRef: attachItems, onTriggerKeyDown, onMenuKeyDown } = useMenuKeyboard(open, setOpen);
 
   useEffect(() => {
     if (!open) return;
@@ -92,6 +93,7 @@ export function NavAppLauncher({ app }: NavAppLauncherProps) {
     <div ref={containerRef} className="relative">
       <button
         ref={triggerRef}
+        onKeyDown={onTriggerKeyDown}
         type="button"
         aria-label={`${app.LABEL} — abrir app`}
         aria-expanded={open}
@@ -123,6 +125,8 @@ export function NavAppLauncher({ app }: NavAppLauncherProps) {
       {open && (
         <div
           role="menu"
+          ref={attachItems}
+          onKeyDown={onMenuKeyDown}
           aria-label={app.LABEL}
           data-testid={`navapp-launcher-${app.NAME}`}
           className="absolute left-0 top-full z-50 mt-2 min-w-[220px] rounded-md border border-border-subtle bg-surface py-1 shadow-card"

@@ -48,6 +48,8 @@ export interface FieldRendererProps {
    * field.apiName. EntityScreen populates this once per page render.
    */
   lookupOptions?: Record<string, LookupOption[]>;
+  /** The record chosen in a lookup, which may not be in `lookupOptions` (server search). */
+  onPick?: (option: LookupOption) => void;
 }
 
 // ---------------------------------------------------------------------------
@@ -69,6 +71,7 @@ export default function FieldRenderer({
   onChange,
   error,
   lookupOptions,
+  onPick,
 }: FieldRendererProps) {
   // View mode — always uses the read-only FieldView sibling.
   if (mode === 'view') {
@@ -100,6 +103,7 @@ export default function FieldRenderer({
           field={field}
           value={value}
           onChange={(next) => onChange(next)}
+          onPick={onPick}
           error={error}
           options={lookupOptions?.[field.apiName] ?? []}
         />

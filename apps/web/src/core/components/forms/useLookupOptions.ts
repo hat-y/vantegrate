@@ -1,8 +1,11 @@
 'use client';
 
-import { useQuery } from '@tanstack/react-query';
+import { useEffect, useRef, useState } from 'react';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import {
   fetchLookupOptions,
+  searchLookupOptions,
+  LOOKUP_SEARCH_MAX,
   type LookupOption,
 } from './lookupOptions';
 
@@ -38,4 +41,44 @@ export function useLookupOptions(
   seeded: ReadonlyArray<LookupOption> | undefined,
 ): ReadonlyArray<LookupOption> {
   return useLookupOptionsQuery(targetApiName, seeded).options;
+}
+
+const SEARCH_DEBOUNCE_MS = 250;
+
+/**
+ * Server search of a capped catalogue. The answer is keyed by the text, so an old one is never
+ * shown for a newer text and its request is aborted; the previous answer stays while the next loads.
+ */
+export function useLookupSearch(targetApiName: string | null, enabled: boolean) {
+  const [typed, setTyped] = useState('');
+  const [term, setTerm] = useState('');
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (timer.current) clearTimeout(timer.current);
+    },
+    [],
+  );
+
+  /** What the person typed; `null` or blank ends the search. */
+  const onType = (text: string | null) => {
+    const next = (text ?? '').trim().slice(0, LOOKUP_SEARCH_MAX);
+    if (timer.current) clearTimeout(timer.current);
+    setTyped(next);
+    if (!next) setTerm('');
+    else timer.current = setTimeout(() => setTerm(next), SEARCH_DEBOUNCE_MS);
+  };
+
+  const query = useQuery({
+    queryKey: ['lookup-search', targetApiName, term],
+    queryFn: ({ signal }) => searchLookupOptions(targetApiName as string, term, signal),
+    enabled: enabled && Boolean(targetApiName) && term !== '',
+    placeholderData: keepPreviousData,
+    retry: false,
+  });
+
+  const active = enabled && typed !== '';
+  const pending = active && (typed !== term || query.isFetching);
+  const failed = active && !pending && query.isError;
+  return { onType, pending, failed, result: active && !failed ? query.data : undefined };
 }

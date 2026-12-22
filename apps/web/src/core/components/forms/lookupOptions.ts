@@ -13,7 +13,46 @@ import { recordDisplayLabel } from '@/core/lib/registry/recordDisplayLabel';
 import type { RecordEnvelope } from '@/core/types/customObjects';
 
 /** `unresolved`: the record of this id has no name to show; `label` says why. Not a choice. */
-export type LookupOption = { value: string; label: string; unresolved?: boolean };
+export type LookupOption = { value: string; label: string; unresolved?: boolean; stock?: number };
+
+/** A catalogue this long may be cut: the rest is only reachable by asking the server. */
+export const LOOKUP_PAGE_SIZE = 100;
+const SEARCH_PAGE_SIZE = 20;
+/** Longest `q` the records API accepts. */
+export const LOOKUP_SEARCH_MAX = 200;
+
+type ListBody = {
+  items?: Array<{ id: string; data?: Record<string, unknown> }>;
+  nextCursor?: string | null;
+};
+
+async function readRecords(targetApiName: string, qs: URLSearchParams, signal?: AbortSignal) {
+  const res = await fetch(
+    `/api/objects/${encodeURIComponent(targetApiName)}/records?${qs}`,
+    { cache: 'no-store', signal },
+  );
+  if (!res.ok) throw new BackendError(res.status);
+  const body = (await res.json()) as ListBody;
+  const options: LookupOption[] = (Array.isArray(body.items) ? body.items : []).map((item) => {
+    const stock = item.data?.stock;
+    return {
+      value: item.id,
+      label: deriveLookupLabel(item.data, LOOKUP_NAMELESS),
+      ...(typeof stock === 'number' && Number.isFinite(stock) ? { stock } : {}),
+    };
+  });
+  return { options, more: Boolean(body.nextCursor) };
+}
+
+/** The records that match `q` (the API's `q` needs the cursor envelope, so no `legacy`). */
+export function searchLookupOptions(
+  targetApiName: string,
+  q: string,
+  signal?: AbortSignal,
+): Promise<{ options: LookupOption[]; more: boolean }> {
+  const qs = new URLSearchParams({ q, limit: String(SEARCH_PAGE_SIZE) });
+  return readRecords(targetApiName, qs, signal);
+}
 
 const cache = new Map<string, LookupOption[]>();
 const inflight = new Map<string, Promise<LookupOption[]>>();
@@ -47,22 +86,10 @@ export async function fetchLookupOptions(
     const qs = new URLSearchParams({
       legacy: 'offset',
       page: '1',
-      pageSize: '100',
+      pageSize: String(LOOKUP_PAGE_SIZE),
       sort: '-createdAt',
     });
-    const res = await fetch(
-      `/api/objects/${encodeURIComponent(targetApiName)}/records?${qs}`,
-      { cache: 'no-store' },
-    );
-    if (!res.ok) throw new BackendError(res.status);
-    const body = (await res.json()) as {
-      items?: Array<{ id: string; data?: Record<string, unknown> }>;
-    };
-    const items = Array.isArray(body.items) ? body.items : [];
-    const options = items.map((item) => ({
-      value: item.id,
-      label: deriveLookupLabel(item.data, LOOKUP_NAMELESS),
-    }));
+    const { options } = await readRecords(targetApiName, qs);
     cache.set(targetApiName, options);
     return options;
   })().finally(() => {

@@ -70,9 +70,13 @@ export default function OrderItemCreateButton({
   const canAddItem = Boolean(grants?.includes('orders:edit'));
   const { toast } = useToast();
 
+  // A product found by searching is not in `lookupOptions`: its stock comes with the pick.
+  const [picked, setPicked] = useState<{ value: string; stock?: number } | null>(null);
   const selected = useMemo(
-    () => lookupOptions?.find((opt) => opt.value === productId) ?? null,
-    [lookupOptions, productId],
+    () =>
+      lookupOptions?.find((opt) => opt.value === productId) ??
+      (picked?.value === productId ? picked : null),
+    [lookupOptions, productId, picked],
   );
   const available = selected?.stock;
   const hasStock = typeof available === 'number';
@@ -203,6 +207,7 @@ export default function OrderItemCreateButton({
               value={productId}
               options={lookupOptions}
               onChange={setProductId}
+              onPick={setPicked}
             />
           </div>
           <div className="space-y-1.5">

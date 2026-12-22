@@ -113,14 +113,14 @@ export function WorkspaceTabBar(props: WorkspaceTabBarProps) {
     const idx = sorted.findIndex((t) => t.active);
     return idx >= 0 ? idx : 0;
   });
-  // Sync focusedIndex with the active tab when the parent tells us the
-  // active tab has changed (click / activate). This keeps the roving
-  // tabindex on the active pill as the default focus target.
-  useEffect(() => {
+  // A change of the tabs brings the roving tabindex back to the active pill (the default focus
+  // target after a click or activate). Adjusted while rendering, not in an effect.
+  const [syncedTabs, setSyncedTabs] = useState(sorted);
+  if (syncedTabs !== sorted) {
+    setSyncedTabs(sorted);
     const activeIdx = sorted.findIndex((t) => t.active);
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- syncs local focus state with the parent-driven `active` flag on each `tabs` update
     if (activeIdx >= 0) setFocusedIndex(activeIdx);
-  }, [sorted]);
+  }
 
   // Keyboard handler: Ctrl/Cmd+Shift+Arrow reorders; plain arrow keys
   // / Home / End move focus through the tablist (roving tabindex).
