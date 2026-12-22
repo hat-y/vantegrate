@@ -4,6 +4,7 @@ import React, { useMemo } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useTabs } from '@/core/tabs/useTabs';
 import { orderForBar } from '@/core/tabs/orderForBar';
+import { menuTabs } from '@/core/navigation/menuTabs';
 import type { NavApp, NavTab, Tab, TabsConfig } from '@/core/tabs/types';
 
 import { ROOT_LEVEL_SLUGS, buildTabHref, hrefFor } from './tabHref';
@@ -110,7 +111,12 @@ export function VantegrateCatalogAdapter(props: VantegrateCatalogAdapterProps) {
    */
   const onOpenApp = (app: NavApp): void => {
     const tabsToOpen = app.tabs.filter((tab) => tab.DEFAULT_ON === true);
-    if (tabsToOpen.length === 0) return;
+    if (tabsToOpen.length === 0) {
+      // Every screen is out of the menu: the app still opens, on its first one.
+      const only = menuTabs(app).length === 0 ? app.tabs[0] : undefined;
+      if (only) onPickTab(app, only);
+      return;
+    }
     const inputs = tabsToOpen.map((tab) => ({
       kind: 'route-resolved' as const,
       appName: app.NAME.toLowerCase(),

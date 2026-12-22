@@ -17,7 +17,8 @@ export function useLookupOptionsQuery(
   targetApiName: string | null,
   seeded: ReadonlyArray<LookupOption> | undefined,
 ): { options: ReadonlyArray<LookupOption>; failed: boolean; retry: () => void } {
-  const seededReady = Boolean(seeded && seeded.length > 0);
+  // Unresolved references alone are not a catalogue: the target is still loaded.
+  const seededReady = Boolean(seeded?.some((o) => !o.unresolved));
   const { data, isError, refetch } = useQuery({
     queryKey: ['lookup-options', targetApiName],
     queryFn: () => fetchLookupOptions(targetApiName as string),
@@ -26,7 +27,7 @@ export function useLookupOptionsQuery(
   });
 
   return {
-    options: seededReady && seeded ? seeded : (data ?? EMPTY),
+    options: seededReady && seeded ? seeded : seeded?.length ? [...seeded, ...(data ?? EMPTY)] : (data ?? EMPTY),
     failed: !seededReady && isError && !data,
     retry: () => void refetch(),
   };

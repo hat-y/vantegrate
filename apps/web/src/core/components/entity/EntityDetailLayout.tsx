@@ -11,6 +11,8 @@ import { displayFieldLabel } from '@/core/lib/registry/entityLabels';
 import { isRelationshipField, resolveLookupTarget } from '@/core/lib/registry/lookupTarget';
 import { resolveEntitySlug } from '@/core/lib/registry/discoverRelatedLists';
 import { recordDisplayLabel } from '@/core/lib/registry/recordDisplayLabel';
+import { LOOKUP_FAILED } from '@/core/lib/registry/lookupNames';
+import type { LookupOption } from '@/core/components/forms/lookupOptions';
 import { RESERVED_RECORD_KEYS } from '@/core/types/customObjects';
 import EntityDetailTabs from '@/core/components/entity/EntityDetailTabs';
 import EntityDetailHeader from './EntityDetailHeader';
@@ -66,26 +68,25 @@ function buildOutboundLinks(
     }
     const id = String(raw);
     const slug = resolveEntitySlug({ apiName: target });
-    const fromOptions = lookupOptions?.[field.apiName]?.find(
-      (o) => o.value === id,
-    )?.label;
+    const option = lookupOptions?.[field.apiName]?.find((o) => o.value === id) as
+      | LookupOption
+      | undefined;
+    const name =
+      (option?.unresolved ? undefined : option?.label.trim()) || lookupLabels?.[field.apiName]?.[id];
     out.push({
       fieldApiName: field.apiName,
       fieldLabel: displayFieldLabel(field),
-      href: `/sellium/${slug}/${id}`,
-      recordLabel:
-        fromOptions?.trim() ||
-        lookupLabels?.[field.apiName]?.[id] ||
-        'Ver registro',
+      href: name ? `/sellium/${slug}/${id}` : null,
+      recordLabel: name || option?.label || LOOKUP_FAILED,
     });
   }
 
   if (hasLineItems) {
-    const namesByProduct = new Map(
+    const linesByProduct = new Map(
       relatedLists
         .filter((list) => list.definition.kind === 'order-items')
         .flatMap((list) => list.items)
-        .map((line) => [line.data?.productId, line.data?.Name]),
+        .map((line) => [line.data?.productId, line.data]),
     );
     for (const entry of items) {
       if (!entry || typeof entry !== 'object') continue;
@@ -93,17 +94,20 @@ function buildOutboundLinks(
       const productId =
         typeof row.productId === 'string' ? row.productId.trim() : '';
       if (!productId) continue;
-      const fromOptions = lookupOptions?.productId?.find(
-        (o) => o.value === productId,
-      )?.label;
+      const option = lookupOptions?.productId?.find((o) => o.value === productId) as
+        | LookupOption
+        | undefined;
+      const line = linesByProduct.get(productId);
+      const lineText = typeof line?.Name === 'string' ? line.Name : undefined;
+      const name =
+        (option?.unresolved ? undefined : option?.label.trim()) ||
+        lookupLabels?.productId?.[productId] ||
+        (line?.unresolved ? undefined : lineText);
       out.push({
         fieldApiName: `items:${productId}`,
         fieldLabel: 'Producto',
-        href: `/sellium/products/${productId}`,
-        recordLabel:
-          fromOptions?.trim() ||
-          lookupLabels?.productId?.[productId] ||
-          String(namesByProduct.get(productId) ?? 'Ver producto'),
+        href: name ? `/sellium/products/${productId}` : null,
+        recordLabel: name || option?.label || lineText || LOOKUP_FAILED,
       });
     }
   }

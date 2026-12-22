@@ -8,8 +8,10 @@
  */
 
 import { BackendError } from '@/core/lib/errors/userError';
+import { LOOKUP_NAMELESS } from '@/core/lib/registry/lookupNames';
 
-export type LookupOption = { value: string; label: string };
+/** `unresolved`: the record of this id has no name to show; `label` says why. Not a choice. */
+export type LookupOption = { value: string; label: string; unresolved?: boolean };
 
 const LABEL_KEYS = [
   'name',
@@ -76,7 +78,7 @@ export async function fetchLookupOptions(
     const items = Array.isArray(body.items) ? body.items : [];
     const options = items.map((item) => ({
       value: item.id,
-      label: deriveLookupLabel(item.data, item.id),
+      label: deriveLookupLabel(item.data, LOOKUP_NAMELESS),
     }));
     cache.set(targetApiName, options);
     return options;

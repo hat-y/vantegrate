@@ -168,6 +168,7 @@ export default function ChatThreadHeader(props: ChatThreadHeaderProps) {
   const canRename = canUseChatTool(perms, CHAT_TOOL.send);
   const canClose = canUseChatTool(perms, CHAT_TOOL.close);
   const canDismiss = canUseChatTool(perms, CHAT_TOOL.dismiss);
+  const canReadCustomers = canUseChatTool(perms, 'customers:read');
   const holdsControl =
     props.isHumanInTheLoop &&
     !!props.assignedUserId &&
@@ -214,7 +215,7 @@ export default function ChatThreadHeader(props: ChatThreadHeaderProps) {
     }
   }
 
-  const href = recordHref(props.relatedRecord);
+  const href = canReadCustomers && props.relatedRecord?.name ? recordHref(props.relatedRecord) : null;
   const assignLabel = props.assignedUserName || 'Asignar';
   const assignTitle = props.assignedUserName ? `Asignada a ${props.assignedUserName}` : 'Asignar';
 

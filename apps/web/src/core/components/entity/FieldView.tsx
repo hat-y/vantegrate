@@ -17,6 +17,8 @@ import { resolveEntitySlug } from '@/core/lib/registry/discoverRelatedLists';
 import { labelForPicklistValue } from '@/core/lib/registry/picklistLabels';
 import { asLookupIds, formatLookupQtyLabel } from '@/core/lib/registry/relatedListValues';
 import { MONEY_CENTS_FIELDS } from '@/core/lib/registry/defaultListColumns';
+import { LOOKUP_FAILED } from '@/core/lib/registry/lookupNames';
+import type { LookupOption } from '@/core/components/forms/lookupOptions';
 
 export interface FieldViewProps {
   field: FieldDefinition;
@@ -113,17 +115,26 @@ export default function FieldView({
     const slug = target ? resolveEntitySlug({ apiName: target }) : null;
     const shown = ids.slice(0, 3);
     const extra = ids.length - shown.length;
-    const labelFor = (id: string) =>
-      formatLookupQtyLabel(
-        lookupLabels?.[field.apiName]?.[id] ??
-          lookupOptions?.[field.apiName]?.find((o) => o.value === id)?.label ??
-          id,
-        lookupQty?.[id],
-      );
+    // A name (and so a link) only when it was obtained; otherwise the reason, never the id.
+    const nameFor = (id: string): { name?: string; text: string } => {
+      const option = lookupOptions?.[field.apiName]?.find((o) => o.value === id) as
+        | LookupOption
+        | undefined;
+      const name =
+        lookupLabels?.[field.apiName]?.[id] ?? (option?.unresolved ? undefined : option?.label);
+      return { name, text: formatLookupQtyLabel(name ?? option?.label ?? LOOKUP_FAILED, lookupQty?.[id]) };
+    };
     return (
       <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
         {shown.map((id) => {
-          const label = labelFor(id);
+          const { name, text: label } = nameFor(id);
+          if (!name) {
+            return (
+              <span key={id} className="text-sm text-text-muted">
+                {label}
+              </span>
+            );
+          }
           if (slug) {
             return (
               <Link

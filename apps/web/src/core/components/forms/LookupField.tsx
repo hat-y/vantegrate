@@ -27,6 +27,7 @@
 import { useMemo } from 'react';
 import ModelCombobox from '@/core/components/forms/ModelCombobox';
 import { resolveLookupTarget } from '@/core/lib/registry/lookupTarget';
+import { LOOKUP_FAILED } from '@/core/lib/registry/lookupNames';
 import { useLookupOptionsQuery } from './useLookupOptions';
 import type { FieldDefinition } from '@/core/types/customObjects';
 
@@ -98,10 +99,9 @@ export default function LookupField({
     [resolvedOptions],
   );
 
-  // The value the combobox shows in its input. When the id has a
-  // matching label, prefer the label; otherwise keep the raw id so an
-  // orphan reference remains visible until the user picks a catalogue row.
-  const displayValue = labelByValue.get(currentId) ?? currentId;
+  // The value the combobox shows in its input. A reference outside the catalogue keeps its id in
+  // the form but never shows it.
+  const displayValue = labelByValue.get(currentId) ?? (currentId ? LOOKUP_FAILED : '');
 
   if (!target) {
     // Dev-facing warning: the field carries no target objectKey and no

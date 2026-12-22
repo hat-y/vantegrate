@@ -16,6 +16,7 @@ import {
   pickMobileBarTabs,
   resolveMobileActiveApp,
 } from '@/core/navigation/mobileNavHelpers';
+import { menuTabs } from '@/core/navigation/menuTabs';
 
 export interface MobileAppsDrawerProps {
   open: boolean;
@@ -191,8 +192,11 @@ export function MobileAppsDrawer({
                           const handleSelectApp = () => {
                             if (hasDefaultTabs) {
                               onOpenApp(app);
-                            } else if (app.tabs[0]) {
-                              onPickTab(app, app.tabs[0]);
+                            } else {
+                              // Nothing opens by default: go to the first listed, or else
+                              // the first reachable, screen.
+                              const first = menuTabs(app)[0] ?? app.tabs[0];
+                              if (first) onPickTab(app, first);
                             }
                             onClose();
                           };
@@ -228,8 +232,8 @@ export function MobileAppsDrawer({
                                   {app.LABEL}
                                 </span>
                                 <span className="block text-xs text-text-muted">
-                                  {app.tabs.length}{' '}
-                                  {app.tabs.length === 1 ? 'pestaña' : 'pestañas'}
+                                  {menuTabs(app).length}{' '}
+                                  {menuTabs(app).length === 1 ? 'pestaña' : 'pestañas'}
                                 </span>
                               </div>
                             </button>
@@ -238,13 +242,13 @@ export function MobileAppsDrawer({
                       </div>
                     </div>
 
-                    {activeApp && activeApp.tabs.length > 0 ? (
+                    {activeApp && menuTabs(activeApp).length > 0 ? (
                       <div className="space-y-2">
                         <h3 className="text-xs font-bold uppercase tracking-wider text-text-muted">
                           Pestañas de {activeApp.LABEL}
                         </h3>
                         <ul className="space-y-1.5">
-                          {activeApp.tabs.map((tab) => {
+                          {menuTabs(activeApp).map((tab) => {
                             const href = hrefFor(activeApp, tab);
                             const isCurrentTab = pathname === href;
                             const isInBar = pinnedTabIds.has(tab.ID);

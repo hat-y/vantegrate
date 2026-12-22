@@ -6,7 +6,7 @@
 
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, cleanup, fireEvent } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent, within } from '@testing-library/react';
 import type { FieldDefinition, RecordEnvelope } from '@/core/types/customObjects';
 
 vi.mock('next/navigation', () => ({
@@ -412,7 +412,8 @@ describe('EntityDetailLayout', () => {
     fireEvent.click(screen.getByTestId('entity-tab-related'));
     const links = screen.getByTestId('related-outbound-links');
     expect(links.textContent).toContain('Taladro');
-    expect(links.textContent).toContain('Ver producto');
+    expect(links.textContent).toContain('No se pudo cargar el nombre');
+    expect(within(links).getAllByRole('link')).toHaveLength(1);
     expect(links.textContent).not.toContain('01a29c48');
     expect(screen.getByRole('table', { name: 'Productos' }).textContent).toContain('189.999,00');
   });

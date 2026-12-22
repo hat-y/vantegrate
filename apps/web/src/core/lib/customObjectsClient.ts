@@ -8,6 +8,8 @@
 // ---------------------------------------------------------------------------
 
 import { cache } from 'react';
+import { LOOKUP_NAMELESS, lookupIssueText } from './registry/lookupNames';
+import type { LookupOption } from '@/core/components/forms/lookupOptions';
 import { redirect } from 'next/navigation';
 import { BackendError } from '@/core/lib/errors/userError';
 import { backServerFetch } from '@/core/lib/backServerFetch';
@@ -566,7 +568,7 @@ export async function getLookupOptions(
 export async function hydrateLookupFieldOptions(
   fields: ReadonlyArray<FieldDefinition>,
   records: ReadonlyArray<{ data?: Record<string, unknown> | null }> = [],
-): Promise<Record<string, Array<{ value: string; label: string }>>> {
+): Promise<Record<string, LookupOption[]>> {
   let knownApiNames: Set<string> | null = null;
   async function targetObjectExists(apiName: string): Promise<boolean> {
     if (!knownApiNames) {
@@ -612,7 +614,9 @@ export async function hydrateLookupFieldOptions(
   const optionsByTarget = new Map(
     fetched.map(([target, options]) => [
       target,
-      new Map(options.map((o) => [o.value, o.label] as const)),
+      new Map(
+        options.map((o) => [o.value, o.label === o.value ? LOOKUP_NAMELESS : o.label] as const),
+      ),
     ]),
   );
 
@@ -635,6 +639,7 @@ export async function hydrateLookupFieldOptions(
     }
   }
 
+  const issues = new Map<string, string>();
   await Promise.all(
     Array.from(missingByTarget.entries()).map(async ([target, ids]) => {
       const known = optionsByTarget.get(target) ?? new Map();
@@ -643,21 +648,31 @@ export async function hydrateLookupFieldOptions(
         Array.from(ids).map(async (id) => {
           try {
             const record = await getRecord({ apiName: target, recordId: id });
-            known.set(id, deriveRecordLabel(record));
-          } catch {
-            // Leave unresolved — FieldView falls back to the raw id.
+            const label = deriveRecordLabel(record);
+            known.set(id, label === record.id ? LOOKUP_NAMELESS : label);
+          } catch (err) {
+            // No name: the option says why, so no screen ever falls back to the id.
+            if (typeof (err as { digest?: unknown })?.digest === 'string') throw err;
+            issues.set(`${target}:${id}`, lookupIssueText(err));
           }
         }),
       );
     }),
   );
 
-  const out: Record<string, Array<{ value: string; label: string }>> = {};
+  const out: Record<string, LookupOption[]> = {};
   for (const [fieldApiName, target] of lookupTargets) {
     const known = optionsByTarget.get(target) ?? new Map();
-    out[fieldApiName] = Array.from(known.entries())
+    const options: LookupOption[] = Array.from(known.entries())
       .map(([value, label]) => ({ value, label }))
       .sort((a, b) => a.label.localeCompare(b.label, 'es'));
+    // Unresolved references of this field's target go last: not choices, only their text.
+    for (const [key, label] of issues) {
+      if (key.startsWith(`${target}:`)) {
+        options.push({ value: key.slice(target.length + 1), label, unresolved: true });
+      }
+    }
+    out[fieldApiName] = options;
   }
   return out;
 }

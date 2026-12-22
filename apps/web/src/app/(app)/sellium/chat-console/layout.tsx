@@ -7,6 +7,7 @@
 import type { ReactNode } from 'react';
 import { cookies } from 'next/headers';
 import { verifyToken } from '@/core/auth/jwt';
+import { assertAppAccessOrRedirect } from '@/core/auth/requireAppAccess';
 import ChatConsoleShellView from '@/core/modules/chat/components/ChatConsoleShellView';
 
 async function currentUserKey(): Promise<string | undefined> {
@@ -23,6 +24,7 @@ export default async function SelliumChatConsoleLayout({
 }: {
   children: ReactNode;
 }) {
+  await assertAppAccessOrRedirect('sellium');
   return (
     <ChatConsoleShellView userKey={await currentUserKey()}>
       {children}

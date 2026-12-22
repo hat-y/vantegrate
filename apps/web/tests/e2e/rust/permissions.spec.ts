@@ -263,7 +263,7 @@ test.describe('permissions', () => {
         );
         expect(overflow).toBeLessThanOrEqual(0);
 
-        // One column for «Puede entrar», one for «Ver» and one for the switches of the actions.
+        // One column for «Puede entrar» / «En el menú», one for «Ver» and one for the switches of the actions.
         const columns = async (found: ReturnType<Page['getByRole']>) => {
           const xs: number[] = [];
           for (const el of await found.all()) {
@@ -273,7 +273,7 @@ test.describe('permissions', () => {
           return xs;
         };
         for (const found of [
-          screens.getByRole('combobox', { name: /^Puede entrar a / }),
+          screens.getByRole('combobox', { name: /^(Puede entrar a |En el menú: )/ }),
           screens.getByRole('checkbox', { name: /^Ver / }),
           actions.getByRole('switch'),
         ]) {

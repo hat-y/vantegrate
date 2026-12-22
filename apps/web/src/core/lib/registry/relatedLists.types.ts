@@ -55,5 +55,7 @@ export interface RelatedListPayload {
    * POSTing. Missing/undefined means "stock unknown" — callers must skip
    * the qty check instead of failing.
    */
+  /** Per field and id, why there is no name (no permission / load failure). */
+  lookupIssues?: Record<string, Record<string, string>>;
   lookupOptions?: Record<string, Array<{ value: string; label: string; stock?: number }>>;
 }

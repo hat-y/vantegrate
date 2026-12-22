@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation';
 import type { NavApp, NavTab } from '../types';
 import { buildTabHref } from '@/core/tabs/VantegrateCatalogAdapter';
 import { AppIcon } from '@/core/components/AppIcon';
+import { menuTabs } from '@/core/navigation/menuTabs';
 import { Check } from 'lucide-react';
 
 // Upstream merge tracked in openspec/changes/arconte-mvp/design.md §8 R-2.
@@ -146,6 +147,8 @@ export function AppLauncherGeneric(props: AppLauncherGenericProps) {
             const isSelected = activeApp?.NAME === app.NAME;
             const isCurrent = currentApp?.NAME === app.NAME;
             const opened = openCount(app);
+            // An open screen counts even when it is out of the menu.
+            const total = app.tabs.filter((t) => t.DEFAULT_ON !== false || isTabOpen(app, t)).length;
             return (
               <div
                 key={app.NAME}
@@ -215,14 +218,14 @@ export function AppLauncherGeneric(props: AppLauncherGenericProps) {
                   </div>
                   <div className="text-xs text-text-muted leading-tight">
                     {opened > 0
-                      ? `${opened}/${app.tabs.length} abiertas`
+                      ? `${opened}/${total} abiertas`
                       : 'Aplicación'}
                   </div>
                 </div>
                 {opened > 0 ? (
                   <span
                     className="flex-shrink-0 text-xs font-semibold rounded-full bg-primary text-white px-1.5 py-0.5 min-w-[1.25rem] text-center"
-                    aria-label={`${opened} de ${app.tabs.length} pestañas abiertas`}
+                    aria-label={`${opened} de ${total} pestañas abiertas`}
                   >
                     {opened}
                   </span>
@@ -314,10 +317,12 @@ export function AppLauncherGeneric(props: AppLauncherGenericProps) {
                 ) : null}
               </div>
               <p className="px-2 mb-2 text-xs text-text-muted">
-                Abrí una pestaña, o la app completa desde la izquierda.
+                {menuTabs(activeApp).length > 0
+                  ? 'Abrí una pestaña, o la app completa desde la izquierda.'
+                  : 'Sin pantallas en el menú.'}
               </p>
               <ul className="space-y-0.5 flex-1" data-testid="app-launcher-tabs">
-                {activeApp.tabs.map((tab) => {
+                {menuTabs(activeApp).map((tab) => {
                   const active = isTabActive(activeApp, tab);
                   return (
                     <li key={tab.SLUG}>

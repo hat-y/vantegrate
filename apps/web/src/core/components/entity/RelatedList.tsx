@@ -23,6 +23,7 @@ import { RELATED_LIST_PAGE_SIZE } from '@/core/lib/registry/relatedLists.types';
 import DataTable, { type DataTableColumn } from '@/core/components/ui/DataTable';
 import { MONEY_CENTS_FIELDS } from '@/core/lib/registry/defaultListColumns';
 import { formatMoneyCents } from './FieldView';
+import { LOOKUP_FAILED, LOOKUP_NAMELESS } from '@/core/lib/registry/lookupNames';
 import StatusBadge from '@/core/components/ui/StatusBadge';
 import { statusVariant } from '@/core/components/ui/statusVariant';
 import { humanizePicklistValue } from '@/core/lib/registry/picklistLabels';
@@ -67,9 +68,11 @@ function cellLabel(
   record: RecordEnvelope,
   col: RelatedListColumn,
   lookupLabels?: Record<string, Record<string, string>>,
+  lookupIssues?: Record<string, Record<string, string>>,
 ): string {
   if (isNameColumn(col.apiName)) {
-    return relatedNameCell(record, col.apiName);
+    const name = relatedNameCell(record, col.apiName);
+    return name === record.id ? LOOKUP_NAMELESS : name;
   }
   const raw = scalarCellValue(record, col.apiName, col.kind);
   if (raw == null || raw === '') return '—';
@@ -82,7 +85,7 @@ function cellLabel(
     return ids
       .map((id) =>
         formatLookupQtyLabel(
-          lookupLabels?.[col.apiName]?.[id] ?? id,
+          lookupLabels?.[col.apiName]?.[id] ?? lookupIssues?.[col.apiName]?.[id] ?? LOOKUP_FAILED,
           qtyById[id],
         ),
       )
@@ -109,6 +112,7 @@ function RelatedCell({
   slug,
   fields,
   lookupLabels,
+  lookupIssues,
 }: {
   record: RecordEnvelope;
   col: RelatedListColumn;
@@ -116,8 +120,9 @@ function RelatedCell({
   slug: string;
   fields: RelatedListPayload['fields'];
   lookupLabels?: Record<string, Record<string, string>>;
+  lookupIssues?: Record<string, Record<string, string>>;
 }) {
-  const content = cellLabel(record, col, lookupLabels);
+  const content = cellLabel(record, col, lookupLabels, lookupIssues);
   const primary =
     isNameColumn(col.apiName) || columns[0]?.apiName === col.apiName;
 
@@ -140,10 +145,18 @@ function RelatedCell({
       return (
         <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
           {shown.map((id) => {
+            const name = lookupLabels?.[col.apiName]?.[id];
             const label = formatLookupQtyLabel(
-              lookupLabels?.[col.apiName]?.[id] ?? id,
+              name ?? lookupIssues?.[col.apiName]?.[id] ?? LOOKUP_FAILED,
               qtyById[id],
             );
+            if (!name) {
+              return (
+                <span key={id} className="text-text-muted">
+                  {label}
+                </span>
+              );
+            }
             return (
               <Link
                 key={id}
@@ -162,6 +175,11 @@ function RelatedCell({
         </span>
       );
     }
+  }
+
+  // An order line whose product has no name is not a link.
+  if (primary && record.data?.unresolved) {
+    return <span className="block max-w-[18rem] truncate text-text-muted">{content}</span>;
   }
 
   if (primary) {
@@ -211,7 +229,7 @@ export default function RelatedList({
   parentLabel,
   renderRowActions,
 }: RelatedListProps) {
-  const { definition, columns, items, total, fields, lookupLabels, loadError } =
+  const { definition, columns, items, total, fields, lookupLabels, lookupIssues, loadError } =
     payload;
   const viewAllParams = new URLSearchParams();
   viewAllParams.set(
@@ -248,6 +266,7 @@ export default function RelatedList({
           slug={definition.slug}
           fields={fields}
           lookupLabels={lookupLabels}
+          lookupIssues={lookupIssues}
         />
       ),
     })),

@@ -224,9 +224,17 @@ describe('⋮ menu', () => {
   });
 
   it('shows Ver registro as a link when the conversation has a customer record', () => {
+    grants = [...ALL_TOOLS, 'customers:read'];
     thread({ relatedRecord: { objectApiName: 'Customer', id: 'cu1', name: 'Carolina' } });
     openMenu();
     expect(screen.getByRole('menuitem', { name: 'Ver registro' }).getAttribute('href')).toBe('/sellium/customers/cu1');
+  });
+
+  it('does not offer Ver registro to someone who cannot read customers', () => {
+    grants = ['tool.chat-console-read:execute'];
+    thread({ relatedRecord: { objectApiName: 'Customer', id: 'cu1', name: 'Carolina' } });
+    openMenu();
+    expect(screen.queryByRole('menuitem', { name: 'Ver registro' })).toBeNull();
   });
 
   it('hides Cerrar and Descartar without their tools', () => {

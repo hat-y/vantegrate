@@ -2,12 +2,65 @@
 
 import { useState, useEffect, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 import { Search, Command } from 'lucide-react';
 import Modal from '@/core/components/ui/Modal';
 import { matchSetupQuickFind } from '@/core/setup/quickFind';
 import { usePublishedSetupNav } from '@/core/setup/components/SetupQuickFindContext';
 import { SetupSearchInput } from '@/core/setup/components/SetupSearchInput';
 import { SetupSearchResults } from '@/core/setup/components/SetupSearchResults';
+import { useLauncherNavigation } from '@/core/navigation/useLauncherNavigation';
+import { hrefFor } from '@/core/tabs/tabHref';
+
+const plain = (text: string) =>
+  text.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().trim();
+
+/** Every screen the person can reach, listed in the menu or not (S17). */
+function ScreenSearch({ onNavigate }: { onNavigate: () => void }) {
+  const { apps } = useLauncherNavigation();
+  const [query, setQuery] = useState('');
+  const wanted = plain(query);
+  const hits = wanted
+    ? apps.flatMap((app) =>
+        app.tabs
+          .filter((tab) => plain(tab.LABEL).includes(wanted))
+          .map((tab) => ({ app, tab, href: hrefFor(app, tab) })),
+      )
+    : [];
+  return (
+    <div className="space-y-3 p-4">
+      <input
+        type="search"
+        autoFocus
+        aria-label="Buscar pantalla"
+        placeholder="Buscar pantalla"
+        value={query}
+        onChange={(event) => setQuery(event.target.value)}
+        className="min-h-10 w-full rounded-lg border border-border-subtle bg-surface px-3 text-sm text-text-main focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+      />
+      {hits.length > 0 ? (
+        <ul className="space-y-1">
+          {hits.map(({ app, tab, href }) => (
+            <li key={`${app.ID}-${tab.ID}`}>
+              <Link
+                href={href}
+                onClick={onNavigate}
+                className="flex min-h-10 items-center justify-between gap-3 rounded-lg px-3 text-sm font-semibold text-text-main hover:bg-surface-alt focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              >
+                <span className="truncate">{tab.LABEL}</span>
+                <span className="text-xs font-normal text-text-muted">{app.LABEL}</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      ) : wanted ? (
+        <p role="status" className="text-sm text-text-muted">
+          No encontramos pantallas con ese nombre.
+        </p>
+      ) : null}
+    </div>
+  );
+}
 
 const typing = (target: EventTarget | null) =>
   target instanceof HTMLElement &&
@@ -73,7 +126,7 @@ export default function GlobalSearch() {
         description={
           inSetup
             ? 'Encontrá un ajuste por su nombre o por lo que hace.'
-            : 'Buscá registros por nombre, identificación o estado.'
+            : 'Buscá una pantalla por su nombre.'
         }
         open={open}
         onClose={close}
@@ -106,16 +159,12 @@ export default function GlobalSearch() {
               ) : null}
             </div>
           ) : (
-            <div className="p-8 text-center" data-testid="global-search-unavailable">
-              <Search className="w-8 h-8 text-text-muted mx-auto mb-3" aria-hidden="true" />
-              <p className="text-text-main font-semibold text-sm">
-                La búsqueda de registros aún no está disponible
+            <>
+              <ScreenSearch onNavigate={close} />
+              <p className="px-4 pb-4 text-xs text-text-muted" data-testid="global-search-unavailable">
+                La búsqueda de registros aún no está disponible.
               </p>
-              <p className="text-text-muted text-xs mt-2 max-w-sm mx-auto">
-                Usá <span className="font-semibold text-text-main">Aplicaciones</span> para abrir
-                clientes, pedidos o productos mientras llega la búsqueda global.
-              </p>
-            </div>
+            </>
           )}
 
           <div className="flex-shrink-0 border-t border-border-subtle p-3 bg-surface-alt rounded-b-2xl text-[11px] text-text-muted flex items-center justify-end">
