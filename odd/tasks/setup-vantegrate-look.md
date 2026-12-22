@@ -47,7 +47,7 @@ Rama `feat/setup-permissions`, encadenada sobre `feat/setup-people-mail-credenti
 
 ## Decisiones pendientes
 
-- **D1 (bloquea T17):** ¿la contratación la cambia solo Vantegrate? Se dibujó así; el usuario no lo confirmó.
+- **D1:** resuelta por el usuario (L33): solo Vantegrate contrata o da de baja una app.
 - **D2 (bloquea T17):** desde dónde crea Vantegrate apps y pestañas, que salen de la vista del cliente. Hasta resolverlo, la función de hoy no se borra: queda fuera del rediseño visible, pero accesible.
 - **D4:** resuelta por el usuario, ver S17 y T19.
 - **D3 (T18):** qué opciones de correo tomadas de Salesforce se hacen. Orden sugerido: quién puede escribir, responsable por casilla, responder desde la casilla.
@@ -71,6 +71,8 @@ Rama `feat/setup-permissions`, encadenada sobre `feat/setup-people-mail-credenti
 - [ ] T20 (S18) **Prácticas de frontend.** Rama `feat/frontend-practices`, sale de `feat/tab-in-menu`. (a) Configuración: menú y listas al día después de cada cambio, filtros en la dirección, una sola consulta por dato, esqueletos del tamaño final. (b) Registros y app: nombres de referencias sin pedidos de a uno, búsqueda sin tope ni respuestas viejas, chat de VantiOS cargado aparte, menú de fila y filas con teclado, estados derivados sin efectos. · workers + verificador · Risk: none
 - [ ] T21 (seguridad) **CSP, origen, límites y dependencias.** CSP en modo aviso primero y demás encabezados; control de origen en todos los cambios; límite de pedidos en webhooks y VantiOS; vulnerabilidades conocidas y `--locked` en el CI. Sin arrancar: el usuario pidió primero el frontend. · Risk: items 2 y 5
 - [ ] T22 (S19a-e) **Ajustes después de probarlo.** Ningún permiso sin control («Ver consumo» de VantiOS suma el suyo y se retira la pestaña vieja `arconte.process`), sin el aviso ni la leyenda naranja; ícono fijo de VantiOS fuera del chat; el conjunto Administrador del sistema con todos los permisos, también los que se agreguen después; nombre y descripción se editan desde el título, como en Usuarios; de Personas se entra a la persona. · Risk: items 1 y 2
+- [ ] T23 (S19h, L33) **Un pedido, una sola moneda.** El pedido toma la moneda de sus productos y el servidor rechaza una línea de otra moneda, por cualquier camino (pantalla, importación, bot, VantiOS); la pantalla lo avisa antes. Totales, panel, estadísticas y VantiOS separan por moneda y nunca suman monedas distintas. Los pedidos viejos mezclados no se reescriben: se muestran con un total por moneda. · verificador y revisión humana · Risk: items 1 y 3
+- [ ] T24 (S19i, L33) **Revio en «Apps de la empresa».** Aparece como «No contratada», igual que cualquier producto que la empresa no tiene, y dice cómo pedirla. Sin botón para contratar. No abre nada: Revio todavía no existe como app. · Risk: none
 - [ ] T12 (S2) **Auditoría final de la parte A.** Control contra la app en los tres tamaños, capturas y revisión a ojo de cada vista y modal, y prueba con 5 personas (tareas en `reglas.md`). · verify + usuario
 
 ### Parte B · Necesita backend
@@ -80,7 +82,7 @@ Rama `feat/setup-permissions`, encadenada sobre `feat/setup-people-mail-credenti
 - [ ] T14b (S13) **Cargo y teléfono.** · Risk: item 1
 - [ ] T15 (S5) **Números que faltan.** Primera respuesta, resolución, resueltos sin una persona, chats sin carpeta, por día y por canal; conversaciones de VantiOS por día, marcadas como malas y con error (confirmar primero si se registra); costo por conversación. Definiciones y fuentes en `reglas.md`. · Risk: none
 - [ ] T16 (S11) **Credenciales, segunda parte.** Hoy el `PUT` exige el secreto y el registro entero: agregar cambio parcial. El servidor rechaza cambiar dirección o conexión sin la clave. Probar credenciales genéricas sin permitir direcciones internas (mismo cuidado que `email_imap.rs`). «Quién la usa» para los flujos. `m-clave-*`. · Risk: item 2
-- [ ] T17 (S10) **Contratación desde una pantalla.** Bloqueada por D1 y D2. Hoy `tenant_modules` es de solo lectura para la API y la escribe el alta de clientes desde `deploy/tenants/*.toml`; no existe un usuario de Vantegrate. Requiere ese rol, escritura auditada y que el toml no pise lo que se cambió en pantalla. `menu-vg`, `m-app-*`. Dar de baja no borra datos ni permisos. · verificador y revisión humana · Risk: items 1 y 2
+- [ ] T17 (S10) **Contratación desde una pantalla.** Bloqueada por D2 (D1 resuelta: solo Vantegrate). Hoy `tenant_modules` es de solo lectura para la API y la escribe el alta de clientes desde `deploy/tenants/*.toml`; no existe un usuario de Vantegrate. Requiere ese rol, escritura auditada y que el toml no pise lo que se cambió en pantalla. `menu-vg`, `m-app-*`. Dar de baja no borra datos ni permisos. · verificador y revisión humana · Risk: items 1 y 2
 - [ ] T18 **Correo, ideas de Salesforce.** Bloqueada por D3.
 
 ## Rutas y permisos de hoy
@@ -141,4 +143,5 @@ Las redirecciones van en `core/setup/redirects.ts`. Al juntar pantallas, cada pa
 - L30 (usuario, 2026-12-22): "Okey hagamos los puntos del frontend".
 - L31 (usuario, 2026-12-22, después de probar): los seis pedidos de S19.
 - L32 (usuario, 2026-12-22): S19 g, h, i. Hallazgo por (h): `orders.rs` toma `price_cents` de cada producto sin mirar su moneda y suma; un pedido con productos en pesos y en dólares da un total falso, en la moneda por defecto. Arconte separa por moneda. Revio no existe en el código (solo en el conocimiento de VantiOS).
+- L33 (usuario, 2026-12-22, eligiendo entre opciones): "Un pedido, una sola moneda" y, sobre quién contrata o da de baja una app, "Solo Vantegrate".
 - L3 Limpieza: `design/setup-home`, `design/setup-como-telefono` y `design/setup-vantegrate` son direcciones descartadas; se pueden borrar si el usuario lo aprueba.
