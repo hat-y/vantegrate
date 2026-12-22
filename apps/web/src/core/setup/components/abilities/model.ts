@@ -64,8 +64,17 @@ export function buildAbilities(input: {
     if (feature) openFeatures.add(feature.id);
   }
 
+  // One console can be a tab of two apps: its actions go with the tab that opens it, and only when no
+  // tab does, once, with the first one of the catalogue.
+  const closedOwner = new Map<string, string>();
+  for (const row of tabRows) {
+    const feature = findFeatureForTabSlug(row.tabSlug);
+    if (feature && !openFeatures.has(feature.id) && !closedOwner.has(feature.id)) {
+      closedOwner.set(feature.id, `${row.appName}/${row.tabSlug}`);
+    }
+  }
+
   const screens: ScreenAbility[] = [];
-  const reported = new Set<string>();
   const appNames = [...new Set(tabs.map((t) => t.appName))];
   for (const appName of appNames) {
     for (const row of tabRows.filter((r) => r.appName === appName)) {
@@ -73,16 +82,12 @@ export function buildAbilities(input: {
       const doing = feature
         ? feature.actions.filter((a) => held.has(featureGrantKey(feature.resource, a.action)))
         : [];
-      // One console can be a tab of two apps: its actions go with the tab that opens it, and only when
-      // no tab does, once, with the first one.
+      const id = `${row.appName}/${row.tabSlug}`;
       const here =
-        feature !== undefined &&
-        doing.length > 0 &&
-        (row.available || (!openFeatures.has(feature.id) && !reported.has(feature.id)));
-      if (here) reported.add(feature.id);
+        feature !== undefined && doing.length > 0 && (row.available || closedOwner.get(feature.id) === id);
       if (!row.available && !here) continue;
       screens.push({
-        id: `${row.appName}/${row.tabSlug}`,
+        id,
         app: row.appLabel,
         name: row.tabLabel,
         access: !row.available ? 'closed' : row.visible ? 'menu' : 'open',

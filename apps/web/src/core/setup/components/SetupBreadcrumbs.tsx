@@ -40,7 +40,7 @@ export function SetupBreadcrumbs({ crumbs }: { crumbs: SetupCrumb[] }) {
             {href ? (
               <Link
                 href={href}
-                className="underline-offset-2 transition-colors hover:text-primary hover:underline"
+                className="relative underline-offset-2 after:absolute after:-inset-x-1 after:-inset-y-3.5 sm:after:hidden transition-colors hover:text-primary hover:underline"
               >
                 {crumb.label}
               </Link>

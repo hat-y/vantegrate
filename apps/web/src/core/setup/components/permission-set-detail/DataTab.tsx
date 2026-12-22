@@ -400,7 +400,7 @@ export function DataTab({
     >
       <div className="grid gap-5 lg:grid-cols-[18rem_minmax(0,1fr)]">
         <div className="min-w-0 space-y-2">
-          <div className="relative hidden lg:block">
+          <div className="relative">
             <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-text-muted" aria-hidden="true" />
             <label className="sr-only" htmlFor="ps-object-search">
               Buscar un objeto

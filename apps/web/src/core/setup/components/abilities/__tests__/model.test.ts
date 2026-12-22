@@ -69,6 +69,11 @@ describe('the screens', () => {
     expect(screens).toMatchObject([{ app: 'Arconte', name: 'Consola', access: 'open', actions: [{ label: 'Ver conversaciones' }] }]);
   });
 
+  it('gives the actions of a closed console to its first tab, even when the tabs of two apps are mixed', () => {
+    const { screens } = abilities(['tool.chat-console-read:execute'], [PANEL, ARCONTE_CONSOLE, CONSOLE]);
+    expect(screens).toMatchObject([{ app: 'Arconte', access: 'closed', actions: [{ label: 'Ver conversaciones' }] }]);
+  });
+
   it('gives the actions of an app itself their own row and marks the ones that cannot be undone', () => {
     const { screens } = abilities(['arconte_documents:read', 'arconte_documents:delete'], [ARCONTE_CONSOLE]);
     expect(screens).toEqual([

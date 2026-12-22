@@ -60,4 +60,10 @@ describe('Setup pages share one UI', () => {
   it('name in the breadcrumbs only groups that the sidebar shows', () => {
     expect(offenders(/label: ['"]Administración['"]|breadcrumbGroupLabel/)).toEqual([]);
   });
+
+  it('remaps the text colour for plain CSS too, not only for the Tailwind classes', () => {
+    const css = readFileSync(join(CORE, 'design-system/sellium.css'), 'utf8');
+    const scope = css.slice(css.lastIndexOf("[data-tone='neutral'],"));
+    expect(scope.slice(0, scope.indexOf('}'))).toContain('--color-text-main: var(--text-main);');
+  });
 });

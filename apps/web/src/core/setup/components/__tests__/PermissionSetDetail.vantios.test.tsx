@@ -138,6 +138,14 @@ describe('VantiOS actions in «Apps y acciones»', () => {
     expect(vantios.queryByRole('switch', { name: 'Modelos' })).toBeNull();
   });
 
+  it('says once, in the section, that VantiOS only reads what the person can already see', async () => {
+    renderApps();
+    const vantios = await block();
+    openSection(vantios, /^Qué puede consultar/);
+    expect(vantios.getAllByText('VantiOS solo lee lo que la persona ya puede ver en cada pantalla.')).toHaveLength(1);
+    expect(vantios.getByRole('switch', { name: 'Consultar Arconte' })).toBeTruthy();
+  });
+
   it('never shows the grant key nor the screen permission, not even as a tooltip', async () => {
     renderApps();
     await block();
