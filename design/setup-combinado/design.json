@@ -1,0 +1,112 @@
+{
+  "title": "Setup · colores combinados",
+  "brief": "Un solo bloque azul por pantalla, el resto en blanco sobre el beige. El dorado marca una sola cosa. El inicio habla de la empresa.",
+  "feature": "odd/tasks/apps-ui-consistency.md",
+  "artboards": [
+    {
+      "file": "01-resumen-laptop.html",
+      "title": "Resumen de la empresa · laptop",
+      "tradeoff": "El inicio habla de la empresa: datos, personas, lo último que abriste y qué falta",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "02-resumen-celular.html",
+      "title": "Resumen de la empresa · celular",
+      "tradeoff": "El inicio habla de la empresa: datos, personas, lo último que abriste y qué falta",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "03-resumen-escritorio.html",
+      "title": "Resumen de la empresa · escritorio",
+      "tradeoff": "El inicio habla de la empresa: datos, personas, lo último que abriste y qué falta",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "04-rapps-laptop.html",
+      "title": "Resumen de aplicaciones · laptop",
+      "tradeoff": "Verde y naranja solo identifican a cada app",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "05-rapps-celular.html",
+      "title": "Resumen de aplicaciones · celular",
+      "tradeoff": "Verde y naranja solo identifican a cada app",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "06-rapps-escritorio.html",
+      "title": "Resumen de aplicaciones · escritorio",
+      "tradeoff": "Verde y naranja solo identifican a cada app",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "07-ra-laptop.html",
+      "title": "Arconte · Resumen · laptop",
+      "tradeoff": "El azul lleva los números y el gráfico; lo demás en blanco",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "08-ra-celular.html",
+      "title": "Arconte · Resumen · celular",
+      "tradeoff": "El azul lleva los números y el gráfico; lo demás en blanco",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "09-rs-laptop.html",
+      "title": "Sellium · Resumen · laptop",
+      "tradeoff": "Misma combinación. Navegable: se puede tocar todo",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "10-rs-celular.html",
+      "title": "Sellium · Resumen · celular",
+      "tradeoff": "Misma combinación. Navegable: se puede tocar todo",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "11-rv-laptop.html",
+      "title": "VantiOS · Resumen · laptop",
+      "tradeoff": "Misma combinación. Navegable: se puede tocar todo",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "12-rv-celular.html",
+      "title": "VantiOS · Resumen · celular",
+      "tradeoff": "Misma combinación. Navegable: se puede tocar todo",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "13-consumo-laptop.html",
+      "title": "VantiOS · Consumo y topes · laptop",
+      "tradeoff": "Misma combinación. Navegable: se puede tocar todo",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "14-consumo-celular.html",
+      "title": "VantiOS · Consumo y topes · celular",
+      "tradeoff": "Misma combinación. Navegable: se puede tocar todo",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "15-lista-celular.html",
+      "title": "Primera pantalla · celular",
+      "tradeoff": "Misma combinación. Navegable: se puede tocar todo",
+      "width": 390,
+      "height": 844
+    }
+  ]
+}
