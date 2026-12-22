@@ -82,13 +82,13 @@ export default function StatusPath({
 
   return (
     <div
-      className={['w-full min-w-0', className ?? ''].filter(Boolean).join(' ')}
+      className={['@container w-full min-w-0', className ?? ''].filter(Boolean).join(' ')}
       data-testid="status-path"
       role="list"
       aria-label="Estado"
     >
-      <div className="-mx-1 overflow-x-auto overscroll-x-contain px-1 pb-0.5 [scrollbar-width:thin]">
-        <ol className="flex w-max min-w-full flex-nowrap items-center gap-y-0 sm:flex-wrap sm:w-full sm:gap-y-2">
+      <div className="pb-0.5">
+        <ol className="flex w-full flex-wrap items-center gap-2 @min-[640px]:gap-x-0">
           {options.map((opt, index) => {
             const isCurrent = opt.value.toLowerCase() === currentLower;
             const isPending = pending != null && opt.value === pending;
@@ -97,10 +97,11 @@ export default function StatusPath({
             const isDanger = isCurrent && cancelled && !isPending;
 
             const segment = [
-              'relative inline-flex items-center justify-center min-h-8 sm:min-h-9 px-2.5 sm:px-3.5 py-1 sm:py-1.5',
+              'relative inline-flex items-center justify-center sm:min-h-9 px-2.5 sm:px-3.5 py-1 sm:py-1.5',
               'rounded-lg border text-[11px] sm:text-xs font-semibold tracking-wide font-display whitespace-nowrap select-none',
               'transition-[color,background-color,border-color,box-shadow,transform] duration-150 ease-out',
               'touch-manipulation will-change-transform',
+              interactive ? 'min-h-11' : 'min-h-8',
               isPending
                 ? 'bg-primary-soft text-primary border-primary ring-2 ring-primary/35 shadow-sm scale-[1.03] z-[1]'
                 : isDanger
@@ -173,7 +174,7 @@ export default function StatusPath({
                 {index < options.length - 1 ? (
                   <span
                     className={[
-                      'mx-1 sm:mx-1.5 h-px w-3 sm:w-6 flex-shrink-0',
+                      'mx-1.5 hidden h-px w-6 flex-shrink-0 @min-[640px]:block',
                       isComplete || (isCurrent && !cancelled)
                         ? 'bg-primary/40'
                         : 'bg-border-subtle',
@@ -205,7 +206,7 @@ export default function StatusPath({
           </p>
           <button
             type="button"
-            className="min-h-8 px-3 py-1.5 text-xs font-semibold rounded-lg border border-border-subtle text-text-main bg-surface hover:bg-surface-alt transition-colors active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+            className="min-h-11 sm:min-h-9 px-3 py-1.5 text-xs font-semibold rounded-lg border border-border-subtle text-text-main bg-surface hover:bg-surface-alt transition-colors active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
             onClick={() => setPending(null)}
             disabled={disabled}
             data-testid="status-path-cancel"
@@ -214,7 +215,7 @@ export default function StatusPath({
           </button>
           <button
             type="button"
-            className="min-h-8 px-3 py-1.5 text-xs font-semibold rounded-lg bg-primary text-white hover:bg-primary/90 transition-colors disabled:opacity-50 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2"
+            className="min-h-11 sm:min-h-9 px-3 py-1.5 text-xs font-semibold rounded-lg bg-primary text-white hover:bg-primary/90 transition-colors disabled:opacity-50 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2"
             onClick={() => {
               const next = pending;
               if (!next || !onSelect) return;

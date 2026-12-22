@@ -36,12 +36,12 @@ export default function OriginalPreview({ doc }: { doc: ArconteDocument }) {
 
   return (
     <Card aria-labelledby="arconte-original-title" className="flex h-full flex-col">
-      <div className="flex min-h-[50px] items-center gap-2 border-b border-border-subtle py-3 pl-5 pr-4">
-        <h2 id="arconte-original-title" className="flex-1 font-display text-sm font-bold leading-5 tracking-tight">
+      <div className="flex min-h-[50px] flex-wrap items-center gap-2 border-b border-border-subtle py-3 pl-5 pr-4">
+        <h2 id="arconte-original-title" className="grow whitespace-nowrap font-display text-sm font-bold leading-5 tracking-tight">
           Documento original
         </h2>
         {canOpen ? (
-          <>
+          <div className="flex items-center gap-2">
         <Btn variant="ghost" size="icon" aria-label="Alejar vista previa" title="Alejar" disabled={zoom <= MIN} onClick={() => set(zoom - STEP)}>
           <Minus className="size-4" aria-hidden="true" />
         </Btn>
@@ -61,12 +61,12 @@ export default function OriginalPreview({ doc }: { doc: ArconteDocument }) {
           href={src}
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-md border border-border-subtle bg-surface px-3 text-xs font-semibold text-text-main hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+          className="inline-flex min-h-11 items-center justify-center gap-1.5 whitespace-nowrap rounded-md sm:min-h-9 border border-border-subtle bg-surface px-3 text-xs font-semibold text-text-main hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
         >
           <Eye className="size-4" aria-hidden="true" />
           Abrir archivo
         </a>
-          </>
+          </div>
         ) : null}
       </div>
       {canOpen ? (

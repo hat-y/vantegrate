@@ -281,7 +281,39 @@ describe('lines', () => {
   });
 });
 
+describe('«Para resolver» and the status of the document', () => {
+  it('says it cannot be approved yet after a failed reading without failed checks', async () => {
+    await open({ doc: fixedDoc({ status: 'error', validation: [] }) });
+    const panel = within(screen.getByTestId('to-resolve'));
+    expect(panel.queryByText('Listo para aprobar')).toBeNull();
+    expect(panel.queryByText('No hay errores ni advertencias.')).toBeNull();
+    expect(panel.getByText('Todavía no se puede aprobar')).toBeTruthy();
+    expect(panel.getByText('Arconte no pudo leer el documento: releelo para poder aprobarlo.')).toBeTruthy();
+    expect(approveButton().disabled).toBe(true);
+    expect(document.getElementById('arconte-approve-why')?.textContent).toBe('Releé el documento para poder aprobarlo');
+  });
+
+  it.each(['review', 'validated'] as const)('says it is ready to approve in %s without errors', async (status) => {
+    await open({ doc: fixedDoc({ status }) });
+    expect(within(screen.getByTestId('to-resolve')).getByText('Listo para aprobar')).toBeTruthy();
+  });
+
+  it.each(['approved', 'exported'] as const)('does not offer to approve a document that is %s', async (status) => {
+    await open({ doc: fixedDoc({ status }) });
+    expect(within(screen.getByTestId('to-resolve')).queryByText('Listo para aprobar')).toBeNull();
+  });
+});
+
 describe('the rest of the page', () => {
+  it('offers each action of the header exactly once, with the blocking reason linked to Aprobar', async () => {
+    await open({ doc: brokenDoc() });
+    for (const name of ['Aprobar', 'Guardar cambios', 'Releer', 'Eliminar']) {
+      expect(screen.getAllByRole('button', { name })).toHaveLength(1);
+    }
+    const why = document.getElementById(approveButton().getAttribute('aria-describedby') as string);
+    expect(why?.textContent).toBe('Hay 1 error por resolver');
+  });
+
   it('shows the header, the status path and the system information of the document', async () => {
     await open({
       doc: fixedDoc({ processingMs: 4200, model: 'gpt-4.1-mini', source: 'whatsapp', sourceReference: '+54 9 11 5550-0142' }),

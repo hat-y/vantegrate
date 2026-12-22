@@ -350,7 +350,7 @@ export default function DocumentsTable({
       cols.push({
         key: "confidence",
         header: "Confianza",
-        width: 112,
+        width: 128,
         align: "right",
         sortable: true,
         cell: (doc) => <ConfidenceCell doc={doc} threshold={threshold} />,
@@ -449,17 +449,22 @@ export default function DocumentsTable({
             <div className="flex items-center justify-between gap-2">
               <div className="flex min-w-0 items-center gap-2">
                 {selectable ? (
-                  <input
-                    type="checkbox"
-                    className="size-4 accent-primary"
-                    aria-label={`Seleccionar ${doc.code} para exportar`}
-                    checked={isSelected}
-                    onChange={(ev) => onToggle(doc.id, ev.target.checked)}
-                  />
+                  <label
+                    className="-my-2 -ml-3 grid size-11 shrink-0 place-items-center"
+                    onClick={(ev) => ev.stopPropagation()}
+                  >
+                    <input
+                      type="checkbox"
+                      className="size-4 accent-primary"
+                      aria-label={`Seleccionar ${doc.code} para exportar`}
+                      checked={isSelected}
+                      onChange={(ev) => onToggle(doc.id, ev.target.checked)}
+                    />
+                  </label>
                 ) : null}
                 <Link
                   href={documentHref(doc.id)}
-                  className="font-semibold text-primary hover:underline"
+                  className="inline-flex min-h-11 items-center font-semibold text-primary hover:underline sm:min-h-0"
                 >
                   {doc.code}
                 </Link>

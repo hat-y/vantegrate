@@ -30,10 +30,10 @@ interface BtnProps extends ComponentPropsWithRef<'button'> {
 export function Btn({ variant = 'default', size = 'md', className, type = 'button', ...rest }: BtnProps) {
   const sizing =
     size === 'sm'
-      ? 'min-h-7 !px-2 !text-xs'
+      ? 'min-h-11 !px-2 !text-xs sm:min-h-9'
       : size === 'icon'
-        ? 'size-9 !px-0 justify-center'
-        : 'min-h-9';
+        ? 'size-11 shrink-0 !px-0 justify-center sm:size-9'
+        : 'min-h-11 sm:min-h-9';
   return (
     <button
       type={type}

@@ -29,6 +29,14 @@ describe('StatusPath', () => {
     ).toBe('upcoming');
   });
 
+  it('exposes only the current stage as the current step', () => {
+    render(<StatusPath options={options} value="enviado" />);
+    const marked = options.filter(
+      (o) => screen.getByTestId(`status-path-step-${o.value}`).getAttribute('aria-current') === 'step',
+    );
+    expect(marked.map((o) => o.value)).toEqual(['enviado']);
+  });
+
   it('selects a stage as pending without calling onSelect until confirm', () => {
     const onSelect = vi.fn();
     render(

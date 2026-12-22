@@ -34,7 +34,7 @@ const NO_ACCESS_HINT = 'No tenés permiso para ver este campo.';
 const AMOUNTS: FieldKey[] = ['netAmount', 'nonTaxedAmount', 'vatAmount', 'perceptionsAmount', 'totalAmount'];
 
 const INPUT =
-  'h-9 w-full rounded-lg border bg-surface px-3 text-sm leading-5 disabled:cursor-not-allowed disabled:bg-surface-alt disabled:text-text-muted';
+  'h-11 sm:h-9 w-full rounded-lg border bg-surface px-3 text-sm leading-5 disabled:cursor-not-allowed disabled:bg-surface-alt disabled:text-text-muted';
 
 function inputTone(low: boolean, error: boolean): string {
   if (error) return 'border-status-danger bg-status-danger-soft/45';
@@ -203,8 +203,8 @@ function Fld({ k, props, className }: { k: FieldKey; props: FormProps; className
   const { doc, draft, low, messages } = props;
   return (
     <div className={['min-w-0 scroll-mt-40 rounded-lg', className ?? ''].join(' ')} data-field={k}>
-      <div className="mb-1 flex min-h-5 items-center gap-2">
-        <label htmlFor={`f-${k}`} className="whitespace-nowrap text-[13px] font-semibold leading-4 text-text-main">
+      <div className="mb-1 flex min-h-5 flex-wrap items-center gap-x-2">
+        <label htmlFor={`f-${k}`} className="text-[13px] font-semibold leading-4 text-text-main">
           {labelOf(k, doc.supplierForeign)}
           {FIELDS[k].required ? (
             <span className="font-bold text-status-danger" aria-hidden="true">
@@ -249,13 +249,13 @@ function AmountRow({ k, props, first, total }: { k: FieldKey; props: FormProps; 
     <div
       data-field={k}
       className={[
-        'grid scroll-mt-40 grid-cols-[minmax(0,1fr)_192px] items-center gap-x-3 px-3 py-1.5',
+        'grid scroll-mt-40 grid-cols-1 items-center gap-x-3 gap-y-1 px-3 py-1.5 @min-[420px]:grid-cols-[minmax(0,1fr)_192px]',
         first ? '' : 'border-t border-border-subtle',
         total ? 'bg-surface' : '',
       ].join(' ')}
     >
-      <div className="flex min-w-0 items-center gap-2">
-        <label htmlFor={`f-${k}`} className={['whitespace-nowrap text-[13px] leading-4 text-text-main', total ? 'text-sm font-bold' : 'font-semibold'].join(' ')}>
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2">
+        <label htmlFor={`f-${k}`} className={['text-[13px] leading-4 text-text-main', total ? 'text-sm font-bold' : 'font-semibold'].join(' ')}>
           {FIELDS[k].label}
         </label>
         <Chip doc={doc} draft={draft} k={k} low={low.has(k)} hidden={!props.access.canRead(k)} />
@@ -290,7 +290,7 @@ function Reconciliation({ props }: { props: FormProps }) {
       {rates.length > 0 && vat !== null ? (
         Math.abs(ratesSum - vat) <= 1 ? (
           rates.map(([rate, value]) => (
-            <div key={rate} className="grid grid-cols-[minmax(0,1fr)_192px] gap-x-3 px-3 pb-1 text-xs leading-4 text-text-muted">
+            <div key={rate} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 px-3 pb-1 @min-[420px]:grid-cols-[minmax(0,1fr)_192px] text-xs leading-4 text-text-muted">
               <span className="pl-3">IVA {formatNumber(rate, 0, 2)}% · según renglones</span>
               <span className="pr-[13px] text-right tabular-nums">{formatNumber(value, 2, 2)}</span>
             </div>
@@ -304,7 +304,7 @@ function Reconciliation({ props }: { props: FormProps }) {
         )
       ) : null}
       <AmountRow k="perceptionsAmount" props={props} />
-      <div className="grid grid-cols-[minmax(0,1fr)_192px] items-center gap-x-3 border-t border-border-strong bg-surface-alt px-3 py-2 text-[13px] font-bold leading-5">
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 @min-[420px]:grid-cols-[minmax(0,1fr)_192px] border-t border-border-strong bg-surface-alt px-3 py-2 text-[13px] font-bold leading-5">
         <span>
           Suma calculada{' '}
           <span className="text-xs font-normal text-text-muted">· neto + no gravado + IVA + otros</span>
@@ -318,7 +318,7 @@ function Reconciliation({ props }: { props: FormProps }) {
         data-testid="difference"
         data-state={!R.applies || R.difference === null ? 'na' : R.bad ? 'bad' : 'ok'}
         className={[
-          'grid grid-cols-[minmax(0,1fr)_192px] items-center gap-x-3 border-t border-border-subtle px-3 py-2 text-[13px] font-semibold leading-5',
+          'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 @min-[420px]:grid-cols-[minmax(0,1fr)_192px] border-t border-border-subtle px-3 py-2 text-[13px] font-semibold leading-5',
           !R.applies || R.difference === null
             ? 'font-medium text-text-muted'
             : R.bad
@@ -358,14 +358,14 @@ function Reconciliation({ props }: { props: FormProps }) {
 export default function ExtractedForm(props: FormProps) {
   const { doc, draft, locked, onText } = props;
   return (
-    <form className="p-5" autoComplete="off" onSubmit={(ev) => ev.preventDefault()} aria-label="Datos extraídos del documento">
+    <form className="@container p-5" autoComplete="off" onSubmit={(ev) => ev.preventDefault()} aria-label="Datos extraídos del documento">
       <section className={SECTION} aria-labelledby="sec-supplier">
         <SectionTitle id="sec-supplier">Proveedor</SectionTitle>
-        <div className="grid grid-cols-2 items-start gap-x-4 gap-y-3.5">
+        <div className="grid grid-cols-1 items-start gap-x-4 gap-y-3.5 @min-[420px]:grid-cols-2">
           <Fld k="supplierName" props={props} className="col-span-full" />
           <Fld k="supplierTaxId" props={props} />
-          <div className="flex h-[60px] items-center self-start pt-6">
-            <label className="flex cursor-pointer items-center gap-1.5 whitespace-nowrap text-[13px] text-text-main">
+          <div className="flex items-center self-start @min-[420px]:h-[60px] @min-[420px]:pt-6">
+            <label className="flex min-h-11 cursor-pointer items-center gap-1.5 text-[13px] @min-[420px]:min-h-0 text-text-main">
               <input
                 id="f-supplierForeign"
                 type="checkbox"
@@ -382,7 +382,7 @@ export default function ExtractedForm(props: FormProps) {
       </section>
       <section className={SECTION} aria-labelledby="sec-doc">
         <SectionTitle id="sec-doc">Comprobante</SectionTitle>
-        <div className="grid grid-cols-2 items-start gap-x-4 gap-y-3.5">
+        <div className="grid grid-cols-1 items-start gap-x-4 gap-y-3.5 @min-[420px]:grid-cols-2">
           <Fld k="documentType" props={props} />
           <div className="grid grid-cols-[76px_minmax(0,1fr)] gap-3">
             <Fld k="letter" props={props} />
@@ -396,7 +396,7 @@ export default function ExtractedForm(props: FormProps) {
       </section>
       <section className={SECTION} aria-labelledby="sec-buyer">
         <SectionTitle id="sec-buyer">Cliente</SectionTitle>
-        <div className="grid grid-cols-2 items-start gap-x-4 gap-y-3.5">
+        <div className="grid grid-cols-1 items-start gap-x-4 gap-y-3.5 @min-[420px]:grid-cols-2">
           <Fld k="buyerName" props={props} />
           <Fld k="buyerTaxId" props={props} />
         </div>
@@ -417,7 +417,7 @@ export default function ExtractedForm(props: FormProps) {
                 title={!props.access.canRead('currency') ? NO_ACCESS_HINT : undefined}
                 maxLength={props.access.canRead('currency') ? 3 : undefined}
                 onChange={(ev) => onText('currency', ev.target.value.toUpperCase())}
-                className={`h-7 w-[76px] rounded-lg border border-border-strong bg-surface px-2 text-center text-[13px] disabled:bg-surface-alt ${FOCUS}`}
+                className={`h-11 sm:h-9 w-[76px] rounded-lg border border-border-strong bg-surface px-2 text-center text-[13px] disabled:bg-surface-alt ${FOCUS}`}
               />
             </div>
           }
@@ -428,7 +428,7 @@ export default function ExtractedForm(props: FormProps) {
       </section>
       <section className={SECTION} aria-labelledby="sec-fiscal">
         <SectionTitle id="sec-fiscal">Datos fiscales</SectionTitle>
-        <div className="grid grid-cols-2 items-start gap-x-4 gap-y-3.5">
+        <div className="grid grid-cols-1 items-start gap-x-4 gap-y-3.5 @min-[420px]:grid-cols-2">
           <Fld k="cae" props={props} />
           <Fld k="caeDueDate" props={props} />
         </div>

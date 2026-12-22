@@ -128,7 +128,7 @@ export default function ReviewPage({ id }: { id: string }) {
           {missing ? null : <Btn onClick={() => void doc.refetch()}>Reintentar</Btn>}
           <Link
             href={LIST_HREF}
-            className="inline-flex min-h-9 items-center rounded-md border border-border-subtle px-4 text-sm font-semibold hover:border-primary/40"
+            className="inline-flex min-h-11 items-center rounded-md border border-border-subtle px-4 text-sm font-semibold hover:border-primary/40 sm:min-h-9"
           >
             Volver a la Mesa de entrada
           </Link>
@@ -343,12 +343,12 @@ function ReviewBody({
           </span>
         </nav>
 
-        <header className="overflow-hidden rounded-xl border border-border-subtle bg-surface shadow-card">
-          <div className="flex items-start justify-between gap-4 bg-surface-workspace/40 px-5 pb-4 pt-5">
+        <header className="@container overflow-hidden rounded-xl border border-border-subtle bg-surface shadow-card">
+          <div className="flex flex-col gap-3 bg-surface-workspace/40 px-5 pb-4 pt-5 @min-[720px]:flex-row @min-[720px]:items-start @min-[720px]:justify-between @min-[720px]:gap-4">
             <div className="min-w-0">
-              <h1 className="font-display text-2xl font-bold leading-8 tracking-tight">{doc.code}</h1>
+              <h1 className="font-display break-words text-2xl font-bold leading-8 tracking-tight">{doc.code}</h1>
               <p className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-xs leading-4 text-text-muted">
-                {doc.fileName ? <span className="font-mono">{doc.fileName}</span> : null}
+                {doc.fileName ? <span className="min-w-0 break-all font-mono">{doc.fileName}</span> : null}
                 {confidence !== null ? (
                   <span>
                     Confianza promedio <b className="font-semibold text-text-main">{confidence}%</b>
@@ -366,43 +366,50 @@ function ReviewBody({
                 ) : null}
               </p>
             </div>
-            <div className="flex flex-none flex-col items-end gap-1.5">
-              <div className="flex max-w-full flex-wrap items-center justify-end gap-2">
+            <div className="flex flex-wrap items-center gap-2 @max-[639px]:grid @max-[639px]:grid-cols-2 @min-[720px]:flex-none @min-[720px]:justify-end">
+              <Btn
+                className="@max-[639px]:order-4"
+                disabled={reading || busy !== null || rereadOff || !access.canReread}
+                title={rereadOff ? REREAD_OFF : access.canReread ? undefined : REREAD_HINT}
+                onClick={() => void reread()}
+              >
+                <RefreshCw className="size-4" aria-hidden="true" />
+                Releer
+              </Btn>
+              <Btn
+                className={[
+                  '@max-[639px]:order-1 @max-[639px]:!px-2',
+                  showApprove ? '' : '@max-[639px]:col-span-2',
+                ].join(' ')}
+                disabled={!canSave}
+                onClick={() => void save()}
+              >
+                <Save className="size-4 @max-[639px]:hidden" aria-hidden="true" />
+                Guardar cambios
+              </Btn>
+              <Btn className="@max-[639px]:order-5" variant="danger" disabled={reading || busy !== null} onClick={() => setConfirmDelete(true)}>
+                <Trash2 className="size-4" aria-hidden="true" />
+                Eliminar
+              </Btn>
+              {showApprove ? (
                 <Btn
-                  disabled={reading || busy !== null || rereadOff || !access.canReread}
-                  title={rereadOff ? REREAD_OFF : access.canReread ? undefined : REREAD_HINT}
-                  onClick={() => void reread()}
+                  variant="primary"
+                  className="@max-[639px]:order-2"
+                  disabled={!canApprove}
+                  aria-describedby="arconte-approve-why"
+                  title={whyBlocked || 'Aprobar documento'}
+                  onClick={() => void approve()}
                 >
-                  <RefreshCw className="size-4" aria-hidden="true" />
-                  Releer
+                  <Check className="size-4" aria-hidden="true" />
+                  Aprobar
                 </Btn>
-                <Btn disabled={!canSave} onClick={() => void save()}>
-                  <Save className="size-4" aria-hidden="true" />
-                  Guardar cambios
-                </Btn>
-                <Btn variant="danger" disabled={reading || busy !== null} onClick={() => setConfirmDelete(true)}>
-                  <Trash2 className="size-4" aria-hidden="true" />
-                  Eliminar
-                </Btn>
-                {showApprove ? (
-                  <Btn
-                    variant="primary"
-                    disabled={!canApprove}
-                    aria-describedby="arconte-approve-why"
-                    title={whyBlocked || 'Aprobar documento'}
-                    onClick={() => void approve()}
-                  >
-                    <Check className="size-4" aria-hidden="true" />
-                    Aprobar
-                  </Btn>
-                ) : null}
-              </div>
+              ) : null}
               <p
                 id="arconte-approve-why"
                 role="status"
                 hidden={!whyBlocked}
                 className={[
-                  'whitespace-nowrap text-right text-xs font-medium leading-4',
+                  'w-0 min-w-full text-xs font-medium leading-4 @max-[639px]:order-3 @max-[639px]:col-span-2 @max-[639px]:w-auto @max-[639px]:text-right @min-[720px]:text-right',
                   dirty ? 'text-status-warning' : 'text-status-danger',
                 ].join(' ')}
               >
@@ -459,7 +466,7 @@ function ReviewBody({
               }
             }}
             className={[
-              '-mb-px rounded-t-md border-b-2 px-4 py-2.5 text-sm font-semibold leading-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
+              '-mb-px min-h-11 rounded-t-md border-b-2 px-4 py-2.5 sm:min-h-0 text-sm font-semibold leading-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
               tab === key
                 ? 'border-primary font-bold text-primary'
                 : 'border-transparent text-text-muted hover:text-text-main',
@@ -497,8 +504,8 @@ function ReviewBody({
               />
             )}
             <Card aria-labelledby="arconte-data-title">
-              <div className="flex min-h-[50px] items-center gap-2 border-b border-border-subtle py-3 pl-5 pr-4">
-                <h2 id="arconte-data-title" className="flex-1 font-display text-sm font-bold leading-5 tracking-tight">
+              <div className="flex min-h-[50px] flex-wrap items-center gap-x-2 gap-y-1 border-b border-border-subtle py-3 pl-5 pr-4">
+                <h2 id="arconte-data-title" className="grow whitespace-nowrap font-display text-sm font-bold leading-5 tracking-tight">
                   Datos extraídos
                 </h2>
                 <span className="text-xs text-text-muted">Se marcan los campos con confianza menor a {threshold}%</span>
