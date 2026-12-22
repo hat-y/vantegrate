@@ -20,7 +20,7 @@ vi.mock('next/link', () => ({
 
 import { PermissionSetGroupDetail } from '../PermissionSetGroupDetail';
 import type { PermissionSetGroupDto } from '../../permissions/types';
-import { resultItems, section } from './groupDetailScreen';
+import { addException, addSet, removeException, removeSet, resultItems, section } from './groupDetailScreen';
 
 const AT = '2026-01-01T00:00:00.000Z';
 const ANA = '0190d8a0-7c1e-7a55-9f5b-3d6f4f1c2a10';
@@ -224,7 +224,7 @@ const saveBar = () => screen.queryByRole('region', { name: 'Cambios sin guardar'
 /** The detail finished loading the sets, the exception and the catalogue. */
 async function ready() {
   await waitFor(() => expect(resultItems().length).toBeGreaterThan(0));
-  await waitFor(() => expect(within(section('Conjuntos incluidos')).getByRole('combobox')).toBeTruthy());
+  await waitFor(() => expect(within(section('Conjuntos incluidos')).getByRole('button', { name: 'Agregar conjunto' })).toBeTruthy());
 }
 
 
@@ -242,15 +242,6 @@ const withBilling = (): PermissionSetGroupDto => {
   } as Group;
   return { ...group, description: null } as PermissionSetGroupDto;
 };
-const removeSet = (label: string) => fireEvent.click(within(section('Conjuntos incluidos')).getByRole('button', { name: `Quitar «${label}» del grupo` }));
-const addSet = (label: string) => {
-  const inc = section('Conjuntos incluidos');
-  const select = within(inc).getByLabelText('Conjunto para agregar') as HTMLSelectElement;
-  const opt = [...select.options].find((o) => o.text === label)!;
-  fireEvent.change(select, { target: { value: opt.value } });
-  fireEvent.click(within(inc).getByRole('button', { name: 'Agregar conjunto' }));
-};
-
 describe('save order: sets first, exception later (a failure never gives silenced permissions back)', () => {
   it('removing a set together with its exception: if taking the set out fails, no exception was touched; retry completes', async () => {
     // `invoices:delete` comes only from billing and is silenced by the exception.
@@ -281,9 +272,8 @@ describe('save order: sets first, exception later (a failure never gives silence
     removeSet('Facturación');
     // The exception on invoices is gone from the screen with the set.
     expect(within(section('Excepciones')).queryByText('Eliminar facturas')).toBeNull();
-    fireEvent.click(within(section('Excepciones')).getByRole('button', { name: 'Quitar excepción «Eliminar pedidos»' }));
-    fireEvent.change(within(section('Excepciones')).getByLabelText('Permiso que quitan'), { target: { value: 'customers:read' } });
-    fireEvent.click(within(section('Excepciones')).getByRole('button', { name: 'Agregar excepción' }));
+    removeException('Eliminar pedidos');
+    addException('customers:read');
     addSet('Facturación');
     expect(within(section('Excepciones')).getByText('Eliminar facturas')).toBeTruthy();
     save();
@@ -312,8 +302,10 @@ describe('save retries only what is missing', () => {
       return base(u, i);
     }));
     renderDetail(withoutMuting);
-    await waitFor(() => expect(within(section('Conjuntos incluidos')).getByRole('combobox')).toBeTruthy());
-    await waitFor(() => expect((within(section('Conjuntos incluidos')).getByLabelText('Conjunto para agregar') as HTMLSelectElement).options.length).toBe(2));
+    await waitFor(() => expect(within(section('Conjuntos incluidos')).getByRole('button', { name: 'Agregar conjunto' })).toBeTruthy());
+    await waitFor(() =>
+      expect((within(section('Conjuntos incluidos')).getByRole('button', { name: 'Agregar conjunto' }) as HTMLButtonElement).disabled).toBe(false),
+    );
     addSet('Facturación');
     addSet('Soporte');
     failNext.add('support');
@@ -359,9 +351,10 @@ describe('load errors block blind edits', () => {
     renderDetail(withMuting);
     section('Conjuntos incluidos');
     expect(await screen.findByText(/No se pueden quitar conjuntos porque no se pudieron cargar los conjuntos de permisos/)).toBeTruthy();
-    expect((screen.getByRole('button', { name: 'Quitar «Ventas» del grupo' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Acciones de «Ventas»' }));
+    expect((screen.getByRole('menuitem', { name: 'Quitar del grupo' }) as HTMLButtonElement).disabled).toBe(true);
     expect(within(section('Excepciones')).getByRole('alert').textContent).toContain('no se pueden editar las excepciones');
-    expect(within(section('Excepciones')).queryByRole('button', { name: /Quitar excepción/ })).toBeNull();
+    expect(within(section('Excepciones')).queryByRole('button', { name: /^Acciones de/ })).toBeNull();
     expect(saveBar()).toBeNull();
     expect(writes()).toHaveLength(0);
   });
@@ -371,18 +364,21 @@ describe('load errors block blind edits', () => {
     renderDetail(withMuting);
     section('Conjuntos incluidos');
     expect(await screen.findByText(/No se pueden quitar conjuntos porque no se pudieron cargar las excepciones del grupo/)).toBeTruthy();
-    expect((screen.getByRole('button', { name: 'Quitar «Ventas» del grupo' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Acciones de «Ventas»' }));
+    expect((screen.getByRole('menuitem', { name: 'Quitar del grupo' }) as HTMLButtonElement).disabled).toBe(true);
     expect(within(section('Excepciones')).getByRole('alert').textContent).toContain('No se pudieron cargar las excepciones');
     expect(writes()).toHaveLength(0);
   });
 });
 
 describe('creating the exception: key rules', () => {
-  const addException = async () => {
+  const exceptOrderDeletion = async () => {
     await waitFor(() => expect(resultItems().length).toBeGreaterThan(0));
-    const ex = section('Excepciones');
-    fireEvent.change(await within(ex).findByLabelText('Permiso que quitan'), { target: { value: 'orders:delete' } });
-    fireEvent.click(within(ex).getByRole('button', { name: 'Agregar excepción' }));
+    section('Excepciones');
+    await waitFor(() =>
+      expect((screen.getByRole('button', { name: 'Agregar excepción' }) as HTMLButtonElement).disabled).toBe(false),
+    );
+    addException('orders:delete');
   };
   const POST = 'POST /api/setup/muting-permission-sets';
 
@@ -395,7 +391,7 @@ describe('creating the exception: key rules', () => {
       return conflict('DUPLICATE_MUTING_SET')();
     });
     const { onGroupUpdated } = renderDetail(withoutMuting);
-    await addException();
+    await exceptOrderDeletion();
     save();
     expect(await screen.findByText('Guardaste los cambios de «Equipo».', {}, { timeout: 5000 })).toBeTruthy();
     expect(writes().map((c) => (c.body as { key: string }).key)).toEqual(['team-muting', 'team-muting-2']);
@@ -406,7 +402,7 @@ describe('creating the exception: key rules', () => {
     muting = null;
     override.set(POST, conflict('DUPLICATE_MUTING_SET'));
     renderDetail(withoutMuting);
-    await addException();
+    await exceptOrderDeletion();
     save();
     expect(await screen.findByText(/No se pudo crear la excepción: ya existe otra con un identificador parecido/)).toBeTruthy();
     expect(saveBar()).toBeTruthy();
@@ -423,7 +419,7 @@ describe('creating the exception: key rules', () => {
       return base(u, i);
     }));
     renderDetail(long);
-    await addException();
+    await exceptOrderDeletion();
     save();
     await waitFor(() => expect(writes().length).toBeGreaterThan(0));
     const key = (writes()[0]!.body as { key: string }).key;
@@ -436,13 +432,13 @@ describe('creating the exception: key rules', () => {
     muting = null;
     override.set(POST, () => json({ message: 'bad', code: 'VALIDATION_ERROR', errors: [{ pointer: '/key', detail: 'key must be 1-63' }] }, 400));
     renderDetail(withoutMuting);
-    await addException();
+    await exceptOrderDeletion();
     save();
     expect(await screen.findByText(/el identificador del grupo no es válido para una excepción/)).toBeTruthy();
     cleanup();
     override.set(POST, conflict('GROUP_HAS_MUTING_SET'));
     renderDetail(withoutMuting);
-    await addException();
+    await exceptOrderDeletion();
     save();
     expect(await screen.findByText(/Este grupo ya tiene una excepción creada desde otro lado/)).toBeTruthy();
   });

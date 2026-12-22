@@ -32,9 +32,10 @@ async function loadGroups(setKey: string) {
 }
 
 /** Who has a set, directly or through a group. A failure of the groups leaves the direct ones. */
-export function useSetPeople(setKey: string) {
+export function useSetPeople(setKey: string, enabled = true) {
   return useQuery({
     queryKey: ['setup', 'set-people', setKey],
+    enabled,
     queryFn: async () => {
       const [assignments, users, groups] = await Promise.all([
         listPermissionSetAssignments(setKey),
@@ -52,6 +53,24 @@ export function useSetPeople(setKey: string) {
         }))
         .filter((p) => p.direct || p.groups.length > 0);
       return { people, users: assignable, direct, groupsFailed: groups === null };
+    },
+    retry: false,
+  });
+}
+
+/** Who is in a group. Same shape as the people of a set, all of them direct. */
+export function useGroupPeople(groupKey: string, enabled = true) {
+  return useQuery({
+    queryKey: ['setup', 'group-people', groupKey],
+    enabled,
+    queryFn: async () => {
+      const [assignments, users] = await Promise.all([listPermissionSetGroupAssignments(groupKey), listAssignableUsers()]);
+      const direct = new Map(assignments.map((a) => [a.userId, a.grantedAt]));
+      const assignable = users.filter(isAssignableUserRow);
+      const people: SetPerson[] = assignable
+        .filter((user) => direct.has(user.id))
+        .map((user) => ({ user, direct: true, since: direct.get(user.id), groups: [] }));
+      return { people, users: assignable, direct, groupsFailed: false };
     },
     retry: false,
   });

@@ -21,6 +21,8 @@ function matches(group: PermissionSetGroupDto, query: string): boolean {
   return !q || group.label.toLowerCase().includes(q) || (group.description ?? '').toLowerCase().includes(q);
 }
 
+const setNames = (group: PermissionSetGroupDto) => group.componentSets.map((c) => c.label || c.key).join(', ');
+
 /** The groups, with the same search, table and row menu as the sets. */
 export function PermissionSetGroupList({
   groups,
@@ -97,11 +99,10 @@ export function PermissionSetGroupList({
     {
       key: 'sets',
       header: 'Conjuntos',
-      width: 146,
-      align: 'right',
+      minWidth: 200,
       sortable: true,
-      cellClassName: 'tabular-nums',
-      cell: (group) => group.componentSets.length,
+      cellClassName: '!whitespace-normal text-text-muted',
+      cell: (group) => (setNames(group) ? <CellText text={setNames(group)} lines={2} /> : '—'),
     },
     {
       key: 'people',
@@ -116,7 +117,7 @@ export function PermissionSetGroupList({
       key: 'menu',
       header: 'Acciones',
       headerNode: <span className="sr-only">Acciones</span>,
-      width: 64,
+      width: 76,
       align: 'right',
       cell: menu,
     },
@@ -146,7 +147,8 @@ export function PermissionSetGroupList({
             title={name(group)}
             lines={[
               plainDescription(group.description),
-              `Conjuntos: ${group.componentSets.length} · Personas: ${group.peopleAssigned ?? '—'}`,
+              `Conjuntos: ${setNames(group) || 'ninguno'}`,
+              `Personas: ${group.peopleAssigned ?? '—'}`,
             ]}
             aside={menu(group)}
           />

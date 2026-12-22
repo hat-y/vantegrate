@@ -22,24 +22,37 @@ import {
 import { LoadFailure } from '../ui/LoadFailure';
 import { AssignPeopleModal } from './AssignPeopleModal';
 import { nameOf, usePeopleActions } from './usePeopleActions';
-import { useSetPeople, type SetPerson } from './useSetPeople';
+import { useGroupPeople, useSetPeople, type SetPerson } from './useSetPeople';
 
 const GROUPS_HREF = '/setup/administracion/permission-set-groups';
 type State = 'all' | 'active' | 'inactive';
 
 const SINCE = new Intl.DateTimeFormat('es-AR', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'America/Argentina/Buenos_Aires' });
 
+const dayOf = (since: string | undefined) => (since ? SINCE.format(new Date(since)) : '—');
+
 const how = ({ direct, since, groups }: SetPerson) =>
-  [direct ? `Asignado a la persona${since ? ` el ${SINCE.format(new Date(since))}` : ''}` : null, ...groups.map((g) => `Grupo «${g.label}»`)].filter(Boolean).join(' · ');
+  [direct ? `Asignado a la persona${since ? ` el ${dayOf(since)}` : ''}` : null, ...groups.map((g) => `Grupo «${g.label}»`)].filter(Boolean).join(' · ');
 
 /**
- * «Personas» of a set: who has it and how. Assigning and removing act at once (they are their own
+ * «Personas» of a set (who has it and how) or of a group (who is in it and since when). Assigning and removing act at once (they are their own
  * requests, not part of the draft); what comes from a group is changed in that group.
  */
-export function SetPeople({ setKey, setLabel }: { setKey: string; setLabel: string }) {
+export function SetPeople({
+  kind = 'set',
+  setKey,
+  setLabel,
+}: {
+  kind?: 'set' | 'group';
+  setKey: string;
+  setLabel: string;
+}) {
   const router = useRouter();
-  const query = useSetPeople(setKey);
-  const actions = usePeopleActions({ kind: 'set', itemKey: setKey, itemLabel: setLabel, refetch: query.refetch });
+  const isGroup = kind === 'group';
+  const ofSet = useSetPeople(setKey, !isGroup);
+  const ofGroup = useGroupPeople(setKey, isGroup);
+  const query = isGroup ? ofGroup : ofSet;
+  const actions = usePeopleActions({ kind, itemKey: setKey, itemLabel: setLabel, refetch: query.refetch });
   const [find, setFind] = useState('');
   const [state, setState] = useState<State>('all');
   const [sort, setSort] = useState<DataTableSort | null>(null);
@@ -113,7 +126,9 @@ export function SetPeople({ setKey, setLabel }: { setKey: string; setLabel: stri
         </span>
       ),
     },
-    { key: 'how', header: 'Lo tiene por', minWidth: 200, cellClassName: '!whitespace-normal text-text-muted', cell: how },
+    isGroup
+      ? { key: 'since', header: 'En el grupo desde', minWidth: 160, cellClassName: 'text-text-muted', cell: (p) => dayOf(p.since) }
+      : { key: 'how', header: 'Lo tiene por', minWidth: 200, cellClassName: '!whitespace-normal text-text-muted', cell: how },
     {
       key: 'menu',
       header: 'Acciones',
@@ -204,7 +219,7 @@ export function SetPeople({ setKey, setLabel }: { setKey: string; setLabel: stri
               rows={shown}
               columns={columns}
               rowKey={(p) => p.user.id}
-              ariaLabel={`Personas con «${setLabel}»`}
+              ariaLabel={isGroup ? `Personas de «${setLabel}»` : `Personas con «${setLabel}»`}
               sort={sort}
               onSortChange={setSort}
               selection={{
@@ -223,11 +238,11 @@ export function SetPeople({ setKey, setLabel }: { setKey: string; setLabel: stri
               }}
               emptyNode={
                 <p className="p-6 text-center text-sm text-text-muted">
-                  {people.length === 0 ? 'Todavía no lo tiene nadie.' : 'Ninguna persona coincide con la búsqueda.'}
+                  {people.length === 0 ? (isGroup ? 'Todavía no hay nadie en el grupo.' : 'Todavía no lo tiene nadie.') : 'Ninguna persona coincide con la búsqueda.'}
                 </p>
               }
               renderMobileCard={(p) => (
-                <SetupRowCard leading={<SetupInitials name={nameOf(p.user)} />} title={identity(p)} lines={[how(p)]} aside={menu(p)} />
+                <SetupRowCard leading={<SetupInitials name={nameOf(p.user)} />} title={identity(p)} lines={[isGroup ? `Desde el ${dayOf(p.since)}` : how(p)]} aside={menu(p)} />
               )}
             />
           </div>
@@ -256,8 +271,8 @@ export function SetPeople({ setKey, setLabel }: { setKey: string; setLabel: stri
         description={`Cambia quién tiene «${setLabel}».`}
         message={
           confirm?.length === 1
-            ? `¿Querés quitarle «${setLabel}» a ${nameOf(confirm[0]!)}? Va a perder los permisos que le daba este conjunto.`
-            : `¿Querés quitarle «${setLabel}» a ${plural(confirm?.length ?? 0, 'persona', 'personas')}? Van a perder los permisos que les daba este conjunto.`
+            ? `¿Querés quitarle «${setLabel}» a ${nameOf(confirm[0]!)}? Va a perder los permisos que le daba este ${isGroup ? 'grupo' : 'conjunto'}.`
+            : `¿Querés quitarle «${setLabel}» a ${plural(confirm?.length ?? 0, 'persona', 'personas')}? Van a perder los permisos que les daba este ${isGroup ? 'grupo' : 'conjunto'}.`
         }
         confirmLabel="Quitar"
         destructive

@@ -4,6 +4,7 @@ import { listPermissionSetGroups } from '../permissions/client';
 import { LoadFailure } from './ui/LoadFailure';
 import { userMessage } from '@/core/lib/errors/userError';
 import React, { useState } from 'react';
+import { Plus } from 'lucide-react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { ConfirmDialog } from '@/core/components/ui/ConfirmDialog';
 import { useToast } from '@/core/components/ui/Toast';
@@ -182,9 +183,10 @@ export function PermissionSetGroupsPage({
           <SetupPageHeader
             crumbs={[...BASE_CRUMBS, { label: 'Grupos de conjuntos' }]}
             title="Grupos de conjuntos"
-            description="Da varios permisos de una vez a un equipo: un grupo suma conjuntos, puede restar algunos permisos y se asigna a las personas."
+            description="Reúnen varios conjuntos para darlos de una vez."
             actions={
               <button type="button" onClick={openCreate} className={setupBtnPrimary}>
+                <Plus className="size-4" aria-hidden="true" />
                 Nuevo grupo
               </button>
             }
@@ -234,9 +236,9 @@ export function PermissionSetGroupsPage({
         onCancel={() => setDeleting(null)}
         onConfirm={() => void confirmDelete()}
         title={`Eliminar «${deleting?.label ?? ''}»`}
-        description="Elimina el grupo de conjuntos de permisos."
-        message={`¿Querés eliminar el grupo «${deleting?.label ?? ''}»? Las personas que lo tienen dejan de recibir los permisos que daba. Los conjuntos que incluye no se borran. No se puede deshacer.`}
-        confirmLabel="Eliminar"
+        description="No hay vuelta atrás."
+        message="Las personas del grupo dejan de recibir los permisos que daba. Los conjuntos que incluye no se borran."
+        confirmLabel="Eliminar grupo"
         destructive
       />
     </div>

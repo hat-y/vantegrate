@@ -127,7 +127,7 @@ describe('groups list', () => {
   it('deletes after confirming, drops the row and says so with a toast', async () => {
     const { confirm } = renderPage();
     pickFromMenu('Equipo de ventas', 'Eliminar');
-    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Eliminar' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Eliminar grupo' }));
     expect(await screen.findByText('Eliminaste el grupo «Equipo de ventas».')).toBeTruthy();
     expect(writes()).toEqual([{ method: 'DELETE', url: '/api/setup/permission-set-groups/ventas' }]);
     expect(screen.queryByRole('button', { name: 'Equipo de ventas' })).toBeNull();
@@ -138,7 +138,7 @@ describe('groups list', () => {
     deleteFails = true;
     renderPage();
     pickFromMenu('Administración', 'Eliminar');
-    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Eliminar' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Eliminar grupo' }));
     expect(await screen.findByText('El grupo está en uso.')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Administración' })).toBeTruthy();
     expect(screen.queryByText(/Eliminaste el grupo/)).toBeNull();
@@ -149,8 +149,8 @@ describe('group create form', () => {
   it('is a modal over the list, with the words of the sets and Spanish placeholders', () => {
     renderPage({ startCreate: true });
     const dialog = within(screen.getByRole('dialog', { name: 'Nuevo grupo' }));
-    expect((dialog.getByLabelText('Nombre') as HTMLInputElement).placeholder).toBe('Por ejemplo, Equipo de ventas');
-    expect(dialog.getByLabelText('Nombre de API')).toBeTruthy();
+    expect((dialog.getByLabelText('Nombre') as HTMLInputElement).placeholder).toBe('Equipo de ventas');
+    expect(dialog.getByLabelText('Nombre interno')).toBeTruthy();
     expect(dialog.getByLabelText('Descripción')).toBeTruthy();
     expect(document.body.innerHTML).not.toContain('Sales Bundle');
     expect(document.body.textContent).not.toContain('Etiqueta');
@@ -209,7 +209,7 @@ describe('group detail from the list', () => {
     const { confirm } = renderPage({ initialKey: 'ventas' });
     expect(screen.getByRole('heading', { level: 1, name: 'Equipo de ventas' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Eliminar' }));
-    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Eliminar' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Eliminar grupo' }));
     expect(await screen.findByText('Eliminaste el grupo «Equipo de ventas».')).toBeTruthy();
     expect(writes()).toEqual([{ method: 'DELETE', url: '/api/setup/permission-set-groups/ventas' }]);
     expect(confirm).not.toHaveBeenCalled();

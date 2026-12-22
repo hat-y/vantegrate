@@ -2,7 +2,6 @@
 
 import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Copy, Lock, Trash2 } from 'lucide-react';
 import { ConfirmDialog } from '@/core/components/ui/ConfirmDialog';
 import { useToast } from '@/core/components/ui/Toast';
 import { actionsFailed, useVantiosActions } from '@/core/modules/vantios/setup/VantiosActionGrantsPane';
@@ -18,27 +17,24 @@ import {
   updateMutingSet,
   updatePermissionSetGroup,
 } from '../permissions/client';
-import { formatAuditDate } from '../permissions/formatAuditDate';
 import { FALLBACK_OBJECT_CATALOG, type SetupObjectCatalog } from '../permissions/objectCatalog';
 import type { TabCatalogEntry } from '../permissions/tabCatalog';
 import { fieldErrorFor } from '../permissions/types';
 import type { MutingSetDto, PermissionSetGroupDto } from '../permissions/types';
-import { DefaultAppSelect } from './DefaultAppSelect';
 import { grantPhrase, type CatalogContext } from './permission-set-groups/grantPhrase';
 import { sameGrants } from './permission-set-detail/model';
 import { effectiveResult, unionOf } from './permission-set-groups/effective';
 import { ExceptionsSection } from './permission-set-groups/ExceptionsSection';
-import { PeopleAssignments } from './people/PeopleAssignments';
+import { SetPeople } from './people/SetPeople';
 import { IncludedSetsSection } from './permission-set-groups/IncludedSetsSection';
-import { AbilitiesSection } from './abilities/AbilitiesSection';
+import { GroupSummaryTab } from './permission-set-groups/GroupSummaryTab';
+import { buildApps } from './permission-set-detail/catalogue';
+import { setFigures } from './permission-set-detail/summaryFigures';
 import {
   SaveBar,
-  SetupField,
   SetupPageHeader,
-  SetupSection,
   SetupTabs,
-  setupBtn,
-  setupInput,
+  plainDescription,
   setupPanelId,
   setupTabId,
   useUnsavedChangesGuard,
@@ -52,7 +48,7 @@ const LIST_HREF = '/setup/administracion/permission-set-groups';
 type GroupTab = 'resumen' | 'conjuntos' | 'personas';
 const TABS: ReadonlyArray<{ id: GroupTab; label: string; pane: GroupDetailPane['id'] }> = [
   { id: 'resumen', label: 'Resumen', pane: 'overview' },
-  { id: 'conjuntos', label: 'Conjuntos y excepciones', pane: 'components' },
+  { id: 'conjuntos', label: 'Conjuntos', pane: 'components' },
   { id: 'personas', label: 'Personas', pane: 'assignments' },
 ];
 
@@ -201,7 +197,32 @@ function PermissionSetGroupDetailInner({ group, onGroupUpdated, onClone, onDelet
     [setsReady, includedKeys, allSets, mutes, exceptionLabel, ctx],
   );
   const phraseOf = (key: string) => grantPhrase(key, ctx);
+  const allowedBy = (key: string) =>
+    includedKeys.flatMap((k) => allSets?.find((s) => s.key === k && s.grants.includes(key))?.label ?? []);
   const candidates = union.filter((g) => !mutes.includes(g));
+  const loadingSummary =
+    !mutingReady || objectCatalogQuery.isPending || tabCatalogQuery.isPending || vantios.isPending;
+  const summary = loadingSummary ? null : result;
+  const figures = useMemo(
+    () =>
+      summary
+        ? setFigures(
+            summary.abilities,
+            buildApps({ catalog, tabs, vantios: vantiosActions }),
+            summary.union.filter((g) => !mutes.includes(g)),
+          )
+        : null,
+    [summary, catalog, tabs, vantiosActions, mutes],
+  );
+  const summaryFailed =
+    setsQuery.isError || mutingQuery.isError || objectCatalogQuery.isError || tabCatalogQuery.isError || actionsFailed(vantios);
+  const retrySummary = () => {
+    void setsQuery.refetch();
+    if (mutingKey !== null) void mutingQuery.refetch();
+    void objectCatalogQuery.refetch();
+    void tabCatalogQuery.refetch();
+    void vantios.refetch();
+  };
 
   const discard = () => {
     setSetsDraft(null);
@@ -329,11 +350,8 @@ function PermissionSetGroupDetailInner({ group, onGroupUpdated, onClone, onDelet
     saveRef.current = () => void save();
   });
 
-  const modifiedBy = saved.lastModifiedBy?.trim();
-  const labelError = label.trim() ? undefined : 'El nombre no puede quedar vacío.';
-
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <SetupPageHeader
         crumbs={[
           { label: 'Configuración', href: '/setup' },
@@ -342,22 +360,7 @@ function PermissionSetGroupDetailInner({ group, onGroupUpdated, onClone, onDelet
           { label: saved.label },
         ]}
         title={saved.label}
-        description={
-          saved.description?.trim() ||
-          'Da varios permisos de una vez a un equipo. Cada persona del grupo recibe lo que dan sus conjuntos.'
-        }
-        actions={
-          <>
-            <button type="button" className={setupBtn} onClick={onClone}>
-              <Copy className="size-4" aria-hidden="true" />
-              Clonar
-            </button>
-            <button type="button" className={`${setupBtn} text-status-danger`} onClick={onDelete}>
-              <Trash2 className="size-4" aria-hidden="true" />
-              Eliminar
-            </button>
-          </>
-        }
+        description={plainDescription(saved.description) ?? 'Sin descripción.'}
       />
       <SetupTabs
         label="Secciones del grupo"
@@ -369,88 +372,29 @@ function PermissionSetGroupDetailInner({ group, onGroupUpdated, onClone, onDelet
 
       <div role="tabpanel" id={setupPanelId('psg', tab)} aria-labelledby={setupTabId('psg', tab)}>
         {tab === 'resumen' ? (
-          <div className="space-y-4">
-            <AbilitiesSection
-              hint="Lo que recibe cada persona del grupo: los conjuntos incluidos menos las excepciones."
-              abilities={result && !objectCatalogQuery.isPending && mutingReady ? result.abilities : null}
-              emptyText="Todavía no pueden hacer nada: agregá un conjunto en «Conjuntos y excepciones»."
-              onRetry={
-                setsQuery.isError || mutingQuery.isError || objectCatalogQuery.isError || tabCatalogQuery.isError || actionsFailed(vantios)
-                  ? () => {
-                      void setsQuery.refetch();
-                      if (mutingKey !== null) void mutingQuery.refetch();
-                      void objectCatalogQuery.refetch();
-                      void tabCatalogQuery.refetch();
-                      void vantios.refetch();
-                    }
-                  : undefined
-              }
-            >
-              {result && mutingReady && result.cut.length > 0 ? (
-                <div className="border-t border-border-subtle pt-4">
-                  <h3 className="text-sm font-semibold text-text-main">Quitado por excepciones</h3>
-                  <ul className="mt-2 space-y-2">
-                    {result.cut.map((line) => (
-                      <li key={line.key} className="flex items-start gap-2 text-sm text-text-main">
-                        <Lock className="mt-0.5 size-4 shrink-0 text-text-muted" aria-hidden="true" />
-                        <span>
-                          {line.text}{' '}
-                          <span className="text-text-muted">por la excepción «{line.by}»</span>
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ) : null}
-            </AbilitiesSection>
-            <div className="grid items-start gap-4 lg:grid-cols-2">
-                <SetupSection id="datos-del-grupo" title="Datos del grupo">
-                <SetupField id="psg-meta-label" label="Nombre" error={labelError}>
-                  {(aria) => (
-                    <input
-                      {...aria}
-                      className={setupInput}
-                      value={label}
-                      onChange={(e) => setMetaDraft({ label: e.target.value, description })}
-                      autoComplete="off"
-                    />
-                  )}
-                </SetupField>
-                <SetupField id="psg-meta-description" label="Descripción">
-                  {(aria) => (
-                    <textarea
-                      {...aria}
-                      rows={3}
-                      className={`${setupInput} min-h-20 resize-y`}
-                      value={description}
-                      onChange={(e) => setMetaDraft({ label, description: e.target.value })}
-                    />
-                  )}
-                </SetupField>
-                <p className="border-t border-border-subtle pt-3 text-sm text-text-muted" suppressHydrationWarning>
-                  <span>Nombre de API</span> <span className="font-mono text-text-main">{saved.key}</span>
-                  {modifiedBy ? ` · Modificado por ${modifiedBy}` : ''}
-                  {saved.updatedAt ? ` · ${formatAuditDate(saved.updatedAt)}` : ''}
-                </p>
-              </SetupSection>
-            <SetupSection
-              id="al-entrar-se-abre"
-              title="Al entrar se abre"
-              hint="Vale para todas las personas del grupo."
-            >
-              <DefaultAppSelect
-                id="psg-default-app"
-                value={app}
-                onChange={(slug) => setAppDraft(slug)}
-                disabled={saving}
-                error={appError}
-              />
-            </SetupSection>
-            </div>
-          </div>
+          <GroupSummaryTab
+            group={saved}
+            setNames={includedKeys.map(
+              (k) => allSets?.find((set) => set.key === k)?.label ?? saved.componentSets.find((c) => c.key === k)?.label ?? k,
+            )}
+            result={summary}
+            figures={figures}
+            phraseOf={phraseOf}
+            onRetry={summaryFailed ? retrySummary : undefined}
+            label={label}
+            description={description}
+            onLabelChange={(next) => setMetaDraft({ label: next, description })}
+            onDescriptionChange={(next) => setMetaDraft({ label, description: next })}
+            app={app}
+            onAppChange={setAppDraft}
+            appError={appError}
+            saving={saving}
+            onClone={onClone}
+            onDelete={onDelete}
+          />
         ) : null}
         {tab === 'conjuntos' ? (
-          <div className="grid items-start gap-4 lg:grid-cols-2">
+          <div className="space-y-4">
             <IncludedSetsSection
               includedKeys={includedKeys}
               allSets={allSets}
@@ -472,6 +416,7 @@ function PermissionSetGroupDetailInner({ group, onGroupUpdated, onClone, onDelet
               mutes={mutes}
               candidates={candidates}
               phraseOf={phraseOf}
+              allowedBy={allowedBy}
               loading={!setsReady || !mutingReady}
               failed={mutingQuery.isError || setsQuery.isError}
               failedMessage={
@@ -485,7 +430,7 @@ function PermissionSetGroupDetailInner({ group, onGroupUpdated, onClone, onDelet
             />
           </div>
         ) : null}
-        {tab === 'personas' ? <PeopleAssignments kind="group" itemKey={saved.key} itemLabel={saved.label} /> : null}
+        {tab === 'personas' ? <SetPeople kind="group" setKey={saved.key} setLabel={saved.label} /> : null}
       </div>
 
       <SaveBar dirty={dirty} saving={saving} dirtyTabs={dirtyNames} onDiscard={discard} onSave={() => void save()} />
