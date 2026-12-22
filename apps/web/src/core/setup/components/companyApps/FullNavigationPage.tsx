@@ -23,7 +23,8 @@ import {
   setupInput,
   setupLabel,
 } from '../ui';
-import { NAVIGATION_QUERY_KEY, fetchNavigation, seg, write, type Write } from './client';
+import { companyNavigationChanged, companyNavigationQuery } from '../../queryKeys';
+import { seg, write, type Write } from './client';
 
 /**
  * «?vista=completa» of Apps de la empresa, linked from nowhere: what the customer's page leaves out
@@ -484,11 +485,11 @@ export function FullNavigationPage() {
   const { toast } = useToast();
   const [errors, setErrors] = useState<Errors>({});
 
-  const query = useQuery({ queryKey: NAVIGATION_QUERY_KEY, queryFn: fetchNavigation, retry: false });
+  const query = useQuery(companyNavigationQuery);
 
   const mutation = useMutation({
     mutationFn: write,
-    onSettled: () => queryClient.invalidateQueries({ queryKey: NAVIGATION_QUERY_KEY }),
+    onSettled: () => companyNavigationChanged(queryClient),
   });
 
   const run: Run = async (op, { scope, done }) => {

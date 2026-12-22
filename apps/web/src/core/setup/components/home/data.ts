@@ -1,8 +1,6 @@
 'use client';
 
 import type {
-  ChatFoldersAdminDto,
-  SelliumPanelDto,
   VantiosModelCatalogDto,
   VantiosSettingsDto,
 } from '@vantegrate/api-types';
@@ -11,12 +9,18 @@ import { MODELS_KEY, SETTINGS_KEY, USAGE_KEY, vantiosAdmin } from '@/core/module
 import { COMPANY_PROFILE_QUERY_KEY, fetchCompanyProfile } from '../../company/client';
 import { EMAIL_MAILBOXES_QUERY_KEY, fetchEmailMailboxes } from '../../emailMailboxes/client';
 import { setupNavFor } from '../../nav';
-import { listAssignableUsers } from '../../permissions/client';
+import {
+  ARCONTE_SETTINGS_KEY,
+  arconteInsightsKey,
+  chatFoldersQuery,
+  selliumPanelQuery,
+  usersQuery,
+} from '../../queryKeys';
 import { SELLIUM_MODULE_KEYS } from '../../selliumSection';
 import type { SetupSection } from '../../types';
 import { VANTIOS_MODELS_PERMISSION } from '../../vantiosSection';
 import type { SetupAppId } from './icons';
-import { getJson, useSource, type Source } from './source';
+import { useSource, type Source } from './source';
 
 export interface HomeProps {
   /** Registry sections the caller may see (`setupSectionsFor`). */
@@ -67,7 +71,7 @@ export function accessOf({ sections, modules, permissions }: HomeProps) {
 export type Access = ReturnType<typeof accessOf>;
 
 export const useCompany = () => useSource(COMPANY_PROFILE_QUERY_KEY, fetchCompanyProfile);
-export const useUsers = () => useSource(['setup', 'home', 'users'], listAssignableUsers);
+export const useUsers = () => useSource(usersQuery.queryKey, usersQuery.queryFn);
 export const useUsage = (access: Access) => useSource(USAGE_KEY, vantiosAdmin.getUsage, access.vantios);
 
 export interface Signal {
@@ -109,8 +113,8 @@ export function useReview(access: Access, scope: 'company' | 'apps'): Review {
     access.arconte,
   );
   const folders = useSource(
-    ['setup', 'home', 'chat-folders'],
-    () => getJson<ChatFoldersAdminDto>('/api/setup/chat-folders'),
+    chatFoldersQuery.queryKey,
+    chatFoldersQuery.queryFn,
     access.chat && access.pages.has(HREF.folders),
   );
   const mail = useSource(
@@ -177,7 +181,7 @@ const NAMES: Record<SetupAppId, string> = { sellium: 'Sellium', arconte: 'Arcont
 /** Each licensed app the caller may see and what the platform knows about it today. */
 export function useAppStates(access: Access) {
   const arconte = useSource(
-    ['setup', 'home', 'arconte-settings'],
+    ARCONTE_SETTINGS_KEY,
     () => arconteDocuments.settings(),
     access.arconte,
   );
@@ -236,13 +240,9 @@ const shortDay = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 
 /** One column per licensed app, only with figures the API returns today. */
 export function useAppFigures(access: Access, usage: ReturnType<typeof useUsage>): AppFigure[] {
-  const panel = useSource(
-    ['setup', 'home', 'sellium-panel'],
-    () => getJson<SelliumPanelDto>('/api/sellium/panel'),
-    access.sellium,
-  );
+  const panel = useSource(selliumPanelQuery.queryKey, selliumPanelQuery.queryFn, access.sellium);
   const insights = useSource(
-    ['setup', 'home', 'arconte-insights'],
+    arconteInsightsKey(30),
     () => arconteDocuments.insights(30),
     access.arconte,
   );

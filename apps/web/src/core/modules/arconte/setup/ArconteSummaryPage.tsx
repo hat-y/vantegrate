@@ -18,6 +18,7 @@ import {
   SetupRows,
   setupPanelBtn,
 } from '@/core/setup/components/ui';
+import { ARCONTE_SETTINGS_KEY } from '@/core/setup/queryKeys';
 import { VANTIOS_MODELS_PERMISSION } from '@/core/setup/vantiosSection';
 import { appModelsKey, vantiosAdmin } from '@/core/modules/vantios/setup/adminClient';
 import { arconteDocuments } from '../lib/client';
@@ -157,7 +158,7 @@ function ModelRow() {
 }
 
 function SettingsList() {
-  const settings = useSource(['setup', 'arconte', 'settings'], () => arconteDocuments.settings());
+  const settings = useSource(ARCONTE_SETTINGS_KEY, () => arconteDocuments.settings());
   return (
     <SourceBox id="settings" title="Ajustes de Arconte" source={settings} failure="No pudimos cargar los ajustes.">
       {(data) => (

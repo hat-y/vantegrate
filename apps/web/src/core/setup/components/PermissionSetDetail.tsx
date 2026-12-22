@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { OBJECT_CATALOG_KEY, TAB_CATALOG_KEY, accessChanged } from '../queryKeys';
 import Modal from '@/core/components/ui/Modal';
 import { useToast } from '@/core/components/ui/Toast';
 import { actionsAbsent, actionsFailed, useVantiosActions } from '@/core/modules/vantios/setup/actionGrants';
@@ -71,6 +72,7 @@ function PermissionSetDetailInner({
   onPaneChange,
 }: PermissionSetDetailProps) {
   const { toast } = useToast();
+  const queryClient = useQueryClient();
   // The place on screen: it follows the URL (reload, back) without touching the draft.
   const [place, setPlace] = useState(pane);
   const paneKey = JSON.stringify(pane);
@@ -85,12 +87,12 @@ function PermissionSetDetailInner({
   const [saving, setSaving] = useState(false);
 
   const objectCatalogQuery = useQuery({
-    queryKey: ['setup', 'object-catalog'],
+    queryKey: OBJECT_CATALOG_KEY,
     queryFn: fetchObjectCatalog,
     retry: false,
   });
   const tabCatalogQuery = useQuery({
-    queryKey: ['setup', 'tab-catalog'],
+    queryKey: TAB_CATALOG_KEY,
     queryFn: fetchTabCatalog,
     retry: false,
   });
@@ -184,6 +186,7 @@ function PermissionSetDetailInner({
       setDraft(null);
       setMetaDraft(null);
       onSetUpdated(next);
+      accessChanged(queryClient);
       toast({ title: `Guardaste los cambios de «${next.label || label.trim()}».`, type: 'success' });
     } catch {
       toast({
@@ -198,7 +201,7 @@ function PermissionSetDetailInner({
     }
   };
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     saveRef.current = () => void save();
   });
 

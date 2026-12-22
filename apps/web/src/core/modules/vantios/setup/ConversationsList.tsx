@@ -13,7 +13,7 @@ import {
   SetupSearch,
   setupRowLink,
 } from '@/core/setup/components/ui';
-import { listAssignableUsers } from '@/core/setup/permissions/client';
+import { usersQuery } from '@/core/setup/queryKeys';
 import { userMessage } from '@/core/lib/errors/userError';
 import { AdminApiError, CONVERSATIONS_KEY, vantiosAdmin, type ConversationFilters } from './adminClient';
 import {
@@ -25,44 +25,19 @@ import {
   formatUsdMicro,
   type SortKey,
 } from './conversationsFormat';
+import { APPS, INITIAL, RANGES, RESULTS, firstDirection, resultOf, type Filters } from './conversationFilters';
 import { btn, btnPrimary } from './ui';
 
 const PAGE_SIZE = 25;
-const RANGES: ReadonlyArray<{ days: number; label: string }> = [
-  { days: 30, label: 'Últimos 30 días' },
-  { days: 7, label: 'Últimos 7 días' },
-  { days: 2, label: 'Ayer y hoy' },
-  { days: 1, label: 'Hoy' },
-];
-const APPS: ReadonlyArray<{ slug: string; label: string }> = [
-  { slug: '', label: 'Todas' },
-  { slug: 'arconte', label: 'Arconte' },
-  { slug: 'sellium', label: 'Sellium' },
-];
-
-export interface Filters {
-  q: string;
-  persona: string;
-  days: number;
-  app: string;
-  conError: boolean;
-  marcadasNegativo: boolean;
-  orden: SortKey;
-  dir: 'asc' | 'desc';
-  pagina: number;
+/** `value` after it has stopped changing; clearing it is immediate. */
+function useDebounced(value: string, ms: number): string {
+  const [late, setLate] = useState(value);
+  useEffect(() => {
+    const id = window.setTimeout(() => setLate(value), ms);
+    return () => window.clearTimeout(id);
+  }, [value, ms]);
+  return value === '' ? '' : late;
 }
-
-export const INITIAL: Filters = {
-  q: '',
-  persona: '',
-  days: 30,
-  app: '',
-  conError: false,
-  marcadasNegativo: false,
-  orden: 'fecha',
-  dir: 'desc',
-  pagina: 1,
-};
 
 function isDefault(f: Filters): boolean {
   return (
@@ -84,17 +59,6 @@ function toApi(f: Filters): ConversationFilters {
     porPagina: PAGE_SIZE,
   };
 }
-
-/** The two result filters as one choice; both can still be asked for together. */
-const RESULTS = [
-  { value: '', label: 'Todos', flags: { conError: false, marcadasNegativo: false } },
-  { value: 'error', label: 'Con error', flags: { conError: true, marcadasNegativo: false } },
-  { value: 'mala', label: 'Marcadas como malas', flags: { conError: false, marcadasNegativo: true } },
-  { value: 'ambas', label: 'Con error y malas', flags: { conError: true, marcadasNegativo: true } },
-];
-
-const resultOf = (f: Filters) =>
-  RESULTS.find((r) => r.flags.conError === f.conError && r.flags.marcadasNegativo === f.marcadasNegativo)!.value;
 
 function Stat({ label, value, tone }: { label: string; value: React.ReactNode; tone?: 'bad' | 'warn' }) {
   const color = tone === 'bad' ? 'text-status-danger' : tone === 'warn' ? 'text-status-warning' : 'text-text-main';
@@ -157,30 +121,25 @@ export function ConversationsList({
   onOpen: (id: string) => void;
   lastOpened: string | null;
 }) {
-  const [typed, setTyped] = useState(filters.q);
   const set = (patch: Partial<Filters>) => onFilters({ ...filters, pagina: 1, ...patch });
-  const api = toApi(filters);
+  // The URL has what is typed at once; the server is asked after a pause.
+  const q = useDebounced(filters.q.trim(), 300);
+  const people = useQuery(usersQuery);
+  // A person who is not in the list filters nothing once the list is known.
+  const persona = !people.data || people.data.some((u) => u.id === filters.persona) ? filters.persona : '';
+  const api = toApi({ ...filters, q, persona });
   const query = useQuery<VantiosConversationListDto>({
     queryKey: [...CONVERSATIONS_KEY, 'list', api],
     queryFn: () => vantiosAdmin.listConversations(api),
     retry: false,
     placeholderData: (previous) => previous,
   });
-  const people = useQuery({ queryKey: [...CONVERSATIONS_KEY, 'people'], queryFn: listAssignableUsers, retry: false });
-
-  useEffect(() => {
-    const id = window.setTimeout(() => {
-      if (typed.trim() !== filters.q) onFilters({ ...filters, q: typed.trim(), pagina: 1 });
-    }, 300);
-    return () => window.clearTimeout(id);
-  }, [typed, filters, onFilters]);
 
   const sortBy = (key: SortKey) => {
-    const text = key === 'persona' || key === 'titulo' || key === 'estado';
     onFilters(
       filters.orden === key
         ? { ...filters, dir: filters.dir === 'asc' ? 'desc' : 'asc', pagina: 1 }
-        : { ...filters, orden: key, dir: text ? 'asc' : 'desc', pagina: 1 },
+        : { ...filters, orden: key, dir: firstDirection(key), pagina: 1 },
     );
   };
 
@@ -191,10 +150,7 @@ export function ConversationsList({
   const total = totals?.conversations ?? 0;
   const from = rows.length ? (filters.pagina - 1) * PAGE_SIZE + 1 : 0;
   const to = (filters.pagina - 1) * PAGE_SIZE + rows.length;
-  const clear = () => {
-    setTyped('');
-    onFilters(INITIAL);
-  };
+  const clear = () => onFilters(INITIAL);
 
   const titleOf = (row: VantiosConversationSummaryDto) => (
     <button type="button" onClick={() => onOpen(row.id)} title={row.title ?? ''} className={setupRowLink}>
@@ -355,15 +311,15 @@ export function ConversationsList({
                   id="conv-q"
                   label="Buscar en el texto"
                   placeholder="Buscar en el texto"
-                  value={typed}
-                  onChange={setTyped}
+                  value={filters.q}
+                  onChange={(q) => set({ q })}
                 />
                 <SetupFilter
                   id="conv-who"
                   label="Persona"
                   // A fixed width: the names arrive later and must not move the filters.
                   className="sm:[&_select]:w-44"
-                  value={filters.persona}
+                  value={persona}
                   onChange={(persona) => set({ persona })}
                   options={[
                     { value: '', label: 'Todas' },

@@ -5,7 +5,7 @@ import React, { useId, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { InviteUserResponse } from '@vantegrate/api-types';
 import Modal from '@/core/components/ui/Modal';
-import { listPermissionSets } from '../permissions/client';
+import { permissionSetsQuery } from '../queryKeys';
 import { fieldErrorFor, type SetupApiError } from '../permissions/types';
 import { inviteUser } from '../users/client';
 import { plainDescription, setupBtn, setupBtnPrimary, setupInput } from './ui';
@@ -41,12 +41,7 @@ export function NewUserModal({ open, onClose, onInvited, onSavedWithoutEmail }: 
   const [emailError, setEmailError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
 
-  const available = useQuery({
-    queryKey: ['setup', 'permission-sets'],
-    queryFn: listPermissionSets,
-    enabled: open,
-    retry: false,
-  });
+  const available = useQuery({ ...permissionSetsQuery, enabled: open });
 
   const toggle = (value: string) =>
     setChosen((prev) => (prev.includes(value) ? prev.filter((k) => k !== value) : [...prev, value]));

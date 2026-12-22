@@ -17,7 +17,7 @@ import {
   type AppFigure,
   type HomeProps,
 } from './data';
-import { HomeBox, HomeFailure, HomeSkeleton } from './HomeBox';
+import { HomeBox, HomeFailure } from './HomeBox';
 import { AppMark } from './icons';
 
 const count = new Intl.NumberFormat('es-AR');
@@ -95,7 +95,10 @@ function SpendBox({ access, usage }: { access: Access; usage: ReturnType<typeof 
       {usage.state === 'failed' ? (
         <HomeFailure message="No pudimos cargar el consumo." busy={usage.busy} onRetry={usage.retry} />
       ) : !data ? (
-        <HomeSkeleton />
+        // One line, like the figure and its bar: three rows here would shrink on arrival.
+        <div aria-busy="true" className="h-6 animate-pulse rounded-lg bg-surface-alt">
+          <span className="sr-only">Cargando…</span>
+        </div>
       ) : data.budgetCents > 0 ? (
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
           <p className="font-semibold tabular-nums text-text-main">

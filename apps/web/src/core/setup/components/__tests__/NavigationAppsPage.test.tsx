@@ -131,6 +131,8 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  // The lists keep their filters in the address bar, which jsdom shares between tests.
+  window.history.replaceState(null, '', '/');
   vi.unstubAllGlobals();
 });
 

@@ -230,3 +230,31 @@ describe('opening a conversation (state 2) and coming back', () => {
     expect(window.location.search).toBe('');
   });
 });
+
+describe('the filters live in the URL', () => {
+  const params = () => Object.fromEntries(new URLSearchParams(window.location.search));
+
+  it('a shared link restores them and unknown values fall back', async () => {
+    window.history.replaceState({}, '', '?q=facturas&dias=7&app=sellium&resultado=error&orden=costo&pagina=nada&persona=nadie');
+    renderPage();
+    await screen.findByText('Ventas de la semana por vendedor');
+    expect((screen.getByRole('searchbox') as HTMLInputElement).value).toBe('facturas');
+    await waitFor(() => expect(lastList().get('persona')).toBeNull());
+    expect(lastList().get('q')).toBe('facturas');
+    expect(lastList().get('app')).toBe('sellium');
+    expect(lastList().get('con_error')).toBe('true');
+    expect([lastList().get('orden'), lastList().get('dir'), lastList().get('pagina')]).toEqual(['costo', 'desc', '1']);
+  });
+
+  it('writes what differs from the default, without history entries, and keeps it around a conversation', async () => {
+    renderPage();
+    await screen.findByText('Ventas de la semana por vendedor');
+    const entries = window.history.length;
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'fac' } });
+    fireEvent.change(screen.getByLabelText('Rango de fechas'), { target: { value: '7' } });
+    expect(params()).toEqual({ q: 'fac', dias: '7' });
+    expect(window.history.length).toBe(entries);
+    fireEvent.click(within(table()).getByRole('button', { name: /Facturas de noviembre/ }));
+    expect(params()).toEqual({ q: 'fac', dias: '7', c: CONV_ID });
+  });
+});

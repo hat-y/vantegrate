@@ -1,6 +1,6 @@
 'use client';
 
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, type QueryFunction } from '@tanstack/react-query';
 
 /** One figure source of a summary. `denied` also covers what the caller does not even ask for. */
 export interface Source<T> {
@@ -10,7 +10,7 @@ export interface Source<T> {
   retry: () => void;
 }
 
-export function useSource<T>(key: readonly unknown[], load: () => Promise<T>, enabled = true): Source<T> {
+export function useSource<T>(key: readonly unknown[], load: QueryFunction<T>, enabled = true): Source<T> {
   const query = useQuery({ queryKey: key, queryFn: load, enabled, retry: false });
   const refused = (query.error as { status?: number } | null)?.status === 403;
   const state =
@@ -21,11 +21,4 @@ export function useSource<T>(key: readonly unknown[], load: () => Promise<T>, en
     busy: query.isFetching,
     retry: () => void query.refetch(),
   };
-}
-
-/** A read of the BFF for the routes that have no client of their own; rejects with the status. */
-export async function getJson<T>(url: string): Promise<T> {
-  const res = await fetch(url, { cache: 'no-store' });
-  if (!res.ok) throw Object.assign(new Error(`GET ${url}`), { status: res.status });
-  return (await res.json()) as T;
 }

@@ -79,6 +79,7 @@ function AppModelsCard({ app, current }: { app: VantiosAppSlug; current: Vantios
   };
   const finish = (result: VantiosAppModelsDto) => {
     queryClient.setQueryData(appModelsKey(app), result);
+    void queryClient.invalidateQueries({ queryKey: USAGE_KEY });
     setDraft({ standardModel: result.standardModel, lightModel: result.lightModel });
     setOwn(result.custom);
     setErrors({});

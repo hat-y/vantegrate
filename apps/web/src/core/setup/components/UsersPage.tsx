@@ -7,7 +7,8 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Plus } from 'lucide-react';
 import type { AssignableUser } from '@vantegrate/api-types';
 import { useToast } from '@/core/components/ui/Toast';
-import { listAssignableUsers } from '../permissions/client';
+import { accessChanged, usersQuery } from '../queryKeys';
+import { fetchInvitationStatus, invitationQueryKey } from '../users/client';
 import type { SetupApiError } from '../permissions/types';
 import { loadUserAccess, USER_ACCESS_QUERY_KEY } from '../users/access';
 import { EMAIL_NOT_SENT_MESSAGE, NewUserModal } from './NewUserModal';
@@ -15,8 +16,6 @@ import { SetupBreadcrumbs } from './SetupBreadcrumbs';
 import { SetupPageHeader, setupBtn, setupBtnPrimary } from './ui';
 import { UserDetail } from './users/UserDetail';
 import { UsersList } from './users/UsersList';
-
-export const USERS_QUERY_KEY = ['setup', 'users'] as const;
 
 /** Search param that selects the person whose detail is open (linkable; back returns to the list). */
 export const USER_PARAM = 'usuario';
@@ -36,9 +35,17 @@ export function UsersPage() {
   const { toast } = useToast();
   const [creating, setCreating] = useState(false);
 
-  const users = useQuery({ queryKey: USERS_QUERY_KEY, queryFn: listAssignableUsers, retry: false });
+  const users = useQuery(usersQuery);
   const access = useQuery({ queryKey: USER_ACCESS_QUERY_KEY, queryFn: loadUserAccess, retry: false });
-  const refresh = () => void queryClient.invalidateQueries({ queryKey: USERS_QUERY_KEY });
+  const refresh = () => accessChanged(queryClient);
+  // The only request of a person's page that is theirs alone: asked while the row is pointed at.
+  const prefetch = (user: AssignableUser) =>
+    void queryClient.prefetchQuery({
+      queryKey: invitationQueryKey(user.id),
+      queryFn: () => fetchInvitationStatus(user.id),
+      retry: false,
+      staleTime: 5_000,
+    });
 
   const selectedId = searchParams?.get(USER_PARAM) ?? null;
   const open = (user: AssignableUser) =>
@@ -59,7 +66,10 @@ export function UsersPage() {
       <div className="space-y-4" aria-busy="true">
         <SetupBreadcrumbs crumbs={[{ label: 'Usuarios', href: '/setup/administracion/users' }, { label: '' }]} />
         <span className="sr-only">Cargando usuario…</span>
-        <div className="h-60 rounded-xl bg-surface-alt" />
+        {/* The shape of the person's page: its panel and two rows of boxes. */}
+        <div className="min-h-64 animate-pulse rounded-xl bg-surface-alt @[720px]/workspace:min-h-48" />
+        <div className="min-h-80 animate-pulse rounded-xl bg-surface-alt @[720px]/workspace:min-h-56" />
+        <div className="min-h-80 animate-pulse rounded-xl bg-surface-alt @[720px]/workspace:min-h-48" />
       </div>
     );
   }
@@ -113,7 +123,7 @@ export function UsersPage() {
           </button>
         </div>
       ) : (
-        <UsersList users={users.data} {...sharedAccess} onOpen={open} />
+        <UsersList users={users.data} {...sharedAccess} onOpen={open} onIntent={prefetch} />
       )}
 
       {creating ? (

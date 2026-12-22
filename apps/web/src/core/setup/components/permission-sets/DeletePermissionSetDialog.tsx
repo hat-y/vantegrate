@@ -1,7 +1,8 @@
 'use client';
 
 import { userMessage } from '@/core/lib/errors/userError';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import Modal from '@/core/components/ui/Modal';
 import { useToast } from '@/core/components/ui/Toast';
 import { deletePermissionSet } from '../../permissions/client';
@@ -43,22 +44,22 @@ function DeleteBody({
   onCloneFirst,
 }: DeletePermissionSetDialogProps & { set: PermissionSetDto }) {
   const { toast } = useToast();
-  const [usage, setUsage] = useState<UsageState>({ status: 'loading' });
+  // `gcTime: 0`: each opening asks who has it now.
+  const lookup = useQuery({
+    queryKey: ['setup', 'set-usage', set.key],
+    queryFn: ({ client }) => loadSetUsage(set, client),
+    retry: false,
+    gcTime: 0,
+  });
+  const usage: UsageState = lookup.data
+    ? { status: 'ready', usage: lookup.data }
+    : lookup.isError
+      ? { status: 'unknown' }
+      : { status: 'loading' };
   const [typed, setTyped] = useState('');
   const [blocked, setBlocked] = useState(false);
   const [pending, setPending] = useState(false);
   const busy = useRef(false);
-
-  useEffect(() => {
-    let alive = true;
-    loadSetUsage(set).then(
-      (u) => alive && setUsage({ status: 'ready', usage: u }),
-      () => alive && setUsage({ status: 'unknown' }),
-    );
-    return () => {
-      alive = false;
-    };
-  }, [set]);
 
   const affected =
     usage.status === 'ready' ? (usage.usage.people ?? 0) > 0 || usage.usage.groups.length > 0 : usage.status === 'unknown';

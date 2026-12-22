@@ -1,5 +1,6 @@
 'use client';
 
+import { arconteInsightsKey } from '@/core/setup/queryKeys';
 import { useSource } from '@/core/setup/components/home/source';
 import { arconteDocuments } from '../lib/client';
 import { SOURCE_LONG_LABEL, type ArconteInsights, type DocumentSource } from '../lib/contract';
@@ -8,7 +9,7 @@ import { SOURCE_LONG_LABEL, type ArconteInsights, type DocumentSource } from '..
 export const DAYS = 30;
 
 export const useInsights = () =>
-  useSource(['setup', 'arconte', 'insights', DAYS], () => arconteDocuments.insights(DAYS));
+  useSource(arconteInsightsKey(DAYS), () => arconteDocuments.insights(DAYS));
 
 export const useLatest = (alertsOnly: boolean) =>
   useSource(['setup', 'arconte', 'latest', alertsOnly], () =>

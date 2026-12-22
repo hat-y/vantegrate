@@ -12,7 +12,7 @@ import type {
 import { useConfirm } from '@/core/components/ui/ConfirmDialog';
 import { useToast } from '@/core/components/ui/Toast';
 import { userMessage } from '@/core/lib/errors/userError';
-import { AdminApiError, PROFILE_KEY, VERSIONS_KEY, vantiosAdmin } from './adminClient';
+import { AdminApiError, PROFILE_KEY, REVIEW_KEY, VERSIONS_KEY, vantiosAdmin } from './adminClient';
 import { tone } from './InstructionsBlocks';
 
 const EMPTY_CONTENT: VantiosProfileContentDto = {
@@ -44,8 +44,6 @@ export function useProfileDraft(profile: VantiosProfileDto, tenantName: string, 
   );
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saveState, setSaveState] = useState<SaveState>('idle');
-  const [review, setReview] = useState<VantiosReviewDto | null>(null);
-  const [reviewFailed, setReviewFailed] = useState(false);
   const [draftDiff, setDraftDiff] = useState<VantiosFieldDiffDto[] | 'loading' | 'error' | null>(null);
   const [publishing, setPublishing] = useState(false);
   const [restoring, setRestoring] = useState<number | null>(null);
@@ -58,40 +56,30 @@ export function useProfileDraft(profile: VantiosProfileDto, tenantName: string, 
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const savingRef = useRef<Promise<boolean> | null>(null);
 
-  const refreshReview = useCallback(async () => {
-    try {
-      setReview(await vantiosAdmin.review());
-      setReviewFailed(false);
-    } catch {
-      setReview(null);
-      setReviewFailed(true);
-    }
-  }, []);
-
-  // Review of a draft that already existed when the page opened.
-  useEffect(() => {
-    if (!profile.draft) return;
-    let cancelled = false;
-    vantiosAdmin
-      .review()
-      .then((fresh) => {
-        if (!cancelled) setReview(fresh);
-      })
-      .catch(() => {
-        if (!cancelled) setReviewFailed(true);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [profile.draft]);
+  // The review is of what is stored, so there is one only while there is a draft.
+  const reviewQuery = useQuery({
+    queryKey: REVIEW_KEY,
+    queryFn: () => vantiosAdmin.review(),
+    enabled: Boolean(draft),
+    retry: false,
+    gcTime: 0,
+  });
+  const review: VantiosReviewDto | null = draft && !reviewQuery.isError ? (reviewQuery.data ?? null) : null;
+  const reviewFailed = Boolean(draft) && reviewQuery.isError;
+  const refreshReview = useCallback(
+    () => queryClient.invalidateQueries({ queryKey: REVIEW_KEY }),
+    [queryClient],
+  );
 
   const adopt = useCallback((version: VantiosProfileVersionDto | undefined) => {
     draftRef.current = version;
     setDraft(version);
     if (version) {
       baselineRef.current = asJson(version.content);
+      // The page starts from the cached profile: the next visit must start from this draft.
+      queryClient.setQueryData<VantiosProfileDto>(PROFILE_KEY, (old) => (old ? { ...old, draft: version } : old));
     }
-  }, []);
+  }, [queryClient]);
 
   /** Saves the draft when the text differs from what is stored. Resolves `false` if it failed. */
   const saveNow = useCallback(async (): Promise<boolean> => {
@@ -184,7 +172,7 @@ export function useProfileDraft(profile: VantiosProfileDto, tenantName: string, 
     try {
       const result = await vantiosAdmin.publish();
       await reload();
-      setReview(null);
+      queryClient.removeQueries({ queryKey: REVIEW_KEY });
       setSaveState('idle');
       toast({ title: `Publicada la v${result.version}`, type: 'success' });
     } catch (err) {

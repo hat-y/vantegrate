@@ -2,7 +2,8 @@
 // S6: the delete dialog takes the people count from the list response (no assignments request).
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, within } from '@testing-library/react';
+import { renderWithQuery as render } from '@/core/lib/query/testUtils';
 import { ToastProvider } from '@/core/components/ui/Toast';
 import { admins, stubApi, type Calls } from '../permission-sets/__tests__/harness';
 

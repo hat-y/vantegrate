@@ -50,6 +50,18 @@ function AreaList({ sections }: Pick<HomeProps, 'sections'>) {
   );
 }
 
+/** The summary's title, panel and two rows of boxes, empty. */
+function SummaryPlaceholder() {
+  return (
+    <div aria-hidden="true" className="space-y-4">
+      <div className="h-8" />
+      <div className="min-h-56 rounded-xl bg-surface-alt" />
+      <div className="min-h-64 rounded-xl bg-surface-alt" />
+      <div className="min-h-64 rounded-xl bg-surface-alt" />
+    </div>
+  );
+}
+
 /**
  * `/setup`: the summary of the company where the menu is showing, the list of areas where it is
  * not. CSS picks what is seen; the summary is mounted (and asks for data) only where it is seen.
@@ -64,7 +76,8 @@ export function SetupHome(props: HomeProps) {
         </div>
       )}
       <div ref={wideRef} className="hidden @[920px]/workspace:block">
-        {wide ? <CompanySummary {...props} /> : <div className="min-h-96" />}
+        {/* Not measured yet (the server's paint): the room the summary takes. */}
+        {wide ? <CompanySummary {...props} /> : <SummaryPlaceholder />}
       </div>
     </>
   );

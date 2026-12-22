@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { ExternalLink, Layers, Minus, ShieldCheck } from 'lucide-react';
 import type { AssignableUser } from '@vantegrate/api-types';
+import { OBJECT_CATALOG_KEY, TAB_CATALOG_KEY, accessChanged, meQuery } from '../../queryKeys';
 import { useToast } from '@/core/components/ui/Toast';
 import { useConfirm } from '@/core/components/ui/ConfirmDialog';
 import { actionsAbsent, actionsFailed, useVantiosActions } from '@/core/modules/vantios/setup/actionGrants';
@@ -20,13 +21,14 @@ import {
 import { FALLBACK_OBJECT_CATALOG, type SetupObjectCatalog } from '../../permissions/objectCatalog';
 import type { TabCatalogEntry } from '../../permissions/tabCatalog';
 import type { SetupApiError } from '../../permissions/types';
-import { NO_ACCESS, USER_ACCESS_QUERY_KEY, type AccessEntry, type UserAccess } from '../../users/access';
+import { NO_ACCESS, type AccessEntry, type UserAccess } from '../../users/access';
 import { personAbilities, plainLine } from '../../users/abilities';
 import {
   deactivateUser,
-  fetchCanLoginAs,
+  canLoginAsOf,
   fetchInvitationStatus,
-  fetchMyEmail,
+  invitationQueryKey,
+  myEmailOf,
   reactivateUser,
   revokeUserSessions,
   sendPasswordLink,
@@ -121,8 +123,8 @@ export function UserDetail({
   const [showDetail, setShowDetail] = useState(false);
   const [pendingEmail, setPendingEmail] = useState<string | null>(null);
   const logout = useLogout();
-  const me = useQuery({ queryKey: ['setup', 'users', 'my-email'], queryFn: fetchMyEmail, retry: false });
-  const canLoginAsGrant = useQuery({ queryKey: ['setup', 'users', 'can-login-as'], queryFn: fetchCanLoginAs, retry: false });
+  const me = useQuery({ ...meQuery, select: myEmailOf });
+  const canLoginAsGrant = useQuery({ ...meQuery, select: canLoginAsOf });
   const isSelf = !!me.data && me.data === user.email.trim().toLowerCase();
 
   // Convenience only (the backend refuses administrators, inactive people and yourself too).
@@ -133,16 +135,18 @@ export function UserDetail({
     user.roleKey?.trim().toLowerCase() !== 'admin';
 
   const held = access?.byUser[user.id] ?? NO_ACCESS;
-  const invitationKey = ['setup', 'users', 'invitation', user.id] as const;
+  const invitationKey = invitationQueryKey(user.id);
   // A failed lookup only hides the invitation state: the generic link button stays.
   const invitation = useQuery({
     queryKey: invitationKey,
     queryFn: () => fetchInvitationStatus(user.id),
     retry: false,
+    // Fresh enough to use what pointing at the row just asked for.
+    staleTime: 5_000,
   }).data?.state;
 
-  const objectCatalog = useQuery({ queryKey: ['setup', 'object-catalog'], queryFn: fetchObjectCatalog, retry: false });
-  const tabCatalog = useQuery({ queryKey: ['setup', 'tab-catalog'], queryFn: fetchTabCatalog, retry: false });
+  const objectCatalog = useQuery({ queryKey: OBJECT_CATALOG_KEY, queryFn: fetchObjectCatalog, retry: false });
+  const tabCatalog = useQuery({ queryKey: TAB_CATALOG_KEY, queryFn: fetchTabCatalog, retry: false });
   const vantios = useVantiosActions();
   const catalog = useMemo<SetupObjectCatalog>(
     () => objectCatalog.data ?? { objects: [...FALLBACK_OBJECT_CATALOG], fields: [] },
@@ -163,7 +167,7 @@ export function UserDetail({
     try {
       await work();
       toast({ title: success, type: 'success' });
-      void queryClient.invalidateQueries({ queryKey: USER_ACCESS_QUERY_KEY });
+      accessChanged(queryClient);
       return true;
     } catch (err) {
       toast({

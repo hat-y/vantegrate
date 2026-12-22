@@ -2,7 +2,8 @@
 // T4 / S8: Clonar / Nuevo conjunto modal.
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { renderWithQuery as render } from '@/core/lib/query/testUtils';
 import { ToastProvider } from '@/core/components/ui/Toast';
 import { admins, json, stubApi, type Calls } from '../permission-sets/__tests__/harness';
 

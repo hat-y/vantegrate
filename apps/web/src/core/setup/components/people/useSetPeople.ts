@@ -1,12 +1,13 @@
 'use client';
 
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, type QueryClient } from '@tanstack/react-query';
 import {
-  listAssignableUsers,
-  listPermissionSetAssignments,
-  listPermissionSetGroupAssignments,
-  listPermissionSetGroups,
-} from '../../permissions/client';
+  assignmentsQuery,
+  groupPeopleKey,
+  permissionSetGroupsQuery,
+  setPeopleKey,
+  usersQuery,
+} from '../../queryKeys';
 import { isAssignableUserRow } from '../../permissions/objectCatalog';
 import type { AssignableUserDto } from '../../permissions/types';
 
@@ -20,13 +21,15 @@ export type SetPerson = {
   groups: { key: string; label: string }[];
 };
 
-async function loadGroups(setKey: string) {
-  const groups = (await listPermissionSetGroups()).filter((g) => g.componentSets.some((c) => c.key === setKey));
+async function loadGroups(client: QueryClient, setKey: string) {
+  const groups = (await client.fetchQuery(permissionSetGroupsQuery)).filter((g) =>
+    g.componentSets.some((c) => c.key === setKey),
+  );
   return Promise.all(
     groups.map(async (g) => ({
       key: g.key,
       label: g.label || g.key,
-      userIds: new Set((await listPermissionSetGroupAssignments(g.key)).map((a) => a.userId)),
+      userIds: new Set((await client.fetchQuery(assignmentsQuery('group', g.key))).map((a) => a.userId)),
     })),
   );
 }
@@ -34,13 +37,13 @@ async function loadGroups(setKey: string) {
 /** Who has a set, directly or through a group. A failure of the groups leaves the direct ones. */
 export function useSetPeople(setKey: string, enabled = true) {
   return useQuery({
-    queryKey: ['setup', 'set-people', setKey],
+    queryKey: setPeopleKey(setKey),
     enabled,
-    queryFn: async () => {
+    queryFn: async ({ client }) => {
       const [assignments, users, groups] = await Promise.all([
-        listPermissionSetAssignments(setKey),
-        listAssignableUsers(),
-        loadGroups(setKey).catch(() => null),
+        client.fetchQuery(assignmentsQuery('set', setKey)),
+        client.fetchQuery(usersQuery),
+        loadGroups(client, setKey).catch(() => null),
       ]);
       const direct = new Map(assignments.map((a) => [a.userId, a.grantedAt]));
       const assignable = users.filter(isAssignableUserRow);
@@ -61,10 +64,13 @@ export function useSetPeople(setKey: string, enabled = true) {
 /** Who is in a group. Same shape as the people of a set, all of them direct. */
 export function useGroupPeople(groupKey: string, enabled = true) {
   return useQuery({
-    queryKey: ['setup', 'group-people', groupKey],
+    queryKey: groupPeopleKey(groupKey),
     enabled,
-    queryFn: async () => {
-      const [assignments, users] = await Promise.all([listPermissionSetGroupAssignments(groupKey), listAssignableUsers()]);
+    queryFn: async ({ client }) => {
+      const [assignments, users] = await Promise.all([
+        client.fetchQuery(assignmentsQuery('group', groupKey)),
+        client.fetchQuery(usersQuery),
+      ]);
       const direct = new Map(assignments.map((a) => [a.userId, a.grantedAt]));
       const assignable = users.filter(isAssignableUserRow);
       const people: SetPerson[] = assignable

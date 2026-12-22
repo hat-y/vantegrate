@@ -1,24 +1,10 @@
 'use client';
 
-import React, { useCallback, useRef, useState, useSyncExternalStore } from 'react';
+import React, { useCallback, useRef } from 'react';
 import { ConversationDetail } from './ConversationDetail';
-import { ConversationsList, INITIAL, type Filters } from './ConversationsList';
-
-const NAV_EVENT = 'vantios-conversations-nav';
-
-/** The conversation open in the address bar (`?c=<id>`), so Back and a shared link both work. */
-function idFromLocation(): string | null {
-  return new URLSearchParams(window.location.search).get('c');
-}
-
-function subscribeToLocation(notify: () => void): () => void {
-  window.addEventListener('popstate', notify);
-  window.addEventListener(NAV_EVENT, notify);
-  return () => {
-    window.removeEventListener('popstate', notify);
-    window.removeEventListener(NAV_EVENT, notify);
-  };
-}
+import { useUrlParams, writeUrl } from '@/core/setup/useUrlState';
+import { ConversationsList } from './ConversationsList';
+import { filtersFrom, filtersToUrl, type Filters } from './conversationFilters';
 
 /**
  * Setup › VantiOS › Conversaciones (T29, S27, artboard 05). State 1 is the table of every
@@ -27,15 +13,16 @@ function subscribeToLocation(notify: () => void): () => void {
  * server audits every opening.
  */
 export function VantiosConversationsPage() {
-  // The address bar is the source of truth for the open conversation (null on the server).
-  const openId = useSyncExternalStore(subscribeToLocation, idFromLocation, () => null);
-  const [filters, setFilters] = useState<Filters>(INITIAL);
+  // The address bar is the source of truth: the open conversation (`?c=`) and the filters.
+  const params = useUrlParams();
+  const openId = params.get('c');
+  const filters = filtersFrom(params);
+  const setFilters = useCallback((next: Filters) => writeUrl(filtersToUrl(next)), []);
   const cameFromList = useRef(false);
 
   const open = useCallback((id: string) => {
     cameFromList.current = true;
-    window.history.pushState({}, '', `${window.location.pathname}?c=${encodeURIComponent(id)}`);
-    window.dispatchEvent(new Event(NAV_EVENT));
+    writeUrl({ c: id }, 'push');
   }, []);
 
   const close = useCallback(() => {
@@ -44,8 +31,7 @@ export function VantiosConversationsPage() {
       window.history.back();
       return;
     }
-    window.history.replaceState({}, '', window.location.pathname);
-    window.dispatchEvent(new Event(NAV_EVENT));
+    writeUrl({ c: null });
   }, []);
 
   return (

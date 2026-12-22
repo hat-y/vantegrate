@@ -1,9 +1,10 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useMemo } from 'react';
 import { Copy, FolderOpen, Trash2 } from 'lucide-react';
 import type { EmailMailboxDto, EmailMessageDto } from '@vantegrate/api-types';
-import DataTable, { type DataTableColumn, type DataTableSort } from '@/core/components/ui/DataTable';
+import DataTable, { type DataTableColumn } from '@/core/components/ui/DataTable';
+import { useUrlParams, useUrlSort, writeUrl } from '../../useUrlState';
 import StatusBadge from '@/core/components/ui/StatusBadge';
 import {
   CellText,
@@ -171,10 +172,29 @@ const SORTERS: Record<string, (row: Row) => string | number> = {
   last: (r) => r.messages?.[0]?.receivedAt ?? '',
 };
 
+/** The words of `?estado=` and `?orden=`. */
+const STATE_WORDS: Record<string, MailboxState> = {
+  'no-conecta': 'failing',
+  'falta-confirmar': 'confirm',
+  'sin-direccion': 'noaddress',
+  recibiendo: 'receiving',
+  'sin-correos': 'waiting',
+  'sin-datos': 'unknown',
+};
+const SORT_WORDS = { casilla: 'name', mes: 'month', ultimo: 'last' } as const;
+
 function Table({ rows, onOpen, onRemove }: { rows: Row[] } & Actions) {
-  const [search, setSearch] = useState('');
-  const [state, setState] = useState('');
-  const [sort, setSort] = useState<DataTableSort | null>(null);
+  const params = useUrlParams();
+  const search = params.get('q') ?? '';
+  const wanted = STATE_WORDS[params.get('estado') ?? ''];
+  // A state no mailbox is in is not an option, so it filters nothing.
+  const state = wanted && rows.some((r) => r.state === wanted) ? wanted : '';
+  const setSearch = (q: string) => writeUrl({ q });
+  const setState = (next: string) =>
+    writeUrl({ estado: Object.keys(STATE_WORDS).find((word) => STATE_WORDS[word] === next) ?? null });
+  const [sort, setSort] = useUrlSort(SORT_WORDS);
+  const sortKey = sort?.key;
+  const sortDirection = sort?.direction;
 
   const matches = useMemo(() => {
     const needle = search.trim().toLowerCase();
@@ -186,11 +206,11 @@ function Table({ rows, onOpen, onRemove }: { rows: Row[] } & Actions) {
             .toLowerCase()
             .includes(needle)),
     );
-    if (!sort) return found.sort((a, b) => stateRank(a.state) - stateRank(b.state));
-    const by = SORTERS[sort.key];
-    const sign = sort.direction === 'asc' ? 1 : -1;
+    if (!sortKey) return found.sort((a, b) => stateRank(a.state) - stateRank(b.state));
+    const by = SORTERS[sortKey];
+    const sign = sortDirection === 'asc' ? 1 : -1;
     return found.sort((a, b) => sign * (by(a) < by(b) ? -1 : by(a) > by(b) ? 1 : 0));
-  }, [rows, search, state, sort]);
+  }, [rows, search, state, sortKey, sortDirection]);
 
   const columns: DataTableColumn<Row>[] = [
     {

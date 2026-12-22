@@ -1,7 +1,8 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { listPermissionSetAssignments, listPermissionSetGroups } from '../../permissions/client';
+import { useMemo } from 'react';
+import { useQuery, type QueryClient } from '@tanstack/react-query';
+import { assignmentsQuery, permissionSetGroupsQuery } from '../../queryKeys';
 import type { PermissionSetDto, PermissionSetGroupDto } from '../../permissions/types';
 
 /**
@@ -22,13 +23,13 @@ export function peopleOf(set: PermissionSetDto): number | null {
 }
 
 /** One-set lookup for the delete dialog: the list count when there is one, else the assignments. */
-export async function loadSetUsage(set: PermissionSetDto): Promise<SetUsage> {
+export async function loadSetUsage(set: PermissionSetDto, client: QueryClient): Promise<SetUsage> {
   const counted = peopleOf(set);
   const [people, groups] = await Promise.all([
     counted !== null
       ? Promise.resolve(counted)
-      : listPermissionSetAssignments(set.key).then((a) => a.length),
-    listPermissionSetGroups(),
+      : client.fetchQuery(assignmentsQuery('set', set.key)).then((a) => a.length),
+    client.fetchQuery(permissionSetGroupsQuery),
   ]);
   return { people, groups: groupsWith(groups, set.key) };
 }
@@ -39,25 +40,11 @@ export async function loadSetUsage(set: PermissionSetDto): Promise<SetUsage> {
  * If the groups cannot be read, no set shows groups.
  */
 export function usePermissionSetUsage(sets: readonly PermissionSetDto[]): Map<string, SetUsage> {
-  const [groups, setGroups] = useState<PermissionSetGroupDto[]>([]);
-  const mounted = useRef(true);
-
-  useEffect(() => {
-    mounted.current = true;
-    listPermissionSetGroups().then(
-      (g) => {
-        if (mounted.current) setGroups(g);
-      },
-      () => undefined,
-    );
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
+  const { data } = useQuery(permissionSetGroupsQuery);
 
   return useMemo(() => {
     const usage = new Map<string, SetUsage>();
-    for (const s of sets) usage.set(s.key, { people: peopleOf(s), groups: groupsWith(groups, s.key) });
+    for (const s of sets) usage.set(s.key, { people: peopleOf(s), groups: groupsWith(data ?? [], s.key) });
     return usage;
-  }, [sets, groups]);
+  }, [sets, data]);
 }

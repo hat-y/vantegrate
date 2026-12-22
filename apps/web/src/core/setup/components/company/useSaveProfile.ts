@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { announceShellStale } from '../../shellRefresh';
 import type { CompanyProfileDto } from '@vantegrate/api-types';
 import { invalidateClientBrandCache } from '@/core/auth/clientBrand';
 import { useToast } from '@/core/components/ui/Toast';
@@ -17,6 +18,8 @@ export function useSaveProfile(onSaved: () => void) {
     mutationFn: (write: () => Promise<CompanyProfileDto>) => write(),
     onSuccess: (saved) => {
       queryClient.setQueryData(COMPANY_PROFILE_QUERY_KEY, saved);
+      // The name and the logo are also in the server frame.
+      announceShellStale();
       invalidateClientBrandCache();
       toast({ title: 'Datos de la empresa actualizados.', type: 'success' });
       onSaved();

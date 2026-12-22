@@ -1,6 +1,8 @@
 'use client';
 
 import { useState, useTransition } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { CHAT_FOLDERS_KEY } from '../../queryKeys';
 import type { ChatFolderAdminDto as ChatFolder, ChatFolderRuleDto as ChatFolderRule } from '@vantegrate/api-types';
 import { useToast } from '@/core/components/ui/Toast';
 import { userMessage } from '@/core/lib/errors/userError';
@@ -45,13 +47,19 @@ const send = (url: string, method: string, body?: unknown) =>
 /** Folders and rules of the chat console and every change to them; `done` runs only when one was saved. */
 export function useChatFolders(initial: { folders: ChatFolder[]; rules: ChatFolderRule[]; unfiledCount: number }) {
   const { toast } = useToast();
+  const queryClient = useQueryClient();
   const [folders, setFolders] = useState(initial.folders);
   const [rules, setRules] = useState(initial.rules);
   const [unfiledCount, setUnfiledCount] = useState(initial.unfiledCount);
   const [pending, startTransition] = useTransition();
 
   const fail = (title: string) => toast({ title, type: 'error' });
-  const succeed = (title: string) => toast({ title, type: 'success' });
+  // The summaries count chats per folder.
+  const changed = () => void queryClient.invalidateQueries({ queryKey: CHAT_FOLDERS_KEY });
+  const succeed = (title: string) => {
+    changed();
+    toast({ title, type: 'success' });
+  };
   // A write answers without the chat count, so the one already on screen is kept.
   const merge = (changed: ChatFolder[]) =>
     setFolders((prev) => prev.map((f) => ({ ...f, ...changed.find((c) => c.id === f.id) })).sort(bySortOrder));
@@ -142,6 +150,7 @@ export function useChatFolders(initial: { folders: ChatFolder[]; rules: ChatFold
         return;
       }
       merge([(await resA.json()) as ChatFolder, (await resB.json()) as ChatFolder]);
+      changed();
     });
   }
 

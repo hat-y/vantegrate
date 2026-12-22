@@ -8,6 +8,7 @@ import type { ExternalCredentialDto } from '@vantegrate/api-types';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import Modal from '@/core/components/ui/Modal';
 import { useToast } from '@/core/components/ui/Toast';
+import { EMAIL_MAILBOXES_QUERY_KEY } from '../emailMailboxes/client';
 import {
   EXTERNAL_CREDENTIALS_QUERY_KEY,
   ExternalCredentialsApiError,
@@ -92,6 +93,12 @@ export function ExternalCredentialsPage() {
       sortCredentials([...(old ?? []).filter((c) => c.provider !== saved.provider), saved]),
     );
 
+  // Mailboxes read with a credential, and VantiOS answers with the OpenRouter one.
+  const usedElsewhere = (provider: string) => {
+    void queryClient.invalidateQueries({ queryKey: EMAIL_MAILBOXES_QUERY_KEY });
+    if (provider === OPENROUTER_KEY) void queryClient.invalidateQueries({ queryKey: ['setup', 'vantios'] });
+  };
+
   const remove = useMutation({
     mutationFn: (provider: string) => removeExternalCredential(provider),
     onSuccess: (_res, provider) => {
@@ -100,6 +107,7 @@ export function ExternalCredentialsPage() {
         (old ?? []).filter((c) => c.provider !== provider),
       );
       setRemoving(null);
+      usedElsewhere(provider);
       toast({ title: 'Credencial eliminada.', type: 'success' });
     },
     onError: (err: unknown) => {
@@ -219,6 +227,7 @@ export function ExternalCredentialsPage() {
           onClose={() => setModalState({ open: false })}
           onSaved={(saved) => {
             upsertEntry(saved);
+            usedElsewhere(saved.provider);
             setModalState({ open: false });
             toast({
               title:

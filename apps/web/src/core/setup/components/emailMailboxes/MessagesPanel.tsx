@@ -7,6 +7,7 @@ import DataTable, { type DataTableColumn, type DataTableSort } from '@/core/comp
 import StatusBadge from '@/core/components/ui/StatusBadge';
 import { CellText, SetupFilter, SetupList, SetupRowCard, SetupSearch, setupBtn } from '../ui';
 import { LoadFailure } from '../ui/LoadFailure';
+import { useUrlParams, useUrlSort, writeUrl } from '../../useUrlState';
 import {
   MAIL_OUTCOMES,
   discardedLine,
@@ -65,10 +66,24 @@ const SORTERS: Record<string, (row: MailRow) => string> = {
   receivedAt: (r) => r.message.receivedAt,
 };
 
-/** Received mails as a table (cards on a phone). Rows come newest first. */
-export function MailTable({ rows, withMailbox }: { rows: MailRow[]; withMailbox?: boolean }) {
+type SortState = [DataTableSort | null, (next: DataTableSort | null) => void];
+
+/**
+ * Received mails as a table (cards on a phone). Rows come newest first. `sortState` is given by the
+ * list of the page, which keeps it in the URL; the window of one mailbox keeps its own.
+ */
+export function MailTable({
+  rows,
+  withMailbox,
+  sortState,
+}: {
+  rows: MailRow[];
+  withMailbox?: boolean;
+  sortState?: SortState;
+}) {
   const [shown, setShown] = useState<ReadonlySet<string>>(new Set());
-  const [sort, setSort] = useState<DataTableSort | null>(null);
+  const local = useState<DataTableSort | null>(null);
+  const [sort, setSort] = sortState ?? local;
   const reveal = (id: string) => setShown((prev) => new Set(prev).add(id));
 
   const sorted = useMemo(() => {
@@ -194,6 +209,15 @@ export function NoMail() {
   );
 }
 
+/** The words of `?resultado=` and `?correoOrden=`. */
+const OUTCOME_WORDS: Record<string, keyof typeof MAIL_OUTCOMES> = {
+  'en-arconte': 'arconte',
+  'sin-adjuntos': 'empty',
+  confirmacion: 'confirmation',
+  'no-entro': 'rejected',
+};
+const RECENT_SORT_WORDS = { de: 'from', casilla: 'mailbox', llego: 'receivedAt' } as const;
+
 /** «Últimos correos» of every mailbox, with its search and filters. */
 export function RecentMail({
   rows,
@@ -206,9 +230,16 @@ export function RecentMail({
   failed: boolean;
   onRetry: () => void;
 }) {
-  const [search, setSearch] = useState('');
-  const [mailbox, setMailbox] = useState('');
-  const [outcome, setOutcome] = useState('');
+  // Its own parameters: the list of mailboxes above has `q`, and `casilla` opens one.
+  const params = useUrlParams();
+  const search = params.get('correo') ?? '';
+  const mailbox = mailboxes.find((m) => m.id === params.get('correoCasilla'))?.id ?? '';
+  const outcome: string = OUTCOME_WORDS[params.get('resultado') ?? ''] ?? '';
+  const setSearch = (correo: string) => writeUrl({ correo });
+  const setMailbox = (correoCasilla: string) => writeUrl({ correoCasilla });
+  const setOutcome = (next: string) =>
+    writeUrl({ resultado: Object.keys(OUTCOME_WORDS).find((word) => OUTCOME_WORDS[word] === next) ?? null });
+  const sortState = useUrlSort(RECENT_SORT_WORDS, { order: 'correoOrden', dir: 'correoDir' });
   const needle = search.trim().toLowerCase();
   const matches = rows.filter(
     (r) =>
@@ -263,7 +294,7 @@ export function RecentMail({
           <LoadFailure message="No se pudieron cargar los correos recibidos." onRetry={onRetry} />
         </div>
       ) : null}
-      {rows.length > 0 ? <MailTable rows={visible} withMailbox /> : failed ? null : <NoMail />}
+      {rows.length > 0 ? <MailTable rows={visible} withMailbox sortState={sortState} /> : failed ? null : <NoMail />}
     </SetupList>
   );
 }

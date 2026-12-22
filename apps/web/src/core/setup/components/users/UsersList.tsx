@@ -1,9 +1,10 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useMemo } from 'react';
 import { ExternalLink } from 'lucide-react';
 import type { AssignableUser } from '@vantegrate/api-types';
-import DataTable, { type DataTableColumn, type DataTableSort } from '@/core/components/ui/DataTable';
+import DataTable, { type DataTableColumn } from '@/core/components/ui/DataTable';
+import { useUrlParams, useUrlSort, writeUrl } from '../../useUrlState';
 import StatusBadge from '@/core/components/ui/StatusBadge';
 import { NO_ACCESS, userStateLabel, type UserAccess } from '../../users/access';
 import {
@@ -20,6 +21,9 @@ import {
 const MAX_CHIPS = 3;
 
 type StateFilter = 'all' | 'active' | 'inactive';
+/** The words of `?estado=`. */
+const STATE_WORDS: Record<string, StateFilter> = { activos: 'active', inactivos: 'inactive' };
+const SORT_WORDS = { persona: 'name', estado: 'state' } as const;
 
 function matches(user: AssignableUser, query: string): boolean {
   const q = query.trim().toLowerCase();
@@ -41,29 +45,43 @@ export function UsersList({
   accessFailed,
   onRetryAccess,
   onOpen,
+  onIntent,
 }: {
   users: AssignableUser[];
   access: UserAccess | undefined;
   accessFailed: boolean;
   onRetryAccess: () => void;
   onOpen: (user: AssignableUser) => void;
+  /** A row was pointed at or focused: its person may be opened next. */
+  onIntent?: (user: AssignableUser) => void;
 }) {
-  const [query, setQuery] = useState('');
-  const [state, setState] = useState<StateFilter>('all');
-
-  const [heldFilter, setHeld] = useState('all');
-  const [sort, setSort] = useState<DataTableSort | null>(null);
+  const params = useUrlParams();
+  const query = params.get('q') ?? '';
+  const state = STATE_WORDS[params.get('estado') ?? ''] ?? 'all';
+  const wanted = params.get('conjunto') ?? '';
+  // A set or group that is not there (deleted, mistyped) filters nothing.
+  const known = access
+    ? access.sets.some((s) => wanted === `set:${s.key}`) || access.groups.some((g) => wanted === `group:${g.key}`)
+    : !accessFailed && /^(set|group):./.test(wanted);
+  const heldFilter = known ? wanted : 'all';
+  const setQuery = (q: string) => writeUrl({ q });
+  const setState = (next: string) =>
+    writeUrl({ estado: Object.keys(STATE_WORDS).find((word) => STATE_WORDS[word] === next) ?? null });
+  const setHeld = (next: string) => writeUrl({ conjunto: next === 'all' ? null : next });
+  const [sort, setSort] = useUrlSort(SORT_WORDS);
+  const sortKey = sort?.key;
+  const sortDirection = sort?.direction;
 
   const rows = useMemo(() => {
     const found = users.filter(
       (u) =>
         matches(u, query) && (state === 'all' || (state === 'active') === u.isActive) && holds(access, u.id, heldFilter),
     );
-    if (!sort) return found;
-    const text = (u: AssignableUser) => (sort.key === 'state' ? userStateLabel(u) : u.displayName);
-    const sign = sort.direction === 'asc' ? 1 : -1;
+    if (!sortKey) return found;
+    const text = (u: AssignableUser) => (sortKey === 'state' ? userStateLabel(u) : u.displayName);
+    const sign = sortDirection === 'asc' ? 1 : -1;
     return found.sort((a, b) => sign * text(a).localeCompare(text(b), 'es', { sensitivity: 'base' }));
-  }, [users, query, state, heldFilter, access, sort]);
+  }, [users, query, state, heldFilter, access, sortKey, sortDirection]);
 
   const name = (user: AssignableUser) => (
     <button
@@ -162,7 +180,7 @@ export function UsersList({
             id="users-state"
             label="Estado"
             value={state}
-            onChange={(v) => setState(v as StateFilter)}
+            onChange={setState}
             options={[
               { value: 'all', label: 'Todos' },
               { value: 'active', label: 'Activos' },
@@ -203,9 +221,15 @@ export function UsersList({
         sort={sort}
         onSortChange={setSort}
         onRowClick={onOpen}
+        onRowMouseEnter={onIntent}
+        rowProps={(user) => ({ onFocus: () => onIntent?.(user) })}
         emptyNode={
           <p className="p-6 text-center text-sm text-text-muted">
-            {users.length === 0 ? 'Todavía no hay usuarios.' : 'Ninguna persona coincide con la búsqueda.'}
+            {users.length === 0
+              ? 'Todavía no hay usuarios.'
+              : !access && heldFilter !== 'all'
+                ? 'Cargando…'
+                : 'Ninguna persona coincide con la búsqueda.'}
           </p>
         }
         renderMobileCard={(user) => (

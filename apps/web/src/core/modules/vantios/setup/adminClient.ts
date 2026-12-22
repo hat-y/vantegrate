@@ -161,3 +161,4 @@ export const ACTIONS_KEY = ['setup', 'vantios', 'actions'] as const;
 export const USAGE_KEY = ['setup', 'vantios', 'usage'] as const;
 export const PROFILE_KEY = ['setup', 'vantios', 'profile'] as const;
 export const VERSIONS_KEY = ['setup', 'vantios', 'versions'] as const;
+export const REVIEW_KEY = ['setup', 'vantios', 'review'] as const;

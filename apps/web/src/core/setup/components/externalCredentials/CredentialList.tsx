@@ -1,11 +1,12 @@
 'use client';
 
-import React, { useState } from 'react';
+import React from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowUpRight, Pencil, Trash2 } from 'lucide-react';
 import type { EmailMailboxDto, ExternalCredentialDto } from '@vantegrate/api-types';
-import DataTable, { type DataTableColumn, type DataTableSort } from '@/core/components/ui/DataTable';
+import DataTable, { type DataTableColumn } from '@/core/components/ui/DataTable';
+import { useUrlParams, useUrlSort, writeUrl } from '../../useUrlState';
 import { SetupFilter, SetupList, SetupRowCard, setupRowLink, SetupRowMenu, SetupSearch } from '../ui';
 import {
   credentialHref,
@@ -22,6 +23,10 @@ const STATE_OPTIONS = [
   { value: 'ok', label: 'Comprobadas' },
   { value: 'unchecked', label: 'Sin comprobar' },
 ] as const;
+
+/** The words of `?estado=`. */
+const STATE_WORDS: Record<string, string> = { comprobadas: 'ok', 'sin-comprobar': 'unchecked' };
+const SORT_WORDS = { nombre: 'label' } as const;
 
 const normalize = (value: string) =>
   value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -46,9 +51,13 @@ export function CredentialList({
   onRemove: (c: ExternalCredentialDto) => void;
 }) {
   const router = useRouter();
-  const [search, setSearch] = useState('');
-  const [state, setState] = useState<string>('all');
-  const [sort, setSort] = useState<DataTableSort | null>(null);
+  const params = useUrlParams();
+  const search = params.get('q') ?? '';
+  const state = STATE_WORDS[params.get('estado') ?? ''] ?? 'all';
+  const setSearch = (q: string) => writeUrl({ q });
+  const setState = (next: string) =>
+    writeUrl({ estado: Object.keys(STATE_WORDS).find((word) => STATE_WORDS[word] === next) ?? null });
+  const [sort, setSort] = useUrlSort(SORT_WORDS);
 
   const needle = normalize(search.trim());
   const rows = credentials.filter(

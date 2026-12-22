@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useEffect, useMemo } from 'react';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
+import { onShellStale } from '../shellRefresh';
 import { recordSetupVisit } from '@/core/tabs/setupRecents';
 import type { SetupSection } from '../types';
 import { setupNavFor } from '../nav';
@@ -29,8 +30,11 @@ function menuPageOf(nav: readonly SetupSection[], pathname: string): string | un
  */
 export function SetupShell({ sections, children }: SetupShellProps) {
   const pathname = usePathname() ?? '';
+  const router = useRouter();
   const nav = useMemo(() => setupNavFor(sections), [sections]);
   const page = useMemo(() => menuPageOf(nav, pathname), [nav, pathname]);
+
+  useEffect(() => onShellStale(() => router.refresh()), [router]);
 
   useEffect(() => {
     publishSetupNav(nav);

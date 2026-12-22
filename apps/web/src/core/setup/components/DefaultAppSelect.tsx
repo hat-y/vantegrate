@@ -3,24 +3,15 @@
 import React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { AdminNavigationDto } from '@vantegrate/api-types';
+import { companyNavigationQuery } from '../queryKeys';
 import { setupInput } from './ui';
 
 export const DEFAULT_APP_HELP =
   'Al entrar, cada persona va a la última aplicación que usó; la primera vez, a la aplicación inicial de su grupo (si está en varios, el primero por orden alfabético).';
 
-async function fetchApps(): Promise<AdminNavigationDto['apps']> {
-  const res = await fetch('/api/setup/navigation', { cache: 'no-store' });
-  if (!res.ok) throw new Error(`Error ${res.status}`);
-  return ((await res.json()) as AdminNavigationDto).apps ?? [];
-}
-
 /** Apps of the tenant (admin navigation) for the "Aplicación inicial" picker and its label. */
 export function useTenantApps() {
-  return useQuery({
-    queryKey: ['setup', 'navigation-apps'],
-    queryFn: fetchApps,
-    retry: false,
-  });
+  return useQuery({ ...companyNavigationQuery, select: (data: AdminNavigationDto) => data.apps ?? [] });
 }
 
 export interface DefaultAppSelectProps {

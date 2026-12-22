@@ -2,6 +2,13 @@
 
 import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  OBJECT_CATALOG_KEY,
+  TAB_CATALOG_KEY,
+  accessChanged,
+  mutingSetKeyOf,
+  permissionSetsQuery,
+} from '../queryKeys';
 import { ConfirmDialog } from '@/core/components/ui/ConfirmDialog';
 import { useToast } from '@/core/components/ui/Toast';
 import { actionsAbsent, actionsFailed, useVantiosActions } from '@/core/modules/vantios/setup/actionGrants';
@@ -12,7 +19,6 @@ import {
   fetchObjectCatalog,
   fetchTabCatalog,
   getMutingSet,
-  listPermissionSets,
   removePermissionSetFromGroup,
   updateMutingSet,
   updatePermissionSetGroup,
@@ -110,14 +116,14 @@ function PermissionSetGroupDetailInner({ group, onGroupUpdated, onClone, onDelet
 
   const mutingKey = saved.mutingSetKey ?? null;
   const mutingQuery = useQuery({
-    queryKey: ['setup', 'muting-set', mutingKey],
+    queryKey: mutingSetKeyOf(mutingKey),
     queryFn: () => getMutingSet(mutingKey as string),
     enabled: mutingKey !== null,
     retry: false,
   });
-  const setsQuery = useQuery({ queryKey: ['setup', 'permission-sets'], queryFn: listPermissionSets, retry: false });
-  const objectCatalogQuery = useQuery({ queryKey: ['setup', 'object-catalog'], queryFn: fetchObjectCatalog, retry: false });
-  const tabCatalogQuery = useQuery({ queryKey: ['setup', 'tab-catalog'], queryFn: fetchTabCatalog, retry: false });
+  const setsQuery = useQuery(permissionSetsQuery);
+  const objectCatalogQuery = useQuery({ queryKey: OBJECT_CATALOG_KEY, queryFn: fetchObjectCatalog, retry: false });
+  const tabCatalogQuery = useQuery({ queryKey: TAB_CATALOG_KEY, queryFn: fetchTabCatalog, retry: false });
   const vantios = useVantiosActions();
 
   const catalog = useMemo<SetupObjectCatalog>(
@@ -271,7 +277,7 @@ function PermissionSetGroupDetailInner({ group, onGroupUpdated, onClone, onDelet
         const currentMutingKey = current.mutingSetKey ?? null;
         if (mutes.length === 0 && currentMutingKey) {
           await deleteMutingSet(currentMutingKey);
-          queryClient.removeQueries({ queryKey: ['setup', 'muting-set', currentMutingKey] });
+          queryClient.removeQueries({ queryKey: mutingSetKeyOf(currentMutingKey) });
           current = commit({ ...current, mutingSetKey: null });
         } else if (mutes.length > 0 && !currentMutingKey) {
           let created: MutingSetDto | null = null;
@@ -287,7 +293,7 @@ function PermissionSetGroupDetailInner({ group, onGroupUpdated, onClone, onDelet
               if ((e as { code?: string }).code !== 'DUPLICATE_MUTING_SET' || attempt >= 4) throw e;
             }
           }
-          queryClient.setQueryData(['setup', 'muting-set', created.key], created);
+          queryClient.setQueryData(mutingSetKeyOf(created.key), created);
           current = commit({ ...current, mutingSetKey: created.key });
         } else if (currentMutingKey) {
           const updated = await updateMutingSet(currentMutingKey, {
@@ -295,7 +301,7 @@ function PermissionSetGroupDetailInner({ group, onGroupUpdated, onClone, onDelet
             description: muting?.description ?? null,
             mutes: [...mutes].sort(),
           });
-          queryClient.setQueryData(['setup', 'muting-set', currentMutingKey], updated);
+          queryClient.setQueryData(mutingSetKeyOf(currentMutingKey), updated);
         }
         done.push('excepciones');
       }
@@ -342,6 +348,8 @@ function PermissionSetGroupDetailInner({ group, onGroupUpdated, onClone, onDelet
       });
     } finally {
       setSaving(false);
+      // Also after a partial save: what was saved is already in force.
+      accessChanged(queryClient);
     }
   };
 

@@ -6,7 +6,8 @@ import type { ChatFoldersAdminDto, SelliumPanelDto } from '@vantegrate/api-types
 import { BarList } from '@/core/components/ui/BarList';
 import { HomeBox, HomeFailure, HomeSkeleton } from '@/core/setup/components/home/HomeBox';
 import { AppMark } from '@/core/setup/components/home/icons';
-import { getJson, useSource, type Source } from '@/core/setup/components/home/source';
+import { useSource, type Source } from '@/core/setup/components/home/source';
+import { chatFoldersQuery, meQuery, selliumPanelQuery } from '@/core/setup/queryKeys';
 import {
   SetupBoxRow,
   SetupPageHeader,
@@ -23,11 +24,6 @@ import { VANTIOS_MODELS_PERMISSION } from '@/core/setup/vantiosSection';
 const FOLDERS_HREF = '/setup/administracion/carpetas';
 const ASSISTANT_HREF = '/setup/agentes/general';
 const MODEL_HREF = '/setup/sellium/modelo-ia';
-
-interface Me {
-  modules?: string[];
-  user?: { permissions?: string[] };
-}
 
 const nf = new Intl.NumberFormat('es-AR');
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
@@ -172,16 +168,13 @@ function FolderChatsBox({ folders }: { folders: Source<ChatFoldersAdminDto> }) {
  * licence, the orders one, or both.
  */
 export function SelliumSummaryPage() {
-  const me = useSource(['setup', 'sellium', 'me'], () => getJson<Me>('/api/auth/me'));
-  const modules = me.data?.modules ?? [];
+  const me = useSource(meQuery.queryKey, meQuery.queryFn);
+  const modules = Array.isArray(me.data?.modules) ? me.data.modules : [];
+  const permissions = Array.isArray(me.data?.user?.permissions) ? me.data.user.permissions : [];
   const chat = modules.includes('sellium-chat');
-  const models = modules.includes('vantios') && (me.data?.user?.permissions ?? []).includes(VANTIOS_MODELS_PERMISSION);
-  const panel = useSource(['setup', 'sellium', 'panel'], () => getJson<SelliumPanelDto>('/api/sellium/panel'));
-  const folders = useSource(
-    ['setup', 'sellium', 'chat-folders'],
-    () => getJson<ChatFoldersAdminDto>('/api/setup/chat-folders'),
-    chat,
-  );
+  const models = modules.includes('vantios') && permissions.includes(VANTIOS_MODELS_PERMISSION);
+  const panel = useSource(selliumPanelQuery.queryKey, selliumPanelQuery.queryFn);
+  const folders = useSource(chatFoldersQuery.queryKey, chatFoldersQuery.queryFn, chat);
   const active = folders.data?.folders.filter((f) => !f.archivedAt).length;
   const subtitle = !me.data
     ? '\u00a0'

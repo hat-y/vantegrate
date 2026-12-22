@@ -2,7 +2,8 @@
 // Sets managed from the repository are marked in the list (tenant-permissions-sync S3).
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, within } from '@testing-library/react';
+import { renderWithQuery as render } from '@/core/lib/query/testUtils';
 import { ToastProvider } from '@/core/components/ui/Toast';
 import { admins, sellers, stubApi } from '../permission-sets/__tests__/harness';
 

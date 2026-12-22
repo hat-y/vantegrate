@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useMemo } from 'react';
 import { Copy, ExternalLink, ShieldCheck, Trash2 } from 'lucide-react';
 import DataTable, { type DataTableColumn, type DataTableSort } from '@/core/components/ui/DataTable';
+import { oneOf, useUrlParams, writeUrl } from '../../useUrlState';
 import type { PermissionSetDto } from '../../permissions/types';
 import {
   CellText,
@@ -30,6 +31,10 @@ const SORTS: Record<SortKey, DataTableSort> = {
   pm: { key: 'people', direction: 'desc' },
   pl: { key: 'people', direction: 'asc' },
 };
+/** The words of `?orden=`; by name, the default, is not written. */
+const SORT_WORDS: Record<SortKey, string> = { n: '', nz: 'nombre-z', pm: 'mas-personas', pl: 'menos-personas' };
+const sortOfWord = (word: string | null): SortKey =>
+  (Object.keys(SORT_WORDS) as SortKey[]).find((key) => SORT_WORDS[key] === word) ?? 'n';
 const sortKeyOf = (sort: DataTableSort | null): SortKey =>
   sort?.key === 'people' ? (sort.direction === 'desc' ? 'pm' : 'pl') : sort?.direction === 'desc' ? 'nz' : 'n';
 
@@ -39,6 +44,8 @@ export interface PermissionSetListProps {
   onClone: (set: PermissionSetDto) => void;
   onDelete: (set: PermissionSetDto) => void;
   onCreate: () => void;
+  /** A row was pointed at or focused: its set may be opened next. */
+  onIntent?: (set: PermissionSetDto) => void;
 }
 
 function matches(set: PermissionSetDto, query: string): boolean {
@@ -54,11 +61,17 @@ const byName = (a: PermissionSetDto, b: PermissionSetDto) =>
   a.label.localeCompare(b.label, 'es', { sensitivity: 'base' });
 
 /** Search, filters, sort and a row menu over the sets; people come from the list response, groups from one request. */
-export function PermissionSetList({ sets, onOpen, onClone, onDelete, onCreate }: PermissionSetListProps) {
-  const [query, setQuery] = useState('');
-  const [app, setApp] = useState<SetupApp | ''>('');
-  const [people, setPeople] = useState<PeopleFilter>('');
-  const [sort, setSort] = useState<SortKey>('n');
+export function PermissionSetList({ sets, onOpen, onClone, onDelete, onCreate, onIntent }: PermissionSetListProps) {
+  const params = useUrlParams();
+  const query = params.get('q') ?? '';
+  // `?en=`: the app. `?app=` belongs to the page of one set.
+  const app: SetupApp | '' = SETUP_APPS.find((a) => a.toLowerCase() === params.get('en')) ?? '';
+  const people = oneOf<PeopleFilter>(params.get('personas'), ['con', 'sin'], '');
+  const sort = sortOfWord(params.get('orden'));
+  const setQuery = (q: string) => writeUrl({ q });
+  const setApp = (next: string) => writeUrl({ en: next.toLowerCase() });
+  const setPeople = (next: string) => writeUrl({ personas: next });
+  const setSort = (next: SortKey) => writeUrl({ orden: SORT_WORDS[next] });
   const usage = usePermissionSetUsage(sets);
 
   const visible = useMemo(() => {
@@ -87,11 +100,7 @@ export function PermissionSetList({ sets, onOpen, onClone, onDelete, onCreate }:
   }, [sets, query, app, people, sort, usage]);
 
   const filtering = Boolean(query.trim() || app || people);
-  const clear = () => {
-    setQuery('');
-    setApp('');
-    setPeople('');
-  };
+  const clear = () => writeUrl({ q: null, en: null, personas: null });
 
   if (sets.length === 0) {
     return (
@@ -191,14 +200,14 @@ export function PermissionSetList({ sets, onOpen, onClone, onDelete, onCreate }:
             id="ps-list-app"
             label="App"
             value={app}
-            onChange={(v) => setApp(v as SetupApp | '')}
+            onChange={setApp}
             options={[{ value: '', label: 'Todas' }, ...SETUP_APPS.map((a) => ({ value: a, label: a }))]}
           />
           <SetupFilter
             id="ps-list-people"
             label="Personas"
             value={people}
-            onChange={(v) => setPeople(v as PeopleFilter)}
+            onChange={setPeople}
             options={[
               { value: '', label: 'Todos' },
               { value: 'con', label: 'Con personas' },
@@ -235,6 +244,8 @@ export function PermissionSetList({ sets, onOpen, onClone, onDelete, onCreate }:
         sort={SORTS[sort]}
         onSortChange={(next) => setSort(sortKeyOf(next))}
         onRowClick={onOpen}
+        onRowMouseEnter={onIntent}
+        rowProps={(set) => ({ onFocus: () => onIntent?.(set) })}
         emptyNode={
           <p className="p-6 text-center text-sm text-text-muted">
             <b className="block text-text-main">No hay conjuntos con ese filtro</b>

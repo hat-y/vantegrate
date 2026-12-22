@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Check, Copy, Lock, Trash2 } from 'lucide-react';
-import { listPermissionSetGroupAssignments } from '../../permissions/client';
+import { assignmentsQuery } from '../../queryKeys';
 import { formatAuditDate } from '../../permissions/formatAuditDate';
 import type { PermissionSetGroupDto } from '../../permissions/types';
 import type { SummaryLine } from '../../users/summary';
@@ -79,12 +79,7 @@ export interface GroupSummaryTabProps {
 export function GroupSummaryTab(props: GroupSummaryTabProps) {
   const { group, setNames, result, figures, label, description, app } = props;
   const [detail, setDetail] = useState(false);
-  const people = useQuery({
-    queryKey: ['setup', 'group-people-summary', group.key],
-    queryFn: () => listPermissionSetGroupAssignments(group.key),
-    retry: false,
-    refetchOnMount: 'always',
-  });
+  const people = useQuery({ ...assignmentsQuery('group', group.key), refetchOnMount: 'always' });
   const holders = Array.isArray(people.data) ? people.data : null;
   const count = holders?.length ?? group.peopleAssigned;
   const apps = useTenantApps();

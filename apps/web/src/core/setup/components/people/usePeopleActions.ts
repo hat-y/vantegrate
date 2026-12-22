@@ -1,6 +1,8 @@
 'use client';
 
 import { useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { accessChanged, groupPeopleKey, setPeopleKey } from '../../queryKeys';
 import { useToast } from '@/core/components/ui/Toast';
 import { userMessage } from '@/core/lib/errors/userError';
 import {
@@ -35,11 +37,14 @@ export function usePeopleActions({
   refetch: () => Promise<{ isError: boolean }>;
 }) {
   const { toast } = useToast();
+  const queryClient = useQueryClient();
   const api = API[kind];
   const [busy, setBusy] = useState(false);
 
   const refresh = async () => {
-    if ((await refetch()).isError) {
+    const listed = await refetch();
+    accessChanged(queryClient, kind === 'set' ? setPeopleKey(itemKey) : groupPeopleKey(itemKey));
+    if (listed.isError) {
       toast({
         title: 'No pudimos actualizar la lista.',
         description: 'El cambio se hizo. Recargá la página para verla al día.',

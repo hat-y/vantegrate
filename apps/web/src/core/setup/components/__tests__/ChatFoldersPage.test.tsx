@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { renderWithQuery as render } from '@/core/lib/query/testUtils';
 import type { ChatFolderAdminDto, ChatFolderRuleDto } from '@vantegrate/api-types';
 import { ToastProvider } from '@/core/components/ui/Toast';
 import { ChatFoldersPage } from '../ChatFoldersPage';
@@ -64,6 +65,8 @@ beforeEach(() => holds('setup:manage', 'tool.chat-folders:execute'));
 
 afterEach(() => {
   cleanup();
+  // The lists keep their filters in the address bar, which jsdom shares between tests.
+  window.history.replaceState(null, '', '/');
   vi.unstubAllGlobals();
   vi.clearAllMocks();
 });

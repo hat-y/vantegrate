@@ -15,7 +15,8 @@ import {
   type VantiosProfileVersionSummaryDto,
   type VantiosReviewDto,
 } from '@vantegrate/api-types';
-import { QueryTestWrapper } from '@/core/lib/query/testUtils';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { QueryTestWrapper, createTestQueryClient } from '@/core/lib/query/testUtils';
 import { ToastProvider } from '@/core/components/ui/Toast';
 import { VantiosInstructionsPage } from '../VantiosInstructionsPage';
 
@@ -399,6 +400,25 @@ describe('Instrucciones por cliente', () => {
     expect(screen.getByText(/de 8\.000 caracteres en total/).textContent).toBe('8.600 de 8.000 caracteres en total');
     expect(screen.getByText('Pasa los 8.000: se puede publicar, pero cuesta más en cada respuesta')).toBeTruthy();
     await waitFor(() => expect(publishButton().disabled).toBe(false));
+  });
+
+  it('coming back to the page starts from the draft that was saved, not from the first read', async () => {
+    const client = createTestQueryClient();
+    const page = (
+      <QueryClientProvider client={client}>
+        <ToastProvider>
+          <VantiosInstructionsPage debounceMs={10} />
+        </ToastProvider>
+      </QueryClientProvider>
+    );
+    const first = render(page);
+    await screen.findByLabelText('Quiénes somos');
+    fireEvent.change(about(), { target: { value: 'Mayorista de Rosario.' } });
+    await waitFor(() => expect(hit('PUT', '/api/setup/vantios/draft')).toHaveLength(1));
+    await within(strip()).findByText('Borrador v8 · sin publicar');
+    first.unmount();
+    render(page);
+    expect(about().value).toBe('Mayorista de Rosario.');
   });
 
   it('autosaves the edit as a draft after a pause, marks it unpublished and refreshes the review', async () => {

@@ -7,6 +7,7 @@ import type { EmailMailboxDto } from '@vantegrate/api-types';
 import { BarList } from '@/core/components/ui/BarList';
 import Modal from '@/core/components/ui/Modal';
 import StatusBadge from '@/core/components/ui/StatusBadge';
+import { ARCONTE_SETTINGS_KEY } from '../../queryKeys';
 import { arconteDocuments } from '@/core/modules/arconte/lib/client';
 import { emailMessagesQueryKey, fetchEmailMessages } from '../../emailMailboxes/client';
 import { SetupColumns, SetupPageHeader, SetupRow, SetupRows, setupBtn, SetupGroup, SetupValueRow } from '../ui';
@@ -48,7 +49,7 @@ export function MailboxDetail({ mailbox, onRemove }: { mailbox: EmailMailboxDto;
     retry: false,
   });
   const settings = useQuery({
-    queryKey: ['arconte', 'settings', 'email-intake-status'],
+    queryKey: ARCONTE_SETTINGS_KEY,
     queryFn: ({ signal }) => arconteDocuments.settings(signal),
     retry: false,
   });

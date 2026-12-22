@@ -3,7 +3,8 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import type { AdminAppDto } from '@vantegrate/api-types';
-import DataTable, { type DataTableColumn, type DataTableSort } from '@/core/components/ui/DataTable';
+import DataTable, { type DataTableColumn } from '@/core/components/ui/DataTable';
+import { useUrlParams, useUrlSort, writeUrl } from '../../useUrlState';
 import { SetupFilter, SetupList, SetupPageHeader, SetupRowCard, SetupRowMenu, SetupSearch, setupRowLink } from '../ui';
 import { seg } from './client';
 import { AppsLoadState } from './LoadState';
@@ -20,13 +21,21 @@ const STATES = [
   { value: 'no', label: 'No contratadas' },
 ];
 
+/** The words of `?estado=`. */
+const STATE_WORDS: Record<string, string> = { contratadas: 'yes', 'no-contratadas': 'no' };
+const SORT_WORDS = { app: 'app' } as const;
+
 const screens = (count: number) => `${count} ${count === 1 ? 'pantalla' : 'pantallas'}`;
 
 export function AppList() {
   const { query, change, busy } = useNavigationAdmin();
-  const [search, setSearch] = useState('');
-  const [state, setState] = useState('all');
-  const [sort, setSort] = useState<DataTableSort | null>(null);
+  const params = useUrlParams();
+  const search = params.get('q') ?? '';
+  const state = STATE_WORDS[params.get('estado') ?? ''] ?? 'all';
+  const setSearch = (q: string) => writeUrl({ q });
+  const setState = (next: string) =>
+    writeUrl({ estado: Object.keys(STATE_WORDS).find((word) => STATE_WORDS[word] === next) ?? null });
+  const [sort, setSort] = useUrlSort(SORT_WORDS);
   const [renaming, setRenaming] = useState<AdminAppDto | null>(null);
   const [error, setError] = useState<string | null>(null);
 
