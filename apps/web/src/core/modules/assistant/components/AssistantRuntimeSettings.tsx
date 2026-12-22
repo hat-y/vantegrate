@@ -36,6 +36,8 @@
 
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useToast } from "@/core/components/ui/Toast";
+import { useEffectivePermissions } from "@/core/auth/useEffectivePermissions";
+import { ASSISTANT_RUNTIME_GRANT } from "@/core/setup/permissions/featureCatalog";
 import { SetupPageHeader } from "@/core/setup/components/ui";
 import {
   STATUS_LABELS,
@@ -150,6 +152,8 @@ export default function AssistantRuntimeSettings({
   );
 
   const { toast } = useToast();
+  const { permissions, error: permissionsError } = useEffectivePermissions();
+  const canWrite = !permissionsError && permissions.has(ASSISTANT_RUNTIME_GRANT);
   const [save, setSave] = useState<SaveState>({ kind: "idle" });
   const [lifecycleKind, setLifecycleKind] = useState<LifecycleKind | null>(
     null,
@@ -565,6 +569,7 @@ export default function AssistantRuntimeSettings({
             onOpenChat={() => setChatOpen(true)}
             onOpenChatReal={() => setChatTestRealOpen(true)}
             hasPublished={items.some((i) => i.status === "published")}
+            canWrite={canWrite}
           />
         ) : null}
       </div>

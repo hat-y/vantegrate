@@ -235,7 +235,7 @@ async fn without_an_access_token_the_row_fails_with_a_clear_error_and_recovers_w
     fresh_line(GLOBEX).await;
     let pool = sql().await;
     sqlx::query(
-        "DELETE FROM channel_credentials WHERE tenant_id = $1 AND provider = 'meta_cloud' AND kind = 'access_token'",
+        "DELETE FROM external_credentials WHERE tenant_id = $1 AND provider = 'meta_cloud_access_token'",
     )
     .bind(tenant_id(&pool, GLOBEX).await)
     .execute(&pool)
@@ -257,6 +257,55 @@ async fn without_an_access_token_the_row_fails_with_a_clear_error_and_recovers_w
         meta_stub::calls_with(&tag)[0].authorization,
         format!("Bearer {}", access_token(GLOBEX))
     );
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, META_STUB_ADDR and TENANCY_ADMIN_DATABASE_URL"]
+async fn an_access_token_moved_from_the_old_table_still_dispatches_and_a_rotation_takes_over() {
+    fresh_line(ACME).await;
+    put_credential(ACME, "access_token", &access_token(ACME)).await;
+    let keys = vantegrate_core_store::secrets::SecretKeys::from_lookup(|k| match k {
+        "CHANNEL_SECRETS_KEY" => Some("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=".to_string()),
+        _ => None,
+    })
+    .unwrap()
+    .unwrap();
+    let pool = sql().await;
+    let tenant = tenant_id(&pool, ACME).await;
+    let sealed = keys
+        .seal(tenant, "meta_cloud", "access_token", &access_token(ACME))
+        .unwrap();
+    let moved = sqlx::query(
+        "UPDATE external_credentials SET ciphertext = $2, nonce = $3, key_id = $4, \
+                seal_provider = 'meta_cloud', seal_kind = 'access_token' \
+         WHERE tenant_id = $1 AND provider = 'meta_cloud_access_token'",
+    )
+    .bind(tenant)
+    .bind(&sealed.ciphertext)
+    .bind(&sealed.nonce)
+    .bind(&sealed.key_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(moved.rows_affected(), 1);
+
+    let conv = seed_conversation(ACME, "Whatsapp", &wa_id(), None).await;
+    let (_, _, tag) = operator_reply(ACME, conv, "").await;
+    wait_status(conv, &tag, "sent").await;
+    assert_eq!(
+        meta_stub::calls_with(&tag)[0].authorization,
+        format!("Bearer {}", access_token(ACME))
+    );
+
+    let rotated = format!("fake-rotated-token-{}", unique("r"));
+    put_credential(ACME, "access_token", &rotated).await;
+    let (_, _, tag) = operator_reply(ACME, conv, "").await;
+    wait_status(conv, &tag, "sent").await;
+    assert_eq!(
+        meta_stub::calls_with(&tag)[0].authorization,
+        format!("Bearer {rotated}")
+    );
+    put_credential(ACME, "access_token", &access_token(ACME)).await;
 }
 
 #[tokio::test]

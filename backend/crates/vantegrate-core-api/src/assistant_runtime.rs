@@ -4,7 +4,9 @@
 //! live in [`crate::assistant_prompt`], the rows in `vantegrate-core-store::assistant_runtime`.
 //!
 //! Management routes need the `assistant-runtime` licence (403 `MODULE_NOT_LICENSED`, first) and
-//! `setup:manage` (403 `FORBIDDEN`; TS: any user, `requireAdmin` for publish/archive). The tenant
+//! `setup:manage` (403 `FORBIDDEN`; TS: any user, `requireAdmin` for publish/archive); every write of
+//! a config (create, edit, publish, archive, duplicate, personality) also needs
+//! `tool.assistant-runtime:execute`, asked again inside its transaction. The tenant
 //! is the Host's: `tenantId` in bodies and queries is accepted and ignored, `tenantId` in answers
 //! is the tenant's slug.
 //!
@@ -52,8 +54,7 @@ use crate::assistant_prompt::{
     Mode, Unresolved, apply_guardrails, default_template, js_len, render, unknown_placeholders,
 };
 use crate::auth::parse_json;
-use crate::capability::RequireCapability;
-use crate::capability::SetupManage;
+use crate::capability::{AssistantRuntimeWrite, RequireCapability, SetupManage, recheck};
 use crate::error::{ApiError, code};
 use crate::modules::{AssistantRuntime, ModuleRequirement, RequireModule, require_module};
 use crate::permission_sets::{begin, internal, iso};
@@ -406,6 +407,7 @@ async fn create(
     State(state): State<AppState>,
     _licence: RequireModule<AssistantRuntime>,
     guard: RequireCapability<SetupManage>,
+    _write: RequireCapability<AssistantRuntimeWrite>,
     body: Bytes,
 ) -> Result<(StatusCode, Json<AssistantRuntimeConfigDto>), ApiError> {
     let req: CreateAssistantConfigRequest = parse_json(&body)?;
@@ -427,6 +429,7 @@ async fn create(
     let actor = guard.principal.user.id;
     let config = serde_json::to_value(&req.assistant_config).map_err(|e| ApiError::internal(&e))?;
     let mut tx = begin(&state, &guard.principal.tenant).await?;
+    recheck::<AssistantRuntimeWrite>(&mut tx, actor).await?;
     let row = tx
         .insert_assistant_draft(&req.bot_id, &template, &config, actor)
         .await
@@ -443,6 +446,7 @@ async fn update(
     State(state): State<AppState>,
     _licence: RequireModule<AssistantRuntime>,
     guard: RequireCapability<SetupManage>,
+    _write: RequireCapability<AssistantRuntimeWrite>,
     Path(raw): Path<String>,
     body: Bytes,
 ) -> Result<Json<AssistantRuntimeConfigDto>, ApiError> {
@@ -463,6 +467,7 @@ async fn update(
     let id = parse_id(&raw, CONFIG)?;
     let actor = guard.principal.user.id;
     let mut tx = begin(&state, &guard.principal.tenant).await?;
+    recheck::<AssistantRuntimeWrite>(&mut tx, actor).await?;
     let existing = load(&mut tx, id).await?;
     if existing.status != "draft" {
         return Err(not_editable(
@@ -520,11 +525,13 @@ async fn publish(
     State(state): State<AppState>,
     _licence: RequireModule<AssistantRuntime>,
     guard: RequireCapability<SetupManage>,
+    _write: RequireCapability<AssistantRuntimeWrite>,
     Path(raw): Path<String>,
 ) -> Result<Json<AssistantPublishDto>, ApiError> {
     let id = parse_id(&raw, CONFIG)?;
     let actor = guard.principal.user.id;
     let mut tx = begin(&state, &guard.principal.tenant).await?;
+    recheck::<AssistantRuntimeWrite>(&mut tx, actor).await?;
     let draft = tx
         .find_assistant_config_for_update(id)
         .await
@@ -583,11 +590,13 @@ async fn archive(
     State(state): State<AppState>,
     _licence: RequireModule<AssistantRuntime>,
     guard: RequireCapability<SetupManage>,
+    _write: RequireCapability<AssistantRuntimeWrite>,
     Path(raw): Path<String>,
 ) -> Result<Json<AssistantRuntimeConfigDto>, ApiError> {
     let id = parse_id(&raw, CONFIG)?;
     let actor = guard.principal.user.id;
     let mut tx = begin(&state, &guard.principal.tenant).await?;
+    recheck::<AssistantRuntimeWrite>(&mut tx, actor).await?;
     let (before, changed) = tx
         .archive_assistant_config(id, actor)
         .await
@@ -608,6 +617,7 @@ async fn duplicate(
     State(state): State<AppState>,
     _licence: RequireModule<AssistantRuntime>,
     guard: RequireCapability<SetupManage>,
+    _write: RequireCapability<AssistantRuntimeWrite>,
     Path(raw): Path<String>,
     body: Bytes,
 ) -> Result<(StatusCode, Json<AssistantRuntimeConfigDto>), ApiError> {
@@ -628,6 +638,7 @@ async fn duplicate(
     }
     let actor = guard.principal.user.id;
     let mut tx = begin(&state, &guard.principal.tenant).await?;
+    recheck::<AssistantRuntimeWrite>(&mut tx, actor).await?;
     let source = tx
         .find_assistant_config(id)
         .await
@@ -658,6 +669,7 @@ async fn apply_personality(
     State(state): State<AppState>,
     _licence: RequireModule<AssistantRuntime>,
     guard: RequireCapability<SetupManage>,
+    _write: RequireCapability<AssistantRuntimeWrite>,
     Query(query): Query<HashMap<String, String>>,
     body: Bytes,
 ) -> Result<Json<AssistantRuntimeConfigDto>, ApiError> {
@@ -670,6 +682,7 @@ async fn apply_personality(
     let config = serde_json::to_value(&req.assistant_config).map_err(|e| ApiError::internal(&e))?;
     let actor = guard.principal.user.id;
     let mut tx = begin(&state, &guard.principal.tenant).await?;
+    recheck::<AssistantRuntimeWrite>(&mut tx, actor).await?;
     tx.lock_assistant_bot(&bot_id)
         .await
         .map_err(|e| internal(&e))?;

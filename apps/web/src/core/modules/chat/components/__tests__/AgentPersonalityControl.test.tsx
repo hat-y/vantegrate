@@ -41,7 +41,7 @@ beforeEach(() => {
   cleanup();
   vi.clearAllMocks();
   useEffectivePermissions.mockReturnValue({
-    permissions: new Set(['tool.chat-console-read:execute', 'setup:manage']),
+    permissions: new Set(['setup:manage', 'tool.assistant-runtime:execute']),
     loading: false,
     error: null,
   });
@@ -55,6 +55,18 @@ describe('AgentPersonalityControl', () => {
   it('hides the gear when chat grants exist without setup:manage', () => {
     useEffectivePermissions.mockReturnValue({
       permissions: new Set(['tool.chat-console-read:execute', 'tool.chat-console-send:execute']),
+      loading: false,
+      error: null,
+    });
+    render(<AgentPersonalityControl />);
+    expect(
+      screen.queryByRole('button', { name: 'Personalidad del agente' }),
+    ).toBeNull();
+  });
+
+  it('hides the gear with setup:manage but without the assistant grant', () => {
+    useEffectivePermissions.mockReturnValue({
+      permissions: new Set(['setup:manage', 'tool.chat-console-read:execute']),
       loading: false,
       error: null,
     });

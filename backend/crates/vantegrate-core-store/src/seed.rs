@@ -13,7 +13,7 @@ use sqlx::Row;
 use uuid::Uuid;
 use vantegrate_core_types::canonical_email;
 use vantegrate_core_types::grants::{
-    Action, ActionMask, CapabilitySet, Grant, ResourceType, parse_permission,
+    Action, ActionMask, CapabilitySet, Grant, ResourceType, SETUP_WRITE_TOOLS, parse_permission,
 };
 use vantegrate_core_types::modules::{MODULE_KEYS, is_module_key};
 
@@ -875,7 +875,8 @@ pub fn with_arconte_field_grants(grants: &[String]) -> Vec<String> {
 /// for a set that edits Arconte documents, and `tool.arconte-settings:execute` (the Setup surface
 /// of the feature switches) for an administrator (`setup:manage`) set that manages Arconte
 /// documents. No `setup:manage` pass is left in the API, so an administrator's Arconte grants are
-/// ordinary, visible and revocable grants of its permission set.
+/// ordinary, visible and revocable grants of its permission set. Migration 0082's three Setup
+/// write grants (chat folders, bot environment, assistant runtime) go to every `setup:manage` set.
 pub fn with_arconte_grants(grants: &[String]) -> Vec<String> {
     let mut out = with_arconte_field_grants(grants);
     let merged = grants_of(grants);
@@ -897,6 +898,11 @@ pub fn with_arconte_grants(grants: &[String]) -> Vec<String> {
     }
     if manages_documents && holds(ResourceType::Setup, "setup", Action::Manage) {
         add("tool.arconte-settings:execute");
+    }
+    if holds(ResourceType::Setup, "setup", Action::Manage) {
+        for tool in SETUP_WRITE_TOOLS {
+            add(&format!("tool.{tool}:execute"));
+        }
     }
     out
 }
@@ -931,6 +937,33 @@ mod tests {
 
     fn err(root: &Path) -> String {
         load_fixtures(root).unwrap_err().to_string()
+    }
+
+    #[test]
+    fn setup_managers_declare_the_three_setup_write_grants_and_nobody_else_does() {
+        let held = |grants: &[&str]| {
+            with_arconte_grants(&grants.iter().map(|g| g.to_string()).collect::<Vec<_>>())
+        };
+        let admin = held(&["setup:manage"]);
+        for tool in ["chat-folders", "bot-environment", "assistant-runtime"] {
+            assert!(admin.contains(&format!("tool.{tool}:execute")), "{tool}");
+        }
+        assert_eq!(
+            admin,
+            held(
+                &with_arconte_grants(&admin)
+                    .iter()
+                    .map(String::as_str)
+                    .collect::<Vec<_>>()
+            )
+        );
+        let reader = held(&["orders:read", "tool.chat-console-read:execute"]);
+        assert!(
+            !reader.iter().any(|g| g.contains("chat-folders")
+                || g.contains("bot-environment")
+                || g.contains("assistant-runtime")),
+            "{reader:?}"
+        );
     }
 
     #[test]

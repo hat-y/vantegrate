@@ -36,6 +36,7 @@ vi.mock('@/core/lib/backend/backendFetch', () => ({
 }));
 
 import EntityList from '../EntityList';
+import { readGrants } from './permissionTestUtils';
 import { withPermissions } from './permissionTestUtils';
 
 function json(body: unknown, status = 200): Response {
@@ -115,6 +116,7 @@ function listCalls(): URL[] {
 
 async function renderList(searchParams: Record<string, string>) {
   const jsx = await EntityList({
+    grants: readGrants('Customer', ['Name']),
     objectKey: 'Customer',
     slug: 'customers',
     searchParams: Promise.resolve(searchParams),

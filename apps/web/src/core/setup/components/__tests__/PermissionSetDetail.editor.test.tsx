@@ -479,7 +479,7 @@ describe('Apps y acciones', () => {
     const sellium = tabRow('Sellium', 'Consola de chat');
     expect(sellium.getByRole('switch', { name: 'Puede abrirla' }).getAttribute('aria-checked')).toBe('true');
     expect(sellium.getByRole('switch', { name: 'La ve en su menú' }).getAttribute('aria-checked')).toBe('false');
-    expect(app('Sellium').getByText('1 de 7 permitidas')).toBeTruthy();
+    expect(app('Sellium').getByText('1 de 10 permitidas')).toBeTruthy();
     expect(sellium.getByText('Abre la consola y lee las conversaciones de los clientes.')).toBeTruthy();
     expect(document.body.textContent).not.toContain('Permisos de feature');
   });
@@ -523,7 +523,7 @@ describe('Apps y acciones', () => {
     openTab('Apps y acciones');
     const sellium = app('Sellium');
     fireEvent.click(sellium.getByRole('button', { name: 'Permitir todo' }));
-    expect(sellium.getByText('7 de 7 permitidas')).toBeTruthy();
+    expect(sellium.getByText('10 de 10 permitidas')).toBeTruthy();
     // Arconte only has its own actions: «Permitir todo» there does not touch Sellium's keys.
     expect(app('Arconte').getByText('0 de 7 permitidas')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
@@ -537,6 +537,9 @@ describe('Apps y acciones', () => {
         'tool.chat-console-transfer:execute',
         'tool.chat-console-close:execute',
         'tool.chat-console-dismiss:execute',
+        'tool.chat-folders:execute',
+        'tool.bot-environment:execute',
+        'tool.assistant-runtime:execute',
       ]),
     );
     expect(puts[0].body.grants).toContain('setup:manage');
@@ -554,7 +557,7 @@ describe('Apps y acciones', () => {
     expect(screen.queryByText('Responde a los clientes por WhatsApp e Instagram.')).toBeNull();
     fireEvent.click(app('Sellium').getByRole('button', { name: 'Permitir todo' }));
     fireEvent.change(screen.getByRole('searchbox', { name: 'Buscar una acción' }), { target: { value: '' } });
-    expect(app('Sellium').getByText('2 de 7 permitidas')).toBeTruthy();
+    expect(app('Sellium').getByText('2 de 10 permitidas')).toBeTruthy();
     fireEvent.change(screen.getByRole('searchbox', { name: 'Buscar una acción' }), { target: { value: 'zzzz' } });
     expect(screen.getByText('No encontramos esa acción')).toBeTruthy();
   });

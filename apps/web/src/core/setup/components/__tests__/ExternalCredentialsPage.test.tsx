@@ -136,6 +136,20 @@ describe('ExternalCredentialsPage', () => {
     expect(put?.url).toBe('/api/setup/external-credentials/openrouter');
   });
 
+  it('suggests tenant-neutral examples in the custom credential placeholders', async () => {
+    entries = [OPENROUTER_ENTRY];
+    renderPage();
+
+    expect(await screen.findByText('OpenRouter')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Nueva credencial' }));
+    const dialog = screen.getByRole('dialog');
+
+    const nameInput = within(dialog).getByLabelText('Nombre') as HTMLInputElement;
+    const keyInput = within(dialog).getByLabelText('Identificador') as HTMLInputElement;
+    expect(nameInput.placeholder).toBe('Ej.: ERP de la empresa');
+    expect(keyInput.placeholder).toBe('erp_empresa');
+  });
+
   it('creates a custom external credential with auto-generated identifier and custom header auth', async () => {
     entries = [OPENROUTER_ENTRY];
     renderPage();
@@ -203,6 +217,24 @@ describe('ExternalCredentialsPage', () => {
     fireEvent.click(within(confirm).getByRole('button', { name: 'Quitar' }));
     expect(await screen.findByText('No hay credenciales cargadas')).toBeTruthy();
     expect(calls.some((c) => c.method === 'DELETE' && c.url.endsWith('/erp_bravik'))).toBe(true);
+  });
+
+  it('shows the Meta channel credentials as managed from the channel, without replace or remove', async () => {
+    entries = [
+      {
+        provider: 'meta_cloud_app_secret',
+        label: 'Meta WhatsApp: secreto de la app',
+        configured: true,
+        authType: 'bearer',
+        last4: 'abcd',
+        updatedAt: '2026-03-10T15:00:00Z',
+      },
+    ];
+    renderPage();
+    expect(await screen.findByText('Meta WhatsApp: secreto de la app')).toBeTruthy();
+    expect(screen.getAllByText('Se administra desde Integraciones de canales').length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: 'Reemplazar' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Quitar' })).toBeNull();
   });
 
   it('maps backend error codes to Spanish without echoing the secret', async () => {

@@ -133,7 +133,7 @@ impl TenantTx {
                base_url = EXCLUDED.base_url, ciphertext = EXCLUDED.ciphertext, \
                nonce = EXCLUDED.nonce, key_id = EXCLUDED.key_id, last4 = EXCLUDED.last4, \
                validated_at = EXCLUDED.validated_at, updated_at = clock_timestamp(), \
-               updated_by = EXCLUDED.updated_by \
+               updated_by = EXCLUDED.updated_by, seal_provider = NULL, seal_kind = NULL \
              RETURNING {STATUS_COLUMNS}"
         ))
         .bind(self.tenant_id)
@@ -211,9 +211,11 @@ impl TenantTx {
             ciphertext: Vec<u8>,
             nonce: Vec<u8>,
             key_id: String,
+            seal_provider: Option<String>,
+            seal_kind: Option<String>,
         }
         let row: Option<Row> = sqlx::query_as(
-            "SELECT ciphertext, nonce, key_id FROM external_credentials \
+            "SELECT ciphertext, nonce, key_id, seal_provider, seal_kind FROM external_credentials \
              WHERE tenant_id = $1 AND provider = $2",
         )
         .bind(self.tenant_id)
@@ -228,10 +230,16 @@ impl TenantTx {
             nonce: row.nonce,
             key_id: row.key_id,
         };
+        // A value moved from `channel_credentials` (migration 0081) keeps the context it was
+        // sealed under until the credential is written again.
+        let (aad_provider, aad_kind) = match (&row.seal_provider, &row.seal_kind) {
+            (Some(p), Some(k)) => (p.as_str(), k.as_str()),
+            _ => (provider, AAD_KIND),
+        };
         Ok(Some(keys.open(
             self.tenant_id,
-            provider,
-            AAD_KIND,
+            aad_provider,
+            aad_kind,
             &sealed,
         )?))
     }

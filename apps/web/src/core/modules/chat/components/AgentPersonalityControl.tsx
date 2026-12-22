@@ -3,8 +3,8 @@
 /**
  * Chat Console → agent personality gear.
  *
- * Inbox header for operators with `setup:manage` (the capability the
- * backend personality route requires). Opens a Sellium modal: name, tone, how it
+ * Inbox header for operators with `setup:manage` and `tool.assistant-runtime:execute` (what
+ * the backend personality route requires). Opens a Sellium modal: name, tone, how it
  * speaks. Role / versions stay in Setup.
  */
 
@@ -25,6 +25,7 @@ import {
   applyAssistantPersonalityAction,
   getPublishedAssistantPersonalityAction,
 } from '@/core/modules/assistant/lib/assistantPersonalityActions';
+import { ASSISTANT_RUNTIME_GRANT } from '@/core/setup/permissions/featureCatalog';
 import type { AssistantConfig } from '@/core/types/assistantRuntime';
 
 const CONFIGURE_AGENT_GRANT = 'setup:manage';
@@ -59,7 +60,9 @@ async function loadPublishedPersonality(): Promise<PersonalityLoad> {
 export default function AgentPersonalityControl() {
   const { permissions, loading: permsLoading } = useEffectivePermissions();
   const canConfigure =
-    !permsLoading && permissions.has(CONFIGURE_AGENT_GRANT);
+    !permsLoading &&
+    permissions.has(CONFIGURE_AGENT_GRANT) &&
+    permissions.has(ASSISTANT_RUNTIME_GRANT);
 
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);

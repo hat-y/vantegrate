@@ -15,11 +15,15 @@ mod onboarding;
 #[path = "../common/licence_guard.rs"]
 mod licence_guard;
 
+#[path = "../common/setup_user.rs"]
+mod setup_user;
+
 #[path = "../common/external_credential.rs"]
 mod external_credential;
 
 mod access;
 mod chat;
+mod grants;
 mod lifecycle;
 mod published;
 mod stub;

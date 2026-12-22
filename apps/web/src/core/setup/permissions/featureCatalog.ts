@@ -83,6 +83,13 @@ const ARCONTE_READ = 'arconte_documents:read';
 /** Writes the Arconte feature switches and thresholds (Setup › Arconte). */
 export const ARCONTE_SETTINGS_GRANT = 'tool.arconte-settings:execute';
 
+/** Writes the chat folders and their rules (Setup › Sellium › Carpetas y reglas). */
+export const CHAT_FOLDERS_GRANT = 'tool.chat-folders:execute';
+/** Writes the bot environment of the organization (Setup). */
+export const BOT_ENVIRONMENT_GRANT = 'tool.bot-environment:execute';
+/** Writes the configuration of the chat assistant: drafts, publish, archive, personality. */
+export const ASSISTANT_RUNTIME_GRANT = 'tool.assistant-runtime:execute';
+
 /** Arconte: the grants checked by backend/crates/vantegrate-core-api/src/arconte_documents.rs. */
 export const APP_LEVEL_ACTIONS: ReadonlyArray<AppActionDef> = [
   {
@@ -140,6 +147,30 @@ export const APP_LEVEL_ACTIONS: ReadonlyArray<AppActionDef> = [
     hint: 'Activa y desactiva las funciones de Arconte y cambia sus umbrales en Setup.',
     sensitive: true,
     dependsOn: [ARCONTE_READ],
+  },
+  {
+    appName: 'sellium',
+    key: CHAT_FOLDERS_GRANT,
+    label: 'Administrar carpetas y reglas del chat',
+    hint: 'Crea, renombra, ordena y archiva carpetas, y crea o elimina las reglas que acomodan las conversaciones. Además hace falta administrar Setup.',
+    sensitive: true,
+    dependsOn: [],
+  },
+  {
+    appName: 'sellium',
+    key: BOT_ENVIRONMENT_GRANT,
+    label: 'Cambiar el entorno del bot',
+    hint: 'Elige con qué entorno responde el bot de la organización. Además hace falta administrar Setup.',
+    sensitive: true,
+    dependsOn: [],
+  },
+  {
+    appName: 'sellium',
+    key: ASSISTANT_RUNTIME_GRANT,
+    label: 'Configurar el asistente del chat',
+    hint: 'Crea, edita, publica, archiva y duplica la configuración del asistente, y cambia su personalidad desde la consola. Además hace falta administrar Setup.',
+    sensitive: true,
+    dependsOn: [],
   },
 ];
 

@@ -1,10 +1,19 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ChatFolderAdminDto, ChatFolderRuleDto } from '@vantegrate/api-types';
 import { ToastProvider } from '@/core/components/ui/Toast';
 import { ChatFoldersPage } from '../ChatFoldersPage';
+
+const useEffectivePermissions = vi.fn();
+vi.mock('@/core/auth/useEffectivePermissions', () => ({
+  useEffectivePermissions: () => useEffectivePermissions(),
+}));
+
+function holds(...permissions: string[]) {
+  useEffectivePermissions.mockReturnValue({ permissions: new Set(permissions), loading: false, error: null });
+}
 
 const folder: ChatFolderAdminDto = {
   id: '0190d8a0-7c1e-7a55-9f5b-3d6f4f1c2a20',
@@ -42,9 +51,12 @@ function renderPage(rules: ChatFolderRuleDto[] = []) {
   );
 }
 
+beforeEach(() => holds('setup:manage', 'tool.chat-folders:execute'));
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.clearAllMocks();
 });
 
 describe('ChatFoldersPage problem errors', () => {
@@ -157,5 +169,40 @@ describe('ChatFoldersPage rule channel', () => {
     expect(screen.getByRole('option', { name: 'Correo' })).toBeTruthy();
     const row = screen.getByRole('listitem', { name: 'Carpeta Ventas' });
     expect(within(row).getByText(/viene por Correo/)).toBeTruthy();
+  });
+});
+
+describe('ChatFoldersPage write grant', () => {
+  const WRITE_CONTROLS = [
+    /^Crear carpeta$/,
+    /^Crear regla$/,
+    /^Renombrar$/,
+    /^Archivar carpeta Ventas$/,
+    /^Subir Ventas$/,
+    /^Bajar Ventas$/,
+    /^Eliminar regla/,
+  ];
+  const offered = () =>
+    WRITE_CONTROLS.filter((name) => screen.queryByRole('button', { name }));
+
+  it('offers every write control with tool.chat-folders:execute and no read-only note', () => {
+    renderPage([rule]);
+    expect(offered()).toHaveLength(WRITE_CONTROLS.length);
+    expect(screen.queryByRole('note')).toBeNull();
+  });
+
+  it.each([
+    ['setup:manage alone', { permissions: new Set(['setup:manage']), loading: false, error: null }],
+    ['permissions still loading', { permissions: new Set<string>(), loading: true, error: null }],
+    ['/me failed', { permissions: new Set<string>(), loading: false, error: 'HTTP 500' }],
+  ])('is read-only with %s: lists folders and rules, offers no write control', (_, state) => {
+    useEffectivePermissions.mockReturnValue(state);
+    renderPage([rule]);
+    expect(offered()).toEqual([]);
+    expect(screen.queryByPlaceholderText('Ventas')).toBeNull();
+    expect(screen.getByRole('note').textContent).toMatch(/Solo lectura/);
+    const row = screen.getByRole('listitem', { name: 'Carpeta Ventas' });
+    expect(within(row).getByText('Cuando viene por WhatsApp y pide una persona.')).toBeTruthy();
+    expect(screen.getByText('WhatsApp → Ventas')).toBeTruthy();
   });
 });

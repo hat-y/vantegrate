@@ -27,6 +27,14 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { renderWithToasts as render } from './AssistantRuntimeSettings.testUtils';
 
+vi.mock('@/core/auth/useEffectivePermissions', () => ({
+  useEffectivePermissions: () => ({
+    permissions: new Set(['tool.assistant-runtime:execute']),
+    loading: false,
+    error: null,
+  }),
+}));
+
 // next/navigation hooks need an app router context; mock the hooks we use.
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }),

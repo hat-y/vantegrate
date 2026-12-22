@@ -180,6 +180,35 @@ fn create_keys(fields: &[RecordField], given: Vec<String>) -> Vec<String> {
     keys
 }
 
+/// The create gate of a record written on behalf of a user outside a session (the n8n agent
+/// routes, S8): the same `create` capability on the object and the same field-level `edit` check
+/// a record create runs, over `written` (the payload keys the route writes; names that are not
+/// fields of the object are the route's own data and are not field-governed) plus the required
+/// fields no default fills. Nothing is written.
+pub(crate) async fn require_create(
+    tx: &mut TenantTx,
+    principal: &Principal,
+    object: &ObjectRow,
+    written: &[&str],
+) -> Result<(), ApiError> {
+    principal.require(
+        ResourceType::Object,
+        &object.permission_resource,
+        Action::Create,
+    )?;
+    let mut fields = tx
+        .record_fields(object.id)
+        .await
+        .map_err(|e| internal(&e))?;
+    apply_tenant_currency(tx, object, &mut fields).await?;
+    let given: Vec<String> = written
+        .iter()
+        .filter(|name| field_by_key(&fields, name).is_some())
+        .map(|name| (*name).to_string())
+        .collect();
+    check_writable(principal, object, create_keys(&fields, given).into_iter())
+}
+
 /// The payload key of the builtin Product currency field.
 const PRODUCT: &str = "Product";
 const CURRENCY_KEY: &str = "currency";

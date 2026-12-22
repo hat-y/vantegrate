@@ -41,6 +41,15 @@ pub fn is_valid_credential_key(value: &str) -> bool {
         .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'_' || *b == b'-')
 }
 
+/// Prefix of the keys the channel integrations own (`meta_cloud_access_token`, ...): they are
+/// written only through their channel route, which validates them.
+pub const CHANNEL_MANAGED_KEY_PREFIX: &str = "meta_cloud_";
+
+/// Whether `key` belongs to a channel integration and so is not managed by the generic endpoints.
+pub fn is_channel_managed_key(key: &str) -> bool {
+    key.starts_with(CHANNEL_MANAGED_KEY_PREFIX)
+}
+
 /// Validates a custom authentication header name (blocks hop-by-hop/cookie/host headers).
 pub fn is_valid_header_name(value: &str) -> bool {
     if !(1..=64).contains(&value.len())

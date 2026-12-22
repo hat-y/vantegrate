@@ -171,6 +171,8 @@ pub mod code {
     pub const EMAIL_IMAP_TEST_FAILED: &str = "EMAIL_IMAP_TEST_FAILED";
     /// The n8n provider gate refused the call (ADR-0001 D42): bad, missing or stale credentials.
     pub const PROVIDER_UNAUTHORIZED: &str = "PROVIDER_UNAUTHORIZED";
+    /// A generic external-credentials write or delete named a key a channel integration owns (422).
+    pub const CREDENTIAL_MANAGED_BY_CHANNEL: &str = "CREDENTIAL_MANAGED_BY_CHANNEL";
     pub const METHOD_NOT_ALLOWED: &str = "METHOD_NOT_ALLOWED";
     /// Host has no known, active tenant subdomain (unknown, inactive, or no subdomain at all —
     /// deliberately indistinguishable to the caller).

@@ -6,9 +6,14 @@
 //!
 //! The match key is the exact `phone` among the tenant's live Customer records. A match is
 //! returned untouched (200, `created: false`: TS never updated it); otherwise a record is created
-//! (201) owned by `X-Agent-Session-User` when the header is present (TS: optional). Same-phone
+//! (201) owned by the `X-Agent-Session-User` user (TS: optional header, now required). Same-phone
 //! calls are serialized with the record-unique advisory lock, so two concurrent first calls make
 //! one customer. No module licence: Customer is a core builtin object.
+//!
+//! The credential is not enough (S8): the call acts as the `X-Agent-Session-User` user, which is
+//! required (400 without it) and must hold `customers:create` and edit on the fields it writes
+//! (`Name`, `phone`), through its permission sets: 403 `FORBIDDEN` / `FIELD_PERMISSION`, the
+//! record API's answers, nothing written.
 
 use axum::extract::{Extension, State};
 use axum::http::StatusCode;
@@ -22,10 +27,12 @@ use vantegrate_core_store::custom_objects::AuditEntry;
 use vantegrate_core_types::catalog::AgentCustomerDto;
 
 use crate::app::AppState;
+use crate::capability::agent_principal;
 use crate::custom_objects::parse_id;
 use crate::error::{ApiError, code};
 use crate::permission_sets::{begin, internal};
 use crate::provider_auth::ProviderAuth;
+use crate::records::require_create;
 use crate::validation::Fields;
 
 pub fn routes() -> Router<AppState> {
@@ -98,15 +105,17 @@ fn parse(map: &Map<String, Value>) -> Result<AgentCustomer, ApiError> {
 }
 
 /// 201 `{id, name, created: true}` for a new customer, 200 `{.., created: false}` for an existing
-/// one. Order of answers: gate 401, `X-Agent-Session-User` 400, body 400 `VALIDATION_ERROR`,
+/// one. Order of answers: gate 401, `X-Agent-Session-User` 400 (required), body 400 `VALIDATION_ERROR`,
 /// Customer object missing 404 `CUSTOMER_OBJECT_NOT_FOUND` (TS), agent user not an active user of
-/// the tenant 400 (TS failed on the foreign key with a 500), pinned `id` taken 409 `CONFLICT`
+/// the tenant 400 (TS failed on the foreign key with a 500), the user's `customers:create` 403 /
+/// field edit 403 `FIELD_PERMISSION`, pinned `id` taken 409 `CONFLICT`
 /// (TS: 500).
 async fn from_agent(
     State(state): State<AppState>,
     Extension(tenant): Extension<TenantContext>,
     auth: ProviderAuth,
 ) -> Result<Response, ApiError> {
+    let agent = auth.require_agent_user()?;
     let Value::Object(map) = auth.json::<Value>()? else {
         return Err(ApiError::bad_request(
             code::VALIDATION_ERROR,
@@ -127,24 +136,21 @@ async fn from_agent(
                 "Customer object is not defined in this environment",
             )
         })?;
-    if let Some(agent) = auth.agent_user {
-        let active = tx
-            .find_user_by_id(agent)
-            .await
-            .map_err(|e| internal(&e))?
-            .is_some_and(|u| u.is_active);
-        if !active {
-            let mut err = ApiError::bad_request(
-                code::VALIDATION_ERROR,
-                "X-Agent-Session-User is not an active user of this tenant",
-            );
-            err.errors = vec![vantegrate_core_types::FieldError {
-                pointer: "/headers/x-agent-session-user".into(),
-                detail: err.detail.clone(),
-            }];
-            return Err(err);
-        }
-    }
+    let Some(principal) = agent_principal(&mut tx, &tenant, agent).await? else {
+        let mut err = ApiError::bad_request(
+            code::VALIDATION_ERROR,
+            "X-Agent-Session-User is not an active user of this tenant",
+        );
+        err.errors = vec![vantegrate_core_types::FieldError {
+            pointer: "/headers/x-agent-session-user".into(),
+            detail: err.detail.clone(),
+        }];
+        return Err(err);
+    };
+    // S8: the agent acts as its user, for finding a customer as much as for creating one (a
+    // match must not tell a user without the grant which phones are customers). `status`,
+    // `channel` and `sessionId` are filled by the system, not written by the caller.
+    require_create(&mut tx, &principal, &object, &["Name", "phone"]).await?;
     tx.lock_unique_value(object.id, "phone", &json!(input.phone))
         .await
         .map_err(|e| internal(&e))?;
@@ -174,7 +180,7 @@ async fn from_agent(
     data.insert("channel".into(), json!(input.channel));
     data.insert("phone".into(), json!(input.phone));
     let row = match tx
-        .insert_agent_record(object.id, input.id, &data, auth.agent_user)
+        .insert_agent_record(object.id, input.id, &data, Some(agent))
         .await
     {
         Ok(row) => row,
@@ -190,7 +196,7 @@ async fn from_agent(
         operation: "create",
         old_value: None,
         new_value: Some(Value::Object(row.data())),
-        actor: auth.agent_user,
+        actor: Some(agent),
         object_version: object.version,
     };
     tx.insert_audit(&entry).await.map_err(|e| internal(&e))?;

@@ -165,17 +165,41 @@ async fn post_json(host: &str, path: &str, t: &str, body: Value) -> Res {
     send(Method::POST, host, path, &bearer(t), Some(bytes)).await
 }
 
-/// A new user of the tenant (registered by the admin); returns its id.
-pub(crate) async fn new_user(host: &str, t: &str) -> String {
+/// What the n8n agent user needs to find or create a customer: `customers:create` and edit on
+/// the fields the route writes.
+pub(crate) const AGENT_GRANTS: &[&str] = &[
+    "customers:create",
+    "customers.Name:edit",
+    "customers.phone:edit",
+];
+
+/// A new user of the tenant (registered by the admin) that holds exactly `grants` through its
+/// own permission set; returns its id.
+pub(crate) async fn user_with(host: &str, t: &str, grants: &[&str]) -> String {
     let email = format!("{}@example.test", base("cat44-user-"));
     let body = json!({ "email": email, "displayName": "n8n" });
     let res = post_json(host, "/api/v1/auth/register", t, body).await;
     res.assert_status(201);
-    res.body["id"]
+    let id = res.body["id"]
         .as_str()
         .or_else(|| res.body["user"]["id"].as_str())
         .unwrap_or_else(|| panic!("register answer without an id: {}", res.body))
-        .to_string()
+        .to_string();
+    let key = base("cat44-set-").to_lowercase();
+    let set = json!({ "key": key, "label": "n8n agent", "grants": grants });
+    post_json(host, "/api/v1/permission-sets", t, set)
+        .await
+        .assert_status(201);
+    let path = format!("/api/v1/users/{id}/permission-sets/{key}");
+    post_json(host, &path, t, json!({}))
+        .await
+        .assert_status(201);
+    id
+}
+
+/// A new n8n agent user with the grants a customer upsert needs.
+pub(crate) async fn new_user(host: &str, t: &str) -> String {
+    user_with(host, t, AGENT_GRANTS).await
 }
 
 pub(crate) async fn create(host: &str, t: &str, object: &str, data: Value) -> String {

@@ -241,3 +241,54 @@ async fn each_tenant_has_its_own_environment() {
     sa.restore("acme").await;
     sg.restore("globex").await;
 }
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, CONTRACT_USERNAME, CONTRACT_PASSWORD"]
+async fn writing_the_environment_needs_its_grant_besides_setup_manage() {
+    use crate::setup_user::{drop_sets_of, user_with};
+    let saved = SavedEnv::of("acme").await;
+    force("acme", Some("ARS")).await;
+    let h = host("acme");
+    let a_token = admin(&h).await;
+    let without = user_with(&h, &a_token, &["setup:manage"]).await;
+    let grant_only = user_with(&h, &a_token, &["tool.bot-environment:execute"]).await;
+    let both = user_with(
+        &h,
+        &a_token,
+        &["setup:manage", "tool.bot-environment:execute"],
+    )
+    .await;
+    let audit_before = audit_rows_for("acme", "bot_environment").await.len();
+
+    let res = put_env(&h, &without.token, "dev").await;
+    res.assert_problem(403, "FORBIDDEN");
+    assert_eq!(
+        res.body["detail"],
+        "missing capability tool.bot-environment:execute"
+    );
+    let res = put_env(&h, &grant_only.token, "dev").await;
+    res.assert_problem(403, "FORBIDDEN");
+    assert_eq!(res.body["detail"], "missing capability setup:manage");
+    assert_eq!(stored_env("acme").await.as_deref(), Some("prod"));
+    assert_eq!(
+        audit_rows_for("acme", "bot_environment").await.len(),
+        audit_before,
+        "a refusal writes nothing"
+    );
+
+    // Reads are unchanged, and the other settings keep asking `setup:manage` only.
+    assert_eq!(get_env(&h, &without.token).await, "prod");
+    put_currency(&h, &without.token, "USD")
+        .await
+        .assert_status(200);
+
+    put_env(&h, &both.token, "dev").await.assert_status(200);
+    assert_eq!(get_env(&h, &a_token).await, "dev");
+    assert_eq!(
+        audit_rows_for("acme", "bot_environment").await.len(),
+        audit_before + 1
+    );
+
+    drop_sets_of(&sql().await, &[&without, &grant_only, &both]).await;
+    saved.restore("acme").await;
+}

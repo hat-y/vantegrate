@@ -677,12 +677,9 @@ export default async function EntityList({
   const viewId = baselineView?.id ?? null;
   const resolved = resolveViewState(url, baselineView);
 
-  const readableFields =
-    grants.length > 0
-      ? fields.filter((f) =>
-          fieldCapabilitiesFromGrants(objectKey, f.apiName, grants).canRead,
-        )
-      : fields;
+  const readableFields = fields.filter(
+    (f) => fieldCapabilitiesFromGrants(objectKey, f.apiName, grants).canRead,
+  );
   const ordered = sortedFields(readableFields);
   const defaultColumnFields = primaryListFields(readableFields);
   const defaultColumns = defaultColumnFields.map((f) => f.apiName);

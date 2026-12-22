@@ -103,30 +103,32 @@ describe('backBaseUrl', () => {
       );
     });
 
-    it('prefers BACK_URL over BRAVIK_BACK_URL and CHAT_BACKEND_URL', () => {
+    it('prefers BACK_URL over CHAT_BACKEND_URL', () => {
       process.env.BACK_URL = 'http://a:1';
-      process.env.BRAVIK_BACK_URL = 'http://b:2';
       process.env.CHAT_BACKEND_URL = 'http://c:3';
       expect(resolveBackBaseUrl()).toBe('http://a:1');
     });
 
-    it('uses BRAVIK_BACK_URL when BACK_URL is unset or empty', () => {
-      process.env.BACK_URL = '';
+    it('ignores the removed BRAVIK_BACK_URL alias', () => {
       process.env.BRAVIK_BACK_URL = 'http://b:2';
+      expect(resolveBackBaseUrl()).toBe('http://localhost:3001');
       process.env.CHAT_BACKEND_URL = 'http://c:3';
-      expect(resolveBackBaseUrl()).toBe('http://b:2');
+      expect(resolveBackBaseUrl()).toBe('http://c:3');
     });
 
-    it('uses CHAT_BACKEND_URL as the last alias before the default', () => {
+    it('uses CHAT_BACKEND_URL when BACK_URL is empty', () => {
+      process.env.BACK_URL = '';
+      process.env.CHAT_BACKEND_URL = 'http://c:3';
+      expect(resolveBackBaseUrl()).toBe('http://c:3');
+    });
+
+    it('uses CHAT_BACKEND_URL as the alias before the default', () => {
       process.env.CHAT_BACKEND_URL = 'http://c:3';
       expect(resolveBackBaseUrl()).toBe('http://c:3');
     });
 
     it('strips a trailing /api and slashes from an alias', () => {
-      process.env.BRAVIK_BACK_URL = 'http://b:2/api/';
-      expect(resolveBackBaseUrl()).toBe('http://b:2');
-      delete process.env.BRAVIK_BACK_URL;
-      process.env.CHAT_BACKEND_URL = 'http://c:3/api';
+      process.env.CHAT_BACKEND_URL = 'http://c:3/api/';
       expect(resolveBackBaseUrl()).toBe('http://c:3');
     });
   });

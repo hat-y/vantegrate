@@ -1076,7 +1076,18 @@ async fn a_managed_administrator_set_that_loses_setup_manage_aborts_the_tenant_b
     let (managed, grants) = set_state(&pool, tenant, "system_administrator").await;
     assert!(managed);
     let kept: Vec<_> = grants.iter().map(|g| g.1.as_str()).collect();
-    assert_eq!(kept, ["orders", "setup"], "exactly the file");
+    // Exactly the file, plus the three Setup write grants the seed derives for `setup:manage`.
+    assert_eq!(
+        kept,
+        [
+            "orders",
+            "setup",
+            "assistant-runtime",
+            "bot-environment",
+            "chat-folders"
+        ],
+        "exactly the file and what its setup:manage implies"
+    );
 }
 
 #[tokio::test]
@@ -1103,7 +1114,8 @@ async fn dry_run_prints_the_plan_and_writes_nothing_and_the_real_run_applies_tha
             .iter()
             .filter(|l| l.starts_with("+ "))
             .count(),
-        4
+        7,
+        "the file's grants plus the three Setup write grants of its setup:manage set"
     );
     assert!(tenant_id(&pool, &slug).await.is_none(), "no tenant written");
     assert!(
@@ -1251,5 +1263,43 @@ async fn arconte_editors_get_releer_and_arconte_administrators_get_the_settings_
     assert!(
         !grants.iter().any(|(t, _, _)| t == "tool"),
         "a reader gets no Arconte tool: {grants:?}"
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires PROVISION_BIN and friends (run-rust.sh)"]
+async fn setup_managers_get_the_three_setup_write_grants_and_a_managed_set_keeps_them() {
+    let scratch = Scratch::new();
+    let slug = new_slug();
+    let admin = format!("admin@{slug}.test");
+    let base = tenant_toml(&slug, false, &[(&admin, "system_administrator")]);
+    let boss = managed_operator("[\"setup:manage\"]");
+    let file = with_operator(&base, &boss);
+    let first = provision(&scratch.file(&slug, &file));
+    assert!(first.ok, "{}", first.stderr);
+    let pool = sql().await;
+    let tenant = tenant_id(&pool, &slug).await.expect("tenant");
+    let (_, grants) = set_state(&pool, tenant, "operator").await;
+    for tool in ["chat-folders", "bot-environment", "assistant-runtime"] {
+        assert!(
+            grants.contains(&("tool".into(), tool.into(), 1024)),
+            "{tool}: {grants:?}"
+        );
+    }
+    // Declared state: an exact (managed) re-run neither removes nor re-adds them, and the dry-run
+    // plan says so.
+    let second = provision(&scratch.file(&slug, &file));
+    assert!(second.ok, "{}", second.stderr);
+    assert!(plan_lines(&second.stderr).is_empty(), "{}", second.stderr);
+    assert_eq!(set_state(&pool, tenant, "operator").await.1, grants);
+
+    // Without `setup:manage` a set gets none of them.
+    let reader = managed_operator("[\"arconte_documents:read\"]");
+    let third = provision(&scratch.file(&slug, &with_operator(&base, &reader)));
+    assert!(third.ok, "{}", third.stderr);
+    let (_, grants) = set_state(&pool, tenant, "operator").await;
+    assert!(
+        !grants.iter().any(|(t, _, _)| t == "tool"),
+        "a reader gets no Setup write grant: {grants:?}"
     );
 }

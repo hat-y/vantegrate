@@ -73,6 +73,19 @@ afterEach(() => {
 });
 
 describe('CompanySettingsPage (Setup → Empresa → Datos de la empresa)', () => {
+  it('suggests tenant-neutral examples in the name placeholders', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(JSON.stringify(BASE_PROFILE), { status: 200 })),
+    );
+    renderPage();
+
+    const display = (await screen.findByLabelText('Nombre visible')) as HTMLInputElement;
+    const legal = screen.getByLabelText('Razón social (opcional)') as HTMLInputElement;
+    expect(display.placeholder).toBe('Ej.: Mi Empresa');
+    expect(legal.placeholder).toBe('Ej.: Mi Empresa S.A.');
+  });
+
   it('loads the stored company profile, previews changes live, and saves via PUT', async () => {
     const updated: CompanyProfileDto = {
       ...BASE_PROFILE,

@@ -71,4 +71,52 @@ describe('submitEntityAction field-level security', () => {
     expect(result).toMatchObject({ kind: 'error', issues: [{ path: 'items' }] });
     expect(createRecord).not.toHaveBeenCalled();
   });
+
+  it('refuses every field when the object has no field grants (fail-closed like the server)', async () => {
+    vi.mocked(requireCapability).mockResolvedValue({
+      profile: 'x',
+      grants: ['orders:create'],
+    } as never);
+    const result = await submitEntityAction({ kind: 'idle' }, orderForm({}));
+    expect(result).toMatchObject({ kind: 'error', issues: [{ path: 'customerId' }] });
+    expect(createRecord).not.toHaveBeenCalled();
+  });
+
+  it('refuses a create when a required field without default is not editable, even if not typed', async () => {
+    const required = {
+      apiName: 'region',
+      label: 'Región',
+      kind: 'text',
+      required: true,
+      defaultValue: null,
+    } as never;
+    const result = await submitEntityAction({ kind: 'idle' }, orderForm({}), [required]);
+    expect(result).toMatchObject({ kind: 'error', issues: [{ path: 'region' }] });
+    expect(createRecord).not.toHaveBeenCalled();
+  });
+
+  it('does not ask edit on a required field that has a default', async () => {
+    const defaulted = {
+      apiName: 'region',
+      label: 'Región',
+      kind: 'text',
+      required: true,
+      defaultValue: 'AR',
+    } as never;
+    const result = await submitEntityAction({ kind: 'idle' }, orderForm({}), [defaulted]);
+    expect(result.kind).not.toBe('error');
+    expect(createRecord).toHaveBeenCalled();
+  });
+
+  it('on edit, a read-only field is refused', async () => {
+    vi.mocked(requireCapability).mockResolvedValue({
+      profile: 'x',
+      grants: ['orders:edit', 'orders.customerId:read'],
+    } as never);
+    const fd = orderForm({});
+    fd.set('mode', 'edit');
+    fd.set('recordId', 'o-1');
+    const result = await submitEntityAction({ kind: 'idle' }, fd);
+    expect(result).toMatchObject({ kind: 'error', issues: [{ path: 'customerId' }] });
+  });
 });

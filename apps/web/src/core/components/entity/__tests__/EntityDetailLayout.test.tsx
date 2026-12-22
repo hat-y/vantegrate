@@ -221,6 +221,9 @@ describe('EntityDetailContent', () => {
           onFieldSaved={vi.fn()}
           canEdit
         />,
+        {
+          grants: ['customers:read', 'customers:edit', 'customers.notes:edit'],
+        },
       ),
     );
 
@@ -302,6 +305,9 @@ describe('EntityDetailContent', () => {
           onFieldSaved={vi.fn()}
           canEdit
         />,
+        {
+          grants: ['customers:read', 'customers:edit', 'customers.email:edit'],
+        },
       ),
     );
 

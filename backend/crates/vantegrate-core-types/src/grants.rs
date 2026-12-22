@@ -201,6 +201,22 @@ pub const SETUP_KEY: &str = "setup";
 /// Permission sets assign or remove it like any other.
 pub const TOOL_LOGIN_AS: &str = "login-as";
 
+/// `tool.chat-folders:execute`: every write of the Setup administration of chat folders (folders,
+/// rules, visibility), on top of `setup:manage`. Migration 0082 gave it to every set holding
+/// `setup:manage`; the seed does the same for provisioned sets.
+pub const TOOL_CHAT_FOLDERS: &str = "chat-folders";
+/// `tool.bot-environment:execute`: writing the bot environment (Setup), on top of `setup:manage`.
+pub const TOOL_BOT_ENVIRONMENT: &str = "bot-environment";
+/// `tool.assistant-runtime:execute`: writing the assistant runtime configs (drafts, publish,
+/// archive, duplicate, personality), on top of `setup:manage`.
+pub const TOOL_ASSISTANT_RUNTIME: &str = "assistant-runtime";
+/// The three Setup write grants above, in the order migration 0082 gives them.
+pub const SETUP_WRITE_TOOLS: [&str; 3] = [
+    TOOL_CHAT_FOLDERS,
+    TOOL_BOT_ENVIRONMENT,
+    TOOL_ASSISTANT_RUNTIME,
+];
+
 /// One stored grant: the actions of one resource.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Grant {
