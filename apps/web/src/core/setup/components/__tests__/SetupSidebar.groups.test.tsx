@@ -61,6 +61,21 @@ describe('Setup sidebar groups', () => {
     expect(screen.queryByRole('link', { name: 'Usuarios' })).toBeNull();
   });
 
+  it('hover, press and the current page share one warm tone, one weight and no side stripe', () => {
+    nav.pathname = '/setup/administracion/moneda';
+    mount();
+    const current = screen.getByRole('link', { name: 'Moneda' });
+    const other = screen.getByRole('link', { name: 'Datos de la empresa' });
+    expect(current.getAttribute('aria-current')).toBe('page');
+    expect(current.className).toContain('bg-surface-workspace');
+    expect(other.className).toContain('hover:bg-surface-workspace/60');
+    expect(other.className).toContain('active:bg-surface-workspace');
+    for (const link of [current, other]) {
+      expect(link.className).toContain('font-medium');
+      expect(link.className).not.toMatch(/border-l|font-semibold|surface-alt/);
+    }
+  });
+
   it('opens both Aplicaciones and the active app sub-group when viewing an app page', () => {
     nav.pathname = '/setup/arconte/alertas';
     mount(['arconte']);
@@ -92,12 +107,13 @@ describe('Setup sidebar groups', () => {
     expect(screen.queryByRole('link', { name: 'Carpetas y reglas' })).toBeNull();
   });
 
-  it('keeps Próximamente rows and licence gating inside Aplicaciones', () => {
+  it('leaves Próximamente rows out of the sidebar and keeps the licence gating', () => {
     nav.pathname = '/setup/administracion/carpetas';
     mount();
     expect(expanded('Aplicaciones')).toBe('true');
     expect(expanded('Sellium')).toBe('true');
-    expect(screen.getAllByText('Próximamente')).toHaveLength(3);
+    expect(screen.queryByText('Próximamente')).toBeNull();
+    expect(screen.queryByText('Plantillas de prompt')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Arconte' })).toBeNull();
   });
 

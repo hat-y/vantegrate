@@ -5,8 +5,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { VantiosAppModelsDto, VantiosModelsSettingsDto } from '@vantegrate/api-types';
 import { ConfirmDialog } from '@/core/components/ui/ConfirmDialog';
 import { useToast } from '@/core/components/ui/Toast';
-import { SetupBreadcrumbs } from '@/core/setup/components/SetupBreadcrumbs';
-import { breadcrumbGroupLabel } from '@/core/setup/hierarchy';
+import { SetupPageHeader } from '@/core/setup/components/ui';
 import type { SetupItem, SetupSection } from '@/core/setup/types';
 import {
   AdminApiError,
@@ -17,7 +16,7 @@ import {
 } from './adminClient';
 import { ModelPicker, type CatalogState } from './ModelPicker';
 import { TIERS } from './tiers';
-import { Field, btnPrimary, btnPrimaryTouch, btnTouch, cardClass } from './ui';
+import { Field, btnPrimary, btn, cardClass } from './ui';
 
 const APP_NAMES: Record<VantiosAppSlug, string> = { arconte: 'Arconte', sellium: 'Sellium' };
 
@@ -120,7 +119,7 @@ function AppModelsCard({ app, current }: { app: VantiosAppSlug; current: Vantios
             Usa el de VantiOS (Consumo y topes): <b>{label(current.tenantStandardModel)}</b>
             <span className="text-text-muted"> · de ahorro: {label(current.tenantLightModel)}</span>
           </p>
-          <button type="button" className={btnTouch} onClick={() => setEditing(true)}>
+          <button type="button" className={btn} onClick={() => setEditing(true)}>
             Elegir un modelo para {name}
           </button>
         </div>
@@ -169,13 +168,13 @@ function AppModelsCard({ app, current }: { app: VantiosAppSlug; current: Vantios
               <span className="flex-1" />
             )}
             {current.custom ? (
-              <button type="button" className={btnTouch} onClick={() => setPending('restore')} disabled={busy}>
+              <button type="button" className={btn} onClick={() => setPending('restore')} disabled={busy}>
                 Volver al de Consumo y topes
               </button>
             ) : (
               <button
                 type="button"
-                className={btnTouch}
+                className={btn}
                 onClick={() => {
                   setEditing(false);
                   resetDraft();
@@ -187,7 +186,7 @@ function AppModelsCard({ app, current }: { app: VantiosAppSlug; current: Vantios
             {canSave && current.custom ? (
               <button
                 type="button"
-                className={btnTouch}
+                className={btn}
                 onClick={resetDraft}
                 disabled={busy}
               >
@@ -196,7 +195,7 @@ function AppModelsCard({ app, current }: { app: VantiosAppSlug; current: Vantios
             ) : null}
             <button
               type="button"
-              className={btnPrimaryTouch}
+              className={btnPrimary}
               onClick={() => setPending('save')}
               disabled={!canSave || busy}
               aria-busy={busy}
@@ -273,21 +272,17 @@ export function VantiosAppModelsPage({
   section: SetupSection;
   item: SetupItem;
 }) {
-  const groupLabel = breadcrumbGroupLabel(section, item.ID);
   return (
     <div className="space-y-6">
-      <header>
-        <SetupBreadcrumbs
-          crumbs={[
-            { label: 'Configuración', href: '/setup' },
-            { label: section.LABEL, href: `/setup/${section.ID}` },
-            ...(groupLabel ? [{ label: groupLabel }] : []),
-            { label: item.LABEL },
-          ]}
-        />
-        <h1 className="font-display text-2xl font-bold text-text-main">{item.LABEL}</h1>
-        <p className="mt-1 max-w-2xl text-sm text-text-muted">{item.DESCRIPTION}</p>
-      </header>
+      <SetupPageHeader
+        crumbs={[
+          { label: 'Configuración', href: '/setup' },
+          { label: section.LABEL },
+          { label: item.LABEL },
+        ]}
+        title={item.LABEL}
+        description={item.DESCRIPTION}
+      />
       <VantiosAppModelsSection app={app} />
     </div>
   );

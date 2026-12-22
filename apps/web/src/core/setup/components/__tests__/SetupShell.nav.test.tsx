@@ -90,18 +90,6 @@ describe('Setup sidebar', () => {
     expect(v.getByRole('link', { name: 'General' }).getAttribute('aria-current')).toBeNull();
   });
 
-  it('lists the three stubs as Próximamente rows that are not links', () => {
-    mount([]);
-    fireEvent.click(screen.getByRole('button', { name: 'Aplicaciones' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Sellium' }));
-    const sellium = within(screen.getByRole('navigation', { name: 'Sellium' }));
-    for (const label of ['Modelos de lenguaje', 'Plantillas de prompt', 'Herramientas']) {
-      expect(sellium.queryByRole('link', { name: label })).toBeNull();
-      expect(sellium.getByText(label).closest('[aria-disabled="true"]')).toBeTruthy();
-    }
-    expect(sellium.getAllByText('Próximamente')).toHaveLength(3);
-  });
-
   it('opens and closes the responsive Setup Drawer for compact screens and laptop with VantiOS', () => {
     nav.pathname = '/setup/arconte/alertas';
     mount(['arconte']);

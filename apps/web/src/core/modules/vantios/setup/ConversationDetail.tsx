@@ -520,7 +520,6 @@ export function ConversationDetail({ id, onBack }: { id: string; onBack: () => v
           <SetupBreadcrumbs
             crumbs={[
               { label: 'Configuración', href: '/setup' },
-              { label: 'Administración', href: '/setup/administracion' },
               { label: 'VantiOS' },
               { label: 'Conversaciones' },
             ]}

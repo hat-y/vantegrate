@@ -4,10 +4,10 @@ import React, { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { VantiosSettingsDto } from '@vantegrate/api-types';
 import { useToast } from '@/core/components/ui/Toast';
-import { SetupBreadcrumbs } from '@/core/setup/components/SetupBreadcrumbs';
+import { SaveBar, SetupPageHeader } from '@/core/setup/components/ui';
 import { AdminApiError, SETTINGS_KEY, USAGE_KEY, vantiosAdmin } from './adminClient';
 import { formatCents, parseCents } from './money';
-import { btnPrimary, btnPrimaryTouch, btnTouch } from './ui';
+import { btnPrimary, btn } from './ui';
 
 export const BUDGET_ERROR = 'Ingresá un monto válido, por ejemplo 150,00.';
 export const BUDGET_POINTER = '/monthlyBudgetCents';
@@ -166,28 +166,6 @@ export function useSettingsEditor(initial: VantiosSettingsDto) {
 /** What the save bar needs of an editor (the settings editor and the models editor share it). */
 export type BarEditor = Pick<SettingsEditor, 'dirty' | 'saving' | 'discard' | 'save'>;
 
-/** The bar that appears while the page has unsaved changes. */
-export function SaveBar({ editor }: { editor: BarEditor }) {
-  if (!editor.dirty) return null;
-  return (
-    <div
-      role="region"
-      aria-label="Cambios sin guardar"
-      // sm:mr-24 keeps Guardar clear of the floating VantiOS button (bottom-right, desktop only).
-      className="sticky bottom-4 z-10 flex flex-wrap items-center gap-3 rounded-xl border border-border-subtle bg-surface p-3 shadow-lg sm:mr-24"
-    >
-      <span aria-hidden="true" className="h-2 w-2 rounded-full bg-status-warning" />
-      <p className="flex-1 text-sm font-medium text-text-main">Tenés cambios sin guardar</p>
-      <button type="button" className={btnTouch} onClick={editor.discard} disabled={editor.saving}>
-        Descartar
-      </button>
-      <button type="submit" className={btnPrimaryTouch} disabled={editor.saving} aria-busy={editor.saving}>
-        {editor.saving ? 'Guardando…' : 'Guardar'}
-      </button>
-    </div>
-  );
-}
-
 /** The `<form>` of a settings page: Enter and Guardar save; the bar shows while there are changes. */
 export function EditorForm({
   editor,
@@ -209,7 +187,7 @@ export function EditorForm({
       }}
     >
       {children}
-      <SaveBar editor={editor} />
+      <SaveBar dirty={editor.dirty} saving={editor.saving} onDiscard={editor.discard} />
     </form>
   );
 }
@@ -232,18 +210,15 @@ export function SettingsPageFrame({
 
   return (
     <div className="space-y-6">
-      <header>
-        <SetupBreadcrumbs
-          crumbs={[
-            { label: 'Configuración', href: '/setup' },
-            { label: 'Administración', href: '/setup/administracion' },
-            { label: 'VantiOS' },
-            { label: title },
-          ]}
-        />
-        <h1 className="font-display text-2xl font-bold text-text-main">{title}</h1>
-        <p className="mt-1 max-w-2xl text-sm text-text-muted">{description}</p>
-      </header>
+      <SetupPageHeader
+        crumbs={[
+          { label: 'Configuración', href: '/setup' },
+          { label: 'VantiOS' },
+          { label: title },
+        ]}
+        title={title}
+        description={description}
+      />
       {query.isPending ? (
         <p className="text-sm text-text-muted">Cargando configuración de VantiOS…</p>
       ) : forbidden ? (

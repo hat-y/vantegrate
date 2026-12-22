@@ -9,6 +9,9 @@ import type { SetupItem, SetupSection } from '../types';
 const LINK_FOCUS =
   'focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary';
 
+/** Hover and press share the warm tone of the current page, one step lighter each. */
+const ROW_STATES = 'hover:bg-surface-workspace/60 active:bg-surface-workspace';
+
 function isActive(pathname: string, href: string): boolean {
   return pathname === href || pathname.startsWith(`${href}/`);
 }
@@ -22,21 +25,7 @@ function SidebarItem({
   pathname: string;
   onNavigate?: () => void;
 }) {
-  if (item.COMING_SOON || !item.HREF) {
-    return (
-      <li>
-        <span
-          aria-disabled="true"
-          className="flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm text-text-muted"
-        >
-          <span className="min-w-0">{item.LABEL}</span>
-          <span className="flex-shrink-0 rounded-full border border-border-subtle bg-surface-alt px-2 py-0.5 text-xs font-semibold">
-            Próximamente
-          </span>
-        </span>
-      </li>
-    );
-  }
+  if (!item.HREF) return null;
   const active = isActive(pathname, item.HREF);
   return (
     <li>
@@ -45,14 +34,13 @@ function SidebarItem({
         onClick={onNavigate}
         aria-current={active ? 'page' : undefined}
         className={[
-          'block rounded-lg px-3 py-2 text-sm transition-colors',
+          'flex min-h-11 items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm font-medium text-text-main transition-colors @[920px]/workspace:min-h-9',
           LINK_FOCUS,
-          active
-            ? 'border-l-2 border-vantios-arc bg-surface-workspace pl-2.5 font-semibold text-text-main'
-            : 'text-text-main hover:bg-surface-alt',
+          active ? 'bg-surface-workspace' : ROW_STATES,
         ].join(' ')}
       >
-        {item.LABEL}
+        <span className="min-w-0">{item.LABEL}</span>
+        {active ? <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-vantios-arc" /> : null}
       </Link>
       {item.HINT ? <p className="px-3 pb-1 text-xs text-text-muted">{item.HINT}</p> : null}
     </li>
@@ -108,7 +96,8 @@ function writeStored(state: Record<string, boolean>): void {
 
 /**
  * Sidebar of /setup: collapsible task areas plus an `Aplicaciones` parent block nesting product
- * groups (Sellium, Arconte, VantiOS). Active parents and sub-groups start open on arrival; other
+ * groups (Sellium, Arconte, VantiOS). Items that do not exist yet stay on the Setup home only.
+ * Active parents and sub-groups start open on arrival; other
  * open states persist in localStorage. During Quick Find only matching items stay visible.
  */
 function findActivePath(
@@ -181,8 +170,10 @@ export function SetupSidebar({
           const visibleSubGroups = section.groups
             .map((g) => ({
               group: g,
-              items: g.items.filter((item) =>
-                searchActive ? matchedItemKeys.has(`${section.ID}/${g.ID}/${item.ID}`) : true,
+              items: g.items.filter(
+                (item) =>
+                  !item.COMING_SOON &&
+                  (!searchActive || matchedItemKeys.has(`${section.ID}/${g.ID}/${item.ID}`)),
               ),
             }))
             .filter(({ items }) => items.length > 0);
@@ -198,7 +189,8 @@ export function SetupSidebar({
                 aria-controls={parentPanelId}
                 onClick={() => toggle(section.ID)}
                 className={[
-                  'flex min-h-10 w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-[15px] font-semibold text-text-main transition-colors hover:bg-surface-alt',
+                  'flex min-h-10 w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-[15px] font-semibold text-text-main transition-colors',
+                  ROW_STATES,
                   LINK_FOCUS,
                 ].join(' ')}
               >
@@ -224,7 +216,8 @@ export function SetupSidebar({
                         aria-controls={subListId}
                         onClick={() => toggle(group.ID)}
                         className={[
-                          'flex min-h-10 w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm font-medium text-text-main transition-colors hover:bg-surface-alt',
+                          'flex min-h-10 w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm font-medium text-text-main transition-colors',
+                          ROW_STATES,
                           LINK_FOCUS,
                         ].join(' ')}
                       >
@@ -252,8 +245,9 @@ export function SetupSidebar({
           );
         }
 
-        const items = section.items.filter((item) =>
-          searchActive ? matchedItemKeys.has(`${section.ID}/${item.ID}`) : true,
+        const items = section.items.filter(
+          (item) =>
+            !item.COMING_SOON && (!searchActive || matchedItemKeys.has(`${section.ID}/${item.ID}`)),
         );
         if (items.length === 0) return null;
         const open = searchActive || isOpen(section.ID);
@@ -266,7 +260,8 @@ export function SetupSidebar({
               aria-controls={listId}
               onClick={() => toggle(section.ID)}
               className={[
-                'flex min-h-10 w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-[15px] font-semibold text-text-main transition-colors hover:bg-surface-alt',
+                'flex min-h-10 w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-[15px] font-semibold text-text-main transition-colors',
+                ROW_STATES,
                 LINK_FOCUS,
               ].join(' ')}
             >

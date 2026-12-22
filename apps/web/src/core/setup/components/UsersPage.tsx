@@ -72,7 +72,7 @@ export function UsersPage() {
       <SetupPageHeader
         crumbs={[
           { label: 'Configuración', href: '/setup' },
-          { label: 'Administración', href: '/setup/administracion' },
+          { label: 'Personas y acceso' },
           { label: 'Usuarios' },
         ]}
         title="Usuarios"

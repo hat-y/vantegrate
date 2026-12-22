@@ -3,6 +3,7 @@ export { SetupPageHeader } from './SetupPageHeader';
 export { SetupSection } from './SetupSection';
 export { SetupField } from './SetupField';
 export { SwitchRow } from './SwitchRow';
+export { SetupSwitch } from './SetupSwitch';
 export { SetupTabs, setupTabId, setupPanelId, type SetupTabSpec } from './SetupTabs';
 export { SaveBar } from './SaveBar';
 export { useUnsavedChangesGuard } from './useUnsavedChangesGuard';

@@ -9,7 +9,7 @@ import '../vantios.css';
 import { PERMISSION_SETS_KEY, vantiosAdmin } from './adminClient';
 import { applyPlaygroundEvent, emptyAnswer, runPlayground } from './playgroundStream';
 import { StatusPill } from './tabs';
-import { Field, btnPrimaryTouch, btnTouch, inputTouch } from './ui';
+import { Field, btnPrimary, btn, inputClass } from './ui';
 
 const APP_LABEL: Record<string, string> = { arconte: 'Arconte', sellium: 'Sellium' };
 const noop = () => undefined;
@@ -251,7 +251,7 @@ export function PlaygroundPanel({
             <textarea
               {...aria}
               rows={2}
-              className={inputTouch}
+              className={inputClass}
               value={question}
               onChange={(e) => setQuestion(e.target.value)}
             />
@@ -264,7 +264,7 @@ export function PlaygroundPanel({
             error={sets.isError ? 'No se pudieron cargar los conjuntos de permisos.' : undefined}
           >
             {(aria) => (
-              <select {...aria} className={inputTouch} value={selected} onChange={(e) => setAsSet(e.target.value)}>
+              <select {...aria} className={inputClass} value={selected} onChange={(e) => setAsSet(e.target.value)}>
                 {choices.map((s) => (
                   <option key={s.key} value={s.key}>
                     {s.label}
@@ -275,7 +275,7 @@ export function PlaygroundPanel({
           </Field>
           <Field id="pg-app" label="App">
             {(aria) => (
-              <select {...aria} className={inputTouch} value={app} onChange={(e) => setApp(e.target.value)}>
+              <select {...aria} className={inputClass} value={app} onChange={(e) => setApp(e.target.value)}>
                 <option value="">La del cliente por defecto</option>
                 {licensedApps.map((slug) => (
                   <option key={slug} value={slug}>
@@ -290,11 +290,11 @@ export function PlaygroundPanel({
           Probá con distintos conjuntos de permisos para comprobar qué puede ver cada rol.
         </p>
         <div className="flex gap-2">
-          <button type="button" className={btnPrimaryTouch} disabled={!canRun} onClick={() => void run()}>
+          <button type="button" className={btnPrimary} disabled={!canRun} onClick={() => void run()}>
             {running ? 'Probando…' : 'Probar borrador'}
           </button>
           {running ? (
-            <button type="button" className={btnTouch} onClick={() => controllerRef.current?.abort()}>
+            <button type="button" className={btn} onClick={() => controllerRef.current?.abort()}>
               Detener
             </button>
           ) : null}

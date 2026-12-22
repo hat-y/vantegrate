@@ -23,14 +23,16 @@ export function SaveBar({
   saving?: boolean;
   dirtyTabs?: string[];
   onDiscard: () => void;
-  onSave: () => void;
+  /** Without it the button submits the form that holds the bar. */
+  onSave?: () => void;
 }) {
   if (!dirty) return null;
   return (
     <div
       role="region"
       aria-label="Cambios sin guardar"
-      className="sticky bottom-4 z-10 flex flex-wrap items-center gap-3 rounded-xl border border-border-subtle bg-surface p-3 shadow-lg"
+      // On a phone it clears the bottom navigation; from `md` up, the floating VantiOS button.
+      className="sticky bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-10 flex flex-wrap items-center gap-3 rounded-xl border border-border-subtle bg-surface p-3 shadow-lg md:bottom-4 md:mr-24"
     >
       <span aria-hidden="true" className="h-2 w-2 rounded-full bg-status-warning" />
       <div className="min-w-0 flex-1">
@@ -43,7 +45,7 @@ export function SaveBar({
         Descartar
       </button>
       <button
-        type="button"
+        type={onSave ? 'button' : 'submit'}
         className={setupBtnPrimary}
         onClick={onSave}
         disabled={saving}

@@ -2,9 +2,9 @@
 
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { AlertCircle, MessageSquare, Search, ThumbsDown } from 'lucide-react';
+import { AlertCircle, Search, ThumbsDown } from 'lucide-react';
 import type { VantiosConversationListDto, VantiosConversationSummaryDto } from '@vantegrate/api-types';
-import { SetupBreadcrumbs } from '@/core/setup/components/SetupBreadcrumbs';
+import { SetupPageHeader } from '@/core/setup/components/ui';
 import { listAssignableUsers } from '@/core/setup/permissions/client';
 import { AdminApiError, CONVERSATIONS_KEY, vantiosAdmin, type ConversationFilters } from './adminClient';
 import { ConversationDetail } from './ConversationDetail';
@@ -270,31 +270,15 @@ function ConversationsList({
 
   return (
     <div className="space-y-5">
-      <header>
-        <SetupBreadcrumbs
-          crumbs={[
-            { label: 'Configuración', href: '/setup' },
-            { label: 'Administración', href: '/setup/administracion' },
-            { label: 'VantiOS' },
-            { label: 'Conversaciones' },
-          ]}
-        />
-        <div className="flex items-center gap-3">
-          <span
-            aria-hidden="true"
-            className="grid h-11 w-11 flex-none place-items-center rounded-full border border-vantios-fab-border bg-vantios-fab text-vantios-ink"
-          >
-            <MessageSquare size={20} />
-          </span>
-          <div>
-            <h1 className="font-display text-2xl font-bold text-text-main">Conversaciones</h1>
-            <p className="mt-0.5 max-w-2xl text-sm text-text-muted">
-              Lo que las personas de tu organización le preguntaron a VantiOS y cómo respondió, para encontrar qué
-              falló. Cada vez que abrís una conversación queda registrado.
-            </p>
-          </div>
-        </div>
-      </header>
+      <SetupPageHeader
+        crumbs={[
+          { label: 'Configuración', href: '/setup' },
+          { label: 'VantiOS' },
+          { label: 'Conversaciones' },
+        ]}
+        title="Conversaciones"
+        description="Lo que las personas de tu organización le preguntaron a VantiOS y cómo respondió, para encontrar qué falló. Cada vez que abrís una conversación queda registrado."
+      />
 
       {forbidden ? (
         <p role="alert" className="rounded-xl border border-border-subtle bg-surface p-5 text-sm text-text-main">

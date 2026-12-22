@@ -14,13 +14,13 @@ import type {
 } from '@vantegrate/api-types';
 import { useToast } from '@/core/components/ui/Toast';
 import { useConfirm } from '@/core/components/ui/ConfirmDialog';
-import { SetupBreadcrumbs } from '@/core/setup/components/SetupBreadcrumbs';
+import { SetupPageHeader } from '@/core/setup/components/ui';
 import { AdminApiError, PROFILE_KEY, VERSIONS_KEY, vantiosAdmin } from './adminClient';
 import { DiffView } from './DiffView';
 import { APP_LABELS, diffContents } from './lineDiff';
 import { PromptAssemblyPanel, TONE_INSTRUCTIONS, formatTokens as n } from './PromptAssemblyPanel';
 import { Segmented, StatusPill, Tabs, panelId, tabId } from './tabs';
-import { Field, Section, btnPrimaryTouch, btnTouch, inputTouch } from './ui';
+import { Field, Section, btnPrimary, btn, inputClass } from './ui';
 
 // The api-types package has no runtime module: enum values are written as their wire strings.
 const tone = (value: string) => value as VantiosTone;
@@ -106,26 +106,16 @@ function Counter({ id, value, max }: { id: string; value: string; max: number })
 
 function PageHeader({ tenantName, actions }: { tenantName: string; actions?: React.ReactNode }) {
   return (
-    <header className="space-y-2">
-      <SetupBreadcrumbs
-        crumbs={[
-          { label: 'Configuración', href: '/setup' },
-          { label: 'Administración', href: '/setup/administracion' },
-          { label: 'VantiOS', href: '/setup/administracion/vantios' },
-          { label: 'Instrucciones por cliente' },
-        ]}
-      />
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0 flex-1">
-          <h1 className="font-display text-2xl font-bold text-text-main">Instrucciones por cliente</h1>
-          <p className="mt-1 max-w-2xl text-sm text-text-muted">
-            Lo que VantiOS tiene que saber de {tenantName} para responder como alguien de la casa. Escribís el
-            borrador, revisás al lado cómo queda armado el prompt completo y recién ahí lo publicás.
-          </p>
-        </div>
-        {actions}
-      </div>
-    </header>
+    <SetupPageHeader
+      crumbs={[
+        { label: 'Configuración', href: '/setup' },
+        { label: 'VantiOS' },
+        { label: 'Instrucciones por cliente' },
+      ]}
+      title="Instrucciones por cliente"
+      description={`Lo que VantiOS tiene que saber de ${tenantName} para responder como alguien de la casa. Escribís el borrador, revisás al lado cómo queda armado el prompt completo y recién ahí lo publicás.`}
+      actions={actions}
+    />
   );
 }
 
@@ -235,7 +225,7 @@ function CommonLayers({ coreLayers }: { coreLayers: readonly VantiosCoreLayerDto
                   <div className="mt-2.5 flex flex-wrap gap-2">
                     <button
                       type="button"
-                      className={btnTouch}
+                      className={btn}
                       aria-expanded={isOpen}
                       aria-controls={preId}
                       onClick={() => toggle(layer.key)}
@@ -244,7 +234,7 @@ function CommonLayers({ coreLayers }: { coreLayers: readonly VantiosCoreLayerDto
                     </button>
                     <button
                       type="button"
-                      className={btnTouch}
+                      className={btn}
                       aria-label={`Copiar texto de ${layer.title}`}
                       onClick={() => copyContent(layer.key, layer.content)}
                     >
@@ -349,7 +339,7 @@ function VersionsMenu({
       <button
         ref={buttonRef}
         type="button"
-        className={btnTouch}
+        className={btn}
         aria-expanded={menuOpen}
         aria-controls="versiones"
         onClick={() => setMenuOpen((o) => !o)}
@@ -402,7 +392,7 @@ function VersionsMenu({
                     <div className="flex flex-wrap gap-2">
                       <button
                         type="button"
-                        className={btnTouch}
+                        className={btn}
                         aria-expanded={Boolean(state)}
                         aria-controls={diffId}
                         aria-label={`${state ? 'Ocultar cambios' : 'Ver cambios'} de la v${v.version}`}
@@ -413,7 +403,7 @@ function VersionsMenu({
                       {v.status !== 'draft' ? (
                         <button
                           type="button"
-                          className={btnTouch}
+                          className={btn}
                           disabled={restoring !== null}
                           aria-label={`Volver a esta versión v${v.version}`}
                           onClick={() => {
@@ -763,7 +753,7 @@ function ProfileEditor({
                       <textarea
                         {...aria}
                         rows={8}
-                        className={inputTouch}
+                        className={inputClass}
                         value={content.about}
                         onChange={(e) => edit({ about: e.target.value }, '/about')}
                       />
@@ -782,7 +772,7 @@ function ProfileEditor({
                       <textarea
                         {...aria}
                         rows={6}
-                        className={`${inputTouch} font-mono`}
+                        className={`${inputClass} font-mono`}
                         value={content.glossary}
                         onChange={(e) => edit({ glossary: e.target.value }, '/glossary')}
                       />
@@ -816,7 +806,7 @@ function ProfileEditor({
                         <textarea
                           {...aria}
                           rows={8}
-                          className={inputTouch}
+                          className={inputClass}
                           value={content.businessRules}
                           onChange={(e) => edit({ businessRules: e.target.value }, '/businessRules')}
                         />
@@ -837,7 +827,7 @@ function ProfileEditor({
                         <textarea
                           {...aria}
                           rows={5}
-                          className={inputTouch}
+                          className={inputClass}
                           value={addendum(activeScope)}
                           onChange={(e) =>
                             edit(
@@ -897,7 +887,7 @@ function ProfileEditor({
                       <textarea
                         {...aria}
                         rows={3}
-                        className={inputTouch}
+                        className={inputClass}
                         value={content.toneNote}
                         onChange={(e) => edit({ toneNote: e.target.value }, '/toneNote')}
                       />
@@ -932,20 +922,20 @@ function ProfileEditor({
                   <input
                     {...aria}
                     type="text"
-                    className={inputTouch}
+                    className={inputClass}
                     value={content.note}
                     onChange={(e) => edit({ note: e.target.value }, '/note')}
                   />
                 )}
               </Field>
               <div className="flex flex-wrap items-center gap-2">
-                <button type="button" className={btnTouch} disabled={!draft} onClick={() => void showDraftDiff()}>
+                <button type="button" className={btn} disabled={!draft} onClick={() => void showDraftDiff()}>
                   Ver cambios del borrador
                 </button>
                 <span className="flex-1" />
                 <button
                   type="button"
-                  className={btnPrimaryTouch}
+                  className={btnPrimary}
                   disabled={!draft || publishing}
                   aria-busy={publishing}
                   onClick={() => void publish()}
@@ -1021,7 +1011,7 @@ export function VantiosInstructionsPage({
               className="rounded-xl border border-status-danger/40 bg-status-danger/10 p-5 text-sm text-status-danger"
             >
               <p>{query.error?.message || 'No se pudieron cargar las instrucciones.'}</p>
-              <button type="button" className={`${btnPrimaryTouch} mt-3`} onClick={() => void query.refetch()}>
+              <button type="button" className={`${btnPrimary} mt-3`} onClick={() => void query.refetch()}>
                 Reintentar
               </button>
             </div>

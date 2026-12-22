@@ -26,7 +26,7 @@ import {
   projectedMonthMicro,
   sharePercent,
 } from './usageMath';
-import { Field, cardClass, inputTouch } from './ui';
+import { Field, cardClass, inputClass } from './ui';
 import { VantiosModelsSection } from './VantiosModelsSection';
 
 // The api-types package has no runtime module: enum values are written as their wire strings.
@@ -370,7 +370,7 @@ function CapsPanel({
                 {...aria}
                 type="text"
                 inputMode="decimal"
-                className={`${inputTouch} text-right tabular-nums`}
+                className={`${inputClass} text-right tabular-nums`}
                 value={editor.budgetText}
                 onChange={(e) => editor.onBudgetChange(e.target.value)}
                 onBlur={editor.onBudgetBlur}
@@ -392,7 +392,7 @@ function CapsPanel({
               min={1}
               max={100}
               step={1}
-              className={`${inputTouch} text-right tabular-nums`}
+              className={`${inputClass} text-right tabular-nums`}
               value={draft.warnAtPercent}
               onChange={(e) => update({ warnAtPercent: Number.parseInt(e.target.value, 10) || 0 })}
             />
@@ -415,7 +415,7 @@ function CapsPanel({
                   type="text"
                   inputMode="decimal"
                   placeholder="Sin tope"
-                  className={`${inputTouch} text-right tabular-nums`}
+                  className={`${inputClass} text-right tabular-nums`}
                   value={editor.capInput}
                   onChange={(e) => editor.onCapChange(e.target.value)}
                   onBlur={editor.onCapBlur}
