@@ -14,7 +14,7 @@ Branch `feat/apps-ui-consistency`. Everything in `core`, web only: no API, grant
 - S8: "todo visual por ahora web nada es mobile pero debe de estar listo para por lo menos verse bien en celu". At 390 px: no sideways scroll, nothing cut or overlapped, page controls at least 44 px high. At 1280 and 1440 px: 36 px controls, as in Setup.
 - S9: Existing behaviour stays: grants, saves, deep links, shortcuts, tests ids others read. No technical wording change (next PR).
 - S10: Setup home («Configuración»): "ese apartado puede ser mejor ? Porque no me gusta mucho como esta". Redesigned from a direction the user picks; desktop, laptop and phone.
-- S11: Console: "me permite mover la anchura del historial de los chats me gustaria que se vea la animacion de cuanto se mueve". The list and the chat follow the pointer while dragging; restoring the width is animated.
+- S11: Console: "me permite mover la anchura del historial de los chats me gustaria que se vea la animacion de cuanto se mueve". The list and the chat follow the pointer while dragging.
 - S12: Tabs: "las tabs no es que se mueven correctamente a veces, muchas veces se quedan en el lugar, su animacion de mover no se ve muy bien". The dragged tab follows the pointer, the others make room with a smooth shift, and it lands where it was dropped, every time, first and last position included.
 - S13: "en el mobile se pueden cerrar tabs? o no? Asi como en el web". From a phone the person sees the open tabs, goes to one and closes it, with the same rules as on the web.
 

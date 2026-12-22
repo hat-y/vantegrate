@@ -75,6 +75,11 @@ export default function ChatListDivider({
       tabIndex={0}
       title="Arrastrá para cambiar el ancho · doble clic para restaurar"
       onKeyDown={onKeyDown}
+      onMouseDown={(e) => {
+        // Otherwise the browser selects text, drags the link beside it and cancels the pointer.
+        e.preventDefault();
+        e.currentTarget.focus({ preventScroll: true });
+      }}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={endDrag}

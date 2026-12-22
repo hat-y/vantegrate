@@ -97,6 +97,15 @@ describe('list/thread divider', () => {
     expect(saved()).toBe('460');
   });
 
+  it('does not let the browser start dragging the chat beside it', () => {
+    setViewport(1600);
+    setFrameWidth(1600);
+    render(frame());
+    const divider = screen.getByRole('separator');
+    expect(fireEvent.mouseDown(divider)).toBe(false);
+    expect(document.activeElement).toBe(divider);
+  });
+
   it('Escape puts the list back where it was', () => {
     setViewport(1600);
     setFrameWidth(1600);
