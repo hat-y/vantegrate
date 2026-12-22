@@ -62,7 +62,7 @@ async function openClients(page) {
 async function change(page) {
   await openApp(page, 'Sellium');
   await openClients(page);
-  await page.getByRole('combobox', { name: 'Puede entrar a Clientes' }).selectOption('hidden');
+  await page.getByRole('combobox', { name: 'En el menú: Clientes' }).selectOption('no');
   await page.getByRole('region', { name: 'Cambios sin guardar' }).waitFor();
 }
 

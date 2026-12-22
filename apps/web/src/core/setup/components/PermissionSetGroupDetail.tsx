@@ -22,7 +22,7 @@ import type { TabCatalogEntry } from '../permissions/tabCatalog';
 import { isEntered } from '../permissions/entrances';
 import { fieldErrorFor } from '../permissions/types';
 import type { MutingSetDto, PermissionSetGroupDto } from '../permissions/types';
-import { grantPhrase, type CatalogContext } from './permission-set-groups/grantPhrase';
+import { grantPhrase, takesNothing, type CatalogContext } from './permission-set-groups/grantPhrase';
 import { sameGrants } from './permission-set-detail/model';
 import { effectiveResult, unionOf } from './permission-set-groups/effective';
 import { ExceptionsSection } from './permission-set-groups/ExceptionsSection';
@@ -201,7 +201,7 @@ function PermissionSetGroupDetailInner({ group, onGroupUpdated, onClone, onDelet
   const phraseOf = (key: string) => grantPhrase(key, ctx);
   const allowedBy = (key: string) =>
     includedKeys.flatMap((k) => allSets?.find((s) => s.key === k && s.grants.includes(key))?.label ?? []);
-  const candidates = union.filter((g) => !mutes.includes(g));
+  const candidates = union.filter((g) => !mutes.includes(g) && !takesNothing(g, ctx));
   const loadingSummary =
     !mutingReady || objectCatalogQuery.isPending || tabCatalogQuery.isPending || vantios.isPending;
   const summary = loadingSummary ? null : result;

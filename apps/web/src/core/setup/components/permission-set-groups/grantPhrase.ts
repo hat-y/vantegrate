@@ -11,7 +11,7 @@ import {
   CONSOLE_FEATURE_CATALOG,
   featureGrantKey,
 } from '../../permissions/featureCatalog';
-import { tabGrantKey, type TabCatalogEntry } from '../../permissions/tabCatalog';
+import { findObjectTabs, tabGrantKey, type TabCatalogEntry } from '../../permissions/tabCatalog';
 import { VANTIOS_SETTING_GRANTS } from '@/core/modules/vantios/setup/actionGrants';
 import { PERM_PHRASE } from '../permission-set-detail/model';
 
@@ -47,6 +47,13 @@ const OTHER_GRANTS: Record<string, string> = {
   'tool.email-mailbox:execute': 'Casillas de correo',
 };
 
+/** The `:available` key of a screen of an object: taking it away changes nothing, reading gets them in. */
+export function takesNothing(key: string, ctx: CatalogContext): boolean {
+  return [...findObjectTabs(ctx.tabs, ctx.catalog.objects).keys()].some(
+    (t) => tabGrantKey(t.appName, t.tabSlug, 'available') === key,
+  );
+}
+
 /** The phrase of any grant key; a key the catalogs do not know is shown as it is. */
 export function grantPhrase(key: string, ctx: CatalogContext): string {
   const [left = '', action = ''] = key.split(':');
@@ -63,9 +70,9 @@ export function grantPhrase(key: string, ctx: CatalogContext): string {
   if (tab && (action === 'available' || action === 'visible')) {
     const entry = ctx.tabs.find((t) => tabGrantKey(t.appName, t.tabSlug, action) === key);
     if (entry) {
-      return action === 'available'
-        ? `Abrir ${entry.tabLabel} (${entry.appLabel})`
-        : `Ver ${entry.tabLabel} (${entry.appLabel}) en el menú`;
+      const name = `${entry.tabLabel} (${entry.appLabel})`;
+      if (action === 'visible') return `Ver ${name} en el menú`;
+      return takesNothing(key, ctx) ? `Tener ${name} en el menú (no cambia nada por sí solo)` : `Abrir ${name}`;
     }
     return UNKNOWN;
   }

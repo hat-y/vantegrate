@@ -6,7 +6,7 @@ import { OBJECT_MATRIX_ACTIONS, type ObjectMatrixRow } from '../../permissions/g
 import type { TabCatalogEntry } from '../../permissions/tabCatalog';
 import { grantsToFieldMatrix } from '../../permissions/grantsMatrix';
 import type { SetupObjectCatalog } from '../../permissions/objectCatalog';
-import { isOn, rowWithPermission, tabAccessOf } from './model';
+import { isOn, readsRecords, rowWithPermission, tabAccessOf } from './model';
 import { isEntered } from '../../permissions/entrances';
 import { appKeys, gatedKeys, SETUP_APP, type AppEntry, type ScreenEntry } from './catalogue';
 import { lowerFirst } from '../permission-set-groups/grantPhrase';
@@ -22,6 +22,14 @@ export function entryOf(grants: ReadonlyArray<string>, tab: TabCatalogEntry): En
 }
 
 export const entryAccess = (entry: Entry) => ({ available: entry !== 'no', visible: entry === 'menu' });
+
+/** Whether the person gets into a screen: by reading its object, or else by its own tab. */
+export function getsInto(grants: ReadonlyArray<string>, screen: ScreenEntry, rows: ReadonlyMap<string, ObjectMatrixRow>): boolean {
+  if (!screen.tab) return false;
+  if (!screen.readOf) return entryOf(grants, screen.tab) !== 'no';
+  const row = rows.get(screen.readOf.resource);
+  return !!row && readsRecords(row);
+}
 
 export type Records = 'own' | 'view' | 'modify' | 'modify_only';
 
@@ -92,7 +100,7 @@ export function appStats(
   const held = new Set(grants);
   const tabs = app.screens.flatMap((s) => s.tab ?? []);
   const data = app.screens.flatMap((s) => (s.object ? (rows.get(s.object.resource) ?? []) : []));
-  const open = tabs.filter((t) => entryOf(grants, t) !== 'no').length;
+  const open = app.screens.filter((s) => getsInto(grants, s, rows)).length;
   const done = app.actions.filter((a) => held.has(a.key)).length;
   const dataHeld = data.reduce((n, row) => n + DATA_ACTIONS.filter((a) => isOn(row, a)).length, 0);
   const total = tabs.length + data.length * DATA_ACTIONS.length + app.actions.length;
@@ -105,7 +113,7 @@ export function appStats(
       ? 'Sin acceso'
       : !isEntered(held, app.id) && gatedKeys(app).some((k) => held.has(k))
         ? 'No la abre'
-        : all
+        : all && (app.id === SETUP_APP || isEntered(held, app.id))
           ? 'Completo'
           : 'Parcial',
     sensitive:

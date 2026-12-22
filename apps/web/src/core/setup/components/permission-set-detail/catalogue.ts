@@ -15,7 +15,7 @@ import { ARCONTE_RESOURCE } from '../../permissions/arconteFields';
 import { fieldGrantKey } from '../../permissions/fieldCatalog';
 import { OBJECT_MATRIX_ACTIONS } from '../../permissions/grantsMatrix';
 import type { FieldCatalogEntry, ObjectCatalogEntry, SetupObjectCatalog } from '../../permissions/objectCatalog';
-import { findTabsForResource, tabGrantKey, type TabCatalogEntry } from '../../permissions/tabCatalog';
+import { findObjectTabs, findTabsForResource, tabGrantKey, type TabCatalogEntry } from '../../permissions/tabCatalog';
 import type { DetailPane } from '../../permissions/detailPane';
 import { CONFIG_PAGE_GRANTS, entranceKeys } from '../../permissions/entrances';
 import { FEATURE_ACTION_HINT } from './model';
@@ -49,6 +49,8 @@ export type ScreenEntry = {
   /** Missing on data that has no screen of its own. */
   tab?: TabCatalogEntry;
   object?: ObjectCatalogEntry;
+  /** Set on a screen of an object: reading it gets the person in, the tab only decides the menu. */
+  readOf?: ObjectCatalogEntry;
   fields: FieldCatalogEntry[];
 };
 
@@ -112,6 +114,7 @@ function tabActions(tabs: ReadonlyArray<TabCatalogEntry>): ActionEntry[] {
 export function buildApps({ catalog, tabs, vantios }: CatalogueInput): AppEntry[] {
   const fieldsOf = (resource: string) => catalog.fields.filter((f) => f.resource === resource);
   const placed = new Set<string>();
+  const objectTabs = findObjectTabs(tabs, catalog.objects);
   const apps: AppEntry[] = [];
   for (const id of [...new Set(tabs.map((t) => t.appName))]) {
     const own = tabs.filter((t) => t.appName === id);
@@ -128,7 +131,7 @@ export function buildApps({ catalog, tabs, vantios }: CatalogueInput): AppEntry[
       label: own[0]!.appLabel,
       screens: own.map((tab) => {
         const object = objectOfTab.get(tab.tabId);
-        return { id: tab.tabId, label: tab.tabLabel, tab, object, fields: object ? fieldsOf(object.resource) : [] };
+        return { id: tab.tabId, label: tab.tabLabel, tab, object, readOf: objectTabs.get(tab), fields: object ? fieldsOf(object.resource) : [] };
       }),
       actions: [
         ...tabActions(own),
@@ -201,11 +204,15 @@ export const appKeys = (app: AppEntry): string[] => [
 ];
 
 /**
- * The grants of an app that are useless until it is opened. In Configuración the data with no screen is
- * not one of them: reading records does not ask for `setup:manage`.
+ * The grants of an app that are useless until it is opened. The data of an object screen and its menu
+ * keys are not among them: the records open by link, app or no app. In Configuración neither is the
+ * data with no screen: reading records does not ask for `setup:manage`.
  */
-export const gatedKeys = (app: AppEntry): string[] =>
-  app.id === SETUP_APP ? app.actions.map((a) => a.key) : appKeys(app).filter((k) => !CONFIG_PAGE_GRANTS.has(k));
+export function gatedKeys(app: AppEntry): string[] {
+  if (app.id === SETUP_APP) return app.actions.map((a) => a.key);
+  const free = new Set(app.screens.filter((s) => s.readOf).flatMap(screenKeys));
+  return appKeys(app).filter((k) => !CONFIG_PAGE_GRANTS.has(k) && !free.has(k));
+}
 
 /** The grants no control of the screen stands for. */
 export function unlistedGrants(grants: ReadonlyArray<string>, apps: ReadonlyArray<AppEntry>): string[] {

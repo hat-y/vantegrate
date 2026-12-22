@@ -5,7 +5,7 @@ export type SummaryLine = { allowed: boolean; title: string; detail?: string };
 
 const MAX_NAMES = 4;
 
-function joinNames(names: string[]): string {
+export function joinNames(names: string[]): string {
   const shown = names.length > MAX_NAMES ? [...names.slice(0, MAX_NAMES - 1), `${names.length - MAX_NAMES + 1} más`] : names;
   return shown.length < 2 ? (shown[0] ?? '') : `${shown.slice(0, -1).join(', ')} y ${shown.at(-1)}`;
 }
@@ -16,6 +16,8 @@ const VERBS = [
   ['edit', 'editar'],
   ['delete', 'eliminar'],
 ] as const;
+
+const lowerFirst = (name: string) => name.charAt(0).toLowerCase() + name.slice(1);
 
 const PRESENT: Record<(typeof VERBS)[number][1], string> = { ver: 've', crear: 'crea', editar: 'edita', eliminar: 'elimina' };
 
@@ -44,7 +46,8 @@ function objectLines(objects: ReadonlyArray<ObjectAbility>): SummaryLine[] {
 
 /**
  * The effective abilities in a few plain lines: the data first, then each app of the company
- * (`apps`, by label). An app is said to be closed when nothing of it opens, whatever is held inside.
+ * (`apps`, by label). An app is said to be closed when nothing of it opens, whatever is held inside;
+ * the records of its object screens still open by link, and the line says so.
  */
 export function summarize({ objects, screens }: Abilities, apps: ReadonlyArray<string>): SummaryLine[] {
   const entered: SummaryLine[] = [];
@@ -55,10 +58,18 @@ export function summarize({ objects, screens }: Abilities, apps: ReadonlyArray<s
     const actions = mine.filter((s) => s.access !== 'closed').flatMap((s) => s.actions.map((a) => a.label));
     const setup = mine.find((s) => s.id === SETUP_ROW);
     if (open.length === 0 && actions.length === 0) {
+      const byLink = mine.filter((s) => s.records).map((s) => lowerFirst(s.name));
+      // What really waits for the app: everything that is not a screen of an object.
+      const stuck = mine.some((s) => s.records === undefined);
+      if (byLink.length > 0) {
+        const rest = stuck ? '. Lo demás de adentro no lo puede usar' : '';
+        closed.push({ allowed: false, title: `No ve la app ${app}`, detail: `Abre ${joinNames(byLink)} con un enlace${rest}` });
+        continue;
+      }
       const inside = setup
         ? `Para usar ${joinNames(setup.actions.map((a) => a.label))} hace falta «Administrar Configuración»`
         : 'Tiene permisos adentro que así no puede usar';
-      closed.push({ allowed: false, title: `No entra a ${app}`, detail: mine.length > 0 ? inside : undefined });
+      closed.push({ allowed: false, title: `No entra a ${app}`, detail: stuck ? inside : undefined });
       continue;
     }
     const names = [...open.filter((s) => s.name !== APP_WIDE).map((s) => s.name), ...actions];

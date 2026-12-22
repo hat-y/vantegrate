@@ -143,6 +143,9 @@ export function rowWithLevel(row: ObjectMatrixRow, level: AccessLevel): ObjectMa
   return next;
 }
 
+/** Whether the person reads records of the object, which is what gets them into its screens. */
+export const readsRecords = (row: ObjectMatrixRow): boolean => row.canRead || row.canViewAll || row.canModifyAll;
+
 /** The permissions still off that `action` needs. */
 export function missingDependencies(row: ObjectMatrixRow, action: ObjectMatrixAction): ObjectMatrixAction[] {
   return PERM_DEPENDS[action].filter((d) => !isOn(row, d));

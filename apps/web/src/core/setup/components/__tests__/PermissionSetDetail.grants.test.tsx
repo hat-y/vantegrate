@@ -56,12 +56,14 @@ const RAW_CATALOG = {
 };
 const CATALOG = withArconteCatalog(RAW_CATALOG);
 
+const MARKED: Record<string, string> = { customers: 'Customer', orders: 'Order' };
 const entry = (appName: string, appLabel: string, tabSlug: string, tabLabel: string) => ({
   appName,
   appLabel,
   tabSlug,
   tabLabel,
-  tabId: `tab-${appName}-${tabSlug}`,
+  // The screen of an object comes marked with it, as the tab catalogue builds it.
+  tabId: MARKED[tabSlug] ? `tab-dynamic-${MARKED[tabSlug]}` : `tab-${appName}-${tabSlug}`,
   permApp: appName,
   permTab: tabSlug,
 });
@@ -230,8 +232,17 @@ const openFields = (label: string) => fireEvent.click(screen.getByRole('button',
 const choose = (name: string, value: string) =>
   fireEvent.change(screen.getByRole('combobox', { name }), { target: { value } });
 
-const applyPerm = (resource: string, action: ObjectMatrixAction) => (grants: string[], on: boolean) =>
-  applyObjectRow(grants, CATALOG, resource, rowWithPermission(objectRowOf(grants, CATALOG, resource)!, action, on).row).grants;
+/** The screen of an object in the app where its row is switched: it follows «Ver» into the menu (S17). */
+const screenOf = (app: string | undefined, resource: string) => TABS.find((t) => t.appLabel === app && t.tabSlug === resource);
+const isObjectTab = (tab: (typeof TABS)[number]) => CATALOG.objects.some((o) => o.resource === tab.tabSlug);
+const reads = (grants: string[], resource: string) => ['read', 'view_all', 'modify_all'].some((a) => grants.includes(`${resource}:${a}`));
+
+const applyPerm = (resource: string, action: ObjectMatrixAction) => (grants: string[], on: boolean) => {
+  const next = applyObjectRow(grants, CATALOG, resource, rowWithPermission(objectRowOf(grants, CATALOG, resource)!, action, on).row).grants;
+  const tab = screenOf(appOfObject[resource], resource);
+  const now = reads(next, resource);
+  return tab && now !== reads(grants, resource) ? setTabAccess(next, tab, { available: now, visible: now }) : next;
+};
 
 const cases: Case[] = [];
 for (const object of CATALOG.objects) {
@@ -263,6 +274,17 @@ for (const object of CATALOG.objects) {
   }
 }
 for (const tab of TABS) {
+  // A screen of an object is only in or out of the menu, and needs «Ver» first (S17).
+  if (isObjectTab(tab)) {
+    cases.push({
+      name: `tab.${tab.appName}.${tab.tabSlug}`,
+      app: tab.appLabel,
+      needs: [`${tab.tabSlug}:read`],
+      toggle: (on) => choose(`En el menú: ${tab.tabLabel}`, on ? 'menu' : 'no'),
+      apply: (grants, on) => setTabAccess(grants, tab, { available: on, visible: on }),
+    });
+    continue;
+  }
   cases.push({
     name: `tab.${tab.appName}.${tab.tabSlug}`,
     app: tab.appLabel,
@@ -432,7 +454,9 @@ describe('(d) bulk controls, people and notes', () => {
     openFields('Cliente');
     fireEvent.click(screen.getByRole('button', { name: level }));
     const grants = (await save()).grants!;
-    expect(grants.filter((g) => !g.startsWith('customers.')).sort()).toEqual([...perms, 'setup:manage'].sort());
+    // «Ver» also puts the screen of Sellium in the menu (S17).
+    const menu = ['tab.sellium.customers:available', 'tab.sellium.customers:visible'];
+    expect(grants.filter((g) => !g.startsWith('customers.')).sort()).toEqual([...perms, ...menu, 'setup:manage'].sort());
   });
 
   it.each(['radio', 'todos'])('«Ver» on fields by %s never writes edit', async (how) => {
@@ -447,6 +471,83 @@ describe('(d) bulk controls, people and notes', () => {
     const grants = (await save()).grants!;
     expect(grants).toContain('customers.name:read');
     expect(grants).not.toContain('customers.name:edit');
+  });
+});
+
+describe('(f) «En el menú» on the screens of an object (S17)', () => {
+  const MENU = (app: string, slug: string) => [`tab.${app}.${slug}:available`, `tab.${app}.${slug}:visible`];
+  const select = (name: string) => screen.getByRole('combobox', { name }) as HTMLSelectElement;
+  const options = (name: string) => [...select(name).options].map((o) => o.textContent);
+  const check = (name: string) => fireEvent.click(screen.getByRole('checkbox', { name }));
+  const tabKeys = (grants: string[]) => grants.filter((g) => g.startsWith('tab.')).sort();
+
+  it('offers Sí and No there, and keeps «Puede entrar» on the other screens', async () => {
+    await open(['orders:read']);
+    openApp('Sellium');
+    expect(options('En el menú: Pedidos')).toEqual(['Sí', 'No']);
+    expect(screen.queryByRole('combobox', { name: 'Puede entrar a Pedidos' })).toBeNull();
+    expect(options('Puede entrar a Consola')).toEqual(['Sí', 'Sí, fuera del menú', 'No']);
+    expect(screen.getByRole('columnheader', { name: 'Entrada y menú' })).toBeTruthy();
+  });
+
+  it('cannot be chosen without «Ver», and says why', async () => {
+    await open(MENU('sellium', 'orders'));
+    openApp('Sellium');
+    const menu = select('En el menú: Pedidos');
+    expect(menu.disabled).toBe(true);
+    expect(menu.value).toBe('no');
+    const why = document.getElementById(menu.getAttribute('aria-describedby') ?? '');
+    expect(why?.textContent).toBe('Primero marcá Ver');
+    expect(screen.queryByRole('button', { name: 'Guardar cambios' })).toBeNull();
+  });
+
+  it.each(['orders:view_all', 'orders:modify_all'])('%s alone already reads, so it can be chosen', async (grant) => {
+    await open([grant]);
+    openApp('Sellium');
+    expect(select('En el menú: Pedidos').disabled).toBe(false);
+    expect(select('En el menú: Pedidos').getAttribute('aria-describedby')).toBeNull();
+  });
+
+  it('reads a stored «available» without «visible» as No and does not rewrite it', async () => {
+    await open(['orders:read', 'tab.sellium.orders:available']);
+    openApp('Sellium');
+    expect(select('En el menú: Pedidos').value).toBe('no');
+    expect(screen.queryByRole('button', { name: 'Guardar cambios' })).toBeNull();
+    check('Crear Pedido');
+    expect(tabKeys((await save()).grants!)).toEqual(['tab.sellium.orders:available']);
+  });
+
+  it('«Ver» on puts that screen in the menu and off takes both keys away, leaving the other apps alone', async () => {
+    await open(MENU('arconte', 'customers'));
+    openApp('Sellium');
+    check('Ver Cliente');
+    expect(select('En el menú: Clientes').value).toBe('menu');
+    expect(tabKeys((await save()).grants!)).toEqual([...MENU('arconte', 'customers'), ...MENU('sellium', 'customers')]);
+    puts = [];
+    check('Ver Cliente');
+    expect(select('En el menú: Clientes').value).toBe('no');
+    expect(tabKeys((await save()).grants!)).toEqual(MENU('arconte', 'customers'));
+  });
+
+  it('the access level does the same', async () => {
+    await open([]);
+    openApp('Sellium');
+    openFields('Pedido');
+    fireEvent.click(screen.getByRole('button', { name: 'Control total' }));
+    expect(tabKeys((await save()).grants!)).toEqual(MENU('sellium', 'orders'));
+    puts = [];
+    fireEvent.click(screen.getByRole('button', { name: 'Sin acceso' }));
+    expect(tabKeys((await save()).grants!)).toEqual([]);
+  });
+
+  it('no other change of the data puts back a screen taken out of the menu', async () => {
+    await open(['orders:read']);
+    openApp('Sellium');
+    openFields('Pedido');
+    fireEvent.click(screen.getByRole('button', { name: 'Ver y editar' }));
+    check('Eliminar Pedido');
+    choose('Registros de Pedido', 'modify');
+    expect(tabKeys((await save()).grants!)).toEqual([]);
   });
 });
 
@@ -479,10 +580,21 @@ describe('(e) the entrance of each app', () => {
   });
 
   it('says it when there are permissions inside an app it does not open', async () => {
-    await open(['orders:read']);
+    // S17: reading records does not wait for the app; a console action does.
+    await open(['tool.chat-console-read:execute']);
     openTab('Permisos');
     expect(screen.getByRole('row', { name: /Sellium/ }).textContent).toContain('No la abre');
     openApp('Sellium');
     expect(screen.getByRole('region', { name: 'Entrada a Sellium' }).textContent).toContain('que no puede usar');
+  });
+
+  it('says records open by link when the app is closed, not that they are stuck', async () => {
+    await open(['orders:read']);
+    openTab('Permisos');
+    expect(screen.getByRole('row', { name: /Sellium/ }).textContent).toContain('Parcial');
+    openApp('Sellium');
+    const entrance = screen.getByRole('region', { name: 'Entrada a Sellium' }).textContent;
+    expect(entrance).toContain('Abre pedidos con un enlace, pero no ve la app.');
+    expect(entrance).not.toContain('que no puede usar');
   });
 });

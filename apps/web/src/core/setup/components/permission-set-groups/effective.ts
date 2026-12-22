@@ -5,7 +5,7 @@
  */
 import { buildAbilities, type Abilities } from '../abilities/model';
 import { norm } from '../permission-set-detail/model';
-import { grantPhrase, lowerFirst, type CatalogContext } from './grantPhrase';
+import { grantPhrase, lowerFirst, takesNothing, type CatalogContext } from './grantPhrase';
 
 export interface CutLine {
   key: string;
@@ -37,7 +37,7 @@ export function effectiveResult(input: {
   const abilities = buildAbilities({ grants: effective, ...input.ctx });
   // Only what the sets really give can be taken away: an exception on anything else changes nothing.
   const cut = union
-    .filter((g) => muted.has(g))
+    .filter((g) => muted.has(g) && !takesNothing(g, input.ctx))
     .map((key) => ({
       key,
       text: `No pueden ${lowerFirst(grantPhrase(key, input.ctx))}`,

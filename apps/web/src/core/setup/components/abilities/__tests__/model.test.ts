@@ -117,7 +117,7 @@ describe('the screens', () => {
 });
 
 describe('a screen opens by the rule of the server', () => {
-  const CLIENTS = tab('sellium', 'Sellium', 'customers', 'Clientes');
+  const CLIENTS = { ...tab('sellium', 'Sellium', 'customers', 'Clientes'), tabId: 'tab-dynamic-Customer' };
   const access = (grants: string[], tabs: TabCatalogEntry[]) =>
     abilities(grants, tabs).screens.map((s) => [s.name, s.access]);
 
@@ -129,7 +129,9 @@ describe('a screen opens by the rule of the server', () => {
   });
 
   it('with its records and nothing else, when it shows an object', () => {
-    expect(access(['app.sellium:visible', 'customers:read'], [CLIENTS])).toEqual([['Clientes', 'menu']]);
+    // S17: reading opens it; only «visible» puts it in the menu.
+    expect(access(['app.sellium:visible', 'customers:read'], [CLIENTS])).toEqual([['Clientes', 'open']]);
+    expect(access(['app.sellium:visible', 'customers:read', 'tab.sellium.customers:visible'], [CLIENTS])).toEqual([['Clientes', 'menu']]);
     expect(access(['app.sellium:visible', 'tab.sellium.customers:visible', 'tab.sellium.customers:available'], [CLIENTS])).toEqual([
       ['Clientes', 'closed'],
     ]);
@@ -151,5 +153,39 @@ describe('in one line', () => {
     expect(reachedNames(some)).toEqual(['Pedido', 'Sellium']);
     expect(canDoNothing(some)).toBe(false);
     expect(canDoNothing(abilities([]))).toBe(true);
+  });
+});
+
+// S17: the screen of an object opens by reading it; its tab key only says whether it is in the menu.
+describe('the screens of an object', () => {
+  const CLIENTS = { ...tab('sellium', 'Sellium', 'customers', 'Clientes'), tabId: 'tab-dynamic-Customer' };
+  const access = (grants: string[]) =>
+    abilities(['app.sellium:visible', ...grants], [CLIENTS]).screens.map((s) => s.access);
+
+  it.each(['customers:read', 'customers:view_all', 'customers:modify_all'])('%s opens it, outside the menu', (grant) => {
+    expect(access([grant])).toEqual(['open']);
+    expect(access([grant, 'tab.sellium.customers:available'])).toEqual(['open']);
+  });
+
+  it('is in the menu only with «visible»', () => {
+    expect(access(['customers:read', 'tab.sellium.customers:visible'])).toEqual(['menu']);
+  });
+
+  it('does not open with the tab alone', () => {
+    expect(access(['tab.sellium.customers:available', 'tab.sellium.customers:visible'])).toEqual(['closed']);
+  });
+
+  it('takes a tab only named like the object for an ordinary one', () => {
+    const named = tab('sellium', 'Sellium', 'customers', 'Clientes');
+    const of = (grants: string[]) =>
+      abilities(['app.sellium:visible', ...grants], [named]).screens.map((s) => s.access);
+    expect(of(['customers:read'])).toEqual([]);
+    expect(of(['tab.sellium.customers:available'])).toEqual(['open']);
+  });
+
+  it('follows the object of a tab named otherwise', () => {
+    const buyers = { ...tab('sellium', 'Sellium', 'buyers', 'Compradores'), tabId: 'tab-dynamic-Customer' };
+    const twins = abilities(['app.sellium:visible', 'customers:read'], [CLIENTS, buyers]).screens;
+    expect(twins.map((s) => [s.name, s.access])).toEqual([['Clientes', 'open'], ['Compradores', 'open']]);
   });
 });

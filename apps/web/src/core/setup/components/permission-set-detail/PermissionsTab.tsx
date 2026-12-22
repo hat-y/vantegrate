@@ -14,7 +14,9 @@ import { ActionsBox } from './ActionsBox';
 import { AppIndex, type IndexView } from './AppIndex';
 import { ScreensBox } from './ScreensBox';
 import { appKeys, gatedKeys, SETUP_APP, unlistedGrants, type AppEntry } from './catalogue';
-import { appStats } from './controls';
+import { appStats, getsInto } from './controls';
+import { joinNames } from '../../users/summary';
+import { lowerFirst } from '../permission-set-groups/grantPhrase';
 
 /** «Permisos»: the apps of the set and, inside one, its screens, data and actions. */
 export function PermissionsTab({
@@ -64,7 +66,13 @@ export function PermissionsTab({
   const entranceNote = (app: AppEntry): string | undefined => {
     const pages = app.actions.filter((a) => CONFIG_PAGE_GRANTS.has(a.key) && grants.includes(a.key));
     const held = gatedKeys(app).filter((k) => k !== entranceKey(app.id) && !CONFIG_PAGE_GRANTS.has(k) && grants.includes(k));
+    const byLink = isEntered(grants, app.id)
+      ? []
+      : app.screens.filter((s) => s.readOf && getsInto(grants, s, rows)).map((s) => lowerFirst(s.label));
     const notes = [
+      byLink.length > 0
+        ? `Abre ${joinNames(byLink)} con un enlace, pero no ve la app. «En el menú» no tiene efecto así.`
+        : null,
       pages.length > 0 && !isEntered(grants, SETUP_APP)
         ? `Para usar ${pages.map((a) => `«${a.label}»`).join(', ')} hace falta «Administrar Configuración».`
         : null,

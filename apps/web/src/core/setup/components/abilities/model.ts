@@ -7,10 +7,10 @@ import {
 } from '../../permissions/featureCatalog';
 import { grantsToMatrix, type ObjectMatrixAction } from '../../permissions/grantsMatrix';
 import type { SetupObjectCatalog } from '../../permissions/objectCatalog';
-import { findTabsForResource, grantsToTabMatrix, type TabCatalogEntry } from '../../permissions/tabCatalog';
+import { findObjectTabs, grantsToTabMatrix, type TabCatalogEntry } from '../../permissions/tabCatalog';
 import { CONFIG_PAGE_GRANTS, isEntered, VANTIOS_PAGE_GRANTS } from '../../permissions/entrances';
 import { SETUP_ACTIONS } from '../permission-set-detail/catalogue';
-import { levelLabel, levelOfRow, onPerms } from '../permission-set-detail/model';
+import { levelLabel, levelOfRow, onPerms, readsRecords } from '../permission-set-detail/model';
 
 /** What some grants allow over the records of one object. */
 export type ObjectAbility = {
@@ -30,6 +30,11 @@ export type ScreenAbility = {
   name: string;
   /** `null`: the row is not a screen (the actions of the app itself, VantiOS). */
   access: 'menu' | 'open' | 'closed' | null;
+  /**
+   * Set on a screen of an object: whether its records are read. It never needs the app: `true` and
+   * `closed` means they open by link; `false` means its menu keys alone do nothing.
+   */
+  records?: boolean;
   actions: ScreenAction[];
 };
 
@@ -43,7 +48,8 @@ export const SETUP_ROW = 'setup/*';
  * What a list of grants really lets someone do, ready to show: every object of the catalogue, and only
  * the screens and actions they have. A set, a group and a person all go through here. A screen opens by
  * the rule of the server (core-api/src/navigation.rs): the app is open to them and, for a screen of an
- * object, they read its records; for the console, they read it; for the rest, its own grant.
+ * object, they read its records; for the console, they read it; for the rest, its own grant. It is in
+ * the menu only with its `:visible` key.
  */
 export function buildAbilities(input: {
   grants: ReadonlyArray<string>;
@@ -65,22 +71,17 @@ export function buildAbilities(input: {
     }),
   );
 
-  const dataOf = new Map<string, ObjectAbility>();
-  for (const object of catalog.objects) {
-    const ability = objects.find((o) => o.resource === object.resource);
-    for (const app of new Set(tabs.map((t) => t.appName))) {
-      const [tab] = findTabsForResource(tabs.filter((t) => t.appName === app), object.resource, object.apiName);
-      if (tab && ability) dataOf.set(tab.tabId, ability);
-    }
-  }
-  const tabRows = grantsToTabMatrix(grants, tabs).map((row) => {
-    const data = dataOf.get(row.tabId);
+  const objectTabs = findObjectTabs(tabs, catalog.objects);
+  const readable = new Set(grantsToMatrix(grants, catalog.objects).filter(readsRecords).map((r) => r.resource));
+  const tabRows = grantsToTabMatrix(grants, tabs).map((row, i) => {
+    const object = objectTabs.get(tabs[i]!);
     const feature = findFeatureForTabSlug(row.tabSlug);
-    const usable = data
-      ? data.can.has('read') || data.can.has('view_all') || data.can.has('modify_all')
+    const usable = object
+      ? readable.has(object.resource)
       : row.available && (!feature || held.has(featureGrantKey(feature.resource, 'read')));
     const opens = usable && isEntered(held, row.appName);
-    return { ...row, given: row.available, available: opens, visible: opens && (data !== undefined || row.visible) };
+    const records = object ? readable.has(object.resource) : undefined;
+    return { ...row, records, given: row.available, available: opens, visible: opens && row.visible };
   });
   const openFeatures = new Set<string>();
   for (const row of tabRows) {
@@ -109,12 +110,14 @@ export function buildAbilities(input: {
       const id = `${row.appName}/${row.tabSlug}`;
       const here =
         feature !== undefined && doing.length > 0 && (row.available || closedOwner.get(feature.id) === id);
-      if (!row.available && !row.given && !here) continue;
+      // Records read with the app closed are still listed: they open by link.
+      if (!row.available && !row.given && !row.records && !here) continue;
       screens.push({
         id,
         app: row.appLabel,
         name: row.tabLabel,
         access: !row.available ? 'closed' : row.visible ? 'menu' : 'open',
+        records: row.records,
         actions: here ? doing.map((a) => ({ label: a.label, sensitive: false })) : [],
       });
     }
@@ -181,7 +184,8 @@ export function buildAbilities(input: {
 
 /** Names of the objects and apps the grants reach, in order, without repeats. */
 export function reachedNames({ objects, screens }: Abilities): string[] {
-  return [...new Set([...objects.filter((o) => o.can.size > 0).map((o) => o.label), ...screens.map((s) => s.app)])];
+  const reached = screens.filter((s) => s.records !== false).map((s) => s.app);
+  return [...new Set([...objects.filter((o) => o.can.size > 0).map((o) => o.label), ...reached])];
 }
 
 const appsOf = (screens: ScreenAbility[]) => [...new Set(screens.map((s) => s.app))];
@@ -194,7 +198,7 @@ export function openNames({ objects, screens }: Abilities): string[] {
 /** Apps where they hold something and nothing of it can be used. */
 export function closedApps({ screens }: Abilities): string[] {
   const open = new Set(appsOf(screens.filter((s) => s.access !== 'closed')));
-  return appsOf(screens).filter((app) => !open.has(app));
+  return appsOf(screens.filter((s) => s.records !== false)).filter((app) => !open.has(app));
 }
 
 export const canDoNothing = (abilities: Abilities): boolean => reachedNames(abilities).length === 0;

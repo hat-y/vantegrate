@@ -11,8 +11,11 @@ import { plainLine } from '../../users/abilities';
 import { buildApps, SETUP_APP, VANTIOS_APP } from '../permission-set-detail/catalogue';
 import { appStats } from '../permission-set-detail/controls';
 import { setFigures } from '../permission-set-detail/summaryFigures';
+import { AbilitiesSection } from '../abilities/AbilitiesSection';
 import { PermissionsTab } from '../permission-set-detail/PermissionsTab';
 import { grantPhrase } from '../permission-set-groups/grantPhrase';
+import { effectiveResult } from '../permission-set-groups/effective';
+import { takesNothing } from '../permission-set-groups/grantPhrase';
 import { grantsToMatrix } from '../../permissions/grantsMatrix';
 import { APP_LEVEL_ACTIONS } from '../../permissions/featureCatalog';
 
@@ -223,5 +226,123 @@ describe('actions that also need Configuración', () => {
     const also = APP_LEVEL_ACTIONS.filter((a) => a.hint.includes('Además hace falta'));
     expect(also).toHaveLength(3);
     for (const action of also) expect(action.hint).toMatch(/Además hace falta «Administrar Configuración»\.$/);
+  });
+});
+
+describe('a screen of an object (S17)', () => {
+  const screens = [
+    { ...tabs[0]!, tabId: 'tab-dynamic-Obra', tabSlug: 'obras', tabLabel: 'Obras', permTab: 'obras' },
+  ];
+  const ctx = { catalog, tabs: screens, actions: vantios };
+  const sellium = buildApps({ catalog, tabs: screens, vantios }).find((a) => a.id === 'sellium')!;
+  const count = (grants: string[]) => appStats(sellium, grants, rows(grants)).screens;
+  const AVAILABLE = 'tab.sellium.obras:available';
+  const VISIBLE = 'tab.sellium.obras:visible';
+
+  it('counts as entered by reading the object, whatever its tab keys say', () => {
+    expect(count(['obras:read'])).toBe('1 de 1');
+    expect(count(['obras:view_all'])).toBe('1 de 1');
+    expect(count([AVAILABLE, VISIBLE])).toBe('0 de 1');
+  });
+
+  it('is named by the menu, never by entering', () => {
+    expect(grantPhrase(VISIBLE, ctx)).toBe('Ver Obras (Sellium) en el menú');
+    expect(grantPhrase(AVAILABLE, ctx)).toBe('Tener Obras (Sellium) en el menú (no cambia nada por sí solo)');
+    expect(grantPhrase('tab.sellium.panel:available', { catalog, tabs, actions: vantios })).toBe('Abrir Panel (Sellium)');
+  });
+
+  it('offers no exception that would take nothing away, and reports none', () => {
+    expect(takesNothing(AVAILABLE, ctx)).toBe(true);
+    expect(takesNothing(VISIBLE, ctx)).toBe(false);
+    expect(takesNothing('tab.sellium.panel:available', { catalog, tabs, actions: vantios })).toBe(false);
+    const result = effectiveResult({
+      grantLists: [['obras:read', AVAILABLE, VISIBLE]],
+      mutes: [AVAILABLE, VISIBLE],
+      exceptionLabel: 'Sin menú',
+      ctx,
+    });
+    expect(result.cut.map((c) => c.text)).toEqual(['No pueden ver Obras (Sellium) en el menú']);
+  });
+});
+
+// S17 over L18, only for screens of an object: the app grant shows the app, reading the object opens the data.
+describe('records of an object with the app closed (S17)', () => {
+  const marked = { ...tabs[0]!, tabId: 'tab-dynamic-Obra', tabSlug: 'obras', tabLabel: 'Obras', permTab: 'obras' };
+  const screens = [marked, tabs[0]!];
+  const ctx = { catalog, tabs: screens, actions: vantios };
+  const built = buildApps({ catalog, tabs: screens, vantios });
+  const sellium = built.find((a) => a.id === 'sellium')!;
+  const MENU = ['tab.sellium.obras:available', 'tab.sellium.obras:visible'];
+  const PANEL = 'tab.sellium.panel:available';
+  const EVERY = ['obras:read', 'obras:create', 'obras:edit', 'obras:delete', ...MENU];
+  const OPEN = 'app.sellium:visible';
+  const stats = (grants: string[]) => appStats(sellium, grants, rows(grants));
+  const able = (grants: string[]) => buildAbilities({ grants, ...ctx });
+  const lines = (grants: string[]) => summarize(able(grants), ['Sellium']).filter((l) => !/^(Ve|Crea|Edita)/.test(l.title));
+  const line = (grants: string[]) => plainLine('set', 'x', { setGrants: { x: grants }, groupParts: {} } as never, ctx);
+  const box = (grants: string[]) => {
+    cleanup();
+    render(
+      <PermissionsTab apps={built} open={sellium} tabs={screens} catalog={catalog} grants={grants} baseGrants={grants} locked={false} loading={false} onOpen={() => {}} onChange={() => {}} />,
+    );
+    return screen.getByRole('region', { name: 'Entrada a Sellium' }).textContent!;
+  };
+  const LINK = 'Abre obras con un enlace, pero no ve la app. «En el menú» no tiene efecto así.';
+  const STUCK = 'Hoy tiene permisos adentro que no puede usar.';
+
+  it('is «Parcial», never «No la abre» nor «Completo», with only object grants', () => {
+    expect(stats(['obras:read'])).toMatchObject({ access: 'Parcial', screens: '1 de 2' });
+    expect(stats(MENU).access).toBe('Parcial');
+    expect(stats(EVERY).access).toBe('Parcial');
+    expect(stats([PANEL]).access).toBe('No la abre');
+    expect(stats([...EVERY, PANEL]).access).toBe('No la abre');
+    expect(stats([...EVERY, PANEL, ...sellium.actions.map((a) => a.key), OPEN]).access).toBe('Completo');
+  });
+
+  it('is not «Completo» with the app closed, even when object screens are all the app has', () => {
+    const only = buildApps({ catalog, tabs: [{ ...marked, appName: 'compras', appLabel: 'Compras' }], vantios }).find((a) => a.id === 'compras')!;
+    const all = ['obras:read', 'obras:create', 'obras:edit', 'obras:delete'];
+    expect(appStats(only, all, rows(all)).access).toBe('Parcial');
+    expect(appStats(only, [...all, 'app.compras:visible'], rows(all)).access).toBe('Completo');
+  });
+
+  it('keeps the data line and says the app is not seen', () => {
+    expect(summarize(able(['obras:read']), ['Sellium'])).toEqual([
+      expect.objectContaining({ title: 'Ve: Obras' }),
+      { allowed: false, title: 'No ve la app Sellium', detail: 'Abre obras con un enlace' },
+    ]);
+    expect(lines(['obras:read', PANEL])).toEqual([
+      { allowed: false, title: 'No ve la app Sellium', detail: 'Abre obras con un enlace. Lo demás de adentro no lo puede usar' },
+    ]);
+    expect(lines([PANEL])).toEqual([
+      { allowed: false, title: 'No entra a Sellium', detail: 'Tiene permisos adentro que así no puede usar' },
+    ]);
+    expect(setFigures(able(['obras:read']), built, ['obras:read']).cannot).toContainEqual(
+      expect.objectContaining({ title: 'Ver la app Sellium' }),
+    );
+    expect(line(['obras:read'])).toBe('Permite trabajar con Obras.');
+  });
+
+  it('does not take the menu of an object screen alone for something stuck', () => {
+    expect(lines(MENU)).toEqual([{ allowed: false, title: 'No entra a Sellium', detail: undefined }]);
+    expect(line(MENU)).toBe('Todavía no da ningún permiso.');
+    expect(canDoNothing(able(MENU))).toBe(true);
+  });
+
+  it('says in the table of the person that the screen opens by link', () => {
+    render(<AbilitiesSection hint="" emptyText="Nada" abilities={able(['obras:read'])} />);
+    expect(screen.getAllByText('Con un enlace, sin la app').length).toBeGreaterThan(0);
+    expect(screen.queryByText('No puede abrirla')).toBeNull();
+  });
+
+  it('says it once at the entrance of the app', () => {
+    expect(box(['obras:read', ...MENU])).toContain(LINK);
+    expect(box(['obras:read']).split(LINK)).toHaveLength(2);
+    expect(box(['obras:read'])).not.toContain(STUCK);
+    expect(box(MENU)).not.toContain(STUCK);
+    expect(box(MENU)).not.toContain('con un enlace');
+    expect(box([PANEL])).toContain(STUCK);
+    expect(box(['obras:read', PANEL])).toContain(`${LINK} ${STUCK}`);
+    expect(box(['obras:read', OPEN])).not.toContain('con un enlace');
   });
 });

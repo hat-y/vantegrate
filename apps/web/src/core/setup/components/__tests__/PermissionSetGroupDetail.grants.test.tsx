@@ -305,7 +305,8 @@ describe('removing a set whose permissions have exceptions', () => {
   });
 });
 
-const ordersTab = { tabId: 't-orders', tabSlug: 'orders', tabLabel: 'Pedidos', appName: 'sellium', appLabel: 'Sellium', permApp: 'sellium', permTab: 'orders' };
+// The screen of an object comes marked with it, as the tab catalogue builds it.
+const ordersTab = { tabId: 'tab-dynamic-Order', tabSlug: 'orders', tabLabel: 'Pedidos', appName: 'sellium', appLabel: 'Sellium', permApp: 'sellium', permTab: 'orders' };
 const panelTab = { tabId: 't-panel', tabSlug: 'panel', tabLabel: 'Panel', appName: 'sellium', appLabel: 'Sellium', permApp: 'sellium', permTab: 'panel' };
 const canDo = () => screen.getByRole('region', { name: 'Qué puede hacer' }).textContent ?? '';
 

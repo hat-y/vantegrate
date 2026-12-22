@@ -46,7 +46,7 @@ export function setFigures(abilities: Abilities, apps: ReadonlyArray<AppEntry>, 
   if (others === 0 && seen.length > 0) {
     cannot.push({ allowed: false, title: 'Ver los datos de otras personas', detail: 'Solo ve los suyos' });
   }
-  cannot.push(...lines.filter((l) => !l.allowed).map((l) => ({ ...l, title: l.title.replace(/^No entra a/, 'Entrar a') })));
+  cannot.push(...lines.filter((l) => !l.allowed).map((l) => ({ ...l, title: l.title.replace(/^No entra a/, 'Entrar a').replace(/^No ve la app/, 'Ver la app') })));
 
   return {
     data: {

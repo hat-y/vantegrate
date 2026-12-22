@@ -14,6 +14,7 @@ import {
   levelLabel,
   missingDependencies,
   objectRowOf,
+  readsRecords,
   rowWithLevel,
   rowWithPermission,
   setTabAccess,
@@ -26,6 +27,7 @@ import {
   entryAccess,
   entryOf,
   fieldsSummary,
+  getsInto,
   recordsNeeds,
   recordsOf,
   rowWithRecords,
@@ -56,6 +58,8 @@ function fieldsNote(changed: number, downgraded: number): string {
   return changed > 0 ? ` ${plural(changed, 'campo se ajustó', 'campos se ajustaron')} al nuevo acceso.` : '';
 }
 
+const caption = 'block text-xs text-text-muted';
+
 /** «Pantallas y datos» of one app: who gets into each screen and what they do with its data. */
 export function ScreensBox({
   screens,
@@ -85,9 +89,15 @@ export function ScreensBox({
 
   const rowOf = (screen: ScreenEntry) =>
     screen.object ? objectRowOf(grants, catalog, screen.object.resource) : undefined;
+  const reading = new Map(
+    screens.flatMap((s) => {
+      const row = s.readOf && objectRowOf(grants, catalog, s.readOf.resource);
+      return row ? [[row.resource, row] as const] : [];
+    }),
+  );
   const has = (screen: ScreenEntry) => {
     const row = rowOf(screen);
-    return (screen.tab && entryOf(grants, screen.tab) !== 'no') || (row ? OBJECT_MATRIX_ACTIONS.some((a) => isOn(row, a)) : false);
+    return getsInto(grants, screen, reading) || (row ? OBJECT_MATRIX_ACTIONS.some((a) => isOn(row, a)) : false);
   };
   const shown = screens.filter((screen) => {
     if (!matches(query, screen.label, screen.object?.label ?? '', ...screen.fields.map((f) => f.fieldLabel))) return false;
@@ -100,15 +110,21 @@ export function ScreensBox({
     return true;
   });
 
-  const commit = (row: ObjectMatrixRow, next: ObjectMatrixRow) => {
+  // Turning «Ver» on puts the screen in the menu and off takes it out; nothing else writes its tab.
+  const commit = (screen: ScreenEntry, row: ObjectMatrixRow, next: ObjectMatrixRow) => {
     const out = applyObjectRow(grants, catalog, row.resource, next);
-    onChange(out.grants);
+    const reads = readsRecords(next);
+    onChange(
+      screen.tab && screen.readOf && reads !== readsRecords(row)
+        ? setTabAccess(out.grants, screen.tab, { available: reads, visible: reads })
+        : out.grants,
+    );
     return out;
   };
 
-  const togglePerm = (row: ObjectMatrixRow, action: ObjectMatrixAction, on: boolean) => {
+  const togglePerm = (screen: ScreenEntry, row: ObjectMatrixRow, action: ObjectMatrixAction, on: boolean) => {
     const { row: next, removed } = rowWithPermission(row, action, on);
-    const out = commit(row, next);
+    const out = commit(screen, row, next);
     const also =
       removed.length > 0
         ? `También se quitó ${join(removed.map((a) => PERM_LABEL[a]))} porque dependía de «${PERM_LABEL[action]}».`
@@ -116,9 +132,9 @@ export function ScreensBox({
     setNote(`${also}${fieldsNote(out.fieldsChanged, out.fieldsDowngraded)}`.trim());
   };
 
-  const chooseLevel = (row: ObjectMatrixRow, level: AccessLevel) => {
+  const chooseLevel = (screen: ScreenEntry, row: ObjectMatrixRow, level: AccessLevel) => {
     const next = rowWithLevel(row, level);
-    const out = commit(row, next);
+    const out = commit(screen, row, next);
     const names = OBJECT_MATRIX_ACTIONS.filter((a) => isOn(next, a)).map((a) => PERM_LABEL[a]);
     setNote(
       `Elegiste «${levelLabel(level)}»: ${
@@ -127,26 +143,45 @@ export function ScreensBox({
     );
   };
 
+  const inMenu = (screen: ScreenEntry) =>
+    !!screen.tab && getsInto(grants, screen, reading) && entryOf(grants, screen.tab) === 'menu';
+
   const entrySelect = (screen: ScreenEntry) => {
-    const tab = screen.tab;
+    const { tab, readOf } = screen;
     if (!tab) return <span className="text-text-muted">Sin pantalla propia</span>;
+    const blocked = !!readOf && !getsInto(grants, screen, reading);
+    const why = blocked ? `ps-menu-why-${tab.appName}-${tab.tabSlug}` : undefined;
+    const value: Entry = readOf ? (inMenu(screen) ? 'menu' : 'no') : entryOf(grants, tab);
     return (
-      <select
-        aria-label={`Puede entrar a ${screen.label}`}
-        className={setupInput}
-        disabled={locked}
-        value={entryOf(grants, tab)}
-        onChange={(e) => {
-          onChange(setTabAccess(grants, tab, entryAccess(e.target.value as Entry)));
-          setNote('');
-        }}
-      >
-        {(Object.keys(ENTRY_LABEL) as Entry[]).map((id) => (
-          <option key={id} value={id}>
-            {ENTRY_LABEL[id]}
-          </option>
-        ))}
-      </select>
+      <span className="block">
+        <span className={caption} aria-hidden="true">
+          {readOf ? 'En el menú' : 'Puede entrar'}
+        </span>
+        <select
+          aria-label={readOf ? `En el menú: ${screen.label}` : `Puede entrar a ${screen.label}`}
+          aria-describedby={why}
+          className={setupInput}
+          disabled={locked || blocked}
+          value={value}
+          onChange={(e) => {
+            onChange(setTabAccess(grants, tab, entryAccess(e.target.value as Entry)));
+            setNote('');
+          }}
+        >
+          {(Object.keys(ENTRY_LABEL) as Entry[])
+            .filter((id) => !readOf || id !== 'hidden')
+            .map((id) => (
+              <option key={id} value={id}>
+                {ENTRY_LABEL[id]}
+              </option>
+            ))}
+        </select>
+        {blocked ? (
+          <span id={why} className={`${caption} whitespace-normal`}>
+            {screen.object ? 'Primero marcá Ver' : `Primero marcá Ver en «${readOf.label}»`}
+          </span>
+        ) : null}
+      </span>
     );
   };
 
@@ -163,7 +198,7 @@ export function ScreensBox({
           checked={isOn(row, action)}
           disabled={locked || blocked}
           title={blocked ? `Primero marcá ${join(missing.map((d) => PERM_LABEL[d]))}` : undefined}
-          onChange={(e) => togglePerm(row, action, e.target.checked)}
+          onChange={(e) => togglePerm(screen, row, action, e.target.checked)}
           className={`size-4 ${action === 'delete' ? 'accent-status-warning' : 'accent-primary'}`}
         />
       </label>
@@ -182,7 +217,7 @@ export function ScreensBox({
         value={current}
         onChange={(e) => {
           const next = e.target.value as Records;
-          commit(row, rowWithRecords(row, next));
+          commit(screen, row, rowWithRecords(row, next));
           setNote(
             current === 'modify_only' && next !== 'modify' ? `En «${row.label}» se quitó «Modificar los de todos».` : '',
           );
@@ -233,7 +268,7 @@ export function ScreensBox({
         <span className="block whitespace-normal font-semibold text-text-main">{screen.label}</span>
       ),
     },
-    { key: 'entry', header: 'Puede entrar', width: 196, cell: entrySelect },
+    { key: 'entry', header: 'Entrada y menú', width: 196, cell: entrySelect },
     ...DATA_ACTIONS.map(
       (action): DataTableColumn<ScreenEntry> => ({
         key: action,
@@ -250,7 +285,7 @@ export function ScreensBox({
 
   const open = screens.find((s) => s.object?.resource === fieldsOf);
   const openRow = open ? rowOf(open) : undefined;
-  const panel = openRow ? (
+  const panel = open && openRow ? (
     <div ref={panelRef}>
       <ObjectPanel
         key={openRow.resource}
@@ -258,7 +293,7 @@ export function ScreensBox({
         grants={grants}
         catalog={catalog}
         locked={locked}
-        onLevel={(level) => chooseLevel(openRow, level)}
+        onLevel={(level) => chooseLevel(open, openRow, level)}
         onFields={(next, text) => {
           onChange(next);
           setNote(text);
@@ -272,9 +307,12 @@ export function ScreensBox({
     const row = rowOf(screen);
     const isOpen = opened === screen.id;
     const entry = screen.tab ? entryOf(grants, screen.tab) : null;
+    const reads = getsInto(grants, screen, reading);
     const line = [
-      entry === null ? null : entry === 'no' ? 'No entra' : entry === 'menu' ? 'Entra' : 'Entra, fuera del menú',
-      row ? RECORDS_LABEL[recordsOf(row)] : null,
+      screen.readOf
+        ? !reads ? 'Sin «Ver»' : inMenu(screen) ? 'En el menú' : 'Fuera del menú'
+        : entry === null ? null : entry === 'no' ? 'No entra' : entry === 'menu' ? 'Entra' : 'Entra, fuera del menú',
+      row && (!screen.readOf || reads) ? RECORDS_LABEL[recordsOf(row)] : null,
     ]
       .filter(Boolean)
       .join(' · ');
@@ -319,7 +357,7 @@ export function ScreensBox({
     <SetupList
       id="pantallas-y-datos"
       title="Pantallas y datos"
-      hint="«Fuera del menú»: entra con un enlace o con el buscador, pero no la ve en el menú."
+      hint="Fuera del menú se llega igual, con un enlace o con el buscador. A las pantallas de datos entra quien tiene «Ver»."
       count={`${shown.length} de ${screens.length} pantallas`}
       filters={
         <>
