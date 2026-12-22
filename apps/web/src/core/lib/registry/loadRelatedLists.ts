@@ -31,7 +31,7 @@ import {
   type RelatedListPayload,
 } from './relatedLists.types';
 import { collectRecordFieldValues, pruneEmptyRelatedColumns } from './relatedListValues';
-import { LOOKUP_FAILED, LOOKUP_NAMELESS, lookupIssueText } from './lookupNames';
+import { LOOKUP_FAILED, lookupIssueText, recordName } from './lookupNames';
 import { isSqlOrderApiName, listSqlOrders, getSqlOrderRaw } from './sqlOrders';
 
 export {
@@ -41,25 +41,6 @@ export {
 } from './relatedLists.types';
 
 const MAX_RELATED_COLUMNS = 5;
-
-const LABEL_KEYS = ['name', 'label', 'title', 'displayName', 'nombre', 'titulo'];
-
-function deriveLabel(record: RecordEnvelope): string {
-  const data = (record.data ?? {}) as Record<string, unknown>;
-  const lookup = new Map<string, string>();
-  for (const key of Object.keys(data)) {
-    lookup.set(key.toLowerCase(), key);
-  }
-  for (const labelKey of LABEL_KEYS) {
-    const actualKey = lookup.get(labelKey);
-    if (!actualKey) continue;
-    const value = data[actualKey];
-    if (typeof value === 'string' && value.trim().length > 0) {
-      return value;
-    }
-  }
-  return LOOKUP_NAMELESS;
-}
 
 function unwrapItems(raw: unknown): unknown[] {
   if (Array.isArray(raw)) return raw;
@@ -282,7 +263,7 @@ async function resolveRelatedLookupLabels(
             const record = await backServerFetch<RecordEnvelope>(
               `/objects/${encodeURIComponent(target)}/records/${encodeURIComponent(id)}`,
             );
-            map.set(id, deriveLabel(record));
+            map.set(id, recordName(record));
           } catch (err) {
             issues.set(id, lookupIssueText(err));
           }
@@ -331,7 +312,7 @@ async function loadOrderProductLines(
           const product = await backServerFetch<RecordEnvelope>(
             `/objects/Product/records/${encodeURIComponent(line.productId)}`,
           );
-          name = deriveLabel(product);
+          name = recordName(product);
         } catch (err) {
           // The line stays, saying why it has no name.
           name = lookupIssueText(err);
@@ -407,7 +388,7 @@ async function listLookupTargetOptions(
       const stock = typeof rawStock === 'number' && Number.isFinite(rawStock) ? rawStock : undefined;
       return {
         value: record.id,
-        label: deriveLabel(record),
+        label: recordName(record),
         ...(stock !== undefined ? { stock } : {}),
       };
     });

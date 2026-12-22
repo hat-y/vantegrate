@@ -94,6 +94,8 @@ export default function InlineEditableFieldRow({
     const onPointerDown = (event: PointerEvent) => {
       if (!cellRef.current) return;
       if (cellRef.current.contains(event.target as Node)) return;
+      // A lookup's options are portaled to <body>: choosing one is not a click outside.
+      if ((event.target as Element).closest?.('[role="listbox"]')) return;
       cancel();
     };
 

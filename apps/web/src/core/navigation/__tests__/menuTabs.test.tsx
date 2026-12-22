@@ -85,6 +85,7 @@ describe('pantallas fuera del menú', () => {
     seedNavigationForTests([mixed()]);
     inProvider(<MobileAppsDrawer open onClose={noop} canManageSetup={false} />);
     expect(screen.queryByRole('button', { name: /Clientes/ })).toBeNull();
+    expect(screen.getByRole('button', { name: /Pedidos/ })).toBeTruthy();
     expect(screen.getByRole('button', { name: /Sellium/ }).textContent).toContain('2 pestañas');
   });
 

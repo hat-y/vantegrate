@@ -12,6 +12,7 @@ import { isRelationshipField, resolveLookupTarget } from '@/core/lib/registry/lo
 import { resolveEntitySlug } from '@/core/lib/registry/discoverRelatedLists';
 import { recordDisplayLabel } from '@/core/lib/registry/recordDisplayLabel';
 import { LOOKUP_FAILED } from '@/core/lib/registry/lookupNames';
+import { objectHasRecordPage } from '@/core/lib/registry/recordPages';
 import type { LookupOption } from '@/core/components/forms/lookupOptions';
 import { RESERVED_RECORD_KEYS } from '@/core/types/customObjects';
 import EntityDetailTabs from '@/core/components/entity/EntityDetailTabs';
@@ -76,7 +77,7 @@ function buildOutboundLinks(
     out.push({
       fieldApiName: field.apiName,
       fieldLabel: displayFieldLabel(field),
-      href: name ? `/sellium/${slug}/${id}` : null,
+      href: name && objectHasRecordPage(target) ? `/sellium/${slug}/${id}` : null,
       recordLabel: name || option?.label || LOOKUP_FAILED,
     });
   }

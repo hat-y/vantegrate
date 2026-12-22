@@ -39,4 +39,16 @@ describe('RelatedList', () => {
     expect(within(table).getByRole('link', { name: 'Pedido 1' }).getAttribute('href')).toBe('/sellium/orders/o1');
     expect(within(table).getByRole('button', { name: 'Acciones de o1' })).toBeTruthy();
   });
+
+  it('names the records of a custom object without linking to a page that does not exist', () => {
+    const custom = {
+      ...payload,
+      definition: { ...payload.definition, label: 'Tickets', slug: 'tickets', childObjectApiName: 'Ticket__c' },
+      items: [{ id: 't1', data: { Name: 'Falla', status: 'draft' } }],
+    } as unknown as RelatedListPayload;
+    render(<RelatedList payload={custom} parentRecordId="c1" />);
+    const table = screen.getByRole('table', { name: 'Tickets' });
+    expect(within(table).getByText('Falla')).toBeTruthy();
+    expect(within(table).queryByRole('link')).toBeNull();
+  });
 });

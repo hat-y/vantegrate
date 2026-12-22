@@ -8,7 +8,7 @@
 // ---------------------------------------------------------------------------
 
 import { cache } from 'react';
-import { LOOKUP_NAMELESS, lookupIssueText } from './registry/lookupNames';
+import { lookupIssueText, recordName } from './registry/lookupNames';
 import type { LookupOption } from '@/core/components/forms/lookupOptions';
 import { redirect } from 'next/navigation';
 import { BackendError } from '@/core/lib/errors/userError';
@@ -497,35 +497,6 @@ export const listFields = cache(async function listFields(
 // combobox. The list is computed server-side and streamed down as a prop.
 // ---------------------------------------------------------------------------
 
-const LABEL_KEYS = ['name', 'label', 'title', 'displayName', 'nombre', 'titulo'];
-
-/**
- * Pick a human-readable label for a record. Walks a fixed preference of
- * common label-ish keys (case-insensitive) and returns the first non-empty
- * string value. Falls back to the record id when nothing matches.
- *
- * Exported for unit tests; deliberately simple — no language-specific
- * inflection, no nested-attribute resolution. The legacy `displayName` key
- * is the historical LWC convention; `nombre` / `titulo` are the Spanish
- * translations we expect on a few older objects.
- */
-export function deriveRecordLabel(record: RecordEnvelope): string {
-  const data = (record.data ?? {}) as Record<string, unknown>;
-  const lookup = new Map<string, string>();
-  for (const key of Object.keys(data)) {
-    lookup.set(key.toLowerCase(), key);
-  }
-  for (const labelKey of LABEL_KEYS) {
-    const actualKey = lookup.get(labelKey.toLowerCase());
-    if (!actualKey) continue;
-    const value = data[actualKey];
-    if (typeof value === 'string' && value.trim().length > 0) {
-      return value;
-    }
-  }
-  return record.id;
-}
-
 /**
  * Return up to N options for a lookup target object, sorted by label.
  * Server-side only — wraps listRecords. Returns [] on error so a missing
@@ -551,7 +522,7 @@ export async function getLookupOptions(
     const items = Array.isArray(result?.items) ? result.items : [];
     return items.map((record) => ({
       value: record.id,
-      label: deriveRecordLabel(record),
+      label: recordName(record),
     }));
   } catch {
     return [];
@@ -614,9 +585,7 @@ export async function hydrateLookupFieldOptions(
   const optionsByTarget = new Map(
     fetched.map(([target, options]) => [
       target,
-      new Map(
-        options.map((o) => [o.value, o.label === o.value ? LOOKUP_NAMELESS : o.label] as const),
-      ),
+      new Map(options.map((o) => [o.value, o.label] as const)),
     ]),
   );
 
@@ -648,8 +617,7 @@ export async function hydrateLookupFieldOptions(
         Array.from(ids).map(async (id) => {
           try {
             const record = await getRecord({ apiName: target, recordId: id });
-            const label = deriveRecordLabel(record);
-            known.set(id, label === record.id ? LOOKUP_NAMELESS : label);
+            known.set(id, recordName(record));
           } catch (err) {
             // No name: the option says why, so no screen ever falls back to the id.
             if (typeof (err as { digest?: unknown })?.digest === 'string') throw err;

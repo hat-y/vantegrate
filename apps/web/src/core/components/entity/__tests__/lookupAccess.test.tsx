@@ -112,6 +112,23 @@ describe('campo que apunta a otro registro', () => {
   });
 });
 
+describe('cómo se llama y a dónde lleva', () => {
+  it('un pedido sin nombre se llama por su número', async () => {
+    routes = (p) =>
+      p.endsWith(`/records/${ID}`)
+        ? { body: { ...envelope(ID, { orderNumber: 'ORD-2026-007' }), items: [] } }
+        : page([]);
+    expect(await view('Order')).toContain('ORD-2026-007');
+  });
+
+  it('un objeto propio no tiene ficha: muestra el nombre sin enlace', async () => {
+    routes = (p) => (p.endsWith(`/records/${ID}`) ? { body: envelope(ID, { Name: 'Falla' }) } : page([]));
+    const html = await view('Ticket__c');
+    expect(html).toContain('Falla');
+    expect(html).not.toContain('href=');
+  });
+});
+
 describe('listas relacionadas', () => {
   const object = (apiName: string) => ({ apiName, label: apiName, pluralLabel: `${apiName}s`, isActive: true });
   const schema = (fields: FieldDefinition[]) => ({ body: { fields: { items: fields, total: fields.length } } });

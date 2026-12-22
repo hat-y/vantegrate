@@ -68,6 +68,12 @@ interface ModelComboboxProps {
    * absorbs `mousedown` as a belt-and-braces guarantee.
    */
   renderOptionExtra?: (modelId: string) => ReactNode;
+  /**
+   * For catalogues of ids (record lookups): `options` and `value` are ids and this gives the text
+   * to show and search. Choosing is always by id, so two equal texts stay two options. Erasing the
+   * text and leaving commits `''`.
+   */
+  labelOf?: (option: string) => string;
 }
 
 export default function ModelCombobox({
@@ -79,10 +85,20 @@ export default function ModelCombobox({
   allowFreeEntry = true,
   id,
   renderOptionExtra,
+  labelOf,
 }: ModelComboboxProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState(value);
   const [highlight, setHighlight] = useState(0);
+  // With `labelOf`, what the person typed; `null` shows the chosen record. The ref is for blur,
+  // which can run before the next render.
+  const [draft, setDraftState] = useState<string | null>(null);
+  const draftRef = useRef<string | null>(null);
+  const setDraft = (next: string | null) => {
+    draftRef.current = next;
+    setDraftState(next);
+  };
+  const text = labelOf ? (draft ?? labelOf(value)) : query;
   const wrapRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const autoId = useId();
@@ -139,11 +155,12 @@ export default function ModelCombobox({
     return () => document.removeEventListener('mousedown', handler);
   }, [open, value]);
 
+  const search = labelOf ? (draft ?? '') : query;
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = search.trim().toLowerCase();
     if (!q) return options;
-    return options.filter((o) => o.toLowerCase().includes(q));
-  }, [query, options]);
+    return options.filter((o) => (labelOf ? labelOf(o) : o).toLowerCase().includes(q));
+  }, [search, options, labelOf]);
 
   const visible = useMemo(() => {
     const items = filtered.map((m) => ({ modelId: m, isFree: false }));
@@ -154,15 +171,16 @@ export default function ModelCombobox({
     // redundant noise). Lookups disable this — pick from the catalogue.
     const valueIsFree =
       allowFreeEntry && value.length > 0 && !options.includes(value);
-    if (valueIsFree && query.trim().length === 0) {
+    if (valueIsFree && search.trim().length === 0) {
       return items.concat([{ modelId: value, isFree: true }]);
     }
     return items;
-  }, [filtered, value, options, query, allowFreeEntry]);
+  }, [filtered, value, options, search, allowFreeEntry]);
 
   function commit(next: string) {
     onChange(next);
     setQuery(next);
+    setDraft(null);
     setOpen(false);
     inputRef.current?.focus();
   }
@@ -196,6 +214,7 @@ export default function ModelCombobox({
     }
     if (e.key === 'Enter') {
       e.preventDefault();
+      if (labelOf && draft === '' && value) return commit('');
       const pick = visible[highlight];
       if (pick) commit(pick.modelId);
       return;
@@ -204,6 +223,7 @@ export default function ModelCombobox({
       e.preventDefault();
       setOpen(false);
       setQuery(value);
+      setDraft(null);
       inputRef.current?.blur();
       return;
     }
@@ -221,26 +241,33 @@ export default function ModelCombobox({
         aria-autocomplete="list"
         autoComplete="off"
         spellCheck={false}
-        value={query}
+        value={text}
         disabled={disabled}
         placeholder={placeholder}
         onChange={(e) => {
           setQuery(e.target.value);
+          setDraft(e.target.value);
           setOpen(true);
           setHighlight(0);
         }}
         onFocus={() => {
           setOpen(true);
-          setHighlight(0);
+          setHighlight(labelOf ? Math.max(0, options.indexOf(value)) : 0);
+        }}
+        onBlur={() => {
+          if (!labelOf) return;
+          if (draftRef.current?.trim() === '' && value) onChange('');
+          setDraft(null);
+          setOpen(false);
         }}
         onKeyDown={onKeyDown}
         className="w-full bg-surface border border-border-subtle rounded-lg px-3 py-2 text-sm focus:ring-1 focus:ring-primary focus:border-primary outline-none text-text-main placeholder:text-text-muted disabled:opacity-50"
       />
-      {open && pos && (visible.length > 0 || (query.trim().length > 0 && filtered.length === 0)) ? createPortal(
+      {open && pos && (visible.length > 0 || (search.trim().length > 0 && filtered.length === 0)) ? createPortal(
         <ul
           id={listId}
           role="listbox"
-          aria-label="Modelos disponibles"
+          aria-label={labelOf ? 'Opciones' : 'Modelos disponibles'}
           style={{
                 position: 'fixed',
                 top: pos.top,
@@ -275,7 +302,7 @@ export default function ModelCombobox({
                   (selected ? 'text-primary font-semibold' : 'text-text-main')
                 }
               >
-                <span className="truncate flex-grow">{item.modelId}</span>
+                <span className="truncate flex-grow">{labelOf ? labelOf(item.modelId) : item.modelId}</span>
                 {item.isFree ? (
                   <span className="text-xs text-text-muted">(valor actual)</span>
                 ) : selected ? (
@@ -296,7 +323,7 @@ export default function ModelCombobox({
               </li>
             );
           })}
-          {filtered.length === 0 && query.trim().length > 0 ? (
+          {filtered.length === 0 && search.trim().length > 0 ? (
             <li className="px-3 py-2 text-text-muted text-xs italic">
               {allowFreeEntry
                 ? <>Sin coincidencias — Enter para usar &quot;{query}&quot; literal.</>

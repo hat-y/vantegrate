@@ -9,19 +9,11 @@
 
 import { BackendError } from '@/core/lib/errors/userError';
 import { LOOKUP_NAMELESS } from '@/core/lib/registry/lookupNames';
+import { recordDisplayLabel } from '@/core/lib/registry/recordDisplayLabel';
+import type { RecordEnvelope } from '@/core/types/customObjects';
 
 /** `unresolved`: the record of this id has no name to show; `label` says why. Not a choice. */
 export type LookupOption = { value: string; label: string; unresolved?: boolean };
-
-const LABEL_KEYS = [
-  'name',
-  'label',
-  'title',
-  'displayName',
-  'nombre',
-  'titulo',
-  'sku',
-];
 
 const cache = new Map<string, LookupOption[]>();
 const inflight = new Map<string, Promise<LookupOption[]>>();
@@ -30,20 +22,11 @@ export function deriveLookupLabel(
   data: Record<string, unknown> | null | undefined,
   fallbackId: string,
 ): string {
-  const payload = data ?? {};
-  const lookup = new Map<string, string>();
-  for (const key of Object.keys(payload)) {
-    lookup.set(key.toLowerCase(), key);
-  }
-  for (const labelKey of LABEL_KEYS) {
-    const actualKey = lookup.get(labelKey);
-    if (!actualKey) continue;
-    const value = payload[actualKey];
-    if (typeof value === 'string' && value.trim().length > 0) {
-      return value.trim();
-    }
-  }
-  return fallbackId;
+  // The record's own title first; a SKU still tells apart a product without one.
+  const title = recordDisplayLabel({ id: fallbackId, data: data ?? {} } as RecordEnvelope);
+  if (title !== fallbackId) return title;
+  const sku = Object.entries(data ?? {}).find(([key]) => key.toLowerCase() === 'sku')?.[1];
+  return typeof sku === 'string' && sku.trim() ? sku.trim() : fallbackId;
 }
 
 export function resetLookupOptionsCache(): void {

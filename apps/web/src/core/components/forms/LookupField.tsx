@@ -29,6 +29,7 @@ import ModelCombobox from '@/core/components/forms/ModelCombobox';
 import { resolveLookupTarget } from '@/core/lib/registry/lookupTarget';
 import { LOOKUP_FAILED } from '@/core/lib/registry/lookupNames';
 import { useLookupOptionsQuery } from './useLookupOptions';
+import type { LookupOption } from './lookupOptions';
 import type { FieldDefinition } from '@/core/types/customObjects';
 
 // ---------------------------------------------------------------------------
@@ -41,7 +42,7 @@ export interface LookupFieldProps {
   onChange: (next: string) => void;
   error?: string;
   /** Server-hydrated catalogue. Empty/omitted → fetch the lookup target. */
-  options?: Array<{ value: string; label: string }>;
+  options?: LookupOption[];
 }
 
 // ---------------------------------------------------------------------------
@@ -75,33 +76,18 @@ export default function LookupField({
   const currentId = typeof value === 'string' ? value : '';
   const { options: resolvedOptions, failed, retry } = useLookupOptionsQuery(target, options);
 
-  // Map id -> label so the input can show the resolved label, not the
-  // raw id. ModelCombobox's input is text-bound; we want the user to
-  // see something meaningful.
-  const labelByValue = useMemo(() => {
-    const map = new Map<string, string>();
+  // Everything goes by id: two records may share a name. A reference without a name (unresolved,
+  // or outside the catalogue) keeps its id in the form, shows why, and is not a choice.
+  const { ids, labelOf } = useMemo(() => {
+    const names = new Map<string, string>();
     for (const opt of resolvedOptions) {
-      map.set(opt.value, opt.label);
+      if (!names.has(opt.value) || !opt.unresolved) names.set(opt.value, opt.label);
     }
-    return map;
+    return {
+      ids: resolvedOptions.filter((o) => !o.unresolved).map((o) => o.value),
+      labelOf: (id: string) => (id ? (names.get(id) ?? LOOKUP_FAILED) : ''),
+    };
   }, [resolvedOptions]);
-
-  const labelByLabel = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const opt of resolvedOptions) {
-      map.set(opt.label, opt.value);
-    }
-    return map;
-  }, [resolvedOptions]);
-
-  const labels = useMemo(
-    () => resolvedOptions.map((o) => o.label),
-    [resolvedOptions],
-  );
-
-  // The value the combobox shows in its input. A reference outside the catalogue keeps its id in
-  // the form but never shows it.
-  const displayValue = labelByValue.get(currentId) ?? (currentId ? LOOKUP_FAILED : '');
 
   if (!target) {
     // Dev-facing warning: the field carries no target objectKey and no
@@ -133,23 +119,11 @@ export default function LookupField({
   return (
     <div className="space-y-1">
       <ModelCombobox
-        value={displayValue}
-        options={labels}
+        value={currentId}
+        options={ids}
+        labelOf={labelOf}
         allowFreeEntry={false}
-        onChange={(nextLabel) => {
-          // Selection-only: commit a catalogue label → id. Clear when the
-          // user empties the input. Never invent a new related record.
-          if (nextLabel.trim().length === 0) {
-            onChange('');
-            return;
-          }
-          const matchedId = labelByLabel.get(nextLabel);
-          if (matchedId) {
-            onChange(matchedId);
-            return;
-          }
-          // Ignore free-typed strings that are not in the option list.
-        }}
+        onChange={onChange}
         placeholder="Buscar…"
       />
       {failed ? (

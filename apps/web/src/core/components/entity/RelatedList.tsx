@@ -24,6 +24,7 @@ import DataTable, { type DataTableColumn } from '@/core/components/ui/DataTable'
 import { MONEY_CENTS_FIELDS } from '@/core/lib/registry/defaultListColumns';
 import { formatMoneyCents } from './FieldView';
 import { LOOKUP_FAILED, LOOKUP_NAMELESS } from '@/core/lib/registry/lookupNames';
+import { RECORD_PAGE_SLUGS, objectHasRecordPage } from '@/core/lib/registry/recordPages';
 import StatusBadge from '@/core/components/ui/StatusBadge';
 import { statusVariant } from '@/core/components/ui/statusVariant';
 import { humanizePicklistValue } from '@/core/lib/registry/picklistLabels';
@@ -150,9 +151,9 @@ function RelatedCell({
               name ?? lookupIssues?.[col.apiName]?.[id] ?? LOOKUP_FAILED,
               qtyById[id],
             );
-            if (!name) {
+            if (!name || !objectHasRecordPage(target)) {
               return (
-                <span key={id} className="text-text-muted">
+                <span key={id} className={name ? 'text-text-main' : 'text-text-muted'}>
                   {label}
                 </span>
               );
@@ -180,6 +181,11 @@ function RelatedCell({
   // An order line whose product has no name is not a link.
   if (primary && record.data?.unresolved) {
     return <span className="block max-w-[18rem] truncate text-text-muted">{content}</span>;
+  }
+
+  // A custom object has no record page: its row is named, not linked.
+  if (primary && !Object.values(RECORD_PAGE_SLUGS).includes(slug)) {
+    return <span className="block max-w-[18rem] truncate">{content}</span>;
   }
 
   if (primary) {

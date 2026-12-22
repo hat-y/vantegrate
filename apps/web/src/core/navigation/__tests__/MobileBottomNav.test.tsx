@@ -191,6 +191,9 @@ describe('MobileBottomNav & MobileAppsDrawer', () => {
     const dialog = screen.getByRole('dialog', { name: 'Aplicaciones' });
     expect(within(dialog).getByText('Sellium')).toBeTruthy();
     expect(within(dialog).getByText('Arconte')).toBeTruthy();
+    for (const listed of ['Panel', 'Consola', 'Pedidos']) {
+      expect(within(dialog).getByText(listed)).toBeTruthy();
+    }
     // Out of the menu (DEFAULT_ON false): not listed.
     expect(within(dialog).queryByText('Clientes')).toBeNull();
     expect(within(dialog).queryByText('Productos')).toBeNull();

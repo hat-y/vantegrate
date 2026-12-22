@@ -18,6 +18,7 @@ import { labelForPicklistValue } from '@/core/lib/registry/picklistLabels';
 import { asLookupIds, formatLookupQtyLabel } from '@/core/lib/registry/relatedListValues';
 import { MONEY_CENTS_FIELDS } from '@/core/lib/registry/defaultListColumns';
 import { LOOKUP_FAILED } from '@/core/lib/registry/lookupNames';
+import { objectHasRecordPage } from '@/core/lib/registry/recordPages';
 import type { LookupOption } from '@/core/components/forms/lookupOptions';
 
 export interface FieldViewProps {
@@ -112,7 +113,8 @@ export default function FieldView({
       );
     }
     const target = resolveLookupTarget(field);
-    const slug = target ? resolveEntitySlug({ apiName: target }) : null;
+    const slug =
+      target && objectHasRecordPage(target) ? resolveEntitySlug({ apiName: target }) : null;
     const shown = ids.slice(0, 3);
     const extra = ids.length - shown.length;
     // A name (and so a link) only when it was obtained; otherwise the reason, never the id.
@@ -155,10 +157,7 @@ export default function FieldView({
             );
           }
           return (
-            <span
-              key={id}
-              className="badge text-xs px-2 py-0.5 rounded bg-surface-alt"
-            >
+            <span key={id} className="text-sm text-text-main">
               {label}
             </span>
           );
