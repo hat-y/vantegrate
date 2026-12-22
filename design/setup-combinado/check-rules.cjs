@@ -55,6 +55,7 @@ const SCALE = { 12: 16, 14: 20, 16: 24, 20: 28, 24: 32, 30: 36 };
           const rows = {}; for (const k of g.children) { const b = k.getBoundingClientRect(); (rows[Math.round(b.top)] ??= []).push(Math.round(b.height)); }
           if (Object.values(rows).some((x) => Math.max(...x) - Math.min(...x) > 1)) bad('filas parejas', JSON.stringify(rows));
         }
+        for (const x of [...det.querySelectorAll('table')].filter(vis)) if (!x.closest('.lst2')) bad('tabla por defecto', x.textContent.slice(0, 30));
         const min = phone ? 44 : 24;
         for (const e of [...(document.querySelector('[role=dialog]') || det).querySelectorAll('button, input, a')].filter(vis)) {
           e.scrollIntoView({ block: 'center' });
