@@ -1,0 +1,93 @@
+# Rediseño de Configuración (Setup) y Mi perfil
+
+Llevar a la app el prototipo aprobado el 2026-12-22, primero con los datos que ya existen y después lo que necesita backend. Todo en `core`, sin nada de un cliente en particular.
+Rama `feat/setup-vantegrate-look` (sale de `main` 59e5d2ac, solo tiene diseño y documentos, sin pushear). Historia de las decisiones: `odd/tasks/apps-ui-consistency.md`, L19 a L45.
+
+## Cómo arrancar en otra sesión
+
+1. Leer este documento hasta `## Log`, `design/setup-combinado/reglas.md` y `DESIGN.md` §2, §3 y §5.
+2. Abrir el prototipo: herramienta `gentle_design`, acción `open`, con `setup-combinado` (resumen, personas, permisos, perfil), `setup-combinado-apps` (Sellium, Arconte, VantiOS), `setup-combinado-empresa` (empresa, correo, credenciales) y `setup-combinado-modales`. Desde cualquier pantalla se navega todo.
+3. Empezar por T1. Una rama por PR, salida de `main`; esta rama va primero, como PR de diseño, o se usa como base.
+
+- **El prototipo manda en aspecto y textos; la app de hoy manda en funciones.** Si a una pantalla le falta algo que hoy existe, es un error del prototipo: se conserva y se avisa.
+- En este plan las pantallas se nombran por su identificador: `permiso-app` es el archivo `*-permiso-app-{escritorio,laptop,celular}.html`. Los modales empiezan con `m-`.
+- Los datos del prototipo son inventados. «Compras» y las apps de `permiso-muchas` son ejemplos: no se programan.
+- Para cambiar el prototipo: editar `design/setup-combinado/generator/mkv11_run.py` y correr `bash design/setup-combinado/generator/build.sh`, que lo regenera y lo mide.
+
+## Specs
+
+- **S1 · Aspecto.** "Me gusta el azul en los resumenes pero no estamos haciendo buena combinaciones". Un bloque azul por pantalla, el resto blanco sobre el beige, dorado para una sola cosa. Fondo, encabezado y logo actuales; menú lateral siempre visible y un solo buscador, el del encabezado.
+- **S2 · Medido.** "necesito que todo esto este comprobado porque siento que estamos armando asi porque si". "acordate de siempre aplicar lo que aprendimos, tanto de texto, interlineado, containers etc etc, esto en cada vista que toquemos". Cumplir `reglas.md` en cada vista a 1440, 1280 y 390 px, comprobado contra la app y no solo contra el prototipo.
+- **S3 · Tablas y filtros.** "Acordate que las tablas y demas deberian de ser la que utiliza por defecto". Siempre `SetupList` + `DataTable`, buscador y filtros con nombre adentro, cantidad abajo, acciones en «…». "Los filtros las flechas se ven raras": flecha propia en todos los desplegables.
+- **S4 · Nada medio vacío ni de relleno.** "hay varias UI que son asi como medias vacias, esto no me gusta mucho". Se juntan pantallas: Código fiscal en «Lectura y aprobación», Pantallas y exportación en «Canales y exportación», Moneda en «Datos de la empresa». No se explica lo que ya se ve.
+- **S5 · Resúmenes.** "Cada aplicacion estaria bueno que tengan el principio como un resumen". Uno de la empresa, uno de aplicaciones y uno por app. "me gusto eso de configuraciones que se entraron". Barras rectas, sin anillos, con escala. Resumen de VantiOS dice si se usa y responde bien; Consumo, cuánto cuesta. Un dato que no existe no se muestra ni se inventa.
+- **S6 · Conjuntos de permisos.** Pestañas Resumen, Permisos y Personas. "Acordate que despues van a haber mas aplicaciones quizas o mas permisos y esto se va a volver un lio": Permisos es una tabla con una fila por app, y al entrar se ven solo sus pantallas (con datos, registros y campos en la misma fila) y sus acciones. El buscador encuentra lo de adentro. «Puede entrar»: No / Sí / Sí, fuera del menú. En la lista, "solo poner cuantas personas tienen eso". Los permisos guardados no cambian.
+- **S7 · Grupos.** "eso no deberia ser tabla tambien o algo asi?". Tabla por defecto y pestañas Resumen, Conjuntos (con excepciones) y Personas.
+- **S8 · Modelo de IA.** "no deberia ir cada una en su respectiva aplicacion?". Una página en cada app (el general o uno propio) y la general en VantiOS. Rutas y permiso de hoy.
+- **S9 · Apps de la empresa.** "Esto seria las aplicaciones que tiene activada la empresa nomas no?". Qué tiene la empresa, cuántas personas entran, orden y nombre de las pantallas, y quién entra a cada una y por cuál conjunto. Sin interruptores de visibilidad.
+- **S10 · Contratación.** "me gustaria tambien poder poner tambien si esta contratada o no digamos, esto es importante". El cliente ve el estado; lo cambia Vantegrate (**supuesto sin confirmar**, ver Decisiones).
+- **S11 · Credenciales.** "deberia de poder reemplazar solo la key no? o algo mas segun lo que sea esa credencial". Una página por credencial: reemplazar solo la clave, nombre, conexión, quién la usa, probar y quitar. Cambiar la dirección o cómo se conecta pide la clave otra vez.
+- **S12 · Correo.** "En el de correo si hay mas casillas como se veria?". Hasta 3, tarjetas; desde 4, tabla con los problemas primero.
+- **S13 · Mi perfil.** "En el perfil me gusta como quedo tambien asi como esta, y esto lo va a ver seguro solo el usuario". Foto, nombre, cargo, teléfono; cambiar el correo propio; "en cerrar mis otras sesiones le mostraria en donde esta abierto". Sin preferencias ni «Qué podés hacer».
+- **S14 · Cambio de correo propio.** Contraseña actual, correo nuevo, enlace de 24 h al nuevo, aviso al actual, y estado pendiente con «Enviar de nuevo» y «Cancelar cambio».
+- **S15 · Modales.** "no me estas mostrando los modales porque eso tambien supongo que cambia un poco". `Modal` de siempre: título, descripción, cierre y botones; en celular, los formularios largos ocupan toda la pantalla (`mobileSheet`).
+- **S16 · Todo en core, y web lista para celular.** "Claro igual todo esto va en core". 44 px de toque en celular y nada fuera de la pantalla.
+
+## Decisiones pendientes
+
+- **D1 (bloquea T17):** ¿la contratación la cambia solo Vantegrate? Se dibujó así; el usuario no lo confirmó.
+- **D2 (bloquea T17):** desde dónde crea Vantegrate apps y pestañas, que salen de la vista del cliente. Hasta resolverlo, la función de hoy no se borra: queda fuera del rediseño visible, pero accesible.
+- **D3 (T18):** qué opciones de correo tomadas de Salesforce se hacen. Orden sugerido: quién puede escribir, responsable por casilla, responder desde la casilla.
+
+## Tasks
+
+### Parte A · Rediseño con los datos de hoy (solo web, sin migraciones)
+
+- [ ] T1 (S1, S2, S3, S16) **Base.** PR 1. Pasar `reglas.md` a `DESIGN.md` §2, §3 y §5 y resolver lo que choca: hoy el H1 es de 28 px en el documento y 24 en la app, y §5 pide títulos de tarjeta en gris y el prototipo los usa en azul. Piezas en `core/setup/components/ui`: bloque azul, secciones de una columna y con columna derecha, pestañas, flecha en `setupInput` de tipo select, opción con círculo. Compartir en `core/components/ui` las barras (`BarList` de Arconte) y el gráfico por día (`UsageChart` de VantiOS); ECharts queda solo para reportes de la IA. Llevar `check-rules.cjs` a un control que corra contra la app levantada con `scripts/dev/vantios-demo.sh`. Pantallas: `reglas`, `modelo-propio`, `consumo` como muestra. · inline
+- [ ] T2 (S1, S5) **Menú lateral e inicio.** PR 2. Áreas Resumen, Personas y acceso, Empresa, Integraciones y Aplicaciones. `/setup` pasa a ser el resumen de la empresa. «Entraste hace poco» sale de `core/tabs` (solo ese navegador). «Para revisar» usa solo lo que ya se consulta. Pantallas: `resumen`, `rapps`, `lista`. · inline
+- [ ] T3 (S3, S15) **Usuarios.** PR 3. `usuarios`, `usuario` y `m-usuario-*`. Sin «Último ingreso» hasta T13. · worker
+- [ ] T4 (S6, S15) **Conjuntos de permisos.** PR 4, solo. `permisos`, `permiso`, `permiso-permisos`, `permiso-app`, `permiso-personas`, `permiso-muchas` (prueba de volumen), `m-conjunto-*`, `m-salir`. Mismo borrador único y un solo guardado. **Prueba clave:** abrir y guardar un conjunto sin tocar nada no cambia ningún permiso, y cada permiso del catálogo se puede ver y cambiar en la pantalla nueva. Los permisos sin app van en «Configuración». · worker + verificador · Risk: item 2
+- [ ] T5 (S7, S15) **Grupos.** PR 5. `grupos`, `grupo`, `grupo-conjuntos`, `grupo-personas`, `m-grupo-*`. Las excepciones no cambian. · worker · Risk: item 2
+- [ ] T6 (S4, S9, S15) **Empresa y sus apps.** PR 6. `empresa` (con Moneda), `menu`, `menu-app`, `m-pantalla-*`. Sin «Ocultar». **Antes:** contar por cliente las apps y pestañas con `is_active = false` (solo lectura) y decidir caso por caso para que no aparezcan de golpe. «Quién entra» se calcula con los permisos efectivos del servidor, no en la web. · inline · Risk: item 2
+- [ ] T7 (S12, S15) **Correo.** PR 7. `correo`, `correo-pocas`, `casilla`, `m-casilla-*`. Lo marcado «Propuesta» no se dibuja en la app. La dirección para reenviar es el alias, nunca la del cliente. · worker
+- [ ] T8 (S11, S15) **Credenciales, primera parte.** PR 8. `claves` y la página de cada una (`clave-*`) con lo que hoy devuelve la API; lo de T16 no se muestra. Las que maneja un canal quedan de solo lectura. · worker · Risk: item 2
+- [ ] T9 (S4, S5, S8) **Sellium.** PR 9. `rs` (solo números que existen), `carpetas`, `asistente`, `modelo-sellium`, `modelo-propio`. · worker
+- [ ] T10 (S4, S5, S8) **Arconte.** PR 10. `ra`, `canales` (suma Pantallas y exportación), `lectura` (suma Código fiscal), `alertas`, `modelo-arconte`. `ra` no repite Estadísticas: enlaza. · worker
+- [ ] T11 (S5, S8) **VantiOS.** PR 11. `rv`, `vantios`, `modelo-general`, `consumo`, `instrucciones`, `conversaciones`. · worker
+- [ ] T12 (S2) **Auditoría final de la parte A.** Control contra la app en los tres tamaños, capturas y revisión a ojo de cada vista y modal, y prueba con 5 personas (tareas en `reglas.md`). · verify + usuario
+
+### Parte B · Necesita backend
+
+- [ ] T13 (S13, S14) **Sesiones, último ingreso y correo propio.** Migración: `refresh_tokens` hoy no guarda dispositivo, lugar ni última actividad; las sesiones ya abiertas dicen «Dispositivo desconocido». Decidir qué se guarda de la IP y por cuánto tiempo. Ruta propia en `/api/v1/me` que reutiliza el cambio de correo de administradores (`users.rs`, 24 h) y pide la contraseña. Pantallas `perfil`, `perfil-pendiente`, `m-perfil-correo`, `m-perfil-clave`. · Risk: items 1 y 2
+- [ ] T14 (S13) **Foto, cargo y teléfono.** Migración, subida y borrado de la foto, y mostrarla en encabezado, listas y consola. `m-perfil-foto`. · Risk: item 1
+- [ ] T15 (S5) **Números que faltan.** Primera respuesta, resolución, resueltos sin una persona, chats sin carpeta, por día y por canal; conversaciones de VantiOS por día, marcadas como malas y con error (confirmar primero si se registra); costo por conversación. Definiciones y fuentes en `reglas.md`. · Risk: none
+- [ ] T16 (S11) **Credenciales, segunda parte.** Hoy el `PUT` exige el secreto y el registro entero: agregar cambio parcial. El servidor rechaza cambiar dirección o conexión sin la clave. Probar credenciales genéricas sin permitir direcciones internas (mismo cuidado que `email_imap.rs`). «Quién la usa» para los flujos. `m-clave-*`. · Risk: item 2
+- [ ] T17 (S10) **Contratación desde una pantalla.** Bloqueada por D1 y D2. Hoy `tenant_modules` es de solo lectura para la API y la escribe el alta de clientes desde `deploy/tenants/*.toml`; no existe un usuario de Vantegrate. Requiere ese rol, escritura auditada y que el toml no pise lo que se cambió en pantalla. `menu-vg`, `m-app-*`. Dar de baja no borra datos ni permisos. · verificador y revisión humana · Risk: items 1 y 2
+- [ ] T18 **Correo, ideas de Salesforce.** Bloqueada por D3.
+
+## Rutas y permisos de hoy
+
+| Hoy | Queda |
+| --- | --- |
+| `/setup/administracion/moneda` | Redirige a `empresa` |
+| `/setup/administracion/navegacion` | Misma ruta, «Apps de la empresa» |
+| `/setup/arconte/fiscal` | Redirige a `lectura` |
+| `/setup/arconte/pantallas` | Redirige a `canales` |
+| `/setup/{sellium,arconte}/modelo-ia` | Misma ruta; necesita `tool.vantios-models:execute` y la licencia |
+| `/setup/administracion/vantios-consumo#modelos` | Redirige al modelo general, con ese mismo permiso |
+| Correo, Credenciales, Conversaciones | Mismas rutas y permisos (`tool.email-mailbox`, `tool.external-credentials`, `tool.vantios-conversations`) |
+
+Las redirecciones van en `core/setup/redirects.ts`. Al juntar pantallas, cada parte conserva su permiso y su licencia: quien no lo tiene no ve esa parte.
+
+## Reglas de trabajo
+
+- Cada PR: comportamiento de hoy cubierto antes de cambiarlo, tests en el mismo commit, `scripts/check.sh` en 0 y capturas en los tres tamaños para que el usuario lo vea funcionando antes de publicar.
+- Nada se pushea, mergea ni despliega sin que el usuario lo pida. Mergear no despliega: `web-cd` y `backend-cd` son manuales.
+- Los textos nuevos no usan palabras técnicas. Los números de migración se toman al momento (la última hoy es `0082`).
+- PRs de unas 400 líneas cuando se pueda; T4 seguramente se parta en lista y resumen, y permisos por app.
+
+## Log
+
+- L1 (pedido original, 2026-12-22): "Escribi el plan nomas y yo en otra sesion inicio ese plan". Antes, sobre el diseño: "Ahora hagamos una ultima audiotira de todo el setup que hicimos, cada parte."
+- L2 El usuario pidió el plan después de la auditoría final (43 pantallas y 39 modales medidos). D1 quedó sin respuesta y por eso T17 está bloqueada.
+- L3 Limpieza: `design/setup-home`, `design/setup-como-telefono` y `design/setup-vantegrate` son direcciones descartadas; se pueden borrar si el usuario lo aprueba.

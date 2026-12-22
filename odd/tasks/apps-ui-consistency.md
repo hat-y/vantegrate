@@ -26,7 +26,7 @@ Branch `feat/apps-ui-consistency`. Everything in `core`, web only: no API, grant
 - [x] T5 (S8, S9) Guard test, DESIGN.md, recapture at 390, 1280 and 1440 px, check.sh — inline
 - [x] T6 (S12, S13) Tab dragging and open tabs on phones — worker
 - [x] T7 (S11) Live list width in the console — inline
-- [ ] T8 (S10) Setup home — moved to its own PR, after the user picks the design
+- [ ] T8 (S10) Setup home — continues in `odd/tasks/setup-vantegrate-look.md`
 
 ## Log
 - L1 (user, verbatim): "Ahora podes ver las aplicaciones tipo Sellium y Arconte y ver sus coherencias visuales asi como hicimos aca? Acordate siempre tambien mobile y laptop. [...]"
@@ -74,3 +74,4 @@ Branch `feat/apps-ui-consistency`. Everything in `core`, web only: no API, grant
 - L43 Profile approved as drawn, with photo, job title and phone; each person sees only their own.
 - L44 Final audit: 43 screens and 39 dialogs measured at 1440, 1280 and 390 px; every screen also looked at on desktop and phone (first view), the dialogs only measured this time. Fixed: colours outside the palette (7), buttons off the phone screen, broken addresses, cut placeholder, narrow headers on phones, duplicate facts, filler text, a section with nothing to configure, two names for the same limit, ambiguous titles, the forwarding address of a mailbox (it was the client's own), mailbox counts that did not add up to Arconte's. New automatic rules: palette, nothing off screen, whole words, whole placeholders, 15 totals that must match between screens.
 - L45 Open for implementation: figures without backend (`reglas.md`), Vantegrate role for contracts, partial credential updates, session details, photo/job title/phone, own email change. The 5-person test has not been run.
+- L46 (user, verbatim): "Escribi el plan nomas y yo en otra sesion inicio ese plan". The implementation plan is `odd/tasks/setup-vantegrate-look.md`; T8 of this document continues there. The prototype generator is now in `design/setup-combinado/generator/`.
