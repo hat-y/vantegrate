@@ -1,4 +1,5 @@
 import type { VantiosActionDto } from '@vantegrate/api-types';
+import { objectHasRecordPage } from '@/core/lib/registry/recordPages';
 import { VANTIOS_SETTING_GRANTS } from '@/core/modules/vantios/setup/actionGrants';
 import {
   APP_LEVEL_ACTIONS,
@@ -31,10 +32,12 @@ export type ScreenAbility = {
   /** `null`: the row is not a screen (the actions of the app itself, VantiOS). */
   access: 'menu' | 'open' | 'closed' | null;
   /**
-   * Set on a screen of an object: whether its records are read. It never needs the app: `true` and
-   * `closed` means they open by link; `false` means its menu keys alone do nothing.
+   * Set on a screen of an object: whether its records are read. `false` means its menu keys alone do
+   * nothing. `true` and `closed` means they open by link, unless `noPage`.
    */
   records?: boolean;
+  /** An object screen whose records have no page of their own: they need the app. */
+  noPage?: boolean;
   actions: ScreenAction[];
 };
 
@@ -81,7 +84,8 @@ export function buildAbilities(input: {
       : row.available && (!feature || held.has(featureGrantKey(feature.resource, 'read')));
     const opens = usable && isEntered(held, row.appName);
     const records = object ? readable.has(object.resource) : undefined;
-    return { ...row, records, given: row.available, available: opens, visible: opens && row.visible };
+    const noPage = object ? !objectHasRecordPage(object.apiName ?? '') : undefined;
+    return { ...row, records, noPage, given: row.available, available: opens, visible: opens && row.visible };
   });
   const openFeatures = new Set<string>();
   for (const row of tabRows) {
@@ -118,6 +122,7 @@ export function buildAbilities(input: {
         name: row.tabLabel,
         access: !row.available ? 'closed' : row.visible ? 'menu' : 'open',
         records: row.records,
+        noPage: row.noPage,
         actions: here ? doing.map((a) => ({ label: a.label, sensitive: false })) : [],
       });
     }

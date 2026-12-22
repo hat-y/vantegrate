@@ -232,16 +232,16 @@ const openFields = (label: string) => fireEvent.click(screen.getByRole('button',
 const choose = (name: string, value: string) =>
   fireEvent.change(screen.getByRole('combobox', { name }), { target: { value } });
 
-/** The screen of an object in the app where its row is switched: it follows «Ver» into the menu (S17). */
-const screenOf = (app: string | undefined, resource: string) => TABS.find((t) => t.appLabel === app && t.tabSlug === resource);
+/** Every screen of an object, in any app: they all follow «Ver» into the menu (S17). */
+const screensOf = (resource: string) => TABS.filter((t) => t.tabSlug === resource);
 const isObjectTab = (tab: (typeof TABS)[number]) => CATALOG.objects.some((o) => o.resource === tab.tabSlug);
 const reads = (grants: string[], resource: string) => ['read', 'view_all', 'modify_all'].some((a) => grants.includes(`${resource}:${a}`));
 
 const applyPerm = (resource: string, action: ObjectMatrixAction) => (grants: string[], on: boolean) => {
   const next = applyObjectRow(grants, CATALOG, resource, rowWithPermission(objectRowOf(grants, CATALOG, resource)!, action, on).row).grants;
-  const tab = screenOf(appOfObject[resource], resource);
   const now = reads(next, resource);
-  return tab && now !== reads(grants, resource) ? setTabAccess(next, tab, { available: now, visible: now }) : next;
+  if (now === reads(grants, resource)) return next;
+  return screensOf(resource).reduce((all, tab) => setTabAccess(all, tab, { available: now, visible: now }), next);
 };
 
 const cases: Case[] = [];
@@ -454,8 +454,8 @@ describe('(d) bulk controls, people and notes', () => {
     openFields('Cliente');
     fireEvent.click(screen.getByRole('button', { name: level }));
     const grants = (await save()).grants!;
-    // «Ver» also puts the screen of Sellium in the menu (S17).
-    const menu = ['tab.sellium.customers:available', 'tab.sellium.customers:visible'];
+    // «Ver» also puts every screen of the object in the menu (S17).
+    const menu = ['arconte', 'sellium'].flatMap((app) => [`tab.${app}.customers:available`, `tab.${app}.customers:visible`]);
     expect(grants.filter((g) => !g.startsWith('customers.')).sort()).toEqual([...perms, ...menu, 'setup:manage'].sort());
   });
 
@@ -517,16 +517,54 @@ describe('(f) «En el menú» on the screens of an object (S17)', () => {
     expect(tabKeys((await save()).grants!)).toEqual(['tab.sellium.orders:available']);
   });
 
-  it('«Ver» on puts that screen in the menu and off takes both keys away, leaving the other apps alone', async () => {
-    await open(MENU('arconte', 'customers'));
+  const notes = () => screen.getAllByRole('status').map((n) => n.textContent).join(' ');
+  const BOTH = [...MENU('arconte', 'customers'), ...MENU('sellium', 'customers')];
+
+  it('«Ver» on puts every screen of the object in the menu, off takes them all out, and says which others', async () => {
+    await open([]);
     openApp('Sellium');
     check('Ver Cliente');
     expect(select('En el menú: Clientes').value).toBe('menu');
-    expect(tabKeys((await save()).grants!)).toEqual([...MENU('arconte', 'customers'), ...MENU('sellium', 'customers')]);
+    expect(notes()).toContain('También pasó «En el menú» a Sí en Clientes (Arconte).');
+    expect(tabKeys((await save()).grants!)).toEqual(BOTH);
     puts = [];
     check('Ver Cliente');
-    expect(select('En el menú: Clientes').value).toBe('no');
+    expect(notes()).toContain('También pasó «En el menú» a No en Clientes (Arconte).');
+    expect(tabKeys((await save()).grants!)).toEqual([]);
+  });
+
+  it('names no other screen when none of them changes', async () => {
+    await open(['customers:read', ...MENU('sellium', 'customers')]);
+    openApp('Sellium');
+    check('Ver Cliente');
+    expect(notes()).not.toContain('También pasó');
+  });
+
+  it('«En el menú» changes only its own row', async () => {
+    await open(['customers:read', ...BOTH]);
+    openApp('Sellium');
+    choose('En el menú: Clientes', 'no');
+    expect(notes()).not.toContain('También pasó');
     expect(tabKeys((await save()).grants!)).toEqual(MENU('arconte', 'customers'));
+  });
+
+  it.each([
+    ['the access level', () => { openFields('Cliente'); fireEvent.click(screen.getByRole('button', { name: 'Solo ver' })); }],
+    ['the checkbox', () => check('Ver Cliente')],
+  ])('%s reaches the other apps too', async (_how, turnOn) => {
+    await open([]);
+    openApp('Arconte');
+    turnOn();
+    expect(notes()).toContain('En el menú» a Sí en Clientes (Sellium).');
+    expect(tabKeys((await save()).grants!)).toEqual(BOTH);
+  });
+
+  it('«Registros» turning the reading off takes every screen out', async () => {
+    await open(['customers:view_all', ...BOTH]);
+    openApp('Sellium');
+    choose('Registros de Cliente', 'own');
+    expect(notes()).toContain('También pasó «En el menú» a No en Clientes (Arconte).');
+    expect(tabKeys((await save()).grants!)).toEqual([]);
   });
 
   it('the access level does the same', async () => {

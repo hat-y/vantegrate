@@ -46,8 +46,9 @@ function objectLines(objects: ReadonlyArray<ObjectAbility>): SummaryLine[] {
 
 /**
  * The effective abilities in a few plain lines: the data first, then each app of the company
- * (`apps`, by label). An app is said to be closed when nothing of it opens, whatever is held inside;
- * the records of its object screens still open by link, and the line says so.
+ * (`apps`, by label). An app is said to be closed when nothing of it opens, whatever is held inside.
+ * The records of its object screens still open by link when the object has a record page, and the
+ * line says which do and which need the app.
  */
 export function summarize({ objects, screens }: Abilities, apps: ReadonlyArray<string>): SummaryLine[] {
   const entered: SummaryLine[] = [];
@@ -58,12 +59,18 @@ export function summarize({ objects, screens }: Abilities, apps: ReadonlyArray<s
     const actions = mine.filter((s) => s.access !== 'closed').flatMap((s) => s.actions.map((a) => a.label));
     const setup = mine.find((s) => s.id === SETUP_ROW);
     if (open.length === 0 && actions.length === 0) {
-      const byLink = mine.filter((s) => s.records).map((s) => lowerFirst(s.name));
-      // What really waits for the app: everything that is not a screen of an object.
+      const read = mine.filter((s) => s.records);
+      const byLink = read.filter((s) => !s.noPage).map((s) => lowerFirst(s.name));
+      const needApp = read.filter((s) => s.noPage).map((s) => lowerFirst(s.name));
+      // What else waits for the app: everything that is not a screen of an object.
       const stuck = mine.some((s) => s.records === undefined);
-      if (byLink.length > 0) {
-        const rest = stuck ? '. Lo demás de adentro no lo puede usar' : '';
-        closed.push({ allowed: false, title: `No ve la app ${app}`, detail: `Abre ${joinNames(byLink)} con un enlace${rest}` });
+      if (read.length > 0) {
+        const detail = [
+          byLink.length > 0 ? `Abre ${joinNames(byLink)} con un enlace` : null,
+          needApp.length > 0 ? `Para ver ${joinNames(needApp)} hace falta la app` : null,
+          stuck ? 'Lo demás de adentro no lo puede usar' : null,
+        ];
+        closed.push({ allowed: false, title: `No ve la app ${app}`, detail: detail.filter(Boolean).join('. ') });
         continue;
       }
       const inside = setup

@@ -26,7 +26,7 @@ const ACCESS: Record<Exclude<ScreenAbility['access'], null>, string> = {
 };
 
 const accessText = (row: ScreenAbility): string | null =>
-  row.access === 'closed' && row.records ? 'Con un enlace, sin la app' : row.access && ACCESS[row.access];
+  row.access === 'closed' && row.records && !row.noPage ? 'Con un enlace, sin la app' : row.access && ACCESS[row.access];
 
 /** The tables fit the narrow column of a person; under this width each row becomes a block. */
 const CARDS_UNDER = 540;

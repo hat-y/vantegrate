@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { ChevronLeft } from 'lucide-react';
+import { objectHasRecordPage } from '@/core/lib/registry/recordPages';
 import { grantsToMatrix } from '../../permissions/grantsMatrix';
 import type { SetupObjectCatalog } from '../../permissions/objectCatalog';
 import type { TabCatalogEntry } from '../../permissions/tabCatalog';
@@ -65,14 +66,27 @@ export function PermissionsTab({
 
   const entranceNote = (app: AppEntry): string | undefined => {
     const pages = app.actions.filter((a) => CONFIG_PAGE_GRANTS.has(a.key) && grants.includes(a.key));
-    const held = gatedKeys(app).filter((k) => k !== entranceKey(app.id) && !CONFIG_PAGE_GRANTS.has(k) && grants.includes(k));
-    const byLink = isEntered(grants, app.id)
-      ? []
-      : app.screens.filter((s) => s.readOf && getsInto(grants, s, rows)).map((s) => lowerFirst(s.label));
+    const read = isEntered(grants, app.id) ? [] : app.screens.filter((s) => s.readOf && getsInto(grants, s, rows));
+    const byLink = read.filter((s) => objectHasRecordPage(s.readOf!.apiName ?? ''));
+    const needApp = read.filter((s) => !byLink.includes(s));
+    const names = (screens: typeof read) => joinNames(screens.map((s) => lowerFirst(s.label)));
+    // What waits for the app and is not already named above.
+    const named = new Set(needApp.map((s) => s.readOf!.resource));
+    const held = gatedKeys(app).filter(
+      (k) =>
+        k !== entranceKey(app.id) &&
+        !CONFIG_PAGE_GRANTS.has(k) &&
+        !named.has(k.split(/[.:]/)[0]!) &&
+        grants.includes(k),
+    );
     const notes = [
-      byLink.length > 0
-        ? `Abre ${joinNames(byLink)} con un enlace, pero no ve la app. «En el menú» no tiene efecto así.`
+      byLink.length > 0 ? `Abre ${names(byLink)} con un enlace, pero no ve la app.` : null,
+      needApp.length > 0
+        ? byLink.length > 0
+          ? `Para ver ${names(needApp)} hace falta la app.`
+          : `No ve la app, y para ver ${names(needApp)} la necesita.`
         : null,
+      read.length > 0 ? '«En el menú» no tiene efecto así.' : null,
       pages.length > 0 && !isEntered(grants, SETUP_APP)
         ? `Para usar ${pages.map((a) => `«${a.label}»`).join(', ')} hace falta «Administrar Configuración».`
         : null,
@@ -126,6 +140,7 @@ export function PermissionsTab({
             <ScreensBox
               key={`screens-${open.id}`}
               screens={open.screens}
+              tabs={tabs}
               grants={grants}
               catalog={catalog}
               locked={locked}

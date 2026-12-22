@@ -4,6 +4,7 @@
  * in two apps points at the same grants.
  */
 import type { VantiosActionDto } from '@vantegrate/api-types';
+import { objectHasRecordPage } from '@/core/lib/registry/recordPages';
 import { VANTIOS_SETTING_GRANTS } from '@/core/modules/vantios/setup/actionGrants';
 import {
   appActionsOf,
@@ -204,13 +205,20 @@ export const appKeys = (app: AppEntry): string[] => [
 ];
 
 /**
- * The grants of an app that are useless until it is opened. The data of an object screen and its menu
- * keys are not among them: the records open by link, app or no app. In Configuración neither is the
- * data with no screen: reading records does not ask for `setup:manage`.
+ * The grants of an app that are useless until it is opened. The menu keys of an object screen are not
+ * among them, nor is its data when the object has a record page: those records open by link, app or no
+ * app. In Configuración neither is the data with no screen: reading records does not ask for
+ * `setup:manage`.
  */
 export function gatedKeys(app: AppEntry): string[] {
   if (app.id === SETUP_APP) return app.actions.map((a) => a.key);
-  const free = new Set(app.screens.filter((s) => s.readOf).flatMap(screenKeys));
+  const free = new Set(
+    app.screens.flatMap((s) => {
+      if (!s.readOf) return [];
+      if (objectHasRecordPage(s.readOf.apiName ?? '')) return screenKeys(s);
+      return screenKeys({ ...s, object: undefined });
+    }),
+  );
   return appKeys(app).filter((k) => !CONFIG_PAGE_GRANTS.has(k) && !free.has(k));
 }
 

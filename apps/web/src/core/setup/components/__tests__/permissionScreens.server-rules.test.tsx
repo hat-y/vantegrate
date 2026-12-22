@@ -267,14 +267,17 @@ describe('a screen of an object (S17)', () => {
 
 // S17 over L18, only for screens of an object: the app grant shows the app, reading the object opens the data.
 describe('records of an object with the app closed (S17)', () => {
-  const marked = { ...tabs[0]!, tabId: 'tab-dynamic-Obra', tabSlug: 'obras', tabLabel: 'Obras', permTab: 'obras' };
+  const marked = { ...tabs[0]!, tabId: 'tab-dynamic-Order', tabSlug: 'orders', tabLabel: 'Pedidos', permTab: 'orders' };
   const screens = [marked, tabs[0]!];
+  const catalog = { objects: [{ resource: 'orders', label: 'Pedidos', apiName: 'Order', isSystem: true }], fields: [] };
+  const rows = (grants: string[]) => new Map(grantsToMatrix(grants, catalog.objects).map((r) => [r.resource, r]));
   const ctx = { catalog, tabs: screens, actions: vantios };
   const built = buildApps({ catalog, tabs: screens, vantios });
+  const figures = (grants: string[]) => setFigures(able(grants), built, grants);
   const sellium = built.find((a) => a.id === 'sellium')!;
-  const MENU = ['tab.sellium.obras:available', 'tab.sellium.obras:visible'];
+  const MENU = ['tab.sellium.orders:available', 'tab.sellium.orders:visible'];
   const PANEL = 'tab.sellium.panel:available';
-  const EVERY = ['obras:read', 'obras:create', 'obras:edit', 'obras:delete', ...MENU];
+  const EVERY = ['orders:read', 'orders:create', 'orders:edit', 'orders:delete', ...MENU];
   const OPEN = 'app.sellium:visible';
   const stats = (grants: string[]) => appStats(sellium, grants, rows(grants));
   const able = (grants: string[]) => buildAbilities({ grants, ...ctx });
@@ -287,11 +290,11 @@ describe('records of an object with the app closed (S17)', () => {
     );
     return screen.getByRole('region', { name: 'Entrada a Sellium' }).textContent!;
   };
-  const LINK = 'Abre obras con un enlace, pero no ve la app. «En el menú» no tiene efecto así.';
+  const LINK = 'Abre pedidos con un enlace, pero no ve la app. «En el menú» no tiene efecto así.';
   const STUCK = 'Hoy tiene permisos adentro que no puede usar.';
 
   it('is «Parcial», never «No la abre» nor «Completo», with only object grants', () => {
-    expect(stats(['obras:read'])).toMatchObject({ access: 'Parcial', screens: '1 de 2' });
+    expect(stats(['orders:read'])).toMatchObject({ access: 'Parcial', screens: '1 de 2' });
     expect(stats(MENU).access).toBe('Parcial');
     expect(stats(EVERY).access).toBe('Parcial');
     expect(stats([PANEL]).access).toBe('No la abre');
@@ -301,26 +304,26 @@ describe('records of an object with the app closed (S17)', () => {
 
   it('is not «Completo» with the app closed, even when object screens are all the app has', () => {
     const only = buildApps({ catalog, tabs: [{ ...marked, appName: 'compras', appLabel: 'Compras' }], vantios }).find((a) => a.id === 'compras')!;
-    const all = ['obras:read', 'obras:create', 'obras:edit', 'obras:delete'];
+    const all = ['orders:read', 'orders:create', 'orders:edit', 'orders:delete'];
     expect(appStats(only, all, rows(all)).access).toBe('Parcial');
     expect(appStats(only, [...all, 'app.compras:visible'], rows(all)).access).toBe('Completo');
   });
 
   it('keeps the data line and says the app is not seen', () => {
-    expect(summarize(able(['obras:read']), ['Sellium'])).toEqual([
-      expect.objectContaining({ title: 'Ve: Obras' }),
-      { allowed: false, title: 'No ve la app Sellium', detail: 'Abre obras con un enlace' },
+    expect(summarize(able(['orders:read']), ['Sellium'])).toEqual([
+      expect.objectContaining({ title: 'Ve: Pedidos' }),
+      { allowed: false, title: 'No ve la app Sellium', detail: 'Abre pedidos con un enlace' },
     ]);
-    expect(lines(['obras:read', PANEL])).toEqual([
-      { allowed: false, title: 'No ve la app Sellium', detail: 'Abre obras con un enlace. Lo demás de adentro no lo puede usar' },
+    expect(lines(['orders:read', PANEL])).toEqual([
+      { allowed: false, title: 'No ve la app Sellium', detail: 'Abre pedidos con un enlace. Lo demás de adentro no lo puede usar' },
     ]);
     expect(lines([PANEL])).toEqual([
       { allowed: false, title: 'No entra a Sellium', detail: 'Tiene permisos adentro que así no puede usar' },
     ]);
-    expect(setFigures(able(['obras:read']), built, ['obras:read']).cannot).toContainEqual(
+    expect(figures(['orders:read']).cannot).toContainEqual(
       expect.objectContaining({ title: 'Ver la app Sellium' }),
     );
-    expect(line(['obras:read'])).toBe('Permite trabajar con Obras.');
+    expect(line(['orders:read'])).toBe('Permite trabajar con Pedidos.');
   });
 
   it('does not take the menu of an object screen alone for something stuck', () => {
@@ -330,19 +333,70 @@ describe('records of an object with the app closed (S17)', () => {
   });
 
   it('says in the table of the person that the screen opens by link', () => {
-    render(<AbilitiesSection hint="" emptyText="Nada" abilities={able(['obras:read'])} />);
+    render(<AbilitiesSection hint="" emptyText="Nada" abilities={able(['orders:read'])} />);
     expect(screen.getAllByText('Con un enlace, sin la app').length).toBeGreaterThan(0);
     expect(screen.queryByText('No puede abrirla')).toBeNull();
   });
 
   it('says it once at the entrance of the app', () => {
-    expect(box(['obras:read', ...MENU])).toContain(LINK);
-    expect(box(['obras:read']).split(LINK)).toHaveLength(2);
-    expect(box(['obras:read'])).not.toContain(STUCK);
+    expect(box(['orders:read', ...MENU])).toContain(LINK);
+    expect(box(['orders:read']).split(LINK)).toHaveLength(2);
+    expect(box(['orders:read'])).not.toContain(STUCK);
     expect(box(MENU)).not.toContain(STUCK);
     expect(box(MENU)).not.toContain('con un enlace');
     expect(box([PANEL])).toContain(STUCK);
-    expect(box(['obras:read', PANEL])).toContain(`${LINK} ${STUCK}`);
-    expect(box(['obras:read', OPEN])).not.toContain('con un enlace');
+    expect(box(['orders:read', PANEL])).toContain(`${LINK} ${STUCK}`);
+    expect(box(['orders:read', OPEN])).not.toContain('con un enlace');
+  });
+});
+
+// A custom object has no record page of its own: without the app there is no way to its records.
+describe('records of an object without a page, with the app closed (S17)', () => {
+  const custom = { ...tabs[0]!, tabId: 'tab-dynamic-Obra', tabSlug: 'obras', tabLabel: 'Obras', permTab: 'obras' };
+  const order = { ...tabs[0]!, tabId: 'tab-dynamic-Order', tabSlug: 'orders', tabLabel: 'Pedidos', permTab: 'orders' };
+  const both = {
+    objects: [...catalog.objects, { resource: 'orders', label: 'Pedidos', apiName: 'Order', isSystem: true }],
+    fields: [],
+  };
+  const screens = [custom, order];
+  const ctx = { catalog: both, tabs: screens, actions: vantios };
+  const built = buildApps({ catalog: both, tabs: screens, vantios });
+  const sellium = built.find((a) => a.id === 'sellium')!;
+  const map = (grants: string[]) => new Map(grantsToMatrix(grants, both.objects).map((r) => [r.resource, r]));
+  const able = (grants: string[]) => buildAbilities({ grants, ...ctx });
+  const closed = (grants: string[]) => summarize(able(grants), ['Sellium']).find((l) => !l.allowed);
+  const box = (grants: string[]) => {
+    cleanup();
+    render(
+      <PermissionsTab apps={built} open={sellium} tabs={screens} catalog={both} grants={grants} baseGrants={grants} locked={false} loading={false} onOpen={() => {}} onChange={() => {}} />,
+    );
+    return screen.getByRole('region', { name: 'Entrada a Sellium' }).textContent!;
+  };
+
+  it('never says they open by link, and says the screens need the app', () => {
+    expect(closed(['obras:read'])).toEqual({ allowed: false, title: 'No ve la app Sellium', detail: 'Para ver obras hace falta la app' });
+    expect(closed(['obras:read', 'orders:read'])?.detail).toBe('Abre pedidos con un enlace. Para ver obras hace falta la app');
+    expect(box(['obras:read'])).toContain('No ve la app, y para ver obras la necesita. «En el menú» no tiene efecto así.');
+    expect(box(['obras:read'])).not.toContain('enlace');
+    expect(box(['obras:read'])).not.toContain('que no puede usar');
+    expect(box(['obras:read', 'orders:read'])).toContain(
+      'Abre pedidos con un enlace, pero no ve la app. Para ver obras hace falta la app. «En el menú» no tiene efecto así.',
+    );
+  });
+
+  it('says in the table of the person that it cannot be opened', () => {
+    cleanup();
+    render(<AbilitiesSection hint="" emptyText="Nada" abilities={able(['obras:read'])} />);
+    expect(screen.getAllByText('No puede abrirla').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Con un enlace, sin la app')).toBeNull();
+  });
+
+  it('counts as waiting for the app, and its menu keys alone do not', () => {
+    const access = (grants: string[]) => appStats(sellium, grants, map(grants)).access;
+    expect(access(['obras:read'])).toBe('No la abre');
+    expect(access(['orders:read'])).toBe('Parcial');
+    expect(access(['obras:read', 'orders:read'])).toBe('No la abre');
+    expect(access(['tab.sellium.obras:available', 'tab.sellium.obras:visible'])).toBe('Parcial');
+    expect(access(['obras:read', 'app.sellium:visible'])).toBe('Parcial');
   });
 });

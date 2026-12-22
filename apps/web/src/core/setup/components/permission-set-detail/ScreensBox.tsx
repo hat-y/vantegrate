@@ -5,6 +5,7 @@ import { ChevronRight } from 'lucide-react';
 import DataTable, { type DataTableColumn } from '@/core/components/ui/DataTable';
 import { OBJECT_MATRIX_ACTIONS, type ObjectMatrixAction, type ObjectMatrixRow } from '../../permissions/grantsMatrix';
 import type { SetupObjectCatalog } from '../../permissions/objectCatalog';
+import { findObjectTabs, type TabCatalogEntry } from '../../permissions/tabCatalog';
 import { plural } from '../permission-sets/permissionSetMeta';
 import { SetupFilter, SetupList, SetupSearch, setupInput } from '../ui';
 import {
@@ -63,6 +64,7 @@ const caption = 'block text-xs text-text-muted';
 /** «Pantallas y datos» of one app: who gets into each screen and what they do with its data. */
 export function ScreensBox({
   screens,
+  tabs,
   grants,
   catalog,
   locked,
@@ -71,6 +73,8 @@ export function ScreensBox({
   onChange,
 }: {
   screens: ReadonlyArray<ScreenEntry>;
+  /** Every screen of every app: one object can have screens in several. */
+  tabs: ReadonlyArray<TabCatalogEntry>;
   grants: ReadonlyArray<string>;
   catalog: SetupObjectCatalog;
   locked: boolean;
@@ -110,16 +114,27 @@ export function ScreensBox({
     return true;
   });
 
-  // Turning «Ver» on puts the screen in the menu and off takes it out; nothing else writes its tab.
+  // Reading an object is what shows its screens, so turning «Ver» on puts all of them in the menu and
+  // off takes all of them out. `menuNote` names the ones outside the row being changed.
   const commit = (screen: ScreenEntry, row: ObjectMatrixRow, next: ObjectMatrixRow) => {
     const out = applyObjectRow(grants, catalog, row.resource, next);
     const reads = readsRecords(next);
-    onChange(
-      screen.tab && screen.readOf && reads !== readsRecords(row)
-        ? setTabAccess(out.grants, screen.tab, { available: reads, visible: reads })
-        : out.grants,
-    );
-    return out;
+    let after = out.grants;
+    const also: string[] = [];
+    if (reads !== readsRecords(row)) {
+      for (const [tab, object] of findObjectTabs(tabs, catalog.objects)) {
+        if (object.resource !== row.resource) continue;
+        const own = tab.appName === screen.tab?.appName && tab.tabSlug === screen.tab.tabSlug;
+        // What the screen showed before: without reading, nothing was in the menu.
+        if (!own && (reads ? entryOf(grants, tab) !== 'menu' : entryOf(grants, tab) === 'menu')) {
+          also.push(`${tab.tabLabel} (${tab.appLabel})`);
+        }
+        after = setTabAccess(after, tab, { available: reads, visible: reads });
+      }
+    }
+    onChange(after);
+    const menuNote = also.length > 0 ? ` También pasó «En el menú» a ${reads ? 'Sí' : 'No'} en ${join(also)}.` : '';
+    return { ...out, menuNote };
   };
 
   const togglePerm = (screen: ScreenEntry, row: ObjectMatrixRow, action: ObjectMatrixAction, on: boolean) => {
@@ -129,7 +144,7 @@ export function ScreensBox({
       removed.length > 0
         ? `También se quitó ${join(removed.map((a) => PERM_LABEL[a]))} porque dependía de «${PERM_LABEL[action]}».`
         : '';
-    setNote(`${also}${fieldsNote(out.fieldsChanged, out.fieldsDowngraded)}`.trim());
+    setNote(`${also}${fieldsNote(out.fieldsChanged, out.fieldsDowngraded)}${out.menuNote}`.trim());
   };
 
   const chooseLevel = (screen: ScreenEntry, row: ObjectMatrixRow, level: AccessLevel) => {
@@ -139,7 +154,7 @@ export function ScreensBox({
     setNote(
       `Elegiste «${levelLabel(level)}»: ${
         names.length > 0 ? `se marcaron ${join(names)}.` : 'se desmarcaron todos los permisos.'
-      }${fieldsNote(out.fieldsChanged, out.fieldsDowngraded)}`,
+      }${fieldsNote(out.fieldsChanged, out.fieldsDowngraded)}${out.menuNote}`,
     );
   };
 
@@ -217,10 +232,10 @@ export function ScreensBox({
         value={current}
         onChange={(e) => {
           const next = e.target.value as Records;
-          commit(screen, row, rowWithRecords(row, next));
-          setNote(
-            current === 'modify_only' && next !== 'modify' ? `En «${row.label}» se quitó «Modificar los de todos».` : '',
-          );
+          const out = commit(screen, row, rowWithRecords(row, next));
+          const removed =
+            current === 'modify_only' && next !== 'modify' ? `En «${row.label}» se quitó «Modificar los de todos».` : '';
+          setNote(`${removed}${out.menuNote}`.trim());
         }}
       >
         {(Object.keys(RECORDS_LABEL) as Records[])
