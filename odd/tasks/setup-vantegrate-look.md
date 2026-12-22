@@ -9,7 +9,7 @@ Rama `feat/setup-permissions`, encadenada sobre `feat/setup-people-mail-credenti
 
 1. **T12**: la medida (366 vistas, 3 tamaños), las 81 pruebas de navegador y `scripts/check.sh` están en verde, y las capturas se miraron. Falta que el usuario lo vea funcionando y la prueba con 5 personas.
    La revisión de Gentle AI no corrió: el cambio desde `b037562c` supera su límite de tamaño (`lens_context_budget_exceeded`). Va en cada PR, al partir la rama para publicar.
-2. **T19**, en curso. Falta decidir cómo publicar las ramas.
+2. **T19** construida y verificada en `feat/tab-in-menu` (sale de `feat/setup-permissions`, sin pushear). Trae la migración `0083`: comparar el número con `main` antes de publicar. Falta decidir cómo publicar las ramas.
 3. Después, parte B, desde T13.
 
 ## Cómo arrancar en otra sesión
@@ -65,7 +65,7 @@ Rama `feat/setup-permissions`, encadenada sobre `feat/setup-people-mail-credenti
 - [x] T9 (S4, S5, S8) **Sellium.** PR 9. `rs` (solo números que existen), `carpetas`, `asistente`, `modelo-sellium`, `modelo-propio`. · worker · a46b2d78
 - [x] T10 (S4, S5, S8) **Arconte.** PR 10. `ra`, `canales` (suma Pantallas y exportación), `lectura` (suma Código fiscal), `alertas`, `modelo-arconte`. `ra` no repite Estadísticas: enlaza. · worker · bba37eb9
 - [x] T11 (S5, S8) **VantiOS.** PR 11. `rv`, `vantios`, `modelo-general`, `consumo`, `instrucciones`, `conversaciones`. · worker · 587ff5c2
-- [ ] T19 (S17) **«En el menú» como Salesforce.** Rama `feat/tab-in-menu`, sale de `feat/setup-permissions`. Servidor, migración que conserva el menú de hoy, pantalla de permisos, resúmenes y enlaces entre registros de distintas apps. · verificador y revisión humana · Risk: items 1 y 2
+- [x] T19 (S17) **«En el menú» como Salesforce.** Rama `feat/tab-in-menu`, sale de `feat/setup-permissions`. Servidor, migración que conserva el menú de hoy, pantalla de permisos, resúmenes y enlaces entre registros de distintas apps. · workers + verificador («listo»); falta la revisión humana · Risk: items 1 y 2 · 840324b1, 18aa308f, ffdbfc30, edbf8915, b5485565, b047484c, 446cd449
 - [ ] T12 (S2) **Auditoría final de la parte A.** Control contra la app en los tres tamaños, capturas y revisión a ojo de cada vista y modal, y prueba con 5 personas (tareas en `reglas.md`). · verify + usuario
 
 ### Parte B · Necesita backend
@@ -129,4 +129,5 @@ Las redirecciones van en `core/setup/redirects.ts`. Al juntar pantallas, cada pa
   - **Permisos.** En las pantallas de objeto el control es «En el menú» (Sí / No), deshabilitado sin «Ver». Marcar «Ver» lo pone en Sí y desmarcarlo lo quita. Las demás siguen con «Puede entrar». Los resúmenes usan la regla del servidor.
   - **Enlaces.** Las pantallas de objeto (lista y ficha) no exigen la app: exigen leer el objeto. Panel y Consola siguen exigiéndola. Un campo que apunta a otro registro es enlace solo si se puede abrir; si no, dice que no tiene permiso y nunca muestra el identificador. «Fuera del menú» no aparece en el menú de apps ni en la barra del celular, y sí en el buscador.
 - L26 Verificador de T19, primera pasada: «no listo». La migración y el acceso a los datos están bien. A corregir: (a) un campo de búsqueda guarda por nombre y con dos registros «Sin nombre» elige el equivocado; (b) «Ver» tiene que actualizar el menú de todas las pantallas del objeto; (c) los objetos personalizados no tienen ficha propia, así que ni el resumen ni un campo prometen un enlace. Decisión: «a nadie le desaparece una pantalla» vale para las pantallas de objeto; en las demás, quien tenga «Sí, fuera del menú» deja de verlas en el menú, porque es lo que esa opción dice.
+- L27 T19, segunda pasada del verificador: corregido además que Enter reemplazara un registro que la persona no ve o eligiera otro con la lista cerrada, y que la edición en la ficha guardara el valor anterior. Quedan: los objetos personalizados no tienen ficha propia (su lista enlaza a una página que no existe, ya era así); en celular no hay buscador, así que a lo que está fuera del menú se llega solo por enlace; `provision` vuelve a agregar los permisos que lista el archivo de cada cliente, también «En el menú».
 - L3 Limpieza: `design/setup-home`, `design/setup-como-telefono` y `design/setup-vantegrate` son direcciones descartadas; se pueden borrar si el usuario lo aprueba.
