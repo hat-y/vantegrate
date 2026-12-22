@@ -17,7 +17,7 @@ import { OBJECT_MATRIX_ACTIONS } from '../../permissions/grantsMatrix';
 import type { FieldCatalogEntry, ObjectCatalogEntry, SetupObjectCatalog } from '../../permissions/objectCatalog';
 import { findTabsForResource, tabGrantKey, type TabCatalogEntry } from '../../permissions/tabCatalog';
 import type { DetailPane } from '../../permissions/detailPane';
-import { entranceKeys } from '../../permissions/entrances';
+import { CONFIG_PAGE_GRANTS, entranceKeys } from '../../permissions/entrances';
 import { FEATURE_ACTION_HINT } from './model';
 
 export const VANTIOS_APP = 'vantios';
@@ -26,18 +26,18 @@ export const SETUP_APP = 'setup';
 const NO_APP_GRANT = 'tool.external-credentials:execute';
 
 /** Grants of Configuración that belong to no app and to no page of their own. */
-const SETUP_ACTIONS: ActionEntry[] = [
+export const SETUP_ACTIONS: ActionEntry[] = [
   {
     key: 'tool.email-mailbox:execute',
     label: 'Casillas de correo',
-    hint: 'Crear y cambiar las casillas que reciben los documentos.',
+    hint: 'Crear, cambiar y borrar las casillas que reciben documentos, y ver los mails que llegan (quién escribe y el asunto). Además hace falta «Administrar Configuración».',
     group: 'Organización',
-    sensitive: false,
+    sensitive: true,
   },
   {
     key: 'tool.login-as:execute',
     label: 'Ver como otra persona',
-    hint: 'Entrar a la app como la ve otra persona, para ayudarla. Queda registrado.',
+    hint: 'Actuar como otra persona, con sus permisos: lo que hagás es de verdad y queda registrado. Además hace falta «Administrar Configuración».',
     group: 'Organización',
     sensitive: true,
   },
@@ -199,6 +199,13 @@ export const appKeys = (app: AppEntry): string[] => [
   ...app.screens.flatMap(screenKeys),
   ...app.actions.map((a) => a.key),
 ];
+
+/**
+ * The grants of an app that are useless until it is opened. In Configuración the data with no screen is
+ * not one of them: reading records does not ask for `setup:manage`.
+ */
+export const gatedKeys = (app: AppEntry): string[] =>
+  app.id === SETUP_APP ? app.actions.map((a) => a.key) : appKeys(app).filter((k) => !CONFIG_PAGE_GRANTS.has(k));
 
 /** The grants no control of the screen stands for. */
 export function unlistedGrants(grants: ReadonlyArray<string>, apps: ReadonlyArray<AppEntry>): string[] {

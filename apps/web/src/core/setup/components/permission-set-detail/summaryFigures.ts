@@ -3,6 +3,7 @@ import type { SummaryLine } from '../../users/summary';
 import { summarize } from '../../users/summary';
 import type { Abilities } from '../abilities/model';
 import { SETUP_APP, type AppEntry } from './catalogue';
+import { entranceKey, isEntered } from '../../permissions/entrances';
 import { lowerFirst } from '../permission-set-groups/grantPhrase';
 
 export type Share = { have: number; of: number; names: string };
@@ -33,8 +34,9 @@ export function setFigures(abilities: Abilities, apps: ReadonlyArray<AppEntry>, 
 
   const deletes = objects.filter((o) => o.can.has('delete')).length;
   const others = objects.filter((o) => o.can.has('view_all') || o.can.has('modify_all')).length;
-  const actions = new Set(apps.flatMap((a) => a.actions.filter((x) => x.sensitive && held.has(x.key)).map((x) => x.key)))
-    .size;
+  const marked = apps.flatMap((a) => a.actions.filter((x) => x.sensitive && held.has(x.key)).map((x) => x.key));
+  // The switch that opens Configuración is not one of its actions, and it manages people and permissions.
+  const actions = new Set([...marked, ...(isEntered(held, SETUP_APP) ? [entranceKey(SETUP_APP)] : [])]).size;
   const perms = ['delete', 'view_all', 'modify_all'] as const;
   const total = actions + objects.reduce((n, o) => n + perms.filter((p) => o.can.has(p)).length, 0);
 

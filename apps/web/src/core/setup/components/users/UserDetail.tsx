@@ -8,7 +8,7 @@ import { ExternalLink, Layers, Minus, ShieldCheck } from 'lucide-react';
 import type { AssignableUser } from '@vantegrate/api-types';
 import { useToast } from '@/core/components/ui/Toast';
 import { useConfirm } from '@/core/components/ui/ConfirmDialog';
-import { actionsFailed, useVantiosActions } from '@/core/modules/vantios/setup/VantiosActionGrantsPane';
+import { actionsAbsent, actionsFailed, useVantiosActions } from '@/core/modules/vantios/setup/VantiosActionGrantsPane';
 import {
   fetchObjectCatalog,
   fetchTabCatalog,
@@ -150,9 +150,10 @@ export function UserDetail({
   );
   const tabs = tabCatalog.data?.tabs ?? EMPTY_TABS;
   const vantiosActions = vantios.isSuccess ? vantios.data : undefined;
+  const vantiosAbsent = actionsAbsent(vantios);
   const ctx = useMemo<CatalogContext>(
-    () => ({ catalog, tabs, actions: vantiosActions ?? [] }),
-    [catalog, tabs, vantiosActions],
+    () => ({ catalog, tabs, actions: vantiosActions ?? [], vantiosAbsent }),
+    [catalog, tabs, vantiosActions, vantiosAbsent],
   );
   const catalogsSettled = !objectCatalog.isPending && !tabCatalog.isPending && !vantios.isPending;
 

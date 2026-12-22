@@ -97,6 +97,7 @@ export default {
     },
     { name: 'muchas apps', answers: manyApps, act: permissions },
     { name: 'muchas acciones', answers: manyApps, act: (page) => openApp(page, 'VantiOS') },
+    { name: 'configuración', act: (page) => openApp(page, 'Configuración') },
     { name: 'personas', act: people },
     {
       name: 'ventana asignar personas',

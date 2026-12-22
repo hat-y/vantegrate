@@ -8,7 +8,7 @@ import { grantsToFieldMatrix } from '../../permissions/grantsMatrix';
 import type { SetupObjectCatalog } from '../../permissions/objectCatalog';
 import { isOn, rowWithPermission, tabAccessOf } from './model';
 import { isEntered } from '../../permissions/entrances';
-import { appKeys, type AppEntry, type ScreenEntry } from './catalogue';
+import { appKeys, gatedKeys, SETUP_APP, type AppEntry, type ScreenEntry } from './catalogue';
 import { lowerFirst } from '../permission-set-groups/grantPhrase';
 
 export type Entry = 'no' | 'hidden' | 'menu';
@@ -103,12 +103,13 @@ export function appStats(
     actions: app.actions.length > 0 ? `${done} de ${app.actions.length}` : '—',
     access: !appKeys(app).some((k) => held.has(k))
       ? 'Sin acceso'
-      : !isEntered(held, app.id)
+      : !isEntered(held, app.id) && gatedKeys(app).some((k) => held.has(k))
         ? 'No la abre'
         : all
           ? 'Completo'
           : 'Parcial',
     sensitive:
+      (app.id === SETUP_APP && isEntered(held, app.id) ? 1 : 0) +
       app.actions.filter((a) => a.sensitive && held.has(a.key)).length +
       data.reduce((n, row) => n + [row.canDelete, row.canViewAll, row.canModifyAll].filter(Boolean).length, 0),
   };

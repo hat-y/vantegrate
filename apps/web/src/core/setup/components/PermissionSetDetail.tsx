@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query';
 import Modal from '@/core/components/ui/Modal';
 import { useToast } from '@/core/components/ui/Toast';
-import { actionsFailed, useVantiosActions } from '@/core/modules/vantios/setup/VantiosActionGrantsPane';
+import { actionsAbsent, actionsFailed, useVantiosActions } from '@/core/modules/vantios/setup/VantiosActionGrantsPane';
 import { fetchObjectCatalog, fetchTabCatalog, updatePermissionSet } from '../permissions/client';
 import { tabOfPane, type DetailPane, type EditorTab } from '../permissions/detailPane';
 import { FALLBACK_OBJECT_CATALOG, type SetupObjectCatalog } from '../permissions/objectCatalog';
@@ -132,10 +132,11 @@ function PermissionSetDetailInner({
 
   const apps = useMemo(() => buildApps({ catalog, tabs, vantios: vantiosActions }), [catalog, tabs, vantiosActions]);
   const openApp = appOfPane(place, apps);
+  const vantiosAbsent = actionsAbsent(vantios);
   const loadingCatalogs = objectCatalogQuery.isPending || tabCatalogQuery.isPending || vantios.isPending;
   const abilities = useMemo(
-    () => buildAbilities({ grants, catalog, tabs, actions: vantiosActions ?? [] }),
-    [grants, catalog, tabs, vantiosActions],
+    () => buildAbilities({ grants, catalog, tabs, actions: vantiosActions ?? [], vantiosAbsent }),
+    [grants, catalog, tabs, vantiosActions, vantiosAbsent],
   );
   const figures = useMemo(() => setFigures(abilities, apps, grants), [abilities, apps, grants]);
 

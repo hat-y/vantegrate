@@ -1,4 +1,4 @@
-import { APP_WIDE, type Abilities, type ObjectAbility } from '../components/abilities/model';
+import { APP_WIDE, SETUP_ROW, type Abilities, type ObjectAbility } from '../components/abilities/model';
 
 /** One sentence of «Qué puede hacer»: `allowed` false is something the person cannot get into. */
 export type SummaryLine = { allowed: boolean; title: string; detail?: string };
@@ -53,18 +53,18 @@ export function summarize({ objects, screens }: Abilities, apps: ReadonlyArray<s
     const mine = screens.filter((s) => s.app === app);
     const open = mine.filter((s) => s.access === 'menu' || s.access === 'open');
     const actions = mine.filter((s) => s.access !== 'closed').flatMap((s) => s.actions.map((a) => a.label));
+    const setup = mine.find((s) => s.id === SETUP_ROW);
     if (open.length === 0 && actions.length === 0) {
-      closed.push({
-        allowed: false,
-        title: `No entra a ${app}`,
-        detail: mine.length > 0 ? 'Tiene permisos adentro que así no puede usar' : undefined,
-      });
+      const inside = setup
+        ? `Para usar ${joinNames(setup.actions.map((a) => a.label))} hace falta «Administrar Configuración»`
+        : 'Tiene permisos adentro que así no puede usar';
+      closed.push({ allowed: false, title: `No entra a ${app}`, detail: mine.length > 0 ? inside : undefined });
       continue;
     }
     const names = [...open.filter((s) => s.name !== APP_WIDE).map((s) => s.name), ...actions];
     entered.push({
       allowed: true,
-      title: open.length > 0 ? `Usa ${app}` : app,
+      title: open.length === 0 ? app : setup ? `Administra ${app}` : `Usa ${app}`,
       detail: names.length > 0 ? joinNames(names) : undefined,
     });
   }

@@ -4,7 +4,7 @@ import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ConfirmDialog } from '@/core/components/ui/ConfirmDialog';
 import { useToast } from '@/core/components/ui/Toast';
-import { actionsFailed, useVantiosActions } from '@/core/modules/vantios/setup/VantiosActionGrantsPane';
+import { actionsAbsent, actionsFailed, useVantiosActions } from '@/core/modules/vantios/setup/VantiosActionGrantsPane';
 import {
   addPermissionSetToGroup,
   createMutingSet,
@@ -126,9 +126,10 @@ function PermissionSetGroupDetailInner({ group, onGroupUpdated, onClone, onDelet
   );
   const tabs = tabCatalogQuery.data?.tabs ?? EMPTY_TABS;
   const vantiosActions = vantios.isSuccess ? vantios.data : undefined;
+  const vantiosAbsent = actionsAbsent(vantios);
   const ctx = useMemo<CatalogContext>(
-    () => ({ catalog, tabs, actions: vantiosActions ?? [] }),
-    [catalog, tabs, vantiosActions],
+    () => ({ catalog, tabs, actions: vantiosActions ?? [], vantiosAbsent }),
+    [catalog, tabs, vantiosActions, vantiosAbsent],
   );
 
   const allSets = setsQuery.data ?? null;

@@ -153,7 +153,7 @@ describe('withActionGrants and users read/write grants', () => {
   it('lists users-read in Spanish with setup:manage requirement and toggles cleanly', () => {
     const listed = VANTIOS_SETTING_GRANTS.find((g) => g.grantKey === USERS_READ);
     expect(listed?.label).toBe('Consultar usuarios');
-    expect(listed?.description).toContain('Setup');
+    expect(listed?.description).toContain('«Administrar Configuración»');
     expect(withActionGrants(['tool.vantios:execute'], [], new Set([USERS_READ]))).toEqual([
       USERS_READ,
       'tool.vantios:execute',

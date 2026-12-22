@@ -19,6 +19,8 @@ export interface CatalogContext {
   catalog: SetupObjectCatalog;
   tabs: ReadonlyArray<TabCatalogEntry>;
   actions: ReadonlyArray<VantiosActionDto>;
+  /** Set only when the server said the organization has no VantiOS, never because a request failed. */
+  vantiosAbsent?: boolean;
 }
 
 const lower = (s: string) => s.toLowerCase();
@@ -51,10 +53,11 @@ export function grantPhrase(key: string, ctx: CatalogContext): string {
   const appAction = APP_LEVEL_ACTIONS.find((a) => a.key === key);
   if (appAction) return appAction.label;
   const appAccess = /^app\.(.+)$/.exec(left);
-  if (appAccess && action === 'visible') {
+  if (appAccess && (action === 'visible' || action === 'hidden')) {
     const appName = appAccess[1];
     const label = ctx.tabs.find((t) => t.appName === appName)?.appLabel;
-    return label ? `Abrir la app ${label}` : UNKNOWN;
+    if (!label) return UNKNOWN;
+    return action === 'visible' ? `Abrir la app ${label}` : `Tener cerrada la app ${label}`;
   }
   const tab = /^tab\.([^.]+)\.(.+)$/.exec(left);
   if (tab && (action === 'available' || action === 'visible')) {

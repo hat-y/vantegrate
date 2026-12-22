@@ -89,7 +89,7 @@ export const VANTIOS_SETTING_GRANTS: ReadonlyArray<{ grantKey: string; label: st
     grantKey: 'tool.vantios-users-read:execute',
     label: 'Consultar usuarios',
     description:
-      'Lista y consulta los usuarios de la organización. Solo funciona si la persona también tiene permiso de administración en Setup',
+      'Lista y consulta los usuarios de la organización. Solo funciona si además tiene «Administrar Configuración»',
   },
   {
     grantKey: 'tool.vantios-visual-stats:execute',
@@ -274,4 +274,9 @@ export function VantiosActionGrantsPane({ actions, grants, query = '', onToggle 
 /** The server or the network failed; a 4xx only means this organization or person has no VantiOS group. */
 export function actionsFailed(query: ReturnType<typeof useVantiosActions>): boolean {
   return query.isError && !(query.error instanceof AdminApiError && query.error.status < 500);
+}
+
+/** The server said this organization has no VantiOS. A failure or a refusal says nothing about it. */
+export function actionsAbsent(query: ReturnType<typeof useVantiosActions>): boolean {
+  return query.isError && query.error instanceof AdminApiError && query.error.code === 'MODULE_NOT_LICENSED';
 }

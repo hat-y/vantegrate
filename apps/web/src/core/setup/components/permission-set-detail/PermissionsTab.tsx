@@ -6,14 +6,14 @@ import { grantsToMatrix } from '../../permissions/grantsMatrix';
 import type { SetupObjectCatalog } from '../../permissions/objectCatalog';
 import type { TabCatalogEntry } from '../../permissions/tabCatalog';
 import { plural } from '../permission-sets/permissionSetMeta';
-import { entranceKey, isEntered, setEntered } from '../../permissions/entrances';
+import { CONFIG_PAGE_GRANTS, entranceKey, isEntered, setEntered } from '../../permissions/entrances';
 import { SwitchRow, setupInput } from '../ui';
 import { SensiblePill } from './ActionSwitchRow';
 import { LoadFailure } from '../ui/LoadFailure';
 import { ActionsBox } from './ActionsBox';
 import { AppIndex, type IndexView } from './AppIndex';
 import { ScreensBox } from './ScreensBox';
-import { appKeys, SETUP_APP, unlistedGrants, type AppEntry } from './catalogue';
+import { appKeys, gatedKeys, SETUP_APP, unlistedGrants, type AppEntry } from './catalogue';
 import { appStats } from './controls';
 
 /** «Permisos»: the apps of the set and, inside one, its screens, data and actions. */
@@ -61,6 +61,18 @@ export function PermissionsTab({
     ...baseGrants.filter((g) => !grants.includes(g)),
   ]);
 
+  const entranceNote = (app: AppEntry): string | undefined => {
+    const pages = app.actions.filter((a) => CONFIG_PAGE_GRANTS.has(a.key) && grants.includes(a.key));
+    const held = gatedKeys(app).filter((k) => k !== entranceKey(app.id) && !CONFIG_PAGE_GRANTS.has(k) && grants.includes(k));
+    const notes = [
+      pages.length > 0 && !isEntered(grants, SETUP_APP)
+        ? `Para usar ${pages.map((a) => `«${a.label}»`).join(', ')} hace falta «Administrar Configuración».`
+        : null,
+      held.length > 0 && !isEntered(grants, app.id) ? 'Hoy tiene permisos adentro que no puede usar.' : null,
+    ].filter(Boolean);
+    return notes.length > 0 ? notes.join(' ') : undefined;
+  };
+
   return (
     <div className="space-y-4">
       {open ? (
@@ -96,11 +108,7 @@ export function PermissionsTab({
                   ? 'Entra a Configuración y cambia personas, permisos y datos de la empresa.'
                   : 'Sin esto no la ve, aunque tenga permisos adentro.'
               }
-              note={
-                !isEntered(grants, open.id) && appKeys(open).some((k) => k !== entranceKey(open.id) && grants.includes(k))
-                  ? 'Hoy tiene permisos adentro que no puede usar.'
-                  : undefined
-              }
+              note={entranceNote(open)}
               checked={isEntered(grants, open.id)}
               disabled={locked}
               onChange={(on) => onChange(setEntered(grants, open.id, on))}

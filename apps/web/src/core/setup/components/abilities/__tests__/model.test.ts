@@ -108,11 +108,10 @@ describe('the screens', () => {
         app: 'VantiOS',
         name: APP_WIDE,
         access: 'menu',
-        actions: [
-          { label: 'Modelos', sensitive: false },
-          { label: 'Aprobar documento', sensitive: true },
-        ],
+        actions: [{ label: 'Aprobar documento', sensitive: true }],
       },
+      // The models page is under Configuración and does not need VantiOS opened; the web asks `setup:manage`.
+      { id: 'setup/*', app: 'Configuración', name: APP_WIDE, access: 'closed', actions: [{ label: 'Modelos', sensitive: false }] },
     ]);
   });
 });

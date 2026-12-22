@@ -50,6 +50,7 @@ let group: Group;
 let muting: MutingSet | null;
 let people: string[];
 let tabs: object[];
+let vantiosReply: { status: number; code: string };
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -59,7 +60,7 @@ function server(url: string, method: string, body: unknown): Response {
   if (url === '/api/setup/navigation') return json({ apps: [{ slug: 'sellium', label: 'Sellium', sortOrder: 1, isActive: true, tabs: [] }] });
   if (url === '/api/setup/object-catalog') return json(catalog);
   if (url === '/api/setup/tab-catalog') return json({ tabs });
-  if (url === '/api/setup/vantios/actions') return json({ message: 'no' }, 403);
+  if (url === '/api/setup/vantios/actions') return json({ code: vantiosReply.code, message: 'no' }, vantiosReply.status);
   if (url === '/api/setup/permission-sets') return json(allSets);
   if (url === '/api/setup/users') {
     return json({ users: people.map((id) => ({ id, email: `${id}@acme.test`, displayName: id, isActive: true, createdAt: AT })) });
@@ -97,6 +98,7 @@ beforeEach(() => {
   allSets = [sales, billing];
   people = ['ana'];
   tabs = [];
+  vantiosReply = { status: 403, code: 'FORBIDDEN' };
   muting = null;
   vi.stubGlobal(
     'fetch',
@@ -320,18 +322,41 @@ describe('the summary never says more than the server gives', () => {
     expect(canDo()).not.toContain('Usa Sellium');
   });
 
-  it('does not say they reach data whose «Ver» the exception takes away', async () => {
+  const said = () =>
+    within(screen.getByRole('region', { name: 'Qué puede hacer' }))
+      .getAllByRole('listitem')
+      .map((li) => li.textContent);
+
+  it('leaves the data out of what they do once the exception takes its «Ver» away', async () => {
+    tabs = [panelTab];
     allSets = [seller];
+    await open({ sets: [seller] });
+    expect(said()).toEqual(['Ve: PedidosNo puede cambiarlos. Incluye los de otras personas', 'Usa SelliumPanel']);
+    cleanup();
     await open({ sets: [seller], mutes: ['orders:read'] });
-    expect(canDo()).not.toContain('Accede');
+    expect(said()).toEqual(['Usa SelliumPanel']);
   });
 
-  it('does not say they can do everything when they cannot create', async () => {
+  it('says they see and delete, and never that they create or edit', async () => {
     tabs = [ordersTab];
     const eraser = set('eraser', 'Baja', ['orders:read', 'orders:delete', 'orders:view_all', 'app.sellium:visible']);
     allSets = [eraser];
     await open({ sets: [eraser] });
-    expect(document.body.textContent).not.toContain('hacer de todo');
+    expect(said()).toEqual(['Ve y elimina: PedidosIncluye los de otras personas', 'Usa SelliumPedidos']);
+  });
+});
+
+describe('VantiOS in the summary', () => {
+  const helper = set('helper', 'Asistente', ['tool.vantios:execute']);
+
+  it.each([
+    ['is not claimed when the organization does not have it', { status: 403, code: 'MODULE_NOT_LICENSED' }, false],
+    ['is still said when whoever looks may not see its actions', { status: 403, code: 'FORBIDDEN' }, true],
+  ] as const)('%s', async (_name, reply, said) => {
+    vantiosReply = reply;
+    allSets = [helper];
+    await open({ sets: [helper] });
+    expect(canDo().includes('Usa VantiOS')).toBe(said);
   });
 });
 

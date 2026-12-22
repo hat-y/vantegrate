@@ -9,7 +9,7 @@ import { plural } from '../permission-sets/permissionSetMeta';
 import { SetupFilter, SetupList, SetupRowCard, SetupSearch, SetupSwitch, setupBtn } from '../ui';
 import { setGrantsOn, tabAccessOf, toggleGrant } from './model';
 import { applyAppAction, missingForAction } from './presentation/appActions';
-import { VANTIOS_APP, matches, type ActionEntry, type AppEntry } from './catalogue';
+import { SETUP_APP, VANTIOS_APP, matches, type ActionEntry, type AppEntry } from './catalogue';
 import { SHOW_OPTIONS, type Show } from './ScreensBox';
 import { SensiblePill } from './ActionSwitchRow';
 
@@ -127,7 +127,7 @@ export function ActionsBox({
         <>
           <SetupSearch id="ps-action-find" label="Buscar una acción" placeholder="Buscar una acción" value={query} onChange={setQuery} />
           <SetupFilter id="ps-action-show" label="Mostrar" value={show} onChange={(v) => setShow(v as Show)} options={SHOW_OPTIONS} />
-          {app.id !== VANTIOS_APP && !locked ? (
+          {app.id !== VANTIOS_APP && app.id !== SETUP_APP && !locked ? (
             <>
               <button type="button" className={setupBtn} onClick={allowShown}>
                 Permitir todo

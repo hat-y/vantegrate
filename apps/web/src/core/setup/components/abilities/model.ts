@@ -8,7 +8,8 @@ import {
 import { grantsToMatrix, type ObjectMatrixAction } from '../../permissions/grantsMatrix';
 import type { SetupObjectCatalog } from '../../permissions/objectCatalog';
 import { findTabsForResource, grantsToTabMatrix, type TabCatalogEntry } from '../../permissions/tabCatalog';
-import { isEntered } from '../../permissions/entrances';
+import { CONFIG_PAGE_GRANTS, isEntered, VANTIOS_PAGE_GRANTS } from '../../permissions/entrances';
+import { SETUP_ACTIONS } from '../permission-set-detail/catalogue';
 import { levelLabel, levelOfRow, onPerms } from '../permission-set-detail/model';
 
 /** What some grants allow over the records of one object. */
@@ -35,6 +36,8 @@ export type ScreenAbility = {
 export type Abilities = { objects: ObjectAbility[]; screens: ScreenAbility[] };
 
 export const APP_WIDE = 'Toda la app';
+/** The row of Configuración. */
+export const SETUP_ROW = 'setup/*';
 
 /**
  * What a list of grants really lets someone do, ready to show: every object of the catalogue, and only
@@ -47,8 +50,10 @@ export function buildAbilities(input: {
   catalog: SetupObjectCatalog;
   tabs: ReadonlyArray<TabCatalogEntry>;
   actions: ReadonlyArray<VantiosActionDto>;
+  /** The organization has no VantiOS, as told by the server. */
+  vantiosAbsent?: boolean;
 }): Abilities {
-  const { grants, catalog, tabs, actions } = input;
+  const { grants, catalog, tabs, actions, vantiosAbsent = false } = input;
   const held = new Set(grants);
 
   const objects = grantsToMatrix(grants, catalog.objects).map(
@@ -127,14 +132,36 @@ export function buildAbilities(input: {
   }
 
   const vantios: ScreenAction[] = [
-    ...VANTIOS_SETTING_GRANTS.filter((g) => held.has(g.grantKey)).map((g) => ({ label: g.label, sensitive: false })),
+    ...VANTIOS_SETTING_GRANTS.filter((g) => !CONFIG_PAGE_GRANTS.has(g.grantKey) && held.has(g.grantKey)).map((g) => ({
+      label: g.label,
+      sensitive: false,
+    })),
     ...actions
       .filter((a) => held.has(a.grantKey))
       .map((a) => ({ label: a.label, sensitive: !a.reversible })),
   ];
   const usesVantios = isEntered(held, 'vantios');
-  if (vantios.length > 0 || usesVantios) {
+  if (!vantiosAbsent && (vantios.length > 0 || usesVantios)) {
     screens.push({ id: 'vantios/*', app: 'VantiOS', name: APP_WIDE, access: usesVantios ? 'menu' : 'closed', actions: vantios });
+  }
+
+  const pages: ScreenAction[] = [
+    ...VANTIOS_SETTING_GRANTS.filter(
+      (g) => CONFIG_PAGE_GRANTS.has(g.grantKey) && !(vantiosAbsent && VANTIOS_PAGE_GRANTS.has(g.grantKey)),
+    ).map((g) => ({ key: g.grantKey, label: g.label, sensitive: false })),
+    ...SETUP_ACTIONS,
+  ]
+    .filter((p) => held.has(p.key))
+    .map(({ label, sensitive }) => ({ label, sensitive }));
+  const manages = isEntered(held, 'setup');
+  if (manages || pages.length > 0) {
+    screens.push({
+      id: SETUP_ROW,
+      app: 'Configuración',
+      name: APP_WIDE,
+      access: manages ? 'menu' : 'closed',
+      actions: manages ? [{ label: 'Personas, permisos y datos de la empresa', sensitive: true }, ...pages] : pages,
+    });
   }
 
   return { objects, screens };
