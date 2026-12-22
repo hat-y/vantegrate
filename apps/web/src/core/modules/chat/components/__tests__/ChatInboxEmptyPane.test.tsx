@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 // Sellium (counted on the server) and Arconte (not counted) show the same empty pane.
 import React from 'react';
-import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
-import { QueryClientProvider } from '@tanstack/react-query';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { QueryClientProvider, useInfiniteQuery } from '@tanstack/react-query';
 import { makeQueryClient } from '@/core/lib/query/makeQueryClient';
 import { chatKeys } from '@/core/modules/chat/lib/chatConsoleQueries';
 import ChatInboxEmptyPane from '../../pages/ChatInboxEmptyPane';
@@ -40,5 +40,26 @@ describe('console empty pane', () => {
     paneText(null);
     expect(screen.queryByText(/Aún no hay/)).toBeNull();
     expect(paneText(null)).toContain('Elegí una conversación');
+  });
+
+  it('leaves the list that the console loads refreshable', async () => {
+    const client = makeQueryClient();
+    const queryKey = chatKeys.conversations('all', '');
+    const load = vi.fn(async () => ({ conversations: [{ id: 'c1' }], nextCursor: null }));
+    function List() {
+      useInfiniteQuery({ queryKey, queryFn: load, initialPageParam: undefined, getNextPageParam: () => undefined });
+      return null;
+    }
+    render(
+      <QueryClientProvider client={client}>
+        <List />
+        <ChatInboxEmptyPane />
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    await client.invalidateQueries({ queryKey });
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(client.getQueryState(queryKey)?.status).toBe('success');
   });
 });

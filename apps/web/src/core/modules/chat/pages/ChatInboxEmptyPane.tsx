@@ -5,7 +5,7 @@
  * Arconte: a route that did not count the conversations reads the list the console already loads.
  */
 
-import { skipToken, useInfiniteQuery } from '@tanstack/react-query';
+import { useInfiniteQuery } from '@tanstack/react-query';
 import { chatKeys } from '@/core/modules/chat/lib/chatConsoleQueries';
 import type { ConversationPages } from '@/core/modules/chat/lib/chatConsoleQueries';
 import EmptyState from '@/core/components/ui/EmptyState';
@@ -38,7 +38,8 @@ export default function ChatInboxEmptyPane({
 function ListedPane() {
   const list = useInfiniteQuery<unknown, Error, ConversationPages, readonly unknown[], string | undefined>({
     queryKey: chatKeys.conversations('all', '', 'sellium', undefined),
-    queryFn: skipToken,
+    // Only reads. Without a `queryFn` of its own a refresh uses the console's; `skipToken` would break it.
+    enabled: false,
     initialPageParam: undefined,
     getNextPageParam: () => undefined,
   });
