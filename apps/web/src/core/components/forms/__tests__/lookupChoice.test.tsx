@@ -5,7 +5,7 @@
 // that holds one keeps it. Only HTTP is faked.
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { renderWithQuery } from '@/core/lib/query/testUtils';
 import LookupField from '@/core/components/forms/LookupField';
 import { resetLookupOptionsCache } from '@/core/components/forms/lookupOptions';
@@ -57,7 +57,7 @@ const options = () => screen.getAllByRole('option');
 function lookup(value: string, list: Array<{ value: string; label: string; unresolved?: boolean }>) {
   const onChange = vi.fn();
   renderWithQuery(<LookupField field={field} value={value} options={list} onChange={onChange} />);
-  fireEvent.focus(input());
+  act(() => input().focus());
   return onChange;
 }
 
@@ -81,6 +81,44 @@ describe('LookupField', () => {
     const onChange = lookup('id-B', twins('Ana Gómez'));
     fireEvent.keyDown(input(), { key: 'Enter' });
     expect(onChange).toHaveBeenCalledWith('id-B');
+  });
+
+  it('Enter sin haber elegido nada no cambia el valor', () => {
+    const list = [{ value: 'id-A', label: 'Alfa' }, { value: 'id-B', label: 'Beta' }];
+    for (const value of ['', 'id-X']) {
+      const onChange = lookup(value, value ? [...list, { value, label: 'No tenés permiso para verlo', unresolved: true }] : list);
+      fireEvent.keyDown(input(), { key: 'Enter' });
+      expect(onChange).not.toHaveBeenCalled();
+      cleanup();
+    }
+  });
+
+  it('un segundo Enter no elige otro registro, con el teclado ni con el mouse', () => {
+    const list = [{ value: 'id-A', label: 'Alfa' }, { value: 'id-B', label: 'Beta' }];
+    for (const pick of [
+      () => {
+        fireEvent.change(input(), { target: { value: 'Bet' } });
+        fireEvent.keyDown(input(), { key: 'Enter' });
+      },
+      () => fireEvent.mouseDown(options()[1]!),
+    ]) {
+      const onChange = lookup('', list);
+      pick();
+      fireEvent.keyDown(input(), { key: 'Enter' });
+      expect(onChange.mock.calls).toEqual([['id-B']]);
+      cleanup();
+    }
+  });
+
+  it('las flechas recorren las opciones y Enter elige la marcada', () => {
+    const list = [{ value: 'id-A', label: 'Alfa' }, { value: 'id-B', label: 'Beta' }, { value: 'id-C', label: 'Gama' }];
+    for (const [keys, id] of [[['ArrowDown'], 'id-A'], [['ArrowDown', 'ArrowDown'], 'id-B'], [['ArrowUp'], 'id-C']] as const) {
+      const onChange = lookup('', list);
+      for (const key of keys) fireEvent.keyDown(input(), { key });
+      fireEvent.keyDown(input(), { key: 'Enter' });
+      expect(onChange.mock.calls).toEqual([[id]]);
+      cleanup();
+    }
   });
 
   it('borrar el texto y salir quita el valor', () => {

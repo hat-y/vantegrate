@@ -16,7 +16,7 @@
  *   - Click or focus the input — dropdown opens with all options.
  *   - Typing filters the dropdown (case-insensitive substring match).
  *   - ArrowDown / ArrowUp navigate the visible options.
- *   - Enter selects the highlighted option; Escape closes without
+ *   - Enter selects the highlighted option of the open list; Escape closes without
  *     committing. Tab moves focus out and closes.
  *   - The current `value` is preserved verbatim even if it is not in
  *     `options` (the LWC legacy lets users type a model id by hand);
@@ -197,23 +197,29 @@ export default function ModelCombobox({
     e.stopPropagation();
   }
 
+  function openAtValue() {
+    setOpen(true);
+    setHighlight(Math.max(0, options.indexOf(value)));
+  }
+
   function onKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
     if (e.key === 'ArrowDown') {
       e.preventDefault();
-      if (!open) setOpen(true);
+      if (!open) return openAtValue();
       setHighlight((h) => (visible.length === 0 ? 0 : (h + 1) % visible.length));
       return;
     }
     if (e.key === 'ArrowUp') {
       e.preventDefault();
-      if (!open) setOpen(true);
-      setHighlight((h) =>
-        visible.length === 0 ? 0 : (h - 1 + visible.length) % visible.length,
-      );
+      if (!open) return openAtValue();
+      setHighlight((h) => (h <= 0 ? Math.max(0, visible.length - 1) : h - 1));
       return;
     }
     if (e.key === 'Enter') {
       e.preventDefault();
+      // Closed, there is nothing to pick: whoever holds the field may use the key (inline edit saves).
+      if (!open) return;
+      e.stopPropagation();
       if (labelOf && draft === '' && value) return commit('');
       const pick = visible[highlight];
       if (pick) commit(pick.modelId);
@@ -252,7 +258,8 @@ export default function ModelCombobox({
         }}
         onFocus={() => {
           setOpen(true);
-          setHighlight(labelOf ? Math.max(0, options.indexOf(value)) : 0);
+          // A record that is not in the list, or none, marks nothing: Enter alone must not choose one.
+          setHighlight(labelOf ? options.indexOf(value) : 0);
         }}
         onBlur={() => {
           if (!labelOf) return;
