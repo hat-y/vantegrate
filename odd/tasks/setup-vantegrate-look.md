@@ -9,7 +9,7 @@ Rama `feat/setup-permissions`, encadenada sobre `feat/setup-people-mail-credenti
 
 1. **T12**: la medida (366 vistas, 3 tamaños), las 81 pruebas de navegador y `scripts/check.sh` están en verde, y las capturas se miraron. Falta que el usuario lo vea funcionando y la prueba con 5 personas.
    La revisión de Gentle AI no corrió: el cambio desde `b037562c` supera su límite de tamaño (`lens_context_budget_exceeded`). Va en cada PR, al partir la rama para publicar.
-2. **Decisiones del usuario**: D4, abajo, y cómo publicar las cinco ramas.
+2. **T19**, en curso. Falta decidir cómo publicar las ramas.
 3. Después, parte B, desde T13.
 
 ## Cómo arrancar en otra sesión
@@ -41,12 +41,13 @@ Rama `feat/setup-permissions`, encadenada sobre `feat/setup-people-mail-credenti
 - **S14 · Cambio de correo propio.** Contraseña actual, correo nuevo, enlace de 24 h al nuevo, aviso al actual, y estado pendiente con «Enviar de nuevo» y «Cancelar cambio».
 - **S15 · Modales.** "no me estas mostrando los modales porque eso tambien supongo que cambia un poco". `Modal` de siempre: título, descripción, cierre y botones; en celular, los formularios largos ocupan toda la pantalla (`mobileSheet`).
 - **S16 · Todo en core, y web lista para celular.** "Claro igual todo esto va en core". 44 px de toque en celular y nada fuera de la pantalla.
+- **S17 · Pantallas de datos, como Salesforce.** "Hagamoslo como en SF, pero si tenemos un campo dentro de otro registro en otra app que se pueda ver, se entiende? Asi como hace sf". En las pantallas de un objeto (Clientes, Pedidos, Productos, Categorías), «Ver» decide si se accede a los datos y «En el menú» (Sí / No) solo si la pantalla aparece en el menú; se elige únicamente con «Ver». Fuera del menú se llega por enlace. Un campo que apunta a otro registro abre ese registro si la persona puede ver ese objeto y ese registro, aunque su pantalla esté fuera del menú o no tenga la app; sin «Ver», no lo abre. Nadie gana ni pierde acceso a los datos, y a nadie le desaparece una pantalla del menú por el cambio.
 
 ## Decisiones pendientes
 
 - **D1 (bloquea T17):** ¿la contratación la cambia solo Vantegrate? Se dibujó así; el usuario no lo confirmó.
 - **D2 (bloquea T17):** desde dónde crea Vantegrate apps y pestañas, que salen de la vista del cliente. Hasta resolverlo, la función de hoy no se borra: queda fuera del rediseño visible, pero accesible.
-- **D4 (T4, T5):** en las pantallas que muestran datos (Clientes, Pedidos, Productos, Categorías) el servidor no mira «Puede entrar»: la persona entra si puede ver los datos (`tab_access` en `core-api/src/navigation.rs`). Ya era así antes del rediseño, pero la pantalla deja elegir «No» y no tiene efecto. Opciones: que el servidor lo respete, cuidando a los conjuntos que hoy no tienen ese permiso, o que la pantalla lo muestre como consecuencia de «Ver».
+- **D4:** resuelta por el usuario, ver S17 y T19.
 - **D3 (T18):** qué opciones de correo tomadas de Salesforce se hacen. Orden sugerido: quién puede escribir, responsable por casilla, responder desde la casilla.
 
 ## Tasks
@@ -64,6 +65,7 @@ Rama `feat/setup-permissions`, encadenada sobre `feat/setup-people-mail-credenti
 - [x] T9 (S4, S5, S8) **Sellium.** PR 9. `rs` (solo números que existen), `carpetas`, `asistente`, `modelo-sellium`, `modelo-propio`. · worker · a46b2d78
 - [x] T10 (S4, S5, S8) **Arconte.** PR 10. `ra`, `canales` (suma Pantallas y exportación), `lectura` (suma Código fiscal), `alertas`, `modelo-arconte`. `ra` no repite Estadísticas: enlaza. · worker · bba37eb9
 - [x] T11 (S5, S8) **VantiOS.** PR 11. `rv`, `vantios`, `modelo-general`, `consumo`, `instrucciones`, `conversaciones`. · worker · 587ff5c2
+- [ ] T19 (S17) **«En el menú» como Salesforce.** Rama `feat/tab-in-menu`, sale de `feat/setup-permissions`. Servidor, migración que conserva el menú de hoy, pantalla de permisos, resúmenes y enlaces entre registros de distintas apps. · verificador y revisión humana · Risk: items 1 y 2
 - [ ] T12 (S2) **Auditoría final de la parte A.** Control contra la app en los tres tamaños, capturas y revisión a ojo de cada vista y modal, y prueba con 5 personas (tareas en `reglas.md`). · verify + usuario
 
 ### Parte B · Necesita backend
@@ -119,4 +121,6 @@ Las redirecciones van en `core/setup/redirects.ts`. Al juntar pantallas, cada pa
 - L20 (usuario, 2026-12-22): "Leé odd/tasks/setup-vantegrate-look.md en la rama feat/setup-permissions y seguí desde «Retomar acá»".
 - L21 El verificador de `ceff6fa8` encontró que los resúmenes no contaban «Administrar Configuración» (decían «Todavía no puede hacer nada»), que «Permitir todo» en Configuración daba «Ver como otra persona» y que modelos, conversaciones y credenciales figuraban como imposibles de usar sin VantiOS. Corregido: Configuración no tiene botones para todo junto, igual que VantiOS, y cada resumen dice cuándo hace falta «Administrar Configuración». Queda, de antes: un conjunto con solo «Administrar carpetas», «Cambiar el entorno del bot» o «Configurar el asistente» se resume como «Permite trabajar con Sellium», aunque también lo necesitan.
 - L22 Limpieza en `1a0ac6d7`: `SetupGroup`, `SetupValueRow` y `DraftModal` están en `core/setup/components/ui`; los permisos de VantiOS, en `modules/vantios/setup/actionGrants.ts`.
+- L23 (usuario, 2026-12-22, sobre D4): "Para pero si no puede entrar es que no tiene permisos para ver, no entiendo el 1. que me dijiste, como controla esto SF". Se le explicó el modelo de Salesforce (app, permiso del objeto, pestaña) y se propuso «Ver» para entrar y «En el menú» para el menú.
+- L24 (usuario, 2026-12-22): "Hagamoslo como en SF, pero si tenemos un campo dentro de otro registro en otra app que se pueda ver, se entiende? Asi como hace sf".
 - L3 Limpieza: `design/setup-home`, `design/setup-como-telefono` y `design/setup-vantegrate` son direcciones descartadas; se pueden borrar si el usuario lo aprueba.
