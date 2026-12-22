@@ -942,7 +942,6 @@ mod tests {
 
     #[test]
     fn a_failed_chat_flow_is_never_told_as_a_reading_failure() {
-        use vantegrate_core_outbound::Target;
         const FAILED: &str =
             "No se pudo obtener respuesta del flujo del asistente. Probá de nuevo.";
         for (cause, status, code, detail) in [

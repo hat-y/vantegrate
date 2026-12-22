@@ -33,3 +33,4 @@ Branch `fix/safe-error-messages`. No migrations, no grant changes, no change to 
 - L8 `scripts/check.sh` exit 0 before those fixes; contract suites up to arconte_rust green, one stale English assertion updated (17ded8d0).
 - L9 Checks: web suite 3851 passed; `check.sh` exit 0; contracts: all suites before the stale assertion in the full run, then shards vantios_b, vantios_a and records complete, exit 0.
 - L10 Native review, on the same final code split by area: backend, translator + BFF, and guards approved and acknowledged; screens not due (medium, under budget). Advisories applied: stock quantities, 403 on the grants read, navigation cause logged, test of the assistant flow message.
+- L11 `check.sh` showed a race: the Arconte viewer said «Sin acceso al archivo original» while the permissions were still loading (older than this branch). It now says «Cargando el archivo original…»; a test holds `/me` open to pin it.
