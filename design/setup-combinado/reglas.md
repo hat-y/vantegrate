@@ -19,6 +19,9 @@ Las reglas medibles se comprueban con `node design/setup-combinado/check-rules.c
 | Margen interno de las cajas | 20 px; 16 en celular. El bloque azul, 28 y 20 | Convención: todo arranca en la misma línea |
 | Títulos de sección | alineados con el título de la página | Convención |
 | Interruptores y opciones | siempre dibujados y dentro de su fila; elegir uno de varios muestra su círculo | Convención |
+| Colores | solo los de `design/system.md` | Sistema de diseño |
+| Pantalla | ningún botón fuera, ninguna palabra partida, ningún texto de ayuda cortado | Convención |
+| Números | el mismo dato vale lo mismo en todas las pantallas (15 totales cruzados) | Convención |
 | Cajas de una misma fila | misma altura | Decisión de diseño |
 
 ## De criterio
@@ -27,6 +30,7 @@ Las reglas medibles se comprueban con `node design/setup-combinado/check-rules.c
 - **Orden**: identidad, lo pendiente (arriba a la izquierda), lo reciente, el resto.
 - **Dos distribuciones para ajustes**: una columna de secciones (título a la izquierda, caja a la derecha), y con una columna derecha solo si muestra el efecto de esos ajustes.
 - **Primero la decisión, después el dato** que ayuda a tomarla.
+- **Sin relleno**: no se explica lo que la pantalla ya muestra, ni se repite un dato en la misma vista.
 - **Una caja, un tema** ([NN/g, región común](https://www.nngroup.com/articles/common-region/)).
 - **Gráficos**: barras rectas, nunca anillos ni relojes: el largo se compara mejor que el ángulo ([Cleveland y McGill, 1984](https://www.tandfonline.com/doi/abs/10.1080/01621459.1984.10478080); [NN/g](https://www.nngroup.com/articles/dashboards-preattentive/)). Siempre con escala.
 

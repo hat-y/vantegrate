@@ -2,6 +2,7 @@
 const path = require('path');
 const fs = require('fs');
 const { chromium } = require(path.join(__dirname, '../../apps/web/node_modules/playwright'));
+const TOKENS = [...new Set((fs.readFileSync(path.join(__dirname, '../system.md'), 'utf8').match(/#[0-9A-Fa-f]{6}/g) || []).map((x) => x.toUpperCase()))];
 const SCALE = { 12: 16, 14: 20, 16: 24, 20: 28, 24: 32, 30: 36 };
 (async () => {
   const file = fs.readdirSync(__dirname).find((f) => /resumen-laptop\.html$/.test(f));
@@ -17,7 +18,7 @@ const SCALE = { 12: 16, 14: 20, 16: 24, 20: 28, 24: 32, 30: 36 };
       await page.evaluate((i) => { closeM(); if (i.startsWith('m:')) { go(M[i.slice(2)].p); openM(i.slice(2)); } else go(i); }, id);
       await page.waitForTimeout(260);
       screens++;
-      const r = await page.evaluate(({ SCALE, phone }) => {
+      const r = await page.evaluate(({ SCALE, TOKENS, phone }) => {
         const out = [];
         const bad = (rule, what) => out.push([rule, what]);
         const det = document.querySelector('.det');
@@ -38,6 +39,14 @@ const SCALE = { 12: 16, 14: 20, 16: 24, 20: 28, 24: 32, 30: 36 };
           const tops = [...new Set([...rg.getClientRects()].map((x) => Math.round(x.top)))].length;
           if (tops > 1 && e.textContent.trim().length / tops > 75) bad('largo de línea', t);
         }
+        const hex = (s) => { const m = s.match(/[\d.]+/g); return !m || (m.length > 3 && +m[3] < 1) ? null : '#' + m.slice(0, 3).map((x) => (+x).toString(16).padStart(2, '0')).join('').toUpperCase(); };
+        for (const e of all) {
+          if (e.closest('.ph,svg')) continue;
+          const c = getComputedStyle(e), used = [c.backgroundColor];
+          if (text.includes(e)) used.push(c.color);
+          if (parseFloat(c.borderTopWidth)) used.push(c.borderTopColor);
+          for (const u of used) { const h = hex(u); if (h && !TOKENS.includes(h)) bad('color de la paleta', `${h} .${e.className || e.tagName}`); }
+        }
         for (const e of all) {
           const c = getComputedStyle(e);
           if (e.closest('svg')) continue;
@@ -46,6 +55,10 @@ const SCALE = { 12: 16, 14: 20, 16: 24, 20: 28, 24: 32, 30: 36 };
             if (v > 2 && v % 4 > 0.1 && c.marginLeft !== 'auto' && e.matches('.nv,.tri,.wc,.grp,.w2,.g22,.wa,.cpy,.mb,.st4,.r,.rl button,.kp,.it,.ar')) bad('espacios de 4', `${k} ${v} .${e.className}`);
           }
         }
+        for (const e of [...document.querySelectorAll('.det button, .mdl button, .det select, .det input')].filter(vis)) { const b = e.getBoundingClientRect(); if (b.right > innerWidth + 1 || b.left < -1) bad('nada fuera de la pantalla', (e.ariaLabel || e.textContent).trim().slice(0, 24)); }
+        for (const e of text) for (const n of e.childNodes) { if (n.nodeType !== 3) continue; for (const m of n.textContent.matchAll(/\S+/g)) { const g = document.createRange(); g.setStart(n, m.index); g.setEnd(n, m.index + m[0].length); if (new Set([...g.getClientRects()].map((x) => Math.round(x.top))).size > 1 && !/[-/]/.test(m[0])) bad('palabra entera', m[0].slice(0, 30)); } }
+        const pen = document.createElement('canvas').getContext('2d');
+        for (const e of [...document.querySelectorAll('.det input[placeholder], .mdl input[placeholder]')].filter(vis)) { const c = getComputedStyle(e); pen.font = `${c.fontWeight} ${c.fontSize} ${c.fontFamily}`; if (pen.measureText(e.placeholder).width > e.clientWidth - parseFloat(c.paddingLeft) - parseFloat(c.paddingRight)) bad('texto de ayuda entero', e.placeholder); }
         const hs = [...det.querySelectorAll('h1,h2,h3,h4')].filter(vis).map((x) => +x.tagName[1]);
         if (hs.filter((x) => x === 1).length !== 1 || hs[0] !== 1) bad('un solo título', String(hs));
         hs.forEach((x, i) => { if (i && x - hs[i - 1] > 1) bad('orden de títulos', String(hs)); });
@@ -84,12 +97,45 @@ const SCALE = { 12: 16, 14: 20, 16: 24, 20: 28, 24: 32, 30: 36 };
           if (!hit(-d) || !hit(d)) bad('área de toque', `${Math.round(b.height)}px ${e.type || ''} «${(e.ariaLabel || e.textContent).trim().slice(0, 24)}»`);
         }
         return { out, n: text.length };
-      }, { SCALE, phone: w < 500 });
+      }, { SCALE, TOKENS, phone: w < 500 });
       texts += r.n;
       for (const [rule, what] of r.out) add(rule, `${w} ${id}: ${what}`);
     }
     await page.close();
   }
+  // The same figure must be the same on every screen.
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  await page.goto('file://' + path.join(__dirname, file));
+  const N = await page.evaluate(() => {
+    const num = (x) => parseFloat(x.replace(/[^\d,]/g, '').replace(',', '.'));
+    const at = (id, f) => { go(id); return f(document.querySelector('.det')); };
+    const bars = (d, title) => { const c = [...d.querySelectorAll('.wc')].find((x) => x.querySelector('h2')?.textContent === title); return [...c.querySelectorAll('.hb b')].map((b) => num(b.textContent)); };
+    const kpi = (d, label) => num([...d.querySelectorAll('.kp button')].find((x) => x.querySelector('.l').textContent === label).querySelector('b').textContent);
+    const sum = (a) => +a.reduce((x, y) => x + y, 0).toFixed(2);
+    const row = (d, col) => [...d.querySelector('table').querySelectorAll('tbody tr')].map((r) => num(r.children[col].textContent) || 0);
+    const r = {};
+    const docs = at('ra', (d) => kpi(d, 'Documentos recibidos'));
+    const mail = at('ra', (d) => bars(d, 'Cómo llegaron')[0]);
+    const money = 19, chats = 218, talks = 212;
+    r['documentos por canal'] = [docs, at('ra', (d) => sum(bars(d, 'Cómo llegaron')))];
+    r['documentos por estado'] = [docs, at('ra', (d) => sum(bars(d, 'En qué están')))];
+    r['documentos en Canales'] = [docs, at('canales', (d) => sum(bars(d, 'Llegaron este mes')))];
+    r['documentos en Lectura'] = [docs, at('lectura', (d) => sum(bars(d, 'Cómo viene este mes')))];
+    r['correo por casilla'] = [mail, at('correo', (d) => sum(row(d, 2)))];
+    r['correo, pocas casillas'] = [mail, at('correo-pocas', (d) => sum([...d.querySelectorAll('.mbs>span:first-child b')].map((b) => num(b.textContent))))];
+    r['chats por canal'] = [chats, at('rs', (d) => sum(bars(d, 'Por dónde escriben')))];
+    r['chats resueltos y abiertos'] = [chats, at('rs', (d) => sum(bars(d, 'Quién los resolvió')))];
+    r['chats abiertos por carpeta'] = [at('rs', (d) => kpi(d, 'Chats abiertos')), at('carpetas', (d) => sum(bars(d, 'Chats abiertos')))];
+    r['conversaciones por persona'] = [talks, at('rv', (d) => sum(bars(d, 'Quién lo usa más')))];
+    r['gasto por app'] = [money, at('consumo', (d) => sum(bars(d, 'Por app')))];
+    r['gasto por modelo'] = [money, at('consumo', (d) => sum(bars(d, 'Por modelo')))];
+    r['gasto más lo que queda'] = [50, money + at('consumo', (d) => kpi(d, 'Quedan'))];
+    r['costo por conversación'] = [+(money / talks).toFixed(2), at('consumo', (d) => kpi(d, 'Por conversación'))];
+    r['personas por conjunto'] = [at('usuarios', (d) => d.querySelectorAll('tbody tr').length), at('permisos', (d) => sum(row(d, 3)))];
+    return r;
+  });
+  for (const [k, [a, b]] of Object.entries(N)) if (a !== b) add('números que cierran', `${k}: ${a} y ${b}`);
+  console.log(`${Object.keys(N).length} totales cruzados entre pantallas`);
   await browser.close();
   console.log(`${screens} pantallas (3 tamaños), ${texts} textos medidos`);
   const names = Object.keys(fails);
