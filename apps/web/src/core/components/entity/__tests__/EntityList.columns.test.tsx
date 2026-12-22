@@ -2,23 +2,9 @@
 // ---------------------------------------------------------------------------
 // EntityList.columns.test.tsx — column density regression.
 //
-// Bug context: previously `MAX_PRIMARY_COLUMNS=6` AND `primaryListFields()`
-// truncated the field set to that cap even when many more fields were
-// readable. The result was that an object with 12 readable fields would
-// still show only 6 columns out of the box, and the operator had to open
-// the column picker (or save a view with `?fields=...`) to see the rest.
-// That violated the Salesforce-like "generic listing surface" contract:
-// adding a new object should NOT require column configuration to render
-// the whole readable schema.
-//
-// New contract (PR-derived):
-//   - `MAX_PRIMARY_COLUMNS = 10` (the absolute ceiling).
-//   - The default projection (no `?fields=`, no saved view) returns every
-//     readable field, sorted by `displayOrder`, with Name and Status kept
-//     in their first two slots. The slice(0, MAX) only kicks in when the
-//     readable field count genuinely exceeds the cap.
-//   - An explicit projection (URL `?fields=` or a saved view) still
-//     wins; this contract only governs the out-of-the-box default.
+// Without `?fields=` or a saved view a list shows at most 6 columns (S4 of
+// odd/tasks/apps-ui-consistency.md); the rest stay in «Columnas». An explicit
+// projection wins.
 // ---------------------------------------------------------------------------
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -189,7 +175,7 @@ describe('EntityList column density (out-of-the-box default)', () => {
     expect(renderedColumnApiNames().length).toBe(4);
   });
 
-  it('shows all 8 readable fields when there are 8 readable fields (was capped at 6)', async () => {
+  it('keeps 6 of 8 readable fields by default', async () => {
     const apiNames = Array.from({ length: 8 }, (_, i) => `${UNTRANSLATED_PREFIX}Field${i}`);
     const fields = apiNames.map((apiName, idx) =>
       makeField({ id: `id_${idx}`, apiName, displayOrder: idx }),
@@ -204,10 +190,10 @@ describe('EntityList column density (out-of-the-box default)', () => {
     });
     await renderSettled(withPermissions(jsx as React.ReactElement));
 
-    expect(renderedColumnApiNames().length).toBe(8);
+    expect(renderedColumnApiNames().length).toBe(6);
   });
 
-  it('caps the default projection at MAX_PRIMARY_COLUMNS=10 when there are 25 readable fields', async () => {
+  it('caps the default projection at 6 when there are 25 readable fields', async () => {
     const apiNames = Array.from({ length: 25 }, (_, i) =>
       `${UNTRANSLATED_PREFIX}Field${i}`,
     );
@@ -224,7 +210,7 @@ describe('EntityList column density (out-of-the-box default)', () => {
     });
     await renderSettled(withPermissions(jsx as React.ReactElement));
 
-    expect(renderedColumnApiNames().length).toBe(10);
+    expect(renderedColumnApiNames().length).toBe(6);
   });
 
   it('honours an explicit `?fields=` projection (does not apply the new default)', async () => {

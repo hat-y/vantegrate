@@ -309,7 +309,7 @@ async function loadOrderProductLines(
   const columns: RelatedListColumn[] = [
     { apiName: 'Name', label: 'Producto', kind: 'text' },
     { apiName: 'qty', label: 'Cantidad', kind: 'number' },
-    { apiName: 'unitPriceCents', label: 'Precio (centavos)', kind: 'number' },
+    { apiName: 'unitPriceCents', label: 'Precio', kind: 'number' },
   ];
 
   try {
@@ -317,14 +317,14 @@ async function loadOrderProductLines(
     const lines = order.items ?? [];
     const items: RecordEnvelope[] = await Promise.all(
       lines.map(async (line) => {
-        let name = line.productId;
+        let name = 'Producto no disponible';
         try {
           const product = await backServerFetch<RecordEnvelope>(
             `/objects/Product/records/${encodeURIComponent(line.productId)}`,
           );
           name = deriveLabel(product);
         } catch {
-          // Keep productId as label when the CO row is missing.
+          // The line stays, without a name.
         }
         return {
           id: line.id ?? `${line.productId}:${line.qty}`,

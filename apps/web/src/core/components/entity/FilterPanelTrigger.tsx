@@ -146,7 +146,7 @@ export default function FilterPanelTrigger({
         data-testid="filter-panel-trigger"
         onClick={() => (open ? closeAndRefocus() : openPanel())}
         className={[
-          'relative inline-flex h-9 items-center gap-1.5 rounded-md border px-2.5 text-xs font-semibold transition-colors',
+          'relative inline-flex h-11 sm:h-9 items-center gap-1.5 rounded-md border px-2.5 text-xs font-semibold transition-colors',
           'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
           activeCount > 0
             ? 'border-primary/30 bg-primary-soft text-primary'

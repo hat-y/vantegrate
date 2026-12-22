@@ -44,7 +44,11 @@ export interface SortableHeaderProps {
    * internal state; the component does NOT branch on it (REQ-GEN-009).
    */
   objectApiName: string;
+  /** Classes of the `<th>`, given by the table that hosts it. */
+  className?: string;
 }
+
+const TH_CLASS = 'px-4 py-3 font-semibold';
 
 /**
  * Neutral header fallback rendered whenever `useSearchParams()` suspends.
@@ -53,11 +57,11 @@ export interface SortableHeaderProps {
  * preserved across the suspension boundary. The button is intentionally
  * absent — the click affordance lands on hydration.
  */
-function SortableHeaderSkeleton({ label }: { label: string }) {
+function SortableHeaderSkeleton({ label, className }: { label: string; className: string }) {
   return (
-    <th aria-sort="none" className="px-4 py-3 font-semibold" scope="col">
+    <th aria-sort="none" className={className} scope="col">
       <span
-        className="inline-flex items-center gap-1 text-text-main"
+        className="inline-flex items-center gap-1"
         data-testid="sortable-header-skeleton"
         aria-hidden={false}
       >
@@ -86,6 +90,7 @@ function SortableHeaderInteractive({
   label,
   fieldId,
   objectApiName,
+  className = TH_CLASS,
 }: SortableHeaderProps) {
   const [state, setters] = useListViewState(objectApiName);
   const dir = state.sort.find((s) => s.field === fieldApiName)?.direction ?? null;
@@ -125,7 +130,7 @@ function SortableHeaderInteractive({
     <th
       aria-sort={ariaSort}
       aria-busy={pending ? 'true' : 'false'}
-      className="px-4 py-3 font-semibold"
+      className={className}
       scope="col"
     >
       <button
@@ -133,9 +138,12 @@ function SortableHeaderInteractive({
         data-testid={`sortable-header-${fieldId}`}
         data-pending={pending ? 'true' : 'false'}
         onClick={handleClick}
-        className="inline-flex items-center gap-1 text-text-main hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+        className={[
+          'inline-flex max-w-full items-center gap-1 rounded px-1 -mx-1 min-h-9 -my-2.5 uppercase tracking-wider transition-colors hover:bg-border-subtle/70 hover:text-text-main focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
+          isInChain ? 'text-primary' : '',
+        ].join(' ')}
       >
-        <span>{label}</span>
+        <span className="truncate">{label}</span>
         {isInChain && isLastKey ? (
           <Icon
             className="h-3.5 w-3.5"
@@ -167,7 +175,9 @@ function SortableHeaderInteractive({
 export default function SortableHeader(props: SortableHeaderProps) {
   return (
     <Suspense
-      fallback={<SortableHeaderSkeleton label={props.label} />}
+      fallback={
+        <SortableHeaderSkeleton label={props.label} className={props.className ?? TH_CLASS} />
+      }
     >
       <SortableHeaderInteractive {...props} />
     </Suspense>

@@ -20,6 +20,9 @@ import type {
   RelatedListPayload,
 } from '@/core/lib/registry/relatedLists.types';
 import { RELATED_LIST_PAGE_SIZE } from '@/core/lib/registry/relatedLists.types';
+import DataTable, { type DataTableColumn } from '@/core/components/ui/DataTable';
+import { MONEY_CENTS_FIELDS } from '@/core/lib/registry/defaultListColumns';
+import { formatMoneyCents } from './FieldView';
 import StatusBadge from '@/core/components/ui/StatusBadge';
 import { statusVariant } from '@/core/components/ui/statusVariant';
 import { humanizePicklistValue } from '@/core/lib/registry/picklistLabels';
@@ -70,6 +73,7 @@ function cellLabel(
   }
   const raw = scalarCellValue(record, col.apiName, col.kind);
   if (raw == null || raw === '') return '—';
+  if (MONEY_CENTS_FIELDS.has(col.apiName)) return formatMoneyCents(raw);
   if (typeof raw === 'boolean') return raw ? 'Sí' : 'No';
   if (col.kind === 'lookup' || lookupLabels?.[col.apiName] != null) {
     const ids = asLookupIds(raw);
@@ -191,7 +195,7 @@ function RelatedListError({ message }: { message: string }) {
       <p className="text-sm text-status-danger">{message}</p>
       <button
         type="button"
-        className={`inline-flex items-center min-h-9 px-3 rounded-md text-xs font-semibold text-primary bg-primary-soft/60 hover:bg-primary-soft ${LINK_FOCUS}`}
+        className={`inline-flex items-center min-h-11 sm:min-h-9 px-3 rounded-md text-xs font-semibold text-primary bg-primary-soft/60 hover:bg-primary-soft ${LINK_FOCUS}`}
         data-testid="related-list-retry"
         onClick={() => router.refresh()}
       >
@@ -229,6 +233,37 @@ export default function RelatedList({
     items.length > 0 &&
     ((total != null && total > items.length) ||
       items.length >= RELATED_LIST_PAGE_SIZE);
+  const tableColumns: DataTableColumn<RecordEnvelope>[] = [
+    ...columns.map((col, index): DataTableColumn<RecordEnvelope> => ({
+      key: col.apiName,
+      header: col.label,
+      align: col.kind === 'number' ? 'right' : 'left',
+      width: isStatusColumn(col) ? 130 : undefined,
+      minWidth: index === 0 ? 180 : 130,
+      cell: (record) => (
+        <RelatedCell
+          record={record}
+          col={col}
+          columns={columns}
+          slug={definition.slug}
+          fields={fields}
+          lookupLabels={lookupLabels}
+        />
+      ),
+    })),
+    ...(showActions
+      ? [
+          {
+            key: '__actions',
+            header: 'Acciones',
+            headerNode: <span className="sr-only">Acciones</span>,
+            width: 64,
+            align: 'right' as const,
+            cell: (record: RecordEnvelope) => renderRowActions(record),
+          },
+        ]
+      : []),
+  ];
   const titleId = `related-list-title-${definition.key.replace(/:/g, '-')}`;
 
   const createButton = isOrderItems ? (
@@ -274,7 +309,7 @@ export default function RelatedList({
           {isOrderItems ? null : (
             <Link
               href={viewAllHref}
-              className={`inline-flex items-center min-h-8 px-2 -mr-1 rounded-md text-xs font-semibold text-primary hover:bg-primary-soft/70 hover:underline ${LINK_FOCUS}`}
+              className={`inline-flex items-center min-h-11 sm:min-h-9 px-2 -mr-1 rounded-md text-xs font-semibold text-primary hover:bg-primary-soft/70 hover:underline ${LINK_FOCUS}`}
               data-testid="related-list-view-all"
               aria-label={`Ver todos los ${definition.label}`}
             >
@@ -317,54 +352,12 @@ export default function RelatedList({
         </div>
       ) : (
         <>
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm text-left">
-              <thead className="text-xs uppercase tracking-wide bg-surface-alt/60 text-text-main">
-                <tr>
-                  {columns.map((col) => (
-                    <th
-                      key={col.apiName}
-                      className="px-4 py-2.5 font-semibold whitespace-nowrap"
-                      scope="col"
-                    >
-                      {col.label}
-                    </th>
-                  ))}
-                  {showActions ? (
-                    <th className="px-4 py-2.5 font-semibold w-14" scope="col">
-                      <span className="sr-only">Acciones</span>
-                    </th>
-                  ) : null}
-                </tr>
-              </thead>
-              <tbody>
-                {items.map((record) => (
-                  <tr
-                    key={record.id}
-                    className="border-b border-border-subtle last:border-b-0 hover:bg-primary-soft/40 transition-colors"
-                  >
-                    {columns.map((col) => (
-                      <td key={col.apiName} className="px-4 py-3.5 text-text-main">
-                        <RelatedCell
-                          record={record}
-                          col={col}
-                          columns={columns}
-                          slug={definition.slug}
-                          fields={fields}
-                          lookupLabels={lookupLabels}
-                        />
-                      </td>
-                    ))}
-                    {showActions ? (
-                      <td className="px-4 py-3.5 text-right">
-                        {renderRowActions(record)}
-                      </td>
-                    ) : null}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <DataTable
+            rows={items}
+            columns={tableColumns}
+            rowKey={(record) => record.id}
+            ariaLabel={definition.label}
+          />
           {truncated ? (
             <div
               className="flex flex-wrap items-center justify-between gap-2 border-t border-border-subtle bg-surface-alt/40 px-5 py-2.5"

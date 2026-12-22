@@ -1,0 +1,42 @@
+// @vitest-environment jsdom
+import React from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, render, screen, within } from '@testing-library/react';
+import type { RelatedListPayload } from '@/core/lib/registry/relatedLists.types';
+
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+vi.mock('../RelatedListCreateButton', () => ({ default: () => null }));
+vi.mock('../OrderItemCreateButton', () => ({ default: () => null }));
+
+import RelatedList from '../RelatedList';
+
+const payload = {
+  definition: {
+    key: 'Order:customerId',
+    kind: 'lookup',
+    label: 'Pedidos',
+    singularLabel: 'Pedido',
+    slug: 'orders',
+    childObjectApiName: 'Order',
+    foreignKeyFieldApiName: 'customerId',
+  },
+  columns: [
+    { apiName: 'Name', label: 'Nombre', kind: 'text' },
+    { apiName: 'status', label: 'Estado', kind: 'picklist' },
+  ],
+  items: [{ id: 'o1', data: { Name: 'Pedido 1', status: 'draft' } }],
+  total: 1,
+  fields: [],
+} as unknown as RelatedListPayload;
+
+afterEach(cleanup);
+
+describe('RelatedList', () => {
+  it('shows its records in the default table, linked, with their actions', () => {
+    render(<RelatedList payload={payload} parentRecordId="c1" renderRowActions={(r) => <button>Acciones de {r.id}</button>} />);
+    const table = screen.getByRole('table', { name: 'Pedidos' });
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Nombre', 'Estado', 'Acciones']);
+    expect(within(table).getByRole('link', { name: 'Pedido 1' }).getAttribute('href')).toBe('/sellium/orders/o1');
+    expect(within(table).getByRole('button', { name: 'Acciones de o1' })).toBeTruthy();
+  });
+});

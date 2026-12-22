@@ -53,9 +53,8 @@ describe('record actions answer their failure in Spanish', () => {
     render(
       <EntityListBulkTable
         objectKey="Product"
-        columnCount={1}
-        headerCells={<th>Nombre</th>}
-        rows={[{ record: { id: 'r1', data: {} } as never, cells: <td>Uno</td>, actions: <td /> }]}
+        columns={[{ key: 'name', label: 'Nombre' }]}
+        rows={[{ record: { id: 'r1', data: {} } as never, cells: [{ content: 'Uno' }], actions: null }]}
       />,
     );
     fireEvent.click(screen.getAllByRole('checkbox').at(-1)!);

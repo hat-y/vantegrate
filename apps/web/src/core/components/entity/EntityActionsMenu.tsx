@@ -117,7 +117,7 @@ export default function EntityActionsMenu({
               <button
                 type="button"
                 role="menuitem"
-                className="block w-full px-3 py-2 text-left text-sm text-text-main hover:bg-surface-alt transition-colors focus-visible:outline-none focus-visible:bg-surface-alt"
+                className="block w-full min-h-11 sm:min-h-9 px-3 py-2 text-left text-sm text-text-main hover:bg-surface-alt transition-colors focus-visible:outline-none focus-visible:bg-surface-alt"
                 data-testid="entity-actions-edit"
                 onClick={() => {
                   setOpen(false);
@@ -131,7 +131,7 @@ export default function EntityActionsMenu({
               <button
                 type="button"
                 role="menuitem"
-                className="block w-full px-3 py-2 text-left text-sm text-status-danger hover:bg-status-danger-soft/60 transition-colors focus-visible:outline-none focus-visible:bg-status-danger-soft/60"
+                className="block w-full min-h-11 sm:min-h-9 px-3 py-2 text-left text-sm text-status-danger hover:bg-status-danger-soft/60 transition-colors focus-visible:outline-none focus-visible:bg-status-danger-soft/60"
                 data-testid="entity-actions-delete"
                 onClick={requestDelete}
               >
@@ -158,7 +158,7 @@ export default function EntityActionsMenu({
         aria-controls={menuId}
         aria-label="Acciones"
         onClick={() => setOpen((value) => !value)}
-        className="inline-flex h-8 w-8 items-center justify-center rounded text-text-muted hover:bg-surface-alt hover:text-text-main transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+        className="inline-flex size-11 sm:size-9 items-center justify-center rounded text-text-muted hover:bg-surface-alt hover:text-text-main transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
         data-testid="entity-actions-trigger"
       >
         <MoreVertical className="h-4 w-4" aria-hidden="true" />

@@ -143,8 +143,8 @@ describe('EntityList on the Rust list contract', () => {
     expect(call.searchParams.has('cursor')).toBe(false);
 
     expect(screen.getByRole('link', { name: 'Ana' })).toBeDefined();
-    expect(screen.getByTestId('entity-list-total').textContent).toBe(
-      'Página 2 de 3 · 45 registros en total',
+    expect(screen.getByTestId('pagination-count').textContent).toBe(
+      'Mostrando 21–40 de 45 registros',
     );
     expect(screen.getByTestId('pagination').getAttribute('data-mode')).toBe('legacy');
     const prev = screen.getByTestId('pagination-prev').getAttribute('href')!;
@@ -160,8 +160,8 @@ describe('EntityList on the Rust list contract', () => {
     const [call] = listCalls();
     expect(call.searchParams.get('legacy')).toBe('offset');
     expect(call.searchParams.get('page')).toBe('1');
-    expect(screen.getByTestId('entity-list-total').textContent).toBe(
-      'Página 1 de 1 · 1 registro en total',
+    expect(screen.getByTestId('pagination-count').textContent).toBe(
+      'Mostrando 1–1 de 1 registro',
     );
   });
 

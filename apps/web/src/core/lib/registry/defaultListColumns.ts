@@ -1,0 +1,73 @@
+import type { FieldDefinition } from '@/core/types/customObjects';
+
+const MAX_DEFAULT_COLUMNS = 6;
+const LONG_TEXT_MAX_LENGTH = 255;
+
+// Names metadata cannot tell apart from a short, useful text.
+const HIDDEN_NAMES = new Set([
+  'slug',
+  'externalid',
+  'imagekeys',
+  'images',
+  'description',
+  'descripcion',
+  'shortdescription',
+  'longdescription',
+  'resumen',
+  'detalle',
+  'address',
+  'direccion',
+  'notes',
+  'notas',
+  'observaciones',
+  'comentarios',
+]);
+
+export const MONEY_CENTS_FIELDS: ReadonlySet<string> = new Set([
+  'priceCents',
+  'totalCents',
+  'unitPriceCents',
+]);
+
+export function fieldBaseName(apiName: string): string {
+  return apiName.replace(/__c$/, '').toLowerCase();
+}
+
+function isBulky(field: FieldDefinition): boolean {
+  if (field.kind === 'image' || field.kind === 'array') return true;
+  if (HIDDEN_NAMES.has(fieldBaseName(field.apiName))) return true;
+  const config = field.config as { maxLength?: number; multiline?: boolean } | null | undefined;
+  return (
+    field.kind === 'text' &&
+    (config?.multiline === true || (config?.maxLength ?? 0) > LONG_TEXT_MAX_LENGTH)
+  );
+}
+
+/** Columns of a list nobody has configured: name, state and the most useful of the rest. */
+export function defaultListFields(fields: FieldDefinition[]): FieldDefinition[] {
+  const ordered = [...fields].sort((a, b) => a.displayOrder - b.displayOrder);
+  const head = [
+    ordered.find((f) => fieldBaseName(f.apiName) === 'name'),
+    ordered.find((f) => fieldBaseName(f.apiName) === 'status'),
+  ].filter((f): f is FieldDefinition => f != null);
+  const hasMoney = ordered.some((f) => MONEY_CENTS_FIELDS.has(f.apiName));
+  const rest = ordered.filter(
+    (f) =>
+      !head.includes(f) &&
+      !isBulky(f) &&
+      // The amount already carries its currency code.
+      !(hasMoney && fieldBaseName(f.apiName) === 'currency'),
+  );
+
+  const room = MAX_DEFAULT_COLUMNS - head.length;
+  if (rest.length <= room) return [...head, ...rest];
+
+  const firstText = rest.find((f) => f.kind === 'text');
+  const ranked = [
+    ...(firstText ? [firstText] : []),
+    ...rest.filter((f) => f.kind !== 'text'),
+    ...rest.filter((f) => f.kind === 'text' && f !== firstText),
+  ];
+  const chosen = new Set(ranked.slice(0, room));
+  return [...head, ...rest.filter((f) => chosen.has(f))];
+}

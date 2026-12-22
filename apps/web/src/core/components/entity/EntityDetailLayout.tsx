@@ -40,6 +40,7 @@ function buildOutboundLinks(
   recordData: Record<string, unknown>,
   lookupOptions?: Record<string, Array<{ value: string; label: string }>>,
   lookupLabels?: Record<string, Record<string, string>>,
+  relatedLists: RelatedListPayload[] = [],
 ): OutboundLookupLink[] {
   const out: OutboundLookupLink[] = [];
   const items = Array.isArray(recordData.items) ? recordData.items : [];
@@ -75,11 +76,17 @@ function buildOutboundLinks(
       recordLabel:
         fromOptions?.trim() ||
         lookupLabels?.[field.apiName]?.[id] ||
-        id,
+        'Ver registro',
     });
   }
 
   if (hasLineItems) {
+    const namesByProduct = new Map(
+      relatedLists
+        .filter((list) => list.definition.kind === 'order-items')
+        .flatMap((list) => list.items)
+        .map((line) => [line.data?.productId, line.data?.Name]),
+    );
     for (const entry of items) {
       if (!entry || typeof entry !== 'object') continue;
       const row = entry as Record<string, unknown>;
@@ -96,7 +103,7 @@ function buildOutboundLinks(
         recordLabel:
           fromOptions?.trim() ||
           lookupLabels?.productId?.[productId] ||
-          productId,
+          String(namesByProduct.get(productId) ?? 'Ver producto'),
       });
     }
   }
@@ -124,6 +131,7 @@ export default function EntityDetailLayout({
     recordData,
     lookupOptions,
     lookupLabels,
+    relatedLists,
   );
 
   return (

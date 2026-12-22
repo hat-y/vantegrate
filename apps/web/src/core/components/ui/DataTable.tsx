@@ -33,6 +33,8 @@ export interface DataTableColumn<T> {
   header: string;
   /** Optional custom header node (e.g. icon header with sr-only label). */
   headerNode?: ReactNode;
+  /** Replaces the whole `<th>` (a header that owns its sort state); receives the header classes. */
+  renderHeaderCell?: (className: string) => ReactNode;
   cell: (row: T) => ReactNode;
   align?: 'left' | 'right';
   /** Fixed pixel width (table-fixed `<col>`). */
@@ -76,6 +78,8 @@ export interface DataTableProps<T> {
   onRowMouseEnter?: (row: T) => void;
   rowTestId?: (row: T) => string;
   rowClassName?: (row: T) => string;
+  /** Extra attributes of a row and of its card. */
+  rowProps?: (row: T) => React.HTMLAttributes<HTMLElement> & { [data: `data-${string}`]: string };
   /** Custom mobile card renderer; falls back to stacked key/value cards. */
   renderMobileCard?: (row: T, helpers: { selected: boolean; selectable: boolean }) => ReactNode;
   /** Container width (px) below which mobile cards render. Default 640. Set 0 to disable cards. */
@@ -133,6 +137,7 @@ export default function DataTable<T>({
   onRowMouseEnter,
   rowTestId,
   rowClassName,
+  rowProps,
   renderMobileCard,
   cardBreakpoint = 640,
   maxHeightClass,
@@ -237,6 +242,7 @@ export default function DataTable<T>({
             return (
               <div
                 key={key}
+                {...rowProps?.(row)}
                 role="listitem"
                 data-testid={rowTestId?.(row)}
                 onMouseEnter={onRowMouseEnter ? () => onRowMouseEnter(row) : undefined}
@@ -354,6 +360,20 @@ export default function DataTable<T>({
                     </th>
                   ) : null}
                   {columns.map((col) => {
+                    const headerClass = [
+                      TH_BASE,
+                      col.align === 'right' ? 'text-right' : 'text-left',
+                      col.headerClassName ?? '',
+                    ]
+                      .filter(Boolean)
+                      .join(' ');
+                    if (col.renderHeaderCell) {
+                      return (
+                        <React.Fragment key={col.key}>
+                          {col.renderHeaderCell(headerClass)}
+                        </React.Fragment>
+                      );
+                    }
                     const isSortable = Boolean(col.sortable && onSortChange);
                     const isActive = isSortable && sort?.key === col.key;
                     const ariaSort = !isSortable
@@ -374,20 +394,14 @@ export default function DataTable<T>({
                         key={col.key}
                         scope="col"
                         aria-sort={ariaSort}
-                        className={[
-                          TH_BASE,
-                          col.align === 'right' ? 'text-right' : 'text-left',
-                          col.headerClassName ?? '',
-                        ]
-                          .filter(Boolean)
-                          .join(' ')}
+                        className={headerClass}
                       >
                         {isSortable ? (
                           <button
                             type="button"
                             onClick={() => onSortChange!(nextSortState(sort, col.key))}
                             className={[
-                              'inline-flex max-w-full items-center gap-1 rounded px-1 py-0.5 -mx-1 -my-0.5 uppercase tracking-wider transition-colors hover:bg-border-subtle/70 hover:text-text-main focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
+                              'inline-flex max-w-full items-center gap-1 rounded px-1 -mx-1 min-h-9 -my-2.5 uppercase tracking-wider transition-colors hover:bg-border-subtle/70 hover:text-text-main focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
                               col.align === 'right' ? 'flex-row-reverse' : '',
                               isActive ? 'text-primary' : '',
                             ]
@@ -420,6 +434,7 @@ export default function DataTable<T>({
                   return (
                     <tr
                       key={key}
+                      {...rowProps?.(row)}
                       data-testid={rowTestId?.(row)}
                       onMouseEnter={onRowMouseEnter ? () => onRowMouseEnter(row) : undefined}
                       onClick={
@@ -499,6 +514,35 @@ export interface DataTablePaginationProps {
   itemLabel?: string;
 }
 
+export const PAGER_BUTTON =
+  'inline-flex items-center gap-1 rounded-md border border-border-subtle bg-surface px-2.5 font-semibold text-text-main transition-colors hover:bg-surface-alt disabled:cursor-not-allowed disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40';
+
+export function pageRangeLabel(page: number, pageSize: number, total: number, itemLabel: string) {
+  if (total === 0) return `0 ${itemLabel}`;
+  const safePage = Math.min(Math.max(1, page), Math.ceil(total / Math.max(1, pageSize)));
+  const start = (safePage - 1) * pageSize + 1;
+  const end = Math.min(total, safePage * pageSize);
+  return `Mostrando ${start}–${end} de ${total} ${itemLabel}`;
+}
+
+/** The footer look of every table: what is shown on the left, its controls on the right. */
+export function DataTableFooter({
+  summary,
+  children,
+  ...nav
+}: React.HTMLAttributes<HTMLElement> & { summary: ReactNode; 'data-testid'?: string }) {
+  return (
+    <nav
+      aria-label="Paginación"
+      {...nav}
+      className="flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle bg-surface-alt/40 px-4 py-2.5 text-xs text-text-muted"
+    >
+      {summary}
+      <div className="flex flex-wrap items-center gap-3">{children}</div>
+    </nav>
+  );
+}
+
 export function DataTablePagination({
   page,
   pageSize,
@@ -510,67 +554,58 @@ export function DataTablePagination({
 }: DataTablePaginationProps) {
   const totalPages = Math.max(1, Math.ceil(total / Math.max(1, pageSize)));
   const safePage = Math.min(Math.max(1, page), totalPages);
-  const start = total === 0 ? 0 : (safePage - 1) * pageSize + 1;
-  const end = Math.min(total, safePage * pageSize);
 
   const options = pageSizeOptions.includes(pageSize)
     ? pageSizeOptions
     : [...pageSizeOptions, pageSize].sort((a, b) => a - b);
 
   return (
-    <nav
-      aria-label="Paginación"
+    <DataTableFooter
       data-testid="data-table-pagination"
-      className="flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle bg-surface-alt/40 px-4 py-2.5 text-xs text-text-muted"
+      summary={
+        <span className="tabular-nums">{pageRangeLabel(page, pageSize, total, itemLabel)}</span>
+      }
     >
-      <span className="tabular-nums">
-        {total === 0
-          ? `0 ${itemLabel}`
-          : `Mostrando ${start}–${end} de ${total} ${itemLabel}`}
-      </span>
+      <label className="inline-flex items-center gap-2">
+        <span>Por página</span>
+        <select
+          aria-label="Registros por página"
+          data-testid="data-table-page-size"
+          value={pageSize}
+          onChange={(ev) => onPageSizeChange(Number(ev.target.value))}
+          className="h-11 sm:h-9 rounded-md border border-border-subtle bg-surface px-2 text-xs font-medium text-text-main focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+        >
+          {options.map((n) => (
+            <option key={n} value={n}>
+              {n}
+            </option>
+          ))}
+        </select>
+      </label>
 
-      <div className="flex flex-wrap items-center gap-3">
-        <label className="inline-flex items-center gap-2">
-          <span>Por página</span>
-          <select
-            aria-label="Registros por página"
-            data-testid="data-table-page-size"
-            value={pageSize}
-            onChange={(ev) => onPageSizeChange(Number(ev.target.value))}
-            className="h-8 rounded-md border border-border-subtle bg-surface px-2 text-xs font-medium text-text-main focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-          >
-            {options.map((n) => (
-              <option key={n} value={n}>
-                {n}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            disabled={safePage <= 1}
-            onClick={() => onPageChange(safePage - 1)}
-            className="inline-flex h-8 items-center gap-1 rounded-md border border-border-subtle bg-surface px-2.5 font-semibold text-text-main transition-colors hover:bg-surface-alt disabled:cursor-not-allowed disabled:opacity-45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-          >
-            <ChevronLeft className="size-3.5" aria-hidden="true" />
-            <span>Anterior</span>
-          </button>
-          <span className="px-1.5 tabular-nums font-medium text-text-main">
-            {safePage} / {totalPages}
-          </span>
-          <button
-            type="button"
-            disabled={safePage >= totalPages}
-            onClick={() => onPageChange(safePage + 1)}
-            className="inline-flex h-8 items-center gap-1 rounded-md border border-border-subtle bg-surface px-2.5 font-semibold text-text-main transition-colors hover:bg-surface-alt disabled:cursor-not-allowed disabled:opacity-45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-          >
-            <span>Siguiente</span>
-            <ChevronRight className="size-3.5" aria-hidden="true" />
-          </button>
-        </div>
+      <div className="flex items-center gap-1.5">
+        <button
+          type="button"
+          disabled={safePage <= 1}
+          onClick={() => onPageChange(safePage - 1)}
+          className={`${PAGER_BUTTON} h-11 sm:h-9`}
+        >
+          <ChevronLeft className="size-3.5" aria-hidden="true" />
+          <span>Anterior</span>
+        </button>
+        <span className="px-1.5 tabular-nums font-medium text-text-main">
+          {safePage} / {totalPages}
+        </span>
+        <button
+          type="button"
+          disabled={safePage >= totalPages}
+          onClick={() => onPageChange(safePage + 1)}
+          className={`${PAGER_BUTTON} h-11 sm:h-9`}
+        >
+          <span>Siguiente</span>
+          <ChevronRight className="size-3.5" aria-hidden="true" />
+        </button>
       </div>
-    </nav>
+    </DataTableFooter>
   );
 }

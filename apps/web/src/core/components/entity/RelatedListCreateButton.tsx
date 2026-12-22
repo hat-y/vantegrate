@@ -104,7 +104,7 @@ export default function RelatedListCreateButton({
         data-testid="related-list-create"
         className={
           compact
-            ? 'shrink-0 inline-flex items-center min-h-8 px-2.5 rounded-md text-xs font-semibold text-white bg-primary hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40'
+            ? 'shrink-0 inline-flex items-center min-h-11 sm:min-h-9 px-2.5 rounded-md text-xs font-semibold text-white bg-primary hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40'
             : 'inline-flex items-center min-h-9 px-3 rounded-md text-sm font-semibold text-white bg-primary hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40'
         }
         aria-label={`${triggerLabel} vinculado a este registro`}

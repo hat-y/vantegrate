@@ -150,7 +150,7 @@ export default function EntityListToolbar({
               key={chip.key}
               type="button"
               onClick={chip.onRemove}
-              className="inline-flex max-w-full items-center gap-1 rounded-md border border-border-subtle bg-surface px-2.5 py-1 text-xs font-medium text-text-main transition-colors hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+              className="inline-flex min-h-11 sm:min-h-7 max-w-full items-center gap-1 rounded-md border border-border-subtle bg-surface px-2.5 py-1 text-xs font-medium text-text-main transition-colors hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
               aria-label={`Quitar ${chip.label}`}
             >
               <span className="truncate">{chip.label}</span>
@@ -161,7 +161,7 @@ export default function EntityListToolbar({
             type="button"
             onClick={clearAllUrl}
             data-testid="entity-list-clear-filters"
-            className="rounded px-1 text-xs font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+            className="min-h-11 sm:min-h-7 rounded px-1 text-xs font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
           >
             Limpiar todo
           </button>

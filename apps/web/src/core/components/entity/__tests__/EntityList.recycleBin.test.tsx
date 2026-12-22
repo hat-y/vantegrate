@@ -188,7 +188,10 @@ describe('Papelera de reciclaje of an object list', () => {
     expect(within(rows[0]).getAllByRole('cell')[1].textContent).toMatch(/12:30/);
     expect(within(rows[0]).getByRole('button', { name: 'Restaurar' })).toBeDefined();
     expect(screen.queryByRole('link', { name: 'Ana' })).toBeNull();
-    expect(screen.getByTestId('recycle-bin-total').textContent).toBe('2 registros eliminados');
+    expect(screen.getByTestId('recycle-bin-total').textContent).toBe(
+      'Mostrando 1–2 de 2 registros eliminados',
+    );
+    expect(screen.getAllByText(/registros?\b/)).toHaveLength(1);
     expect(screen.getByTestId('recycle-bin-back').getAttribute('href')).toBe('/sellium/customers');
   });
 

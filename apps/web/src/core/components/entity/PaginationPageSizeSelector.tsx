@@ -34,7 +34,7 @@ export default function PaginationPageSizeSelector({
       <span>Por página</span>
       <select
         data-testid="pagination-page-size"
-        className="rounded-md border border-border-subtle bg-surface px-2 py-1 text-xs text-text-main focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+        className="h-11 sm:h-9 rounded-md border border-border-subtle bg-surface px-2 text-xs font-medium text-text-main focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
         value={current}
         onChange={(e) => setters.setPageSize(Number(e.target.value))}
       >

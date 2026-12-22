@@ -11,6 +11,7 @@
 // ---------------------------------------------------------------------------
 
 import React, { useState } from 'react';
+import DataTable, { type DataTableColumn } from '@/core/components/ui/DataTable';
 import RestoreEntityButton from './RestoreEntityButton';
 import { usePermissions } from './PermissionProvider';
 
@@ -43,39 +44,54 @@ export default function RecycleBinTable({ objectKey, rows }: RecycleBinTableProp
     );
   }
 
+  const restore = (row: RecycleBinRow) => (
+    <RestoreEntityButton
+      apiName={objectKey} /* arch-guard-exempt: forwards the generic object key, no per-object branching */
+      recordId={row.id}
+      variant="link"
+      onRestored={() => setRestored((prev) => new Set(prev).add(row.id))}
+    />
+  );
+
+  const columns: DataTableColumn<RecycleBinRow>[] = [
+    {
+      key: 'name',
+      header: 'Nombre',
+      cell: (row) => (
+        <span className="block truncate font-semibold" title={row.name}>
+          {row.name}
+        </span>
+      ),
+    },
+    { key: 'deletedAt', header: 'Eliminado el', width: 220, cell: (row) => row.deletedAtLabel },
+    {
+      key: 'actions',
+      header: 'Acciones',
+      headerNode: <span className="sr-only">Acciones</span>,
+      width: 130,
+      align: 'right',
+      cell: restore,
+    },
+  ];
+
   return (
-    <div className="overflow-x-auto" data-testid="recycle-bin-table">
-      <table className="w-full text-sm text-left">
-        <thead className="text-xs uppercase tracking-wide bg-surface-alt/60 text-text-main">
-          <tr>
-            <th scope="col" className="px-4 py-3 font-semibold">
-              Nombre
-            </th>
-            <th scope="col" className="px-4 py-3 font-semibold">
-              Eliminado el
-            </th>
-            <th scope="col" className="px-4 py-3 font-semibold w-32">
-              <span className="sr-only">Acciones</span>
-            </th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-border-subtle">
-          {visible.map((row) => (
-            <tr key={row.id} data-testid="recycle-bin-row" data-record-id={row.id}>
-              <td className="px-4 py-3.5 font-semibold text-text-main">{row.name}</td>
-              <td className="px-4 py-3.5 text-text-muted">{row.deletedAtLabel}</td>
-              <td className="px-4 py-3.5 text-right">
-                <RestoreEntityButton
-                  apiName={objectKey} /* arch-guard-exempt: forwards the generic object key, no per-object branching */
-                  recordId={row.id}
-                  variant="link"
-                  onRestored={() => setRestored((prev) => new Set(prev).add(row.id))}
-                />
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <DataTable
+      rows={visible}
+      columns={columns}
+      rowKey={(row) => row.id}
+      ariaLabel="Registros eliminados"
+      scrollContainerTestId="recycle-bin-table"
+      rowTestId={() => 'recycle-bin-row'}
+      rowProps={(row) => ({ 'data-record-id': row.id })}
+      renderMobileCard={(row) => (
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="break-words text-sm font-semibold text-text-main">{row.name}</p>
+            <p className="text-xs text-text-muted">{row.deletedAtLabel}</p>
+          </div>
+          <div className="shrink-0">{restore(row)}</div>
+        </div>
+      )}
+    />
   );
 }
