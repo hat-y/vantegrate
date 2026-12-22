@@ -37,17 +37,28 @@ test.describe('setup visibility', () => {
   test('every Arconte Setup page opens for a licensed admin', async ({ browser }) => {
     const admin = await loginAs(browser, USERS.bravikAdmin);
     try {
-      for (const [slug, title] of [
-        ['canales', 'Canales de ingreso'],
-        ['fiscal', 'Código fiscal del documento'],
-        ['lectura', 'Lectura y aprobación'],
-        ['alertas', 'Alertas'],
-        ['pantallas', 'Pantallas y exportación'],
+      for (const [slug, title, setting] of [
+        ['canales', 'Canales y exportación', 'Formato para exportar'],
+        ['lectura', 'Lectura y aprobación', 'Comparar con el código del documento'],
+        ['alertas', 'Alertas', 'Avisar cuando algo no es normal'],
       ]) {
         const res = await admin.page.goto(tenantUrl('bravik', `/setup/arconte/${slug}`));
         expect(res?.status(), slug).toBe(200);
         await expect(admin.page.getByRole('heading', { level: 1, name: title })).toBeVisible();
+        await expect(admin.page.getByText(setting, { exact: true })).toBeVisible();
       }
+
+      // The former pages lead to the ones that hold their settings now.
+      for (const [former, slug] of [
+        ['fiscal', 'lectura'],
+        ['pantallas', 'canales'],
+      ]) {
+        await admin.page.goto(tenantUrl('bravik', `/setup/arconte/${former}`));
+        await expect(admin.page).toHaveURL(new RegExp(`/setup/arconte/${slug}$`));
+      }
+
+      await admin.page.goto(tenantUrl('bravik', '/setup/arconte/resumen'));
+      await expect(admin.page.getByRole('heading', { level: 1, name: 'Resumen de Arconte' })).toBeVisible();
     } finally {
       await admin.context.close();
     }
