@@ -7,7 +7,7 @@ import { grantsToFieldMatrix, type ObjectMatrixRow } from '../../permissions/gra
 import type { SetupObjectCatalog } from '../../permissions/objectCatalog';
 import { plural } from '../permission-sets/permissionSetMeta';
 import { CellText, SetupSearch, setupBtn, setupIconBtn } from '../ui';
-import { Lock } from './presentation/PanelSection';
+import { Lock } from './presentation/Lock';
 import {
   FIELD_LEVELS,
   LEVELS,

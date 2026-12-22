@@ -1,0 +1,10 @@
+import React from 'react';
+
+/** «sensible»: the permission can delete data, expose other people's records or cannot be undone. */
+export function SensiblePill() {
+  return (
+    <span className="inline-flex items-center rounded-full border border-status-warning bg-status-warning/15 px-2 py-0.5 text-xs font-semibold text-text-main">
+      sensible
+    </span>
+  );
+}

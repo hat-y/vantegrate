@@ -8,7 +8,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import type { VantiosActionDto } from '@vantegrate/api-types';
 import { ToastProvider } from '@/core/components/ui/Toast';
 import { QueryTestWrapper } from '@/core/lib/query/testUtils';
-import { VANTIOS_SETTING_GRANTS } from '@/core/modules/vantios/setup/VantiosActionGrantsPane';
+import { VANTIOS_SETTING_GRANTS } from '@/core/modules/vantios/setup/actionGrants';
 import { APP_LEVEL_ACTIONS, CONSOLE_FEATURE_CATALOG, findFeatureForTabSlug } from '../../permissions/featureCatalog';
 import { withArconteCatalog } from '../../permissions/arconteFields';
 import { OBJECT_MATRIX_ACTIONS, type ObjectMatrixAction } from '../../permissions/grantsMatrix';

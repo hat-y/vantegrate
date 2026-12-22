@@ -16,3 +16,5 @@ export { SetupPicker, type SetupPickerItem } from './SetupPicker';
 export { SaveBar } from './SaveBar';
 export { useUnsavedChangesGuard } from './useUnsavedChangesGuard';
 export { CellText, plainDescription } from './table';
+export { DraftModal } from './DraftModal';
+export { SetupGroup, SetupValueRow } from './SetupGroup';

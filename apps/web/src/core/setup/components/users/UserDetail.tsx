@@ -8,7 +8,7 @@ import { ExternalLink, Layers, Minus, ShieldCheck } from 'lucide-react';
 import type { AssignableUser } from '@vantegrate/api-types';
 import { useToast } from '@/core/components/ui/Toast';
 import { useConfirm } from '@/core/components/ui/ConfirmDialog';
-import { actionsAbsent, actionsFailed, useVantiosActions } from '@/core/modules/vantios/setup/VantiosActionGrantsPane';
+import { actionsAbsent, actionsFailed, useVantiosActions } from '@/core/modules/vantios/setup/actionGrants';
 import {
   fetchObjectCatalog,
   fetchTabCatalog,

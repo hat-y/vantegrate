@@ -12,8 +12,7 @@ import { LogoModal } from './company/LogoModal';
 import { MissingData } from './company/MissingData';
 import { CONTACT_FIELDS, NAME_FIELD, TIMEZONE_FIELD, timezoneName, type FieldSpec } from './company/profile';
 import { useCurrencyChoice } from './company/useCurrencyChoice';
-import { Group, ValueRow } from './emailMailboxes/StatusPanel';
-import { SaveBar, SetupColumns, SetupPageHeader, SetupRadio, useUnsavedChangesGuard } from './ui';
+import { SaveBar, SetupColumns, SetupPageHeader, SetupRadio, useUnsavedChangesGuard, SetupGroup, SetupValueRow } from './ui';
 import { LoadFailure } from './ui/LoadFailure';
 
 /**
@@ -35,7 +34,7 @@ export function CompanySettingsPage() {
   const close = () => setOpen(null);
 
   const region = (
-    <Group
+    <SetupGroup
       id="region"
       title={showCurrency ? (profile ? 'Moneda y región' : 'Moneda') : 'Región'}
       hint={
@@ -70,11 +69,11 @@ export function CompanySettingsPage() {
         </fieldset>
       )}
       {profile ? (
-        <ValueRow label={TIMEZONE_FIELD.row} onClick={() => setOpen(TIMEZONE_FIELD)}>
+        <SetupValueRow label={TIMEZONE_FIELD.row} onClick={() => setOpen(TIMEZONE_FIELD)}>
           {timezoneName(profile.timezone)}
-        </ValueRow>
+        </SetupValueRow>
       ) : null}
-    </Group>
+    </SetupGroup>
   );
 
   return (
@@ -121,21 +120,21 @@ export function CompanySettingsPage() {
                 </>
               }
             >
-              <Group id="identity" title="Identidad" hint="Lo que ve tu equipo al entrar.">
-                <ValueRow label={NAME_FIELD.row} onClick={() => setOpen(NAME_FIELD)}>
+              <SetupGroup id="identity" title="Identidad" hint="Lo que ve tu equipo al entrar.">
+                <SetupValueRow label={NAME_FIELD.row} onClick={() => setOpen(NAME_FIELD)}>
                   {profile.displayName}
-                </ValueRow>
-                <ValueRow label="Logo" onClick={() => setOpen('logo')}>
+                </SetupValueRow>
+                <SetupValueRow label="Logo" onClick={() => setOpen('logo')}>
                   {profile.hasLogo ? 'Cambiar' : 'Agregar'}
-                </ValueRow>
-              </Group>
-              <Group id="contact" title="Datos fiscales y contacto" hint="Son opcionales.">
+                </SetupValueRow>
+              </SetupGroup>
+              <SetupGroup id="contact" title="Datos fiscales y contacto" hint="Son opcionales.">
                 {CONTACT_FIELDS.map((field) => (
-                  <ValueRow key={field.id} label={field.row} onClick={() => setOpen(field)}>
+                  <SetupValueRow key={field.id} label={field.row} onClick={() => setOpen(field)}>
                     {profile[field.id] || 'Agregar'}
-                  </ValueRow>
+                  </SetupValueRow>
                 ))}
-              </Group>
+              </SetupGroup>
               {region}
             </SetupColumns>
           ) : showCurrency ? (

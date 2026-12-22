@@ -12,7 +12,7 @@ import {
   featureGrantKey,
 } from '../../permissions/featureCatalog';
 import { tabGrantKey, type TabCatalogEntry } from '../../permissions/tabCatalog';
-import { VANTIOS_SETTING_GRANTS } from '@/core/modules/vantios/setup/VantiosActionGrantsPane';
+import { VANTIOS_SETTING_GRANTS } from '@/core/modules/vantios/setup/actionGrants';
 import { PERM_PHRASE } from '../permission-set-detail/model';
 
 export interface CatalogContext {

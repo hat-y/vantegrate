@@ -12,8 +12,7 @@ import {
   deleteCompanyLogo,
   uploadCompanyLogo,
 } from '../../company/client';
-import { DraftModal } from '../emailMailboxes/DraftModal';
-import { setupBtn, useUnsavedChangesGuard } from '../ui';
+import { setupBtn, useUnsavedChangesGuard, DraftModal } from '../ui';
 import { LoginPreview } from './LoginPreview';
 import { useSaveProfile } from './useSaveProfile';
 import { WindowActions } from './WindowActions';

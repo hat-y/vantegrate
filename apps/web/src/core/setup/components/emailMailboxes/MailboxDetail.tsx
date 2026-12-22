@@ -9,13 +9,13 @@ import Modal from '@/core/components/ui/Modal';
 import StatusBadge from '@/core/components/ui/StatusBadge';
 import { arconteDocuments } from '@/core/modules/arconte/lib/client';
 import { emailMessagesQueryKey, fetchEmailMessages } from '../../emailMailboxes/client';
-import { SetupColumns, SetupPageHeader, SetupRow, SetupRows, setupBtn } from '../ui';
+import { SetupColumns, SetupPageHeader, SetupRow, SetupRows, setupBtn, SetupGroup, SetupValueRow } from '../ui';
 import { LoadFailure } from '../ui/LoadFailure';
 import { ForwardModal } from './ForwardPanel';
 import { ImapModal } from './ImapPanel';
 import { LimitsModal } from './LimitsPanel';
 import { MessagesPanel, NoMail } from './MessagesPanel';
-import { Address, AddressPanel, Group, ValueRow } from './StatusPanel';
+import { Address, AddressPanel } from './StatusPanel';
 import {
   ARCONTE_CHANNELS_HREF,
   CHANNEL_PAGE_HREF,
@@ -174,8 +174,8 @@ export function MailboxDetail({ mailbox, onRemove }: { mailbox: EmailMailboxDto;
               </button>
             </p>
           ) : null}
-          <Group id="email-state" title="Estado" hint="Cómo están llegando los correos.">
-            <ValueRow label="Ingreso a Arconte" href={ARCONTE_CHANNELS_HREF} ariaLabel={
+          <SetupGroup id="email-state" title="Estado" hint="Cómo están llegando los correos.">
+            <SetupValueRow label="Ingreso a Arconte" href={ARCONTE_CHANNELS_HREF} ariaLabel={
               intakeOn === undefined
                 ? 'Ingreso a Arconte. Cambiarlo en Arconte, Canales'
                 : `Ingreso a Arconte: ${intakeOn ? 'activado' : 'apagado'}. Cambiarlo en Arconte, Canales`
@@ -189,33 +189,33 @@ export function MailboxDetail({ mailbox, onRemove }: { mailbox: EmailMailboxDto;
               {intakeOn === false ? (
                 <span className="text-xs">Los correos llegan, pero ningún adjunto entra a Arconte.</span>
               ) : null}
-            </ValueRow>
-            <ValueRow label="Cómo reenviar tus correos" onClick={() => setOpen('forward')}>
+            </SetupValueRow>
+            <SetupValueRow label="Cómo reenviar tus correos" onClick={() => setOpen('forward')}>
               Ver los pasos
-            </ValueRow>
-          </Group>
-          <Group id="email-connection" title="Conexión y límites" hint="Cómo llegan y cuánto pesan.">
-            <ValueRow label="Leer el correo directamente" onClick={() => setOpen('imap')}>
+            </SetupValueRow>
+          </SetupGroup>
+          <SetupGroup id="email-connection" title="Conexión y límites" hint="Cómo llegan y cuánto pesan.">
+            <SetupValueRow label="Leer el correo directamente" onClick={() => setOpen('imap')}>
               {readingLabel(mailbox)}
-            </ValueRow>
-            <ValueRow label="Archivos por correo" onClick={() => setOpen('edit')}>
+            </SetupValueRow>
+            <SetupValueRow label="Archivos por correo" onClick={() => setOpen('edit')}>
               Hasta {mailbox.maxAttachments}
-            </ValueRow>
-            <ValueRow label="Tamaño de cada archivo" onClick={() => setOpen('edit')}>
+            </SetupValueRow>
+            <SetupValueRow label="Tamaño de cada archivo" onClick={() => setOpen('edit')}>
               Hasta {formatMegabytes(mailbox.maxAttachmentBytes)}
-            </ValueRow>
-          </Group>
-          <Group id="email-data" title="Datos de la casilla" hint="Cómo se llama y de dónde viene el correo.">
-            <ValueRow label="Nombre" onClick={() => setOpen('edit')}>
+            </SetupValueRow>
+          </SetupGroup>
+          <SetupGroup id="email-data" title="Datos de la casilla" hint="Cómo se llama y de dónde viene el correo.">
+            <SetupValueRow label="Nombre" onClick={() => setOpen('edit')}>
               {mailbox.name}
-            </ValueRow>
-            <ValueRow label="La casilla de tu empresa" onClick={() => setOpen('edit')}>
+            </SetupValueRow>
+            <SetupValueRow label="La casilla de tu empresa" onClick={() => setOpen('edit')}>
               {mailbox.ownAddress ? <Address value={mailbox.ownAddress} /> : 'Sin cargar'}
-            </ValueRow>
-            <ValueRow label="A dónde van los adjuntos" onClick={() => setOpen('edit')}>
+            </SetupValueRow>
+            <SetupValueRow label="A dónde van los adjuntos" onClick={() => setOpen('edit')}>
               {purposeLabel(mailbox.purpose)}
-            </ValueRow>
-          </Group>
+            </SetupValueRow>
+          </SetupGroup>
           <div className="space-y-2">
             <button
               type="button"

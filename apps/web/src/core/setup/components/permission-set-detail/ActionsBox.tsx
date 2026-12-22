@@ -11,7 +11,7 @@ import { setGrantsOn, tabAccessOf, toggleGrant } from './model';
 import { applyAppAction, missingForAction } from './presentation/appActions';
 import { SETUP_APP, VANTIOS_APP, matches, type ActionEntry, type AppEntry } from './catalogue';
 import { SHOW_OPTIONS, type Show } from './ScreensBox';
-import { SensiblePill } from './ActionSwitchRow';
+import { SensiblePill } from './SensiblePill';
 
 /** «Acciones» of one app: what is done with a button, one grant per row. */
 export function ActionsBox({

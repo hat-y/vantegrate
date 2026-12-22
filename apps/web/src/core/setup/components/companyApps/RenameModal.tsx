@@ -1,8 +1,7 @@
 'use client';
 
 import React, { useId, useState } from 'react';
-import { DraftModal } from '../emailMailboxes/DraftModal';
-import { SetupField, setupBtn, setupBtnPrimary, setupInput } from '../ui';
+import { SetupField, setupBtn, setupBtnPrimary, setupInput, DraftModal } from '../ui';
 
 /** Window to rename an app or a screen. An empty or unchanged name closes without sending. */
 export function RenameModal({

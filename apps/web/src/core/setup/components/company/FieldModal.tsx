@@ -3,8 +3,7 @@
 import React, { useId, useState } from 'react';
 import type { CompanyProfileDto } from '@vantegrate/api-types';
 import { companyLogoSrc, updateCompanyProfile } from '../../company/client';
-import { DraftModal } from '../emailMailboxes/DraftModal';
-import { SetupField, setupInput, useUnsavedChangesGuard } from '../ui';
+import { SetupField, setupInput, useUnsavedChangesGuard, DraftModal } from '../ui';
 import { LoginPreview } from './LoginPreview';
 import { timezoneOptions, toDraft, toPayload, type FieldSpec } from './profile';
 import { useSaveProfile } from './useSaveProfile';

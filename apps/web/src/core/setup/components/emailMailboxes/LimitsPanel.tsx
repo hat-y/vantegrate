@@ -10,8 +10,7 @@ import {
   mailboxErrorMessage,
   updateEmailMailbox,
 } from '../../emailMailboxes/client';
-import { SetupField, setupBtn, setupBtnPrimary, setupInput } from '../ui';
-import { DraftModal } from './DraftModal';
+import { SetupField, setupBtn, setupBtnPrimary, setupInput, DraftModal } from '../ui';
 import { EMAIL_PATTERN, MIB, PURPOSES, formatMegabytes } from './shared';
 
 /** A limit typed by a person: a whole number between 1 and the platform ceiling. */

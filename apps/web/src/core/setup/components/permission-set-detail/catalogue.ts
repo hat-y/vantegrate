@@ -4,7 +4,7 @@
  * in two apps points at the same grants.
  */
 import type { VantiosActionDto } from '@vantegrate/api-types';
-import { VANTIOS_SETTING_GRANTS } from '@/core/modules/vantios/setup/VantiosActionGrantsPane';
+import { VANTIOS_SETTING_GRANTS } from '@/core/modules/vantios/setup/actionGrants';
 import {
   appActionsOf,
   featureGrantKey,

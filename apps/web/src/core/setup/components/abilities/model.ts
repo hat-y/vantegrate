@@ -1,5 +1,5 @@
 import type { VantiosActionDto } from '@vantegrate/api-types';
-import { VANTIOS_SETTING_GRANTS } from '@/core/modules/vantios/setup/VantiosActionGrantsPane';
+import { VANTIOS_SETTING_GRANTS } from '@/core/modules/vantios/setup/actionGrants';
 import {
   APP_LEVEL_ACTIONS,
   featureGrantKey,

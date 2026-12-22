@@ -8,7 +8,7 @@ import type { TabCatalogEntry } from '../../permissions/tabCatalog';
 import { plural } from '../permission-sets/permissionSetMeta';
 import { CONFIG_PAGE_GRANTS, entranceKey, isEntered, setEntered } from '../../permissions/entrances';
 import { SwitchRow, setupInput } from '../ui';
-import { SensiblePill } from './ActionSwitchRow';
+import { SensiblePill } from './SensiblePill';
 import { LoadFailure } from '../ui/LoadFailure';
 import { ActionsBox } from './ActionsBox';
 import { AppIndex, type IndexView } from './AppIndex';

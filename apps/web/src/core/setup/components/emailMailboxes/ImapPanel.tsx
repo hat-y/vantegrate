@@ -23,10 +23,9 @@ import {
   SwitchRow,
   setupBtn,
   setupBtnPrimary,
-  setupInput,
+  setupInput, DraftModal
 } from '../ui';
 import { LoadFailure } from '../ui/LoadFailure';
-import { DraftModal } from './DraftModal';
 import { EXTERNAL_CREDENTIALS_HREF, formatInstant } from './shared';
 
 const DEFAULT_PORT = '993';
