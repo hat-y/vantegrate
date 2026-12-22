@@ -256,7 +256,7 @@ export default function DataTable<T>({
                     : undefined
                 }
                 className={[
-                  'px-3.5 py-3 transition-colors',
+                  'px-4 py-3 transition-colors',
                   clickable ? 'cursor-pointer hover:bg-surface-alt/70' : '',
                   selected ? 'bg-primary-soft/50' : '',
                   rowClassName?.(row) ?? '',

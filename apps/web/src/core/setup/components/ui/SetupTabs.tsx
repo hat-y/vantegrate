@@ -45,7 +45,7 @@ export function SetupTabs<T extends string>({
     <div
       role="tablist"
       aria-label={label}
-      className="flex overflow-x-auto border-b border-border-subtle"
+      className="flex gap-1 overflow-x-auto border-b border-border-subtle"
     >
       {tabs.map((t, index) => {
         const selected = t.id === value;
@@ -60,9 +60,9 @@ export function SetupTabs<T extends string>({
             tabIndex={selected ? 0 : -1}
             onClick={() => onChange(t.id)}
             onKeyDown={(ev) => onKeyDown(ev, index)}
-            className={`relative flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap px-3 text-sm font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary sm:min-h-10 ${
+            className={`relative flex min-h-11 shrink-0 items-center gap-2 whitespace-nowrap px-4 text-sm font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary ${
               selected
-                ? 'text-primary after:absolute after:inset-x-2 after:-bottom-px after:h-0.5 after:bg-primary'
+                ? 'text-primary after:absolute after:inset-x-0 after:bottom-0 after:h-1 after:bg-panel-accent'
                 : 'text-text-muted hover:text-text-main'
             }`}
           >

@@ -30,17 +30,17 @@ const GROUP_HREF: Record<string, string> = {
  */
 export function SetupBreadcrumbs({ crumbs }: { crumbs: SetupCrumb[] }) {
   return (
-    <nav className="mb-2 text-xs text-text-muted" aria-label="Migas">
+    <nav className="mb-1 text-xs text-text-muted" aria-label="Migas">
       {crumbs.map((crumb, index) => {
         const isLast = index === crumbs.length - 1;
         const href = !isLast ? (crumb.href ?? GROUP_HREF[crumb.label]) : undefined;
         return (
           <React.Fragment key={`${crumb.label}-${index}`}>
-            {index > 0 ? <span className="mx-1.5">/</span> : null}
+            {index > 0 ? <span className="mx-2">/</span> : null}
             {href ? (
               <Link
                 href={href}
-                className="relative underline-offset-2 after:absolute after:-inset-x-1 after:-inset-y-3.5 sm:after:hidden transition-colors hover:text-primary hover:underline"
+                className="relative inline-flex min-h-6 items-center underline-offset-2 after:absolute after:-inset-x-1 after:-inset-y-3.5 sm:after:hidden transition-colors hover:text-primary hover:underline"
               >
                 {crumb.label}
               </Link>

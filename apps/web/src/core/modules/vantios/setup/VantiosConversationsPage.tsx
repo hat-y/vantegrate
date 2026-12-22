@@ -515,7 +515,7 @@ function ConversationsList({
           <section aria-labelledby="conv-h" className="overflow-hidden rounded-xl border border-border-subtle bg-surface">
             <header className="flex items-start justify-between gap-3 px-5 pt-5">
               <div>
-                <h2 id="conv-h" className="font-display text-xl font-semibold text-text-main">
+                <h2 id="conv-h" className="font-display text-base font-semibold text-primary">
                   Conversaciones
                 </h2>
                 <p className="mt-1 text-sm text-text-muted" aria-live="polite">

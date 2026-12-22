@@ -6,13 +6,13 @@ const SRC = join(process.cwd(), 'src');
 
 /** Not record lists: the table itself, an editable form, chart data, chat text and the old custom objects panel. */
 const OWN_TABLE = [
+  'core/components/ui/DailyChart.tsx',
   'core/components/ui/DataTable.tsx',
   'core/components/ui/ResponsiveTable.tsx',
   'core/components/admin/AdminCustomObjectsPanel.tsx',
   'core/modules/arconte/components/LinesTab.tsx',
   'core/modules/chat/components/MarkdownText.tsx',
   'core/modules/vantios/VisualReportModal.tsx',
-  'core/modules/vantios/setup/UsageChart.tsx',
 ];
 
 const WITH_PAGE_HEADER = [

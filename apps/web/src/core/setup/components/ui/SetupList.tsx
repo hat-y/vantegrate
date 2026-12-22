@@ -35,11 +35,12 @@ export function SetupList({
       id={id}
       aria-label={title ? undefined : label}
       aria-labelledby={title ? headingId : undefined}
+      data-setup-box=""
       className="overflow-hidden rounded-xl border border-border-subtle bg-surface"
     >
       {title ? (
         <header className="px-5 pb-2 pt-5">
-          <h2 id={headingId} className="font-display text-xl font-semibold text-text-main">
+          <h2 id={headingId} className="font-display text-base font-semibold text-primary">
             {title}
           </h2>
           {hint ? <p className="mt-1 max-w-[65ch] text-sm text-text-muted">{hint}</p> : null}
@@ -53,7 +54,7 @@ export function SetupList({
       {bulk}
       <div className={filters || title ? 'border-t border-border-subtle' : ''}>{children}</div>
       {count ? (
-        <p role="status" className="border-t border-border-subtle px-4 py-2.5 text-sm text-text-muted">
+        <p role="status" className="border-t border-border-subtle px-4 py-2 text-sm text-text-muted">
           {count}
         </p>
       ) : null}

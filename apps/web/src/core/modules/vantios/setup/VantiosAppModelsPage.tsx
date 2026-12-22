@@ -3,23 +3,35 @@
 import { userMessage } from '@/core/lib/errors/userError';
 import React, { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import Link from 'next/link';
 import type { VantiosAppModelsDto, VantiosModelsSettingsDto } from '@vantegrate/api-types';
+import { BarList } from '@/core/components/ui/BarList';
 import { ConfirmDialog } from '@/core/components/ui/ConfirmDialog';
 import { useToast } from '@/core/components/ui/Toast';
-import { SetupPageHeader } from '@/core/setup/components/ui';
-import type { SetupItem, SetupSection } from '@/core/setup/types';
+import { SaveBar, SetupPageHeader, SetupRadio, SetupSection } from '@/core/setup/components/ui';
+import type { SetupItem, SetupSection as SetupSectionDef } from '@/core/setup/types';
 import {
   AdminApiError,
   MODELS_KEY,
+  USAGE_KEY,
   appModelsKey,
   vantiosAdmin,
   type VantiosAppSlug,
 } from './adminClient';
 import { ModelPicker, type CatalogState } from './ModelPicker';
-import { TIERS } from './tiers';
+import { formatUsd } from './money';
+import { microToCents, monthName } from './usageMath';
 import { Field, btnPrimary, btn, cardClass } from './ui';
 
 const APP_NAMES: Record<VantiosAppSlug, string> = { arconte: 'Arconte', sellium: 'Sellium' };
+
+const nf0 = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 0 });
+const usd = (micro: number) => formatUsd(microToCents(micro));
+
+const PICKERS = [
+  { key: 'standard', field: 'standardModel', label: 'Para responder', hint: 'El que se usa siempre.' },
+  { key: 'light', field: 'lightModel', label: 'Al llegar al tope', hint: 'Más barato, para no dejar de responder.' },
+] as const;
 
 type Pending = 'save' | 'restore' | null;
 
@@ -34,7 +46,7 @@ function AppModelsCard({ app, current }: { app: VantiosAppSlug; current: Vantios
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const name = APP_NAMES[app];
-  const [editing, setEditing] = useState(false);
+  const [own, setOwn] = useState(current.custom);
   const [draft, setDraft] = useState<VantiosModelsSettingsDto>({
     standardModel: current.standardModel,
     lightModel: current.lightModel,
@@ -51,9 +63,10 @@ function AppModelsCard({ app, current }: { app: VantiosAppSlug; current: Vantios
       : { status: 'ready', catalog: models.data };
   const label = (id: string) => models.data?.models.find((m) => m.id === id)?.name ?? id;
 
-  const showPickers = current.custom || editing;
-  const dirty = draft.standardModel !== current.standardModel || draft.lightModel !== current.lightModel;
-  const canSave = showPickers && (dirty || (editing && !current.custom));
+  // Another choice than the saved one, or other models of its own.
+  const dirty =
+    own !== current.custom ||
+    (own && (draft.standardModel !== current.standardModel || draft.lightModel !== current.lightModel));
 
   const update = (patch: Partial<VantiosModelsSettingsDto>) => {
     setDraft((d) => ({ ...d, ...patch }));
@@ -67,7 +80,7 @@ function AppModelsCard({ app, current }: { app: VantiosAppSlug; current: Vantios
   const finish = (result: VantiosAppModelsDto) => {
     queryClient.setQueryData(appModelsKey(app), result);
     setDraft({ standardModel: result.standardModel, lightModel: result.lightModel });
-    setEditing(false);
+    setOwn(result.custom);
     setErrors({});
   };
   const run = async (kind: 'save' | 'restore') => {
@@ -98,55 +111,53 @@ function AppModelsCard({ app, current }: { app: VantiosAppSlug; current: Vantios
     }
   };
 
-  const helper: Record<string, string> = {
-    standardModel: `Responde los pedidos que se hacen desde ${name}.`,
-    lightModel: `Solo responde en ${name} cuando se llega al presupuesto y la política de Consumo y topes es degradar al modelo ligero.`,
+  const choose = (next: boolean) => {
+    setOwn(next);
+    resetDraft();
   };
 
   return (
-    <section id="modelo-ia" aria-labelledby="h-modelo-ia" className={cardClass}>
-      <header className="mb-3">
-        <h2 id="h-modelo-ia" className="font-display text-xl font-semibold text-text-main">
-          Modelo de IA
-        </h2>
-        <p className="mt-1 max-w-[65ch] text-sm text-text-muted">
-          Con qué modelo responde VantiOS cuando alguien lo usa en {name}. Las demás apps no cambian.
-        </p>
-      </header>
-
-      {!showPickers ? (
-        <div className="space-y-3">
-          <p className="text-sm text-text-main" data-testid="app-models-inherited">
-            Usa el de VantiOS (Consumo y topes): <b>{label(current.tenantStandardModel)}</b>
-            <span className="text-text-muted"> · de ahorro: {label(current.tenantLightModel)}</span>
-          </p>
-          <button type="button" className={btn} onClick={() => setEditing(true)}>
-            Elegir un modelo para {name}
-          </button>
+    <>
+      <SetupSection
+        id="modelo-ia"
+        layout="split"
+        title="Modelo"
+        hint="Vale para todas las personas que usan esta app."
+      >
+        <div role="radiogroup" aria-labelledby="h-modelo-ia">
+          <SetupRadio
+            name={`modelo-${app}`}
+            value="general"
+            checked={!own}
+            onChange={() => choose(false)}
+            label="El general"
+            hint={
+              <span data-testid="app-models-inherited">
+                {label(current.tenantStandardModel)}, y {label(current.tenantLightModel)} al llegar al tope
+              </span>
+            }
+          />
+          <SetupRadio
+            name={`modelo-${app}`}
+            value="own"
+            checked={own}
+            onChange={() => choose(true)}
+            label={`Uno propio para ${name}`}
+            hint="Las demás apps no cambian"
+          />
         </div>
-      ) : (
-        <div className="space-y-4">
-          {current.custom ? (
-            <p className="text-sm text-text-muted">
-              {name} tiene su propia elección. Consumo y topes usa {label(current.tenantStandardModel)} y{' '}
-              {label(current.tenantLightModel)}.
-            </p>
-          ) : (
-            <p className="text-sm text-text-muted">
-              Partís del modelo de Consumo y topes. Nada cambia hasta que guardes.
-            </p>
-          )}
-          <div className="grid gap-4 md:grid-cols-2">
-            {TIERS.map((tier) => (
+        {own ? (
+          <div className="grid gap-4 border-t border-border-subtle pt-4 md:grid-cols-2">
+            {PICKERS.map((tier) => (
               <Field
-                key={tier.key}
+                key={tier.field}
                 id={`app-model-${tier.key}`}
-                label={tier.name}
-                hint={helper[tier.field]}
+                label={tier.label}
+                hint={tier.hint}
                 error={errors[`/${tier.field}`]}
               >
                 {(aria) => (
-                  <div role="group" aria-label={tier.name}>
+                  <div role="group" aria-label={tier.label}>
                     <ModelPicker
                       id={aria.id}
                       aria={aria}
@@ -159,53 +170,17 @@ function AppModelsCard({ app, current }: { app: VantiosAppSlug; current: Vantios
               </Field>
             ))}
           </div>
-          <div className="flex flex-wrap items-center gap-3 border-t border-border-subtle pt-3">
-            {canSave ? (
-              <>
-                <span aria-hidden="true" className="h-2 w-2 rounded-full bg-status-warning" />
-                <p className="flex-1 text-sm font-medium text-text-main">Cambios sin guardar</p>
-              </>
-            ) : (
-              <span className="flex-1" />
-            )}
-            {current.custom ? (
-              <button type="button" className={btn} onClick={() => setPending('restore')} disabled={busy}>
-                Volver al de Consumo y topes
-              </button>
-            ) : (
-              <button
-                type="button"
-                className={btn}
-                onClick={() => {
-                  setEditing(false);
-                  resetDraft();
-                }}
-              >
-                Cancelar
-              </button>
-            )}
-            {canSave && current.custom ? (
-              <button
-                type="button"
-                className={btn}
-                onClick={resetDraft}
-                disabled={busy}
-              >
-                Descartar
-              </button>
-            ) : null}
-            <button
-              type="button"
-              className={btnPrimary}
-              onClick={() => setPending('save')}
-              disabled={!canSave || busy}
-              aria-busy={busy}
-            >
-              {busy && pending === 'save' ? 'Guardando…' : 'Guardar modelo'}
-            </button>
-          </div>
-        </div>
-      )}
+        ) : null}
+      </SetupSection>
+
+      <AppSpendSection app={app} />
+
+      <SaveBar
+        dirty={dirty}
+        saving={busy}
+        onDiscard={() => choose(current.custom)}
+        onSave={() => setPending(own ? 'save' : 'restore')}
+      />
 
       <ConfirmDialog
         open={pending === 'save'}
@@ -230,7 +205,65 @@ function AppModelsCard({ app, current }: { app: VantiosAppSlug; current: Vantios
         cancelLabel="Cancelar"
         destructive
       />
-    </section>
+    </>
+  );
+}
+
+/** What the app spent this month; draws nothing for an account that may not read the usage. */
+function AppSpendSection({ app }: { app: VantiosAppSlug }) {
+  const name = APP_NAMES[app];
+  const query = useQuery({ queryKey: USAGE_KEY, queryFn: vantiosAdmin.getUsage, retry: false });
+  if (query.error instanceof AdminApiError && query.error.status === 403) return null;
+  const usage = query.data;
+  const spent = usage?.byApp.find((a) => a.app === app);
+  return (
+    <SetupSection
+      id="gasto-app"
+      layout="split"
+      title={`Gasto de ${name}`}
+      hint={
+        usage
+          ? `En ${monthName(usage.monthStart)}, del total de ${usd(usage.monthToDateMicroUsd)}.`
+          : undefined
+      }
+    >
+      {query.isPending ? (
+        <p role="status" className="text-sm text-text-muted">
+          Cargando el gasto…
+        </p>
+      ) : query.isError ? (
+        <div role="alert" className="text-sm text-status-danger">
+          <p>{`No se pudo cargar el gasto de ${name}.`}</p>
+          <button type="button" className={`${btn} mt-3`} onClick={() => void query.refetch()}>
+            Reintentar
+          </button>
+        </div>
+      ) : (
+        <>
+          {usage && spent ? (
+            <BarList
+              layout="above"
+              label={`Gasto del mes de ${name}`}
+              max={usage.monthToDateMicroUsd}
+              bars={[
+                {
+                  key: app,
+                  label: spent.label,
+                  value: spent.costMicroUsd,
+                  detail: `${nf0.format(spent.uses)} usos`,
+                  amount: usd(spent.costMicroUsd),
+                },
+              ]}
+            />
+          ) : (
+            <p className="text-sm text-text-muted">{name} todavía no tiene consumo este mes.</p>
+          )}
+          <Link className={btn} href="/setup/administracion/vantios-consumo">
+            Ver consumo
+          </Link>
+        </>
+      )}
+    </SetupSection>
   );
 }
 
@@ -240,7 +273,7 @@ export function VantiosAppModelsSection({ app }: { app: VantiosAppSlug }) {
   if (query.error instanceof AdminApiError && query.error.status === 403) return null;
   if (query.isPending) {
     return (
-      <section id="modelo-ia" className={cardClass} aria-label="Modelo de IA">
+      <section id="modelo-ia" data-setup-box="" className={cardClass} aria-label="Modelo de IA">
         <p role="status" className="text-sm text-text-muted">
           Cargando el modelo de IA…
         </p>
@@ -249,7 +282,7 @@ export function VantiosAppModelsSection({ app }: { app: VantiosAppSlug }) {
   }
   if (query.isError) {
     return (
-      <section id="modelo-ia" className={cardClass} aria-label="Modelo de IA">
+      <section id="modelo-ia" data-setup-box="" className={cardClass} aria-label="Modelo de IA">
         <div role="alert" className="text-sm text-status-danger">
           <p>{userMessage(query.error, 'No se pudo cargar el modelo de IA.')}</p>
           <button type="button" className={`${btnPrimary} mt-3`} onClick={() => void query.refetch()}>
@@ -270,7 +303,7 @@ export function VantiosAppModelsPage({
   item,
 }: {
   app: VantiosAppSlug;
-  section: SetupSection;
+  section: SetupSectionDef;
   item: SetupItem;
 }) {
   return (
@@ -281,8 +314,8 @@ export function VantiosAppModelsPage({
           { label: section.LABEL },
           { label: item.LABEL },
         ]}
-        title={item.LABEL}
-        description={item.DESCRIPTION}
+        title={`${item.LABEL} de ${APP_NAMES[app]}`}
+        description={`Con qué responde VantiOS cuando lo usan en ${APP_NAMES[app]}.`}
       />
       <VantiosAppModelsSection app={app} />
     </div>

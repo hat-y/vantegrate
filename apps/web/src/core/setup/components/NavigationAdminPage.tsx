@@ -433,7 +433,7 @@ function AppCard(props: {
             />
           ) : (
             <>
-              <h2 className="flex min-w-0 items-center gap-2 font-display text-xl font-semibold text-text-main">
+              <h2 className="flex min-w-0 items-center gap-2 font-display text-base font-semibold text-primary">
                 <CellText text={app.label} />
                 {app.isSystem ? <Badge>Sistema</Badge> : null}
                 {app.isActive ? null : <Badge>Oculta</Badge>}

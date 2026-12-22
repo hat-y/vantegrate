@@ -1,0 +1,214 @@
+'use client';
+
+import React, { useEffect, useId, useRef, useState } from 'react';
+
+export type DailyPoint = {
+  /** Day of the month, 1-based. */
+  day: number;
+  value: number;
+  /** A day that has not happened: its value is a projection. */
+  projected: boolean;
+};
+
+/** Width of an element, followed as it resizes. jsdom has no ResizeObserver: the fallback is used there. */
+function useWidth(fallback: number) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(fallback);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const read = () => {
+      const w = Math.round(el.getBoundingClientRect().width);
+      if (w > 0) setWidth(w);
+    };
+    read();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(read);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  return [ref, width] as const;
+}
+
+const nfTick = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 1 });
+
+/** A readable axis step: the smallest of these that fits the tallest bar in at most five lines. */
+const STEPS = [1, 2, 2.5, 5, 10, 20, 50, 100, 200, 500, 1000];
+const niceTop = (max: number) => {
+  const step = STEPS.find((s) => max / s <= 5) ?? 2000;
+  return { step, top: Math.ceil(max / step) * step };
+};
+
+const TONES = {
+  surface: {
+    text: 'fill-text-muted',
+    legend: 'text-text-muted',
+    grid: 'stroke-border-subtle',
+    base: 'stroke-border-strong',
+    past: 'bg-primary fill-primary',
+    projected: 'bg-primary-soft fill-primary-soft',
+  },
+  panel: {
+    text: 'fill-panel-muted',
+    legend: 'text-panel-muted',
+    grid: 'stroke-panel-line',
+    base: 'stroke-panel-bar-soft',
+    past: 'bg-panel-bar fill-panel-bar',
+    projected: 'bg-panel-bar-soft fill-panel-bar-soft',
+  },
+};
+const TODAY = 'bg-panel-accent fill-panel-accent';
+
+/**
+ * One bar per day with a scale, as inline SVG: real days, today, projected days and an optional
+ * pace line. A visually hidden table carries the same figures.
+ */
+export function DailyChart({
+  days,
+  title,
+  caption,
+  valueHeader,
+  formatValue,
+  formatDay,
+  today,
+  pace,
+  unit = 1,
+  unitLabel,
+  tone = 'surface',
+}: {
+  days: DailyPoint[];
+  /** Accessible summary of the chart. */
+  title: string;
+  /** Name and value column of the table. */
+  caption: string;
+  valueHeader: string;
+  formatValue: (value: number) => string;
+  formatDay: (day: number) => string;
+  today?: number;
+  pace?: { value: number; label: string };
+  /** How many value units make one unit of the axis. */
+  unit?: number;
+  unitLabel?: string;
+  /** `panel`: drawn on the navy panel. */
+  tone?: keyof typeof TONES;
+}) {
+  const titleId = useId();
+  const [hostRef, hostWidth] = useWidth(640);
+  const colors = TONES[tone];
+  const W = Math.max(260, hostWidth);
+  const compact = W < 480;
+  const H = compact ? 180 : 232;
+  const L = compact ? 32 : 44;
+  const R = 4;
+  const T = 24;
+  const B = 28;
+  const pw = W - L - R;
+  const ph = H - T - B;
+  const bw = pw / days.length;
+  const max = Math.max(Math.max(...days.map((d) => d.value), pace?.value ?? 0) / unit, 0.01) * 1.15;
+  const { step, top } = niceTop(max);
+  const y = (v: number) => T + ph - (v / top) * ph;
+  const ticks: number[] = [];
+  for (let v = 0; v <= top + 1e-9; v += step) ticks.push(v);
+  const projected = days.some((d) => d.projected);
+  const swatch = 'inline-block size-3 rounded-sm';
+
+  return (
+    <div>
+      <ul className={`mb-2 flex flex-wrap gap-x-4 gap-y-2 text-sm ${colors.legend}`}>
+        <li className="flex items-center gap-2">
+          <i aria-hidden="true" className={`${swatch} ${colors.past}`} />
+          Días anteriores
+        </li>
+        {today !== undefined ? (
+          <li className="flex items-center gap-2">
+            <i aria-hidden="true" className={`${swatch} ${TODAY}`} />
+            Hoy
+          </li>
+        ) : null}
+        {projected ? (
+          <li className="flex items-center gap-2">
+            <i aria-hidden="true" className={`${swatch} ${colors.projected}`} />
+            Proyección
+          </li>
+        ) : null}
+        {pace ? (
+          <li className="flex items-center gap-2">
+            <i aria-hidden="true" className="inline-block w-4 border-t-2 border-dashed border-panel-accent" />
+            {pace.label}
+          </li>
+        ) : null}
+      </ul>
+      <div ref={hostRef}>
+        <svg role="img" aria-labelledby={titleId} viewBox={`0 0 ${W} ${H}`} width={W} height={H} className="block max-w-full">
+          <title id={titleId}>{title}</title>
+          {ticks.map((v) => (
+            <g key={v}>
+              <line x1={L} x2={W - R} y1={y(v)} y2={y(v)} className={v === 0 ? colors.base : colors.grid} strokeWidth={1} />
+              <text data-tick="" x={L - 8} y={y(v) + 4} textAnchor="end" className={`text-xs ${colors.text}`}>
+                {nfTick.format(v)}
+              </text>
+            </g>
+          ))}
+          {days.map((d, i) => {
+            const x = L + i * bw + bw * 0.16;
+            const w = bw * 0.68;
+            const h = Math.max((d.value / unit / top) * ph, 1);
+            const fill = d.day === today ? TODAY : d.projected ? colors.projected : colors.past;
+            return (
+              <g key={d.day}>
+                <rect x={x} y={T + ph - h} width={w} height={h} rx={4} className={fill}>
+                  <title>
+                    {formatDay(d.day)}: {formatValue(d.value)}
+                    {d.projected ? ' (proyectado)' : ''}
+                  </title>
+                </rect>
+                {d.day === 1 || d.day % 5 === 0 ? (
+                  <text x={x + w / 2} y={H - 8} textAnchor="middle" className={`text-xs ${colors.text}`}>
+                    {d.day}
+                  </text>
+                ) : null}
+              </g>
+            );
+          })}
+          {pace ? (
+            <line
+              data-pace=""
+              x1={L}
+              x2={W - R}
+              y1={y(pace.value / unit)}
+              y2={y(pace.value / unit)}
+              className="stroke-panel-accent"
+              strokeWidth={2}
+              strokeDasharray="6 4"
+            />
+          ) : null}
+          {unitLabel ? (
+            <text x={L - 8} y={12} textAnchor="end" className={`text-xs ${colors.text}`}>
+              {unitLabel}
+            </text>
+          ) : null}
+        </svg>
+      </div>
+      <table className="sr-only">
+        <caption>{caption}</caption>
+        <thead>
+          <tr>
+            <th scope="col">Día</th>
+            <th scope="col">{valueHeader}</th>
+            <th scope="col">Tipo</th>
+          </tr>
+        </thead>
+        <tbody>
+          {days.map((d) => (
+            <tr key={d.day}>
+              <td>{d.day}</td>
+              <td>{formatValue(d.value)}</td>
+              <td>{d.projected ? 'Proyección' : 'Real'}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}

@@ -1,0 +1,48 @@
+// @vitest-environment jsdom
+import React from 'react';
+import { afterEach, describe, expect, it } from 'vitest';
+import { cleanup, render, screen, within } from '@testing-library/react';
+import { DailyChart } from '../DailyChart';
+
+afterEach(cleanup);
+
+const days = [
+  { day: 1, value: 3, projected: false },
+  { day: 2, value: 4, projected: false },
+  { day: 3, value: 2, projected: true },
+];
+const base = {
+  days,
+  title: 'Conversaciones de marzo',
+  caption: 'Conversaciones por día',
+  valueHeader: 'Conversaciones',
+  formatValue: (v: number) => `${v} chats`,
+  formatDay: (d: number) => `${d} de marzo`,
+};
+
+describe('DailyChart', () => {
+  it('draws a bar per day with a scale, and carries the same figures as a table', () => {
+    render(<DailyChart {...base} today={2} />);
+    const chart = screen.getByRole('img', { name: 'Conversaciones de marzo' });
+    expect(chart.querySelectorAll('rect')).toHaveLength(3);
+    expect(chart.querySelectorAll('[data-tick]').length).toBeGreaterThan(1);
+    const rows = within(screen.getByRole('table', { name: 'Conversaciones por día' })).getAllByRole('row');
+    expect(rows.slice(1).map((r) => r.textContent)).toEqual(['13 chatsReal', '24 chatsReal', '32 chatsProyección']);
+    expect(screen.getByText('Días anteriores')).toBeTruthy();
+    expect(screen.getByText('Hoy')).toBeTruthy();
+    expect(screen.getByText('Proyección', { selector: 'li' })).toBeTruthy();
+  });
+
+  it('draws no pace line, today or projection legend when there is none', () => {
+    render(<DailyChart {...base} days={days.slice(0, 2)} />);
+    expect(screen.queryByText('Hoy')).toBeNull();
+    expect(screen.queryByText('Proyección', { selector: 'li' })).toBeNull();
+    expect(document.querySelector('[data-pace]')).toBeNull();
+  });
+
+  it('draws the pace line with its legend', () => {
+    render(<DailyChart {...base} pace={{ value: 5, label: 'Ritmo del tope: 5 por día' }} />);
+    expect(document.querySelector('[data-pace]')).toBeTruthy();
+    expect(screen.getByText('Ritmo del tope: 5 por día')).toBeTruthy();
+  });
+});

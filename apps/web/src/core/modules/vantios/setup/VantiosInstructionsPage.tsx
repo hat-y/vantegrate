@@ -375,7 +375,7 @@ function VersionsMenu({
           className="absolute right-0 top-full z-30 mt-2 max-h-[70vh] w-[min(24rem,calc(100vw-2rem))] space-y-3 overflow-y-auto rounded-xl border border-border-subtle bg-surface p-4 shadow-modal"
         >
           <div>
-            <h2 id="h-versiones" className="text-sm font-semibold text-text-main">
+            <h2 id="h-versiones" className="text-sm font-semibold text-primary">
               Historial de versiones
             </h2>
             <p id="d-versiones" className="text-xs text-text-muted">

@@ -15,7 +15,7 @@ export function initialsOf(user: Pick<AssignableUser, 'displayName' | 'email'>):
 }
 
 const CARD = 'rounded-xl border border-border-subtle bg-surface p-5';
-const H2 = 'font-display text-xl font-semibold text-text-main';
+const H2 = 'font-display text-base font-semibold text-primary';
 const HINT = 'mt-1 text-xs text-text-muted';
 
 /** Right column of the user detail: who the person is, how they get in and their state. */

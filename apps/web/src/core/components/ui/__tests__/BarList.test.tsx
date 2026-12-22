@@ -1,0 +1,32 @@
+// @vitest-environment jsdom
+import React from 'react';
+import { afterEach, describe, expect, it } from 'vitest';
+import { cleanup, render, screen, within } from '@testing-library/react';
+import { BarList } from '../BarList';
+
+afterEach(cleanup);
+
+const BARS = [
+  { key: 'a', label: 'Arconte', value: 60, detail: '60 % · 3 usos', amount: 'US$ 6,00' },
+  { key: 's', label: 'Sellium', value: 20, detail: '20 %', amount: 'US$ 2,00', note: '1 uso' },
+];
+
+const widths = (list: HTMLElement) => Array.from(list.querySelectorAll('i')).map((i) => i.style.width);
+
+describe('BarList', () => {
+  it('names the list and shows every text of each bar, scaled to the largest one', () => {
+    render(<BarList label="Gasto por app" bars={BARS} />);
+    const list = screen.getByRole('list', { name: 'Gasto por app' });
+    const [first, second] = within(list).getAllByRole('listitem');
+    expect(first.textContent).toBe('Arconte60 % · 3 usosUS$ 6,00');
+    expect(second.textContent).toBe('Sellium20 %US$ 2,00');
+    expect(widths(list)).toEqual(['100%', `${(20 / 60) * 100}%`]);
+  });
+
+  it('draws against a given total, so the bar says which part of it each one is', () => {
+    render(<BarList label="Gasto por app" bars={BARS} max={80} layout="above" />);
+    const list = screen.getByRole('list', { name: 'Gasto por app' });
+    expect(widths(list)).toEqual(['75%', '25%']);
+    expect(within(list).getByText('1 uso')).toBeTruthy();
+  });
+});

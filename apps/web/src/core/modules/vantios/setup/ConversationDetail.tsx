@@ -632,11 +632,11 @@ export function ConversationDetail({ id, onBack }: { id: string; onBack: () => v
       >
         <div className="sticky top-0 z-10 grid grid-cols-1 border-b border-border-subtle bg-surface lg:grid-cols-[minmax(0,1fr)_27.5rem]">
           <div className="min-w-0 px-4 py-2.5">
-            <h2 className="text-sm font-semibold text-text-main">Lo que pasó por detrás</h2>
+            <h2 className="text-sm font-semibold text-primary">Lo que pasó por detrás</h2>
             <p className="truncate text-xs text-text-muted">Lo que la persona no vio · cada bloque va con su turno</p>
           </div>
           <div className="hidden min-w-0 border-l border-border-subtle px-4 py-2.5 lg:block">
-            <h2 className="text-sm font-semibold text-text-main">VantiOS</h2>
+            <h2 className="text-sm font-semibold text-primary">VantiOS</h2>
             <p className="truncate text-xs text-text-muted">
               Como lo vio {person.split(' ')[0]} · {appLabel(conversation.appSlug) || 'VantegrateOS'}
             </p>

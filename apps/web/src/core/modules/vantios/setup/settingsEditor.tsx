@@ -223,7 +223,7 @@ export function SettingsPageFrame({
       {query.isPending ? (
         <p className="text-sm text-text-muted">Cargando configuración de VantiOS…</p>
       ) : forbidden ? (
-        <p role="alert" className="rounded-xl border border-border-subtle bg-surface p-5 text-sm text-text-main">
+        <p role="alert" data-setup-box="" className="rounded-xl border border-border-subtle bg-surface p-5 text-sm text-text-main">
           No tenés permiso para configurar VantiOS. Pedile acceso de administración a quien gestione tu
           organización.
         </p>

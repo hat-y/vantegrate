@@ -109,7 +109,7 @@ export function StatusPanel({
     >
       <h2
         id="h-email-status"
-        className="sr-only font-display text-xl font-semibold text-text-main @min-[1180px]:not-sr-only"
+        className="sr-only font-display text-base font-semibold text-primary @min-[1180px]:not-sr-only"
       >
         Estado de la casilla
       </h2>

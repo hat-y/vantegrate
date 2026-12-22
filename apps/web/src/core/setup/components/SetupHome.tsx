@@ -173,7 +173,7 @@ export function SetupHome({ sections }: SetupHomeProps) {
         <>
           {shortcuts.length > 0 ? (
             <section aria-labelledby="setup-home-frequent" className="space-y-3">
-              <h2 id="setup-home-frequent" className="font-display text-xl font-semibold text-text-main">
+              <h2 id="setup-home-frequent" className="font-display text-base font-semibold text-primary">
                 Lo más frecuente
               </h2>
               <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
@@ -195,7 +195,7 @@ export function SetupHome({ sections }: SetupHomeProps) {
             >
               <h2
                 id={`setup-home-${section.ID}`}
-                className="scroll-mt-20 font-display text-xl font-semibold text-text-main"
+                className="scroll-mt-20 font-display text-base font-semibold text-primary"
               >
                 {section.LABEL}
               </h2>

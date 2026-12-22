@@ -8,22 +8,27 @@ Basada en [W3C Design Tokens v1](https://www.w3.org/community/design-tokens/2025
 
 **Regla de Linting:** ESLint/Stylelint rechaza cualquier PR con colores hex/RGB hardcodeados o etiquetas nativas (`<button>`, `<input>`) fuera de las primitivas de `src/core/design-system/`.
 
-## 2. Escala Tipográfica Oficial (Modular 1.2 Minor Third)
+## 2. Escala Tipográfica Oficial
 Fuentes: `Inter` o `Plus Jakarta Sans` (glifos `I/l/1` distinguibles) + `JetBrains Mono` para datos/código. Basado en [W3C WCAG 2.2](https://www.w3.org/TR/WCAG22/) y [Accessibility.build](https://accessibility.build/guides/accessible-typography-wcag):
 
-| Rol | Tamaño | Line-height | Peso | Tracking | Uso |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| Display / KPI | 36px (2.25rem) | 1.15 (41px) | 700 | -0.025em | Métricas principales (`tabular-nums`) |
-| H1 — Página / Tab | 28px (1.75rem) | 1.20 (34px) | 700 | -0.02em | Único H1 por vista |
-| H2 — Sección | 20px (1.25rem) | 1.30 (26px) | 600 | -0.015em | Bloques y paneles |
-| H3 — Subsección | 16px (1.00rem) | 1.40 (22px) | 600 | -0.01em | Formularios y drawers |
-| Body | 15–16px | 1.55 (24px) | 400 | 0 | Texto base (siempre >= 1.5x) |
-| Body Small | 14px (0.875rem) | 1.45 (20px) | 400 | 0 | Celdas de tabla y ayudas |
-| Caption / Header | 12px (piso mínimo) | 1.35 (16px) | 500 | +0.02em | Encabezados de tabla y metadatos |
-| Monospace | 13–14px | 1.40 | 400/500 | 0 | IDs, `COMPONENT_KEY`, montos (`tabular-nums`) |
+Seis tamaños, cada uno con un solo interlineado: **12/16, 14/20, 16/24, 20/28, 24/32, 30/36**. Tres grosores: **400** texto, **600** títulos, **700** números y título de página.
+
+| Rol | Tamaño / interlineado | Peso | Uso |
+| :--- | :--- | :--- | :--- |
+| Display / KPI | 30/36 | 700 | Métricas principales (`tabular-nums`) |
+| H1 — Página | 24/32 | 700 | Único H1 por vista, sin saltar niveles |
+| H2 — Panel | 20/28 | 600 | Paneles fuera de Configuración y ventanas |
+| H2 — Sección o caja de Configuración | 16/24 | 600 | En azul de marca |
+| Body | 16/24 | 400 | Texto de lectura (1,5 veces el tamaño) |
+| Body Small | 14/20 | 400 | Celdas de tabla y ayudas |
+| Caption | 12/16 (piso) | 600 | Encabezados de tabla y metadatos |
+| Monospace | 12/16 o 14/20 | 400 | IDs, `COMPONENT_KEY`, montos (`tabular-nums`) |
 
 ## 3. Medidas Fijas, Contraste y Estabilidad Visual (CLS <= 0.1)
-- **Ancho de lectura:** `max-width: 65ch` (alineado a la izquierda, prohibido justificar).
+- **Ancho de lectura:** hasta `65ch` y nunca más de 75 caracteres por renglón, alineado a la izquierda (prohibido justificar). `ch` es el ancho del «0»: en texto de 14 px las ayudas largas usan `56ch`.
+- **Espacios:** múltiplos de 4 px (se admiten 2 px para compensar bordes).
+- **Zona de toque:** 44 px en el celular y 24 px en la computadora ([WCAG 2.5.8](https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum)).
+- **Pantalla:** ningún botón fuera, ninguna palabra partida, ningún texto de ayuda cortado.
 - **Contenedor:** máx. `1280px` (`1440px` en tablas densas), grid de 12 columnas con gutters de `24px`.
 - **AppShell:** Sidebar `248px` (`64px` colapsada), Topbar `56px`, Drawers `480px`/`640px`.
 - **Controles y Contraste ([WCAG 2.2](https://www.a11yflow.dev/blog/color-contrast-wcag-developer-guide)):** altura `36–40px` en desktop, mínimo `44×44px` en mobile ([Apple UI Tips](https://developer.apple.com/design/tips/)). Contraste `>= 4.5:1` en texto normal (objetivo `7:1`), `>= 3:1` en bordes, íconos y `:focus-visible`.
@@ -43,17 +48,25 @@ Inspirado en [Material Design 3](https://m3.material.io/foundations/layout/layou
 ## 5. Páginas de Setup
 Toda página de Configuración se arma con las piezas de `apps/web/src/core/setup/components/ui`, sin variantes propias (lo controla `core/setup/__tests__/uiConsistency.test.ts`):
 - **Encabezado:** `SetupPageHeader`. Las migas repiten el grupo que muestra el menú lateral.
-- **Color del texto:** `SetupShell` aplica `data-tone="neutral"`. El azul de marca queda solo para el título de la página, la página elegida del menú, los enlaces y los botones primarios; títulos de tarjeta, etiquetas y valores van en gris casi negro.
-- **Contenido:** tarjetas `SetupSection`, a todo el ancho; `SetupEmpty` cuando todavía no hay nada.
+- **Color:** `SetupShell` aplica `data-tone="neutral"`: etiquetas, valores y texto van en gris casi negro. En azul de marca: título de la página, títulos de sección y de caja, página elegida del menú, enlaces y botones primarios. El dorado marca una sola cosa (hoy, la pestaña elegida, el presupuesto). Todo color sale de un token semántico; nunca un color literal ni de la paleta de Tailwind.
+- **Bloque azul:** `SetupPanel` (`data-setup-panel="navy"`), uno por pantalla como máximo; el resto en blanco sobre el beige.
+- **Distribución:** `SetupSection layout="split"`: una columna de secciones con el título a la izquierda, alineado con el de la página, y la caja a la derecha. `SetupColumns` (columna derecha) solo si muestra el efecto de esos ajustes.
+- **Cajas:** toda caja blanca lleva `data-setup-box`; margen interno de 20 px (16 en el celular; el bloque azul, 28 y 20). Las de una misma fila van en `SetupBoxRow` (`data-setup-row`) y miden lo mismo. Una caja, un tema; `SetupEmpty` cuando todavía no hay nada.
 - **Controles:** `setupBtn`, `setupBtnPrimary`, `setupIconBtn`, `setupInput`, `SetupField`, `SwitchRow` y `SetupSwitch` (44 px de alto en el celular, 36 px desde `sm`).
 - **Guardado:** una sola `SaveBar`, visible únicamente cuando hay cambios.
 - **Elegir y ver detalle:** `SetupPicker`: lista en laptop, selector nativo en el celular.
 - **Tablas:** siempre `DataTable` (`core/components/ui`), la tabla por defecto de la plataforma, dentro de `SetupList` cuando es una lista con buscador y filtros (`SetupSearch`, `SetupFilter`). En el celular cada fila es un bloque (`renderMobileCard` con `SetupRowCard`). Las acciones de una fila van en `SetupRowMenu` («···»).
 - **Permisos:** lo que puede hacer un conjunto, un grupo o una persona se muestra con `AbilitiesSection`: grilla de datos por permiso y tabla de apps. Lo delicado va en naranja y se explica una sola vez.
+- **Opciones e interruptores:** siempre dibujados y dentro de su fila; elegir uno de varios usa `SetupRadio`, con su círculo. Los desplegables llevan la flecha propia (`setup-select`, incluida en `setupInput`).
+- **Pestañas:** `SetupTabs`, con la elegida subrayada en dorado.
+- **Ventanas:** `Modal`, con título, descripción y cierre, enteras en pantalla; en el celular los formularios largos ocupan todo (`mobileSheet`).
+- **Criterio:** primero la decisión y después el dato que ayuda a tomarla; lo pendiente arriba a la izquierda, después lo reciente y el resto. No se explica lo que la pantalla ya muestra ni se repite un dato en la misma vista. Un dato que no existe no se muestra ni se inventa.
+- **Gráficos:** barras rectas y con escala, nunca anillos ni relojes: `BarList` y `DailyChart` (`core/components/ui`). ECharts queda solo para los reportes que arma la IA.
+- **Control:** `node scripts/setup-ui/check-rules.mjs` mide las reglas contra la app levantada.
 
 ## 6. Pantallas de las Aplicaciones
-Mismas reglas que Setup, con las piezas de `core/components/ui` (lo controla `src/__tests__/apps-ui-audit.test.ts`):
-- **Encabezado:** `PageHeader`: título de 24 px, descripción y acciones; en el celular las acciones van debajo.
+Controles y tablas como en Setup (el color y las cajas de §5 son solo de Configuración), con las piezas de `core/components/ui` (lo controla `src/__tests__/apps-ui-audit.test.ts`):
+- **Encabezado:** `PageHeader`: título de 24/32, descripción y acciones; en el celular las acciones van debajo.
 - **Números:** `MetricCard`; de a dos por fila en el celular.
 - **Tablas y listas:** siempre `DataTable`, con un solo pie que cuenta los registros.
 - **Columnas de una lista sin configurar:** `defaultListFields`: nombre, estado y hasta cuatro datos útiles. Identificadores, textos largos y notas se agregan con «Columnas».

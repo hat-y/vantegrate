@@ -5,6 +5,7 @@ import React, { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { VantiosModelsSettingsDto } from '@vantegrate/api-types';
 import { useToast } from '@/core/components/ui/Toast';
+import { SetupSection } from '@/core/setup/components/ui';
 import { AdminApiError, MODELS_KEY, MODELS_SETTINGS_KEY, USAGE_KEY, vantiosAdmin } from './adminClient';
 import { formatUsd } from './money';
 import { ModelPicker, type CatalogState } from './ModelPicker';
@@ -167,27 +168,22 @@ function ModelsCard({
   const helper: Record<string, string> = {
     standardModel: 'Responde todos los pedidos: consultas con herramientas, resúmenes de documentos y listados.',
     lightModel:
-      'Solo se usa cuando se llega al presupuesto y la política «Al llegar al presupuesto» está en «Degradar al modelo ligero». Con «Pausar VantiOS» no responde nadie.',
+      'Solo se usa cuando se llega al presupuesto y en «Al llegar al tope» está elegido «Seguir con un modelo más económico». Con «Pausar VantiOS» no responde nadie.',
   };
 
   return (
-    <section
-      id="modelos"
-      aria-labelledby="h-modelos"
-      className={`${cardClass} scroll-mt-4`}
-      // This card sits inside the settings form: Enter in a search box must not save the budget.
+    // This section sits inside the settings form: Enter in a search box must not save the budget.
+    <div
       onKeyDown={(e) => {
         if (e.key === 'Enter' && (e.target as HTMLElement).tagName === 'INPUT') e.preventDefault();
       }}
     >
-      <header className="mb-3">
-        <h2 id="h-modelos" className="font-display text-xl font-semibold text-text-main">
-          Modelos
-        </h2>
-        <p className="mt-1 max-w-[65ch] text-sm text-text-muted">
-          Con qué modelo responde VantiOS. Se guardan aparte del presupuesto, con su propio botón.
-        </p>
-      </header>
+      <SetupSection
+        id="modelos"
+        layout="split"
+        title="Modelos"
+        hint="Con qué modelo responde VantiOS. Se guardan aparte del presupuesto, con su propio botón."
+      >
       <div className="grid gap-4 md:grid-cols-2">
         {TIERS.map((tier) => (
           <Field key={tier.key} id={`model-${tier.key}`} label={tier.name} hint={helper[tier.field]} error={errors[`/${tier.field}`]}>
@@ -206,7 +202,7 @@ function ModelsCard({
         ))}
       </div>
       {editor.dirty ? (
-        <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-border-subtle pt-3">
+        <div className="flex flex-wrap items-center gap-3 border-t border-border-subtle pt-3">
           <span aria-hidden="true" className="h-2 w-2 rounded-full bg-status-warning" />
           <p className="flex-1 text-sm font-medium text-text-main">Cambios sin guardar</p>
           <button type="button" className={btn} onClick={editor.discard} disabled={editor.saving}>
@@ -217,10 +213,9 @@ function ModelsCard({
           </button>
         </div>
       ) : null}
-      <div className="mt-4">
-        <CostComparison principal={saved.standardModel} budgetCents={budgetCents} />
-      </div>
-    </section>
+      <CostComparison principal={saved.standardModel} budgetCents={budgetCents} />
+      </SetupSection>
+    </div>
   );
 }
 
@@ -241,14 +236,14 @@ export function VantiosModelsSection({
   if (query.error instanceof AdminApiError && query.error.status === 403) return null;
   if (query.isPending) {
     return (
-      <section id="modelos" className={cardClass} aria-label="Modelos">
+      <section id="modelos" data-setup-box="" className={cardClass} aria-label="Modelos">
         <p className="text-sm text-text-muted">Cargando los modelos de VantiOS…</p>
       </section>
     );
   }
   if (query.isError) {
     return (
-      <section id="modelos" className={cardClass} aria-label="Modelos">
+      <section id="modelos" data-setup-box="" className={cardClass} aria-label="Modelos">
         <div role="alert" className="text-sm text-status-danger">
           <p>{userMessage(query.error, 'No se pudieron cargar los modelos.')}</p>
           <button type="button" className={`${btnPrimary} mt-3`} onClick={() => void query.refetch()}>

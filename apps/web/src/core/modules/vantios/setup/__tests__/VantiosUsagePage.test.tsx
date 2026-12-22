@@ -41,14 +41,12 @@ describe('Setup > VantiOS > Consumo y topes', () => {
   it('splits the month by app in a «Por app» card, with the rows without app as «Sin app»', async () => {
     await renderPage();
     const card = (await screen.findByRole('heading', { name: 'Por app' })).closest('section') as HTMLElement;
-    const rows = within(card).getAllByRole('row').slice(1);
-    const cells = rows.map((r) => within(r).getAllByRole('cell', { hidden: true }).map((c) => c.textContent));
-    expect(rows.map((r) => within(r).getByRole('rowheader').textContent)).toEqual([
-      'Arconte 59 %',
-      'Sellium 37 %',
-      'Sin app 2 %',
+    const rows = within(within(card).getByRole('list', { name: 'Gasto del mes por app' })).getAllByRole('listitem');
+    expect(rows.map((r) => r.textContent)).toEqual([
+      'Arconte59 % · 21.000 usosUS$ 24,70',
+      'Sellium37 % · 13.200 usosUS$ 15,60',
+      'Sin app2 % · 1.000 usosUS$ 0,90',
     ]);
-    expect(cells).toEqual([['21.000', 'US$ 24,70'], ['13.200', 'US$ 15,60'], ['1.000', 'US$ 0,90']]);
     expect(USAGE.byApp.reduce((n, a) => n + a.costMicroUsd, 0)).toBe(USAGE.monthToDateMicroUsd);
   });
 
@@ -57,31 +55,46 @@ describe('Setup > VantiOS > Consumo y topes', () => {
     await renderPage();
     const card = (await screen.findByRole('heading', { name: 'Por app' })).closest('section') as HTMLElement;
     expect(within(card).getByText('Sin consumo por app este mes')).toBeTruthy();
-    expect(within(card).queryByRole('table')).toBeNull();
+    expect(within(card).queryByRole('list')).toBeNull();
   });
 
-  it('shows the four KPI tiles with the month\'s real numbers', async () => {
+  it('sums up the month in one navy panel with its four figures', async () => {
     await renderPage();
-    await screen.findByText('Gastado este mes');
-    const spent = kpi('Gastado este mes');
-    expect(within(spent).getByText('US$ 41,20')).toBeTruthy();
-    expect(within(spent).getByRole('progressbar', { name: 'Consumo del mes' }).getAttribute('aria-valuenow')).toBe('27');
-    expect(within(spent).getByText('27,5 % del presupuesto · al día 13')).toBeTruthy();
+    const panel = await screen.findByRole('region', { name: 'US$ 41,20 de US$ 150,00' });
+    expect(panel.getAttribute('data-setup-panel')).toBe('navy');
+    expect(document.querySelectorAll('[data-setup-panel="navy"]')).toHaveLength(1);
+    expect(within(panel).getByText('Gastado al 13 de diciembre')).toBeTruthy();
+    expect(within(panel).getByText('Dentro del presupuesto')).toBeTruthy();
 
-    const planned = kpi('Presupuesto del mes');
-    expect(within(planned).getByText('US$ 150,00')).toBeTruthy();
-    expect(within(planned).getByText('Se renueva el 1 de enero')).toBeTruthy();
-    expect(within(planned).getByText('Aviso al 80 % (US$ 120,00)')).toBeTruthy();
+    const used = kpi('Presupuesto usado');
+    expect(within(used).getByText('27 %')).toBeTruthy();
+    expect(within(used).getByRole('progressbar', { name: 'Consumo del mes' }).getAttribute('aria-valuenow')).toBe('27');
+    expect(within(used).getByText('Pasó el 41 % del mes')).toBeTruthy();
 
     const projection = kpi('Proyección a fin de mes');
     expect(within(projection).getByText('US$ 103,18')).toBeTruthy();
-    expect(within(projection).getByText('68 % del presupuesto')).toBeTruthy();
-    expect(within(projection).getByText('Dentro del presupuesto')).toBeTruthy();
+    expect(within(projection).getByText('US$ 46,82 menos que el tope')).toBeTruthy();
+
+    const left = kpi('Quedan');
+    expect(within(left).getByText('US$ 108,80')).toBeTruthy();
+    expect(within(left).getByText('Unos US$ 6,04 por día')).toBeTruthy();
 
     const top = kpi('Mayor parte del gasto');
     expect(within(top).getByText('52 %')).toBeTruthy();
     expect(within(top).getByText('Julián Benítez · 3 personas lo usaron')).toBeTruthy();
-    expect(screen.getByText('Diciembre 2026 · hora de Buenos Aires')).toBeTruthy();
+    expect(screen.getByText('Se renueva el 1 de enero. Aviso al 80 % (US$ 120,00).')).toBeTruthy();
+  });
+
+  it('keeps every white box marked and the two breakdowns in one equal-height row', async () => {
+    await renderPage();
+    const byApp = (await screen.findByRole('heading', { name: 'Por app' })).closest('section') as HTMLElement;
+    const byModel = screen.getByRole('heading', { name: 'Por modelo' }).closest('section') as HTMLElement;
+    expect(byApp.parentElement?.hasAttribute('data-setup-row')).toBe(true);
+    expect(byModel.parentElement).toBe(byApp.parentElement);
+    for (const title of ['Por app', 'Por modelo', 'Consumo por persona', 'Presupuesto', 'Al llegar al tope', 'Modelos']) {
+      const section = (await screen.findByRole('heading', { level: 2, name: title })).closest('section') as HTMLElement;
+      expect(section.matches('[data-setup-box]') || section.querySelector('[data-setup-box]') !== null).toBe(true);
+    }
   });
 
   it('draws the daily spend of the month with the budget pace and the projection, with a table for screen readers', async () => {
@@ -90,7 +103,7 @@ describe('Setup > VantiOS > Consumo y topes', () => {
     expect(chart.textContent).toContain(
       'Gasto diario de diciembre: US$ 41,20 hasta el día 13 y US$ 103,18 proyectados a fin de mes, con un ritmo de presupuesto de US$ 4,84 por día.',
     );
-    expect(screen.getByText('Ritmo del presupuesto: US$ 4,84 por día')).toBeTruthy();
+    expect(screen.getByText('Ritmo del tope: US$ 4,84 por día')).toBeTruthy();
     const table = screen.getByRole('table', { name: 'Gasto por día, diciembre' });
     const rows = within(table).getAllByRole('row');
     expect(rows).toHaveLength(32); // header + 31 days of December
@@ -104,32 +117,31 @@ describe('Setup > VantiOS > Consumo y topes', () => {
 
   it('splits the spend by model (principal and ahorro), with the model names from the catalogue', async () => {
     await renderPage();
-    const table = await screen.findByRole('table', { name: 'Gasto por modelo' });
-    const rows = within(table).getAllByRole('row').slice(1);
+    const list = await screen.findByRole('list', { name: 'Gasto por modelo' });
+    await within(list).findByText('OpenAI: GPT-6 Luna');
+    const rows = within(list).getAllByRole('listitem');
     expect(rows.map((r) => r.textContent)).toEqual([
       expect.stringContaining('Modelo principal'),
       expect.stringContaining('Otro modelo'),
       expect.stringContaining('Modelo de ahorro'),
     ]);
-    expect(within(rows[0]).getByText('OpenAI: GPT-6 Luna')).toBeTruthy();
     expect(within(rows[0]).getByText('US$ 24,10')).toBeTruthy();
-    expect(within(rows[0]).getByText('58 %')).toBeTruthy();
-    expect(within(rows[0]).getByText('14.200')).toBeTruthy();
+    expect(rows[0].textContent).toContain('58 %');
+    expect(rows[0].textContent).toContain('14.200 llamadas');
     expect(within(rows[1]).getByText('US$ 11,30')).toBeTruthy();
     expect(within(rows[2]).getByText('US$ 5,80')).toBeTruthy();
-    expect(screen.getByRole('img', { name: 'Reparto del gasto: Modelo principal 58 %, Otro modelo 27 %, Modelo de ahorro 14 %' })).toBeTruthy();
     // Modelos is a section of this very page now: the link jumps to it, it does not leave.
-    expect(screen.getByRole('link', { name: 'Modelos' }).getAttribute('href')).toBe('#modelos');
+    expect(screen.getByRole('link', { name: 'Ver modelo' }).getAttribute('href')).toBe('#modelos');
     // The deep model is not a role anymore: it is just another model.
     expect(screen.queryByText(/Profundo/)).toBeNull();
   });
 
   it('for an account without the models grant has no link to Modelos and never asks for the catalogue', async () => {
     await renderPage(false);
-    const table = await screen.findByRole('table', { name: 'Gasto por modelo' });
-    expect(screen.queryByRole('link', { name: 'Modelos' })).toBeNull();
+    const list = await screen.findByRole('list', { name: 'Gasto por modelo' });
+    expect(screen.queryByRole('link', { name: 'Ver modelo' })).toBeNull();
     // Without the catalogue the ids are shown as they are.
-    expect(within(table).getByText('openai/gpt-6-luna')).toBeTruthy();
+    expect(within(list).getByText('openai/gpt-6-luna')).toBeTruthy();
     expect(api.urls).not.toContain('/api/setup/vantios/models');
     expect(api.urls).toContain('/api/setup/vantios/usage');
   });
@@ -137,9 +149,9 @@ describe('Setup > VantiOS > Consumo y topes', () => {
   it('calls a model that is neither the principal nor the savings one "Otro modelo", and lists a shared one under both', async () => {
     api.settings = { ...SETTINGS, lightModel: 'openai/gpt-6-luna', standardModel: 'openai/gpt-6-luna' };
     await renderPage();
-    const table = await screen.findByRole('table', { name: 'Gasto por modelo' });
-    expect(within(table).getByText('Modelo principal y Modelo de ahorro')).toBeTruthy();
-    expect(within(table).getAllByText('Otro modelo')).toHaveLength(2);
+    const list = await screen.findByRole('list', { name: 'Gasto por modelo' });
+    expect(within(list).getByText(/Modelo principal y Modelo de ahorro/)).toBeTruthy();
+    expect(within(list).getAllByText(/Otro modelo/)).toHaveLength(2);
   });
 
   it('lists every person with their spend and their share of the total, and no per-person cap', async () => {
@@ -163,7 +175,7 @@ describe('Setup > VantiOS > Consumo y topes', () => {
 
   it('explains the two policies for reaching the budget and previews how the saved light model answers', async () => {
     await renderPage();
-    const degrade = screen.getByRole('radio', { name: /Degradar al modelo ligero/ }) as HTMLInputElement;
+    const degrade = screen.getByRole('radio', { name: /Seguir con un modelo más económico/ }) as HTMLInputElement;
     expect(degrade.checked).toBe(true);
     expect(await screen.findByText(/menos capacidad \(Google: Gemini 2\.5 Flash Lite\)/)).toBeTruthy();
     expect((screen.getByRole('radio', { name: /Pausar VantiOS/ }) as HTMLInputElement).checked).toBe(false);
@@ -181,7 +193,8 @@ describe('Setup > VantiOS > Consumo y topes', () => {
       ),
     ).toBeTruthy();
     expect(screen.getByText('Con este presupuesto hoy: 1 aviso activo.')).toBeTruthy();
-    expect(within(screen.getByText('Proyección a fin de mes').parentElement as HTMLElement).getByText('Supera el presupuesto')).toBeTruthy();
+    expect(screen.getByText('Supera el presupuesto')).toBeTruthy();
+    expect(within(kpi('Proyección a fin de mes')).getByText('US$ 58,18 más que el tope')).toBeTruthy();
 
     fireEvent.change(budget(), { target: { value: '40' } });
     expect(
@@ -256,7 +269,8 @@ describe('Setup > VantiOS > Consumo y topes', () => {
     await screen.findByText('Todavía no hay consumo este mes');
     expect(screen.getByText('Sin llamadas a modelos este mes')).toBeTruthy();
     expect(screen.getByText('Nadie usó VantiOS este mes')).toBeTruthy();
-    expect(within(kpi('Proyección a fin de mes')).getByText('Sin datos todavía')).toBeTruthy();
+    expect(within(kpi('Proyección a fin de mes')).getByText('—')).toBeTruthy();
+    expect(screen.getByText('Sin datos todavía')).toBeTruthy();
     expect(screen.getByText('Con este presupuesto, nada está afectado todavía.')).toBeTruthy();
     expect(screen.queryByRole('img', { name: /^Gasto diario/ })).toBeNull();
   });
@@ -275,7 +289,8 @@ describe('Setup > VantiOS > Consumo y topes', () => {
     await renderPage();
     expect((await screen.findByText('No se pudo cargar el consumo del mes.')).getAttribute('role')).toBe('alert');
     expect(budget().value).toBe('150,00');
-    expect(screen.queryByText('Gastado este mes')).toBeNull();
+    expect(screen.queryByText('Presupuesto usado')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Reintentar' })).toBeTruthy();
   });
 
   it('shows a notice instead of the page without setup:manage', async () => {
@@ -313,8 +328,8 @@ describe('Setup > VantiOS > Consumo y topes > Modelos', () => {
     expect(within(picker('Modelo de ahorro')).getByTestId(/-chosen$/).textContent).toContain('Gemini 2.5 Flash Lite');
     expect(within(section()).getByText(/Responde todos los pedidos/)).toBeTruthy();
     const helper = within(section()).getByText(/Solo se usa cuando se llega al presupuesto/);
-    expect(helper.textContent).toContain('Al llegar al presupuesto');
-    expect(helper.textContent).toContain('Degradar al modelo ligero');
+    expect(helper.textContent).toContain('Al llegar al tope');
+    expect(helper.textContent).toContain('Seguir con un modelo más económico');
     // Nothing to save yet, and the deep model is nowhere.
     expect(savedBar()).toBeNull();
     expect(screen.queryByText(/Profundo/)).toBeNull();
@@ -322,13 +337,13 @@ describe('Setup > VantiOS > Consumo y topes > Modelos', () => {
 
   it('sits in the same page as the budget policy, which is untouched', async () => {
     await renderWithModels();
-    expect(screen.getByRole('group', { name: 'Al llegar al presupuesto' })).toBeTruthy();
+    expect(screen.getByRole('radiogroup', { name: 'Al llegar al tope' })).toBeTruthy();
     expect(budget().value).toBe('150,00');
   });
 
   it('is hidden without the models grant: no section, no request for its models or catalogue', async () => {
     await renderPage(false);
-    await screen.findByRole('table', { name: 'Gasto por modelo' });
+    await screen.findByRole('list', { name: 'Gasto por modelo' });
     expect(screen.queryByRole('region', { name: 'Modelos' })).toBeNull();
     expect(screen.queryByRole('searchbox')).toBeNull();
     expect(api.urls).not.toContain('/api/setup/vantios/models-settings');
@@ -339,7 +354,7 @@ describe('Setup > VantiOS > Consumo y topes > Modelos', () => {
   it('is hidden when the server says the account lacks the grant (403), and the rest of the page works', async () => {
     api.modelsSettingsReply = () => json({ code: 'FORBIDDEN', detail: 'missing capability tool.vantios-models:execute' }, 403);
     await renderPage(true);
-    await screen.findByRole('table', { name: 'Gasto por modelo' });
+    await screen.findByRole('list', { name: 'Gasto por modelo' });
     await waitFor(() => expect(api.urls).toContain('/api/setup/vantios/models-settings'));
     expect(screen.queryByRole('region', { name: 'Modelos' })).toBeNull();
     expect(screen.queryByRole('searchbox')).toBeNull();
