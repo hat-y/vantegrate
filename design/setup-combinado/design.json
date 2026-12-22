@@ -4,6 +4,13 @@
   "feature": "odd/tasks/apps-ui-consistency.md",
   "artboards": [
     {
+      "file": "00-reglas.html",
+      "title": "Reglas y mediciones",
+      "tradeoff": "Qué regla seguimos, de dónde sale y cuánto cambió",
+      "width": 1280,
+      "height": 1000
+    },
+    {
       "file": "01-resumen-laptop.html",
       "title": "Resumen de la empresa · laptop",
       "tradeoff": "El inicio habla de la empresa: datos, personas, lo último que abriste y qué falta",
