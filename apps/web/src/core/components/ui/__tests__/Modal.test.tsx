@@ -322,7 +322,7 @@ describe('Modal description prop (FE-001 / A11Y-003)', () => {
     ).toBeTruthy();
   });
 
-  it('(A11Y-003) title class is bumped to text-lg', () => {
+  it('(A11Y-003) title class is bumped to text-xl', () => {
     render(
       <Modal open onClose={() => {}} title="x">
         <button>x</button>
@@ -330,7 +330,7 @@ describe('Modal description prop (FE-001 / A11Y-003)', () => {
     );
     const title = screen.getByRole('heading', { level: 2 });
     expect(title).toBeTruthy();
-    expect(title.className).toContain('text-lg');
+    expect(title.className).toContain('text-xl');
     expect(title.className).not.toContain('text-base');
   });
 });

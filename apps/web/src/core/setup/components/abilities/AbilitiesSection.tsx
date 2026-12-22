@@ -74,7 +74,7 @@ function Actions({ actions }: { actions: ReadonlyArray<ScreenAction> }) {
       {actions.map((action, i) => (
         <React.Fragment key={action.label}>
           {i > 0 ? ' · ' : ''}
-          <span className={action.sensitive ? 'font-medium text-status-warning' : ''}>{action.label}</span>
+          <span className={action.sensitive ? 'font-semibold text-status-warning' : ''}>{action.label}</span>
         </React.Fragment>
       ))}
     </>
@@ -201,8 +201,8 @@ export function AbilitiesSection({
               />
             </div>
           ) : null}
-          <p className="text-sm text-text-muted">
-            <span className="font-medium text-status-warning">En naranja</span>: borra datos, alcanza registros de otras
+          <p className="max-w-[56ch] text-sm text-text-muted">
+            <span className="font-semibold text-status-warning">En naranja</span>: borra datos, alcanza registros de otras
             personas o no se puede deshacer.
           </p>
         </>

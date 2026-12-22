@@ -60,7 +60,6 @@ function renderDetail(user = ana) {
           access={undefined}
           accessFailed={false}
           onRetryAccess={() => {}}
-          onBack={() => {}}
           onChanged={() => {}}
         />
       </ToastProvider>
@@ -68,7 +67,7 @@ function renderDetail(user = ana) {
   );
 }
 
-const button = () => screen.queryByRole('button', { name: 'Ver como' });
+const button = () => screen.queryByRole('button', { name: /^Ver como/ });
 /** The grant arrives with /me: wait until the button decision settled by waiting for an always-present control. */
 async function settled() {
   await screen.findByRole('button', { name: /Editar nombre/ });
@@ -79,7 +78,7 @@ async function settled() {
 describe('Setup › Usuarios › «Ver como»', () => {
   it('is offered to an administrator holding tool.login-as:execute for a non-admin active person', async () => {
     renderDetail();
-    expect(await screen.findByRole('button', { name: 'Ver como' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Ver como Ana' })).toBeTruthy();
   });
 
   it('is not offered without the grant', async () => {
@@ -110,7 +109,7 @@ describe('Setup › Usuarios › «Ver como»', () => {
 
   it('asks first, says the actions are real and audited, and cancelling does nothing', async () => {
     renderDetail();
-    fireEvent.click(await screen.findByRole('button', { name: 'Ver como' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Ver como Ana' }));
     const dialog = await screen.findByRole('dialog', { name: /Ver como Ana Pérez/ });
     expect(dialog.getAttribute('aria-describedby')).toBeTruthy();
     expect(dialog.textContent).toContain('Lo que hagas queda registrado como hecho por vos en nombre de Ana Pérez');
@@ -122,7 +121,7 @@ describe('Setup › Usuarios › «Ver como»', () => {
 
   it('confirming opens the view and reloads the app as that person', async () => {
     renderDetail();
-    fireEvent.click(await screen.findByRole('button', { name: 'Ver como' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Ver como Ana' }));
     const dialog = await screen.findByRole('dialog', { name: /Ver como Ana Pérez/ });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Ver como' }));
     await waitFor(() => expect(location.href).toBe('/inicio'));
@@ -132,7 +131,7 @@ describe('Setup › Usuarios › «Ver como»', () => {
   it('a refusal shows its message and stays on the page', async () => {
     loginAsReply = json({ code: 'CONFLICT', message: 'No se puede ver como otra persona administradora' }, 409);
     renderDetail();
-    fireEvent.click(await screen.findByRole('button', { name: 'Ver como' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Ver como Ana' }));
     const dialog = await screen.findByRole('dialog', { name: /Ver como Ana Pérez/ });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Ver como' }));
     expect(await screen.findByText('No se puede ver como otra persona administradora')).toBeTruthy();

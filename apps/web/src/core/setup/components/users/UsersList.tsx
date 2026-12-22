@@ -1,11 +1,21 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
+import { ExternalLink } from 'lucide-react';
 import type { AssignableUser } from '@vantegrate/api-types';
 import DataTable, { type DataTableColumn, type DataTableSort } from '@/core/components/ui/DataTable';
 import StatusBadge from '@/core/components/ui/StatusBadge';
 import { NO_ACCESS, userStateLabel, type UserAccess } from '../../users/access';
-import { SetupFilter, SetupList, SetupRowCard, SetupSearch, setupBtn, setupRowLink } from '../ui';
+import {
+  SetupFilter,
+  SetupInitials,
+  SetupList,
+  SetupRowCard,
+  SetupRowMenu,
+  SetupSearch,
+  setupBtn,
+  setupRowLink,
+} from '../ui';
 
 const MAX_CHIPS = 3;
 
@@ -16,7 +26,15 @@ function matches(user: AssignableUser, query: string): boolean {
   return !q || user.displayName.toLowerCase().includes(q) || user.email.toLowerCase().includes(q);
 }
 
-/** Table of people: name, email, what they hold, state. A row (or its name) opens the detail. */
+/** Whether the person holds the set or group of a `set:<key>` / `group:<key>` filter value. */
+function holds(access: UserAccess | undefined, userId: string, filter: string): boolean {
+  if (filter === 'all') return true;
+  const mine = access?.byUser[userId] ?? NO_ACCESS;
+  const [kind, key] = [filter.slice(0, filter.indexOf(':')), filter.slice(filter.indexOf(':') + 1)];
+  return (kind === 'set' ? mine.sets : mine.groups).some((entry) => entry.key === key);
+}
+
+/** Table of people: who, what they hold, state. A row (or its name) opens the detail. */
 export function UsersList({
   users,
   access,
@@ -33,18 +51,19 @@ export function UsersList({
   const [query, setQuery] = useState('');
   const [state, setState] = useState<StateFilter>('all');
 
+  const [heldFilter, setHeld] = useState('all');
   const [sort, setSort] = useState<DataTableSort | null>(null);
 
   const rows = useMemo(() => {
     const found = users.filter(
-      (u) => matches(u, query) && (state === 'all' || (state === 'active') === u.isActive),
+      (u) =>
+        matches(u, query) && (state === 'all' || (state === 'active') === u.isActive) && holds(access, u.id, heldFilter),
     );
     if (!sort) return found;
-    const text = (u: AssignableUser) =>
-      sort.key === 'email' ? u.email : sort.key === 'state' ? userStateLabel(u) : u.displayName;
+    const text = (u: AssignableUser) => (sort.key === 'state' ? userStateLabel(u) : u.displayName);
     const sign = sort.direction === 'asc' ? 1 : -1;
     return found.sort((a, b) => sign * text(a).localeCompare(text(b), 'es', { sensitivity: 'base' }));
-  }, [users, query, state, sort]);
+  }, [users, query, state, heldFilter, access, sort]);
 
   const name = (user: AssignableUser) => (
     <button
@@ -52,13 +71,13 @@ export function UsersList({
       aria-label={`Abrir a ${user.displayName}`}
       onClick={() => onOpen(user)}
       title={user.displayName}
-      className={setupRowLink}
+      className={`${setupRowLink} min-w-11`}
     >
       {user.displayName}
     </button>
   );
   const status = (user: AssignableUser) => (
-    <StatusBadge status={user.isActive ? 'success' : 'neutral'}>{userStateLabel(user)}</StatusBadge>
+    <StatusBadge status={user.isActive ? 'primary' : 'neutral'}>{userStateLabel(user)}</StatusBadge>
   );
   const held = (user: AssignableUser) => {
     if (!access) return <span>{accessFailed ? '—' : 'Cargando…'}</span>;
@@ -66,46 +85,64 @@ export function UsersList({
     const labels = [...mine.sets, ...mine.groups].map((entry) => entry.label);
     if (labels.length === 0) return <span>Sin conjuntos</span>;
     return (
-      <ul aria-label="Conjuntos y grupos" className="flex flex-wrap gap-1.5">
+      <ul aria-label="Conjuntos y grupos" className="flex flex-wrap gap-x-1">
         {labels.slice(0, MAX_CHIPS).map((label, i) => (
           <li
             key={`${label}-${i}`}
             title={label}
-            className="max-w-full truncate rounded-md border border-border-subtle bg-surface-alt px-2 py-0.5 text-xs text-text-main"
+            className="max-w-full truncate [&:not(:last-child)]:after:content-[',']"
           >
             {label}
           </li>
         ))}
-        {labels.length > MAX_CHIPS ? (
-          <li title={labels.slice(MAX_CHIPS).join(', ')} className="rounded-md px-1 py-0.5 text-xs">
-            +{labels.length - MAX_CHIPS}
-          </li>
-        ) : null}
+        {labels.length > MAX_CHIPS ? <li title={labels.slice(MAX_CHIPS).join(', ')}>+{labels.length - MAX_CHIPS}</li> : null}
       </ul>
     );
   };
+  const initials = (user: AssignableUser) => <SetupInitials name={user.displayName.trim() || user.email} />;
+  const address = (user: AssignableUser) => (
+    <span className="block truncate text-text-muted" title={user.email}>
+      {user.email}
+    </span>
+  );
 
   const columns: DataTableColumn<AssignableUser>[] = [
-    { key: 'name', header: 'Nombre', minWidth: 180, sortable: true, cell: name },
     {
-      key: 'email',
-      header: 'Email',
-      minWidth: 220,
+      key: 'name',
+      header: 'Persona',
+      minWidth: 240,
       sortable: true,
       cell: (user) => (
-        <span className="block truncate text-text-muted" title={user.email}>
-          {user.email}
-        </span>
+        <div className="flex items-center gap-3">
+          <span className="shrink-0">{initials(user)}</span>
+          <div className="min-w-0">
+            {name(user)}
+            {address(user)}
+          </div>
+        </div>
       ),
     },
     {
       key: 'sets',
       header: 'Conjuntos',
-      minWidth: 240,
+      minWidth: 200,
       cellClassName: '!whitespace-normal text-text-muted',
       cell: held,
     },
     { key: 'state', header: 'Estado', width: 130, sortable: true, cell: status },
+    {
+      key: 'actions',
+      header: 'Acciones',
+      headerNode: <span className="sr-only">Acciones</span>,
+      width: 76,
+      align: 'right',
+      cell: (user) => (
+        <SetupRowMenu
+          label={user.displayName}
+          items={[{ label: 'Ver', icon: ExternalLink, onSelect: () => onOpen(user) }]}
+        />
+      ),
+    },
   ];
 
   return (
@@ -117,7 +154,7 @@ export function UsersList({
           <SetupSearch
             id="users-find"
             label="Buscar usuarios"
-            placeholder="Buscar por nombre o email"
+            placeholder="Buscar por nombre o correo"
             value={query}
             onChange={setQuery}
           />
@@ -130,6 +167,18 @@ export function UsersList({
               { value: 'all', label: 'Todos' },
               { value: 'active', label: 'Activos' },
               { value: 'inactive', label: 'Inactivos' },
+            ]}
+          />
+          <SetupFilter
+            id="users-set"
+            label="Conjunto"
+            value={heldFilter}
+            disabled={!access}
+            onChange={setHeld}
+            options={[
+              { value: 'all', label: 'Todos' },
+              ...(access?.sets ?? []).map((s) => ({ value: `set:${s.key}`, label: s.label })),
+              ...(access?.groups ?? []).map((g) => ({ value: `group:${g.key}`, label: g.label })),
             ]}
           />
         </>
@@ -160,7 +209,12 @@ export function UsersList({
           </p>
         }
         renderMobileCard={(user) => (
-          <SetupRowCard title={name(user)} lines={[user.email, held(user)]} aside={status(user)} />
+          <SetupRowCard
+            leading={initials(user)}
+            title={name(user)}
+            lines={[address(user), held(user)]}
+            aside={status(user)}
+          />
         )}
       />
     </SetupList>

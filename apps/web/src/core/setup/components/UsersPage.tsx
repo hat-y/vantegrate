@@ -4,13 +4,14 @@ import { userMessage } from '@/core/lib/errors/userError';
 import React, { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { UserPlus } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import type { AssignableUser } from '@vantegrate/api-types';
 import { useToast } from '@/core/components/ui/Toast';
 import { listAssignableUsers } from '../permissions/client';
 import type { SetupApiError } from '../permissions/types';
 import { loadUserAccess, USER_ACCESS_QUERY_KEY } from '../users/access';
 import { EMAIL_NOT_SENT_MESSAGE, NewUserModal } from './NewUserModal';
+import { SetupBreadcrumbs } from './SetupBreadcrumbs';
 import { SetupPageHeader, setupBtn, setupBtnPrimary } from './ui';
 import { UserDetail } from './users/UserDetail';
 import { UsersList } from './users/UsersList';
@@ -53,9 +54,19 @@ export function UsersPage() {
     onRetryAccess: () => void access.refetch(),
   };
 
+  if (selectedId && users.isPending) {
+    return (
+      <div className="space-y-4" aria-busy="true">
+        <SetupBreadcrumbs crumbs={[{ label: 'Usuarios', href: '/setup/administracion/users' }, { label: '' }]} />
+        <span className="sr-only">Cargando usuario…</span>
+        <div className="h-60 rounded-xl bg-surface-alt" />
+      </div>
+    );
+  }
+
   if (selectedId && users.data) {
     return selected ? (
-      <UserDetail user={selected} {...sharedAccess} onBack={backToList} onChanged={refresh} />
+      <UserDetail user={selected} {...sharedAccess} onChanged={refresh} />
     ) : (
       <div className="space-y-4">
         <p role="alert" className="rounded-xl border border-border-subtle bg-surface p-5 text-sm text-text-main">
@@ -77,17 +88,19 @@ export function UsersPage() {
           { label: 'Usuarios' },
         ]}
         title="Usuarios"
-        description="Elegí una persona para ver su acceso y sus conjuntos. Para sumar a alguien nuevo, invitala por correo."
+        description="Quién entra a Vantegrate."
         actions={
           <button type="button" className={setupBtnPrimary} onClick={() => setCreating(true)}>
-            <UserPlus className="size-4" aria-hidden="true" />
+            <Plus className="size-4" aria-hidden="true" />
             Nuevo usuario
           </button>
         }
       />
 
       {users.isPending ? (
-        <p className="text-sm text-text-muted">Cargando usuarios…</p>
+        <div aria-busy="true" className="min-h-96 rounded-xl border border-border-subtle bg-surface">
+          <span className="sr-only">Cargando usuarios…</span>
+        </div>
       ) : forbidden ? (
         <p role="alert" className="rounded-xl border border-border-subtle bg-surface p-5 text-sm text-text-main">
           No tenés permiso para administrar usuarios.

@@ -113,7 +113,7 @@ beforeEach(() => {
       const method = init?.method ?? 'GET';
       if (url === '/api/setup/permission-sets') {
         return json([
-          { key: 'ventas', label: 'Ventas', grants: VENTAS_GRANTS },
+          { key: 'ventas', label: 'Ventas', description: 'Pedidos y documentos', grants: VENTAS_GRANTS },
           { key: 'soporte', label: 'Soporte', grants: ['customers:read'] },
           { key: 'catalogo', label: 'Catálogo', grants: ['products:read', 'products:delete'] },
         ]);
@@ -253,8 +253,8 @@ async function openForm() {
 }
 
 function fillForm(dialog: HTMLElement, name: string, email: string) {
-  fireEvent.change(within(dialog).getByLabelText('Nombre'), { target: { value: name } });
-  fireEvent.change(within(dialog).getByLabelText('Correo electrónico'), { target: { value: email } });
+  fireEvent.change(within(dialog).getByLabelText('Nombre y apellido'), { target: { value: name } });
+  fireEvent.change(within(dialog).getByLabelText('Correo'), { target: { value: email } });
 }
 
 async function openDetail(id: string, heading: string) {
@@ -264,6 +264,8 @@ async function openDetail(id: string, heading: string) {
   await screen.findByRole('heading', { level: 2, name: 'Permisos asignados' });
 }
 
+const ficha = () => screen.getByRole('region', { name: 'Ficha de la persona' });
+
 const confirmDialog = (name: string) => screen.findByRole('dialog', { name });
 
 describe('Setup › Usuarios: lista', () => {
@@ -272,10 +274,10 @@ describe('Setup › Usuarios: lista', () => {
     await screen.findByText('ana@acme.test');
     const table = screen.getByRole('table');
     expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual([
-      'Nombre',
-      'Email',
+      'Persona',
       'Conjuntos',
       'Estado',
+      'Acciones',
     ]);
     const ana = within(table).getByText('ana@acme.test').closest('tr')!;
     await waitFor(() => expect(within(ana).getByText('Ventas')).toBeTruthy());
@@ -309,13 +311,57 @@ describe('Setup › Usuarios: lista', () => {
     expect(screen.queryByText('baja@acme.test')).toBeNull();
   });
 
+  it('shows the name over the address in one cell and counts at the bottom', async () => {
+    renderPage();
+    await screen.findByText('ana@acme.test');
+    const cell = screen.getByText('ana@acme.test').closest('td')!;
+    expect(within(cell).getByRole('button', { name: 'Abrir a Ana' })).toBeTruthy();
+    expect(screen.getByText('2 de 2 usuarios')).toBeTruthy();
+  });
+
+  it('sorts by person', async () => {
+    renderPage();
+    await screen.findByText('ana@acme.test');
+    const names = () => screen.getAllByRole('button', { name: /^Abrir a / }).map((b) => b.textContent);
+    const header = within(screen.getByRole('table')).getByRole('button', { name: /Persona/ });
+    fireEvent.click(header);
+    expect(names()).toEqual(['Ana', 'Baja']);
+    fireEvent.click(header);
+    expect(names()).toEqual(['Baja', 'Ana']);
+  });
+
+  it('filters by the set or group each person holds, with data already loaded', async () => {
+    renderPage();
+    await screen.findByText('ana@acme.test');
+    const filter = screen.getByLabelText('Conjunto') as HTMLSelectElement;
+    await waitFor(() => expect(filter.disabled).toBe(false));
+    const requests = vi.mocked(fetch).mock.calls.length;
+    fireEvent.change(filter, { target: { value: 'set:ventas' } });
+    expect(screen.getByText('ana@acme.test')).toBeTruthy();
+    expect(screen.queryByText('baja@acme.test')).toBeNull();
+    fireEvent.change(filter, { target: { value: 'group:externos' } });
+    expect(screen.getByText('Ninguna persona coincide con la búsqueda.')).toBeTruthy();
+    expect(screen.getByText('0 de 2 usuarios')).toBeTruthy();
+    expect(vi.mocked(fetch).mock.calls.length).toBe(requests);
+  });
+
+  it('the row menu opens the person', async () => {
+    renderPage();
+    await screen.findByText('ana@acme.test');
+    fireEvent.click(screen.getByRole('button', { name: 'Acciones de «Ana»' }));
+    expect(nav.pushes).toEqual([]);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Ver' }));
+    expect(nav.pushes).toEqual(['/setup/administracion/users?usuario=u1']);
+  });
+
   it('a row opens the detail through ?usuario= and back returns to the list', async () => {
     renderPage();
     await screen.findByText('ana@acme.test');
     fireEvent.click(screen.getByText('ana@acme.test').closest('tr')!);
     expect(nav.pushes).toEqual(['/setup/administracion/users?usuario=u1']);
     expect(await screen.findByRole('heading', { level: 1, name: 'Ana' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Volver a usuarios' }));
+    expect(screen.getByRole('link', { name: 'Usuarios' }).getAttribute('href')).toBe('/setup/administracion/users');
+    act(() => nav.set(''));
     expect(await screen.findByRole('table')).toBeTruthy();
     expect(screen.queryByRole('heading', { level: 1, name: 'Ana' })).toBeNull();
   });
@@ -348,11 +394,21 @@ describe('Setup › Usuarios: Nuevo usuario', () => {
     expect(dialog.querySelector('input[type="password"]')).toBeNull();
   });
 
+  it('each set says what it is for when it has a description, and the form fills the phone', async () => {
+    const dialog = await openForm();
+    const ventas = await within(dialog).findByRole('checkbox', { name: 'Ventas' });
+    const ids = ventas.getAttribute('aria-describedby')!;
+    expect(document.getElementById(ids)!.textContent).toBe('Pedidos y documentos');
+    expect(within(dialog).getByRole('checkbox', { name: 'Soporte' }).getAttribute('aria-describedby')).toBeNull();
+    expect(screen.getByTestId('modal-shell-root').getAttribute('data-mobile-sheet')).toBe('true');
+    expect(within(dialog).getByText('Con este correo va a entrar.')).toBeTruthy();
+  });
+
   it('success: posts name, email and chosen sets, announces the invitation and lists the new user', async () => {
     const dialog = await openForm();
     fillForm(dialog, 'Carla', ' carla@acme.test ');
     fireEvent.click(await within(dialog).findByRole('checkbox', { name: 'Soporte' }));
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Crear e invitar' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Crear usuario' }));
 
     expect(await screen.findByText('Le enviamos la invitación a carla@acme.test')).toBeTruthy();
     expect(fake.invites).toEqual([
@@ -367,9 +423,9 @@ describe('Setup › Usuarios: Nuevo usuario', () => {
     const box = within(dialog).getByRole('checkbox', { name: 'Enviar la invitación ahora' }) as HTMLInputElement;
     expect(box.checked).toBe(true);
     expect(
-      within(dialog).getByText('Si la desmarcás, podés probar el usuario con «Ver como» y mandarle la invitación después'),
+      within(dialog).getByText('Si no, la mandás después desde su ficha.'),
     ).toBeTruthy();
-    expect(within(dialog).getByRole('button', { name: 'Crear e invitar' })).toBeTruthy();
+    expect(within(dialog).getByRole('button', { name: 'Crear usuario' })).toBeTruthy();
   });
 
   it('unchecked: posts sendInvitation false, says no invitation went out and lists the user', async () => {
@@ -391,7 +447,7 @@ describe('Setup › Usuarios: Nuevo usuario', () => {
     fake.inviteReply = { status: 503, body: { code: 'EMAIL_NOT_SENT', message: 'no mail' } };
     const dialog = await openForm();
     fillForm(dialog, 'Carla', 'carla@acme.test');
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Crear e invitar' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Crear usuario' }));
 
     expect(
       await screen.findByText(
@@ -406,9 +462,9 @@ describe('Setup › Usuarios: Nuevo usuario', () => {
     fake.inviteReply = { status: 409, body: { code: 'CONFLICT', message: 'a user with this email already exists' } };
     const dialog = await openForm();
     fillForm(dialog, 'Ana bis', 'ana@acme.test');
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Crear e invitar' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Crear usuario' }));
 
-    const email = within(dialog).getByLabelText('Correo electrónico') as HTMLInputElement;
+    const email = within(dialog).getByLabelText('Correo') as HTMLInputElement;
     await waitFor(() => expect(email.getAttribute('aria-invalid')).toBe('true'));
     expect(within(dialog).getByText('Ya existe un usuario con ese correo.')).toBeTruthy();
     expect(email.value).toBe('ana@acme.test');
@@ -419,27 +475,55 @@ describe('Setup › Usuarios: Nuevo usuario', () => {
 const permissionsCard = () => screen.getByRole('region', { name: 'Permisos asignados' });
 const rowOf = (name: string) => within(permissionsCard()).getByText(name).closest('li') as HTMLElement;
 
-async function chooseInAssign(kind: 'Un conjunto' | 'Un grupo', option: string) {
-  fireEvent.click(screen.getByRole('button', { name: 'Asignar' }));
+async function chooseInAssign(kind: 'Conjuntos' | 'Grupos', option: string) {
+  fireEvent.click(screen.getByRole('button', { name: 'Asignar conjunto o grupo' }));
   const dialog = await screen.findByRole('dialog', { name: 'Asignar permisos' });
   expect(dialog.getAttribute('aria-describedby')).toBeTruthy();
-  fireEvent.click(within(dialog).getByRole('button', { name: kind }));
+  expect(within(dialog).getByRole('heading', { name: kind })).toBeTruthy();
   fireEvent.click(await within(dialog).findByRole('radio', { name: new RegExp(option) }));
   return dialog;
 }
 
 describe('Setup › Usuarios: detalle (dos columnas)', () => {
-  it('header: name as title, short description, way back to the list', async () => {
+  it('header: the name is the only title, over the address, with the way back to the list', async () => {
     await openDetail('u1', 'Ana');
-    expect(screen.getByText('Qué tiene asignado y cómo entra a la plataforma.')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Volver a usuarios' })).toBeTruthy();
+    expect(screen.getAllByRole('heading', { level: 1 }).map((h) => h.textContent)).toEqual(['Ana']);
+    expect(screen.queryByRole('button', { name: 'Volver a usuarios' })).toBeNull();
     const crumbs = screen.getByRole('navigation', { name: /migas|ruta|breadcrumb/i });
     expect(within(crumbs).getByRole('link', { name: 'Usuarios' }).getAttribute('href')).toBe(
       '/setup/administracion/users',
     );
     expect(within(crumbs).queryByText('Administración')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Volver a usuarios' }));
-    expect(nav.pushes.at(-1)).toBe('/setup/administracion/users');
+  });
+
+  it('the panel states the facts the list returns and nothing else', async () => {
+    await openDetail('u1', 'Ana');
+    const card = ficha();
+    await waitFor(() => expect(within(card).getByText('1 grupo y 1 conjunto')).toBeTruthy());
+    expect(within(card).getAllByRole('term').map((t) => t.textContent)).toEqual([
+      'Estado',
+      'Permisos asignados',
+      'Tiene cuenta desde',
+    ]);
+    expect(within(card).getByText('Diciembre de 2025')).toBeTruthy();
+    expect(card.textContent).not.toMatch(/Último ingreso/);
+  });
+
+  it('Qué puede hacer sums up the effective permissions and opens the full detail', async () => {
+    await openDetail('u1', 'Ana');
+    const can = () => screen.getByRole('region', { name: 'Qué puede hacer' });
+    await waitFor(() =>
+      expect(within(can()).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+        'Ve: Documentos de Arconte y ProductoNo puede cambiarlos',
+        'Ve y elimina: Pedido',
+        'ArconteVer documentos',
+      ]),
+    );
+    expect(within(can()).queryByRole('table')).toBeNull();
+    fireEvent.click(within(can()).getByRole('button', { name: 'Ver detalle' }));
+    expect(within(can()).getByRole('table', { name: 'Apps y acciones' })).toBeTruthy();
+    fireEvent.click(within(can()).getByRole('button', { name: 'Ver resumen' }));
+    expect(within(can()).queryByRole('table')).toBeNull();
   });
 
   it('Permisos asignados mixes groups and sets, each with its label and one plain line', async () => {
@@ -452,7 +536,6 @@ describe('Setup › Usuarios: detalle (dos columnas)', () => {
     expect(within(equipo).getByText('Grupo')).toBeTruthy();
     expect(within(equipo).getByText('Suma «Catálogo» con 1 excepción.')).toBeTruthy();
     expect(within(permissionsCard()).getAllByRole('listitem')).toHaveLength(2);
-    expect(within(permissionsCard()).getByText('2 asignados · Grupos y conjuntos que le dan acceso.')).toBeTruthy();
   });
 
   it('shows no expiration and no technical text anywhere', async () => {
@@ -473,7 +556,7 @@ describe('Setup › Usuarios: detalle (dos columnas)', () => {
   it('Asignar: picks a set and assigns it (no expiration), then lists it', async () => {
     await openDetail('u1', 'Ana');
     await waitFor(() => expect(within(permissionsCard()).getByText('Ventas')).toBeTruthy());
-    const dialog = await chooseInAssign('Un conjunto', 'Soporte');
+    const dialog = await chooseInAssign('Conjuntos', 'Soporte');
     expect(within(dialog).queryByRole('radio', { name: /Ventas/ })).toBeNull();
     expect(fake.calls).toEqual([]);
     fireEvent.click(within(dialog).getByRole('button', { name: 'Asignar' }));
@@ -487,7 +570,7 @@ describe('Setup › Usuarios: detalle (dos columnas)', () => {
   it('Asignar: picks a group and assigns it', async () => {
     await openDetail('u2', 'Baja');
     await screen.findByText('Todavía no tiene permisos');
-    const dialog = await chooseInAssign('Un grupo', 'Externos');
+    const dialog = await chooseInAssign('Grupos', 'Externos');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Asignar' }));
     expect(await screen.findByText('Agregamos «Externos» a Baja.')).toBeTruthy();
     expect(fake.calls).toEqual([{ method: 'POST', url: '/api/setup/users/u2/permission-set-groups/externos', body: {} }]);
@@ -497,7 +580,7 @@ describe('Setup › Usuarios: detalle (dos columnas)', () => {
   it('Asignar stays disabled until something is picked and cancel assigns nothing', async () => {
     await openDetail('u2', 'Baja');
     await screen.findByText('Todavía no tiene permisos');
-    fireEvent.click(screen.getByRole('button', { name: 'Asignar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Asignar conjunto o grupo' }));
     const dialog = await screen.findByRole('dialog', { name: 'Asignar permisos' });
     expect((within(dialog).getByRole('button', { name: 'Asignar' }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
@@ -505,10 +588,25 @@ describe('Setup › Usuarios: detalle (dos columnas)', () => {
     expect(fake.calls).toEqual([]);
   });
 
+  it('the assign window searches sets and groups by name', async () => {
+    await openDetail('u2', 'Baja');
+    await screen.findByText('Todavía no tiene permisos');
+    fireEvent.click(screen.getByRole('button', { name: 'Asignar conjunto o grupo' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Asignar permisos' });
+    const names = () => within(dialog).queryAllByRole('radio').map((r) => r.closest('label')!.querySelector('[id]')!.textContent);
+    expect(names()).toEqual(['Ventas', 'Soporte', 'Catálogo', 'Equipo comercial', 'Externos']);
+    fireEvent.change(within(dialog).getByRole('searchbox'), { target: { value: 'CATÁ' } });
+    expect(names()).toEqual(['Catálogo']);
+    fireEvent.change(within(dialog).getByRole('searchbox'), { target: { value: 'zzz' } });
+    expect(names()).toEqual([]);
+    expect(within(dialog).getByText('Nada coincide con la búsqueda.')).toBeTruthy();
+    expect(fake.calls).toEqual([]);
+  });
+
   it('a failed assignment keeps the modal and the toast Reintentar repeats it', async () => {
     await openDetail('u2', 'Baja');
     await screen.findByText('Todavía no tiene permisos');
-    const dialog = await chooseInAssign('Un conjunto', 'Soporte');
+    const dialog = await chooseInAssign('Conjuntos', 'Soporte');
     fake.mutateReply = { status: 500, body: { code: 'INTERNAL', message: 'falló el servidor' } };
     fireEvent.click(within(dialog).getByRole('button', { name: 'Asignar' }));
     expect(await screen.findByText('Ocurrió un error en el servidor. Intentá de nuevo.')).toBeTruthy();
@@ -566,6 +664,7 @@ describe('Setup › Usuarios: detalle (dos columnas)', () => {
 
   it('Qué puede hacer is the same grid as in a set and subtracts the group exceptions from its sets', async () => {
     await openDetail('u1', 'Ana');
+    fireEvent.click(await screen.findByRole('button', { name: 'Ver detalle' }));
     const can = screen.getByRole('region', { name: 'Qué puede hacer' });
     // «Catálogo» gives ver + eliminar productos, the group exception takes «eliminar» away.
     await waitFor(() => expect(gridLines(can)).toEqual(['Documentos de Arconte · ver', 'Pedido · ver, eliminar', 'Producto · ver']));
@@ -579,21 +678,20 @@ describe('Setup › Usuarios: detalle (dos columnas)', () => {
     expect(await screen.findByText('Todavía no puede hacer nada en la plataforma.')).toBeTruthy();
   });
 
-  it('right column: profile card with initials, name, email and state', async () => {
+  it('panel: initials, name, email and state', async () => {
     await openDetail('u1', 'Ana');
-    const card = screen.getByRole('complementary', { name: 'Ficha de la persona' });
+    const card = ficha();
     expect(within(card).getByText('A')).toBeTruthy();
     expect(within(card).getByText('Ana')).toBeTruthy();
     expect(within(card).getByText('ana@acme.test')).toBeTruthy();
     expect(within(card).getByText('Activo')).toBeTruthy();
   });
 
-  it('nothing in the right column is «Próximamente» any more: every action is a real button', async () => {
+  it('nothing on the page is «Próximamente» any more: every action is a real button', async () => {
     await openDetail('u1', 'Ana');
-    const side = screen.getByRole('complementary', { name: 'Ficha de la persona' });
     expect(document.body.textContent).not.toContain('Próximamente');
-    for (const name of ['Cambiar email', 'Cerrar sesiones', 'Desactivar']) {
-      expect(within(side).getByRole('button', { name }), name).toBeTruthy();
+    for (const name of ['Cambiar correo', 'Cerrar sus sesiones', 'Desactivar']) {
+      expect(screen.getByRole('button', { name }), name).toBeTruthy();
     }
     expect(fake.admin).toEqual([]);
   });
@@ -620,7 +718,7 @@ describe('Setup › Usuarios: detalle (dos columnas)', () => {
   it('a user whose invitation was never sent shows «Invitación pendiente de envío» and «Enviar invitación»', async () => {
     fake.invitation.u1 = 'pending';
     await openDetail('u1', 'Ana');
-    const side = screen.getByRole('complementary', { name: 'Ficha de la persona' });
+    const side = document.body;
     expect(await within(side).findByText('Invitación pendiente de envío')).toBeTruthy();
     expect(within(side).queryByRole('button', { name: 'Enviar enlace para cambiar contraseña' })).toBeNull();
     fireEvent.click(within(side).getByRole('button', { name: 'Enviar invitación' }));
@@ -637,7 +735,7 @@ describe('Setup › Usuarios: detalle (dos columnas)', () => {
   it('an invitation already sent offers «Reenviar invitación»', async () => {
     fake.invitation.u1 = 'sent';
     await openDetail('u1', 'Ana');
-    const side = screen.getByRole('complementary', { name: 'Ficha de la persona' });
+    const side = document.body;
     expect(await within(side).findByRole('button', { name: 'Reenviar invitación' })).toBeTruthy();
     expect(within(side).queryByText('Invitación pendiente de envío')).toBeNull();
   });
@@ -681,7 +779,7 @@ describe('Setup › Usuarios: Editar nombre (panel de la ficha)', () => {
   async function openRename() {
     nav.set('usuario=u1');
     renderPage();
-    const side = await screen.findByRole('complementary', { name: 'Ficha de la persona' });
+    const side = await screen.findByRole('region', { name: 'Ficha de la persona' });
     fireEvent.click(within(side).getByRole('button', { name: 'Editar nombre de ana@acme.test' }));
     return await screen.findByRole('dialog', { name: 'Editar nombre' });
   }
@@ -697,8 +795,7 @@ describe('Setup › Usuarios: Editar nombre (panel de la ficha)', () => {
     expect(await screen.findByText('Guardamos el nombre de ana@acme.test: Ana María')).toBeTruthy();
     expect(fake.renames).toEqual([{ id: 'u1', displayName: 'Ana María' }]);
     expect(screen.queryByRole('dialog', { name: 'Editar nombre' })).toBeNull();
-    const side = screen.getByRole('complementary', { name: 'Ficha de la persona' });
-    await waitFor(() => expect(within(side).getByText('Ana María')).toBeTruthy());
+    await waitFor(() => expect(within(ficha()).getByText('Ana María')).toBeTruthy());
   });
 
   it('an empty or over-long name is refused in the dialog and never sent', async () => {
@@ -724,15 +821,14 @@ describe('Setup › Usuarios: Editar nombre (panel de la ficha)', () => {
 
 
 describe('Setup › Usuarios: administrar a la persona (ficha)', () => {
-  const side = () => screen.getByRole('complementary', { name: 'Ficha de la persona' });
-  const press = (name: string) => fireEvent.click(within(side()).getByRole('button', { name }));
+  const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
   const toastButton = (name: string) => screen.findByRole('button', { name });
 
   describe('Cambiar email', () => {
     async function openEmail() {
       await openDetail('u1', 'Ana');
-      press('Cambiar email');
-      return await screen.findByRole('dialog', { name: 'Cambiar email' });
+      press('Cambiar correo');
+      return await screen.findByRole('dialog', { name: 'Cambiar correo' });
     }
 
     it('explains the flow, posts the trimmed email, toasts and leaves a visible «Cambio pendiente»', async () => {
@@ -740,23 +836,23 @@ describe('Setup › Usuarios: administrar a la persona (ficha)', () => {
       expect(dialog.getAttribute('aria-describedby')).toBeTruthy();
       expect(
         within(dialog).getByText(
-          'Le avisamos al correo actual y tiene que confirmar el nuevo antes de usarlo para entrar.',
+          'Le mandamos un enlace que vence en 24 horas, y un aviso al actual.',
         ),
       ).toBeTruthy();
-      fireEvent.change(within(dialog).getByLabelText('Nuevo correo electrónico'), { target: { value: ' nuevo@acme.test ' } });
+      fireEvent.change(within(dialog).getByLabelText('Correo nuevo'), { target: { value: ' nuevo@acme.test ' } });
       fireEvent.click(within(dialog).getByRole('button', { name: 'Enviar enlace' }));
 
       expect(await screen.findByText('Le mandamos el enlace a nuevo@acme.test')).toBeTruthy();
       expect(fake.admin).toEqual([{ method: 'POST', url: '/api/setup/users/u1/email', body: { email: 'nuevo@acme.test' } }]);
-      expect(screen.queryByRole('dialog', { name: 'Cambiar email' })).toBeNull();
-      expect(within(side()).getByRole('status').textContent).toMatch(/Cambio pendiente.*nuevo@acme.test/);
+      expect(screen.queryByRole('dialog', { name: 'Cambiar correo' })).toBeNull();
+      expect(within(ficha()).getByRole('status').textContent).toMatch(/Cambio pendiente.*nuevo@acme.test/);
       // Until confirmed the person keeps the current email.
-      expect(within(side()).getByText('ana@acme.test')).toBeTruthy();
+      expect(within(ficha()).getByText('ana@acme.test')).toBeTruthy();
     });
 
     it('refuses an invalid address and the same address without calling the backend', async () => {
       const dialog = await openEmail();
-      const input = within(dialog).getByLabelText('Nuevo correo electrónico');
+      const input = within(dialog).getByLabelText('Correo nuevo');
       fireEvent.change(input, { target: { value: 'no-es-un-correo' } });
       fireEvent.click(within(dialog).getByRole('button', { name: 'Enviar enlace' }));
       expect((await within(dialog).findByRole('alert')).textContent).toBe('Escribí un correo válido.');
@@ -769,31 +865,31 @@ describe('Setup › Usuarios: administrar a la persona (ficha)', () => {
     it.each([
       ['EMAIL_IN_USE', 409, 'Ese correo ya lo usa otra persona de la organización.'],
       ['EMAIL_NOT_SENT', 503, 'No pudimos enviar el correo. Probá de nuevo en unos minutos.'],
-      ['USER_INACTIVE', 409, 'Está inactivo: primero reactivalo para cambiarle el email.'],
+      ['USER_INACTIVE', 409, 'Está inactivo: primero reactivalo para cambiarle el correo.'],
       ['USER_NOT_FOUND', 404, 'Esa persona ya no existe.'],
       ['VALIDATION_ERROR', 400, 'Escribí un correo válido.'],
     ])('%s is shown in plain Spanish inside the dialog, which stays open, with no pending note', async (code, status, text) => {
       fake.adminReply.email = { status, body: { code, message: 'detalle técnico' } };
       const dialog = await openEmail();
-      fireEvent.change(within(dialog).getByLabelText('Nuevo correo electrónico'), { target: { value: 'nuevo@acme.test' } });
+      fireEvent.change(within(dialog).getByLabelText('Correo nuevo'), { target: { value: 'nuevo@acme.test' } });
       fireEvent.click(within(dialog).getByRole('button', { name: 'Enviar enlace' }));
       expect((await within(dialog).findByRole('alert')).textContent).toBe(text);
-      expect(screen.getByRole('dialog', { name: 'Cambiar email' })).toBeTruthy();
-      expect(within(side()).queryByText(/Cambio pendiente/)).toBeNull();
+      expect(screen.getByRole('dialog', { name: 'Cambiar correo' })).toBeTruthy();
+      expect(screen.queryByText(/Cambio pendiente/)).toBeNull();
       expect(document.body.textContent).not.toMatch(/EMAIL_|USER_|detalle técnico/);
     });
 
     it('an inactive person has no email change: it explains why', async () => {
       await openDetail('u2', 'Baja');
-      expect(within(side()).queryByRole('button', { name: 'Cambiar email' })).toBeNull();
-      expect(within(side()).getByText(/Está inactivo: reactivalo para poder cambiarle el email/)).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Cambiar correo' })).toBeNull();
+      expect(within(ficha()).getByText(/Está inactivo: reactivalo para poder cambiarle el correo/)).toBeTruthy();
     });
   });
 
   describe('Cerrar sesiones', () => {
     it('confirms with a description, posts, toasts and keeps the person in place', async () => {
       await openDetail('u1', 'Ana');
-      press('Cerrar sesiones');
+      press('Cerrar sus sesiones');
       const confirm = await confirmDialog('Cerrar sesiones');
       expect(confirm.getAttribute('aria-describedby')).toBeTruthy();
       expect(within(confirm).getByText(/cierra la sesión de Ana en todos sus dispositivos ahora mismo/)).toBeTruthy();
@@ -806,7 +902,7 @@ describe('Setup › Usuarios: administrar a la persona (ficha)', () => {
 
     it('cancelling closes nothing', async () => {
       await openDetail('u1', 'Ana');
-      press('Cerrar sesiones');
+      press('Cerrar sus sesiones');
       fireEvent.click(within(await confirmDialog('Cerrar sesiones')).getByRole('button', { name: 'Cancelar' }));
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
       expect(fake.admin).toEqual([]);
@@ -816,7 +912,7 @@ describe('Setup › Usuarios: administrar a la persona (ficha)', () => {
       fake.meEmail = 'ana@acme.test';
       await openDetail('u1', 'Ana');
       await waitFor(() => expect(fetch).toHaveBeenCalledWith('/api/auth/me', expect.anything()));
-      press('Cerrar sesiones');
+      press('Cerrar sus sesiones');
       const confirm = await confirmDialog('Cerrar sesiones');
       await waitFor(() => expect(within(confirm).getByText(/También vas a salir vos/)).toBeTruthy());
       fireEvent.click(within(confirm).getByRole('button', { name: 'Cerrar sesiones' }));
@@ -827,7 +923,7 @@ describe('Setup › Usuarios: administrar a la persona (ficha)', () => {
     it('an error is a plain toast with Reintentar that repeats the call', async () => {
       fake.adminReply.sessions = { status: 500, body: { code: 'INTERNAL', message: 'boom stack' } };
       await openDetail('u1', 'Ana');
-      press('Cerrar sesiones');
+      press('Cerrar sus sesiones');
       fireEvent.click(within(await confirmDialog('Cerrar sesiones')).getByRole('button', { name: 'Cerrar sesiones' }));
       expect(await screen.findByText('No pudimos cerrar las sesiones. Probá de nuevo.')).toBeTruthy();
       expect(document.body.textContent).not.toMatch(/boom|INTERNAL/);
@@ -852,14 +948,14 @@ describe('Setup › Usuarios: administrar a la persona (ficha)', () => {
 
       expect(await screen.findByText('Desactivamos a Ana.')).toBeTruthy();
       expect(fake.admin).toEqual([{ method: 'POST', url: '/api/setup/users/u1/deactivate', body: undefined }]);
-      await waitFor(() => expect(within(side()).getByText('Inactivo')).toBeTruthy());
-      expect(within(side()).getByRole('button', { name: 'Reactivar' })).toBeTruthy();
-      expect(within(side()).queryByRole('button', { name: 'Desactivar' })).toBeNull();
+      await waitFor(() => expect(within(ficha()).getByText('Inactivo')).toBeTruthy());
+      expect(screen.getByRole('button', { name: 'Reactivar' })).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Desactivar' })).toBeNull();
     });
 
     it('an inactive person shows Reactivar, which posts and brings the Activo state back', async () => {
       await openDetail('u2', 'Baja');
-      expect(within(side()).queryByRole('button', { name: 'Desactivar' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Desactivar' })).toBeNull();
       press('Reactivar');
       const confirm = await confirmDialog('Reactivar a Baja');
       expect(confirm.getAttribute('aria-describedby')).toBeTruthy();
@@ -867,8 +963,8 @@ describe('Setup › Usuarios: administrar a la persona (ficha)', () => {
       fireEvent.click(within(confirm).getByRole('button', { name: 'Reactivar' }));
       expect(await screen.findByText('Reactivamos a Baja.')).toBeTruthy();
       expect(fake.admin).toEqual([{ method: 'POST', url: '/api/setup/users/u2/reactivate', body: undefined }]);
-      await waitFor(() => expect(within(side()).getByText('Activo')).toBeTruthy());
-      expect(within(side()).getByRole('button', { name: 'Desactivar' })).toBeTruthy();
+      await waitFor(() => expect(within(ficha()).getByText('Activo')).toBeTruthy());
+      expect(screen.getByRole('button', { name: 'Desactivar' })).toBeTruthy();
     });
 
     it('cancelling changes nothing', async () => {
@@ -877,14 +973,14 @@ describe('Setup › Usuarios: administrar a la persona (ficha)', () => {
       fireEvent.click(within(await confirmDialog('Desactivar a Ana')).getByRole('button', { name: 'Cancelar' }));
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
       expect(fake.admin).toEqual([]);
-      expect(within(side()).getByText('Activo')).toBeTruthy();
+      expect(within(ficha()).getByText('Activo')).toBeTruthy();
     });
 
     it('yourself: no Desactivar, a short reason instead', async () => {
       fake.meEmail = 'Ana@acme.test';
       await openDetail('u1', 'Ana');
-      await waitFor(() => expect(within(side()).queryByRole('button', { name: 'Desactivar' })).toBeNull());
-      expect(within(side()).getByText('No podés desactivar tu propia cuenta.')).toBeTruthy();
+      await waitFor(() => expect(screen.queryByRole('button', { name: 'Desactivar' })).toBeNull());
+      expect(screen.getByText('No podés desactivar tu propia cuenta.')).toBeTruthy();
     });
 
     it.each([
@@ -899,7 +995,7 @@ describe('Setup › Usuarios: administrar a la persona (ficha)', () => {
       const toasts = await screen.findAllByText(text);
       expect(toasts.length).toBeGreaterThan(0);
       expect(document.body.textContent).not.toMatch(/LAST_SETUP|CANNOT_DEACT|USER_NOT/);
-      expect(within(side()).getByText('Activo')).toBeTruthy();
+      expect(within(ficha()).getByText('Activo')).toBeTruthy();
     });
 
     it('a server failure offers Reintentar, which repeats the deactivation', async () => {
