@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { hasMailbox, tokenOf, waitForMail } from './mailbox';
 import { USERS, bff, createRecord, loginAs, tenantUrl, unique } from './support';
 
@@ -77,12 +77,14 @@ test.describe('links between records of an app the person does not have', () => 
       await redeem.close();
 
       const orderUrl = tenantUrl('bravik', `/sellium/orders/${order.id}`);
-      const link = '[data-testid="lookup-record-link"]:visible';
+      // The references of a record are listed in «Relacionados».
+      const openReferences = (own: Page) => own.getByRole('tab', { name: /^Relacionados/ }).click();
 
       const allowed = await signIn();
       await allowed.page.goto(orderUrl);
       await expect(allowed.page.locator('[data-testid="entity-detail-header"]:visible')).toBeVisible();
-      await allowed.page.locator(link).filter({ hasText: customerName }).click();
+      await openReferences(allowed.page);
+      await allowed.page.getByRole('main').getByRole('link', { name: new RegExp(customerName) }).click();
       await expect(allowed.page).toHaveURL(tenantUrl('bravik', `/sellium/customers/${customer.id}`));
       await expect(allowed.page.getByRole('heading', { name: customerName })).toBeVisible();
       await allowed.context.close();
@@ -91,8 +93,10 @@ test.describe('links between records of an app the person does not have', () => 
       expect(narrowed.status(), await narrowed.text()).toBe(200);
       const refused = await signIn();
       await refused.page.goto(orderUrl);
+      await openReferences(refused.page);
       await expect(refused.page.getByText('No tenés permiso para verlo').first()).toBeVisible();
-      await expect(refused.page.locator(link).filter({ hasText: customerName })).toHaveCount(0);
+      await expect(refused.page.getByText(customerName)).toHaveCount(0);
+      await expect(refused.page.locator(`a[href*="${customer.id}"]`)).toHaveCount(0);
       await expect(refused.page.getByText(customer.id)).toHaveCount(0);
       await refused.page.goto(tenantUrl('bravik', `/sellium/customers/${customer.id}`));
       await expect(refused.page.getByText('No tenés permiso para ver esto')).toBeVisible();
