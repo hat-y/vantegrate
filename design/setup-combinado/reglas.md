@@ -16,12 +16,17 @@ Las reglas medibles se comprueban con `node design/setup-combinado/check-rules.c
 | Bloque azul | uno por pantalla como máximo | Decisión de diseño |
 | Tablas | siempre `SetupList` + `DataTable`: buscador y filtros con nombre adentro, cantidad abajo | `DESIGN.md` §5 |
 | Ventanas | título, descripción y cierre; enteras en pantalla; en celular, los formularios largos ocupan todo | `Modal` y lección 9 de `AGENTS.md` |
+| Margen interno de las cajas | 20 px; 16 en celular. El bloque azul, 28 y 20 | Convención: todo arranca en la misma línea |
+| Títulos de sección | alineados con el título de la página | Convención |
+| Interruptores y opciones | siempre dibujados y dentro de su fila; elegir uno de varios muestra su círculo | Convención |
 | Cajas de una misma fila | misma altura | Decisión de diseño |
 
 ## De criterio
 
 - **Menú** vertical a la izquierda, 248 px (`DESIGN.md` §3). La gente mira la mitad izquierda el 80 % del tiempo ([NN/g](https://www.nngroup.com/articles/horizontal-attention-leans-left/)) y una lista vertical se recorre mejor ([NN/g](https://www.nngroup.com/articles/vertical-nav/)).
 - **Orden**: identidad, lo pendiente (arriba a la izquierda), lo reciente, el resto.
+- **Dos distribuciones para ajustes**: una columna de secciones (título a la izquierda, caja a la derecha), y con una columna derecha solo si muestra el efecto de esos ajustes.
+- **Primero la decisión, después el dato** que ayuda a tomarla.
 - **Una caja, un tema** ([NN/g, región común](https://www.nngroup.com/articles/common-region/)).
 - **Gráficos**: barras rectas, nunca anillos ni relojes: el largo se compara mejor que el ángulo ([Cleveland y McGill, 1984](https://www.tandfonline.com/doi/abs/10.1080/01621459.1984.10478080); [NN/g](https://www.nngroup.com/articles/dashboards-preattentive/)). Siempre con escala.
 

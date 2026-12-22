@@ -109,238 +109,259 @@
       "height": 844
     },
     {
-      "file": "079-ra-escritorio.html",
+      "file": "079-modelo-propio-escritorio.html",
+      "title": "Sellium · Modelo de IA propio · escritorio",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "080-modelo-propio-laptop.html",
+      "title": "Sellium · Modelo de IA propio · laptop",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "081-modelo-propio-celular.html",
+      "title": "Sellium · Modelo de IA propio · celular",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "082-ra-escritorio.html",
       "title": "Arconte · Resumen · escritorio",
       "tradeoff": "El azul lleva los números y el gráfico; lo demás en blanco",
       "width": 1440,
       "height": 900
     },
     {
-      "file": "080-ra-laptop.html",
+      "file": "083-ra-laptop.html",
       "title": "Arconte · Resumen · laptop",
       "tradeoff": "El azul lleva los números y el gráfico; lo demás en blanco",
       "width": 1280,
       "height": 800
     },
     {
-      "file": "081-ra-celular.html",
+      "file": "084-ra-celular.html",
       "title": "Arconte · Resumen · celular",
       "tradeoff": "El azul lleva los números y el gráfico; lo demás en blanco",
       "width": 390,
       "height": 844
     },
     {
-      "file": "082-canales-escritorio.html",
+      "file": "085-canales-escritorio.html",
       "title": "Arconte · Canales y exportación · escritorio",
       "tradeoff": "Suma lo que era «Pantallas y exportación»",
       "width": 1440,
       "height": 900
     },
     {
-      "file": "083-canales-laptop.html",
+      "file": "086-canales-laptop.html",
       "title": "Arconte · Canales y exportación · laptop",
       "tradeoff": "Suma lo que era «Pantallas y exportación»",
       "width": 1280,
       "height": 800
     },
     {
-      "file": "084-canales-celular.html",
+      "file": "087-canales-celular.html",
       "title": "Arconte · Canales y exportación · celular",
       "tradeoff": "Suma lo que era «Pantallas y exportación»",
       "width": 390,
       "height": 844
     },
     {
-      "file": "085-lectura-escritorio.html",
+      "file": "088-lectura-escritorio.html",
       "title": "Arconte · Lectura y aprobación · escritorio",
       "tradeoff": "Suma lo que era «Código fiscal»",
       "width": 1440,
       "height": 900
     },
     {
-      "file": "086-lectura-laptop.html",
+      "file": "089-lectura-laptop.html",
       "title": "Arconte · Lectura y aprobación · laptop",
       "tradeoff": "Suma lo que era «Código fiscal»",
       "width": 1280,
       "height": 800
     },
     {
-      "file": "087-lectura-celular.html",
+      "file": "090-lectura-celular.html",
       "title": "Arconte · Lectura y aprobación · celular",
       "tradeoff": "Suma lo que era «Código fiscal»",
       "width": 390,
       "height": 844
     },
     {
-      "file": "088-alertas-escritorio.html",
+      "file": "091-alertas-escritorio.html",
       "title": "Arconte · Alertas · escritorio",
       "tradeoff": "Navegable: se puede tocar todo",
       "width": 1440,
       "height": 900
     },
     {
-      "file": "089-alertas-laptop.html",
+      "file": "092-alertas-laptop.html",
       "title": "Arconte · Alertas · laptop",
       "tradeoff": "Navegable: se puede tocar todo",
       "width": 1280,
       "height": 800
     },
     {
-      "file": "090-alertas-celular.html",
+      "file": "093-alertas-celular.html",
       "title": "Arconte · Alertas · celular",
       "tradeoff": "Navegable: se puede tocar todo",
       "width": 390,
       "height": 844
     },
     {
-      "file": "091-modelo-arconte-escritorio.html",
+      "file": "094-modelo-arconte-escritorio.html",
       "title": "Arconte · Modelo de IA · escritorio",
       "tradeoff": "Navegable: se puede tocar todo",
       "width": 1440,
       "height": 900
     },
     {
-      "file": "092-modelo-arconte-laptop.html",
+      "file": "095-modelo-arconte-laptop.html",
       "title": "Arconte · Modelo de IA · laptop",
       "tradeoff": "Navegable: se puede tocar todo",
       "width": 1280,
       "height": 800
     },
     {
-      "file": "093-modelo-arconte-celular.html",
+      "file": "096-modelo-arconte-celular.html",
       "title": "Arconte · Modelo de IA · celular",
       "tradeoff": "Navegable: se puede tocar todo",
       "width": 390,
       "height": 844
     },
     {
-      "file": "094-rv-escritorio.html",
+      "file": "097-rv-escritorio.html",
       "title": "VantiOS · Resumen · escritorio",
       "tradeoff": "Navegable: se puede tocar todo",
       "width": 1440,
       "height": 900
     },
     {
-      "file": "095-rv-laptop.html",
+      "file": "098-rv-laptop.html",
       "title": "VantiOS · Resumen · laptop",
       "tradeoff": "Navegable: se puede tocar todo",
       "width": 1280,
       "height": 800
     },
     {
-      "file": "096-rv-celular.html",
+      "file": "099-rv-celular.html",
       "title": "VantiOS · Resumen · celular",
       "tradeoff": "Navegable: se puede tocar todo",
       "width": 390,
       "height": 844
     },
     {
-      "file": "097-vantios-escritorio.html",
+      "file": "100-vantios-escritorio.html",
       "title": "VantiOS · General · escritorio",
       "tradeoff": "Navegable: se puede tocar todo",
       "width": 1440,
       "height": 900
     },
     {
-      "file": "098-vantios-laptop.html",
+      "file": "101-vantios-laptop.html",
       "title": "VantiOS · General · laptop",
       "tradeoff": "Navegable: se puede tocar todo",
       "width": 1280,
       "height": 800
     },
     {
-      "file": "099-vantios-celular.html",
+      "file": "102-vantios-celular.html",
       "title": "VantiOS · General · celular",
       "tradeoff": "Navegable: se puede tocar todo",
       "width": 390,
       "height": 844
     },
     {
-      "file": "100-modelo-general-escritorio.html",
+      "file": "103-modelo-general-escritorio.html",
       "title": "VantiOS · Modelo de IA · escritorio",
       "tradeoff": "Navegable: se puede tocar todo",
       "width": 1440,
       "height": 900
     },
     {
-      "file": "101-modelo-general-laptop.html",
+      "file": "104-modelo-general-laptop.html",
       "title": "VantiOS · Modelo de IA · laptop",
       "tradeoff": "Navegable: se puede tocar todo",
       "width": 1280,
       "height": 800
     },
     {
-      "file": "102-modelo-general-celular.html",
+      "file": "105-modelo-general-celular.html",
       "title": "VantiOS · Modelo de IA · celular",
       "tradeoff": "Navegable: se puede tocar todo",
       "width": 390,
       "height": 844
     },
     {
-      "file": "103-consumo-escritorio.html",
+      "file": "106-consumo-escritorio.html",
       "title": "VantiOS · Consumo y topes · escritorio",
       "tradeoff": "Navegable: se puede tocar todo",
       "width": 1440,
       "height": 900
     },
     {
-      "file": "104-consumo-laptop.html",
+      "file": "107-consumo-laptop.html",
       "title": "VantiOS · Consumo y topes · laptop",
       "tradeoff": "Navegable: se puede tocar todo",
       "width": 1280,
       "height": 800
     },
     {
-      "file": "105-consumo-celular.html",
+      "file": "108-consumo-celular.html",
       "title": "VantiOS · Consumo y topes · celular",
       "tradeoff": "Navegable: se puede tocar todo",
       "width": 390,
       "height": 844
     },
     {
-      "file": "106-instrucciones-escritorio.html",
+      "file": "109-instrucciones-escritorio.html",
       "title": "VantiOS · Instrucciones · escritorio",
       "tradeoff": "Navegable: se puede tocar todo",
       "width": 1440,
       "height": 900
     },
     {
-      "file": "107-instrucciones-laptop.html",
+      "file": "110-instrucciones-laptop.html",
       "title": "VantiOS · Instrucciones · laptop",
       "tradeoff": "Navegable: se puede tocar todo",
       "width": 1280,
       "height": 800
     },
     {
-      "file": "108-instrucciones-celular.html",
+      "file": "111-instrucciones-celular.html",
       "title": "VantiOS · Instrucciones · celular",
       "tradeoff": "Navegable: se puede tocar todo",
       "width": 390,
       "height": 844
     },
     {
-      "file": "109-conversaciones-escritorio.html",
+      "file": "112-conversaciones-escritorio.html",
       "title": "VantiOS · Conversaciones · escritorio",
       "tradeoff": "Navegable: se puede tocar todo",
       "width": 1440,
       "height": 900
     },
     {
-      "file": "110-conversaciones-laptop.html",
+      "file": "113-conversaciones-laptop.html",
       "title": "VantiOS · Conversaciones · laptop",
       "tradeoff": "Navegable: se puede tocar todo",
       "width": 1280,
       "height": 800
     },
     {
-      "file": "111-conversaciones-celular.html",
+      "file": "114-conversaciones-celular.html",
       "title": "VantiOS · Conversaciones · celular",
       "tradeoff": "Navegable: se puede tocar todo",
       "width": 390,
       "height": 844
     },
     {
-      "file": "112-lista-celular.html",
+      "file": "115-lista-celular.html",
       "title": "Primera pantalla · celular",
       "tradeoff": "Navegable: se puede tocar todo",
       "width": 390,

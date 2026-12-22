@@ -56,6 +56,18 @@ const SCALE = { 12: 16, 14: 20, 16: 24, 20: 28, 24: 32, 30: 36 };
           if (Object.values(rows).some((x) => Math.max(...x) - Math.min(...x) > 1)) bad('filas parejas', JSON.stringify(rows));
         }
         for (const x of [...det.querySelectorAll('table')].filter(vis)) if (!x.closest('.lst2')) bad('tabla por defecto', x.textContent.slice(0, 30));
+        for (const box of [...det.querySelectorAll('.lst2,.wc,.mb,.grp')].filter((x) => vis(x) && !x.parentElement.closest('.lst2'))) {
+          const left = box.getBoundingClientRect().left;
+          const xs = [...box.querySelectorAll('*')].filter((e) => vis(e) && !e.closest('svg') && !e.closest('.seg') && (e.matches('.search,.q,.im,.ph,.av2,.n,.dr,input:not([role=switch]),textarea') || [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()))).map((e) => { if (e.matches('textarea')) return left + 1 + parseFloat(getComputedStyle(e).paddingLeft); if (e.matches('.search,.q,.im,.ph,.av2,.n,.dr,input')) return e.getBoundingClientRect().left; const g = document.createRange(); g.selectNodeContents(e); return g.getBoundingClientRect().left; }).filter((x) => x > left - 4);
+          if (!xs.length || box.querySelector('.seg')) continue;
+          const d = Math.min(...xs) - left - (box.matches('.grp') && getComputedStyle(box).borderLeftWidth === '0px' ? 0 : 1);
+          const want = phone ? 16 : 20;
+          if (Math.abs(d - want) > 2) bad('margen interno', `${Math.round(d)} en ${box.className} «${box.textContent.trim().slice(0, 18)}»`);
+        }
+        const inLeft = det.querySelector('h1').closest('.in').getBoundingClientRect().left + parseFloat(getComputedStyle(det.querySelector('.in')).paddingLeft);
+        for (const e of [...det.querySelectorAll('.st4 > header h2,.lsx > h2,.hd:not(.vh) h1')].filter(vis)) { const g = document.createRange(); g.selectNodeContents(e); if (Math.abs(g.getBoundingClientRect().left - inLeft) > 1) bad('títulos alineados', e.textContent.slice(0, 24)); }
+        for (const e of [...document.querySelectorAll('.det .sw i')].filter((x) => x.closest('.sw').checkVisibility())) { const a = e.getBoundingClientRect(), b = (e.closest('td') || e.closest('.r')).getBoundingClientRect(); if (a.width < 40 || a.top < b.top || a.bottom > b.bottom) bad('interruptor visible', e.closest('.r,tr').textContent.trim().slice(0, 24)); }
+        for (const e of [...det.querySelectorAll('input[type=radio]')]) if (e.checkVisibility() && +getComputedStyle(e).opacity < 1) bad('opción visible', e.closest('label').textContent.trim().slice(0, 24));
         const dlg = document.querySelector('[role=dialog]');
         if (dlg) {
           const b = dlg.getBoundingClientRect();
