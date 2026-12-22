@@ -9,6 +9,7 @@
 
 import React, { Suspense } from 'react';
 import type { JSX } from 'react';
+import { notFound } from 'next/navigation';
 import {
   getRecord,
   hydrateLookupFieldOptions,
@@ -20,7 +21,7 @@ import { resolveObjectLabelInfo } from '@/core/lib/registry/objectLabels';
 import type { ObjectLabelInfo } from '@/core/lib/registry/entityLabels';
 import { recordDisplayLabel } from '@/core/lib/registry/recordDisplayLabel';
 import { resolveTablePermissions } from '@/core/lib/permissions/resolveTablePermissions';
-import type { FieldDefinition, RecordEnvelope } from '@/core/types/customObjects';
+import { CustomObjectError, type FieldDefinition, type RecordEnvelope } from '@/core/types/customObjects';
 import EntityList from './EntityList';
 import EntityDetailView from './EntityDetailView';
 import EntityExtension from './EntityExtension';
@@ -90,7 +91,10 @@ async function EntityScreenBody({
       await Promise.all([
         listFields(objectKey),
         recordId
-          ? getRecord({ apiName: objectKey, recordId })
+          ? getRecord({ apiName: objectKey, recordId }).catch((err: unknown) => {
+              if (err instanceof CustomObjectError && err.statusCode === 404) notFound();
+              throw err;
+            })
           : Promise.resolve(null),
         recordId
           ? loadRelatedListsForRecord(objectKey, recordId)

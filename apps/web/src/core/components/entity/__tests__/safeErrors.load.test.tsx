@@ -7,15 +7,21 @@ import { BackendError } from '@/core/lib/errors/userError';
 import { CustomObjectError } from '@/core/types/customObjects';
 
 const listRecords = vi.fn();
+const getRecord = vi.fn();
 const fetchEffectiveGrants = vi.fn();
 const refresh = vi.fn();
 
-vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }));
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ refresh }),
+  notFound: () => {
+    throw new Error('NOT_FOUND_SCREEN');
+  },
+}));
 vi.mock('next/headers', () => ({ cookies: vi.fn(async () => ({ get: () => ({ value: 't' }) })) }));
 vi.mock('@/core/lib/permissions/fetchEffectiveGrants', () => ({ fetchEffectiveGrants }));
 vi.mock('@/core/lib/customObjectsClient', () => ({
   listFields: vi.fn(async () => []),
-  getRecord: vi.fn(async () => null),
+  getRecord,
   listRecords,
   hydrateLookupFieldOptions: vi.fn(async () => ({})),
 }));
@@ -32,7 +38,10 @@ vi.mock('@/core/lib/permissions/resolveTablePermissions', () => ({
 const { EntityScreenBody } = await import('../EntityScreen');
 const { default: EntityList } = await import('../EntityList');
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+  getRecord.mockResolvedValue(null);
+});
 afterEach(cleanup);
 
 describe('record screen when permissions could not be read', () => {
@@ -43,6 +52,21 @@ describe('record screen when permissions could not be read', () => {
     expect(screen.queryByText(/Sin permisos/)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
     expect(refresh).toHaveBeenCalled();
+  });
+});
+
+describe('record that does not load', () => {
+  const open = () => EntityScreenBody({ objectKey: 'Customer', slug: 'customers', recordId: 'r1' });
+
+  it('opens the not-found screen when it does not exist', async () => {
+    getRecord.mockRejectedValue(new CustomObjectError(404, 'RECORD_NOT_FOUND', 'x'));
+    await expect(open()).rejects.toThrow('NOT_FOUND_SCREEN');
+  });
+
+  it('is a failure, not a missing record, when the server fails', async () => {
+    const failure = new CustomObjectError(500, 'INTERNAL_ERROR', 'x');
+    getRecord.mockRejectedValue(failure);
+    await expect(open()).rejects.toBe(failure);
   });
 });
 
