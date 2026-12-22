@@ -1,0 +1,182 @@
+{
+  "title": "Setup completo · como los ajustes del teléfono",
+  "brief": "Todo Setup con la dirección G. Cada tablero es el mismo prototipo navegable, abierto en otra pantalla.",
+  "feature": "odd/tasks/apps-ui-consistency.md",
+  "artboards": [
+    {
+      "file": "01-inicio-escritorio.html",
+      "title": "Prototipo · tocá cualquier opción · escritorio",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "02-inicio-laptop.html",
+      "title": "Prototipo · tocá cualquier opción · laptop",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "03-inicio-celular.html",
+      "title": "Prototipo · tocá cualquier opción · celular",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "04-usuarios-laptop.html",
+      "title": "Usuarios · laptop",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "05-usuarios-celular.html",
+      "title": "Usuarios · celular",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "06-usuario-laptop.html",
+      "title": "Una persona · laptop",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "07-usuario-celular.html",
+      "title": "Una persona · celular",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "08-permiso-laptop.html",
+      "title": "Un conjunto de permisos · laptop",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "09-permiso-celular.html",
+      "title": "Un conjunto de permisos · celular",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "10-menu-laptop.html",
+      "title": "Menú · laptop",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "11-menu-celular.html",
+      "title": "Menú · celular",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "12-correo-laptop.html",
+      "title": "Correo · laptop",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "13-correo-celular.html",
+      "title": "Correo · celular",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "14-carpetas-laptop.html",
+      "title": "Carpetas y reglas · laptop",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "15-carpetas-celular.html",
+      "title": "Carpetas y reglas · celular",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "16-arconte-laptop.html",
+      "title": "Arconte · laptop",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "17-arconte-celular.html",
+      "title": "Arconte · celular",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "18-lectura-laptop.html",
+      "title": "Arconte · Lectura y aprobación · laptop",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "19-lectura-celular.html",
+      "title": "Arconte · Lectura y aprobación · celular",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "20-vantios-laptop.html",
+      "title": "VantiOS · laptop",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "21-vantios-celular.html",
+      "title": "VantiOS · celular",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "22-consumo-laptop.html",
+      "title": "VantiOS · Consumo · laptop",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "23-consumo-celular.html",
+      "title": "VantiOS · Consumo · celular",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "24-instrucciones-laptop.html",
+      "title": "VantiOS · Lo que sabe de tu empresa · laptop",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "25-instrucciones-celular.html",
+      "title": "VantiOS · Lo que sabe de tu empresa · celular",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 390,
+      "height": 844
+    }
+  ]
+}

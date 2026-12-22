@@ -24,7 +24,7 @@ Branch `feat/apps-ui-consistency`. Everything in `core`, web only: no API, grant
 - [x] T3 (S3, S4, S5, S8) Record lists on `DataTable` — worker B
 - [x] T4 (S1, S6, S7, S8) Panel, Estadísticas, Mi perfil, console — worker C
 - [x] T5 (S8, S9) Guard test, DESIGN.md, recapture at 390, 1280 and 1440 px, check.sh — inline
-- [ ] T6 (S12, S13) Tab dragging and open tabs on phones — worker
+- [x] T6 (S12, S13) Tab dragging and open tabs on phones — worker
 - [x] T7 (S11) Live list width in the console — inline
 - [ ] T8 (S10) Setup home: directions, then the picked one — inline
 
@@ -43,3 +43,5 @@ Branch `feat/apps-ui-consistency`. Everything in `core`, web only: no API, grant
 - L12 Setup home directions in `design/setup-home/`: 01-directorio (everything in one view), 02-estado (what to review and live values), 03-tareas-y-areas (tasks first, areas in tabs); each at 1280 and 390 px. Waiting for the pick.
 - L13 Found while testing T7 in a browser: the divider drag was cancelled by the native drag of the chat link beside it (already in production); fixed at `mousedown`.
 - L14 (user) "Ninguno me gusto" about A, B and C: too much text at once, generic, repeats the side menu, and the card and icon style. Asked which outcome: "Haceme todos los visaules esos". Added 04-con-aire, 05-mi-empresa, 06-directo, 07-como-el-telefono and 08-ventana-rapida.
+- L15 T6 root causes: drop index counted the dragged tab; drops outside the bar or over the pinned group were ignored; equal `openedAt` gave no new position; a second window wrote its old order back. The worker edited `app/(app)/AppShell.tsx` (the surface named a path that does not exist); accepted. Left: hidden duplicate tabs when a saved screen key differs, and pin state does not reach another open window.
+- L16 (user): "Me gusta muchisimo el G, podes mostrarme como quedaria todo asi? Ademas del inicio del setup?" Chosen direction: 07-como-el-telefono. Navigable prototype of all Setup in `design/setup-como-telefono/`.
