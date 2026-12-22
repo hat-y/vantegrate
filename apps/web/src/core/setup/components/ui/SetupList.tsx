@@ -144,7 +144,7 @@ export function SetupFilter({
 
 /** Name of a row that opens it. */
 export const setupRowLink =
-  'block max-w-full truncate rounded text-left font-semibold text-text-main hover:text-primary hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary';
+  'block max-w-full truncate rounded text-left font-semibold text-text-main max-sm:-my-1 max-sm:py-3 hover:text-primary hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary';
 
 /**
  * A row of a `DataTable` on a phone (`renderMobileCard`): name first, its details under it in muted
