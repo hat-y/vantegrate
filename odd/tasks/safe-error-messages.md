@@ -16,13 +16,16 @@ Branch `fix/safe-error-messages`. No migrations, no grant changes, no change to 
 - S10: Existing behaviour stays: 401 refresh, 412 view conflicts, 409 view limit, field level validation, permission gates.
 
 ## Tasks
-- [ ] T1 (S1, S2, S3, S10) Translator, typed `BackendError`, BFF sanitising, decoders — worker A
-- [ ] T2 (S1, S2, S4, S8, S9) Every consumer on the translator; guard test — after T1
-- [ ] T3 (S5, S6) Error and not-found screens; failed load is not an empty list — after T1
-- [ ] T4 (S7) Backend error details — worker B
+- [x] T1 (S1, S2, S3, S10) Translator, typed `BackendError`, BFF sanitising, decoders — worker A
+- [x] T2 (S1, S2, S4, S8, S9) Every consumer on the translator; guard test — after T1
+- [x] T3 (S5, S6) Error and not-found screens; failed load is not an empty list — after T1
+- [x] T4 (S7) Backend error details — worker B
 - [ ] T5 (S1, S4, S5, S6, S9) Live check breaking the demo at 390 and 1280 px; check.sh; contracts — inline
 
 ## Log
 - L1 (user, verbatim): "Ahora podes ver las aplicaciones tipo Sellium y Arconte y ver sus coherencias visuales asi como hicimos aca? Acordate siempre tambien mobile y laptop. Por cierto tanto en setup como en estas aplicaciones quiero que no haya texto explicitos o sea tecnicos. En ningun lado, y ya que estamos auditando tambien fijate si los errores de cada accion esta bien agarrado para no exponer absolutamente nada, te parece?"
 - L2 (user, verbatim, after the three PR plan): "Arranca"
 - L3 Audit evidence: Engram `odd/apps-ui-errors-audit`. Live: raw problem JSON in the console empty pane and Setup > Carpetas; Next's English crash page with the database down; «No tenés permisos» when creating a customer with the database down; «0 conversaciones» next to a load failure.
+- L4 Commits: T4 0969df67; T1 6613302c; T3 f8c72675; T2 dd3c316c (Sellium, Arconte), bd0615ff (Setup, VantiOS), 1ea4c9ba (guard, opened files), 3f0a06b4 (missing record).
+- L5 Live evidence (demo, single tables renamed and then the whole database closed, 1280 and 390 px): no raw text on any screen or BFF body; create customer says «No se pudieron cargar tus permisos»; console and Mesa show «—» and «Reintentar»; status change, order confirm, approve, export, close chat, reply and new folder show a Spanish failure; opened file and unknown page or record answer in Spanish; no sideways scroll.
+- L6 Decision: access stays denied when permissions cannot be read; only the wording changed. `setup/layout.tsx` still redirects to `/inicio`, which then shows the error screen.

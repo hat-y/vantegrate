@@ -50,3 +50,9 @@ Toda página de Configuración se arma con las piezas de `apps/web/src/core/setu
 - **Elegir y ver detalle:** `SetupPicker`: lista en laptop, selector nativo en el celular.
 - **Tablas:** siempre `DataTable` (`core/components/ui`), la tabla por defecto de la plataforma, dentro de `SetupList` cuando es una lista con buscador y filtros (`SetupSearch`, `SetupFilter`). En el celular cada fila es un bloque (`renderMobileCard` con `SetupRowCard`). Las acciones de una fila van en `SetupRowMenu` («···»).
 - **Permisos:** lo que puede hacer un conjunto, un grupo o una persona se muestra con `AbilitiesSection`: grilla de datos por permiso y tabla de apps. Lo delicado va en naranja y se explica una sola vez.
+
+## 6. Errores en Pantalla
+- Todo texto de error sale de `core/lib/errors/userError.ts`: `userMessage(err, 'No se pudo guardar X. Intentá de nuevo.')`. Nunca `err.message` ni códigos HTTP; lo controla `src/__tests__/raw-error-audit.test.ts`.
+- Una carga que falla muestra el error con «Reintentar», nunca una lista vacía ni un cero: el número que no se conoce es «—».
+- «No tenés permisos» es solo para un 403. Si los permisos no se pudieron leer, la acción sigue denegada y el texto dice que no se pudieron cargar.
+- Las pantallas de caída y de página inexistente usan `core/components/errors/ErrorScreen.tsx`.
