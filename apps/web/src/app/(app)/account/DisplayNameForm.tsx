@@ -12,9 +12,9 @@ import {
 import type { SetupApiError } from '@/core/setup/permissions/types';
 
 const SUBMIT_CLASS =
-  'inline-flex h-11 w-full items-center justify-center rounded-lg border border-primary bg-primary text-[15px] font-semibold text-surface transition-colors hover:bg-primary-strong disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2';
+  'inline-flex h-11 w-full sm:h-9 items-center justify-center rounded-lg border border-primary bg-primary text-[15px] font-semibold text-surface transition-colors hover:bg-primary-strong disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2';
 const INPUT_CLASS =
-  'w-full px-3 py-2.5 bg-surface border border-border-subtle rounded-lg text-sm text-text-main placeholder:text-text-placeholder focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary';
+  'w-full min-h-11 px-3 py-2.5 sm:min-h-9 bg-surface border border-border-subtle rounded-lg text-sm text-text-main placeholder:text-text-placeholder focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary';
 
 /** Editable name inside «Datos personales» (user-profile S2/S3); it is the name shown in the user menu. */
 export function DisplayNameForm({ initialName }: { initialName: string }) {

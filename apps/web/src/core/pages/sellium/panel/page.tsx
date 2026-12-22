@@ -16,12 +16,15 @@ import {
   ChevronRight,
   ClipboardCheck,
   Inbox,
+  Package,
   RefreshCw,
   TrendingDown,
-  type LucideIcon,
+  Users,
 } from 'lucide-react';
 import type { SelliumPanelDto } from '@vantegrate/api-types';
 import EmptyState from '@/core/components/ui/EmptyState';
+import MetricCard from '@/core/components/ui/MetricCard';
+import PageHeader from '@/core/components/ui/PageHeader';
 import { SafeError, userMessage } from '@/core/lib/errors/userError';
 
 const numberFormat = new Intl.NumberFormat('es-AR');
@@ -52,72 +55,9 @@ async function fetchPanel(): Promise<SelliumPanelDto> {
 
 const CHAT = '/sellium/chat-console';
 
-type PriorityTone = 'danger' | 'primary' | 'warning';
-
-const TONE_CLASSES: Record<PriorityTone, { active: string; muted: string }> = {
-  danger: {
-    active: 'bg-status-danger/10 text-status-danger',
-    muted: 'bg-surface-alt text-text-muted',
-  },
-  primary: {
-    active: 'bg-primary-soft text-primary',
-    muted: 'bg-surface-alt text-text-muted',
-  },
-  warning: {
-    active: 'bg-status-warning/15 text-status-warning',
-    muted: 'bg-surface-alt text-text-muted',
-  },
-};
-
-function PriorityCard({
-  title,
-  value,
-  href,
-  footLabel,
-  ctaLabel,
-  tone,
-  Icon,
-}: {
-  title: string;
-  value: number;
-  href: string;
-  footLabel: string;
-  ctaLabel: string;
-  tone: PriorityTone;
-  Icon: LucideIcon;
-}) {
-  const quiet = value === 0;
-  const iconClass = quiet ? TONE_CLASSES[tone].muted : TONE_CLASSES[tone].active;
-
-  return (
-    <Link
-      href={href}
-      className="group flex flex-col justify-between gap-3 rounded-xl border border-border-subtle bg-surface p-4 shadow-card transition-all hover:-translate-y-0.5 hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-    >
-      <div className="flex items-start justify-between gap-3">
-        <span className="text-sm font-semibold leading-snug text-text-muted">{title}</span>
-        <span
-          className={`grid h-9 w-9 shrink-0 place-items-center rounded-lg ${iconClass}`}
-          aria-hidden="true"
-        >
-          <Icon className="h-4 w-4" />
-        </span>
-      </div>
-      <span
-        className={`text-3xl font-bold leading-none tracking-tight tabular-nums ${quiet ? 'text-text-muted' : 'text-text-main'}`}
-      >
-        {fmt(value)}
-      </span>
-      <div className="flex items-center justify-between gap-2 border-t border-border-subtle pt-2.5 text-xs">
-        <span className="text-text-muted">{footLabel}</span>
-        <span className="inline-flex items-center gap-1 font-semibold text-primary group-hover:underline">
-          {ctaLabel}
-          <ArrowRight className="h-3 w-3" aria-hidden="true" />
-        </span>
-      </div>
-    </Link>
-  );
-}
+const SECTION_TITLE = 'font-display text-xl font-semibold text-text-main';
+const CARD_LINK =
+  'inline-flex min-h-11 items-center gap-1 whitespace-nowrap rounded text-xs font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:min-h-9';
 
 function isAllZero(p: SelliumPanelDto): boolean {
   const nums = [
@@ -138,7 +78,7 @@ function PanelSkeleton() {
   return (
     <div role="status" aria-busy="true" className="space-y-5">
       <span className="sr-only">Cargando el panel…</span>
-      <div className="grid grid-cols-1 gap-3.5 @[520px]/workspace:grid-cols-2 @[960px]/workspace:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 @[960px]/workspace:grid-cols-4">
         {[0, 1, 2, 3].map((idx) => (
           <div
             key={idx}
@@ -168,19 +108,16 @@ export default function SelliumPanelPage() {
 
   return (
     <div className="space-y-6">
-      <header className="flex flex-wrap items-start justify-between gap-3 @[520px]/workspace:items-end">
-        <div className="min-w-0">
-          <h1 className="text-2xl font-bold tracking-tight text-text-main">Panel de Sellium</h1>
-          <p className="mt-1 text-sm text-text-muted">
-            Resumen operativo en tiempo real de conversaciones, pedidos y stock.
-          </p>
-        </div>
-        <div className="flex shrink-0 flex-wrap items-center gap-2">
+      <PageHeader
+        title="Panel de Sellium"
+        description="Resumen operativo en tiempo real de conversaciones, pedidos y stock."
+        actions={
+          <>
           <button
             type="button"
             onClick={() => void refetch()}
             disabled={isFetching}
-            className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-border-strong bg-surface px-3 py-1.5 text-sm font-semibold text-text-main transition-colors hover:bg-surface-alt focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50"
+            className="inline-flex min-h-11 items-center gap-1.5 sm:min-h-9 rounded-lg border border-border-strong bg-surface px-3 py-1.5 text-sm font-semibold text-text-main transition-colors hover:bg-surface-alt focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50"
           >
             <RefreshCw className={`h-4 w-4 ${isFetching ? 'animate-spin' : ''}`} aria-hidden="true" />
             <span>Actualizar</span>
@@ -188,14 +125,15 @@ export default function SelliumPanelPage() {
           {data?.chat ? (
             <Link
               href={CHAT}
-              className="hidden min-h-9 items-center gap-1.5 rounded-lg bg-primary px-3.5 py-1.5 text-sm font-semibold text-surface transition-opacity hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary @[520px]/workspace:inline-flex"
+              className="hidden min-h-11 sm:min-h-9 items-center gap-1.5 rounded-lg bg-primary px-3.5 py-1.5 text-sm font-semibold text-surface transition-opacity hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary @[520px]/workspace:inline-flex"
             >
               <span>Ir a Consola</span>
               <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </Link>
           ) : null}
-        </div>
-      </header>
+          </>
+        }
+      />
 
       {isPending ? (
         <PanelSkeleton />
@@ -210,7 +148,7 @@ export default function SelliumPanelPage() {
               type="button"
               onClick={() => void refetch()}
               disabled={isFetching}
-              className="rounded-lg border border-border-strong bg-surface px-3 py-2 text-sm font-semibold text-text-main hover:bg-surface-alt focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50"
+              className="min-h-11 rounded-lg border border-border-strong bg-surface px-3 py-2 sm:min-h-9 text-sm font-semibold text-text-main hover:bg-surface-alt focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50"
             >
               Reintentar
             </button>
@@ -307,49 +245,52 @@ function PanelBody({ panel }: { panel: SelliumPanelDto }) {
           <h2 className="text-xs font-bold uppercase tracking-wider text-text-muted">
             Atención prioritaria
           </h2>
-          <div className="grid grid-cols-1 gap-3.5 @[520px]/workspace:grid-cols-2 @[960px]/workspace:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 @[960px]/workspace:grid-cols-4">
             {chat ? (
               <>
-                <PriorityCard
-                  title="Necesitan una persona"
-                  value={chat.needsHuman}
+                <MetricCard
+                  label="Necesitan una persona"
+                  value={fmt(chat.needsHuman)}
+                  quiet={chat.needsHuman === 0}
                   href={`${CHAT}?view=needs`}
-                  footLabel="Conversaciones derivadas"
-                  ctaLabel="Ver"
-                  tone="danger"
-                  Icon={AlertCircle}
+                  hint="Conversaciones derivadas"
+                  action="Ver"
+                  tone="bad"
+                  icon={AlertCircle}
                 />
-                <PriorityCard
-                  title="Sin asignar"
-                  value={chat.unassigned}
+                <MetricCard
+                  label="Sin asignar"
+                  value={fmt(chat.unassigned)}
+                  quiet={chat.unassigned === 0}
                   href={`${CHAT}?view=unassigned`}
-                  footLabel="Esperando agente o dueño"
-                  ctaLabel="Ver"
-                  tone="primary"
-                  Icon={Inbox}
+                  hint="Esperando agente o dueño"
+                  action="Ver"
+                  icon={Inbox}
                 />
               </>
             ) : null}
             {has(ordersToConfirm) ? (
-              <PriorityCard
-                title="Pedidos por confirmar"
-                value={ordersToConfirm}
+              <MetricCard
+                label="Pedidos por confirmar"
+                value={fmt(ordersToConfirm)}
+                quiet={ordersToConfirm === 0}
                 href="/sellium/orders"
-                footLabel="Pendientes de revisión"
-                ctaLabel="Ver pedidos"
-                tone="warning"
-                Icon={ClipboardCheck}
+                hint="Pendientes de revisión"
+                action="Ver pedidos"
+                tone="warn"
+                icon={ClipboardCheck}
               />
             ) : null}
             {lowStockProducts ? (
-              <PriorityCard
-                title="Productos con stock bajo"
-                value={lowStockProducts.count}
+              <MetricCard
+                label="Productos con stock bajo"
+                value={fmt(lowStockProducts.count)}
+                quiet={lowStockProducts.count === 0}
                 href="/sellium/products"
-                footLabel="Debajo del mínimo"
-                ctaLabel="Ver catálogo"
-                tone="danger"
-                Icon={TrendingDown}
+                hint="Debajo del mínimo"
+                action="Ver catálogo"
+                tone="bad"
+                icon={TrendingDown}
               />
             ) : null}
           </div>
@@ -365,12 +306,12 @@ function PanelBody({ panel }: { panel: SelliumPanelDto }) {
             >
               <div className="flex items-center justify-between gap-3 border-b border-border-subtle px-4 py-3.5">
                 <div>
-                  <h2 className="text-base font-bold text-text-main">Conversaciones</h2>
+                  <h2 className={SECTION_TITLE}>Conversaciones</h2>
                   <p className="text-xs text-text-muted">Colas activas en Consola</p>
                 </div>
                 <Link
                   href={CHAT}
-                  className="inline-flex items-center gap-1 whitespace-nowrap text-xs font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded"
+                  className={CARD_LINK}
                 >
                   Abrir consola
                   <ArrowRight className="h-3 w-3" aria-hidden="true" />
@@ -414,12 +355,12 @@ function PanelBody({ panel }: { panel: SelliumPanelDto }) {
             >
               <div className="flex items-center justify-between gap-3 border-b border-border-subtle px-4 py-3.5">
                 <div>
-                  <h2 className="text-base font-bold text-text-main">Productos con stock bajo</h2>
+                  <h2 className={SECTION_TITLE}>Productos con stock bajo</h2>
                   <p className="text-xs text-text-muted">Primeros 5 artículos debajo del mínimo</p>
                 </div>
                 <Link
                   href="/sellium/products"
-                  className="inline-flex items-center gap-1 whitespace-nowrap text-xs font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded"
+                  className={CARD_LINK}
                 >
                   Ver todos
                   <ArrowRight className="h-3 w-3" aria-hidden="true" />
@@ -467,40 +408,24 @@ function PanelBody({ panel }: { panel: SelliumPanelDto }) {
           <h2 className="text-xs font-bold uppercase tracking-wider text-text-muted">
             Catálogo y cartera
           </h2>
-          <div className="grid grid-cols-1 gap-3.5 @[520px]/workspace:grid-cols-2">
+          <div className="grid grid-cols-2 gap-3">
             {has(customersTotal) ? (
-              <Link
+              <MetricCard
+                label="Clientes"
+                value={fmt(customersTotal)}
                 href="/sellium/customers"
-                className="group flex items-center justify-between gap-4 rounded-xl border border-border-subtle bg-surface px-4 py-4 shadow-card transition-colors hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-              >
-                <div>
-                  <span className="block text-sm font-bold text-text-main">Clientes</span>
-                  <span className="mt-0.5 inline-flex items-center gap-1 text-xs text-text-muted group-hover:text-primary">
-                    Total registrados en Sellium
-                    <ArrowRight className="h-3 w-3" aria-hidden="true" />
-                  </span>
-                </div>
-                <span className="text-2xl font-bold tabular-nums text-text-main">
-                  {fmt(customersTotal)}
-                </span>
-              </Link>
+                hint="Total registrados en Sellium"
+                icon={Users}
+              />
             ) : null}
             {has(productsActive) ? (
-              <Link
+              <MetricCard
+                label="Productos activos"
+                value={fmt(productsActive)}
                 href="/sellium/products"
-                className="group flex items-center justify-between gap-4 rounded-xl border border-border-subtle bg-surface px-4 py-4 shadow-card transition-colors hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-              >
-                <div>
-                  <span className="block text-sm font-bold text-text-main">Productos activos</span>
-                  <span className="mt-0.5 inline-flex items-center gap-1 text-xs text-text-muted group-hover:text-primary">
-                    Disponibles para pedidos y catálogo
-                    <ArrowRight className="h-3 w-3" aria-hidden="true" />
-                  </span>
-                </div>
-                <span className="text-2xl font-bold tabular-nums text-text-main">
-                  {fmt(productsActive)}
-                </span>
-              </Link>
+                hint="Disponibles para pedidos y catálogo"
+                icon={Package}
+              />
             ) : null}
           </div>
         </section>

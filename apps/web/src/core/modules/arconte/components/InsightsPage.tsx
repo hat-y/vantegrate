@@ -21,6 +21,8 @@ import {
   UserRound,
   type LucideIcon,
 } from 'lucide-react';
+import MetricCard, { type MetricTone } from '@/core/components/ui/MetricCard';
+import PageHeader from '@/core/components/ui/PageHeader';
 import { arconteDocuments } from '../lib/client';
 import type { ArconteInsights } from '../lib/contract';
 import { formatMoney, formatNumber } from '../lib/format';
@@ -39,16 +41,6 @@ const RANGES = [
   { days: 0, label: 'Todo' },
 ] as const;
 
-type Tone = 'primary' | 'ok' | 'warn' | 'bad' | 'info';
-
-const TONE: Record<Tone, { icon: string; glow: string }> = {
-  primary: { icon: 'bg-primary-soft text-primary', glow: 'bg-primary-soft' },
-  ok: { icon: 'bg-status-success-soft text-status-success', glow: 'bg-status-success-soft' },
-  warn: { icon: 'bg-status-warning-soft text-status-warning', glow: 'bg-status-warning-soft' },
-  bad: { icon: 'bg-status-danger-soft text-status-danger', glow: 'bg-status-danger-soft' },
-  info: { icon: 'bg-status-info-soft text-status-info', glow: 'bg-status-info-soft' },
-};
-
 interface Kpi {
   id: string;
   label: string;
@@ -57,7 +49,7 @@ interface Kpi {
   noAccess?: boolean;
   hint: string;
   icon: LucideIcon;
-  tone: Tone;
+  tone: MetricTone;
 }
 
 function kpisOf(d: ArconteInsights, amountHidden: boolean): Kpi[] {
@@ -136,34 +128,6 @@ function kpisOf(d: ArconteInsights, amountHidden: boolean): Kpi[] {
   ];
 }
 
-function KpiCard({ kpi, unknown }: { kpi: Kpi; unknown: boolean }) {
-  const tone = TONE[kpi.tone];
-  const Icon = kpi.icon;
-  return (
-    <article
-      aria-label={kpi.label}
-      className="relative min-w-0 overflow-hidden rounded-xl border border-border-subtle bg-surface p-5 shadow-card"
-    >
-      <span
-        aria-hidden="true"
-        className={`pointer-events-none absolute -bottom-6 -right-6 size-24 rounded-full opacity-45 ${tone.glow}`}
-      />
-      <div className="relative flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <p className="text-sm font-medium text-text-muted">{kpi.label}</p>
-          <p data-testid={`kpi-${kpi.id}`} className="mt-1 whitespace-nowrap font-display text-2xl font-bold leading-8">
-            {kpi.noAccess ? <NoAccess unknown={unknown} /> : kpi.value}
-          </p>
-        </div>
-        <span aria-hidden="true" className={`grid size-10 flex-none place-items-center rounded-full ${tone.icon}`}>
-          <Icon className="size-5" />
-        </span>
-      </div>
-      {kpi.noAccess ? null : <p className="relative mt-2 max-w-[88%] text-xs leading-4 text-text-muted">{kpi.hint}</p>}
-    </article>
-  );
-}
-
 function clock(ms: number): string {
   const d = new Date(ms);
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
@@ -214,25 +178,24 @@ export default function InsightsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="font-display text-2xl font-bold tracking-tight text-text-main">Estadísticas</h1>
-          <p className="mt-1 text-sm text-text-muted">Qué hizo Arconte con los documentos recibidos.</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-3">
+      <PageHeader
+        title="Estadísticas"
+        description="Qué hizo Arconte con los documentos recibidos."
+        actions={
+          <>
           {data ? (
             <span role="status" className="text-xs text-text-muted">
               Actualizado {clock(query.dataUpdatedAt)}
             </span>
           ) : null}
-          <Btn disabled={query.isFetching} onClick={() => void query.refetch()}>
+          <Btn className="max-sm:min-h-11" disabled={query.isFetching} onClick={() => void query.refetch()}>
             <RefreshCw className={`size-4 ${query.isFetching ? 'animate-spin' : ''}`} aria-hidden="true" />
             Actualizar
           </Btn>
           <div
             role="group"
             aria-label="Período de recepción"
-            className="flex flex-wrap items-center gap-1.5 rounded-lg border border-border-subtle bg-surface-alt p-1"
+            className="grid w-full grid-cols-5 gap-0.5 rounded-lg border border-border-subtle bg-surface-alt p-0.5 sm:flex sm:w-auto"
           >
             {RANGES.map((r) => (
               <button
@@ -241,7 +204,7 @@ export default function InsightsPage() {
                 aria-pressed={days === r.days}
                 onClick={() => setDays(r.days)}
                 className={[
-                  'rounded-md px-3 py-1 text-xs font-semibold',
+                  'min-h-11 whitespace-nowrap rounded-md px-1 text-xs font-semibold sm:min-h-[1.875rem] sm:px-3',
                   FOCUS,
                   days === r.days ? 'bg-surface text-primary shadow-sm' : 'text-text-muted hover:text-text-main',
                 ].join(' ')}
@@ -250,8 +213,9 @@ export default function InsightsPage() {
               </button>
             ))}
           </div>
-        </div>
-      </div>
+          </>
+        }
+      />
 
       {unavailable ? <PermissionsUnavailable /> : null}
 
@@ -267,14 +231,14 @@ export default function InsightsPage() {
           className="rounded-xl border border-status-danger/40 bg-status-danger-soft p-5 text-sm text-status-danger"
         >
           <p>{userMessage(query.error, 'No se pudieron cargar las estadísticas.')}</p>
-          <Btn className="mt-3" onClick={() => void query.refetch()}>
+          <Btn className="mt-3 max-sm:min-h-11" onClick={() => void query.refetch()}>
             Reintentar
           </Btn>
         </div>
       ) : !data ? (
         <div role="status" aria-label="Cargando estadísticas" className="space-y-6">
           <p className="sr-only">Cargando estadísticas…</p>
-          <div className="grid grid-cols-1 gap-4 @[520px]/workspace:grid-cols-2 @[980px]/workspace:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 @[980px]/workspace:grid-cols-4">
             {['recibidos', 'sin-tocar', 'espera', 'monto'].map((id) => (
               <div key={id} className="min-h-32 rounded-xl border border-border-subtle bg-surface shadow-card" />
             ))}
@@ -289,17 +253,25 @@ export default function InsightsPage() {
         <>
           <section
             aria-label="Indicadores del período"
-            className="grid grid-cols-1 gap-4 @[520px]/workspace:grid-cols-2 @[980px]/workspace:grid-cols-4"
+            className="grid grid-cols-2 gap-3 @[980px]/workspace:grid-cols-4"
           >
             {kpisOf(data, amountHidden).map((k) => (
-              <KpiCard key={k.id} kpi={k} unknown={unavailable} />
+              <MetricCard
+                key={k.id}
+                testId={`kpi-${k.id}`}
+                label={k.label}
+                value={k.noAccess ? <NoAccess unknown={unavailable} /> : k.value}
+                hint={k.noAccess ? undefined : k.hint}
+                icon={k.icon}
+                tone={k.tone}
+              />
             ))}
           </section>
 
           <div className="grid grid-cols-1 gap-6 @[820px]/workspace:grid-cols-3">
             <Card aria-labelledby="arconte-h-vol" className="@[820px]/workspace:col-span-2">
               <header className="border-b border-border-subtle p-5">
-                <h2 id="arconte-h-vol" className="font-display text-lg font-semibold tracking-tight">
+                <h2 id="arconte-h-vol" className="font-display text-xl font-semibold text-text-main">
                   Documentos recibidos
                 </h2>
                 <p className="mt-0.5 text-xs text-text-muted">
@@ -312,7 +284,7 @@ export default function InsightsPage() {
             </Card>
             <Card aria-labelledby="arconte-h-status">
               <header className="border-b border-border-subtle p-5">
-                <h2 id="arconte-h-status" className="font-display text-lg font-semibold tracking-tight">
+                <h2 id="arconte-h-status" className="font-display text-xl font-semibold text-text-main">
                   Por estado
                 </h2>
                 <p className="mt-0.5 text-xs text-text-muted">Dónde está cada documento ahora</p>
@@ -324,7 +296,7 @@ export default function InsightsPage() {
           <div className="grid grid-cols-1 gap-6 @[720px]/workspace:grid-cols-2">
             <Card aria-labelledby="arconte-h-sup">
               <header className="border-b border-border-subtle p-5">
-                <h2 id="arconte-h-sup" className="font-display text-lg font-semibold tracking-tight">
+                <h2 id="arconte-h-sup" className="font-display text-xl font-semibold text-text-main">
                   Proveedores con mayor monto
                 </h2>
                 <p className="mt-0.5 text-xs text-text-muted">
@@ -343,7 +315,7 @@ export default function InsightsPage() {
             </Card>
             <Card aria-labelledby="arconte-h-src">
               <header className="border-b border-border-subtle p-5">
-                <h2 id="arconte-h-src" className="font-display text-lg font-semibold tracking-tight">
+                <h2 id="arconte-h-src" className="font-display text-xl font-semibold text-text-main">
                   Cómo llegaron
                 </h2>
                 <p className="mt-0.5 text-xs text-text-muted">Canal de ingreso de cada documento</p>

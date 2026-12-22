@@ -59,7 +59,7 @@ export const POLL_MS = 5_000;
 
 const poll = { refetchInterval: POLL_MS, refetchIntervalInBackground: false } as const;
 
-type ConversationPages = InfiniteData<ChatConversationPageDto, string | undefined>;
+export type ConversationPages = InfiniteData<ChatConversationPageDto, string | undefined>;
 
 /**
  * Folds a freshly fetched first page into the loaded pages. Its rows lead the

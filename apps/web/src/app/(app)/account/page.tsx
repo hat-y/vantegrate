@@ -1,9 +1,10 @@
 import { fetchMe } from '@/core/auth/me';
+import PageHeader from '@/core/components/ui/PageHeader';
 import { ChangePasswordForm } from './password/ChangePasswordForm';
 import { DisplayNameForm } from './DisplayNameForm';
 
 const SECTION_CLASS =
-  'scroll-mt-24 rounded-2xl border border-border-subtle bg-surface p-6 shadow-card sm:p-8';
+  'scroll-mt-24 rounded-xl border border-border-subtle bg-surface p-5 shadow-card';
 const SECTION_TITLE_CLASS = 'font-display text-xl font-semibold tracking-tight text-text-main';
 const LABEL_CLASS = 'text-xs font-semibold uppercase tracking-wider text-text-muted';
 
@@ -17,7 +18,7 @@ export default async function AccountPage() {
 
   return (
     <div className="mx-auto max-w-2xl space-y-6">
-      <h1 className="font-display text-3xl font-bold tracking-tight text-text-main">Mi perfil</h1>
+      <PageHeader title="Mi perfil" />
 
       <section aria-labelledby="datos-personales-title" className={SECTION_CLASS}>
         <h2 id="datos-personales-title" className={SECTION_TITLE_CLASS}>

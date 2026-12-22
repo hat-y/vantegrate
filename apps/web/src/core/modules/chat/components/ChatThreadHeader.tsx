@@ -314,7 +314,7 @@ export default function ChatThreadHeader(props: ChatThreadHeaderProps) {
                   aria-label="Renombrar el contacto"
                   title="Renombrar el contacto"
                   onClick={startRename}
-                  className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-text-muted hover:bg-surface-alt"
+                  className="inline-flex h-6 w-6 max-md:-m-2.5 max-md:h-11 max-md:w-11 shrink-0 items-center justify-center rounded text-text-muted hover:bg-surface-alt"
                 >
                   <Pencil className="h-3.5 w-3.5" aria-hidden />
                 </button>

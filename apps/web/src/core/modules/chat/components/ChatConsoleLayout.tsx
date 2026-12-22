@@ -27,6 +27,7 @@ import { flushSync } from 'react-dom';
 import { usePathname } from 'next/navigation';
 import { useBreakpoint } from '@/core/hooks/useBreakpoint';
 import { useLocalStorage } from '@/core/hooks/useLocalStorage';
+import { useMounted } from '../lib/useMounted';
 import {
   ChatConsoleChromeContext,
   type ChatConsoleChrome,
@@ -69,6 +70,7 @@ export default function ChatConsoleLayout({
   const breakpoint = useBreakpoint();
   const { mode } = useChatConsoleMode();
   const phone = breakpoint === 'phone';
+  const mounted = useMounted();
   const tablet = breakpoint === 'tablet';
   const threadOpen = hasOpenThread(usePathname());
 
@@ -193,7 +195,7 @@ export default function ChatConsoleLayout({
         // spans the viewport width and cancels the vertical padding instead.
         className={`relative -my-8 ml-[calc(50%-50vw)] h-[calc(100dvh-8rem)] w-screen overflow-hidden ${
           phone ? 'grid grid-cols-1 grid-rows-[minmax(0,1fr)]' : 'flex'
-        }`}
+        } ${mounted ? '' : 'invisible'}`}
       >
         <div
           data-testid="chat-list-pane"

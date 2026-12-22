@@ -25,6 +25,7 @@ import dynamic from 'next/dynamic';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useQueryClient } from '@tanstack/react-query';
 import { useLocalStorage } from '@/core/hooks/useLocalStorage';
+import { useMounted } from '@/core/modules/chat/lib/useMounted';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   Folder,
@@ -185,7 +186,10 @@ export default function ChatInboxSidebar({
   const { permissions, loading: permsLoading } = useEffectivePermissions();
   // Rust folder admin requires `setup:manage` and its own grant (not a role key); hidden until
   // /me resolves and when it failed (permissions stay empty then).
+  const mounted = useMounted();
+  // The permissions may already be cached when this part hydrates; the server never has them.
   const canManageFolders =
+    mounted &&
     !permsLoading && permissions.has('setup:manage') && permissions.has(CHAT_FOLDERS_GRANT);
   const [refreshing, setRefreshing] = useState(false);
   const [conversations, setConversations] = useState(initialConversations);
@@ -748,7 +752,9 @@ export default function ChatInboxSidebar({
                     setCreatingFolder(true);
                     setCreateFolderError(null);
                   }}
-                  className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold text-primary hover:bg-primary-soft transition-colors"
+                  className={`inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold text-primary hover:bg-primary-soft transition-colors ${
+                    phone ? 'min-h-11' : ''
+                  }`}
                 >
                   <Plus className="h-3.5 w-3.5" strokeWidth={2.5} aria-hidden />
                   Nueva carpeta
@@ -775,13 +781,13 @@ export default function ChatInboxSidebar({
                       }
                     }}
                     placeholder="Nombre de la carpeta"
-                    className="flex-1 min-w-0 rounded-lg border border-border-subtle bg-surface px-2.5 py-1.5 text-xs text-text-main outline-none focus:ring-1 focus:ring-primary"
+                    className="flex-1 min-w-0 rounded-lg border border-border-subtle bg-surface px-2.5 py-1.5 text-xs max-md:min-h-11 text-text-main outline-none focus:ring-1 focus:ring-primary"
                   />
                   <button
                     type="button"
                     disabled={pending}
                     onClick={createFolderFromRail}
-                    className="shrink-0 rounded-lg bg-primary px-2.5 py-1.5 text-[11px] font-semibold text-white disabled:opacity-50"
+                    className="shrink-0 rounded-lg bg-primary px-2.5 py-1.5 max-md:min-h-11 text-[11px] font-semibold text-white disabled:opacity-50"
                   >
                     Crear
                   </button>
@@ -792,7 +798,7 @@ export default function ChatInboxSidebar({
                       setNewFolderLabel('');
                       setCreateFolderError(null);
                     }}
-                    className="shrink-0 rounded-lg border border-border-subtle px-2 py-1.5 text-[11px] font-semibold text-text-muted hover:bg-surface-alt"
+                    className="shrink-0 rounded-lg border border-border-subtle px-2 py-1.5 max-md:min-h-11 text-[11px] font-semibold text-text-muted hover:bg-surface-alt"
                   >
                     Cancelar
                   </button>
@@ -1037,7 +1043,7 @@ export default function ChatInboxSidebar({
                           }
                         }}
                         onBlur={() => commitRename()}
-                        className="w-[9.5rem] rounded-full border border-primary/40 bg-surface px-3 py-1.5 text-xs text-text-main outline-none focus:ring-1 focus:ring-primary"
+                        className="w-[9.5rem] max-md:min-h-11 rounded-full border border-primary/40 bg-surface px-3 py-1.5 text-xs text-text-main outline-none focus:ring-1 focus:ring-primary"
                         aria-label="Nuevo nombre de carpeta"
                       />
                     </div>
@@ -1175,7 +1181,7 @@ export default function ChatInboxSidebar({
                 <button
                   type="button"
                   role="menuitem"
-                  className="w-full px-3 py-2 text-left text-xs font-semibold text-text-main hover:bg-surface-alt"
+                  className="w-full px-3 py-2 max-md:min-h-11 text-left text-xs font-semibold text-text-main hover:bg-surface-alt"
                   onClick={() => beginRename(folderMenu.folderId)}
                 >
                   Renombrar
@@ -1183,7 +1189,7 @@ export default function ChatInboxSidebar({
                 <button
                   type="button"
                   role="menuitem"
-                  className="w-full px-3 py-2 text-left text-xs font-semibold text-status-danger hover:bg-red-50"
+                  className="w-full px-3 py-2 max-md:min-h-11 text-left text-xs font-semibold text-status-danger hover:bg-red-50"
                   onClick={() => archiveFolder(folderMenu.folderId)}
                 >
                   Eliminar
@@ -1208,7 +1214,7 @@ export default function ChatInboxSidebar({
             <button
               type="button"
               onClick={server.refresh}
-              className="mt-3 inline-flex h-8 items-center rounded-lg border border-border-strong px-3 text-sm font-semibold text-text-main hover:bg-surface-alt"
+              className="mt-3 inline-flex h-8 max-md:h-11 items-center rounded-lg border border-border-strong px-3 text-sm font-semibold text-text-main hover:bg-surface-alt"
             >
               Reintentar
             </button>
@@ -1510,7 +1516,7 @@ function FolderDropChip({
       }}
       onDragLeave={onDragLeaveConv}
       onDrop={onDropConv}
-      className={`chat-folder-chip shrink-0 inline-flex items-center gap-1.5 whitespace-nowrap px-3 py-1.5 rounded-full text-xs font-semibold border ${
+      className={`chat-folder-chip max-md:min-h-11 shrink-0 inline-flex items-center gap-1.5 whitespace-nowrap px-3 py-1.5 rounded-full text-xs font-semibold border ${
         dropFlash
           ? 'chat-folder-chip--received'
           : highlight

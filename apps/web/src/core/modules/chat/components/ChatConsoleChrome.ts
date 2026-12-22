@@ -9,6 +9,7 @@
 
 import { createContext, useContext } from 'react';
 import type { Breakpoint } from '@/core/hooks/useBreakpoint';
+import { useMounted } from '../lib/useMounted';
 import { LIST_DEFAULT } from './chatConsoleModel';
 
 export type DrawerTab = 'detalles' | 'resumen' | 'registro' | 'multimedia';
@@ -48,5 +49,9 @@ export const ChatConsoleChromeContext =
   createContext<ChatConsoleChrome>(DEFAULT_CHROME);
 
 export function useChatConsoleChrome(): ChatConsoleChrome {
-  return useContext(ChatConsoleChromeContext);
+  const chrome = useContext(ChatConsoleChromeContext);
+  const mounted = useMounted();
+  if (mounted) return chrome;
+  const { breakpoint, rail, listWidth, drawerOpen, drawerMode } = DEFAULT_CHROME;
+  return { ...chrome, breakpoint, rail, listWidth, drawerOpen, drawerMode };
 }
