@@ -137,7 +137,7 @@ describe('the conversations grant in the permission set editor (S27)', () => {
   it('is listed in the VantiOS app as «Conversaciones», on only for a set that holds it, without showing its key', async () => {
     renderDetail(withIt);
     expect((await conversations()).getAttribute('aria-checked')).toBe('true');
-    expect(document.body.textContent).toContain('cada apertura queda auditada');
+    expect(document.body.textContent).toContain('cada apertura queda registrada');
     expect(document.body.textContent).not.toContain(CONVERSATIONS);
     cleanup();
     renderDetail(admins);

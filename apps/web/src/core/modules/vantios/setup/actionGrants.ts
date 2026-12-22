@@ -16,17 +16,17 @@ export const VANTIOS_SETTING_GRANTS: ReadonlyArray<{ grantKey: string; label: st
     grantKey: 'tool.external-credentials:execute',
     label: 'Credenciales externas',
     description:
-      'Ver, cargar, reemplazar y quitar las credenciales externas de la organización (la clave de OpenRouter propia). Nunca se muestran: solo los últimos 4 caracteres',
+      'Cargar, reemplazar y quitar las claves de otros servicios. Nunca se muestran enteras: solo los últimos 4 caracteres. Además hace falta «Administrar Configuración».',
   },
   {
     grantKey: 'tool.vantios-models:execute',
     label: 'Modelos',
-    description: 'Ver y cambiar los modelos de VantiOS',
+    description: 'Ver y cambiar los modelos de VantiOS. Además hace falta «Administrar Configuración».',
   },
   {
     grantKey: 'tool.vantios-conversations:execute',
     label: 'Conversaciones',
-    description: 'Ver, abrir y exportar las conversaciones de otras personas para diagnosticarlas (cada apertura queda auditada)',
+    description: 'Ver, abrir y exportar las conversaciones de otras personas para diagnosticarlas (cada apertura queda registrada). Además hace falta «Administrar Configuración».',
   },
   {
     grantKey: 'tool.vantios-knowledge:execute',

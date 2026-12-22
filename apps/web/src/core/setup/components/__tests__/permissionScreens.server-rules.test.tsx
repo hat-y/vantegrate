@@ -111,7 +111,7 @@ describe('pages of Configuración do not need VantiOS', () => {
     expect(screen.queryByText(/Hoy tiene permisos adentro/)).toBeNull();
     cleanup();
     tab(VANTIOS_APP, [MODELS, 'setup:manage']);
-    expect(screen.queryByText(/hace falta «Administrar Configuración»\.$/)).toBeNull();
+    expect(screen.queryByText(/^Para usar .*hace falta «Administrar Configuración»\.$/)).toBeNull();
     expect(screen.queryByText(/Hoy tiene permisos adentro/)).toBeNull();
     cleanup();
     tab(VANTIOS_APP, ['tool.vantios-knowledge:execute']);

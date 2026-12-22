@@ -3,6 +3,9 @@ import { VANTIOS_SETTING_GRANTS } from '../actionGrants';
 
 /** What each permission has to tell whoever assigns it. */
 const SAYS: Array<[grant: string, label: string, texts: string[]]> = [
+  ['tool.external-credentials:execute', 'Credenciales externas', ['solo los últimos 4 caracteres', '«Administrar Configuración»']],
+  ['tool.vantios-models:execute', 'Modelos', ['«Administrar Configuración»']],
+  ['tool.vantios-conversations:execute', 'Conversaciones', ['«Administrar Configuración»']],
   ['tool.vantios-knowledge:execute', 'Conocimiento', ['base de conocimiento']],
   ['tool.vantios-attachments:execute', 'Adjuntar archivos', ['si la organización permite adjuntos']],
   ['tool.vantios-voice:execute', 'Notas de voz', ['el audio se descarta', 'si la organización permite notas de voz']],

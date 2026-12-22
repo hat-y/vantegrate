@@ -22,7 +22,7 @@ export function SetupGroup({
         <h2 id={`h-${id}`} className="font-display text-base font-semibold text-primary">
           {title}
         </h2>
-        <p className="mt-1 text-sm text-text-muted">{hint}</p>
+        <p className="mt-1 max-w-[56ch] text-sm text-text-muted">{hint}</p>
       </div>
       <div
         data-setup-box=""
