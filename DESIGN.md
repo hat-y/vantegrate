@@ -47,7 +47,10 @@ Inspirado en [Material Design 3](https://m3.material.io/foundations/layout/layou
 
 ## 5. Páginas de Setup
 Toda página de Configuración se arma con las piezas de `apps/web/src/core/setup/components/ui`, sin variantes propias (lo controla `core/setup/__tests__/uiConsistency.test.ts`):
-- **Encabezado:** `SetupPageHeader`. Las migas repiten el grupo que muestra el menú lateral.
+- **Menú:** 248 px, siempre visible en la computadora y sin buscador: Resumen, Personas y acceso, Empresa, Integraciones y Aplicaciones (con su Resumen, Sellium, Arconte y VantiOS), con íconos en azul y dorado y las marcas de las apps.
+- **Un solo buscador:** el del encabezado. En Configuración dice «Buscar en Configuración», muestra primero los ajustes que la persona puede abrir y se abre también con «/».
+- **Inicio:** en la computadora, `/setup` es «Resumen de la empresa» (bloque azul, «Para revisar», «Entraste hace poco», Personas y Aplicaciones); `/setup/aplicaciones` es el de las apps. En el celular, `/setup` es la lista de áreas con «Buscar un ajuste» y el resumen vive en `/setup/resumen`. Cada caja carga, falla (con «Reintentar») u omite por sí sola; un número que falló nunca es un cero.
+- **Encabezado:** `SetupPageHeader`. No hay migas: en el celular se muestra «‹ área» para volver; en la computadora alcanza con el menú, salvo en un detalle, que vuelve a su lista.
 - **Color:** `SetupShell` aplica `data-tone="neutral"`: etiquetas, valores y texto van en gris casi negro. En azul de marca: título de la página, títulos de sección y de caja, página elegida del menú, enlaces y botones primarios. El dorado marca una sola cosa (hoy, la pestaña elegida, el presupuesto). Todo color sale de un token semántico; nunca un color literal ni de la paleta de Tailwind.
 - **Bloque azul:** `SetupPanel` (`data-setup-panel="navy"`), uno por pantalla como máximo; el resto en blanco sobre el beige.
 - **Distribución:** `SetupSection layout="split"`: una columna de secciones con el título a la izquierda, alineado con el de la página, y la caja a la derecha. `SetupColumns` (columna derecha) solo si muestra el efecto de esos ajustes.
@@ -61,7 +64,7 @@ Toda página de Configuración se arma con las piezas de `apps/web/src/core/setu
 - **Pestañas:** `SetupTabs`, con la elegida subrayada en dorado.
 - **Ventanas:** `Modal`, con título, descripción y cierre, enteras en pantalla; en el celular los formularios largos ocupan todo (`mobileSheet`).
 - **Criterio:** primero la decisión y después el dato que ayuda a tomarla; lo pendiente arriba a la izquierda, después lo reciente y el resto. No se explica lo que la pantalla ya muestra ni se repite un dato en la misma vista. Un dato que no existe no se muestra ni se inventa.
-- **Gráficos:** barras rectas y con escala, nunca anillos ni relojes: `BarList` y `DailyChart` (`core/components/ui`). ECharts queda solo para los reportes que arma la IA.
+- **Gráficos:** barras rectas y con escala, nunca anillos ni relojes: `BarList` y `DailyChart` (`core/components/ui`; en un resumen, `mini` dibuja solo las barras). ECharts queda solo para los reportes que arma la IA.
 - **Control:** `node scripts/setup-ui/check-rules.mjs` mide las reglas contra la app levantada.
 
 ## 6. Pantallas de las Aplicaciones

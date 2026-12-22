@@ -482,7 +482,10 @@ function UsageForm({ initial, canChooseModels }: { initial: VantiosSettingsDto; 
       ) : null}
 
       {usageQuery.isPending ? (
-        <p className="text-sm text-text-muted">Cargando consumo…</p>
+        // As tall as the screen: the settings below do not move in view when the figures arrive.
+        <div key="loading" aria-busy="true" className="min-h-dvh rounded-xl bg-surface-alt p-5">
+          <p className="text-sm text-text-muted">Cargando consumo…</p>
+        </div>
       ) : usageQuery.isError ? (
         <LoadFailure message="No se pudo cargar el consumo del mes." onRetry={() => void usageQuery.refetch()} />
       ) : null}

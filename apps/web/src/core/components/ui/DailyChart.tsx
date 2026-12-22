@@ -8,6 +8,8 @@ export type DailyPoint = {
   value: number;
   /** A day that has not happened: its value is a projection. */
   projected: boolean;
+  /** Shown instead of the day number, for series that cross a month. */
+  label?: string;
 };
 
 /** Width of an element, followed as it resizes. jsdom has no ResizeObserver: the fallback is used there. */
@@ -75,6 +77,7 @@ export function DailyChart({
   unit = 1,
   unitLabel,
   tone = 'surface',
+  mini = false,
 }: {
   days: DailyPoint[];
   /** Accessible summary of the chart. */
@@ -91,6 +94,8 @@ export function DailyChart({
   unitLabel?: string;
   /** `panel`: drawn on the navy panel. */
   tone?: keyof typeof TONES;
+  /** Only the bars, for a summary: same title and table, no axis nor legend. */
+  mini?: boolean;
 }) {
   const titleId = useId();
   const [hostRef, hostWidth] = useWidth(640);
@@ -112,6 +117,56 @@ export function DailyChart({
   for (let v = 0; v <= top + 1e-9; v += step) ticks.push(v);
   const projected = days.some((d) => d.projected);
   const swatch = 'inline-block size-3 rounded-sm';
+  const keyOf = (d: DailyPoint) => d.label ?? d.day;
+  const table = (
+    <table className="sr-only">
+      <caption>{caption}</caption>
+      <thead>
+        <tr>
+          <th scope="col">Día</th>
+          <th scope="col">{valueHeader}</th>
+          <th scope="col">Tipo</th>
+        </tr>
+      </thead>
+      <tbody>
+        {days.map((d) => (
+          <tr key={keyOf(d)}>
+            <td>{keyOf(d)}</td>
+            <td>{formatValue(d.value)}</td>
+            <td>{d.projected ? 'Proyección' : 'Real'}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+
+  if (mini) {
+    const tallest = Math.max(...days.map((d) => d.value)) || 1;
+    return (
+      <div ref={hostRef}>
+        <svg role="img" aria-labelledby={titleId} viewBox={`0 0 ${W} 40`} width={W} height={40} className="block max-w-full">
+          <title id={titleId}>{title}</title>
+          {days.map((d, i) => {
+            const w = W / days.length;
+            const h = Math.max((d.value / tallest) * 40, 2);
+            const last = i === days.length - 1;
+            return (
+              <rect
+                key={keyOf(d)}
+                x={i * w + w * 0.16}
+                y={40 - h}
+                width={w * 0.68}
+                height={h}
+                rx={2}
+                className={last ? TODAY : colors.past}
+              />
+            );
+          })}
+        </svg>
+        {table}
+      </div>
+    );
+  }
 
   return (
     <div>
@@ -190,25 +245,7 @@ export function DailyChart({
           ) : null}
         </svg>
       </div>
-      <table className="sr-only">
-        <caption>{caption}</caption>
-        <thead>
-          <tr>
-            <th scope="col">Día</th>
-            <th scope="col">{valueHeader}</th>
-            <th scope="col">Tipo</th>
-          </tr>
-        </thead>
-        <tbody>
-          {days.map((d) => (
-            <tr key={d.day}>
-              <td>{d.day}</td>
-              <td>{formatValue(d.value)}</td>
-              <td>{d.projected ? 'Proyección' : 'Real'}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      {table}
     </div>
   );
 }

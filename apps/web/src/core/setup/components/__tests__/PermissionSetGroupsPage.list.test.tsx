@@ -73,11 +73,11 @@ const pickFromMenu = (group: string, item: string) => {
 const writes = () => calls.filter((c) => c.method !== 'GET');
 
 describe('groups list', () => {
-  it('has the Setup header with the crumbs /setup › Personas y acceso › Grupos de conjuntos', () => {
+  it('has the Setup header with the way back to its area', () => {
     renderPage();
     const crumbs = screen.getByRole('navigation', { name: 'Migas' });
-    expect(crumbs.textContent).toBe('Configuración/Personas y acceso/Grupos de conjuntos');
-    expect(within(crumbs).getByRole('link', { name: 'Configuración' }).getAttribute('href')).toBe('/setup');
+    expect(crumbs.textContent).toBe('Personas y acceso');
+    expect(within(crumbs).getByRole('link').getAttribute('href')).toBe('/setup#personas');
     expect(screen.getByRole('heading', { level: 1, name: 'Grupos de conjuntos' })).toBeTruthy();
     expect(document.body.textContent).not.toContain('Administración / Usuario');
   });

@@ -4,7 +4,7 @@ export { SetupEmpty } from './SetupEmpty';
 export { SetupFilter, SetupList, SetupRowCard, SetupSearch, setupRowLink } from './SetupList';
 export { SetupRowMenu, type SetupRowMenuItem } from './SetupRowMenu';
 export { SetupSection } from './SetupSection';
-export { SetupPanel, SetupPanelStats, SetupPanelStat } from './SetupPanel';
+export { SetupPanel, SetupPanelColumns, SetupPanelStats, SetupPanelStat } from './SetupPanel';
 export { SetupBoxRow, SetupColumns } from './SetupLayout';
 export { SetupRadio } from './SetupRadio';
 export { SetupField } from './SetupField';

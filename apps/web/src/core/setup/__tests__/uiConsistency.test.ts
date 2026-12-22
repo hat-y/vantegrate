@@ -109,6 +109,14 @@ describe('Shared pieces take every colour from the tokens', () => {
     expect(colorOffenders('components/ui', LEGACY_COLORS)).toEqual([]);
   });
 
+  it('has no literal colour in the menu, the home or their icons', () => {
+    expect(colorOffenders('setup/components/home')).toEqual([]);
+    const menu = ['SetupShell', 'SetupSidebar', 'SetupHome', 'SetupSearchInput', 'SetupSearchResults', 'SetupBreadcrumbs'];
+    expect(
+      menu.filter((name) => LITERAL_COLOR.test(readFileSync(join(CORE, `setup/components/${name}.tsx`), 'utf8'))),
+    ).toEqual([]);
+  });
+
   it('draws the arrow of a select with a token', () => {
     const css = readFileSync(join(CORE, '../app/globals.css'), 'utf8');
     const rule = css.slice(css.indexOf('select.setup-select {'));
@@ -124,6 +132,7 @@ describe('Shared Setup pieces keep the 4 px spacing scale', () => {
     const files = [
       ...readdirSync(join(CORE, UI)).map((name) => `${UI}${name}`),
       'setup/components/SetupBreadcrumbs.tsx',
+      ...readdirSync(join(CORE, 'setup/components/home')).map((name) => `setup/components/home/${name}`),
     ];
     expect(files.filter((path) => halfStep.test(readFileSync(join(CORE, path), 'utf8')))).toEqual([]);
   });

@@ -58,12 +58,6 @@ const NAV: NavGroupSpec[] = [
         label: 'Moneda',
         keywords: 'pesos dólares ARS USD importes',
       },
-    ],
-  },
-  {
-    ID: 'apps',
-    LABEL: 'Apps y menú',
-    entries: [
       {
         ref: 'administracion/navegacion',
         label: 'Apps y pestañas del menú',

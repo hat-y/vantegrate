@@ -49,11 +49,13 @@ const tree = () => (
 );
 
 describe('permission set page', () => {
-  it('shows the set editor with one h1 and crumbs that land on /setup', () => {
+  it('shows the set editor with one h1 and a way back to the list', () => {
     render(tree());
     expect(screen.getAllByRole('heading', { level: 1 }).map((h) => h.textContent)).toEqual(['Vendedores']);
     const crumbs = within(screen.getByRole('navigation', { name: 'Migas' }));
-    expect(crumbs.getByRole('link', { name: 'Configuración' }).getAttribute('href')).toBe('/setup');
+    expect(crumbs.getByRole('link', { name: 'Conjuntos de permisos' }).getAttribute('href')).toBe(
+      '/setup/administracion/permission-sets',
+    );
     expect(document.querySelector('a[href="/setup/administracion"]')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Volver al listado' })).toBeNull();
   });
@@ -68,14 +70,14 @@ describe('permission set page', () => {
     expect(await screen.findByRole('dialog')).toBeTruthy();
   });
 
-  it('goes back to the list when the URL loses the key, and its crumbs also land on /setup', () => {
+  it('goes back to the list when the URL loses the key, and its way back names the area', () => {
     const { rerender } = render(tree());
     nav.params = new URLSearchParams();
     rerender(tree());
     expect(screen.getByRole('heading', { level: 1, name: 'Conjuntos de permisos' })).toBeTruthy();
     expect(screen.getByRole('table')).toBeTruthy();
     const crumbs = within(screen.getByRole('navigation', { name: 'Migas' }));
-    expect(crumbs.getByRole('link', { name: 'Configuración' }).getAttribute('href')).toBe('/setup');
+    expect(crumbs.getByRole('link', { name: 'Personas y acceso' }).getAttribute('href')).toBe('/setup#personas');
     expect(document.querySelector('a[href="/setup/administracion"]')).toBeNull();
   });
 });

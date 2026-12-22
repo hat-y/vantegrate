@@ -108,9 +108,9 @@ describe('CompanySettingsPage (Setup → Empresa → Datos de la empresa)', () =
     const nameInput = (await screen.findByLabelText('Nombre visible')) as HTMLInputElement;
     expect(nameInput.value).toBe('Bravik');
     expect(screen.getByText('Iniciá sesión en Bravik')).toBeTruthy();
-    // Intermediate Empresa crumb is now a real navigable link to /setup#setup-home-empresa.
+    // The way back opens the Empresa area of the list.
     expect(screen.getByRole('link', { name: 'Empresa' }).getAttribute('href')).toBe(
-      '/setup#setup-home-empresa',
+      '/setup#empresa',
     );
 
     fireEvent.change(nameInput, { target: { value: 'Bravik Industrial' } });

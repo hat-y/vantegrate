@@ -184,13 +184,12 @@ const app = (name: string) => {
 const tabRow = (appName: string, tabLabel: string) => within(app(appName).getByRole('group', { name: tabLabel }));
 
 describe('header of a set', () => {
-  it('shows crumbs that land on /setup, the name, API name, who modified it, and Clonar / Eliminar', async () => {
+  it('shows the way back to the list, the name, API name, who modified it, and Clonar / Eliminar', async () => {
     const onClone = vi.fn();
     const onDelete = vi.fn();
     renderEditor({ onClone, onDelete });
     expect(screen.getByRole('heading', { level: 1, name: 'Ventas' })).toBeTruthy();
     const crumbs = within(screen.getByRole('navigation', { name: 'Migas' }));
-    expect(crumbs.getByRole('link', { name: 'Configuración' }).getAttribute('href')).toBe('/setup');
     expect(crumbs.getByRole('link', { name: 'Conjuntos de permisos' }).getAttribute('href')).toBe(
       '/setup/administracion/permission-sets',
     );
@@ -334,21 +333,21 @@ describe('one save bar for the whole set', () => {
     renderEditor();
     await openData();
     fireEvent.click(level('Cliente', 'Sin acceso'));
-    fireEvent.click(screen.getByRole('link', { name: 'Configuración' }));
+    fireEvent.click(screen.getByRole('link', { name: 'Conjuntos de permisos' }));
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText(/Tenés cambios sin guardar en «Ventas»/)).toBeTruthy();
     expect(nav.router.push).not.toHaveBeenCalled();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Seguir editando' }));
     expect(screen.queryByRole('dialog')).toBeNull();
-    fireEvent.click(screen.getByRole('link', { name: 'Configuración' }));
+    fireEvent.click(screen.getByRole('link', { name: 'Conjuntos de permisos' }));
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Salir sin guardar' }));
-    expect(nav.router.push).toHaveBeenCalledWith('/setup');
+    expect(nav.router.push).toHaveBeenCalledWith('/setup/administracion/permission-sets');
   });
 
   it('does not ask when nothing changed', async () => {
     renderEditor();
     await openData();
-    fireEvent.click(screen.getByRole('link', { name: 'Configuración' }));
+    fireEvent.click(screen.getByRole('link', { name: 'Conjuntos de permisos' }));
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 });

@@ -8,6 +8,9 @@ import { STATES } from './states.mjs';
 
 /** Screens under check. A PR that moves a Setup screen to the new look adds its route here. */
 export const ROUTES = [
+  '/setup',
+  '/setup/resumen',
+  '/setup/aplicaciones',
   '/setup/sellium/modelo-ia',
   '/setup/arconte/modelo-ia',
   '/setup/administracion/vantios-consumo',

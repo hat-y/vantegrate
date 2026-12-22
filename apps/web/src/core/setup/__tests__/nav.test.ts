@@ -22,7 +22,6 @@ describe('setupNavFor: grouping of the Setup sidebar', () => {
     expect(sections.map((s) => s.LABEL)).toEqual([
       'Personas y acceso',
       'Empresa',
-      'Apps y menú',
       'Integraciones',
       'Aplicaciones',
     ]);
@@ -32,8 +31,7 @@ describe('setupNavFor: grouping of the Setup sidebar', () => {
         .map((g) => [g.LABEL, g.items.map((i) => i.LABEL)]),
     ).toEqual([
       ['Personas y acceso', ['Usuarios', 'Conjuntos de permisos', 'Grupos de conjuntos']],
-      ['Empresa', ['Datos de la empresa', 'Moneda']],
-      ['Apps y menú', ['Apps y pestañas del menú']],
+      ['Empresa', ['Datos de la empresa', 'Moneda', 'Apps y pestañas del menú']],
       ['Integraciones', ['Credenciales externas']],
     ]);
 
@@ -84,7 +82,6 @@ describe('setupNavFor: grouping of the Setup sidebar', () => {
     expect(sections.map((g) => g.LABEL)).toEqual([
       'Personas y acceso',
       'Empresa',
-      'Apps y menú',
       'Aplicaciones',
     ]);
     expect(appsSection(sections)?.groups?.map((g) => g.LABEL)).toEqual(['Sellium']);
@@ -242,5 +239,63 @@ describe('setupNavFor: Modelo de IA of Arconte and of Sellium (S13)', () => {
     const sections = setupSectionsFor(['arconte', 'sellium-chat', 'vantios'], []);
     expect(sections.find((s) => s.ID === 'sellium')).toBeUndefined();
     expect(JSON.stringify(sections.find((s) => s.ID === 'arconte'))).not.toContain('modelo-ia');
+  });
+});
+
+describe('setupNavFor: what each account can reach does not depend on how the menu is grouped', () => {
+  const reachable = (modules: string[], permissions: string[]) =>
+    nav(modules, permissions)
+      .flatMap((g) => [...g.items, ...(g.groups ?? []).flatMap((sub) => sub.items)])
+      .filter((i) => !i.COMING_SOON)
+      .map((i) => i.HREF)
+      .sort();
+
+  it('an administrator with every licence and grant', () => {
+    expect(
+      reachable(
+        ['sellium-chat', 'sellium-orders', 'arconte', 'vantios'],
+        [
+          EXTERNAL_CREDENTIALS_PERMISSION,
+          EMAIL_MAILBOX_PERMISSION,
+          VANTIOS_MODELS_PERMISSION,
+          VANTIOS_CONVERSATIONS_PERMISSION,
+        ],
+      ),
+    ).toEqual([
+      '/setup/administracion/carpetas',
+      '/setup/administracion/correo',
+      '/setup/administracion/credenciales-externas',
+      '/setup/administracion/empresa',
+      '/setup/administracion/moneda',
+      '/setup/administracion/navegacion',
+      '/setup/administracion/permission-set-groups',
+      '/setup/administracion/permission-sets',
+      '/setup/administracion/users',
+      '/setup/administracion/vantios',
+      '/setup/administracion/vantios-consumo',
+      '/setup/administracion/vantios-conversaciones',
+      '/setup/administracion/vantios-instrucciones',
+      '/setup/agentes/general',
+      '/setup/arconte/alertas',
+      '/setup/arconte/canales',
+      '/setup/arconte/fiscal',
+      '/setup/arconte/lectura',
+      '/setup/arconte/modelo-ia',
+      '/setup/arconte/pantallas',
+      '/setup/sellium/modelo-ia',
+    ]);
+  });
+
+  it('an account with no extra grant and only Sellium', () => {
+    expect(reachable(['sellium-chat'], [])).toEqual([
+      '/setup/administracion/carpetas',
+      '/setup/administracion/empresa',
+      '/setup/administracion/moneda',
+      '/setup/administracion/navegacion',
+      '/setup/administracion/permission-set-groups',
+      '/setup/administracion/permission-sets',
+      '/setup/administracion/users',
+      '/setup/agentes/general',
+    ]);
   });
 });

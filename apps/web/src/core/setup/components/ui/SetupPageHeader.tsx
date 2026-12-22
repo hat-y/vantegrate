@@ -3,7 +3,7 @@
 import React from 'react';
 import { SetupBreadcrumbs, type SetupCrumb } from '../SetupBreadcrumbs';
 
-/** Page head: crumbs, the single h1, one line of description and the page actions on the right. */
+/** Page head: the way back (from `crumbs`, the trail of the page), the single h1, one line of description and the page actions on the right. */
 export function SetupPageHeader({
   crumbs,
   title,

@@ -11,6 +11,7 @@ import React, {
 } from 'react';
 import { reducer, INITIAL_TABS_STATE, sameRoute } from './reducer';
 import { readPersisted, writePersisted, clearPersisted } from './persistence';
+import { clearSetupVisits } from './setupRecents';
 import { postBroadcast, SENDER_ID, getChannelCtor } from './broadcast';
 import { pushToRing, popFromRing, clearRing } from './reopenRing';
 import type { DispatcherWrappers, HydrateInput } from './dispatchers';
@@ -364,6 +365,7 @@ export function TabsProvider({ config, children }: TabsProviderProps) {
   const clear = useCallback((): void => {
     clearRing();
     clearPersisted(configRef.current.storageKey);
+    clearSetupVisits();
     baseDispatch({ type: 'CLEAR' });
   }, [baseDispatch]);
 

@@ -36,8 +36,25 @@ function withSpend(usage) {
 
 const answers = { '/usage': withSpend };
 
+const person = (displayName, i) => ({ id: `sample-${i}`, email: `persona${i}@bravik.example.test`, displayName, isActive: true, createdAt: '2026-01-01T00:00:00Z' });
+
+/** Something waiting in every box of the summaries, with long texts. */
+const summary = {
+  '/usage': withSpend,
+  '/company': ({ legalName, taxId, supportEmail, website, ...company }) => ({ ...company, legalName: 'Distribuidora de Alimentos del Litoral S.R.L.', taxId: '30-71234567-1' }),
+  '/users': (body) => ({ users: [...body.users, person('María Fernanda Rodríguez Etcheverry', 1), person('Juan Pérez', 2)] }),
+  '/chat-folders': (body) => ({ ...body, unfiledCount: 6 }),
+  '/documents': (body) => ({ ...body, summary: { ...body.summary, toReview: 5 } }),
+  '/insights': (body) => ({ ...body, granularity: 'day', received: 48, read: 40, untouched: 29, series: Array.from({ length: 30 }, (_, i) => ({ key: `2026-12-${String(i + 1).padStart(2, '0')}`, total: (i * 7) % 5 })) }),
+  '/panel': (body) => ({ ...body, chat: { ...body.chat, open: 218, needsHuman: 4 } }),
+};
+const withPending = [{ name: 'con pendientes', answers: summary }];
+
 /** Per route: `answers` maps the end of an API path to a change of its body; `choose` picks a radio. */
 export const STATES = {
+  '/setup': withPending,
+  '/setup/resumen': withPending,
+  '/setup/aplicaciones': withPending,
   '/setup/sellium/modelo-ia': [{ name: 'modelo propio, con gasto', answers, choose: 'Uno propio' }],
   '/setup/arconte/modelo-ia': [{ name: 'modelo propio, con gasto', answers, choose: 'Uno propio' }],
   '/setup/administracion/vantios-consumo': [{ name: 'con gasto', answers }],

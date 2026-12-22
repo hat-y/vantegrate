@@ -225,11 +225,10 @@ async function ready() {
 }
 
 describe('group detail: header and copy (S10)', () => {
-  it('shows the crumbs /setup › Personas y acceso › Grupos de conjuntos › group, and «Modificado por»', async () => {
+  it('shows the way back to the list of groups, and «Modificado por»', async () => {
     renderDetail({ ...withMuting, lastModifiedBy: 'Lucía', updatedAt: AT } as PermissionSetGroupDto);
     const crumbs = screen.getByRole('navigation', { name: 'Migas' });
-    expect(crumbs.textContent).toBe('Configuración/Personas y acceso/Grupos de conjuntos/Equipo');
-    expect(within(crumbs).getByRole('link', { name: 'Configuración' }).getAttribute('href')).toBe('/setup');
+    expect(crumbs.textContent).toBe('Grupos de conjuntos');
     expect(within(crumbs).getByRole('link', { name: 'Grupos de conjuntos' }).getAttribute('href')).toBe(
       '/setup/administracion/permission-set-groups',
     );

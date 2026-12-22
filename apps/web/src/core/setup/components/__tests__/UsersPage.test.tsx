@@ -429,14 +429,15 @@ async function chooseInAssign(kind: 'Un conjunto' | 'Un grupo', option: string) 
 }
 
 describe('Setup › Usuarios: detalle (dos columnas)', () => {
-  it('header: name as title, short description, way back and the breadcrumb of the redesign', async () => {
+  it('header: name as title, short description, way back to the list', async () => {
     await openDetail('u1', 'Ana');
     expect(screen.getByText('Qué tiene asignado y cómo entra a la plataforma.')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Volver a usuarios' })).toBeTruthy();
     const crumbs = screen.getByRole('navigation', { name: /migas|ruta|breadcrumb/i });
-    expect(within(crumbs).getByText('Personas y acceso')).toBeTruthy();
+    expect(within(crumbs).getByRole('link', { name: 'Usuarios' }).getAttribute('href')).toBe(
+      '/setup/administracion/users',
+    );
     expect(within(crumbs).queryByText('Administración')).toBeNull();
-    expect(within(crumbs).getByText('Ana')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Volver a usuarios' }));
     expect(nav.pushes.at(-1)).toBe('/setup/administracion/users');
   });

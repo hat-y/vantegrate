@@ -3,8 +3,8 @@
 import React from 'react';
 
 /**
- * The navy panel that sums a page up (one per page): icon, headline, a state and, under them, the
- * figures and the chart.
+ * The navy panel that sums a page up (one per page): icon, headline, a state or an action and, under
+ * them, the figures and the chart.
  */
 export function SetupPanel({
   id,
@@ -12,6 +12,7 @@ export function SetupPanel({
   subtitle,
   icon,
   status,
+  action,
   children,
 }: {
   id: string;
@@ -19,6 +20,7 @@ export function SetupPanel({
   subtitle?: string;
   icon?: React.ReactNode;
   status?: React.ReactNode;
+  action?: React.ReactNode;
   children?: React.ReactNode;
 }) {
   return (
@@ -42,7 +44,21 @@ export function SetupPanel({
         {status ? (
           <span className="rounded-full bg-panel-line px-3 py-1 text-sm font-semibold">{status}</span>
         ) : null}
+        {action}
       </header>
+      {children}
+    </section>
+  );
+}
+
+/** The same navy block split in one column per thing it sums up, stacked on narrow widths. */
+export function SetupPanelColumns({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <section
+      aria-label={label}
+      data-setup-panel="navy"
+      className="grid divide-y divide-panel-line rounded-xl bg-panel p-5 text-panel-fg sm:p-7 @[720px]/workspace:auto-cols-fr @[720px]/workspace:grid-flow-col @[720px]/workspace:divide-x @[720px]/workspace:divide-y-0 [&>*]:py-5 [&>*:first-child]:pt-0 [&>*:last-child]:pb-0 @[720px]/workspace:[&>*]:px-6 @[720px]/workspace:[&>*]:py-0 @[720px]/workspace:[&>*:first-child]:pl-0 @[720px]/workspace:[&>*:last-child]:pr-0"
+    >
       {children}
     </section>
   );

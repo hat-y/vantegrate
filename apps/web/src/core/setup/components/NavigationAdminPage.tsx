@@ -589,7 +589,7 @@ export function NavigationAdminPage() {
       <SetupPageHeader
         crumbs={[
           { label: 'Configuración', href: '/setup' },
-          { label: 'Apps y menú' },
+          { label: 'Empresa' },
           { label: 'Apps y pestañas del menú' },
         ]}
         title="Apps y pestañas del menú"
