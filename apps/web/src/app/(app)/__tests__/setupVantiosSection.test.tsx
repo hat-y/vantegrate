@@ -73,7 +73,7 @@ describe('setupSectionsFor and VantiOS', () => {
       ['vantios-resumen', 'Resumen'],
       ['vantios', 'General'],
       ['vantios-consumo', 'Consumo y topes'],
-      ['vantios-instrucciones', 'Instrucciones por cliente'],
+      ['vantios-instrucciones', 'Instrucciones'],
     ]);
   });
 
@@ -84,7 +84,7 @@ describe('setupSectionsFor and VantiOS', () => {
       ['vantios', 'General'],
       ['vantios-modelo', 'Modelo de IA'],
       ['vantios-consumo', 'Consumo y topes'],
-      ['vantios-instrucciones', 'Instrucciones por cliente'],
+      ['vantios-instrucciones', 'Instrucciones'],
     ]);
     expect(setupSectionsFor(['vantios']).flatMap((s) => s.groups ?? []).flatMap((g) => g.items.map((i) => i.ID))).not.toContain('vantios-modelo');
     expect(vantiosGroup([], [MODELS_GRANT])).toBeUndefined();
@@ -96,7 +96,7 @@ describe('setupSectionsFor and VantiOS', () => {
       ['vantios-resumen', 'Resumen'],
       ['vantios', 'General'],
       ['vantios-consumo', 'Consumo y topes'],
-      ['vantios-instrucciones', 'Instrucciones por cliente'],
+      ['vantios-instrucciones', 'Instrucciones'],
       ['vantios-conversaciones', 'Conversaciones'],
     ]);
     const both = vantiosGroup(['vantios'], ['setup:manage', MODELS_GRANT, CONVERSATIONS_GRANT]);
