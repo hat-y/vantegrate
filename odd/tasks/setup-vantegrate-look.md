@@ -7,7 +7,8 @@ Rama `feat/setup-vantegrate-look` (sale de `main` 59e5d2ac, solo tiene diseño y
 
 Rama `feat/setup-permissions`, encadenada sobre `feat/setup-people-mail-credentials`, `feat/setup-menu-home`, `feat/setup-base` y `feat/setup-vantegrate-look`. Nada pusheado. T1 a T11 construidas y verificadas. T5 cerrada: verificador independiente en «listo».
 
-1. **T12**: la medida (366 vistas, 3 tamaños) y las 81 pruebas de navegador están en verde. Falta `check.sh`, la revisión de Gentle AI (riesgo 2, desde `b037562c`) y la prueba con 5 personas.
+1. **T12**: la medida (366 vistas, 3 tamaños), las 81 pruebas de navegador y `scripts/check.sh` están en verde, y las capturas se miraron. Falta que el usuario lo vea funcionando y la prueba con 5 personas.
+   La revisión de Gentle AI no corrió: el cambio desde `b037562c` supera su límite de tamaño (`lens_context_budget_exceeded`). Va en cada PR, al partir la rama para publicar.
 2. **Decisiones del usuario**: D4, abajo, y cómo publicar las cinco ramas.
 3. Después, parte B, desde T13.
 
