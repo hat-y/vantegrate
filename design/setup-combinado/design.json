@@ -1,5 +1,5 @@
 {
-  "title": "Setup · 1 de 3: empresa, personas, permisos, perfil y correo",
+  "title": "Setup · 1 de 4: resumen, personas, permisos y perfil",
   "brief": "Un bloque azul por pantalla y el resto en blanco. Los ajustes muy chicos se juntaron y el lado derecho muestra qué efecto tiene cada uno.",
   "feature": "odd/tasks/apps-ui-consistency.md",
   "artboards": [
@@ -321,111 +321,6 @@
     {
       "file": "045-perfil-pendiente-celular.html",
       "title": "Mi perfil · Correo sin confirmar · celular",
-      "tradeoff": "Navegable: se puede tocar todo",
-      "width": 390,
-      "height": 844
-    },
-    {
-      "file": "046-empresa-escritorio.html",
-      "title": "Datos de la empresa · escritorio",
-      "tradeoff": "Navegable: se puede tocar todo",
-      "width": 1440,
-      "height": 900
-    },
-    {
-      "file": "047-empresa-laptop.html",
-      "title": "Datos de la empresa · laptop",
-      "tradeoff": "Navegable: se puede tocar todo",
-      "width": 1280,
-      "height": 800
-    },
-    {
-      "file": "048-empresa-celular.html",
-      "title": "Datos de la empresa · celular",
-      "tradeoff": "Navegable: se puede tocar todo",
-      "width": 390,
-      "height": 844
-    },
-    {
-      "file": "052-correo-escritorio.html",
-      "title": "Correo, muchas casillas · escritorio",
-      "tradeoff": "Desde 4 casillas: tabla con buscador; los problemas van primero",
-      "width": 1440,
-      "height": 900
-    },
-    {
-      "file": "053-correo-laptop.html",
-      "title": "Correo, muchas casillas · laptop",
-      "tradeoff": "Desde 4 casillas: tabla con buscador; los problemas van primero",
-      "width": 1280,
-      "height": 800
-    },
-    {
-      "file": "054-correo-celular.html",
-      "title": "Correo, muchas casillas · celular",
-      "tradeoff": "Desde 4 casillas: tabla con buscador; los problemas van primero",
-      "width": 390,
-      "height": 844
-    },
-    {
-      "file": "055-correo-pocas-escritorio.html",
-      "title": "Correo, pocas casillas · escritorio",
-      "tradeoff": "Hasta 3 casillas: tarjetas",
-      "width": 1440,
-      "height": 900
-    },
-    {
-      "file": "056-correo-pocas-laptop.html",
-      "title": "Correo, pocas casillas · laptop",
-      "tradeoff": "Hasta 3 casillas: tarjetas",
-      "width": 1280,
-      "height": 800
-    },
-    {
-      "file": "057-correo-pocas-celular.html",
-      "title": "Correo, pocas casillas · celular",
-      "tradeoff": "Hasta 3 casillas: tarjetas",
-      "width": 390,
-      "height": 844
-    },
-    {
-      "file": "058-casilla-escritorio.html",
-      "title": "Una casilla · escritorio",
-      "tradeoff": "Lo marcado «Propuesta» viene de comparar con Salesforce; hoy no existe",
-      "width": 1440,
-      "height": 900
-    },
-    {
-      "file": "059-casilla-laptop.html",
-      "title": "Una casilla · laptop",
-      "tradeoff": "Lo marcado «Propuesta» viene de comparar con Salesforce; hoy no existe",
-      "width": 1280,
-      "height": 800
-    },
-    {
-      "file": "060-casilla-celular.html",
-      "title": "Una casilla · celular",
-      "tradeoff": "Lo marcado «Propuesta» viene de comparar con Salesforce; hoy no existe",
-      "width": 390,
-      "height": 844
-    },
-    {
-      "file": "061-claves-escritorio.html",
-      "title": "Credenciales externas · escritorio",
-      "tradeoff": "Navegable: se puede tocar todo",
-      "width": 1440,
-      "height": 900
-    },
-    {
-      "file": "062-claves-laptop.html",
-      "title": "Credenciales externas · laptop",
-      "tradeoff": "Navegable: se puede tocar todo",
-      "width": 1280,
-      "height": 800
-    },
-    {
-      "file": "063-claves-celular.html",
-      "title": "Credenciales externas · celular",
       "tradeoff": "Navegable: se puede tocar todo",
       "width": 390,
       "height": 844

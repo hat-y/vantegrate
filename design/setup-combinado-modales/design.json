@@ -1,5 +1,5 @@
 {
-  "title": "Setup · 3 de 3: ventanas (modales)",
+  "title": "Setup · 4 de 4: ventanas (modales)",
   "brief": "Un bloque azul por pantalla y el resto en blanco. Los ajustes muy chicos se juntaron y el lado derecho muestra qué efecto tiene cada uno.",
   "feature": "odd/tasks/apps-ui-consistency.md",
   "artboards": [
@@ -355,14 +355,14 @@
     },
     {
       "file": "166-m-clave-quitar-laptop.html",
-      "title": "Quitar «WhatsApp Business» · laptop",
+      "title": "Quitar «Sistema de gestión» · laptop",
       "tradeoff": "Navegable: se puede tocar todo",
       "width": 1280,
       "height": 800
     },
     {
       "file": "167-m-clave-quitar-celular.html",
-      "title": "Quitar «WhatsApp Business» · celular",
+      "title": "Quitar «Sistema de gestión» · celular",
       "tradeoff": "Navegable: se puede tocar todo",
       "width": 390,
       "height": 844

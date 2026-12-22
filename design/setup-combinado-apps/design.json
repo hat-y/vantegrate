@@ -1,29 +1,8 @@
 {
-  "title": "Setup · 2 de 3: aplicaciones, Sellium, Arconte y VantiOS",
+  "title": "Setup · 2 de 4: aplicaciones, Sellium, Arconte y VantiOS",
   "brief": "Un bloque azul por pantalla y el resto en blanco. Los ajustes muy chicos se juntaron y el lado derecho muestra qué efecto tiene cada uno.",
   "feature": "odd/tasks/apps-ui-consistency.md",
   "artboards": [
-    {
-      "file": "049-menu-escritorio.html",
-      "title": "Apps de la empresa · escritorio",
-      "tradeoff": "Navegable: se puede tocar todo",
-      "width": 1440,
-      "height": 900
-    },
-    {
-      "file": "050-menu-laptop.html",
-      "title": "Apps de la empresa · laptop",
-      "tradeoff": "Navegable: se puede tocar todo",
-      "width": 1280,
-      "height": 800
-    },
-    {
-      "file": "051-menu-celular.html",
-      "title": "Apps de la empresa · celular",
-      "tradeoff": "Navegable: se puede tocar todo",
-      "width": 390,
-      "height": 844
-    },
     {
       "file": "064-rapps-escritorio.html",
       "title": "Resumen de aplicaciones · escritorio",
@@ -384,62 +363,6 @@
     {
       "file": "115-lista-celular.html",
       "title": "Primera pantalla · celular",
-      "tradeoff": "Navegable: se puede tocar todo",
-      "width": 390,
-      "height": 844
-    },
-    {
-      "file": "179-m-pantalla-nombre-laptop.html",
-      "title": "Cambiar nombre · laptop",
-      "tradeoff": "Navegable: se puede tocar todo",
-      "width": 1280,
-      "height": 800
-    },
-    {
-      "file": "180-m-pantalla-nombre-celular.html",
-      "title": "Cambiar nombre · celular",
-      "tradeoff": "Navegable: se puede tocar todo",
-      "width": 390,
-      "height": 844
-    },
-    {
-      "file": "181-m-pantalla-quienes-escritorio.html",
-      "title": "Quién entra a «Consola» · escritorio",
-      "tradeoff": "Navegable: se puede tocar todo",
-      "width": 1440,
-      "height": 900
-    },
-    {
-      "file": "182-m-pantalla-quienes-laptop.html",
-      "title": "Quién entra a «Consola» · laptop",
-      "tradeoff": "Navegable: se puede tocar todo",
-      "width": 1280,
-      "height": 800
-    },
-    {
-      "file": "183-m-pantalla-quienes-celular.html",
-      "title": "Quién entra a «Consola» · celular",
-      "tradeoff": "Navegable: se puede tocar todo",
-      "width": 390,
-      "height": 844
-    },
-    {
-      "file": "184-menu-app-escritorio.html",
-      "title": "Una app de la empresa · escritorio",
-      "tradeoff": "Navegable: se puede tocar todo",
-      "width": 1440,
-      "height": 900
-    },
-    {
-      "file": "185-menu-app-laptop.html",
-      "title": "Una app de la empresa · laptop",
-      "tradeoff": "Navegable: se puede tocar todo",
-      "width": 1280,
-      "height": 800
-    },
-    {
-      "file": "186-menu-app-celular.html",
-      "title": "Una app de la empresa · celular",
       "tradeoff": "Navegable: se puede tocar todo",
       "width": 390,
       "height": 844

@@ -188,66 +188,6 @@
     "045-perfil-pendiente-celular.html": {
       "x": 2880,
       "y": 6250
-    },
-    "046-empresa-escritorio.html": {
-      "x": 3700,
-      "y": 6250
-    },
-    "047-empresa-laptop.html": {
-      "x": 5220,
-      "y": 6250
-    },
-    "048-empresa-celular.html": {
-      "x": 6580,
-      "y": 6250
-    },
-    "052-correo-escritorio.html": {
-      "x": 7400,
-      "y": 6250
-    },
-    "053-correo-laptop.html": {
-      "x": 8920,
-      "y": 6250
-    },
-    "054-correo-celular.html": {
-      "x": 10280,
-      "y": 6250
-    },
-    "055-correo-pocas-escritorio.html": {
-      "x": 0,
-      "y": 7500
-    },
-    "056-correo-pocas-laptop.html": {
-      "x": 1520,
-      "y": 7500
-    },
-    "057-correo-pocas-celular.html": {
-      "x": 2880,
-      "y": 7500
-    },
-    "058-casilla-escritorio.html": {
-      "x": 3700,
-      "y": 7500
-    },
-    "059-casilla-laptop.html": {
-      "x": 5220,
-      "y": 7500
-    },
-    "060-casilla-celular.html": {
-      "x": 6580,
-      "y": 7500
-    },
-    "061-claves-escritorio.html": {
-      "x": 7400,
-      "y": 7500
-    },
-    "062-claves-laptop.html": {
-      "x": 8920,
-      "y": 7500
-    },
-    "063-claves-celular.html": {
-      "x": 10280,
-      "y": 7500
     }
   }
 }

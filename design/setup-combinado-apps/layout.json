@@ -5,257 +5,213 @@
       "x": -1700,
       "y": 0
     },
-    "049-menu-escritorio.html": {
-      "x": 0,
-      "y": 0
-    },
-    "050-menu-laptop.html": {
-      "x": 1520,
-      "y": 0
-    },
-    "051-menu-celular.html": {
-      "x": 2880,
-      "y": 0
-    },
     "064-rapps-escritorio.html": {
-      "x": 3700,
+      "x": 0,
       "y": 0
     },
     "065-rapps-laptop.html": {
-      "x": 5220,
+      "x": 1520,
       "y": 0
     },
     "066-rapps-celular.html": {
-      "x": 6580,
+      "x": 2880,
       "y": 0
     },
     "067-rs-escritorio.html": {
-      "x": 7400,
+      "x": 3700,
       "y": 0
     },
     "068-rs-laptop.html": {
-      "x": 8920,
+      "x": 5220,
       "y": 0
     },
     "069-rs-celular.html": {
-      "x": 10280,
+      "x": 6580,
       "y": 0
     },
     "070-carpetas-escritorio.html": {
-      "x": 0,
-      "y": 1250
+      "x": 7400,
+      "y": 0
     },
     "071-carpetas-laptop.html": {
-      "x": 1520,
-      "y": 1250
+      "x": 8920,
+      "y": 0
     },
     "072-carpetas-celular.html": {
-      "x": 2880,
-      "y": 1250
+      "x": 10280,
+      "y": 0
     },
     "073-asistente-escritorio.html": {
-      "x": 3700,
+      "x": 0,
       "y": 1250
     },
     "074-asistente-laptop.html": {
-      "x": 5220,
+      "x": 1520,
       "y": 1250
     },
     "075-asistente-celular.html": {
-      "x": 6580,
+      "x": 2880,
       "y": 1250
     },
     "076-modelo-sellium-escritorio.html": {
-      "x": 7400,
+      "x": 3700,
       "y": 1250
     },
     "077-modelo-sellium-laptop.html": {
-      "x": 8920,
+      "x": 5220,
       "y": 1250
     },
     "078-modelo-sellium-celular.html": {
-      "x": 10280,
+      "x": 6580,
       "y": 1250
     },
     "079-modelo-propio-escritorio.html": {
-      "x": 0,
-      "y": 2500
+      "x": 7400,
+      "y": 1250
     },
     "080-modelo-propio-laptop.html": {
-      "x": 1520,
-      "y": 2500
+      "x": 8920,
+      "y": 1250
     },
     "081-modelo-propio-celular.html": {
-      "x": 2880,
-      "y": 2500
+      "x": 10280,
+      "y": 1250
     },
     "082-ra-escritorio.html": {
-      "x": 3700,
+      "x": 0,
       "y": 2500
     },
     "083-ra-laptop.html": {
-      "x": 5220,
+      "x": 1520,
       "y": 2500
     },
     "084-ra-celular.html": {
-      "x": 6580,
+      "x": 2880,
       "y": 2500
     },
     "085-canales-escritorio.html": {
-      "x": 7400,
+      "x": 3700,
       "y": 2500
     },
     "086-canales-laptop.html": {
-      "x": 8920,
+      "x": 5220,
       "y": 2500
     },
     "087-canales-celular.html": {
-      "x": 10280,
+      "x": 6580,
       "y": 2500
     },
     "088-lectura-escritorio.html": {
-      "x": 0,
-      "y": 3750
+      "x": 7400,
+      "y": 2500
     },
     "089-lectura-laptop.html": {
-      "x": 1520,
-      "y": 3750
+      "x": 8920,
+      "y": 2500
     },
     "090-lectura-celular.html": {
-      "x": 2880,
-      "y": 3750
+      "x": 10280,
+      "y": 2500
     },
     "091-alertas-escritorio.html": {
-      "x": 3700,
+      "x": 0,
       "y": 3750
     },
     "092-alertas-laptop.html": {
-      "x": 5220,
+      "x": 1520,
       "y": 3750
     },
     "093-alertas-celular.html": {
-      "x": 6580,
+      "x": 2880,
       "y": 3750
     },
     "094-modelo-arconte-escritorio.html": {
-      "x": 7400,
+      "x": 3700,
       "y": 3750
     },
     "095-modelo-arconte-laptop.html": {
-      "x": 8920,
+      "x": 5220,
       "y": 3750
     },
     "096-modelo-arconte-celular.html": {
-      "x": 10280,
+      "x": 6580,
       "y": 3750
     },
     "097-rv-escritorio.html": {
-      "x": 0,
-      "y": 5000
+      "x": 7400,
+      "y": 3750
     },
     "098-rv-laptop.html": {
-      "x": 1520,
-      "y": 5000
+      "x": 8920,
+      "y": 3750
     },
     "099-rv-celular.html": {
-      "x": 2880,
-      "y": 5000
+      "x": 10280,
+      "y": 3750
     },
     "100-vantios-escritorio.html": {
-      "x": 3700,
+      "x": 0,
       "y": 5000
     },
     "101-vantios-laptop.html": {
-      "x": 5220,
+      "x": 1520,
       "y": 5000
     },
     "102-vantios-celular.html": {
-      "x": 6580,
+      "x": 2880,
       "y": 5000
     },
     "103-modelo-general-escritorio.html": {
-      "x": 7400,
+      "x": 3700,
       "y": 5000
     },
     "104-modelo-general-laptop.html": {
-      "x": 8920,
+      "x": 5220,
       "y": 5000
     },
     "105-modelo-general-celular.html": {
-      "x": 10280,
+      "x": 6580,
       "y": 5000
     },
     "106-consumo-escritorio.html": {
-      "x": 0,
-      "y": 6250
+      "x": 7400,
+      "y": 5000
     },
     "107-consumo-laptop.html": {
-      "x": 1520,
-      "y": 6250
+      "x": 8920,
+      "y": 5000
     },
     "108-consumo-celular.html": {
-      "x": 2880,
-      "y": 6250
+      "x": 10280,
+      "y": 5000
     },
     "109-instrucciones-escritorio.html": {
-      "x": 3700,
+      "x": 0,
       "y": 6250
     },
     "110-instrucciones-laptop.html": {
-      "x": 5220,
+      "x": 1520,
       "y": 6250
     },
     "111-instrucciones-celular.html": {
-      "x": 6580,
+      "x": 2880,
       "y": 6250
     },
     "112-conversaciones-escritorio.html": {
-      "x": 7400,
+      "x": 3700,
       "y": 6250
     },
     "113-conversaciones-laptop.html": {
-      "x": 8920,
+      "x": 5220,
       "y": 6250
     },
     "114-conversaciones-celular.html": {
-      "x": 10280,
+      "x": 6580,
       "y": 6250
     },
     "115-lista-celular.html": {
-      "x": 0,
-      "y": 7500
-    },
-    "179-m-pantalla-nombre-laptop.html": {
-      "x": 3700,
-      "y": 7500
-    },
-    "180-m-pantalla-nombre-celular.html": {
-      "x": 5060,
-      "y": 7500
-    },
-    "181-m-pantalla-quienes-escritorio.html": {
       "x": 7400,
-      "y": 7500
-    },
-    "182-m-pantalla-quienes-laptop.html": {
-      "x": 8920,
-      "y": 7500
-    },
-    "183-m-pantalla-quienes-celular.html": {
-      "x": 10280,
-      "y": 7500
-    },
-    "184-menu-app-escritorio.html": {
-      "x": 0,
-      "y": 8750
-    },
-    "185-menu-app-laptop.html": {
-      "x": 1520,
-      "y": 8750
-    },
-    "186-menu-app-celular.html": {
-      "x": 2880,
-      "y": 8750
+      "y": 6250
     }
   }
 }

@@ -1,0 +1,209 @@
+{
+  "arrangement": "free",
+  "positions": {
+    "system": {
+      "x": -1700,
+      "y": 0
+    },
+    "046-empresa-escritorio.html": {
+      "x": 0,
+      "y": 0
+    },
+    "047-empresa-laptop.html": {
+      "x": 1520,
+      "y": 0
+    },
+    "048-empresa-celular.html": {
+      "x": 2880,
+      "y": 0
+    },
+    "049-menu-escritorio.html": {
+      "x": 3700,
+      "y": 0
+    },
+    "050-menu-laptop.html": {
+      "x": 5220,
+      "y": 0
+    },
+    "051-menu-celular.html": {
+      "x": 6580,
+      "y": 0
+    },
+    "052-correo-escritorio.html": {
+      "x": 7400,
+      "y": 0
+    },
+    "053-correo-laptop.html": {
+      "x": 8920,
+      "y": 0
+    },
+    "054-correo-celular.html": {
+      "x": 10280,
+      "y": 0
+    },
+    "055-correo-pocas-escritorio.html": {
+      "x": 0,
+      "y": 1250
+    },
+    "056-correo-pocas-laptop.html": {
+      "x": 1520,
+      "y": 1250
+    },
+    "057-correo-pocas-celular.html": {
+      "x": 2880,
+      "y": 1250
+    },
+    "058-casilla-escritorio.html": {
+      "x": 3700,
+      "y": 1250
+    },
+    "059-casilla-laptop.html": {
+      "x": 5220,
+      "y": 1250
+    },
+    "060-casilla-celular.html": {
+      "x": 6580,
+      "y": 1250
+    },
+    "061-claves-escritorio.html": {
+      "x": 7400,
+      "y": 1250
+    },
+    "062-claves-laptop.html": {
+      "x": 8920,
+      "y": 1250
+    },
+    "063-claves-celular.html": {
+      "x": 10280,
+      "y": 1250
+    },
+    "179-m-pantalla-nombre-laptop.html": {
+      "x": 0,
+      "y": 2500
+    },
+    "180-m-pantalla-nombre-celular.html": {
+      "x": 1360,
+      "y": 2500
+    },
+    "181-m-pantalla-quienes-escritorio.html": {
+      "x": 3700,
+      "y": 2500
+    },
+    "182-m-pantalla-quienes-laptop.html": {
+      "x": 5220,
+      "y": 2500
+    },
+    "183-m-pantalla-quienes-celular.html": {
+      "x": 6580,
+      "y": 2500
+    },
+    "184-menu-app-escritorio.html": {
+      "x": 7400,
+      "y": 2500
+    },
+    "185-menu-app-laptop.html": {
+      "x": 8920,
+      "y": 2500
+    },
+    "186-menu-app-celular.html": {
+      "x": 10280,
+      "y": 2500
+    },
+    "187-menu-vg-escritorio.html": {
+      "x": 0,
+      "y": 3750
+    },
+    "188-menu-vg-laptop.html": {
+      "x": 1520,
+      "y": 3750
+    },
+    "189-menu-vg-celular.html": {
+      "x": 2880,
+      "y": 3750
+    },
+    "190-clave-gestion-escritorio.html": {
+      "x": 3700,
+      "y": 3750
+    },
+    "191-clave-gestion-laptop.html": {
+      "x": 5220,
+      "y": 3750
+    },
+    "192-clave-gestion-celular.html": {
+      "x": 6580,
+      "y": 3750
+    },
+    "193-clave-correo-escritorio.html": {
+      "x": 7400,
+      "y": 3750
+    },
+    "194-clave-correo-laptop.html": {
+      "x": 8920,
+      "y": 3750
+    },
+    "195-clave-correo-celular.html": {
+      "x": 10280,
+      "y": 3750
+    },
+    "196-clave-ia-escritorio.html": {
+      "x": 0,
+      "y": 5000
+    },
+    "197-clave-ia-laptop.html": {
+      "x": 1520,
+      "y": 5000
+    },
+    "198-clave-ia-celular.html": {
+      "x": 2880,
+      "y": 5000
+    },
+    "199-m-clave-reemplazar-escritorio.html": {
+      "x": 3700,
+      "y": 5000
+    },
+    "200-m-clave-reemplazar-laptop.html": {
+      "x": 5220,
+      "y": 5000
+    },
+    "201-m-clave-reemplazar-celular.html": {
+      "x": 6580,
+      "y": 5000
+    },
+    "202-m-clave-direccion-escritorio.html": {
+      "x": 7400,
+      "y": 5000
+    },
+    "203-m-clave-direccion-laptop.html": {
+      "x": 8920,
+      "y": 5000
+    },
+    "204-m-clave-direccion-celular.html": {
+      "x": 10280,
+      "y": 5000
+    },
+    "205-m-clave-nombre-laptop.html": {
+      "x": 0,
+      "y": 6250
+    },
+    "206-m-clave-nombre-celular.html": {
+      "x": 1360,
+      "y": 6250
+    },
+    "207-m-app-activar-laptop.html": {
+      "x": 3700,
+      "y": 6250
+    },
+    "208-m-app-activar-celular.html": {
+      "x": 5060,
+      "y": 6250
+    },
+    "209-m-app-baja-laptop.html": {
+      "x": 7400,
+      "y": 6250
+    },
+    "210-m-app-baja-celular.html": {
+      "x": 8760,
+      "y": 6250
+    }
+  }
+}
