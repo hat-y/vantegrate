@@ -55,7 +55,7 @@
   --color-surface-workspace: #F5F0E8; /* workspace chrome (secondary tab bar) — warm paper */
 
   /* --- Typography --------------------------------------------------------- */
-  --color-text-main: #0B1058;         /* primary text = brand navy so bold weight reads harder */
+  --color-text-main: var(--text-main); /* primary text = brand navy; [data-tone=neutral] remaps it */
   /* Muted darkened vs prior #757C89 so body/metadata clears WCAG AA 4.5:1 on white + canvas. */
   --color-text-muted: #5C6470;
   --color-text-placeholder: #5C6470;  /* same floor as muted — placeholders must stay readable */
@@ -117,6 +117,7 @@
   --palette-primary: #0B1058;
   --palette-primary-strong: #060A2A;
   --palette-primary-soft: #E8EAF5;
+  --text-main: #0B1058;
 }
 
 /*
@@ -132,6 +133,17 @@
   --palette-primary-strong: var(--color-sellium-strong);
   --palette-primary-soft: var(--color-sellium-soft);
   --color-focus: var(--color-sellium);
+}
+
+/*
+  Neutral text scope (Setup). Navy stays for what leads: the page title, the current page of the
+  sidebar, links and primary buttons. Section titles, labels and values read in near-black. Modals
+  render in <body>, outside the scope, so the ones opened from a neutral page follow it too.
+*/
+[data-tone='neutral'],
+body:has([data-tone='neutral']) > [role='dialog'][aria-modal='true'] {
+  --text-main: #1F2937;
+  color: var(--text-main);
 }
 
 @layer utilities {

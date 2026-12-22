@@ -5,7 +5,7 @@ import Link from 'next/link';
 import type { VantiosSettingsDto, VantiosSuggestedQuestion } from '@vantegrate/api-types';
 import { useConfirm } from '@/core/components/ui/ConfirmDialog';
 import { EditorForm, SettingsPageFrame, useSettingsEditor } from './settingsEditor';
-import { Field, Section, SwitchRow, btnTouch, inputTouch } from './ui';
+import { Field, Section, SwitchRow, btn, inputClass } from './ui';
 
 const APPS = [
   { slug: 'arconte', label: 'Arconte' },
@@ -84,7 +84,7 @@ function GeneralForm({ initial }: { initial: VantiosSettingsDto }) {
               {...aria}
               type="text"
               maxLength={60}
-              className={inputTouch}
+              className={inputClass}
               value={draft.displayName}
               onChange={(e) => update({ displayName: e.target.value })}
             />
@@ -98,7 +98,7 @@ function GeneralForm({ initial }: { initial: VantiosSettingsDto }) {
           .
         </p>
         <h3 className="font-display text-base font-semibold text-text-main">Preguntas sugeridas</h3>
-        <p className="-mt-2 text-xs text-text-muted">
+        <p className="-mt-2 text-sm text-text-muted">
           Aparecen como atajos cuando se abre un chat vacío, según la app donde esté la persona. Hasta{' '}
           {MAX_QUESTIONS_PER_APP} por app.
         </p>
@@ -123,7 +123,7 @@ function GeneralForm({ initial }: { initial: VantiosSettingsDto }) {
                             id={id}
                             type="text"
                             maxLength={120}
-                            className={inputTouch}
+                            className={inputClass}
                             aria-invalid={Boolean(error)}
                             aria-describedby={error ? `${id}-error` : undefined}
                             value={q.text}
@@ -136,14 +136,14 @@ function GeneralForm({ initial }: { initial: VantiosSettingsDto }) {
                             }
                           />
                           {error ? (
-                            <p id={`${id}-error`} role="alert" className="mt-1 text-xs font-medium text-status-danger">
+                            <p id={`${id}-error`} role="alert" className="mt-1 text-sm font-medium text-status-danger">
                               {error}
                             </p>
                           ) : null}
                         </div>
                         <button
                           type="button"
-                          className={btnTouch}
+                          className={btn}
                           aria-label={`Quitar pregunta ${position + 1} de ${app.label}`}
                           onClick={() => setQuestions(draft.suggestedQuestions.filter((_, i) => i !== index))}
                         >
@@ -155,7 +155,7 @@ function GeneralForm({ initial }: { initial: VantiosSettingsDto }) {
                 </ul>
                 <button
                   type="button"
-                  className={btnTouch}
+                  className={btn}
                   disabled={items.length >= MAX_QUESTIONS_PER_APP}
                   aria-label={`Agregar pregunta de ${app.label}`}
                   onClick={() => setQuestions([...draft.suggestedQuestions, { appSlug: app.slug, text: '' }])}
@@ -182,7 +182,7 @@ function GeneralForm({ initial }: { initial: VantiosSettingsDto }) {
           {(aria) => (
             <select
               {...aria}
-              className={`${inputTouch} max-w-48`}
+              className={`${inputClass} max-w-48`}
               value={draft.retentionDays}
               onChange={(e) => update({ retentionDays: Number(e.target.value) })}
             >
@@ -209,7 +209,7 @@ function GeneralForm({ initial }: { initial: VantiosSettingsDto }) {
                 type="number"
                 min={1}
                 max={100}
-                className={`${inputTouch} max-w-32`}
+                className={`${inputClass} max-w-32`}
                 value={draft.maxAttachmentMb}
                 onChange={(e) => update({ maxAttachmentMb: Number.parseInt(e.target.value, 10) || 0 })}
               />
@@ -235,7 +235,7 @@ function GeneralForm({ initial }: { initial: VantiosSettingsDto }) {
                 type="number"
                 min={1}
                 max={600}
-                className={`${inputTouch} max-w-32`}
+                className={`${inputClass} max-w-32`}
                 value={draft.maxVoiceSeconds}
                 onChange={(e) => update({ maxVoiceSeconds: Number.parseInt(e.target.value, 10) || 0 })}
               />
@@ -256,7 +256,7 @@ function GeneralForm({ initial }: { initial: VantiosSettingsDto }) {
           checked={draft.redactPii}
           onChange={(v) => update({ redactPii: v })}
         />
-        <p className="text-xs text-text-muted">
+        <p className="text-sm text-text-muted">
           Las acciones aprobadas desde VantiOS quedan siempre en la auditoría y no se borran con el historial.
         </p>
       </Section>
@@ -269,7 +269,7 @@ function GeneralForm({ initial }: { initial: VantiosSettingsDto }) {
           <b className="text-text-main">Disponible en la próxima fase.</b> Por ahora VantiOS responde solo con lo
           que ve en las apps.
         </p>
-        <button type="button" className={btnTouch} disabled>
+        <button type="button" className={btn} disabled>
           Subir documento
         </button>
       </Section>

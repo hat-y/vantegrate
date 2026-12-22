@@ -16,12 +16,18 @@ import { Info } from 'lucide-react';
 import { useToast } from '@/core/components/ui/Toast';
 import { useEffectivePermissions } from '@/core/auth/useEffectivePermissions';
 import { ARCONTE_SETTINGS_GRANT } from '@/core/setup/permissions/featureCatalog';
-import { SetupBreadcrumbs } from '@/core/setup/components/SetupBreadcrumbs';
-import { breadcrumbGroupLabel } from '@/core/setup/hierarchy';
-import type { SetupItem, SetupSection } from '@/core/setup/types';
+import {
+  SaveBar,
+  SetupField,
+  SetupPageHeader,
+  SetupSection,
+  SwitchRow,
+  setupBtn,
+  setupInput,
+} from '@/core/setup/components/ui';
+import type { SetupItem, SetupSection as SetupSectionDef } from '@/core/setup/types';
 import { ArconteRequestError, arconteDocuments, type FieldProblem } from '../lib/client';
 import { EXPORT_FORMATS, PERIODS, type ArconteSettings } from '../lib/contract';
-import { Btn, FOCUS } from './ui';
 
 import type { ArconteSetupView } from '../lib/setupViews';
 
@@ -181,11 +187,9 @@ function bodyOf(view: ArconteSetupView, e: Edits): Record<string, unknown> {
   return body;
 }
 
-const INPUT = 'h-9 rounded-md border bg-surface px-2.5 text-sm disabled:bg-surface-alt';
-
 function ErrorText({ text }: { text: string | undefined }) {
   return text ? (
-    <p role="alert" className="text-xs font-medium text-status-danger">
+    <p role="alert" className="text-sm font-medium text-status-danger">
       {text}
     </p>
   ) : null;
@@ -193,7 +197,7 @@ function ErrorText({ text }: { text: string | undefined }) {
 
 export interface ArconteSetupPageProps {
   view: ArconteSetupView;
-  section: SetupSection;
+  section: SetupSectionDef;
   item: SetupItem;
   /** The route lets the person into Setup; the page also asks `tool.arconte-settings:execute`. */
   canManage: boolean;
@@ -242,7 +246,6 @@ export default function ArconteSetupPage({ view, section, item, canManage }: Arc
 
   const data: ArconteSettings | undefined = settings.data;
   const dirty = isDirty(edits);
-  const groupLabel = breadcrumbGroupLabel(section, item.ID);
 
   // Pointers that a field of this view displays; the rest are listed apart so none gets lost.
   const shown = new Set<string>();
@@ -265,64 +268,49 @@ export default function ArconteSetupPage({ view, section, item, canManage }: Arc
     save.mutate(bodyOf(view, edits));
   }
 
-  function renderSwitch(def: SwitchDef, first = false) {
-    const on = featureOn(def.name);
+  function discard() {
+    setEdits(NO_EDITS);
+    setProblems([]);
+  }
+
+  function renderSwitch(def: SwitchDef) {
     return (
-      <div
+      <SwitchRow
         key={def.name}
-        className={['flex items-start gap-4 px-5 py-4', first ? '' : 'border-t border-border-subtle'].join(' ')}
-      >
-        <div className="min-w-0 flex-1">
-          <p className="text-sm font-semibold text-text-main">{def.label}</p>
-          <p className="mt-0.5 text-xs leading-4 text-text-muted">{def.hint}</p>
-          <ErrorText text={errorAt(`/features/${def.name}`)} />
-        </div>
-        <button
-          type="button"
-          role="switch"
-          aria-checked={on}
-          aria-label={def.label}
-          disabled={readOnly}
-          onClick={() => setFeature(def.name, !on)}
-          className={[
-            'inline-flex flex-none items-center gap-2 rounded-full border py-1 pl-1 pr-3 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-60',
-            FOCUS,
-            on ? 'border-primary bg-primary-soft text-primary' : 'border-border-strong bg-surface-alt text-text-muted',
-          ].join(' ')}
-        >
-          <span aria-hidden="true" className={['size-4 rounded-full', on ? 'bg-primary' : 'bg-border-strong'].join(' ')} />
-          {on ? 'Activado' : 'Apagado'}
-        </button>
-      </div>
+        id={`arconte-${def.name}`}
+        label={def.label}
+        hint={def.hint}
+        error={errorAt(`/features/${def.name}`)}
+        checked={featureOn(def.name)}
+        disabled={readOnly}
+        onChange={(on) => setFeature(def.name, on)}
+      />
     );
   }
 
   function renderNumber(name: NumberKey) {
     const def = NUMBER[name];
-    const id = `arconte-${name}`;
-    const err = errorAt(`/${name}`);
     return (
-      <div key={name} className="flex min-w-0 flex-col gap-1">
-        <label htmlFor={id} className="text-sm font-semibold text-text-main">
-          {def.label}
-        </label>
-        <input
-          id={id}
-          type="number"
-          inputMode="numeric"
-          step={1}
-          value={numberText(name)}
-          disabled={readOnly}
-          aria-invalid={err ? true : undefined}
-          aria-describedby={`${id}-h`}
-          onChange={(ev) => setNumber(name, ev.target.value)}
-          className={`${INPUT} ${err ? 'border-status-danger' : 'border-border-strong'} ${FOCUS}`}
-        />
-        <p id={`${id}-h`} className="text-xs leading-4 text-text-muted">
-          {def.hint}
-        </p>
-        <ErrorText text={err} />
-      </div>
+      <SetupField
+        key={name}
+        id={`arconte-${name}`}
+        label={def.label}
+        hint={def.hint}
+        error={errorAt(`/${name}`)}
+      >
+        {(aria) => (
+          <input
+            {...aria}
+            type="number"
+            inputMode="numeric"
+            step={1}
+            value={numberText(name)}
+            disabled={readOnly}
+            onChange={(ev) => setNumber(name, ev.target.value)}
+            className={setupInput}
+          />
+        )}
+      </SetupField>
     );
   }
 
@@ -335,25 +323,23 @@ export default function ArconteSetupPage({ view, section, item, canManage }: Arc
     onChange: (v: string) => void,
   ) {
     return (
-      <div className="flex min-w-0 flex-col gap-1">
-        <label htmlFor={id} className="text-sm font-semibold text-text-main">
-          {label}
-        </label>
-        <select
-          id={id}
-          value={value}
-          disabled={readOnly}
-          onChange={(ev) => onChange(ev.target.value)}
-          className={`${INPUT} border-border-strong ${FOCUS}`}
-        >
-          {options.map((o) => (
-            <option key={o.value} value={o.value}>
-              {o.label}
-            </option>
-          ))}
-        </select>
-        <ErrorText text={errorAt(pointer)} />
-      </div>
+      <SetupField id={id} label={label} error={errorAt(pointer)}>
+        {(aria) => (
+          <select
+            {...aria}
+            value={value}
+            disabled={readOnly}
+            onChange={(ev) => onChange(ev.target.value)}
+            className={setupInput}
+          >
+            {options.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+        )}
+      </SetupField>
     );
   }
 
@@ -361,40 +347,46 @@ export default function ArconteSetupPage({ view, section, item, canManage }: Arc
     switch (view) {
       case 'canales':
         return (
-          <>
-            <div className="flex items-start gap-4 px-5 py-4">
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-semibold text-text-main">Subida manual</p>
-                <p className="mt-0.5 text-xs leading-4 text-text-muted">
-                  Se arrastran PDF o imágenes en la Mesa de entrada. No se puede apagar.
-                </p>
+          <SetupSection id="arconte-canales" title="Por dónde entran" hint="Prendé solo los canales que usa tu equipo.">
+            <div>
+              <div className="flex items-center justify-between gap-4 pb-3">
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-text-main">Subida manual</p>
+                  <p className="text-sm text-text-muted">
+                    Se arrastran PDF o imágenes en la Mesa de entrada. No se puede apagar.
+                  </p>
+                </div>
+                <span className="shrink-0 rounded-full border border-border-subtle bg-surface-alt px-2 py-0.5 text-xs font-semibold text-text-muted">
+                  Siempre activo
+                </span>
               </div>
-              <span className="rounded-md bg-surface-alt px-2 py-1 text-xs font-semibold text-text-muted">
-                Siempre activo
-              </span>
+              <div className="border-t border-border-subtle">{CHANNEL_SWITCHES.map((d) => renderSwitch(d))}</div>
             </div>
-            {CHANNEL_SWITCHES.map((d) => renderSwitch(d))}
-          </>
+          </SetupSection>
         );
       case 'fiscal': {
         const formats = edits.fiscalFormats ?? s.fiscalFormats;
         return (
-          <>
-            {renderSwitch(FISCAL_SWITCH, true)}
+          <SetupSection
+            id="arconte-fiscal"
+            title="Cruce con el comprobante"
+            hint="Compara el código fiscal impreso con los datos que se leyeron."
+          >
+            <div>{renderSwitch(FISCAL_SWITCH)}</div>
             <fieldset
-              className="border-t border-border-subtle px-5 py-4"
+              className="border-t border-border-subtle pt-4"
               disabled={readOnly || !featureOn('FiscalCode')}
               aria-describedby={featureOn('FiscalCode') ? undefined : 'arconte-fiscal-formats-reason'}
             >
-              <legend className="text-sm font-semibold text-text-main">Formatos que se cruzan</legend>
+              <legend className="float-left mb-1 w-full text-sm font-semibold text-text-main">Formatos que se cruzan</legend>
               {featureOn('FiscalCode') ? null : (
-                <p id="arconte-fiscal-formats-reason" className="mt-1 text-xs leading-4 text-text-muted">
+                <p id="arconte-fiscal-formats-reason" className="clear-both text-sm text-text-muted">
                   Está deshabilitado porque «{FISCAL_SWITCH.label}» está apagado. Activalo arriba para elegir los
                   formatos.
                 </p>
               )}
               {Object.keys(FISCAL_FORMAT_LABEL).map((code) => (
-                <label key={code} className="mt-2 flex items-center gap-2 text-sm text-text-main">
+                <label key={code} className="clear-both flex min-h-11 items-center gap-2 text-sm text-text-main sm:min-h-9">
                   <input
                     type="checkbox"
                     className="size-4 accent-primary"
@@ -413,34 +405,43 @@ export default function ArconteSetupPage({ view, section, item, canManage }: Arc
               ))}
               <ErrorText text={errorAt('/fiscalFormats')} />
             </fieldset>
-          </>
+          </SetupSection>
         );
       }
       case 'lectura':
         return (
           <>
-            <div className="grid gap-5 p-5 sm:grid-cols-2">
-              {renderNumber('confidenceThreshold')}
-              {renderNumber('timeoutSec')}
-            </div>
-            {READING_SWITCHES.map((d) => renderSwitch(d))}
+            <SetupSection id="arconte-limites" title="Límites de la lectura" hint="Cuándo se duda de un dato y cuánto se espera.">
+              <div className="grid gap-5 sm:grid-cols-2">
+                {renderNumber('confidenceThreshold')}
+                {renderNumber('timeoutSec')}
+              </div>
+            </SetupSection>
+            <SetupSection id="arconte-controles" title="Controles y aprobación" hint="Qué se revisa antes de aprobar un documento.">
+              <div>{READING_SWITCHES.map((d) => renderSwitch(d))}</div>
+            </SetupSection>
           </>
         );
       case 'alertas':
         return (
           <>
-            {renderSwitch(ALERTS_SWITCH, true)}
-            <div className="grid gap-5 border-t border-border-subtle p-5 sm:grid-cols-2">
-              {renderNumber('amountPercent')}
-              {renderNumber('pricePercent')}
-              {renderNumber('oldDays')}
-              {renderNumber('dueSoonDays')}
-            </div>
+            <SetupSection id="arconte-alertas" title="Alertas">
+              <div>{renderSwitch(ALERTS_SWITCH)}</div>
+            </SetupSection>
+            <SetupSection id="arconte-umbrales" title="Cuándo avisar" hint="A partir de estos valores se genera la alerta.">
+              <div className="grid gap-5 sm:grid-cols-2">
+                {renderNumber('amountPercent')}
+                {renderNumber('pricePercent')}
+                {renderNumber('oldDays')}
+                {renderNumber('dueSoonDays')}
+              </div>
+            </SetupSection>
           </>
         );
       case 'pantallas':
         return (
-          <div className="grid gap-5 p-5 sm:grid-cols-2">
+          <SetupSection id="arconte-pantallas" title="Estadísticas y exportación" hint="Lo que se ofrece al abrir cada pantalla.">
+            <div className="grid gap-5 sm:grid-cols-2">
             {renderSelect(
               'arconte-defaultDays',
               'Período que se muestra al abrir',
@@ -458,7 +459,8 @@ export default function ArconteSetupPage({ view, section, item, canManage }: Arc
               (v) => setEdits((e) => ({ ...e, defaultExportFormat: v })),
             )}
             {renderNumber('manualMinutes')}
-          </div>
+            </div>
+          </SetupSection>
         );
     }
   }
@@ -468,30 +470,15 @@ export default function ArconteSetupPage({ view, section, item, canManage }: Arc
 
   return (
     <div className="space-y-6">
-      <header>
-        <SetupBreadcrumbs
-          crumbs={[
-            { label: 'Configuración', href: '/setup' },
-            { label: section.LABEL, href: `/setup/${section.ID}` },
-            ...(groupLabel ? [{ label: groupLabel }] : []),
-            { label: item.LABEL },
-          ]}
-        />
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h1 className="font-display text-2xl font-bold text-text-main">{item.LABEL}</h1>
-          {!readOnly && data ? (
-            <div className="flex items-center gap-3">
-              <span role="status" className="text-xs text-text-muted">
-                {save.isPending ? 'Guardando…' : dirty ? 'Cambios sin guardar' : 'Sin cambios'}
-              </span>
-              <Btn variant="primary" type="submit" form="arconte-setup-form" disabled={!dirty || save.isPending}>
-                Guardar
-              </Btn>
-            </div>
-          ) : null}
-        </div>
-        <p className="mt-1 max-w-2xl text-sm text-text-muted">{item.DESCRIPTION}</p>
-      </header>
+      <SetupPageHeader
+        crumbs={[
+          { label: 'Configuración', href: '/setup' },
+          { label: section.LABEL },
+          { label: item.LABEL },
+        ]}
+        title={item.LABEL}
+        description={item.DESCRIPTION}
+      />
 
       {readOnly ? (
         <div
@@ -512,27 +499,27 @@ export default function ArconteSetupPage({ view, section, item, canManage }: Arc
       ) : settings.isError ? (
         <div role="alert" className="rounded-xl border border-status-danger/40 bg-status-danger-soft p-5 text-sm text-status-danger">
           <p>{settings.error instanceof Error ? settings.error.message : 'No se pudo cargar la configuración.'}</p>
-          <Btn className="mt-3" onClick={() => void settings.refetch()}>
+          <button type="button" className={`${setupBtn} mt-3`} onClick={() => void settings.refetch()}>
             Reintentar
-          </Btn>
+          </button>
         </div>
       ) : (
         <form
-          id="arconte-setup-form"
           noValidate
           autoComplete="off"
           onSubmit={onSubmit}
           aria-label={item.LABEL}
-          className="max-w-3xl overflow-hidden rounded-xl border border-border-subtle bg-surface shadow-card"
+          className="space-y-6"
         >
           {content}
+          <SaveBar dirty={dirty && !readOnly} saving={save.isPending} onDiscard={discard} />
         </form>
       )}
 
       {loose.length ? (
         <ul
           role="alert"
-          className="max-w-3xl space-y-1 rounded-xl border border-status-danger/40 bg-status-danger-soft p-4 text-sm text-status-danger"
+          className="space-y-1 rounded-xl border border-status-danger/40 bg-status-danger-soft p-4 text-sm text-status-danger"
         >
           {loose.map((p) => (
             <li key={p.pointer}>{p.detail}</li>

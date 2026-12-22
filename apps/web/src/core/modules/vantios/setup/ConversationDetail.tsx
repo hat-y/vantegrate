@@ -520,12 +520,11 @@ export function ConversationDetail({ id, onBack }: { id: string; onBack: () => v
           <SetupBreadcrumbs
             crumbs={[
               { label: 'Configuración', href: '/setup' },
-              { label: 'Administración', href: '/setup/administracion' },
               { label: 'VantiOS' },
               { label: 'Conversaciones' },
             ]}
           />
-          <h1 className="truncate font-display text-base font-semibold text-text-main" title={title}>
+          <h1 className="truncate font-display text-base font-semibold text-primary" title={title}>
             {title}
           </h1>
         </div>

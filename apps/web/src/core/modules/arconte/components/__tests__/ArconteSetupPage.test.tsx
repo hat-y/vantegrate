@@ -62,8 +62,8 @@ describe('Setup de Arconte', () => {
     expect(screen.getByRole('switch', { name: 'Releer lo que no cierra' }).getAttribute('aria-checked')).toBe('true');
     // Not stored: the API's default for the feature is what shows (here, off).
     expect(screen.getByRole('switch', { name: 'Detectar duplicados' }).getAttribute('aria-checked')).toBe('false');
-    expect((screen.getByRole('button', { name: 'Guardar' }) as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByRole('status').textContent).toBe('Sin cambios');
+    // Same save bar as every Setup page: it only exists while there are changes.
+    expect(screen.queryByRole('region', { name: 'Cambios sin guardar' })).toBeNull();
   });
 
   it('saves only what changed in its own page and confirms with a toast', async () => {
@@ -72,8 +72,8 @@ describe('Setup de Arconte', () => {
     const timeout = (await screen.findByLabelText('Tiempo máximo de espera (s)')) as HTMLInputElement;
     fireEvent.change(timeout, { target: { value: '90' } });
     fireEvent.click(screen.getByRole('switch', { name: 'Releer lo que no cierra' }));
-    expect(screen.getByRole('status').textContent).toBe('Cambios sin guardar');
-    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    expect(screen.getByRole('region', { name: 'Cambios sin guardar' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
 
     await screen.findByText('Configuración guardada');
     expect(fetch.last('PUT', '/api/arconte/settings')?.body).toEqual({
@@ -82,7 +82,7 @@ describe('Setup de Arconte', () => {
     });
     expect(timeout.value).toBe('90');
     expect(screen.getByRole('switch', { name: 'Releer lo que no cierra' }).getAttribute('aria-checked')).toBe('false');
-    expect(screen.getByRole('status').textContent).toBe('Sin cambios');
+    expect(screen.queryByRole('region', { name: 'Cambios sin guardar' })).toBeNull();
   });
 
   it('shows the API messages under the fields they point at and saves nothing', async () => {
@@ -94,7 +94,7 @@ describe('Setup de Arconte', () => {
     open('lectura');
     const timeout = (await screen.findByLabelText('Tiempo máximo de espera (s)')) as HTMLInputElement;
     fireEvent.change(timeout, { target: { value: '5000' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
 
     const message = await screen.findByText('Tiempo máximo de espera (s) debe ser un número entero entre 10 y 600.');
     expect(timeout.getAttribute('aria-invalid')).toBe('true');
@@ -102,14 +102,14 @@ describe('Setup de Arconte', () => {
     expect(screen.queryByText('Configuración guardada')).toBeNull();
     // The typed value stays so it can be fixed.
     expect(timeout.value).toBe('5000');
-    expect((screen.getByRole('button', { name: 'Guardar' }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole('button', { name: 'Guardar cambios' }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it('lists a message that points at nothing on this page instead of losing it', async () => {
     api(() => validation([{ pointer: '/features/Nope', detail: 'No existe la función «Nope».' }]));
     open('alertas');
     fireEvent.click(await screen.findByRole('switch', { name: 'Alertas sobre lo leído' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
     expect(await screen.findByText('No existe la función «Nope».')).toBeTruthy();
   });
 
@@ -117,7 +117,7 @@ describe('Setup de Arconte', () => {
     const fetch = api((body) => json({ ...STORED, ...(body as object) }));
     const alerts = open('alertas');
     fireEvent.change(await screen.findByLabelText('Aumento del precio unitario (%)'), { target: { value: '12' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
     await screen.findByText('Configuración guardada');
     expect(fetch.last('PUT', '/api/arconte/settings')?.body).toEqual({ pricePercent: 12 });
     alerts.unmount();
@@ -125,7 +125,7 @@ describe('Setup de Arconte', () => {
     const screens = open('pantallas');
     fireEvent.change(await screen.findByLabelText('Período que se muestra al abrir'), { target: { value: '365' } });
     fireEvent.change(screen.getByLabelText('Formato de exportación que se ofrece primero'), { target: { value: 'tsv' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
     await waitFor(() =>
       expect(fetch.last('PUT', '/api/arconte/settings')?.body).toEqual({ defaultDays: 365, defaultExportFormat: 'tsv' }),
     );
@@ -135,7 +135,7 @@ describe('Setup de Arconte', () => {
     const wa = await screen.findByRole('switch', { name: 'WhatsApp: tomar los archivos que llegan' });
     expect(wa.getAttribute('aria-checked')).toBe('false');
     fireEvent.click(wa);
-    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
     await waitFor(() =>
       expect(fetch.last('PUT', '/api/arconte/settings')?.body).toEqual({ features: { WhatsAppIntake: true } }),
     );
@@ -150,7 +150,7 @@ describe('Setup de Arconte', () => {
     expect(banner.textContent).not.toContain('setup:manage');
     expect(((await screen.findByLabelText('Umbral de confianza (%)')) as HTMLInputElement).disabled).toBe(true);
     expect((screen.getByRole('switch', { name: 'Releer lo que no cierra' }) as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.queryByRole('button', { name: 'Guardar' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Guardar cambios' })).toBeNull();
     expect(fetch.count('PUT', '/api/arconte/settings')).toBe(0);
   });
 
@@ -161,7 +161,7 @@ describe('Setup de Arconte', () => {
     expect(banner.textContent).toContain('Solo lectura');
     expect(((await screen.findByLabelText('Umbral de confianza (%)')) as HTMLInputElement).disabled).toBe(true);
     expect((screen.getByRole('switch', { name: 'Releer lo que no cierra' }) as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.queryByRole('button', { name: 'Guardar' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Guardar cambios' })).toBeNull();
     expect(fetch.count('PUT', '/api/arconte/settings')).toBe(0);
   });
 
@@ -169,9 +169,20 @@ describe('Setup de Arconte', () => {
     api(() => json({ message: 'Falta el permiso tool.arconte-settings:execute.', code: 'FORBIDDEN' }, 403));
     open('fiscal');
     fireEvent.click(await screen.findByRole('switch', { name: 'Cruzar con el código del documento' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
     expect((await screen.findByRole('note')).textContent).toContain('Solo lectura');
-    expect(screen.queryByRole('button', { name: 'Guardar' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Guardar cambios' })).toBeNull();
+  });
+
+  it('Descartar puts the stored values back and sends nothing', async () => {
+    const fetch = api();
+    open('lectura');
+    const timeout = (await screen.findByLabelText('Tiempo máximo de espera (s)')) as HTMLInputElement;
+    fireEvent.change(timeout, { target: { value: '90' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Descartar' }));
+    expect(timeout.value).toBe('120');
+    expect(screen.queryByRole('region', { name: 'Cambios sin guardar' })).toBeNull();
+    expect(fetch.count('PUT', '/api/arconte/settings')).toBe(0);
   });
 
   it('shows the load error and retries', async () => {

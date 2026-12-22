@@ -40,7 +40,7 @@ describe('Setup > VantiOS > General', () => {
     fireEvent.change(nameInput(), { target: { value: 'Asistente Bravik' } });
     const region = bar();
     expect(region).not.toBeNull();
-    expect(within(region as HTMLElement).getByRole('button', { name: 'Guardar' })).toBeTruthy();
+    expect(within(region as HTMLElement).getByRole('button', { name: 'Guardar cambios' })).toBeTruthy();
 
     fireEvent.click(within(region as HTMLElement).getByRole('button', { name: 'Descartar' }));
     expect(nameInput().value).toBe('VantiOS');
@@ -62,7 +62,7 @@ describe('Setup > VantiOS > General', () => {
     };
     await renderPage();
     fireEvent.change(nameInput(), { target: { value: 'Asistente Bravik' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
     const saving = await screen.findByRole('button', { name: 'Guardando…' });
     expect((saving as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole('button', { name: 'Descartar' }) as HTMLButtonElement).disabled).toBe(true);
@@ -90,7 +90,7 @@ describe('Setup > VantiOS > General', () => {
       );
     await renderPage();
     fireEvent.change(nameInput(), { target: { value: 'Nombre rechazado' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
 
     const nameError = await screen.findByText('El nombre del asistente debe tener entre 1 y 60 caracteres.');
     expect(nameInput().getAttribute('aria-invalid')).toBe('true');
@@ -115,11 +115,11 @@ describe('Setup > VantiOS > General', () => {
     api.putReply = () => json({ message: 'Error interno' }, 500);
     await renderPage();
     fireEvent.change(nameInput(), { target: { value: 'Otro nombre' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
     await screen.findByText('No se pudo guardar. Tus cambios siguen acá.');
     expect(nameInput().value).toBe('Otro nombre');
     expect(bar()).not.toBeNull();
-    expect((screen.getByRole('button', { name: 'Guardar' }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole('button', { name: 'Guardar cambios' }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it('asks for confirmation before turning VantiOS off, and applies it only on save', async () => {
@@ -141,7 +141,7 @@ describe('Setup > VantiOS > General', () => {
     await waitFor(() => expect(sw.getAttribute('aria-checked')).toBe('false'));
     expect(screen.getByText(/VantiOS está desactivado/)).toBeTruthy();
     expect(api.puts).toHaveLength(0);
-    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
     await screen.findByText('Configuración de VantiOS guardada');
     expect(api.puts[0].enabled).toBe(false);
 
@@ -182,7 +182,7 @@ describe('Setup > VantiOS > General', () => {
     api.settings = { ...SETTINGS, userMonthlyCapCents: 2500 };
     await renderPage();
     fireEvent.change(nameInput(), { target: { value: 'Otro' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
     await screen.findByText('Configuración de VantiOS guardada');
     expect(api.puts[0].userMonthlyCapCents).toBe(2500);
   });

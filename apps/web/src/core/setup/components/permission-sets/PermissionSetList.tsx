@@ -1,13 +1,15 @@
 'use client';
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Copy, ExternalLink, MoreHorizontal, Search, Trash2 } from 'lucide-react';
+import { Copy, ExternalLink, MoreHorizontal, Search, ShieldCheck, Trash2 } from 'lucide-react';
 import type { PermissionSetDto } from '../../permissions/types';
-import { setupBtn, setupBtnPrimary, setupInput } from '../ui/controls';
+import { setupBtn, setupInput } from '../ui/controls';
+import { SetupEmpty } from '../ui/SetupEmpty';
 import {
   CellText,
   plainDescription,
   setupCol,
+  setupStack,
   setupTable,
   setupTd,
   setupTdActions,
@@ -85,22 +87,23 @@ export function PermissionSetList({ sets, onOpen, onClone, onDelete, onCreate }:
 
   if (sets.length === 0) {
     return (
-      <div className="rounded-xl border border-dashed border-border-subtle bg-surface px-6 py-10 text-center">
-        <h2 className="text-sm font-semibold text-text-main">Todavía no hay conjuntos</h2>
-        <p className="mx-auto mt-1 max-w-md text-sm text-text-muted">
-          Un conjunto agrupa lo que una persona puede ver y hacer. Creá el primero.
-        </p>
-        <button type="button" onClick={onCreate} className={`${setupBtnPrimary} mt-4`}>
-          Nuevo conjunto
-        </button>
-      </div>
+      <SetupEmpty
+        icon={ShieldCheck}
+        title="Todavía no hay conjuntos"
+        description="Un conjunto agrupa lo que una persona puede ver y hacer. Creá el primero."
+        action={
+          <button type="button" className={setupBtn} onClick={onCreate}>
+            Nuevo conjunto
+          </button>
+        }
+      />
     );
   }
 
   return (
     <section
       aria-label="Lista de conjuntos"
-      className="space-y-3 rounded-xl border border-border-subtle bg-surface p-4 shadow-card"
+      className="space-y-3 rounded-xl border border-border-subtle bg-surface p-5"
     >
       <div role="search" aria-label="Buscar y filtrar conjuntos" className="flex flex-wrap items-end gap-3">
         <div className="min-w-[14rem] flex-1">
@@ -169,10 +172,10 @@ export function PermissionSetList({ sets, onOpen, onClone, onDelete, onCreate }:
           </button>
         </div>
       ) : (
-        <div className="overflow-x-auto">
-          <table className={`${setupTable} min-w-[52rem]`}>
+        <div className={setupStack.wrap}>
+          <table className={`${setupTable} ${setupStack.table} md:min-w-[52rem]`}>
             <caption className="sr-only">Conjuntos de permisos</caption>
-            <colgroup>
+            <colgroup className={setupStack.wide}>
               <col />
               <col className={setupCol.desc} />
               <col className={setupCol.apps} />
@@ -180,7 +183,7 @@ export function PermissionSetList({ sets, onOpen, onClone, onDelete, onCreate }:
               <col className={setupCol.groups} />
               <col className={setupCol.menu} />
             </colgroup>
-            <thead>
+            <thead className={setupStack.wide}>
               <tr className="border-b border-border-subtle">
                 <th scope="col" className={setupTh}>Nombre</th>
                 <th scope="col" className={setupTh}>Para qué sirve</th>
@@ -192,7 +195,7 @@ export function PermissionSetList({ sets, onOpen, onClone, onDelete, onCreate }:
                 </th>
               </tr>
             </thead>
-            <tbody>
+            <tbody className={setupStack.body}>
               {visible.map((set) => (
                 <Row
                   key={set.id}
@@ -253,13 +256,13 @@ function Row({
   const description = plainDescription(set.description);
   const groups = usage?.groups.length ? usage.groups.join(', ') : '';
   return (
-    <tr className="border-b border-border-subtle last:border-b-0">
-      <th scope="row" className={setupTdName}>
+    <tr className={`border-b border-border-subtle last:border-b-0 ${setupStack.row}`}>
+      <th scope="row" className={`${setupTdName} ${setupStack.cell} max-md:flex-col`}>
         <button
           type="button"
           onClick={() => onOpen(set)}
           title={set.label}
-          className="block max-w-full text-left text-primary hover:underline"
+          className="block max-w-full max-md:flex max-md:min-h-11 max-md:items-center text-left text-primary hover:underline"
         >
           <span className="line-clamp-2 break-words">{set.label}</span>
         </button>
@@ -269,11 +272,11 @@ function Row({
           </span>
         ) : null}
       </th>
-      <td className={setupTd}>{description ? <CellText text={description} lines={2} /> : '—'}</td>
-      <td className={setupTd}>{apps.length ? <CellText text={apps.join(', ')} lines={2} /> : '—'}</td>
-      <td className={setupTdNum}>{usage?.people ?? '—'}</td>
-      <td className={setupTd}>{groups ? <CellText text={groups} lines={2} /> : '—'}</td>
-      <td className={setupTdActions}>
+      <td className={`${setupTd} ${setupStack.cell}`}>{description ? <CellText text={description} lines={2} /> : '—'}</td>
+      <td data-label="Apps:" className={`${setupTd} ${setupStack.cell}`}>{apps.length ? <CellText text={apps.join(', ')} lines={2} /> : '—'}</td>
+      <td data-label="Personas:" className={`${setupTdNum} ${setupStack.cell}`}>{usage?.people ?? '—'}</td>
+      <td data-label="Grupos:" className={`${setupTd} ${setupStack.cell}`}>{groups ? <CellText text={groups} lines={2} /> : '—'}</td>
+      <td className={`${setupTdActions} ${setupStack.action}`}>
         <RowMenu set={set} onOpen={onOpen} onClone={onClone} onDelete={onDelete} />
       </td>
     </tr>

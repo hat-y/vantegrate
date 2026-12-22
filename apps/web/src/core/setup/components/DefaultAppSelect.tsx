@@ -3,6 +3,7 @@
 import React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { AdminNavigationDto } from '@vantegrate/api-types';
+import { setupInput } from './ui';
 
 export const DEFAULT_APP_HELP =
   'Al entrar, cada persona va a la última aplicación que usó; la primera vez, a la aplicación inicial de su grupo (si está en varios, el primero por orden alfabético).';
@@ -22,9 +23,6 @@ export function useTenantApps() {
   });
 }
 
-const fieldClass =
-  'w-full rounded-lg border border-border-subtle bg-surface px-3.5 py-2.5 text-sm text-text-main transition-[border-color,box-shadow] focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/25 disabled:opacity-60';
-
 export interface DefaultAppSelectProps {
   id: string;
   /** Slug of the chosen app, `null` for "Ninguna". */
@@ -42,7 +40,7 @@ export function DefaultAppSelect({ id, value, onChange, disabled, error }: Defau
   const known = value === null || list.some((a) => a.slug === value);
   return (
     <div>
-      <label htmlFor={id} className="mb-1.5 block text-xs font-semibold text-text-main">
+      <label htmlFor={id} className="mb-1 block text-sm font-semibold text-text-main">
         Aplicación inicial
       </label>
       <select
@@ -52,7 +50,7 @@ export function DefaultAppSelect({ id, value, onChange, disabled, error }: Defau
         disabled={disabled}
         aria-invalid={error ? true : undefined}
         aria-describedby={`${id}-help${error ? ` ${id}-error` : ''}`}
-        className={fieldClass}
+        className={setupInput}
       >
         <option value="">Ninguna</option>
         {!known && value ? <option value={value}>{value}</option> : null}
@@ -62,11 +60,11 @@ export function DefaultAppSelect({ id, value, onChange, disabled, error }: Defau
           </option>
         ))}
       </select>
-      <p id={`${id}-help`} className="mt-1.5 text-[11px] leading-relaxed text-text-muted">
+      <p id={`${id}-help`} className="mt-1 text-sm text-text-muted">
         {DEFAULT_APP_HELP}
       </p>
       {error ? (
-        <p id={`${id}-error`} role="alert" className="mt-1 text-[12px] font-semibold text-status-danger">
+        <p id={`${id}-error`} role="alert" className="mt-1 text-sm font-medium text-status-danger">
           {error}
         </p>
       ) : null}

@@ -125,10 +125,14 @@ describe('a permission set managed from the repository', () => {
     expect(writes).toEqual([]);
   });
 
-  it('keeps the grant tabs inside a disabled group and the assignments outside it', async () => {
-    renderDetail(true, { id: 'apps' });
+  it('locks every grant control but still lets each app and object be opened, and leaves the assignments free', async () => {
+    renderDetail(true, { id: 'vantios' });
     const apps = await screen.findByRole('tabpanel');
-    expect(apps.closest('fieldset[disabled]')).not.toBeNull();
+    const switches = await within(apps).findAllByRole('switch');
+    expect(switches.every(disabled)).toBe(true);
+    const picks = within(within(apps).getByRole('list', { name: 'Apps' })).getAllByRole('button');
+    expect(picks.length).toBeGreaterThan(0);
+    expect(picks.some(disabled)).toBe(false);
     cleanup();
     renderDetail(true, { id: 'assignments' });
     const people = await screen.findByRole('tabpanel');

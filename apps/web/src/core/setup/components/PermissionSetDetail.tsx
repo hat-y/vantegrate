@@ -18,7 +18,7 @@ import { FALLBACK_OBJECT_CATALOG, type SetupObjectCatalog } from '../permissions
 import type { PermissionSetDto } from '../permissions/types';
 import type { TabCatalogEntry } from '../permissions/tabCatalog';
 import { ManagedBadge, ManagedNotice, MANAGED_LABEL } from './permission-sets/ManagedBadge';
-import { AppsTab } from './permission-set-detail/AppsTab';
+import { AppsTab, VANTIOS_APP } from './permission-set-detail/AppsTab';
 import { DataTab } from './permission-set-detail/DataTab';
 import { PeopleTab } from './permission-set-detail/PeopleTab';
 import { SummaryTab } from './permission-set-detail/SummaryTab';
@@ -86,6 +86,7 @@ function PermissionSetDetailInner({
   const [resource, setResource] = useState<string | undefined>(() =>
     pane.id === 'object' ? pane.resource : undefined,
   );
+  const [app, setApp] = useState<string | undefined>(() => (pane.id === 'vantios' ? VANTIOS_APP : undefined));
   const [draft, setDraft] = useState<string[] | null>(null);
   const [metaDraft, setMetaDraft] = useState<{ label: string; description: string } | null>(null);
   const [saving, setSaving] = useState(false);
@@ -256,7 +257,6 @@ function PermissionSetDetailInner({
       />
 
       {managed ? <ManagedNotice /> : null}
-      <Lock locked={lockGrants}>
       <div role="tabpanel" id={setupPanelId('ps', tab)} aria-labelledby={setupTabId('ps', tab)}>
         {tab === 'resumen' ? (
           <SummaryTab
@@ -278,23 +278,27 @@ function PermissionSetDetailInner({
             onRetry={() => void objectCatalogQuery.refetch()}
             initialResource={resource}
             onSelectResource={selectResource}
+            locked={lockGrants}
             onChange={changeGrants}
           />
         ) : null}
         {tab === 'apps' ? (
           <AppsTab
             grants={grants}
+            baseGrants={base}
             tabs={tabCatalogQuery.data?.tabs}
             loading={tabCatalogQuery.isPending}
             failed={tabCatalogQuery.isError}
             onRetry={() => void tabCatalogQuery.refetch()}
             vantiosActions={vantiosActions}
+            app={app ?? (pane.id === 'tab' ? tabs.find((t) => t.tabId === pane.tabId)?.appName : undefined)}
+            onSelectApp={setApp}
+            locked={lockGrants}
             onChange={changeGrants}
           />
         ) : null}
         {tab === 'personas' ? <PeopleTab setKey={set.key} setLabel={set.label} /> : null}
       </div>
-      </Lock>
 
       <SaveBar dirty={dirty} saving={saving} dirtyTabs={dirtyTabs.map((t) => TAB_LABEL[t])} onDiscard={discard} onSave={() => void save()} />
 
@@ -311,15 +315,5 @@ function PermissionSetDetailInner({
         destructive
       />
     </div>
-  );
-}
-
-/** A disabled `<fieldset>` turns every control inside into a read-only one. */
-function Lock({ locked, children }: { locked: boolean; children: React.ReactNode }) {
-  if (!locked) return <>{children}</>;
-  return (
-    <fieldset disabled className="m-0 min-w-0 border-0 p-0">
-      {children}
-    </fieldset>
   );
 }

@@ -207,7 +207,7 @@ describe('Setup > VantiOS > Consumo y topes', () => {
     fireEvent.change(screen.getByLabelText('Avisar al llegar a (%)'), { target: { value: '70' } });
     fireEvent.click(screen.getByRole('radio', { name: /Pausar VantiOS/ }));
     expect(bar()).not.toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
     await screen.findByText('Configuración de VantiOS guardada');
 
     expect(api.puts).toHaveLength(1);
@@ -225,7 +225,7 @@ describe('Setup > VantiOS > Consumo y topes', () => {
   it('keeps "no cap" as null when nobody ever set one, and never omits the field', async () => {
     await renderPage();
     fireEvent.change(budget(), { target: { value: '200' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
     await screen.findByText('Configuración de VantiOS guardada');
     expect('userMonthlyCapCents' in api.puts[0]).toBe(true);
     expect(api.puts[0].userMonthlyCapCents).toBeNull();
@@ -237,14 +237,14 @@ describe('Setup > VantiOS > Consumo y topes', () => {
     fireEvent.blur(budget());
     const error = screen.getByText('Ingresá un monto válido, por ejemplo 150,00.');
     expect(budget().getAttribute('aria-describedby')).toContain(error.id);
-    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
     await waitFor(() => expect(api.puts).toHaveLength(0));
 
     api.putReply = () =>
       json({ code: 'VALIDATION_ERROR', errors: [{ pointer: '/warnAtPercent', detail: 'El aviso debe estar entre 1 y 100.' }] }, 422);
     fireEvent.change(budget(), { target: { value: '99' } });
     fireEvent.change(screen.getByLabelText('Avisar al llegar a (%)'), { target: { value: '0' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
     const detail = await screen.findByText('El aviso debe estar entre 1 y 100.');
     expect(screen.getByLabelText('Avisar al llegar a (%)').getAttribute('aria-describedby')).toContain(detail.id);
     expect(bar()).not.toBeNull();
@@ -371,7 +371,7 @@ describe('Setup > VantiOS > Consumo y topes > Modelos', () => {
     await screen.findByText('Modelos de VantiOS guardados');
 
     fireEvent.change(budget(), { target: { value: '200,00' } });
-    fireEvent.click(within(bar() as HTMLElement).getByRole('button', { name: 'Guardar' }));
+    fireEvent.click(within(bar() as HTMLElement).getByRole('button', { name: 'Guardar cambios' }));
     await screen.findByText('Configuración de VantiOS guardada');
     expect(api.puts).toHaveLength(1);
     expect(api.puts[0]).toMatchObject({

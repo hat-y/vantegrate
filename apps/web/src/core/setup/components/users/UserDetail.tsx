@@ -347,7 +347,7 @@ export function UserDetail({
         crumbs={[
           { label: 'Configuración', href: '/setup' },
           { label: 'Personas y acceso' },
-          { label: 'Usuarios' },
+          { label: 'Usuarios', href: '/setup/administracion/users' },
           { label: user.displayName },
         ]}
         title={user.displayName}

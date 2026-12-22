@@ -41,7 +41,7 @@ export function ModelPicker({
   id: string;
   value: string;
   onChange: (id: string) => void;
-  aria: { 'aria-describedby': string; 'aria-invalid': boolean };
+  aria: { 'aria-describedby': string | undefined; 'aria-invalid': boolean };
   state: CatalogState;
 }) {
   const [query, setQuery] = useState('');

@@ -14,7 +14,15 @@ import type {
   UpdateTabRequest,
 } from '@vantegrate/api-types';
 import { useToast } from '@/core/components/ui/Toast';
-import { CellText, SetupPageHeader } from './ui';
+import {
+  CellText,
+  SetupPageHeader,
+  setupBtn,
+  setupBtnPrimary,
+  setupIconBtn,
+  setupInput,
+  setupLabel,
+} from './ui';
 
 /**
  * Setup → Apps y menú → Apps y pestañas del menú (S30, T53).
@@ -28,14 +36,6 @@ import { CellText, SetupPageHeader } from './ui';
 
 const NAV_URL = '/api/setup/navigation';
 const QUERY_KEY = ['setup', 'navigation'] as const;
-
-const btnPrimary =
-  'rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:opacity-90 disabled:cursor-not-allowed disabled:bg-surface-alt disabled:text-text-muted disabled:opacity-100 disabled:shadow-none transition-colors';
-const btnGhost =
-  'inline-flex items-center gap-1 rounded-lg border border-border-subtle bg-surface px-2 py-1 text-xs font-semibold text-text-main hover:bg-surface-alt disabled:cursor-not-allowed disabled:text-text-muted disabled:opacity-50 transition-colors';
-const inputCls =
-  'rounded-lg border border-border-subtle bg-surface px-3 py-1.5 text-sm text-text-main';
-const labelCls = 'flex flex-col gap-1 text-xs font-semibold text-text-muted';
 
 // ---- Errors (Spanish; the backend detail is English) -------------------------------------------
 
@@ -170,7 +170,7 @@ function RenameForm(props: {
   return (
     <span className="flex flex-wrap items-center gap-2">
       <input
-        className={`${inputCls} min-w-[12rem]`}
+        className={`${setupInput} min-w-[12rem]`}
         aria-label={`Nuevo nombre de ${props.current}`}
         value={value}
         autoFocus
@@ -185,14 +185,14 @@ function RenameForm(props: {
       />
       <button
         type="button"
-        className={btnPrimary}
+        className={setupBtnPrimary}
         disabled={props.busy}
         aria-label={`Guardar nombre de ${props.current}`}
         onClick={() => void submit()}
       >
         Guardar
       </button>
-      <button type="button" className={btnGhost} onClick={props.onClose}>
+      <button type="button" className={setupBtn} onClick={props.onClose}>
         Cancelar
       </button>
     </span>
@@ -211,21 +211,21 @@ function Mover(props: {
     <>
       <button
         type="button"
-        className={btnGhost}
+        className={setupIconBtn}
         aria-label={`Subir ${props.what} ${props.label}`}
         disabled={props.busy || props.index === 0}
         onClick={() => props.onMove(-1)}
       >
-        <ArrowUp className="h-3.5 w-3.5" aria-hidden />
+        <ArrowUp className="size-4" aria-hidden />
       </button>
       <button
         type="button"
-        className={btnGhost}
+        className={setupIconBtn}
         aria-label={`Bajar ${props.what} ${props.label}`}
         disabled={props.busy || props.index === props.count - 1}
         onClick={() => props.onMove(1)}
       >
-        <ArrowDown className="h-3.5 w-3.5" aria-hidden />
+        <ArrowDown className="size-4" aria-hidden />
       </button>
     </>
   );
@@ -289,16 +289,16 @@ function TabRow(props: {
         />
         <button
           type="button"
-          className={btnGhost}
+          className={setupIconBtn}
           aria-label={`Renombrar pestaña ${tab.label}`}
           disabled={busy}
           onClick={() => setRenaming(true)}
         >
-          <Pencil className="h-3.5 w-3.5" aria-hidden />
+          <Pencil className="size-4" aria-hidden />
         </button>
         <button
           type="button"
-          className={btnGhost}
+          className={setupIconBtn}
           aria-label={`${tab.isActive ? 'Ocultar' : 'Mostrar'} pestaña ${tab.label}`}
           disabled={busy}
           onClick={() =>
@@ -309,9 +309,9 @@ function TabRow(props: {
           }
         >
           {tab.isActive ? (
-            <EyeOff className="h-3.5 w-3.5" aria-hidden />
+            <EyeOff className="size-4" aria-hidden />
           ) : (
-            <Eye className="h-3.5 w-3.5" aria-hidden />
+            <Eye className="size-4" aria-hidden />
           )}
         </button>
       </div>
@@ -340,12 +340,12 @@ function AddTabForm({
     return (
       <button
         type="button"
-        className={btnGhost}
+        className={setupBtn}
         aria-label={`Agregar pestaña a ${app.label}`}
         disabled={busy}
         onClick={() => setOpen(true)}
       >
-        <Plus className="h-3.5 w-3.5" aria-hidden /> Agregar pestaña
+        <Plus className="size-4" aria-hidden /> Agregar pestaña
       </button>
     );
   }
@@ -369,46 +369,48 @@ function AddTabForm({
   return (
     <form
       aria-label={`Crear pestaña en ${app.label}`}
-      className="flex flex-wrap items-end gap-3"
+      className="grid items-end gap-3 sm:grid-cols-2"
       onSubmit={(event) => {
         event.preventDefault();
         void submit();
       }}
     >
-      <label className={labelCls}>
+      <label className={setupLabel}>
         Nombre de la pestaña
-        <input className={inputCls} value={label} onChange={(event) => setLabel(event.target.value)} />
+        <input className={setupInput} value={label} onChange={(event) => setLabel(event.target.value)} />
       </label>
-      <label className={labelCls}>
+      <label className={setupLabel}>
         Identificador de la pestaña
         <input
-          className={`${inputCls} font-mono`}
+          className={`${setupInput} font-mono`}
           value={slug}
           onChange={(event) => setSlug(event.target.value)}
         />
       </label>
-      <label className={labelCls}>
+      <label className={setupLabel}>
         Clave del componente
         <input
-          className={`${inputCls} font-mono`}
+          className={`${setupInput} font-mono`}
           value={componentKey}
           onChange={(event) => setComponentKey(event.target.value)}
         />
       </label>
-      <label className={labelCls}>
+      <label className={setupLabel}>
         Objeto (API name)
         <input
-          className={`${inputCls} font-mono`}
+          className={`${setupInput} font-mono`}
           value={objectApiName}
           onChange={(event) => setObjectApiName(event.target.value)}
         />
       </label>
-      <button type="submit" className={btnPrimary} disabled={busy || !label.trim() || !slug.trim()}>
-        Crear pestaña
-      </button>
-      <button type="button" className={btnGhost} onClick={() => setOpen(false)}>
-        Cancelar
-      </button>
+      <div className="flex flex-wrap gap-2 sm:col-span-2">
+        <button type="submit" className={setupBtnPrimary} disabled={busy || !label.trim() || !slug.trim()}>
+          Crear pestaña
+        </button>
+        <button type="button" className={setupBtn} onClick={() => setOpen(false)}>
+          Cancelar
+        </button>
+      </div>
       <RowError errors={errors} scope={`add-tab:${app.slug}`} />
     </form>
   );
@@ -432,8 +434,8 @@ function AppCard(props: {
       aria-label={`App ${app.label}`}
       className={`rounded-xl border border-border-subtle bg-surface ${app.isActive ? '' : 'opacity-80'}`}
     >
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border-subtle px-4 py-3">
-        <div className="min-w-0 flex-1">
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border-subtle px-5 py-3">
+        <div className="min-w-0 flex-1 max-sm:basis-full">
           {renaming ? (
             <RenameForm
               current={app.label}
@@ -443,7 +445,7 @@ function AppCard(props: {
             />
           ) : (
             <>
-              <h2 className="flex min-w-0 items-center gap-2 font-display text-base font-semibold text-text-main">
+              <h2 className="flex min-w-0 items-center gap-2 font-display text-xl font-semibold text-text-main">
                 <CellText text={app.label} />
                 {app.isSystem ? <Badge>Sistema</Badge> : null}
                 {app.isActive ? null : <Badge>Oculta</Badge>}
@@ -475,16 +477,16 @@ function AppCard(props: {
           />
           <button
             type="button"
-            className={btnGhost}
+            className={setupIconBtn}
             aria-label={`Renombrar app ${app.label}`}
             disabled={busy}
             onClick={() => setRenaming(true)}
           >
-            <Pencil className="h-3.5 w-3.5" aria-hidden />
+            <Pencil className="size-4" aria-hidden />
           </button>
           <button
             type="button"
-            className={btnGhost}
+            className={setupIconBtn}
             aria-label={`${app.isActive ? 'Ocultar' : 'Mostrar'} app ${app.label}`}
             disabled={busy}
             onClick={() =>
@@ -495,9 +497,9 @@ function AppCard(props: {
             }
           >
             {app.isActive ? (
-              <EyeOff className="h-3.5 w-3.5" aria-hidden />
+              <EyeOff className="size-4" aria-hidden />
             ) : (
-              <Eye className="h-3.5 w-3.5" aria-hidden />
+              <Eye className="size-4" aria-hidden />
             )}
           </button>
         </div>
@@ -508,7 +510,7 @@ function AppCard(props: {
         </div>
       ) : null}
       {app.tabs.length === 0 ? (
-        <p className="px-4 py-3 text-sm text-text-muted">Esta app todavía no tiene pestañas.</p>
+        <p className="px-5 py-3 text-sm text-text-muted">Esta app todavía no tiene pestañas.</p>
       ) : (
         <ul className="divide-y divide-border-subtle">
           {app.tabs.map((tab, i) => (
@@ -516,7 +518,7 @@ function AppCard(props: {
           ))}
         </ul>
       )}
-      <div className="border-t border-border-subtle px-4 py-3">
+      <div className="border-t border-border-subtle px-5 py-3">
         <AddTabForm app={app} busy={busy} run={run} errors={errors} />
       </div>
     </section>
@@ -541,25 +543,25 @@ function CreateAppForm({ busy, run, errors }: { busy: boolean; run: Run; errors:
   return (
     <form
       aria-label="Crear app"
-      className="flex flex-wrap items-end gap-3 rounded-xl border border-border-subtle bg-surface p-4"
+      className="grid items-end gap-3 rounded-xl border border-border-subtle bg-surface p-5 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
       onSubmit={(event) => {
         event.preventDefault();
         void submit();
       }}
     >
-      <label className={labelCls}>
+      <label className={setupLabel}>
         Nombre de la app
-        <input className={inputCls} value={label} onChange={(event) => setLabel(event.target.value)} />
+        <input className={setupInput} value={label} onChange={(event) => setLabel(event.target.value)} />
       </label>
-      <label className={labelCls}>
+      <label className={setupLabel}>
         Identificador de la app
         <input
-          className={`${inputCls} font-mono`}
+          className={`${setupInput} font-mono`}
           value={slug}
           onChange={(event) => setSlug(event.target.value)}
         />
       </label>
-      <button type="submit" className={btnPrimary} disabled={busy || !label.trim() || !slug.trim()}>
+      <button type="submit" className={setupBtnPrimary} disabled={busy || !label.trim() || !slug.trim()}>
         Crear app
       </button>
       <RowError errors={errors} scope="create-app" />
@@ -614,7 +616,7 @@ export function NavigationAdminPage() {
           className="rounded-xl border border-status-danger/40 bg-status-danger/10 p-5 text-sm text-status-danger"
         >
           <p>{query.error.message || 'No se pudo cargar la navegación.'}</p>
-          <button type="button" className={`${btnPrimary} mt-3`} onClick={() => void query.refetch()}>
+          <button type="button" className={`${setupBtnPrimary} mt-3`} onClick={() => void query.refetch()}>
             Reintentar
           </button>
         </div>

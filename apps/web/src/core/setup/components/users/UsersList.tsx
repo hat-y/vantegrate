@@ -9,6 +9,7 @@ import {
   CellText,
   setupBtn,
   setupCol,
+  setupStack,
   setupInput,
   setupTable,
   setupTd,
@@ -51,7 +52,7 @@ export function UsersList({
   );
 
   return (
-    <section aria-label="Lista de usuarios" className="space-y-3">
+    <section aria-label="Lista de usuarios" className="space-y-3 rounded-xl border border-border-subtle bg-surface p-5">
       <div className="flex flex-wrap items-end gap-3">
         <div className="relative min-w-60 flex-1">
           <Search
@@ -94,23 +95,23 @@ export function UsersList({
       ) : null}
 
       {rows.length === 0 ? (
-        <p className="rounded-xl border border-border-subtle bg-surface p-5 text-sm text-text-muted">
+        <p className="text-sm text-text-muted">
           {users.length === 0
             ? 'Todavía no hay usuarios.'
             : 'Ninguna persona coincide con la búsqueda.'}
         </p>
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-border-subtle bg-surface">
-          <table className={`${setupTable} min-w-[48rem]`}>
+        <div className={setupStack.wrap}>
+          <table className={`${setupTable} ${setupStack.table} md:min-w-[48rem]`}>
             <caption className="sr-only">Usuarios</caption>
-            <colgroup>
+            <colgroup className={setupStack.wide}>
               <col className="w-[24%]" />
               <col className={setupCol.email} />
               <col />
               <col className={setupCol.status} />
             </colgroup>
-            <thead>
-              <tr className="border-b border-border-subtle bg-surface-alt">
+            <thead className={setupStack.wide}>
+              <tr className="border-b border-border-subtle">
                 {['Nombre', 'Email', 'Conjuntos', 'Estado'].map((h) => (
                   <th key={h} scope="col" className={setupTh}>
                     {h}
@@ -118,7 +119,7 @@ export function UsersList({
                 ))}
               </tr>
             </thead>
-            <tbody className="divide-y divide-border-subtle">
+            <tbody className={`divide-y divide-border-subtle ${setupStack.body}`}>
               {rows.map((user) => {
                 const held = access?.byUser[user.id] ?? NO_ACCESS;
                 const labels = [...held.sets, ...held.groups].map((e) => e.label);
@@ -126,9 +127,9 @@ export function UsersList({
                   <tr
                     key={user.id}
                     onClick={() => onOpen(user)}
-                    className="cursor-pointer hover:bg-surface-alt"
+                    className={`cursor-pointer hover:bg-surface-alt ${setupStack.row}`}
                   >
-                    <td className={`${setupTdName} font-semibold`}>
+                    <td className={`${setupTdName} font-semibold ${setupStack.cell}`}>
                       <button
                         type="button"
                         aria-label={`Abrir a ${user.displayName}`}
@@ -137,15 +138,15 @@ export function UsersList({
                           onOpen(user);
                         }}
                         title={user.displayName}
-                        className="block max-w-full rounded-sm text-left font-semibold hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                        className="block max-w-full max-md:flex max-md:min-h-11 max-md:items-center rounded-sm text-left font-semibold hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
                       >
                         <span className="line-clamp-2 break-words">{user.displayName}</span>
                       </button>
                     </td>
-                    <td className={setupTd}>
+                    <td className={`${setupTd} ${setupStack.cell}`}>
                       <CellText text={user.email} />
                     </td>
-                    <td className={setupTd}>
+                    <td className={`${setupTd} ${setupStack.cell}`}>
                       {!access ? (
                         <span className="text-text-muted">{accessFailed ? '—' : 'Cargando…'}</span>
                       ) : labels.length === 0 ? (
@@ -172,7 +173,7 @@ export function UsersList({
                         </ul>
                       )}
                     </td>
-                    <td className={setupTd}>
+                    <td className={`${setupTd} ${setupStack.action}`}>
                       <StatusBadge status={user.isActive ? 'success' : 'neutral'}>
                         {userStateLabel(user)}
                       </StatusBadge>

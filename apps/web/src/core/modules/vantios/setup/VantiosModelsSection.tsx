@@ -16,7 +16,7 @@ import {
   projectedMonthMicro,
   scaleToMonth,
 } from './usageMath';
-import { Field, btnPrimary, btnTouch, btnPrimaryTouch, cardClass, inputTouch } from './ui';
+import { Field, btnPrimary, btn, cardClass, inputClass } from './ui';
 
 /**
  * The state of the Modelos section: the saved models, the draft being edited and the save, which
@@ -115,7 +115,7 @@ function CostComparison({ principal, budgetCents }: { principal: string; budgetC
         aria-expanded={open}
         aria-controls="modelos-comparar"
         onClick={() => setOpen((v) => !v)}
-        className="text-xs font-semibold text-primary underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+        className="inline-flex min-h-11 items-center text-sm font-semibold text-primary underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
       >
         Comparar el costo con otro modelo
       </button>
@@ -123,7 +123,7 @@ function CostComparison({ principal, budgetCents }: { principal: string; budgetC
         <div id="modelos-comparar" className="mt-3 max-w-md space-y-2">
           <Field id="compare-other" label="Modelo a comparar" hint="Estima el mes con los tokens que ya usó el modelo principal. No cambia nada.">
             {(aria) => (
-              <select {...aria} className={inputTouch} value={other} onChange={(e) => setOther(e.target.value)} disabled={catalog.length === 0}>
+              <select {...aria} className={inputClass} value={other} onChange={(e) => setOther(e.target.value)} disabled={catalog.length === 0}>
                 <option value="">Elegir un modelo…</option>
                 {catalog.map((m) => (
                   <option key={m.id} value={m.id}>
@@ -180,10 +180,10 @@ function ModelsCard({
       }}
     >
       <header className="mb-3">
-        <h2 id="h-modelos" className="font-display text-lg font-semibold text-text-main">
+        <h2 id="h-modelos" className="font-display text-xl font-semibold text-text-main">
           Modelos
         </h2>
-        <p className="mt-0.5 text-xs text-text-muted">
+        <p className="mt-1 max-w-[65ch] text-sm text-text-muted">
           Con qué modelo responde VantiOS. Se guardan aparte del presupuesto, con su propio botón.
         </p>
       </header>
@@ -208,10 +208,10 @@ function ModelsCard({
         <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-border-subtle pt-3">
           <span aria-hidden="true" className="h-2 w-2 rounded-full bg-status-warning" />
           <p className="flex-1 text-sm font-medium text-text-main">Cambios sin guardar</p>
-          <button type="button" className={btnTouch} onClick={editor.discard} disabled={editor.saving}>
+          <button type="button" className={btn} onClick={editor.discard} disabled={editor.saving}>
             Descartar
           </button>
-          <button type="button" className={btnPrimaryTouch} onClick={() => void editor.save()} disabled={editor.saving} aria-busy={editor.saving}>
+          <button type="button" className={btnPrimary} onClick={() => void editor.save()} disabled={editor.saving} aria-busy={editor.saving}>
             {editor.saving ? 'Guardando…' : 'Guardar modelos'}
           </button>
         </div>

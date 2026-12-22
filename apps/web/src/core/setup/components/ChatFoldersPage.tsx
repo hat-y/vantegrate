@@ -18,7 +18,16 @@ import { useToast } from '@/core/components/ui/Toast';
 import { useEffectivePermissions } from '@/core/auth/useEffectivePermissions';
 import { CHAT_FOLDERS_GRANT } from '@/core/setup/permissions/featureCatalog';
 import { useConfirm } from '@/core/components/ui/ConfirmDialog';
-import { CellText, SetupPageHeader, SetupSection } from './ui';
+import {
+  CellText,
+  SetupPageHeader,
+  SetupSection,
+  setupBtn,
+  setupBtnPrimary,
+  setupIconBtn,
+  setupInput,
+  setupLabel,
+} from './ui';
 
 function slugifyKey(label: string): string {
   return label
@@ -344,7 +353,7 @@ export function ChatFoldersPage({
   }
 
   return (
-    <div className="space-y-6 max-w-3xl" data-accent="sellium">
+    <div className="space-y-6">
       <SetupPageHeader
         crumbs={[
           { label: 'Configuración', href: '/setup' },
@@ -354,12 +363,8 @@ export function ChatFoldersPage({
         title="Carpetas y reglas"
         description={`Las conversaciones nuevas se acomodan solas según estas reglas, de arriba hacia abajo.${
           unfiledCount > 0 ? ` Hoy hay ${unfiledCount} sin carpeta.` : ''
-        }`}
+        } Valen para la consola de chat, que es una sola: Sellium y Arconte muestran la misma.`}
       />
-      <p className="max-w-[65ch] text-sm text-text-muted">
-        La consola de chat es una sola: es la de Sellium, y Arconte la lista también porque una
-        factura puede entrar por ese chat. Las carpetas y las reglas valen para las dos.
-      </p>
       {initialError && (
         <p className="text-sm text-status-danger" role="alert">
           {initialError}
@@ -384,8 +389,8 @@ export function ChatFoldersPage({
         hint="Colas de toda la organización (Ventas, Soporte, VIP…). Quien atiende filtra y mueve conversaciones; las reglas acomodan al coincidir."
       >
         {canWrite ? (
-          <div className="flex flex-wrap gap-2 items-end">
-            <label className="flex flex-col gap-1 text-xs font-semibold text-text-muted">
+          <div className="grid items-end gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
+            <label className={setupLabel}>
               Nombre
               <input
                 value={newLabel}
@@ -393,16 +398,16 @@ export function ChatFoldersPage({
                   setNewLabel(e.target.value);
                   if (!newKey) setNewKey(slugifyKey(e.target.value));
                 }}
-                className="min-w-[12rem] rounded-lg border border-border-subtle bg-surface px-3 py-2 text-sm text-text-main"
+                className={setupInput}
                 placeholder="Ventas"
               />
             </label>
-            <label className="flex flex-col gap-1 text-xs font-semibold text-text-muted">
+            <label className={setupLabel}>
               Clave
               <input
                 value={newKey}
                 onChange={(e) => setNewKey(e.target.value)}
-                className="min-w-[10rem] rounded-lg border border-border-subtle bg-surface px-3 py-2 text-sm text-text-main font-mono"
+                className={`${setupInput} font-mono`}
                 placeholder="ventas"
               />
             </label>
@@ -410,16 +415,16 @@ export function ChatFoldersPage({
               type="button"
               disabled={pending}
               onClick={createFolder}
-              className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-50"
+              className={setupBtnPrimary}
             >
               Crear carpeta
             </button>
           </div>
         ) : null}
 
-        <ul className="divide-y divide-border-subtle border border-border-subtle rounded-xl bg-surface">
+        <ul className="divide-y divide-border-subtle border-t border-border-subtle">
           {folders.length === 0 ? (
-            <li className="p-4 text-sm text-text-muted">
+            <li className="pt-4 text-sm text-text-muted">
               {canWrite ? 'Todavía no hay carpetas. Creá la primera arriba.' : 'Todavía no hay carpetas.'}
             </li>
           ) : (
@@ -429,11 +434,11 @@ export function ChatFoldersPage({
               <li
                 key={f.id}
                 aria-label={`Carpeta ${f.label}`}
-                className={`flex items-center justify-between gap-3 px-4 py-3 ${
+                className={`flex flex-wrap items-center justify-between gap-3 py-3 ${
                   f.archivedAt ? 'opacity-60' : ''
                 }`}
               >
-                <div className="min-w-0 flex-1">
+                <div className="min-w-56 flex-1">
                   {editingId === f.id ? (
                     <div className="flex flex-wrap items-center gap-2">
                       <input
@@ -446,7 +451,7 @@ export function ChatFoldersPage({
                           }
                           if (e.key === 'Escape') cancelEdit();
                         }}
-                        className="min-w-[12rem] flex-1 rounded-lg border border-border-subtle bg-surface px-3 py-1.5 text-sm text-text-main"
+                        className={`${setupInput} min-w-48 flex-1`}
                         aria-label="Nuevo nombre de carpeta"
                         autoFocus
                       />
@@ -454,7 +459,7 @@ export function ChatFoldersPage({
                         type="button"
                         disabled={pending}
                         onClick={() => saveRename(f.id)}
-                        className="text-xs font-semibold text-primary hover:underline disabled:opacity-50"
+                        className={setupBtnPrimary}
                       >
                         Guardar
                       </button>
@@ -462,7 +467,7 @@ export function ChatFoldersPage({
                         type="button"
                         disabled={pending}
                         onClick={cancelEdit}
-                        className="text-xs font-semibold text-text-muted hover:text-text-main"
+                        className={setupBtn}
                       >
                         Cancelar
                       </button>
@@ -470,7 +475,7 @@ export function ChatFoldersPage({
                   ) : (
                     <>
                       <CellText text={f.label} className="text-sm font-semibold text-text-main" />
-                      <p className="text-xs text-text-muted">
+                      <p className="text-sm text-text-muted">
                         {typeof f.conversationCount === 'number'
                           ? `${f.conversationCount} conversaciones`
                           : ''}
@@ -491,33 +496,33 @@ export function ChatFoldersPage({
                   )}
                 </div>
                 {canWrite ? (
-                  <div className="flex shrink-0 items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
                       disabled={pending || index === 0}
                       onClick={() => moveFolder(f.id, 'up')}
-                      className="p-1 text-text-muted hover:text-primary disabled:opacity-30"
+                      className={setupIconBtn}
                       title="Subir"
                       aria-label={`Subir ${f.label}`}
                     >
-                      <ChevronUp className="w-4 h-4" />
+                      <ChevronUp className="size-4" aria-hidden="true" />
                     </button>
                     <button
                       type="button"
                       disabled={pending || index === sorted.length - 1}
                       onClick={() => moveFolder(f.id, 'down')}
-                      className="p-1 text-text-muted hover:text-primary disabled:opacity-30"
+                      className={setupIconBtn}
                       title="Bajar"
                       aria-label={`Bajar ${f.label}`}
                     >
-                      <ChevronDown className="w-4 h-4" />
+                      <ChevronDown className="size-4" aria-hidden="true" />
                     </button>
                     {editingId !== f.id && (
                       <button
                         type="button"
                         disabled={pending}
                         onClick={() => startEdit(f)}
-                        className="text-xs font-semibold text-text-muted hover:text-primary"
+                        className={setupBtn}
                       >
                         Renombrar
                       </button>
@@ -529,7 +534,7 @@ export function ChatFoldersPage({
                         f.archivedAt ? archiveFolder(f.id, false) : void askArchiveFolder(f)
                       }
                       aria-label={`${f.archivedAt ? 'Restaurar' : 'Archivar'} carpeta ${f.label}`}
-                      className="text-xs font-semibold text-text-muted hover:text-primary"
+                      className={setupBtn}
                     >
                       {f.archivedAt ? 'Restaurar' : 'Archivar'}
                     </button>
@@ -546,25 +551,24 @@ export function ChatFoldersPage({
         title="Reglas automáticas"
         hint="Cada regla necesita al menos un criterio. Si dos coinciden, gana la de prioridad más alta. Si movés una conversación a mano, se queda ahí hasta que otra regla vuelva a coincidir."
       >
-
         {canWrite ? (
           <>
             <div className="grid gap-3 sm:grid-cols-2">
-              <label className="flex flex-col gap-1 text-xs font-semibold text-text-muted">
+              <label className={setupLabel}>
                 Nombre de la regla
                 <input
                   value={ruleName}
                   onChange={(e) => setRuleName(e.target.value)}
-                  className="rounded-lg border border-border-subtle bg-surface px-3 py-2 text-sm text-text-main"
+                  className={setupInput}
                   placeholder="WhatsApp → Soporte"
                 />
               </label>
-              <label className="flex flex-col gap-1 text-xs font-semibold text-text-muted">
+              <label className={setupLabel}>
                 Carpeta destino
                 <select
                   value={ruleFolderId}
                   onChange={(e) => setRuleFolderId(e.target.value)}
-                  className="rounded-lg border border-border-subtle bg-surface px-3 py-2 text-sm text-text-main"
+                  className={setupInput}
                 >
                   <option value="">Elegir…</option>
                   {activeFolders.map((f) => (
@@ -574,12 +578,12 @@ export function ChatFoldersPage({
                   ))}
                 </select>
               </label>
-              <label className="flex flex-col gap-1 text-xs font-semibold text-text-muted">
+              <label className={setupLabel}>
                 Canal
                 <select
                   value={ruleChannel}
                   onChange={(e) => setRuleChannel(e.target.value)}
-                  className="rounded-lg border border-border-subtle bg-surface px-3 py-2 text-sm text-text-main"
+                  className={setupInput}
                 >
                   <option value="">Cualquiera</option>
                   <option value="Whatsapp">WhatsApp</option>
@@ -589,48 +593,48 @@ export function ChatFoldersPage({
                   <option value="Email">Correo</option>
                 </select>
               </label>
-              <label className="flex flex-col gap-1 text-xs font-semibold text-text-muted">
+              <label className={setupLabel}>
                 Pide una persona
                 <select
                   value={ruleNeedsHuman}
                   onChange={(e) => setRuleNeedsHuman(e.target.value)}
-                  className="rounded-lg border border-border-subtle bg-surface px-3 py-2 text-sm text-text-main"
+                  className={setupInput}
                 >
                   <option value="">Cualquiera</option>
                   <option value="true">Sí</option>
                   <option value="false">No</option>
                 </select>
               </label>
-              <label className="flex flex-col gap-1 text-xs font-semibold text-text-muted">
+              <label className={setupLabel}>
                 Una persona tomó el control
                 <select
                   value={ruleHitl}
                   onChange={(e) => setRuleHitl(e.target.value)}
-                  className="rounded-lg border border-border-subtle bg-surface px-3 py-2 text-sm text-text-main"
+                  className={setupInput}
                 >
                   <option value="">Cualquiera</option>
                   <option value="true">Sí</option>
                   <option value="false">No</option>
                 </select>
               </label>
-              <label className="flex flex-col gap-1 text-xs font-semibold text-text-muted">
+              <label className={setupLabel}>
                 Cerrada
                 <select
                   value={ruleClosed}
                   onChange={(e) => setRuleClosed(e.target.value)}
-                  className="rounded-lg border border-border-subtle bg-surface px-3 py-2 text-sm text-text-main"
+                  className={setupInput}
                 >
                   <option value="">Cualquiera</option>
                   <option value="true">Sí</option>
                   <option value="false">No</option>
                 </select>
               </label>
-              <label className="flex flex-col gap-1 text-xs font-semibold text-text-muted">
+              <label className={setupLabel}>
                 Prioridad (número)
                 <input
                   value={rulePriority}
                   onChange={(e) => setRulePriority(e.target.value)}
-                  className="rounded-lg border border-border-subtle bg-surface px-3 py-2 text-sm text-text-main"
+                  className={setupInput}
                   type="number"
                 />
               </label>
@@ -639,16 +643,16 @@ export function ChatFoldersPage({
               type="button"
               disabled={pending}
               onClick={createRule}
-              className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-50"
+              className={setupBtnPrimary}
             >
               Crear regla
             </button>
           </>
         ) : null}
 
-        <ul className="divide-y divide-border-subtle border border-border-subtle rounded-xl bg-surface">
+        <ul className="divide-y divide-border-subtle border-t border-border-subtle">
           {rules.length === 0 ? (
-            <li className="p-4 text-sm text-text-muted">
+            <li className="pt-4 text-sm text-text-muted">
               Todavía no hay reglas. Sin reglas, las conversaciones quedan en «Sin carpeta» hasta que
               alguien las mueva.
             </li>
@@ -656,7 +660,7 @@ export function ChatFoldersPage({
             rules.map((r) => (
               <li
                 key={r.id}
-                className="flex items-start justify-between gap-3 px-4 py-3"
+                className="flex items-center justify-between gap-3 py-3"
               >
                 <div className="min-w-0 flex-1 break-words">
                   <p className="text-sm font-semibold text-text-main">
@@ -676,7 +680,7 @@ export function ChatFoldersPage({
                     disabled={pending}
                     onClick={() => void askDeleteRule(r)}
                     aria-label={`Eliminar regla ${r.name}`}
-                    className="text-xs font-semibold text-text-muted hover:text-status-danger"
+                    className={`${setupBtn} text-status-danger`}
                   >
                     Eliminar
                   </button>

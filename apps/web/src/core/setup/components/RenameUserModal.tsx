@@ -6,10 +6,9 @@ import Modal from '@/core/components/ui/Modal';
 import { DISPLAY_NAME_INVALID_MESSAGE, validDisplayName } from '@/core/account/displayName';
 import type { SetupApiError } from '../permissions/types';
 import { renameUser } from '../users/client';
+import { setupBtn, setupBtnPrimary, setupInput } from './ui';
 
-const INPUT_CLASS =
-  'w-full px-3 py-2.5 bg-surface border border-border-subtle rounded-lg text-sm text-text-main placeholder:text-text-placeholder focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary';
-const LABEL_CLASS = 'block text-xs font-semibold text-text-muted uppercase tracking-wider mb-1.5';
+const LABEL_CLASS = 'mb-1 block text-sm font-semibold text-text-main';
 
 export interface RenameUserModalProps {
   user: AssignableUser;
@@ -58,7 +57,7 @@ export function RenameUserModal({ user, onClose, onRenamed }: RenameUserModalPro
         type="button"
         onClick={onClose}
         disabled={pending}
-        className="px-4 py-2.5 text-sm font-semibold text-text-muted hover:text-text-main hover:bg-surface rounded-md disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+        className={setupBtn}
       >
         Cancelar
       </button>
@@ -67,7 +66,7 @@ export function RenameUserModal({ user, onClose, onRenamed }: RenameUserModalPro
         form={formId}
         disabled={pending}
         aria-busy={pending}
-        className="inline-flex items-center gap-2 px-5 py-2.5 bg-primary text-white rounded-md text-sm font-semibold shadow-modal hover:bg-primary/90 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2"
+        className={setupBtnPrimary}
       >
         {pending ? 'Guardando…' : 'Guardar nombre'}
       </button>
@@ -105,7 +104,7 @@ export function RenameUserModal({ user, onClose, onRenamed }: RenameUserModalPro
               setName(e.target.value);
               setError(null);
             }}
-            className={INPUT_CLASS}
+            className={setupInput}
           />
         </div>
       </form>

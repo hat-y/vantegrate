@@ -39,15 +39,15 @@ import {
   purposeLabel,
   receptionBadgeOf,
 } from "./emailMailboxes/shared";
-import { SetupBreadcrumbs } from "./SetupBreadcrumbs";
 import {
   CellText,
-  SetupPageHeader,
-  SetupTabs,
   setupBtn,
   setupBtnPrimary,
+  SetupEmpty,
+  SetupPageHeader,
   setupPanelId,
   setupTabId,
+  SetupTabs,
 } from './ui';
 
 const MAILBOX_PARAM = "casilla";
@@ -248,22 +248,17 @@ export function EmailMailboxesPage() {
           </button>
         </div>
       ) : mailboxes.length === 0 ? (
-        <section className="rounded-xl border border-border-subtle bg-surface px-6 py-12 text-center">
-          <div className="mx-auto mb-3 flex size-11 items-center justify-center rounded-xl border border-border-subtle bg-surface-workspace text-text-main">
-            <Mail className="size-5" aria-hidden="true" />
-          </div>
-          <h2 className="font-display text-base font-semibold text-text-main">
-            Todavía no hay casillas de correo
-          </h2>
-          <p className="mx-auto mt-1.5 max-w-[46ch] text-sm text-text-muted">
-            Creá una casilla para recibir facturas por correo: te damos una dirección y los
-            adjuntos que lleguen a ella entran a Arconte.
-          </p>
-          <button type="button" className={`${setupBtn} mt-4`} onClick={() => setCreating(true)}>
-            <Plus className="size-4" aria-hidden="true" />
-            Nueva casilla
-          </button>
-        </section>
+        <SetupEmpty
+          icon={Mail}
+          title="Todavía no hay casillas de correo"
+          description="Creá una casilla para recibir facturas por correo: te damos una dirección y los adjuntos que lleguen a ella entran a Arconte."
+          action={
+            <button type="button" className={setupBtn} onClick={() => setCreating(true)}>
+              <Plus className="size-4" aria-hidden="true" />
+              Nueva casilla
+            </button>
+          }
+        />
       ) : (
         <div className="overflow-hidden rounded-xl border border-border-subtle bg-surface">
           <DataTable
@@ -430,39 +425,26 @@ function MailboxDetail({
 
   return (
     <div ref={rootRef} className="@container space-y-4 @min-[640px]:space-y-6">
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <SetupBreadcrumbs
-            crumbs={[
-              { label: "Configuración", href: "/setup" },
-              { label: "Integraciones" },
-              { label: "Correo" },
-            ]}
-          />
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <h1 className="font-display text-2xl font-bold text-text-main">
-              {mailbox.name}
-            </h1>
-            <StatusBadge status={reception.status}>
-              {reception.label}
-            </StatusBadge>
-          </div>
-          <p className="mt-1 max-w-[65ch] text-sm text-text-muted">
-            Estado, últimos correos, lectura directa y límites de esta casilla.
-          </p>
-        </div>
-        <div className="flex w-full flex-wrap items-center gap-2 @min-[640px]:w-auto">
-          <button
-            type="button"
-            className={`${setupBtn} w-full @min-[640px]:w-auto`}
-            onClick={onBack}
-          >
-            <ArrowLeft className="size-4" aria-hidden="true" />
-            Volver a casillas
-          </button>
-          {phone ? null : removeButton}
-        </div>
-      </header>
+      <SetupPageHeader
+        crumbs={[
+          { label: 'Configuración', href: '/setup' },
+          { label: 'Integraciones' },
+          { label: 'Correo', href: '/setup/administracion/correo' },
+          { label: mailbox.name },
+        ]}
+        title={mailbox.name}
+        badge={<StatusBadge status={reception.status}>{reception.label}</StatusBadge>}
+        description="Estado, últimos correos, lectura directa y límites de esta casilla."
+        actions={
+          <>
+            <button type="button" className={setupBtn} onClick={onBack}>
+              <ArrowLeft className="size-4" aria-hidden="true" />
+              Volver a casillas
+            </button>
+            {phone ? null : removeButton}
+          </>
+        }
+      />
 
       <div className="grid items-start gap-4 @min-[1180px]:grid-cols-[minmax(0,1fr)_22rem] @min-[1180px]:gap-5">
         <div className="min-w-0 space-y-4 @min-[1180px]:col-start-2 @min-[1180px]:row-start-1">

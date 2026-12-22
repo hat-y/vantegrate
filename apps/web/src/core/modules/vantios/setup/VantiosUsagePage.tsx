@@ -26,7 +26,7 @@ import {
   projectedMonthMicro,
   sharePercent,
 } from './usageMath';
-import { Field, cardClass, inputTouch } from './ui';
+import { Field, cardClass, inputClass } from './ui';
 import { VantiosModelsSection } from './VantiosModelsSection';
 
 // The api-types package has no runtime module: enum values are written as their wire strings.
@@ -83,7 +83,7 @@ function Bar({ percent, label, tone = 'primary', thin = false }: { percent: numb
 
 function Kpi({ label, value, children }: { label: string; value: React.ReactNode; children?: React.ReactNode }) {
   return (
-    <div className="flex min-w-0 flex-col gap-1.5 rounded-xl border border-border-subtle bg-surface p-3.5 shadow-sm sm:p-4">
+    <div className="flex min-w-0 flex-col gap-1.5 rounded-xl border border-border-subtle bg-surface p-3.5 sm:p-4">
       <span className="text-xs font-medium tracking-wide text-text-muted">{label}</span>
       <span className="font-display text-xl font-bold tabular-nums text-text-main sm:text-2xl">{value}</span>
       {children}
@@ -91,7 +91,7 @@ function Kpi({ label, value, children }: { label: string; value: React.ReactNode
   );
 }
 
-const hint = 'text-xs text-text-muted';
+const hint = 'text-sm text-text-muted';
 const tierSwatch: Record<TierKey | 'other', string> = {
   light: 'bg-status-info',
   standard: 'bg-primary',
@@ -129,7 +129,7 @@ function TierCard({
   return (
     <section className={cardClass} aria-labelledby="h-tier">
       <header className="mb-3">
-        <h2 id="h-tier" className="font-display text-lg font-semibold text-text-main">
+        <h2 id="h-tier" className="font-display text-xl font-semibold text-text-main">
           Por modelo
         </h2>
         <p className={`${hint} mt-0.5`}>
@@ -217,7 +217,7 @@ function AppCard({ usage }: { usage: VantiosUsageDto }) {
   return (
     <section className={cardClass} aria-labelledby="h-app">
       <header className="mb-3">
-        <h2 id="h-app" className="font-display text-lg font-semibold text-text-main">
+        <h2 id="h-app" className="font-display text-xl font-semibold text-text-main">
           Por app
         </h2>
         <p className={`${hint} mt-0.5`}>
@@ -264,7 +264,7 @@ function PeopleCard({ usage }: { usage: VantiosUsageDto }) {
   return (
     <section className={cardClass} aria-labelledby="h-people">
       <header className="mb-3">
-        <h2 id="h-people" className="font-display text-lg font-semibold text-text-main">
+        <h2 id="h-people" className="font-display text-xl font-semibold text-text-main">
           Consumo por persona
         </h2>
         <p className={`${hint} mt-0.5`}>
@@ -349,7 +349,7 @@ function CapsPanel({
   return (
     <aside className={`${cardClass} lg:self-start`} aria-labelledby="h-caps">
       <header className="mb-2">
-        <h2 id="h-caps" className="font-display text-lg font-semibold text-text-main">
+        <h2 id="h-caps" className="font-display text-xl font-semibold text-text-main">
           Topes
         </h2>
         <p className={`${hint} mt-0.5`}>Se aplican al guardar y rigen desde el momento del cambio.</p>
@@ -370,7 +370,7 @@ function CapsPanel({
                 {...aria}
                 type="text"
                 inputMode="decimal"
-                className={`${inputTouch} text-right tabular-nums`}
+                className={`${inputClass} text-right tabular-nums`}
                 value={editor.budgetText}
                 onChange={(e) => editor.onBudgetChange(e.target.value)}
                 onBlur={editor.onBudgetBlur}
@@ -392,7 +392,7 @@ function CapsPanel({
               min={1}
               max={100}
               step={1}
-              className={`${inputTouch} text-right tabular-nums`}
+              className={`${inputClass} text-right tabular-nums`}
               value={draft.warnAtPercent}
               onChange={(e) => update({ warnAtPercent: Number.parseInt(e.target.value, 10) || 0 })}
             />
@@ -415,7 +415,7 @@ function CapsPanel({
                   type="text"
                   inputMode="decimal"
                   placeholder="Sin tope"
-                  className={`${inputTouch} text-right tabular-nums`}
+                  className={`${inputClass} text-right tabular-nums`}
                   value={editor.capInput}
                   onChange={(e) => editor.onCapChange(e.target.value)}
                   onBlur={editor.onCapBlur}
@@ -588,7 +588,7 @@ function UsageForm({ initial, canChooseModels }: { initial: VantiosSettingsDto; 
             <>
               <section className={cardClass} aria-labelledby="h-day">
                 <header className="mb-3">
-                  <h2 id="h-day" className="font-display text-lg font-semibold text-text-main">
+                  <h2 id="h-day" className="font-display text-xl font-semibold text-text-main">
                     Gasto por día
                   </h2>
                   <p className={`${hint} mt-0.5`}>

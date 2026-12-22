@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { Users } from 'lucide-react';
 import { ConfirmDialog } from '@/core/components/ui/ConfirmDialog';
 import { useToast } from '@/core/components/ui/Toast';
 import {
@@ -21,13 +22,15 @@ import type {
 import { DefaultAppSelect } from './DefaultAppSelect';
 import {
   CellText,
-  SetupField,
-  SetupPageHeader,
   plainDescription,
   setupBtn,
   setupBtnPrimary,
   setupCol,
+  SetupEmpty,
+  SetupField,
   setupInput,
+  SetupPageHeader,
+  setupStack,
   setupTable,
   setupTd,
   setupTdActions,
@@ -294,7 +297,19 @@ export function PermissionSetGroupsPage({
               </button>
             }
           />
-          <div className="space-y-3">
+          {groups.length === 0 ? (
+            <SetupEmpty
+              icon={Users}
+              title="Todavía no hay grupos"
+              description="Creá uno para dar varios conjuntos de permisos juntos a un equipo."
+              action={
+                <button type="button" className={setupBtn} onClick={openCreate}>
+                  Nuevo grupo
+                </button>
+              }
+            />
+          ) : (
+          <div className="space-y-3 rounded-xl border border-border-subtle bg-surface p-5">
             <div className="flex flex-wrap items-end justify-between gap-3">
               <div className="min-w-56 flex-1 sm:max-w-md">
                 <label htmlFor="psg-list-find" className="mb-1 block text-sm font-semibold text-text-main">
@@ -314,32 +329,22 @@ export function PermissionSetGroupsPage({
               </p>
             </div>
 
-            {groups.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-border-subtle bg-surface px-6 py-10 text-center">
-                <h2 className="text-sm font-semibold text-text-main">Todavía no hay grupos</h2>
-                <p className="mx-auto mt-1 max-w-md text-sm text-text-muted">
-                  Creá uno para dar varios conjuntos de permisos juntos a un equipo.
-                </p>
-                <button type="button" onClick={openCreate} className={`${setupBtnPrimary} mt-4`}>
-                  Nuevo grupo
-                </button>
-              </div>
-            ) : filteredGroups.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-border-subtle bg-surface px-6 py-8 text-center text-sm text-text-muted">
+            {filteredGroups.length === 0 ? (
+              <div className="rounded-lg border border-dashed border-border-subtle px-6 py-8 text-center text-sm text-text-muted">
                 Ningún grupo coincide con “{listFind}”.
               </div>
             ) : (
-              <div className="overflow-x-auto rounded-xl border border-border-subtle bg-surface">
-                <table className={`${setupTable} min-w-[48rem]`}>
+              <div className={setupStack.wrap}>
+                <table className={`${setupTable} ${setupStack.table} md:min-w-[48rem]`}>
                   <caption className="sr-only">Grupos de conjuntos</caption>
-                  <colgroup>
+                  <colgroup className={setupStack.wide}>
                     <col />
                     <col className={setupCol.desc} />
                     <col className={setupCol.number} />
                     <col className={setupCol.number} />
                     <col className={setupCol.actions2} />
                   </colgroup>
-                  <thead>
+                  <thead className={setupStack.wide}>
                     <tr className="border-b border-border-subtle">
                       <th scope="col" className={setupTh}>Nombre</th>
                       <th scope="col" className={setupTh}>Para qué sirve</th>
@@ -350,29 +355,29 @@ export function PermissionSetGroupsPage({
                       </th>
                     </tr>
                   </thead>
-                  <tbody>
+                  <tbody className={setupStack.body}>
                     {filteredGroups.map((group) => (
-                      <tr key={group.id} className="border-b border-border-subtle last:border-b-0">
-                        <th scope="row" className={setupTdName}>
+                      <tr key={group.id} className={`border-b border-border-subtle last:border-b-0 ${setupStack.row}`}>
+                        <th scope="row" className={`${setupTdName} ${setupStack.cell}`}>
                           <button
                             type="button"
                             onClick={() => openDetail(group)}
                             title={group.label}
-                            className="block max-w-full text-left text-primary hover:underline"
+                            className="block max-w-full max-md:flex max-md:min-h-11 max-md:items-center text-left text-primary hover:underline"
                           >
                             <span className="line-clamp-2 break-words">{group.label}</span>
                           </button>
                         </th>
-                        <td className={setupTd}>
+                        <td className={`${setupTd} ${setupStack.cell}`}>
                           {plainDescription(group.description) ? (
                             <CellText text={plainDescription(group.description) ?? ''} lines={2} />
                           ) : (
                             '—'
                           )}
                         </td>
-                        <td className={setupTdNum}>{group.componentSets.length}</td>
-                        <td className={setupTdNum}>{group.peopleAssigned ?? '—'}</td>
-                        <td className={setupTdActions}>
+                        <td data-label="Conjuntos:" className={`${setupTdNum} ${setupStack.cell}`}>{group.componentSets.length}</td>
+                        <td data-label="Personas:" className={`${setupTdNum} ${setupStack.cell}`}>{group.peopleAssigned ?? '—'}</td>
+                        <td className={`${setupTdActions} ${setupStack.cell} max-md:pt-3`}>
                           <span className="inline-flex gap-2">
                             <button type="button" onClick={() => openClone(group)} className={setupBtn}>
                               Clonar
@@ -394,6 +399,7 @@ export function PermissionSetGroupsPage({
               </div>
             )}
           </div>
+          )}
         </>
       ) : null}
 
