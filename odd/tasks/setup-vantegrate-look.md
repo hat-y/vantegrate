@@ -3,6 +3,19 @@
 Llevar a la app el prototipo aprobado el 2026-12-22, primero con los datos que ya existen y después lo que necesita backend. Todo en `core`, sin nada de un cliente en particular.
 Rama `feat/setup-vantegrate-look` (sale de `main` 59e5d2ac, solo tiene diseño y documentos, sin pushear). Historia de las decisiones: `odd/tasks/apps-ui-consistency.md`, L19 a L45.
 
+## Retomar acá (2026-12-22, cierre de la segunda sesión)
+
+Rama `feat/setup-permissions`, encadenada sobre `feat/setup-people-mail-credentials`, `feat/setup-menu-home`, `feat/setup-base` y `feat/setup-vantegrate-look`. Nada pusheado. T1 a T11 construidas; T4, T6 y T8 verificadas y corregidas; T5 verificada, con sus correcciones en `ceff6fa8` (a medias).
+
+1. **Terminar `ceff6fa8`.** Falla un solo test, «can be selected on a phone card too» (`PermissionSetGroupDetail.grants.test.tsx`): `DataTable` lee `clientWidth` en un efecto y hay que simular un ancho de 358 px, por ejemplo con el `FakeResizeObserver` de `EmailMailboxesPage.test.tsx`. Después, `TZ=UTC npx vitest run src/core/setup`.
+2. **Mirar y medir** la entrada de cada app en Conjuntos (caja «Abrir Sellium») y la selección en celular: levantar `bash scripts/dev/vantios-demo.sh` y correr `node scripts/setup-ui/check-rules.mjs` con `permission-sets`, `permission-set-groups` y `users`. No correrlo mientras corre `check.sh`.
+3. **Verificador independiente** para `ceff6fa8`: es riesgo 2 (agrega controles para `app.<app>:visible`, `tool.vantios:execute`, `setup:manage`, `tool.email-mailbox:execute` y `tool.login-as:execute`).
+4. **Pruebas de navegador**, con la demo apagada: `E2E_LLM_STUB_URL=http://127.0.0.1:3961 E2E_LLM_STUB_KEY=e2e-stub-key-0123456789abcdef bash scripts/e2e/run-e2e.sh`. La última corrida, antes de `ceff6fa8`, dio 74 bien y 7 mal. Los 7 tests están actualizados en `ceff6fa8` y sin volver a correr: dos ya fallaban antes de este trabajo (botón de VantiOS en celular) y el resto buscaba textos o pasos viejos.
+5. **`bash scripts/check.sh`** en 0 (el último en verde fue en T2) y **T12**.
+6. Limpieza de código: `Group`, `ValueRow` y `DraftModal` viven en `emailMailboxes/` y los usa Empresa; `PlaygroundPanel.tsx` y el componente `VantiosActionGrantsPane` no tienen uso.
+
+Para preguntarle al usuario: **D4**, abajo.
+
 ## Cómo arrancar en otra sesión
 
 1. Leer este documento hasta `## Log`, `design/setup-combinado/reglas.md` y `DESIGN.md` §2, §3 y §5.
@@ -37,6 +50,7 @@ Rama `feat/setup-vantegrate-look` (sale de `main` 59e5d2ac, solo tiene diseño y
 
 - **D1 (bloquea T17):** ¿la contratación la cambia solo Vantegrate? Se dibujó así; el usuario no lo confirmó.
 - **D2 (bloquea T17):** desde dónde crea Vantegrate apps y pestañas, que salen de la vista del cliente. Hasta resolverlo, la función de hoy no se borra: queda fuera del rediseño visible, pero accesible.
+- **D4 (T4, T5):** en las pantallas que muestran datos (Clientes, Pedidos, Productos, Categorías) el servidor no mira «Puede entrar»: la persona entra si puede ver los datos (`tab_access` en `core-api/src/navigation.rs`). Ya era así antes del rediseño, pero la pantalla deja elegir «No» y no tiene efecto. Opciones: que el servidor lo respete, cuidando a los conjuntos que hoy no tienen ese permiso, o que la pantalla lo muestre como consecuencia de «Ver».
 - **D3 (T18):** qué opciones de correo tomadas de Salesforce se hacen. Orden sugerido: quién puede escribir, responsable por casilla, responder desde la casilla.
 
 ## Tasks
@@ -47,7 +61,7 @@ Rama `feat/setup-vantegrate-look` (sale de `main` 59e5d2ac, solo tiene diseño y
 - [x] T2 (S1, S5) **Menú lateral e inicio.** PR 2. Áreas Resumen, Personas y acceso, Empresa, Integraciones y Aplicaciones. `/setup` pasa a ser el resumen de la empresa. «Entraste hace poco» sale de `core/tabs` (solo ese navegador). «Para revisar» usa solo lo que ya se consulta. Pantallas: `resumen`, `rapps`, `lista`. · worker · f14b16fc
 - [x] T3 (S3, S15) **Usuarios.** PR 3. `usuarios`, `usuario` y `m-usuario-*`. Sin «Último ingreso» hasta T13. · worker · 5fd73899
 - [x] T4 (S6, S15) **Conjuntos de permisos.** PR 4, solo. `permisos`, `permiso`, `permiso-permisos`, `permiso-app`, `permiso-personas`, `permiso-muchas` (prueba de volumen), `m-conjunto-*`, `m-salir`. Mismo borrador único y un solo guardado. **Prueba clave:** abrir y guardar un conjunto sin tocar nada no cambia ningún permiso, y cada permiso del catálogo se puede ver y cambiar en la pantalla nueva. Los permisos sin app van en «Configuración». · worker + verificador · Risk: item 2 · cdf41056
-- [ ] T5 (S7, S15) **Grupos.** PR 5. `grupos`, `grupo`, `grupo-conjuntos`, `grupo-personas`, `m-grupo-*`. Las excepciones no cambian. · worker · Risk: item 2
+- [ ] T5 (S7, S15) **Grupos.** PR 5. `grupos`, `grupo`, `grupo-conjuntos`, `grupo-personas`, `m-grupo-*`. Las excepciones no cambian. · worker · Risk: item 2 · bff017ee; correcciones a medias en ceff6fa8
 - [x] T6 (S4, S9, S15) **Empresa y sus apps.** PR 6. `empresa` (con Moneda), `menu`, `menu-app`, `m-pantalla-*`. Sin «Ocultar». **Antes:** contar por cliente las apps y pestañas con `is_active = false` (solo lectura) y decidir caso por caso para que no aparezcan de golpe. «Quién entra» se calcula con los permisos efectivos del servidor, no en la web. · inline · Risk: item 2 · da1e7ebb, 19121d02
 - [x] T7 (S12, S15) **Correo.** PR 7. `correo`, `correo-pocas`, `casilla`, `m-casilla-*`. Lo marcado «Propuesta» no se dibuja en la app. La dirección para reenviar es el alias, nunca la del cliente. · worker · 8f5cb19e
 - [x] T8 (S11, S15) **Credenciales, primera parte.** PR 8. `claves` y la página de cada una (`clave-*`) con lo que hoy devuelve la API; lo de T16 no se muestra. Las que maneja un canal quedan de solo lectura. · worker · Risk: item 2 · 109001fa, dac0904b
@@ -103,4 +117,7 @@ Las redirecciones van en `core/setup/redirects.ts`. Al juntar pantallas, cada pa
 - L14 (usuario, 2026-12-22, sobre consultar lo oculto en producción): "SI hacelo, de todas formas son todas de pruebas por ahora". La consulta no se hizo: no hay acceso al servidor desde esta sesión. No hace falta para T6: lo que está oculto sigue oculto, se lista como «Oculta» con «Mostrar», y la pantalla completa de hoy queda en `/setup/administracion/navegacion?vista=completa`, sin enlace (D2).
 - L15 T4, T6, T9, T10 y T11 construidas; T4 y T6 en verificación independiente. Para T15: ya existen «Chats sin carpeta», «Marcadas como malas» y «Con error», y se muestran. Falta en el servidor «Personas que entran» y «Quién entra» a cada pantalla (S9): `GET /api/v1/admin/navigation/access` con las personas por app y pantalla, y otra ruta con el detalle de una pantalla, calculadas con los permisos efectivos.
 - L16 Pendiente de textos: en «Instrucciones» de VantiOS quedan palabras técnicas de antes (prompt, tokens, caché, Benchmark). Van en el PR de textos que ya estaba previsto.
+- L17 T4 verificada: guardar no cambia ningún permiso. Corregido en 645408af: se podía asignar a alguien que la búsqueda ocultaba, y «Permitir todo» se salteaba requisitos.
+- L18 T5 verificada: guardar no cambia nada, pero el resumen decía «Usa Sellium» aunque la app estuviera cerrada. La causa es más amplia: sin `app.<app>:visible` el servidor no muestra la app, y ese permiso nunca tuvo control, así que un conjunto creado desde cero no abría ninguna app. En `ceff6fa8` cada app tiene su interruptor y los resúmenes de personas, conjuntos y grupos usan la regla del servidor (`permissions/entrances.ts`, `abilities/model.ts`).
+- L19 (usuario, 2026-12-22): "Podemos parar un poco y asi inicio esto en otra conversacion?".
 - L3 Limpieza: `design/setup-home`, `design/setup-como-telefono` y `design/setup-vantegrate` son direcciones descartadas; se pueden borrar si el usuario lo aprueba.
