@@ -103,12 +103,12 @@ function AppModelsCard({ app, current }: { app: VantiosAppSlug; current: Vantios
   };
 
   return (
-    <section id="modelo-ia" aria-labelledby="h-modelo-ia" className={`${cardClass} max-w-3xl`}>
+    <section id="modelo-ia" aria-labelledby="h-modelo-ia" className={cardClass}>
       <header className="mb-3">
-        <h2 id="h-modelo-ia" className="font-display text-lg font-semibold text-text-main">
+        <h2 id="h-modelo-ia" className="font-display text-xl font-semibold text-text-main">
           Modelo de IA
         </h2>
-        <p className="mt-0.5 text-xs text-text-muted">
+        <p className="mt-1 max-w-[65ch] text-sm text-text-muted">
           Con qué modelo responde VantiOS cuando alguien lo usa en {name}. Las demás apps no cambian.
         </p>
       </header>
@@ -126,12 +126,12 @@ function AppModelsCard({ app, current }: { app: VantiosAppSlug; current: Vantios
       ) : (
         <div className="space-y-4">
           {current.custom ? (
-            <p className="text-xs text-text-muted">
+            <p className="text-sm text-text-muted">
               {name} tiene su propia elección. Consumo y topes usa {label(current.tenantStandardModel)} y{' '}
               {label(current.tenantLightModel)}.
             </p>
           ) : (
-            <p className="text-xs text-text-muted">
+            <p className="text-sm text-text-muted">
               Partís del modelo de Consumo y topes. Nada cambia hasta que guardes.
             </p>
           )}
@@ -239,7 +239,7 @@ export function VantiosAppModelsSection({ app }: { app: VantiosAppSlug }) {
   if (query.error instanceof AdminApiError && query.error.status === 403) return null;
   if (query.isPending) {
     return (
-      <section id="modelo-ia" className={`${cardClass} max-w-3xl`} aria-label="Modelo de IA">
+      <section id="modelo-ia" className={cardClass} aria-label="Modelo de IA">
         <p role="status" className="text-sm text-text-muted">
           Cargando el modelo de IA…
         </p>
@@ -248,7 +248,7 @@ export function VantiosAppModelsSection({ app }: { app: VantiosAppSlug }) {
   }
   if (query.isError) {
     return (
-      <section id="modelo-ia" className={`${cardClass} max-w-3xl`} aria-label="Modelo de IA">
+      <section id="modelo-ia" className={cardClass} aria-label="Modelo de IA">
         <div role="alert" className="text-sm text-status-danger">
           <p>{query.error.message || 'No se pudo cargar el modelo de IA.'}</p>
           <button type="button" className={`${btnPrimary} mt-3`} onClick={() => void query.refetch()}>

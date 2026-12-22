@@ -8,9 +8,9 @@ import Modal from '@/core/components/ui/Modal';
 import { listPermissionSets } from '../permissions/client';
 import { fieldErrorFor, type SetupApiError } from '../permissions/types';
 import { inviteUser } from '../users/client';
-import { setupInput } from './ui';
+import { setupBtn, setupBtnPrimary, setupInput } from './ui';
 
-const LABEL_CLASS = 'block text-sm font-semibold text-text-main mb-1';
+const LABEL_CLASS = 'mb-1 block text-sm font-semibold text-text-main';
 
 export const DUPLICATE_EMAIL_MESSAGE = 'Ya existe un usuario con ese correo.';
 export const EMAIL_NOT_SENT_MESSAGE =
@@ -87,7 +87,7 @@ export function NewUserModal({ open, onClose, onInvited, onSavedWithoutEmail }: 
         type="button"
         onClick={onClose}
         disabled={pending}
-        className="px-4 py-2.5 text-sm font-semibold text-text-muted hover:text-text-main hover:bg-surface rounded-md disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+        className={setupBtn}
       >
         Cancelar
       </button>
@@ -96,7 +96,7 @@ export function NewUserModal({ open, onClose, onInvited, onSavedWithoutEmail }: 
         form={formId}
         disabled={pending}
         aria-busy={pending}
-        className="inline-flex items-center gap-2 px-5 py-2.5 bg-primary text-white rounded-md text-sm font-semibold shadow-modal hover:bg-primary/90 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2"
+        className={setupBtnPrimary}
       >
         <UserPlus className="size-4" aria-hidden="true" />
         {pending ? (sendNow ? 'Enviando invitación…' : 'Creando usuario…') : sendNow ? 'Crear e invitar' : 'Crear usuario'}
@@ -155,7 +155,7 @@ export function NewUserModal({ open, onClose, onInvited, onSavedWithoutEmail }: 
             required
           />
           {emailError ? (
-            <p id={`${formId}-email-error`} className="mt-1 text-xs font-medium text-status-danger">
+            <p id={`${formId}-email-error`} className="mt-1 text-sm font-medium text-status-danger">
               {emailError}
             </p>
           ) : null}
@@ -174,7 +174,7 @@ export function NewUserModal({ open, onClose, onInvited, onSavedWithoutEmail }: 
             <ul className="max-h-48 space-y-1 overflow-y-auto rounded-lg border border-border-subtle p-2">
               {available.data.map(({ key: value, label }) => (
                 <li key={value}>
-                  <label className="flex min-h-9 cursor-pointer items-center gap-2 rounded-md px-2 text-sm text-text-main hover:bg-surface-alt">
+                  <label className="flex min-h-11 cursor-pointer items-center gap-2 rounded-md px-2 text-sm text-text-main hover:bg-surface-alt">
                     <input
                       type="checkbox"
                       checked={chosen.includes(value)}
@@ -189,7 +189,7 @@ export function NewUserModal({ open, onClose, onInvited, onSavedWithoutEmail }: 
           )}
         </fieldset>
         <div>
-          <label className="flex min-h-9 cursor-pointer items-center gap-2 text-sm font-semibold text-text-main">
+          <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm font-semibold text-text-main">
             <input
               type="checkbox"
               checked={sendNow}
@@ -199,7 +199,7 @@ export function NewUserModal({ open, onClose, onInvited, onSavedWithoutEmail }: 
             />
             Enviar la invitación ahora
           </label>
-          <p id={`${formId}-send-hint`} className="mt-1 text-xs text-text-muted">
+          <p id={`${formId}-send-hint`} className="mt-1 text-sm text-text-muted">
             Si la desmarcás, podés probar el usuario con «Ver como» y mandarle la invitación después
           </p>
         </div>

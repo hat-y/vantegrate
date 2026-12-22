@@ -138,7 +138,7 @@ export function UsersList({
                           onOpen(user);
                         }}
                         title={user.displayName}
-                        className="block max-w-full rounded-sm text-left font-semibold hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                        className="block max-w-full max-md:flex max-md:min-h-11 max-md:items-center rounded-sm text-left font-semibold hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
                       >
                         <span className="line-clamp-2 break-words">{user.displayName}</span>
                       </button>

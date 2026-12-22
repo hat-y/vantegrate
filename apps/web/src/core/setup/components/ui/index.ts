@@ -1,5 +1,6 @@
 export { setupBtn, setupBtnPrimary, setupIconBtn, setupInput, setupLabel } from './controls';
 export { SetupPageHeader } from './SetupPageHeader';
+export { SetupEmpty } from './SetupEmpty';
 export { SetupSection } from './SetupSection';
 export { SetupField } from './SetupField';
 export { SwitchRow } from './SwitchRow';

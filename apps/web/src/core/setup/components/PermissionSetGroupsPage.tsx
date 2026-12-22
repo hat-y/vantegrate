@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { Users } from 'lucide-react';
 import { ConfirmDialog } from '@/core/components/ui/ConfirmDialog';
 import { useToast } from '@/core/components/ui/Toast';
 import {
@@ -21,14 +22,15 @@ import type {
 import { DefaultAppSelect } from './DefaultAppSelect';
 import {
   CellText,
-  SetupField,
-  SetupPageHeader,
   plainDescription,
   setupBtn,
   setupBtnPrimary,
   setupCol,
-  setupStack,
+  SetupEmpty,
+  SetupField,
   setupInput,
+  SetupPageHeader,
+  setupStack,
   setupTable,
   setupTd,
   setupTdActions,
@@ -295,6 +297,18 @@ export function PermissionSetGroupsPage({
               </button>
             }
           />
+          {groups.length === 0 ? (
+            <SetupEmpty
+              icon={Users}
+              title="Todavía no hay grupos"
+              description="Creá uno para dar varios conjuntos de permisos juntos a un equipo."
+              action={
+                <button type="button" className={setupBtn} onClick={openCreate}>
+                  Nuevo grupo
+                </button>
+              }
+            />
+          ) : (
           <div className="space-y-3 rounded-xl border border-border-subtle bg-surface p-5">
             <div className="flex flex-wrap items-end justify-between gap-3">
               <div className="min-w-56 flex-1 sm:max-w-md">
@@ -315,17 +329,7 @@ export function PermissionSetGroupsPage({
               </p>
             </div>
 
-            {groups.length === 0 ? (
-              <div className="rounded-lg border border-dashed border-border-subtle px-6 py-10 text-center">
-                <h2 className="text-sm font-semibold text-text-main">Todavía no hay grupos</h2>
-                <p className="mx-auto mt-1 max-w-md text-sm text-text-muted">
-                  Creá uno para dar varios conjuntos de permisos juntos a un equipo.
-                </p>
-                <button type="button" onClick={openCreate} className={`${setupBtnPrimary} mt-4`}>
-                  Nuevo grupo
-                </button>
-              </div>
-            ) : filteredGroups.length === 0 ? (
+            {filteredGroups.length === 0 ? (
               <div className="rounded-lg border border-dashed border-border-subtle px-6 py-8 text-center text-sm text-text-muted">
                 Ningún grupo coincide con “{listFind}”.
               </div>
@@ -359,7 +363,7 @@ export function PermissionSetGroupsPage({
                             type="button"
                             onClick={() => openDetail(group)}
                             title={group.label}
-                            className="block max-w-full text-left text-primary hover:underline"
+                            className="block max-w-full max-md:flex max-md:min-h-11 max-md:items-center text-left text-primary hover:underline"
                           >
                             <span className="line-clamp-2 break-words">{group.label}</span>
                           </button>
@@ -395,6 +399,7 @@ export function PermissionSetGroupsPage({
               </div>
             )}
           </div>
+          )}
         </>
       ) : null}
 

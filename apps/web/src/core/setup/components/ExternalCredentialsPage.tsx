@@ -17,7 +17,14 @@ import {
   saveExternalCredential,
   type ExternalCredentialAuthType,
 } from '../externalCredentials/client';
-import { SetupField, SetupPageHeader, setupBtn, setupBtnPrimary, setupInput } from './ui';
+import {
+  setupBtn,
+  setupBtnPrimary,
+  SetupEmpty,
+  SetupField,
+  setupInput,
+  SetupPageHeader,
+} from './ui';
 
 const OPENROUTER_KEY = 'openrouter';
 const KEY_PATTERN = /^[a-z0-9][a-z0-9_-]{0,47}$/;
@@ -251,26 +258,17 @@ export function ExternalCredentialsPage() {
           </button>
         </div>
       ) : rows.length === 0 ? (
-        <section className="rounded-xl border border-border-subtle bg-surface px-6 py-12 text-center">
-          <div className="mx-auto mb-3 flex size-11 items-center justify-center rounded-xl border border-border-subtle bg-surface-workspace text-text-main">
-            <KeyRound className="size-5" aria-hidden="true" />
-          </div>
-          <h2 className="font-display text-base font-semibold text-text-main">
-            No hay credenciales cargadas
-          </h2>
-          <p className="mx-auto mt-1.5 max-w-[46ch] text-sm text-text-muted">
-            Agregá credenciales externas (OpenRouter, ERPs, webhooks o APIs) para almacenarlas
-            cifradas y referenciarlas por identificador.
-          </p>
-          <button
-            type="button"
-            className={`${setupBtn} mt-4`}
-            onClick={() => setModalState({ open: true, editing: null })}
-          >
-            <Plus className="size-4" aria-hidden="true" />
-            Nueva credencial
-          </button>
-        </section>
+        <SetupEmpty
+          icon={KeyRound}
+          title="No hay credenciales cargadas"
+          description="Agregá credenciales externas (OpenRouter, ERPs, webhooks o APIs) para almacenarlas cifradas y referenciarlas por identificador."
+          action={
+            <button type="button" className={setupBtn} onClick={() => setModalState({ open: true, editing: null })}>
+              <Plus className="size-4" aria-hidden="true" />
+              Nueva credencial
+            </button>
+          }
+        />
       ) : (
         <div className="overflow-hidden rounded-xl border border-border-subtle bg-surface">
           <DataTable

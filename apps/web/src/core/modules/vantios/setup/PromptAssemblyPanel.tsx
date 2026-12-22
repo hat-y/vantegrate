@@ -186,7 +186,7 @@ export function PromptAssemblyPanel({
   return (
     <div className="flex flex-1 flex-col">
       <header className="space-y-2.5 border-b border-border-subtle px-4 py-3.5 sm:px-5">
-        <h2 className="font-display text-lg font-semibold text-text-main">Cómo se arma el prompt</h2>
+        <h2 className="font-display text-xl font-semibold text-text-main">Cómo se arma el prompt</h2>
         {appLayers.length > 1 && activeAppLayer ? (
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs font-medium text-text-muted">Simular armado para:</span>
@@ -247,7 +247,7 @@ export function PromptAssemblyPanel({
                     aria-expanded={isOpen}
                     aria-controls={preId}
                     onClick={() => toggleLayer(layer.key)}
-                    className="pt-0.5 text-xs font-semibold text-primary hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                    className="inline-flex min-h-11 items-center text-sm font-semibold text-primary sm:min-h-9 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
                   >
                     {isOpen ? 'Ocultar texto enviado ▲' : 'Ver texto enviado ▼'}
                   </button>

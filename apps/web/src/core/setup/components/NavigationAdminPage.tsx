@@ -435,7 +435,7 @@ function AppCard(props: {
       className={`rounded-xl border border-border-subtle bg-surface ${app.isActive ? '' : 'opacity-80'}`}
     >
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border-subtle px-5 py-3">
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 max-sm:basis-full">
           {renaming ? (
             <RenameForm
               current={app.label}

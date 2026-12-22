@@ -115,7 +115,7 @@ function CostComparison({ principal, budgetCents }: { principal: string; budgetC
         aria-expanded={open}
         aria-controls="modelos-comparar"
         onClick={() => setOpen((v) => !v)}
-        className="text-xs font-semibold text-primary underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+        className="inline-flex min-h-11 items-center text-sm font-semibold text-primary underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
       >
         Comparar el costo con otro modelo
       </button>
@@ -180,10 +180,10 @@ function ModelsCard({
       }}
     >
       <header className="mb-3">
-        <h2 id="h-modelos" className="font-display text-lg font-semibold text-text-main">
+        <h2 id="h-modelos" className="font-display text-xl font-semibold text-text-main">
           Modelos
         </h2>
-        <p className="mt-0.5 text-xs text-text-muted">
+        <p className="mt-1 max-w-[65ch] text-sm text-text-muted">
           Con qué modelo responde VantiOS. Se guardan aparte del presupuesto, con su propio botón.
         </p>
       </header>

@@ -146,7 +146,7 @@ export function VantiosConversationsPage() {
 function Stat({ label, value, tone }: { label: string; value: React.ReactNode; tone?: 'bad' | 'warn' }) {
   const color = tone === 'bad' ? 'text-status-danger' : tone === 'warn' ? 'text-status-warning' : 'text-text-main';
   return (
-    <div className="min-w-0 rounded-xl border border-border-subtle bg-surface px-3.5 py-2.5 shadow-sm">
+    <div className="min-w-0 rounded-xl border border-border-subtle bg-surface px-3.5 py-2.5">
       <div className="text-xs font-medium tracking-wide text-text-muted">{label}</div>
       <div className={`font-display text-xl font-bold tabular-nums ${color}`}>{value}</div>
     </div>
@@ -190,13 +190,16 @@ function StatePills({ row }: { row: VantiosConversationSummaryDto }) {
   return <div className="flex flex-wrap gap-1">{pills}</div>;
 }
 
+/** A figure of a row on a phone, with its column name before it. */
+const PHONE_FACT = 'max-md:order-4 max-md:p-0 max-md:before:mr-1 max-md:before:text-text-muted max-md:before:content-[attr(data-label)]';
+
 const toggleClass = (on: boolean, tone: 'bad' | 'warn') =>
-  `inline-flex min-h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${
+  `inline-flex min-h-11 items-center gap-1.5 rounded-lg border px-3 text-sm sm:min-h-9 font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${
     on
       ? tone === 'bad'
         ? 'border-status-danger bg-status-danger-soft text-status-danger'
         : 'border-status-warning bg-status-warning-soft text-status-warning'
-      : 'border-border-strong bg-surface text-text-main hover:bg-surface-alt'
+      : 'border-border-subtle bg-surface text-text-main hover:bg-surface-alt'
   }`;
 
 function ConversationsList({
@@ -253,7 +256,7 @@ function ConversationsList({
     <th
       scope="col"
       aria-sort={filters.orden === key ? (filters.dir === 'asc' ? 'ascending' : 'descending') : 'none'}
-      className={`whitespace-nowrap border-b border-border-subtle bg-surface-alt px-2 py-1.5 text-xs font-medium tracking-wide text-text-muted ${right ? 'text-right' : 'text-left'}`}
+      className={`whitespace-nowrap border-b border-border-subtle px-2 py-2 text-xs font-medium tracking-wide text-text-muted ${right ? 'text-right' : 'text-left'}`}
     >
       <button
         type="button"
@@ -321,10 +324,10 @@ function ConversationsList({
             role="search"
             aria-label="Filtrar conversaciones"
             onSubmit={(event) => event.preventDefault()}
-            className="flex flex-wrap items-end gap-3 rounded-xl border border-border-subtle bg-surface p-4 shadow-sm"
+            className="flex flex-wrap items-end gap-3 rounded-xl border border-border-subtle bg-surface p-5"
           >
             <div className="min-w-48 flex-1 space-y-1">
-              <label htmlFor="conv-q" className="block text-xs font-semibold text-text-main">
+              <label htmlFor="conv-q" className="block text-sm font-semibold text-text-main">
                 Buscar en el texto
               </label>
               <div className="relative">
@@ -344,7 +347,7 @@ function ConversationsList({
               </div>
             </div>
             <div className="w-44 space-y-1">
-              <label htmlFor="conv-who" className="block text-xs font-semibold text-text-main">
+              <label htmlFor="conv-who" className="block text-sm font-semibold text-text-main">
                 Persona
               </label>
               <select
@@ -362,7 +365,7 @@ function ConversationsList({
               </select>
             </div>
             <div className="w-44 space-y-1">
-              <label htmlFor="conv-range" className="block text-xs font-semibold text-text-main">
+              <label htmlFor="conv-range" className="block text-sm font-semibold text-text-main">
                 Rango de fechas
               </label>
               <select
@@ -379,17 +382,17 @@ function ConversationsList({
               </select>
             </div>
             <div className="space-y-1">
-              <span id="conv-app" className="block text-xs font-semibold text-text-main">
+              <span id="conv-app" className="block text-sm font-semibold text-text-main">
                 App
               </span>
-              <div role="group" aria-labelledby="conv-app" className="inline-flex overflow-hidden rounded-lg border border-border-strong">
+              <div role="group" aria-labelledby="conv-app" className="inline-flex overflow-hidden rounded-lg border border-border-subtle">
                 {APPS.map((a) => (
                   <button
                     key={a.slug}
                     type="button"
                     aria-pressed={filters.app === a.slug}
                     onClick={() => set({ app: a.slug })}
-                    className={`min-h-9 border-r border-border-subtle px-3 text-xs font-semibold last:border-r-0 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary ${
+                    className={`min-h-11 border-r border-border-subtle px-3 text-sm sm:min-h-9 font-semibold last:border-r-0 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary ${
                       filters.app === a.slug ? 'bg-primary text-white' : 'bg-surface text-text-muted hover:bg-surface-alt'
                     }`}
                   >
@@ -399,7 +402,7 @@ function ConversationsList({
               </div>
             </div>
             <div className="space-y-1">
-              <span id="conv-only" className="block text-xs font-semibold text-text-main">
+              <span id="conv-only" className="block text-sm font-semibold text-text-main">
                 Solo
               </span>
               <div role="group" aria-labelledby="conv-only" className="flex gap-2">
@@ -425,13 +428,13 @@ function ConversationsList({
             </div>
           </form>
 
-          <section aria-labelledby="conv-h" className="overflow-hidden rounded-xl border border-border-subtle bg-surface shadow-sm">
-            <header className="flex items-start justify-between gap-3 px-5 pt-3.5">
+          <section aria-labelledby="conv-h" className="overflow-hidden rounded-xl border border-border-subtle bg-surface">
+            <header className="flex items-start justify-between gap-3 px-5 pt-5">
               <div>
-                <h2 id="conv-h" className="font-display text-lg font-semibold text-text-main">
+                <h2 id="conv-h" className="font-display text-xl font-semibold text-text-main">
                   Conversaciones
                 </h2>
-                <p className="text-xs text-text-muted" aria-live="polite">
+                <p className="mt-1 text-sm text-text-muted" aria-live="polite">
                   {totals
                     ? `${formatCount(total)} ${total === 1 ? 'conversación' : 'conversaciones'} · ordenadas por ${SORT_LABELS[filters.orden]} (${filters.dir === 'asc' ? 'de menor a mayor' : 'de mayor a menor'})`
                     : 'Cargando…'}
@@ -443,13 +446,13 @@ function ConversationsList({
                 </button>
               ) : null}
             </header>
-            <div className="mt-3 overflow-x-auto">
-              <table className="w-full min-w-[900px] border-collapse text-[13px] leading-[18px]">
+            <div className="relative mt-3 overflow-x-auto">
+              <table className="w-full border-collapse text-sm max-md:block md:min-w-[900px]">
                 <caption className="sr-only">
                   Conversaciones de VantiOS. Ordená con los botones de los encabezados; abrí una con Enter.
                 </caption>
-                <thead>
-                  <tr>
+                <thead className="max-md:block">
+                  <tr className="max-md:flex max-md:overflow-x-auto max-md:px-3">
                     {th('fecha', 'Fecha')}
                     {th('persona', 'Persona')}
                     {th('titulo', 'Conversación')}
@@ -460,16 +463,16 @@ function ConversationsList({
                     {th('estado', 'Estado')}
                   </tr>
                 </thead>
-                <tbody>
+                <tbody className="max-md:block">
                   {query.isPending ? (
-                    <tr>
-                      <td colSpan={8} className="px-5 py-8 text-center text-sm text-text-muted">
+                    <tr className="max-md:block">
+                      <td colSpan={8} className="max-md:block px-5 py-8 text-center text-sm text-text-muted">
                         Cargando conversaciones…
                       </td>
                     </tr>
                   ) : query.isError ? (
-                    <tr>
-                      <td colSpan={8} className="px-5 py-8 text-center">
+                    <tr className="max-md:block">
+                      <td colSpan={8} className="max-md:block px-5 py-8 text-center">
                         <p role="alert" className="text-sm text-status-danger">
                           {query.error.message || 'No se pudieron cargar las conversaciones.'}
                         </p>
@@ -479,8 +482,8 @@ function ConversationsList({
                       </td>
                     </tr>
                   ) : rows.length === 0 ? (
-                    <tr>
-                      <td colSpan={8} className="px-5 py-8">
+                    <tr className="max-md:block">
+                      <td colSpan={8} className="max-md:block px-5 py-8">
                         <div className="flex flex-col items-center gap-1 rounded-lg border border-dashed border-border-strong bg-background px-4 py-7 text-center text-sm text-text-muted">
                           <b className="text-text-main">No hay conversaciones con estos filtros</b>
                           <span>Probá con otro rango de fechas o sacá algún filtro.</span>
@@ -497,15 +500,15 @@ function ConversationsList({
                         <tr
                           key={row.id}
                           onClick={() => onOpen(row.id)}
-                          className={`cursor-pointer border-b border-border-subtle last:border-b-0 hover:bg-surface-alt ${
+                          className={`cursor-pointer border-b border-border-subtle last:border-b-0 hover:bg-surface-alt max-md:flex max-md:flex-wrap max-md:items-center max-md:gap-x-4 max-md:gap-y-1.5 max-md:px-5 max-md:py-3 ${
                             lastOpened === row.id ? 'bg-primary-soft' : ''
                           }`}
                         >
-                          <td className="whitespace-nowrap px-2 py-2 pl-5">
+                          <td className="whitespace-nowrap px-2 py-2 pl-5 max-md:order-3 max-md:p-0">
                             <b className="block font-semibold">{when.day}</b>
                             <span className="block text-xs text-text-muted">{when.sub}</span>
                           </td>
-                          <td className="px-2 py-2">
+                          <td className="px-2 py-2 max-md:order-2 max-md:basis-full max-md:p-0">
                             <div className="flex items-center gap-2.5 whitespace-nowrap">
                               <span
                                 aria-hidden="true"
@@ -516,7 +519,7 @@ function ConversationsList({
                               <b className="font-semibold">{row.personName}</b>
                             </div>
                           </td>
-                          <td className="max-w-[260px] px-2 py-2">
+                          <td className="max-w-[260px] px-2 py-2 max-md:order-1 max-md:max-w-full max-md:basis-full max-md:p-0">
                             <button
                               type="button"
                               onClick={(event) => {
@@ -534,23 +537,25 @@ function ConversationsList({
                               </span>
                             ) : null}
                           </td>
-                          <td className="px-2 py-2 text-right tabular-nums">{row.turns}</td>
+                          <td data-label="Turnos:" className={`px-2 py-2 text-right tabular-nums ${PHONE_FACT}`}>{row.turns}</td>
                           <td
-                            className={`px-2 py-2 text-right tabular-nums ${row.toolCalls === 0 ? 'text-text-muted' : ''}`}
+                            data-label="Herramientas:"
+                            className={`px-2 py-2 text-right tabular-nums ${PHONE_FACT} ${row.toolCalls === 0 ? 'text-text-muted' : ''}`}
                           >
                             {row.toolCalls}
                           </td>
-                          <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums">
+                          <td data-label="Costo:" className={`whitespace-nowrap px-2 py-2 text-right tabular-nums ${PHONE_FACT}`}>
                             {formatUsdMicro(row.costMicroUsd)}
                           </td>
                           <td
-                            className={`whitespace-nowrap px-2 py-2 text-right tabular-nums ${
+                            data-label="Latencia:"
+                            className={`whitespace-nowrap px-2 py-2 text-right tabular-nums ${PHONE_FACT} ${
                               row.avgLatencyMs != null && row.avgLatencyMs > 10_000 ? 'font-bold text-status-danger' : ''
                             }`}
                           >
                             {row.avgLatencyMs != null ? formatSeconds(row.avgLatencyMs) : '–'}
                           </td>
-                          <td className="px-2 py-2 pr-5">
+                          <td className="px-2 py-2 pr-5 max-md:order-5 max-md:p-0">
                             <StatePills row={row} />
                           </td>
                         </tr>
@@ -560,7 +565,7 @@ function ConversationsList({
                 </tbody>
               </table>
             </div>
-            <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle bg-surface-alt px-5 py-2.5 text-xs text-text-muted">
+            <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle px-5 py-3 text-sm text-text-muted">
               <span>
                 {total ? `Mostrando ${from}–${to} de ${formatCount(total)} conversaciones` : 'Sin conversaciones'}
               </span>

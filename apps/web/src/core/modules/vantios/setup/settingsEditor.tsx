@@ -7,7 +7,7 @@ import { useToast } from '@/core/components/ui/Toast';
 import { SaveBar, SetupPageHeader } from '@/core/setup/components/ui';
 import { AdminApiError, SETTINGS_KEY, USAGE_KEY, vantiosAdmin } from './adminClient';
 import { formatCents, parseCents } from './money';
-import { btnPrimary, btn } from './ui';
+import { btnPrimary } from './ui';
 
 export const BUDGET_ERROR = 'Ingresá un monto válido, por ejemplo 150,00.';
 export const BUDGET_POINTER = '/monthlyBudgetCents';

@@ -98,7 +98,7 @@ function GeneralForm({ initial }: { initial: VantiosSettingsDto }) {
           .
         </p>
         <h3 className="font-display text-base font-semibold text-text-main">Preguntas sugeridas</h3>
-        <p className="-mt-2 text-xs text-text-muted">
+        <p className="-mt-2 text-sm text-text-muted">
           Aparecen como atajos cuando se abre un chat vacío, según la app donde esté la persona. Hasta{' '}
           {MAX_QUESTIONS_PER_APP} por app.
         </p>
@@ -136,7 +136,7 @@ function GeneralForm({ initial }: { initial: VantiosSettingsDto }) {
                             }
                           />
                           {error ? (
-                            <p id={`${id}-error`} role="alert" className="mt-1 text-xs font-medium text-status-danger">
+                            <p id={`${id}-error`} role="alert" className="mt-1 text-sm font-medium text-status-danger">
                               {error}
                             </p>
                           ) : null}
@@ -256,7 +256,7 @@ function GeneralForm({ initial }: { initial: VantiosSettingsDto }) {
           checked={draft.redactPii}
           onChange={(v) => update({ redactPii: v })}
         />
-        <p className="text-xs text-text-muted">
+        <p className="text-sm text-text-muted">
           Las acciones aprobadas desde VantiOS quedan siempre en la auditoría y no se borran con el historial.
         </p>
       </Section>

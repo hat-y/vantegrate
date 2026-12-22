@@ -1,9 +1,10 @@
 'use client';
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Copy, ExternalLink, MoreHorizontal, Search, Trash2 } from 'lucide-react';
+import { Copy, ExternalLink, MoreHorizontal, Search, ShieldCheck, Trash2 } from 'lucide-react';
 import type { PermissionSetDto } from '../../permissions/types';
-import { setupBtn, setupBtnPrimary, setupInput } from '../ui/controls';
+import { setupBtn, setupInput } from '../ui/controls';
+import { SetupEmpty } from '../ui/SetupEmpty';
 import {
   CellText,
   plainDescription,
@@ -86,15 +87,16 @@ export function PermissionSetList({ sets, onOpen, onClone, onDelete, onCreate }:
 
   if (sets.length === 0) {
     return (
-      <div className="rounded-xl border border-dashed border-border-subtle bg-surface px-6 py-10 text-center">
-        <h2 className="text-sm font-semibold text-text-main">Todavía no hay conjuntos</h2>
-        <p className="mx-auto mt-1 max-w-md text-sm text-text-muted">
-          Un conjunto agrupa lo que una persona puede ver y hacer. Creá el primero.
-        </p>
-        <button type="button" onClick={onCreate} className={`${setupBtnPrimary} mt-4`}>
-          Nuevo conjunto
-        </button>
-      </div>
+      <SetupEmpty
+        icon={ShieldCheck}
+        title="Todavía no hay conjuntos"
+        description="Un conjunto agrupa lo que una persona puede ver y hacer. Creá el primero."
+        action={
+          <button type="button" className={setupBtn} onClick={onCreate}>
+            Nuevo conjunto
+          </button>
+        }
+      />
     );
   }
 
@@ -260,7 +262,7 @@ function Row({
           type="button"
           onClick={() => onOpen(set)}
           title={set.label}
-          className="block max-w-full text-left text-primary hover:underline"
+          className="block max-w-full max-md:flex max-md:min-h-11 max-md:items-center text-left text-primary hover:underline"
         >
           <span className="line-clamp-2 break-words">{set.label}</span>
         </button>
