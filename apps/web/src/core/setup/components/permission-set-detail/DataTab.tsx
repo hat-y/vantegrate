@@ -1,11 +1,12 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
-import { Lock, Search } from 'lucide-react';
+import { Lock as LockIcon, Search } from 'lucide-react';
 import { grantsToFieldMatrix, grantsToMatrix } from '../../permissions/grantsMatrix';
 import type { SetupObjectCatalog } from '../../permissions/objectCatalog';
 import { plural } from '../permission-sets/permissionSetMeta';
-import { CellText, SetupSection, setupBtn, setupInput, setupTable, setupTh } from '../ui';
+import { CellText, SetupPicker, SetupSection, setupBtn, setupInput, setupTable, setupTh } from '../ui';
+import { Lock } from './presentation/PanelSection';
 import {
   FIELD_LEVELS,
   LEVELS,
@@ -42,6 +43,8 @@ export interface DataTabProps {
   onRetry: () => void;
   initialResource?: string;
   onSelectResource?: (resource: string) => void;
+  /** Read-only grants: every object can be opened, nothing can be changed. */
+  locked?: boolean;
   onChange: (grants: string[]) => void;
 }
 
@@ -55,6 +58,7 @@ export function DataTab({
   onRetry,
   initialResource,
   onSelectResource,
+  locked = false,
   onChange,
 }: DataTabProps) {
   const [selected, setSelected] = useState<string | undefined>(initialResource);
@@ -175,7 +179,7 @@ export function DataTab({
 
     return (
       <div className="space-y-5">
-        <h3 className="text-base font-semibold text-text-main">{row.label}</h3>
+        <h3 className="font-display text-lg font-semibold text-text-main">{row.label}</h3>
 
         <fieldset className="space-y-2">
           <legend className="text-sm font-semibold text-text-main">Nivel de acceso</legend>
@@ -301,19 +305,19 @@ export function DataTab({
                   </div>
                 </div>
               </div>
-              <div className="overflow-x-auto">
-                <table className={`${setupTable} min-w-[28rem]`}>
+              <div className="relative overflow-x-auto">
+                <table className={setupTable}>
                   <colgroup>
                     <col />
                     {FIELD_LEVELS.map((l) => (
-                      <col key={l.id} className="w-[6.5rem]" />
+                      <col key={l.id} className="w-16 sm:w-[6.5rem]" />
                     ))}
                   </colgroup>
                   <thead>
                     <tr className="border-b border-border-subtle">
                       <th scope="col" className={`${setupTh} pl-0`}>Campo</th>
                       {FIELD_LEVELS.map((l) => (
-                        <th key={l.id} scope="col" className={`${setupTh} !text-center`}>
+                        <th key={l.id} scope="col" className={`${setupTh} !text-center max-sm:whitespace-normal max-sm:px-0.5`}>
                           {l.label}
                         </th>
                       ))}
@@ -329,7 +333,7 @@ export function DataTab({
                             <CellText text={f.fieldLabel} className="font-semibold text-text-main" />
                             {reason ? (
                               <span className="flex items-center gap-1 text-xs text-text-muted">
-                                <Lock className="size-3" aria-hidden="true" />
+                                <LockIcon className="size-3" aria-hidden="true" />
                                 {reason}
                               </span>
                             ) : null}
@@ -393,7 +397,7 @@ export function DataTab({
     >
       <div className="grid gap-5 lg:grid-cols-[18rem_minmax(0,1fr)]">
         <div className="min-w-0 space-y-2">
-          <div className="relative">
+          <div className="relative hidden lg:block">
             <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-text-muted" aria-hidden="true" />
             <label className="sr-only" htmlFor="ps-object-search">
               Buscar un objeto
@@ -414,41 +418,24 @@ export function DataTab({
               <p>Probá con otra palabra.</p>
             </div>
           ) : (
-            <ul aria-label="Objetos" className="space-y-1">
-              {shown.map((row) => {
-                const dirty = objectIsDirty(baseGrants, grants, catalog, row.resource);
-                const level = levelOfRow(row);
-                return (
-                  <li key={row.resource}>
-                    <button
-                      type="button"
-                      aria-pressed={current?.resource === row.resource}
-                      onClick={() => pick(row.resource)}
-                      className="flex w-full flex-col gap-1 rounded-lg border border-border-subtle bg-surface p-3 text-left transition-colors hover:bg-surface-alt focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary aria-pressed:border-primary aria-pressed:bg-primary-soft"
-                    >
-                      <span className="flex items-center justify-between gap-2">
-                        <span className="flex items-center gap-1.5 text-sm font-semibold text-text-main">
-                          {row.label}
-                          {dirty ? (
-                            <>
-                              <span aria-hidden="true" className="size-2 rounded-full bg-status-warning" />
-                              <span className="sr-only"> (con cambios sin guardar)</span>
-                            </>
-                          ) : null}
-                        </span>
-                        <span className="rounded-full border border-border-subtle bg-surface-alt px-2 py-0.5 text-xs font-semibold text-text-main">
-                          {levelLabel(level)}
-                        </span>
-                      </span>
-                      <span className="text-sm text-text-muted">{summaryOf(row)}</span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
+            <SetupPicker
+              id="ps-object"
+              label="Objetos"
+              value={current?.resource}
+              onChange={pick}
+              items={shown.map((row) => ({
+                id: row.resource,
+                label: row.label,
+                badge: levelLabel(levelOfRow(row)),
+                hint: summaryOf(row),
+                dirty: objectIsDirty(baseGrants, grants, catalog, row.resource),
+              }))}
+            />
           )}
         </div>
-        <div className="min-w-0">{current ? renderDetail(current) : null}</div>
+        <div className="min-w-0">
+          <Lock locked={locked}>{current ? renderDetail(current) : null}</Lock>
+        </div>
       </div>
     </SetupSection>
   );

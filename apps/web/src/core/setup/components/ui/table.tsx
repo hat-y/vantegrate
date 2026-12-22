@@ -21,6 +21,30 @@ export const setupTdNum = 'whitespace-nowrap px-3 py-3 text-right align-middle t
 export const setupTdActions = 'whitespace-nowrap px-3 py-3 text-right align-middle';
 /** Row header cell (the name): left-aligned, takes the free space. */
 export const setupTdName = 'min-w-0 px-3 py-3 text-left align-middle font-medium text-text-main';
+/**
+ * The same table on a phone: each row becomes a small block (name first, its details under it, its
+ * action on the right) instead of a table that scrolls sideways. Same DOM, only layout.
+ */
+export const setupStack = {
+  /** Around the table. `relative` keeps screen-reader-only text from widening the page. */
+  wrap: 'relative overflow-x-auto',
+  table: 'max-md:block',
+  /** Column names, and the `colgroup`, only make sense with columns. */
+  wide: 'max-md:hidden',
+  body: 'max-md:block',
+  row: 'max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:items-center max-md:gap-x-3 max-md:py-3',
+  /** Row of a table whose first column is a checkbox. */
+  rowCheck:
+    'max-md:grid max-md:grid-cols-[2.75rem_minmax(0,1fr)_auto] max-md:items-center max-md:gap-x-2 max-md:py-3',
+  check: 'max-md:col-start-1 max-md:row-start-1 max-md:row-span-4 max-md:p-0',
+  /** A detail line; `data-label` prints the column name before the value. */
+  cell: 'max-md:col-start-1 max-md:flex max-md:min-w-0 max-md:gap-1 max-md:p-0 max-md:pt-1 max-md:text-left max-md:data-[label]:before:shrink-0 max-md:data-[label]:before:content-[attr(data-label)]',
+  cellCheck:
+    'max-md:col-start-2 max-md:flex max-md:min-w-0 max-md:gap-1 max-md:p-0 max-md:pt-1 max-md:data-[label]:before:shrink-0 max-md:data-[label]:before:content-[attr(data-label)]',
+  action: 'max-md:col-start-2 max-md:row-start-1 max-md:row-span-5 max-md:p-0',
+  actionCheck: 'max-md:col-start-3 max-md:row-start-1 max-md:row-span-4 max-md:p-0',
+} as const;
+
 /** Width classes for `<col>`. */
 export const setupCol = {
   menu: 'w-[4rem]',

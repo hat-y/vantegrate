@@ -3,8 +3,9 @@
 import React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { VantiosActionDto } from '@vantegrate/api-types';
-import { SetupSection } from '@/core/setup/components/ui';
 import { ActionSwitchRow } from '@/core/setup/components/permission-set-detail/ActionSwitchRow';
+import { ActionGroup } from '@/core/setup/components/permission-set-detail/presentation/AppGrid';
+import { PanelSection } from '@/core/setup/components/permission-set-detail/presentation/PanelSection';
 import { ACTIONS_KEY, vantiosAdmin } from './adminClient';
 
 /** Display order and name of the apps of the write actions (the key prefix of each action). */
@@ -166,26 +167,29 @@ export function VantiosActionGrantsPane({
   if (settings.length === 0 && groups.length === 0) return null;
 
   return (
-    <SetupSection
+    <PanelSection
       id="vantios-actions"
       title="Lo que VantiOS puede hacer por esta persona"
       hint="Solo funciona si además puede abrir la pestaña de la app."
     >
-      {settings.map((item) => (
-        <ActionSwitchRow
-          key={item.grantKey}
-          id={`vantios-${item.grantKey}`}
-          label={item.label}
-          hint={item.description}
-          checked={held.has(item.grantKey)}
-          disabled={disabled}
-          title={item.grantKey}
-          onChange={(on) => onToggle(item.grantKey, on)}
-        />
-      ))}
+      {settings.length > 0 ? (
+        <ActionGroup title="Funciones y consultas">
+          {settings.map((item) => (
+            <ActionSwitchRow
+              key={item.grantKey}
+              id={`vantios-${item.grantKey}`}
+              label={item.label}
+              hint={item.description}
+              checked={held.has(item.grantKey)}
+              disabled={disabled}
+              title={item.grantKey}
+              onChange={(on) => onToggle(item.grantKey, on)}
+            />
+          ))}
+        </ActionGroup>
+      ) : null}
       {groups.map((group) => (
-        <div key={group.app} className="space-y-1">
-          <h3 className="pt-2 text-base font-semibold text-text-main">{group.label}</h3>
+        <ActionGroup key={group.app} title={group.label}>
           {group.items.map((action) => (
             <ActionSwitchRow
               key={action.key}
@@ -199,8 +203,8 @@ export function VantiosActionGrantsPane({
               onChange={(on) => onToggle(action.grantKey, on)}
             />
           ))}
-        </div>
+        </ActionGroup>
       ))}
-    </SetupSection>
+    </PanelSection>
   );
 }

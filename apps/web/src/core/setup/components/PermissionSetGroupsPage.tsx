@@ -27,6 +27,7 @@ import {
   setupBtn,
   setupBtnPrimary,
   setupCol,
+  setupStack,
   setupInput,
   setupTable,
   setupTd,
@@ -329,17 +330,17 @@ export function PermissionSetGroupsPage({
                 Ningún grupo coincide con “{listFind}”.
               </div>
             ) : (
-              <div className="overflow-x-auto rounded-xl border border-border-subtle bg-surface">
-                <table className={`${setupTable} min-w-[48rem]`}>
+              <div className="relative overflow-x-auto rounded-xl border border-border-subtle bg-surface">
+                <table className={`${setupTable} ${setupStack.table} md:min-w-[48rem]`}>
                   <caption className="sr-only">Grupos de conjuntos</caption>
-                  <colgroup>
+                  <colgroup className={setupStack.wide}>
                     <col />
                     <col className={setupCol.desc} />
                     <col className={setupCol.number} />
                     <col className={setupCol.number} />
                     <col className={setupCol.actions2} />
                   </colgroup>
-                  <thead>
+                  <thead className={setupStack.wide}>
                     <tr className="border-b border-border-subtle">
                       <th scope="col" className={setupTh}>Nombre</th>
                       <th scope="col" className={setupTh}>Para qué sirve</th>
@@ -350,10 +351,10 @@ export function PermissionSetGroupsPage({
                       </th>
                     </tr>
                   </thead>
-                  <tbody>
+                  <tbody className={setupStack.body}>
                     {filteredGroups.map((group) => (
-                      <tr key={group.id} className="border-b border-border-subtle last:border-b-0">
-                        <th scope="row" className={setupTdName}>
+                      <tr key={group.id} className={`border-b border-border-subtle last:border-b-0 max-md:px-4 ${setupStack.row}`}>
+                        <th scope="row" className={`${setupTdName} ${setupStack.cell}`}>
                           <button
                             type="button"
                             onClick={() => openDetail(group)}
@@ -363,16 +364,16 @@ export function PermissionSetGroupsPage({
                             <span className="line-clamp-2 break-words">{group.label}</span>
                           </button>
                         </th>
-                        <td className={setupTd}>
+                        <td className={`${setupTd} ${setupStack.cell}`}>
                           {plainDescription(group.description) ? (
                             <CellText text={plainDescription(group.description) ?? ''} lines={2} />
                           ) : (
                             '—'
                           )}
                         </td>
-                        <td className={setupTdNum}>{group.componentSets.length}</td>
-                        <td className={setupTdNum}>{group.peopleAssigned ?? '—'}</td>
-                        <td className={setupTdActions}>
+                        <td data-label="Conjuntos:" className={`${setupTdNum} ${setupStack.cell}`}>{group.componentSets.length}</td>
+                        <td data-label="Personas:" className={`${setupTdNum} ${setupStack.cell}`}>{group.peopleAssigned ?? '—'}</td>
+                        <td className={`${setupTdActions} ${setupStack.cell} max-md:pt-3`}>
                           <span className="inline-flex gap-2">
                             <button type="button" onClick={() => openClone(group)} className={setupBtn}>
                               Clonar

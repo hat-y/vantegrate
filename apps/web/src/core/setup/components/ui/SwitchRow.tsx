@@ -9,6 +9,7 @@ export function SwitchRow({
   label,
   badge,
   hint,
+  note,
   error,
   checked,
   onChange,
@@ -19,6 +20,8 @@ export function SwitchRow({
   /** A pill next to the label (it is not part of the switch's name). */
   badge?: React.ReactNode;
   hint?: string;
+  /** A second line under the hint, for example why it is blocked. */
+  note?: string;
   error?: string;
   checked: boolean;
   onChange: (next: boolean) => void;
@@ -32,13 +35,14 @@ export function SwitchRow({
           {badge}
         </p>
         {hint ? <p className="max-w-[75ch] text-sm text-text-muted">{hint}</p> : null}
+        {note ? <p className="max-w-[75ch] text-sm text-text-muted">{note}</p> : null}
         {error ? (
           <p role="alert" className="text-sm font-medium text-status-danger">
             {error}
           </p>
         ) : null}
       </div>
-      <SetupSwitch labelledBy={`${id}-label`} checked={checked} onChange={onChange} disabled={disabled} />
+      <SetupSwitch compact labelledBy={`${id}-label`} checked={checked} onChange={onChange} disabled={disabled} />
     </div>
   );
 }

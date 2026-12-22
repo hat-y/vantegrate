@@ -25,6 +25,7 @@ import {
   setupBtn,
   setupBtnPrimary,
   setupCol,
+  setupStack,
   setupInput,
   setupTable,
   setupTd,
@@ -350,10 +351,10 @@ export function PeopleTab({ setKey, setLabel }: { setKey: string; setLabel: stri
       ) : visibleUsers.length === 0 ? (
         <p className="py-6 text-center text-sm text-text-muted">Ninguna persona coincide con la búsqueda o los filtros.</p>
       ) : (
-        <div className="overflow-x-auto">
-          <table className={`${setupTable} min-w-[44rem]`}>
+        <div className={setupStack.wrap}>
+          <table className={`${setupTable} ${setupStack.table} md:min-w-[44rem]`}>
             <caption className="sr-only">Personas a quienes asignar o quitar este conjunto de permisos</caption>
-            <colgroup>
+            <colgroup className={setupStack.wide}>
               <col className={setupCol.check} />
               <col />
               <col className={setupCol.email} />
@@ -361,9 +362,9 @@ export function PeopleTab({ setKey, setLabel }: { setKey: string; setLabel: stri
               <col className={setupCol.date} />
               <col className={setupCol.actions} />
             </colgroup>
-            <thead>
-              <tr className="border-b border-border-subtle">
-                <th scope="col" className={setupTh}>
+            <thead className={setupStack.body}>
+              <tr className="border-b border-border-subtle max-md:block max-md:py-2">
+                <th scope="col" className={`${setupTh} max-md:flex max-md:min-h-11 max-md:items-center max-md:gap-2 max-md:p-0 max-md:after:content-['Seleccionar_todas']`}>
                   <input
                     type="checkbox"
                     checked={allVisibleSelected}
@@ -373,20 +374,20 @@ export function PeopleTab({ setKey, setLabel }: { setKey: string; setLabel: stri
                     className="size-4 accent-primary"
                   />
                 </th>
-                <th scope="col" className={setupTh}>Nombre</th>
-                <th scope="col" className={setupTh}>Correo</th>
-                <th scope="col" className={setupTh}>Estado</th>
-                <th scope="col" className={setupTh}>Asignado</th>
-                <th scope="col" className={setupThNum}>Acción</th>
+                <th scope="col" className={`${setupTh} ${setupStack.wide}`}>Nombre</th>
+                <th scope="col" className={`${setupTh} ${setupStack.wide}`}>Correo</th>
+                <th scope="col" className={`${setupTh} ${setupStack.wide}`}>Estado</th>
+                <th scope="col" className={`${setupTh} ${setupStack.wide}`}>Asignado</th>
+                <th scope="col" className={`${setupThNum} ${setupStack.wide}`}>Acción</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody className={setupStack.body}>
               {visibleUsers.map((u) => {
                 const assignment = assignmentByUser.get(u.id);
                 const canSelect = Boolean(assignment) || u.isActive;
                 return (
-                  <tr key={u.id} className="border-b border-border-subtle last:border-0">
-                    <td className={setupTd}>
+                  <tr key={u.id} className={`border-b border-border-subtle last:border-0 ${setupStack.rowCheck}`}>
+                    <td className={`${setupTd} ${setupStack.check}`}>
                       <input
                         type="checkbox"
                         checked={selectedIds.has(u.id)}
@@ -396,18 +397,18 @@ export function PeopleTab({ setKey, setLabel }: { setKey: string; setLabel: stri
                         className="size-4 accent-primary"
                       />
                     </td>
-                    <td className={`${setupTdName} font-semibold`}>
+                    <td className={`${setupTdName} font-semibold ${setupStack.cellCheck}`}>
                       <CellText text={u.displayName} lines={2} />
                     </td>
-                    <td className={setupTd}>
+                    <td className={`${setupTd} ${setupStack.cellCheck}`}>
                       <CellText text={u.email} />
                     </td>
-                    <td className={setupTd}>
+                    <td className={`${setupTd} ${setupStack.cellCheck}`}>
                       <StatusBadge status={u.isActive ? 'success' : 'neutral'}>
                         {u.isActive ? 'Activo' : 'Inactivo'}
                       </StatusBadge>
                     </td>
-                    <td className={`${setupTd} whitespace-nowrap`}>
+                    <td data-label="Asignado:" className={`${setupTd} whitespace-nowrap ${setupStack.cellCheck}`}>
                       {assignment ? (
                         <span suppressHydrationWarning>
                           {formatAuditDate(assignment.grantedAt)}
@@ -416,7 +417,7 @@ export function PeopleTab({ setKey, setLabel }: { setKey: string; setLabel: stri
                         '—'
                       )}
                     </td>
-                    <td className={setupTdActions}>
+                    <td className={`${setupTdActions} ${setupStack.actionCheck}`}>
                       {assignment ? (
                         <button
                           type="button"

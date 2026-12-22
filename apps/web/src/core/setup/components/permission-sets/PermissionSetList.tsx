@@ -8,6 +8,7 @@ import {
   CellText,
   plainDescription,
   setupCol,
+  setupStack,
   setupTable,
   setupTd,
   setupTdActions,
@@ -169,10 +170,10 @@ export function PermissionSetList({ sets, onOpen, onClone, onDelete, onCreate }:
           </button>
         </div>
       ) : (
-        <div className="overflow-x-auto">
-          <table className={`${setupTable} min-w-[52rem]`}>
+        <div className={setupStack.wrap}>
+          <table className={`${setupTable} ${setupStack.table} md:min-w-[52rem]`}>
             <caption className="sr-only">Conjuntos de permisos</caption>
-            <colgroup>
+            <colgroup className={setupStack.wide}>
               <col />
               <col className={setupCol.desc} />
               <col className={setupCol.apps} />
@@ -180,7 +181,7 @@ export function PermissionSetList({ sets, onOpen, onClone, onDelete, onCreate }:
               <col className={setupCol.groups} />
               <col className={setupCol.menu} />
             </colgroup>
-            <thead>
+            <thead className={setupStack.wide}>
               <tr className="border-b border-border-subtle">
                 <th scope="col" className={setupTh}>Nombre</th>
                 <th scope="col" className={setupTh}>Para qué sirve</th>
@@ -192,7 +193,7 @@ export function PermissionSetList({ sets, onOpen, onClone, onDelete, onCreate }:
                 </th>
               </tr>
             </thead>
-            <tbody>
+            <tbody className={setupStack.body}>
               {visible.map((set) => (
                 <Row
                   key={set.id}
@@ -253,8 +254,8 @@ function Row({
   const description = plainDescription(set.description);
   const groups = usage?.groups.length ? usage.groups.join(', ') : '';
   return (
-    <tr className="border-b border-border-subtle last:border-b-0">
-      <th scope="row" className={setupTdName}>
+    <tr className={`border-b border-border-subtle last:border-b-0 ${setupStack.row}`}>
+      <th scope="row" className={`${setupTdName} ${setupStack.cell} max-md:flex-col`}>
         <button
           type="button"
           onClick={() => onOpen(set)}
@@ -269,11 +270,11 @@ function Row({
           </span>
         ) : null}
       </th>
-      <td className={setupTd}>{description ? <CellText text={description} lines={2} /> : '—'}</td>
-      <td className={setupTd}>{apps.length ? <CellText text={apps.join(', ')} lines={2} /> : '—'}</td>
-      <td className={setupTdNum}>{usage?.people ?? '—'}</td>
-      <td className={setupTd}>{groups ? <CellText text={groups} lines={2} /> : '—'}</td>
-      <td className={setupTdActions}>
+      <td className={`${setupTd} ${setupStack.cell}`}>{description ? <CellText text={description} lines={2} /> : '—'}</td>
+      <td data-label="Apps:" className={`${setupTd} ${setupStack.cell}`}>{apps.length ? <CellText text={apps.join(', ')} lines={2} /> : '—'}</td>
+      <td data-label="Personas:" className={`${setupTdNum} ${setupStack.cell}`}>{usage?.people ?? '—'}</td>
+      <td data-label="Grupos:" className={`${setupTd} ${setupStack.cell}`}>{groups ? <CellText text={groups} lines={2} /> : '—'}</td>
+      <td className={`${setupTdActions} ${setupStack.action}`}>
         <RowMenu set={set} onOpen={onOpen} onClone={onClone} onDelete={onDelete} />
       </td>
     </tr>

@@ -3,7 +3,11 @@
 import React, { useState } from 'react';
 import { Search, TriangleAlert } from 'lucide-react';
 import type { VantiosActionDto } from '@vantegrate/api-types';
-import { VantiosActionGrantsPane, filterVantiosRows } from '@/core/modules/vantios/setup/VantiosActionGrantsPane';
+import {
+  VANTIOS_SETTING_GRANTS,
+  VantiosActionGrantsPane,
+  filterVantiosRows,
+} from '@/core/modules/vantios/setup/VantiosActionGrantsPane';
 import {
   appActionsOf,
   featureGrantKey,
@@ -13,9 +17,10 @@ import {
 } from '../../permissions/featureCatalog';
 import type { TabCatalogEntry } from '../../permissions/tabCatalog';
 import { plural } from '../permission-sets/permissionSetMeta';
-import { SetupSection, setupBtn, setupInput } from '../ui';
+import { SetupPicker, SetupSection, setupBtn, setupInput, type SetupPickerItem } from '../ui';
 import { TabAccessRow } from './presentation/TabAccessRow';
-import { ActionsHeader, GridActionRow, TabsHeader } from './presentation/AppGrid';
+import { ActionGroup, GridActionRow, TabsHeader } from './presentation/AppGrid';
+import { Lock, PanelSection } from './presentation/PanelSection';
 import { applyAppAction, missingForAction } from './presentation/appActions';
 import {
   FEATURE_ACTION_HINT,
@@ -34,14 +39,23 @@ type TabRow = {
 
 type AppBlock = { appName: string; appLabel: string; rows: TabRow[]; appActions: AppActionDef[] };
 
+/** Id of VantiOS in the picker (the other ids are app names). */
+export const VANTIOS_APP = 'vantios';
+
 export interface AppsTabProps {
   grants: ReadonlyArray<string>;
+  baseGrants: ReadonlyArray<string>;
   tabs: ReadonlyArray<TabCatalogEntry> | undefined;
   loading: boolean;
   failed: boolean;
   onRetry: () => void;
   /** The VantiOS catalogue, `undefined` where the organization does not have it. */
   vantiosActions: ReadonlyArray<VantiosActionDto> | undefined;
+  /** The app on screen; an unknown or missing one falls back to the first. */
+  app: string | undefined;
+  onSelectApp: (app: string) => void;
+  /** Read-only grants: every app can be opened, nothing can be changed. */
+  locked?: boolean;
   onChange: (grants: string[]) => void;
 }
 
@@ -49,12 +63,23 @@ const CLOSE_NOTE =
   'Al quitar «Puede abrirla» también se quitó «La ve en su menú»: sin acceso a la pestaña no puede aparecer en el menú.';
 
 /**
- * «Apps y acciones»: one block per app (titled with the app name only). Each block is a grid with a
- * header: its tabs are rows with «Puede abrirla» / «La ve en su menú», the actions of a tab sit under
- * it in a «Permitido» column, and the actions of the app itself (not tied to a tab) close the block.
- * VantiOS has its own section after the apps. Everything edits the same draft.
+ * «Apps y acciones»: a picker with the apps (and VantiOS) and, next to it, the one that is open: first
+ * its tabs with «Puede abrirla» / «La ve en su menú», then the actions of each tab and of the app
+ * itself. A search shows the matching actions of every app at once. Everything edits the same draft.
  */
-export function AppsTab({ grants, tabs, loading, failed, onRetry, vantiosActions, onChange }: AppsTabProps) {
+export function AppsTab({
+  grants,
+  baseGrants,
+  tabs,
+  loading,
+  failed,
+  onRetry,
+  vantiosActions,
+  app,
+  onSelectApp,
+  locked = false,
+  onChange,
+}: AppsTabProps) {
   const [query, setQuery] = useState('');
   const [notes, setNotes] = useState<Record<string, string>>({});
 
@@ -112,193 +137,233 @@ export function AppsTab({ grants, tabs, loading, failed, onRetry, vantiosActions
     onChange(setGrantsOn(grants, keys, on));
   };
 
-  const vantiosShown = vantiosActions !== undefined;
   const vantiosRows = vantiosActions ? filterVantiosRows(vantiosActions, query) : null;
   const vantiosCount = vantiosRows ? vantiosRows.settings.length + vantiosRows.groups.length : 0;
   const nothing = searching && shown.length === 0 && vantiosCount === 0;
 
-  return (
-    <div className="space-y-4">
-      <SetupSection
-        id="apps-y-acciones"
-        title="Apps y acciones"
-        hint="Qué apps puede abrir y qué puede hacer en cada una. Todo se guarda junto con «Guardar cambios»."
+  const heldBefore = new Set(baseGrants);
+  const keysOf = (block: AppBlock) => [
+    ...block.rows.flatMap((r) => (r.feature ? r.allActions.map((a) => featureGrantKey(r.feature!.resource, a.action)) : [])),
+    ...appActionsOf(block.appName).map((act) => act.key),
+  ];
+  const changed = (keys: string[]) => keys.some((k) => held.has(k) !== heldBefore.has(k));
+  const pickerItem = (id: string, label: string, keys: string[], extraDirty = false): SetupPickerItem => ({
+    id,
+    label,
+    badge: keys.length > 0 ? `${keys.filter((k) => held.has(k)).length} de ${keys.length}` : undefined,
+    dirty: extraDirty || changed(keys),
+  });
+  const items: SetupPickerItem[] = apps.map((block) =>
+    pickerItem(
+      block.appName,
+      block.appLabel,
+      keysOf(block),
+      block.rows.some(({ tab }) => {
+        const now = tabAccessOf(grants, tab);
+        const before = tabAccessOf(baseGrants, tab);
+        return now.available !== before.available || now.visible !== before.visible;
+      }),
+    ),
+  );
+  if (vantiosActions) {
+    items.push(
+      pickerItem(VANTIOS_APP, 'VantiOS', [
+        ...VANTIOS_SETTING_GRANTS.map((g) => g.grantKey),
+        ...vantiosActions.map((a) => a.grantKey),
+      ]),
+    );
+  }
+  const current = items.some((i) => i.id === app) ? app : items[0]?.id;
+
+  const renderActions = ({ tab, feature, allActions, actions }: TabRow) => {
+    if (!feature || actions.length === 0) return null;
+    const allowed = allActions.filter((a) => held.has(featureGrantKey(feature.resource, a.action))).length;
+    const blocked = !tabAccessOf(grants, tab).available && !openFeatureIds.has(feature.id) && allowed > 0;
+    return (
+      <ActionGroup
+        key={tab.tabId}
+        title={`Acciones de ${tab.tabLabel}`}
+        warning={
+          blocked && !searching ? (
+            <p className="flex items-start gap-2 px-3 pt-2 text-sm text-text-main">
+              <TriangleAlert className="mt-0.5 size-4 shrink-0 text-status-warning" aria-hidden="true" />
+              <span>
+                Hay {plural(allowed, 'acción permitida', 'acciones permitidas')}, pero no puede abrir la pestaña: no se van a poder usar.
+              </span>
+            </p>
+          ) : undefined
+        }
       >
-        <div className="relative">
-          <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-text-muted" aria-hidden="true" />
-          <label className="sr-only" htmlFor="ps-action-search">
-            Buscar una acción
-          </label>
-          <input
-            id="ps-action-search"
-            type="search"
-            autoComplete="off"
-            placeholder="Buscar una acción, por ejemplo «pedido»"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            className={`${setupInput} pl-9`}
-          />
-        </div>
-        {searching ? (
+        {actions.map((a) => {
+          const key = featureGrantKey(feature.resource, a.action);
+          return (
+            <GridActionRow
+              key={a.action}
+              id={`tab-${tab.tabId}-${a.action}`}
+              label={a.label}
+              hint={FEATURE_ACTION_HINT[feature.resource]?.[a.action]}
+              checked={held.has(key)}
+              onChange={(next) => onChange(toggleGrant(grants, key, next))}
+            />
+          );
+        })}
+      </ActionGroup>
+    );
+  };
+
+  const renderApp = (block: AppBlock) => {
+    const keys = keysOf(block);
+    const appNote = notes[`app-${block.appName}`];
+    return (
+      <PanelSection
+        key={block.appName}
+        id={`app-${block.appName}`}
+        title={block.appLabel}
+        hint={
+          keys.length > 0
+            ? `${keys.filter((k) => held.has(k)).length} de ${keys.length} acciones permitidas`
+            : 'Sin acciones para configurar'
+        }
+        actions={
+          keys.length > 0 ? (
+            <>
+              <button type="button" className={setupBtn} onClick={() => setAll(block, true)}>
+                Permitir todo
+              </button>
+              <button type="button" className={setupBtn} onClick={() => setAll(block, false)}>
+                Quitar todo
+              </button>
+            </>
+          ) : undefined
+        }
+      >
+        {searching || block.rows.length === 0 ? null : (
+          <div>
+            <TabsHeader />
+            {block.rows.map(({ tab }) => {
+              const access = tabAccessOf(grants, tab);
+              const note = notes[tab.tabId];
+              return (
+                <TabAccessRow
+                  key={tab.tabId}
+                  label={tab.tabLabel}
+                  available={access.available}
+                  visible={access.visible}
+                  onAvailable={(next) => {
+                    const hadVisible = access.visible;
+                    onChange(setTabAccess(grants, tab, { available: next, visible: next && access.visible }));
+                    setNotes((prev) => ({ ...prev, [tab.tabId]: !next && hadVisible ? CLOSE_NOTE : '' }));
+                  }}
+                  onVisible={(next) => {
+                    onChange(setTabAccess(grants, tab, { available: access.available, visible: next }));
+                    setNotes((prev) => ({ ...prev, [tab.tabId]: '' }));
+                  }}
+                >
+                  {note ? (
+                    <p role="status" className="px-3 pt-2 text-sm text-text-muted">
+                      {note}
+                    </p>
+                  ) : null}
+                </TabAccessRow>
+              );
+            })}
+            <p className="px-3 pt-2 text-sm text-text-muted">Para verla en el menú, primero tiene que poder abrirla.</p>
+          </div>
+        )}
+        {block.rows.map(renderActions)}
+        {block.appActions.length > 0 ? (
+          <ActionGroup title={`Acciones de ${block.appLabel}`}>
+            {block.appActions.map((act) => {
+              const missing = missingForAction(grants, act);
+              const isOn = held.has(act.key);
+              return (
+                <GridActionRow
+                  key={act.key}
+                  id={`app-${block.appName}-${act.key.replace(/[^a-z0-9]+/gi, '-')}`}
+                  label={act.label}
+                  hint={act.hint}
+                  sensitive={act.sensitive}
+                  checked={isOn}
+                  disabled={!isOn && missing.length > 0}
+                  note={!isOn && missing.length > 0 ? `Necesita «${missing.join('», «')}».` : undefined}
+                  onChange={(next) => {
+                    const out = applyAppAction(grants, act, next);
+                    onChange(out.grants);
+                    setNotes((prev) => ({
+                      ...prev,
+                      [`app-${block.appName}`]:
+                        out.removed.length > 0
+                          ? `Al quitar «${act.label}» también se quitó: ${out.removed.join(', ')}.`
+                          : '',
+                    }));
+                  }}
+                />
+              );
+            })}
+            {appNote ? (
+              <p role="status" className="pt-2 text-sm text-text-muted">
+                {appNote}
+              </p>
+            ) : null}
+          </ActionGroup>
+        ) : null}
+      </PanelSection>
+    );
+  };
+
+  const vantiosPane = vantiosActions ? (
+    <VantiosActionGrantsPane
+      actions={vantiosActions}
+      grants={grants}
+      query={query}
+      onToggle={(key, next) => onChange(toggleGrant(grants, key, next))}
+    />
+  ) : null;
+  const open = apps.find((block) => block.appName === current);
+
+  return (
+    <SetupSection
+      id="apps-y-acciones"
+      title="Qué apps puede usar"
+      hint="Elegí una app, definí qué pestañas abre y qué puede hacer en ella. Se guarda con la barra de abajo."
+    >
+      <div className="relative">
+        <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-text-muted" aria-hidden="true" />
+        <label className="sr-only" htmlFor="ps-action-search">
+          Buscar una acción
+        </label>
+        <input
+          id="ps-action-search"
+          type="search"
+          autoComplete="off"
+          placeholder="Buscar en todas las apps, por ejemplo «pedido»"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          className={`${setupInput} pl-9`}
+        />
+      </div>
+      {searching ? (
+        <>
           <p role="status" className="text-sm text-text-muted">
             Con la búsqueda activa, «Permitir todo» y «Quitar todo» afectan solo a las acciones que ves.
           </p>
-        ) : null}
-      </SetupSection>
-
-      {shown.map((block) => {
-        const withActions = block.rows.filter((r) => r.feature);
-        const ownAll = appActionsOf(block.appName);
-        const total = withActions.reduce((n, r) => n + r.allActions.length, 0) + ownAll.length;
-        const on =
-          withActions.reduce(
-            (n, r) => n + r.allActions.filter((a) => held.has(featureGrantKey(r.feature!.resource, a.action))).length,
-            0,
-          ) + ownAll.filter((act) => held.has(act.key)).length;
-        const hasActions = total > 0;
-        const appNote = notes[`app-${block.appName}`];
-        return (
-          <SetupSection
-            key={block.appName}
-            id={`app-${block.appName}`}
-            title={block.appLabel}
-            hint={hasActions ? `${on} de ${total} permitidas` : 'Sin acciones para configurar'}
-            actions={
-              hasActions ? (
-                <>
-                  <button type="button" className={setupBtn} onClick={() => setAll(block, true)}>
-                    Permitir todo
-                  </button>
-                  <button type="button" className={setupBtn} onClick={() => setAll(block, false)}>
-                    Quitar todo
-                  </button>
-                </>
-              ) : undefined
-            }
-          >
-            {searching ? null : (
-              <p className="text-sm text-text-muted">Para verla en el menú, primero tiene que poder abrirla.</p>
-            )}
-            <div>
-              {searching ? null : <TabsHeader />}
-              {block.rows.map(({ tab, feature, allActions, actions }) => {
-                const access = tabAccessOf(grants, tab);
-                const idBase = `tab-${tab.tabId}`;
-                const allowed = feature
-                  ? allActions.filter((a) => held.has(featureGrantKey(feature.resource, a.action))).length
-                  : 0;
-                const note = notes[tab.tabId];
-                const actionRows = feature
-                  ? actions.map((a) => (
-                      <GridActionRow
-                        key={a.action}
-                        id={`${idBase}-${a.action}`}
-                        label={a.label}
-                        hint={FEATURE_ACTION_HINT[feature.resource]?.[a.action]}
-                        checked={held.has(featureGrantKey(feature.resource, a.action))}
-                        onChange={(next) => onChange(toggleGrant(grants, featureGrantKey(feature.resource, a.action), next))}
-                      />
-                    ))
-                  : null;
-                if (searching) {
-                  return (
-                    <div key={tab.tabId} role="group" aria-label={tab.tabLabel} className="pt-2">
-                      <ActionsHeader title={tab.tabLabel} />
-                      {actionRows}
-                    </div>
-                  );
-                }
-                return (
-                  <TabAccessRow
-                    key={tab.tabId}
-                    label={tab.tabLabel}
-                    available={access.available}
-                    visible={access.visible}
-                    onAvailable={(next) => {
-                      const hadVisible = access.visible;
-                      onChange(setTabAccess(grants, tab, { available: next, visible: next && access.visible }));
-                      setNotes((prev) => ({ ...prev, [tab.tabId]: !next && hadVisible ? CLOSE_NOTE : '' }));
-                    }}
-                    onVisible={(next) => {
-                      onChange(setTabAccess(grants, tab, { available: access.available, visible: next }));
-                      setNotes((prev) => ({ ...prev, [tab.tabId]: '' }));
-                    }}
-                  >
-                    {note ? (
-                      <p role="status" className="px-3 pt-2 text-sm text-text-muted">
-                        {note}
-                      </p>
-                    ) : null}
-                    {feature && !access.available && !openFeatureIds.has(feature.id) && allowed > 0 ? (
-                      <p className="flex items-start gap-2 px-3 pt-2 text-sm text-text-main">
-                        <TriangleAlert className="mt-0.5 size-4 shrink-0 text-status-warning" aria-hidden="true" />
-                        <span>
-                          Hay {plural(allowed, 'acción permitida', 'acciones permitidas')}, pero no puede abrir la pestaña: no se van a poder usar.
-                        </span>
-                      </p>
-                    ) : null}
-                    {actionRows ? (
-                      <div className="mt-2">
-                        <ActionsHeader title={`Acciones de ${tab.tabLabel}`} />
-                        {actionRows}
-                      </div>
-                    ) : null}
-                  </TabAccessRow>
-                );
-              })}
-              {block.appActions.length > 0 ? (
-                <div className={searching ? 'pt-2' : 'border-t border-border-subtle pt-3'}>
-                  <ActionsHeader title={`Acciones de ${block.appLabel}`} />
-                  {block.appActions.map((act) => {
-                    const missing = missingForAction(grants, act);
-                    const isOn = held.has(act.key);
-                    return (
-                      <GridActionRow
-                        key={act.key}
-                        id={`app-${block.appName}-${act.key.replace(/[^a-z0-9]+/gi, '-')}`}
-                        label={act.label}
-                        hint={act.hint}
-                        sensitive={act.sensitive}
-                        checked={isOn}
-                        disabled={!isOn && missing.length > 0}
-                        note={!isOn && missing.length > 0 ? `Necesita «${missing.join('», «')}».` : undefined}
-                        onChange={(next) => {
-                          const out = applyAppAction(grants, act, next);
-                          onChange(out.grants);
-                          setNotes((prev) => ({
-                            ...prev,
-                            [`app-${block.appName}`]:
-                              out.removed.length > 0
-                                ? `Al quitar «${act.label}» también se quitó: ${out.removed.join(', ')}.`
-                                : '',
-                          }));
-                        }}
-                      />
-                    );
-                  })}
-                  {appNote ? (
-                    <p role="status" className="px-3 pt-2 text-sm text-text-muted">
-                      {appNote}
-                    </p>
-                  ) : null}
-                </div>
-              ) : null}
+          <Lock locked={locked}>
+            <div className="space-y-8">
+              {shown.map(renderApp)}
+              {vantiosPane}
             </div>
-          </SetupSection>
-        );
-      })}
-
-      {vantiosShown ? (
-        <VantiosActionGrantsPane
-          actions={vantiosActions}
-          grants={grants}
-          query={query}
-          onToggle={(key, next) => onChange(toggleGrant(grants, key, next))}
-        />
-      ) : null}
-
+          </Lock>
+        </>
+      ) : (
+        <div className="grid gap-5 lg:grid-cols-[18rem_minmax(0,1fr)]">
+          <SetupPicker id="ps-app" label="Apps" items={items} value={current} onChange={onSelectApp} />
+          <div className="min-w-0">
+            <Lock locked={locked}>{open ? renderApp(open) : current === VANTIOS_APP ? vantiosPane : null}</Lock>
+          </div>
+        </div>
+      )}
       {nothing ? (
-        <div className="rounded-xl border border-dashed border-border-subtle bg-surface p-6 text-center text-sm text-text-muted">
+        <div className="rounded-xl border border-dashed border-border-subtle p-6 text-center text-sm text-text-muted">
           <p className="font-semibold text-text-main">No encontramos esa acción</p>
           <p>Probá con otra palabra, por ejemplo «pedido» o «factura».</p>
           <button type="button" className={`${setupBtn} mt-3`} onClick={() => setQuery('')}>
@@ -306,6 +371,6 @@ export function AppsTab({ grants, tabs, loading, failed, onRetry, vantiosActions
           </button>
         </div>
       ) : null}
-    </div>
+    </SetupSection>
   );
 }

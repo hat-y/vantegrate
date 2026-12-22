@@ -9,6 +9,7 @@ import {
   CellText,
   setupBtn,
   setupCol,
+  setupStack,
   setupInput,
   setupTable,
   setupTd,
@@ -100,16 +101,16 @@ export function UsersList({
             : 'Ninguna persona coincide con la búsqueda.'}
         </p>
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-border-subtle bg-surface">
-          <table className={`${setupTable} min-w-[48rem]`}>
+        <div className="relative overflow-x-auto rounded-xl border border-border-subtle bg-surface">
+          <table className={`${setupTable} ${setupStack.table} md:min-w-[48rem]`}>
             <caption className="sr-only">Usuarios</caption>
-            <colgroup>
+            <colgroup className={setupStack.wide}>
               <col className="w-[24%]" />
               <col className={setupCol.email} />
               <col />
               <col className={setupCol.status} />
             </colgroup>
-            <thead>
+            <thead className={setupStack.wide}>
               <tr className="border-b border-border-subtle bg-surface-alt">
                 {['Nombre', 'Email', 'Conjuntos', 'Estado'].map((h) => (
                   <th key={h} scope="col" className={setupTh}>
@@ -118,7 +119,7 @@ export function UsersList({
                 ))}
               </tr>
             </thead>
-            <tbody className="divide-y divide-border-subtle">
+            <tbody className={`divide-y divide-border-subtle ${setupStack.body}`}>
               {rows.map((user) => {
                 const held = access?.byUser[user.id] ?? NO_ACCESS;
                 const labels = [...held.sets, ...held.groups].map((e) => e.label);
@@ -126,9 +127,9 @@ export function UsersList({
                   <tr
                     key={user.id}
                     onClick={() => onOpen(user)}
-                    className="cursor-pointer hover:bg-surface-alt"
+                    className={`cursor-pointer hover:bg-surface-alt max-md:px-4 ${setupStack.row}`}
                   >
-                    <td className={`${setupTdName} font-semibold`}>
+                    <td className={`${setupTdName} font-semibold ${setupStack.cell}`}>
                       <button
                         type="button"
                         aria-label={`Abrir a ${user.displayName}`}
@@ -142,10 +143,10 @@ export function UsersList({
                         <span className="line-clamp-2 break-words">{user.displayName}</span>
                       </button>
                     </td>
-                    <td className={setupTd}>
+                    <td className={`${setupTd} ${setupStack.cell}`}>
                       <CellText text={user.email} />
                     </td>
-                    <td className={setupTd}>
+                    <td className={`${setupTd} ${setupStack.cell}`}>
                       {!access ? (
                         <span className="text-text-muted">{accessFailed ? '—' : 'Cargando…'}</span>
                       ) : labels.length === 0 ? (
@@ -172,7 +173,7 @@ export function UsersList({
                         </ul>
                       )}
                     </td>
-                    <td className={setupTd}>
+                    <td className={`${setupTd} ${setupStack.action}`}>
                       <StatusBadge status={user.isActive ? 'success' : 'neutral'}>
                         {userStateLabel(user)}
                       </StatusBadge>

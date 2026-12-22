@@ -172,8 +172,14 @@ async function openData() {
 }
 const pickObject = (label: string) =>
   fireEvent.click(within(screen.getByRole('list', { name: 'Objetos' })).getByRole('button', { name: new RegExp(`^${label}`) }));
-// One block per app (titled with the app name only); each of its tabs is a group inside it.
-const app = (name: string) => within(screen.getByRole('region', { name }));
+// One app at a time (titled with the app name only), chosen in the «Apps» list; its tabs are groups
+// inside it, and so are the actions of each tab. A search shows every matching app at once.
+const pickApp = (name: string) =>
+  fireEvent.click(within(screen.getByRole('list', { name: 'Apps' })).getByRole('button', { name: new RegExp(`^${name}`) }));
+const app = (name: string) => {
+  if (!screen.queryByRole('region', { name })) pickApp(name);
+  return within(screen.getByRole('region', { name }));
+};
 const tabRow = (appName: string, tabLabel: string) => within(app(appName).getByRole('group', { name: tabLabel }));
 
 describe('header of a set', () => {
@@ -449,22 +455,28 @@ describe('Datos: level ↔ permissions, dependencies, fields', () => {
 });
 
 describe('Apps y acciones', () => {
-  it('shows one block per app titled only with the app name, a row per tab and then the actions', async () => {
+  it('shows one app at a time, chosen in the list: its tabs first and then its actions', async () => {
     renderEditor();
     await screen.findByRole('tab', { name: 'Datos' });
     openTab('Apps y acciones');
-    const titles = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
-    expect(titles).toEqual(expect.arrayContaining(['Sellium', 'Arconte']));
-    expect(titles.filter((t) => t === 'Arconte')).toHaveLength(1);
-    expect(titles.some((t) => /·|Procesar/.test(t ?? ''))).toBe(false);
+    const list = within(screen.getByRole('list', { name: 'Apps' }));
+    const names = list.getAllByRole('button').map((b) => b.textContent ?? '');
+    expect(names.filter((n) => n.startsWith('Arconte'))).toEqual(['Arconte0 de 7']);
+    expect(names.filter((n) => n.startsWith('Sellium'))).toEqual(['Sellium1 de 10']);
+    pickApp('Arconte');
+    expect(screen.queryByRole('region', { name: 'Sellium' })).toBeNull();
+    expect(list.getByRole('button', { name: /^Arconte/ }).getAttribute('aria-pressed')).toBe('true');
+    // The phone uses a native select with the same apps.
+    expect((screen.getByRole('combobox', { name: 'Apps' }) as HTMLSelectElement).value).toBe('arconte');
     expect(document.body.textContent).not.toContain('Procesar');
     expect(document.body.textContent).not.toContain('Arconte ·');
 
     const arconte = app('Arconte');
-    // Two tabs of Arconte: two rows inside the same block, each with its own pair of switches.
+    // Two tabs of Arconte: two rows, each with its own pair of switches, and then the actions of the app.
     expect(arconte.getAllByRole('group').map((g) => g.getAttribute('aria-label'))).toEqual([
       'Mesa de entrada',
       'Estadísticas',
+      'Acciones de Arconte',
     ]);
     expect(arconte.getAllByRole('switch', { name: 'Puede abrirla' })).toHaveLength(2);
     expect(arconte.getAllByRole('switch', { name: 'La ve en su menú' })).toHaveLength(2);
@@ -472,15 +484,16 @@ describe('Apps y acciones', () => {
       (tabRow('Arconte', 'Mesa de entrada').getByRole('switch', { name: 'La ve en su menú' }) as HTMLButtonElement).disabled,
     ).toBe(true);
     // Arconte's own actions (not tied to a tab) sit once in the same block.
-    expect(arconte.getByText('0 de 7 permitidas')).toBeTruthy();
+    expect(arconte.getByText('0 de 7 acciones permitidas')).toBeTruthy();
     expect(arconte.getAllByRole('switch', { name: 'Ver documentos' })).toHaveLength(1);
     expect(arconte.getAllByText('Para verla en el menú, primero tiene que poder abrirla.')).toHaveLength(1);
 
     const sellium = tabRow('Sellium', 'Consola de chat');
     expect(sellium.getByRole('switch', { name: 'Puede abrirla' }).getAttribute('aria-checked')).toBe('true');
     expect(sellium.getByRole('switch', { name: 'La ve en su menú' }).getAttribute('aria-checked')).toBe('false');
-    expect(app('Sellium').getByText('1 de 10 permitidas')).toBeTruthy();
-    expect(sellium.getByText('Abre la consola y lee las conversaciones de los clientes.')).toBeTruthy();
+    expect(app('Sellium').getByText('1 de 10 acciones permitidas')).toBeTruthy();
+    const actions = tabRow('Sellium', 'Acciones de Consola de chat');
+    expect(actions.getByText('Abre la consola y lee las conversaciones de los clientes.')).toBeTruthy();
     expect(document.body.textContent).not.toContain('Permisos de feature');
   });
 
@@ -513,7 +526,7 @@ describe('Apps y acciones', () => {
       ),
     ).toBeTruthy();
     expect(
-      sellium.getByText(/Hay 1 acción permitida, pero no puede abrir la pestaña: no se van a poder usar\./),
+      tabRow('Sellium', 'Acciones de Consola de chat').getByText(/Hay 1 acción permitida, pero no puede abrir la pestaña: no se van a poder usar\./),
     ).toBeTruthy();
   });
 
@@ -523,9 +536,9 @@ describe('Apps y acciones', () => {
     openTab('Apps y acciones');
     const sellium = app('Sellium');
     fireEvent.click(sellium.getByRole('button', { name: 'Permitir todo' }));
-    expect(sellium.getByText('10 de 10 permitidas')).toBeTruthy();
+    expect(sellium.getByText('10 de 10 acciones permitidas')).toBeTruthy();
     // Arconte only has its own actions: «Permitir todo» there does not touch Sellium's keys.
-    expect(app('Arconte').getByText('0 de 7 permitidas')).toBeTruthy();
+    expect(app('Arconte').getByText('0 de 7 acciones permitidas')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
     await waitFor(() => expect(puts).toHaveLength(1));
     expect(puts[0].body.grants).toEqual(
@@ -557,7 +570,7 @@ describe('Apps y acciones', () => {
     expect(screen.queryByText('Responde a los clientes por WhatsApp e Instagram.')).toBeNull();
     fireEvent.click(app('Sellium').getByRole('button', { name: 'Permitir todo' }));
     fireEvent.change(screen.getByRole('searchbox', { name: 'Buscar una acción' }), { target: { value: '' } });
-    expect(app('Sellium').getByText('2 de 10 permitidas')).toBeTruthy();
+    expect(app('Sellium').getByText('2 de 10 acciones permitidas')).toBeTruthy();
     fireEvent.change(screen.getByRole('searchbox', { name: 'Buscar una acción' }), { target: { value: 'zzzz' } });
     expect(screen.getByText('No encontramos esa acción')).toBeTruthy();
   });
@@ -572,11 +585,11 @@ describe('Apps y acciones', () => {
     });
     await screen.findByRole('tab', { name: 'Datos' });
     openTab('Apps y acciones');
-    const arconteConsole = tabRow('Arconte', 'Consola');
+    const arconteConsole = tabRow('Arconte', 'Acciones de Consola');
     fireEvent.click(arconteConsole.getByRole('switch', { name: 'Tomar control' }));
     // Sellium's Consola row is closed, yet shows no false "no se van a poder usar" warning because Arconte Consola is open.
     expect(
-      tabRow('Sellium', 'Consola de chat').queryByText(/no se van a poder usar/),
+      tabRow('Sellium', 'Acciones de Consola de chat').queryByText(/no se van a poder usar/),
     ).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
     await waitFor(() => expect(puts).toHaveLength(1));
@@ -589,6 +602,8 @@ describe('Apps y acciones', () => {
     renderEditor();
     await screen.findByRole('tab', { name: 'Datos' });
     openTab('Apps y acciones');
+    await within(screen.getByRole('list', { name: 'Apps' })).findByRole('button', { name: /^VantiOS/ });
+    pickApp('VantiOS');
     expect(await screen.findByRole('heading', { name: 'Lo que VantiOS puede hacer por esta persona' })).toBeTruthy();
     expect(screen.getByText('Solo funciona si además puede abrir la pestaña de la app.')).toBeTruthy();
     const section = within(screen.getByRole('region', { name: 'Lo que VantiOS puede hacer por esta persona' }));
@@ -623,8 +638,10 @@ describe('Apps y acciones', () => {
     renderEditor();
     await screen.findByRole('tab', { name: 'Datos' });
     openTab('Apps y acciones');
-    await screen.findByRole('region', { name: 'Sellium' });
+    const list = within(await screen.findByRole('list', { name: 'Apps' }));
     await waitFor(() => expect(fetchMock.mock.calls.some((c) => c[0] === '/api/setup/vantios/actions')).toBe(true));
+    expect(list.getByRole('button', { name: /^Sellium/ })).toBeTruthy();
+    expect(list.queryByRole('button', { name: /^VantiOS/ })).toBeNull();
     expect(screen.queryByRole('heading', { name: 'Lo que VantiOS puede hacer por esta persona' })).toBeNull();
   });
 });
