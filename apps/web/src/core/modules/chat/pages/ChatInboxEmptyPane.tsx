@@ -3,6 +3,8 @@
  */
 
 import EmptyState from '@/core/components/ui/EmptyState';
+import RetryButton from '@/core/modules/chat/components/RetryButton';
+import { userMessage } from '@/core/lib/errors/userError';
 
 export default function ChatInboxEmptyPane({
   conversationCount = 0,
@@ -13,13 +15,21 @@ export default function ChatInboxEmptyPane({
 }) {
   const hasChats = conversationCount > 0;
 
+  if (error) {
+    return (
+      <section className="flex-grow bg-surface rounded-2xl border border-border-subtle shadow-card flex items-center justify-center p-8">
+        <div role="alert" className="text-center">
+          <p className="text-sm text-status-danger">
+            {userMessage(error, 'No se pudieron cargar las conversaciones.')}
+          </p>
+          <RetryButton />
+        </div>
+      </section>
+    );
+  }
+
   return (
     <section className="flex-grow bg-surface rounded-2xl border border-border-subtle shadow-card flex items-center justify-center p-8 relative overflow-hidden">
-      {error && (
-        <div className="absolute top-4 left-4 right-4 p-3 bg-red-50 border border-red-200 text-red-700 text-xs rounded-lg">
-          <strong>Error:</strong> {error}
-        </div>
-      )}
       <EmptyState
         title={
           hasChats

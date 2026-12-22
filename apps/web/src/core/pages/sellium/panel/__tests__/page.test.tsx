@@ -202,3 +202,14 @@ describe('SelliumPanelPage', () => {
     });
   });
 });
+
+describe('SelliumPanelPage after a failed refresh', () => {
+  it('keeps the figures and says the refresh failed', async () => {
+    fetchMock.mockReturnValueOnce(reply(FULL)).mockImplementation(() => reply({}, 500));
+    renderPage();
+    await screen.findByText('Atención prioritaria');
+    fireEvent.click(screen.getByRole('button', { name: 'Actualizar' }));
+    await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy(), { timeout: 5000 });
+    expect(screen.getByText('Atención prioritaria')).toBeTruthy();
+  });
+});

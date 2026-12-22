@@ -427,7 +427,7 @@ describe('submitEntityAction', () => {
 
     const result = await submitEntityAction({ kind: 'idle' }, formData);
 
-    expect(result).toEqual({ kind: 'error', error: 'Missing slug.' });
+    expect(result).toEqual({ kind: 'error', error: 'No se pudo guardar: falta la sección. Recargá la página.' });
   });
 
   it('coerces "true"/"false" string values to booleans', async () => {

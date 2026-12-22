@@ -46,7 +46,12 @@ export function arconteFieldAccess(grants: ReadonlySet<string> | null): ArconteF
   };
 }
 
-export function useArconteFieldAccess(): { access: ArconteFieldAccess; loading: boolean } {
+export function useArconteFieldAccess(): {
+  access: ArconteFieldAccess;
+  loading: boolean;
+  /** `/me` failed: closed, but not a refusal. */
+  unavailable: boolean;
+} {
   const { permissions, loading, error } = useEffectivePermissions();
-  return { access: arconteFieldAccess(error ? null : permissions), loading };
+  return { access: arconteFieldAccess(error ? null : permissions), loading, unavailable: Boolean(error) };
 }

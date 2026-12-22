@@ -11,6 +11,8 @@ import { requireCapability } from '@/core/lib/permissions/requireCapability';
 import { fieldCapabilitiesFromGrants } from '@/core/lib/permissions/fieldCapabilitiesFromGrants';
 import { humanizeErrorCode, humanizeIssue } from '@/core/lib/errors/errorCopy';
 import { userMessage } from '@/core/lib/errors/userError';
+import { rethrowNavigation } from './actionErrors';
+import { permissionFailure } from './permissionFailure';
 import { valueFromFormData } from '@/core/lib/registry/forms/formDataCoercion';
 import type {
   FieldDefinition,
@@ -140,16 +142,16 @@ export async function submitEntityAction(
   const shouldRedirect = rawRedirect !== 'false';
 
   if (!objectKey) {
-    return { kind: 'error', error: 'Missing object key.' };
+    return { kind: 'error', error: 'No se pudo guardar: falta el tipo de registro. Recargá la página.' };
   }
   if (!slug) {
-    return { kind: 'error', error: 'Missing slug.' };
+    return { kind: 'error', error: 'No se pudo guardar: falta la sección. Recargá la página.' };
   }
   if (!mode) {
-    return { kind: 'error', error: 'Invalid mode for submit.' };
+    return { kind: 'error', error: 'No se pudo guardar el formulario. Recargá la página.' };
   }
   if (mode === 'edit' && !recordId) {
-    return { kind: 'error', error: 'Missing record id for edit.' };
+    return { kind: 'error', error: 'No se pudo guardar: falta el registro. Recargá la página.' };
   }
 
   // Two sources of kind metadata: (1) the caller-supplied `fields` argument
@@ -190,7 +192,8 @@ export async function submitEntityAction(
     });
     grants = gate.grants;
   } catch (error: unknown) {
-    return errorState(error, issueFields);
+    const unread = await permissionFailure();
+    return unread ? { kind: 'error', error: unread } : errorState(error, issueFields);
   }
 
   // `items` on Order is the line-items payload from OrderLineItemsEditor, not an object
@@ -254,6 +257,7 @@ export async function submitEntityAction(
       createdRecordId = created?.id ?? null;
     }
   } catch (error: unknown) {
+    rethrowNavigation(error);
     return errorState(error, issueFields);
   }
 

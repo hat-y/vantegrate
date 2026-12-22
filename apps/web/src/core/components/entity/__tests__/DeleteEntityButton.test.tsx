@@ -118,9 +118,9 @@ describe('DeleteEntityButton', () => {
 
   it('surfaces backend errors via Toast instead of window.alert', async () => {
     const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {});
-    deleteEntity.mockRejectedValueOnce(
-      new Error('No se puede eliminar un registro activo.'),
-    );
+    deleteEntity.mockResolvedValueOnce({
+      error: 'No se puede eliminar un registro activo.',
+    });
 
     render(<DeleteEntityButton apiName="Product" recordId="record-1" />);
     fireEvent.click(screen.getByRole('button', { name: 'Eliminar' }));

@@ -287,7 +287,7 @@ describe('OrderItemCreateButton — toast notifications', () => {
       expect(toastSpy).toHaveBeenCalledWith(
         expect.objectContaining({
           title: 'No se pudo agregar',
-          description: 'Network down',
+          description: 'No se pudo agregar el producto. Intentá de nuevo.',
           type: 'error',
         }),
       );

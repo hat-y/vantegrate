@@ -8,6 +8,7 @@
  * speaks. Role / versions stay in Setup.
  */
 
+import { SafeError, userMessage } from '@/core/lib/errors/userError';
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createPortal } from 'react-dom';
@@ -47,9 +48,11 @@ type PersonalityLoad = Extract<LoadState, { kind: 'empty' | 'ready' | 'error' }>
 
 const PERSONALITY_QUERY_KEY = ['assistant-personality', 'published'] as const;
 
+const LOAD_FAILED = 'No se pudo cargar la personalidad.';
+
 async function loadPublishedPersonality(): Promise<PersonalityLoad> {
   const result = await getPublishedAssistantPersonalityAction();
-  if (!result.ok) return { kind: 'error', message: result.error };
+  if (!result.ok) return { kind: 'error', message: userMessage(result.error, LOAD_FAILED) };
   if (!result.value) return { kind: 'empty' };
   return {
     kind: 'ready',
@@ -81,7 +84,7 @@ export default function AgentPersonalityControl() {
       const result = await applyAssistantPersonalityAction(
         toClientPersonalityApply(vars.draft, vars.baseline),
       );
-      if (!result.ok) throw new Error(result.error);
+      if (!result.ok) throw new SafeError(result.error);
       return withPersonalityDials(result.value.assistantConfig);
     },
     onSuccess: (hydrated) => {
@@ -98,17 +101,14 @@ export default function AgentPersonalityControl() {
   else if (personalityQuery.isError)
     load = {
       kind: 'error',
-      message:
-        personalityQuery.error instanceof Error
-          ? personalityQuery.error.message
-          : 'No se pudo cargar la personalidad.',
+      message: userMessage(personalityQuery.error, LOAD_FAILED),
     };
   else load = { kind: open ? 'loading' : 'idle' };
 
   const save: SaveState = saveMutation.isPending
     ? { kind: 'saving' }
     : saveMutation.isError
-      ? { kind: 'error', message: saveMutation.error.message }
+      ? { kind: 'error', message: userMessage(saveMutation.error, 'No se pudo guardar la personalidad.') }
       : saveMutation.isSuccess
         ? { kind: 'saved' }
         : { kind: 'idle' };

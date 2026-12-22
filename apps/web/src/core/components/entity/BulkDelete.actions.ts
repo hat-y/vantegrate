@@ -1,7 +1,7 @@
 'use server';
 
-import { userMessage } from '@/core/lib/errors/userError';
 import { softDeleteRecord } from '@/core/lib/customObjectsClient';
+import { actionFailure } from './actionErrors';
 
 /**
  * Soft-delete many records sequentially. Stops collecting after the first
@@ -20,7 +20,7 @@ export async function bulkDeleteEntities(input: {
       return {
         deleted,
         failedId: recordId,
-        error: userMessage(err, 'No se pudo eliminar'),
+        ...actionFailure(err, 'No se pudo eliminar'),
       };
     }
   }

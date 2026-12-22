@@ -39,6 +39,7 @@ import {
 import { formatMoney, isoToDmy } from "../lib/format";
 import { useArconteFieldAccess } from "../lib/fieldAccess";
 import NoAccess from "./NoAccess";
+import { userMessage } from "@/core/lib/errors/userError";
 import { Pulse } from "./ui";
 
 export type ColumnKey = "num" | "fecha" | "conf";
@@ -63,6 +64,8 @@ export function documentHref(id: string): string {
   return `/arconte/documentos/${encodeURIComponent(id)}`;
 }
 
+const UNREAD = "Arconte no pudo leer el documento.";
+
 function numberOf(doc: ArconteDocument): string {
   if (!doc.documentNumber) return "";
   return [
@@ -79,14 +82,16 @@ type Hidden = (key: string) => boolean;
 function SupplierCell({
   doc,
   hidden,
+  unknown,
 }: {
   doc: ArconteDocument;
   hidden: Hidden;
+  unknown: boolean;
 }) {
   if (hidden("supplierName")) {
     return (
       <>
-        <NoAccess />
+        <NoAccess unknown={unknown} />
         {hidden("supplierTaxId") ? null : (
           <span className="block truncate font-mono text-xs leading-4 text-text-muted">
             {doc.supplierTaxId}
@@ -108,7 +113,7 @@ function SupplierCell({
           </span>
         ) : hidden("supplierTaxId") ? (
           <span className="font-sans">
-            <NoAccess />
+            <NoAccess unknown={unknown} />
           </span>
         ) : (
           doc.supplierTaxId
@@ -193,7 +198,7 @@ export default function DocumentsTable({
 }) {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const { access, loading: accessLoading } = useArconteFieldAccess();
+  const { access, loading: accessLoading, unavailable: unknown } = useArconteFieldAccess();
   const noAccess = useMemo<Hidden>(
     () => (key) => !accessLoading && !access.canRead(key),
     [access, accessLoading],
@@ -271,7 +276,7 @@ export default function DocumentsTable({
         header: "Proveedor",
         minWidth: 200,
         sortable: true,
-        cell: (doc) => <SupplierCell doc={doc} hidden={noAccess} />,
+        cell: (doc) => <SupplierCell doc={doc} hidden={noAccess} unknown={unknown} />,
       },
     ];
 
@@ -282,14 +287,14 @@ export default function DocumentsTable({
         width: 156,
         cell: (doc) => {
           const number = numberOf(doc);
-          if (noAccess("documentNumber")) return <NoAccess />;
+          if (noAccess("documentNumber")) return <NoAccess unknown={unknown} />;
           if (number) {
             return (
               <>
                 <span className="font-mono text-[13px]">{number}</span>
                 <span className="block truncate text-xs leading-4 text-text-muted">
                   {noAccess("documentType") ? (
-                    <NoAccess />
+                    <NoAccess unknown={unknown} />
                   ) : (
                     (DOCUMENT_TYPE_LABEL[doc.documentType ?? ""] ?? "")
                   )}
@@ -313,7 +318,7 @@ export default function DocumentsTable({
         sortable: true,
         cell: (doc) =>
           noAccess("issueDate") ? (
-            <NoAccess />
+            <NoAccess unknown={unknown} />
           ) : doc.issueDate ? (
             isoToDmy(doc.issueDate)
           ) : (
@@ -331,7 +336,7 @@ export default function DocumentsTable({
       cellClassName: "tabular-nums",
       cell: (doc) =>
         noAccess("totalAmount") ? (
-          <NoAccess />
+          <NoAccess unknown={unknown} />
         ) : doc.totalAmount ? (
           <b className="font-semibold">
             {formatMoney(doc.totalAmount, doc.currency)}
@@ -372,9 +377,9 @@ export default function DocumentsTable({
               {status === "error" && doc.errorMessage ? (
                 <span
                   className="block truncate text-xs leading-4 text-status-danger"
-                  title={doc.errorMessage}
+                  title={userMessage(doc.errorMessage, UNREAD)}
                 >
-                  {doc.errorMessage}
+                  {userMessage(doc.errorMessage, UNREAD)}
                 </span>
               ) : null}
             </>
@@ -471,7 +476,7 @@ export default function DocumentsTable({
 
             <div className="truncate text-sm font-medium text-text-main">
               {noAccess("supplierName") ? (
-                <NoAccess />
+                <NoAccess unknown={unknown} />
               ) : (
                 (doc.supplierName ?? (
                   <span className="inline-flex items-center gap-1 text-xs text-text-muted">
@@ -490,7 +495,7 @@ export default function DocumentsTable({
             <div className="flex items-baseline justify-between gap-2 text-xs text-text-muted">
               <span className="truncate">
                 {noAccess("documentNumber") ? (
-                  <NoAccess />
+                  <NoAccess unknown={unknown} />
                 ) : number ? (
                   <span className="font-mono">{number}</span>
                 ) : null}
@@ -499,14 +504,14 @@ export default function DocumentsTable({
                   ? " · "
                   : null}
                 {noAccess("issueDate") ? (
-                  <NoAccess />
+                  <NoAccess unknown={unknown} />
                 ) : doc.issueDate ? (
                   isoToDmy(doc.issueDate)
                 ) : null}
               </span>
               <span className="shrink-0 text-sm font-semibold tabular-nums text-text-main">
                 {noAccess("totalAmount") ? (
-                  <NoAccess />
+                  <NoAccess unknown={unknown} />
                 ) : doc.totalAmount ? (
                   formatMoney(doc.totalAmount, doc.currency)
                 ) : (
@@ -517,7 +522,7 @@ export default function DocumentsTable({
 
             {status === "error" && doc.errorMessage ? (
               <p className="truncate text-xs text-status-danger">
-                {doc.errorMessage}
+                {userMessage(doc.errorMessage, UNREAD)}
               </p>
             ) : null}
           </div>

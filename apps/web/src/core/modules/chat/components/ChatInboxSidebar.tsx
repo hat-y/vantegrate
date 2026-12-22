@@ -586,6 +586,11 @@ export default function ChatInboxSidebar({
     const [moved] = next.splice(fromIndex, 1);
     next.splice(insertAt, 0, moved);
     setSavedRailOrder(next);
+    const rollback = () => {
+      setSavedRailOrder(railOrder);
+      setFolders(sortFolders(foldersProp));
+      setMoveError('No se pudo reordenar las carpetas.');
+    };
 
     const folderIdsInOrder = next.filter(
       (id) => id !== RAIL_ALL && id !== RAIL_NONE,
@@ -610,13 +615,9 @@ export default function ChatInboxSidebar({
             }),
           ),
         );
-        if (results.some((r) => !r.ok)) {
-          setFolders(sortFolders(foldersProp));
-          setMoveError('No se pudo reordenar las carpetas.');
-        }
+        if (results.some((r) => !r.ok)) rollback();
       } catch {
-        setFolders(sortFolders(foldersProp));
-        setMoveError('No se pudo reordenar las carpetas.');
+        rollback();
       }
     });
   }
@@ -692,7 +693,9 @@ export default function ChatInboxSidebar({
             onApply={applyPanelCriteria}
           />
           <span className="min-w-0 flex-1 truncate" role="status">
-            {searching
+            {server?.loadFailed
+              ? '— conversaciones'
+              : searching
               ? `${filtered.length}${server?.hasMore ? '+' : ''} ${filtered.length === 1 ? 'resultado' : 'resultados'} en todas`
               : `${filtered.length}${server?.hasMore ? '+' : ''} ${filtered.length === 1 ? 'conversación' : 'conversaciones'}`}
           </span>
@@ -1199,7 +1202,18 @@ export default function ChatInboxSidebar({
       </div>
 
       <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain" data-testid="chat-list-scroll">
-        {filtered.length === 0 ? (
+        {server?.loadFailed ? (
+          <div className="p-4 text-center text-sm text-status-danger">
+            <p role="alert">No se pudo cargar la lista de conversaciones.</p>
+            <button
+              type="button"
+              onClick={server.refresh}
+              className="mt-3 inline-flex h-8 items-center rounded-lg border border-border-strong px-3 text-sm font-semibold text-text-main hover:bg-surface-alt"
+            >
+              Reintentar
+            </button>
+          </div>
+        ) : filtered.length === 0 ? (
           <div className="p-4 text-center text-sm text-text-muted">
             {hasActiveFilters
               ? 'Sin resultados'

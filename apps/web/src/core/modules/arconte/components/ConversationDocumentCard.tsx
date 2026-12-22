@@ -9,6 +9,7 @@
 import Link from 'next/link';
 import { ExternalLink } from 'lucide-react';
 import StatusBadge from '@/core/components/ui/StatusBadge';
+import { userMessage } from '@/core/lib/errors/userError';
 import type { ArconteDocument } from '../lib/contract';
 import { CONSOLE_STATUS_TONE, statusLabel } from '../lib/console';
 import { formatMoney } from '../lib/format';
@@ -18,7 +19,7 @@ import NoAccess from './NoAccess';
 import { FOCUS } from './ui';
 
 export default function ConversationDocumentCard({ doc }: { doc: ArconteDocument }) {
-  const { access, loading } = useArconteFieldAccess();
+  const { access, loading, unavailable } = useArconteFieldAccess();
   const total = formatMoney(doc.totalAmount, doc.currency);
   const hidden = (key: string) => !loading && !access.canRead(key);
   return (
@@ -36,12 +37,12 @@ export default function ConversationDocumentCard({ doc }: { doc: ArconteDocument
       </div>
       <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs">
         <dt className="text-text-muted">Proveedor</dt>
-        <dd className="text-text-main">{hidden('supplierName') ? <NoAccess /> : doc.supplierName || '—'}</dd>
+        <dd className="text-text-main">{hidden('supplierName') ? <NoAccess unknown={unavailable} /> : doc.supplierName || '—'}</dd>
         <dt className="text-text-muted">Total</dt>
-        <dd className="tabular-nums text-text-main">{hidden('totalAmount') ? <NoAccess /> : total || '—'}</dd>
+        <dd className="tabular-nums text-text-main">{hidden('totalAmount') ? <NoAccess unknown={unavailable} /> : total || '—'}</dd>
       </dl>
       {doc.status === 'error' && doc.errorMessage ? (
-        <p className="mt-2 text-xs text-status-danger">{doc.errorMessage}</p>
+        <p className="mt-2 text-xs text-status-danger">{userMessage(doc.errorMessage, 'Arconte no pudo leer el documento.')}</p>
       ) : null}
       <Link href={documentHref(doc.id)} className={`mt-2 inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline ${FOCUS}`}>
         Abrir en Arconte <ExternalLink className="size-3" aria-hidden />

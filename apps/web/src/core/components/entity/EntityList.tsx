@@ -29,6 +29,7 @@
 // ---------------------------------------------------------------------------
 
 // arch-guard-exempt-file: pre-existing JSX prop `apiName={objectKey}` forwards to EntityListToolbar; PR5a does not own this debt.
+import { userMessage } from '@/core/lib/errors/userError';
 import React, { Suspense, type ReactNode } from 'react';
 import Link from 'next/link';
 import {
@@ -564,6 +565,9 @@ function resolveViewState(
   };
 }
 
+
+const SORT_FAILED = 'No se pudo ordenar por esa columna';
+
 export default async function EntityList({
   objectKey,
   slug,
@@ -625,7 +629,7 @@ export default async function EntityList({
       // the rejection via the SortFeedback client toast.
       if (isInvalidSortKey(err)) {
         const rejection: SortRejection = {
-          message: (err as { message?: string })?.message ?? 'Unknown sort key',
+          message: userMessage(err, SORT_FAILED),
           requestedSort: [...requestedSort],
         };
         const fallback = await listRecords({
@@ -636,7 +640,9 @@ export default async function EntityList({
           q: url.activeSearch || undefined,
           filter: url.listFilter,
           filterLogic: url.filterLogic ?? undefined,
-        }).catch(() => {
+        }).catch((retryError: unknown) => {
+          // Only a second sort rejection renders an empty table: a failed load is not an empty list.
+          if (!isInvalidSortKey(retryError)) throw retryError;
           const placeholder =
             url.mode === 'legacy'
               ? { items: [] as never[], page: url.page, pageSize: url.pageSize, total: 0 }
@@ -651,7 +657,7 @@ export default async function EntityList({
       // working) and surface the rejection through the SortFeedback toast.
       if (isCursorUnstableSort(err) && url.mode === 'cursor') {
         const rejection: SortRejection = {
-          message: (err as { message?: string })?.message ?? 'Orden no admitido',
+          message: userMessage(err, SORT_FAILED),
           requestedSort: [...requestedSort],
         };
         return {

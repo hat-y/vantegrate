@@ -67,7 +67,10 @@ export default function ChatBlockedContacts({ phone }: { phone: boolean }) {
           <p className="text-sm text-text-muted">Cargando…</p>
         ) : list.isError ? (
           <p role="alert" className="text-sm text-status-danger">
-            No se pudieron cargar los contactos bloqueados.
+            No se pudieron cargar los contactos bloqueados.{' '}
+            <button type="button" className="font-semibold underline" onClick={() => void list.refetch()}>
+              Reintentar
+            </button>
           </p>
         ) : (list.data?.contacts.length ?? 0) === 0 ? (
           <p className="text-sm text-text-muted">No hay contactos bloqueados.</p>

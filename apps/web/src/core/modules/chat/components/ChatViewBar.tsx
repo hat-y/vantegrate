@@ -148,7 +148,7 @@ export default function ChatViewBar({
                     active ? 'text-text-main' : 'text-text-muted'
                   } ${rail ? 'text-center' : ''}`}
                 >
-                  {count === null ? '\u00a0' : count}
+                  {count === null ? (server?.countsFailed || server?.loadFailed ? '—' : '\u00a0') : count}
                 </span>
               </button>
             </li>

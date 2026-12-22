@@ -7,6 +7,7 @@
 import { useRef, useState } from 'react';
 import type { ChatConversationDto } from '@vantegrate/api-types';
 import { useEffectivePermissions } from '@/core/auth/useEffectivePermissions';
+import { SafeError, errorText, userMessage } from '@/core/lib/errors/userError';
 import { useChatConsoleChrome } from './ChatConsoleChrome';
 import {
   interventionWindowErrorMessage,
@@ -14,6 +15,8 @@ import {
   WINDOW_EXPIRED_COPY,
 } from '@/core/modules/chat/lib/chatInterventionWindow';
 import { CHAT_TOOL, canUseChatTool } from '@/core/modules/chat/lib/chatToolGate';
+
+const CONTROL_FAILED = 'No se pudo cambiar el control. Intentá de nuevo.';
 
 export interface HitlControlButtonProps {
   conversationId: string;
@@ -102,31 +105,28 @@ export default function HitlControlButton({
         const data = (await res.json().catch(() => ({}))) as {
           message?: string;
           error?: string;
+          code?: string;
         };
         const detail = data.message ?? data.error;
         if (res.status === 403) {
-          throw new Error(
+          throw new SafeError(
             next
               ? 'No tenés permiso para tomar el control.'
               : 'No tenés permiso para devolver el control.',
           );
         }
         const windowMsg = interventionWindowErrorMessage(detail);
-        if (windowMsg) throw new Error(windowMsg);
-        throw new Error(detail || `Error ${res.status}`);
+        if (windowMsg) throw new SafeError(windowMsg);
+        throw new SafeError(
+          errorText({ status: res.status, code: data.code, detail, fallback: CONTROL_FAILED }),
+        );
       }
       const answered = (await res.json().catch(() => null)) as ChatConversationDto | null;
       if (answered && typeof answered.id === 'string') onConversation?.(answered);
     } catch (err: unknown) {
       setHitl(!next);
       onHitlChange?.(!next);
-      const message =
-        err instanceof Error &&
-        (err.message.startsWith('No tenés') ||
-          err.message === WINDOW_EXPIRED_COPY)
-          ? err.message
-          : 'No se pudo procesar la solicitud. Por favor, intenta nuevamente.';
-      setError(message);
+      setError(userMessage(err, CONTROL_FAILED));
     } finally {
       setPending(false);
       onPendingChange?.(false);

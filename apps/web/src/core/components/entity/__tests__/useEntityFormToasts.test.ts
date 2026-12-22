@@ -70,13 +70,13 @@ describe('useEntityFormToasts', () => {
     );
 
     act(() => {
-      handlers!.onError({ code: 'VALIDATION_ERROR', message: 'Invalid qty' });
+      handlers!.onError({ code: 'VALIDATION_ERROR', message: 'La cantidad no es válida.' });
     });
 
     expect(mockToast).toHaveBeenCalledWith({
       type: 'error',
       title: 'No se pudo guardar',
-      description: 'Invalid qty',
+      description: 'La cantidad no es válida.',
     });
   });
 

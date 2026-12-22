@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { restoreEntity } from './RestoreEntityButton.actions';
 import { useConfirm } from '@/core/components/ui/ConfirmDialog';
 import { useToast } from '@/core/components/ui/Toast';
+import { userMessage } from '@/core/lib/errors/userError';
 
 // ---------------------------------------------------------------------------
 // RestoreEntityButton.tsx
@@ -60,7 +61,11 @@ export default function RestoreEntityButton({
 
     setIsRestoring(true);
     try {
-      await restoreEntity({ apiName, recordId });
+      const result = await restoreEntity({ apiName, recordId });
+      if (result?.error) {
+        toast({ type: 'error', title: 'No se pudo restaurar el registro', description: result.error });
+        return;
+      }
       toast({
         type: 'success',
         title: 'Registro restaurado',
@@ -72,7 +77,7 @@ export default function RestoreEntityButton({
       toast({
         type: 'error',
         title: 'No se pudo restaurar el registro',
-        description: error instanceof Error ? error.message : 'Error desconocido.',
+        description: userMessage(error, 'Revisá tu conexión e intentá de nuevo.'),
       });
     } finally {
       setIsRestoring(false);

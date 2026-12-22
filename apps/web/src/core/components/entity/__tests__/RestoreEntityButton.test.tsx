@@ -106,9 +106,9 @@ describe('RestoreEntityButton', () => {
 
   it('surfaces backend errors via Toast (error type) instead of window.alert', async () => {
     const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {});
-    restoreEntity.mockRejectedValueOnce(
-      new Error('No se puede restaurar un registro activo.'),
-    );
+    restoreEntity.mockResolvedValueOnce({
+      error: 'No se puede restaurar un registro activo.',
+    });
 
     render(<RestoreEntityButton apiName="Product" recordId="record-1" />);
     fireEvent.click(screen.getByRole('button', { name: 'Restaurar' }));

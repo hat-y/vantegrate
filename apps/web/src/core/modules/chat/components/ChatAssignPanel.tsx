@@ -88,9 +88,12 @@ export default function ChatAssignPanel({
           Cargando operadores…
         </p>
       ) : operators.isError ? (
-        <p role="alert" className="px-2 py-2 text-xs text-status-danger">
-          {operatorsErrorMessage(operators.error)}
-        </p>
+        <div className="px-2 py-2 text-xs text-status-danger">
+          <p role="alert">{operatorsErrorMessage(operators.error)}</p>
+          <button type="button" className="font-semibold underline" onClick={() => void operators.refetch()}>
+            Reintentar
+          </button>
+        </div>
       ) : !operators.data || !Array.isArray(operators.data.operators) ? (
         <p role="alert" className="px-2 py-2 text-xs text-status-danger">
           No se pudo cargar la lista de operadores.

@@ -27,7 +27,7 @@
 import { useMemo } from 'react';
 import ModelCombobox from '@/core/components/forms/ModelCombobox';
 import { resolveLookupTarget } from '@/core/lib/registry/lookupTarget';
-import { useLookupOptions } from './useLookupOptions';
+import { useLookupOptionsQuery } from './useLookupOptions';
 import type { FieldDefinition } from '@/core/types/customObjects';
 
 // ---------------------------------------------------------------------------
@@ -72,7 +72,7 @@ export default function LookupField({
 }: LookupFieldProps) {
   const target = resolveLookupTarget(field);
   const currentId = typeof value === 'string' ? value : '';
-  const resolvedOptions = useLookupOptions(target, options);
+  const { options: resolvedOptions, failed, retry } = useLookupOptionsQuery(target, options);
 
   // Map id -> label so the input can show the resolved label, not the
   // raw id. ModelCombobox's input is text-bound; we want the user to
@@ -152,6 +152,14 @@ export default function LookupField({
         }}
         placeholder="Buscar…"
       />
+      {failed ? (
+        <p role="alert" className="text-xs text-status-danger">
+          No se pudieron cargar las opciones.{' '}
+          <button type="button" onClick={retry} className="font-semibold underline">
+            Reintentar
+          </button>
+        </p>
+      ) : null}
       {error ? (
         <p
           id={`field-error-${field.apiName}`}

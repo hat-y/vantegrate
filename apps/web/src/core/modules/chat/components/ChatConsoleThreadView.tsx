@@ -15,6 +15,7 @@ import {
   isWhatsAppChannel,
 } from '@/core/lib/format';
 import ChatConversationBody from './ChatConversationBody';
+import RetryButton from './RetryButton';
 import { CONSOLE_BASE_PATH, type ChatConsoleMode } from './chatConsoleModel';
 
 export default async function ChatConsoleThreadView({
@@ -55,6 +56,7 @@ export default async function ChatConsoleThreadView({
           No se pudo cargar la conversación
         </h2>
         <p className="max-w-md text-sm text-text-muted">{error}</p>
+        <RetryButton />
         <Link
           href={INBOX_HREF}
           scroll={false}

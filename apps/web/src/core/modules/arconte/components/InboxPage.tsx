@@ -20,6 +20,7 @@ import {
   type SortDirection,
 } from '@/core/components/ui/DataTable';
 import { useToast } from '@/core/components/ui/Toast';
+import { userMessage } from '@/core/lib/errors/userError';
 import { arconteDocuments, exportDocuments } from '../lib/client';
 import { useArconteFieldAccess } from '../lib/fieldAccess';
 import type { ArconteServerFilters } from '../lib/arconteFilterCatalog';
@@ -39,6 +40,7 @@ import { dateParam, inboxDays, oneOf, useUrlPatch } from '../lib/urlState';
 import ArconteFilterPanelTrigger from './ArconteFilterPanelTrigger';
 import DocumentsTable, { COLUMN_LABEL, isExportable, type ColumnKey } from './DocumentsTable';
 import UploadPanel from './UploadPanel';
+import PermissionsUnavailable from './PermissionsUnavailable';
 import { Btn, Card, FOCUS, useDismiss, useFocusTrap } from './ui';
 
 const POLL_MS = 4000;
@@ -361,7 +363,10 @@ export default function InboxPage() {
     return Object.values(byStatus).reduce((sum, n) => sum + n, 0);
   }, [list.data]);
 
-  const countOf = (key: StatusFilter): number => {
+  /** A number that did not load is unknown, not zero. */
+  const unknown = list.isError && !list.data;
+  const countOf = (key: StatusFilter): number | string => {
+    if (unknown) return '—';
     if (key === 'all') return allStatusTotal;
     if (key === 'alerts') {
       return list.data?.counts.alerts ?? docs.filter((d) => d.alertCount > 0).length;
@@ -377,7 +382,7 @@ export default function InboxPage() {
   const readyToExport = list.data?.summary.readyToExport ?? 0;
   const exportCount = selected.size || readyToExport;
   // The file carries every field of the document: all of them must be readable.
-  const { access } = useArconteFieldAccess();
+  const { access, unavailable } = useArconteFieldAccess();
 
   // ── Export ──────────────────────────────────────────────────────────
   const [menuOpen, setMenuOpen] = useState(false);
@@ -404,7 +409,7 @@ export default function InboxPage() {
     } catch (err) {
       toast({
         title: 'No se pudo exportar',
-        description: err instanceof Error ? err.message : 'Intentá de nuevo.',
+        description: userMessage(err, 'No se pudo generar el archivo. Intentá de nuevo.'),
         type: 'error',
       });
     } finally {
@@ -458,9 +463,11 @@ export default function InboxPage() {
             <Btn
               aria-haspopup="menu"
               aria-expanded={menuOpen}
-              disabled={exportCount === 0 || exporting || !access.readAll}
+              disabled={unknown || exportCount === 0 || exporting || !access.readAll}
               title={
-                access.readAll
+                unavailable
+                  ? 'No se pudieron cargar tus permisos.'
+                  : access.readAll
                   ? 'Exporta los documentos que tildaste, o todos los aprobados si no tildaste ninguno, y los marca como exportados'
                   : 'Exportar escribe todos los campos: necesitás permiso de lectura sobre todos.'
               }
@@ -471,7 +478,7 @@ export default function InboxPage() {
               <span className="truncate">
                 {selected.size
                   ? `Exportar seleccionados (${selected.size})`
-                  : `Exportar aprobados (${readyToExport})`}
+                  : `Exportar aprobados (${unknown ? '—' : readyToExport})`}
               </span>
               <ChevronDown className="size-4 shrink-0" aria-hidden="true" />
             </Btn>
@@ -579,6 +586,8 @@ export default function InboxPage() {
           ev.target.value = '';
         }}
       />
+
+      {unavailable ? <PermissionsUnavailable /> : null}
 
       <Card aria-label="Documentos recibidos" className="!overflow-visible">
         <div className="relative z-30 flex flex-wrap items-center gap-2.5 rounded-t-xl border-b border-border-subtle bg-surface-workspace px-4 py-3 @max-[639px]/workspace:px-3">
@@ -829,11 +838,20 @@ export default function InboxPage() {
           ))}
         </nav>
 
-        {list.isError ? (
+        {list.isError && list.data ? (
+          <p role="alert" className="border-b border-border-subtle px-4 py-2 text-xs text-status-danger">
+            No se pudo actualizar la lista: se muestran los últimos datos.{' '}
+            <button type="button" className="font-semibold underline" onClick={() => void list.refetch()}>
+              Reintentar
+            </button>
+          </p>
+        ) : null}
+
+        {unknown ? (
           <div role="alert" className="px-4 py-16 text-center">
             <h3 className="text-lg text-text-muted">No se pudieron cargar los documentos.</h3>
             <p className="mb-4 mt-1 text-sm">
-              {list.error instanceof Error ? list.error.message : ''}
+              {userMessage(list.error, 'Revisá tu conexión e intentá de nuevo.')}
             </p>
             <Btn onClick={() => void list.refetch()}>Reintentar</Btn>
           </div>
@@ -915,7 +933,9 @@ export default function InboxPage() {
 
         <div className="flex flex-wrap items-center gap-4 rounded-b-xl border-t border-border-subtle px-4 py-3 text-xs leading-4 text-text-muted @max-[639px]/workspace:px-3">
           <span>
-            <b className="font-semibold tabular-nums text-text-main">{base?.total ?? visible.length}</b>{' '}
+            <b className="font-semibold tabular-nums text-text-main">
+              {unknown ? '—' : (base?.total ?? visible.length)}
+            </b>{' '}
             {(base?.total ?? visible.length) === 1 ? 'documento' : 'documentos'}
           </span>
           {summary ? (

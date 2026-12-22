@@ -1,6 +1,7 @@
 'use server';
 
 import { restoreRecord } from '@/core/lib/customObjectsClient';
+import { actionFailure } from './actionErrors';
 
 /**
  * Server action backing <RestoreEntityButton>.
@@ -15,6 +16,10 @@ import { restoreRecord } from '@/core/lib/customObjectsClient';
 export async function restoreEntity(input: {
   apiName: string;
   recordId: string;
-}): Promise<void> {
-  await restoreRecord(input);
+}): Promise<{ error: string } | void> {
+  try {
+    await restoreRecord(input);
+  } catch (err) {
+    return actionFailure(err, 'No se pudo restaurar el registro. Intentá de nuevo.');
+  }
 }

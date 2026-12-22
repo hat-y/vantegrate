@@ -8,6 +8,8 @@
 // Cancel paths (no server call): Escape, Cancelar, blur/click outside.
 // ---------------------------------------------------------------------------
 
+import { userMessage } from '@/core/lib/errors/userError';
+import { rethrowNavigation } from './actionErrors';
 import {
   useCallback,
   useEffect,
@@ -102,13 +104,23 @@ export default function InlineEditableFieldRow({
   const commit = useCallback(() => {
     setMode('saving');
     startTransition(async () => {
-      const result = await inlinePatchRecordAction({
-        apiName,
-        recordId,
-        fieldApiName: field.apiName,
-        value: localValue,
-        fieldKind: field.kind,
-      });
+      let result: Awaited<ReturnType<typeof inlinePatchRecordAction>>;
+      try {
+        result = await inlinePatchRecordAction({
+          apiName,
+          recordId,
+          fieldApiName: field.apiName,
+          value: localValue,
+          fieldKind: field.kind,
+        });
+      } catch (err) {
+        rethrowNavigation(err);
+        result = {
+          kind: 'error',
+          code: 'UNKNOWN',
+          message: userMessage(err, 'No se pudo guardar el cambio. Revisá tu conexión.'),
+        };
+      }
       if (!mountedRef.current) return;
       if (result.kind === 'ok') {
         setErrorMessage(null);

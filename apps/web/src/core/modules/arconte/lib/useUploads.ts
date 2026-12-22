@@ -7,6 +7,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { userMessage } from '@/core/lib/errors/userError';
 import { UPLOAD_MAX_BYTES, uploadDocument } from './client';
 import type { ArconteDocument } from './contract';
 import { formatSize } from './format';
@@ -151,12 +152,12 @@ export function useUploads(opts: {
               settle({ ...item, state: 'reading' });
               onAccepted(verdict.documentId);
             } else {
-              const reason = verdict.reason ?? 'No se pudo subir el archivo.';
+              const reason = userMessage(verdict.reason, 'No se pudo subir el archivo.');
               patch(item.id, { state: 'rejected', progress: 100, reason });
               settle({ ...item, state: 'rejected', reason });
             }
           } catch (err) {
-            const reason = err instanceof Error ? err.message : 'No se pudo subir el archivo.';
+            const reason = userMessage(err, 'No se pudo subir el archivo. Intentá de nuevo.');
             patch(item.id, { state: 'rejected', progress: 100, reason });
             settle({ ...item, state: 'rejected', reason });
           }
@@ -180,7 +181,7 @@ export function useUploads(opts: {
         if (doc.status === 'error') {
           patch(item.id, {
             state: 'failed',
-            reason: doc.errorMessage ?? 'Arconte no pudo leer el documento.',
+            reason: userMessage(doc.errorMessage, 'Arconte no pudo leer el documento.'),
           });
         } else {
           patch(item.id, {

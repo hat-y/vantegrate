@@ -14,7 +14,7 @@ import type {
   ArconteUploadFile,
   ArconteUploadResponse,
 } from './contract';
-import { SafeError, errorText, parseProblem, safeFieldDetail } from '@/core/lib/errors/userError';
+import { NETWORK_COPY, SafeError, errorText, parseProblem, safeFieldDetail } from '@/core/lib/errors/userError';
 
 const BASE = '/api/arconte';
 
@@ -83,6 +83,9 @@ async function json<T>(
     body: body === undefined ? undefined : JSON.stringify(body),
     cache: 'no-store',
     signal,
+  }).catch((err: unknown) => {
+    if (signal?.aborted) throw err;
+    throw new ArconteRequestError(0, NETWORK_COPY);
   });
   const text = await res.text();
   if (!res.ok) throw problemOf(res.status, text);

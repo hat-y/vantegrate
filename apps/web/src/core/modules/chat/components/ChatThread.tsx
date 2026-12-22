@@ -23,6 +23,7 @@ import {
 } from '@/core/modules/chat/lib/chatInterventionWindow';
 import ConversationDocumentCard from '@/core/modules/arconte/components/ConversationDocumentCard';
 import { threadCards } from '@/core/modules/arconte/lib/console';
+import { ArconteRequestError } from '@/core/modules/arconte/lib/client';
 import { useConversationDocuments } from '@/core/modules/arconte/lib/useConversationDocuments';
 import ConversationDocumentChips from '@/core/modules/arconte/components/ConversationDocumentChips';
 import { isEmailChannel } from '@/core/modules/chat/lib/emailMessage';
@@ -190,9 +191,14 @@ export default function ChatThread({
         <ConversationDocumentCard key={`doc-${doc.id}`} doc={doc} />
       ))}
       {email && documentList ? <ConversationDocumentChips documents={documentList} /> : null}
-      {documents.isError && !email ? (
+      {/* An email's chips stay absent for someone who may not read them; any other failure is said. */}
+      {documents.isError &&
+      (!email || (documents.error instanceof ArconteRequestError && documents.error.status !== 403)) ? (
         <p role="alert" className="text-xs text-status-danger">
-          No se pudieron cargar los documentos de Arconte de esta conversación.
+          No se pudieron cargar los documentos de Arconte de esta conversación.{' '}
+          <button type="button" className="font-semibold underline" onClick={() => void documents.refetch()}>
+            Reintentar
+          </button>
         </p>
       ) : null}
     </div>

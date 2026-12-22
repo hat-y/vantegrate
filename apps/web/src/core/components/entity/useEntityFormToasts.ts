@@ -12,6 +12,7 @@
 
 import { useCallback } from 'react';
 import { useToast } from '@/core/components/ui/Toast';
+import { userMessage } from '@/core/lib/errors/userError';
 
 export interface EntityFormToastHandlers {
   onSuccess: () => void;
@@ -31,18 +32,11 @@ export function useEntityFormToasts(objectKey: string): EntityFormToastHandlers 
 
   const onError = useCallback(
     (err: unknown) => {
-      const envelope = (err ?? {}) as { code?: string; message?: string };
-      const message =
-        envelope.message && envelope.message.trim()
-          ? envelope.message
-          : 'No se pudo guardar el registro';
       toast({
         type: 'error',
         title: 'No se pudo guardar',
-        description: message,
+        description: userMessage(err, 'No se pudo guardar el registro'),
       });
-      // Preserve the code on the envelope for callers that introspect.
-      void envelope.code;
     },
     [toast],
   );
