@@ -43,6 +43,11 @@ describe('Setup pages share one UI', () => {
     expect(offenders(/role="switch"/)).toEqual([]);
   });
 
+  it('show every table with DataTable, the default table of the platform', () => {
+    // The chart carries its figures as a table for screen readers only: it is never seen.
+    expect(offenders(/<table\b/, ['modules/vantios/setup/UsageChart.tsx'])).toEqual([]);
+  });
+
   it('use one save bar', () => {
     expect(offenders(/aria-label="Cambios sin guardar"/)).toEqual([]);
   });
@@ -54,5 +59,11 @@ describe('Setup pages share one UI', () => {
 
   it('name in the breadcrumbs only groups that the sidebar shows', () => {
     expect(offenders(/label: ['"]Administración['"]|breadcrumbGroupLabel/)).toEqual([]);
+  });
+
+  it('remaps the text colour for plain CSS too, not only for the Tailwind classes', () => {
+    const css = readFileSync(join(CORE, 'design-system/sellium.css'), 'utf8');
+    const scope = css.slice(css.lastIndexOf("[data-tone='neutral'],"));
+    expect(scope.slice(0, scope.indexOf('}'))).toContain('--color-text-main: var(--text-main);');
   });
 });

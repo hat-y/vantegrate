@@ -1,9 +1,10 @@
 /**
- * «Qué pueden hacer» of a group: the union of the grants of its included sets minus the grants its
- * exception takes away. The lines come from the same `buildSummary` the set editor uses; what an
- * exception removes is listed apart as «No pueden …», each with the exception that removes it.
+ * «Qué puede hacer» of a group: the union of the grants of its included sets minus the grants its
+ * exception takes away, read by the same `buildAbilities` as a set. What an exception removes is
+ * listed apart as «No pueden …», each with the exception that removes it.
  */
-import { buildSummary, norm, type Summary } from '../permission-set-detail/model';
+import { buildAbilities, type Abilities } from '../abilities/model';
+import { norm } from '../permission-set-detail/model';
 import { grantPhrase, lowerFirst, type CatalogContext } from './grantPhrase';
 
 export interface CutLine {
@@ -15,7 +16,7 @@ export interface CutLine {
 }
 
 export interface EffectiveResult {
-  summary: Summary;
+  abilities: Abilities;
   cut: CutLine[];
   union: string[];
 }
@@ -33,7 +34,7 @@ export function effectiveResult(input: {
   const union = unionOf(input.grantLists);
   const muted = new Set(input.mutes);
   const effective = union.filter((g) => !muted.has(g));
-  const summary = buildSummary({ grants: effective, ...input.ctx });
+  const abilities = buildAbilities({ grants: effective, ...input.ctx });
   // Only what the sets really give can be taken away: an exception on anything else changes nothing.
   const cut = union
     .filter((g) => muted.has(g))
@@ -43,5 +44,5 @@ export function effectiveResult(input: {
       by: input.exceptionLabel,
     }))
     .sort((a, b) => a.text.localeCompare(b.text, 'es'));
-  return { summary, cut, union };
+  return { abilities, cut, union };
 }

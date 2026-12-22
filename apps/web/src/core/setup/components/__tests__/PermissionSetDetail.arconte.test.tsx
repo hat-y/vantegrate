@@ -221,8 +221,9 @@ describe('Arconte app-level actions in «Apps y acciones»', () => {
   it('Resumen lists them and adds no sensitive sentence', async () => {
     await openApps([...BASE_GRANTS, READ, DELETE, APPROVE, EXPORT]);
     fireEvent.click(screen.getByRole('tab', { name: /^Resumen/ }));
-    const can = screen.getByRole('heading', { name: 'Puede' }).parentElement as HTMLElement;
-    expect(can.textContent).toContain('Arconte · ver documentos, eliminar documentos, aprobar facturas, exportar facturas aprobadas.');
+    const row = within(screen.getByRole('table', { name: 'Apps y acciones' })).getByRole('row', { name: /^Toda la app/ });
+    expect(row.textContent).toContain('Arconte');
+    expect(row.textContent).toContain('Ver documentos · Eliminar documentos · Aprobar facturas · Exportar facturas aprobadas');
     expect(screen.queryByRole('note')).toBeNull();
     expect(document.body.textContent).not.toContain('En Arconte puede eliminar documentos');
   });

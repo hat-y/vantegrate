@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // `tool.vantios-models:execute` in the permission set editor (S26): a normal grant, listed with
-// the VantiOS actions as «VantiOS · Modelos», assignable and removable like any other.
+// the VantiOS actions as «Modelos», assignable and removable like any other.
 import React, { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -89,7 +89,7 @@ function renderDetail(set: PermissionSet) {
 }
 const models = async () =>
   within(await screen.findByRole('region', { name: 'Lo que VantiOS puede hacer por esta persona' })).getByRole('switch', {
-    name: 'VantiOS · Modelos',
+    name: 'Modelos',
   });
 
 describe('the models grant in the permission set editor', () => {
@@ -132,10 +132,10 @@ describe('the conversations grant in the permission set editor (S27)', () => {
   const withIt: PermissionSet = { ...admins, grants: [...admins.grants, CONVERSATIONS] };
   const conversations = async () =>
     within(await screen.findByRole('region', { name: 'Lo que VantiOS puede hacer por esta persona' })).getByRole('switch', {
-      name: 'VantiOS · Conversaciones',
+      name: 'Conversaciones',
     });
 
-  it('is listed in the VantiOS section as «VantiOS · Conversaciones», on only for a set that holds it, without showing its key', async () => {
+  it('is listed in the VantiOS section as «Conversaciones», on only for a set that holds it, without showing its key', async () => {
     renderDetail(withIt);
     expect((await conversations()).getAttribute('aria-checked')).toBe('true');
     expect(document.body.textContent).toContain('cada apertura queda auditada');

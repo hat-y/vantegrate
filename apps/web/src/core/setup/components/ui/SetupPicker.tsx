@@ -41,6 +41,12 @@ export function SetupPicker({
           onChange={(e) => onChange(e.target.value)}
           className="min-h-11 w-full rounded-lg border border-border-subtle bg-surface px-3 py-1.5 text-sm font-semibold text-text-main focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
         >
+          {items.some((item) => item.id === value) ? null : (
+            // A search can leave the open one out: say it instead of showing another as chosen.
+            <option value={value ?? ''} disabled>
+              {items.length === 1 ? 'Hay 1 resultado: elegilo acá' : `Hay ${items.length} resultados: elegí uno`}
+            </option>
+          )}
           {items.map((item) => (
             <option key={item.id} value={item.id}>
               {`${item.label}${item.badge ? ` (${item.badge})` : ''}${item.dirty ? ', sin guardar' : ''}`}

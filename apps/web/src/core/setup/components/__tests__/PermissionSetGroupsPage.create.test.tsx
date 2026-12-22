@@ -62,7 +62,7 @@ function renderCreate() {
 }
 
 async function fill() {
-  fireEvent.change(screen.getByLabelText(/Etiqueta/), { target: { value: 'Ventas' } });
+  fireEvent.change(screen.getByLabelText('Nombre'), { target: { value: 'Ventas' } });
   const select = (await screen.findByLabelText('Aplicación inicial')) as HTMLSelectElement;
   await screen.findByRole('option', { name: 'Arconte' });
   return select;
@@ -74,7 +74,7 @@ describe('PermissionSetGroupsPage create: "Aplicación inicial" (S10)', () => {
     const select = await fill();
     expect(select.value).toBe('');
     fireEvent.change(select, { target: { value: 'arconte' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Crear grupo' }));
     await waitFor(() => expect(posts).toHaveLength(1));
     expect(posts[0]).toMatchObject({ key: 'ventas', label: 'Ventas', defaultAppSlug: 'arconte' });
   });
@@ -82,7 +82,7 @@ describe('PermissionSetGroupsPage create: "Aplicación inicial" (S10)', () => {
   it('with "Ninguna" the request carries no defaultAppSlug', async () => {
     renderCreate();
     await fill();
-    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Crear grupo' }));
     await waitFor(() => expect(posts).toHaveLength(1));
     expect(posts[0]).not.toHaveProperty('defaultAppSlug');
   });
@@ -101,7 +101,7 @@ describe('PermissionSetGroupsPage create: "Aplicación inicial" (S10)', () => {
     renderCreate();
     const select = await fill();
     fireEvent.change(select, { target: { value: 'arconte' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Crear grupo' }));
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toBe('La aplicación «zzz» no existe en esta empresa');
   });

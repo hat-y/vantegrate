@@ -5,7 +5,6 @@
  * matrices wrote (`resource:action`, `resource.field:read|edit`, `tab.app.slug:available|visible`,
  * `resource:action` of the console features), so a saved set means the same thing as before.
  */
-import type { VantiosActionDto } from '@vantegrate/api-types';
 import {
   isFieldLevelGrant,
   isObjectLevelGrant,
@@ -20,9 +19,7 @@ import {
 import { fieldGrantKey, type FieldPermissionRow } from '../../permissions/fieldCatalog';
 import type { SetupObjectCatalog } from '../../permissions/objectCatalog';
 import {
-  APP_LEVEL_ACTIONS,
   featureGrantKey,
-  findFeatureForTabSlug,
   isAppActionGrantKey,
   isConsoleFeatureGrantKey,
 } from '../../permissions/featureCatalog';
@@ -32,7 +29,6 @@ import {
   tabGrantKey,
   type TabCatalogEntry,
 } from '../../permissions/tabCatalog';
-import { VANTIOS_SETTING_GRANTS } from '@/core/modules/vantios/setup/VantiosActionGrantsPane';
 
 export type { EditorTab } from '../../permissions/detailPane';
 import type { EditorTab } from '../../permissions/detailPane';
@@ -65,7 +61,14 @@ export const PERM_HINT: Record<ObjectMatrixAction, string> = {
   modify_all: 'Edita y elimina los registros de todas las personas.',
 };
 
-/** Words of the summary: «ver», «eliminar», … */
+/** The permissions that can wipe or expose data of other people. */
+export const SENSITIVE_PERMS: ReadonlySet<ObjectMatrixAction> = new Set([
+  'delete',
+  'view_all',
+  'modify_all',
+]);
+
+/** The permission as a verb, for a sentence («Eliminar pedidos»). */
 export const PERM_PHRASE: Record<ObjectMatrixAction, string> = {
   read: 'ver',
   create: 'crear',
@@ -74,13 +77,6 @@ export const PERM_PHRASE: Record<ObjectMatrixAction, string> = {
   view_all: 'ver los de todos',
   modify_all: 'modificar los de todos',
 };
-
-/** The permissions that can wipe or expose data of other people. */
-export const SENSITIVE_PERMS: ReadonlySet<ObjectMatrixAction> = new Set([
-  'delete',
-  'view_all',
-  'modify_all',
-]);
 
 /** What each permission needs before it can be turned on. */
 export const PERM_DEPENDS: Record<ObjectMatrixAction, ObjectMatrixAction[]> = {
@@ -414,106 +410,3 @@ export function objectIsDirty(
   );
 }
 
-/* ------------------------------ summary ------------------------------ */
-
-export type SummaryPart = { text: string; sensitive: boolean };
-export type SummaryLine = { title: string; parts: SummaryPart[]; text: string };
-export type Summary = { can: SummaryLine[]; cannot: SummaryLine[]; sensitive: string[] };
-
-function line(title: string, parts: SummaryPart[]): SummaryLine {
-  return { title, parts, text: `${title} · ${parts.map((p) => p.text).join(', ')}.` };
-}
-
-/** «Qué puede hacer», generated from the grants: it is never typed by hand. */
-export function buildSummary(input: {
-  grants: ReadonlyArray<string>;
-  catalog: SetupObjectCatalog;
-  tabs: ReadonlyArray<TabCatalogEntry>;
-  actions: ReadonlyArray<VantiosActionDto>;
-}): Summary {
-  const { grants, catalog, tabs, actions } = input;
-  const held = new Set(grants);
-  const can: SummaryLine[] = [];
-  const cannot: SummaryLine[] = [];
-  const sensitive: string[] = [];
-
-  for (const row of grantsToMatrix(grants, catalog.objects)) {
-    const on = onPerms(row);
-    const off = OBJECT_MATRIX_ACTIONS.filter((a) => !on.includes(a));
-    if (on.length > 0) {
-      can.push(
-        line(
-          row.label,
-          on.map((a) => ({ text: PERM_PHRASE[a], sensitive: SENSITIVE_PERMS.has(a) })),
-        ),
-      );
-      for (const a of on) {
-        if (SENSITIVE_PERMS.has(a)) sensitive.push(`${PERM_PHRASE[a]} (${row.label.toLowerCase()})`);
-      }
-    }
-    if (on.length === 0) {
-      cannot.push({ title: row.label, parts: [], text: `Sin acceso a ${row.label}.` });
-    } else if (off.length > 0) {
-      cannot.push({
-        title: row.label,
-        parts: off.map((a) => ({ text: PERM_PHRASE[a], sensitive: false })),
-        text: `${row.label} · no puede ${off.map((a) => PERM_PHRASE[a]).join(', ')}.`,
-      });
-    }
-  }
-
-  const tabRows = grantsToTabMatrix(grants, tabs);
-  const availableFeatureIds = new Set<string>();
-  for (const row of tabRows) {
-    if (!row.available) continue;
-    const f = findFeatureForTabSlug(row.tabSlug);
-    if (f) availableFeatureIds.add(f.id);
-  }
-  const reportedFeatureIds = new Set<string>();
-
-  for (const row of tabRows) {
-    const feature = findFeatureForTabSlug(row.tabSlug);
-    const featureDoing = feature
-      ? feature.actions.filter((a) => held.has(featureGrantKey(feature.resource, a.action)))
-      : [];
-    const showDoingHere = Boolean(
-      feature &&
-        featureDoing.length > 0 &&
-        (row.available ||
-          (!availableFeatureIds.has(feature.id) && !reportedFeatureIds.has(feature.id))),
-    );
-    if (showDoingHere && feature) reportedFeatureIds.add(feature.id);
-    if (!row.available && !showDoingHere) continue;
-    const parts: SummaryPart[] = [];
-    if (row.available) parts.push({ text: 'puede abrirla', sensitive: false });
-    if (row.visible) parts.push({ text: 'la ve en su menú', sensitive: false });
-    if (showDoingHere) {
-      for (const a of featureDoing) parts.push({ text: a.label.toLowerCase(), sensitive: false });
-    }
-    can.push(line(`${row.appLabel} · ${row.tabLabel}`, parts));
-  }
-
-  // App-level actions (Arconte's documents): one line per app, after its tabs.
-  const appNames = [...new Set(tabs.map((t) => t.appName))];
-  for (const appName of appNames) {
-    const doing = APP_LEVEL_ACTIONS.filter((a) => a.appName === appName && held.has(a.key));
-    if (doing.length === 0) continue;
-    const appLabel = tabs.find((t) => t.appName === appName)!.appLabel;
-    can.push(line(appLabel, doing.map((a) => ({ text: a.label.toLowerCase(), sensitive: a.sensitive }))));
-    for (const a of doing) if (a.sensitive) sensitive.push(`${a.label.toLowerCase()} (${appLabel})`);
-  }
-
-  const vantios = actions.filter((a) => held.has(a.grantKey));
-  const models = VANTIOS_SETTING_GRANTS.filter((g) => held.has(g.grantKey));
-  if (vantios.length > 0 || models.length > 0) {
-    can.push(
-      line('VantiOS', [
-        ...models.map((g) => ({ text: g.label.replace('VantiOS · ', '').toLowerCase(), sensitive: false })),
-        ...vantios.map((a) => ({ text: a.label.toLowerCase(), sensitive: !a.reversible })),
-      ]),
-    );
-    for (const a of vantios) if (!a.reversible) sensitive.push(`${a.label.toLowerCase()} (VantiOS)`);
-  }
-
-  return { can, cannot, sensitive };
-}

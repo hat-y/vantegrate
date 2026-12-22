@@ -45,6 +45,8 @@ export interface DataTableColumn<T> {
   mobilePriority?: 'primary' | 'secondary' | 'hide';
   headerClassName?: string;
   cellClassName?: string;
+  /** The cell names its row (`<th scope="row">`). */
+  rowHeader?: boolean;
 }
 
 export interface DataTableSelection<T> {
@@ -55,6 +57,8 @@ export interface DataTableSelection<T> {
   isRowSelectable?: (row: T) => boolean;
   selectAllLabel?: string;
   selectRowLabel?: (row: T) => string;
+  /** Locks every checkbox, for example while a bulk action runs. */
+  disabled?: boolean;
 }
 
 export interface DataTableProps<T> {
@@ -264,6 +268,7 @@ export default function DataTable<T>({
                           type="checkbox"
                           className="size-4 accent-primary"
                           checked={selected}
+                          disabled={selection.disabled}
                           aria-label={
                             selection.selectRowLabel?.(row) ?? `Seleccionar ${key}`
                           }
@@ -339,7 +344,7 @@ export default function DataTable<T>({
                         type="checkbox"
                         aria-label={selection.selectAllLabel ?? 'Seleccionar todos'}
                         className="size-4 accent-primary"
-                        disabled={selectableRows.length === 0}
+                        disabled={selection.disabled || selectableRows.length === 0}
                         checked={allSelected}
                         ref={(el) => {
                           if (el) el.indeterminate = someSelected;
@@ -441,6 +446,7 @@ export default function DataTable<T>({
                             <input
                               type="checkbox"
                               className="size-4 accent-primary"
+                              disabled={selection.disabled}
                               aria-label={
                                 selection.selectRowLabel?.(row) ?? `Seleccionar ${key}`
                               }
@@ -450,20 +456,25 @@ export default function DataTable<T>({
                           ) : null}
                         </td>
                       ) : null}
-                      {columns.map((col) => (
-                        <td
-                          key={col.key}
-                          className={[
-                            TD_BASE,
-                            col.align === 'right' ? 'text-right' : 'text-left',
-                            col.cellClassName ?? '',
-                          ]
-                            .filter(Boolean)
-                            .join(' ')}
-                        >
-                          {col.cell(row)}
-                        </td>
-                      ))}
+                      {columns.map((col) => {
+                        const Cell = col.rowHeader ? 'th' : 'td';
+                        return (
+                          <Cell
+                            key={col.key}
+                            scope={col.rowHeader ? 'row' : undefined}
+                            className={[
+                              TD_BASE,
+                              col.rowHeader ? 'font-normal' : '',
+                              col.align === 'right' ? 'text-right' : 'text-left',
+                              col.cellClassName ?? '',
+                            ]
+                              .filter(Boolean)
+                              .join(' ')}
+                          >
+                            {col.cell(row)}
+                          </Cell>
+                        );
+                      })}
                     </tr>
                   );
                 })}

@@ -2,7 +2,7 @@
 
 import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Copy, Trash2 } from 'lucide-react';
+import { Copy, Lock, Trash2 } from 'lucide-react';
 import { ConfirmDialog } from '@/core/components/ui/ConfirmDialog';
 import { useToast } from '@/core/components/ui/Toast';
 import { useVantiosActions } from '@/core/modules/vantios/setup/VantiosActionGrantsPane';
@@ -28,15 +28,34 @@ import { grantPhrase, type CatalogContext } from './permission-set-groups/grantP
 import { sameGrants } from './permission-set-detail/model';
 import { effectiveResult, unionOf } from './permission-set-groups/effective';
 import { ExceptionsSection } from './permission-set-groups/ExceptionsSection';
-import { GroupPeopleSection } from './permission-set-groups/GroupPeopleSection';
+import { PeopleAssignments } from './people/PeopleAssignments';
 import { IncludedSetsSection } from './permission-set-groups/IncludedSetsSection';
-import { ResultSection } from './permission-set-groups/ResultSection';
-import { SaveBar, SetupField, SetupPageHeader, SetupSection, setupBtn, setupInput, useUnsavedChangesGuard } from './ui';
+import { AbilitiesSection } from './abilities/AbilitiesSection';
+import {
+  SaveBar,
+  SetupField,
+  SetupPageHeader,
+  SetupSection,
+  SetupTabs,
+  setupBtn,
+  setupInput,
+  setupPanelId,
+  setupTabId,
+  useUnsavedChangesGuard,
+} from './ui';
+import type { GroupDetailPane } from '../permissions/detailPane';
 
 export type { GroupDetailPane } from '../permissions/detailPane';
 export { groupDetailPaneSearchParams, parseGroupDetailPane } from '../permissions/detailPane';
 
 const LIST_HREF = '/setup/administracion/permission-set-groups';
+type GroupTab = 'resumen' | 'conjuntos' | 'personas';
+const TABS: ReadonlyArray<{ id: GroupTab; label: string; pane: GroupDetailPane['id'] }> = [
+  { id: 'resumen', label: 'Resumen', pane: 'overview' },
+  { id: 'conjuntos', label: 'Conjuntos y excepciones', pane: 'components' },
+  { id: 'personas', label: 'Personas', pane: 'assignments' },
+];
+
 const EMPTY_TABS: TabCatalogEntry[] = [];
 const MUTING_KEY_MAX = 63;
 
@@ -51,19 +70,28 @@ export interface PermissionSetGroupDetailProps {
   onGroupUpdated: (group: PermissionSetGroupDto) => void;
   onClone: () => void;
   onDelete: () => void;
+  /** Deep link: the tab the page opens on. */
+  pane?: GroupDetailPane;
+  /** Called when the tab changes, to keep the URL in sync. */
+  onPaneChange?: (pane: GroupDetailPane) => void;
 }
 
 /**
- * A group of permission sets: header, five sections and ONE save bar. «Conjuntos incluidos»,
- * «Excepciones», «Al entrar se abre» and the name are one draft; «Guardar cambios» sends the
+ * A group of permission sets, with the shape of a set: header, tabs and ONE save bar. The included
+ * sets, the exceptions, the starting app and the name are one draft; «Guardar cambios» sends the
  * requests the endpoints need (components, the exception set, the group). The draft lives only while
- * this group is open. The people section acts at once, like the set's «Personas».
+ * this group is open. «Personas» acts at once, like in a set.
  */
 export function PermissionSetGroupDetail(props: PermissionSetGroupDetailProps) {
   return <PermissionSetGroupDetailInner key={props.group.key} {...props} />;
 }
 
-function PermissionSetGroupDetailInner({ group, onGroupUpdated, onClone, onDelete }: PermissionSetGroupDetailProps) {
+function PermissionSetGroupDetailInner({ group, onGroupUpdated, onClone, onDelete, pane, onPaneChange }: PermissionSetGroupDetailProps) {
+  const [tab, setTab] = useState<GroupTab>(() => TABS.find((t) => t.pane === pane?.id)?.id ?? 'resumen');
+  const openTab = (next: GroupTab) => {
+    setTab(next);
+    onPaneChange?.({ id: TABS.find((t) => t.id === next)!.pane });
+  };
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
@@ -150,6 +178,11 @@ function PermissionSetGroupDetailInner({ group, onGroupUpdated, onClone, onDelet
     metaDirty ? 'Datos del grupo' : null,
   ].filter((n): n is string => n !== null);
   const dirty = dirtyNames.length > 0;
+  const dirtyTab: Record<GroupTab, boolean> = {
+    resumen: appDirty || metaDirty,
+    conjuntos: setsDirty || mutesDirty,
+    personas: false,
+  };
   const guard = useUnsavedChangesGuard(dirty);
 
   const exceptionLabel = muting?.label ?? `Excepción de ${saved.label}`;
@@ -187,7 +220,10 @@ function PermissionSetGroupDetailInner({ group, onGroupUpdated, onClone, onDelet
   const saveRef = useRef<() => void>(() => {});
   const save = async () => {
     if (saving || !dirty) return;
-    if (!label.trim()) return;
+    if (!label.trim()) {
+      openTab('resumen');
+      return;
+    }
     if ((setsDirty || mutesDirty) && !(setsReady && mutingReady)) return;
     setSaving(true);
     setAppError(null);
@@ -257,7 +293,10 @@ function PermissionSetGroupDetailInner({ group, onGroupUpdated, onClone, onDelet
       toast({ title: `Guardaste los cambios de «${current.label}».`, type: 'success' });
     } catch (err) {
       const pointerError = fieldErrorFor(err, '/defaultAppSlug');
-      if (pointerError) setAppError(pointerError);
+      if (pointerError) {
+        setAppError(pointerError);
+        openTab('resumen');
+      }
       const code = (err as { code?: string } | null)?.code;
       const reason =
         code === 'DUPLICATE_MUTING_SET'
@@ -305,7 +344,7 @@ function PermissionSetGroupDetailInner({ group, onGroupUpdated, onClone, onDelet
         title={saved.label}
         description={
           saved.description?.trim() ||
-          'Da varios permisos de una vez a un equipo. Cada persona del grupo recibe todo lo que ves abajo.'
+          'Da varios permisos de una vez a un equipo. Cada persona del grupo recibe lo que dan sus conjuntos.'
         }
         actions={
           <>
@@ -320,93 +359,123 @@ function PermissionSetGroupDetailInner({ group, onGroupUpdated, onClone, onDelet
           </>
         }
       />
-      <p className="-mt-4 text-sm text-text-muted" suppressHydrationWarning>
-        <span className="font-mono text-text-main">{saved.key}</span>
-        {modifiedBy ? ` · Modificado por ${modifiedBy}` : ''}
-        {saved.updatedAt ? ` · ${formatAuditDate(saved.updatedAt)}` : ''}
-      </p>
-
-      <div className="grid gap-4 lg:grid-cols-2">
-        <IncludedSetsSection
-          includedKeys={includedKeys}
-          allSets={allSets}
-          failed={setsQuery.isError}
-          onRetry={() => void setsQuery.refetch()}
-          knownLabels={Object.fromEntries(saved.componentSets.map((c) => [c.key, c.label]))}
-          onAdd={(key) => setSetsDraft([...includedKeys, key])}
-          onRemove={(key) => setSetsDraft(includedKeys.filter((k) => k !== key))}
-          removeDisabled={!(setsReady && mutingReady)}
-          removeBlockedReason={
-            setsQuery.isError
-              ? 'No se pueden quitar conjuntos porque no se pudieron cargar los conjuntos de permisos.'
-              : mutingQuery.isError
-                ? 'No se pueden quitar conjuntos porque no se pudieron cargar las excepciones del grupo.'
-                : null
-          }
-        />
-        <ExceptionsSection
-          mutes={mutes}
-          candidates={candidates}
-          phraseOf={phraseOf}
-          loading={!setsReady || !mutingReady}
-          failed={mutingQuery.isError || setsQuery.isError}
-          failedMessage={
-            mutingQuery.isError
-              ? 'No se pudieron cargar las excepciones del grupo. Hasta que carguen no se pueden editar.'
-              : 'No se pudieron cargar los conjuntos de permisos, así que no se pueden editar las excepciones.'
-          }
-          // The draft keeps the exceptions of sets taken out, so adding the set back restores them.
-          onAdd={(key) => setMutesDraft([...wanted, key])}
-          onRemove={(key) => setMutesDraft(wanted.filter((k) => k !== key))}
-        />
-      </div>
-
-      <ResultSection
-        result={result}
-        loading={objectCatalogQuery.isPending || !mutingReady}
+      <SetupTabs
+        label="Secciones del grupo"
+        prefix="psg"
+        tabs={TABS.map((t) => ({ id: t.id, label: t.label, dirty: dirtyTab[t.id] }))}
+        value={tab}
+        onChange={openTab}
       />
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        <SetupSection
-          id="al-entrar-se-abre"
-          title="Al entrar se abre"
-          hint="Vale para todas las personas del grupo."
-        >
-          <DefaultAppSelect
-            id="psg-default-app"
-            value={app}
-            onChange={(slug) => setAppDraft(slug)}
-            disabled={saving}
-            error={appError}
-          />
-        </SetupSection>
-        <SetupSection id="datos-del-grupo" title="Datos del grupo">
-          <SetupField id="psg-meta-label" label="Nombre" error={labelError}>
-            {(aria) => (
-              <input
-                {...aria}
-                className={setupInput}
-                value={label}
-                onChange={(e) => setMetaDraft({ label: e.target.value, description })}
-                autoComplete="off"
+      <div role="tabpanel" id={setupPanelId('psg', tab)} aria-labelledby={setupTabId('psg', tab)}>
+        {tab === 'resumen' ? (
+          <div className="space-y-4">
+            <AbilitiesSection
+              hint="Lo que recibe cada persona del grupo: los conjuntos incluidos menos las excepciones."
+              abilities={result && !objectCatalogQuery.isPending && mutingReady ? result.abilities : null}
+              emptyText="Todavía no pueden hacer nada: agregá un conjunto en «Conjuntos y excepciones»."
+            >
+              {result && mutingReady && result.cut.length > 0 ? (
+                <div className="border-t border-border-subtle pt-4">
+                  <h3 className="text-sm font-semibold text-text-main">Quitado por excepciones</h3>
+                  <ul className="mt-2 space-y-2">
+                    {result.cut.map((line) => (
+                      <li key={line.key} className="flex items-start gap-2 text-sm text-text-main">
+                        <Lock className="mt-0.5 size-4 shrink-0 text-text-muted" aria-hidden="true" />
+                        <span>
+                          {line.text}{' '}
+                          <span className="text-text-muted">por la excepción «{line.by}»</span>
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+            </AbilitiesSection>
+            <div className="grid items-start gap-4 lg:grid-cols-2">
+                <SetupSection id="datos-del-grupo" title="Datos del grupo">
+                <SetupField id="psg-meta-label" label="Nombre" error={labelError}>
+                  {(aria) => (
+                    <input
+                      {...aria}
+                      className={setupInput}
+                      value={label}
+                      onChange={(e) => setMetaDraft({ label: e.target.value, description })}
+                      autoComplete="off"
+                    />
+                  )}
+                </SetupField>
+                <SetupField id="psg-meta-description" label="Descripción">
+                  {(aria) => (
+                    <textarea
+                      {...aria}
+                      rows={3}
+                      className={`${setupInput} min-h-20 resize-y`}
+                      value={description}
+                      onChange={(e) => setMetaDraft({ label, description: e.target.value })}
+                    />
+                  )}
+                </SetupField>
+                <p className="border-t border-border-subtle pt-3 text-sm text-text-muted" suppressHydrationWarning>
+                  <span>Nombre de API</span> <span className="font-mono text-text-main">{saved.key}</span>
+                  {modifiedBy ? ` · Modificado por ${modifiedBy}` : ''}
+                  {saved.updatedAt ? ` · ${formatAuditDate(saved.updatedAt)}` : ''}
+                </p>
+              </SetupSection>
+            <SetupSection
+              id="al-entrar-se-abre"
+              title="Al entrar se abre"
+              hint="Vale para todas las personas del grupo."
+            >
+              <DefaultAppSelect
+                id="psg-default-app"
+                value={app}
+                onChange={(slug) => setAppDraft(slug)}
+                disabled={saving}
+                error={appError}
               />
-            )}
-          </SetupField>
-          <SetupField id="psg-meta-description" label="Descripción">
-            {(aria) => (
-              <textarea
-                {...aria}
-                rows={3}
-                className={`${setupInput} min-h-20 resize-y`}
-                value={description}
-                onChange={(e) => setMetaDraft({ label, description: e.target.value })}
-              />
-            )}
-          </SetupField>
-        </SetupSection>
+            </SetupSection>
+            </div>
+          </div>
+        ) : null}
+        {tab === 'conjuntos' ? (
+          <div className="grid items-start gap-4 lg:grid-cols-2">
+            <IncludedSetsSection
+              includedKeys={includedKeys}
+              allSets={allSets}
+              failed={setsQuery.isError}
+              onRetry={() => void setsQuery.refetch()}
+              knownLabels={Object.fromEntries(saved.componentSets.map((c) => [c.key, c.label]))}
+              onAdd={(key) => setSetsDraft([...includedKeys, key])}
+              onRemove={(key) => setSetsDraft(includedKeys.filter((k) => k !== key))}
+              removeDisabled={!(setsReady && mutingReady)}
+              removeBlockedReason={
+                setsQuery.isError
+                  ? 'No se pueden quitar conjuntos porque no se pudieron cargar los conjuntos de permisos.'
+                  : mutingQuery.isError
+                    ? 'No se pueden quitar conjuntos porque no se pudieron cargar las excepciones del grupo.'
+                    : null
+              }
+            />
+            <ExceptionsSection
+              mutes={mutes}
+              candidates={candidates}
+              phraseOf={phraseOf}
+              loading={!setsReady || !mutingReady}
+              failed={mutingQuery.isError || setsQuery.isError}
+              failedMessage={
+                mutingQuery.isError
+                  ? 'No se pudieron cargar las excepciones del grupo. Hasta que carguen no se pueden editar.'
+                  : 'No se pudieron cargar los conjuntos de permisos, así que no se pueden editar las excepciones.'
+              }
+              // The draft keeps the exceptions of sets taken out, so adding the set back restores them.
+              onAdd={(key) => setMutesDraft([...wanted, key])}
+              onRemove={(key) => setMutesDraft(wanted.filter((k) => k !== key))}
+            />
+          </div>
+        ) : null}
+        {tab === 'personas' ? <PeopleAssignments kind="group" itemKey={saved.key} itemLabel={saved.label} /> : null}
       </div>
-
-      <GroupPeopleSection groupKey={saved.key} groupLabel={saved.label} />
 
       <SaveBar dirty={dirty} saving={saving} dirtyTabs={dirtyNames} onDiscard={discard} onSave={() => void save()} />
 

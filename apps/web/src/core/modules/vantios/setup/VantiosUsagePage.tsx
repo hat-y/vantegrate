@@ -26,6 +26,8 @@ import {
   projectedMonthMicro,
   sharePercent,
 } from './usageMath';
+import DataTable, { type DataTableColumn } from '@/core/components/ui/DataTable';
+import { SetupRowCard } from '@/core/setup/components/ui';
 import { Field, cardClass, inputClass } from './ui';
 import { VantiosModelsSection } from './VantiosModelsSection';
 
@@ -113,6 +115,144 @@ function modelRows(usage: VantiosUsageDto, saved: VantiosModelsSettingsDto): Row
   });
 }
 
+/** Width of the card (px) under which its table shows rows as blocks. */
+const CARDS_UNDER = 460;
+
+const modelColumns = (total: number, names: Map<string, string>): DataTableColumn<Row>[] => [
+  {
+    key: 'model',
+    header: 'Modelo',
+    minWidth: 180,
+    cell: (r) => (
+      <span className="flex items-start gap-2">
+        <span aria-hidden="true" className={`mt-1.5 h-2.5 w-2.5 flex-none rounded-sm ${tierSwatch[r.tier]}`} />
+        <span className="min-w-0">
+          <b className="text-text-main">{r.label}</b>{' '}
+          <span className={hint}>{sharePercent(r.usage.costMicroUsd, total)} %</span>
+          <span className="block truncate text-text-muted" title={names.get(r.model) ?? r.model}>
+            {names.get(r.model) ?? r.model}
+          </span>
+        </span>
+      </span>
+    ),
+  },
+  {
+    key: 'calls',
+    header: 'Llamadas',
+    width: 112,
+    align: 'right',
+    cellClassName: 'tabular-nums',
+    cell: (r) => nf0.format(r.usage.calls),
+  },
+  {
+    key: 'tokens',
+    header: 'Tokens ent. / sal.',
+    width: 170,
+    align: 'right',
+    cellClassName: 'tabular-nums',
+    cell: (r) => `${nf1.format(r.usage.tokensIn / 1e6)} M / ${nf1.format(r.usage.tokensOut / 1e6)} M`,
+  },
+  {
+    key: 'cost',
+    header: 'Gasto',
+    width: 110,
+    align: 'right',
+    cellClassName: 'font-semibold tabular-nums',
+    cell: (r) => usd(r.usage.costMicroUsd),
+  },
+];
+
+const appColumns = (total: number): DataTableColumn<VantiosUsageDto['byApp'][number]>[] => [
+  {
+    key: 'app',
+    header: 'App',
+    minWidth: 160,
+    rowHeader: true,
+    cell: (a) => (
+      <>
+        <b className="font-semibold text-text-main">{a.label}</b>{' '}
+        <span className={hint}>{sharePercent(a.costMicroUsd, total)} %</span>
+      </>
+    ),
+  },
+  {
+    key: 'uses',
+    header: 'Usos',
+    width: 100,
+    align: 'right',
+    cellClassName: 'tabular-nums',
+    cell: (a) => nf0.format(a.uses),
+  },
+  {
+    key: 'cost',
+    header: 'Gasto',
+    width: 110,
+    align: 'right',
+    cellClassName: 'font-semibold tabular-nums',
+    cell: (a) => usd(a.costMicroUsd),
+  },
+];
+
+function CapState({ user }: { user: VantiosUsageDto['users'][number] }) {
+  if (user.capCents == null) return <span className="text-text-muted">Sin tope</span>;
+  if (user.capReached) {
+    return <span className="font-semibold text-status-danger">Tope alcanzado ({formatUsd(user.capCents)})</span>;
+  }
+  return (
+    <span className="text-text-muted">
+      {user.capPercent ?? 0} % de {formatUsd(user.capCents)}
+    </span>
+  );
+}
+
+const personColumns = (total: number): DataTableColumn<VantiosUsageDto['users'][number]>[] => [
+  {
+    key: 'person',
+    header: 'Persona',
+    minWidth: 170,
+    rowHeader: true,
+    cell: (u) => (
+      <b className="block truncate font-semibold text-text-main" title={u.name}>
+        {u.name}
+      </b>
+    ),
+  },
+  {
+    key: 'cost',
+    header: 'Consumo del mes',
+    width: 170,
+    align: 'right',
+    cellClassName: 'font-semibold tabular-nums',
+    cell: (u) => formatUsd(u.costCents),
+  },
+  {
+    key: 'share',
+    header: 'Parte del gasto',
+    minWidth: 170,
+    cell: (u) => {
+      const share = sharePercent(u.costMicroUsd, total);
+      return (
+        <span className="flex items-center gap-2">
+          <span className="min-w-16 flex-1">
+            <Bar percent={share} label={`Parte del gasto de ${u.name}`} thin />
+          </span>
+          <span className="w-10 text-right text-xs font-semibold tabular-nums">{share} %</span>
+        </span>
+      );
+    },
+  },
+  ...(VANTIOS_USER_CAP_UI_ENABLED
+    ? [
+        {
+          key: 'cap',
+          header: 'Tope',
+          width: 190,
+          cell: (u: VantiosUsageDto['users'][number]) => <CapState user={u} />,
+        },
+      ]
+    : []),
+];
+
 function TierCard({
   usage,
   saved,
@@ -166,46 +306,25 @@ function TierCard({
               />
             ))}
           </div>
-          <table className="w-full text-left text-sm">
-            <caption className="sr-only">Gasto por modelo</caption>
-            <thead className="bg-surface-alt text-xs font-medium text-text-muted">
-              <tr>
-                <th scope="col" className="px-2 py-2 sm:px-3">
-                  Modelo
-                </th>
-                <th scope="col" className="hidden px-3 py-2 text-right md:table-cell">
-                  Llamadas
-                </th>
-                <th scope="col" className="hidden px-3 py-2 text-right md:table-cell">
-                  Tokens entrada / salida
-                </th>
-                <th scope="col" className="px-2 py-2 text-right sm:px-3">
-                  Gasto
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border-subtle">
-              {rows.map((r) => (
-                <tr key={r.model}>
-                  <td className="px-2 py-2.5 sm:px-3">
-                    <span className="flex items-start gap-2">
-                      <span aria-hidden="true" className={`mt-1.5 h-2.5 w-2.5 flex-none rounded-sm ${tierSwatch[r.tier]}`} />
-                      <span className="min-w-0">
-                        <b className="text-text-main">{r.label}</b>{' '}
-                        <span className={hint}>{sharePercent(r.usage.costMicroUsd, total)} %</span>
-                        <span className="block break-words text-text-main">{names.get(r.model) ?? r.model}</span>
-                      </span>
-                    </span>
-                  </td>
-                  <td className="hidden px-3 py-2.5 text-right tabular-nums md:table-cell">{nf0.format(r.usage.calls)}</td>
-                  <td className="hidden px-3 py-2.5 text-right tabular-nums md:table-cell">
-                    {nf1.format(r.usage.tokensIn / 1e6)} M / {nf1.format(r.usage.tokensOut / 1e6)} M
-                  </td>
-                  <td className="px-2 py-2.5 text-right font-semibold tabular-nums sm:px-3">{usd(r.usage.costMicroUsd)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <div className="overflow-hidden rounded-lg border border-border-subtle">
+            <DataTable
+              rows={rows}
+              columns={modelColumns(total, names)}
+              rowKey={(r) => r.model}
+              ariaLabel="Gasto por modelo"
+              cardBreakpoint={CARDS_UNDER}
+              renderMobileCard={(r) => (
+                <SetupRowCard
+                  title={r.label}
+                  lines={[
+                    names.get(r.model) ?? r.model,
+                    `${sharePercent(r.usage.costMicroUsd, total)} % del gasto · ${nf0.format(r.usage.calls)} llamadas`,
+                  ]}
+                  aside={<b className="tabular-nums">{usd(r.usage.costMicroUsd)}</b>}
+                />
+              )}
+            />
+          </div>
         </>
       )}
     </section>
@@ -227,33 +346,22 @@ function AppCard({ usage }: { usage: VantiosUsageDto }) {
       {usage.byApp.length === 0 ? (
         <Empty title="Sin consumo por app este mes">Acá se reparte el gasto entre Arconte y Sellium.</Empty>
       ) : (
-        <table className="w-full text-left text-sm">
-          <caption className="sr-only">Gasto del mes por app</caption>
-          <thead className="bg-surface-alt text-xs font-medium text-text-muted">
-            <tr>
-              <th scope="col" className="px-2 py-2 sm:px-3">
-                App
-              </th>
-              <th scope="col" className="px-2 py-2 text-right sm:px-3">
-                Usos
-              </th>
-              <th scope="col" className="px-2 py-2 text-right sm:px-3">
-                Gasto
-              </th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-border-subtle">
-            {usage.byApp.map((a) => (
-              <tr key={a.app ?? 'none'}>
-                <th scope="row" className="px-2 py-2.5 font-semibold text-text-main sm:px-3">
-                  {a.label} <span className={`${hint} font-normal`}>{sharePercent(a.costMicroUsd, total)} %</span>
-                </th>
-                <td className="px-2 py-2.5 text-right tabular-nums sm:px-3">{nf0.format(a.uses)}</td>
-                <td className="px-2 py-2.5 text-right font-semibold tabular-nums sm:px-3">{usd(a.costMicroUsd)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <div className="overflow-hidden rounded-lg border border-border-subtle">
+          <DataTable
+            rows={usage.byApp}
+            columns={appColumns(total)}
+            rowKey={(a) => a.app ?? 'none'}
+            ariaLabel="Gasto del mes por app"
+            cardBreakpoint={CARDS_UNDER}
+            renderMobileCard={(a) => (
+              <SetupRowCard
+                title={a.label}
+                lines={[`${sharePercent(a.costMicroUsd, total)} % del gasto · ${nf0.format(a.uses)} usos`]}
+                aside={<b className="tabular-nums">{usd(a.costMicroUsd)}</b>}
+              />
+            )}
+          />
+        </div>
       )}
     </section>
   );
@@ -276,61 +384,25 @@ function PeopleCard({ usage }: { usage: VantiosUsageDto }) {
           Acá vas a ver cuánto consumió cada persona y qué parte del gasto es suya.
         </Empty>
       ) : (
-        <table className="w-full text-left text-sm">
-          <caption className="sr-only">Consumo del mes por persona</caption>
-          <thead className="bg-surface-alt text-xs font-medium text-text-muted">
-            <tr>
-              <th scope="col" className="px-2 py-2 sm:px-3">
-                Persona
-              </th>
-              <th scope="col" className="px-2 py-2 text-right sm:px-3">
-                Consumo del mes
-              </th>
-              <th scope="col" className="px-2 py-2 sm:px-3">
-                Parte del gasto
-              </th>
-              {VANTIOS_USER_CAP_UI_ENABLED ? (
-                <th scope="col" className="px-2 py-2 sm:px-3">
-                  Tope
-                </th>
-              ) : null}
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-border-subtle">
-            {usage.users.map((u) => {
-              const share = sharePercent(u.costMicroUsd, total);
-              return (
-                <tr key={u.userId}>
-                  <th scope="row" className="min-w-0 break-words px-2 py-3 font-semibold text-text-main sm:px-3">
-                    {u.name}
-                  </th>
-                  <td className="px-2 py-3 text-right font-semibold tabular-nums sm:px-3">{formatUsd(u.costCents)}</td>
-                  <td className="px-2 py-3 sm:px-3">
-                    <span className="flex items-center gap-2">
-                      <span className="hidden min-w-16 flex-1 sm:block">
-                        <Bar percent={share} label={`Parte del gasto de ${u.name}`} thin />
-                      </span>
-                      <span className="w-10 text-right text-xs font-semibold tabular-nums">{share} %</span>
-                    </span>
-                  </td>
-                  {VANTIOS_USER_CAP_UI_ENABLED ? (
-                    <td className="px-2 py-3 text-xs sm:px-3">
-                      {u.capCents == null ? (
-                        <span className="text-text-muted">Sin tope</span>
-                      ) : u.capReached ? (
-                        <span className="font-semibold text-status-danger">Tope alcanzado ({formatUsd(u.capCents)})</span>
-                      ) : (
-                        <span className="text-text-muted">
-                          {u.capPercent ?? 0} % de {formatUsd(u.capCents)}
-                        </span>
-                      )}
-                    </td>
-                  ) : null}
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+        <div className="overflow-hidden rounded-lg border border-border-subtle">
+          <DataTable
+            rows={usage.users}
+            columns={personColumns(total)}
+            rowKey={(u) => u.userId}
+            ariaLabel="Consumo del mes por persona"
+            cardBreakpoint={CARDS_UNDER}
+            renderMobileCard={(u) => (
+              <SetupRowCard
+                title={u.name}
+                lines={[
+                  `${sharePercent(u.costMicroUsd, total)} % del gasto`,
+                  VANTIOS_USER_CAP_UI_ENABLED ? <CapState key="cap" user={u} /> : null,
+                ]}
+                aside={<b className="tabular-nums">{formatUsd(u.costCents)}</b>}
+              />
+            )}
+          />
+        </div>
       )}
     </section>
   );

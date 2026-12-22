@@ -5,7 +5,6 @@ import {
   applyFieldLevel,
   applyFieldLevelToAll,
   applyObjectRow,
-  buildSummary,
   dirtyTabsOf,
   levelOfRow,
   missingDependencies,
@@ -290,62 +289,6 @@ describe('which tab holds the unsaved changes', () => {
 
   it('ignores order and duplicates', () => {
     expect(dirtyTabsOf(base, [...base].reverse().concat(base[0]), CATALOG)).toEqual([]);
-  });
-});
-
-describe('the generated summary', () => {
-  const summary = (grants: string[]) =>
-    buildSummary({ grants, catalog: CATALOG, tabs: [TAB], actions: [] });
-
-  it('lists what the set can do from its real grants and flags the sensitive ones', () => {
-    const s = summary([
-      'customers:read',
-      'customers:delete',
-      'orders:read',
-      'orders:view_all',
-      'orders:modify_all',
-      'tab.sellium.chat-console:available',
-      'tool.chat-console-read:execute',
-    ]);
-    const text = s.can.map((l) => l.text).join('\n');
-    expect(text).toContain('Cliente');
-    expect(s.can.find((l) => l.title === 'Cliente')?.parts).toEqual([
-      { text: 'ver', sensitive: false },
-      { text: 'eliminar', sensitive: true },
-    ]);
-    expect(s.can.find((l) => l.title === 'Pedido')?.parts.filter((p) => p.sensitive).map((p) => p.text)).toEqual([
-      'ver los de todos',
-      'modificar los de todos',
-    ]);
-    expect(s.sensitive).toEqual(['eliminar (cliente)', 'ver los de todos (pedido)', 'modificar los de todos (pedido)']);
-    expect(text).toContain('Sellium · Consola de chat');
-  });
-
-  it('says what it cannot do and when nothing is sensitive', () => {
-    const s = summary(['customers:read']);
-    expect(s.sensitive).toEqual([]);
-    expect(s.cannot.map((l) => l.text)).toContain('Sin acceso a Pedido.');
-    expect(s.cannot.map((l) => l.text)).toContain('Cliente · no puede crear, editar, eliminar, ver los de todos, modificar los de todos.');
-  });
-
-  it('flags irreversible VantiOS actions as sensitive', () => {
-    const s = buildSummary({
-      grants: ['tool.vantios-arconte-approve:execute'],
-      catalog: CATALOG,
-      tabs: [],
-      actions: [
-        {
-          key: 'arconte.approve_doc',
-          app: 'arconte',
-          label: 'Aprobar documento',
-          description: 'd',
-          grantKey: 'tool.vantios-arconte-approve:execute',
-          requiredCapability: 'x:y',
-          reversible: false,
-        } as never,
-      ],
-    });
-    expect(s.sensitive).toContain('aprobar documento (VantiOS)');
   });
 });
 

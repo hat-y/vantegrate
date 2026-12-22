@@ -78,6 +78,6 @@ export function grantPhrase(key: string, ctx: CatalogContext): string {
   const vantios = ctx.actions.find((a) => a.grantKey === key);
   if (vantios) return vantios.label;
   const setting = VANTIOS_SETTING_GRANTS.find((g) => g.grantKey === key);
-  if (setting) return setting.label;
+  if (setting) return `${setting.label} (VantiOS)`;
   return key;
 }

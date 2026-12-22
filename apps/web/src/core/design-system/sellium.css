@@ -143,6 +143,8 @@
 [data-tone='neutral'],
 body:has([data-tone='neutral']) > [role='dialog'][aria-modal='true'] {
   --text-main: #1F2937;
+  /* Plain CSS that reads the theme variable inherits it already resolved at :root: resolve it again. */
+  --color-text-main: var(--text-main);
   color: var(--text-main);
 }
 

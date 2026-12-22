@@ -50,7 +50,7 @@ describe('Setup > VantiOS > Conversaciones: the table (artboard 05, state 1)', (
     const first = rowOf(/Facturas de noviembre/);
     const cells = within(first).getAllByRole('cell');
     expect(cells[0].textContent).toBe('10 dicjue 16:42');
-    expect(cells[1].textContent).toBe('MIMarcela Ibáñez');
+    expect(cells[1].textContent).toBe('Marcela Ibáñez');
     expect(within(first).getByText('Arconte')).toBeTruthy();
     expect(cells.slice(3, 7).map((c) => c.textContent)).toEqual(['5', '6', 'US$\u00A00,0021', '7,6\u00A0s']);
     expect(within(first).getByText('Con error')).toBeTruthy();
@@ -161,7 +161,7 @@ describe('Setup > VantiOS > Conversaciones: the table (artboard 05, state 1)', (
   it('explains a 403 with the permission to ask for, and shows other failures with a retry', async () => {
     api.list = () => json({ detail: 'missing capability tool.vantios-conversations:execute' }, 403);
     renderPage();
-    expect((await screen.findByRole('alert')).textContent).toContain('VantiOS · Conversaciones');
+    expect((await screen.findByRole('alert')).textContent).toContain('permiso «Conversaciones» de VantiOS');
     cleanup();
 
     api = stubConversationsApi();

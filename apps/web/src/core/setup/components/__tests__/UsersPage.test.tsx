@@ -41,6 +41,7 @@ vi.mock('next/navigation', async () => {
 const logout = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock('@/core/auth/useLogout', () => ({ useLogout: () => logout }));
 
+import { gridLines } from './groupDetailScreen';
 import { UsersPage } from '../UsersPage';
 
 type Assignment = { userId: string; email: string; displayName: string; grantedAt: string; expirationDate?: string };
@@ -562,25 +563,18 @@ describe('Setup › Usuarios: detalle (dos columnas)', () => {
     expect(fake.calls).toEqual([]);
   });
 
-  it('Qué puede hacer is collapsed, opens per app and subtracts the group exceptions from its sets', async () => {
+  it('Qué puede hacer is the same grid as in a set and subtracts the group exceptions from its sets', async () => {
     await openDetail('u1', 'Ana');
-    const toggle = screen.getByRole('button', { name: /Qué puede hacer/ });
-    expect(toggle.getAttribute('aria-expanded')).toBe('false');
-    fireEvent.click(toggle);
-    expect(toggle.getAttribute('aria-expanded')).toBe('true');
-    const panel = document.getElementById(toggle.getAttribute('aria-controls')!)!;
-    await waitFor(() => expect(within(panel).getByText('Arconte')).toBeTruthy());
-    expect(within(panel).getByRole('heading', { name: 'Datos' })).toBeTruthy();
-    expect(within(panel).getByText(/Pedido/).textContent).toBe('Pedido · ver, eliminar.');
-    expect(within(panel).getByText('Ver documentos.')).toBeTruthy();
+    const can = screen.getByRole('region', { name: 'Qué puede hacer' });
     // «Catálogo» gives ver + eliminar productos, the group exception takes «eliminar» away.
-    expect(within(panel).getByText(/Producto/).textContent).toBe('Producto · ver.');
+    await waitFor(() => expect(gridLines(can)).toEqual(['Documentos de Arconte · ver', 'Pedido · ver, eliminar', 'Producto · ver']));
+    const apps = within(can).getByRole('table', { name: 'Apps y acciones' });
+    expect(within(apps).getByRole('row', { name: /Arconte/ }).textContent).toContain('Ver documentos');
   });
 
   it('Qué puede hacer for someone with nothing says so', async () => {
     await openDetail('u2', 'Baja');
     await screen.findByText('Todavía no tiene permisos');
-    fireEvent.click(screen.getByRole('button', { name: /Qué puede hacer/ }));
     expect(await screen.findByText('Todavía no puede hacer nada en la plataforma.')).toBeTruthy();
   });
 
