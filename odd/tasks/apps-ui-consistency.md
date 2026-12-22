@@ -13,6 +13,10 @@ Branch `feat/apps-ui-consistency`. Everything in `core`, web only: no API, grant
 - S7: The console renders the same on server and browser (no hydration error) and its empty state is the same in Sellium and Arconte.
 - S8: "todo visual por ahora web nada es mobile pero debe de estar listo para por lo menos verse bien en celu". At 390 px: no sideways scroll, nothing cut or overlapped, page controls at least 44 px high. At 1280 and 1440 px: 36 px controls, as in Setup.
 - S9: Existing behaviour stays: grants, saves, deep links, shortcuts, tests ids others read. No technical wording change (next PR).
+- S10: Setup home («Configuración»): "ese apartado puede ser mejor ? Porque no me gusta mucho como esta". Redesigned from a direction the user picks; desktop, laptop and phone.
+- S11: Console: "me permite mover la anchura del historial de los chats me gustaria que se vea la animacion de cuanto se mueve". The list and the chat follow the pointer while dragging; restoring the width is animated.
+- S12: Tabs: "las tabs no es que se mueven correctamente a veces, muchas veces se quedan en el lugar, su animacion de mover no se ve muy bien". The dragged tab follows the pointer, the others make room with a smooth shift, and it lands where it was dropped, every time, first and last position included.
+- S13: "en el mobile se pueden cerrar tabs? o no? Asi como en el web". From a phone the person sees the open tabs, goes to one and closes it, with the same rules as on the web.
 
 ## Tasks
 - [x] T1 (S1) `PageHeader` — inline
@@ -20,6 +24,9 @@ Branch `feat/apps-ui-consistency`. Everything in `core`, web only: no API, grant
 - [x] T3 (S3, S4, S5, S8) Record lists on `DataTable` — worker B
 - [x] T4 (S1, S6, S7, S8) Panel, Estadísticas, Mi perfil, console — worker C
 - [x] T5 (S8, S9) Guard test, DESIGN.md, recapture at 390, 1280 and 1440 px, check.sh — inline
+- [ ] T6 (S12, S13) Tab dragging and open tabs on phones — worker
+- [ ] T7 (S11) Live list width in the console — inline
+- [ ] T8 (S10) Setup home: directions, then the picked one — inline
 
 ## Log
 - L1 (user, verbatim): "Ahora podes ver las aplicaciones tipo Sellium y Arconte y ver sus coherencias visuales asi como hicimos aca? Acordate siempre tambien mobile y laptop. [...]"
@@ -31,3 +38,5 @@ Branch `feat/apps-ui-consistency`. Everything in `core`, web only: no API, grant
 - L7 Evidence after (demo, 17 screens at 390 and 1280 px, six at 1440 px): no control under 44 px at 390, no sideways scroll at any width, no hydration or page error; the only 404 is the seeded document that has no file.
 - L8 Fixed on the way: a document Arconte could not read said «Listo para aprobar»; a search without results said «Creá el primero»; an order showed the product identifier instead of its name and the price in cents («Precio (centavos)»).
 - L9 Not in this PR: «Nueva carpeta» in the console stays at 25 px on desktop; the row checkbox label carries the record id for screen readers (technical wording PR).
+- L10 (user, verbatim, after seeing the before/after): "Cuando apreto setup aparece configuracion, ese apartado puede ser mejor ? Porque no me gusta mucho como esta. Todo setup y todas las apps entonces ya estan en el apartado mobile? Y en el mobile se pueden cerrar tabs? o no? Asi como en el web. Por cierto en la consola me permite mover la anchura del historial de los chats me gustaria que se vea la animacion de cuanto se mueve. Encima tambien las tabs no es que se mueven correctamente a veces, muchas veces se quedan en el lugar, su animacion de mover no se ve muy bien, no me gusta mucho"
+- L11 Diagnosis: `ChatListDivider` keeps the dragged width to itself and only commits on release. `WorkspaceTabBar` uses native HTML drag with a thin line, no movement, and drops without a target or over the other group are ignored. Phones have a fixed bottom bar and an apps sheet; the open tabs pile up in the store with no way to see or close them.
