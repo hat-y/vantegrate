@@ -116,7 +116,7 @@ export function ExternalCredentialsPage() {
     removing?.provider === OPENROUTER_KEY
       ? 'VantiOS pasa a usar la de Vantegrate.'
       : removingMailboxes.length
-        ? `La usa ${removingMailboxes.map((mailbox) => `«${mailbox.name}»`).join(', ')}: deja de leer ese correo.`
+        ? `La usa ${removingMailboxes.map((mailbox) => `«${mailbox.name}»`).join(', ')}: deja de leer esa cuenta de correo.`
         : 'Lo que la use deja de andar.';
 
   let content: React.ReactNode;
@@ -214,6 +214,7 @@ export function ExternalCredentialsPage() {
         <CredentialModal
           key={modalState.editing?.provider ?? 'new'}
           editing={modalState.editing}
+          taken={(query.data ?? []).filter((c) => c.configured).map((c) => c.provider)}
           defaultToCustom={rows.some((c) => c.provider === OPENROUTER_KEY)}
           onClose={() => setModalState({ open: false })}
           onSaved={(saved) => {

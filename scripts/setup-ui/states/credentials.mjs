@@ -11,7 +11,7 @@ const credentials = [
 
 const answers = {
   '/external-credentials': () => ({ credentials }),
-  '/email-mailboxes': (body) => ({ ...body, mailboxes: [{ id: 'sample-1', key: 'compras', name: 'Compras', purpose: 'arconte', imap: { credential: 'correo_compras' } }] }),
+  '/email-mailboxes': (body) => ({ ...body, mailboxes: [{ id: 'sample-1', key: 'compras', name: 'Compras', purpose: 'arconte', imap: { enabled: true, credential: 'correo_compras' } }] }),
 };
 
 const open = (name) => (page) => page.getByRole('link', { name }).click();

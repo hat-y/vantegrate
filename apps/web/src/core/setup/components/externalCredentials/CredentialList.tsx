@@ -19,7 +19,7 @@ import {
 
 const STATE_OPTIONS = [
   { value: 'all', label: 'Todas' },
-  { value: 'ok', label: 'Funciona' },
+  { value: 'ok', label: 'Comprobadas' },
   { value: 'unchecked', label: 'Sin comprobar' },
 ] as const;
 
@@ -61,6 +61,18 @@ export function CredentialList({
 
   const usage = (c: ExternalCredentialDto) => usedBy(c, mailboxesOf(c));
 
+  const menu = (c: ExternalCredentialDto) =>
+    isChannelManaged(c) ? null : (
+      <SetupRowMenu
+        label={c.label}
+        items={[
+          { label: 'Abrir', icon: ArrowUpRight, onSelect: () => router.push(credentialHref(c.provider)) },
+          { label: 'Editar', icon: Pencil, onSelect: () => onEdit(c) },
+          { label: 'Quitar', icon: Trash2, danger: true, onSelect: () => onRemove(c) },
+        ]}
+      />
+    );
+
   const columns: DataTableColumn<ExternalCredentialDto>[] = [
     {
       key: 'label',
@@ -99,17 +111,7 @@ export function CredentialList({
       headerNode: <span className="sr-only">Acciones</span>,
       align: 'right',
       width: 80,
-      cell: (c) =>
-        isChannelManaged(c) ? null : (
-          <SetupRowMenu
-            label={c.label}
-            items={[
-              { label: 'Abrir', icon: ArrowUpRight, onSelect: () => router.push(credentialHref(c.provider)) },
-              { label: 'Editar', icon: Pencil, onSelect: () => onEdit(c) },
-              { label: 'Quitar', icon: Trash2, danger: true, onSelect: () => onRemove(c) },
-            ]}
-          />
-        ),
+      cell: menu,
     },
   ];
 
@@ -136,8 +138,8 @@ export function CredentialList({
           <SetupRowCard
             leading={<CredentialIcon />}
             title={<NameLink credential={c} />}
-            lines={[[credentialType(c), usage(c)].filter(Boolean).join(' · ')]}
-            aside={<CredentialState credential={c} />}
+            lines={[[credentialType(c), usage(c)].filter(Boolean).join(' · '), <CredentialState key="state" credential={c} />]}
+            aside={menu(c)}
           />
         )}
       />

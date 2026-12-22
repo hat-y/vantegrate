@@ -10,7 +10,7 @@ import { EMAIL_MAILBOXES_QUERY_KEY, fetchEmailMailboxes } from '../../emailMailb
 export const CREDENTIALS_HREF = '/setup/administracion/credenciales-externas';
 export const CREDENTIAL_PARAM = 'credencial';
 export const OPENROUTER_KEY = 'openrouter';
-export const MANAGED_NOTICE = 'Se administra desde Integraciones de canales';
+export const MANAGED_NOTICE = 'La maneja la conexión del canal';
 
 export const credentialHref = (provider: string) =>
   `${CREDENTIALS_HREF}?${CREDENTIAL_PARAM}=${encodeURIComponent(provider)}`;
@@ -24,9 +24,10 @@ export function credentialType(c: ExternalCredentialDto): string {
   return 'Clave';
 }
 
+/** `validatedAt` is the day the key was accepted, not that it still works. */
 export const credentialState = (c: ExternalCredentialDto) =>
   c.validatedAt
-    ? ({ id: 'ok', label: 'Funciona', badge: 'primary' } as const)
+    ? ({ id: 'ok', label: 'Comprobada', badge: 'primary' } as const)
     : ({ id: 'unchecked', label: 'Sin comprobar', badge: 'warning' } as const);
 
 export function CredentialState({ credential }: { credential: ExternalCredentialDto }) {
@@ -56,7 +57,7 @@ export function useMailboxUsage(credentials: ExternalCredentialDto[]) {
   return {
     pending: mail.isLoading,
     mailboxesOf: (c: ExternalCredentialDto): EmailMailboxDto[] =>
-      mail.data?.mailboxes.filter((mailbox) => mailbox.imap?.credential === c.provider) ?? [],
+      mail.data?.mailboxes.filter((mailbox) => mailbox.imap?.enabled && mailbox.imap.credential === c.provider) ?? [],
   };
 }
 

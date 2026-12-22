@@ -26,11 +26,14 @@ function slugifyIdentifier(value: string): string {
 
 export function CredentialModal({
   editing,
+  taken,
   defaultToCustom,
   onClose,
   onSaved,
 }: {
   editing: ExternalCredentialDto | null;
+  /** Internal names in use: saving one of them again would replace its key. */
+  taken: string[];
   defaultToCustom: boolean;
   onClose: () => void;
   onSaved: (saved: ExternalCredentialDto) => void;
@@ -105,6 +108,16 @@ export function CredentialModal({
     if (!IDENTIFIER_PATTERN.test(cleanProvider)) {
       setIdentifierOpen(true);
       setError('El nombre interno solo admite minúsculas, números, guiones bajos o medios.');
+      return;
+    }
+
+    if (!isEditing && taken.includes(cleanProvider)) {
+      if (!isOpenRouter) setIdentifierOpen(true);
+      setError(
+        isOpenRouter
+          ? 'Ya hay una clave de OpenRouter. Para cambiarla, editá esa credencial.'
+          : 'Ya hay una credencial con ese nombre interno. Elegí otro, o editá la que existe.',
+      );
       return;
     }
 
@@ -361,7 +374,7 @@ export function CredentialModal({
               hint={
                 isOpenRouter
                   ? 'Lo usan VantiOS y Sellium.'
-                  : 'Minúsculas, números y guiones bajos. Los flujos la encuentran por este nombre.'
+                  : 'Minúsculas, números y guiones bajos. No se puede cambiar después.'
               }
             >
               {(aria) => (

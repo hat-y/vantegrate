@@ -78,7 +78,7 @@ let entries: ExternalCredentialDto[];
 let calls: { method: string; url: string; body?: string }[];
 let putReply: { status: number; body: unknown } | null;
 let listStatus: number;
-let mailboxes: { id: string; key: string; name: string; purpose: string; imap: { credential: string } }[];
+let mailboxes: { id: string; key: string; name: string; purpose: string; imap: { enabled: boolean; credential: string } }[];
 let mailStatus: number;
 let client: ReturnType<typeof createTestQueryClient>;
 
@@ -390,10 +390,10 @@ describe('ExternalCredentialsPage', () => {
 
   it('lists name, type, who uses it and state, filtered by search and state with the count', async () => {
     entries = [BASIC_ENTRY, ERP_ENTRY, META_ENTRY, OPENROUTER_ENTRY];
-    mailboxes = [{ id: 'm1', key: 'compras', name: 'Compras', purpose: 'arconte', imap: { credential: 'correo_compras' } }];
+    mailboxes = [{ id: 'm1', key: 'compras', name: 'Compras', purpose: 'arconte', imap: { enabled: true, credential: 'correo_compras' } }];
     renderPage();
     expect(await screen.findByText('4 de 4 credenciales')).toBeTruthy();
-    for (const text of ['Usuario y contraseña', 'Correo · Compras', 'VantiOS', 'Canales de chat', 'Funciona']) {
+    for (const text of ['Usuario y contraseña', 'Correo · Compras', 'VantiOS', 'Canales de chat', 'Comprobada']) {
       expect(screen.getAllByText(text).length).toBeGreaterThan(0);
     }
 
@@ -451,16 +451,23 @@ describe('ExternalCredentialsPage', () => {
   it('shows a channel credential read only and says where it is managed', async () => {
     entries = [META_ENTRY];
     renderPage(detailOf('meta_cloud_app_secret'));
-    expect(await screen.findByText('Se administra desde Integraciones de canales')).toBeTruthy();
+    expect(await screen.findByText('La maneja la conexión del canal')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /editar|quitar|probar/i })).toBeNull();
   });
 
   it('links the mailboxes that use a credential and says nothing when they cannot be read', async () => {
     entries = [BASIC_ENTRY];
-    mailboxes = [{ id: 'm1', key: 'compras', name: 'Compras', purpose: 'arconte', imap: { credential: 'correo_compras' } }];
+    mailboxes = [{ id: 'm1', key: 'compras', name: 'Compras', purpose: 'arconte', imap: { enabled: true, credential: 'correo_compras' } }];
     renderPage(detailOf('correo_compras'));
     const link = await screen.findByRole('link', { name: /Compras\s*Casilla que entra a Arconte/ });
     expect(link.getAttribute('href')).toBe('/setup/administracion/correo?casilla=compras');
+    cleanup();
+
+    // A mailbox that no longer reads with it does not lose anything.
+    mailboxes = [{ id: 'm1', key: 'compras', name: 'Compras', purpose: 'arconte', imap: { enabled: false, credential: 'correo_compras' } }];
+    renderPage(detailOf('correo_compras'));
+    expect(await screen.findByRole('heading', { level: 2, name: 'Correo de compras' })).toBeTruthy();
+    expect(screen.queryByText('Quién la usa')).toBeNull();
     cleanup();
 
     mailStatus = 403;
@@ -475,7 +482,31 @@ describe('ExternalCredentialsPage', () => {
     expect((await screen.findByRole('alert')).textContent).toContain('No encontramos esa credencial');
   });
 
+  it('refuses a new credential under a name in use instead of replacing its key', async () => {
+    entries = [ERP_ENTRY, OPENROUTER_ENTRY];
+    renderPage();
+    await screen.findByText('2 de 2 credenciales');
+    fireEvent.click(await screen.findByRole('button', { name: 'Nueva credencial' }));
+    const dialog = within(screen.getByRole('dialog'));
+    fireEvent.change(dialog.getByLabelText('Nombre'), { target: { value: 'ERP Bravik' } });
+    fireEvent.change(dialog.getByLabelText('Clave secreta'), { target: { value: 'otra-clave' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Guardar credencial' }));
+    expect((await dialog.findByRole('alert')).textContent).toContain('Ya hay una credencial con ese nombre interno');
+
+    fireEvent.change(dialog.getByLabelText('Servicio'), { target: { value: 'openrouter' } });
+    fireEvent.change(dialog.getByLabelText('Clave de OpenRouter'), { target: { value: 'otra-clave' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Validar y guardar' }));
+    expect((await dialog.findByRole('alert')).textContent).toContain('Ya hay una clave de OpenRouter');
+    expect(calls.filter((c) => c.method === 'PUT')).toEqual([]);
+  });
+
   it('keeps the secret out of the screen, the URL and the query cache, and sends it only to save', async () => {
+    const outside = [
+      ...(['log', 'info', 'warn', 'error', 'debug'] as const).map((level) => vi.spyOn(console, level)),
+      vi.spyOn(Storage.prototype, 'setItem'),
+      vi.spyOn(window.history, 'pushState'),
+      vi.spyOn(window.history, 'replaceState'),
+    ];
     entries = [ERP_ENTRY];
     renderPage(detailOf('erp_bravik'));
     const open = async () => {
@@ -502,6 +533,8 @@ describe('ExternalCredentialsPage', () => {
     expect(cached).not.toContain('clave-de-prueba-7q');
     const carrying = calls.filter((c) => `${c.url}${c.body ?? ''}`.includes('clave-de-prueba-7q'));
     expect(carrying.map((c) => c.method)).toEqual(['PUT']);
+    expect(outside.flatMap((spy) => spy.mock.calls.flat()).map(String).join(' ')).not.toContain('clave-de-prueba-7q');
+    vi.restoreAllMocks();
     expect((await open()).value).toBe('');
   });
 });

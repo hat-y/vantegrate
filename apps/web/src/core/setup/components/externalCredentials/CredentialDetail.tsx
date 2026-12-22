@@ -134,7 +134,7 @@ export function CredentialDetail({
             id="usage"
             layout="split"
             title="Quién la usa"
-            hint={openRouter ? 'Si la quitás, VantiOS usa la de Vantegrate.' : 'Deja de andar si la quitás.'}
+            hint={openRouter ? 'Si la quitás, VantiOS usa la de Vantegrate.' : 'Si la quitás, dejamos de leer esa cuenta.'}
           >
             <SetupRows>
               {openRouter ? (
