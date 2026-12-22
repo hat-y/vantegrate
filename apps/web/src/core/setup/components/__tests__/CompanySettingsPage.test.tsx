@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ToastProvider } from '@/core/components/ui/Toast';
 import type { CompanyProfileDto } from '@vantegrate/api-types';
@@ -38,6 +38,33 @@ function renderPage() {
       </ToastProvider>
     </QueryClientProvider>,
   );
+}
+
+const URL_COMPANY = '/api/setup/settings/company';
+const URL_CURRENCY = '/api/setup/settings/currency';
+
+/** Both parts of the page over one fake: each keeps its own route. */
+function fakeApi(over: { company?: number; currency?: number; profile?: CompanyProfileDto } = {}) {
+  const mock = vi.fn(async (url: string, init?: RequestInit) => {
+    const status = url === URL_CURRENCY ? (over.currency ?? 200) : (over.company ?? 200);
+    if (status !== 200) return new Response(JSON.stringify({ error: 'Forbidden' }), { status });
+    if (url === URL_CURRENCY) {
+      const currency = init?.method === 'PUT' ? JSON.parse(String(init.body)).currency : 'ARS';
+      return new Response(JSON.stringify({ currency }), { status: 200 });
+    }
+    return new Response(JSON.stringify(over.profile ?? BASE_PROFILE), { status: 200 });
+  });
+  vi.stubGlobal('fetch', mock);
+  return mock;
+}
+
+const writesOf = (mock: ReturnType<typeof fakeApi>) =>
+  mock.mock.calls.filter(([, init]) => init?.method && init.method !== 'GET');
+
+/** Opens the window of a row and returns it. */
+async function openRow(row: RegExp) {
+  fireEvent.click(await screen.findByRole('button', { name: row }));
+  return screen.getByRole('dialog');
 }
 
 const originalCreateObjectURL = URL.createObjectURL;
@@ -80,9 +107,12 @@ describe('CompanySettingsPage (Setup → Empresa → Datos de la empresa)', () =
     );
     renderPage();
 
-    const display = (await screen.findByLabelText('Nombre visible')) as HTMLInputElement;
-    const legal = screen.getByLabelText('Razón social (opcional)') as HTMLInputElement;
+    await openRow(/^Nombre visible/);
+    const display = screen.getByLabelText('Nombre visible') as HTMLInputElement;
     expect(display.placeholder).toBe('Ej.: Mi Empresa');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
+    await openRow(/^Razón social/);
+    const legal = screen.getByLabelText('Razón social (opcional)') as HTMLInputElement;
     expect(legal.placeholder).toBe('Ej.: Mi Empresa S.A.');
   });
 
@@ -105,9 +135,10 @@ describe('CompanySettingsPage (Setup → Empresa → Datos de la empresa)', () =
 
     renderPage();
 
-    const nameInput = (await screen.findByLabelText('Nombre visible')) as HTMLInputElement;
+    expect(await screen.findByText('Iniciá sesión en Bravik')).toBeTruthy();
+    await openRow(/^Nombre visible/);
+    const nameInput = screen.getByLabelText('Nombre visible') as HTMLInputElement;
     expect(nameInput.value).toBe('Bravik');
-    expect(screen.getByText('Iniciá sesión en Bravik')).toBeTruthy();
     // The way back opens the Empresa area of the list.
     expect(screen.getByRole('link', { name: 'Empresa' }).getAttribute('href')).toBe(
       '/setup#empresa',
@@ -116,7 +147,7 @@ describe('CompanySettingsPage (Setup → Empresa → Datos de la empresa)', () =
     fireEvent.change(nameInput, { target: { value: 'Bravik Industrial' } });
     expect(screen.getByText('Iniciá sesión en Bravik Industrial')).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
 
     await waitFor(() => {
       const putCall = fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT');
@@ -128,7 +159,7 @@ describe('CompanySettingsPage (Setup → Empresa → Datos de la empresa)', () =
     });
   });
 
-  it('stages a new logo in local preview and only uploads/removes when Guardar cambios is clicked', async () => {
+  it('stages a new logo in local preview and only uploads/removes when Guardar is clicked', async () => {
     const withLogo: CompanyProfileDto = {
       ...BASE_PROFILE,
       hasLogo: true,
@@ -138,6 +169,9 @@ describe('CompanySettingsPage (Setup → Empresa → Datos de la empresa)', () =
       logoContentType: 'image/png',
     };
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === URL_CURRENCY) {
+        return new Response(JSON.stringify({ currency: 'ARS' }), { status: 200 });
+      }
       if (url === '/api/setup/settings/company') {
         return new Response(JSON.stringify(BASE_PROFILE), { status: 200 });
       }
@@ -152,62 +186,54 @@ describe('CompanySettingsPage (Setup → Empresa → Datos de la empresa)', () =
     vi.stubGlobal('fetch', fetchMock);
 
     renderPage();
-    await screen.findByLabelText('Nombre visible');
-
-    const fileInput = screen.getByLabelText('Seleccionar archivo de logo') as HTMLInputElement;
+    const writes = () => writesOf(fetchMock as ReturnType<typeof fakeApi>);
     const file = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], 'logo.png', {
       type: 'image/png',
     });
-    fireEvent.change(fileInput, { target: { files: [file] } });
+    const pick = () =>
+      fireEvent.change(screen.getByLabelText('Seleccionar archivo de logo'), { target: { files: [file] } });
 
+    await openRow(/^Logo/);
+    pick();
     // Local preview renders immediately, but no POST is sent yet.
     const previewImg = (await screen.findByAltText('Logo de Bravik')) as HTMLImageElement;
     expect(previewImg.getAttribute('src')).toBe('blob:preview-logo');
     expect(screen.getByText('Nuevo · sin guardar')).toBeTruthy();
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(writes()).toEqual([]);
 
     // Discarding reverts the preview without hitting the API.
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
     fireEvent.click(screen.getByRole('button', { name: 'Descartar' }));
     expect(screen.queryByAltText('Logo de Bravik')).toBeNull();
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(writes()).toEqual([]);
 
-    // Selecting again and saving performs POST /logo.
-    fireEvent.change(fileInput, { target: { files: [file] } });
-    fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
-
-    expect(await screen.findByText('Actual: 320×80 px')).toBeTruthy();
-    expect(
-      fetchMock.mock.calls.some(
-        ([url, init]) => url === '/api/setup/settings/company/logo' && init?.method === 'POST',
-      ),
-    ).toBe(true);
+    // Selecting again and saving performs POST /logo, and nothing else.
+    await openRow(/^Logo/);
+    pick();
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(writes().map(([url, init]) => [url, init?.method])).toEqual([
+      ['/api/setup/settings/company/logo', 'POST'],
+    ]);
 
     // Staging removal shows warning badge without calling DELETE until saved.
+    await openRow(/^Logo/);
+    expect(screen.getByText('Actual: 320×80 px')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Quitar logo' }));
     expect(screen.getByText('Se quitará al guardar')).toBeTruthy();
-    expect(
-      fetchMock.mock.calls.some(
-        ([url, init]) => url === '/api/setup/settings/company/logo' && init?.method === 'DELETE',
-      ),
-    ).toBe(false);
+    expect(writes()).toHaveLength(1);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
-    await waitFor(() => {
-      expect(
-        fetchMock.mock.calls.some(
-          ([url, init]) => url === '/api/setup/settings/company/logo' && init?.method === 'DELETE',
-        ),
-      ).toBe(true);
-    });
-    expect(screen.queryByAltText('Logo de Bravik')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    await waitFor(() => expect(writes()).toHaveLength(2));
+    expect(writes()[1][1]?.method).toBe('DELETE');
+    await waitFor(() => expect(screen.queryByAltText('Logo de Bravik')).toBeNull());
   });
 
   it('rejects unsupported file types client-side without calling the API', async () => {
-    const fetchMock = vi.fn(async () => new Response(JSON.stringify(BASE_PROFILE), { status: 200 }));
-    vi.stubGlobal('fetch', fetchMock);
+    const fetchMock = fakeApi();
 
     renderPage();
-    await screen.findByLabelText('Nombre visible');
+    await openRow(/^Logo/);
 
     const fileInput = screen.getByLabelText('Seleccionar archivo de logo') as HTMLInputElement;
     const svgFile = new File(['<svg/>'], 'bad.svg', { type: 'image/svg+xml' });
@@ -215,16 +241,95 @@ describe('CompanySettingsPage (Setup → Empresa → Datos de la empresa)', () =
 
     expect(await screen.findByRole('alert')).toBeTruthy();
     expect(screen.getByText('El logo debe estar en formato PNG, JPG o WebP.')).toBeTruthy();
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(writesOf(fetchMock)).toEqual([]);
   });
 
   it('shows a permission notice on 403', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => new Response(JSON.stringify({ error: 'Forbidden' }), { status: 403 })),
-    );
+    fakeApi({ company: 403, currency: 403 });
     renderPage();
     expect(await screen.findByRole('alert')).toBeTruthy();
     expect(screen.getByText(/No tenés permiso para editar los datos de la empresa/)).toBeTruthy();
+    expect(screen.queryByRole('radio')).toBeNull();
+  });
+
+  it('sends the whole profile, trimmed and without empty fields, and nothing by opening or leaving', async () => {
+    const fetchMock = fakeApi({ profile: { ...BASE_PROFILE, website: undefined } });
+
+    const view = renderPage();
+    await openRow(/^Nombre visible/);
+    view.unmount();
+    expect(writesOf(fetchMock)).toEqual([]);
+
+    renderPage();
+    await openRow(/^Nombre visible/);
+    fireEvent.change(screen.getByLabelText('Nombre visible'), { target: { value: '  Bravik SA  ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    await waitFor(() => expect(writesOf(fetchMock)).toHaveLength(1));
+    expect(writesOf(fetchMock)[0][0]).toBe(URL_COMPANY);
+    expect(JSON.parse(String(writesOf(fetchMock)[0][1]?.body))).toStrictEqual({
+      displayName: 'Bravik SA',
+      legalName: 'Bravik S.A.',
+      taxId: '30-71234567-8',
+      supportEmail: 'soporte@bravik.com.ar',
+      timezone: 'America/Argentina/Buenos_Aires',
+    });
+  });
+
+  it('saves the currency without sending the company, and the time zone without the currency', async () => {
+    const fetchMock = fakeApi();
+    renderPage();
+
+    fireEvent.click(await screen.findByRole('radio', { name: /Dólar estadounidense/ }));
+    expect(writesOf(fetchMock)).toEqual([]);
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+    await screen.findByText('Moneda por defecto actualizada.');
+    expect(writesOf(fetchMock).map(([url, init]) => [url, String(init?.body)])).toEqual([
+      [URL_CURRENCY, '{"currency":"USD"}'],
+    ]);
+
+    await openRow(/^Zona horaria/);
+    fireEvent.change(screen.getByLabelText('Zona horaria'), { target: { value: 'America/Lima' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    await waitFor(() => expect(writesOf(fetchMock)).toHaveLength(2));
+    expect(writesOf(fetchMock)[1][0]).toBe(URL_COMPANY);
+    expect(JSON.parse(String(writesOf(fetchMock)[1][1]?.body)).timezone).toBe('America/Lima');
+  });
+
+  it('requires a visible name and sends nothing without it', async () => {
+    const fetchMock = fakeApi();
+    renderPage();
+    await openRow(/^Nombre visible/);
+    fireEvent.change(screen.getByLabelText('Nombre visible'), { target: { value: '  ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    expect(screen.getByText('El nombre visible es obligatorio.')).toBeTruthy();
+    expect(writesOf(fetchMock)).toEqual([]);
+  });
+
+  it('leaves the currency out for who cannot change it, and keeps it for who cannot edit the company', async () => {
+    fakeApi({ currency: 403 });
+    const first = renderPage();
+    await screen.findByRole('button', { name: /^Zona horaria/ });
+    await waitFor(() => expect(screen.queryByRole('radio')).toBeNull());
+    expect(screen.queryByText(/usan esta moneda/)).toBeNull();
+    first.unmount();
+
+    fakeApi({ company: 403 });
+    renderPage();
+    expect(await screen.findByRole('radio', { name: /Peso argentino/ })).toBeTruthy();
+    await screen.findByText(/No tenés permiso para editar los datos de la empresa/);
+    expect(screen.queryByRole('button', { name: /^Nombre visible/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Zona horaria/ })).toBeNull();
+  });
+
+  it('lists the optional data that is missing and opens its window', async () => {
+    fakeApi({ profile: { ...BASE_PROFILE, supportEmail: undefined, website: undefined } });
+    renderPage();
+    const missing = await screen.findByRole('region', { name: 'Falta cargar' });
+    expect(within(missing).getAllByRole('button').map((b) => b.textContent)).toEqual([
+      expect.stringContaining('Correo de soporte'),
+      expect.stringContaining('Sitio web'),
+    ]);
+    fireEvent.click(within(missing).getByRole('button', { name: /Sitio web/ }));
+    expect(screen.getByLabelText('Sitio web (opcional)')).toBeTruthy();
   });
 });

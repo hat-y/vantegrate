@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import type { AdminAppDto, AdminNavigationDto, AdminTabDto } from '@vantegrate/api-types';
 import { QueryTestWrapper } from '@/core/lib/query/testUtils';
 import { ToastProvider } from '@/core/components/ui/Toast';
-import { NavigationAdminPage } from '../NavigationAdminPage';
+import { FullNavigationPage } from '../companyApps/FullNavigationPage';
 
 /**
  * The network boundary is a stateful fake of the BFF (`/api/setup/navigation/**`)
@@ -136,7 +136,7 @@ function renderPage() {
   return render(
     <QueryTestWrapper>
       <ToastProvider>
-        <NavigationAdminPage />
+        <FullNavigationPage />
       </ToastProvider>
     </QueryTestWrapper>,
   );
@@ -145,7 +145,7 @@ const writes = () => calls.filter((c) => c.method !== 'GET');
 const appBox = (label: string) => screen.getByRole('region', { name: `App ${label}` });
 const click = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
 
-describe('NavigationAdminPage', () => {
+describe('FullNavigationPage (?vista=completa)', () => {
   it('lists every app (hidden ones too) with its tabs, system and hidden markers', async () => {
     renderPage();
     await screen.findByRole('region', { name: 'App Sellium' });
@@ -380,5 +380,12 @@ describe('NavigationAdminPage', () => {
     click('Subir app Arconte');
     await within(appBox('Arconte')).findByRole('alert');
     expect(screen.queryByText('Moviste la app «Arconte».')).toBeNull();
+  });
+
+  it('sends nothing by opening or leaving the page', async () => {
+    const view = renderPage();
+    await screen.findByRole('region', { name: 'App Sellium' });
+    view.unmount();
+    expect(writes()).toEqual([]);
   });
 });
