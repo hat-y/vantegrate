@@ -1,0 +1,177 @@
+{
+  "arrangement": "free",
+  "positions": {
+    "system": {
+      "x": -1700,
+      "y": 0
+    },
+    "55-rapps-escritorio.html": {
+      "x": 0,
+      "y": 0
+    },
+    "56-rapps-laptop.html": {
+      "x": 1520,
+      "y": 0
+    },
+    "57-rapps-celular.html": {
+      "x": 2880,
+      "y": 0
+    },
+    "58-modelos-escritorio.html": {
+      "x": 3700,
+      "y": 0
+    },
+    "59-modelos-laptop.html": {
+      "x": 5220,
+      "y": 0
+    },
+    "60-modelos-celular.html": {
+      "x": 6580,
+      "y": 0
+    },
+    "61-rs-escritorio.html": {
+      "x": 7400,
+      "y": 0
+    },
+    "62-rs-laptop.html": {
+      "x": 8920,
+      "y": 0
+    },
+    "63-rs-celular.html": {
+      "x": 10280,
+      "y": 0
+    },
+    "64-carpetas-escritorio.html": {
+      "x": 0,
+      "y": 1250
+    },
+    "65-carpetas-laptop.html": {
+      "x": 1520,
+      "y": 1250
+    },
+    "66-carpetas-celular.html": {
+      "x": 2880,
+      "y": 1250
+    },
+    "67-asistente-escritorio.html": {
+      "x": 3700,
+      "y": 1250
+    },
+    "68-asistente-laptop.html": {
+      "x": 5220,
+      "y": 1250
+    },
+    "69-asistente-celular.html": {
+      "x": 6580,
+      "y": 1250
+    },
+    "70-ra-escritorio.html": {
+      "x": 7400,
+      "y": 1250
+    },
+    "71-ra-laptop.html": {
+      "x": 8920,
+      "y": 1250
+    },
+    "72-ra-celular.html": {
+      "x": 10280,
+      "y": 1250
+    },
+    "73-canales-escritorio.html": {
+      "x": 0,
+      "y": 2500
+    },
+    "74-canales-laptop.html": {
+      "x": 1520,
+      "y": 2500
+    },
+    "75-canales-celular.html": {
+      "x": 2880,
+      "y": 2500
+    },
+    "76-lectura-escritorio.html": {
+      "x": 3700,
+      "y": 2500
+    },
+    "77-lectura-laptop.html": {
+      "x": 5220,
+      "y": 2500
+    },
+    "78-lectura-celular.html": {
+      "x": 6580,
+      "y": 2500
+    },
+    "79-alertas-escritorio.html": {
+      "x": 7400,
+      "y": 2500
+    },
+    "80-alertas-laptop.html": {
+      "x": 8920,
+      "y": 2500
+    },
+    "81-alertas-celular.html": {
+      "x": 10280,
+      "y": 2500
+    },
+    "82-rv-escritorio.html": {
+      "x": 0,
+      "y": 3750
+    },
+    "83-rv-laptop.html": {
+      "x": 1520,
+      "y": 3750
+    },
+    "84-rv-celular.html": {
+      "x": 2880,
+      "y": 3750
+    },
+    "85-vantios-escritorio.html": {
+      "x": 3700,
+      "y": 3750
+    },
+    "86-vantios-laptop.html": {
+      "x": 5220,
+      "y": 3750
+    },
+    "87-vantios-celular.html": {
+      "x": 6580,
+      "y": 3750
+    },
+    "88-consumo-escritorio.html": {
+      "x": 7400,
+      "y": 3750
+    },
+    "89-consumo-laptop.html": {
+      "x": 8920,
+      "y": 3750
+    },
+    "90-consumo-celular.html": {
+      "x": 10280,
+      "y": 3750
+    },
+    "91-instrucciones-escritorio.html": {
+      "x": 0,
+      "y": 5000
+    },
+    "92-instrucciones-laptop.html": {
+      "x": 1520,
+      "y": 5000
+    },
+    "93-instrucciones-celular.html": {
+      "x": 2880,
+      "y": 5000
+    },
+    "94-conversaciones-escritorio.html": {
+      "x": 3700,
+      "y": 5000
+    },
+    "95-conversaciones-laptop.html": {
+      "x": 5220,
+      "y": 5000
+    },
+    "96-conversaciones-celular.html": {
+      "x": 6580,
+      "y": 5000
+    }
+  }
+}

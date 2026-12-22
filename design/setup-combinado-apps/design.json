@@ -4,6 +4,13 @@
   "feature": "odd/tasks/apps-ui-consistency.md",
   "artboards": [
     {
+      "file": "55-rapps-escritorio.html",
+      "title": "Resumen de aplicaciones · escritorio",
+      "tradeoff": "Verde y naranja solo identifican a cada app",
+      "width": 1440,
+      "height": 900
+    },
+    {
       "file": "56-rapps-laptop.html",
       "title": "Resumen de aplicaciones · laptop",
       "tradeoff": "Verde y naranja solo identifican a cada app",

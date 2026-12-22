@@ -1,0 +1,233 @@
+{
+  "arrangement": "free",
+  "positions": {
+    "system": {
+      "x": -1700,
+      "y": 0
+    },
+    "00-reglas.html": {
+      "x": 0,
+      "y": 0
+    },
+    "01-resumen-escritorio.html": {
+      "x": 3700,
+      "y": 0
+    },
+    "02-resumen-laptop.html": {
+      "x": 5220,
+      "y": 0
+    },
+    "03-resumen-celular.html": {
+      "x": 6580,
+      "y": 0
+    },
+    "04-usuarios-escritorio.html": {
+      "x": 7400,
+      "y": 0
+    },
+    "05-usuarios-laptop.html": {
+      "x": 8920,
+      "y": 0
+    },
+    "06-usuarios-celular.html": {
+      "x": 10280,
+      "y": 0
+    },
+    "07-usuario-escritorio.html": {
+      "x": 0,
+      "y": 1250
+    },
+    "08-usuario-laptop.html": {
+      "x": 1520,
+      "y": 1250
+    },
+    "09-usuario-celular.html": {
+      "x": 2880,
+      "y": 1250
+    },
+    "10-permisos-escritorio.html": {
+      "x": 3700,
+      "y": 1250
+    },
+    "11-permisos-laptop.html": {
+      "x": 5220,
+      "y": 1250
+    },
+    "12-permisos-celular.html": {
+      "x": 6580,
+      "y": 1250
+    },
+    "13-permiso-escritorio.html": {
+      "x": 7400,
+      "y": 1250
+    },
+    "14-permiso-laptop.html": {
+      "x": 8920,
+      "y": 1250
+    },
+    "15-permiso-celular.html": {
+      "x": 10280,
+      "y": 1250
+    },
+    "16-permiso-datos-escritorio.html": {
+      "x": 0,
+      "y": 2500
+    },
+    "17-permiso-datos-laptop.html": {
+      "x": 1520,
+      "y": 2500
+    },
+    "18-permiso-datos-celular.html": {
+      "x": 2880,
+      "y": 2500
+    },
+    "19-permiso-apps-escritorio.html": {
+      "x": 3700,
+      "y": 2500
+    },
+    "20-permiso-apps-laptop.html": {
+      "x": 5220,
+      "y": 2500
+    },
+    "21-permiso-apps-celular.html": {
+      "x": 6580,
+      "y": 2500
+    },
+    "22-permiso-personas-escritorio.html": {
+      "x": 7400,
+      "y": 2500
+    },
+    "23-permiso-personas-laptop.html": {
+      "x": 8920,
+      "y": 2500
+    },
+    "24-permiso-personas-celular.html": {
+      "x": 10280,
+      "y": 2500
+    },
+    "25-grupos-escritorio.html": {
+      "x": 0,
+      "y": 3750
+    },
+    "26-grupos-laptop.html": {
+      "x": 1520,
+      "y": 3750
+    },
+    "27-grupos-celular.html": {
+      "x": 2880,
+      "y": 3750
+    },
+    "28-grupo-escritorio.html": {
+      "x": 3700,
+      "y": 3750
+    },
+    "29-grupo-laptop.html": {
+      "x": 5220,
+      "y": 3750
+    },
+    "30-grupo-celular.html": {
+      "x": 6580,
+      "y": 3750
+    },
+    "31-perfil-escritorio.html": {
+      "x": 7400,
+      "y": 3750
+    },
+    "32-perfil-laptop.html": {
+      "x": 8920,
+      "y": 3750
+    },
+    "33-perfil-celular.html": {
+      "x": 10280,
+      "y": 3750
+    },
+    "34-perfil-foto-escritorio.html": {
+      "x": 0,
+      "y": 5000
+    },
+    "35-perfil-foto-laptop.html": {
+      "x": 1520,
+      "y": 5000
+    },
+    "36-perfil-foto-celular.html": {
+      "x": 2880,
+      "y": 5000
+    },
+    "37-empresa-escritorio.html": {
+      "x": 3700,
+      "y": 5000
+    },
+    "38-empresa-laptop.html": {
+      "x": 5220,
+      "y": 5000
+    },
+    "39-empresa-celular.html": {
+      "x": 6580,
+      "y": 5000
+    },
+    "40-menu-escritorio.html": {
+      "x": 7400,
+      "y": 5000
+    },
+    "41-menu-laptop.html": {
+      "x": 8920,
+      "y": 5000
+    },
+    "42-menu-celular.html": {
+      "x": 10280,
+      "y": 5000
+    },
+    "43-correo-escritorio.html": {
+      "x": 0,
+      "y": 6250
+    },
+    "44-correo-laptop.html": {
+      "x": 1520,
+      "y": 6250
+    },
+    "45-correo-celular.html": {
+      "x": 2880,
+      "y": 6250
+    },
+    "46-correo-pocas-escritorio.html": {
+      "x": 3700,
+      "y": 6250
+    },
+    "47-correo-pocas-laptop.html": {
+      "x": 5220,
+      "y": 6250
+    },
+    "48-correo-pocas-celular.html": {
+      "x": 6580,
+      "y": 6250
+    },
+    "49-casilla-escritorio.html": {
+      "x": 7400,
+      "y": 6250
+    },
+    "50-casilla-laptop.html": {
+      "x": 8920,
+      "y": 6250
+    },
+    "51-casilla-celular.html": {
+      "x": 10280,
+      "y": 6250
+    },
+    "52-claves-escritorio.html": {
+      "x": 0,
+      "y": 7500
+    },
+    "53-claves-laptop.html": {
+      "x": 1520,
+      "y": 7500
+    },
+    "54-claves-celular.html": {
+      "x": 2880,
+      "y": 7500
+    },
+    "97-lista-celular.html": {
+      "x": 3700,
+      "y": 7500
+    }
+  }
+}
