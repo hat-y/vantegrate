@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { VantiosAttachmentConfigDto } from '@vantegrate/api-types';
 import type { ChatAttachment } from './chatTypes';
 import { UploadError, deleteAttachment, uploadAttachment, validateFile } from './attachments';
@@ -37,7 +37,8 @@ export function useAttachments(
   );
   const filesRef = useRef<PendingFile[]>([]);
   const counter = useRef(0);
-  useEffect(() => {
+  // A layout effect, not a passive one: the person can remove or send a file as soon as it shows.
+  useLayoutEffect(() => {
     filesRef.current = files;
   });
 
