@@ -21,6 +21,8 @@
 // renders the legacy <Link>. Only one of the two is meaningful.
 // ---------------------------------------------------------------------------
 
+import { userMessage } from '@/core/lib/errors/userError';
+import { rethrowNavigation } from './actionErrors';
 import {
   Fragment,
   useActionState,
@@ -298,7 +300,18 @@ export function EntityFormInner({
   );
   const initialState: ActionState = { kind: 'idle' };
   const [state, formAction, isPending] = useActionState(
-    submitEntityAction,
+    // A request that never reaches the server must not take the form (and what was typed) with it.
+    async (previous: ActionState, data: FormData): Promise<ActionState> => {
+      try {
+        return await submitEntityAction(previous, data);
+      } catch (err) {
+        rethrowNavigation(err);
+        return {
+          kind: 'error',
+          error: userMessage(err, 'No se pudo guardar. Revisá tu conexión e intentá de nuevo.'),
+        };
+      }
+    },
     initialState,
   );
   const isEditing = mode === 'edit' || mode === 'create';

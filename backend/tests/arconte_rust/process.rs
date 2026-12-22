@@ -154,9 +154,9 @@ async fn one_model_failing_is_its_own_error_result_not_a_failed_run() {
     assert_eq!(r.len(), 4);
     assert_eq!(r[0]["ok"], true);
     for (i, message) in [
-        (1, "n8n returned HTTP 500"),
-        (2, "rate limited"),
-        (3, "n8n returned an invalid response"),
+        (1, "No se pudo conectar con el servicio de lectura."),
+        (2, "El servicio de lectura no pudo procesar el documento."),
+        (3, "La respuesta del servicio de lectura no es válida."),
     ] {
         assert_eq!(
             (&r[i]["ok"], &r[i]["isError"]),
@@ -188,10 +188,19 @@ async fn one_model_failing_is_its_own_error_result_not_a_failed_run() {
         rows.iter().map(|r| r.2).collect::<Vec<_>>(),
         [false, true, true, true]
     );
-    assert!(rows[1].4.as_deref().unwrap().contains("HTTP 500"));
+    assert!(
+        rows[1]
+            .4
+            .as_deref()
+            .unwrap()
+            .contains("No se pudo conectar con el servicio de lectura.")
+    );
     assert_eq!(
         (rows[2].4.as_deref(), rows[2].5.as_deref()),
-        (Some("rate limited"), None)
+        (
+            Some("El servicio de lectura no pudo procesar el documento."),
+            None
+        )
     );
 
     // The detail shows the message too (new member `error`) and a null response.
@@ -200,7 +209,11 @@ async fn one_model_failing_is_its_own_error_result_not_a_failed_run() {
     assert_eq!(d[0]["isError"], false);
     assert_eq!(
         (&d[2]["response"], &d[2]["isError"], &d[2]["error"]),
-        (&Value::Null, &json!(true), &json!("rate limited"))
+        (
+            &Value::Null,
+            &json!(true),
+            &json!("El servicio de lectura no pudo procesar el documento.")
+        )
     );
 }
 
@@ -222,7 +235,7 @@ async fn an_upstream_timeout_is_a_per_model_error_and_the_run_still_answers_200(
         r[0]["error"]
             .as_str()
             .unwrap()
-            .contains("did not answer within its timeout"),
+            .contains("La lectura tardó demasiado en responder."),
         "{}",
         r[0]
     );
@@ -239,11 +252,9 @@ async fn an_ok_without_a_documento_and_a_renamed_model_are_handled() {
     res.assert_status(200);
     let r = res.body["results"].as_array().unwrap();
     assert_eq!(r[0]["ok"], false);
-    assert!(
-        r[0]["error"]
-            .as_str()
-            .unwrap()
-            .contains("without a documento object")
+    assert_eq!(
+        r[0]["error"],
+        "La respuesta del servicio de lectura no es válida."
     );
     // service.ts:83: the model n8n reports is the one shown and stored.
     assert_eq!(

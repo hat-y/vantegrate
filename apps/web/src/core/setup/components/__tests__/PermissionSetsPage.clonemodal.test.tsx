@@ -134,7 +134,7 @@ describe('clone modal', () => {
     createStatus = json({ message: 'Servicio caído' }, 500);
     openClone();
     fireEvent.click(screen.getByRole('button', { name: 'Clonar' }));
-    await screen.findByText('Servicio caído');
+    await screen.findByText('Ocurrió un error en el servidor. Intentá de nuevo.');
     createStatus = null;
     fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
     await waitFor(() => expect(posts()).toHaveLength(2));

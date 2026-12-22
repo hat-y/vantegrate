@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import type { AdminNavigationDto } from '@vantegrate/api-types';
-import { authorizeSetupAdmin, proxyToBack, upstreamBaseUrl } from '../_shared';
+import { authorizeSetupAdmin, proxyToBack } from '../_shared';
 import { buildTabCatalogFromAdminNavigation } from '@/core/setup/permissions/tabCatalog';
 
 export const dynamic = 'force-dynamic';
@@ -37,10 +37,7 @@ export async function GET() {
     );
   } catch {
     return NextResponse.json(
-      {
-        error: 'No se pudo armar el catálogo de tabs.',
-        upstream: upstreamBaseUrl(),
-      },
+      { error: 'No se pudo armar el catálogo de tabs.' },
       { status: 502 },
     );
   }

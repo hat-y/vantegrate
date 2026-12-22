@@ -26,7 +26,7 @@ pub async fn livez() -> Json<Value> {
 pub async fn readyz(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
     state.store.ping().await.map_err(|e| {
         tracing::warn!(error = %e, "readiness check failed");
-        ApiError::not_ready("database is not reachable")
+        ApiError::not_ready("El servicio todavía no está disponible")
     })?;
     Ok(Json(json!({ "status": "ready", "db": "up" })))
 }

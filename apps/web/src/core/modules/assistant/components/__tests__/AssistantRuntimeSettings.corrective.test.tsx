@@ -523,7 +523,8 @@ describe('AssistantRuntimeSettings — failed backend action is recoverable', ()
     fireEvent.click(screen.getByRole('button', { name: /Guardar borrador/i }));
     await waitFor(() => {
       const alert = screen.getByRole('alert');
-      expect(alert.textContent).toContain('VALIDATION_ERROR');
+      expect(alert.textContent).toContain('Error de validación');
+      expect(alert.textContent).not.toContain('VALIDATION_ERROR');
     });
     // The textarea still contains the unsaved change.
     expect(

@@ -137,8 +137,11 @@ export default function ChatConsoleInbox({
     () => (folders.data?.folders ?? []).map((f) => toConsoleFolder(f, '')),
     [folders.data],
   );
+  const loadFailed = list.isError && !list.data;
   const state = useMemo(
     () => ({
+      loadFailed,
+      countsFailed: counts.isError && !counts.data,
       counts: counts.data,
       view,
       select: selectView,
@@ -152,7 +155,7 @@ export default function ChatConsoleInbox({
       holdingPrevious: list.isPlaceholderData,
       arconte: arconte ? { filters: typedFilters, setFilters: setTypedFilters } : undefined,
     }),
-    [counts.data, view, search, list, queryClient, arconte, typedFilters],
+    [loadFailed, counts.isError, counts.data, view, search, list, queryClient, arconte, typedFilters],
   );
 
   const problem = list.isError && !list.isFetchNextPageError
@@ -166,7 +169,15 @@ export default function ChatConsoleInbox({
     <ChatConsoleModeProvider mode={mode} basePath={basePath}>
     <ChatViewsContext.Provider value={state}>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        {problem ? (
+        {folders.isError && !folders.data && !loadFailed ? (
+          <p role="alert" className="px-3 py-1 text-xs text-status-danger">
+            No se pudieron cargar las carpetas.{' '}
+            <button type="button" className="font-semibold underline" onClick={() => void folders.refetch()}>
+              Reintentar
+            </button>
+          </p>
+        ) : null}
+        {problem && !loadFailed ? (
           <p
             role={list.isError ? 'alert' : 'status'}
             className={

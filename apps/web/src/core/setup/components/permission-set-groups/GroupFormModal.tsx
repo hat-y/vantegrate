@@ -1,5 +1,6 @@
 'use client';
 
+import { userMessage } from '@/core/lib/errors/userError';
 import React, { useRef, useState } from 'react';
 import Modal from '@/core/components/ui/Modal';
 import { useToast } from '@/core/components/ui/Toast';
@@ -80,8 +81,7 @@ export function GroupFormModal({ source, takenKeys, onClose, onCreated }: GroupF
       const pointer = fieldErrorFor(err, '/defaultAppSlug');
       if (pointer) setAppError(pointer);
       else {
-        const message = (err as { message?: string } | null)?.message;
-        toast({ title: message || 'No se pudo crear el grupo.', type: 'error' });
+        toast({ title: userMessage(err, 'No se pudo crear el grupo. Intentá de nuevo.'), type: 'error' });
       }
     } finally {
       busy.current = false;

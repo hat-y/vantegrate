@@ -155,7 +155,7 @@ describe('«Personas» tab', () => {
     failFor.add(ANA);
     await renderPane();
     fireEvent.click(within(rowOf('Ana')).getByRole('button', { name: 'Asignar' }));
-    expect(await screen.findByText('No se pudo.')).toBeTruthy();
+    expect(await screen.findByText('Ocurrió un error en el servidor. Intentá de nuevo.')).toBeTruthy();
     expect(screen.queryByText(/Le asignaste/)).toBeNull();
     expect(within(rowOf('Ana')).getByRole('button', { name: 'Asignar' })).toBeTruthy();
   });

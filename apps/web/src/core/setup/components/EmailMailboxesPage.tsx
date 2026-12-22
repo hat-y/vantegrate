@@ -491,6 +491,7 @@ function MailboxDetail({
               messages={messages.data}
               loading={messages.isPending}
               failed={messages.isError}
+              onRetry={() => void messages.refetch()}
             />,
           )}
           {panel(

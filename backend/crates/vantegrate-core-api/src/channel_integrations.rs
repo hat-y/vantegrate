@@ -156,7 +156,7 @@ async fn create_line(
         }
         CreateLine::Duplicate => Err(ApiError::conflict(
             code::DUPLICATE_CHANNEL_LINE,
-            "that provider line is already registered",
+            "Esa línea ya está registrada",
         )),
     }
 }
@@ -216,7 +216,7 @@ fn not_found() -> ApiError {
     ApiError::new(
         StatusCode::NOT_FOUND,
         code::CHANNEL_LINE_NOT_FOUND,
-        "channel line not found",
+        "No se encontró la línea",
     )
 }
 
@@ -273,7 +273,7 @@ async fn put_credential(
         return Err(ApiError::new(
             StatusCode::SERVICE_UNAVAILABLE,
             code::INTEGRATIONS_NOT_CONFIGURED,
-            "channel integrations are not configured on this server",
+            "Las integraciones de canales no están configuradas",
         ));
     };
     let mut tx = begin(&state, &guard.principal.tenant).await?;

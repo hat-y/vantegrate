@@ -60,7 +60,7 @@ describe('setup proxyToBack', () => {
       bodyText: '{}',
     });
     expect(res.status).toBe(409);
-    expect(await res.json()).toMatchObject({ message: 'dup', code: 'DUP', status: 409 });
+    expect(await res.json()).toMatchObject({ message: 'La acción entra en conflicto con el estado actual. Recargá e intentá de nuevo.', code: 'DUP', status: 409 });
   });
 
   it('answers 502 when the backend is unreachable', async () => {

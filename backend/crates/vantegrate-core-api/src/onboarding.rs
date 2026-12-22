@@ -232,14 +232,14 @@ impl Delivery<'_> {
 /// The 503 `EMAIL_NOT_SENT` an admin action answers when `saved` was stored but its mail failed.
 pub(crate) fn mail_not_sent(saved: &str, e: &MailError) -> ApiError {
     let why = match e {
-        MailError::NotConfigured => "the mailer is not configured",
-        MailError::InvalidAddress => "the email address cannot receive mail",
-        MailError::Transport => "the mail server did not accept the message",
+        MailError::NotConfigured => "el envío de correos no está configurado",
+        MailError::InvalidAddress => "esa dirección no puede recibir correos",
+        MailError::Transport => "el servidor de correo no aceptó el mensaje",
     };
     ApiError::new(
         StatusCode::SERVICE_UNAVAILABLE,
         code::EMAIL_NOT_SENT,
-        format!("{saved}, but the email could not be sent: {why}"),
+        format!("{saved}, pero no se pudo enviar el correo: {why}."),
     )
 }
 
@@ -322,15 +322,13 @@ pub(crate) async fn create_user_deferring(
         })
         .await
         .map_err(|e| internal(&e))?
-        .ok_or_else(|| {
-            ApiError::conflict(code::CONFLICT, "a user with this email already exists")
-        })?;
+        .ok_or_else(|| ApiError::conflict(code::CONFLICT, "Ya existe una persona con ese email"))?;
     if let Some((role_id, role_key)) = &invite.role {
         tx.set_user_role(created.id, Some(*role_id))
             .await
             .map_err(|e| {
                 if e.is_foreign_key_violation() {
-                    ApiError::conflict(code::UNKNOWN_ROLE, format!("Unknown role: {role_key}"))
+                    ApiError::conflict(code::UNKNOWN_ROLE, format!("No existe el rol '{role_key}'"))
                 } else {
                     internal(&e)
                 }
@@ -391,7 +389,7 @@ pub(crate) async fn create_user_deferring(
         purpose: TokenPurpose::Invite,
         token: &token,
     }
-    .send_for_admin("the user was created")
+    .send_for_admin("Se creó el usuario")
     .await?;
     Ok(Invited {
         id: created.id,
@@ -457,7 +455,7 @@ pub(crate) async fn create_user_in_tx(
                 .await
                 .map_err(|e| internal(&e))?
                 .ok_or_else(|| {
-                    ApiError::conflict(code::UNKNOWN_ROLE, format!("Unknown role: {rk}"))
+                    ApiError::conflict(code::UNKNOWN_ROLE, format!("No existe el rol '{rk}'"))
                 })?;
             Some((role_id, rk.to_string()))
         }
@@ -495,16 +493,14 @@ pub(crate) async fn create_user_in_tx(
         })
         .await
         .map_err(|e| internal(&e))?
-        .ok_or_else(|| {
-            ApiError::conflict(code::CONFLICT, "a user with this email already exists")
-        })?;
+        .ok_or_else(|| ApiError::conflict(code::CONFLICT, "Ya existe una persona con ese email"))?;
 
     if let Some((role_id, rk)) = role {
         tx.set_user_role(created.id, Some(role_id))
             .await
             .map_err(|e| {
                 if e.is_foreign_key_violation() {
-                    ApiError::conflict(code::UNKNOWN_ROLE, format!("Unknown role: {rk}"))
+                    ApiError::conflict(code::UNKNOWN_ROLE, format!("No existe el rol '{rk}'"))
                 } else {
                     internal(&e)
                 }
@@ -649,7 +645,7 @@ async fn send_password_link(
     if !user.is_active {
         return Err(ApiError::conflict(
             code::USER_INACTIVE,
-            "the user is not active",
+            "La persona no está activa",
         ));
     }
     // Someone who never chose a password gets the invitation, also when none was ever issued
@@ -684,7 +680,7 @@ async fn send_password_link(
         purpose,
         token: &token,
     }
-    .send_for_admin("the link was created")
+    .send_for_admin("Se creó el enlace")
     .await?;
     Ok((
         StatusCode::ACCEPTED,

@@ -141,7 +141,7 @@ describe('Setup > Arconte > Modelo de IA', () => {
       json(
         {
           code: 'VALIDATION_ERROR',
-          errors: [{ pointer: '/lightModel', detail: 'El modelo de ahorro «x/y» no está en el catálogo de OpenRouter. Elegí uno de la lista.' }],
+          errors: [{ pointer: '/lightModel', detail: 'El modelo de ahorro «x/y» no está en el catálogo de modelos. Elegí uno de la lista.' }],
         },
         400,
       );
@@ -150,7 +150,7 @@ describe('Setup > Arconte > Modelo de IA', () => {
     fireEvent.click(within(picker('Modelo principal')).getByRole('button', { name: /Vendor: Free/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Guardar modelo' }));
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Guardar' }));
-    const error = await screen.findByText(/«x\/y» no está en el catálogo de OpenRouter/);
+    const error = await screen.findByText(/«x\/y» no está en el catálogo de modelos/);
     expect(screen.getByRole('searchbox', { name: 'Modelo de ahorro' }).getAttribute('aria-describedby')).toContain(error.id);
     expect(screen.getByText('Cambios sin guardar')).toBeTruthy();
   });
@@ -185,7 +185,7 @@ describe('Setup > Arconte > Modelo de IA', () => {
         </ToastProvider>
       </QueryTestWrapper>,
     );
-    expect((await screen.findByRole('alert')).textContent).toContain('boom');
+    expect((await screen.findByRole('alert')).textContent).toContain('Ocurrió un error en el servidor. Intentá de nuevo.');
     getReply = () => json(state);
     fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
     await screen.findByTestId('app-models-inherited');

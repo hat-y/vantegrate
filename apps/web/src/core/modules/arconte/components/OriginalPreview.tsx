@@ -25,7 +25,7 @@ export default function OriginalPreview({ doc }: { doc: ArconteDocument }) {
   const [zoom, setZoom] = useState(1);
   const [failed, setFailed] = useState(false);
   // The original shows every field: only whoever reads all of them gets the viewer or the link.
-  const { access } = useArconteFieldAccess();
+  const { access, loading, unavailable } = useArconteFieldAccess();
   const canOpen = access.readAll;
   const src = arconteDocuments.fileUrl(doc.id);
   const isPdf = (doc.contentType ?? '').includes('pdf') || /\.pdf$/i.test(doc.fileName ?? '');
@@ -99,7 +99,11 @@ export default function OriginalPreview({ doc }: { doc: ArconteDocument }) {
       </div>
       ) : (
         <p role="status" className="min-h-0 flex-1 bg-surface-alt p-6 text-sm text-text-muted">
-          Sin acceso al archivo original
+          {loading
+            ? 'Cargando el archivo original…'
+            : unavailable
+              ? 'No se pudieron cargar tus permisos.'
+              : 'Sin acceso al archivo original'}
         </p>
       )}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-0.5 border-t border-border-subtle bg-surface px-4 py-[9px] text-xs leading-4 text-text-muted">

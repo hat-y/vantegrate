@@ -111,7 +111,7 @@ async fn a_model_outside_the_catalogue_is_refused_and_stores_nothing() {
     assert_eq!(errors[0]["pointer"], "/standardModel");
     assert_eq!(
         errors[0]["detail"],
-        "El modelo principal «vendor/otro-modelo» no está en el catálogo de OpenRouter. Elegí uno de la lista."
+        "El modelo principal «vendor/otro-modelo» no está en el catálogo de modelos. Elegí uno de la lista."
     );
     assert_eq!(errors[1]["pointer"], "/lightModel");
     assert!(stored_app_models().await.is_empty());

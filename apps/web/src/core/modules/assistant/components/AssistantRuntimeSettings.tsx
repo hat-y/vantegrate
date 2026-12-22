@@ -8,7 +8,7 @@
 //   - Maintain a single draft for both templateMarkdown AND the nested
 //     assistantConfig so Save / Discard / lifecycle buttons share one dirty
 //     flag.
-//   - Surface backend errors verbatim via role="alert"; announce successful
+//   - Surface failures in Spanish via role="alert"; announce successful
 //     save through role="status" (aria-live="polite"). When a mutation
 //     succeeds but the post-mutation refresh fails, surface a recoverable
 //     alert pointing at a page refresh (the action's revalidatePath is
@@ -39,6 +39,8 @@ import { useToast } from "@/core/components/ui/Toast";
 import { useEffectivePermissions } from "@/core/auth/useEffectivePermissions";
 import { ASSISTANT_RUNTIME_GRANT } from "@/core/setup/permissions/featureCatalog";
 import { SetupPageHeader } from "@/core/setup/components/ui";
+import { LoadError } from "@/core/components/errors/ErrorScreen";
+import { userMessage } from "@/core/lib/errors/userError";
 import {
   STATUS_LABELS,
   type ActionResult,
@@ -117,11 +119,51 @@ interface RefreshFailureNotice {
 
 const DEFAULT_DRAFT_CONFIG: AssistantConfig = createDefaultAssistantConfig();
 
+const ACTION_FAILED = "No se pudo completar la acción. Intentá de nuevo.";
+
+// The editor is only mounted once there is data, so a successful «Reintentar» starts it fresh.
 export default function AssistantRuntimeSettings({
   initialItems,
   initialError,
   notConfigured = false,
 }: AssistantRuntimeSettingsProps): React.ReactElement {
+  if (notConfigured) {
+    return (
+      <section className="space-y-6">
+        <PageHeader />
+        <div
+          role="status"
+          className="bg-surface border border-border-subtle rounded-xl p-5 text-sm text-text-main"
+        >
+          <p className="font-semibold">
+            El asistente del chat todavía no está conectado en este entorno.
+          </p>
+          <p className="mt-1 text-text-muted">
+            Pedile a quien administra la instalación que lo conecte.
+          </p>
+        </div>
+      </section>
+    );
+  }
+
+  if (initialError) {
+    return (
+      <section className="space-y-6">
+        <PageHeader />
+        <LoadError
+          title="No se pudo cargar la configuración"
+          message={initialError.message}
+        />
+      </section>
+    );
+  }
+
+  return <AssistantEditor initialItems={initialItems} />;
+}
+
+function AssistantEditor({
+  initialItems,
+}: Pick<AssistantRuntimeSettingsProps, "initialItems">): React.ReactElement {
   // Sort + select from the server-provided items. Defensive against an
   // undefined prop so legacy callers (and tests) still work.
   const initialSorted = useMemo(
@@ -241,7 +283,7 @@ export default function AssistantRuntimeSettings({
       } catch (err) {
         return {
           ok: false,
-          error: err instanceof Error ? err.message : "refresh_failed",
+          error: userMessage(err, "No se pudo actualizar la configuración. Intentá de nuevo."),
         };
       }
     },
@@ -363,6 +405,9 @@ export default function AssistantRuntimeSettings({
           return { mutationOk: false };
         }
         return { mutationOk: true, value: result.value };
+      } catch (err) {
+        setSave({ kind: "error", message: userMessage(err, ACTION_FAILED) });
+        return { mutationOk: false };
       } finally {
         setLifecycleKind(null);
       }
@@ -438,14 +483,21 @@ export default function AssistantRuntimeSettings({
     if (isDirty) return;
     setPreview({ kind: "loading" });
     setPreviewOpen(true);
-    const result = await previewAssistantRuntimeConfigAction({
-      id: selected.id,
-      session: buildRepresentativeSession(),
-    });
-    if (result.ok) {
-      setPreview({ kind: "ready", value: result.value });
-    } else {
-      setPreview({ kind: "error", message: result.error, code: result.code });
+    try {
+      const result = await previewAssistantRuntimeConfigAction({
+        id: selected.id,
+        session: buildRepresentativeSession(),
+      });
+      if (result.ok) {
+        setPreview({ kind: "ready", value: result.value });
+      } else {
+        setPreview({ kind: "error", message: result.error });
+      }
+    } catch (err) {
+      setPreview({
+        kind: "error",
+        message: userMessage(err, "No se pudo generar la vista previa. Intentá de nuevo."),
+      });
     }
   }, [selected, isDirty]);
 
@@ -457,42 +509,6 @@ export default function AssistantRuntimeSettings({
   // -------------------------------------------------------------------------
   // Render branches
   // -------------------------------------------------------------------------
-
-  if (notConfigured) {
-    return (
-      <section className="space-y-6">
-        <PageHeader />
-        <div
-          role="status"
-          className="bg-surface border border-border-subtle rounded-xl p-5 text-sm text-text-main"
-        >
-          <p className="font-semibold">
-            El asistente del chat todavía no está conectado en este entorno.
-          </p>
-          <p className="mt-1 text-text-muted">
-            Pedile a quien administra la instalación que lo conecte.
-          </p>
-        </div>
-      </section>
-    );
-  }
-
-  if (initialError) {
-    return (
-      <section className="space-y-6">
-        <PageHeader />
-        <div
-          role="alert"
-          className="bg-status-danger/10 border border-status-danger/40 rounded-xl p-5 text-sm text-status-danger"
-        >
-          <h2 className="text-base font-semibold">
-            No se pudo cargar la configuración
-          </h2>
-          <p className="mt-1">{initialError.message}</p>
-        </div>
-      </section>
-    );
-  }
 
   if (items.length === 0) {
     return (

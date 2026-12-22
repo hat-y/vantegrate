@@ -163,8 +163,7 @@ describe.each(cases)('$name', (c) => {
     expect(res.status).toBe(409);
     expect(await res.json()).toMatchObject({
       code: 'CONVERSATION_NOT_LIVE',
-      message: 'Conversation is not live for intervention (>24h since last activity)',
-      traceId: 't1',
+      message: 'Esa conversación lleva más de 24 horas sin actividad.',
     });
   });
 });

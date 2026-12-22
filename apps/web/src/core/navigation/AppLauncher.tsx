@@ -1,5 +1,6 @@
 'use client';
 
+import { userMessage } from '@/core/lib/errors/userError';
 import React from 'react';
 import { AppLauncher as CoreAppLauncher } from '@/core/components/AppLauncher';
 import { TABS_CONFIG } from '@/core/tabs-config';
@@ -17,7 +18,7 @@ export function AppLauncher({ className }: { className?: string }) {
       className={className}
       tabsConfig={TABS_CONFIG}
       appsOverride={apps}
-      errorMessage={error?.message ?? null}
+      errorMessage={error ? userMessage(error, 'No se pudo cargar la navegación.') : null}
     />
   );
 }

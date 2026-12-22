@@ -41,7 +41,7 @@ export default function SortFeedback({
       type: 'info',
       title: 'No se puede ordenar por esta columna',
       description: errorMessage
-        ? `El backend rechazó el orden por «${friendlyKey}»: ${errorMessage}. Se mostraron los registros con el orden por defecto.`
+        ? `El backend rechazó el orden por «${friendlyKey}»: ${errorMessage.replace(/\.$/, '')}. Se mostraron los registros con el orden por defecto.`
         : `El backend rechazó el orden por «${friendlyKey}». Se mostraron los registros con el orden por defecto.`,
     });
     // We deliberately toast only once on mount, not on every render.

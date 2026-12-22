@@ -7,6 +7,7 @@
 
 import { redirect } from 'next/navigation';
 import type { OrderDto, OrderItemInput, RemoveOrderItemRequest } from '@vantegrate/api-types';
+import { BackendError } from '@/core/lib/errors/userError';
 import { backServerFetch } from '@/core/lib/backServerFetch';
 import { CustomObjectError, type RecordEnvelope } from '@/core/types/customObjects';
 import { RELATED_LIST_PAGE_SIZE } from './relatedLists.types';
@@ -32,30 +33,19 @@ export {
 } from './sqlOrderHelpers';
 
 /**
- * backServerFetch throws `Error('backend returned <status>: <problem json>')`; decode it into a
- * CustomObjectError (code kept, so the UI can show its Spanish copy). A 401 bounces through
- * logout, like every other data-plane call.
+ * Decode a failed call into a CustomObjectError (code kept, so the UI can show its Spanish copy).
+ * A 401 bounces through logout, like every other data-plane call.
  */
 async function orderFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
   try {
     return await backServerFetch<T>(path, init);
   } catch (err: unknown) {
-    if (err instanceof Error) {
-      const match = err.message.match(/backend returned (\d+): ([\s\S]+)/);
-      if (match) {
-        let decoded: CustomObjectError | null = null;
-        try {
-          decoded = CustomObjectError.fromProblem(parseInt(match[1], 10), JSON.parse(match[2]));
-        } catch {
-          decoded = null;
-        }
-        if (decoded) {
-          if (decoded.statusCode === 401 || decoded.code === 'UNAUTHORIZED') {
-            redirect('/api/auth/logout');
-          }
-          throw decoded;
-        }
+    if (err instanceof BackendError && err.body) {
+      const decoded = CustomObjectError.fromProblem(err.status, err.body);
+      if (decoded.statusCode === 401 || decoded.code === 'UNAUTHORIZED') {
+        redirect('/api/auth/logout');
       }
+      throw decoded;
     }
     throw err;
   }

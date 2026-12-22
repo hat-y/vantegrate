@@ -3,6 +3,7 @@ import type {
   ExternalCredentialRequest,
   ExternalCredentialsDto,
 } from '@vantegrate/api-types';
+import { BackendError, parseProblem, type ProblemBody } from '@/core/lib/errors/userError';
 
 export const EXTERNAL_CREDENTIALS_QUERY_KEY = ['setup', 'external-credentials'] as const;
 
@@ -10,14 +11,10 @@ export type ExternalCredentialAuthType = 'bearer' | 'header' | 'basic';
 
 const URL_BASE = '/api/setup/external-credentials';
 
-export class ExternalCredentialsApiError extends Error {
-  readonly status: number;
-  readonly code?: string;
-  constructor(message: string, status: number, code?: string) {
-    super(message);
+export class ExternalCredentialsApiError extends BackendError {
+  constructor(status: number, body: ProblemBody | null = null) {
+    super(status, body);
     this.name = 'ExternalCredentialsApiError';
-    this.status = status;
-    this.code = code;
   }
 }
 
@@ -43,14 +40,7 @@ export function credentialErrorMessage(err: unknown): string {
 }
 
 async function failure(res: Response): Promise<ExternalCredentialsApiError> {
-  let code: string | undefined;
-  try {
-    const body = (await res.json()) as { code?: unknown };
-    if (typeof body.code === 'string') code = body.code;
-  } catch {
-    // non-JSON body
-  }
-  return new ExternalCredentialsApiError(`Error ${res.status}`, res.status, code);
+  return new ExternalCredentialsApiError(res.status, parseProblem(await res.text().catch(() => '')));
 }
 
 export async function fetchExternalCredentials(): Promise<ExternalCredentialDto[]> {

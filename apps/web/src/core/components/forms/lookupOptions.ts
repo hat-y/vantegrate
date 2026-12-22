@@ -7,6 +7,8 @@
  * In-flight requests are shared per target so N product lines share one GET.
  */
 
+import { BackendError } from '@/core/lib/errors/userError';
+
 export type LookupOption = { value: string; label: string };
 
 const LABEL_KEYS = [
@@ -67,7 +69,7 @@ export async function fetchLookupOptions(
       `/api/objects/${encodeURIComponent(targetApiName)}/records?${qs}`,
       { cache: 'no-store' },
     );
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (!res.ok) throw new BackendError(res.status);
     const body = (await res.json()) as {
       items?: Array<{ id: string; data?: Record<string, unknown> }>;
     };

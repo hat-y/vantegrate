@@ -438,6 +438,19 @@ describe('AdminCustomObjectsPanel', () => {
       expect(submitButton.getAttribute('aria-busy')).toBe('false');
     });
   });
+
+  it('says so when an action cannot reach the server', async () => {
+    listAdminFieldsAction.mockResolvedValue({ ok: true, value: [makeField()] });
+    disableFieldAction.mockRejectedValue(new TypeError('Failed to fetch'));
+    render(<AdminCustomObjectsPanel objects={[makeObject()]} />);
+    await screen.findByText('Sitio web');
+    fireEvent.click(findButtonByExactText('Desactivar'));
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'error', description: 'No se pudo completar la acción. Intentá de nuevo.' }),
+      ),
+    );
+  });
 });
 
 // ---------------------------------------------------------------------------

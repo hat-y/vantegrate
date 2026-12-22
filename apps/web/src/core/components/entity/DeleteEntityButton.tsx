@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { deleteEntity } from './DeleteEntityButton.actions';
 import { useConfirm } from '@/core/components/ui/ConfirmDialog';
 import { useToast } from '@/core/components/ui/Toast';
+import { userMessage } from '@/core/lib/errors/userError';
 
 export interface DeleteEntityButtonProps {
   apiName: string;
@@ -48,7 +49,11 @@ const DeleteEntityButton = forwardRef<HTMLButtonElement, DeleteEntityButtonProps
 
       setIsDeleting(true);
       try {
-        await deleteEntity({ apiName, recordId });
+        const result = await deleteEntity({ apiName, recordId });
+        if (result?.error) {
+          toast({ type: 'error', title: 'No se pudo eliminar', description: result.error });
+          return;
+        }
         toast({
           type: 'success',
           title: 'Registro eliminado',
@@ -59,10 +64,7 @@ const DeleteEntityButton = forwardRef<HTMLButtonElement, DeleteEntityButtonProps
         toast({
           type: 'error',
           title: 'No se pudo eliminar',
-          description:
-            error instanceof Error
-              ? error.message
-              : 'Revisá tu conexión e intentá de nuevo.',
+          description: userMessage(error, 'Revisá tu conexión e intentá de nuevo.'),
         });
       } finally {
         setIsDeleting(false);

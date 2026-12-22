@@ -81,7 +81,7 @@ pub(crate) async fn keep_a_setup_manager(tx: &mut TenantTx, before: i64) -> Resu
     }
     Err(ApiError::conflict(
         code::LAST_SETUP_MANAGER,
-        "This change would leave the tenant without an active user holding setup:manage",
+        "Con este cambio la empresa quedaría sin ninguna persona activa que pueda administrar",
     ))
 }
 
@@ -273,7 +273,7 @@ async fn create(
     if !created {
         return Err(ApiError::conflict(
             code::DUPLICATE_PERMISSION_SET,
-            format!("Permission set already exists: {}", req.key),
+            format!("Ya existe un conjunto de permisos '{}'", req.key),
         ));
     }
     let row = tx

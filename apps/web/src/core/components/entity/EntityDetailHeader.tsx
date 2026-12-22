@@ -7,6 +7,8 @@
 // Breadcrumb → title + actions → StatusPath. Business fields live in Detalles.
 // ---------------------------------------------------------------------------
 
+import { userMessage } from '@/core/lib/errors/userError';
+import { rethrowNavigation } from './actionErrors';
 import { useTransition } from 'react';
 import Link from 'next/link';
 import type { FieldDefinition, RecordEnvelope } from '@/core/types/customObjects';
@@ -77,13 +79,23 @@ export default function EntityDetailHeader({
   const selectStatus = (next: string) => {
     if (!record || !statusField || !onFieldSaved) return;
     startTransition(async () => {
-      const result = await inlinePatchRecordAction({
-        apiName: objectKey,
-        recordId: record.id,
-        fieldApiName: statusField.apiName,
-        value: next,
-        fieldKind: statusField.kind,
-      });
+      let result: Awaited<ReturnType<typeof inlinePatchRecordAction>>;
+      try {
+        result = await inlinePatchRecordAction({
+          apiName: objectKey,
+          recordId: record.id,
+          fieldApiName: statusField.apiName,
+          value: next,
+          fieldKind: statusField.kind,
+        });
+      } catch (err) {
+        rethrowNavigation(err);
+        result = {
+          kind: 'error',
+          code: 'UNKNOWN',
+          message: userMessage(err, 'No se pudo actualizar el estado. Revisá tu conexión.'),
+        };
+      }
       if (result.kind === 'ok') {
         onFieldSaved(statusField.apiName, result.nextValue);
         // FE-007: surface a success toast so the user gets confirmation

@@ -1,5 +1,6 @@
 'use client';
 
+import { LoadFailure } from '@/core/setup/components/ui/LoadFailure';
 import React from 'react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
@@ -608,9 +609,7 @@ function UsageForm({ initial, canChooseModels }: { initial: VantiosSettingsDto; 
       {usageQuery.isPending ? (
         <p className="text-sm text-text-muted">Cargando consumo…</p>
       ) : usageQuery.isError ? (
-        <p role="alert" className="text-sm text-status-danger">
-          No se pudo cargar el consumo del mes.
-        </p>
+        <LoadFailure message="No se pudo cargar el consumo del mes." onRetry={() => void usageQuery.refetch()} />
       ) : null}
 
       {usage ? (

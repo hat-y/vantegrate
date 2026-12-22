@@ -1,3 +1,4 @@
+import { BackendError } from '@/core/lib/errors/userError';
 import 'server-only';
 
 /**
@@ -27,7 +28,7 @@ export async function getConversationServer(id: string): Promise<ChatConversatio
       signal: controller.signal,
     });
     if (res.status === 404) return null;
-    if (!res.ok) throw new Error(`chat backend devolvió ${res.status}`);
+    if (!res.ok) throw new BackendError(res.status);
     return (await res.json()) as ChatConversationDto;
   } finally {
     clearTimeout(timer);
@@ -57,7 +58,7 @@ export async function listMessagesServer(
         signal: controller.signal,
       },
     );
-    if (!res.ok) throw new Error(`chat backend devolvió ${res.status}`);
+    if (!res.ok) throw new BackendError(res.status);
     const page = (await res.json()) as ChatMessagePageDto;
     return { messages: page.messages, nextCursor: page.nextCursor ?? null };
   } finally {

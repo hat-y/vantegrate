@@ -43,6 +43,8 @@ import { VantiosQueryBoundary } from './VantiosQueryBoundary';
 import { HistoryView, PrefsView } from './Views';
 import './vantios.css';
 
+const SAVE_REPORT_FAILED = 'No se pudo guardar el reporte. Probá de nuevo.';
+
 const VisualReportModal = lazy(() =>
   import('./VisualReportModal').then((mod) => ({ default: mod.VisualReportModal })),
 );
@@ -632,10 +634,10 @@ function VantiosChatInner({
                 onDeleted={(id) => {
                   if (id === chat.threadId) chat.newConversation();
                 }}
-                onOpen={(id) => {
-                  void chat.loadThread(id).then((ok) => {
-                    if (ok) selectPanelView('chat');
-                  });
+                onOpen={async (id) => {
+                  const ok = await chat.loadThread(id);
+                  if (ok) selectPanelView('chat');
+                  return ok;
                 }}
               />
             ) : null}
@@ -651,6 +653,11 @@ function VantiosChatInner({
           </section>
         </div>
 
+        {saveMutation.isError ? (
+          <p className="vantios-inline-error" role="alert">
+            {SAVE_REPORT_FAILED}
+          </p>
+        ) : null}
         <div hidden={panelView !== 'chat'}>
           <Composer
             chip={chip}
@@ -675,6 +682,7 @@ function VantiosChatInner({
             report={modalState.report}
             saved={savedKeys.has(reportSavedKey(modalState.report))}
             saving={savingReportId === modalState.report.id}
+            saveError={saveMutation.isError ? SAVE_REPORT_FAILED : null}
             onClose={() => setModalState(null)}
             onSave={(rep) => handleSaveReport(modalState.messageId, rep)}
           />

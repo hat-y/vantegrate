@@ -224,10 +224,10 @@ describe('Rust problem+json errors', () => {
     });
   });
 
-  it('a problem without a Spanish entry keeps the backend detail', async () => {
+  it('an English detail is replaced by the copy of the code', async () => {
     backendFetch.mockResolvedValueOnce(problem(404, 'RECORD_NOT_FOUND', 'Record not found'));
     const err = await getRecord({ apiName: 'Customer', recordId: 'zz' }).catch((e: unknown) => e);
-    expect(err).toMatchObject({ statusCode: 404, code: 'RECORD_NOT_FOUND', message: 'Record not found' });
+    expect(err).toMatchObject({ statusCode: 404, code: 'RECORD_NOT_FOUND', message: 'No se encontró el registro solicitado.' });
   });
 });
 

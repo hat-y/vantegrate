@@ -11,6 +11,7 @@ vi.mock('@/app/api/core/_shared', () => ({
   }),
 }));
 
+import { NextRequest } from 'next/server';
 import * as route from './route';
 
 const ctx = (...path: string[]) => ({ params: Promise.resolve({ path }) });
@@ -303,5 +304,30 @@ describe.each([
       expect(res.status, name).toBe(405);
     }
     expect(seen).toBeNull();
+  });
+});
+
+describe('failures never relay internal text', () => {
+  const get = () =>
+    route.GET(new NextRequest('http://sapsa.localhost:3000/api/ai/threads'), ctx('threads'));
+
+  it('translates a problem answer of the backend', async () => {
+    server.removeAllListeners('request');
+    server.on('request', (_req, res) => {
+      res.writeHead(500, { 'content-type': 'application/problem+json' });
+      res.end(JSON.stringify({ title: 'Internal Server Error', detail: 'sqlx: pool timed out', traceId: 't1' }));
+    });
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const res = await get();
+    expect(res.status).toBe(500);
+    expect(await res.text()).not.toMatch(/sqlx|t1|Internal Server/);
+  });
+
+  it('answers 502 in Spanish when the backend is unreachable', async () => {
+    process.env.BACK_URL = 'http://127.0.0.1:1';
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const res = await get();
+    expect(res.status).toBe(502);
+    expect((await res.json()).detail).toBe('No se pudo contactar el servidor. Intentá de nuevo.');
   });
 });

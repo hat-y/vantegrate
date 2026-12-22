@@ -5,7 +5,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Copy, Lock, Trash2 } from 'lucide-react';
 import { ConfirmDialog } from '@/core/components/ui/ConfirmDialog';
 import { useToast } from '@/core/components/ui/Toast';
-import { useVantiosActions } from '@/core/modules/vantios/setup/VantiosActionGrantsPane';
+import { actionsFailed, useVantiosActions } from '@/core/modules/vantios/setup/VantiosActionGrantsPane';
 import {
   addPermissionSetToGroup,
   createMutingSet,
@@ -374,6 +374,17 @@ function PermissionSetGroupDetailInner({ group, onGroupUpdated, onClone, onDelet
               hint="Lo que recibe cada persona del grupo: los conjuntos incluidos menos las excepciones."
               abilities={result && !objectCatalogQuery.isPending && mutingReady ? result.abilities : null}
               emptyText="Todavía no pueden hacer nada: agregá un conjunto en «Conjuntos y excepciones»."
+              onRetry={
+                setsQuery.isError || mutingQuery.isError || objectCatalogQuery.isError || tabCatalogQuery.isError || actionsFailed(vantios)
+                  ? () => {
+                      void setsQuery.refetch();
+                      if (mutingKey !== null) void mutingQuery.refetch();
+                      void objectCatalogQuery.refetch();
+                      void tabCatalogQuery.refetch();
+                      void vantios.refetch();
+                    }
+                  : undefined
+              }
             >
               {result && mutingReady && result.cut.length > 0 ? (
                 <div className="border-t border-border-subtle pt-4">

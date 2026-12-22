@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { authorizeSetupAdmin, proxyToBack, upstreamBaseUrl } from '../_shared';
+import { authorizeSetupAdmin, proxyToBack } from '../_shared';
 import { buildSetupObjectCatalog } from '@/core/setup/permissions/buildCatalog';
 
 export const dynamic = 'force-dynamic';
@@ -140,12 +140,9 @@ export async function GET() {
     });
   } catch (err) {
     if (err instanceof NextResponse) return err;
+    console.error('[object-catalog] failed', err);
     return NextResponse.json(
-      {
-        error: 'No se pudo armar el catálogo de objetos.',
-        detail: err instanceof Error ? err.message : undefined,
-        upstream: upstreamBaseUrl(),
-      },
+      { error: 'No se pudo armar el catálogo de objetos.' },
       { status: 502 },
     );
   }

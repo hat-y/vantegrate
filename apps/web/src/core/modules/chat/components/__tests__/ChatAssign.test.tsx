@@ -134,7 +134,7 @@ describe('Asignar', () => {
   it.each([
     [403, 'FORBIDDEN', 'forbidden', 'No tenés permiso para ver la lista de operadores.'],
     [403, 'MODULE_NOT_LICENSED', 'module not licensed', 'El módulo de chat no está habilitado para tu organización.'],
-    [500, 'INTERNAL', 'SELECT email FROM users WHERE id = ana@acme.test', 'No se pudo cargar la lista de operadores (HTTP 500).'],
+    [500, 'INTERNAL', 'SELECT email FROM users WHERE id = ana@acme.test', 'No se pudo cargar la lista de operadores.'],
   ])('says in Spanish why the operators cannot load (%i %s)', async (status, code, detail, spanish) => {
     operatorsReply = problem(status, code, detail);
     thread();

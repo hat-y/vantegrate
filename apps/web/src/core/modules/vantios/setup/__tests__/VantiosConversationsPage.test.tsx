@@ -168,7 +168,7 @@ describe('Setup > VantiOS > Conversaciones: the table (artboard 05, state 1)', (
     let fail = true;
     api.list = () => (fail ? json({ detail: 'Se cayó' }, 500) : json(LIST));
     renderPage();
-    expect((await screen.findByRole('alert')).textContent).toBe('Se cayó');
+    expect((await screen.findByRole('alert')).textContent).toBe('Ocurrió un error en el servidor. Intentá de nuevo.');
     fail = false;
     fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
     await screen.findByText('Ventas de la semana por vendedor');

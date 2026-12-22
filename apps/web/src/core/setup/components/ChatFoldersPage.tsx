@@ -8,6 +8,8 @@
  * page is read-only.
  */
 
+import { LoadFailure } from './ui/LoadFailure';
+import { userMessage } from '@/core/lib/errors/userError';
 import { useMemo, useState, useTransition } from 'react';
 import { ChevronDown, ChevronUp, Info } from 'lucide-react';
 import type {
@@ -48,7 +50,7 @@ async function problemText(res: Response, fallback: string): Promise<string> {
     message?: string;
     error?: string;
   };
-  return body.message ?? body.error ?? fallback;
+  return userMessage(body.message ?? body.error, fallback);
 }
 
 export interface ChatFoldersPageProps {
@@ -85,6 +87,17 @@ export function ChatFoldersPage({
   const [ruleClosed, setRuleClosed] = useState<string>('');
   const [rulePriority, setRulePriority] = useState('0');
 
+  /** A change that never reached the server says so; the form keeps what was typed. */
+  function runChange(failure: string, work: () => Promise<void>) {
+    startTransition(async () => {
+      try {
+        await work();
+      } catch {
+        toast({ title: failure, type: 'error' });
+      }
+    });
+  }
+
   const activeFolders = useMemo(
     () => folders.filter((f) => !f.archivedAt),
     [folders],
@@ -97,7 +110,7 @@ export function ChatFoldersPage({
       return;
     }
     const key = (newKey.trim() || slugifyKey(label)).slice(0, 64);
-    startTransition(async () => {
+    runChange('No se pudo crear la carpeta. Intentá de nuevo.', async () => {
       const res = await fetch('/api/setup/chat-folders', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -145,7 +158,7 @@ export function ChatFoldersPage({
   }
 
   function archiveFolder(id: string, archived: boolean) {
-    startTransition(async () => {
+    runChange('No se pudo actualizar la carpeta. Intentá de nuevo.', async () => {
       const res = await fetch(`/api/setup/chat-folders/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
@@ -185,7 +198,7 @@ export function ChatFoldersPage({
       toast({ title: 'El nombre no puede estar vacío', type: 'error' });
       return;
     }
-    startTransition(async () => {
+    runChange('No se pudo renombrar la carpeta. Intentá de nuevo.', async () => {
       const res = await fetch(`/api/setup/chat-folders/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
@@ -215,7 +228,7 @@ export function ChatFoldersPage({
 
     const a = sorted[index];
     const b = sorted[swapWith];
-    startTransition(async () => {
+    runChange('No se pudo reordenar. Intentá de nuevo.', async () => {
       const [resA, resB] = await Promise.all([
         fetch(`/api/setup/chat-folders/${a.id}`, {
           method: 'PATCH',
@@ -267,7 +280,7 @@ export function ChatFoldersPage({
     if (ruleClosed === 'true') body.matchIsClosed = true;
     if (ruleClosed === 'false') body.matchIsClosed = false;
 
-    startTransition(async () => {
+    runChange('No se pudo crear la regla. Intentá de nuevo.', async () => {
       const res = await fetch('/api/setup/chat-folder-rules', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -293,7 +306,7 @@ export function ChatFoldersPage({
   }
 
   function deleteRule(id: string) {
-    startTransition(async () => {
+    runChange('No se pudo eliminar la regla. Intentá de nuevo.', async () => {
       const res = await fetch(`/api/setup/chat-folder-rules/${id}`, {
         method: 'DELETE',
       });
@@ -365,24 +378,36 @@ export function ChatFoldersPage({
           unfiledCount > 0 ? ` Hoy hay ${unfiledCount} sin carpeta.` : ''
         } Valen para la consola de chat, que es una sola: Sellium y Arconte muestran la misma.`}
       />
-      {initialError && (
-        <p className="text-sm text-status-danger" role="alert">
-          {initialError}
-        </p>
-      )}
+      {initialError ? (
+        <LoadFailure
+          message={userMessage(initialError, 'No se pudieron cargar las carpetas y reglas.')}
+          onRetry={() => window.location.reload()}
+        />
+      ) : null}
       {canWrite ? null : (
         <div
           role="note"
           className="flex items-start gap-2 rounded-xl border border-status-info/30 bg-status-info-soft p-3 text-sm text-status-info"
         >
           <Info className="mt-0.5 size-4 flex-none" aria-hidden="true" />
-          <span>
-            Solo lectura. Podés ver las carpetas y las reglas; cambiarlas lo hace quien administra
-            las carpetas del chat.
-          </span>
+          {permissionsError ? (
+            <span>
+              Solo lectura por ahora: no pudimos comprobar qué podés cambiar.{' '}
+              <button type="button" className="underline underline-offset-4" onClick={() => window.location.reload()}>
+                Reintentar
+              </button>
+            </span>
+          ) : (
+            <span>
+              Solo lectura. Podés ver las carpetas y las reglas; cambiarlas lo hace quien administra
+              las carpetas del chat.
+            </span>
+          )}
         </div>
       )}
 
+      {initialError ? null : (
+        <>
       <SetupSection
         id="carpetas"
         title="Carpetas"
@@ -690,6 +715,8 @@ export function ChatFoldersPage({
           )}
         </ul>
       </SetupSection>
+        </>
+      )}
       {dialog}
     </div>
   );

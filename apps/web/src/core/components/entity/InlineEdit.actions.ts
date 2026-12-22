@@ -12,6 +12,8 @@ import {
   CustomObjectError,
   type FieldKind,
 } from '@/core/types/customObjects';
+import { rethrowNavigation } from './actionErrors';
+import { permissionFailure } from './permissionFailure';
 
 export type InlinePatchResult =
   | { kind: 'ok'; nextValue: unknown }
@@ -50,6 +52,8 @@ export async function inlinePatchRecordAction(input: {
       fieldApiName,
     });
   } catch (error: unknown) {
+    const unread = await permissionFailure();
+    if (unread) return { kind: 'error', code: 'PERMISSIONS_UNAVAILABLE', message: unread };
     if (error instanceof CustomObjectError) {
       return {
         kind: 'error',
@@ -75,6 +79,7 @@ export async function inlinePatchRecordAction(input: {
     });
     return { kind: 'ok', nextValue };
   } catch (error: unknown) {
+    rethrowNavigation(error);
     if (error instanceof CustomObjectError) {
       return {
         kind: 'error',

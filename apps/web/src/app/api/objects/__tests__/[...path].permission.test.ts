@@ -20,6 +20,9 @@ vi.mock('@/core/lib/permissions/requireCapability', () => ({
   requireCapability: mockRequireCapability,
 }));
 
+vi.mock('@/core/lib/permissions/fetchEffectiveGrants', () => ({
+  fetchEffectiveGrants: async () => [],
+}));
 vi.mock('@/core/auth/requireAppAccess', () => ({
   requireAppAccess: mockRequireAppAccess,
 }));

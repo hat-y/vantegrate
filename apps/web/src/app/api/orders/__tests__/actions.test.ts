@@ -178,7 +178,9 @@ describe('POST /api/orders/:id/actions/:action', () => {
     const body = await res.json();
     expect(body.code).toBe('STOCK_INSUFFICIENT');
     expect(body.message).toBe('No hay stock suficiente para confirmar el pedido.');
-    expect(body.errors).toEqual([{ pointer: `/products/${PRODUCT}`, detail: 'short by 2' }]);
+    expect(body.errors).toEqual([
+      { pointer: `/products/${PRODUCT}`, detail: 'revisá el valor ingresado' },
+    ]);
   });
 
   it('INVALID_STATE_TRANSITION shows Spanish copy', async () => {

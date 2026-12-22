@@ -6,8 +6,9 @@ import type {
 import type { ChatMessage, StepStatus } from '../chatTypes';
 import { SseParser, isTerminal, toVantiosEvent } from '../sse';
 import { parseError } from './adminClient';
+import { SafeError } from '@/core/lib/errors/userError';
 
-export class PlaygroundDropped extends Error {
+export class PlaygroundDropped extends SafeError {
   constructor() {
     super('La conexión se cortó antes de terminar la respuesta.');
     this.name = 'PlaygroundDropped';

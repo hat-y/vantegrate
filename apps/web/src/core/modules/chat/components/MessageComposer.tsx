@@ -17,6 +17,7 @@ import { Send } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { chatKeys } from '@/core/modules/chat/lib/chatConsoleQueries';
 import { useEffectivePermissions } from '@/core/auth/useEffectivePermissions';
+import { SafeError, errorText, userMessage } from '@/core/lib/errors/userError';
 import { useChatConsoleChrome } from './ChatConsoleChrome';
 import { CHAT_TOOL, canUseChatTool } from '@/core/modules/chat/lib/chatToolGate';
 import { REPLY_WINDOW_CLOSED_COPY } from '@/core/modules/chat/lib/chatReplyWindow';
@@ -26,6 +27,9 @@ import {
   isLiveForIntervention,
   WINDOW_EXPIRED_COPY,
 } from '@/core/modules/chat/lib/chatInterventionWindow';
+
+const SEND_FAILED = 'No se pudo enviar el mensaje. Intentá de nuevo.';
+const PERMISSIONS_FAILED = 'No se pudieron cargar tus permisos. Recargá la página.';
 
 interface MessageComposerProps {
   conversationId: string;
@@ -106,32 +110,21 @@ export default function MessageComposer({
           code?: string;
         };
         const detail = data.message ?? data.error;
+        const code = data.code ?? data.error;
         if (res.status === 403) {
-          throw new Error('No tenés permiso para enviar mensajes.');
+          throw new SafeError('No tenés permiso para enviar mensajes.');
         }
-        if (res.status === 409 && (data.code ?? data.error) === 'CHANNEL_READ_ONLY') {
-          throw new Error(EMAIL_READ_ONLY_COPY);
+        if (res.status === 409 && code === 'CHANNEL_READ_ONLY') {
+          throw new SafeError(EMAIL_READ_ONLY_COPY);
         }
         const windowMsg = interventionWindowErrorMessage(detail);
-        if (windowMsg) throw new Error(windowMsg);
-        if (detail?.toLowerCase().includes('bloqueado')) {
-          throw new Error('El contacto está bloqueado.');
-        }
-        throw new Error(detail || `Error ${res.status}`);
+        if (windowMsg) throw new SafeError(windowMsg);
+        throw new SafeError(errorText({ status: res.status, code, detail, fallback: SEND_FAILED }));
       }
       setText('');
       void queryClient.invalidateQueries({ queryKey: chatKeys.thread(conversationId) });
     } catch (err: unknown) {
-      const message =
-        err instanceof Error &&
-        (err.message.startsWith('No tenés') ||
-          err.message === WINDOW_EXPIRED_COPY ||
-          err.message === EMAIL_READ_ONLY_COPY ||
-          err.message === 'El contacto está bloqueado.' ||
-          err.message.startsWith('Tomá el control'))
-          ? err.message
-          : 'No se pudo enviar el mensaje. Por favor, intenta nuevamente.';
-      setError(message);
+      setError(userMessage(err, SEND_FAILED));
     } finally {
       setSending(false);
     }
@@ -145,7 +138,9 @@ export default function MessageComposer({
   }
 
   const composerPlaceholder = !canSend
-    ? 'Sin permiso para responder'
+    ? perms.error
+      ? 'No disponible'
+      : 'Sin permiso para responder'
     : replyWindowClosed
       ? 'Ventana de respuesta cerrada'
       : controlPending
@@ -178,6 +173,12 @@ export default function MessageComposer({
           {error}
         </div>
       )}
+
+      {perms.error ? (
+        <p role="alert" className="text-xs text-status-danger">
+          {PERMISSIONS_FAILED}
+        </p>
+      ) : null}
 
       {showSendControls ? (
         <>

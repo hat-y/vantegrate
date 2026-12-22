@@ -130,6 +130,26 @@ describe('/api/arconte/[...path] files', () => {
     expect(body.message).toBe('El documento no existe.');
   });
 
+  it('answers a sentence, not JSON, when the browser itself opens a file that fails', async () => {
+    global.fetch = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ title: 'Not Found', status: 404, code: 'ARCONTE_DOCUMENT_NOT_FOUND', detail: 'El documento no existe.' }), {
+        status: 404,
+        headers: { 'content-type': 'application/problem+json' },
+      }),
+    ) as unknown as typeof fetch;
+    const { GET } = await import('../[...path]/route');
+    const res = await GET(
+      new NextRequest('http://localhost:3000/api/arconte/documents/d9/file', {
+        headers: { accept: 'text/html,application/xhtml+xml,*/*;q=0.8' },
+      }),
+      ctx(['documents', 'd9', 'file']),
+    );
+    expect(res.status).toBe(404);
+    expect(res.headers.get('Content-Type')).toBe('text/plain; charset=utf-8');
+    expect(res.headers.get('Cache-Control')).toBe('no-store');
+    expect(await res.text()).toBe('El documento no existe.');
+  });
+
   it('does not turn other routes into downloads: a non-JSON answer is still normalized to JSON', async () => {
     global.fetch = vi.fn().mockResolvedValue(
       new Response('<html>oops</html>', { status: 200, headers: { 'content-type': 'text/html' } }),

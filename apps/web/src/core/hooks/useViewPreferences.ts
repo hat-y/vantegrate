@@ -30,6 +30,7 @@ import {
   parseFilters,
   parseSort,
 } from '@/core/lib/registry/useListViewState';
+import { BackendError, NETWORK_COPY, parseProblem, userMessage } from '@/core/lib/errors/userError';
 import { toViewFilterTree, sameFilterTrees } from '@/core/lib/filterLogic';
 import { filtersToTree, viewEtag } from '@/core/types/viewPreferences';
 import {
@@ -387,30 +388,22 @@ function sameSort(a: SortKeyDTO[], b: SortKeyDTO[]): boolean {
 
 // ─── HTTP helpers (no React; pure browser fetch) ───────────────────────────
 
-interface BackendError {
+interface ViewError {
   statusCode: number;
   code: string;
   message: string;
 }
 
-function decodeError(err: unknown): BackendError {
-  if (err instanceof Error) {
-    const m = err.message.match(/returned (\d+): (.+)/);
-    if (m) {
-      try {
-        const body = JSON.parse(m[2]);
-        return {
-          statusCode: parseInt(m[1], 10),
-          code: body.code ?? 'INTERNAL_ERROR',
-          message: body.message ?? m[2],
-        };
-      } catch {
-        // fallthrough
-      }
-    }
-    return { statusCode: 0, code: 'NETWORK_ERROR', message: err.message };
+function decodeError(err: unknown): ViewError {
+  if (err instanceof BackendError) {
+    return { statusCode: err.status, code: err.code ?? 'INTERNAL_ERROR', message: err.message };
   }
-  return { statusCode: 0, code: 'UNKNOWN', message: String(err) };
+  const message = userMessage(err, NETWORK_COPY);
+  return { statusCode: 0, code: err instanceof Error ? 'NETWORK_ERROR' : 'UNKNOWN', message };
+}
+
+async function failure(res: Response): Promise<BackendError> {
+  return new BackendError(res.status, parseProblem(await res.text()));
 }
 
 async function listViews(apiName: string): Promise<ViewPreferenceDTO[]> {
@@ -420,8 +413,7 @@ async function listViews(apiName: string): Promise<ViewPreferenceDTO[]> {
   );
   if (res.status === 404) return [];
   if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`backend returned ${res.status}: ${text}`);
+    throw await failure(res);
   }
   const raw: unknown = await res.json();
   if (Array.isArray(raw)) return raw as ViewPreferenceDTO[];
@@ -445,7 +437,7 @@ async function postView(
     },
   );
   if (!res.ok) {
-    throw new Error(`backend returned ${res.status}: ${await res.text()}`);
+    throw await failure(res);
   }
   return (await res.json()) as ViewPreferenceDTO;
 }
@@ -472,7 +464,7 @@ async function patchView(
     },
   );
   if (!res.ok) {
-    throw new Error(`backend returned ${res.status}: ${await res.text()}`);
+    throw await failure(res);
   }
   return (await res.json()) as ViewPreferenceDTO;
 }

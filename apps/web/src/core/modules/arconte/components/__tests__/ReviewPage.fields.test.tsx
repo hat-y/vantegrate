@@ -7,6 +7,7 @@ import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import ReviewPage from '../ReviewPage';
+import OriginalPreview from '../OriginalPreview';
 import type { ArconteDocument } from '../../lib/contract';
 import { ADMIN_GRANTS, SETTINGS, installFetch, json, makeDoc, me, renderWithProviders } from './kit';
 import { ARCONTE_FIELD_KEYS } from '@/core/setup/permissions/arconteFields';
@@ -216,7 +217,7 @@ describe('the original file (decision L9: only whoever reads all fields)', () =>
 
   it('shows «Sin acceso al archivo original» and no viewer or link when one field is not readable', async () => {
     const f = await open(makeDoc(), ...read(...ARCONTE_FIELD_KEYS.filter((k) => k !== 'cae')));
-    expect(screen.getByText(ORIGINAL)).toBeTruthy();
+    expect(await screen.findByText(ORIGINAL)).toBeTruthy();
     expect(screen.queryByTitle('Documento original ARC-000147')).toBeNull();
     expect(screen.queryByRole('link', { name: /Abrir archivo/ })).toBeNull();
     expect(f.calls.some((c) => c.url.pathname.endsWith('/file'))).toBe(false);
@@ -224,19 +225,28 @@ describe('the original file (decision L9: only whoever reads all fields)', () =>
     expect(screen.getByText(/Origen:/)).toBeTruthy();
   });
 
+  it('is not a refusal while the permissions are still loading', () => {
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => {})));
+    renderWithProviders(<OriginalPreview doc={makeDoc()} />);
+    expect(screen.queryByText(ORIGINAL)).toBeNull();
+    expect(screen.getByRole('status').textContent).toBe('Cargando el archivo original…');
+    expect(screen.queryByRole('link', { name: /Abrir archivo/ })).toBeNull();
+  });
+
   it('shows the viewer when every field is readable', async () => {
     await open(makeDoc(), ...read(...ARCONTE_FIELD_KEYS));
+    const frame = (await screen.findByTitle('Documento original ARC-000147')) as HTMLIFrameElement;
     expect(screen.queryByText(ORIGINAL)).toBeNull();
-    const frame = screen.getByTitle('Documento original ARC-000147') as HTMLIFrameElement;
     expect(frame.getAttribute('src')).toBe('/api/arconte/documents/doc-1/file');
     expect(screen.getByRole('link', { name: /Abrir archivo/ })).toBeTruthy();
   });
 
   it('setup:manage alone does not see the viewer; an administrator with its grants does', async () => {
     await open(makeDoc(), 'setup:manage');
+    expect(await screen.findByText(ORIGINAL)).toBeTruthy();
     expect(screen.queryByTitle('Documento original ARC-000147')).toBeNull();
     cleanup();
     await open(makeDoc(), ...ADMIN_GRANTS);
-    expect(screen.getByTitle('Documento original ARC-000147')).toBeTruthy();
+    expect(await screen.findByTitle('Documento original ARC-000147')).toBeTruthy();
   });
 });

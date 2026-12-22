@@ -13,6 +13,7 @@ import {
   SUBMIT_CLASS,
 } from '@/core/auth/passwordLink/PasswordLinkCard';
 import { PasswordField } from '@/core/auth/passwordLink/PasswordField';
+import { userMessage } from '@/core/lib/errors/userError';
 
 const subscribeNever = () => () => {};
 
@@ -45,10 +46,8 @@ export default function LoginPage() {
       const data = (await res.json().catch(() => ({}))) as { error?: string };
 
       if (!res.ok) {
-        // The BFF answers every failure (wrong password, login limit, ...)
-        // with a Spanish `{error}`; show it as is.
         setError({
-          message: data.error || 'No se pudo iniciar sesión. Intentá de nuevo.',
+          message: userMessage(data.error, 'No se pudo iniciar sesión. Intentá de nuevo.'),
           limited: res.status === 429,
         });
         return;

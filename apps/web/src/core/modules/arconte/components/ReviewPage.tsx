@@ -19,6 +19,7 @@ import { Check, RefreshCw, Save, Trash2 } from 'lucide-react';
 import StatusPath from '@/core/components/ui/StatusPath';
 import { ConfirmDialog } from '@/core/components/ui/ConfirmDialog';
 import { useToast } from '@/core/components/ui/Toast';
+import { userMessage } from '@/core/lib/errors/userError';
 import { ArconteRequestError, arconteDocuments } from '../lib/client';
 import { useArconteFieldAccess, type ArconteFieldAccess } from '../lib/fieldAccess';
 import {
@@ -49,6 +50,7 @@ import {
 import ExtractedForm from './ExtractedForm';
 import LinesTab from './LinesTab';
 import OriginalPreview from './OriginalPreview';
+import PermissionsUnavailable from './PermissionsUnavailable';
 import ToResolvePanel from './ToResolvePanel';
 import { Btn, Card, Pulse } from './ui';
 
@@ -67,14 +69,14 @@ const REREAD_OFF = 'Releer está desactivado para tu organización.';
 const EDITABLE = new Set(['review', 'validated', 'error']);
 
 function messageOf(err: unknown): string {
-  return err instanceof Error ? err.message : 'Ocurrió un error. Intentá de nuevo.';
+  return userMessage(err, 'Ocurrió un error. Intentá de nuevo.');
 }
 
 /** The fields a 403 `FIELD_PERMISSION` refused (`errors[].pointer` = `/<apiName>`), by their label. */
 function refusedFields(err: ArconteRequestError): string {
   const labels = err.fields.map((f) => f.pointer.replace(/^\//, '')).map((k) => (k === 'lines' ? 'Renglones' : labelOf(k)));
   const unique = [...new Set(labels)];
-  return unique.length ? `No se guardó: ${unique.join(', ')}.` : err.message;
+  return unique.length ? `No se guardó: ${unique.join(', ')}.` : messageOf(err);
 }
 
 export default function ReviewPage({ id }: { id: string }) {
@@ -104,7 +106,7 @@ export default function ReviewPage({ id }: { id: string }) {
   const threshold = settings.data?.confidenceThreshold ?? DEFAULT_THRESHOLD;
   const rereadOff = settings.data?.features.Reread === false;
   // Until the grants are known nothing is opened (closed by default).
-  const { access, loading: accessLoading } = useArconteFieldAccess();
+  const { access, loading: accessLoading, unavailable } = useArconteFieldAccess();
 
   if (doc.isPending || accessLoading) {
     return (
@@ -113,8 +115,9 @@ export default function ReviewPage({ id }: { id: string }) {
       </p>
     );
   }
-  if (doc.isError || !doc.data) {
-    const missing = doc.error instanceof ArconteRequestError && doc.error.status === 404;
+  const missing = doc.error instanceof ArconteRequestError && doc.error.status === 404;
+  // A failed refresh keeps the document and what the person typed.
+  if (!doc.data || missing) {
     return (
       <div role="alert" className="rounded-xl border border-border-subtle bg-surface p-10 text-center shadow-card">
         <h1 className="font-display text-xl font-bold">
@@ -133,7 +136,17 @@ export default function ReviewPage({ id }: { id: string }) {
       </div>
     );
   }
+  if (unavailable) return <PermissionsUnavailable />;
   return (
+    <>
+      {doc.isError ? (
+        <p role="alert" className="mb-3 text-sm text-status-danger">
+          No se pudo actualizar el documento.{' '}
+          <button type="button" className="font-semibold underline" onClick={() => void doc.refetch()}>
+            Reintentar
+          </button>
+        </p>
+      ) : null}
     <ReviewBody
       key={doc.data.id}
       doc={doc.data}
@@ -144,6 +157,7 @@ export default function ReviewPage({ id }: { id: string }) {
         rereading.current = true;
       }}
     />
+    </>
   );
 }
 
@@ -415,7 +429,8 @@ function ReviewBody({
             role="alert"
             className="rounded-xl border border-status-danger/30 bg-status-danger-soft px-4 py-3 text-sm font-medium text-status-danger"
           >
-            Arconte no pudo leer este documento{doc.errorMessage ? `: ${doc.errorMessage}` : '.'} Podés releerlo o
+            Arconte no pudo leer este documento
+            {doc.errorMessage ? `: ${userMessage(doc.errorMessage, 'no se pudo leer el archivo.')}` : '.'} Podés releerlo o
             completar los datos a mano.
           </div>
         ) : null}

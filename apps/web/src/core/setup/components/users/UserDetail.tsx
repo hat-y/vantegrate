@@ -1,5 +1,6 @@
 'use client';
 
+import { userMessage } from '@/core/lib/errors/userError';
 import React, { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
@@ -7,7 +8,7 @@ import { ArrowLeft, ExternalLink, Minus, Plus } from 'lucide-react';
 import type { AssignableUser } from '@vantegrate/api-types';
 import { useToast } from '@/core/components/ui/Toast';
 import { useConfirm } from '@/core/components/ui/ConfirmDialog';
-import { useVantiosActions } from '@/core/modules/vantios/setup/VantiosActionGrantsPane';
+import { actionsFailed, useVantiosActions } from '@/core/modules/vantios/setup/VantiosActionGrantsPane';
 import {
   fetchObjectCatalog,
   fetchTabCatalog,
@@ -151,9 +152,8 @@ export function UserDetail({
       void queryClient.invalidateQueries({ queryKey: USER_ACCESS_QUERY_KEY });
       return true;
     } catch (err) {
-      const e = err as SetupApiError;
       toast({
-        title: e.message || 'No se pudo guardar el cambio.',
+        title: userMessage(err, 'No se pudo guardar el cambio. Intentá de nuevo.'),
         type: 'error',
         action: { label: 'Reintentar', onClick: () => void run(id, work, success) },
       });
@@ -194,7 +194,7 @@ export function UserDetail({
               ? 'No pudimos enviar el correo. Probá de nuevo en unos minutos.'
               : e.code === 'USER_INACTIVE'
                 ? 'El usuario está inactivo. No se le puede enviar un enlace.'
-                : e.message || 'No se pudo enviar el enlace.',
+                : userMessage(err, 'No se pudo enviar el enlace. Probá de nuevo.'),
           type: 'error',
           action: { label: 'Reintentar', onClick: () => void attempt() },
         });
@@ -296,8 +296,7 @@ export function UserDetail({
       // A hard navigation: the server layout must read the new session (and its banner).
       window.location.href = '/inicio';
     } catch (err) {
-      const e = err as SetupApiError;
-      toast({ title: e.message || `No pudimos entrar como ${name}. Probá de nuevo.`, type: 'error' });
+      toast({ title: userMessage(err, `No pudimos entrar como ${name}. Probá de nuevo.`), type: 'error' });
       setBusy(null);
     }
   };
@@ -434,6 +433,15 @@ export function UserDetail({
               hint="La suma de todo lo que tiene asignado, menos las excepciones de sus grupos."
               abilities={abilities}
               emptyText="Todavía no puede hacer nada en la plataforma."
+              onRetry={
+                objectCatalog.isError || tabCatalog.isError || actionsFailed(vantios)
+                  ? () => {
+                      void objectCatalog.refetch();
+                      void tabCatalog.refetch();
+                      void vantios.refetch();
+                    }
+                  : undefined
+              }
             />
           )}
         </div>

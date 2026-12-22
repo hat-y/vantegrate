@@ -480,7 +480,7 @@ pub(crate) async fn grant_object_access(
 fn already_exists() -> ApiError {
     ApiError::conflict(
         "FIELD_ALREADY_EXISTS",
-        "A field with this apiName already exists on this object",
+        "Ya existe un campo con ese nombre interno en este objeto",
     )
 }
 
@@ -500,7 +500,7 @@ async fn check_lookup_target(tx: &mut TenantTx, config: &Value) -> Result<(), Ap
         Err(ApiError::new(
             StatusCode::UNPROCESSABLE_ENTITY,
             "LOOKUP_TARGET_NOT_FOUND",
-            "The lookup target object was not found or is disabled",
+            "No se encontró el objeto relacionado o está deshabilitado",
         ))
     }
 }
@@ -552,7 +552,7 @@ async fn update(
     let mut tx = begin(&state, &guard.principal.tenant).await?;
     let protected = (
         "BUILTIN_FIELD_NOT_MODIFIABLE",
-        "Built-in fields cannot be modified",
+        "Los campos estándar no se pueden modificar",
     );
     let (object, old) = load_field(&mut tx, &id, &field_id, Some(protected)).await?;
     let config = match config {
@@ -598,9 +598,9 @@ async fn set_active(
     let protected = (
         "BUILTIN_FIELD_NOT_DELETABLE",
         if active {
-            "Built-in fields cannot be restored"
+            "Los campos estándar no se pueden restaurar"
         } else {
-            "Built-in fields cannot be disabled"
+            "Los campos estándar no se pueden deshabilitar"
         },
     );
     let (object, old) = load_field(&mut tx, &id, &field_id, Some(protected)).await?;

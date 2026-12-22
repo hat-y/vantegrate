@@ -8,6 +8,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import StatusBadge from '@/core/components/ui/StatusBadge';
 import {
   EXTERNAL_CREDENTIALS_QUERY_KEY,
+  ExternalCredentialsApiError,
   fetchExternalCredentials,
 } from '../../externalCredentials/client';
 import {
@@ -25,6 +26,7 @@ import {
   setupBtnPrimary,
   setupInput,
 } from '../ui';
+import { LoadFailure } from '../ui/LoadFailure';
 import { EXTERNAL_CREDENTIALS_HREF, formatInstant } from './shared';
 
 const DEFAULT_PORT = '993';
@@ -190,10 +192,17 @@ export function ImapPanel({
         <p className="text-sm text-text-muted">Cargando credenciales…</p>
       ) : null}
       {credentials.isError ? (
-        <p role="alert" className="text-sm text-status-danger">
-          No se pudieron cargar las credenciales. Si no tenés acceso a Credenciales externas, pedile
-          a quien administre tu organización que cargue la credencial.
-        </p>
+        credentials.error instanceof ExternalCredentialsApiError && credentials.error.status === 403 ? (
+          <p role="alert" className="text-sm text-status-danger">
+            No tenés acceso a Credenciales externas. Pedile a quien administre tu organización que cargue la
+            credencial.
+          </p>
+        ) : (
+          <LoadFailure
+            message="No se pudieron cargar las credenciales."
+            onRetry={() => void credentials.refetch()}
+          />
+        )
       ) : null}
 
       <form

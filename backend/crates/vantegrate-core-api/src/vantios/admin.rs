@@ -478,7 +478,7 @@ fn validate_models(
             ));
         } else if id != saved && !models.contains(id) {
             let origin = match models.source {
-                VantiosModelSource::Openrouter => "el catálogo de OpenRouter",
+                VantiosModelSource::Openrouter => "el catálogo de modelos",
                 VantiosModelSource::Fallback => "la lista de modelos disponibles",
             };
             errors.push(field_error(
@@ -1408,7 +1408,7 @@ mod tests {
         live.source = VantiosModelSource::Openrouter;
         let err =
             validate_models(&dto, &live, (&saved.standard_model, &saved.light_model)).unwrap_err();
-        assert!(err.errors[0].detail.contains("catálogo de OpenRouter"));
+        assert!(err.errors[0].detail.contains("catálogo de modelos"));
         // The same id already saved passes: a model that left the catalogue must not block the other.
         let saved = AiSettings {
             standard_model: "vendor/otro-modelo".into(),

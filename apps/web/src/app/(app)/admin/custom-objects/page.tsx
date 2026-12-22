@@ -1,6 +1,8 @@
 import { requireSetupManage } from '@/core/auth/me';
 import AdminCustomObjectsPanel from '@/core/components/admin/AdminCustomObjectsPanel';
 import { listAdminObjectsService } from '@/core/lib/customObjectsAdmin';
+import { LoadError } from '@/core/components/errors/ErrorScreen';
+import { userMessage } from '@/core/lib/errors/userError';
 
 // ---------------------------------------------------------------------------
 // /admin/custom-objects — admin server-component shell.
@@ -21,7 +23,7 @@ export default async function AdminCustomObjectsPage() {
   try {
     objects = await listAdminObjectsService();
   } catch (e: unknown) {
-    loadError = e instanceof Error ? e.message : 'No se pudieron listar los objetos.';
+    loadError = userMessage(e, 'No se pudieron listar los objetos.');
   }
 
   return (
@@ -36,9 +38,7 @@ export default async function AdminCustomObjectsPage() {
       </header>
 
       {loadError ? (
-        <div role="alert" className="p-3 rounded border border-red-200 bg-red-50 text-red-800 text-sm">
-          No se pudieron listar los objetos: {loadError}
-        </div>
+        <LoadError message={loadError} />
       ) : (
         <AdminCustomObjectsPanel objects={objects} />
       )}

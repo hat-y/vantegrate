@@ -6,6 +6,7 @@ import type { EmailMessageDto } from '@vantegrate/api-types';
 import DataTable, { type DataTableColumn } from '@/core/components/ui/DataTable';
 import StatusBadge from '@/core/components/ui/StatusBadge';
 import { CellText, setupBtn } from '../ui';
+import { LoadFailure } from '../ui/LoadFailure';
 import { discardedLine, formatInstant, resultLine, resultStatus } from './shared';
 
 /** «Últimos correos»: table on wide containers, cards on a phone. */
@@ -13,10 +14,12 @@ export function MessagesPanel({
   messages,
   loading,
   failed,
+  onRetry,
 }: {
   messages: EmailMessageDto[] | undefined;
   loading: boolean;
   failed: boolean;
+  onRetry: () => void;
 }) {
   const [shown, setShown] = useState<ReadonlySet<string>>(new Set());
   const reveal = (id: string) => setShown((prev) => new Set(prev).add(id));
@@ -94,9 +97,7 @@ export function MessagesPanel({
   if (loading) return <p className="text-sm text-text-muted">Cargando correos…</p>;
   if (failed) {
     return (
-      <p role="alert" className="text-sm text-status-danger">
-        No se pudieron cargar los correos recibidos.
-      </p>
+      <LoadFailure message="No se pudieron cargar los correos recibidos." onRetry={onRetry} />
     );
   }
   if (!messages || messages.length === 0) {

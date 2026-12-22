@@ -1,5 +1,6 @@
 'use client';
 
+import { userMessage } from '@/core/lib/errors/userError';
 import React, { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
@@ -93,7 +94,7 @@ export function UsersPage() {
         </p>
       ) : users.isError ? (
         <div role="alert" className="rounded-xl border border-status-danger/40 bg-status-danger/10 p-5 text-sm text-status-danger">
-          <p>{(users.error as SetupApiError).message || 'No se pudieron cargar los usuarios.'}</p>
+          <p>{userMessage(users.error, 'No se pudieron cargar los usuarios.')}</p>
           <button type="button" className={`${setupBtn} mt-3`} onClick={() => void users.refetch()}>
             Reintentar
           </button>

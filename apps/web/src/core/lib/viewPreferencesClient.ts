@@ -21,6 +21,7 @@
 import { cache } from 'react';
 import { backServerFetch } from '@/core/lib/backServerFetch';
 import { CustomObjectError } from '@/core/types/customObjects';
+import { BackendError } from '@/core/lib/errors/userError';
 import { viewEtag } from '@/core/types/viewPreferences';
 import type {
   CreateViewPreferenceInput,
@@ -28,30 +29,10 @@ import type {
   ViewPreferenceDTO,
 } from '@/core/types/viewPreferences';
 
-/**
- * Wrap a backServerFetch error into a CustomObjectError when possible.
- * Mirrors `tryDecodeBackendError` in customObjectsClient.ts; this client
- * intentionally duplicates the helper so it can stand alone (the shared
- * helper is not exported today).
- */
+/** A failed backend call as a CustomObjectError (code kept). */
 function decodeError(err: unknown): never {
-  if (err instanceof CustomObjectError) throw err;
-  if (err instanceof Error) {
-    const match = err.message.match(/backend returned (\d+): (.+)/);
-    if (match) {
-      try {
-        const body = JSON.parse(match[2]);
-        throw new CustomObjectError(
-          parseInt(match[1], 10),
-          body.code ?? 'INTERNAL_ERROR',
-          body.message ?? match[2],
-          body.issues,
-        );
-      } catch (e) {
-        if (e instanceof CustomObjectError) throw e;
-        // fallthrough
-      }
-    }
+  if (err instanceof BackendError && err.body) {
+    throw CustomObjectError.fromProblem(err.status, err.body);
   }
   throw err;
 }

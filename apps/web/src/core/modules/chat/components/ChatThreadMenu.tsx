@@ -267,7 +267,10 @@ export default function ChatThreadMenu({
                   </p>
                 ) : folders.isError ? (
                   <p role="alert" className="px-2 py-1 text-xs text-status-danger">
-                    No se pudieron cargar las carpetas.
+                    No se pudieron cargar las carpetas.{' '}
+                    <button type="button" className="font-semibold underline" onClick={() => void folders.refetch()}>
+                      Reintentar
+                    </button>
                   </p>
                 ) : (
                   <>

@@ -12,6 +12,7 @@
 //      `listConfigs` reads them from the resolved target, callers cannot
 //      override.
 
+import { BackendError } from '@/core/lib/errors/userError';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('server-only', () => ({}));
@@ -253,7 +254,7 @@ describe('error decoding', () => {
       code: 'CONFIG_NOT_EDITABLE',
     };
     mockedFetch.mockRejectedValueOnce(
-      new Error(`backend returned 409: ${JSON.stringify(envelope)}`),
+      new BackendError(409, envelope),
     );
 
     await expect(
@@ -274,7 +275,7 @@ describe('error decoding', () => {
       issues: [{ path: 'templateMarkdown', message: 'unknown placeholder foo' }],
     };
     mockedFetch.mockRejectedValueOnce(
-      new Error(`backend returned 400: ${JSON.stringify(envelope)}`),
+      new BackendError(400, envelope),
     );
 
     try {
@@ -293,8 +294,8 @@ describe('error decoding', () => {
     }
   });
 
-  it('re-throws the underlying error when the body is not a JSON envelope', async () => {
-    mockedFetch.mockRejectedValueOnce(new Error('backend returned 500: internal error'));
+  it('re-throws the underlying error when there is no problem body', async () => {
+    mockedFetch.mockRejectedValueOnce(new BackendError(500));
 
     await expect(
       patchAssistantRuntimeConfig({
@@ -302,6 +303,6 @@ describe('error decoding', () => {
         templateMarkdown: 'x',
         assistantConfig: makeConfig().assistantConfig,
       }),
-    ).rejects.toThrow(/backend returned 500/);
+    ).rejects.toBeInstanceOf(BackendError);
   });
 });

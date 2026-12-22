@@ -31,7 +31,7 @@ use vantegrate_core_types::arconte::{
 use crate::app::AppState;
 use crate::auth::parse_json;
 use crate::capability::Principal;
-use crate::error::{ApiError, code};
+use crate::error::{ApiError, code, outbound_detail};
 use crate::modules::{Arconte, RequireModule};
 use crate::permission_sets::{begin, internal};
 use axum::http::StatusCode;
@@ -205,12 +205,16 @@ fn decimal(v: Option<&Value>, limit: f64) -> Option<String> {
     (x.is_finite() && x >= 0.0 && x < limit).then(|| format!("{x:.8}"))
 }
 
+const NOT_READ: &str = "El servicio de lectura no pudo procesar el documento.";
+const BAD_ANSWER: &str = "La respuesta del servicio de lectura no es válida.";
+const NOT_PROCESSED: &str = "No se pudo procesar el documento con este modelo.";
+
 /// `arconte.service.ts:75-97` (`mapN8nResponse`). Differences: an answer with no JSON body is an
 /// error result (TS `resp.json()` threw), `ok: true` without an object `documento`/`factura` is
 /// one too (TS passed it through), and numbers that do not fit their column are dropped.
 pub(crate) fn map_n8n(body: Option<&Value>, model: &str, mime: &str) -> ArconteResult {
     let Some(data) = body else {
-        return failure(model, mime, "n8n returned an invalid response");
+        return failure(model, mime, BAD_ANSWER);
     };
     let proc = data
         .get("procesamiento")
@@ -234,27 +238,21 @@ pub(crate) fn map_n8n(body: Option<&Value>, model: &str, mime: &str) -> ArconteR
         latencia_ms: int(p("latencia_ms")),
     };
     if data.get("ok") != Some(&Value::Bool(true)) {
-        let message = data
-            .get("error")
-            .and_then(Value::as_str)
-            .unwrap_or("n8n returned ok=false");
-        return error_result(procesamiento, message);
+        let cause = data.get("error").and_then(Value::as_str);
+        tracing::warn!(event = "arconte.n8n.failed", error = ?cause, model);
+        return error_result(procesamiento, NOT_READ);
     }
     let documento = first_present(data.get("documento"), data.get("factura"))
         .filter(|d| d.is_object())
         .cloned();
     let Some(documento) = documento else {
-        return error_result(
-            procesamiento,
-            "n8n returned ok=true without a documento object",
-        );
+        tracing::warn!(event = "arconte.n8n.no_documento", model);
+        return error_result(procesamiento, BAD_ANSWER);
     };
     // `\u0000` is how serde_json prints a NUL: jsonb cannot store it.
     if documento.to_string().contains("\\u0000") {
-        return error_result(
-            procesamiento,
-            "n8n returned a documento with NUL characters",
-        );
+        tracing::warn!(event = "arconte.n8n.nul_documento", model);
+        return error_result(procesamiento, BAD_ANSWER);
     }
     ArconteResult {
         ok: true,
@@ -373,7 +371,10 @@ async fn process(
         tasks.spawn(async move {
             let result = match client.post(&payload).await {
                 Ok(answer) => map_n8n(answer.body.as_ref(), &model, &mime),
-                Err(e) => failure(&model, &mime, &e.to_string()),
+                Err(e) => {
+                    tracing::warn!(event = "arconte.process.n8n", error = %e, model);
+                    failure(&model, &mime, outbound_detail(&e))
+                }
             };
             (position, result)
         });
@@ -388,7 +389,7 @@ async fn process(
     let results: Vec<ArconteResult> = results
         .into_iter()
         .zip(&input.models)
-        .map(|(r, model)| r.unwrap_or_else(|| failure(model, &input.mime, "internal error")))
+        .map(|(r, model)| r.unwrap_or_else(|| failure(model, &input.mime, NOT_PROCESSED)))
         .collect();
 
     // service.ts:154-172: header and results in one transaction, `created_by` from the token.
@@ -722,7 +723,7 @@ mod tests {
     }
 
     #[test]
-    fn ok_false_keeps_the_error_and_the_metrics_and_anything_else_is_an_error_result() {
+    fn ok_false_keeps_the_metrics_not_the_workflow_text_and_anything_else_is_an_error_result() {
         let r = map_n8n(
             Some(
                 &json!({"ok": false, "error": "rate limited", "procesamiento": {"latencia_ms": 12}}),
@@ -731,7 +732,7 @@ mod tests {
             "t",
         );
         assert!(!r.ok && r.is_error && r.documento.is_none());
-        assert_eq!(r.error.as_deref(), Some("rate limited"));
+        assert_eq!(r.error.as_deref(), Some(NOT_READ));
         assert_eq!(r.procesamiento.latencia_ms, Some(12));
         // service.ts:85: no message -> the default one; `ok` must be exactly true.
         for body in [
@@ -742,7 +743,7 @@ mod tests {
         ] {
             let r = map_n8n(Some(&body), "m/x", "t");
             assert!(!r.ok, "{body}");
-            assert_eq!(r.error.as_deref(), Some("n8n returned ok=false"), "{body}");
+            assert_eq!(r.error.as_deref(), Some(NOT_READ), "{body}");
         }
         // ok=true without an object documento (TS passed null/garbage through): an error result.
         for body in [
@@ -752,14 +753,11 @@ mod tests {
         ] {
             let r = map_n8n(Some(&body), "m/x", "t");
             assert!(!r.ok && r.documento.is_none(), "{body}");
-            assert_eq!(
-                r.error.as_deref(),
-                Some("n8n returned ok=true without a documento object")
-            );
+            assert_eq!(r.error.as_deref(), Some(BAD_ANSWER));
         }
         // An empty or non-JSON answer (TS: resp.json() threw).
         let r = map_n8n(None, "m/x", "t");
-        assert_eq!(r.error.as_deref(), Some("n8n returned an invalid response"));
+        assert_eq!(r.error.as_deref(), Some(BAD_ANSWER));
     }
 
     #[test]
@@ -799,15 +797,8 @@ mod tests {
             "t",
         );
         assert!(!r.ok);
-        assert_eq!(
-            r.error.as_deref(),
-            Some("n8n returned a documento with NUL characters")
-        );
-        let r = map_n8n(
-            Some(&json!({"ok": false, "error": "bad\u{0}news"})),
-            "m",
-            "t",
-        );
+        assert_eq!(r.error.as_deref(), Some(BAD_ANSWER));
+        let r = failure("m", "t", "bad\u{0}news");
         assert_eq!(r.error.as_deref(), Some("badnews"));
     }
 

@@ -8,6 +8,13 @@ import type {
   EmailMessageDto,
   EmailMessagesDto,
 } from '@vantegrate/api-types';
+import {
+  BackendError,
+  isPlainSpanish,
+  parseProblem,
+  safeFieldDetail,
+  type ProblemBody,
+} from '@/core/lib/errors/userError';
 
 export const EMAIL_MAILBOXES_QUERY_KEY = ['setup', 'email-mailboxes'] as const;
 export const emailMessagesQueryKey = (id: string) =>
@@ -21,25 +28,21 @@ export interface MailboxFieldProblem {
   detail: string;
 }
 
-export class EmailMailboxApiError extends Error {
-  readonly status: number;
-  readonly code?: string;
+export class EmailMailboxApiError extends BackendError {
   readonly fields: MailboxFieldProblem[];
-  /** The backend's own short message (generic by contract: never a secret). */
+  /** The backend's own short message, only when it is safe to show. */
   readonly detail?: string;
-  constructor(
-    message: string,
-    status: number,
-    code?: string,
-    fields: MailboxFieldProblem[] = [],
-    detail?: string,
-  ) {
-    super(message);
+  constructor(status: number, body: ProblemBody | null = null) {
+    super(status, body);
     this.name = 'EmailMailboxApiError';
-    this.status = status;
-    this.code = code;
-    this.fields = fields;
-    this.detail = detail;
+    const detail = body?.detail ?? body?.message;
+    this.detail = typeof detail === 'string' && isPlainSpanish(detail) ? detail : undefined;
+    this.fields = [];
+    for (const e of (Array.isArray(body?.errors) ? body.errors : []) as { pointer?: unknown; detail?: unknown }[]) {
+      if (typeof e?.pointer === 'string' && typeof e.detail === 'string') {
+        this.fields.push({ pointer: e.pointer, detail: safeFieldDetail(e.detail) });
+      }
+    }
   }
 }
 
@@ -60,25 +63,7 @@ export function mailboxErrorMessage(err: unknown): string {
 }
 
 async function failure(res: Response): Promise<EmailMailboxApiError> {
-  let code: string | undefined;
-  let detail: string | undefined;
-  const fields: MailboxFieldProblem[] = [];
-  try {
-    const body = (await res.json()) as { code?: unknown; errors?: unknown };
-    if (typeof body.code === 'string') code = body.code;
-    const message = (body as { message?: unknown }).message;
-    if (typeof message === 'string') detail = message;
-    if (Array.isArray(body.errors)) {
-      for (const e of body.errors as { pointer?: unknown; detail?: unknown }[]) {
-        if (typeof e?.pointer === 'string' && typeof e.detail === 'string') {
-          fields.push({ pointer: e.pointer, detail: e.detail });
-        }
-      }
-    }
-  } catch {
-    // non-JSON body
-  }
-  return new EmailMailboxApiError(`Error ${res.status}`, res.status, code, fields, detail);
+  return new EmailMailboxApiError(res.status, parseProblem(await res.text().catch(() => '')));
 }
 
 const JSON_HEADERS = { 'Content-Type': 'application/json' };

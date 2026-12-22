@@ -12,6 +12,8 @@ import { SinAplicaciones } from './SinAplicaciones';
  */
 export default async function InicioPage() {
   const me = await fetchMe();
+  // A failed read is not «sin aplicaciones»: the error screen offers to retry.
+  if (me.kind === 'error') throw new Error('No se pudo cargar tu sesión.');
   const apps = await resolveCustomNavigation('user');
   const raw = (await cookies()).get(LAST_APP_COOKIE)?.value;
   let lastApp: string | null = null;

@@ -30,6 +30,7 @@
 // fetching lives in the parent server component or server actions (actions.ts).
 // ---------------------------------------------------------------------------
 
+import { SafeError, userMessage } from '@/core/lib/errors/userError';
 import { useCallback, useMemo, useState, useTransition } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
@@ -60,6 +61,11 @@ const FIELD_KIND_OPTIONS: Array<{ value: FieldKind; label: string }> = [
 
 interface AdminCustomObjectsPanelProps {
   objects: ObjectDefinition[];
+}
+
+/** A server action whose request never arrived answers like any other refusal. */
+function unreachable(): { ok: false; error: string } {
+  return { ok: false, error: 'No se pudo completar la acción. Intentá de nuevo.' };
 }
 
 export default function AdminCustomObjectsPanel({ objects }: AdminCustomObjectsPanelProps) {
@@ -221,7 +227,7 @@ function ObjectActions({
 
     setIsPending(true);
     try {
-      const result = await disableObjectAction({ apiName });
+      const result = await disableObjectAction({ apiName }).catch(unreachable);
       onActionResult(result, 'Objeto desactivado.');
     } finally {
       setIsPending(false);
@@ -231,7 +237,7 @@ function ObjectActions({
   async function handleRestore() {
     setIsPending(true);
     try {
-      const result = await restoreObjectAction({ apiName });
+      const result = await restoreObjectAction({ apiName }).catch(unreachable);
       onActionResult(result, 'Objeto restaurado.');
     } finally {
       setIsPending(false);
@@ -292,15 +298,13 @@ function FieldsTable({
     queryKey: fieldsKey,
     queryFn: async () => {
       const result = await listAdminFieldsAction({ apiName: objectApiName });
-      if (!result.ok) throw new Error(result.error || 'No se pudieron cargar los campos.');
+      if (!result.ok) throw new SafeError(result.error || 'No se pudieron cargar los campos.');
       return result.value;
     },
   });
   const fields: FieldDefinition[] | null = fieldsQuery.data ?? null;
   const error: string | null = fieldsQuery.isError
-    ? fieldsQuery.error instanceof Error
-      ? fieldsQuery.error.message
-      : 'No se pudieron cargar los campos.'
+    ? userMessage(fieldsQuery.error, 'Intentá de nuevo.')
     : null;
 
   function setFieldActive(fieldId: string, isActive: boolean) {
@@ -312,7 +316,7 @@ function FieldsTable({
   async function handleDisable(fieldId: string) {
     setPendingFieldId(fieldId);
     try {
-      const result = await disableFieldAction({ apiName: objectApiName, fieldId });
+      const result = await disableFieldAction({ apiName: objectApiName, fieldId }).catch(unreachable);
       onActionResult(result, 'Campo desactivado.');
       if (result.ok) setFieldActive(fieldId, false);
     } finally {
@@ -323,7 +327,7 @@ function FieldsTable({
   async function handleRestore(fieldId: string) {
     setPendingFieldId(fieldId);
     try {
-      const result = await restoreFieldAction({ apiName: objectApiName, fieldId });
+      const result = await restoreFieldAction({ apiName: objectApiName, fieldId }).catch(unreachable);
       onActionResult(result, 'Campo restaurado.');
       if (result.ok) setFieldActive(fieldId, true);
     } finally {
@@ -332,7 +336,14 @@ function FieldsTable({
   }
 
   if (error) {
-    return <p className="text-sm text-red-700">No se pudieron cargar los campos: {error}</p>;
+    return (
+      <div role="alert" className="text-sm text-red-700">
+        <p>No se pudieron cargar los campos: {error}</p>
+        <button type="button" className="mt-2 underline" onClick={() => void fieldsQuery.refetch()}>
+          Reintentar
+        </button>
+      </div>
+    );
   }
   if (!fields) {
     return <p className="text-sm text-gray-500">Cargando campos…</p>;
@@ -448,7 +459,7 @@ function CreateFieldForm({
             ? { config: { objectApiName: lookupTarget.trim() } }
             : {}),
         },
-      });
+      }).catch(unreachable);
       if (result.ok) {
         reset();
         onCreated();

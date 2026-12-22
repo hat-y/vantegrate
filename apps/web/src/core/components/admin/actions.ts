@@ -28,6 +28,7 @@ import {
   disableObjectService,
   restoreObjectService,
 } from '@/core/lib/customObjectsAdmin';
+import { userMessage } from '@/core/lib/errors/userError';
 
 const VALID_KINDS = new Set([
   'text',
@@ -52,13 +53,11 @@ function inputError(message: string, code = 'VALIDATION_ERROR'): ActionResult<ne
 }
 
 function actionErrorFromCaught(err: unknown): ActionResult<never> {
+  const error = userMessage(err, 'Acción no completada.');
   if (err instanceof CustomObjectError) {
-    return { ok: false, error: err.message, code: err.code };
+    return { ok: false, error, code: err.code };
   }
-  if (err instanceof Error) {
-    return { ok: false, error: err.message };
-  }
-  return { ok: false, error: 'Acción no completada.' };
+  return { ok: false, error };
 }
 
 export async function listAdminFieldsAction(input: {

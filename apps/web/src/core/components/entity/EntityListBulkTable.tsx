@@ -21,6 +21,8 @@ import { bulkDeleteEntities } from './BulkDelete.actions';
 import { usePermissions } from './PermissionProvider';
 import { useConfirm } from '@/core/components/ui/ConfirmDialog';
 import { useToast } from '@/core/components/ui/Toast';
+import { userMessage } from '@/core/lib/errors/userError';
+import { rethrowNavigation } from './actionErrors';
 
 export interface EntityListCardField {
   key: string;
@@ -149,14 +151,23 @@ export default function EntityListBulkTable({
       if (!ok) return;
 
       startTransition(async () => {
-        const result = await bulkDeleteEntities({
-          apiName: objectKey,
-          recordIds: ids,
-        });
+        let result: Awaited<ReturnType<typeof bulkDeleteEntities>>;
+        try {
+          result = await bulkDeleteEntities({ apiName: objectKey, recordIds: ids });
+        } catch (error) {
+          rethrowNavigation(error);
+          toast({
+            type: 'error',
+            title: 'No se pudo eliminar',
+            description: userMessage(error, 'Revisá tu conexión e intentá de nuevo.'),
+          });
+          router.refresh();
+          return;
+        }
         if (result.failedId) {
           toast({
             type: 'error',
-            title: 'Eliminación parcial',
+            title: result.deleted > 0 ? 'Eliminación parcial' : 'No se pudo eliminar',
             description:
               result.deleted > 0
                 ? `Se eliminaron ${result.deleted}. Falló uno — reintentá el resto.`
@@ -172,7 +183,9 @@ export default function EntityListBulkTable({
             description: 'Podés restaurarlos cuando quieras.',
           });
         }
-        clearSelection();
+        // What was not deleted stays selected for the next try.
+        if (result.failedId) setSelected(new Set(ids.slice(result.deleted)));
+        else clearSelection();
         router.refresh();
       });
     })();

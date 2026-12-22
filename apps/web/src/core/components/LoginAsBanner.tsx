@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Eye } from 'lucide-react';
+import { BackendError } from '@/core/lib/errors/userError';
 
 /**
  * Fixed banner of a «Ver como» (login-as S2, S5): who is being viewed, that actions are real and
@@ -66,7 +67,7 @@ export function LoginAsBanner({ userName }: { userName: string }) {
     setFailed(false);
     try {
       const res = await fetch(EXIT_PATH, { method: 'POST' });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) throw new BackendError(res.status);
       const body = await readReply(res);
       window.location.href = body.redirectTo ?? '/inicio';
     } catch {

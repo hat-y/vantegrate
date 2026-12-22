@@ -210,7 +210,11 @@ describe('backServerFetch', () => {
       text: () => Promise.resolve('internal error'),
     }) as unknown as typeof fetch;
 
-    await expect(backServerFetch('/orders')).rejects.toThrow(/backend returned 500/);
+    await expect(backServerFetch('/orders')).rejects.toMatchObject({
+      name: 'BackendError',
+      status: 500,
+      message: 'Ocurrió un error en el servidor. Intentá de nuevo.',
+    });
   });
 });
 

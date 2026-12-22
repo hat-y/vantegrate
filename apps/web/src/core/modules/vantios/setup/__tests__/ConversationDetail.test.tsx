@@ -224,7 +224,7 @@ describe('«Copiar para análisis» and «Ver texto» (S30)', () => {
     api.exportText = () => json({ detail: 'Se cayó' }, 500);
     await open();
     fireEvent.click(screen.getByRole('button', { name: 'Copiar para análisis' }));
-    expect(await screen.findByText('Se cayó')).toBeTruthy();
+    expect(await screen.findByText('Ocurrió un error en el servidor. Intentá de nuevo.')).toBeTruthy();
     expect(writeText).not.toHaveBeenCalled();
   });
 

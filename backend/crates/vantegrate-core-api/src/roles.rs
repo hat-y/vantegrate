@@ -119,7 +119,7 @@ async fn set_parent(
     if req.parent_key.as_deref() == Some(key.as_str()) {
         return Err(ApiError::bad_request(
             code::SELF_PARENT,
-            "A role cannot be its own parent",
+            "Un rol no puede depender de sí mismo",
         ));
     }
     let parent_id = match req.parent_key.as_deref() {
@@ -143,7 +143,7 @@ async fn set_parent(
         MoveRole::WouldCycle => {
             return Err(ApiError::bad_request(
                 code::CYCLE_DETECTED,
-                "Setting this parent would create a cycle in the role hierarchy",
+                "Ese rol superior generaría un ciclo en la jerarquía",
             ));
         }
     }
@@ -202,7 +202,7 @@ async fn create(
     if created.is_none() {
         return Err(ApiError::conflict(
             code::CONFLICT,
-            format!("a role with key '{}' already exists", req.key),
+            format!("Ya existe un rol con la clave '{}'", req.key),
         ));
     }
     tx.commit().await.map_err(|e| internal(&e))?;

@@ -20,6 +20,7 @@ import Modal from '@/core/components/ui/Modal';
 import { useToast } from '@/core/components/ui/Toast';
 import type { FieldDefinition } from '@/core/types/customObjects';
 import { errorCopyForCode } from '@/core/lib/errors/errorCopy';
+import { SafeError, errorText, userMessage } from '@/core/lib/errors/userError';
 import { usePermissions } from './PermissionProvider';
 
 export interface OrderItemCreateButtonProps {
@@ -33,6 +34,8 @@ export interface OrderItemCreateButtonProps {
    */
   lookupOptions?: Array<{ value: string; label: string; stock?: number }>;
 }
+
+const ADD_FAILED = 'No se pudo agregar el producto. Intentá de nuevo.';
 
 const PRODUCT_LOOKUP_FIELD: FieldDefinition = {
   id: 'order-item-create-productId',
@@ -106,11 +109,13 @@ export default function OrderItemCreateButton({
           error?: string;
           message?: string;
         };
-        throw new Error(
-          (body.code ? errorCopyForCode(body.code) : undefined) ||
-            body.error ||
-            body.message ||
-            `No se pudo agregar (HTTP ${res.status}).`,
+        throw new SafeError(
+          (body.code ? errorCopyForCode(body.code) : undefined) ??
+            errorText({
+              status: res.status,
+              detail: body.message ?? body.error,
+              fallback: ADD_FAILED,
+            }),
         );
       }
       toast({
@@ -123,7 +128,7 @@ export default function OrderItemCreateButton({
     } catch (err) {
       toast({
         title: 'No se pudo agregar',
-        description: err instanceof Error ? err.message : 'Error desconocido.',
+        description: userMessage(err, ADD_FAILED),
         type: 'error',
       });
       setPending(false);

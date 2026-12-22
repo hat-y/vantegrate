@@ -142,7 +142,7 @@ describe('admin client hits /api/v1/admin/custom-objects', () => {
     ]);
   });
 
-  it('decodes a problem+json 409 into a CustomObjectError with the backend detail', async () => {
+  it('decodes a problem+json 409 into a CustomObjectError with safe copy for an English detail', async () => {
     backendFetch.mockResolvedValueOnce(json(obj()));
     backendFetch.mockResolvedValueOnce(
       new Response(
@@ -152,7 +152,7 @@ describe('admin client hits /api/v1/admin/custom-objects', () => {
     );
     const err = await admin.disableFieldService('Customer', F).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(CustomObjectError);
-    expect(err).toMatchObject({ statusCode: 409, code: 'FIELD_ALREADY_DISABLED', message: 'already disabled' });
+    expect(err).toMatchObject({ statusCode: 409, code: 'FIELD_ALREADY_DISABLED', message: 'La acción entra en conflicto con el estado actual. Recargá e intentá de nuevo.' });
   });
 
   it('an unknown object answers OBJECT_NOT_FOUND and sends no write', async () => {

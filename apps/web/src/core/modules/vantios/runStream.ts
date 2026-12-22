@@ -1,4 +1,5 @@
 import type { VantiosEvent, VantiosRunContext } from '@vantegrate/api-types';
+import { SafeError, errorText, parseProblem } from '@/core/lib/errors/userError';
 import { SseParser, isTerminal, toVantiosEvent } from './sse';
 
 /** Where a run stands, so a dropped connection can resume after the last event seen. */
@@ -8,7 +9,7 @@ export interface RunCursor {
   lastEventId: string;
 }
 
-export class RunHttpError extends Error {
+export class RunHttpError extends SafeError {
   constructor(
     readonly status: number,
     message: string,
@@ -32,13 +33,11 @@ export interface RunOptions {
   onEvent: (event: VantiosEvent) => void;
 }
 
+const TURN_FAILED = 'El turno no se pudo completar.';
+
 async function problemMessage(res: Response): Promise<string> {
-  try {
-    const body = (await res.json()) as { detail?: string; title?: string };
-    return body.detail ?? body.title ?? 'El turno no se pudo completar.';
-  } catch {
-    return 'El turno no se pudo completar.';
-  }
+  const body = parseProblem(await res.text().catch(() => ''));
+  return errorText({ status: res.status, code: body?.code, detail: body?.detail, fallback: TURN_FAILED });
 }
 
 /** Reads the body to its end. Returns whether a terminal event was seen. Network errors throw. */

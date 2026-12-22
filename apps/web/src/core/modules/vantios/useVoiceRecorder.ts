@@ -1,5 +1,6 @@
 'use client';
 
+import { userMessage } from '@/core/lib/errors/userError';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { VantiosVoiceConfigDto } from '@vantegrate/api-types';
 import {
@@ -8,7 +9,6 @@ import {
   microphoneError,
   pickRecordingType,
   transcribeVoice,
-  VoiceError,
 } from './voice';
 
 /** A finished recording waiting to be sent. The transcript is kept once obtained (never asked twice). */
@@ -174,7 +174,7 @@ export function useVoiceRecorder(config: VantiosVoiceConfigDto | null) {
         return result.text;
       } catch (err) {
         setError(
-          err instanceof VoiceError ? err.message : 'No se pudo transcribir la nota de voz. Probá de nuevo.',
+          userMessage(err, 'No se pudo transcribir la nota de voz. Probá de nuevo.'),
         );
         return null;
       } finally {

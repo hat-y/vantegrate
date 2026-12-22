@@ -26,6 +26,6 @@ describe('useEffectivePermissions', () => {
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(result.current.permissions.size).toBe(0);
     expect(result.current.roleKey).toBeNull();
-    expect(result.current.error).toBe('HTTP 500');
+    expect(result.current.error).toBe('No se pudieron cargar tus permisos.');
   });
 });

@@ -484,7 +484,7 @@ async fn create_folder(
         .ok_or_else(|| {
             ApiError::conflict(
                 code::DUPLICATE_FOLDER_KEY,
-                format!("folder key already exists: {slug}"),
+                format!("Ya existe una carpeta con la clave '{slug}'"),
             )
         })?;
     tx.commit().await.map_err(|e| internal(&e))?;

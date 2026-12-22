@@ -1,5 +1,6 @@
 'use client';
 
+import { userMessage } from '@/core/lib/errors/userError';
 import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useToast } from '@/core/components/ui/Toast';
@@ -48,8 +49,7 @@ export function CurrencySettingsPage() {
     },
     onError: (err: unknown, currency) => {
       toast({
-        title:
-          err instanceof Error ? err.message : 'No se pudo guardar la moneda.',
+        title: userMessage(err, 'No se pudo guardar la moneda. Intentá de nuevo.'),
         type: 'error',
         action: { label: 'Reintentar', onClick: () => save.mutate(currency) },
       });
@@ -90,7 +90,7 @@ export function CurrencySettingsPage() {
           role="alert"
           className="rounded-xl border border-status-danger/40 bg-status-danger/10 p-5 text-sm text-status-danger"
         >
-          <p>{query.error.message || 'No se pudo cargar la moneda.'}</p>
+          <p>{userMessage(query.error, 'No se pudo cargar la moneda.')}</p>
           <button
             type="button"
             className={`${setupBtnPrimary} mt-3`}

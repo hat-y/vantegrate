@@ -1,3 +1,4 @@
+import { SafeError, errorText, safeFieldDetail, type ProblemBody } from '@/core/lib/errors/userError';
 import type {
   PermissionSet,
   VantiosConversationDetailDto,
@@ -18,7 +19,7 @@ import type {
 } from '@vantegrate/api-types';
 
 /** An error answer of the Setup BFF: the RFC 9457 problem with its per-field `errors[]`. */
-export class AdminApiError extends Error {
+export class AdminApiError extends SafeError {
   readonly status: number;
   readonly code?: string;
   /** Message per JSON pointer (`/displayName`, `/suggestedQuestions/2/text`). */
@@ -39,26 +40,19 @@ export type VantiosAppSlug = 'arconte' | 'sellium';
 export const appModelsKey = (app: VantiosAppSlug) => ['vantios', 'app-models', app] as const;
 
 export async function parseError(res: Response): Promise<AdminApiError> {
-  let message = `Error ${res.status}`;
-  let code: string | undefined;
-  const fieldErrors: Record<string, string> = {};
+  let body: ProblemBody = {};
   try {
-    const body = (await res.json()) as {
-      message?: string;
-      detail?: string;
-      error?: string;
-      code?: string;
-      errors?: { pointer?: string; detail?: string }[];
-    };
-    code = body.code;
-    message = body.message ?? body.detail ?? body.error ?? message;
-    for (const e of body.errors ?? []) {
-      if (e.pointer && e.detail && !(e.pointer in fieldErrors)) fieldErrors[e.pointer] = e.detail;
-    }
+    body = ((await res.json()) ?? {}) as ProblemBody;
   } catch {
-    // Not JSON: keep the generic message.
+    // Not JSON: the status copy is all there is.
   }
-  return new AdminApiError(message, res.status, code, fieldErrors);
+  const code = typeof body.code === 'string' ? body.code : undefined;
+  const fieldErrors: Record<string, string> = {};
+  for (const e of (Array.isArray(body.errors) ? body.errors : []) as { pointer?: string; detail?: string }[]) {
+    if (e.pointer && e.detail && !(e.pointer in fieldErrors)) fieldErrors[e.pointer] = safeFieldDetail(e.detail);
+  }
+  const detail = body.message ?? body.detail ?? body.error;
+  return new AdminApiError(errorText({ status: res.status, code, detail }), res.status, code, fieldErrors);
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {

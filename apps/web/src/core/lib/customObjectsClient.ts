@@ -9,6 +9,7 @@
 
 import { cache } from 'react';
 import { redirect } from 'next/navigation';
+import { BackendError } from '@/core/lib/errors/userError';
 import { backServerFetch } from '@/core/lib/backServerFetch';
 import {
   getSqlOrder,
@@ -84,19 +85,10 @@ function normalizeDataKeys(data: Record<string, unknown>): Record<string, unknow
 // Error helpers
 // ---------------------------------------------------------------------------
 
-/**
- * Attempt to decode a backServerFetch error message into a CustomObjectError.
- * backServerFetch throws `Error('backend returned <status>: <body>')` on non-2xx.
- * Returns the CustomObjectError if decoding succeeds, otherwise null.
- */
-function tryDecodeBackendError(err: Error): CustomObjectError | null {
-  const match = err.message.match(/backend returned (\d+): ([\s\S]+)/);
-  if (!match) return null;
-  try {
-    return CustomObjectError.fromProblem(parseInt(match[1], 10), JSON.parse(match[2]));
-  } catch {
-    return null;
-  }
+function tryDecodeBackendError(err: unknown): CustomObjectError | null {
+  return err instanceof BackendError && err.body
+    ? CustomObjectError.fromProblem(err.status, err.body)
+    : null;
 }
 
 /**
@@ -144,10 +136,8 @@ async function customObjectsFetch<T>(path: string, init: RequestInit = {}): Prom
     return await backServerFetch<T>(path, init);
   } catch (err: unknown) {
     if (err instanceof CustomObjectError) redirectToReauth(err);
-    if (err instanceof Error) {
-      const decoded = tryDecodeBackendError(err);
-      if (decoded) redirectToReauth(decoded);
-    }
+    const decoded = tryDecodeBackendError(err);
+    if (decoded) redirectToReauth(decoded);
     throw err;
   }
 }

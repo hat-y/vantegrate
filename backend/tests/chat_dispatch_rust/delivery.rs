@@ -136,7 +136,7 @@ async fn instagram_and_tiktok_are_dead_as_not_supported() {
         assert!(meta_stub::calls_with(&tag).is_empty());
         let dto = message_dto(ACME, conv, &id).await;
         assert_eq!(dto["deliveryStatus"], "dead");
-        assert_eq!(dto["lastError"], "channel not supported");
+        assert_eq!(dto["lastError"], "Este canal no admite envíos.");
     }
 }
 
@@ -163,7 +163,12 @@ async fn outside_the_24h_window_is_dead_with_the_reason_and_is_never_resent() {
     let dto = message_dto(ACME, conv, &id).await;
     assert_eq!(
         (dto["deliveryStatus"].as_str(), dto["lastError"].as_str()),
-        (Some("dead"), Some(WINDOW))
+        (
+            Some("dead"),
+            Some(
+                "Pasaron más de 24 horas desde el último mensaje de la persona: tiene que volver a escribir."
+            )
+        )
     );
 }
 

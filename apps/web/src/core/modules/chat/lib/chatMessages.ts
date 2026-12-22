@@ -4,9 +4,10 @@
  * stable `code` where the status is shared) picks the message.
  */
 
+import { NETWORK_COPY } from '@/core/lib/errors/userError';
 import { ChatApiError, ChatNetworkError } from './chatApi';
 
-const NETWORK = 'No hay conexión con el servidor. Revisá tu red y reintentá.';
+const NETWORK = NETWORK_COPY;
 
 /** Statuses every chat route can answer. */
 function common(err: ChatApiError): string | null {
@@ -32,7 +33,7 @@ export function summarizeErrorMessage(err: unknown): string {
     case 504:
       return 'El servicio de IA tardó demasiado en responder. Reintentá en un momento.';
     default:
-      return common(err) ?? `No se pudo generar el resumen (HTTP ${err.status}).`;
+      return common(err) ?? 'No se pudo generar el resumen.';
   }
 }
 
@@ -44,7 +45,7 @@ export function assignErrorMessage(err: unknown): string {
   if (err.status === 409 && err.code === 'USER_INACTIVE') {
     return 'Ese usuario está desactivado y no puede recibir conversaciones.';
   }
-  return common(err) ?? `No se pudo asignar la conversación (HTTP ${err.status}).`;
+  return common(err) ?? 'No se pudo asignar la conversación.';
 }
 
 /** Block or unblock a contact. The backend `detail` is never shown. */
@@ -77,7 +78,7 @@ export function operatorsErrorMessage(err: unknown): string {
   if (err.status === 403 && err.code !== 'MODULE_NOT_LICENSED') {
     return 'No tenés permiso para ver la lista de operadores.';
   }
-  return common(err) ?? `No se pudo cargar la lista de operadores (HTTP ${err.status}).`;
+  return common(err) ?? 'No se pudo cargar la lista de operadores.';
 }
 
 /** `POST .../close`, `.../reopen` and `.../discard`. */
@@ -99,7 +100,7 @@ export function conversationActionErrorMessage(
       discard: 'La conversación no tiene un pedido pendiente.',
     }[action];
   }
-  return common(err) ?? `${failed} (HTTP ${err.status})`;
+  return common(err) ?? failed;
 }
 
 /** `PATCH /api/chat/display-name/{id}`. */
@@ -107,12 +108,12 @@ export function renameErrorMessage(err: unknown): string {
   if (err instanceof ChatNetworkError) return NETWORK;
   if (!(err instanceof ChatApiError)) return 'No se pudo cambiar el nombre.';
   if (err.status === 400) return 'El nombre no es válido: usá entre 1 y 200 caracteres.';
-  return common(err) ?? `No se pudo cambiar el nombre (HTTP ${err.status}).`;
+  return common(err) ?? 'No se pudo cambiar el nombre.';
 }
 
 /** `PATCH /api/chat/folder/{id}`. */
 export function fileErrorMessage(err: unknown): string {
   if (err instanceof ChatNetworkError) return NETWORK;
   if (!(err instanceof ChatApiError)) return 'No se pudo archivar la conversación.';
-  return common(err) ?? `No se pudo archivar la conversación (HTTP ${err.status}).`;
+  return common(err) ?? 'No se pudo archivar la conversación.';
 }

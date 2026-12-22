@@ -105,7 +105,7 @@ describe('GET /api/auth/me', () => {
     const res = await GET(req('/api/auth/me', { cookie: 'vantegrate_session=good' }));
     expect(res.status).toBe(500);
     const body = await res.json();
-    expect(body.error).toBe('db down');
+    expect(body.error).toBe('Ocurrió un error en el servidor. Intentá de nuevo.');
     expect(body.user).toBeUndefined();
   });
 

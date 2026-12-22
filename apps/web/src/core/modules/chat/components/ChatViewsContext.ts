@@ -21,6 +21,10 @@ export interface ChatViewsState {
   /** Text typed in the search box. The API does the search (`search` param). */
   search: string;
   setSearch: (value: string) => void;
+  /** The list could not be loaded at all: its numbers are unknown. */
+  loadFailed?: boolean;
+  /** The view counts could not be loaded. */
+  countsFailed?: boolean;
   /** More pages exist (`nextCursor`). */
   hasMore: boolean;
   loadingMore: boolean;

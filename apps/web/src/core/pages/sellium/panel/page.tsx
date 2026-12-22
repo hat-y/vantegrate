@@ -22,11 +22,12 @@ import {
 } from 'lucide-react';
 import type { SelliumPanelDto } from '@vantegrate/api-types';
 import EmptyState from '@/core/components/ui/EmptyState';
+import { SafeError, userMessage } from '@/core/lib/errors/userError';
 
 const numberFormat = new Intl.NumberFormat('es-AR');
 const fmt = (n: number): string => numberFormat.format(n);
 
-class PanelError extends Error {
+class PanelError extends SafeError {
   constructor(
     message: string,
     readonly status: number,
@@ -198,12 +199,12 @@ export default function SelliumPanelPage() {
 
       {isPending ? (
         <PanelSkeleton />
-      ) : error ? (
+      ) : error && !data ? (
         <div
           role="alert"
           className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-status-danger/30 bg-surface p-4 shadow-card"
         >
-          <p className="text-sm text-status-danger">{error.message}</p>
+          <p className="text-sm text-status-danger">{userMessage(error, 'No pudimos cargar el panel.')}</p>
           {error.status !== 403 ? (
             <button
               type="button"
@@ -215,9 +216,16 @@ export default function SelliumPanelPage() {
             </button>
           ) : null}
         </div>
-      ) : (
-        <PanelBody panel={data} />
-      )}
+      ) : data ? (
+        <>
+          {error ? (
+            <p role="alert" className="text-sm text-status-danger">
+              No pudimos actualizar el panel: se muestran los últimos datos.
+            </p>
+          ) : null}
+          <PanelBody panel={data} />
+        </>
+      ) : null}
     </div>
   );
 }

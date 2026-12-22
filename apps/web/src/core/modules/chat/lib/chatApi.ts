@@ -27,9 +27,10 @@ import {
   type ArconteFilters,
   type ConsoleViewKey,
 } from '@/core/modules/arconte/lib/console';
+import { NETWORK_COPY, SafeError, errorText } from '@/core/lib/errors/userError';
 
 /** A non-2xx answer. `code` is the problem+json `code` the BFF keeps. */
-export class ChatApiError extends Error {
+export class ChatApiError extends SafeError {
   constructor(
     readonly status: number,
     readonly code: string | null,
@@ -41,7 +42,7 @@ export class ChatApiError extends Error {
 }
 
 /** Fetch failed before any answer (offline, DNS, aborted). */
-export class ChatNetworkError extends Error {
+export class ChatNetworkError extends SafeError {
   constructor(message: string) {
     super(message);
     this.name = 'ChatNetworkError';
@@ -58,7 +59,7 @@ async function chatFetch<T>(path: string, init?: RequestInit): Promise<T> {
     res = await fetch(path, init);
   } catch (err) {
     if (isAbort(err)) throw err;
-    throw new ChatNetworkError(err instanceof Error ? err.message : 'network');
+    throw new ChatNetworkError(NETWORK_COPY);
   }
   if (!res.ok) {
     const body = (await res.json().catch(() => ({}))) as {
@@ -66,13 +67,9 @@ async function chatFetch<T>(path: string, init?: RequestInit): Promise<T> {
       message?: unknown;
       error?: unknown;
     };
-    const text =
-      typeof body.message === 'string'
-        ? body.message
-        : typeof body.error === 'string'
-          ? body.error
-          : `HTTP ${res.status}`;
-    throw new ChatApiError(res.status, typeof body.code === 'string' ? body.code : null, text);
+    const code = typeof body.code === 'string' ? body.code : null;
+    const detail = typeof body.message === 'string' ? body.message : body.error;
+    throw new ChatApiError(res.status, code, errorText({ status: res.status, code, detail }));
   }
   return (await res.json()) as T;
 }

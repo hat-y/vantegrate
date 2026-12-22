@@ -115,3 +115,27 @@ describe('login page (email)', () => {
     expect(screen.queryByRole('status')).toBeNull();
   });
 });
+
+describe('login page failures', () => {
+  it('never prints a technical answer', async () => {
+    stubLogin(502, { error: 'upstream connect error: ECONNREFUSED 127.0.0.1:3000' });
+    render(<LoginPage />);
+    submit();
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'No se pudo iniciar sesión. Intentá de nuevo.',
+    );
+  });
+
+  it.each([
+    'Por favor, introduce tu correo y contraseña.',
+    'No se pudo contactar el servicio de autenticación.',
+    'El servicio de autenticación no responde. Intentá de nuevo en unos minutos.',
+    'Respuesta inválida del servicio de autenticación.',
+    'Error de autenticación.',
+  ])('keeps the message «%s»', async (message) => {
+    stubLogin(502, { error: message });
+    render(<LoginPage />);
+    submit();
+    expect((await screen.findByRole('alert')).textContent).toBe(message);
+  });
+});

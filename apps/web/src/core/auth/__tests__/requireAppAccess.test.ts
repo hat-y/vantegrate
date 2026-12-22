@@ -109,9 +109,21 @@ describe('requireAppAccess', () => {
       });
     });
 
-    it('page guard: a /me failure bounces off the app instead of letting it render', async () => {
+    it('page guard: a server or network /me failure is an error screen, never «acceso denegado»', async () => {
       mockCookiesGet.mockReturnValue({ value: 'tok' });
-      mockFetchEffectiveGrants.mockRejectedValue(upstream(500));
+      for (const failure of [upstream(500), upstream(502), new TypeError('fetch failed')]) {
+        mockFetchEffectiveGrants.mockRejectedValue(failure);
+        await expect(assertAppAccessOrRedirect('sellium')).rejects.toMatchObject({
+          statusCode: 503,
+          code: 'PERMISSIONS_UNAVAILABLE',
+        });
+      }
+      expect(mockRedirect).not.toHaveBeenCalled();
+    });
+
+    it('page guard: a /me 403 is a real denial', async () => {
+      mockCookiesGet.mockReturnValue({ value: 'tok' });
+      mockFetchEffectiveGrants.mockRejectedValue(upstream(403));
       await expect(assertAppAccessOrRedirect('sellium')).rejects.toThrow(
         'REDIRECT:/acceso-denegado?app=sellium',
       );

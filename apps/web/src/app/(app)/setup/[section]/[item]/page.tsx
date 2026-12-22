@@ -32,6 +32,8 @@ import { EmailMailboxesPage } from '@/core/setup/components/EmailMailboxesPage';
 import { NavigationAdminPage } from '@/core/setup/components/NavigationAdminPage';
 import { backServerFetch } from '@/core/lib/backServerFetch';
 import { chatClient } from '@/core/modules/chat/lib/chatClient';
+import { LoadError } from '@/core/components/errors/ErrorScreen';
+import { userMessage } from '@/core/lib/errors/userError';
 import type {
   PermissionSetDto,
   PermissionSetGroupDto,
@@ -232,19 +234,7 @@ async function renderPermissionSetsPage(
     );
   } catch (err: unknown) {
     return (
-      <PermissionSetsPageBoundary
-        initialSets={[]}
-        startCreate={startCreate}
-        initialKey={initialKey}
-        initialPane={initialPane}
-        initialError={{
-          message:
-            err instanceof Error
-              ? err.message
-              : 'No se pudieron cargar los conjuntos de permisos.',
-          code: 'UPSTREAM_ERROR',
-        }}
-      />
+      <LoadError message={userMessage(err, 'No se pudieron cargar los conjuntos de permisos.')} />
     );
   }
 }
@@ -283,18 +273,8 @@ async function renderPermissionSetGroupsPage(
     );
   } catch (err: unknown) {
     return (
-      <PermissionSetGroupsPageBoundary
-        initialGroups={[]}
-        startCreate={startCreate}
-        initialKey={initialKey}
-        initialPane={initialPane}
-        initialError={{
-          message:
-            err instanceof Error
-              ? err.message
-              : 'No se pudieron cargar los grupos de conjuntos de permisos.',
-          code: 'UPSTREAM_ERROR',
-        }}
+      <LoadError
+        message={userMessage(err, 'No se pudieron cargar los grupos de conjuntos de permisos.')}
       />
     );
   }
@@ -314,17 +294,7 @@ async function renderAssistantRuntimePage(): Promise<React.ReactElement> {
     return (
       <AssistantRuntimeSettings
         initialError={{
-          message:
-            err instanceof Error
-              ? err.message
-              : 'No se pudo obtener la lista de versiones.',
-          code:
-            err &&
-            typeof err === 'object' &&
-            'code' in err &&
-            typeof (err as { code?: unknown }).code === 'string'
-              ? (err as { code: string }).code
-              : 'INTERNAL_ERROR',
+          message: userMessage(err, 'No se pudo obtener la lista de versiones.'),
         }}
       />
     );
@@ -332,28 +302,19 @@ async function renderAssistantRuntimePage(): Promise<React.ReactElement> {
 }
 
 async function renderChatFoldersPage() {
-  let folders: Awaited<ReturnType<typeof chatClient.listFoldersAdmin>> = {
-    folders: [],
-    unfiledCount: 0,
-  };
-  let rules: Awaited<ReturnType<typeof chatClient.listFolderRules>> = [];
-  let error: string | null = null;
   try {
-    const [foldersResult, rulesResult] = await Promise.all([
+    const [folders, rules] = await Promise.all([
       chatClient.listFoldersAdmin(),
       chatClient.listFolderRules(),
     ]);
-    folders = foldersResult;
-    rules = rulesResult;
+    return (
+      <ChatFoldersPage
+        initialFolders={folders.folders}
+        initialRules={rules}
+        unfiledCount={folders.unfiledCount ?? 0}
+      />
+    );
   } catch (err) {
-    error = err instanceof Error ? err.message : String(err);
+    return <LoadError message={userMessage(err, 'No se pudieron cargar las carpetas.')} />;
   }
-  return (
-    <ChatFoldersPage
-      initialFolders={folders.folders}
-      initialRules={rules}
-      unfiledCount={folders.unfiledCount ?? 0}
-      initialError={error}
-    />
-  );
 }

@@ -64,11 +64,9 @@ export async function GET(req: Request) {
       }
     }
   } catch (err) {
+    console.error('[auth/me] backend unreachable', err);
     return NextResponse.json(
-      {
-        error: 'Upstream /me no disponible.',
-        detail: err instanceof Error ? err.message : undefined,
-      },
+      { error: 'No se pudo cargar tu sesión. Intentá de nuevo.' },
       { status: 502 },
     );
   }

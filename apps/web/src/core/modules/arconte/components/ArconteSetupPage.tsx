@@ -10,6 +10,7 @@
  * The route mounts it with `key={view}`, so each page of the section starts with no pending edits.
  */
 
+import { userMessage } from '@/core/lib/errors/userError';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Info } from 'lucide-react';
@@ -30,6 +31,7 @@ import { ArconteRequestError, arconteDocuments, type FieldProblem } from '../lib
 import { EXPORT_FORMATS, PERIODS, type ArconteSettings } from '../lib/contract';
 
 import type { ArconteSetupView } from '../lib/setupViews';
+import PermissionsUnavailable from './PermissionsUnavailable';
 
 export { ARCONTE_SETUP_VIEWS, isArconteSetupView, type ArconteSetupView } from '../lib/setupViews';
 
@@ -238,7 +240,7 @@ export default function ArconteSetupPage({ view, section, item, canManage }: Arc
       }
       toast({
         title: 'No se pudo guardar',
-        description: err instanceof Error ? err.message : 'Intentá de nuevo.',
+        description: userMessage(err, 'Revisá tu conexión e intentá de nuevo.'),
         type: 'error',
       });
     },
@@ -480,7 +482,9 @@ export default function ArconteSetupPage({ view, section, item, canManage }: Arc
         description={item.DESCRIPTION}
       />
 
-      {readOnly ? (
+      {permissionsError ? <PermissionsUnavailable /> : null}
+
+      {readOnly && !permissionsError ? (
         <div
           role="note"
           className="flex items-start gap-2 rounded-xl border border-status-info/30 bg-status-info-soft p-3 text-sm text-status-info"
@@ -496,9 +500,9 @@ export default function ArconteSetupPage({ view, section, item, canManage }: Arc
         <p role="status" className="text-sm text-text-muted">
           Cargando configuración…
         </p>
-      ) : settings.isError ? (
+      ) : settings.isError && !data ? (
         <div role="alert" className="rounded-xl border border-status-danger/40 bg-status-danger-soft p-5 text-sm text-status-danger">
-          <p>{settings.error instanceof Error ? settings.error.message : 'No se pudo cargar la configuración.'}</p>
+          <p>{userMessage(settings.error, 'No se pudo cargar la configuración.')}</p>
           <button type="button" className={`${setupBtn} mt-3`} onClick={() => void settings.refetch()}>
             Reintentar
           </button>

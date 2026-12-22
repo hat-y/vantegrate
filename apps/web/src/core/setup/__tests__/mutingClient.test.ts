@@ -68,6 +68,6 @@ describe('muting client paths and bodies', () => {
     reply = () => json({ message: 'Group already has one', code: 'GROUP_HAS_MUTING_SET' }, 409);
     await expect(
       client.createMutingSet({ key: 'k', label: 'L', permissionSetGroupKey: 'team', mutes: [] }),
-    ).rejects.toMatchObject({ message: 'Group already has one', code: 'GROUP_HAS_MUTING_SET', status: 409 });
+    ).rejects.toMatchObject({ message: 'El grupo ya tiene un conjunto de silenciado.', code: 'GROUP_HAS_MUTING_SET', status: 409 });
   });
 });

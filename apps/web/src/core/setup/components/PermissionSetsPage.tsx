@@ -1,8 +1,10 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import { listPermissionSets } from '../permissions/client';
+import { LoadFailure } from './ui/LoadFailure';
+import { userMessage } from '@/core/lib/errors/userError';
+import React, { useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useToast } from '@/core/components/ui/Toast';
 import {
   PermissionSetDetail,
   detailPaneSearchParams,
@@ -70,7 +72,6 @@ export function PermissionSetsPage({
 }: PermissionSetsPageProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { toast } = useToast();
   const [sets, setSets] = useState(initialSets);
   const [mode, setMode] = useState<Mode>(() => {
     if (initialKey) {
@@ -100,12 +101,22 @@ export function PermissionSetsPage({
     if (!urlKey && mode.kind === 'detail') setMode({ kind: 'list' });
   }
 
-  useEffect(() => {
-    if (initialError?.message) {
-      toast({ title: initialError.message, type: 'error' });
+  // A failed load is not an empty list: it says so until a retry brings the list.
+  const [loadError, setLoadError] = useState<string | null>(() =>
+    initialError ? userMessage(initialError, 'No se pudieron cargar los conjuntos de permisos.') : null,
+  );
+  const [retrying, setRetrying] = useState(false);
+  const retryLoad = async () => {
+    setRetrying(true);
+    try {
+      setSets(await listPermissionSets());
+      setLoadError(null);
+    } catch (err) {
+      setLoadError(userMessage(err, 'No se pudieron cargar los conjuntos de permisos.'));
+    } finally {
+      setRetrying(false);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- show once on mount
-  }, []);
+  };
 
   const goList = () => {
     setMode({ kind: 'list' });
@@ -173,13 +184,17 @@ export function PermissionSetsPage({
               </button>
             }
           />
-          <PermissionSetList
-            sets={sets}
-            onOpen={openDetail}
-            onClone={openClone}
-            onDelete={setDeleting}
-            onCreate={openCreate}
-          />
+          {loadError ? (
+            <LoadFailure message={loadError} busy={retrying} onRetry={() => void retryLoad()} />
+          ) : (
+            <PermissionSetList
+              sets={sets}
+              onOpen={openDetail}
+              onClone={openClone}
+              onDelete={setDeleting}
+              onCreate={openCreate}
+            />
+          )}
         </>
       ) : (
         <PermissionSetDetail

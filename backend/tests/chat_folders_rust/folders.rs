@@ -82,7 +82,7 @@ async fn a_duplicate_key_is_409_per_tenant_and_changes_nothing() {
     res.assert_problem(409, "DUPLICATE_FOLDER_KEY");
     assert_eq!(
         res.body["detail"],
-        format!("folder key already exists: {key}")
+        format!("Ya existe una carpeta con la clave '{key}'")
     );
     assert_eq!(counts(ACME).await, before);
     assert_eq!(folder_row(id).await, row_before, "the owner is untouched");

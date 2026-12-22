@@ -215,8 +215,9 @@ export default function RelatedList({
     parentRecordId,
   );
   const viewAllHref = `/sellium/${definition.slug}?${viewAllParams.toString()}`;
-  const countLabel =
-    total != null
+  const countLabel = loadError
+    ? '—'
+    : total != null
       ? String(total)
       : items.length >= RELATED_LIST_PAGE_SIZE
         ? `${items.length}+`

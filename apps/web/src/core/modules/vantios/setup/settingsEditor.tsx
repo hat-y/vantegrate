@@ -1,5 +1,6 @@
 'use client';
 
+import { userMessage } from '@/core/lib/errors/userError';
 import React, { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { VantiosSettingsDto } from '@vantegrate/api-types';
@@ -134,7 +135,7 @@ export function useSettingsEditor(initial: VantiosSettingsDto) {
       } else {
         toast({
           title: 'No se pudo guardar. Tus cambios siguen acá.',
-          description: err instanceof Error ? err.message : undefined,
+          description: userMessage(err, 'Revisá tu conexión e intentá de nuevo.'),
           type: 'error',
         });
       }
@@ -231,7 +232,7 @@ export function SettingsPageFrame({
           role="alert"
           className="rounded-xl border border-status-danger/40 bg-status-danger/10 p-5 text-sm text-status-danger"
         >
-          <p>{query.error.message || 'No se pudo cargar la configuración.'}</p>
+          <p>{userMessage(query.error, 'No se pudo cargar la configuración.')}</p>
           <button type="button" className={`${btnPrimary} mt-3`} onClick={() => void query.refetch()}>
             Reintentar
           </button>

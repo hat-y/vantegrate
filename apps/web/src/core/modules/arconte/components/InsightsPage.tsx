@@ -7,6 +7,7 @@
  * An empty period says so. A failed request offers a retry. Neither one is filled with sample data.
  */
 
+import { userMessage } from '@/core/lib/errors/userError';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import {
   AlertTriangle,
@@ -26,6 +27,7 @@ import { formatMoney, formatNumber } from '../lib/format';
 import { BarList, StatusDonut, VolumeChart, sourceLabel, type Bar } from './InsightsCharts';
 import { readInsightDays, useUrlPatch } from '../lib/urlState';
 import { useArconteFieldAccess } from '../lib/fieldAccess';
+import PermissionsUnavailable from './PermissionsUnavailable';
 import NoAccess from './NoAccess';
 import { Btn, Card, FOCUS } from './ui';
 
@@ -134,7 +136,7 @@ function kpisOf(d: ArconteInsights, amountHidden: boolean): Kpi[] {
   ];
 }
 
-function KpiCard({ kpi }: { kpi: Kpi }) {
+function KpiCard({ kpi, unknown }: { kpi: Kpi; unknown: boolean }) {
   const tone = TONE[kpi.tone];
   const Icon = kpi.icon;
   return (
@@ -150,7 +152,7 @@ function KpiCard({ kpi }: { kpi: Kpi }) {
         <div className="min-w-0">
           <p className="text-sm font-medium text-text-muted">{kpi.label}</p>
           <p data-testid={`kpi-${kpi.id}`} className="mt-1 whitespace-nowrap font-display text-2xl font-bold leading-8">
-            {kpi.noAccess ? <NoAccess /> : kpi.value}
+            {kpi.noAccess ? <NoAccess unknown={unknown} /> : kpi.value}
           </p>
         </div>
         <span aria-hidden="true" className={`grid size-10 flex-none place-items-center rounded-full ${tone.icon}`}>
@@ -189,7 +191,7 @@ export default function InsightsPage() {
   });
   const data = query.data;
   // The amounts need totalAmount and currency; the supplier ranking also needs supplierName.
-  const { access, loading: accessLoading } = useArconteFieldAccess();
+  const { access, loading: accessLoading, unavailable } = useArconteFieldAccess();
   const amountHidden = !accessLoading && !(access.canRead('totalAmount') && access.canRead('currency'));
   const suppliersHidden = amountHidden || (!accessLoading && !access.canRead('supplierName'));
 
@@ -251,12 +253,20 @@ export default function InsightsPage() {
         </div>
       </div>
 
-      {query.isError ? (
+      {unavailable ? <PermissionsUnavailable /> : null}
+
+      {query.isError && data ? (
+        <p role="alert" className="text-sm text-status-danger">
+          No se pudieron actualizar las estadísticas: se muestran los últimos datos.
+        </p>
+      ) : null}
+
+      {query.isError && !data ? (
         <div
           role="alert"
           className="rounded-xl border border-status-danger/40 bg-status-danger-soft p-5 text-sm text-status-danger"
         >
-          <p>{query.error instanceof Error ? query.error.message : 'No se pudieron cargar las estadísticas.'}</p>
+          <p>{userMessage(query.error, 'No se pudieron cargar las estadísticas.')}</p>
           <Btn className="mt-3" onClick={() => void query.refetch()}>
             Reintentar
           </Btn>
@@ -282,7 +292,7 @@ export default function InsightsPage() {
             className="grid grid-cols-1 gap-4 @[520px]/workspace:grid-cols-2 @[980px]/workspace:grid-cols-4"
           >
             {kpisOf(data, amountHidden).map((k) => (
-              <KpiCard key={k.id} kpi={k} />
+              <KpiCard key={k.id} kpi={k} unknown={unavailable} />
             ))}
           </section>
 
@@ -323,7 +333,7 @@ export default function InsightsPage() {
               </header>
               {suppliersHidden ? (
                 <p className="p-5 text-sm">
-                  <NoAccess />
+                  <NoAccess unknown={unavailable} />
                 </p>
               ) : suppliers.length ? (
                 <BarList bars={suppliers} label="Proveedores con mayor monto" />

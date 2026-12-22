@@ -13,6 +13,7 @@
 // ---------------------------------------------------------------------------
 
 import { patchRecord } from '@/core/lib/customObjectsClient';
+import { actionFailure } from './actionErrors';
 
 // ---------------------------------------------------------------------------
 // Result type
@@ -28,10 +29,7 @@ export interface ExtensionActionResult {
 // ---------------------------------------------------------------------------
 
 function errorResult(e: unknown): ExtensionActionResult {
-  return {
-    kind: 'error',
-    error: e instanceof Error ? e.message : 'Error desconocido al ejecutar la acción.',
-  };
+  return { kind: 'error', ...actionFailure(e, 'No se pudo ejecutar la acción. Intentá de nuevo.') };
 }
 
 // ---------------------------------------------------------------------------

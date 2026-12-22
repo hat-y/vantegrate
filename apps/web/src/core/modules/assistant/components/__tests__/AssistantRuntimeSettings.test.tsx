@@ -321,7 +321,7 @@ describe('AssistantRuntimeSettings — draft editor', () => {
     await waitFor(() => {
       const alert = screen.getByRole('alert');
       expect(alert.textContent).toContain('Only drafts can be edited');
-      expect(alert.textContent).toContain('CONFIG_NOT_EDITABLE');
+      expect(alert.textContent).not.toContain('CONFIG_NOT_EDITABLE');
     });
   });
 });

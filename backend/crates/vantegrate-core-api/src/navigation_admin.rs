@@ -208,7 +208,7 @@ fn module_not_licensed(key: &str) -> ApiError {
         format!("El módulo '{key}' no está habilitado para esta empresa"),
         vec![FieldError {
             pointer: "/moduleKey".into(),
-            detail: "the tenant is not licensed for this module".into(),
+            detail: "El módulo no está habilitado para esta empresa".into(),
         }],
     )
 }
@@ -340,7 +340,7 @@ async fn create_app(
         CreateApp::Duplicate => {
             return Err(ApiError::conflict(
                 code::DUPLICATE_APP,
-                format!("App already exists: {}", req.slug),
+                format!("Ya existe una aplicación '{}'", req.slug),
             ));
         }
         CreateApp::ModuleNotLicensed => {
@@ -500,13 +500,16 @@ async fn create_tab(
         CreateTab::Duplicate => {
             return Err(ApiError::conflict(
                 code::DUPLICATE_TAB,
-                format!("Tab already exists in app '{app}': {}", req.slug),
+                format!(
+                    "Ya existe la pestaña '{}' en la aplicación '{app}'",
+                    req.slug
+                ),
             ));
         }
         CreateTab::InvalidObject => {
             return Err(ApiError::unprocessable(
                 code::INVALID_OBJECT,
-                "objectApiName must name an existing, active object",
+                "Elegí un objeto que exista y esté activo",
                 vec![FieldError {
                     pointer: "/objectApiName".into(),
                     detail: "no active object with this api name".into(),
@@ -569,7 +572,7 @@ async fn update_tab(
         UpdateTab::TabNotFound => Err(ApiError::tab_not_found(&tab)),
         UpdateTab::NoContent => Err(ApiError::validation(vec![FieldError {
             pointer: "/componentKey".into(),
-            detail: "a tab without an object needs a componentKey".into(),
+            detail: "Una pestaña sin objeto necesita una pantalla".into(),
         }])),
     }
 }

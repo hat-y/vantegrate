@@ -14,6 +14,7 @@ import type {
   ArconteUploadFile,
   ArconteUploadResponse,
 } from './contract';
+import { NETWORK_COPY, SafeError, errorText, parseProblem, safeFieldDetail } from '@/core/lib/errors/userError';
 
 const BASE = '/api/arconte';
 
@@ -23,7 +24,7 @@ export interface FieldProblem {
   detail: string;
 }
 
-export class ArconteRequestError extends Error {
+export class ArconteRequestError extends SafeError {
   readonly status: number;
   readonly code: string | null;
   readonly fields: FieldProblem[];
@@ -41,7 +42,7 @@ function fieldsOf(value: unknown): FieldProblem[] {
   return value.flatMap((e) => {
     const o = e as { pointer?: unknown; detail?: unknown };
     return typeof o?.pointer === 'string' && typeof o.detail === 'string'
-      ? [{ pointer: o.pointer, detail: o.detail }]
+      ? [{ pointer: o.pointer, detail: safeFieldDetail(o.detail) }]
       : [];
   });
 }
@@ -49,23 +50,15 @@ function fieldsOf(value: unknown): FieldProblem[] {
 const GENERIC = 'Ocurrió un error. Intentá de nuevo.';
 
 function problemOf(status: number, text: string): ArconteRequestError {
-  try {
-    const body = JSON.parse(text) as { message?: unknown; error?: unknown; code?: unknown; errors?: unknown };
-    const message =
-      typeof body.message === 'string' && body.message
-        ? body.message
-        : typeof body.error === 'string' && body.error
-          ? body.error
-          : GENERIC;
-    return new ArconteRequestError(
-      status,
-      message,
-      typeof body.code === 'string' ? body.code : null,
-      fieldsOf(body.errors),
-    );
-  } catch {
-    return new ArconteRequestError(status, GENERIC);
-  }
+  const body = parseProblem(text);
+  const code = typeof body?.code === 'string' ? body.code : null;
+  const detail = body?.message || body?.error;
+  return new ArconteRequestError(
+    status,
+    errorText({ status, code, detail, fallback: body ? undefined : GENERIC }),
+    code,
+    fieldsOf(body?.errors),
+  );
 }
 
 function url(path: string, query?: Record<string, string | number | boolean | undefined>): string {
@@ -90,6 +83,9 @@ async function json<T>(
     body: body === undefined ? undefined : JSON.stringify(body),
     cache: 'no-store',
     signal,
+  }).catch((err: unknown) => {
+    if (signal?.aborted) throw err;
+    throw new ArconteRequestError(0, NETWORK_COPY);
   });
   const text = await res.text();
   if (!res.ok) throw problemOf(res.status, text);

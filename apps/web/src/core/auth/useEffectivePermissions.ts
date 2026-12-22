@@ -1,5 +1,6 @@
 'use client';
 
+import { BackendError, userMessage } from '@/core/lib/errors/userError';
 import { useEffect, useState } from 'react';
 
 type MeState = {
@@ -28,7 +29,7 @@ export function useEffectivePermissions(): MeState {
       try {
         const res = await fetch('/api/auth/me', { cache: 'no-store' });
         if (!res.ok) {
-          throw new Error(`HTTP ${res.status}`);
+          throw new BackendError(res.status, null, 'No se pudieron cargar tus permisos.');
         }
         const body = (await res.json()) as {
           user?: { permissions?: string[]; role_key?: string };
@@ -48,7 +49,7 @@ export function useEffectivePermissions(): MeState {
         }
       } catch (err) {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : 'Error /me');
+          setError(userMessage(err, 'No se pudieron cargar tus permisos.'));
           // Fail-closed: no grants + `error` set. Consumers must treat
           // `error !== null` as "unknown permissions" and hide gated UI;
           // `permissions` is never populated from anything but /me.

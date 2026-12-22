@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { verifyToken } from '@/core/auth/jwt';
-import { resolveBackBaseUrl } from '@/core/lib/backBaseUrl';
 import { canManageSetup, fetchMe } from '@/core/auth/me';
 import { proxyToBackend } from '@/core/lib/backend/proxy';
 
@@ -67,8 +66,6 @@ export async function authorizeSetupAdmin(): Promise<
     cookieHeader: `vantegrate_session=${sessionToken}`,
   };
 }
-
-export const upstreamBaseUrl = resolveBackBaseUrl;
 
 export function proxyToBack(opts: {
   cookieHeader: string;

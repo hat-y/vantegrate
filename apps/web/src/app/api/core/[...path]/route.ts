@@ -4,10 +4,13 @@ import {
   appNameForCorePath,
   requireAppAccess,
 } from '@/core/auth/requireAppAccess';
+import { userMessage } from '@/core/lib/errors/userError';
 import { CustomObjectError } from '@/core/types/customObjects';
 import { isProxyMethod, proxyToBackend } from '@/core/lib/backend/proxy';
 
 const TIMEOUT_MS = 60_000;
+
+const APP_UNAVAILABLE = 'No se pudo verificar tu acceso. Intentá de nuevo.';
 
 async function proxy(req: NextRequest, pathSegments: string[]) {
   const auth = await authorizeCoreRequest();
@@ -22,8 +25,8 @@ async function proxy(req: NextRequest, pathSegments: string[]) {
         return NextResponse.json(
           {
             statusCode: err.statusCode,
-            error: err.statusCode === 401 ? 'Unauthorized' : 'Forbidden',
-            message: err.message,
+            error: { 401: 'Unauthorized', 503: 'Service Unavailable' }[err.statusCode] ?? 'Forbidden',
+            message: userMessage(err, APP_UNAVAILABLE),
             code: err.code,
           },
           { status: err.statusCode },

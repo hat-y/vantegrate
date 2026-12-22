@@ -257,7 +257,7 @@ describe('submitEntityAction', () => {
     formData.set('Name', 'Will fail');
 
     const result = await submitEntityAction({ kind: 'idle' }, formData);
-    expect(result).toEqual({ kind: 'error', error: 'Backend down' });
+    expect(result).toEqual({ kind: 'error', error: 'Error desconocido al guardar.' });
   });
 
   // Slice 4 of feat/entity-form-prod-readiness: redirects now carry
@@ -427,7 +427,7 @@ describe('submitEntityAction', () => {
 
     const result = await submitEntityAction({ kind: 'idle' }, formData);
 
-    expect(result).toEqual({ kind: 'error', error: 'Missing slug.' });
+    expect(result).toEqual({ kind: 'error', error: 'No se pudo guardar: falta la sección. Recargá la página.' });
   });
 
   it('coerces "true"/"false" string values to booleans', async () => {

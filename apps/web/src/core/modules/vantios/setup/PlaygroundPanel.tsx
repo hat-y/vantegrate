@@ -1,5 +1,6 @@
 'use client';
 
+import { userMessage } from '@/core/lib/errors/userError';
 import React, { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { VantiosPromptReportDto } from '@vantegrate/api-types';
@@ -207,7 +208,7 @@ export function PlaygroundPanel({
         setAnswer((m) => (m ? { ...m, streaming: false, stopped: true } : m));
       } else {
         setAnswer(null);
-        setFailure(err instanceof Error ? err.message : 'No se pudo hacer la prueba.');
+        setFailure(userMessage(err, 'No se pudo hacer la prueba. Intentá de nuevo.'));
       }
     } finally {
       if (controllerRef.current === controller) controllerRef.current = null;

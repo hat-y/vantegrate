@@ -8,6 +8,7 @@
 
 import React, { useState } from 'react';
 import { useEffectivePermissions } from '@/core/auth/useEffectivePermissions';
+import { SafeError, userMessage } from '@/core/lib/errors/userError';
 import { CHAT_TOOL, canUseChatTool } from '@/core/modules/chat/lib/chatToolGate';
 
 interface ConversationRatingProps {
@@ -68,7 +69,7 @@ export default function ConversationRating({
         body: JSON.stringify({ rating: value }),
       });
       if (!res.ok) {
-        throw new Error(
+        throw new SafeError(
           res.status === 403
             ? 'No tenés permiso para calificar.'
             : 'No se pudo guardar la calificación.',
@@ -76,9 +77,7 @@ export default function ConversationRating({
       }
     } catch (err) {
       setRating(previous);
-      setError(
-        err instanceof Error ? err.message : 'No se pudo guardar la calificación.',
-      );
+      setError(userMessage(err, 'No se pudo guardar la calificación.'));
     } finally {
       setPending(false);
     }
@@ -107,7 +106,9 @@ export default function ConversationRating({
             disabled={!canRate || pending || permsLoading}
             title={
               !canRate
-                ? 'Sin permiso para calificar'
+                ? perms.error
+                  ? 'No se pudieron cargar tus permisos'
+                  : 'Sin permiso para calificar'
                 : `Calificar ${n} de 5`
             }
             aria-label={`Calificar ${n} de 5`}

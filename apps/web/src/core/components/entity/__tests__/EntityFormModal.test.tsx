@@ -280,7 +280,7 @@ describe('EntityFormModal', () => {
 
     expect(result.kind).toBe('error');
     if (result.kind === 'error') {
-      expect(result.error).toBe('Backend down');
+      expect(result.error).toBe('Error desconocido al guardar.');
     }
   });
 
@@ -362,7 +362,7 @@ describe('EntityFormModal', () => {
     const result = await submitEntityAction({ kind: 'idle' }, formData);
     expect(result.kind).toBe('error');
     if (result.kind === 'error') {
-      expect(result.error).toBe('Network down');
+      expect(result.error).toBe('Error desconocido al guardar.');
     }
   });
 });
