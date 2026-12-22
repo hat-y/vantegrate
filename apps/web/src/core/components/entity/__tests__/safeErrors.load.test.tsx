@@ -36,6 +36,7 @@ vi.mock('@/core/lib/permissions/resolveTablePermissions', () => ({
 }));
 
 const { EntityScreenBody } = await import('../EntityScreen');
+const { permissionFailure } = await import('../permissionFailure');
 const { default: EntityList } = await import('../EntityList');
 
 beforeEach(() => {
@@ -52,6 +53,17 @@ describe('record screen when permissions could not be read', () => {
     expect(screen.queryByText(/Sin permisos/)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
     expect(refresh).toHaveBeenCalled();
+  });
+});
+
+describe('permissionFailure', () => {
+  it.each([
+    [403, null],
+    [401, 'Tu sesión venció. Iniciá sesión de nuevo.'],
+    [500, 'No se pudieron cargar tus permisos. Intentá de nuevo.'],
+  ])('a %s reading the grants says %s', async (status, text) => {
+    fetchEffectiveGrants.mockRejectedValue(Object.assign(new Error('me'), { status }));
+    expect(await permissionFailure()).toBe(text);
   });
 });
 

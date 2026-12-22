@@ -188,6 +188,10 @@ describe('BackendError', () => {
 });
 
 describe('safeFieldDetail', () => {
+  it('keeps the quantities of a stock shortage', () => {
+    expect(safeFieldDetail('available 3, requested 5')).toBe('hay 3 disponibles y se pidieron 5');
+  });
+
   it('keeps machine hints and Spanish, translates the rest', () => {
     expect(safeFieldDetail('level:2')).toBe('level:2');
     expect(safeFieldDetail('hint:add_length')).toBe('hint:add_length');

@@ -35,7 +35,8 @@ export async function resolveCustomNavigation(
       },
     });
     body = res.ok ? await res.json() : null;
-  } catch {
+  } catch (err) {
+    console.error('[navigation] unreachable or unreadable', err);
     throw new SafeError(LOAD_FAILED);
   }
   if (res.status === 403) return [];

@@ -162,6 +162,8 @@ export function issueSuffix(message: string): string {
   for (const [phrase, suffix] of ISSUE_PHRASES) {
     if (normalized.includes(phrase)) return suffix;
   }
+  const stock = /^available (-?[\d.]+), requested (-?[\d.]+)$/.exec(normalized);
+  if (stock) return `hay ${stock[1]} disponibles y se pidieron ${stock[2]}`;
   if (normalized === 'required') return 'este campo es obligatorio';
   return isPlainSpanish(message) ? message.trim().replace(/\.$/, '') : FALLBACK_ISSUE_COPY;
 }

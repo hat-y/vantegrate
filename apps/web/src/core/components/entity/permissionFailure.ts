@@ -18,7 +18,9 @@ export async function permissionFailure(): Promise<string | null> {
     await fetchEffectiveGrants(`vantegrate_session=${token}`);
     return null;
   } catch (err) {
-    return (err as { status?: number })?.status === 401
+    const status = (err as { status?: number })?.status;
+    if (status === 403) return null;
+    return status === 401
       ? 'Tu sesión venció. Iniciá sesión de nuevo.'
       : 'No se pudieron cargar tus permisos. Intentá de nuevo.';
   }
