@@ -519,7 +519,7 @@ function ConversationsList({
                               <b className="font-semibold">{row.personName}</b>
                             </div>
                           </td>
-                          <td className="max-w-[260px] px-2 py-2 max-md:order-1 max-md:max-w-full max-md:basis-full max-md:p-0">
+                          <td className="max-w-[200px] 2xl:max-w-[260px] px-2 py-2 max-md:order-1 max-md:max-w-full max-md:basis-full max-md:p-0">
                             <button
                               type="button"
                               onClick={(event) => {

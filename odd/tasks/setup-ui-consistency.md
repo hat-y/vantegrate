@@ -12,14 +12,17 @@ Branch `feat/setup-ui-consistency`. Web only: no API, grant or migration changes
 - S6: Existing behaviour stays: same grants, same saves, same search, same deep links.
 
 ## Tasks
-- [ ] T1 (S1, S2) Sidebar states, breadcrumbs, «Próximamente» — inline
-- [ ] T2 (S4, S5, S6) Permission sets: «Apps y acciones» list + detail, phone layout, set and group lists on phones — inline
-- [ ] T3 (S3, S4) Shared switch and save bar; Arconte pages on the shared primitives — inline
-- [ ] T4 (S3, S4) Carpetas, Asistente del chat, Apps y pestañas, Usuarios list on the shared primitives — inline
-- [ ] T5 (S3, S4) VantiOS and Modelo de IA pages on the shared primitives — inline
-- [ ] T6 (S3, S4) Guard test against local variants; full recapture at 390, 1280 and 1440 px; full web suite — inline
+- [x] T1 (S1, S2) Sidebar states, breadcrumbs, «Próximamente» — inline
+- [x] T2 (S4, S5, S6) Permission sets: «Apps y acciones» list + detail, phone layout, set and group lists on phones — inline
+- [x] T3 (S3, S4) Shared switch and save bar; Arconte pages on the shared primitives — inline
+- [x] T4 (S3, S4) Carpetas, Asistente del chat, Apps y pestañas, Usuarios list on the shared primitives — inline
+- [x] T5 (S3, S4) VantiOS and Modelo de IA pages on the shared primitives — inline
+- [x] T6 (S3, S4) Guard test against local variants; full recapture at 390, 1280 and 1440 px; full web suite — inline
 
 ## Log
 - L1 (user, verbatim): "Quiero que hagas una auditoria de todo el setup y me digas si cada pestania que existe en el setup tiene la misma UI y no se diferencian. Si se ven profesional, a mi me gusta el disenio pero como que algunas paginas no se parecen mucho digamos. Tambien quiero que haya mucho ordenamiento y organizacion asi que por eso mismo se hace la auditoria. El hover que tiene cuando apreto cada pagina no me gusta mucho."
 - L2 (user, verbatim): "Okey tambien cada pagina debe estar bien para el tema del Mobile y Laptop, por otra parte en los permisos set tampoco hay mucho orden que digamos. Asi que espero que hayas revisado cada pagina que existe en el setup para poder hacer lo que te pedi"
 - L3 Audit evidence (30 screens x 390/1280/1440): permission-sets list overflows the page by 423 px and groups by 383 px at 390 px; «Apps y acciones» is 13,979 px tall at 390 px with the text squeezed into a ~50 px column and 6,222 px at 1280 px; two switch designs, two save bars plus a header button; content width 1120 vs 768 px; Asistente has a duplicated 24 px margin; Carpetas uses the Sellium green accent; controls of 24-38 px on phones in Apps y pestañas, Carpetas, Arconte and Conversaciones; header action order breaks on phones in Arconte. Not seen: a loaded mailbox.
+- L4 Commits: T1, T3 and the shared part of T5 in 'one sidebar tone…'; T2 in 'permission sets show one app at a time…'; T4 in 'folders, assistant, menu and people lists…'; T5 and T6 in 'VantiOS pages, empty states and modals…' and the closing commit.
+- L5 Evidence: 30 screens x 390/1280/1440 px recaptured with a loaded mailbox and two conversations: 0 px of sideways overflow (before: 423 px and 383 px). «Apps y acciones» went from 13,979 to 2,658 px (phone) and from 6,222 to 1,899 px (laptop). On a phone the save bar was covered by the bottom navigation; it now ends 23 px above it, and a saved change survived a reload. A read-only (managed) set can now open every app and object; before, its list was locked with the switches.
+- L6 Tests changed on purpose: the save button is named «Guardar cambios» everywhere, «Próximamente» left the sidebar (it stays on the Setup home), and the permission editor shows one app at a time.

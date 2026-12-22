@@ -35,18 +35,18 @@ export function SaveBar({
       className="sticky bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-10 flex flex-wrap items-center gap-3 rounded-xl border border-border-subtle bg-surface p-3 shadow-lg md:bottom-4 md:mr-24"
     >
       <span aria-hidden="true" className="h-2 w-2 rounded-full bg-status-warning" />
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0 flex-1 max-sm:basis-[calc(100%-2rem)]">
         <p className="text-sm font-semibold text-text-main">Tenés cambios sin guardar</p>
         {dirtyTabs.length > 0 ? (
           <p className="text-sm text-text-muted">En {joinNames(dirtyTabs)}.</p>
         ) : null}
       </div>
-      <button type="button" className={setupBtn} onClick={onDiscard} disabled={saving}>
+      <button type="button" className={`${setupBtn} max-sm:flex-1`} onClick={onDiscard} disabled={saving}>
         Descartar
       </button>
       <button
         type={onSave ? 'button' : 'submit'}
-        className={setupBtnPrimary}
+        className={`${setupBtnPrimary} max-sm:flex-1`}
         onClick={onSave}
         disabled={saving}
         aria-busy={saving}

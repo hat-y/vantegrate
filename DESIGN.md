@@ -39,3 +39,12 @@ Inspirado en [Material Design 3](https://m3.material.io/foundations/layout/layou
   - `DataTable`: tabla completa (Desktop) -> lista de tarjetas compactas con 3–4 campos prioritarios de `meta_fields` (Mobile).
   - `FormDrawer` / `FilterBar`: drawer lateral / inline (Desktop) -> Bottom Sheet en `100dvh` (Mobile).
 - **Preparación iOS/Android/Tauri ([WebKit Safe Areas](https://webkit.org/blog/7929/designing-websites-for-iphone-x/), [Safari 27.1](https://webkit.org/blog/18486/webkit-features-for-safari-27-1/)):** `viewport-fit=cover`, `env(safe-area-inset-*)` en los 4 bordes, `100dvh` (nunca `100vh`) y `overscroll-behavior: contain`.
+
+## 5. Páginas de Setup
+Toda página de Configuración se arma con las piezas de `apps/web/src/core/setup/components/ui`, sin variantes propias (lo controla `core/setup/__tests__/uiConsistency.test.ts`):
+- **Encabezado:** `SetupPageHeader`. Las migas repiten el grupo que muestra el menú lateral.
+- **Contenido:** tarjetas `SetupSection`, a todo el ancho; `SetupEmpty` cuando todavía no hay nada.
+- **Controles:** `setupBtn`, `setupBtnPrimary`, `setupIconBtn`, `setupInput`, `SetupField`, `SwitchRow` y `SetupSwitch` (44 px de alto en el celular, 36 px desde `sm`).
+- **Guardado:** una sola `SaveBar`, visible únicamente cuando hay cambios.
+- **Elegir y ver detalle:** `SetupPicker`: lista en laptop, selector nativo en el celular.
+- **Tablas:** `setupTable` con `setupStack`; en el celular cada fila es un bloque y no hay desplazamiento horizontal.
