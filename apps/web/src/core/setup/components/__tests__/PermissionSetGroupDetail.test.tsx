@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-// Group of permission sets (T6 · S4, S10): «Conjuntos incluidos», «Excepciones», «Qué pueden hacer»,
-// «Al entrar se abre» and «Personas del grupo (N)», edited as one draft with a single save bar.
+// Group of permission sets (T6 · S4, S10): the tabs «Resumen» («Qué puede hacer», «Datos del grupo», «Al
+// entrar se abre»), «Conjuntos y excepciones» and «Personas», edited as one draft with a single save bar.
 // Only HTTP is mocked; everything is read from the rendered screen.
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -20,6 +20,7 @@ vi.mock('next/link', () => ({
 
 import { PermissionSetGroupDetail } from '../PermissionSetGroupDetail';
 import type { PermissionSetGroupDto } from '../../permissions/types';
+import { resultItems, section } from './groupDetailScreen';
 
 const AT = '2026-01-01T00:00:00.000Z';
 const ANA = '0190d8a0-7c1e-7a55-9f5b-3d6f4f1c2a10';
@@ -213,9 +214,7 @@ function renderDetail(
 const withMuting = { ...baseGroup, description: null, mutingSetKey: 'team-muting' } as PermissionSetGroupDto;
 const withoutMuting = { ...baseGroup, description: null } as PermissionSetGroupDto;
 const writes = () => calls.filter((c) => c.method !== 'GET');
-const section = (name: string | RegExp) => screen.getByRole('region', { name });
-const resultItems = () => within(section('Qué pueden hacer')).getAllByRole('listitem').map((li) => li.textContent ?? '');
-/** Waits until a line of «Qué pueden hacer» reads like `re`. */
+/** Waits until a line of «Qué puede hacer» reads like `re`. */
 const line = (re: RegExp) => waitFor(() => expect(resultItems().some((t) => re.test(t))).toBe(true));
 const saveBar = () => screen.queryByRole('region', { name: 'Cambios sin guardar' });
 
@@ -239,19 +238,37 @@ describe('group detail: header and copy (S10)', () => {
     expect(document.body.textContent).not.toContain('Last Modified By');
   });
 
-  it('has the five S10 sections and never says silenciador / silenciado / muting', async () => {
+  it('has the tabs of a set, every S10 section in its tab, and never says silenciador / silenciado / muting', async () => {
     renderDetail(withMuting);
     await ready();
-    for (const name of ['Conjuntos incluidos', 'Excepciones', 'Qué pueden hacer', 'Al entrar se abre']) {
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Resumen', 'Conjuntos y excepciones', 'Personas']);
+    for (const name of ['Conjuntos incluidos', 'Excepciones', 'Qué puede hacer', 'Datos del grupo', 'Al entrar se abre', 'Personas']) {
       expect(section(name)).toBeTruthy();
+      expect(document.body.textContent).not.toMatch(/silenci|muting/i);
     }
-    expect(await screen.findByRole('region', { name: 'Personas del grupo (1)' })).toBeTruthy();
+    section('Al entrar se abre');
     expect(screen.getByText('Vale para todas las personas del grupo.')).toBeTruthy();
-    expect(document.body.textContent).not.toMatch(/silenci|muting/i);
+  });
+
+  it('marks the tab that holds unsaved changes and names the sections in the save bar', async () => {
+    renderDetail(withMuting);
+    await ready();
+    fireEvent.click(within(section('Excepciones')).getByRole('button', { name: 'Quitar excepción «Eliminar pedidos»' }));
+    expect(screen.getByRole('tab', { name: 'Conjuntos y excepciones, con cambios sin guardar' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'Resumen' })).toBeTruthy();
+    expect(saveBar()?.textContent).toContain('En Excepciones.');
+  });
+
+  it('opens on the tab of the link and reports the tab that is chosen', async () => {
+    const onPaneChange = vi.fn();
+    renderDetail(withMuting, { pane: { id: 'assignments' }, onPaneChange });
+    expect(screen.getByRole('tab', { name: 'Personas', selected: true })).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: 'Conjuntos y excepciones' }));
+    expect(onPaneChange).toHaveBeenLastCalledWith({ id: 'components' });
   });
 });
 
-describe('group detail: «Qué pueden hacer» = included sets minus exceptions', () => {
+describe('group detail: «Qué puede hacer» = included sets minus exceptions', () => {
   it('reads what the union gives and, apart, what the exception takes away', async () => {
     renderDetail(withMuting);
     await ready();
@@ -284,7 +301,7 @@ describe('group detail: «Qué pueden hacer» = included sets minus exceptions',
     muting = null;
     renderDetail(group as PermissionSetGroupDto);
     await line(/Facturas · ver, eliminar/);
-    fireEvent.click(screen.getByRole('button', { name: 'Quitar «Facturación» del grupo' }));
+    fireEvent.click(within(section('Conjuntos incluidos')).getByRole('button', { name: 'Quitar «Facturación» del grupo' }));
     await waitFor(() => expect(resultItems().some((t) => /Facturas/.test(t))).toBe(false));
     expect(resultItems().some((t) => /Clientes · ver/.test(t))).toBe(true);
   });
@@ -453,18 +470,19 @@ describe('group detail: «Al entrar se abre» (S10)', () => {
   });
 });
 
-describe('group detail: «Personas del grupo (N)»', () => {
-  const people = () => screen.findByRole('region', { name: /Personas del grupo/ });
+describe('group detail: «Personas»', () => {
   const rowOf = (name: string) => screen.getByRole('row', { name: new RegExp(name) });
 
-  it('counts the people of the group in the title', async () => {
+  it('counts the people of the group under the list', async () => {
     renderDetail(withMuting);
-    expect(await screen.findByRole('region', { name: 'Personas del grupo (1)' })).toBeTruthy();
-    expect(screen.getByText('beto@acme.test')).toBeTruthy();
+    section('Personas');
+    expect(await screen.findByText('beto@acme.test')).toBeTruthy();
+    expect(screen.getByRole('status').textContent).toBe('3 de 3 personas · 1 asignada');
   });
 
   it('assigns without an expiration field and sends no expiration', async () => {
     renderDetail(withMuting);
+    section('Personas');
     await screen.findByText('beto@acme.test');
     expect(screen.queryByLabelText(/Vence/)).toBeNull();
     fireEvent.click(within(rowOf('Ana')).getByRole('button', { name: 'Asignar' }));
@@ -473,11 +491,12 @@ describe('group detail: «Personas del grupo (N)»', () => {
     expect(writes()).toEqual([
       { method: 'POST', url: `/api/setup/users/${ANA}/permission-set-groups/team`, body: {} },
     ]);
-    await waitFor(() => expect(screen.getByRole('region', { name: 'Personas del grupo (2)' })).toBeTruthy());
+    await screen.findByText('3 de 3 personas · 2 asignadas');
   });
 
   it('removes through a ConfirmDialog, never window.confirm', async () => {
     const { confirm } = renderDetail(withMuting);
+    section('Personas');
     await screen.findByText('beto@acme.test');
     fireEvent.click(within(rowOf('Beto')).getByRole('button', { name: 'Quitar' }));
     const dialog = await screen.findByRole('dialog');
@@ -493,6 +512,7 @@ describe('group detail: «Personas del grupo (N)»', () => {
 
   it('a done change is not reported as failed when only the list refresh fails', async () => {
     renderDetail(withMuting);
+    section('Personas');
     await screen.findByText('beto@acme.test');
     listFails = true;
     fireEvent.click(within(rowOf('Ana')).getByRole('button', { name: 'Asignar' }));
@@ -503,6 +523,7 @@ describe('group detail: «Personas del grupo (N)»', () => {
 
   it('bulk assignment asks first, shows the failures and resets the selection', async () => {
     renderDetail(withMuting);
+    section('Personas');
     await screen.findByText('beto@acme.test');
     fireEvent.click(screen.getByLabelText('Seleccionar Ana'));
     fireEvent.click(screen.getByLabelText('Seleccionar Carla'));
@@ -518,10 +539,11 @@ describe('group detail: «Personas del grupo (N)»', () => {
 
   it('a filter change clears the selection', async () => {
     renderDetail(withMuting);
+    section('Personas');
     await screen.findByText('beto@acme.test');
     fireEvent.click(screen.getByLabelText('Seleccionar Ana'));
     expect(screen.getByText('1 seleccionada')).toBeTruthy();
-    fireEvent.change(await within(await people()).findByLabelText('Asignación'), { target: { value: 'assigned' } });
+    fireEvent.change(screen.getByLabelText('Asignación'), { target: { value: 'assigned' } });
     expect(screen.queryByText('1 seleccionada')).toBeNull();
   });
 });

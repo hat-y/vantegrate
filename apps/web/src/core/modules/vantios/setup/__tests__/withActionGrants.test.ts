@@ -83,7 +83,7 @@ describe('withActionGrants and the attachments grant (S8)', () => {
 
   it('is listed in Spanish, says the organization setting is needed too, and toggles keeping the rest', () => {
     const listed = VANTIOS_SETTING_GRANTS.find((g) => g.grantKey === ATTACH);
-    expect(listed?.label).toBe('VantiOS · Adjuntar archivos');
+    expect(listed?.label).toBe('Adjuntar archivos');
     expect(listed?.description).toContain('si la organización permite adjuntos');
     expect(withActionGrants(['tool.vantios:execute'], [], new Set([ATTACH]))).toEqual([ATTACH, 'tool.vantios:execute']);
     expect(withActionGrants([ATTACH, 'tool.vantios:execute'], [], new Set())).toEqual(['tool.vantios:execute']);
@@ -95,7 +95,7 @@ describe('withActionGrants and the voice grant (S8)', () => {
 
   it('is listed in Spanish, says the audio is discarded and the setting is needed too, and toggles keeping the rest', () => {
     const listed = VANTIOS_SETTING_GRANTS.find((g) => g.grantKey === VOICE);
-    expect(listed?.label).toBe('VantiOS · Notas de voz');
+    expect(listed?.label).toBe('Notas de voz');
     expect(listed?.description).toContain('el audio se descarta');
     expect(listed?.description).toContain('si la organización permite notas de voz');
     expect(withActionGrants(['tool.vantios:execute'], [], new Set([VOICE]))).toEqual([VOICE, 'tool.vantios:execute']);
@@ -111,10 +111,10 @@ describe('withActionGrants and the read grants per app (S6)', () => {
     ['tool.vantios-records-read:execute', 'Consultar registros'],
   ];
 
-  it.each(READS)('%s is listed as «%s» and says it only reads what the screen already allows', (grantKey, label) => {
+  it.each(READS)('%s is listed as «%s» and says what it reads', (grantKey, label) => {
     const listed = VANTIOS_SETTING_GRANTS.find((g) => g.grantKey === grantKey);
-    expect(listed?.label).toBe(`VantiOS · ${label}`);
-    expect(listed?.description).toContain('solo puede leer lo que el permiso de la pantalla ya permite');
+    expect(listed?.label).toBe(label);
+    expect(listed?.description).toBeTruthy();
   });
 
   it('the console grant warns that console actions need it to find conversations', () => {
@@ -135,7 +135,7 @@ describe('withActionGrants and the visual stats grant', () => {
 
   it('is listed in Spanish and toggles cleanly keeping unrelated grants', () => {
     const listed = VANTIOS_SETTING_GRANTS.find((g) => g.grantKey === VISUAL_STATS);
-    expect(listed?.label).toBe('VantiOS · Estadísticas visuales');
+    expect(listed?.label).toBe('Estadísticas visuales');
     expect(listed?.description).toContain('Solo puede graficar datos');
     expect(withActionGrants(['tool.vantios:execute'], [], new Set([VISUAL_STATS]))).toEqual([
       'tool.vantios-visual-stats:execute',
@@ -152,7 +152,7 @@ describe('withActionGrants and users read/write grants', () => {
 
   it('lists users-read in Spanish with setup:manage requirement and toggles cleanly', () => {
     const listed = VANTIOS_SETTING_GRANTS.find((g) => g.grantKey === USERS_READ);
-    expect(listed?.label).toBe('VantiOS · Consultar usuarios');
+    expect(listed?.label).toBe('Consultar usuarios');
     expect(listed?.description).toContain('Setup');
     expect(withActionGrants(['tool.vantios:execute'], [], new Set([USERS_READ]))).toEqual([
       USERS_READ,

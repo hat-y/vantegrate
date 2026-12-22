@@ -3,10 +3,7 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import type { PermissionSetDto } from '../../permissions/types';
-import { SetupSection, setupBtn, setupBtnPrimary } from '../ui';
-
-const selectClass =
-  'min-h-11 min-w-48 rounded-lg border border-border-subtle bg-surface px-3 py-1.5 text-sm text-text-main focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60 sm:min-h-9';
+import { SetupSection, setupBtn, setupInput, setupRowLink } from '../ui';
 
 export interface IncludedSetsSectionProps {
   /** Keys of the sets the draft includes, in display order. */
@@ -57,8 +54,45 @@ export function IncludedSetsSection({
         </div>
       ) : null}
 
-      <div className="flex flex-wrap items-end gap-2">
-        <div>
+      {removeBlockedReason ? <p className="text-sm text-status-danger">{removeBlockedReason}</p> : null}
+
+      {includedKeys.length === 0 ? (
+        <p className="text-sm text-text-muted">Este grupo no tiene conjuntos todavía. Agregá uno para darle permisos.</p>
+      ) : (
+        <ul className="divide-y divide-border-subtle">
+          {includedKeys.map((key) => {
+            const set = byKey.get(key);
+            const label = set?.label ?? knownLabels[key] ?? key;
+            return (
+              <li key={key} className="flex items-center justify-between gap-3 py-2">
+                <span className="min-w-0">
+                  <Link
+                    href={`/setup/administracion/permission-sets?key=${encodeURIComponent(key)}`}
+                    className={setupRowLink}
+                  >
+                    {label}
+                  </Link>
+                  {set?.description?.trim() ? (
+                    <span className="block text-sm text-text-muted">{set.description}</span>
+                  ) : null}
+                </span>
+                <button
+                  type="button"
+                  className={`${setupBtn} shrink-0 text-status-danger`}
+                  aria-label={`Quitar «${label}» del grupo`}
+                  disabled={removeDisabled}
+                  onClick={() => onRemove(key)}
+                >
+                  Quitar
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      <div className="flex flex-wrap items-end gap-2 border-t border-border-subtle pt-4">
+        <div className="min-w-48 flex-1">
           <label htmlFor="psg-add-set" className="mb-1 block text-sm font-semibold text-text-main">
             Conjunto para agregar
           </label>
@@ -67,7 +101,7 @@ export function IncludedSetsSection({
             value={pick}
             onChange={(e) => setChoice(e.target.value)}
             disabled={allSets === null || available.length === 0}
-            className={selectClass}
+            className={setupInput}
           >
             {available.length === 0 ? (
               <option value="">{allSets === null ? 'Cargando…' : 'No quedan conjuntos para agregar'}</option>
@@ -82,7 +116,7 @@ export function IncludedSetsSection({
         </div>
         <button
           type="button"
-          className={setupBtnPrimary}
+          className={setupBtn}
           disabled={!pick}
           onClick={() => {
             onAdd(pick);
@@ -92,43 +126,6 @@ export function IncludedSetsSection({
           Agregar conjunto
         </button>
       </div>
-
-      {removeBlockedReason ? <p className="text-sm text-status-danger">{removeBlockedReason}</p> : null}
-
-      {includedKeys.length === 0 ? (
-        <p className="text-sm text-text-muted">Este grupo no tiene conjuntos todavía. Agregá uno para darle permisos.</p>
-      ) : (
-        <ul className="divide-y divide-border-subtle">
-          {includedKeys.map((key) => {
-            const set = byKey.get(key);
-            const label = set?.label ?? knownLabels[key] ?? key;
-            return (
-              <li key={key} className="flex flex-wrap items-center justify-between gap-3 py-2">
-                <span className="min-w-0">
-                  <Link
-                    href={`/setup/administracion/permission-sets?key=${encodeURIComponent(key)}`}
-                    className="font-semibold text-primary hover:underline"
-                  >
-                    {label}
-                  </Link>
-                  {set?.description?.trim() ? (
-                    <span className="block text-sm text-text-muted">{set.description}</span>
-                  ) : null}
-                </span>
-                <button
-                  type="button"
-                  className={`${setupBtn} text-status-danger`}
-                  aria-label={`Quitar «${label}» del grupo`}
-                  disabled={removeDisabled}
-                  onClick={() => onRemove(key)}
-                >
-                  Quitar
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      )}
     </SetupSection>
   );
 }

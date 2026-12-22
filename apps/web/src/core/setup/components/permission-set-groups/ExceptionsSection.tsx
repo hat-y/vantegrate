@@ -1,10 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { SetupSection, setupBtn, setupBtnPrimary } from '../ui';
-
-const selectClass =
-  'min-h-11 min-w-48 max-w-full rounded-lg border border-border-subtle bg-surface px-3 py-1.5 text-sm text-text-main focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60 sm:min-h-9';
+import { SetupSection, setupBtn, setupInput } from '../ui';
 
 export interface ExceptionsSectionProps {
   /** Grant keys the draft takes away. */
@@ -55,7 +52,7 @@ export function ExceptionsSection({
           ) : (
             <ul className="divide-y divide-border-subtle">
               {mutes.map((key) => (
-                <li key={key} className="flex flex-wrap items-center justify-between gap-3 py-2">
+                <li key={key} className="flex items-center justify-between gap-3 py-2">
                   <span className="text-sm font-semibold text-text-main" title={key}>
                     {phraseOf(key)}
                   </span>
@@ -71,8 +68,8 @@ export function ExceptionsSection({
               ))}
             </ul>
           )}
-          <div className="flex flex-wrap items-end gap-2">
-            <div>
+          <div className="flex flex-wrap items-end gap-2 border-t border-border-subtle pt-4">
+            <div className="min-w-48 flex-1">
               <label htmlFor="psg-add-exception" className="mb-1 block text-sm font-semibold text-text-main">
                 Permiso que quitan
               </label>
@@ -81,7 +78,7 @@ export function ExceptionsSection({
                 value={pick}
                 onChange={(e) => setChoice(e.target.value)}
                 disabled={options.length === 0}
-                className={selectClass}
+                className={setupInput}
               >
                 {options.length === 0 ? (
                   <option value="">Los conjuntos incluidos no tienen más permisos para quitar</option>
@@ -96,7 +93,7 @@ export function ExceptionsSection({
             </div>
             <button
               type="button"
-              className={setupBtnPrimary}
+              className={setupBtn}
               disabled={!pick}
               onClick={() => {
                 onAdd(pick);

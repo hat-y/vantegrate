@@ -1,0 +1,121 @@
+// «Qué puede hacer» is generated from the grants, the same way for a set, a group and a person.
+import { describe, expect, it } from 'vitest';
+import type { VantiosActionDto } from '@vantegrate/api-types';
+import type { TabCatalogEntry } from '../../../permissions/tabCatalog';
+import { APP_WIDE, buildAbilities, canDoNothing, reachedNames } from '../model';
+
+const CATALOG = {
+  objects: [
+    { resource: 'customers', label: 'Cliente', apiName: 'Customer', isSystem: true },
+    { resource: 'orders', label: 'Pedido', apiName: 'Order', isSystem: true },
+  ],
+  fields: [],
+} as never;
+
+const tab = (appName: string, appLabel: string, tabSlug: string, tabLabel: string): TabCatalogEntry =>
+  ({ appName, appLabel, tabSlug, tabLabel, tabId: `${appName}-${tabSlug}`, permApp: appName, permTab: tabSlug }) as TabCatalogEntry;
+const CONSOLE = tab('sellium', 'Sellium', 'chat-console', 'Consola');
+const PANEL = tab('sellium', 'Sellium', 'panel', 'Panel');
+const ARCONTE_CONSOLE = tab('arconte', 'Arconte', 'consola', 'Consola');
+
+const abilities = (grants: string[], tabs: TabCatalogEntry[] = [PANEL, CONSOLE], actions: VantiosActionDto[] = []) =>
+  buildAbilities({ grants, catalog: CATALOG, tabs, actions });
+
+describe('the data', () => {
+  it('lists every object of the catalogue with its level and exactly the permissions it has', () => {
+    const { objects } = abilities(['customers:read', 'customers:delete', 'orders:read']);
+    expect(objects.map((o) => [o.label, o.level, [...o.can]])).toEqual([
+      ['Cliente', 'Personalizado', ['read', 'delete']],
+      ['Pedido', 'Solo ver', ['read']],
+    ]);
+  });
+
+  it('keeps an object without access, with nothing allowed', () => {
+    const { objects } = abilities(['customers:read']);
+    expect(objects.find((o) => o.label === 'Pedido')).toMatchObject({ level: 'Sin acceso', can: new Set() });
+  });
+});
+
+describe('the screens', () => {
+  it('lists only the screens it opens, whether they are in the menu, and their actions', () => {
+    const { screens } = abilities([
+      'tab.sellium.chat-console:available',
+      'tab.sellium.panel:available',
+      'tab.sellium.panel:visible',
+      'tool.chat-console-read:execute',
+    ]);
+    expect(screens).toEqual([
+      { id: 'sellium/panel', app: 'Sellium', name: 'Panel', access: 'menu', actions: [] },
+      {
+        id: 'sellium/chat-console',
+        app: 'Sellium',
+        name: 'Consola',
+        access: 'open',
+        actions: [{ label: 'Ver conversaciones', sensitive: false }],
+      },
+    ]);
+  });
+
+  it('says it when the actions of a screen are allowed but nothing opens it', () => {
+    const { screens } = abilities(['tool.chat-console-read:execute']);
+    expect(screens).toMatchObject([{ name: 'Consola', access: 'closed', actions: [{ label: 'Ver conversaciones' }] }]);
+  });
+
+  it('puts the actions of the shared console under the app that opens it, once', () => {
+    const { screens } = abilities(
+      ['tab.arconte.consola:available', 'tool.chat-console-read:execute'],
+      [CONSOLE, ARCONTE_CONSOLE],
+    );
+    expect(screens).toMatchObject([{ app: 'Arconte', name: 'Consola', access: 'open', actions: [{ label: 'Ver conversaciones' }] }]);
+  });
+
+  it('gives the actions of an app itself their own row and marks the ones that cannot be undone', () => {
+    const { screens } = abilities(['arconte_documents:read', 'arconte_documents:delete'], [ARCONTE_CONSOLE]);
+    expect(screens).toEqual([
+      {
+        id: 'arconte/*',
+        app: 'Arconte',
+        name: APP_WIDE,
+        access: null,
+        actions: [
+          { label: 'Ver documentos', sensitive: false },
+          { label: 'Eliminar documentos', sensitive: true },
+        ],
+      },
+    ]);
+  });
+
+  it('gathers VantiOS in one row: its functions and its actions, the irreversible ones marked', () => {
+    const approve = {
+      key: 'arconte.approve_doc',
+      app: 'arconte',
+      label: 'Aprobar documento',
+      description: 'd',
+      grantKey: 'tool.vantios-arconte-approve:execute',
+      requiredCapability: 'x:y',
+      reversible: false,
+    } as never;
+    const { screens } = abilities(['tool.vantios-arconte-approve:execute', 'tool.vantios-models:execute'], [], [approve]);
+    expect(screens).toEqual([
+      {
+        id: 'vantios/*',
+        app: 'VantiOS',
+        name: APP_WIDE,
+        access: null,
+        actions: [
+          { label: 'Modelos', sensitive: false },
+          { label: 'Aprobar documento', sensitive: true },
+        ],
+      },
+    ]);
+  });
+});
+
+describe('in one line', () => {
+  it('names what the grants reach, once each', () => {
+    const some = abilities(['orders:read', 'tab.sellium.panel:available', 'tab.sellium.chat-console:available']);
+    expect(reachedNames(some)).toEqual(['Pedido', 'Sellium']);
+    expect(canDoNothing(some)).toBe(false);
+    expect(canDoNothing(abilities([]))).toBe(true);
+  });
+});

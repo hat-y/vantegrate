@@ -20,10 +20,10 @@ import type { TabCatalogEntry } from '../permissions/tabCatalog';
 import { ManagedBadge, ManagedNotice, MANAGED_LABEL } from './permission-sets/ManagedBadge';
 import { AppsTab, VANTIOS_APP } from './permission-set-detail/AppsTab';
 import { DataTab } from './permission-set-detail/DataTab';
-import { PeopleTab } from './permission-set-detail/PeopleTab';
+import { buildAbilities } from './abilities/model';
+import { PeopleAssignments } from './people/PeopleAssignments';
 import { SummaryTab } from './permission-set-detail/SummaryTab';
 import {
-  buildSummary,
   dirtyTabsOf,
   norm,
   sameGrants,
@@ -131,8 +131,8 @@ function PermissionSetDetailInner({
   const dirty = dirtyTabs.length > 0;
   const guard = useUnsavedChangesGuard(dirty);
 
-  const summary = useMemo(
-    () => buildSummary({ grants, catalog, tabs, actions: vantiosActions ?? [] }),
+  const abilities = useMemo(
+    () => buildAbilities({ grants, catalog, tabs, actions: vantiosActions ?? [] }),
     [grants, catalog, tabs, vantiosActions],
   );
 
@@ -261,7 +261,7 @@ function PermissionSetDetailInner({
         {tab === 'resumen' ? (
           <SummaryTab
             set={set}
-            summary={summary}
+            abilities={abilities}
             label={label}
             description={description}
             onLabelChange={(next) => setMetaDraft({ label: next, description })}
@@ -297,7 +297,7 @@ function PermissionSetDetailInner({
             onChange={changeGrants}
           />
         ) : null}
-        {tab === 'personas' ? <PeopleTab setKey={set.key} setLabel={set.label} /> : null}
+        {tab === 'personas' ? <PeopleAssignments kind="set" itemKey={set.key} itemLabel={set.label} /> : null}
       </div>
 
       <SaveBar dirty={dirty} saving={saving} dirtyTabs={dirtyTabs.map((t) => TAB_LABEL[t])} onDiscard={discard} onSave={() => void save()} />

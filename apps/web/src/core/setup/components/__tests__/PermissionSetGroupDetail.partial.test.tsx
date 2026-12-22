@@ -20,6 +20,7 @@ vi.mock('next/link', () => ({
 
 import { PermissionSetGroupDetail } from '../PermissionSetGroupDetail';
 import type { PermissionSetGroupDto } from '../../permissions/types';
+import { resultItems, section } from './groupDetailScreen';
 
 const AT = '2026-01-01T00:00:00.000Z';
 const ANA = '0190d8a0-7c1e-7a55-9f5b-3d6f4f1c2a10';
@@ -218,8 +219,6 @@ function renderDetail(
 const withMuting = { ...baseGroup, description: null, mutingSetKey: 'team-muting' } as PermissionSetGroupDto;
 const withoutMuting = { ...baseGroup, description: null } as PermissionSetGroupDto;
 const writes = () => calls.filter((c) => c.method !== 'GET');
-const section = (name: string | RegExp) => screen.getByRole('region', { name });
-const resultItems = () => within(section('Qué pueden hacer')).getAllByRole('listitem').map((li) => li.textContent ?? '');
 const saveBar = () => screen.queryByRole('region', { name: 'Cambios sin guardar' });
 
 /** The detail finished loading the sets, the exception and the catalogue. */
@@ -243,7 +242,7 @@ const withBilling = (): PermissionSetGroupDto => {
   } as Group;
   return { ...group, description: null } as PermissionSetGroupDto;
 };
-const removeSet = (label: string) => fireEvent.click(screen.getByRole('button', { name: `Quitar «${label}» del grupo` }));
+const removeSet = (label: string) => fireEvent.click(within(section('Conjuntos incluidos')).getByRole('button', { name: `Quitar «${label}» del grupo` }));
 const addSet = (label: string) => {
   const inc = section('Conjuntos incluidos');
   const select = within(inc).getByLabelText('Conjunto para agregar') as HTMLSelectElement;
@@ -333,7 +332,7 @@ describe('save retries only what is missing', () => {
     renderDetail(withMuting);
     await ready();
     removeSet('Ventas'); // keeps one request per kind: components DELETE, exception, group PUT
-    fireEvent.change(screen.getByLabelText('Nombre'), { target: { value: 'Equipo 2' } });
+    fireEvent.change(within(section('Datos del grupo')).getByLabelText('Nombre'), { target: { value: 'Equipo 2' } });
     putReply = () => json({ message: 'x', code: 'BOOM' }, 500);
     save();
     expect(await screen.findByText('No se pudo guardar. Reintentá.')).toBeTruthy();
@@ -358,6 +357,7 @@ describe('load errors block blind edits', () => {
   it('without the sets loaded, sets cannot be removed and exceptions cannot be edited; says why', async () => {
     override.set('GET /api/setup/permission-sets', () => json({ message: 'no' }, 500));
     renderDetail(withMuting);
+    section('Conjuntos incluidos');
     expect(await screen.findByText(/No se pueden quitar conjuntos porque no se pudieron cargar los conjuntos de permisos/)).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Quitar «Ventas» del grupo' }) as HTMLButtonElement).disabled).toBe(true);
     expect(within(section('Excepciones')).getByRole('alert').textContent).toContain('no se pueden editar las excepciones');
@@ -369,6 +369,7 @@ describe('load errors block blind edits', () => {
   it('without the exception loaded, sets cannot be removed; says why', async () => {
     override.set('GET /api/setup/muting-permission-sets/team-muting', () => json({ message: 'no' }, 500));
     renderDetail(withMuting);
+    section('Conjuntos incluidos');
     expect(await screen.findByText(/No se pueden quitar conjuntos porque no se pudieron cargar las excepciones del grupo/)).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Quitar «Ventas» del grupo' }) as HTMLButtonElement).disabled).toBe(true);
     expect(within(section('Excepciones')).getByRole('alert').textContent).toContain('No se pudieron cargar las excepciones');

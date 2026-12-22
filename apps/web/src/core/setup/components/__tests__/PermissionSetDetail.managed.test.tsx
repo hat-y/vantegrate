@@ -116,6 +116,8 @@ describe('a permission set managed from the repository', () => {
     const pane = within(
       await screen.findByRole('region', { name: 'Lo que VantiOS puede hacer por esta persona' }),
     );
+    // A locked set can still be read: its sections open.
+    fireEvent.click(pane.getByRole('button', { name: /^Acciones en Pedidos de Sellium/ }));
     const confirm = pane.getByRole('switch', { name: 'Confirmar pedido' });
     expect(disabled(confirm)).toBe(true);
     expect(confirm.getAttribute('aria-checked')).toBe('true');
@@ -155,6 +157,8 @@ describe('a permission set managed from the repository', () => {
     );
     expect(screen.queryByText(BADGE)).toBeNull();
     expect(screen.queryByRole('note')).toBeNull();
+    // A locked set can still be read: its sections open.
+    fireEvent.click(pane.getByRole('button', { name: /^Acciones en Pedidos de Sellium/ }));
     const confirm = pane.getByRole('switch', { name: 'Confirmar pedido' });
     expect(disabled(confirm)).toBe(false);
     fireEvent.click(confirm);

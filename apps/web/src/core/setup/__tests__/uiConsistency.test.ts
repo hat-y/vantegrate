@@ -43,6 +43,11 @@ describe('Setup pages share one UI', () => {
     expect(offenders(/role="switch"/)).toEqual([]);
   });
 
+  it('show every table with DataTable, the default table of the platform', () => {
+    // The chart carries its figures as a table for screen readers only: it is never seen.
+    expect(offenders(/<table\b/, ['modules/vantios/setup/UsageChart.tsx'])).toEqual([]);
+  });
+
   it('use one save bar', () => {
     expect(offenders(/aria-label="Cambios sin guardar"/)).toEqual([]);
   });

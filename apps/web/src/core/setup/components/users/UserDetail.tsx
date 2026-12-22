@@ -3,7 +3,7 @@
 import React, { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
-import { ArrowLeft, Plus } from 'lucide-react';
+import { ArrowLeft, ExternalLink, Minus, Plus } from 'lucide-react';
 import type { AssignableUser } from '@vantegrate/api-types';
 import { useToast } from '@/core/components/ui/Toast';
 import { useConfirm } from '@/core/components/ui/ConfirmDialog';
@@ -20,7 +20,7 @@ import { FALLBACK_OBJECT_CATALOG, type SetupObjectCatalog } from '../../permissi
 import type { TabCatalogEntry } from '../../permissions/tabCatalog';
 import type { SetupApiError } from '../../permissions/types';
 import { NO_ACCESS, USER_ACCESS_QUERY_KEY, type AccessEntry, type UserAccess } from '../../users/access';
-import { abilitiesByApp, plainLine } from '../../users/abilities';
+import { personAbilities, plainLine } from '../../users/abilities';
 import {
   deactivateUser,
   fetchCanLoginAs,
@@ -33,12 +33,11 @@ import {
 } from '../../users/client';
 import { useLogout } from '@/core/auth/useLogout';
 import type { CatalogContext } from '../permission-set-groups/grantPhrase';
-import { SetupPageHeader, SetupSection, setupBtn, setupBtnPrimary } from '../ui';
-import { AbilitiesCard } from './AbilitiesCard';
+import { SetupPageHeader, SetupRowMenu, SetupSection, setupBtn, setupBtnPrimary } from '../ui';
+import { AbilitiesSection } from '../abilities/AbilitiesSection';
 import { AssignModal, type AssignKind, type AssignOption } from './AssignModal';
 import { RenameUserModal } from '../RenameUserModal';
 import { ChangeEmailModal } from './ChangeEmailModal';
-import { PermissionRowMenu } from './PermissionRowMenu';
 import { ProfilePanel } from './ProfilePanel';
 
 const EMPTY_TABS: TabCatalogEntry[] = [];
@@ -339,7 +338,7 @@ export function UserDetail({
     (access ? (kind === 'set' ? access.sets : access.groups) : [])
       .filter((o) => !taken.some((t) => t.key === o.key))
       .map((o) => ({ ...o, line: plainLine(kind, o.key, access!, ctx) }));
-  const abilities = access && catalogsSettled ? abilitiesByApp(held.sets, held.groups, access, ctx) : null;
+  const abilities = access && catalogsSettled ? personAbilities(held.sets, held.groups, access, ctx) : null;
 
   return (
     <div className="space-y-6">
@@ -413,10 +412,16 @@ export function UserDetail({
                       </div>
                       <p className="mt-0.5 text-sm text-text-muted">{plainLine(kind, item.key, access, ctx)}</p>
                     </div>
-                    <PermissionRowMenu
+                    <SetupRowMenu
                       label={item.label}
-                      onView={() => router.push(`${KIND[kind].href}?key=${encodeURIComponent(item.key)}`)}
-                      onRemove={() => void revoke(kind, item)}
+                      items={[
+                        {
+                          label: 'Ver',
+                          icon: ExternalLink,
+                          onSelect: () => router.push(`${KIND[kind].href}?key=${encodeURIComponent(item.key)}`),
+                        },
+                        { label: 'Quitar', icon: Minus, danger: true, onSelect: () => void revoke(kind, item) },
+                      ]}
                     />
                   </li>
                 ))}
@@ -424,7 +429,13 @@ export function UserDetail({
             )}
           </SetupSection>
 
-          <AbilitiesCard apps={abilities} loading={!!access && !catalogsSettled} />
+          {accessFailed ? null : (
+            <AbilitiesSection
+              hint="La suma de todo lo que tiene asignado, menos las excepciones de sus grupos."
+              abilities={abilities}
+              emptyText="Todavía no puede hacer nada en la plataforma."
+            />
+          )}
         </div>
 
         <ProfilePanel

@@ -161,7 +161,7 @@ describe('Setup > VantiOS > Conversaciones: the table (artboard 05, state 1)', (
   it('explains a 403 with the permission to ask for, and shows other failures with a retry', async () => {
     api.list = () => json({ detail: 'missing capability tool.vantios-conversations:execute' }, 403);
     renderPage();
-    expect((await screen.findByRole('alert')).textContent).toContain('VantiOS · Conversaciones');
+    expect((await screen.findByRole('alert')).textContent).toContain('permiso «Conversaciones» de VantiOS');
     cleanup();
 
     api = stubConversationsApi();

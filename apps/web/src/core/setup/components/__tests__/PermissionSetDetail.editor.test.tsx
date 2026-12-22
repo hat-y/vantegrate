@@ -22,6 +22,7 @@ vi.mock('next/link', () => ({
 }));
 
 import { PermissionSetDetail } from '../PermissionSetDetail';
+import { gridLines } from './groupDetailScreen';
 
 const AT = '2026-01-01T00:00:00.000Z';
 const CONFIRM = 'tool.vantios-orders-confirm:execute';
@@ -607,6 +608,9 @@ describe('Apps y acciones', () => {
     expect(await screen.findByRole('heading', { name: 'Lo que VantiOS puede hacer por esta persona' })).toBeTruthy();
     expect(screen.getByText('Solo funciona si además puede abrir la pestaña de la app.')).toBeTruthy();
     const section = within(screen.getByRole('region', { name: 'Lo que VantiOS puede hacer por esta persona' }));
+    expect(section.queryByRole('switch', { name: 'Confirmar pedido' })).toBeNull();
+    fireEvent.click(section.getByRole('button', { name: /^Acciones en Pedidos de Sellium/ }));
+    fireEvent.click(section.getByRole('button', { name: /^Acciones en Arconte/ }));
     expect(section.getByRole('switch', { name: 'Confirmar pedido' }).getAttribute('aria-checked')).toBe('true');
     expect(section.getByRole('switch', { name: /^Aprobar documento/ }).getAttribute('aria-checked')).toBe('false');
     expect(section.getByText('Descripción de Confirmar pedido')).toBeTruthy();
@@ -617,7 +621,7 @@ describe('Apps y acciones', () => {
 
     fireEvent.click(section.getByRole('switch', { name: 'Marcar pedido como enviado' }));
     fireEvent.click(section.getByRole('switch', { name: 'Confirmar pedido' }));
-    fireEvent.click(section.getByRole('switch', { name: 'VantiOS · Modelos' }));
+    fireEvent.click(section.getByRole('switch', { name: 'Modelos' }));
     fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
     await waitFor(() => expect(puts).toHaveLength(1));
     const grants = puts[0].body.grants ?? [];
@@ -647,7 +651,7 @@ describe('Apps y acciones', () => {
 });
 
 describe('Resumen', () => {
-  it('generates a calm «Qué puede hacer» from the draft: one neutral list, no pills, no sensitive banner or sentence', async () => {
+  it('generates a calm «Qué puede hacer» from the draft: one grid, no pills, no sensitive banner', async () => {
     renderEditor();
     await openData();
     openTab('Resumen');
@@ -663,9 +667,12 @@ describe('Resumen', () => {
     expect(document.body.textContent).not.toContain('Incluye permisos sensibles');
     expect(document.body.textContent).not.toContain('eliminar (pedido)');
     expect(screen.queryByRole('alert')).toBeNull();
-    expect(screen.getByRole('heading', { name: 'Puede' })).toBeTruthy();
-    expect(screen.getByRole('heading', { name: 'No puede' })).toBeTruthy();
-    expect(document.body.textContent).toContain('Sellium · Consola de chat · puede abrirla, ver conversaciones.');
+    const can = screen.getByRole('region', { name: 'Qué puede hacer' });
+    expect(gridLines(can)).toContain(
+      'Pedido · ver, crear, editar, eliminar, ver los de todos, modificar los de todos',
+    );
+    const console = within(within(can).getByRole('table', { name: 'Apps y acciones' })).getByRole('row', { name: /^Consola de chat/ });
+    expect(within(console).getAllByRole('cell').map((c) => c.textContent)).toEqual(['Abre, sin menú', 'Ver conversaciones']);
     // The sensitive sentence and its link are gone: nothing to read below the lists.
     expect(screen.queryByRole('note')).toBeNull();
     expect(document.body.textContent).not.toContain('Puede borrar registros');

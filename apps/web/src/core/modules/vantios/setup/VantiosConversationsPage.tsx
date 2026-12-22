@@ -4,7 +4,8 @@ import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore }
 import { useQuery } from '@tanstack/react-query';
 import { AlertCircle, Search, ThumbsDown } from 'lucide-react';
 import type { VantiosConversationListDto, VantiosConversationSummaryDto } from '@vantegrate/api-types';
-import { SetupPageHeader } from '@/core/setup/components/ui';
+import DataTable, { type DataTableColumn } from '@/core/components/ui/DataTable';
+import { SetupPageHeader, SetupRowCard, setupRowLink } from '@/core/setup/components/ui';
 import { listAssignableUsers } from '@/core/setup/permissions/client';
 import { AdminApiError, CONVERSATIONS_KEY, vantiosAdmin, type ConversationFilters } from './adminClient';
 import { ConversationDetail } from './ConversationDetail';
@@ -15,7 +16,6 @@ import {
   formatDayCell,
   formatSeconds,
   formatUsdMicro,
-  initials,
   type SortKey,
 } from './conversationsFormat';
 import { btn, btnPrimary, inputClass } from './ui';
@@ -190,8 +190,8 @@ function StatePills({ row }: { row: VantiosConversationSummaryDto }) {
   return <div className="flex flex-wrap gap-1">{pills}</div>;
 }
 
-/** A figure of a row on a phone, with its column name before it. */
-const PHONE_FACT = 'max-md:order-4 max-md:p-0 max-md:before:mr-1 max-md:before:text-text-muted max-md:before:content-[attr(data-label)]';
+/** Eight columns fit a laptop only with plain headers. */
+const HEAD = '!normal-case !tracking-normal [&_button]:!normal-case [&_button]:!tracking-normal';
 
 const toggleClass = (on: boolean, tone: 'bad' | 'warn') =>
   `inline-flex min-h-11 items-center gap-1.5 rounded-lg border px-3 text-sm sm:min-h-9 font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${
@@ -252,24 +252,107 @@ function ConversationsList({
     onFilters(INITIAL);
   };
 
-  const th = (key: SortKey, label: string, right = false) => (
-    <th
-      scope="col"
-      aria-sort={filters.orden === key ? (filters.dir === 'asc' ? 'ascending' : 'descending') : 'none'}
-      className={`whitespace-nowrap border-b border-border-subtle px-2 py-2 text-xs font-medium tracking-wide text-text-muted ${right ? 'text-right' : 'text-left'}`}
-    >
-      <button
-        type="button"
-        onClick={() => sortBy(key)}
-        className={`inline-flex items-center gap-1 rounded px-1 hover:bg-border-subtle hover:text-text-main focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary ${right ? 'flex-row-reverse' : ''} ${filters.orden === key ? 'font-bold text-primary' : ''}`}
-      >
-        {label}
-        <span aria-hidden="true" className="w-2.5 text-[10px]">
-          {filters.orden === key ? (filters.dir === 'asc' ? '▲' : '▼') : ''}
-        </span>
-      </button>
-    </th>
+  const titleOf = (row: VantiosConversationSummaryDto) => (
+    <button type="button" onClick={() => onOpen(row.id)} title={row.title ?? ''} className={setupRowLink}>
+      {row.title || 'Sin título'}
+    </button>
   );
+  const columns: DataTableColumn<VantiosConversationSummaryDto>[] = [
+    {
+      key: 'fecha',
+      header: 'Fecha',
+      width: 98,
+      headerClassName: HEAD,
+      sortable: true,
+      cell: (row) => {
+        const when = formatDayCell(row.createdAt);
+        return (
+          <>
+            <b className="block font-semibold">{when.day}</b>
+            <span className="block text-xs text-text-muted">{when.sub}</span>
+          </>
+        );
+      },
+    },
+    {
+      key: 'persona',
+      header: 'Persona',
+      width: 150,
+      headerClassName: HEAD,
+      sortable: true,
+      cell: (row) => (
+        <span className="block truncate" title={row.personName}>
+          {row.personName}
+        </span>
+      ),
+    },
+    {
+      key: 'titulo',
+      header: 'Conversación',
+      minWidth: 200,
+      headerClassName: HEAD,
+      sortable: true,
+      cell: (row) => (
+        <>
+          {titleOf(row)}
+          {row.appSlug ? <span className="block text-xs text-text-muted">{appLabel(row.appSlug)}</span> : null}
+        </>
+      ),
+    },
+    {
+      key: 'turnos',
+      header: 'Turnos',
+      width: 86,
+      align: 'right',
+      headerClassName: HEAD,
+      sortable: true,
+      cellClassName: 'tabular-nums',
+      cell: (row) => row.turns,
+    },
+    {
+      key: 'herramientas',
+      header: 'Herramientas',
+      width: 122,
+      align: 'right',
+      headerClassName: HEAD,
+      sortable: true,
+      cellClassName: 'tabular-nums',
+      cell: (row) => <span className={row.toolCalls === 0 ? 'text-text-muted' : ''}>{row.toolCalls}</span>,
+    },
+    {
+      key: 'costo',
+      header: 'Costo',
+      width: 108,
+      align: 'right',
+      headerClassName: HEAD,
+      sortable: true,
+      cellClassName: 'tabular-nums',
+      cell: (row) => formatUsdMicro(row.costMicroUsd),
+    },
+    {
+      key: 'latencia',
+      header: 'Latencia',
+      width: 96,
+      align: 'right',
+      headerClassName: HEAD,
+      sortable: true,
+      cellClassName: 'tabular-nums',
+      cell: (row) => (
+        <span className={row.avgLatencyMs != null && row.avgLatencyMs > 10_000 ? 'font-bold text-status-danger' : ''}>
+          {row.avgLatencyMs != null ? formatSeconds(row.avgLatencyMs) : '–'}
+        </span>
+      ),
+    },
+    {
+      key: 'estado',
+      header: 'Estado',
+      width: 92,
+      headerClassName: HEAD,
+      sortable: true,
+      cellClassName: '!whitespace-normal',
+      cell: (row) => <StatePills row={row} />,
+    },
+  ];
 
   return (
     <div className="space-y-5">
@@ -286,7 +369,7 @@ function ConversationsList({
       {forbidden ? (
         <p role="alert" className="rounded-xl border border-border-subtle bg-surface p-5 text-sm text-text-main">
           No tenés permiso para ver las conversaciones de VantiOS. Pedile a quien administre tu organización el
-          permiso «VantiOS · Conversaciones» en Conjuntos de permisos.
+          permiso «Conversaciones» de VantiOS en Conjuntos de permisos.
         </p>
       ) : (
         <>
@@ -446,124 +529,54 @@ function ConversationsList({
                 </button>
               ) : null}
             </header>
-            <div className="relative mt-3 overflow-x-auto">
-              <table className="w-full border-collapse text-sm max-md:block md:min-w-[900px]">
-                <caption className="sr-only">
-                  Conversaciones de VantiOS. Ordená con los botones de los encabezados; abrí una con Enter.
-                </caption>
-                <thead className="max-md:block">
-                  <tr className="max-md:flex max-md:overflow-x-auto max-md:px-3">
-                    {th('fecha', 'Fecha')}
-                    {th('persona', 'Persona')}
-                    {th('titulo', 'Conversación')}
-                    {th('turnos', 'Turnos', true)}
-                    {th('herramientas', 'Herramientas', true)}
-                    {th('costo', 'Costo', true)}
-                    {th('latencia', 'Latencia', true)}
-                    {th('estado', 'Estado')}
-                  </tr>
-                </thead>
-                <tbody className="max-md:block">
-                  {query.isPending ? (
-                    <tr className="max-md:block">
-                      <td colSpan={8} className="max-md:block px-5 py-8 text-center text-sm text-text-muted">
-                        Cargando conversaciones…
-                      </td>
-                    </tr>
-                  ) : query.isError ? (
-                    <tr className="max-md:block">
-                      <td colSpan={8} className="max-md:block px-5 py-8 text-center">
-                        <p role="alert" className="text-sm text-status-danger">
-                          {query.error.message || 'No se pudieron cargar las conversaciones.'}
-                        </p>
-                        <button type="button" className={`${btnPrimary} mt-3`} onClick={() => void query.refetch()}>
-                          Reintentar
-                        </button>
-                      </td>
-                    </tr>
-                  ) : rows.length === 0 ? (
-                    <tr className="max-md:block">
-                      <td colSpan={8} className="max-md:block px-5 py-8">
-                        <div className="flex flex-col items-center gap-1 rounded-lg border border-dashed border-border-strong bg-background px-4 py-7 text-center text-sm text-text-muted">
-                          <b className="text-text-main">No hay conversaciones con estos filtros</b>
-                          <span>Probá con otro rango de fechas o sacá algún filtro.</span>
-                          <button type="button" className={`${btn} mt-2`} onClick={clear}>
-                            Limpiar filtros
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ) : (
-                    rows.map((row) => {
-                      const when = formatDayCell(row.createdAt);
-                      return (
-                        <tr
-                          key={row.id}
-                          onClick={() => onOpen(row.id)}
-                          className={`cursor-pointer border-b border-border-subtle last:border-b-0 hover:bg-surface-alt max-md:flex max-md:flex-wrap max-md:items-center max-md:gap-x-4 max-md:gap-y-1.5 max-md:px-5 max-md:py-3 ${
-                            lastOpened === row.id ? 'bg-primary-soft' : ''
-                          }`}
-                        >
-                          <td className="whitespace-nowrap px-2 py-2 pl-5 max-md:order-3 max-md:p-0">
-                            <b className="block font-semibold">{when.day}</b>
-                            <span className="block text-xs text-text-muted">{when.sub}</span>
-                          </td>
-                          <td className="px-2 py-2 max-md:order-2 max-md:basis-full max-md:p-0">
-                            <div className="flex items-center gap-2.5 whitespace-nowrap">
-                              <span
-                                aria-hidden="true"
-                                className="grid h-8 w-8 flex-none place-items-center rounded-full border border-primary-soft bg-primary-soft text-xs font-bold text-primary"
-                              >
-                                {initials(row.personName)}
-                              </span>
-                              <b className="font-semibold">{row.personName}</b>
-                            </div>
-                          </td>
-                          <td className="max-w-[200px] 2xl:max-w-[260px] px-2 py-2 max-md:order-1 max-md:max-w-full max-md:basis-full max-md:p-0">
-                            <button
-                              type="button"
-                              onClick={(event) => {
-                                event.stopPropagation();
-                                onOpen(row.id);
-                              }}
-                              title={row.title ?? ''}
-                              className="block max-w-full truncate text-left font-semibold text-text-main hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
-                            >
-                              {row.title || 'Sin título'}
-                            </button>
-                            {row.appSlug ? (
-                              <span className="mt-0.5 inline-block rounded border border-border-strong bg-surface px-1.5 text-xs font-semibold text-text-main">
-                                {appLabel(row.appSlug)}
-                              </span>
-                            ) : null}
-                          </td>
-                          <td data-label="Turnos:" className={`px-2 py-2 text-right tabular-nums ${PHONE_FACT}`}>{row.turns}</td>
-                          <td
-                            data-label="Herramientas:"
-                            className={`px-2 py-2 text-right tabular-nums ${PHONE_FACT} ${row.toolCalls === 0 ? 'text-text-muted' : ''}`}
-                          >
-                            {row.toolCalls}
-                          </td>
-                          <td data-label="Costo:" className={`whitespace-nowrap px-2 py-2 text-right tabular-nums ${PHONE_FACT}`}>
-                            {formatUsdMicro(row.costMicroUsd)}
-                          </td>
-                          <td
-                            data-label="Latencia:"
-                            className={`whitespace-nowrap px-2 py-2 text-right tabular-nums ${PHONE_FACT} ${
-                              row.avgLatencyMs != null && row.avgLatencyMs > 10_000 ? 'font-bold text-status-danger' : ''
-                            }`}
-                          >
-                            {row.avgLatencyMs != null ? formatSeconds(row.avgLatencyMs) : '–'}
-                          </td>
-                          <td className="px-2 py-2 pr-5 max-md:order-5 max-md:p-0">
-                            <StatePills row={row} />
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
+            <div className="mt-4 border-t border-border-subtle">
+              {query.isPending ? (
+                <p className="px-5 py-8 text-center text-sm text-text-muted">Cargando conversaciones…</p>
+              ) : query.isError ? (
+                <div className="px-5 py-8 text-center">
+                  <p role="alert" className="text-sm text-status-danger">
+                    {query.error.message || 'No se pudieron cargar las conversaciones.'}
+                  </p>
+                  <button type="button" className={`${btnPrimary} mt-3`} onClick={() => void query.refetch()}>
+                    Reintentar
+                  </button>
+                </div>
+              ) : (
+                <DataTable
+                  rows={rows}
+                  columns={columns}
+                  rowKey={(row) => row.id}
+                  ariaLabel="Conversaciones de VantiOS"
+                  caption="Conversaciones de VantiOS. Ordená con los botones de los encabezados; abrí una con Enter."
+                  sort={{ key: filters.orden, direction: filters.dir }}
+                  // The server always sorts by something: the third click goes back to the first direction.
+                  onSortChange={(next) => sortBy((next?.key as SortKey | undefined) ?? filters.orden)}
+                  onRowClick={(row) => onOpen(row.id)}
+                  rowClassName={(row) => (lastOpened === row.id ? 'bg-primary-soft' : '')}
+                  emptyNode={
+                    <div className="flex flex-col items-center gap-1 px-5 py-10 text-center text-sm text-text-muted">
+                      <b className="text-text-main">No hay conversaciones con estos filtros</b>
+                      <span>Probá con otro rango de fechas o sacá algún filtro.</span>
+                      <button type="button" className={`${btn} mt-2`} onClick={clear}>
+                        Limpiar filtros
+                      </button>
+                    </div>
+                  }
+                  renderMobileCard={(row) => {
+                    const when = formatDayCell(row.createdAt);
+                    return (
+                      <SetupRowCard
+                        title={titleOf(row)}
+                        lines={[
+                          `${row.personName} · ${when.day} · ${when.sub}`,
+                          `${row.turns} ${row.turns === 1 ? 'turno' : 'turnos'} · ${row.toolCalls} ${row.toolCalls === 1 ? 'herramienta' : 'herramientas'} · ${formatUsdMicro(row.costMicroUsd)}`,
+                        ]}
+                        aside={<StatePills row={row} />}
+                      />
+                    );
+                  }}
+                />
+              )}
             </div>
             <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle px-5 py-3 text-sm text-text-muted">
               <span>

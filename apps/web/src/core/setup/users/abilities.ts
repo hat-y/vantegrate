@@ -1,4 +1,5 @@
-import { buildSummary, norm, type SummaryLine } from '../components/permission-set-detail/model';
+import { buildAbilities, reachedNames, type Abilities } from '../components/abilities/model';
+import { norm } from '../components/permission-set-detail/model';
 import type { CatalogContext } from '../components/permission-set-groups/grantPhrase';
 import { appsOfGrants } from '../components/permission-sets/permissionSetMeta';
 import type { AccessEntry, UserAccess } from './access';
@@ -19,7 +20,7 @@ export function plainLine(
     return cuts > 0 ? `${sum} con ${cuts} ${cuts === 1 ? 'excepción' : 'excepciones'}.` : `${sum}.`;
   }
   const grants = access.setGrants[key] ?? [];
-  const titles = [...new Set(buildSummary({ grants, ...ctx }).can.map((l) => l.title.split(' · ')[0]!))];
+  const titles = reachedNames(buildAbilities({ grants, ...ctx }));
   const apps = appsOfGrants(grants).filter((a) => !titles.includes(a));
   const things = [...titles, ...apps];
   if (things.length === 0) return 'Todavía no da ningún permiso.';
@@ -30,11 +31,6 @@ export function plainLine(
 
 function joinWords(words: string[]): string {
   return words.length < 2 ? (words[0] ?? '') : `${words.slice(0, -1).join(', ')} y ${words.at(-1)}`;
-}
-
-export interface AppAbilities {
-  app: string;
-  lines: SummaryLine[];
 }
 
 /** Grants the person ends up with: their own sets, plus each group's sets minus that group's exceptions. */
@@ -54,21 +50,12 @@ export function effectiveGrants(
   return norm([...own, ...viaGroups]);
 }
 
-/** «Qué puede hacer» by app, from the same summary the set editor uses. Records come under «Datos». */
-export function abilitiesByApp(
+/** «Qué puede hacer» of a person: everything their sets and groups end up giving. */
+export function personAbilities(
   sets: AccessEntry[],
   groups: AccessEntry[],
   access: UserAccess,
   ctx: CatalogContext,
-): AppAbilities[] {
-  const summary = buildSummary({ grants: effectiveGrants(sets, groups, access), ...ctx });
-  const apps = ['Sellium', 'Arconte', 'VantiOS', ...ctx.tabs.map((t) => t.appLabel)];
-  const out = new Map<string, SummaryLine[]>();
-  for (const line of summary.can) {
-    const head = line.title.split(' · ')[0]!;
-    const app = apps.includes(head) ? head : 'Datos';
-    out.set(app, [...(out.get(app) ?? []), line]);
-  }
-  const order = [...new Set(['Sellium', 'Arconte', 'VantiOS', ...apps, 'Datos'])];
-  return order.filter((a) => out.has(a)).map((app) => ({ app, lines: out.get(app)! }));
+): Abilities {
+  return buildAbilities({ grants: effectiveGrants(sets, groups, access), ...ctx });
 }

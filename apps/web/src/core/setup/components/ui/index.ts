@@ -1,6 +1,8 @@
 export { setupBtn, setupBtnPrimary, setupIconBtn, setupInput, setupLabel } from './controls';
 export { SetupPageHeader } from './SetupPageHeader';
 export { SetupEmpty } from './SetupEmpty';
+export { SetupFilter, SetupList, SetupRowCard, SetupSearch, setupRowLink } from './SetupList';
+export { SetupRowMenu, type SetupRowMenuItem } from './SetupRowMenu';
 export { SetupSection } from './SetupSection';
 export { SetupField } from './SetupField';
 export { SwitchRow } from './SwitchRow';
@@ -9,16 +11,4 @@ export { SetupTabs, setupTabId, setupPanelId, type SetupTabSpec } from './SetupT
 export { SetupPicker, type SetupPickerItem } from './SetupPicker';
 export { SaveBar } from './SaveBar';
 export { useUnsavedChangesGuard } from './useUnsavedChangesGuard';
-export {
-  CellText,
-  plainDescription,
-  setupCol,
-  setupStack,
-  setupTable,
-  setupTd,
-  setupTdActions,
-  setupTdName,
-  setupTdNum,
-  setupTh,
-  setupThNum,
-} from './table';
+export { CellText, plainDescription } from './table';

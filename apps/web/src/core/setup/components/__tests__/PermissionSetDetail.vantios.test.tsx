@@ -103,20 +103,39 @@ function renderApps() {
     </QueryTestWrapper>,
   );
 }
-const block = async () =>
-  within(await screen.findByRole('region', { name: 'Lo que VantiOS puede hacer por esta persona' }));
+/** Opens a collapsible section of the VantiOS block. */
+const openSection = (block: ReturnType<typeof within>, name: RegExp) => {
+  const header = block.getByRole('button', { name });
+  if (header.getAttribute('aria-expanded') === 'false') fireEvent.click(header);
+};
+const block = async () => {
+  const vantios = within(await screen.findByRole('region', { name: 'Lo que VantiOS puede hacer por esta persona' }));
+  openSection(vantios, /^Acciones en Pedidos de Sellium/);
+  openSection(vantios, /^Acciones en Arconte/);
+  return vantios;
+};
 
 describe('VantiOS actions in «Apps y acciones»', () => {
   it('opens the old VantiOS deep link on that tab and lists the actions by app, checked from the set', async () => {
     renderApps();
     const vantios = await block();
     expect(screen.getByRole('tab', { name: 'Apps y acciones', selected: true })).toBeTruthy();
-    expect(vantios.getByRole('heading', { name: 'Arconte' })).toBeTruthy();
-    expect(vantios.getByRole('heading', { name: 'Pedidos de Sellium' })).toBeTruthy();
+    // Each section says how much of it is allowed.
+    expect(vantios.getByRole('button', { name: 'Acciones en Arconte, 0 de 1 permitidas' })).toBeTruthy();
+    expect(vantios.getByRole('button', { name: 'Acciones en Pedidos de Sellium, 1 de 2 permitidas' })).toBeTruthy();
     expect(vantios.getByText('Descripción de Confirmar pedido')).toBeTruthy();
     expect(vantios.getByRole('switch', { name: 'Confirmar pedido' }).getAttribute('aria-checked')).toBe('true');
     expect(vantios.getByRole('switch', { name: /^Marcar pedido como enviado/ }).getAttribute('aria-checked')).toBe('false');
     expect(vantios.getByRole('switch', { name: /^Aprobar documento/ }).getAttribute('aria-checked')).toBe('false');
+  });
+
+  it('starts with only the first section open; closing one hides its switches', async () => {
+    renderApps();
+    const vantios = within(await screen.findByRole('region', { name: 'Lo que VantiOS puede hacer por esta persona' }));
+    expect(vantios.getAllByRole('button').map((b) => b.getAttribute('aria-expanded'))).toEqual(['true', 'false', 'false', 'false']);
+    expect(vantios.getByRole('switch', { name: 'Modelos' })).toBeTruthy();
+    fireEvent.keyDown(vantios.getByRole('button', { name: /^Funciones/ }), { key: 'Enter' });
+    expect(vantios.queryByRole('switch', { name: 'Modelos' })).toBeNull();
   });
 
   it('never shows the grant key nor the screen permission, not even as a tooltip', async () => {

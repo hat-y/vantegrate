@@ -1,10 +1,10 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
+import { ChevronDown } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import type { VantiosActionDto } from '@vantegrate/api-types';
 import { ActionSwitchRow } from '@/core/setup/components/permission-set-detail/ActionSwitchRow';
-import { ActionGroup } from '@/core/setup/components/permission-set-detail/presentation/AppGrid';
 import { PanelSection } from '@/core/setup/components/permission-set-detail/presentation/PanelSection';
 import { ACTIONS_KEY, vantiosAdmin } from './adminClient';
 
@@ -36,64 +36,64 @@ export const VANTIOS_SETTING_GRANTS: ReadonlyArray<{ grantKey: string; label: st
   },
   {
     grantKey: 'tool.vantios-models:execute',
-    label: 'VantiOS · Modelos',
+    label: 'Modelos',
     description: 'Ver y cambiar los modelos de VantiOS',
   },
   {
     grantKey: 'tool.vantios-conversations:execute',
-    label: 'VantiOS · Conversaciones',
+    label: 'Conversaciones',
     description: 'Ver, abrir y exportar las conversaciones de otras personas para diagnosticarlas (cada apertura queda auditada)',
   },
   {
     grantKey: 'tool.vantios-knowledge:execute',
-    label: 'VantiOS · Conocimiento',
+    label: 'Conocimiento',
     description: 'Consultar la base de conocimiento (Vantegrate y de tu organización)',
   },
   {
     grantKey: 'tool.vantios-attachments:execute',
-    label: 'VantiOS · Adjuntar archivos',
+    label: 'Adjuntar archivos',
     description:
       'Adjuntar imágenes, PDF, Word y texto a un mensaje de VantiOS. Funciona solo si la organización permite adjuntos en Ajustes',
   },
   {
     grantKey: 'tool.vantios-voice:execute',
-    label: 'VantiOS · Notas de voz',
+    label: 'Notas de voz',
     description:
       'Mandar notas de voz a VantiOS: se transcriben una sola vez y el audio se descarta. Funciona solo si la organización permite notas de voz en Ajustes',
   },
   {
     grantKey: 'tool.vantios-arconte-read:execute',
-    label: 'VantiOS · Consultar Arconte',
+    label: 'Consultar Arconte',
     description:
-      'Que VantiOS consulte documentos, estadísticas y precios de compra de Arconte. VantiOS solo puede leer lo que el permiso de la pantalla ya permite',
+      'Documentos, estadísticas y precios de compra de Arconte',
   },
   {
     grantKey: 'tool.vantios-sellium-read:execute',
-    label: 'VantiOS · Consultar Sellium',
+    label: 'Consultar Sellium',
     description:
-      'Que VantiOS consulte el panel y las ventas de Sellium. VantiOS solo puede leer lo que el permiso de la pantalla ya permite',
+      'El panel y las ventas de Sellium',
   },
   {
     grantKey: 'tool.vantios-console-read:execute',
-    label: 'VantiOS · Consultar la consola de chat',
+    label: 'Consultar la consola de chat',
     description:
-      'Que VantiOS lea el panel de la consola, resuma y busque conversaciones. Las acciones de la consola (asignar, cerrar, reabrir, tomar o devolver el control) necesitan este permiso para encontrar la conversación. VantiOS solo puede leer lo que el permiso de la pantalla ya permite',
+      'Lee el panel, resume y busca conversaciones. Las acciones de la consola (asignar, cerrar, reabrir, tomar o devolver el control) necesitan este permiso para encontrar la conversación',
   },
   {
     grantKey: 'tool.vantios-records-read:execute',
-    label: 'VantiOS · Consultar registros',
+    label: 'Consultar registros',
     description:
-      'Que VantiOS describa objetos y liste o lea registros. Las acciones sobre registros necesitan este permiso para encontrarlos. VantiOS solo puede leer lo que el permiso de la pantalla ya permite',
+      'Describe objetos y lista o lee registros. Las acciones sobre registros necesitan este permiso para encontrarlos',
   },
   {
     grantKey: 'tool.vantios-users-read:execute',
-    label: 'VantiOS · Consultar usuarios',
+    label: 'Consultar usuarios',
     description:
-      'Que VantiOS liste y consulte usuarios de la organización. Solo funciona si la persona también tiene permiso de administración en Setup',
+      'Lista y consulta los usuarios de la organización. Solo funciona si la persona también tiene permiso de administración en Setup',
   },
   {
     grantKey: 'tool.vantios-visual-stats:execute',
-    label: 'VantiOS · Estadísticas visuales',
+    label: 'Estadísticas visuales',
     description:
       'Generar gráficos interactivos y guardar reportes en VantiOS. Solo puede graficar datos que el permiso de cada pantalla ya permite leer',
   },
@@ -138,6 +138,48 @@ export function filterVantiosRows(actions: ReadonlyArray<VantiosActionDto>, quer
   return { settings, groups };
 }
 
+/** The settings grants that let VantiOS read an app; the rest are functions of the assistant. */
+const isReadGrant = (grantKey: string) => /-read:execute$/.test(grantKey);
+
+type Section = {
+  id: string;
+  title: string;
+  /** Said once for the whole section. */
+  note?: string;
+  rows: { id: string; grantKey: string; label: string; hint: string; sensitive: boolean }[];
+};
+
+function sectionsOf(actions: ReadonlyArray<VantiosActionDto>, query: string): Section[] {
+  const { settings, groups } = filterVantiosRows(actions, query);
+  const setting = (g: (typeof settings)[number]) => ({
+    id: `vantios-${g.grantKey}`,
+    grantKey: g.grantKey,
+    label: g.label,
+    hint: g.description,
+    sensitive: false,
+  });
+  return [
+    { id: 'funciones', title: 'Funciones', rows: settings.filter((g) => !isReadGrant(g.grantKey)).map(setting) },
+    {
+      id: 'consultas',
+      title: 'Qué puede consultar',
+      note: 'VantiOS solo lee lo que la persona ya puede ver en cada pantalla.',
+      rows: settings.filter((g) => isReadGrant(g.grantKey)).map(setting),
+    },
+    ...groups.map((group) => ({
+      id: group.app,
+      title: `Acciones en ${group.label}`,
+      rows: group.items.map((action) => ({
+        id: `vantios-${action.key}`,
+        grantKey: action.grantKey,
+        label: action.label,
+        hint: action.reversible ? action.description : `${action.description} No se puede deshacer.`,
+        sensitive: !action.reversible,
+      })),
+    })),
+  ].filter((section) => section.rows.length > 0);
+}
+
 export interface VantiosActionGrantsPaneProps {
   /** The catalogue of write actions (the editor loads it once and shares it with the summary). */
   actions: ReadonlyArray<VantiosActionDto>;
@@ -145,26 +187,27 @@ export interface VantiosActionGrantsPaneProps {
   grants: ReadonlyArray<string>;
   /** Text typed in the search of «Apps y acciones»; empty shows everything. */
   query?: string;
-  disabled?: boolean;
   onToggle: (grantKey: string, on: boolean) => void;
 }
 
 /**
- * «Lo que VantiOS puede hacer por esta persona»: one switch per write action of the assistant.
- * Each is its own grant `tool.vantios-<app>-<action>:execute`; VantiOS offers the action only to
- * someone who holds it AND can open the tab of the app. The grant key is only the tooltip.
+ * «Lo que VantiOS puede hacer por esta persona»: collapsible sections with a counter and one switch per
+ * action. Each is its own grant `tool.vantios-<app>-<action>:execute`; VantiOS offers the action only to
+ * someone who holds it AND can open the tab of the app. A search opens every section it finds.
  */
-export function VantiosActionGrantsPane({
-  actions,
-  grants,
-  query = '',
-  disabled = false,
-  onToggle,
-}: VantiosActionGrantsPaneProps) {
+export function VantiosActionGrantsPane({ actions, grants, query = '', onToggle }: VantiosActionGrantsPaneProps) {
+  const [opened, setOpened] = useState<ReadonlySet<string>>(() => new Set(['funciones']));
   const held = new Set(grants);
-  const { settings, groups } = filterVantiosRows(actions, query);
+  const searching = query.trim() !== '';
+  const sections = sectionsOf(actions, query);
+  if (sections.length === 0) return null;
 
-  if (settings.length === 0 && groups.length === 0) return null;
+  const toggle = (id: string) =>
+    setOpened((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
 
   return (
     <PanelSection
@@ -172,39 +215,58 @@ export function VantiosActionGrantsPane({
       title="Lo que VantiOS puede hacer por esta persona"
       hint="Solo funciona si además puede abrir la pestaña de la app."
     >
-      {settings.length > 0 ? (
-        <ActionGroup title="Funciones y consultas">
-          {settings.map((item) => (
-            <ActionSwitchRow
-              key={item.grantKey}
-              id={`vantios-${item.grantKey}`}
-              label={item.label}
-              hint={item.description}
-              checked={held.has(item.grantKey)}
-              disabled={disabled}
-              title={item.grantKey}
-              onChange={(on) => onToggle(item.grantKey, on)}
-            />
-          ))}
-        </ActionGroup>
-      ) : null}
-      {groups.map((group) => (
-        <ActionGroup key={group.app} title={group.label}>
-          {group.items.map((action) => (
-            <ActionSwitchRow
-              key={action.key}
-              id={`vantios-${action.key}`}
-              label={action.label}
-              hint={action.reversible ? action.description : `${action.description} No se puede deshacer.`}
-              checked={held.has(action.grantKey)}
-              disabled={disabled}
-              sensitive={!action.reversible}
-              title={`${action.grantKey} · además necesita ${action.requiredCapability}`}
-              onChange={(on) => onToggle(action.grantKey, on)}
-            />
-          ))}
-        </ActionGroup>
-      ))}
+      <div className="divide-y divide-border-subtle overflow-hidden rounded-lg border border-border-subtle">
+        {sections.map((section) => {
+          const open = searching || opened.has(section.id);
+          const on = section.rows.filter((row) => held.has(row.grantKey)).length;
+          return (
+            <div key={section.id}>
+              <h4>
+                {/* Not a <button>: a read-only set disables every button here, and opening a section changes nothing. */}
+                <span
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`${section.title}, ${on} de ${section.rows.length} permitidas`}
+                  aria-expanded={open}
+                  aria-controls={`vantios-section-${section.id}`}
+                  onClick={() => toggle(section.id)}
+                  onKeyDown={(event) => {
+                    if (event.key !== 'Enter' && event.key !== ' ') return;
+                    event.preventDefault();
+                    toggle(section.id);
+                  }}
+                  className="flex min-h-11 cursor-pointer items-center gap-2 bg-surface-alt px-3 py-2 text-sm font-semibold text-text-main transition-colors hover:bg-surface-workspace/60 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
+                >
+                  <ChevronDown
+                    aria-hidden="true"
+                    className={`size-4 shrink-0 text-text-muted transition-transform ${open ? '' : '-rotate-90'}`}
+                  />
+                  <span className="min-w-0 flex-1">{section.title}</span>
+                  <span
+                    className={`shrink-0 rounded-full border border-border-subtle bg-surface px-2 py-0.5 text-xs ${on > 0 ? 'text-text-main' : 'text-text-muted'}`}
+                  >
+                    {on} de {section.rows.length}
+                  </span>
+                </span>
+              </h4>
+              <div id={`vantios-section-${section.id}`} hidden={!open} className="px-3 pb-1">
+                {section.note ? <p className="pt-3 text-sm text-text-muted">{section.note}</p> : null}
+                {section.rows.map((row) => (
+                  <ActionSwitchRow
+                    key={row.id}
+                    id={row.id}
+                    label={row.label}
+                    hint={row.hint}
+                    checked={held.has(row.grantKey)}
+                    sensitive={row.sensitive}
+                    onChange={(next) => onToggle(row.grantKey, next)}
+                  />
+                ))}
+              </div>
+            </div>
+          );
+        })}
+      </div>
     </PanelSection>
   );
 }

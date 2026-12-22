@@ -2,10 +2,11 @@
 
 import React, { useMemo, useState } from 'react';
 import { Lock as LockIcon, Search } from 'lucide-react';
+import DataTable, { type DataTableColumn } from '@/core/components/ui/DataTable';
 import { grantsToFieldMatrix, grantsToMatrix } from '../../permissions/grantsMatrix';
 import type { SetupObjectCatalog } from '../../permissions/objectCatalog';
 import { plural } from '../permission-sets/permissionSetMeta';
-import { CellText, SetupPicker, SetupSection, setupBtn, setupInput, setupTable, setupTh } from '../ui';
+import { CellText, SetupPicker, SetupSection, setupBtn, setupInput } from '../ui';
 import { Lock } from './presentation/PanelSection';
 import {
   FIELD_LEVELS,
@@ -27,6 +28,8 @@ import {
   type FieldLevel,
 } from './model';
 import { OBJECT_MATRIX_ACTIONS, type ObjectMatrixAction, type ObjectMatrixRow } from '../../permissions/grantsMatrix';
+
+type FieldMatrixRow = ReturnType<typeof grantsToFieldMatrix>[number];
 
 function joinNames(names: string[], last = 'y'): string {
   if (names.length <= 1) return names.join('');
@@ -147,6 +150,57 @@ export function DataTab({
       }${fieldsNote(out.fieldsChanged, out.fieldsDowngraded)}`,
     );
   };
+
+  const fieldColumns = (
+    row: ObjectMatrixRow,
+    lockedOf: (apiName: string) => string | undefined,
+  ): DataTableColumn<FieldMatrixRow>[] => [
+    {
+      key: 'field',
+      header: 'Campo',
+      minWidth: 120,
+      cell: (f) => {
+        const reason = lockedOf(f.fieldApiName);
+        return (
+          <>
+            <CellText text={f.fieldLabel} className="font-semibold text-text-main" />
+            {reason ? (
+              <span className="flex items-center gap-1 text-xs text-text-muted">
+                <LockIcon className="size-3" aria-hidden="true" />
+                {reason}
+              </span>
+            ) : null}
+          </>
+        );
+      },
+    },
+    ...FIELD_LEVELS.map((level): DataTableColumn<FieldMatrixRow> => ({
+      key: level.id,
+      header: level.label,
+      width: 64,
+      headerClassName: '!px-0 !text-center !tracking-normal',
+      cellClassName: '!text-center',
+      cell: (f) => {
+        const reason = lockedOf(f.fieldApiName);
+        const blockedByObject = level.id === 'edit' && !row.canEdit;
+        return (
+          <input
+            type="radio"
+            name={`field-${row.resource}-${f.fieldApiName}`}
+            aria-label={`${row.label} · ${f.fieldLabel}: ${level.label.toLowerCase()}`}
+            checked={fieldLevelOf(f) === level.id}
+            disabled={Boolean(reason) || blockedByObject}
+            title={blockedByObject && !reason ? 'Necesita el permiso Editar del objeto' : undefined}
+            onChange={() => {
+              onChange(applyFieldLevel(grants, catalog, row.resource, f.fieldApiName, level.id));
+              setNote('');
+            }}
+            className="size-4 accent-primary"
+          />
+        );
+      },
+    })),
+  ];
 
   const renderDetail = (row: ObjectMatrixRow) => {
     const level = levelOfRow(row);
@@ -305,74 +359,23 @@ export function DataTab({
                   </div>
                 </div>
               </div>
-              <div className="relative overflow-x-auto">
-                <table className={setupTable}>
-                  <colgroup>
-                    <col />
-                    {FIELD_LEVELS.map((l) => (
-                      <col key={l.id} className="w-16 sm:w-[6.5rem]" />
-                    ))}
-                  </colgroup>
-                  <thead>
-                    <tr className="border-b border-border-subtle">
-                      <th scope="col" className={`${setupTh} pl-0`}>Campo</th>
-                      {FIELD_LEVELS.map((l) => (
-                        <th key={l.id} scope="col" className={`${setupTh} !text-center max-sm:whitespace-normal max-sm:px-0.5`}>
-                          {l.label}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {visibleFields.map((f) => {
-                      const reason = lockedOf(f.fieldApiName);
-                      const value = fieldLevelOf(f);
-                      return (
-                        <tr key={f.fieldApiName} className="border-b border-border-subtle last:border-0">
-                          <td className="min-w-0 py-2 pr-3 text-left">
-                            <CellText text={f.fieldLabel} className="font-semibold text-text-main" />
-                            {reason ? (
-                              <span className="flex items-center gap-1 text-xs text-text-muted">
-                                <LockIcon className="size-3" aria-hidden="true" />
-                                {reason}
-                              </span>
-                            ) : null}
-                          </td>
-                          {FIELD_LEVELS.map((l) => {
-                            const blockedByObject = l.id === 'edit' && !row.canEdit;
-                            return (
-                              <td key={l.id} className="px-3 py-2 text-center">
-                                <input
-                                  type="radio"
-                                  name={`field-${row.resource}-${f.fieldApiName}`}
-                                  aria-label={`${row.label} · ${f.fieldLabel}: ${l.label.toLowerCase()}`}
-                                  checked={value === l.id}
-                                  disabled={Boolean(reason) || blockedByObject}
-                                  title={blockedByObject && !reason ? 'Necesita el permiso Editar del objeto' : undefined}
-                                  onChange={() => {
-                                    onChange(applyFieldLevel(grants, catalog, row.resource, f.fieldApiName, l.id));
-                                    setNote('');
-                                  }}
-                                  className="size-4 accent-primary"
-                                />
-                              </td>
-                            );
-                          })}
-                        </tr>
-                      );
-                    })}
-                    {visibleFields.length === 0 ? (
-                      <tr>
-                        <td colSpan={4} className="py-3 text-text-muted">
-                          Ningún campo coincide con «{fieldQuery}».{' '}
-                          <button type="button" className="font-semibold text-primary underline" onClick={() => setFieldQuery('')}>
-                            Limpiar búsqueda
-                          </button>
-                        </td>
-                      </tr>
-                    ) : null}
-                  </tbody>
-                </table>
+              <div className="overflow-hidden rounded-lg border border-border-subtle">
+                <DataTable
+                  rows={visibleFields}
+                  columns={fieldColumns(row, lockedOf)}
+                  rowKey={(f) => f.fieldApiName}
+                  ariaLabel={`Campos de ${row.label}`}
+                  // Four narrow columns fit a phone: the table stays a table.
+                  cardBreakpoint={0}
+                  emptyNode={
+                    <p className="p-4 text-sm text-text-muted">
+                      Ningún campo coincide con «{fieldQuery}».{' '}
+                      <button type="button" className="font-semibold text-primary underline" onClick={() => setFieldQuery('')}>
+                        Limpiar búsqueda
+                      </button>
+                    </p>
+                  }
+                />
               </div>
               {row.canEdit ? null : (
                 <p className="text-sm text-text-muted">

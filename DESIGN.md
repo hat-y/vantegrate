@@ -48,4 +48,5 @@ Toda página de Configuración se arma con las piezas de `apps/web/src/core/setu
 - **Controles:** `setupBtn`, `setupBtnPrimary`, `setupIconBtn`, `setupInput`, `SetupField`, `SwitchRow` y `SetupSwitch` (44 px de alto en el celular, 36 px desde `sm`).
 - **Guardado:** una sola `SaveBar`, visible únicamente cuando hay cambios.
 - **Elegir y ver detalle:** `SetupPicker`: lista en laptop, selector nativo en el celular.
-- **Tablas:** `setupTable` con `setupStack`; en el celular cada fila es un bloque y no hay desplazamiento horizontal.
+- **Tablas:** siempre `DataTable` (`core/components/ui`), la tabla por defecto de la plataforma, dentro de `SetupList` cuando es una lista con buscador y filtros (`SetupSearch`, `SetupFilter`). En el celular cada fila es un bloque (`renderMobileCard` con `SetupRowCard`). Las acciones de una fila van en `SetupRowMenu` («···»).
+- **Permisos:** lo que puede hacer un conjunto, un grupo o una persona se muestra con `AbilitiesSection`: grilla de datos por permiso y tabla de apps. Lo delicado va en naranja y se explica una sola vez.

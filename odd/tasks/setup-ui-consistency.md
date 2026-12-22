@@ -11,6 +11,12 @@ Branch `feat/setup-ui-consistency`. Web only: no API, grant or migration changes
 - S5: "en los permisos set tampoco hay mucho orden que digamos". «Apps y acciones» shows one app at a time (same list + detail pattern as «Datos») instead of one 6,200 px (laptop) / 14,000 px (phone) scroll; lists of sets and groups are readable on phones.
 - S6: Existing behaviour stays: same grants, same saves, same search, same deep links.
 - S7: "el azul que tiene el header mayor en el setup es medio confuso el header menor tambien tiene como ese azul". Navy only for the page title, the current page, links and primary buttons; the sidebar shows three levels (group near-black, page gray, current navy).
+- S8: "cada tabla del setup sea la tabla por defecto porque sino estamos repitiendo codigo innecesario". Every Setup table is `DataTable` (core/components/ui); `setupTable`/`setupStack` go away; one filter bar and one row menu for the lists.
+- S9: What a set, a group or a person can do is ONE component: a grid object x permission, then the apps with their tabs and actions; «sensible» is said once, not per word.
+- S10: A group has the tabs of a set (Resumen, Conjuntos y excepciones, Personas) with one save bar.
+- S11: VantiOS permissions are collapsible sections with a counter; labels without the «VantiOS ·» prefix; repeated warnings said once per section.
+- S12: Sets and groups are created in a modal with the same words («Nombre», «Nombre de API», «Descripción»).
+- S13: "todo debe estar acoplado al Celular y a la Laptop. Todo debe ser profesional y con buenos sentidos de jerarquia a nivel visual".
 
 ## Tasks
 - [x] T1 (S1, S2) Sidebar states, breadcrumbs, «Próximamente» — inline
@@ -20,6 +26,12 @@ Branch `feat/setup-ui-consistency`. Web only: no API, grant or migration changes
 - [x] T5 (S3, S4) VantiOS and Modelo de IA pages on the shared primitives — inline
 - [x] T6 (S3, S4) Guard test against local variants; full recapture at 390, 1280 and 1440 px; full web suite — inline
 - [x] T7 (S7) Neutral text tone in Setup — inline
+- [x] T8 (S8, S13) DataTable in every Setup table; shared filter bar and row menu — inline
+- [x] T9 (S9, S13) One abilities grid for set, group and person — inline
+- [x] T10 (S10, S13) Group with tabs — inline
+- [x] T11 (S11) VantiOS permission sections — inline
+- [x] T12 (S12) Create group in a modal — inline
+- [x] T13 (S13) Recapture at 390, 1280 and 1440 px, check.sh — inline
 
 ## Log
 - L1 (user, verbatim): "Quiero que hagas una auditoria de todo el setup y me digas si cada pestania que existe en el setup tiene la misma UI y no se diferencian. Si se ven profesional, a mi me gusta el disenio pero como que algunas paginas no se parecen mucho digamos. Tambien quiero que haya mucho ordenamiento y organizacion asi que por eso mismo se hace la auditoria. El hover que tiene cuando apreto cada pagina no me gusta mucho."
@@ -29,3 +41,6 @@ Branch `feat/setup-ui-consistency`. Web only: no API, grant or migration changes
 - L5 Evidence: 30 screens x 390/1280/1440 px recaptured with a loaded mailbox and two conversations: 0 px of sideways overflow (before: 423 px and 383 px). «Apps y acciones» went from 13,979 to 2,658 px (phone) and from 6,222 to 1,899 px (laptop). On a phone the save bar was covered by the bottom navigation; it now ends 23 px above it, and a saved change survived a reload. A read-only (managed) set can now open every app and object; before, its list was locked with the switches.
 - L6 Tests changed on purpose: the save button is named «Guardar cambios» everywhere, «Próximamente» left the sidebar (it stays on the Setup home), and the permission editor shows one app at a time.
 - L7 (user, verbatim): "Lo que siento es que el azul que tiene el header mayor en el setup es medio confuso el header menor tambien tiene como ese azul"; on the mockup: "Me gusta la A, pero tambien en el apartado del app shell o sea donde se eligen las paginas tambien se ve raro el azul porque se ve igual".
+- L8 (user, verbatim): "Si me gustaria que avances y ademas tambien que cada tabla del setup sea la tabla por defecto porque sino estamos repitiendo codigo innecesario. Por otra parte acordate que todo debe estar acoplado al Celular y a la Laptop. Todo debe ser profesional y con buenos sentidos de jerarquia a nivel visual porque sino es muy desorganizado. Por eso te dije que audites cada parte del setup."
+- L9 Evidence: 16 permission and table screens at 390, 1280 and 1440 px: no sideways overflow of the page and no table that needs sideways scrolling. `PeopleTab` and `GroupPeopleSection` (462 lines each, the same but for the endpoints) are one component; the row menu, the summary of a set, a group and a person, and the create form of a group are shared too. The only `<table>` left is the screen-reader copy of the usage chart.
+- L10 Tests changed on purpose: the summary is a grid (the calm rule of T5 stays: no pills, no banner), a group has tabs, its row actions are in the «···» menu, it is created in a modal as «Nombre», and VantiOS permissions open by section without the «VantiOS ·» prefix. The field label «Name» comes from the data of the organization, not from the code.

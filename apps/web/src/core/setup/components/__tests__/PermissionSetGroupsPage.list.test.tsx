@@ -65,6 +65,11 @@ function renderPage(props: Partial<React.ComponentProps<typeof PermissionSetGrou
   );
   return { confirm };
 }
+/** Opens the «···» of a row and picks an item. */
+const pickFromMenu = (group: string, item: string) => {
+  fireEvent.click(screen.getByRole('button', { name: `Acciones de «${group}»` }));
+  fireEvent.click(screen.getByRole('menuitem', { name: item }));
+};
 const writes = () => calls.filter((c) => c.method !== 'GET');
 
 describe('groups list', () => {
@@ -98,18 +103,18 @@ describe('groups list', () => {
   it('searches by name, API name or description and counts what it shows', () => {
     renderPage();
     const search = screen.getByLabelText('Buscar');
-    expect(screen.getByRole('status').textContent).toBe('2 de 2');
+    expect(screen.getByRole('status').textContent).toBe('2 de 2 grupos');
     fireEvent.change(search, { target: { value: 'atiende' } });
     expect(screen.getByRole('button', { name: 'Equipo de ventas' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Administración' })).toBeNull();
-    expect(screen.getByRole('status').textContent).toBe('1 de 2');
+    expect(screen.getByRole('status').textContent).toBe('1 de 2 grupos');
     fireEvent.change(search, { target: { value: 'zzz' } });
     expect(screen.getByText('Ningún grupo coincide con “zzz”.')).toBeTruthy();
   });
 
   it('asks in a ConfirmDialog before deleting; «Cancelar» sends nothing', async () => {
     const { confirm } = renderPage();
-    fireEvent.click(screen.getByRole('button', { name: 'Eliminar «Equipo de ventas»' }));
+    pickFromMenu('Equipo de ventas', 'Eliminar');
     const dialog = await screen.findByRole('dialog');
     expect(dialog.textContent).toContain('«Equipo de ventas»');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
@@ -121,7 +126,7 @@ describe('groups list', () => {
 
   it('deletes after confirming, drops the row and says so with a toast', async () => {
     const { confirm } = renderPage();
-    fireEvent.click(screen.getByRole('button', { name: 'Eliminar «Equipo de ventas»' }));
+    pickFromMenu('Equipo de ventas', 'Eliminar');
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Eliminar' }));
     expect(await screen.findByText('Eliminaste el grupo «Equipo de ventas».')).toBeTruthy();
     expect(writes()).toEqual([{ method: 'DELETE', url: '/api/setup/permission-set-groups/ventas' }]);
@@ -132,7 +137,7 @@ describe('groups list', () => {
   it('keeps the row and shows the backend message when deleting fails', async () => {
     deleteFails = true;
     renderPage();
-    fireEvent.click(screen.getByRole('button', { name: 'Eliminar «Administración»' }));
+    pickFromMenu('Administración', 'Eliminar');
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Eliminar' }));
     expect(await screen.findByText('El grupo está en uso.')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Administración' })).toBeTruthy();
@@ -141,14 +146,39 @@ describe('groups list', () => {
 });
 
 describe('group create form', () => {
-  it('uses Spanish placeholders, not «Sales Bundle», and crumbs that end in Nuevo', () => {
+  it('is a modal over the list, with the words of the sets and Spanish placeholders', () => {
     renderPage({ startCreate: true });
-    const label = screen.getByLabelText(/Etiqueta/) as HTMLInputElement;
-    expect(label.placeholder).toBe('Equipo de ventas');
-    expect((screen.getByLabelText('Nombre de API') as HTMLInputElement).placeholder).toBe('equipo_de_ventas');
+    const dialog = within(screen.getByRole('dialog', { name: 'Nuevo grupo' }));
+    expect((dialog.getByLabelText('Nombre') as HTMLInputElement).placeholder).toBe('Por ejemplo, Equipo de ventas');
+    expect(dialog.getByLabelText('Nombre de API')).toBeTruthy();
+    expect(dialog.getByLabelText('Descripción')).toBeTruthy();
     expect(document.body.innerHTML).not.toContain('Sales Bundle');
-    const crumbs = screen.getByRole('navigation', { name: 'Migas' });
-    expect(crumbs.textContent).toBe('Configuración/Personas y acceso/Grupos de conjuntos/Nuevo');
+    expect(document.body.textContent).not.toContain('Etiqueta');
+    fireEvent.click(dialog.getByRole('button', { name: 'Cancelar' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByRole('table', { name: 'Grupos de conjuntos' })).toBeTruthy();
+  });
+
+  it('clones from the row menu with the sets of the original and a free API name', async () => {
+    const posts: unknown[] = [];
+    const original = globalThis.fetch;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (url !== '/api/setup/permission-set-groups' || init?.method !== 'POST') return original(url, init);
+        posts.push(JSON.parse(String(init.body)));
+        return json({ id: 'g9', key: 'ventas_clone', label: 'Copia de Equipo de ventas', componentSets: [], createdAt: AT, updatedAt: AT }, 201);
+      }),
+    );
+    renderPage();
+    pickFromMenu('Equipo de ventas', 'Clonar');
+    const dialog = within(await screen.findByRole('dialog', { name: 'Clonar «Equipo de ventas»' }));
+    expect((dialog.getByLabelText('Nombre') as HTMLInputElement).value).toBe('Copia de Equipo de ventas');
+    fireEvent.click(dialog.getByRole('button', { name: 'Clonar' }));
+    expect(await screen.findByText('Clonaste el grupo «Copia de Equipo de ventas».')).toBeTruthy();
+    expect(posts).toMatchObject([
+      { key: 'ventas_clone', label: 'Copia de Equipo de ventas', initialSets: groups[0].componentSets.map((c) => c.key) },
+    ]);
   });
 
   it('creating shows a toast', async () => {
@@ -162,8 +192,8 @@ describe('group create form', () => {
       ),
     );
     renderPage({ startCreate: true });
-    fireEvent.change(screen.getByLabelText(/Etiqueta/), { target: { value: 'Soporte' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    fireEvent.change(screen.getByLabelText('Nombre'), { target: { value: 'Soporte' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Crear grupo' }));
     expect(await screen.findByText('Creaste el grupo «Soporte».')).toBeTruthy();
   });
 });

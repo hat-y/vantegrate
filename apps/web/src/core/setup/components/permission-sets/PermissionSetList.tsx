@@ -1,29 +1,37 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Copy, ExternalLink, MoreHorizontal, Search, ShieldCheck, Trash2 } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { Copy, ExternalLink, ShieldCheck, Trash2 } from 'lucide-react';
+import DataTable, { type DataTableColumn, type DataTableSort } from '@/core/components/ui/DataTable';
 import type { PermissionSetDto } from '../../permissions/types';
-import { setupBtn, setupInput } from '../ui/controls';
-import { SetupEmpty } from '../ui/SetupEmpty';
 import {
   CellText,
+  SetupEmpty,
+  SetupFilter,
+  SetupList,
+  SetupRowCard,
+  SetupRowMenu,
+  SetupSearch,
   plainDescription,
-  setupCol,
-  setupStack,
-  setupTable,
-  setupTd,
-  setupTdActions,
-  setupTdName,
-  setupTdNum,
-  setupTh,
-  setupThNum,
-} from '../ui/table';
+  setupBtn,
+  setupRowLink,
+} from '../ui';
 import { SETUP_APPS, appsOfGrants, type SetupApp } from './permissionSetMeta';
 import { ManagedBadge, MANAGED_LABEL } from './ManagedBadge';
-import { usePermissionSetUsage, type SetUsage } from './usePermissionSetUsage';
+import { usePermissionSetUsage } from './usePermissionSetUsage';
 
 type PeopleFilter = '' | 'con' | 'sin';
 type SortKey = 'n' | 'nz' | 'pm' | 'pl';
+
+/** The four orders, as the table headers show them. */
+const SORTS: Record<SortKey, DataTableSort> = {
+  n: { key: 'name', direction: 'asc' },
+  nz: { key: 'name', direction: 'desc' },
+  pm: { key: 'people', direction: 'desc' },
+  pl: { key: 'people', direction: 'asc' },
+};
+const sortKeyOf = (sort: DataTableSort | null): SortKey =>
+  sort?.key === 'people' ? (sort.direction === 'desc' ? 'pm' : 'pl') : sort?.direction === 'desc' ? 'nz' : 'n';
 
 export interface PermissionSetListProps {
   sets: PermissionSetDto[];
@@ -100,266 +108,152 @@ export function PermissionSetList({ sets, onOpen, onClone, onDelete, onCreate }:
     );
   }
 
-  return (
-    <section
-      aria-label="Lista de conjuntos"
-      className="space-y-3 rounded-xl border border-border-subtle bg-surface p-5"
-    >
-      <div role="search" aria-label="Buscar y filtrar conjuntos" className="flex flex-wrap items-end gap-3">
-        <div className="min-w-[14rem] flex-1">
-          <label htmlFor="ps-list-find" className="mb-1 block text-sm font-semibold text-text-main">
-            Buscar
-          </label>
-          <div className="relative">
-            <Search
-              aria-hidden="true"
-              className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-text-muted"
-            />
-            <input
-              id="ps-list-find"
-              type="search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Nombre o descripción"
-              autoComplete="off"
-              className={`${setupInput} pl-9`}
-            />
-          </div>
-        </div>
-        <FilterSelect id="ps-list-app" label="App" value={app} onChange={(v) => setApp(v as SetupApp | '')}>
-          <option value="">Todas</option>
-          {SETUP_APPS.map((a) => (
-            <option key={a} value={a}>
-              {a}
-            </option>
-          ))}
-        </FilterSelect>
-        <FilterSelect
-          id="ps-list-people"
-          label="Personas"
-          value={people}
-          onChange={(v) => setPeople(v as PeopleFilter)}
-        >
-          <option value="">Todos</option>
-          <option value="con">Con personas</option>
-          <option value="sin">Sin personas</option>
-        </FilterSelect>
-        <FilterSelect id="ps-list-sort" label="Ordenar por" value={sort} onChange={(v) => setSort(v as SortKey)}>
-          <option value="n">Nombre (A–Z)</option>
-          <option value="nz">Nombre (Z–A)</option>
-          <option value="pm">Más personas</option>
-          <option value="pl">Menos personas</option>
-        </FilterSelect>
-      </div>
-
-      <div className="flex items-center justify-between gap-3">
-        <p role="status" aria-live="polite" className="text-sm text-text-muted">
-          {visible.length} de {sets.length} conjuntos
-        </p>
-        {filtering ? (
-          <button type="button" onClick={clear} className="text-sm font-semibold text-primary underline">
-            Limpiar filtros
-          </button>
-        ) : null}
-      </div>
-
-      {visible.length === 0 ? (
-        <div className="flex flex-col items-center gap-1 rounded-lg border border-dashed border-border-subtle px-6 py-8 text-center">
-          <b className="text-sm text-text-main">No hay conjuntos con ese filtro</b>
-          <span className="text-sm text-text-muted">Probá con otra palabra o sacá algún filtro.</span>
-          <button type="button" onClick={clear} className={`${setupBtn} mt-2`}>
-            Limpiar filtros
-          </button>
-        </div>
-      ) : (
-        <div className={setupStack.wrap}>
-          <table className={`${setupTable} ${setupStack.table} md:min-w-[52rem]`}>
-            <caption className="sr-only">Conjuntos de permisos</caption>
-            <colgroup className={setupStack.wide}>
-              <col />
-              <col className={setupCol.desc} />
-              <col className={setupCol.apps} />
-              <col className={setupCol.number} />
-              <col className={setupCol.groups} />
-              <col className={setupCol.menu} />
-            </colgroup>
-            <thead className={setupStack.wide}>
-              <tr className="border-b border-border-subtle">
-                <th scope="col" className={setupTh}>Nombre</th>
-                <th scope="col" className={setupTh}>Para qué sirve</th>
-                <th scope="col" className={setupTh}>Apps</th>
-                <th scope="col" className={setupThNum}>Personas</th>
-                <th scope="col" className={setupTh}>Grupos</th>
-                <th scope="col" className={setupTh}>
-                  <span className="sr-only">Acciones</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody className={setupStack.body}>
-              {visible.map((set) => (
-                <Row
-                  key={set.id}
-                  set={set}
-                  usage={usage.get(set.key)}
-                  onOpen={onOpen}
-                  onClone={onClone}
-                  onDelete={onDelete}
-                />
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </section>
-  );
-}
-
-function FilterSelect({
-  id,
-  label,
-  value,
-  onChange,
-  children,
-}: {
-  id: string;
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <div>
-      <label htmlFor={id} className="mb-1 block text-sm font-semibold text-text-main">
-        {label}
-      </label>
-      <select id={id} value={value} onChange={(e) => onChange(e.target.value)} className={setupInput}>
-        {children}
-      </select>
-    </div>
-  );
-}
-
-function Row({
-  set,
-  usage,
-  onOpen,
-  onClone,
-  onDelete,
-}: {
-  set: PermissionSetDto;
-  usage: SetUsage | undefined;
-  onOpen: (set: PermissionSetDto) => void;
-  onClone: (set: PermissionSetDto) => void;
-  onDelete: (set: PermissionSetDto) => void;
-}) {
-  const apps = appsOfGrants(set.grants);
-  const description = plainDescription(set.description);
-  const groups = usage?.groups.length ? usage.groups.join(', ') : '';
-  return (
-    <tr className={`border-b border-border-subtle last:border-b-0 ${setupStack.row}`}>
-      <th scope="row" className={`${setupTdName} ${setupStack.cell} max-md:flex-col`}>
-        <button
-          type="button"
-          onClick={() => onOpen(set)}
-          title={set.label}
-          className="block max-w-full max-md:flex max-md:min-h-11 max-md:items-center text-left text-primary hover:underline"
-        >
-          <span className="line-clamp-2 break-words">{set.label}</span>
-        </button>
-        {set.managedByRepo ? (
-          <span className="mt-1 block">
-            <ManagedBadge />
-          </span>
-        ) : null}
-      </th>
-      <td className={`${setupTd} ${setupStack.cell}`}>{description ? <CellText text={description} lines={2} /> : '—'}</td>
-      <td data-label="Apps:" className={`${setupTd} ${setupStack.cell}`}>{apps.length ? <CellText text={apps.join(', ')} lines={2} /> : '—'}</td>
-      <td data-label="Personas:" className={`${setupTdNum} ${setupStack.cell}`}>{usage?.people ?? '—'}</td>
-      <td data-label="Grupos:" className={`${setupTd} ${setupStack.cell}`}>{groups ? <CellText text={groups} lines={2} /> : '—'}</td>
-      <td className={`${setupTdActions} ${setupStack.action}`}>
-        <RowMenu set={set} onOpen={onOpen} onClone={onClone} onDelete={onDelete} />
-      </td>
-    </tr>
-  );
-}
-
-function RowMenu({
-  set,
-  onOpen,
-  onClone,
-  onDelete,
-}: {
-  set: PermissionSetDto;
-  onOpen: (set: PermissionSetDto) => void;
-  onClone: (set: PermissionSetDto) => void;
-  onDelete: (set: PermissionSetDto) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const root = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const away = (e: MouseEvent) => {
-      if (!root.current?.contains(e.target as Node)) setOpen(false);
-    };
-    const esc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
-    };
-    document.addEventListener('mousedown', away);
-    document.addEventListener('keydown', esc);
-    return () => {
-      document.removeEventListener('mousedown', away);
-      document.removeEventListener('keydown', esc);
-    };
-  }, [open]);
-
-  const item =
-    'flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-text-main hover:bg-surface-alt focus-visible:bg-surface-alt focus-visible:outline-none';
-  const pick = (fn: (s: PermissionSetDto) => void) => () => {
-    setOpen(false);
-    fn(set);
-  };
-
-  return (
-    <div ref={root} className="relative inline-block text-left">
-      <button
-        type="button"
-        aria-label={`Acciones de «${set.label}»`}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
-        className={`${setupBtn} px-2`}
-      >
-        <MoreHorizontal aria-hidden="true" className="size-4" />
+  const appsText = (set: PermissionSetDto) => appsOfGrants(set.grants).join(', ');
+  const groupsText = (set: PermissionSetDto) => usage.get(set.key)?.groups.join(', ') ?? '';
+  const name = (set: PermissionSetDto) => (
+    <span className="flex min-w-0 flex-wrap items-center gap-2">
+      <button type="button" onClick={() => onOpen(set)} title={set.label} className={setupRowLink}>
+        {set.label}
       </button>
-      {open ? (
-        <div
-          role="menu"
-          aria-label="Acciones del conjunto"
-          className="absolute right-0 z-20 mt-1 w-40 overflow-hidden rounded-lg border border-border-subtle bg-surface py-1 shadow-modal"
-        >
-          <button type="button" role="menuitem" onClick={pick(onOpen)} className={item}>
-            <ExternalLink aria-hidden="true" className="size-4" />
-            Abrir
-          </button>
-          <button type="button" role="menuitem" onClick={pick(onClone)} className={item}>
-            <Copy aria-hidden="true" className="size-4" />
-            Clonar
-          </button>
-          <hr className="my-1 border-border-subtle" />
-          <button
-            type="button"
-            role="menuitem"
-            onClick={pick(onDelete)}
-            disabled={set.managedByRepo === true}
-            title={set.managedByRepo ? MANAGED_LABEL : undefined}
-            className={`${item} text-status-danger disabled:cursor-not-allowed disabled:opacity-60`}
-          >
-            <Trash2 aria-hidden="true" className="size-4" />
-            Eliminar
-          </button>
-        </div>
-      ) : null}
-    </div>
+      {set.managedByRepo ? <ManagedBadge /> : null}
+    </span>
+  );
+  const menu = (set: PermissionSetDto) => (
+    <SetupRowMenu
+      label={set.label}
+      items={[
+        { label: 'Abrir', icon: ExternalLink, onSelect: () => onOpen(set) },
+        { label: 'Clonar', icon: Copy, onSelect: () => onClone(set) },
+        {
+          label: 'Eliminar',
+          icon: Trash2,
+          danger: true,
+          disabled: set.managedByRepo === true,
+          title: set.managedByRepo ? MANAGED_LABEL : undefined,
+          onSelect: () => onDelete(set),
+        },
+      ]}
+    />
+  );
+
+  const columns: DataTableColumn<PermissionSetDto>[] = [
+    { key: 'name', header: 'Nombre', minWidth: 180, sortable: true, rowHeader: true, cell: name },
+    {
+      key: 'description',
+      header: 'Para qué sirve',
+      minWidth: 210,
+      cellClassName: '!whitespace-normal text-text-muted',
+      cell: (set) => {
+        const text = plainDescription(set.description);
+        return text ? <CellText text={text} lines={2} /> : '—';
+      },
+    },
+    {
+      key: 'apps',
+      header: 'Apps',
+      width: 150,
+      cellClassName: '!whitespace-normal text-text-muted',
+      cell: (set) => (appsText(set) ? <CellText text={appsText(set)} lines={2} /> : '—'),
+    },
+    {
+      key: 'people',
+      header: 'Personas',
+      width: 138,
+      align: 'right',
+      sortable: true,
+      cellClassName: 'tabular-nums',
+      cell: (set) => usage.get(set.key)?.people ?? '—',
+    },
+    {
+      key: 'groups',
+      header: 'Grupos',
+      width: 140,
+      cellClassName: 'text-text-muted',
+      cell: (set) => (groupsText(set) ? <CellText text={groupsText(set)} /> : '—'),
+    },
+    {
+      key: 'menu',
+      header: 'Acciones',
+      headerNode: <span className="sr-only">Acciones</span>,
+      width: 64,
+      align: 'right',
+      cell: menu,
+    },
+  ];
+
+  return (
+    <SetupList
+      label="Lista de conjuntos"
+      count={`${visible.length} de ${sets.length} conjuntos`}
+      filters={
+        <>
+          <SetupSearch id="ps-list-find" placeholder="Buscar por nombre o descripción" value={query} onChange={setQuery} />
+          <SetupFilter
+            id="ps-list-app"
+            label="App"
+            value={app}
+            onChange={(v) => setApp(v as SetupApp | '')}
+            options={[{ value: '', label: 'Todas' }, ...SETUP_APPS.map((a) => ({ value: a, label: a }))]}
+          />
+          <SetupFilter
+            id="ps-list-people"
+            label="Personas"
+            value={people}
+            onChange={(v) => setPeople(v as PeopleFilter)}
+            options={[
+              { value: '', label: 'Todos' },
+              { value: 'con', label: 'Con personas' },
+              { value: 'sin', label: 'Sin personas' },
+            ]}
+          />
+          {/* On a laptop the column headers sort; a phone has no headers. */}
+          <SetupFilter
+            id="ps-list-sort"
+            label="Ordenar por"
+            className="md:hidden"
+            value={sort}
+            onChange={(v) => setSort(v as SortKey)}
+            options={[
+              { value: 'n', label: 'Nombre (A–Z)' },
+              { value: 'nz', label: 'Nombre (Z–A)' },
+              { value: 'pm', label: 'Más personas' },
+              { value: 'pl', label: 'Menos personas' },
+            ]}
+          />
+          {filtering ? (
+            <button type="button" onClick={clear} className={setupBtn}>
+              Limpiar filtros
+            </button>
+          ) : null}
+        </>
+      }
+    >
+      <DataTable
+        rows={visible}
+        columns={columns}
+        rowKey={(set) => set.id}
+        ariaLabel="Conjuntos de permisos"
+        sort={SORTS[sort]}
+        onSortChange={(next) => setSort(sortKeyOf(next))}
+        onRowClick={onOpen}
+        emptyNode={
+          <p className="p-6 text-center text-sm text-text-muted">
+            <b className="block text-text-main">No hay conjuntos con ese filtro</b>
+            Probá con otra palabra o sacá algún filtro.
+          </p>
+        }
+        renderMobileCard={(set) => (
+          <SetupRowCard
+            title={name(set)}
+            lines={[
+              plainDescription(set.description),
+              appsText(set) ? `Apps: ${appsText(set)}` : null,
+              `Personas: ${usage.get(set.key)?.people ?? '—'}${groupsText(set) ? ` · Grupos: ${groupsText(set)}` : ''}`,
+            ]}
+            aside={menu(set)}
+          />
+        )}
+      />
+    </SetupList>
   );
 }
