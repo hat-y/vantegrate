@@ -1,0 +1,101 @@
+{
+  "arrangement": "free",
+  "positions": {
+    "system": {
+      "x": 0,
+      "y": 0
+    },
+    "01-lista-celular.html": {
+      "x": 1520,
+      "y": 0
+    },
+    "02-resumen-laptop.html": {
+      "x": 1990,
+      "y": 0
+    },
+    "03-resumen-celular.html": {
+      "x": 3350,
+      "y": 0
+    },
+    "04-resumen-escritorio.html": {
+      "x": 3820,
+      "y": 0
+    },
+    "05-usuarios-laptop.html": {
+      "x": 5340,
+      "y": 0
+    },
+    "06-usuarios-celular.html": {
+      "x": 6700,
+      "y": 0
+    },
+    "07-permiso-laptop.html": {
+      "x": 7170,
+      "y": 0
+    },
+    "08-permiso-celular.html": {
+      "x": 8530,
+      "y": 0
+    },
+    "09-empresa-laptop.html": {
+      "x": 9000,
+      "y": 0
+    },
+    "10-empresa-celular.html": {
+      "x": 10360,
+      "y": 0
+    },
+    "11-menu-laptop.html": {
+      "x": 10830,
+      "y": 0
+    },
+    "12-menu-celular.html": {
+      "x": 12190,
+      "y": 0
+    },
+    "13-ra-laptop.html": {
+      "x": 12660,
+      "y": 0
+    },
+    "14-ra-celular.html": {
+      "x": 14020,
+      "y": 0
+    },
+    "15-rs-laptop.html": {
+      "x": 14490,
+      "y": 0
+    },
+    "16-rs-celular.html": {
+      "x": 15850,
+      "y": 0
+    },
+    "17-rv-laptop.html": {
+      "x": 16320,
+      "y": 0
+    },
+    "18-rv-celular.html": {
+      "x": 17680,
+      "y": 0
+    },
+    "19-area-personas-celular.html": {
+      "x": 22280,
+      "y": 0
+    },
+    "20-lectura-laptop.html": {
+      "x": 18611,
+      "y": 7
+    },
+    "21-lectura-celular.html": {
+      "x": 19980,
+      "y": 0
+    },
+    "22-consumo-laptop.html": {
+      "x": 20450,
+      "y": 0
+    },
+    "23-consumo-celular.html": {
+      "x": 21810,
+      "y": 0
+    }
+  }
+}
