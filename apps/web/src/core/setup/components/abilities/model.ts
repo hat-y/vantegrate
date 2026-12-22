@@ -131,16 +131,23 @@ export function buildAbilities(input: {
     }
   }
 
+  const manages = isEntered(held, 'setup');
+  const usesVantios = isEntered(held, 'vantios');
+  // VantiOS reads and creates users only for who manages Configuración: without it, that is what is missing.
+  const ofUsers = (key: string, app?: string) => key === 'tool.vantios-users-read:execute' || app === 'users';
+  const outOfReach = (key: string, app?: string) => usesVantios && !manages && ofUsers(key, app);
+
   const vantios: ScreenAction[] = [
-    ...VANTIOS_SETTING_GRANTS.filter((g) => !CONFIG_PAGE_GRANTS.has(g.grantKey) && held.has(g.grantKey)).map((g) => ({
+    ...VANTIOS_SETTING_GRANTS.filter(
+      (g) => !CONFIG_PAGE_GRANTS.has(g.grantKey) && held.has(g.grantKey) && !outOfReach(g.grantKey),
+    ).map((g) => ({
       label: g.label,
       sensitive: false,
     })),
     ...actions
-      .filter((a) => held.has(a.grantKey))
+      .filter((a) => held.has(a.grantKey) && !outOfReach(a.grantKey, a.app))
       .map((a) => ({ label: a.label, sensitive: !a.reversible })),
   ];
-  const usesVantios = isEntered(held, 'vantios');
   if (!vantiosAbsent && (vantios.length > 0 || usesVantios)) {
     screens.push({ id: 'vantios/*', app: 'VantiOS', name: APP_WIDE, access: usesVantios ? 'menu' : 'closed', actions: vantios });
   }
@@ -150,10 +157,15 @@ export function buildAbilities(input: {
       (g) => CONFIG_PAGE_GRANTS.has(g.grantKey) && !(vantiosAbsent && VANTIOS_PAGE_GRANTS.has(g.grantKey)),
     ).map((g) => ({ key: g.grantKey, label: g.label, sensitive: false })),
     ...SETUP_ACTIONS,
+    ...(vantiosAbsent
+      ? []
+      : [
+          ...VANTIOS_SETTING_GRANTS.filter((g) => outOfReach(g.grantKey)).map((g) => ({ key: g.grantKey, label: g.label, sensitive: false })),
+          ...actions.filter((a) => outOfReach(a.grantKey, a.app)).map((a) => ({ key: a.grantKey, label: a.label, sensitive: !a.reversible })),
+        ]),
   ]
     .filter((p) => held.has(p.key))
     .map(({ label, sensitive }) => ({ label, sensitive }));
-  const manages = isEntered(held, 'setup');
   if (manages || pages.length > 0) {
     screens.push({
       id: SETUP_ROW,
@@ -170,6 +182,19 @@ export function buildAbilities(input: {
 /** Names of the objects and apps the grants reach, in order, without repeats. */
 export function reachedNames({ objects, screens }: Abilities): string[] {
   return [...new Set([...objects.filter((o) => o.can.size > 0).map((o) => o.label), ...screens.map((s) => s.app)])];
+}
+
+const appsOf = (screens: ScreenAbility[]) => [...new Set(screens.map((s) => s.app))];
+
+/** The same names without the apps where everything held is out of reach. */
+export function openNames({ objects, screens }: Abilities): string[] {
+  return reachedNames({ objects, screens: screens.filter((s) => s.access !== 'closed') });
+}
+
+/** Apps where they hold something and nothing of it can be used. */
+export function closedApps({ screens }: Abilities): string[] {
+  const open = new Set(appsOf(screens.filter((s) => s.access !== 'closed')));
+  return appsOf(screens).filter((app) => !open.has(app));
 }
 
 export const canDoNothing = (abilities: Abilities): boolean => reachedNames(abilities).length === 0;

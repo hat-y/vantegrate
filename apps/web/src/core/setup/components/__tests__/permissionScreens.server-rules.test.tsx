@@ -176,6 +176,42 @@ describe('an organization without VantiOS', () => {
   });
 });
 
+describe('the line of a set in the page of a person', () => {
+  const lineOf = (grants: string[]) =>
+    plainLine('set', 'x', { setGrants: { x: grants }, groupParts: {} } as never, { catalog, tabs, actions: vantios });
+
+  it.each([
+    [[LOGIN_AS], 'Tiene permisos de Configuración, pero no deja entrar.'],
+    [[MAILBOX], 'Tiene permisos de Configuración, pero no deja entrar.'],
+    [[MODELS], 'Tiene permisos de Configuración, pero no deja entrar.'],
+    [['tool.vantios-knowledge:execute'], 'Tiene permisos de VantiOS, pero no deja entrar.'],
+    [['tab.sellium.panel:available'], 'Tiene permisos de Sellium, pero no deja entrar.'],
+    [[LOGIN_AS, 'tool.vantios:execute'], 'Permite trabajar con VantiOS.'],
+    [[LOGIN_AS, 'setup:manage'], 'Permite trabajar con Configuración.'],
+    [[], 'Todavía no da ningún permiso.'],
+  ])('%j reads «%s»', (grants, line) => {
+    expect(lineOf(grants)).toBe(line);
+  });
+});
+
+describe('what VantiOS can only do for who manages Configuración', () => {
+  const READ_USERS = 'tool.vantios-users-read:execute';
+
+  it('is not said to be usable without it', () => {
+    const without = ['tool.vantios:execute', READ_USERS];
+    expect(titled(without, 'Usa VantiOS')?.detail).toBeUndefined();
+    expect(titled(without, 'No entra a Configuración')?.detail).toBe(
+      'Para usar Consultar usuarios hace falta «Administrar Configuración»',
+    );
+    expect(titled([...without, 'setup:manage'], 'Usa VantiOS')?.detail).toBe('Consultar usuarios');
+    const create = { key: 'users.create', grantKey: 'tool.vantios-users-create:execute', app: 'users', label: 'Crear usuario', description: '', reversible: false } as VantiosActionDto;
+    const built = buildAbilities({ grants: ['tool.vantios:execute', create.grantKey], catalog, tabs, actions: [create] });
+    expect(summarize(built, ['VantiOS']).find((l) => l.title === 'No entra a Configuración')?.detail).toBe(
+      'Para usar Crear usuario hace falta «Administrar Configuración»',
+    );
+  });
+});
+
 describe('the phrase of a closed app', () => {
   it('is a known one', () => {
     expect(grantPhrase('app.sellium:hidden', { catalog, tabs, actions: vantios })).toBe('Tener cerrada la app Sellium');

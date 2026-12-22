@@ -1,7 +1,6 @@
-import { buildAbilities, reachedNames, type Abilities } from '../components/abilities/model';
+import { buildAbilities, closedApps, openNames, type Abilities } from '../components/abilities/model';
 import { norm } from '../components/permission-set-detail/model';
 import type { CatalogContext } from '../components/permission-set-groups/grantPhrase';
-import { appsOfGrants } from '../components/permission-sets/permissionSetMeta';
 import type { AccessEntry, UserAccess } from './access';
 
 /** Plain words about one set or one group (never grant keys): what it brings, from its real data. */
@@ -20,10 +19,14 @@ export function plainLine(
     return cuts > 0 ? `${sum} con ${cuts} ${cuts === 1 ? 'excepción' : 'excepciones'}.` : `${sum}.`;
   }
   const grants = access.setGrants[key] ?? [];
-  const titles = reachedNames(buildAbilities({ grants, ...ctx }));
-  const apps = appsOfGrants(grants).filter((a) => !titles.includes(a));
-  const things = [...titles, ...apps];
-  if (things.length === 0) return 'Todavía no da ningún permiso.';
+  const abilities = buildAbilities({ grants, ...ctx });
+  const things = openNames(abilities);
+  if (things.length === 0) {
+    const closed = closedApps(abilities);
+    return closed.length > 0
+      ? `Tiene permisos de ${joinWords(closed)}, pero no deja entrar.`
+      : 'Todavía no da ningún permiso.';
+  }
   // A long list is not one plain line: three names and how many more.
   const shown = things.length > 4 ? [...things.slice(0, 3), `${things.length - 3} más`] : things;
   return `Permite trabajar con ${joinWords(shown)}.`;

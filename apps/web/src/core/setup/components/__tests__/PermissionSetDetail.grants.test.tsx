@@ -291,6 +291,9 @@ for (const action of APP_LEVEL_ACTIONS) {
   const needs = action.dependsOn.flatMap((d) => [...(APP_LEVEL_ACTIONS.find((a) => a.key === d)?.dependsOn ?? []), d]);
   cases.push({ name: action.key, app: tab.appLabel, needs: [...new Set(needs)], toggle: () => flip(action.label), apply: (g, on) => applyAppAction(g, action, on).grants });
 }
+for (const [key, label] of [['tool.email-mailbox:execute', 'Casillas de correo'], ['tool.login-as:execute', 'Ver como otra persona']] as const) {
+  cases.push({ name: key, app: 'Configuración', needs: [], toggle: () => flip(label), apply: (g, on) => toggleGrant(g, key, on) });
+}
 for (const grant of [...VANTIOS_SETTING_GRANTS, ...ACTIONS]) {
   const app = grant.grantKey === 'tool.external-credentials:execute' ? 'Configuración' : 'VantiOS';
   cases.push({ name: grant.grantKey, app, needs: [], toggle: () => flip(grant.label), apply: (g, on) => toggleGrant(g, grant.grantKey, on) });

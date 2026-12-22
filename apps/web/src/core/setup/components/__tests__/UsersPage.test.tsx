@@ -531,7 +531,7 @@ describe('Setup › Usuarios: detalle (dos columnas)', () => {
     await waitFor(() => expect(within(permissionsCard()).getByText('Ventas')).toBeTruthy());
     const ventas = rowOf('Ventas');
     expect(within(ventas).getByText('Conjunto')).toBeTruthy();
-    expect(within(ventas).getByText('Permite trabajar con Documentos de Arconte, Pedido y Arconte.')).toBeTruthy();
+    expect(within(ventas).getByText('Permite trabajar con Documentos de Arconte y Pedido.')).toBeTruthy();
     const equipo = rowOf('Equipo comercial');
     expect(within(equipo).getByText('Grupo')).toBeTruthy();
     expect(within(equipo).getByText('Suma «Catálogo» con 1 excepción.')).toBeTruthy();
