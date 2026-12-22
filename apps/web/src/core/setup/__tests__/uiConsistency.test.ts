@@ -87,7 +87,7 @@ const LITERAL_COLOR =
   /#[0-9a-f]{3,8}\b|%23[0-9a-f]{3}|\b(?:rgba?|hsla?|oklch|oklab)\(|\b(?:bg|text|border|ring|fill|stroke|outline|from|via|to|accent|divide|shadow|decoration|caret)(?:-[trblxy])?-(?:(?:white|black)\b|(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d)|-\[(?:#|rgb|hsl|oklch|color:)/i;
 
 // Written before this rule, and used by apps that keep their look.
-const LEGACY_COLORS = ['ConfirmDialog.tsx', 'Modal.tsx', 'StatusPath.tsx', 'Toast.tsx'];
+const LEGACY_COLORS = ['Modal.tsx', 'StatusPath.tsx', 'Toast.tsx'];
 
 const colorOffenders = (dir: string, allowed: string[] = []): string[] =>
   readdirSync(join(CORE, dir)).filter(

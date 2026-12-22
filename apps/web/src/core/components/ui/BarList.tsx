@@ -27,7 +27,8 @@ export function BarList({
   layout?: 'beside' | 'above';
 }) {
   const top = Math.max(1, max ?? Math.max(0, ...bars.map((b) => b.value)));
-  const width = (value: number) => `${Math.max(2, (value / top) * 100)}%`;
+  // A small value keeps a visible sliver; nothing draws nothing.
+  const width = (value: number) => (value > 0 ? `${Math.max(2, (value / top) * 100)}%` : '0');
   if (layout === 'above') {
     return (
       <ul aria-label={label} className="m-0 flex list-none flex-col gap-4 p-0">

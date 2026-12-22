@@ -143,11 +143,11 @@ export function ConfirmDialog({
   destructive = false,
 }: ConfirmDialogProps) {
   const confirmBtnClass = destructive
-    ? 'px-3 py-1.5 text-xs font-semibold rounded-lg bg-red-600 text-white hover:bg-red-700 focus:outline-none focus:ring-2 focus:ring-red-600'
-    : 'px-3 py-1.5 text-xs font-semibold rounded-lg bg-primary text-white hover:opacity-90 focus:outline-none focus:ring-2 focus:ring-primary';
+    ? 'min-h-11 px-3 py-1 text-sm font-semibold rounded-lg sm:min-h-9 bg-status-danger text-surface hover:opacity-90 focus:outline-none focus:ring-2 focus:ring-status-danger'
+    : 'min-h-11 px-3 py-1 text-sm font-semibold rounded-lg sm:min-h-9 bg-primary text-surface hover:opacity-90 focus:outline-none focus:ring-2 focus:ring-primary';
 
   const cancelBtnClass =
-    'px-3 py-1.5 text-xs font-semibold rounded-lg border border-border-subtle text-text-main hover:bg-surface-alt focus:outline-none focus:ring-2 focus:ring-primary';
+    'min-h-11 px-3 py-1 text-sm font-semibold rounded-lg sm:min-h-9 border border-border-subtle text-text-main hover:bg-surface-alt focus:outline-none focus:ring-2 focus:ring-primary';
 
   return (
     <Modal

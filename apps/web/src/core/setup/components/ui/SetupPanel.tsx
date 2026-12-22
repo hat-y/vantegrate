@@ -8,6 +8,7 @@ import React from 'react';
  */
 export function SetupPanel({
   id,
+  eyebrow,
   title,
   subtitle,
   icon,
@@ -16,7 +17,9 @@ export function SetupPanel({
   children,
 }: {
   id: string;
-  title: string;
+  /** What the headline is, over it. */
+  eyebrow?: string;
+  title: React.ReactNode;
   subtitle?: string;
   icon?: React.ReactNode;
   status?: React.ReactNode;
@@ -36,6 +39,7 @@ export function SetupPanel({
           </span>
         ) : null}
         <div className="min-w-0 flex-1 basis-48">
+          {eyebrow ? <p className="text-sm text-panel-muted">{eyebrow}</p> : null}
           <h2 id={`h-${id}`} className="font-display text-2xl font-bold tabular-nums">
             {title}
           </h2>

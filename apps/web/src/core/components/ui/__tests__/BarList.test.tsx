@@ -29,4 +29,18 @@ describe('BarList', () => {
     expect(widths(list)).toEqual(['75%', '25%']);
     expect(within(list).getByText('1 uso')).toBeTruthy();
   });
+
+  it('draws nothing for zero and a visible sliver for a small value', () => {
+    const { container } = render(
+      <BarList
+        label="Correos"
+        bars={[
+          { key: 'a', label: 'Entraron', value: 1000 },
+          { key: 'b', label: 'Con error', value: 1 },
+          { key: 'c', label: 'Sin adjuntos', value: 0 },
+        ]}
+      />,
+    );
+    expect([...container.querySelectorAll<HTMLElement>('i')].map((bar) => parseFloat(bar.style.width))).toEqual([100, 2, 0]);
+  });
 });

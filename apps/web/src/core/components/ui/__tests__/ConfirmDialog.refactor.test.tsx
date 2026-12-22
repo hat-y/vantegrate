@@ -182,7 +182,7 @@ describe('ConfirmDialog wraps canonical Modal (UX-004)', () => {
 });
 
 describe('ConfirmDialog destructive styling (UX-004)', () => {
-  it('(UX-004.i) destructive=true → confirm button uses red background', () => {
+  it('(UX-004.i) destructive=true → confirm button uses the danger colour', () => {
     render(
       <ConfirmDialog
         open
@@ -196,7 +196,7 @@ describe('ConfirmDialog destructive styling (UX-004)', () => {
     );
 
     const confirmBtn = screen.getByRole('button', { name: /confirmar/i });
-    expect(confirmBtn.className).toMatch(/bg-red/);
+    expect(confirmBtn.className).toMatch(/bg-status-danger/);
   });
 
   it('(UX-004.j) destructive=false (default) → confirm button uses primary background (not red)', () => {
@@ -212,7 +212,7 @@ describe('ConfirmDialog destructive styling (UX-004)', () => {
     );
 
     const confirmBtn = screen.getByRole('button', { name: /confirmar/i });
-    expect(confirmBtn.className).not.toMatch(/bg-red/);
+    expect(confirmBtn.className).not.toMatch(/bg-status-danger/);
   });
 
   it('(UX-004.k) destructive=true with explicit labels → confirm button still applies red', () => {
@@ -231,9 +231,9 @@ describe('ConfirmDialog destructive styling (UX-004)', () => {
     );
 
     const confirmBtn = screen.getByRole('button', { name: 'Eliminar' });
-    expect(confirmBtn.className).toMatch(/bg-red/);
+    expect(confirmBtn.className).toMatch(/bg-status-danger/);
     const cancelBtn = screen.getByRole('button', { name: 'Cancelar' });
-    expect(cancelBtn.className).not.toMatch(/bg-red/);
+    expect(cancelBtn.className).not.toMatch(/bg-status-danger/);
   });
 });
 

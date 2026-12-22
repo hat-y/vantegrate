@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useId, useState } from 'react';
+import React, { useId, useState } from 'react';
 import type { EmailMailboxDto } from '@vantegrate/api-types';
 import { useQueryClient } from '@tanstack/react-query';
 import { useToast } from '@/core/components/ui/Toast';
@@ -10,7 +10,8 @@ import {
   mailboxErrorMessage,
   updateEmailMailbox,
 } from '../../emailMailboxes/client';
-import { SetupField, SetupSection, setupBtn, setupBtnPrimary, setupInput } from '../ui';
+import { SetupField, setupBtn, setupBtnPrimary, setupInput } from '../ui';
+import { DraftModal } from './DraftModal';
 import { EMAIL_PATTERN, MIB, PURPOSES, formatMegabytes } from './shared';
 
 /** A limit typed by a person: a whole number between 1 and the platform ceiling. */
@@ -27,16 +28,8 @@ function limitError(raw: string, ceiling: number, whole: boolean): string | unde
 
 const mbText = (bytes: number) => String(bytes / MIB).replace('.', ',');
 
-export function LimitsPanel({
-  mailbox,
-  onDirtyChange,
-  removeAction,
-}: {
-  mailbox: EmailMailboxDto;
-  onDirtyChange: (dirty: boolean) => void;
-  /** «Eliminar casilla», given here instead of the page header when the page is narrow. */
-  removeAction?: React.ReactNode;
-}) {
+/** «Editar casilla»: name, destination, own address and limits, saved together. */
+export function LimitsModal({ mailbox, onClose }: { mailbox: EmailMailboxDto; onClose: () => void }) {
   const formId = useId();
   const queryClient = useQueryClient();
   const { toast } = useToast();
@@ -56,10 +49,6 @@ export function LimitsPanel({
     ownAddress !== (mailbox.ownAddress ?? '') ||
     maxAttachments !== String(mailbox.maxAttachments) ||
     maxMb !== mbText(mailbox.maxAttachmentBytes);
-  useEffect(() => {
-    onDirtyChange(dirty);
-  }, [dirty, onDirtyChange]);
-
   const errors = {
     name: name.trim() ? undefined : 'El nombre es obligatorio.',
     ownAddress:
@@ -71,16 +60,6 @@ export function LimitsPanel({
   };
   const err = (field: keyof typeof errors) =>
     (showErrors ? errors[field] : undefined) ?? serverErrors[`/${field}`];
-
-  const discard = () => {
-    setName(mailbox.name);
-    setPurpose(mailbox.purpose);
-    setOwnAddress(mailbox.ownAddress ?? '');
-    setMaxAttachments(String(mailbox.maxAttachments));
-    setMaxMb(mbText(mailbox.maxAttachmentBytes));
-    setServerErrors({});
-    setShowErrors(false);
-  };
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -104,11 +83,8 @@ export function LimitsPanel({
         (old: { mailboxes: EmailMailboxDto[] } | undefined) =>
           old ? { ...old, mailboxes: old.mailboxes.map((m) => (m.id === saved.id ? saved : m)) } : old,
       );
-      setName(saved.name);
-      setOwnAddress(saved.ownAddress ?? '');
-      setMaxAttachments(String(saved.maxAttachments));
-      setMaxMb(mbText(saved.maxAttachmentBytes));
       toast({ title: 'Cambios guardados.', type: 'success' });
+      onClose();
     } catch (e) {
       if (e instanceof EmailMailboxApiError && e.fields.length > 0) {
         setServerErrors(Object.fromEntries(e.fields.map((f) => [f.pointer, f.detail])));
@@ -121,12 +97,23 @@ export function LimitsPanel({
   };
 
   return (
-    <SetupSection
-      id="email-limits"
-      title="Límites y dirección"
-      hint="Los límites protegen la lectura de Arconte: lo que supere el máximo se descarta y queda anotado en «Últimos correos»."
+    <DraftModal
+      dirty={dirty}
+      onClose={onClose}
+      title="Editar casilla"
+      description="Lo que supere los límites se descarta y queda anotado en «Últimos correos»."
+      footer={(close) => (
+        <>
+          <button type="button" className={setupBtn} onClick={close} disabled={pending}>
+            Cancelar
+          </button>
+          <button type="submit" form={formId} className={setupBtnPrimary} disabled={pending} aria-busy={pending}>
+            {pending ? 'Guardando…' : 'Guardar cambios'}
+          </button>
+        </>
+      )}
     >
-      <form onSubmit={submit} noValidate className="space-y-4" aria-label="Límites y dirección de la casilla">
+      <form id={formId} onSubmit={submit} noValidate className="space-y-4 py-1" aria-label="Límites y dirección de la casilla">
         <div className="grid gap-4 sm:grid-cols-2">
           <SetupField id={`${formId}-name`} label="Nombre" error={err('name')}>
             {(aria) => (
@@ -141,7 +128,7 @@ export function LimitsPanel({
               />
             )}
           </SetupField>
-          <SetupField id={`${formId}-purpose`} label="Destino">
+          <SetupField id={`${formId}-purpose`} label="A dónde van los adjuntos">
             {(aria) => (
               <select
                 {...aria}
@@ -220,26 +207,7 @@ export function LimitsPanel({
           </SetupField>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 border-t border-border-subtle pt-4">
-          <button type="submit" className={setupBtnPrimary} disabled={pending} aria-busy={pending}>
-            {pending ? 'Guardando…' : 'Guardar cambios'}
-          </button>
-          {dirty ? (
-            <button type="button" className={setupBtn} onClick={discard} disabled={pending}>
-              Descartar
-            </button>
-          ) : null}
-        </div>
       </form>
-      {removeAction ? (
-        <div className="border-t border-border-subtle pt-4">
-          <p className="mb-2 text-sm text-text-muted">
-            Eliminar la casilla borra su lista de correos. Los documentos de
-            Arconte se conservan.
-          </p>
-          {removeAction}
-        </div>
-      ) : null}
-    </SetupSection>
+    </DraftModal>
   );
 }

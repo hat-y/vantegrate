@@ -89,34 +89,34 @@ describe('EmailMailboxesPage URL (?casilla=<key>)', () => {
     nav.set('casilla=remitos');
     renderPage();
     expect(await screen.findByRole('heading', { name: 'Remitos' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Volver a casillas' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Correo' }).getAttribute('href')).toBe('/setup/administracion/correo');
   });
 
-  it('pushes ?casilla=<key> when a row is opened and the back button clears it', async () => {
+  it('pushes ?casilla=<key> when a mailbox is opened and the back link clears it', async () => {
     renderPage();
     fireEvent.click(await screen.findByRole('button', { name: 'Abrir casilla Remitos' }));
     expect(nav.pushes).toEqual(['/setup?casilla=remitos']);
     expect(await screen.findByRole('heading', { name: 'Remitos' })).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Volver a casillas' }));
-    expect(nav.pushes[1]).toBe('/setup');
-    expect(await screen.findByRole('table', { name: 'Casillas de correo' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Volver a casillas' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Correo' }).getAttribute('href')).toBe('/setup/administracion/correo');
+    act(() => nav.set(''));
+    expect(await screen.findByRole('region', { name: 'Casillas' })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Correo' })).toBeNull();
   });
 
   it('returns to the list when the browser navigates back (param removed)', async () => {
     nav.set('casilla=facturas');
     renderPage();
-    await screen.findByRole('button', { name: 'Volver a casillas' });
+    await screen.findByRole('heading', { level: 1, name: 'Facturas de proveedores' });
     act(() => nav.set(''));
-    expect(await screen.findByRole('table', { name: 'Casillas de correo' })).toBeTruthy();
+    expect(await screen.findByRole('region', { name: 'Casillas' })).toBeTruthy();
   });
 
   it('shows the list with a non-blocking notice for an unknown key', async () => {
     nav.set('casilla=no-existe');
     renderPage();
-    expect(await screen.findByRole('table', { name: 'Casillas de correo' })).toBeTruthy();
-    expect((await screen.findByRole('status')).textContent).toContain('No encontramos esa casilla');
+    expect(await screen.findByRole('region', { name: 'Casillas' })).toBeTruthy();
+    expect(await screen.findByText(/No encontramos esa casilla/)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Nueva casilla' })).toBeTruthy();
   });
 
@@ -128,7 +128,7 @@ describe('EmailMailboxesPage URL (?casilla=<key>)', () => {
 
   it('opens «Nueva casilla» as a full-height sheet on mobile', async () => {
     renderPage();
-    await screen.findByRole('table', { name: 'Casillas de correo' });
+    await screen.findByRole('region', { name: 'Casillas' });
     fireEvent.click(screen.getByRole('button', { name: 'Nueva casilla' }));
     expect(screen.getByTestId('modal-shell-root').getAttribute('data-mobile-sheet')).toBe('true');
   });
