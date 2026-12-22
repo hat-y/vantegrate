@@ -31,7 +31,7 @@ export function BarList({
   const width = (value: number) => (value > 0 ? `${Math.max(2, (value / top) * 100)}%` : '0');
   if (layout === 'above') {
     return (
-      <ul aria-label={label} className="m-0 flex list-none flex-col gap-4 p-0">
+      <ul aria-label={label} className="flex list-none flex-col gap-4 p-0">
         {bars.map((b) => (
           <li key={b.key}>
             <div className="mb-2 flex items-baseline justify-between gap-3 text-sm">
@@ -53,7 +53,7 @@ export function BarList({
     );
   }
   return (
-    <ul aria-label={label} className="m-0 flex list-none flex-col gap-4 p-5">
+    <ul aria-label={label} className="flex list-none flex-col gap-4 p-5">
       {bars.map((b) => (
         <li key={b.key}>
           <div className="mb-1.5 flex justify-between gap-2 text-xs leading-4">

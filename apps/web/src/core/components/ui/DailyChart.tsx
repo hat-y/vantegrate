@@ -211,14 +211,14 @@ export function DailyChart({
             const h = Math.max((d.value / unit / top) * ph, 1);
             const fill = d.day === today ? TODAY : d.projected ? colors.projected : colors.past;
             return (
-              <g key={d.day}>
+              <g key={keyOf(d)}>
                 <rect x={x} y={T + ph - h} width={w} height={h} rx={4} className={fill}>
                   <title>
                     {formatDay(d.day)}: {formatValue(d.value)}
                     {d.projected ? ' (proyectado)' : ''}
                   </title>
                 </rect>
-                {d.day === 1 || d.day % 5 === 0 ? (
+                {d.day === 1 || (d.day % 5 === 0 && days[i + 1]?.day !== 1) ? (
                   <text x={x + w / 2} y={H - 8} textAnchor="middle" className={`text-xs ${colors.text}`}>
                     {d.day}
                   </text>

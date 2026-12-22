@@ -45,4 +45,12 @@ describe('DailyChart', () => {
     expect(document.querySelector('[data-pace]')).toBeTruthy();
     expect(screen.getByText('Ritmo del tope: 5 por día')).toBeTruthy();
   });
+
+  it('names the first of the month instead of the day before it, so the two do not touch', () => {
+    const window = [29, 30, 1, 2].map((day) => ({ day, value: 1, projected: false, label: `d${day}` }));
+    render(<DailyChart {...base} days={window} />);
+    const texts = [...screen.getByRole('img').querySelectorAll('text')].map((t) => t.textContent);
+    expect(texts).toContain('1');
+    expect(texts).not.toContain('30');
+  });
 });

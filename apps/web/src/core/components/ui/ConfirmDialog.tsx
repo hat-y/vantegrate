@@ -157,22 +157,14 @@ export function ConfirmDialog({
       description={description}
       size="sm"
     >
-      <div data-testid="confirm-dialog">
-        <div className="px-5 py-4 text-sm text-text-main">{message}</div>
+      {/* The band of buttons reaches the edges of the window, like the footer of a Modal. */}
+      <div data-testid="confirm-dialog" className="-mx-5 -mb-3">
+        <div className="px-5 pb-4 pt-1 text-sm text-text-main">{message}</div>
         <div className="flex justify-end gap-2 border-t border-border-subtle bg-surface-alt px-5 py-3">
-          <button
-            type="button"
-            onClick={onCancel}
-            className={cancelBtnClass}
-          >
+          <button type="button" onClick={onCancel} className={cancelBtnClass}>
             {cancelLabel}
           </button>
-          <button
-            type="button"
-            onClick={onConfirm}
-            className={confirmBtnClass}
-            autoFocus
-          >
+          <button type="button" onClick={onConfirm} className={confirmBtnClass} autoFocus>
             {confirmLabel}
           </button>
         </div>
