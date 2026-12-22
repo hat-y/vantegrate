@@ -337,14 +337,19 @@ describe('the summary never says more than the server gives', () => {
 
 describe('people of a group', () => {
   it('can be selected on a phone card too', async () => {
-    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(358);
+    class FakeResizeObserver {
+      observe() {}
+      disconnect() {}
+    }
+    vi.stubGlobal('ResizeObserver', FakeResizeObserver);
+    const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(358);
     await open();
     openTab(/^Personas/);
     await settle();
     const card = within(screen.getByTestId('data-table-cards'));
     fireEvent.click(card.getByRole('checkbox', { name: 'Seleccionar ana' }));
     expect(screen.getByText('1 seleccionada')).toBeTruthy();
-    vi.restoreAllMocks();
+    width.mockRestore();
   });
 });
 
