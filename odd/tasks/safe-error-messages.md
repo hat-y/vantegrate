@@ -20,7 +20,7 @@ Branch `fix/safe-error-messages`. No migrations, no grant changes, no change to 
 - [x] T2 (S1, S2, S4, S8, S9) Every consumer on the translator; guard test — after T1
 - [x] T3 (S5, S6) Error and not-found screens; failed load is not an empty list — after T1
 - [x] T4 (S7) Backend error details — worker B
-- [ ] T5 (S1, S4, S5, S6, S9) Live check breaking the demo at 390 and 1280 px; check.sh; contracts — inline
+- [x] T5 (S1, S4, S5, S6, S9) Live check breaking the demo at 390 and 1280 px; check.sh; contracts — inline
 
 ## Log
 - L1 (user, verbatim): "Ahora podes ver las aplicaciones tipo Sellium y Arconte y ver sus coherencias visuales asi como hicimos aca? Acordate siempre tambien mobile y laptop. Por cierto tanto en setup como en estas aplicaciones quiero que no haya texto explicitos o sea tecnicos. En ningun lado, y ya que estamos auditando tambien fijate si los errores de cada accion esta bien agarrado para no exponer absolutamente nada, te parece?"
@@ -31,3 +31,5 @@ Branch `fix/safe-error-messages`. No migrations, no grant changes, no change to 
 - L6 Decision: access stays denied when permissions cannot be read; only the wording changed. `setup/layout.tsx` still redirects to `/inicio`, which then shows the error screen.
 - L7 Independent verification (gentle-ai-verify): no path allows more than before. Findings fixed in the closing commit: model catalogue, mailbox host and "model cannot read images" messages were being replaced by a generic one; the guard missed `(err as Error).message`, `String(err)` and destructuring; `JSON` / `Content-Type` texts passed the gate. Kept on purpose: «OpenRouter» on the screen where its key is entered.
 - L8 `scripts/check.sh` exit 0 before those fixes; contract suites up to arconte_rust green, one stale English assertion updated (17ded8d0).
+- L9 Checks: web suite 3851 passed; `check.sh` exit 0; contracts: all suites before the stale assertion in the full run, then shards vantios_b, vantios_a and records complete, exit 0.
+- L10 Native review, on the same final code split by area: backend, translator + BFF, and guards approved and acknowledged; screens not due (medium, under budget). Advisories applied: stock quantities, 403 on the grants read, navigation cause logged, test of the assistant flow message.

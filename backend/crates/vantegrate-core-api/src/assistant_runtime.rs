@@ -939,4 +939,37 @@ mod tests {
         validate_template(&mut f, &"a".repeat(MAX_TEMPLATE_CHARS), "/t");
         assert!(f.finish().is_ok());
     }
+
+    #[test]
+    fn a_failed_chat_flow_is_never_told_as_a_reading_failure() {
+        use vantegrate_core_outbound::Target;
+        const FAILED: &str =
+            "No se pudo obtener respuesta del flujo del asistente. Probá de nuevo.";
+        for (cause, status, code, detail) in [
+            (
+                OutboundError::NotConfigured(Target::N8n),
+                503,
+                "UPSTREAM_NOT_CONFIGURED",
+                "El flujo del asistente no está configurado.",
+            ),
+            (
+                OutboundError::Timeout(Target::N8n),
+                504,
+                "UPSTREAM_TIMEOUT",
+                FAILED,
+            ),
+            (
+                OutboundError::Unreachable(Target::N8n),
+                502,
+                "UPSTREAM_ERROR",
+                FAILED,
+            ),
+        ] {
+            let api = chat_flow_error(cause);
+            assert_eq!(
+                (api.status.as_u16(), api.code, api.detail.as_str()),
+                (status, code, detail)
+            );
+        }
+    }
 }
