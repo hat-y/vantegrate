@@ -201,65 +201,53 @@
       "x": 6580,
       "y": 6250
     },
-    "049-menu-escritorio.html": {
+    "052-correo-escritorio.html": {
       "x": 7400,
       "y": 6250
     },
-    "050-menu-laptop.html": {
+    "053-correo-laptop.html": {
       "x": 8920,
       "y": 6250
     },
-    "051-menu-celular.html": {
+    "054-correo-celular.html": {
       "x": 10280,
       "y": 6250
     },
-    "052-correo-escritorio.html": {
-      "x": 0,
-      "y": 7500
-    },
-    "053-correo-laptop.html": {
-      "x": 1520,
-      "y": 7500
-    },
-    "054-correo-celular.html": {
-      "x": 2880,
-      "y": 7500
-    },
     "055-correo-pocas-escritorio.html": {
-      "x": 3700,
+      "x": 0,
       "y": 7500
     },
     "056-correo-pocas-laptop.html": {
-      "x": 5220,
+      "x": 1520,
       "y": 7500
     },
     "057-correo-pocas-celular.html": {
-      "x": 6580,
+      "x": 2880,
       "y": 7500
     },
     "058-casilla-escritorio.html": {
-      "x": 7400,
+      "x": 3700,
       "y": 7500
     },
     "059-casilla-laptop.html": {
-      "x": 8920,
+      "x": 5220,
       "y": 7500
     },
     "060-casilla-celular.html": {
-      "x": 10280,
+      "x": 6580,
       "y": 7500
     },
     "061-claves-escritorio.html": {
-      "x": 0,
-      "y": 8750
+      "x": 7400,
+      "y": 7500
     },
     "062-claves-laptop.html": {
-      "x": 1520,
-      "y": 8750
+      "x": 8920,
+      "y": 7500
     },
     "063-claves-celular.html": {
-      "x": 2880,
-      "y": 8750
+      "x": 10280,
+      "y": 7500
     }
   }
 }

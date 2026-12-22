@@ -347,27 +347,6 @@
       "height": 844
     },
     {
-      "file": "049-menu-escritorio.html",
-      "title": "Apps y pestañas del menú · escritorio",
-      "tradeoff": "Navegable: se puede tocar todo",
-      "width": 1440,
-      "height": 900
-    },
-    {
-      "file": "050-menu-laptop.html",
-      "title": "Apps y pestañas del menú · laptop",
-      "tradeoff": "Navegable: se puede tocar todo",
-      "width": 1280,
-      "height": 800
-    },
-    {
-      "file": "051-menu-celular.html",
-      "title": "Apps y pestañas del menú · celular",
-      "tradeoff": "Navegable: se puede tocar todo",
-      "width": 390,
-      "height": 844
-    },
-    {
       "file": "052-correo-escritorio.html",
       "title": "Correo, muchas casillas · escritorio",
       "tradeoff": "Desde 4 casillas: tabla con buscador; los problemas van primero",
