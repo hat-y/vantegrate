@@ -15,11 +15,11 @@ Branch `feat/apps-ui-consistency`. Everything in `core`, web only: no API, grant
 - S9: Existing behaviour stays: grants, saves, deep links, shortcuts, tests ids others read. No technical wording change (next PR).
 
 ## Tasks
-- [ ] T1 (S1) `PageHeader` — inline
-- [ ] T2 (S2, S8) Arconte document review on phones — worker A
-- [ ] T3 (S3, S4, S5, S8) Record lists on `DataTable` — worker B
-- [ ] T4 (S1, S6, S7, S8) Panel, Estadísticas, Mi perfil, console — worker C
-- [ ] T5 (S8, S9) Guard test, DESIGN.md, recapture at 390, 1280 and 1440 px, check.sh — inline
+- [x] T1 (S1) `PageHeader` — inline
+- [x] T2 (S2, S8) Arconte document review on phones — worker A
+- [x] T3 (S3, S4, S5, S8) Record lists on `DataTable` — worker B
+- [x] T4 (S1, S6, S7, S8) Panel, Estadísticas, Mi perfil, console — worker C
+- [x] T5 (S8, S9) Guard test, DESIGN.md, recapture at 390, 1280 and 1440 px, check.sh — inline
 
 ## Log
 - L1 (user, verbatim): "Ahora podes ver las aplicaciones tipo Sellium y Arconte y ver sus coherencias visuales asi como hicimos aca? Acordate siempre tambien mobile y laptop. [...]"
@@ -27,3 +27,7 @@ Branch `feat/apps-ui-consistency`. Everything in `core`, web only: no API, grant
 - L3 (user, verbatim): "Claro igual todo esto va en core"
 - L4 Evidence before (demo, 390 and 1280 px): the four actions of a document cover its title and push «Aprobar» off screen; Productos shows 11 columns, five empty, and wraps the currency on three lines; list footers say the total twice; Mi perfil title is 30 px and Panel uses the body font; phone controls of 16-38 px; hydration error in `ChatViewBar` (server draws it open at 216 px, browser at 68 px).
 - L5 Decision: titles stay at 24 px, the size already approved in Setup, not the 28 px of DESIGN.md section 2.
+- L6 Commits: T1 c245b962; T2 e483f62f; T4 b5ef4eb6; T3 and T5 d20acce2.
+- L7 Evidence after (demo, 17 screens at 390 and 1280 px, six at 1440 px): no control under 44 px at 390, no sideways scroll at any width, no hydration or page error; the only 404 is the seeded document that has no file.
+- L8 Fixed on the way: a document Arconte could not read said «Listo para aprobar»; a search without results said «Creá el primero»; an order showed the product identifier instead of its name and the price in cents («Precio (centavos)»).
+- L9 Not in this PR: «Nueva carpeta» in the console stays at 25 px on desktop; the row checkbox label carries the record id for screen readers (technical wording PR).
