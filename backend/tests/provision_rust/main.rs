@@ -910,7 +910,13 @@ async fn a_managed_set_is_synced_exactly_and_each_changed_set_leaves_one_audit_r
     assert_eq!(run.stdout, "", "stdout stays for the invitations");
     assert_eq!(
         plan_lines(&run.stderr),
-        ["+ orders:create", "- customers:read"],
+        // The seed had put the Pedidos screen in the menu of this reader of orders (S17); a
+        // managed set only keeps what its file lists.
+        [
+            "+ orders:create",
+            "- customers:read",
+            "- tab.sellium.orders:visible"
+        ],
         "{}",
         run.stderr
     );
@@ -929,7 +935,14 @@ async fn a_managed_set_is_synced_exactly_and_each_changed_set_leaves_one_audit_r
     assert_eq!(last.target_key, "operator");
     assert_eq!(last.actor, None);
     assert_eq!(last.action, "update");
-    assert_eq!(grants_in(&last.before), ["customers:read", "orders:read"]);
+    assert_eq!(
+        grants_in(&last.before),
+        [
+            "customers:read",
+            "orders:read",
+            "tab.sellium.orders:visible"
+        ]
+    );
     assert_eq!(grants_in(&last.after), ["orders:create", "orders:read"]);
     assert_eq!(last.after.as_ref().unwrap()["note"], "provision");
 
@@ -1011,7 +1024,9 @@ async fn an_unmanaged_set_keeps_its_extra_grants_and_only_gains_the_missing_ones
         grants,
         [
             ("object".to_string(), "customers".to_string(), 1),
-            ("object".to_string(), "orders".to_string(), 3)
+            ("object".to_string(), "orders".to_string(), 3),
+            // What the seed gave this reader of orders when it created the screen (S17).
+            ("tab".to_string(), "sellium.orders".to_string(), 128)
         ],
         "the hand-made grant stays"
     );
@@ -1047,7 +1062,13 @@ async fn a_managed_administrator_set_that_loses_setup_manage_aborts_the_tenant_b
     assert_eq!(snapshot(&pool, tenant).await, before);
     assert_eq!(
         set_state(&pool, tenant, "operator").await,
-        (false, vec![("object".into(), "orders".into(), 1)])
+        (
+            false,
+            vec![
+                ("object".into(), "orders".into(), 1),
+                ("tab".into(), "sellium.orders".into(), 128)
+            ]
+        )
     );
     assert!(
         set_state(&pool, tenant, "system_administrator")
@@ -1138,7 +1159,7 @@ async fn dry_run_prints_the_plan_and_writes_nothing_and_the_real_run_applies_tha
     assert_eq!(dry.stdout, "");
     assert_eq!(
         plan_lines(&dry.stderr),
-        ["+ orders:create"],
+        ["+ orders:create", "- tab.sellium.orders:visible"],
         "{}",
         dry.stderr
     );
@@ -1146,7 +1167,13 @@ async fn dry_run_prints_the_plan_and_writes_nothing_and_the_real_run_applies_tha
     assert_eq!(audit(&pool, tenant).await.len(), audit_before);
     assert_eq!(
         set_state(&pool, tenant, "operator").await,
-        (false, vec![("object".into(), "orders".into(), 1)])
+        (
+            false,
+            vec![
+                ("object".into(), "orders".into(), 1),
+                ("tab".into(), "sellium.orders".into(), 128)
+            ]
+        )
     );
 
     // The dry run needs no mailer; the real run then applies exactly the printed plan.

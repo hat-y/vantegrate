@@ -33,6 +33,7 @@ mod setup_audit;
 mod setup_grants;
 mod sharing;
 mod stored_objects;
+mod tab_in_menu;
 mod vantios;
 mod vantios_actions;
 mod vantios_app_models;

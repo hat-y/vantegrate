@@ -26,6 +26,7 @@ Basado en [Salesforce Admins Blog (2026)](https://admin.salesforce.com/blog/2026
 - **Capacidades solo desde sets y grupos.** El administrador no es un rol: es la capacidad `setup:manage` (p. ej. el endpoint de registro la exige). `/me` devuelve `role_key` (nodo de visibilidad) y `permissions[]` como `resource:action`.
 - **Rol = solo visibilidad.** Los roles forman una jerarquía por tenant (`parent_role_id` + cierre `role_ancestors`) que determina qué registros ve cada usuario (el superior ve lo de sus subordinados); jamás otorgan capacidades y no existe Management Access (los permisos no suben por el árbol).
 - **Visibilidad de registros:** OWD configurable por objeto (default `Private`) + dueño + jerarquía de roles + shares manuales + sharing rules; `view_all`/`modify_all` en un objeto saltan el filtro.
+- **Pantallas de objeto:** ver los datos lo decide el grant del objeto; el de la pestaña (`tab.<app>.<slug>:visible`) solo si la pantalla está en el menú (ver `03-database-metadata-rls.md`, migración `0083`).
 - Defensa en 4 capas: PostgreSQL RLS -> visibilidad de Apps/Tabs -> CRUD/Field-Level Security -> permisos de ejecución de *tools* de IA (el agente nunca corre con privilegios elevados).
 
 ### Toda capacidad se otorga con Conjuntos de permisos

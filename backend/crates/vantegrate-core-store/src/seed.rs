@@ -1507,6 +1507,32 @@ mod tests {
         assert!(checked >= 3, "checked {checked} administrator sets");
     }
 
+    /// An object screen is in the menu only with its tab grant, and a tenant file is where a
+    /// production set gets its grants: every set that reads an object with a core tab lists it.
+    #[test]
+    fn production_sets_that_read_an_object_list_its_menu_grant() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let mut missing = Vec::new();
+        let mut checked = 0;
+        for e in std::fs::read_dir(root.join("deploy/tenants")).unwrap() {
+            let file = e.unwrap().path();
+            let text = std::fs::read_to_string(&file).unwrap();
+            let f: TenantFixture = toml::from_str(&text).unwrap();
+            for set in &f.permission_sets {
+                let want = crate::navigation::core_object_tab_grants(&set.grants);
+                checked += want.len();
+                missing.extend(
+                    want.into_iter()
+                        .filter(|g| !set.grants.contains(g))
+                        .map(|g| format!("{} {}: {g}", file.display(), set.key)),
+                );
+            }
+        }
+        assert!(missing.is_empty(), "{missing:#?}");
+        // Bravik's administrator, operator and seller: 4 + 4 + 3 object screens.
+        assert!(checked >= 11, "checked {checked} object screens");
+    }
+
     #[test]
     fn object_grants_on_arconte_documents_expand_to_every_field_unless_the_file_lists_its_own() {
         let strings = |v: &[&str]| v.iter().map(ToString::to_string).collect::<Vec<_>>();
