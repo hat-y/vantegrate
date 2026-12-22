@@ -21,6 +21,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type ReactNode,
 } from 'react';
 import { flushSync } from 'react-dom';
@@ -191,6 +192,7 @@ export default function ChatConsoleLayout({
         // Arconte keeps the OS accent of its own app; Sellium remaps it to its emerald.
         data-accent={mode === 'sellium' ? 'sellium' : undefined}
         data-breakpoint={breakpoint}
+        style={{ '--chat-list-width': `${listWidth}px` } as CSSProperties}
         // Full-bleed: AppShell centers <main> (max-w-7xl + padding); this frame
         // spans the viewport width and cancels the vertical padding instead.
         className={`relative -my-8 ml-[calc(50%-50vw)] h-[calc(100dvh-8rem)] w-screen overflow-hidden ${
@@ -210,6 +212,9 @@ export default function ChatConsoleLayout({
           <ChatListDivider
             value={listWidth}
             max={max}
+            onPreview={(width) =>
+              frameRef.current?.style.setProperty('--chat-list-width', `${width}px`)
+            }
             onCommit={(next) => setListPref(clampListWidth(next, max))}
           />
         ) : tablet ? (

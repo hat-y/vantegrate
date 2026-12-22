@@ -652,7 +652,7 @@ export default function ChatInboxSidebar({
       />
       <section
         aria-label="Lista de conversaciones"
-        style={phone ? undefined : { width: listWidth }}
+        style={phone ? undefined : { width: `var(--chat-list-width, ${listWidth}px)` }}
         className="flex min-h-0 min-w-0 flex-1 flex-col"
       >
       <div className="border-b border-border-subtle p-2">
