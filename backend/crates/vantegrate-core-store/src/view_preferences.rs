@@ -70,9 +70,8 @@ impl TenantTx {
         .await?)
     }
 
-    /// One of the user's views of the object, locked for a following write. Every view of the
-    /// pair is locked first, in id order, so concurrent writers of the same pair (whose default
-    /// demotion touches a sibling row) queue instead of deadlocking.
+    /// One of the user's views of the object, locked for a following write. The pair is locked
+    /// first ([`TenantTx::lock_views`]), because demoting the default touches a sibling row.
     pub async fn find_view_for_update(
         &mut self,
         id: Uuid,
@@ -92,8 +91,8 @@ impl TenantTx {
     }
 
     /// Stores a new view. When it is the default, the user's previous default of the object
-    /// stops being one first. A concurrent default for the same pair fails with a unique
-    /// violation ([`StoreError::is_unique_violation`]).
+    /// stops being one first. Writers of the pair queue in [`TenantTx::lock_views`]; the partial
+    /// unique index still refuses a second default ([`StoreError::is_unique_violation`]).
     pub async fn insert_view(
         &mut self,
         user_id: Uuid,
@@ -186,10 +185,17 @@ impl TenantTx {
         .await?)
     }
 
-    /// Locks every view of the pair in id order: writers of one (user, object) queue here, so a
-    /// count taken after it holds until commit for rows that existed (new rows of a concurrent
-    /// insert wait on the same locks first).
+    /// Makes the writers of one (user, object) queue until commit, so a count taken after it holds.
+    /// The advisory lock comes first and on its own statement: row locks alone cover only the
+    /// views this statement saw, so two writers that saw different ones could wait for each other
+    /// (a deadlock answered as a 500), and a pair without views had nothing to lock. The rows are
+    /// locked too, in id order. Deleting the user or the object cascades here without this lock;
+    /// no request does that today, and one that did would have to take it first.
     pub async fn lock_views(&mut self, user_id: Uuid, object_id: Uuid) -> Result<(), StoreError> {
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+            .bind(format!("views:{}:{user_id}:{object_id}", self.tenant_id))
+            .execute(&mut **self)
+            .await?;
         sqlx::query(
             "SELECT id FROM view_preferences WHERE user_id = $1 AND object_id = $2 \
              ORDER BY id FOR UPDATE",

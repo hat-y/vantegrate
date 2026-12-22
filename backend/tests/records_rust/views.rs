@@ -635,7 +635,7 @@ async fn a_user_keeps_at_most_100_views_of_one_object() {
 }
 
 /// The first-insert race for a default (verifier L84): a fresh pair has no rows to lock, so the
-/// partial unique index settles it.
+/// writers queue on the lock of the pair and every one of them is saved.
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and CONTRACT_* (run-rust.sh)"]
 async fn concurrent_defaults_on_a_fresh_pair_keep_one_default_without_a_server_error() {
@@ -657,10 +657,7 @@ async fn concurrent_defaults_on_a_fresh_pair_keep_one_default_without_a_server_e
         statuses.push(w.await.unwrap());
     }
     for (status, code) in &statuses {
-        assert!(
-            *status == 201 || (*status == 409 && code == "VIEW_DEFAULT_ALREADY_EXISTS"),
-            "{statuses:?}"
-        );
+        assert_eq!((*status, code), (201, &Value::Null), "{statuses:?}");
     }
     let items = listed(&fx, &other).await;
     let defaults = items
@@ -668,8 +665,89 @@ async fn concurrent_defaults_on_a_fresh_pair_keep_one_default_without_a_server_e
         .filter(|v| v["isDefault"] == json!(true))
         .count();
     assert_eq!(defaults, 1, "{items:?}");
-    let created = statuses.iter().filter(|(s, _)| *s == 201).count();
-    assert_eq!(items.len(), created, "{statuses:?}");
+    assert_eq!(items.len(), statuses.len(), "{statuses:?}");
+}
+
+/// Requests of this database that wait, directly or through another one, for backend `holder`.
+async fn waiting_for(db: &sqlx::PgPool, holder: i32, want: i64) {
+    for _ in 0..200 {
+        let n: i64 = sqlx::query_scalar(
+            "WITH RECURSIVE w(pid) AS (\
+               SELECT a.pid FROM pg_stat_activity a WHERE $1 = ANY(pg_blocking_pids(a.pid)) \
+               UNION \
+               SELECT a.pid FROM pg_stat_activity a JOIN w ON w.pid = ANY(pg_blocking_pids(a.pid))) \
+             SELECT count(*) FROM w",
+        )
+        .bind(holder)
+        .fetch_one(db)
+        .await
+        .unwrap();
+        if n >= want {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    panic!("never saw {want} requests waiting for the held view");
+}
+
+/// The deadlock behind an intermittent 500 (CI 2026-12-22): two writers of one pair whose locks
+/// cover different views. The first waits for the held view and does not know about a default saved
+/// meanwhile; the second locks that default and then waits behind the first, which needs it to demote
+/// it. The interleaving is forced here: a held row, not a sleep.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and CONTRACT_* (run-rust.sh)"]
+async fn writers_that_saw_different_views_queue_instead_of_deadlocking() {
+    let fx = fixture().await;
+    let kept = post(&fx, &fx.user, json!({})).await.res;
+    kept.assert_status(201);
+    let kept_id: Uuid = kept.body["id"].as_str().unwrap().parse().unwrap();
+    // Views are locked in id order: this one goes before `kept`.
+    let mut bytes = *kept_id.as_bytes();
+    bytes[0] = 0;
+    let earlier_id = Uuid::from_bytes(bytes);
+
+    let db = sql().await;
+    let mut held = db.begin().await.unwrap();
+    let holder: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&mut *held)
+        .await
+        .unwrap();
+    sqlx::query("SELECT 1 FROM view_preferences WHERE id = $1 FOR UPDATE")
+        .bind(kept_id)
+        .execute(&mut *held)
+        .await
+        .unwrap();
+
+    let save_default = || {
+        let (host, path, token) = (fx.host.clone(), views(&fx), fx.user.clone());
+        tokio::spawn(async move {
+            let body = Some(json!({ "is_default": true }));
+            send(Method::POST, &host, &path, &token, None, body)
+                .await
+                .res
+        })
+    };
+    let first = save_default();
+    waiting_for(&db, holder, 1).await;
+    sqlx::query(
+        "INSERT INTO view_preferences (id, tenant_id, user_id, object_id, is_default) \
+         SELECT $1, tenant_id, user_id, object_id, true FROM view_preferences WHERE id = $2",
+    )
+    .bind(earlier_id)
+    .bind(kept_id)
+    .execute(&db)
+    .await
+    .unwrap();
+    let second = save_default();
+    waiting_for(&db, holder, 2).await;
+    held.rollback().await.unwrap();
+
+    first.await.unwrap().assert_status(201);
+    second.await.unwrap().assert_status(201);
+    let items = listed(&fx, &fx.user).await;
+    assert_eq!(items.len(), 4, "{items:?}");
+    let defaults = items.iter().filter(|v| v["isDefault"] == json!(true));
+    assert_eq!(defaults.count(), 1, "{items:?}");
 }
 
 /// S28 (verifier L84): an unreadable field is answered byte for byte like a missing one.
