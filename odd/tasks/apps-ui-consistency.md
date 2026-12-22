@@ -25,7 +25,7 @@ Branch `feat/apps-ui-consistency`. Everything in `core`, web only: no API, grant
 - [x] T4 (S1, S6, S7, S8) Panel, Estadísticas, Mi perfil, console — worker C
 - [x] T5 (S8, S9) Guard test, DESIGN.md, recapture at 390, 1280 and 1440 px, check.sh — inline
 - [ ] T6 (S12, S13) Tab dragging and open tabs on phones — worker
-- [ ] T7 (S11) Live list width in the console — inline
+- [x] T7 (S11) Live list width in the console — inline
 - [ ] T8 (S10) Setup home: directions, then the picked one — inline
 
 ## Log
@@ -40,3 +40,5 @@ Branch `feat/apps-ui-consistency`. Everything in `core`, web only: no API, grant
 - L9 Not in this PR: «Nueva carpeta» in the console stays at 25 px on desktop; the row checkbox label carries the record id for screen readers (technical wording PR).
 - L10 (user, verbatim, after seeing the before/after): "Cuando apreto setup aparece configuracion, ese apartado puede ser mejor ? Porque no me gusta mucho como esta. Todo setup y todas las apps entonces ya estan en el apartado mobile? Y en el mobile se pueden cerrar tabs? o no? Asi como en el web. Por cierto en la consola me permite mover la anchura del historial de los chats me gustaria que se vea la animacion de cuanto se mueve. Encima tambien las tabs no es que se mueven correctamente a veces, muchas veces se quedan en el lugar, su animacion de mover no se ve muy bien, no me gusta mucho"
 - L11 Diagnosis: `ChatListDivider` keeps the dragged width to itself and only commits on release. `WorkspaceTabBar` uses native HTML drag with a thin line, no movement, and drops without a target or over the other group are ignored. Phones have a fixed bottom bar and an apps sheet; the open tabs pile up in the store with no way to see or close them.
+- L12 Setup home directions in `design/setup-home/`: 01-directorio (everything in one view), 02-estado (what to review and live values), 03-tareas-y-areas (tasks first, areas in tabs); each at 1280 and 390 px. Waiting for the pick.
+- L13 Found while testing T7 in a browser: the divider drag was cancelled by the native drag of the chat link beside it (already in production); fixed at `mousedown`.

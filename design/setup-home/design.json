@@ -1,0 +1,49 @@
+{
+  "title": "Configuración · Inicio",
+  "brief": "Inicio de Configuración: encontrar rápido qué ajustar, sin una pared de tarjetas iguales. Laptop y celular.",
+  "feature": "odd/tasks/apps-ui-consistency.md",
+  "artboards": [
+    {
+      "file": "01-directorio-laptop.html",
+      "title": "A · Directorio: todo en una sola vista · laptop",
+      "tradeoff": "Se encuentra todo de un vistazo; tiene más texto en pantalla",
+      "width": 1280,
+      "height": 1150
+    },
+    {
+      "file": "01-directorio-celular.html",
+      "title": "A · Directorio: todo en una sola vista · celular",
+      "tradeoff": "Se encuentra todo de un vistazo; tiene más texto en pantalla",
+      "width": 390,
+      "height": 2120
+    },
+    {
+      "file": "02-estado-laptop.html",
+      "title": "B · Estado: cómo está tu organización · laptop",
+      "tradeoff": "Avisa qué revisar y muestra valores reales; es la que más trabajo lleva y depende de más datos",
+      "width": 1280,
+      "height": 1250
+    },
+    {
+      "file": "02-estado-celular.html",
+      "title": "B · Estado: cómo está tu organización · celular",
+      "tradeoff": "Avisa qué revisar y muestra valores reales; es la que más trabajo lleva y depende de más datos",
+      "width": 390,
+      "height": 2490
+    },
+    {
+      "file": "03-tareas-y-areas-laptop.html",
+      "title": "C · Tareas primero, áreas en pestañas · laptop",
+      "tradeoff": "La más tranquila; para lo menos frecuente hay que abrir una pestaña",
+      "width": 1280,
+      "height": 900
+    },
+    {
+      "file": "03-tareas-y-areas-celular.html",
+      "title": "C · Tareas primero, áreas en pestañas · celular",
+      "tradeoff": "La más tranquila; para lo menos frecuente hay que abrir una pestaña",
+      "width": 390,
+      "height": 1250
+    }
+  ]
+}
