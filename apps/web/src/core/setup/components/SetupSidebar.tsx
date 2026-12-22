@@ -34,9 +34,9 @@ function SidebarItem({
         onClick={onNavigate}
         aria-current={active ? 'page' : undefined}
         className={[
-          'flex min-h-11 items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm font-medium text-text-main transition-colors @[920px]/workspace:min-h-9',
+          'flex min-h-11 items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors @[920px]/workspace:min-h-9',
           LINK_FOCUS,
-          active ? 'bg-surface-workspace' : ROW_STATES,
+          active ? 'bg-surface-workspace text-primary' : `text-text-muted hover:text-text-main ${ROW_STATES}`,
         ].join(' ')}
       >
         <span className="min-w-0">{item.LABEL}</span>

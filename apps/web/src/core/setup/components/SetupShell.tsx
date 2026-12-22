@@ -159,7 +159,7 @@ export function SetupShell({ sections, children }: SetupShellProps) {
 
   return (
     <SetupQuickFindProvider value={quickFindValue}>
-      <div className="grid grid-cols-1 @[920px]/workspace:min-h-[calc(100vh-3.5rem)] @[920px]/workspace:grid-cols-[256px_minmax(0,1fr)]">
+      <div data-tone="neutral" className="grid grid-cols-1 @[920px]/workspace:min-h-[calc(100vh-3.5rem)] @[920px]/workspace:grid-cols-[256px_minmax(0,1fr)]">
         {/* Compact sticky sub-bar below 920px container width (mobile, tablet, laptop + VantiOS). */}
         <div className="sticky top-14 z-30 flex min-h-12 items-center justify-between gap-3 border-b border-border-subtle bg-surface px-4 py-1.5 @[920px]/workspace:hidden">
           <button

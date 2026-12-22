@@ -18,7 +18,7 @@ Synced read-only from `apps/web/src/app/globals.css`, `apps/web/src/core/design-
 | `--color-surface` | `#FFFFFF` | Cards, sidebar, thread | `apps/web/src/core/design-system/sellium.css` |
 | `--color-surface-alt` | `#F1F5F9` | Hover on lists, input background | `apps/web/src/core/design-system/sellium.css` |
 | `--color-surface-workspace` | `#F5F0E8` | Workspace chrome (secondary tab bar) | `apps/web/src/core/design-system/sellium.css` |
-| `--color-text-main` | `#0B1058` | Primary text (brand navy) | `apps/web/src/core/design-system/sellium.css` |
+| `--color-text-main` | `#0B1058` | Primary text (brand navy); `#1F2937` inside `[data-tone='neutral']` (Setup) | `apps/web/src/core/design-system/sellium.css` |
 | `--color-text-muted` | `#5C6470` | Muted text, metadata (AA on white and canvas) | `apps/web/src/core/design-system/sellium.css` |
 | `--color-text-placeholder` | `#5C6470` | Placeholder text | `apps/web/src/core/design-system/sellium.css` |
 | `--color-border-subtle` | `#E2E8F0` | Separators | `apps/web/src/core/design-system/sellium.css` |

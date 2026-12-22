@@ -70,6 +70,10 @@ describe('Setup sidebar groups', () => {
     expect(current.className).toContain('bg-surface-workspace');
     expect(other.className).toContain('hover:bg-surface-workspace/60');
     expect(other.className).toContain('active:bg-surface-workspace');
+    // Three levels: the group in near-black, its pages in gray and the current one in the brand navy.
+    expect(header('Empresa').className).toContain('text-text-main');
+    expect(other.className).toContain('text-text-muted');
+    expect(current.className).toContain('text-primary');
     for (const link of [current, other]) {
       expect(link.className).toContain('font-medium');
       expect(link.className).not.toMatch(/border-l|font-semibold|surface-alt/);

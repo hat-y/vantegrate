@@ -43,6 +43,7 @@ Inspirado en [Material Design 3](https://m3.material.io/foundations/layout/layou
 ## 5. Páginas de Setup
 Toda página de Configuración se arma con las piezas de `apps/web/src/core/setup/components/ui`, sin variantes propias (lo controla `core/setup/__tests__/uiConsistency.test.ts`):
 - **Encabezado:** `SetupPageHeader`. Las migas repiten el grupo que muestra el menú lateral.
+- **Color del texto:** `SetupShell` aplica `data-tone="neutral"`. El azul de marca queda solo para el título de la página, la página elegida del menú, los enlaces y los botones primarios; títulos de tarjeta, etiquetas y valores van en gris casi negro.
 - **Contenido:** tarjetas `SetupSection`, a todo el ancho; `SetupEmpty` cuando todavía no hay nada.
 - **Controles:** `setupBtn`, `setupBtnPrimary`, `setupIconBtn`, `setupInput`, `SetupField`, `SwitchRow` y `SetupSwitch` (44 px de alto en el celular, 36 px desde `sm`).
 - **Guardado:** una sola `SaveBar`, visible únicamente cuando hay cambios.
