@@ -252,11 +252,9 @@ async fn an_ok_without_a_documento_and_a_renamed_model_are_handled() {
     res.assert_status(200);
     let r = res.body["results"].as_array().unwrap();
     assert_eq!(r[0]["ok"], false);
-    assert!(
-        r[0]["error"]
-            .as_str()
-            .unwrap()
-            .contains("without a documento object")
+    assert_eq!(
+        r[0]["error"],
+        "La respuesta del servicio de lectura no es válida."
     );
     // service.ts:83: the model n8n reports is the one shown and stored.
     assert_eq!(
