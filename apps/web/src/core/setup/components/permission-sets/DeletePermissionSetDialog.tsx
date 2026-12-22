@@ -22,7 +22,7 @@ export interface DeletePermissionSetDialogProps {
 }
 
 const dangerBtn =
-  'inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg bg-status-danger px-3 py-1.5 text-sm font-semibold text-white shadow-sm transition-colors hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-status-danger disabled:cursor-not-allowed disabled:bg-surface-alt disabled:text-text-muted disabled:opacity-100 disabled:shadow-none sm:min-h-9';
+  'inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-status-danger px-3 py-1 text-sm font-semibold text-white shadow-sm transition-colors hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-status-danger disabled:cursor-not-allowed disabled:bg-surface-alt disabled:text-text-muted disabled:opacity-100 disabled:shadow-none sm:min-h-9';
 
 /**
  * «Eliminar» for a permission set. The backend deletes it even with people or groups (it removes
@@ -165,7 +165,7 @@ function DeleteBody({
             No pudimos comprobar quién lo tiene. Si hay personas o grupos, pierden estos permisos.
           </p>
         ) : mustType ? (
-          <ul className="space-y-1.5 rounded-lg border border-status-danger bg-surface-alt px-3 py-2">
+          <ul className="space-y-2 rounded-lg border border-status-danger bg-surface-alt px-3 py-2">
             {people > 0 ? (
               <li>
                 <b>{plural(people, 'persona pierde', 'personas pierden')}</b> estos permisos. Si
@@ -204,7 +204,7 @@ function DeleteBody({
                 <button
                   type="button"
                   onClick={() => onCloneFirst(set)}
-                  className="font-semibold text-primary underline"
+                  className="inline-flex min-h-11 items-center font-semibold text-primary underline sm:min-h-6"
                 >
                   Clonalo primero
                 </button>

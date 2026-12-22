@@ -90,6 +90,7 @@ export function PermissionSetsPage({
         pane: searchParams.get('pane'),
         resource: searchParams.get('resource'),
         tabId: searchParams.get('tabId'),
+        app: searchParams.get('app'),
       }),
     [searchParams],
   );
@@ -126,16 +127,13 @@ export function PermissionSetsPage({
   const openCreate = () => setCloneState({ source: null });
   const openClone = (source: PermissionSetDto) => setCloneState({ source });
 
-  const pushDetailUrl = (setKey: string, pane: DetailPane) => {
+  const pushDetailUrl = (setKey: string, pane: DetailPane, push = false) => {
     const params = new URLSearchParams();
     params.set('key', setKey);
     for (const [k, v] of Object.entries(detailPaneSearchParams(pane))) {
       params.set(k, v);
     }
-    router.replace(
-      `/setup/administracion/permission-sets?${params.toString()}`,
-      { scroll: false },
-    );
+    router[push ? 'push' : 'replace'](`/setup/administracion/permission-sets?${params.toString()}`, { scroll: false });
   };
 
   const openDetail = (set: PermissionSetDto) => {
@@ -144,9 +142,9 @@ export function PermissionSetsPage({
     pushDetailUrl(set.key, pane);
   };
 
-  const handleDetailPaneChange = (pane: DetailPane) => {
+  const handleDetailPaneChange = (pane: DetailPane, push?: boolean) => {
     if (mode.kind !== 'detail') return;
-    pushDetailUrl(mode.set.key, pane);
+    pushDetailUrl(mode.set.key, pane, push);
   };
 
   const handleCreated = (created: PermissionSetDto) => {
@@ -177,7 +175,7 @@ export function PermissionSetsPage({
               { label: 'Conjuntos de permisos' },
             ]}
             title="Conjuntos de permisos"
-            description="Cada conjunto es un rol: lo que una persona puede ver y hacer. Se asignan a personas o a grupos."
+            description="Qué puede ver y hacer cada persona. Se asignan a usuarios o a grupos."
             actions={
               <button type="button" onClick={openCreate} className={setupBtnPrimary}>
                 Nuevo conjunto

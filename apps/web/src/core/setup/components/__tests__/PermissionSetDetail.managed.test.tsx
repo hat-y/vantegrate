@@ -3,7 +3,7 @@
 // cannot be edited (the API answers 409 PERMISSION_SET_MANAGED) and the assignments still can.
 import React, { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { PermissionSet, VantiosActionDto } from '@vantegrate/api-types';
 import { ToastProvider } from '@/core/components/ui/Toast';
 import { QueryTestWrapper } from '@/core/lib/query/testUtils';
@@ -22,7 +22,7 @@ import type { PermissionSetDto } from '../../permissions/types';
 import type { DetailPane } from '../../permissions/detailPane';
 
 const AT = '2026-01-01T00:00:00.000Z';
-const BADGE = 'Estándar';
+const BADGE = 'Del sistema';
 const aSet: PermissionSet = {
   id: '0190d8a0-7c1e-7a55-9f5b-3d6f4f1c2a11',
   key: 'ventas',
@@ -103,7 +103,7 @@ const disabled = (el: Element) => el.matches(':disabled');
 describe('a permission set managed from the repository', () => {
   it('shows the badge and why the grants cannot be edited here', async () => {
     renderDetail(true, { id: 'vantios' });
-    await screen.findByRole('region', { name: 'Lo que VantiOS puede hacer por esta persona' });
+    await screen.findByRole('switch', { name: 'Confirmar pedido' });
     expect(screen.getAllByText(BADGE).length).toBeGreaterThan(0);
     const note = screen.getByRole('note');
     expect(note.textContent).toContain('solo lectura');
@@ -113,12 +113,7 @@ describe('a permission set managed from the repository', () => {
 
   it('disables every grant control: a click changes nothing and no save bar appears', async () => {
     renderDetail(true, { id: 'vantios' });
-    const pane = within(
-      await screen.findByRole('region', { name: 'Lo que VantiOS puede hacer por esta persona' }),
-    );
-    // A locked set can still be read: its sections open.
-    fireEvent.click(pane.getByRole('button', { name: /^Acciones en Pedidos de Sellium/ }));
-    const confirm = pane.getByRole('switch', { name: 'Confirmar pedido' });
+    const confirm = await screen.findByRole('switch', { name: 'Confirmar pedido' });
     expect(disabled(confirm)).toBe(true);
     expect(confirm.getAttribute('aria-checked')).toBe('true');
     fireEvent.click(confirm);
@@ -127,20 +122,20 @@ describe('a permission set managed from the repository', () => {
     expect(writes).toEqual([]);
   });
 
-  it('locks every grant control but still lets each app and object be opened, and leaves the assignments free', async () => {
+  it('locks every grant control but still lets each app be opened, and leaves the assignments free', async () => {
     renderDetail(true, { id: 'vantios' });
-    const apps = await screen.findByRole('tabpanel');
-    const switches = await within(apps).findAllByRole('switch');
-    expect(switches.every(disabled)).toBe(true);
-    const picks = within(within(apps).getByRole('list', { name: 'Apps' })).getAllByRole('button');
+    await screen.findByRole('switch', { name: 'Confirmar pedido' });
+    expect(within(screen.getByRole('tabpanel')).getAllByRole('switch').every(disabled)).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Todas las apps' }));
+    const picks = within(screen.getByRole('table', { name: 'Apps' })).getAllByRole('button');
     expect(picks.length).toBeGreaterThan(0);
     expect(picks.some(disabled)).toBe(false);
     cleanup();
     renderDetail(true, { id: 'assignments' });
     const people = await screen.findByRole('tabpanel');
     expect(people.closest('fieldset[disabled]')).toBeNull();
-    const assign = await within(people).findByRole('button', { name: 'Asignar' });
-    expect(disabled(assign)).toBe(false);
+    const assign = await within(people).findByRole('button', { name: 'Asignar personas' });
+    await waitFor(() => expect(disabled(assign)).toBe(false));
   });
 
   it('cannot be deleted from here, but can still be cloned', async () => {
@@ -152,18 +147,14 @@ describe('a permission set managed from the repository', () => {
 
   it('an unmanaged set looks and edits as before', async () => {
     renderDetail(false, { id: 'vantios' });
-    const pane = within(
-      await screen.findByRole('region', { name: 'Lo que VantiOS puede hacer por esta persona' }),
-    );
+    const confirm = await screen.findByRole('switch', { name: 'Confirmar pedido' });
     expect(screen.queryByText(BADGE)).toBeNull();
     expect(screen.queryByRole('note')).toBeNull();
-    // A locked set can still be read: its sections open.
-    fireEvent.click(pane.getByRole('button', { name: /^Acciones en Pedidos de Sellium/ }));
-    const confirm = pane.getByRole('switch', { name: 'Confirmar pedido' });
     expect(disabled(confirm)).toBe(false);
     fireEvent.click(confirm);
     expect(confirm.getAttribute('aria-checked')).toBe('false');
     expect(screen.getByRole('button', { name: 'Guardar cambios' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: /^Resumen/ }));
     expect(disabled(screen.getByRole('button', { name: 'Eliminar' }))).toBe(false);
   });
 });

@@ -380,7 +380,7 @@ function isDataGrant(key: string, catalog: SetupObjectCatalog): boolean {
   return isFieldLevelGrant(key) || isObjectLevelGrant(key, catalog.objects);
 }
 
-/** The tabs that hold changes: the grants of «Datos» and of «Apps y acciones» that differ. */
+/** Which kind of grant changed: of data objects (`datos`) or of screens and actions (`apps`). */
 export function dirtyTabsOf(
   base: ReadonlyArray<string>,
   draft: ReadonlyArray<string>,

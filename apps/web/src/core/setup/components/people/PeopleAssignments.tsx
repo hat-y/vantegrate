@@ -6,20 +6,16 @@ import { useQuery } from '@tanstack/react-query';
 import DataTable, { type DataTableColumn } from '@/core/components/ui/DataTable';
 import StatusBadge from '@/core/components/ui/StatusBadge';
 import { ConfirmDialog } from '@/core/components/ui/ConfirmDialog';
-import { useToast } from '@/core/components/ui/Toast';
 import {
-  grantPermissionSetGroupToUser,
-  grantPermissionSetToUser,
   listAssignableUsers,
   listPermissionSetAssignments,
   listPermissionSetGroupAssignments,
-  revokePermissionSetFromUser,
-  revokePermissionSetGroupFromUser,
 } from '../../permissions/client';
 import { formatAuditDate } from '../../permissions/formatAuditDate';
 import { isAssignableUserRow } from '../../permissions/objectCatalog';
 import type { AssignableUserDto, PermissionSetAssignmentDto } from '../../permissions/types';
 import { plural } from '../permission-sets/permissionSetMeta';
+import { nameOf, usePeopleActions } from './usePeopleActions';
 import { SetupFilter, SetupList, SetupRowCard, SetupSearch, setupBtn, setupBtnPrimary } from '../ui';
 
 type Assignment = Pick<PermissionSetAssignmentDto, 'userId' | 'grantedAt'>;
@@ -37,15 +33,11 @@ const KIND = {
   set: {
     query: 'permission-set-assignments',
     list: (itemKey: string): Promise<Assignment[]> => listPermissionSetAssignments(itemKey),
-    grant: grantPermissionSetToUser,
-    revoke: revokePermissionSetFromUser,
     noun: 'este conjunto',
   },
   group: {
     query: 'permission-set-group-assignments',
     list: (itemKey: string): Promise<Assignment[]> => listPermissionSetGroupAssignments(itemKey),
-    grant: grantPermissionSetGroupToUser,
-    revoke: revokePermissionSetGroupFromUser,
     noun: 'este grupo',
   },
 } as const;
@@ -64,7 +56,6 @@ export function PeopleAssignments({
   itemKey: string;
   itemLabel: string;
 }) {
-  const { toast } = useToast();
   const api = KIND[kind];
   const assignmentsQuery = useQuery({
     queryKey: ['setup', api.query, itemKey],
@@ -82,7 +73,8 @@ export function PeopleAssignments({
   const [statusFilter, setStatusFilter] = useState<'all' | 'activo' | 'inactivo'>('activo');
   const [assignFilter, setAssignFilter] = useState<'all' | 'assigned' | 'unassigned'>('all');
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
-  const [busy, setBusy] = useState(false);
+  const actions = usePeopleActions({ kind, itemKey, itemLabel, refetch: assignmentsQuery.refetch });
+  const { busy } = actions;
   const [confirm, setConfirm] = useState<Confirm | null>(null);
 
   const assignmentByUser = useMemo(() => new Map(assignments.map((a) => [a.userId, a])), [assignments]);
@@ -121,86 +113,17 @@ export function PeopleAssignments({
       return next;
     });
 
-  const nameOf = (u: AssignableUserDto) => u.displayName || u.email;
-
-  /** Refreshes the list; a refresh that fails is reported on its own, never as a failed change. */
-  const refresh = async () => {
-    const result = await assignmentsQuery.refetch();
-    if (result.isError) {
-      toast({
-        title: 'No pudimos actualizar la lista.',
-        description: 'El cambio se hizo. Recargá la página para verla al día.',
-        type: 'error',
-      });
-    }
-  };
-
   const assign = async (u: AssignableUserDto) => {
-    setBusy(true);
-    try {
-      await api.grant(u.id, itemKey);
-    } catch (err) {
-      toast({ title: userMessage(err, `No se pudo asignar a ${nameOf(u)}.`), type: 'error' });
-      setBusy(false);
-      return;
-    }
-    toast({ title: `Le asignaste «${itemLabel}» a ${nameOf(u)}.`, type: 'success' });
-    await refresh();
-    setBusy(false);
+    await actions.assign(u);
   };
 
   const revoke = async (u: AssignableUserDto) => {
-    setBusy(true);
-    try {
-      await api.revoke(u.id, itemKey);
-    } catch (err) {
-      toast({ title: userMessage(err, `No se pudo quitar a ${nameOf(u)}.`), type: 'error' });
-      setBusy(false);
-      return;
-    }
-    toggleSelected(u.id, false);
-    toast({ title: `Le quitaste «${itemLabel}» a ${nameOf(u)}.`, type: 'success' });
-    await refresh();
-    setBusy(false);
+    if (await actions.revoke(u)) toggleSelected(u.id, false);
   };
 
   const bulk = async (action: 'assign' | 'revoke', targets: AssignableUserDto[]) => {
-    setBusy(true);
-    try {
-      let ok = 0;
-      const failures: string[] = [];
-      for (const u of targets) {
-        try {
-          if (action === 'assign') await api.grant(u.id, itemKey);
-          else await api.revoke(u.id, itemKey);
-          ok += 1;
-        } catch {
-          failures.push(nameOf(u));
-        }
-      }
-      setSelectedIds(new Set());
-      const verb = action === 'assign' ? 'asignó' : 'quitó';
-      if (failures.length === 0) {
-        toast({
-          title:
-            action === 'assign'
-              ? `Le asignaste «${itemLabel}» a ${plural(ok, 'persona', 'personas')}.`
-              : `Le quitaste «${itemLabel}» a ${plural(ok, 'persona', 'personas')}.`,
-          type: 'success',
-        });
-      } else {
-        toast({
-          title: `Se ${verb} a ${ok} de ${targets.length}.`,
-          description: `Falló con: ${failures.slice(0, 3).join(', ')}${failures.length > 3 ? '…' : ''}.`,
-          type: 'error',
-        });
-      }
-      if (ok > 0) await refresh();
-    } catch (err) {
-      toast({ title: userMessage(err, 'No se pudo completar la acción. Reintentá.'), type: 'error' });
-    } finally {
-      setBusy(false);
-    }
+    await actions.bulk(action, targets);
+    setSelectedIds(new Set());
   };
 
   const onConfirm = () => {

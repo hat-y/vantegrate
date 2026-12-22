@@ -4,7 +4,7 @@
 // The live catalog knows nothing of Arconte; only the HTTP boundary is mocked.
 import React, { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ToastProvider } from '@/core/components/ui/Toast';
 import { QueryTestWrapper } from '@/core/lib/query/testUtils';
 import type { PermissionSetDto } from '../../permissions/types';
@@ -19,6 +19,7 @@ vi.mock('next/link', () => ({
 }));
 
 import { PermissionSetDetail } from '../PermissionSetDetail';
+import { openApp, openFields } from './PermissionSetDetail.screen';
 
 const AT = '2026-01-01T00:00:00.000Z';
 const OBJECT = 'Documentos de Arconte';
@@ -80,10 +81,8 @@ async function openArconteFields(grants: string[]) {
       </ToastProvider>
     </QueryTestWrapper>,
   );
-  await screen.findByRole('tab', { name: 'Datos' });
-  fireEvent.click(screen.getByRole('tab', { name: /^Datos/ }));
-  const list = await screen.findByRole('list', { name: 'Objetos' });
-  fireEvent.click(within(list).getByRole('button', { name: new RegExp(`^${OBJECT}`) }));
+  await openApp('Configuración');
+  openFields(OBJECT);
 }
 const radio = (label: string, level: 'ver' | 'editar' | 'oculto') =>
   screen.getByRole('radio', { name: `${OBJECT} · ${label}: ${level}` }) as HTMLInputElement;
@@ -94,7 +93,7 @@ async function save(): Promise<string[]> {
   return puts[0].grants ?? [];
 }
 
-describe('Arconte document fields in «Datos»', () => {
+describe('Arconte document fields in «Permisos»', () => {
   it('lists the 20 fields of the review screen plus Renglones with their Spanish labels', async () => {
     await openArconteFields(['arconte_documents:read']);
     for (const label of [

@@ -2,33 +2,22 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Copy, Trash2 } from 'lucide-react';
-import { ConfirmDialog } from '@/core/components/ui/ConfirmDialog';
+import Modal from '@/core/components/ui/Modal';
 import { useToast } from '@/core/components/ui/Toast';
 import { actionsFailed, useVantiosActions } from '@/core/modules/vantios/setup/VantiosActionGrantsPane';
 import { fetchObjectCatalog, fetchTabCatalog, updatePermissionSet } from '../permissions/client';
-import {
-  paneOfTab,
-  tabOfPane,
-  type DetailPane,
-  type EditorTab,
-} from '../permissions/detailPane';
-import { formatAuditDate } from '../permissions/formatAuditDate';
+import { tabOfPane, type DetailPane, type EditorTab } from '../permissions/detailPane';
 import { FALLBACK_OBJECT_CATALOG, type SetupObjectCatalog } from '../permissions/objectCatalog';
 import type { PermissionSetDto } from '../permissions/types';
 import type { TabCatalogEntry } from '../permissions/tabCatalog';
-import { ManagedBadge, ManagedNotice, MANAGED_LABEL } from './permission-sets/ManagedBadge';
-import { AppsTab, VANTIOS_APP } from './permission-set-detail/AppsTab';
-import { DataTab } from './permission-set-detail/DataTab';
-import { buildAbilities } from './abilities/model';
-import { PeopleAssignments } from './people/PeopleAssignments';
+import { ManagedBadge, ManagedNotice } from './permission-sets/ManagedBadge';
+import { PermissionsTab } from './permission-set-detail/PermissionsTab';
 import { SummaryTab } from './permission-set-detail/SummaryTab';
-import {
-  dirtyTabsOf,
-  norm,
-  sameGrants,
-  withSeededFields,
-} from './permission-set-detail/model';
+import { appOfPane, buildApps } from './permission-set-detail/catalogue';
+import { setFigures } from './permission-set-detail/summaryFigures';
+import { buildAbilities } from './abilities/model';
+import { SetPeople } from './people/SetPeople';
+import { dirtyTabsOf, norm, sameGrants, withSeededFields } from './permission-set-detail/model';
 import {
   SaveBar,
   SetupPageHeader,
@@ -44,13 +33,13 @@ export type { DetailPane } from '../permissions/detailPane';
 export { detailPaneSearchParams, parseDetailPane } from '../permissions/detailPane';
 
 const LIST_HREF = '/setup/administracion/permission-sets';
-const TAB_LABEL: Record<EditorTab, string> = {
-  resumen: 'Resumen',
-  datos: 'Datos',
-  apps: 'Apps y acciones',
-  personas: 'Personas',
-};
-const TAB_ORDER: EditorTab[] = ['resumen', 'datos', 'apps', 'personas'];
+type ViewTab = 'resumen' | 'permisos' | 'personas';
+const TAB_LABEL: Record<ViewTab, string> = { resumen: 'Resumen', permisos: 'Permisos', personas: 'Personas' };
+const TAB_ORDER: ViewTab[] = ['resumen', 'permisos', 'personas'];
+/** The model still splits the grants in data and apps: both are edited in «Permisos». */
+const viewOf = (tab: EditorTab): ViewTab => (tab === 'datos' || tab === 'apps' ? 'permisos' : tab);
+const paneOfView = (tab: ViewTab): DetailPane =>
+  tab === 'permisos' ? { id: 'apps' } : tab === 'personas' ? { id: 'assignments' } : { id: 'overview' };
 const EMPTY_TABS: TabCatalogEntry[] = [];
 
 export interface PermissionSetDetailProps {
@@ -60,12 +49,12 @@ export interface PermissionSetDetailProps {
   onDelete: () => void;
   /** Deep link: the tab (and object) the page opens on. */
   pane?: DetailPane;
-  /** Called when the tab or the object changes, to keep the URL in sync. */
-  onPaneChange?: (pane: DetailPane) => void;
+  /** Called when the tab or the app changes, to keep the URL in sync; `push` adds a history entry. */
+  onPaneChange?: (pane: DetailPane, push?: boolean) => void;
 }
 
 /**
- * A permission set: header, four tabs and ONE save bar. Every tab edits the same draft of the
+ * A permission set: header, three tabs and ONE save bar. Every tab edits the same draft of the
  * grants (plus the name and description); «Guardar cambios» sends them in a single PUT. The draft
  * lives only while this set is open: another set, or leaving the page, starts clean.
  */
@@ -82,11 +71,15 @@ function PermissionSetDetailInner({
   onPaneChange,
 }: PermissionSetDetailProps) {
   const { toast } = useToast();
-  const [tab, setTab] = useState<EditorTab>(() => tabOfPane(pane));
-  const [resource, setResource] = useState<string | undefined>(() =>
-    pane.id === 'object' ? pane.resource : undefined,
-  );
-  const [app, setApp] = useState<string | undefined>(() => (pane.id === 'vantios' ? VANTIOS_APP : undefined));
+  // The place on screen: it follows the URL (reload, back) without touching the draft.
+  const [place, setPlace] = useState(pane);
+  const paneKey = JSON.stringify(pane);
+  const [seenPane, setSeenPane] = useState(paneKey);
+  if (seenPane !== paneKey) {
+    setSeenPane(paneKey);
+    setPlace(pane);
+  }
+  const tab = viewOf(tabOfPane(place));
   const [draft, setDraft] = useState<string[] | null>(null);
   const [metaDraft, setMetaDraft] = useState<{ label: string; description: string } | null>(null);
   const [saving, setSaving] = useState(false);
@@ -128,32 +121,28 @@ function PermissionSetDetailInner({
     (metaDraft.label.trim() !== set.label.trim() ||
       metaDraft.description.trim() !== (set.description ?? '').trim());
   const grantsDirty = draft !== null && !sameGrants(draft, base);
-  const dirtyTabs = useMemo<EditorTab[]>(() => {
-    const dirty = new Set<EditorTab>();
+  const dirtyTabs = useMemo<ViewTab[]>(() => {
+    const dirty = new Set<ViewTab>();
     if (metaDirty) dirty.add('resumen');
-    if (draft) for (const t of dirtyTabsOf(base, draft, catalog)) dirty.add(t);
+    if (draft) for (const t of dirtyTabsOf(base, draft, catalog)) dirty.add(viewOf(t));
     return TAB_ORDER.filter((t) => dirty.has(t));
   }, [metaDirty, draft, base, catalog]);
   const dirty = dirtyTabs.length > 0;
   const guard = useUnsavedChangesGuard(dirty);
 
+  const apps = useMemo(() => buildApps({ catalog, tabs, vantios: vantiosActions }), [catalog, tabs, vantiosActions]);
+  const openApp = appOfPane(place, apps);
+  const loadingCatalogs = objectCatalogQuery.isPending || tabCatalogQuery.isPending || vantios.isPending;
   const abilities = useMemo(
     () => buildAbilities({ grants, catalog, tabs, actions: vantiosActions ?? [] }),
     [grants, catalog, tabs, vantiosActions],
   );
+  const figures = useMemo(() => setFigures(abilities, apps, grants), [abilities, apps, grants]);
 
-  const changeTab = useCallback(
-    (next: EditorTab) => {
-      setTab(next);
-      onPaneChange?.(paneOfTab(next, resource));
-    },
-    [onPaneChange, resource],
-  );
-
-  const selectResource = useCallback(
-    (next: string) => {
-      setResource(next);
-      onPaneChange?.(paneOfTab('datos', next));
+  const go = useCallback(
+    (next: DetailPane, push = false) => {
+      setPlace(next);
+      onPaneChange?.(next, push);
     },
     [onPaneChange],
   );
@@ -170,7 +159,7 @@ function PermissionSetDetailInner({
   const save = async () => {
     if (savingRef.current || !dirty) return;
     if (!label.trim()) {
-      setTab('resumen');
+      go({ id: 'overview' });
       return;
     }
     const body: { label?: string; description?: string | null; grants?: string[] } = {};
@@ -217,14 +206,12 @@ function PermissionSetDetailInner({
     label: TAB_LABEL[id],
     dirty: dirtyTabs.includes(id),
   }));
-  const modifiedBy = set.lastModifiedBy?.trim();
   const managed = set.managedByRepo === true;
-  // Grants of a managed set belong to the repository: the editing tabs are read-only.
-  const lockGrants = managed && (tab === 'datos' || tab === 'apps');
+  // Grants of a managed set belong to the system: they are read-only.
   const changeGrants = managed ? () => {} : setDraft;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <SetupPageHeader
         crumbs={[
           { label: 'Configuración', href: '/setup' },
@@ -233,33 +220,15 @@ function PermissionSetDetailInner({
           { label: set.label },
         ]}
         title={set.label}
+        badge={managed ? <ManagedBadge /> : undefined}
         description={plainDescription(set.description) ?? 'Sin descripción.'}
-        actions={
-          <>
-            {managed ? <ManagedBadge /> : null}
-            <button type="button" className={setupBtn} onClick={onClone}>
-              <Copy className="size-4" aria-hidden="true" />
-              Clonar
-            </button>
-            <button
-              type="button"
-              className={`${setupBtn} text-status-danger`}
-              onClick={onDelete}
-              disabled={managed}
-              title={managed ? MANAGED_LABEL : undefined}
-            >
-              <Trash2 className="size-4" aria-hidden="true" />
-              Eliminar
-            </button>
-          </>
-        }
       />
       <SetupTabs
         label="Secciones del conjunto"
         prefix="ps"
         tabs={tabSpecs}
         value={tab}
-        onChange={changeTab}
+        onChange={(next) => go(paneOfView(next))}
       />
 
       {managed ? <ManagedNotice /> : null}
@@ -267,60 +236,60 @@ function PermissionSetDetailInner({
         {tab === 'resumen' ? (
           <SummaryTab
             set={set}
-            abilities={abilities}
+            abilities={loadingCatalogs ? null : abilities}
+            figures={loadingCatalogs ? null : figures}
             onRetryAbilities={catalogsFailed ? retryCatalogs : undefined}
             label={label}
             description={description}
             onLabelChange={(next) => setMetaDraft({ label: next, description })}
             onDescriptionChange={(next) => setMetaDraft({ label, description: next })}
+            onEditPermissions={() => go({ id: 'apps' })}
+            onClone={onClone}
+            onDelete={onDelete}
           />
         ) : null}
-        {tab === 'datos' ? (
-          <DataTab
+        {tab === 'permisos' ? (
+          <PermissionsTab
+            apps={apps}
+            open={openApp}
+            resource={place.id === 'object' ? place.resource : undefined}
+            tabs={tabs}
+            catalog={catalog}
             grants={grants}
             baseGrants={base}
-            catalog={objectCatalogQuery.data}
-            loading={objectCatalogQuery.isPending}
-            failed={objectCatalogQuery.isError}
-            onRetry={() => void objectCatalogQuery.refetch()}
-            initialResource={resource}
-            onSelectResource={selectResource}
-            locked={lockGrants}
+            locked={managed}
+            loading={loadingCatalogs}
+            onRetry={catalogsFailed ? retryCatalogs : undefined}
+            onOpen={(app, replace) => go(app ? { id: 'apps', app } : { id: 'apps' }, !replace)}
             onChange={changeGrants}
           />
         ) : null}
-        {tab === 'apps' ? (
-          <AppsTab
-            grants={grants}
-            baseGrants={base}
-            tabs={tabCatalogQuery.data?.tabs}
-            loading={tabCatalogQuery.isPending}
-            failed={tabCatalogQuery.isError}
-            onRetry={() => void tabCatalogQuery.refetch()}
-            vantiosActions={vantiosActions}
-            app={app ?? (pane.id === 'tab' ? tabs.find((t) => t.tabId === pane.tabId)?.appName : undefined)}
-            onSelectApp={setApp}
-            locked={lockGrants}
-            onChange={changeGrants}
-          />
-        ) : null}
-        {tab === 'personas' ? <PeopleAssignments kind="set" itemKey={set.key} itemLabel={set.label} /> : null}
+        {tab === 'personas' ? <SetPeople setKey={set.key} setLabel={set.label} /> : null}
       </div>
 
       <SaveBar dirty={dirty} saving={saving} dirtyTabs={dirtyTabs.map((t) => TAB_LABEL[t])} onDiscard={discard} onSave={() => void save()} />
 
-      <ConfirmDialog
+      <Modal
         open={guard.pendingHref !== null}
         onClose={guard.stay}
-        onCancel={guard.stay}
-        onConfirm={guard.leave}
+        size="sm"
         title="Tenés cambios sin guardar"
         description={`Cambios sin guardar en «${set.label}».`}
-        message={`Tenés cambios sin guardar en «${set.label}». Si salís ahora, se pierden.`}
-        confirmLabel="Salir sin guardar"
-        cancelLabel="Seguir editando"
-        destructive
-      />
+        footer={
+          <div className="flex flex-wrap justify-end gap-2">
+            <button type="button" className={setupBtn} onClick={guard.stay}>
+              Seguir editando
+            </button>
+            <button type="button" className={`${setupBtn} !border-status-danger !text-status-danger`} onClick={guard.leave}>
+              Salir sin guardar
+            </button>
+          </div>
+        }
+      >
+        <p className="py-1 text-sm text-text-main">
+          Tenés cambios sin guardar en «{set.label}». Si salís ahora, se pierden.
+        </p>
+      </Modal>
     </div>
   );
 }

@@ -1,0 +1,240 @@
+/**
+ * The catalogue as the «Permisos» tab shows it: one entry per app with its screens, data and actions.
+ * Read only: every change goes through the functions of `model.ts`. A screen or a data object listed
+ * in two apps points at the same grants.
+ */
+import type { VantiosActionDto } from '@vantegrate/api-types';
+import { VANTIOS_SETTING_GRANTS } from '@/core/modules/vantios/setup/VantiosActionGrantsPane';
+import {
+  appActionsOf,
+  featureGrantKey,
+  findFeatureForTabSlug,
+  type AppActionDef,
+} from '../../permissions/featureCatalog';
+import { ARCONTE_RESOURCE } from '../../permissions/arconteFields';
+import { fieldGrantKey } from '../../permissions/fieldCatalog';
+import { OBJECT_MATRIX_ACTIONS } from '../../permissions/grantsMatrix';
+import type { FieldCatalogEntry, ObjectCatalogEntry, SetupObjectCatalog } from '../../permissions/objectCatalog';
+import { findTabsForResource, tabGrantKey, type TabCatalogEntry } from '../../permissions/tabCatalog';
+import type { DetailPane } from '../../permissions/detailPane';
+import { FEATURE_ACTION_HINT } from './model';
+
+export const VANTIOS_APP = 'vantios';
+/** Where the grants that belong to no app are listed. */
+export const SETUP_APP = 'setup';
+const NO_APP_GRANT = 'tool.external-credentials:execute';
+
+export type ScreenEntry = {
+  id: string;
+  label: string;
+  /** Missing on data that has no screen of its own. */
+  tab?: TabCatalogEntry;
+  object?: ObjectCatalogEntry;
+  fields: FieldCatalogEntry[];
+};
+
+export type ActionEntry = {
+  key: string;
+  label: string;
+  hint: string;
+  group: string;
+  sensitive: boolean;
+  /** Set on an action of the app itself: it can depend on others. */
+  appAction?: AppActionDef;
+  /** Set on an action of a screen: without the screen it cannot be used. */
+  feature?: string;
+};
+
+export type AppEntry = { id: string; label: string; screens: ScreenEntry[]; actions: ActionEntry[] };
+
+export type CatalogueInput = {
+  catalog: SetupObjectCatalog;
+  tabs: ReadonlyArray<TabCatalogEntry>;
+  /** `undefined` where the organization does not have VantiOS. */
+  vantios: ReadonlyArray<VantiosActionDto> | undefined;
+};
+
+const VANTIOS_GROUPS: Record<string, string> = {
+  arconte: 'Acciones en Arconte',
+  console: 'Acciones en la consola',
+  records: 'Acciones en registros',
+  orders: 'Acciones en pedidos',
+  users: 'Acciones en usuarios',
+};
+
+const settingAction = (grant: (typeof VANTIOS_SETTING_GRANTS)[number], label = grant.label): ActionEntry => ({
+  key: grant.grantKey,
+  label,
+  hint: grant.description,
+  group: /-read:execute$/.test(grant.grantKey) ? 'Qué puede consultar' : 'Funciones',
+  sensitive: false,
+});
+
+function tabActions(tabs: ReadonlyArray<TabCatalogEntry>): ActionEntry[] {
+  const out: ActionEntry[] = [];
+  for (const tab of tabs) {
+    const feature = findFeatureForTabSlug(tab.tabSlug);
+    for (const a of feature?.actions ?? []) {
+      const key = featureGrantKey(feature!.resource, a.action);
+      if (out.some((o) => o.key === key)) continue;
+      out.push({
+        key,
+        label: a.label,
+        hint: FEATURE_ACTION_HINT[feature!.resource]?.[a.action] ?? '',
+        group: tab.tabLabel,
+        sensitive: false,
+        feature: feature!.id,
+      });
+    }
+  }
+  return out;
+}
+
+export function buildApps({ catalog, tabs, vantios }: CatalogueInput): AppEntry[] {
+  const fieldsOf = (resource: string) => catalog.fields.filter((f) => f.resource === resource);
+  const placed = new Set<string>();
+  const apps: AppEntry[] = [];
+  for (const id of [...new Set(tabs.map((t) => t.appName))]) {
+    const own = tabs.filter((t) => t.appName === id);
+    const objectOfTab = new Map<string, ObjectCatalogEntry>();
+    for (const object of catalog.objects) {
+      const [tab] = findTabsForResource(own, object.resource, object.apiName);
+      if (tab && !objectOfTab.has(tab.tabId)) {
+        objectOfTab.set(tab.tabId, object);
+        placed.add(object.resource);
+      }
+    }
+    apps.push({
+      id,
+      label: own[0]!.appLabel,
+      screens: own.map((tab) => {
+        const object = objectOfTab.get(tab.tabId);
+        return { id: tab.tabId, label: tab.tabLabel, tab, object, fields: object ? fieldsOf(object.resource) : [] };
+      }),
+      actions: [
+        ...tabActions(own),
+        ...appActionsOf(id).map((a) => ({
+          key: a.key,
+          label: a.label,
+          hint: a.hint,
+          group: own[0]!.appLabel,
+          sensitive: a.sensitive,
+          appAction: a,
+        })),
+      ],
+    });
+  }
+
+  if (vantios) {
+    let app = apps.find((a) => a.id === VANTIOS_APP);
+    if (!app) apps.push((app = { id: VANTIOS_APP, label: 'VantiOS', screens: [], actions: [] }));
+    app.actions.push(
+      ...VANTIOS_SETTING_GRANTS.filter((g) => g.grantKey !== NO_APP_GRANT).map((g) => settingAction(g)),
+      ...vantios.map((a) => ({
+        key: a.grantKey,
+        label: a.label,
+        hint: a.reversible ? a.description : `${a.description} No se puede deshacer.`,
+        group: VANTIOS_GROUPS[a.app] ?? 'Acciones',
+        sensitive: !a.reversible,
+      })),
+    );
+  }
+
+  const dataOnly = (object: ObjectCatalogEntry): ScreenEntry => ({
+    id: `data-${object.resource}`,
+    label: object.label,
+    object,
+    fields: fieldsOf(object.resource),
+  });
+  const orphans: ScreenEntry[] = [];
+  for (const object of catalog.objects) {
+    if (placed.has(object.resource)) continue;
+    const arconte = object.resource === ARCONTE_RESOURCE ? apps.find((a) => a.id === 'arconte') : undefined;
+    if (arconte) arconte.screens.push(dataOnly(object));
+    else orphans.push(dataOnly(object));
+  }
+  const noApp = VANTIOS_SETTING_GRANTS.find((g) => g.grantKey === NO_APP_GRANT)!;
+  apps.push({ id: SETUP_APP, label: 'Configuración', screens: orphans, actions: [{ ...settingAction(noApp), group: 'Organización' }] });
+  return apps;
+}
+
+/* ------------------------------ grants of an app ------------------------------ */
+
+const screenKeys = (screen: ScreenEntry): string[] => [
+  ...(screen.tab
+    ? (['available', 'visible'] as const).map((a) => tabGrantKey(screen.tab!.appName, screen.tab!.tabSlug, a))
+    : []),
+  ...(screen.object
+    ? [
+        ...[...OBJECT_MATRIX_ACTIONS, 'write'].map((a) => `${screen.object!.resource}:${a}`),
+        ...screen.fields.flatMap((f) => [
+          fieldGrantKey(f.resource, f.fieldApiName, 'read'),
+          fieldGrantKey(f.resource, f.fieldApiName, 'edit'),
+        ]),
+      ]
+    : []),
+];
+
+export const appKeys = (app: AppEntry): string[] => [
+  ...app.screens.flatMap(screenKeys),
+  ...app.actions.map((a) => a.key),
+];
+
+/** The grants no control of the screen stands for. */
+export function unlistedGrants(grants: ReadonlyArray<string>, apps: ReadonlyArray<AppEntry>): string[] {
+  const listed = new Set(apps.flatMap(appKeys));
+  return grants.filter((g) => !listed.has(g));
+}
+
+const KNOWN: Record<string, string> = {
+  'setup:manage': 'Administrar Configuración',
+  'tool.vantios:execute': 'Usar VantiOS',
+  'tool.login-as:execute': 'Ver como otra persona',
+  'tool.email-mailbox:execute': 'Casillas de correo',
+};
+
+/** «Usar VantiOS y 2 más»: only the names a person would know. */
+export function unlistedNames(grants: ReadonlyArray<string>, apps: ReadonlyArray<AppEntry>): string {
+  const names = grants.flatMap((g) => {
+    const opens = /^app\.(.+):visible$/.exec(g);
+    const app = opens ? apps.find((a) => a.id === opens[1]) : undefined;
+    return app ? `Abrir la app ${app.label}` : (KNOWN[g] ?? []);
+  });
+  const rest = grants.length - names.length;
+  if (names.length === 0) return '';
+  return rest > 0 ? `${names.join(', ')} y ${rest} más` : names.join(', ');
+}
+
+/** The app a saved or deep-linked place points at, or `null` for the list of apps. */
+export function appOfPane(pane: DetailPane, apps: ReadonlyArray<AppEntry>): AppEntry | null {
+  const find = (test: (app: AppEntry) => boolean) => apps.find(test) ?? null;
+  switch (pane.id) {
+    case 'apps':
+      return find((a) => a.id === pane.app);
+    case 'vantios':
+      return find((a) => a.id === VANTIOS_APP);
+    case 'tab':
+      return find((a) => a.screens.some((s) => s.tab?.tabId === pane.tabId));
+    case 'object':
+      return find((a) => a.screens.some((s) => s.object?.resource === pane.resource));
+    default:
+      return null;
+  }
+}
+
+/* ------------------------------ search ------------------------------ */
+
+export const matches = (query: string, ...parts: string[]): boolean =>
+  parts.join(' ').toLocaleLowerCase('es').includes(query.trim().toLocaleLowerCase('es'));
+
+/** The names inside an app that match, for «where did you find it». */
+export function foundInside(app: AppEntry, query: string): string[] {
+  const names = [
+    ...app.screens.flatMap((s) => [
+      ...(matches(query, s.label, s.object?.label ?? '') ? [s.label] : []),
+      ...s.fields.filter((f) => matches(query, f.fieldLabel)).map((f) => `${f.fieldLabel} (${s.label})`),
+    ]),
+    ...app.actions.filter((a) => matches(query, a.label, a.hint)).map((a) => a.label),
+  ];
+  return [...new Set(names)];
+}

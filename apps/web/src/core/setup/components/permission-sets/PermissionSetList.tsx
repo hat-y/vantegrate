@@ -17,7 +17,7 @@ import {
   setupRowLink,
 } from '../ui';
 import { SETUP_APPS, appsOfGrants, type SetupApp } from './permissionSetMeta';
-import { ManagedBadge, MANAGED_LABEL } from './ManagedBadge';
+import { MANAGED_LABEL } from './ManagedBadge';
 import { usePermissionSetUsage } from './usePermissionSetUsage';
 
 type PeopleFilter = '' | 'con' | 'sin';
@@ -111,11 +111,11 @@ export function PermissionSetList({ sets, onOpen, onClone, onDelete, onCreate }:
   const appsText = (set: PermissionSetDto) => appsOfGrants(set.grants).join(', ');
   const groupsText = (set: PermissionSetDto) => usage.get(set.key)?.groups.join(', ') ?? '';
   const name = (set: PermissionSetDto) => (
-    <span className="flex min-w-0 flex-wrap items-center gap-2">
+    <span className="block min-w-0">
       <button type="button" onClick={() => onOpen(set)} title={set.label} className={setupRowLink}>
         {set.label}
       </button>
-      {set.managedByRepo ? <ManagedBadge /> : null}
+      {set.managedByRepo ? <span className="block text-sm font-normal text-text-muted">{MANAGED_LABEL}</span> : null}
     </span>
   );
   const menu = (set: PermissionSetDto) => (
@@ -159,7 +159,6 @@ export function PermissionSetList({ sets, onOpen, onClone, onDelete, onCreate }:
       key: 'people',
       header: 'Personas',
       width: 138,
-      align: 'right',
       sortable: true,
       cellClassName: 'tabular-nums',
       cell: (set) => usage.get(set.key)?.people ?? '—',
@@ -175,7 +174,7 @@ export function PermissionSetList({ sets, onOpen, onClone, onDelete, onCreate }:
       key: 'menu',
       header: 'Acciones',
       headerNode: <span className="sr-only">Acciones</span>,
-      width: 64,
+      width: 76,
       align: 'right',
       cell: menu,
     },
