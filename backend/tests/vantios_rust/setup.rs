@@ -326,11 +326,11 @@ async fn a_model_outside_the_catalogue_is_refused_in_spanish_and_stores_nothing(
     assert_eq!(pointers, ["/standardModel", "/lightModel"]);
     assert_eq!(
         errors[0]["detail"],
-        "El modelo principal «vendor/otro-modelo» no está en el catálogo de OpenRouter. Elegí uno de la lista."
+        "El modelo principal «vendor/otro-modelo» no está en el catálogo de modelos. Elegí uno de la lista."
     );
     assert_eq!(
         errors[1]["detail"],
-        "El modelo de ahorro «vendor/no-tools» no está en el catálogo de OpenRouter. Elegí uno de la lista."
+        "El modelo de ahorro «vendor/no-tools» no está en el catálogo de modelos. Elegí uno de la lista."
     );
     let after = admin_call(Method::GET, "/models-settings", &token, None).await;
     assert_eq!(after.body, current.body);

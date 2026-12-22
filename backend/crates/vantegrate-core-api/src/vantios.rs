@@ -574,7 +574,7 @@ async fn run(
         let loaded = attachments::load(&state, &principal, rows).await?;
         if attachments::has_images(&loaded) && !models::accepts_images(&state, &choice.model).await
         {
-            return Err(attachments::model_without_images(&choice.model));
+            return Err(attachments::model_without_images());
         }
         loaded
     };

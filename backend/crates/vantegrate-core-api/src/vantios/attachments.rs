@@ -481,12 +481,10 @@ pub(super) fn not_available() -> ApiError {
 }
 
 /// The selected model cannot read images: the person is told instead of the image being dropped.
-pub(super) fn model_without_images(model: &str) -> ApiError {
+pub(super) fn model_without_images() -> ApiError {
     ApiError::unprocessable(
         "VANTIOS_MODEL_NO_IMAGES",
-        format!(
-            "El modelo seleccionado ({model}) no puede leer imágenes. Quitá las imágenes del mensaje o pedile a un administrador que elija un modelo con visión."
-        ),
+        "El modelo seleccionado no puede leer imágenes. Quitá las imágenes del mensaje o pedile a un administrador que elija un modelo con visión.",
         vec![FieldError {
             pointer: "/attachmentIds".into(),
             detail: "El modelo no admite imágenes.".into(),

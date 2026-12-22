@@ -6,6 +6,8 @@ const MAX_LENGTH = 400;
 
 // «…» holds the person's own data (a file or folder name), so it is not checked.
 const QUOTED = /«[^«»]*»/g;
+// The example host of the mailbox form: «(por ejemplo imap.gmail.com)».
+const EXAMPLE_HOST = /\(por ejemplo (?:imap|smtp|mail)(?:\.[a-z0-9-]+)+\)/g;
 
 const INTERNAL: RegExp[] = [
   /[{}<>[\]`\\|]/, // JSON, markup, code
@@ -19,6 +21,7 @@ const INTERNAL: RegExp[] = [
   /(?<![\p{L}\p{N}])\p{Ll}+\p{Lu}\p{L}*/u, // camelCase
   /(?<![\p{L}\p{N}@._-])[a-z]{2,}\.[a-z]{2,}(?![\p{L}\p{N}_])(?![\w.-]*@)/u, // dotted.identifier
   /[a-z]+(Error|Exception)\b/,
+  /\bJSON\b|content-type|multipart/i,
   /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-/i,
   /n8n|openrouter|openai|anthropic|postgres|sqlx|serde/i,
 ];
@@ -32,6 +35,6 @@ const SPANISH =
 export function isPlainSpanish(text: string): boolean {
   const value = text.trim();
   if (!value || value.length > MAX_LENGTH) return false;
-  const checked = value.replace(QUOTED, '«»');
+  const checked = value.replace(QUOTED, '«»').replace(EXAMPLE_HOST, '');
   return SPANISH.test(checked) && !ENGLISH.test(checked) && !INTERNAL.some((r) => r.test(checked));
 }

@@ -13,10 +13,14 @@ const REVIEWED = new Set([
   'core/modules/assistant/lib/assistantRuntimeClient.ts: err.message,',
   'core/modules/vantios/useVantiosChat.ts: ? { code: String(err.status), message: err.message, retryable: false }',
   'app/login/page.tsx: {error.message}',
+  'core/lib/errors/userError.ts: const { userSafe, message, code } = err as { userSafe?: unknown; message?: unknown; code?: unknown };',
 ]);
 
 const RULES = [
   /\b(?:err|error|e|ex|cause|reason|failure|(?:\w+\.)+error)\)?\??\.message\b/,
+  /\bas (?:Error|\w*Error)\)\??\.message\b/,
+  /\bString\((?:err|error|e|ex|cause|reason)\)/,
+  /\{[^}]*\bmessage\b[^}]*\}\s*=\s*(?:err|error|e|ex|cause|reason)\b/,
   /[`'"][^`'"]*\bHTTP \$\{/,
   /backend returned/,
 ];
@@ -41,6 +45,10 @@ describe('no screen or route shows a raw error', () => {
   it.each([
     ['{query.error.message}', 1],
     ["toast({ title: err instanceof Error ? err.message : 'x' })", 1],
+    ['return Response.json({ error: (err as Error).message })', 1],
+    ['<p>{(query.error as Error).message}</p>', 1],
+    ['setMessage(String(err))', 1],
+    ['const { message } = err as Error;', 1],
     ['throw new Error(`HTTP ${res.status}`)', 1],
     ["userMessage(err, 'No se pudo guardar.')", 0],
     ["console.error('[x]', err.message)", 0],

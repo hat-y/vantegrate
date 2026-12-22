@@ -5,6 +5,9 @@ import { BackendError, SafeError, errorText, safeFieldDetail, userMessage } from
 
 describe('isPlainSpanish (real backend details)', () => {
   it.each([
+    'No es un servidor válido: usá solo el nombre (por ejemplo imap.gmail.com), sin puerto ni https://.',
+    'El modelo principal «vendor/otro-modelo» no está en el catálogo de modelos. Elegí uno de la lista.',
+    'El modelo seleccionado no puede leer imágenes. Quitá las imágenes del mensaje o pedile a un administrador que elija un modelo con visión.',
     'El contacto está bloqueado.',
     'No se encontró el usuario',
     'Revisá los datos ingresados',
@@ -30,6 +33,9 @@ describe('isPlainSpanish (real backend details)', () => {
   });
 
   it.each([
+    'Se requiere Content-Type multipart/form-data',
+    'El cuerpo debe ser un objeto JSON.',
+    'No se pudo conectar (por ejemplo ECONNREFUSED) con la base db.internal',
     '',
     'Order is not draft',
     'Invalid credentials',
