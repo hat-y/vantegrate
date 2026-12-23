@@ -15,7 +15,7 @@ State
 Order of the work, one worker at a time (they share files), each with tests seen failing first and its own commits
 0. Done (T5): the main picture is chosen from the screen.
 1. Done (T10a): the schema answer is the one description; screens and VantiOS read it.
-2. **T7 (S16-S18), standard fields**, migration `0092`. Check the number against `main` first (lesson 12). Mind: field permissions are closed by default, so new ones must be granted to whoever has every field today; the cost only to who edits products, and never in the public catalog nor n8n.
+2. Done (T7): standard fields, migration `0092`; also T12, shortcuts by system.
 3. **T8 (S19-S20), a grant per step of an order** and the two read-only sets, migration `0093`. Model: how 0087, 0088 and 0089 add a grant (sets, muting, system administrator, tenant files, `featureCatalog`, `all_tools`). Doors: `orders.rs`, `orders_n8n.rs`, `vantios/write_tools.rs`.
 4. **T6 (S21-S24), tables, related lists and header.** Related lists reuse the engine of the main lists (`list_records`), never sort only the rows shown.
 5. **T9 (S25-S26), forms.** Show the user a mockup first (he asked for mockups before building at the start): new order, edit product, new client, laptop and phone, in `design/`. Measure with `mod.cjs`: today 1022 px of form in 504.
@@ -84,7 +84,7 @@ Standard objects for every door («en un futuro incluso vanti va apoder crear es
 
 - [x] T5 (S14-S15) Pictures and twins, migration `0091`. Risk: item 1 (files), item 2 (grant). Commit: 1fda0763, 09f73763, fa84c51c and «keep the order of the pictures».
 - [ ] T6 (S21-S24) Tables, related lists and header. Risk: item 3. Commit:
-- [ ] T7 (S16-S18) Standard fields, migration `0092`. Risk: items 1, 2. Commit:
+- [x] T7 (S16-S18) Standard fields, migration `0092`. Risk: items 1, 2. Commit: 10ddecbc, f34a9fed, 89a7ad7f, baf7d9cf, 620c737a, 6a23dbe0..b5facf6e.
 - [ ] T8 (S19-S20) Grants of the order steps and read-only sets, migration `0093`. Risk: item 2. Commit:
 - [ ] T9 (S25-S26) Forms, mockup in `design/sellium-forms/`. Risk: item 3. Commit:
 - [x] T12 (S29) Shortcuts by system. Risk: none. Commit: 342e2728. To walk in a browser with T6.
@@ -123,3 +123,4 @@ Standard objects for every door («en un futuro incluso vanti va apoder crear es
 - L28 It is not the browser: `EntityDetailHotkeys.tsx:19` drops the key when Shift is down (`EntityListHotkeys.tsx` does the same with N). Signs without a system: `EntityDetailContent.tsx:154`, `EntityListToolbar.tsx:125`, `arconte/InboxPage.tsx:655`, `chat/MessageComposer.tsx:218`.
 - L29 T7 (10ddecbc, f34a9fed, 89a7ad7f, baf7d9cf, 620c737a): the six shards, unit and web exit 0; native review of the migration and of the rules approved. The independent verification failed S18: the web saved 0 as cost when nothing was typed; muting only the reading of the price left the cost in sight; a person who covers the fields by adding sets gets no new ones (decided: per set, with a list). In correction, with: the address of a draft follows the new client when it was still the one of the previous client; a tenant's own `costCents` is not money; the seed respects `brand__c`; a blank `channel` from n8n counts as none.
 - L30 For T10b: VantiOS reads and accepts «10,5 %» (today it gets `10.5 %` in the records).
+- L31 T7 corrected (6a23dbe0..b5facf6e), shards core, records, chat and vantios_c, unit and 4870 web tests exit 0. Before publishing, run `scripts/ops/new-field-readers.sql` too. For T9: a required number without a default starts at 0 in the form and is saved like that; it must start empty and be asked.
