@@ -5,14 +5,10 @@ use std::future::Future;
 use std::net::IpAddr;
 use std::time::{Duration, Instant};
 
-use tokio::sync::Semaphore;
 use uuid::Uuid;
 use vantegrate_core_auth::{KeyedLimiter, Limited};
 
 use crate::error::ApiError;
-
-/// Verifications in flight at once for addresses whose failure budget is spent.
-const SUSPECT_VERIFICATIONS: usize = 2;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AbuseLimits {
@@ -68,7 +64,6 @@ pub struct AbuseLimiter {
     runs: KeyedLimiter<(Uuid, Uuid)>,
     uploads: KeyedLimiter<(Uuid, Uuid)>,
     voice: KeyedLimiter<(Uuid, Uuid)>,
-    suspects: Semaphore,
 }
 
 fn webhook_limited(l: Limited) -> ApiError {
@@ -90,13 +85,12 @@ impl AbuseLimiter {
             runs: KeyedLimiter::new(c.vantios_runs_max, vantios, n),
             uploads: KeyedLimiter::new(c.vantios_uploads_max, vantios, n),
             voice: KeyedLimiter::new(c.vantios_voice_max, vantios, n),
-            suspects: Semaphore::new(SUSPECT_VERIFICATIONS),
         }
     }
 
     /// Runs `verify` (skipped when the request cannot possibly pass) and counts a failure.
-    /// Whatever passes is accepted however many others failed from the same address; an address
-    /// over its budget only has to queue for the lookup and gets 429 when it fails.
+    /// Whatever passes is accepted, and without waiting, however many others failed from the same
+    /// address: behind the proxy, that address may be everyone's.
     pub async fn authenticate<T>(
         &self,
         hook: Webhook,
@@ -106,16 +100,8 @@ impl AbuseLimiter {
         refusal: ApiError,
         verify: impl Future<Output = Result<Option<T>, ApiError>>,
     ) -> Result<T, ApiError> {
-        if plausible {
-            let _turn = if self.failures.is_spent(&(hook, ip), now) {
-                // Never closed, so acquiring cannot fail.
-                self.suspects.acquire().await.ok()
-            } else {
-                None
-            };
-            if let Some(value) = verify.await? {
-                return Ok(value);
-            }
+        if plausible && let Some(value) = verify.await? {
+            return Ok(value);
         }
         self.failure(hook, ip, now)?;
         Err(refusal)

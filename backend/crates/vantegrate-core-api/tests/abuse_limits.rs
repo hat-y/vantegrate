@@ -84,6 +84,30 @@ async fn a_valid_signature_is_accepted_after_a_flood_from_the_same_address() {
 }
 
 #[tokio::test]
+async fn a_valid_signature_never_waits_for_the_verifications_of_a_flood() {
+    let (l, t0, n) = (std::sync::Arc::new(limiter()), Instant::now(), Cell::new(0));
+    for _ in 0..3 {
+        assert!(meta(&l, ip(1), Some(false), t0, &n).await.is_err());
+    }
+    let started = std::sync::Arc::new(tokio::sync::Semaphore::new(0));
+    for _ in 0..20 {
+        let (l, started) = (l.clone(), started.clone());
+        tokio::spawn(async move {
+            l.authenticate::<()>(Webhook::Meta, ip(1), t0, true, refusal(), async {
+                started.add_permits(1);
+                std::future::pending().await
+            })
+            .await
+        });
+    }
+    let stuck = tokio::time::timeout(Duration::from_secs(2), started.acquire_many(20)).await;
+    assert!(stuck.is_ok(), "every verification starts at once");
+    let valid =
+        tokio::time::timeout(Duration::from_secs(2), meta(&l, ip(1), Some(true), t0, &n)).await;
+    assert!(valid.expect("it waited behind the flood").is_ok());
+}
+
+#[tokio::test]
 async fn a_malformed_signature_is_counted_without_any_lookup() {
     let (l, t0, n) = (limiter(), Instant::now(), Cell::new(0));
     for _ in 0..3 {

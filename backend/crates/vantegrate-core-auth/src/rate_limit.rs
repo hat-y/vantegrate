@@ -334,13 +334,6 @@ impl<K: Eq + Hash + Clone> KeyedLimiter<K> {
         }
         Ok(())
     }
-
-    /// Whether the budget of `key` is used up (nothing is counted).
-    pub fn is_spent(&self, key: &K, now: Instant) -> bool {
-        self.state()
-            .live(key, self.window, now)
-            .is_some_and(|w| w.count >= self.max)
-    }
 }
 
 /// Emails are case-insensitive per tenant (ADR-0001 D6), so `A@x` and `a@x` share one counter.
@@ -405,12 +398,11 @@ mod tests {
     fn a_keyed_limiter_counts_per_key_and_stays_bounded() {
         let l = KeyedLimiter::new(2, Duration::from_secs(60), 3);
         let t0 = Instant::now();
-        assert!(l.check(&1u32, t0).is_ok() && !l.is_spent(&1, t0));
-        assert!(l.check(&1, t0).is_ok() && l.is_spent(&1, t0));
+        assert!(l.check(&1u32, t0).is_ok());
+        assert!(l.check(&1, t0).is_ok());
         let over = l.check(&1, t0 + Duration::from_secs(10)).unwrap_err();
         assert_eq!(over.retry_after_secs, 50);
-        assert!(!l.is_spent(&2, t0));
-        assert!(!l.is_spent(&1, t0 + Duration::from_secs(60)));
+        assert!(l.check(&2, t0).is_ok());
         assert!(l.check(&1, t0 + Duration::from_secs(60)).is_ok());
         for key in 10..50u32 {
             l.check(&key, t0 + Duration::from_secs(61)).unwrap();
