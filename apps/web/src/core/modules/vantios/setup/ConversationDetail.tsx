@@ -299,9 +299,9 @@ export function ConversationDetail({ id, onBack }: { id: string; onBack: () => v
       </div>
 
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-text-muted">
-        <span className="inline-flex items-center gap-2">
+        <span className="inline-flex min-w-0 max-w-full items-center gap-2">
           <Avatar name={person} photoUrl={photoUrl} size="xs" />
-          <span className="font-semibold">
+          <span className="min-w-0 font-semibold">
             <PersonLink id={conversation.personId} name={person} />
           </span>
         </span>

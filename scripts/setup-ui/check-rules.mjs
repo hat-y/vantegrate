@@ -154,7 +154,10 @@ async function run() {
           continue;
         }
         if (state?.act) {
-          await state.act(page);
+          await state.act(page).catch(async (error) => {
+            if (shots) await page.screenshot({ path: path.join(shots, 'no-se-pudo-preparar.png') });
+            throw new Error(`${at}: ${error.message}`);
+          });
           await loaded(page).catch(() => add('pantalla cargada', `${at}: no terminó de cargar`));
         }
         if (shots) {

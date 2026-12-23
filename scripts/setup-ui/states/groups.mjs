@@ -58,6 +58,8 @@ const answers = {
       ...people.map((p) => ({ id: p.userId, email: p.email, displayName: p.displayName, isActive: true, createdAt: DATE })),
     ],
   }),
+  // The page is read again after it shows what the server sent.
+  '/permission-set-groups': (body) => (Array.isArray(body) ? GROUPS : { ...body, groups: GROUPS }),
   '/permission-sets': (sets) => [
     ...sets,
     ...SETS.map((set, i) => ({
@@ -168,7 +170,7 @@ export default {
     }),
     state('ventana salir sin guardar', async (page) => {
       await open(page);
-      await page.getByRole('combobox', { name: 'Aplicación inicial' }).selectOption({ index: 1 });
+      await page.getByRole('combobox', { name: 'Aplicación inicial' }).selectOption({ index: 0 });
       await page.getByRole('navigation', { name: 'Migas' }).getByRole('link', { name: 'Grupos de conjuntos' }).click();
       await dialog(page, 'Tenés cambios sin guardar');
     }),
