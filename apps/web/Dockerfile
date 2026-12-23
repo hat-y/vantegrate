@@ -10,7 +10,7 @@
 # Context is the REPOSITORY ROOT (the web imports the generated contract types from
 # packages/api-types through a tsconfig path): docker build -f apps/web/Dockerfile .
 
-FROM --platform=$BUILDPLATFORM node:20-bookworm-slim AS builder
+FROM --platform=$BUILDPLATFORM node:24-bookworm-slim AS builder
 WORKDIR /app/apps/web
 ENV NEXT_TELEMETRY_DISABLED=1
 COPY apps/web/package.json apps/web/package-lock.json* ./
@@ -22,7 +22,7 @@ COPY apps/web/src ./src
 COPY apps/web/public ./public
 RUN npm run build
 
-FROM --platform=$TARGETPLATFORM node:20-bookworm-slim AS runtime
+FROM --platform=$TARGETPLATFORM node:24-bookworm-slim AS runtime
 WORKDIR /app
 ENV NODE_ENV=production PORT=3000 NEXT_TELEMETRY_DISABLED=1
 # Keep in step with the sharp version in package-lock.json.
