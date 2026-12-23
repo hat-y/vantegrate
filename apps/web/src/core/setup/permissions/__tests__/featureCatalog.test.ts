@@ -166,6 +166,9 @@ describe('featureCatalog', () => {
   it('the Setup write grants of chat folders, bot environment and assistant runtime are catalogued for Sellium', () => {
     const sellium = APP_LEVEL_ACTIONS.filter((a) => a.appName === 'sellium');
     expect(sellium.map((a) => [a.key, a.label, a.sensitive])).toEqual([
+      ['tool.sellium-orders-confirm:execute', 'Confirmar pedidos', false],
+      ['tool.sellium-orders-dispatch:execute', 'Despachar pedidos', false],
+      ['tool.sellium-orders-cancel:execute', 'Cancelar pedidos', true],
       ['tool.sellium-stock-adjust:execute', 'Ajustar stock', false],
       ['tool.chat-folders:execute', 'Administrar carpetas y reglas del chat', true],
       ['tool.bot-environment:execute', 'Cambiar el entorno del bot', true],

@@ -143,6 +143,8 @@ grants = [
     "tool.vantios-orders-rollback:execute", "tool.vantios-orders-ship:execute",
     "tool.vantios-orders-deliver:execute", "tool.vantios-users-create:execute",
     "tool.sellium-stock-adjust:execute",
+    "tool.sellium-orders-confirm:execute", "tool.sellium-orders-dispatch:execute",
+    "tool.sellium-orders-cancel:execute",
 ]
 
 [[permission_sets]]
@@ -156,6 +158,8 @@ grants = [
     "products:read",
     "app.sellium:visible",
     "tab.sellium.orders:visible",
+    "tool.sellium-orders-confirm:execute", "tool.sellium-orders-dispatch:execute",
+    "tool.sellium-orders-cancel:execute",
 ]
 
 [[permission_sets]]

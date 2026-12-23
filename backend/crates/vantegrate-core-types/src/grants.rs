@@ -229,6 +229,18 @@ pub const TOOL_ARCONTE_SETTINGS: &str = "arconte-settings";
 /// «Ajustar stock» of a product.
 pub const TOOL_SELLIUM_STOCK_ADJUST: &str = "sellium-stock-adjust";
 
+/// The steps of an order (sellium-records S19): confirm (and back to draft), ship and deliver,
+/// cancel. Which action asks which is decided next to the order state machine.
+pub const TOOL_SELLIUM_ORDERS_CONFIRM: &str = "sellium-orders-confirm";
+pub const TOOL_SELLIUM_ORDERS_DISPATCH: &str = "sellium-orders-dispatch";
+pub const TOOL_SELLIUM_ORDERS_CANCEL: &str = "sellium-orders-cancel";
+/// The three step grants, the ones migration 0093 gives to who edits orders.
+pub const ORDER_STEP_TOOLS: [&str; 3] = [
+    TOOL_SELLIUM_ORDERS_CONFIRM,
+    TOOL_SELLIUM_ORDERS_DISPATCH,
+    TOOL_SELLIUM_ORDERS_CANCEL,
+];
+
 /// Key of the set «Administrador del sistema»: it holds every grant the product defines
 /// (setup-vantegrate-look S19c). The rule goes by this key, never by who holds `setup:manage`.
 pub const SYSTEM_ADMINISTRATOR_SET: &str = "system_administrator";
@@ -248,6 +260,7 @@ pub fn all_tools() -> Vec<&'static str> {
         TOOL_ARCONTE_SETTINGS,
         TOOL_SELLIUM_STOCK_ADJUST,
     ];
+    out.extend(ORDER_STEP_TOOLS);
     out.extend(SETUP_WRITE_TOOLS);
     out.extend(chat::CONSOLE_TOOLS);
     out.extend(email_mailbox::EMAIL_TOOLS);

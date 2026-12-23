@@ -22,6 +22,7 @@ mod jobs;
 mod login_as;
 mod modules;
 mod navigation;
+mod order_steps;
 mod orders;
 mod orders_store;
 mod password_tokens;

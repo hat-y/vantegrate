@@ -13,7 +13,7 @@ use sqlx::Row;
 use uuid::Uuid;
 use vantegrate_core_types::canonical_email;
 use vantegrate_core_types::grants::{
-    Action, ActionMask, CapabilitySet, Grant, ResourceType, SETUP_WRITE_TOOLS,
+    Action, ActionMask, CapabilitySet, Grant, ORDER_STEP_TOOLS, ResourceType, SETUP_WRITE_TOOLS,
     SYSTEM_ADMINISTRATOR_SET, parse_permission,
 };
 use vantegrate_core_types::modules::{MODULE_KEYS, is_module_key};
@@ -897,7 +897,7 @@ pub fn with_arconte_field_grants(grants: &[String]) -> Vec<String> {
 /// the field grants of [`with_arconte_field_grants`], `tool.arconte_reprocess:execute` (Releer)
 /// for a set that edits Arconte documents, `tool.arconte_void:execute` for a set that deletes
 /// them (migration 0087), `tool.sellium-stock-adjust:execute` for a set that edits products
-/// (migration 0089), and `tool.arconte-settings:execute` (the Setup surface
+/// (migration 0089), the three order step grants for a set that edits orders (migration 0093), and `tool.arconte-settings:execute` (the Setup surface
 /// of the feature switches) for an administrator (`setup:manage`) set that manages Arconte
 /// documents. No `setup:manage` pass is left in the API, so an administrator's Arconte grants are
 /// ordinary, visible and revocable grants of its permission set. Migration 0082's three Setup
@@ -926,6 +926,11 @@ pub fn with_arconte_grants(grants: &[String]) -> Vec<String> {
     }
     if holds(ResourceType::Object, "products", Action::Edit) {
         add("tool.sellium-stock-adjust:execute");
+    }
+    if holds(ResourceType::Object, "orders", Action::Edit) {
+        for tool in ORDER_STEP_TOOLS {
+            add(&format!("tool.{tool}:execute"));
+        }
     }
     if manages_documents && holds(ResourceType::Setup, "setup", Action::Manage) {
         add("tool.arconte-settings:execute");
@@ -1745,6 +1750,28 @@ mod tests {
                 (false, &text[..end])
             }
         }
+    }
+
+    /// Like migration 0093: the step grants of an order follow the edit of orders.
+    #[test]
+    fn a_set_that_edits_orders_gets_the_three_step_grants_and_a_reader_none() {
+        let steps = |grants: &[&str]| {
+            let grants: Vec<String> = grants.iter().map(|g| g.to_string()).collect();
+            with_arconte_grants(&grants)
+                .into_iter()
+                .filter(|g| g.starts_with("tool.sellium-orders-"))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            steps(&["orders:read", "orders:edit"]),
+            [
+                "tool.sellium-orders-confirm:execute",
+                "tool.sellium-orders-dispatch:execute",
+                "tool.sellium-orders-cancel:execute",
+            ]
+        );
+        assert!(steps(&["orders:read", "orders:create", "orders:delete"]).is_empty());
+        assert!(steps(&["products:edit"]).is_empty());
     }
 
     /// Every tool named or gated by the backend that `all_tools()` lacks (or a gate that cannot

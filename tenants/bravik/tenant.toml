@@ -151,6 +151,8 @@ grants = [
     "tool.vantios-orders-ship:execute", "tool.vantios-orders-deliver:execute",
     "tool.vantios-users-create:execute",
     "tool.sellium-stock-adjust:execute",
+    "tool.sellium-orders-confirm:execute", "tool.sellium-orders-dispatch:execute",
+    "tool.sellium-orders-cancel:execute",
 ]
 
 [[permission_sets]]
@@ -219,6 +221,8 @@ grants = [
     "products.brand:read", "products.brand:edit",
     "products.barcode:read", "products.barcode:edit",
     "tool.sellium-stock-adjust:execute",
+    "tool.sellium-orders-confirm:execute", "tool.sellium-orders-dispatch:execute",
+    "tool.sellium-orders-cancel:execute",
 ]
 
 # Restricted Sellium user (the fixture the e2e permission tests use): reads customers and
@@ -234,6 +238,8 @@ grants = [
     "products:read",
     "app.sellium:visible",
     "tab.sellium.orders:visible", "tab.sellium.customers:visible", "tab.sellium.products:visible",
+    "tool.sellium-orders-confirm:execute", "tool.sellium-orders-dispatch:execute",
+    "tool.sellium-orders-cancel:execute",
 ]
 
 [[permission_sets]]
