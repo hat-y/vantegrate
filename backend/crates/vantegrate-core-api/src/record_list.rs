@@ -309,6 +309,7 @@ pub(crate) async fn list(
         .iter()
         .map(|row| shape(&principal, &object, row, projection.as_deref()))
         .collect();
+    crate::media::attach_pictures(&mut tx, &principal, &object, &mut rows).await?;
     if crate::orders::is_order(&object) {
         crate::orders::add_list_totals(&mut tx, &mut rows).await?;
     }

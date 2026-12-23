@@ -147,6 +147,10 @@ pub struct RecordDto {
     pub owner_id: Option<String>,
     #[serde(rename = "lastModifiedBy")]
     pub last_modified_by: Option<String>,
+    /// Only for a Product, to who may see its pictures: the ids of the live ones, the main one
+    /// first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pictures: Option<Vec<String>>,
 }
 /// `GET /objects/:apiName/records` in the default cursor mode: `{items, nextCursor, pageSize}`
 /// plus `total` only when `?total=true` (the member is then absent otherwise). `nextCursor` is

@@ -134,6 +134,30 @@ pub struct ArconteDocumentLine {
     pub amount: Option<String>,
 }
 
+/// The other live document a duplicate looks like. A field the reader may not see is absent.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArconteDuplicate {
+    pub id: String,
+    pub code: String,
+    pub status: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub supplier_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub document_type: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub letter: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub point_of_sale: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub document_number: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub total_amount: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub currency: Option<String>,
+}
+
 /// A document. `lines` is only present in the detail (`GET /documents/{id}` and the actions).
 #[typeshare]
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -214,6 +238,9 @@ pub struct ArconteDocument {
     pub email_subject: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lines: Option<Vec<ArconteDocumentLine>>,
+    /// Who the `DUPLICATE` error is about; only in the detail and the actions.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub duplicate_of: Option<ArconteDuplicate>,
 }
 
 /// Counts for the filter bar: per status, per source, and with alerts (each ignores its own filter).

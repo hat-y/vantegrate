@@ -724,7 +724,10 @@ async fn respond(
     if orders::is_order(object) {
         return orders::respond(tx, principal, object, row, projection, status).await;
     }
-    Ok((status, Json(shape(principal, object, row, projection))).into_response())
+    let mut record = [shape(principal, object, row, projection)];
+    crate::media::attach_pictures(tx, principal, object, &mut record).await?;
+    let [record] = record;
+    Ok((status, Json(record)).into_response())
 }
 
 /// 200 with the record after merging the named fields; equal values change nothing (no write, no

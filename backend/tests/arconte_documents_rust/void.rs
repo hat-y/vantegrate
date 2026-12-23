@@ -352,10 +352,71 @@ async fn a_voided_document_does_not_make_another_a_duplicate() {
         "{blocked}"
     );
 
+    let exported = get(ACME, &doc_path(first), &t).await.ok(200);
+    let other = &blocked["duplicateOf"];
+    assert_eq!(other["id"], first.to_string(), "{blocked}");
+    assert_eq!(other["code"], first_code);
+    assert_eq!(other["status"], "exported");
+    for field in [
+        "supplierName",
+        "documentType",
+        "documentNumber",
+        "totalAmount",
+    ] {
+        assert!(other[field].is_string(), "{field}: {blocked}");
+        assert_eq!(other[field], exported[field], "{field}");
+    }
+    // A check stored before this answer existed still names the other one.
+    sqlx::query("UPDATE arconte_documents SET validation = $2::text::jsonb WHERE id = $1")
+        .bind(second)
+        .bind(json!([{"code": "DUPLICATE", "severity": "ERROR", "message": "viejo"}]).to_string())
+        .execute(&sql().await)
+        .await
+        .unwrap();
+    let old = get(ACME, &doc_path(second), &t).await.ok(200);
+    assert_eq!(old["duplicateOf"]["code"], first_code, "{old}");
+
+    // Who may not read the supplier or the total is not told them.
+    let blind = user_with_exact(
+        ACME,
+        &[
+            "app.arconte:visible",
+            "arconte_documents:read",
+            "arconte_documents.supplierTaxId:read",
+            "arconte_documents.documentType:read",
+            "arconte_documents.pointOfSale:read",
+            "arconte_documents.documentNumber:read",
+        ],
+    )
+    .await;
+    let seen = get(ACME, &doc_path(second), &blind).await.ok(200);
+    assert_eq!(seen["duplicateOf"]["code"], first_code, "{seen}");
+    assert_eq!(
+        seen["duplicateOf"]["documentNumber"],
+        blocked["documentNumber"]
+    );
+    for field in ["supplierName", "totalAmount", "currency"] {
+        assert!(seen["duplicateOf"].get(field).is_none(), "{field}: {seen}");
+    }
+
+    // Without every field the check quotes there is no check, and nothing about the other one.
+    let number_only = user_with_exact(
+        ACME,
+        &[
+            "app.arconte:visible",
+            "arconte_documents:read",
+            "arconte_documents.documentNumber:read",
+        ],
+    )
+    .await;
+    let nothing = get(ACME, &doc_path(second), &number_only).await.ok(200);
+    assert!(nothing.get("duplicateOf").is_none(), "{nothing}");
+
     void(&t, first, "Estaba mal").await.ok(200);
 
     let freed = get(ACME, &doc_path(second), &t).await.ok(200);
     assert_eq!(duplicate(&freed)["severity"], "OK", "{freed}");
+    assert!(freed.get("duplicateOf").is_none(), "{freed}");
     // An edit recomputes and still finds no twin.
     let edited = patch(
         ACME,

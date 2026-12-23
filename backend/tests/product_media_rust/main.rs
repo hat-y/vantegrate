@@ -12,6 +12,7 @@ mod onboarding;
 
 mod access;
 mod catalog;
+mod pictures;
 mod storage;
 mod upload;
 

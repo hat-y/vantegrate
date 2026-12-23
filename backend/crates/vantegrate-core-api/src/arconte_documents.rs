@@ -34,9 +34,10 @@ use vantegrate_core_store::setup_audit::SetupAuditEntry;
 use vantegrate_core_types::FieldError;
 use vantegrate_core_types::arconte_documents::{
     ArconteDocument, ArconteDocumentCounts, ArconteDocumentLine, ArconteDocumentList,
-    ArconteDocumentSummary, ArconteExportRequest, ArconteInsights, ArconteInsightsSlice,
-    ArcontePurchasePrice, ArcontePurchasePrices, ArconteSettings, COUNTED_STATUSES, DOCUMENT_TYPES,
-    EXPORT_FORMATS, SOURCES, STATUSES, UPLOAD_BODY_LIMIT,
+    ArconteDocumentSummary, ArconteDuplicate, ArconteExportRequest, ArconteInsights,
+    ArconteInsightsSlice, ArcontePurchasePrice, ArcontePurchasePrices, ArconteSettings,
+    ArconteSeverity, COUNTED_STATUSES, DOCUMENT_TYPES, EXPORT_FORMATS, SOURCES, STATUSES,
+    UPLOAD_BODY_LIMIT,
 };
 use vantegrate_core_types::grants::{
     Action, ResourceType, TOOL_ARCONTE_SCREEN_APPROVE, TOOL_ARCONTE_SCREEN_EXPORT,
@@ -344,6 +345,7 @@ pub(crate) fn to_dto(r: ArconteDocumentRow, lines: Option<Vec<ArconteLineRow>>) 
         email_from: None,
         email_subject: None,
         lines: lines.map(|l| l.into_iter().map(line_dto).collect()),
+        duplicate_of: None,
     }
 }
 
@@ -1433,6 +1435,7 @@ async fn detail(
         .await
         .map_err(|e| internal(&e))?;
     let voided_by = row.voided_by;
+    let key = crate::arconte_validation::key_of(&row);
     let mut documents = [to_dto(row, Some(lines))];
     attach_email_senders(tx, &mut documents).await?;
     let [mut document] = documents;
@@ -1444,7 +1447,51 @@ async fn detail(
             .remove(&user);
     }
     redact(principal, &mut document);
+    // Only while the check that says so reaches this reader.
+    let repeated = document
+        .validation
+        .iter()
+        .any(|c| c.code == "DUPLICATE" && c.severity == ArconteSeverity::Error);
+    if repeated && let Some(key) = key {
+        document.duplicate_of = duplicate_of(tx, principal, &key, id).await?;
+    }
     Ok(document)
+}
+
+async fn duplicate_of(
+    tx: &mut vantegrate_core_store::TenantTx,
+    principal: &Principal,
+    key: &str,
+    except: Uuid,
+) -> Result<Option<ArconteDuplicate>, ApiError> {
+    let Some((id, _)) = tx
+        .find_arconte_twin(key, except)
+        .await
+        .map_err(|e| internal(&e))?
+    else {
+        return Ok(None);
+    };
+    let Some(row) = tx
+        .find_arconte_document(id, false)
+        .await
+        .map_err(|e| internal(&e))?
+    else {
+        return Ok(None);
+    };
+    let mut other = to_dto(row, None);
+    redact(principal, &mut other);
+    Ok(Some(ArconteDuplicate {
+        id: other.id,
+        code: other.code,
+        status: other.status,
+        supplier_name: other.supplier_name,
+        document_type: other.document_type,
+        letter: other.letter,
+        point_of_sale: other.point_of_sale,
+        document_number: other.document_number,
+        total_amount: other.total_amount,
+        currency: other.currency,
+    }))
 }
 
 async fn get_document(

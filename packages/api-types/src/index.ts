@@ -208,6 +208,20 @@ export interface ArconteDocumentLine {
 	amount?: string;
 }
 
+/** The other live document a duplicate looks like. A field the reader may not see is absent. */
+export interface ArconteDuplicate {
+	id: string;
+	code: string;
+	status: string;
+	supplierName?: string;
+	documentType?: string;
+	letter?: string;
+	pointOfSale?: string;
+	documentNumber?: string;
+	totalAmount?: string;
+	currency?: string;
+}
+
 /** A document. `lines` is only present in the detail (`GET /documents/{id}` and the actions). */
 export interface ArconteDocument {
 	id: string;
@@ -280,6 +294,8 @@ export interface ArconteDocument {
 	/** Subject of that mail; only for source `email`. */
 	emailSubject?: string;
 	lines?: ArconteDocumentLine[];
+	/** Who the `DUPLICATE` error is about; only in the detail and the actions. */
+	duplicateOf?: ArconteDuplicate;
 }
 
 /** `GET /api/v1/arconte/conversations/{id}/documents`: the documents of the conversation, oldest first. */
@@ -1240,12 +1256,13 @@ export interface CurrencySettingDto {
 
 /**
  * Another live customer the caller can read. `matches` lists what they share: `email`, `phone`,
- * `identificacion`.
+ * `identificacion`; `values` is what that customer stores for each, in the same order.
  */
 export interface CustomerTwinDto {
 	id: string;
 	name?: string;
 	matches: string[];
+	values: string[];
 }
 
 /** `GET /api/v1/sellium/customers/{id}/twins`. */
@@ -1980,6 +1997,11 @@ export interface RecordDto {
 	deletedAt?: string;
 	ownerId?: string;
 	lastModifiedBy?: string;
+	/**
+	 * Only for a Product, to who may see its pictures: the ids of the live ones, the main one
+	 * first.
+	 */
+	pictures?: string[];
 }
 
 /**

@@ -924,9 +924,9 @@ impl TenantTx {
         &mut self,
         unique_key: &str,
         except: Uuid,
-    ) -> Result<Option<String>, StoreError> {
-        Ok(sqlx::query_scalar(
-            "SELECT code FROM arconte_documents WHERE deleted_at IS NULL AND unique_key = $1 \
+    ) -> Result<Option<(Uuid, String)>, StoreError> {
+        Ok(sqlx::query_as(
+            "SELECT id, code FROM arconte_documents WHERE deleted_at IS NULL AND unique_key = $1 \
                AND id <> $2 AND status NOT IN ('error', 'processing', 'voided') \
              ORDER BY created_at, id LIMIT 1",
         )

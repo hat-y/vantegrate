@@ -14,6 +14,8 @@ pub struct Twin {
     pub name: Option<String>,
     /// `email`, `phone`, `identificacion`.
     pub matches: Vec<String>,
+    /// What this twin stores for each of `matches`, in the same order.
+    pub values: Vec<String>,
 }
 
 /// Which values of the record may be compared: the ones its reader can read.
@@ -42,7 +44,8 @@ pub fn twins_sql() -> String {
             FROM custom_object_records WHERE id = $3 \
          ), hit AS ({email} UNION ALL {phone} UNION ALL {identification}) \
          SELECT r.id, NULLIF(btrim(r.data ->> 'Name'), '') AS name, \
-                array_agg(h.kind ORDER BY h.kind) AS matches \
+                array_agg(h.kind ORDER BY h.kind) AS matches, \
+                array_agg(btrim(r.data ->> h.kind) ORDER BY h.kind) AS values \
          FROM hit h JOIN custom_object_records r ON r.id = h.id \
          WHERE {visible} \
          GROUP BY r.id ORDER BY r.created_at, r.id LIMIT 5",

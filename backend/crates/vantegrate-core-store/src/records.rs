@@ -185,6 +185,7 @@ impl RecordRow {
             deleted_at: self.deleted_at.map(iso),
             owner_id: self.owner_id.map(|u| u.to_string()),
             last_modified_by: self.last_modified_by.map(|u| u.to_string()),
+            pictures: None,
         }
     }
 }

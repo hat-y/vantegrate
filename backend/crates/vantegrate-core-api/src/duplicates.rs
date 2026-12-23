@@ -70,6 +70,7 @@ async fn twins(
             id: t.id.to_string(),
             name: t.name,
             matches: t.matches,
+            values: t.values,
         })
         .collect();
     Ok(Json(CustomerTwinsDto { items }))

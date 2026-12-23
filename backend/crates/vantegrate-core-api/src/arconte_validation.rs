@@ -947,6 +947,18 @@ pub(crate) fn today() -> NaiveDate {
 /// Recomputes the validation and the alerts of a document and stores them with its status (see
 /// the module docs); the `REREAD` note stays. Nothing happens for a document that does not exist
 /// or is not in `review`, `validated` or `error`.
+pub(crate) fn key_of(row: &ArconteDocumentRow) -> Option<String> {
+    unique_key_of(
+        row.supplier_tax_id.as_deref(),
+        row.supplier_foreign,
+        row.supplier_name.as_deref(),
+        row.document_type.as_deref(),
+        row.letter.as_deref(),
+        row.point_of_sale.as_deref(),
+        row.document_number.as_deref(),
+    )
+}
+
 pub(crate) async fn assess(
     tx: &mut TenantTx,
     id: Uuid,
@@ -956,19 +968,11 @@ pub(crate) async fn assess(
         return Ok(());
     };
     let lines = tx.arconte_document_lines(id).await?;
-    let key = unique_key_of(
-        row.supplier_tax_id.as_deref(),
-        row.supplier_foreign,
-        row.supplier_name.as_deref(),
-        row.document_type.as_deref(),
-        row.letter.as_deref(),
-        row.point_of_sale.as_deref(),
-        row.document_number.as_deref(),
-    );
+    let key = key_of(&row);
     let twin = match key {
         Some(key) if feature_on(&settings.features, "Duplicates") => {
             match tx.find_arconte_twin(&key, id).await? {
-                Some(code) => Twin::Of(code),
+                Some((_, code)) => Twin::Of(code),
                 None => Twin::Unique,
             }
         }

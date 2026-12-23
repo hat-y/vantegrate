@@ -130,6 +130,9 @@ async fn a_twin_is_found_by_email_phone_or_identification_and_never_refused() {
         .await
         .assert_status(200);
     assert_eq!(twins_of(&host, &t, &blank).await[0].0, first);
+    // What they share is said with the value the other one stores.
+    let found = twins(&host, &t, &blank).await;
+    assert_eq!(found.body["items"][0]["values"], json!([mail]));
 }
 
 #[tokio::test]
