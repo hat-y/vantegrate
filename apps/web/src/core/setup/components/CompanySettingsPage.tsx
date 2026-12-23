@@ -37,7 +37,7 @@ export function CompanySettingsPage() {
       title={showCurrency ? (profile ? 'Moneda y región' : 'Moneda') : 'Región'}
       hint={
         showCurrency
-          ? 'La usan los productos nuevos si no elegís otra. Los que ya existen no cambian.'
+          ? 'Para productos nuevos; los que ya existen no cambian. Podés vender en pesos y en dólares: cada pedido va en una sola moneda y los totales se muestran separados.'
           : 'La zona horaria de referencia de tu organización.'
       }
     >

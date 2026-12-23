@@ -4,6 +4,8 @@
 // without pulling next/headers via backServerFetch.
 // ---------------------------------------------------------------------------
 
+import type { OrderCurrencyTotalDto } from '@vantegrate/api-types';
+import type { LookupOption } from '@/core/components/forms/lookupOptions';
 import type {
   FieldDefinition,
   FieldKind,
@@ -57,5 +59,7 @@ export interface RelatedListPayload {
    */
   /** Per field and id, why there is no name (no permission / load failure). */
   lookupIssues?: Record<string, Record<string, string>>;
-  lookupOptions?: Record<string, Array<{ value: string; label: string; stock?: number }>>;
+  lookupOptions?: Record<string, LookupOption[]>;
+  /** Order lines: one total per currency of the lines, as the server adds them. */
+  totals?: OrderCurrencyTotalDto[];
 }

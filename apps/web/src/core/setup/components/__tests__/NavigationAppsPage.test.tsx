@@ -45,6 +45,7 @@ const app = (slug: string, label: string, tabs: AdminTabDto[], over: Partial<Adm
 type Call = { method: string; url: string; body: unknown };
 let state: AdminAppDto[];
 let calls: Call[];
+let products: AdminNavigationDto['products'];
 let forced: { status: number; body: unknown } | null;
 
 const json = (body: unknown, status = 200) =>
@@ -64,7 +65,7 @@ function route(url: string, init: RequestInit | undefined): Response {
   calls.push({ method, url, body });
   if (forced) return json(forced.body, forced.status);
   const path = url.replace('/api/setup/navigation', '');
-  if (method === 'GET' && path === '') return json({ apps: state } satisfies AdminNavigationDto);
+  if (method === 'GET' && path === '') return json({ apps: state, products } satisfies AdminNavigationDto);
   if (method === 'POST' && path === '/apps') {
     if (state.some((a) => a.slug === body.slug)) return problem(409, 'DUPLICATE_APP');
     state.push(app(body.slug, body.label, [], { isSystem: false }));
@@ -117,6 +118,7 @@ function route(url: string, init: RequestInit | undefined): Response {
 
 beforeEach(() => {
   calls = [];
+  products = [];
   forced = null;
   state = [
     app('sellium', 'Sellium', [tab('chat-console', 'Chat Console'), tab('customers', 'Clientes', { objectApiName: 'Customer', componentKey: undefined })]),
@@ -168,6 +170,51 @@ function drag(from: string, to: string) {
   fireEvent.dragOver(row(to), { dataTransfer });
   fireEvent.drop(row(to), { dataTransfer });
 }
+
+describe('products the company does not have (T24)', () => {
+  const REVIO = { slug: 'revio', label: 'Revio', description: 'Reseñas de tus clientes.', licensed: false };
+  const NOVA = { slug: 'nova', label: 'Nova', description: 'Otra cosa.', licensed: false };
+  const revio = () => within(row('revio'));
+
+  it('lists them after the apps as «No contratada», with nothing that opens or changes them', async () => {
+    products = [REVIO, NOVA];
+    open();
+    await loaded();
+    expect(rows()).toEqual(['sellium', 'arconte', 'oculta', 'revio', 'nova']);
+    expect(screen.getByText('5 de 5 apps')).toBeTruthy();
+    expect(revio().getByText('No contratada')).toBeTruthy();
+    expect(revio().getByText('Reseñas de tus clientes.')).toBeTruthy();
+    expect(revio().getByText('Consultanos para sumarla')).toBeTruthy();
+    expect(revio().queryByRole('link')).toBeNull();
+    expect(revio().queryByRole('button')).toBeNull();
+    expect(row('revio').getAttribute('draggable')).not.toBe('true');
+    // Its own mark; a product without one shows its initial.
+    expect(row('revio').querySelector('svg[aria-label="Revio"], [data-mark="revio"]')).toBeTruthy();
+    expect(within(row('nova')).getByText('N')).toBeTruthy();
+  });
+
+  it('never sends them when the apps are reordered', async () => {
+    products = [REVIO];
+    open();
+    await loaded();
+    choose('Sellium', 'Bajar');
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(writes()[0].body).toEqual({ slugs: ['arconte', 'sellium', 'oculta'] });
+  });
+
+  it.each([
+    ['q=rev', ['revio']],
+    ['estado=no-contratadas', ['revio']],
+    ['estado=contratadas', ['sellium', 'arconte', 'oculta']],
+  ])('?%s shows %j', async (query, shown) => {
+    products = [REVIO];
+    window.history.replaceState(null, '', `/?${query}`);
+    open(query);
+    await loaded();
+    expect(rows()).toEqual(shown);
+    expect(screen.getByText(`${shown.length} de 4 apps`)).toBeTruthy();
+  });
+});
 
 describe('Apps de la empresa', () => {
   it('lists every app with its screens and state, hidden and not contracted ones marked', async () => {

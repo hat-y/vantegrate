@@ -295,6 +295,16 @@ describe('CompanySettingsPage (Setup → Empresa → Datos de la empresa)', () =
     expect(JSON.parse(String(writesOf(fetchMock)[1][1]?.body)).timezone).toBe('America/Lima');
   });
 
+  it('says what happens with two currencies', async () => {
+    fakeApi();
+    renderPage();
+    expect(
+      await screen.findByText(
+        'Para productos nuevos; los que ya existen no cambian. Podés vender en pesos y en dólares: cada pedido va en una sola moneda y los totales se muestran separados.',
+      ),
+    ).toBeTruthy();
+  });
+
   it('requires a visible name and sends nothing without it', async () => {
     const fetchMock = fakeApi();
     renderPage();

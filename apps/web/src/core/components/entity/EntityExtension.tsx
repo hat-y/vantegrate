@@ -58,6 +58,7 @@ export interface EntityExtensionProps {
   onOrderLinesChange?: (next: OrderLineDraft[]) => void;
   lookupOptions?: Record<string, Array<{ value: string; label: string }>>;
   disabled?: boolean;
+  orderLineError?: { key: string; message: string };
 }
 
 export default function EntityExtension(props: EntityExtensionProps) {
@@ -80,6 +81,7 @@ export default function EntityExtension(props: EntityExtensionProps) {
             onChange={rest.onOrderLinesChange ?? (() => {})}
             lookupOptions={rest.lookupOptions?.productId}
             disabled={rest.disabled}
+            lineError={rest.orderLineError}
           />
           {children}
         </>

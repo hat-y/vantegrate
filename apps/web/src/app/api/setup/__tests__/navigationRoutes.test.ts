@@ -162,7 +162,7 @@ describe('navigation admin BFF -> Rust /api/v1/admin/navigation', () => {
   });
 
   it('relays the typeshare navigation and the problem+json errors untouched', async () => {
-    const nav: AdminNavigationDto = { apps: [] };
+    const nav: AdminNavigationDto = { apps: [], products: [] };
     await stub.close();
     stub = await startStub((r) =>
       r.method === 'POST'

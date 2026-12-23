@@ -6,7 +6,14 @@ import type { ECBasicOption } from 'echarts/types/dist/shared';
 import type { VantiosVisualReportDto } from '@vantegrate/api-types';
 import { LazyEChartCanvas } from './LazyEChartCanvas';
 import { readChartPalette } from './echartsTheme';
-import { appDisplayName, escapeHtml, formatCompactMoney, formatMoneyEs } from './savedArtifacts';
+import {
+  appDisplayName,
+  escapeHtml,
+  formatCompactMoney,
+  formatMoneyEs,
+  rowCurrency,
+  splitByCurrency,
+} from './savedArtifacts';
 
 export interface VisualReportCardProps {
   report: VantiosVisualReportDto;
@@ -52,7 +59,7 @@ export function buildReportCardOption(report: VantiosVisualReportDto): ECBasicOp
         formatter: (raw: unknown) => {
           const item = raw as { name?: string; value?: number; percent?: number };
           const safeName = escapeHtml(item.name ?? '');
-          return `<b>${safeName}</b><br/>${formatMoneyEs(item.value ?? 0, report.currency)} (${item.percent ?? 0} %)`;
+          return `<b>${safeName}</b><br/>${formatMoneyEs(item.value ?? 0, rowCurrency(report, item.name))} (${item.percent ?? 0} %)`;
         },
       },
       legend: {
@@ -62,14 +69,19 @@ export function buildReportCardOption(report: VantiosVisualReportDto): ECBasicOp
         itemHeight: 9,
         textStyle: { color: palette.textMuted, fontSize: 10.5 },
       },
-      title: {
-        text: formatCompactMoney(totalSum, report.currency),
-        subtext: 'Total',
-        left: 'center',
-        top: '31%',
-        textStyle: { fontSize: 13, fontWeight: 700, color: palette.textMain },
-        subtextStyle: { fontSize: 10, color: palette.textMuted },
-      },
+      // Amounts of different currencies have no total.
+      ...(splitByCurrency(report)
+        ? {}
+        : {
+          title: {
+            text: formatCompactMoney(totalSum, report.currency),
+            subtext: 'Total',
+            left: 'center',
+            top: '31%',
+            textStyle: { fontSize: 13, fontWeight: 700, color: palette.textMain },
+            subtextStyle: { fontSize: 10, color: palette.textMuted },
+          },
+          }),
       series: [
         {
           type: 'pie',
@@ -99,7 +111,7 @@ export function buildReportCardOption(report: VantiosVisualReportDto): ECBasicOp
           const first = list[0] as { name?: string; axisValue?: string; value?: number } | undefined;
           if (!first) return '';
           const safeName = escapeHtml(first.name ?? first.axisValue ?? '');
-          return `<b>${safeName}</b><br/>${formatMoneyEs(first.value ?? 0, report.currency)}`;
+          return `<b>${safeName}</b><br/>${formatMoneyEs(first.value ?? 0, rowCurrency(report, first.name))}`;
         },
       },
       xAxis: { type: 'value', show: false },
@@ -130,8 +142,8 @@ export function buildReportCardOption(report: VantiosVisualReportDto): ECBasicOp
             show: true,
             position: 'right',
             formatter: (raw: unknown) => {
-              const item = raw as { value?: number };
-              return formatCompactMoney(item.value ?? 0, report.currency);
+              const item = raw as { name?: string; value?: number };
+              return formatCompactMoney(item.value ?? 0, rowCurrency(report, item.name));
             },
             color: palette.textMain,
             fontSize: 10.5,

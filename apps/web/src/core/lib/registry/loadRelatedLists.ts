@@ -9,6 +9,7 @@
 import { cache } from 'react';
 import { backServerFetch } from '@/core/lib/backServerFetch';
 import { createLimiter, REFERENCE_CONCURRENCY } from '@/core/lib/concurrency';
+import { optionFacts, type LookupOption } from '@/core/components/forms/lookupOptions';
 import type {
   FieldDefinition,
   ObjectDefinition,
@@ -220,7 +221,7 @@ async function fetchRelatedRecords(
 
 type ReferenceName = { name: string; issue?: boolean };
 type ReferenceReader = (target: string, id: string) => Promise<ReferenceName>;
-type RelatedLookupOptions = Record<string, Array<{ value: string; label: string; stock?: number }>>;
+type RelatedLookupOptions = Record<string, LookupOption[]>;
 
 /**
  * Names of the records outside the option pages: each one is read once per load, however many lists
@@ -340,6 +341,7 @@ async function loadOrderProductLines(
             productId: line.productId,
             qty: line.qty,
             unitPriceCents: line.unitPriceCents ?? null,
+            currency: line.currency,
             orderId: parentRecordId,
           },
           createdAt: toIsoFallback(order.createdAt),
@@ -356,6 +358,7 @@ async function loadOrderProductLines(
       fields: productFields.filter((f) => f.isActive !== false),
       items,
       total: items.length,
+      totals: order.totals ?? [],
       lookupOptions,
     };
   } catch {
@@ -377,7 +380,7 @@ function toIsoFallback(value: string | Date): string {
 
 const listLookupTargetOptions = cache(async (
   targetApiName: string,
-): Promise<Array<{ value: string; label: string; stock?: number }>> => {
+): Promise<LookupOption[]> => {
   const qs = new URLSearchParams();
   qs.set('legacy', 'offset');
   qs.set('page', '1');
@@ -389,17 +392,11 @@ const listLookupTargetOptions = cache(async (
     );
     const items = Array.isArray(result?.items) ? result.items : [];
     return items.map((record) => {
-      // The Product CO data payload mirrors the SQL `product_stock.stock`
-      // value (see backend tests/setup). Other COs (Customer, Category, …)
-      // don't carry a stock snapshot — leave `stock` undefined so consumers
-      // skip the qty check.
-      const data = (record.data ?? {}) as Record<string, unknown>;
-      const rawStock = data.stock;
-      const stock = typeof rawStock === 'number' && Number.isFinite(rawStock) ? rawStock : undefined;
+      // A Product also carries its stock, price and currency; other objects have none of them.
       return {
         value: record.id,
         label: recordName(record),
-        ...(stock !== undefined ? { stock } : {}),
+        ...optionFacts(record.data as Record<string, unknown> | undefined),
       };
     });
   } catch {
@@ -410,7 +407,7 @@ const listLookupTargetOptions = cache(async (
 async function hydrateRelatedLookupOptions(
   fields: ReadonlyArray<FieldDefinition>,
   extraTargets: ReadonlyArray<{ fieldApiName: string; targetApiName: string }> = [],
-): Promise<Record<string, Array<{ value: string; label: string; stock?: number }>>> {
+): Promise<Record<string, LookupOption[]>> {
   const targets = new Map<string, string>();
   for (const field of fields) {
     if (field.isActive === false || field.kind !== 'lookup') continue;
@@ -432,7 +429,7 @@ async function hydrateRelatedLookupOptions(
     }),
   );
   const byTarget = new Map(fetched);
-  const out: Record<string, Array<{ value: string; label: string; stock?: number }>> = {};
+  const out: Record<string, LookupOption[]> = {};
   for (const [fieldApiName, target] of targets) {
     out[fieldApiName] = byTarget.get(target) ?? [];
   }

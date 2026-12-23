@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import type { AdminAppDto } from '@vantegrate/api-types';
+import type { AdminAppDto, OfferedProductDto } from '@vantegrate/api-types';
 import DataTable, { type DataTableColumn } from '@/core/components/ui/DataTable';
 import { useUrlParams, useUrlSort, writeUrl } from '../../useUrlState';
 import { SetupFilter, SetupList, SetupPageHeader, SetupRowCard, SetupRowMenu, SetupSearch, setupRowLink } from '../ui';
@@ -25,6 +25,12 @@ const STATES = [
 const STATE_WORDS: Record<string, string> = { contratadas: 'yes', 'no-contratadas': 'no' };
 const SORT_WORDS = { app: 'app' } as const;
 
+const ASK = 'Consultanos para sumarla';
+
+/** An app of the company, or a product it does not have: that one can only be read (T24). */
+type Row = AdminAppDto | OfferedProductDto;
+const isProduct = (row: Row): row is OfferedProductDto => !('tabs' in row);
+
 const screens = (count: number) => `${count} ${count === 1 ? 'pantalla' : 'pantallas'}`;
 
 export function AppList() {
@@ -41,13 +47,17 @@ export function AppList() {
 
   const apps = query.data?.apps ?? [];
   const term = search.trim().toLocaleLowerCase('es');
-  const shown = apps.filter(
-    (app) =>
-      app.label.toLocaleLowerCase('es').includes(term) && (state === 'all' || app.licensed === (state === 'yes')),
-  );
-  if (sort) {
-    shown.sort((a, b) => a.label.localeCompare(b.label, 'es') * (sort.direction === 'asc' ? 1 : -1));
-  }
+  const products = query.data?.products ?? [];
+  const matching = <T extends Row>(rows: T[]): T[] => {
+    const found = rows.filter(
+      (row) =>
+        row.label.toLocaleLowerCase('es').includes(term) && (state === 'all' || row.licensed === (state === 'yes')),
+    );
+    if (sort) found.sort((a, b) => a.label.localeCompare(b.label, 'es') * (sort.direction === 'asc' ? 1 : -1));
+    return found;
+  };
+  // Products always go after the apps, however the list is sorted.
+  const shown: Row[] = [...matching(apps), ...matching(products)];
 
   const apply = async (...args: Parameters<typeof change>) => {
     setError(null);
@@ -89,22 +99,30 @@ export function AppList() {
       })}
     />
   );
-  const columns: DataTableColumn<AdminAppDto>[] = [
+  const product = (row: OfferedProductDto) => (
+    <span className="min-w-0">
+      <span className="block font-semibold text-text-main">{row.label}</span>
+      <span className="block max-w-[56ch] whitespace-normal text-sm text-text-muted">{row.description}</span>
+      <span className="block whitespace-normal text-sm text-text-muted">{ASK}</span>
+    </span>
+  );
+  const columns: DataTableColumn<Row>[] = [
     {
       key: 'app',
       header: 'App',
       sortable: true,
       minWidth: 220,
       rowHeader: true,
-      cell: (app) => (
+      cell: (row) => (
         <span className="flex min-w-0 items-center gap-3">
-          <DragHandle />
-          <CompanyAppMark slug={app.slug} label={app.label} />
-          {name(app)}
+          {/* Keeps the marks in one column; a product cannot be moved. */}
+          {isProduct(row) ? <span aria-hidden="true" className="size-4 shrink-0" /> : <DragHandle />}
+          <CompanyAppMark slug={row.slug} label={row.label} />
+          {isProduct(row) ? product(row) : name(row)}
         </span>
       ),
     },
-    { key: 'screens', header: 'Pantallas', minWidth: 120, cell: (app) => app.tabs.length || '—' },
+    { key: 'screens', header: 'Pantallas', minWidth: 120, cell: (row) => (isProduct(row) ? '—' : row.tabs.length || '—') },
     { key: 'state', header: 'Estado', minWidth: 150, cell: (app) => <ContractBadge licensed={app.licensed} /> },
     {
       key: 'actions',
@@ -112,7 +130,7 @@ export function AppList() {
       headerNode: <span className="sr-only">Acciones</span>,
       width: 80,
       align: 'right',
-      cell: menu,
+      cell: (row) => (isProduct(row) ? null : menu(row)),
     },
   ];
 
@@ -134,7 +152,7 @@ export function AppList() {
         <div ref={containerRef}>
           <SetupList
             label="Apps"
-            count={`${shown.length} de ${apps.length} apps`}
+            count={`${shown.length} de ${apps.length + products.length} apps`}
             filters={
               <>
                 <SetupSearch id="company-apps-search" placeholder="Buscar una app" value={search} onChange={setSearch} />
@@ -147,11 +165,18 @@ export function AppList() {
               rows={shown}
               columns={columns}
               rowKey={(app) => app.slug}
-              rowProps={(app) => rowProps(app.slug)}
+              rowProps={(row) => (isProduct(row) ? { 'data-row': row.slug } : rowProps(row.slug))}
               sort={sort}
               onSortChange={setSort}
               emptyTitle="Ninguna app coincide"
-              renderMobileCard={(app) => (
+              renderMobileCard={(app) => isProduct(app) ? (
+                <SetupRowCard
+                  leading={<CompanyAppMark slug={app.slug} label={app.label} />}
+                  title={app.label}
+                  lines={[app.description, ASK]}
+                  aside={<ContractBadge licensed={false} />}
+                />
+              ) : (
                 <SetupRowCard
                   leading={<CompanyAppMark slug={app.slug} label={app.label} />}
                   title={
@@ -165,7 +190,7 @@ export function AppList() {
                   lines={[
                     app.isActive ? null : <HiddenBadge />,
                     screens(app.tabs.length),
-                    app.licensed ? null : 'Consultanos para sumarla',
+                    app.licensed ? null : ASK,
                   ]}
                   aside={
                     <div className="flex items-center gap-2">

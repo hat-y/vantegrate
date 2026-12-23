@@ -62,7 +62,7 @@ function route(url: string, init: RequestInit | undefined): Response {
   calls.push({ method, url, body });
   if (forced) return json(forced.body, forced.status);
   const path = url.replace('/api/setup/navigation', '');
-  if (method === 'GET' && path === '') return json({ apps: state } satisfies AdminNavigationDto);
+  if (method === 'GET' && path === '') return json({ apps: state, products: [] } satisfies AdminNavigationDto);
   if (method === 'POST' && path === '/apps') {
     if (state.some((a) => a.slug === body.slug)) return problem(409, 'DUPLICATE_APP');
     state.push(app(body.slug, body.label, [], { isSystem: false }));

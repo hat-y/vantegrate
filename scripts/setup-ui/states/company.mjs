@@ -19,6 +19,11 @@ const apps = {
     );
     const extra = (slug, label, over) => ({ ...first, slug, label, tabs: [], ...over });
     return {
+      // The products the company does not have, after the apps; one with a long description.
+      products: [
+        ...(body.products ?? []),
+        { slug: 'sample', label: LONG, description: `${LONG}, con todos los avisos y sus reportes de cada semana.`, licensed: false },
+      ],
       apps: [
         { ...first, tabs },
         ...rest,

@@ -45,6 +45,10 @@ export interface LookupFieldProps {
   options?: LookupOption[];
   /** The chosen record itself, which may come from a server search and not be in `options`. */
   onPick?: (option: LookupOption) => void;
+  /** A second text of an option, after its name. */
+  detailOf?: (option: LookupOption) => string | undefined;
+  /** Options that are shown but cannot be chosen; the caller says why. */
+  isBlocked?: (option: LookupOption) => boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -74,6 +78,8 @@ export default function LookupField({
   error,
   options,
   onPick,
+  detailOf,
+  isBlocked,
 }: LookupFieldProps) {
   const target = resolveLookupTarget(field);
   const currentId = typeof value === 'string' ? value : '';
@@ -150,6 +156,8 @@ export default function LookupField({
         value={currentId}
         options={ids}
         labelOf={labelOf}
+        detailOf={detailOf ? (id) => { const o = byId.get(id); return o && detailOf(o); } : undefined}
+        blockedOf={isBlocked ? (id) => { const o = byId.get(id); return o !== undefined && isBlocked(o); } : undefined}
         allowFreeEntry={false}
         onChange={choose}
         search={

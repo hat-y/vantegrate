@@ -13,6 +13,8 @@ import {
   escapeHtml,
   formatCompactMoney,
   formatMoneyEs,
+  rowCurrency,
+  splitByCurrency,
   formatSharePercent,
   reportToCsv,
 } from './savedArtifacts';
@@ -208,18 +210,22 @@ export function VisualReportModal({
           textStyle: { color: palette.surface, fontSize: 12 },
           formatter: (x: unknown) => {
             const item = x as { name?: string; value?: number; percent?: number };
-            return `<b>${escapeHtml(item.name ?? '')}</b><br/>${formatMoneyEs(item.value ?? 0, report.currency)} (${item.percent ?? 0} %)`;
+            return `<b>${escapeHtml(item.name ?? '')}</b><br/>${formatMoneyEs(item.value ?? 0, rowCurrency(report, item.name))} (${item.percent ?? 0} %)`;
           },
         },
         legend: { bottom: 0, type: 'scroll', textStyle: { color: palette.textMuted, fontSize: 11 } },
-        title: {
-          text: formatCompactMoney(totalSum, report.currency),
-          subtext: 'Total',
-          left: 'center',
-          top: '34%',
-          textStyle: { fontSize: 15, fontWeight: 700, color: palette.textMain },
-          subtextStyle: { fontSize: 11, color: palette.textMuted },
-        },
+        ...(splitByCurrency(report)
+          ? {}
+          : {
+            title: {
+              text: formatCompactMoney(totalSum, report.currency),
+              subtext: 'Total',
+              left: 'center',
+              top: '34%',
+              textStyle: { fontSize: 15, fontWeight: 700, color: palette.textMain },
+              subtextStyle: { fontSize: 11, color: palette.textMuted },
+            },
+            }),
         series: [
           {
             type: 'pie',
@@ -247,7 +253,7 @@ export function VisualReportModal({
           const list = Array.isArray(ps) ? ps : [];
           const p0 = list[0] as { name?: string; axisValue?: string; value?: number } | undefined;
           return p0
-            ? `<b>${escapeHtml(p0.name ?? p0.axisValue ?? '')}</b><br/>${formatMoneyEs(p0.value ?? 0, report.currency)}`
+            ? `<b>${escapeHtml(p0.name ?? p0.axisValue ?? '')}</b><br/>${formatMoneyEs(p0.value ?? 0, rowCurrency(report, p0.name ?? p0.axisValue))}`
             : '';
         },
       },
@@ -279,8 +285,8 @@ export function VisualReportModal({
             show: true,
             position: 'right',
             formatter: (x: unknown) => {
-              const item = x as { value?: number };
-              return formatCompactMoney(item.value ?? 0, report.currency);
+              const item = x as { name?: string; value?: number };
+              return formatCompactMoney(item.value ?? 0, rowCurrency(report, item.name));
             },
             color: palette.textMain,
             fontSize: 11,
@@ -474,7 +480,7 @@ export function VisualReportModal({
                   <th className="vantios-num">Ops.</th>
                   <th>Participación</th>
                   <th className="vantios-num">Promedio</th>
-                  <th className="vantios-num">Total {report.currency}</th>
+                  <th className="vantios-num">{splitByCurrency(report) ? 'Total' : `Total ${report.currency}`}</th>
                 </tr>
               </thead>
               <tbody>
@@ -499,9 +505,9 @@ export function VisualReportModal({
                           </span>
                         </span>
                       </td>
-                      <td className="vantios-num">{formatMoneyEs(row.average, report.currency)}</td>
+                      <td className="vantios-num">{formatMoneyEs(row.average, rowCurrency(report, row.name))}</td>
                       <td className="vantios-num">
-                        <b>{formatMoneyEs(row.total, report.currency)}</b>
+                        <b>{formatMoneyEs(row.total, rowCurrency(report, row.name))}</b>
                       </td>
                     </tr>
                   );

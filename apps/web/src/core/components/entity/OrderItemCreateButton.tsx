@@ -15,6 +15,8 @@
 import { useCallback, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import LookupField from '@/core/components/forms/LookupField';
+import type { LookupOption } from '@/core/components/forms/lookupOptions';
+import { currencyBlocked, formatCents, otherCurrencyReason } from '@/core/lib/money';
 import { QuantityInput } from '@/core/components/forms/QuantityInput';
 import Modal from '@/core/components/ui/Modal';
 import { useToast } from '@/core/components/ui/Toast';
@@ -32,7 +34,9 @@ export interface OrderItemCreateButtonProps {
    * when qty > stock. When absent, the modal skips the qty check (defensive:
    * a missing stock field means the registry fetch failed).
    */
-  lookupOptions?: Array<{ value: string; label: string; stock?: number }>;
+  lookupOptions?: LookupOption[];
+  /** The currencies of the lines the order already has. */
+  currencies?: string[];
 }
 
 const ADD_FAILED = 'No se pudo agregar el producto. Intentá de nuevo.';
@@ -59,7 +63,9 @@ export default function OrderItemCreateButton({
   orderId,
   compact = false,
   lookupOptions,
+  currencies = [],
 }: OrderItemCreateButtonProps) {
+  const [refused, setRefused] = useState<string>();
   const [open, setOpen] = useState(false);
   const [productId, setProductId] = useState('');
   const [qty, setQty] = useState(1);
@@ -71,7 +77,7 @@ export default function OrderItemCreateButton({
   const { toast } = useToast();
 
   // A product found by searching is not in `lookupOptions`: its stock comes with the pick.
-  const [picked, setPicked] = useState<{ value: string; stock?: number } | null>(null);
+  const [picked, setPicked] = useState<LookupOption | null>(null);
   const selected = useMemo(
     () =>
       lookupOptions?.find((opt) => opt.value === productId) ??
@@ -79,6 +85,7 @@ export default function OrderItemCreateButton({
     [lookupOptions, productId, picked],
   );
   const available = selected?.stock;
+  const reason = otherCurrencyReason(currencies);
   const hasStock = typeof available === 'number';
   const exceedsStock = hasStock && qty > (available as number);
   const submitDisabled = pending || exceedsStock;
@@ -87,6 +94,7 @@ export default function OrderItemCreateButton({
     setProductId('');
     setQty(1);
     setPending(false);
+    setRefused(undefined);
   }, []);
 
   async function submit() {
@@ -98,6 +106,7 @@ export default function OrderItemCreateButton({
       return;
     }
     setPending(true);
+    setRefused(undefined);
     try {
       const res = await fetch(
         `/api/orders/${encodeURIComponent(orderId)}/actions/add-item`,
@@ -113,6 +122,13 @@ export default function OrderItemCreateButton({
           error?: string;
           message?: string;
         };
+        // It belongs to the product: what was chosen and typed stays. The order is read again.
+        if (body.code === 'ORDER_CURRENCY_MISMATCH') {
+          setRefused(errorCopyForCode(body.code));
+          setPending(false);
+          router.refresh();
+          return;
+        }
         throw new SafeError(
           (body.code ? errorCopyForCode(body.code) : undefined) ??
             errorText({
@@ -206,9 +222,21 @@ export default function OrderItemCreateButton({
               field={PRODUCT_LOOKUP_FIELD}
               value={productId}
               options={lookupOptions}
-              onChange={setProductId}
+              error={refused}
+              detailOf={(o) => (o.priceCents === undefined ? undefined : formatCents(o.priceCents, o.currency))}
+              isBlocked={(o) => currencyBlocked(o.currency, currencies)}
+              onChange={(next) => {
+                setRefused(undefined);
+                setProductId(next);
+              }}
               onPick={setPicked}
             />
+            {selected?.priceCents !== undefined ? (
+              <p className="text-xs tabular-nums text-text-muted">
+                {`Precio: ${formatCents(selected.priceCents, selected.currency)}`}
+              </p>
+            ) : null}
+            {reason ? <p className="max-w-[56ch] text-sm text-text-muted">{reason}</p> : null}
           </div>
           <div className="space-y-1.5">
             <label

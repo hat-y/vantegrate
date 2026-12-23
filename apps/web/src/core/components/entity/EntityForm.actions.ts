@@ -24,7 +24,13 @@ export type ValidationIssue = { path: string; message: string };
 export type ActionState =
   | { kind: 'idle' }
   | { kind: 'success'; recordId: string }
-  | { kind: 'error'; error: string; issues?: ValidationIssue[] };
+  | {
+      kind: 'error';
+      error: string;
+      issues?: ValidationIssue[];
+      /** A refusal of one order line, by its position among the lines sent. */
+      line?: { index: number; message: string };
+    };
 
 type SubmitMode = 'edit' | 'create';
 
@@ -48,6 +54,13 @@ function displayIssue(
 }
 
 function errorState(error: unknown, fields?: FieldDefinition[]): ActionState {
+  if (error instanceof CustomObjectError && error.code === 'ORDER_CURRENCY_MISMATCH') {
+    // The pointer is `/items/{i}/productId`: it belongs to a line, not to a field of the order.
+    const issues = Array.isArray(error.issues) ? (error.issues as ValidationIssue[]) : [];
+    const index = Number.parseInt(issues[0]?.path ?? '', 10);
+    const message = humanizeErrorCode(error.code);
+    return { kind: 'error', error: message, ...(Number.isNaN(index) ? {} : { line: { index, message } }) };
+  }
   if (error instanceof CustomObjectError) {
     const rawIssues = Array.isArray(error.issues)
       ? (error.issues as ValidationIssue[])

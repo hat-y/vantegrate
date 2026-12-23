@@ -74,6 +74,10 @@ interface ModelComboboxProps {
    * text and leaving commits `''`.
    */
   labelOf?: (option: string) => string;
+  /** A second text of an option, after its name. */
+  detailOf?: (option: string) => string | undefined;
+  /** An option that is shown but cannot be chosen; say why next to the field. */
+  blockedOf?: (option: string) => boolean;
   /** For catalogues the server also searches: `options` are then what it answered. */
   search?: {
     /** What the person typed; `null` when the typing is over. */
@@ -97,6 +101,8 @@ export default function ModelCombobox({
   id,
   renderOptionExtra,
   labelOf,
+  detailOf,
+  blockedOf,
   search: remote,
 }: ModelComboboxProps) {
   const [open, setOpen] = useState(false);
@@ -187,6 +193,7 @@ export default function ModelCombobox({
   }, [filtered, value, options, search, allowFreeEntry]);
 
   function commit(next: string) {
+    if (next && blockedOf?.(next)) return;
     onChange(next);
     setDraft(null);
     setOpen(false);
@@ -307,6 +314,7 @@ export default function ModelCombobox({
                 key={`${item.modelId}-${item.isFree ? 'free' : 'opt'}`}
                 role="option"
                 aria-selected={highlighted}
+                aria-disabled={blockedOf?.(item.modelId) || undefined}
                 onMouseEnter={() => setHighlight(idx)}
                 onMouseDown={(e) => {
                   // mousedown to beat the input's blur.
@@ -314,13 +322,17 @@ export default function ModelCombobox({
                   commit(item.modelId);
                 }}
                 className={
-                  'flex items-center gap-2 px-3 py-1.5 cursor-pointer ' +
+                  'flex items-center gap-2 px-3 py-1.5 ' +
+                  (blockedOf?.(item.modelId) ? 'cursor-not-allowed opacity-60 ' : 'cursor-pointer ') +
                   (highlighted ? 'bg-surface-alt' : 'bg-transparent') +
                   ' ' +
                   (selected ? 'text-primary font-semibold' : 'text-text-main')
                 }
               >
                 <span className="truncate flex-grow">{labelOf ? labelOf(item.modelId) : item.modelId}</span>
+                {detailOf?.(item.modelId) ? (
+                  <span className="shrink-0 text-xs tabular-nums text-text-muted">{detailOf(item.modelId)}</span>
+                ) : null}
                 {item.isFree ? (
                   <span className="text-xs text-text-muted">(valor actual)</span>
                 ) : selected ? (

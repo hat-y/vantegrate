@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { VantiosVisualReportDto } from '@vantegrate/api-types';
 import { buildReportCardOption, VisualReportCard } from '../VisualReportCard';
 import { VisualReportModal } from '../VisualReportModal';
+import { reportToCsv } from '../savedArtifacts';
 
 afterEach(cleanup);
 
@@ -68,6 +69,35 @@ function sampleReport(overrides?: Partial<VantiosVisualReportDto>): VantiosVisua
     ...overrides,
   };
 }
+
+describe('a report split by currency (T23)', () => {
+  const split = () =>
+    sampleReport({
+      chartType: 'donut',
+      breakdownLabel: 'Moneda',
+      breakdown: [
+        { name: 'ARS', count: 3, sharePercent: '60', average: '100.00', total: '300.00' },
+        { name: 'USD', count: 2, sharePercent: '40', average: '10.00', total: '20.00' },
+      ],
+      refreshQuery: { source: 'arconte', groupBy: 'currency', chartType: 'donut' },
+    });
+
+  it('shows each amount in its own currency and never adds them', () => {
+    const option = buildReportCardOption(split()) as unknown as {
+      title?: { text?: string };
+      tooltip: { formatter: (x: unknown) => string };
+    };
+    expect(option.title).toBeUndefined();
+    expect(option.tooltip.formatter({ name: 'USD', value: 20, percent: 40 })).toContain('USD 20');
+    render(<VisualReportModal open report={split()} saved={false} onSave={vi.fn()} onClose={vi.fn()} />);
+    const table = screen.getByRole('table');
+    expect(table.textContent).toContain('$ 300');
+    expect(table.textContent).toContain('USD 20');
+    expect(table.textContent).not.toContain('$ 20');
+    expect(screen.getByRole('columnheader', { name: 'Total' })).toBeTruthy();
+    expect(reportToCsv(split()).split('\n')[0]).toBe('Moneda,Operaciones,ParticipacionPct,Promedio,Total');
+  });
+});
 
 describe('VisualReportCard', () => {
   it('renders KPIs, icon-only Bookmark, and never renders a yellow sample banner or infra jargon', () => {

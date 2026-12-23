@@ -13,7 +13,25 @@ import { recordDisplayLabel } from '@/core/lib/registry/recordDisplayLabel';
 import type { RecordEnvelope } from '@/core/types/customObjects';
 
 /** `unresolved`: the record of this id has no name to show; `label` says why. Not a choice. */
-export type LookupOption = { value: string; label: string; unresolved?: boolean; stock?: number };
+export type LookupOption = {
+  value: string;
+  label: string;
+  unresolved?: boolean;
+  stock?: number;
+  /** A product: what it costs and in which currency. */
+  priceCents?: number;
+  currency?: string;
+};
+
+/** What an option carries of a record besides its name. */
+export function optionFacts(data: Record<string, unknown> | null | undefined): Omit<LookupOption, 'value' | 'label'> {
+  const { stock, priceCents, currency } = data ?? {};
+  return {
+    ...(typeof stock === 'number' && Number.isFinite(stock) ? { stock } : {}),
+    ...(typeof priceCents === 'number' && Number.isInteger(priceCents) ? { priceCents } : {}),
+    ...(typeof currency === 'string' && /^[A-Z]{3}$/.test(currency) ? { currency } : {}),
+  };
+}
 
 /** A catalogue this long may be cut: the rest is only reachable by asking the server. */
 export const LOOKUP_PAGE_SIZE = 100;
@@ -33,14 +51,11 @@ async function readRecords(targetApiName: string, qs: URLSearchParams, signal?: 
   );
   if (!res.ok) throw new BackendError(res.status);
   const body = (await res.json()) as ListBody;
-  const options: LookupOption[] = (Array.isArray(body.items) ? body.items : []).map((item) => {
-    const stock = item.data?.stock;
-    return {
-      value: item.id,
-      label: deriveLookupLabel(item.data, LOOKUP_NAMELESS),
-      ...(typeof stock === 'number' && Number.isFinite(stock) ? { stock } : {}),
-    };
-  });
+  const options: LookupOption[] = (Array.isArray(body.items) ? body.items : []).map((item) => ({
+    value: item.id,
+    label: deriveLookupLabel(item.data, LOOKUP_NAMELESS),
+    ...optionFacts(item.data),
+  }));
   return { options, more: Boolean(body.nextCursor) };
 }
 
