@@ -105,7 +105,7 @@ DB_CREATED=1
 
 echo "[demo] building the API"
 cd "$REPO_ROOT/backend"
-cargo build --quiet -p vantegrate-core-api
+cargo build --locked --quiet -p vantegrate-core-api
 BIN="$REPO_ROOT/backend/target/debug/vantegrate-core-api"
 
 echo "[demo] migrating (as $MIGRATOR_ROLE)"

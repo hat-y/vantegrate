@@ -161,7 +161,7 @@ create_hardened_database "$DB_NAME"
 
 echo "[rust] building"
 cd "$REPO_ROOT/backend"
-cargo build --quiet -p vantegrate-core-api
+cargo build --locked --quiet -p vantegrate-core-api
 TARGET_DIR="${CARGO_TARGET_DIR:-$REPO_ROOT/backend/target}"
 BIN="$TARGET_DIR/debug/vantegrate-core-api"
 
@@ -195,7 +195,7 @@ fi
 # "mailer not configured" case. Nothing in this script can reach a real mail server.
 echo "[rust] starting the SMTP sink on $HOST:$SMTP_SINK_PORT"
 mkdir -p "$SMTP_SINK_DIR"
-cargo build --quiet -p vantegrate-integration-tests --example smtp_sink
+cargo build --locked --quiet -p vantegrate-integration-tests --example smtp_sink
 perl -e 'setpgrp(0, 0); exec @ARGV' "$TARGET_DIR/debug/examples/smtp_sink" \
   --port "$SMTP_SINK_PORT" --dir "$SMTP_SINK_DIR" >"$LOG_DIR/smtp_sink.log" 2>&1 &
 SINK_PID=$!
@@ -330,32 +330,32 @@ LIMITS_PID=$STARTED_PID
 if step rls_isolation; then
 echo "[rust] rls_isolation (as $APP_ROLE)"
 RLS_DATABASE_URL="$APP_URL" RLS_MIGRATOR_DATABASE_URL="$MIGRATOR_URL" \
-  perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test rls_isolation -- --ignored
+  perl -e 'alarm 300; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test rls_isolation -- --ignored
 fi
 
 if step rbac_engine; then
 echo "[rust] rbac_engine (effective capabilities, role closure, grant CHECKs; app role + migrator)"
 RLS_DATABASE_URL="$APP_URL" RLS_MIGRATOR_DATABASE_URL="$MIGRATOR_URL" \
-  perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test rbac_engine -- --ignored
+  perl -e 'alarm 300; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test rbac_engine -- --ignored
 fi
 
 if step job_queue; then
 echo "[rust] job_queue (Postgres job queue: debounce, SKIP LOCKED claim, lease recovery, retry/dead, runner, shutdown drain; app role)"
 RLS_DATABASE_URL="$APP_URL" \
-  perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test job_queue -- --ignored
+  perl -e 'alarm 300; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test job_queue -- --ignored
 fi
 
 if step tenant_resolution; then
 echo "[rust] tenant_resolution (host parsing, absolute-form, tenant cache TTL)"
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 TENANCY_CACHE_TTL_MS="$TENANT_CACHE_TTL_MS" \
-  perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test tenant_resolution -- --ignored
+  perl -e 'alarm 300; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test tenant_resolution -- --ignored
 fi
 
 if step http_hardening; then
 echo "[rust] http_hardening (malformed HTTP, 413 incl. streamed login body, 431)"
 TENANCY_BASE_URL="http://$HOST:$PORT" \
-  perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test http_hardening -- --ignored
+  perl -e 'alarm 300; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test http_hardening -- --ignored
 fi
 
 # The whole shared contract suite (the same tests run against the TS baseline). The adapter
@@ -364,14 +364,14 @@ if step api_contracts; then
 echo "[rust] contract suite (target=rust)"
 CONTRACT_TARGET=rust CONTRACT_BASE_URL="http://$HOST:$PORT" CONTRACT_TENANT_HOST=acme.localhost \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
-  perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test api_contracts -- --ignored
+  perl -e 'alarm 300; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test api_contracts -- --ignored
 fi
 
 if step auth_rust; then
 echo "[rust] auth_rust (tenant isolation, JWT claims, refresh family revocation, logout-all, register, /me RBAC)"
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" JWT_SECRET="$JWT_SECRET" \
-  perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test auth_rust -- --ignored
+  perl -e 'alarm 300; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test auth_rust -- --ignored
 fi
 
 if step onboarding_rust; then
@@ -379,21 +379,21 @@ echo "[rust] onboarding_rust (user onboarding: invitation email with a working l
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 LIMITS_BASE_URL="http://$HOST:$LIMITS_PORT" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
-  perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test onboarding_rust -- --ignored
+  perl -e 'alarm 300; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test onboarding_rust -- --ignored
 fi
 
 if step roles_rust; then
 echo "[rust] roles_rust (role create/rename/delete, setup:manage gate, tenant isolation, closure, dropped routes)"
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
-  perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test roles_rust -- --ignored
+  perl -e 'alarm 300; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test roles_rust -- --ignored
 fi
 
 if step permission_sets_rust; then
 echo "[rust] permission_sets_rust (grant storage/validation, setup:manage gate, tenant isolation, /me reflection, delete effects)"
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
-  perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test permission_sets_rust -- --ignored
+  perl -e 'alarm 300; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test permission_sets_rust -- --ignored
 fi
 
 if step users_admin_rust; then
@@ -402,35 +402,35 @@ echo "[rust] users_admin_rust (deactivate/reactivate and close sessions of anoth
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 LIMITS_BASE_URL="http://$HOST:$LIMITS_PORT" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
-  perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test users_admin_rust -- --ignored --test-threads=1
+  perl -e 'alarm 300; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test users_admin_rust -- --ignored --test-threads=1
 fi
 
 if step login_as_rust; then
 echo "[rust] login_as_rust (Ver como: tool.login-as grant, start refused for administrators/self/other tenant/inactive/no grant, the token acts as the person with actingAs in /me and no refresh token, writes record the administrator in the audits, renew while open, exit, closing sessions / deactivation / losing the grant ends it, temporary password usable, credential routes refused in the view, forged act/las refused)"
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" JWT_SECRET="$JWT_SECRET" \
-  perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test login_as_rust -- --ignored --test-threads=1
+  perl -e 'alarm 300; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test login_as_rust -- --ignored --test-threads=1
 fi
 
 if step groups_rust; then
 echo "[rust] groups_rust (group CRUD/membership, setup:manage gate, tenant isolation, /me reflection, expiration, last-admin guard)"
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
-  perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test groups_rust -- --ignored
+  perl -e 'alarm 300; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test groups_rust -- --ignored
 fi
 
 if step muting_rust; then
 echo "[rust] muting_rust (muting sets: one per group, setup:manage gate, tenant isolation, group-scoped /me effects, last-admin guard)"
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
-  perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test muting_rust -- --ignored
+  perl -e 'alarm 300; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test muting_rust -- --ignored
 fi
 
 if step custom_objects_rust; then
 echo "[rust] custom_objects_rust (object/field definitions: setup:manage gate, tenant isolation, system objects, validation, audit)"
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
-  perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test custom_objects_rust -- --ignored
+  perl -e 'alarm 300; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test custom_objects_rust -- --ignored
 fi
 
 if step records_rust; then
@@ -438,21 +438,21 @@ echo "[rust] records_rust (records: capability per action, visibility (OWD, hier
 # 600 s: CI runners took ~295 s and hit a 300 s alarm (AGENTS.md lesson 7).
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
-  perl -e 'alarm 600; exec @ARGV' cargo test -p vantegrate-integration-tests --test records_rust -- --ignored
+  perl -e 'alarm 600; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test records_rust -- --ignored
 fi
 
 if step navigation_admin_rust; then
 echo "[rust] navigation_admin_rust (navigation admin API: setup:manage gate, grants, immutable slugs, disable/enable, reorder, setup audit trail)"
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
-  perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test navigation_admin_rust -- --ignored --test-threads=1
+  perl -e 'alarm 300; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test navigation_admin_rust -- --ignored --test-threads=1
 fi
 
 if step settings_rust; then
 echo "[rust] settings_rust (tenant default currency: setup:manage gate, validation, audit row, Product default, tenant isolation)"
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
-  perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test settings_rust -- --ignored --test-threads=1
+  perl -e 'alarm 300; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test settings_rust -- --ignored --test-threads=1
 fi
 
 if step integrations_rust; then
@@ -460,28 +460,28 @@ echo "[rust] integrations_rust (channel integrations: setup:manage gate, lines, 
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 LIMITS_BASE_URL="http://$HOST:$LIMITS_PORT" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
-  perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test integrations_rust -- --ignored --test-threads=1
+  perl -e 'alarm 300; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test integrations_rust -- --ignored --test-threads=1
 fi
 
 if step modules_rust; then
 echo "[rust] modules_rust (module licences: /me modules, navigation hides unlicensed apps and tabs, admin licensed flag and 422, seed)"
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
-  perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test modules_rust -- --ignored --test-threads=1
+  perl -e 'alarm 300; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test modules_rust -- --ignored --test-threads=1
 fi
 
 if step chat_console_rust; then
 echo "[rust] chat_console_rust (chat console: licence then tool per route, list/view filters, counts, take/return control + assignment, operator send + outbox, rating, folder, assign, read marker, tenant isolation)"
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
-  perl -e 'alarm 600; exec @ARGV' cargo test -p vantegrate-integration-tests --test chat_console_rust -- --ignored --test-threads=1
+  perl -e 'alarm 600; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test chat_console_rust -- --ignored --test-threads=1
 fi
 
 if step chat_folders_rust; then
 echo "[rust] chat_folders_rust (chat folder admin: licence then setup:manage per route, folders and rules CRUD, matcher validation, archived folder 409, audit rows, no-op PATCH, tenant isolation)"
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
-  perl -e 'alarm 600; exec @ARGV' cargo test -p vantegrate-integration-tests --test chat_folders_rust -- --ignored --test-threads=1
+  perl -e 'alarm 600; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test chat_folders_rust -- --ignored --test-threads=1
 fi
 
 if step chat_ingest_rust; then
@@ -490,7 +490,7 @@ TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 LIMITS_BASE_URL="http://$HOST:$LIMITS_PORT" CHAT_STUB_ADDR="$HOST:$CHAT_STUB_PORT" \
 N8N_PROVIDER_TOKEN="$N8N_PROVIDER_TOKEN" N8N_PROVIDER_HMAC_KEY="$N8N_PROVIDER_HMAC_KEY" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
-  perl -e 'alarm 900; exec @ARGV' cargo test -p vantegrate-integration-tests --test chat_ingest_rust -- --ignored --test-threads=1
+  perl -e 'alarm 900; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test chat_ingest_rust -- --ignored --test-threads=1
 fi
 
 if step chat_summary_rust; then
@@ -498,7 +498,7 @@ echo "[rust] chat_summary_rust (AI summary: auth, licence then read tool, 404 fo
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 LIMITS_BASE_URL="http://$HOST:$LIMITS_PORT" OPENROUTER_STUB_ADDR="$HOST:$OPENROUTER_STUB_PORT" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
-  perl -e 'alarm 600; exec @ARGV' cargo test -p vantegrate-integration-tests --test chat_summary_rust -- --ignored --test-threads=1
+  perl -e 'alarm 600; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test chat_summary_rust -- --ignored --test-threads=1
 fi
 
 if step vantios_base; then
@@ -506,7 +506,7 @@ echo "[rust] vantios_rust (VantiOS chat turn: tool then text streamed in order a
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 LIMITS_BASE_URL="http://$HOST:$LIMITS_PORT" OPENROUTER_STUB_ADDR="$HOST:$OPENROUTER_STUB_PORT" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
-  perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test vantios_rust -- --ignored --test-threads=1 \
+  perl -e 'alarm 300; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test vantios_rust -- --ignored --test-threads=1 \
     --skip writes:: --skip orders:: --skip stats:: --skip knowledge:: --skip permissions:: --skip attachments:: --skip voice:: --skip setup:: --skip conversations::
 fi
 # vantios_rust is split by module (lesson 7: the whole suite took ~212 s locally, 70% of its alarm,
@@ -521,21 +521,21 @@ echo "[rust] vantios_rust writes (actions offered and proposed only with the gra
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 LIMITS_BASE_URL="http://$HOST:$LIMITS_PORT" OPENROUTER_STUB_ADDR="$HOST:$OPENROUTER_STUB_PORT" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
-  perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test vantios_rust -- --ignored --test-threads=1 writes:: "${VANTIOS_WRITES_SKIP[@]}"
+  perl -e 'alarm 300; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test vantios_rust -- --ignored --test-threads=1 writes:: "${VANTIOS_WRITES_SKIP[@]}"
 fi
 if step vantios_writes_confirm; then
 echo "[rust] vantios_rust writes confirm (confirmed once and audited, revoked grant or capability, stale-state 409, export card)"
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 LIMITS_BASE_URL="http://$HOST:$LIMITS_PORT" OPENROUTER_STUB_ADDR="$HOST:$OPENROUTER_STUB_PORT" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
-  perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test vantios_rust -- --ignored --test-threads=1 "${VANTIOS_WRITES_CONFIRM[@]}"
+  perl -e 'alarm 300; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test vantios_rust -- --ignored --test-threads=1 "${VANTIOS_WRITES_CONFIRM[@]}"
 fi
 if step vantios_orders_stats; then
 echo "[rust] vantios_rust orders + stats (order actions, statistics tools)"
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 LIMITS_BASE_URL="http://$HOST:$LIMITS_PORT" OPENROUTER_STUB_ADDR="$HOST:$OPENROUTER_STUB_PORT" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
-  perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test vantios_rust -- --ignored --test-threads=1 orders:: stats::
+  perl -e 'alarm 300; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test vantios_rust -- --ignored --test-threads=1 orders:: stats::
 fi
 # setup:: and conversations:: run apart (lesson 7): the first part reached 181 s (60%) with voice.
 if step vantios_setup_conversations; then
@@ -543,7 +543,7 @@ echo "[rust] vantios_rust setup + conversations (Setup > VantiOS pages, profile 
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 LIMITS_BASE_URL="http://$HOST:$LIMITS_PORT" OPENROUTER_STUB_ADDR="$HOST:$OPENROUTER_STUB_PORT" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
-  perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test vantios_rust -- --ignored --test-threads=1 setup:: conversations::
+  perl -e 'alarm 300; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test vantios_rust -- --ignored --test-threads=1 setup:: conversations::
 fi
 # permissions:: runs apart (lesson 7): the first part reached 169 s (56%) once the read grants landed.
 if step vantios_permissions; then
@@ -551,7 +551,7 @@ echo "[rust] vantios_rust permissions (tools offered per grant and screen capabi
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 LIMITS_BASE_URL="http://$HOST:$LIMITS_PORT" OPENROUTER_STUB_ADDR="$HOST:$OPENROUTER_STUB_PORT" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
-  perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test vantios_rust -- --ignored --test-threads=1 permissions::
+  perl -e 'alarm 300; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test vantios_rust -- --ignored --test-threads=1 permissions::
 fi
 # knowledge:: runs apart (lesson 7) so the first part keeps its margin under the alarm.
 if step vantios_knowledge; then
@@ -561,7 +561,7 @@ VANTIOS_MIGRATE_BIN="$BIN" VANTIOS_MIGRATION_DATABASE_URL="$MIGRATOR_URL" \
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 LIMITS_BASE_URL="http://$HOST:$LIMITS_PORT" OPENROUTER_STUB_ADDR="$HOST:$OPENROUTER_STUB_PORT" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
-  perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test vantios_rust -- --ignored --test-threads=1 knowledge::
+  perl -e 'alarm 300; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test vantios_rust -- --ignored --test-threads=1 knowledge::
 fi
 # attachments:: runs apart (lesson 7): its own partition and its own 300 s alarm, so the first part
 # keeps its margin. It needs the main server's object storage (MinIO) and the OpenRouter stand-in.
@@ -570,7 +570,7 @@ echo "[rust] vantios_rust attachments (grant + setting, size and magic-byte vali
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 LIMITS_BASE_URL="http://$HOST:$LIMITS_PORT" OPENROUTER_STUB_ADDR="$HOST:$OPENROUTER_STUB_PORT" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
-  perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test vantios_rust -- --ignored --test-threads=1 attachments::
+  perl -e 'alarm 300; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test vantios_rust -- --ignored --test-threads=1 attachments::
 fi
 # voice:: runs apart as well (lesson 7): its own partition and 300 s alarm. It needs the stand-in
 # OpenRouter for `/api/v1/audio/transcriptions` and the main server's object storage (to prove no
@@ -580,7 +580,7 @@ echo "[rust] vantios_rust voice (grant + setting, duration/size bounds, magic-by
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 LIMITS_BASE_URL="http://$HOST:$LIMITS_PORT" OPENROUTER_STUB_ADDR="$HOST:$OPENROUTER_STUB_PORT" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
-  perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test vantios_rust -- --ignored --test-threads=1 voice::
+  perl -e 'alarm 300; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test vantios_rust -- --ignored --test-threads=1 voice::
 fi
 
 if step assistant_runtime_rust; then
@@ -589,7 +589,7 @@ TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 OPENROUTER_STUB_ADDR="$HOST:$OPENROUTER_STUB_PORT" CHAT_STUB_ADDR="$HOST:$CHAT_STUB_PORT" \
 N8N_PROVIDER_TOKEN="$N8N_PROVIDER_TOKEN" N8N_PROVIDER_HMAC_KEY="$N8N_PROVIDER_HMAC_KEY" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
-  perl -e 'alarm 900; exec @ARGV' cargo test -p vantegrate-integration-tests --test assistant_runtime_rust -- --ignored --test-threads=1
+  perl -e 'alarm 900; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test assistant_runtime_rust -- --ignored --test-threads=1
 fi
 
 if step chat_web_rust; then
@@ -597,7 +597,7 @@ echo "[rust] chat_web_rust (public web chat: POST /api/chat/send 202 at once + I
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 LIMITS_BASE_URL="http://$HOST:$LIMITS_PORT" CHAT_STUB_ADDR="$HOST:$CHAT_STUB_PORT" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
-  perl -e 'alarm 900; exec @ARGV' cargo test -p vantegrate-integration-tests --test chat_web_rust -- --ignored --test-threads=1
+  perl -e 'alarm 900; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test chat_web_rust -- --ignored --test-threads=1
 fi
 
 # The outbound dispatcher (T66, D56) is OFF on the main and limits servers: chat_console_rust,
@@ -619,7 +619,7 @@ start_server dispatch "$DISPATCH_PORT" LOGIN_RATE_IP_MAX_ATTEMPTS=1000000 LOGIN_
 TENANCY_BASE_URL="http://$HOST:$DISPATCH_PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 CHAT_STUB_ADDR="$HOST:$CHAT_STUB_PORT" META_STUB_ADDR="$HOST:$META_STUB_PORT" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
-  perl -e 'alarm 900; exec @ARGV' cargo test -p vantegrate-integration-tests --test chat_dispatch_rust -- --ignored --test-threads=1
+  perl -e 'alarm 900; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test chat_dispatch_rust -- --ignored --test-threads=1
 kill -- "-$DISPATCH_PID" 2>/dev/null || true
 for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$DISPATCH_PID" 2>/dev/null || break; sleep 0.5; done
 kill -9 -- "-$DISPATCH_PID" 2>/dev/null || true
@@ -631,14 +631,14 @@ echo "[rust] arconte_rust (Arconte: licence then app grant, fan-out with a stand
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 ARCONTE_STUB_ADDR="$HOST:$ARCONTE_STUB_PORT" ARCONTE_UNCONFIGURED_BASE_URL="http://$HOST:$LIMITS_PORT" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
-  perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test arconte_rust -- --ignored --test-threads=1
+  perl -e 'alarm 300; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test arconte_rust -- --ignored --test-threads=1
 fi
 
 if step arconte_documents_rust; then
 echo "[rust] arconte_documents_rust (Arconte documents + settings: capabilities, tenant isolation, numbering, status rules, edits, list filters and counts, export formats, soft delete)"
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
-  perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test arconte_documents_rust -- --ignored --test-threads=1
+  perl -e 'alarm 300; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test arconte_documents_rust -- --ignored --test-threads=1
 fi
 
 if step arconte_intake_rust; then
@@ -646,7 +646,7 @@ echo "[rust] arconte_intake_rust (Arconte upload intake + reading job: per-file 
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 ARCONTE_STUB_ADDR="$HOST:$ARCONTE_STUB_PORT" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
-  perl -e 'alarm 600; exec @ARGV' cargo test -p vantegrate-integration-tests --test arconte_intake_rust -- --ignored --test-threads=1
+  perl -e 'alarm 600; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test arconte_intake_rust -- --ignored --test-threads=1
 fi
 
 if step arconte_console_rust; then
@@ -654,7 +654,7 @@ echo "[rust] arconte_console_rust (Arconte console: WhatsApp document intake wit
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 ARCONTE_STUB_ADDR="$HOST:$ARCONTE_STUB_PORT" META_STUB_ADDR="$HOST:$META_STUB_PORT" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
-  perl -e 'alarm 600; exec @ARGV' cargo test -p vantegrate-integration-tests --test arconte_console_rust -- --ignored --test-threads=1
+  perl -e 'alarm 600; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test arconte_console_rust -- --ignored --test-threads=1
 fi
 
 if step email_intake_rust; then
@@ -664,7 +664,7 @@ ARCONTE_STUB_ADDR="$HOST:$ARCONTE_STUB_PORT" \
 N8N_PROVIDER_TOKEN="$N8N_PROVIDER_TOKEN" N8N_PROVIDER_HMAC_KEY="$N8N_PROVIDER_HMAC_KEY" \
 EMAIL_INBOUND_ADDRESS="$EMAIL_INBOUND_ADDRESS_FAKE" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
-  perl -e 'alarm 600; exec @ARGV' cargo test -p vantegrate-integration-tests --test email_intake_rust -- --ignored --test-threads=1
+  perl -e 'alarm 600; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test email_intake_rust -- --ignored --test-threads=1
 fi
 
 if step email_imap_rust; then
@@ -674,21 +674,21 @@ LIMITS_BASE_URL="http://$HOST:$LIMITS_PORT" \
 ARCONTE_STUB_ADDR="$HOST:$ARCONTE_STUB_PORT" \
 EMAIL_INBOUND_ADDRESS="$EMAIL_INBOUND_ADDRESS_FAKE" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
-  perl -e 'alarm 600; exec @ARGV' cargo test -p vantegrate-integration-tests --test email_imap_rust -- --ignored --test-threads=1
+  perl -e 'alarm 600; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test email_imap_rust -- --ignored --test-threads=1
 fi
 
 if step orders_rust; then
 echo "[rust] orders_rust (Order records + actions: lines, numbering, state machine, stock ledger, OWD/capabilities, concurrent confirms, tenant isolation)"
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
-  perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test orders_rust -- --ignored
+  perl -e 'alarm 300; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test orders_rust -- --ignored
 fi
 
 if step sellium_panel_rust; then
 echo "[rust] sellium_panel_rust (Sellium Panel summary: licence, per-section capabilities, record visibility, counts that move with the data, product minimum stock, tenant isolation)"
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
-  perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test sellium_panel_rust -- --ignored --test-threads=1
+  perl -e 'alarm 300; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test sellium_panel_rust -- --ignored --test-threads=1
 fi
 
 if step orders_n8n_rust; then
@@ -696,7 +696,7 @@ echo "[rust] orders_n8n_rust (n8n order routes: provider gate 401, HMAC, agent h
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 N8N_PROVIDER_TOKEN="$N8N_PROVIDER_TOKEN" N8N_PROVIDER_HMAC_KEY="$N8N_PROVIDER_HMAC_KEY" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
-  perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test orders_n8n_rust -- --ignored --test-threads=1
+  perl -e 'alarm 300; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test orders_n8n_rust -- --ignored --test-threads=1
 fi
 
 if step catalog_rust; then
@@ -704,13 +704,13 @@ echo "[rust] catalog_rust (legacy /api/products, /api/products/{slug}, /api/cate
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 N8N_PROVIDER_TOKEN="$N8N_PROVIDER_TOKEN" N8N_PROVIDER_HMAC_KEY="$N8N_PROVIDER_HMAC_KEY" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
-  perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test catalog_rust -- --ignored --test-threads=1
+  perl -e 'alarm 300; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test catalog_rust -- --ignored --test-threads=1
 fi
 
 if step cors_rust; then
 echo "[rust] cors_rust (CORS only on the public catalog + web chat routes: allowed origin reflected with Vary, preflight 204, other origin none, authenticated routes never, no credentials)"
 TENANCY_BASE_URL="http://$HOST:$PORT" CORS_TEST_ORIGIN="$CORS_TEST_ORIGIN" \
-  perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test cors_rust -- --ignored --test-threads=1
+  perl -e 'alarm 300; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test cors_rust -- --ignored --test-threads=1
 fi
 
 if step product_media_rust; then
@@ -719,7 +719,7 @@ TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" LI
 STORAGE_S3_ENDPOINT="$STORAGE_S3_ENDPOINT" STORAGE_S3_BUCKET="$STORAGE_S3_BUCKET" \
 STORAGE_S3_ACCESS_KEY_ID="$STORAGE_S3_ACCESS_KEY_ID" STORAGE_S3_SECRET_ACCESS_KEY="$STORAGE_S3_SECRET_ACCESS_KEY" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
-  perl -e 'alarm 900; exec @ARGV' cargo test -p vantegrate-integration-tests --test product_media_rust -- --ignored --test-threads=1
+  perl -e 'alarm 900; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test product_media_rust -- --ignored --test-threads=1
 fi
 
 if step auth_limits; then
@@ -727,7 +727,7 @@ echo "[rust] auth_limits (login rate limits, trusted proxy, register without set
 # Serial: the tests share the contract account's in-memory login budget and get 429 when they overlap (AGENTS.md lesson 6).
 LIMITS_BASE_URL="http://$HOST:$LIMITS_PORT" TENANCY_BASE_URL="http://$HOST:$PORT" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
-  perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test auth_limits -- --ignored --test-threads=1
+  perl -e 'alarm 300; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test auth_limits -- --ignored --test-threads=1
 fi
 
 if step object_storage; then
@@ -735,7 +735,7 @@ echo "[rust] object_storage (S3-compatible: put/get, limits, content types, dele
 STORAGE_TESTS_REQUIRED=1 STORAGE_S3_ENDPOINT="$STORAGE_S3_ENDPOINT" STORAGE_S3_BUCKET="$STORAGE_S3_BUCKET" \
 STORAGE_S3_ACCESS_KEY_ID="$STORAGE_S3_ACCESS_KEY_ID" STORAGE_S3_SECRET_ACCESS_KEY="$STORAGE_S3_SECRET_ACCESS_KEY" \
 STORAGE_S3_PATH_STYLE=true \
-  perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test object_storage -- --ignored
+  perl -e 'alarm 300; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test object_storage -- --ignored
 fi
 
 if step provision_rust; then
@@ -743,7 +743,7 @@ echo "[rust] provision_rust (provision command: tenant + roles + sets + licences
 PROVISION_BIN="$BIN" PROVISION_MIGRATION_DATABASE_URL="$MIGRATOR_URL" \
 PROVISION_SMTP_HOST="$HOST" PROVISION_SMTP_PORT="$SMTP_SINK_PORT" \
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
-  perl -e 'alarm 600; exec @ARGV' cargo test -p vantegrate-integration-tests --test provision_rust -- --ignored
+  perl -e 'alarm 600; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test provision_rust -- --ignored
 fi
 
 # Last: SIGTERM must stop the server gracefully (the log line proves the drain path ran).

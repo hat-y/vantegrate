@@ -83,4 +83,4 @@ cd "$REPO_ROOT/backend"
 echo "[contracts] running contract tests (target=ts)"
 CONTRACT_TARGET=ts CONTRACT_BASE_URL="http://$HOST:$PORT" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
-  perl -e 'alarm 600; exec @ARGV' cargo test -p vantegrate-integration-tests --test api_contracts -- --ignored
+  perl -e 'alarm 600; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test api_contracts -- --ignored
