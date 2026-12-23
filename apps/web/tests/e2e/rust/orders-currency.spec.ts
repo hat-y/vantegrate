@@ -29,6 +29,7 @@ test('an order in pesos refuses a product in dollars', async ({ browser }) => {
     expect(order.body.totals).toEqual([{ currency: 'ARS', totalCents: 300000 }]);
 
     await page.goto(tenantUrl('bravik', `/sellium/orders/${order.id}`));
+    await page.getByRole('tab', { name: /^Relacionados/ }).click();
     await expect(page.getByRole('group', { name: 'Total del pedido' }).filter({ visible: true })).toContainText(
       '$ 3.000,00',
     );

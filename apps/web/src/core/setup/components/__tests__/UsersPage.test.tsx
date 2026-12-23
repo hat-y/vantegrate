@@ -43,6 +43,7 @@ vi.mock('@/core/auth/useLogout', () => ({ useLogout: () => logout }));
 
 import { gridLines } from './groupDetailScreen';
 import { UsersPage } from '../UsersPage';
+import { userPageHref } from '../ui/PersonLink';
 
 type Assignment = { userId: string; email: string; displayName: string; grantedAt: string; expirationDate?: string };
 type Fake = {
@@ -1015,5 +1016,13 @@ describe('Setup › Usuarios: administrar a la persona (ficha)', () => {
   it('no technical text anywhere in the detail', async () => {
     await openDetail('u1', 'Ana');
     expect(document.body.textContent).not.toMatch(/\b[A-Z]{2,}_[A-Z_]+\b|\/api\/|Próximamente/);
+  });
+});
+
+describe('the link to a person (S19e)', () => {
+  it('opens that person', async () => {
+    nav.set(userPageHref('u1').split('?')[1]!);
+    renderPage();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Ana' })).toBeTruthy();
   });
 });

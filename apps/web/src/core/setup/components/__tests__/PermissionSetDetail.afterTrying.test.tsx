@@ -275,7 +275,7 @@ describe('from «Personas» to the person', () => {
     await open([]);
     openTab('Personas');
     const link = await screen.findByRole('link', { name: 'Ana' });
-    expect(link.getAttribute('href')).toBe('/setup/administracion/users?user=u1');
+    expect(link.getAttribute('href')).toBe('/setup/administracion/users?usuario=u1');
     expect(screen.getByRole('checkbox', { name: 'Seleccionar Ana' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Acciones de «Ana»' })).toBeTruthy();
   });
@@ -319,6 +319,6 @@ describe('from «Personas» to the person', () => {
     await open([]);
     openTab('Resumen');
     const link = await within(screen.getByRole('region', { name: 'Resumen del conjunto' })).findByRole('link', { name: 'Ana' });
-    expect(link.getAttribute('href')).toBe('/setup/administracion/users?user=u1');
+    expect(link.getAttribute('href')).toBe('/setup/administracion/users?usuario=u1');
   });
 });

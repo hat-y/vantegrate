@@ -27,7 +27,7 @@ export const VANTIOS_SETTING_GRANTS: ReadonlyArray<{ grantKey: string; label: st
     grantKey: 'tool.vantios-usage:execute',
     label: 'Ver consumo',
     description:
-      'Ver cuánto gasta el equipo con VantiOS, en «Consumo y topes». No deja cambiar el presupuesto ni los topes, y quien tiene «Administrar Configuración» ya lo ve sin este permiso. Además hace falta «Administrar Configuración».',
+      'Consultar cuánto gasta el equipo con VantiOS, sin cambiar el presupuesto ni los topes. En «Consumo y topes» alcanza con «Administrar Configuración», que ya lo incluye.',
   },
   {
     grantKey: 'tool.vantios-conversations:execute',

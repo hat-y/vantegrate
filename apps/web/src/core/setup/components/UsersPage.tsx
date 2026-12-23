@@ -14,11 +14,9 @@ import { loadUserAccess, USER_ACCESS_QUERY_KEY } from '../users/access';
 import { EMAIL_NOT_SENT_MESSAGE, NewUserModal } from './NewUserModal';
 import { SetupBreadcrumbs } from './SetupBreadcrumbs';
 import { SetupPageHeader, setupBtn, setupBtnPrimary } from './ui';
+import { USER_PARAM } from './ui/PersonLink';
 import { UserDetail } from './users/UserDetail';
 import { UsersList } from './users/UsersList';
-
-/** Search param that selects the person whose detail is open (linkable; back returns to the list). */
-export const USER_PARAM = 'usuario';
 
 /**
  * Setup → Personas y acceso → Usuarios. The list invites by email («Nuevo usuario») and opens a

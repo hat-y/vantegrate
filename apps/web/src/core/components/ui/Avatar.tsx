@@ -16,7 +16,8 @@ const API_PHOTO = '/api/v1/users/';
  * An address of another site is never loaded.
  */
 export function photoSrc(photoUrl: string | null | undefined): string | undefined {
-  if (!photoUrl || !photoUrl.startsWith('/') || photoUrl.startsWith('//')) return undefined;
+  // Browsers read a backslash as a slash, so «/\\site» is another site too.
+  if (!photoUrl || !/^\/(?![/\\])/.test(photoUrl)) return undefined;
   return photoUrl.startsWith(API_PHOTO) ? `/api/users/${photoUrl.slice(API_PHOTO.length)}` : photoUrl;
 }
 

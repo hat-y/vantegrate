@@ -1,8 +1,11 @@
 import React from 'react';
 import Link from 'next/link';
 
+/** Search param that selects the person whose detail is open (linkable; back returns to the list). */
+export const USER_PARAM = 'usuario';
+
 /** The page of a person in Setup. */
-export const userPageHref = (userId: string) => `/setup/administracion/users?user=${encodeURIComponent(userId)}`;
+export const userPageHref = (userId: string) => `/setup/administracion/users?${USER_PARAM}=${encodeURIComponent(userId)}`;
 
 const LINK =
   'inline-flex max-w-full items-center rounded underline decoration-border-strong underline-offset-4 hover:decoration-current focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary max-sm:min-h-11 sm:min-h-6';

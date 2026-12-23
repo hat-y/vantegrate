@@ -59,7 +59,7 @@ describe('a conversation (artboard 05, state 2)', () => {
     await open();
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Facturas de noviembre y pedido de Almacén Don Raúl');
     expect(screen.getByRole('link', { name: 'Marcela Ibáñez' }).getAttribute('href')).toBe(
-      '/setup/administracion/users?user=u1',
+      '/setup/administracion/users?usuario=u1',
     );
     // The replay is a page of Setup, not the chat: its marks do not move.
     expect(document.querySelector('svg.vantios-logo')).toBeTruthy();

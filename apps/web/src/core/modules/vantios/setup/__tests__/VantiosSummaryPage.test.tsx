@@ -76,7 +76,7 @@ describe('Setup > VantiOS > Resumen', () => {
       'Martín Acosta17 %',
     ]);
     expect(within(list).getByRole('link', { name: 'Julián Benítez' }).getAttribute('href')).toBe(
-      '/setup/administracion/users?user=u1',
+      '/setup/administracion/users?usuario=u1',
     );
     expect(panel().querySelector('svg.vantios-logo')).toBeTruthy();
     expect(document.querySelector('.vantios-mark')).toBeNull();

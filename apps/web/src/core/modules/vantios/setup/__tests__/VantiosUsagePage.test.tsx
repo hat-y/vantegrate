@@ -166,7 +166,7 @@ describe('Setup > VantiOS > Consumo y topes', () => {
     expect(rows).toHaveLength(3);
     const julian = within(table).getByRole('rowheader', { name: 'Julián Benítez' }).closest('tr') as HTMLElement;
     expect(within(julian).getByRole('link', { name: 'Julián Benítez' }).getAttribute('href')).toBe(
-      '/setup/administracion/users?user=u1',
+      '/setup/administracion/users?usuario=u1',
     );
     // The panel names who spends the most, also as a link; the mark of VantiOS is the static one.
     const panel = screen.getByRole('region', { name: 'US$ 41,20 de US$ 150,00' });

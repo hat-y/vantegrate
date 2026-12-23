@@ -102,7 +102,7 @@ test.describe('VantiOS · Conversaciones', () => {
 
       // 3. Open it: the chat on the right, what happened behind it on the left (state 2).
       await row.getByRole('button').first().click();
-      await expect(page).toHaveURL(/\?c=[0-9a-f-]{36}$/);
+      await expect(page).toHaveURL(/[?&]c=[0-9a-f-]{36}$/);
       const turnRow = page.getByTestId('conversation-turn');
       await expect(turnRow).toHaveCount(1);
       const behind = turnRow.getByRole('complementary');

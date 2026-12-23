@@ -47,6 +47,25 @@ describe.each([
     '/api/v1/admin/users/a%20b/photo',
   ],
 ])('photo of %s', (_who, upload, remove, path) => {
+  it('stops reading a body that does not say its length once it is too big', async () => {
+    let sent = 0;
+    const endless = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        sent += 1;
+        controller.enqueue(new Uint8Array(1024 * 1024));
+      },
+    });
+    const req = new NextRequest('http://localhost/api/account/photo', {
+      method: 'PUT',
+      body: endless,
+      headers: { 'content-type': TYPE },
+      duplex: 'half',
+    } as ConstructorParameters<typeof NextRequest>[1]);
+    expect((await upload(req)).status).toBe(413);
+    expect(sent).toBeLessThan(10);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('relays the form byte for byte', async () => {
     const res = await upload(put());
     expect(res.status).toBe(200);

@@ -111,9 +111,12 @@ const ACCESS_ROOTS: readonly (readonly string[])[] = [
  */
 export function accessChanged(client: QueryClient, except?: readonly unknown[]): void {
   const skip = except ? JSON.stringify(except) : null;
-  for (const queryKey of ACCESS_ROOTS) {
-    void client.invalidateQueries({ queryKey, predicate: (q) => JSON.stringify(q.queryKey) !== skip });
-  }
+  const predicate = (q: { queryKey: readonly unknown[] }) => JSON.stringify(q.queryKey) !== skip;
+  // Invalidating joins a first load that is still running, and the parts a combined read asked for
+  // (`fetchQuery`): both left before the change. They are stopped first, then everything is read again.
+  void Promise.all(ACCESS_ROOTS.map((queryKey) => client.cancelQueries({ queryKey, predicate }))).then(() => {
+    for (const queryKey of ACCESS_ROOTS) void client.invalidateQueries({ queryKey, predicate });
+  });
   void invalidateNavigation();
   announceShellStale();
 }

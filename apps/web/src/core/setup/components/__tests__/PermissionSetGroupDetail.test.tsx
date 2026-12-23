@@ -495,7 +495,7 @@ describe('group detail: «Al entrar se abre» (S10)', () => {
     renderDetail(withMuting);
     section('Personas');
     const link = await screen.findByRole('link', { name: 'Beto' });
-    expect(link.getAttribute('href')).toBe(`/setup/administracion/users?user=${BETO}`);
+    expect(link.getAttribute('href')).toBe(`/setup/administracion/users?usuario=${BETO}`);
   });
 });
 

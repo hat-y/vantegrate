@@ -218,7 +218,7 @@ describe('Summary of the company', () => {
     expect([...people.querySelectorAll('img')].map((i) => i.getAttribute('src'))).toContain('/api/users/u0/photo?v=1');
     // Each row leads to the person.
     expect(within(people).getByRole('link', { name: /Lucía Gómez/ }).getAttribute('href')).toBe(
-      '/setup/administracion/users?user=u0',
+      '/setup/administracion/users?usuario=u0',
     );
     // What they hold, and the address for who holds nothing.
     expect(await within(people).findByText('Vendedor')).toBeTruthy();
