@@ -7,6 +7,7 @@
 //! The run catalogue offers a write tool only when the person holds the capability AND the tenant
 //! enabled the action (`vantios::catalog`, re-asked at confirm time in `actions`).
 
+use crate::orders::{OrderAction, step_grant};
 use vantegrate_core_types::chat::{
     TOOL_CLOSE, TOOL_RETURN_CONTROL, TOOL_TAKE_CONTROL, TOOL_TRANSFER,
 };
@@ -26,9 +27,9 @@ pub(crate) struct RequiredCapability {
     /// `None` = any object (records actions work on whichever object the record belongs to).
     pub resource_key: Option<&'static str>,
     pub action: Action,
-    /// A second action on the same resource the route also asks (`orders.rollback` needs
-    /// `orders:edit` AND `orders:modify_all`); `None` for every other action.
-    pub also: Option<Action>,
+    /// An object grant the route also asks (`orders.rollback` needs its step grant AND
+    /// `orders:modify_all`); `None` for every other action.
+    pub also: Option<(&'static str, Action)>,
 }
 
 impl RequiredCapability {
@@ -43,7 +44,7 @@ impl RequiredCapability {
         };
         let label = format!("{prefix}{key}:{}", self.action.name());
         match self.also {
-            Some(also) => format!("{label} + {prefix}{key}:{}", also.name()),
+            Some((object, also)) => format!("{label} + {object}:{}", also.name()),
             None => label,
         }
     }
@@ -55,9 +56,9 @@ impl RequiredCapability {
         match self.resource_key {
             Some(key) => {
                 caps.allows(self.resource_type, key, self.action)
-                    && self
-                        .also
-                        .is_none_or(|also| caps.allows(self.resource_type, key, also))
+                    && self.also.is_none_or(|(object, also)| {
+                        caps.allows(ResourceType::Object, object, also)
+                    })
             }
             None => {
                 let suffix = format!(":{}", self.action.name());
@@ -71,17 +72,20 @@ impl RequiredCapability {
         }
     }
 
-    /// Whether a permission set with these grants holds the capability (every action it asks,
-    /// on the same resource: for `also`, a grant of the set on that action as well).
+    /// Whether a permission set with these grants holds the capability (for `also`, a grant of
+    /// the set on that object and action as well).
     pub fn held_by(&self, grants: &[Grant]) -> bool {
-        let holds = |action: Action| {
+        grants.iter().any(|g| {
+            g.resource_type == self.resource_type
+                && self.resource_key.is_none_or(|k| k == g.resource_key)
+                && g.actions.contains(self.action)
+        }) && self.also.is_none_or(|(object, action)| {
             grants.iter().any(|g| {
-                g.resource_type == self.resource_type
-                    && self.resource_key.is_none_or(|k| k == g.resource_key)
+                g.resource_type == ResourceType::Object
+                    && g.resource_key == object
                     && g.actions.contains(action)
             })
-        };
-        holds(self.action) && self.also.is_none_or(holds)
+        })
     }
 }
 
@@ -109,12 +113,18 @@ const fn cap(resource_type: ResourceType, key: &'static str, action: Action) -> 
     }
 }
 
-/// The REST rollback of an order: `edit` and also `modify_all` on `orders`.
+/// What the REST action route asks of a step: its grant, as the state machine says.
+const fn step(action: OrderAction) -> RequiredCapability {
+    match step_grant(action) {
+        Some(grant) => cap(ResourceType::Tool, grant, Action::Execute),
+        None => panic!("a change of the lines is not a step"),
+    }
+}
+
+/// Going back to draft also asks `orders:modify_all`.
 const ORDERS_ROLLBACK: RequiredCapability = RequiredCapability {
-    resource_type: ResourceType::Object,
-    resource_key: Some("orders"),
-    action: Action::Edit,
-    also: Some(Action::ModifyAll),
+    also: Some(("orders", Action::ModifyAll)),
+    ..step(OrderAction::Rollback)
 };
 
 const ANY_OBJECT_CREATE: RequiredCapability = RequiredCapability {
@@ -295,7 +305,7 @@ pub(crate) const CATALOG: [ActionSpec; 19] = [
         label: "Confirmar pedido",
         description: "Confirma un pedido de Sellium en borrador y reserva su stock.",
         group: B,
-        capability: cap(ResourceType::Object, "orders", Action::Edit),
+        capability: step(OrderAction::Confirm),
         reversible: true,
         risk_note: "Descuenta stock; se puede volver a borrador mientras no esté enviado.",
     },
@@ -306,7 +316,7 @@ pub(crate) const CATALOG: [ActionSpec; 19] = [
         label: "Cancelar pedido",
         description: "Cancela un pedido de Sellium en borrador o confirmado y devuelve su stock.",
         group: B,
-        capability: cap(ResourceType::Object, "orders", Action::Edit),
+        capability: step(OrderAction::Cancel),
         reversible: false,
         risk_note: "Un pedido cancelado es definitivo: no se puede volver a abrir.",
     },
@@ -328,7 +338,7 @@ pub(crate) const CATALOG: [ActionSpec; 19] = [
         label: "Marcar pedido como enviado",
         description: "Marca un pedido confirmado de Sellium como enviado.",
         group: B,
-        capability: cap(ResourceType::Object, "orders", Action::Edit),
+        capability: step(OrderAction::Ship),
         reversible: false,
         risk_note: "Un pedido enviado ya no puede volver a borrador ni cancelarse.",
     },
@@ -339,7 +349,7 @@ pub(crate) const CATALOG: [ActionSpec; 19] = [
         label: "Marcar pedido como entregado",
         description: "Marca un pedido enviado de Sellium como entregado.",
         group: B,
-        capability: cap(ResourceType::Object, "orders", Action::Edit),
+        capability: step(OrderAction::Deliver),
         reversible: false,
         risk_note: "Un pedido entregado es un estado final y no se puede cambiar.",
     },
@@ -444,7 +454,11 @@ mod tests {
     #[test]
     fn a_set_holds_an_action_only_with_the_grant_and_the_screen_capability() {
         let confirm = find("orders.confirm").unwrap();
-        let edit = grant(ResourceType::Object, "orders", Action::Edit);
+        let edit = grant(
+            ResourceType::Tool,
+            "sellium-orders-confirm",
+            Action::Execute,
+        );
         let own = grant(ResourceType::Tool, TOOL_ORDERS_CONFIRM, Action::Execute);
         assert!(confirm.held_by_set(&[edit.clone(), own.clone()]));
         assert!(!confirm.held_by_set(&[edit]));
@@ -461,9 +475,15 @@ mod tests {
 
     #[test]
     fn a_capability_is_held_by_its_grant_and_setup_manage_passes_none() {
+        // A step asks its grant: editing orders is no longer enough (sellium-records S19).
         let ship = find("orders.ship").unwrap().capability;
-        assert!(ship.held_by(&[grant(ResourceType::Object, "orders", Action::Edit)]));
-        assert!(!ship.held_by(&[grant(ResourceType::Object, "orders", Action::Read)]));
+        let dispatch = grant(
+            ResourceType::Tool,
+            "sellium-orders-dispatch",
+            Action::Execute,
+        );
+        assert!(ship.held_by(std::slice::from_ref(&dispatch)));
+        assert!(!ship.held_by(&[grant(ResourceType::Object, "orders", Action::Edit)]));
         assert!(!ship.held_by(&[grant(ResourceType::Setup, SETUP_KEY, Action::Manage)]));
         let approve = find("arconte.approve_doc").unwrap().capability;
         assert!(!approve.held_by(&[grant(ResourceType::Setup, SETUP_KEY, Action::Manage)]));
@@ -476,22 +496,30 @@ mod tests {
         assert!(delete.held_by(&[grant(ResourceType::Object, "customers", Action::Delete)]));
         assert!(!delete.held_by(&[grant(ResourceType::Tool, "x", Action::Delete)]));
         assert_eq!(approve.label(), "tool.arconte_approve:execute");
-        assert_eq!(ship.label(), "orders:edit");
+        assert_eq!(ship.label(), "tool.sellium-orders-dispatch:execute");
         assert_eq!(delete.label(), "<objeto>:delete");
-        // Rollback asks for edit AND modify_all, on the same resource (a set with only one of
-        // them, or with modify_all alone, does not hold it).
+        // Rollback asks for the confirm grant AND modify_all (a set with only one of them does
+        // not hold it).
         let rollback = find("orders.rollback").unwrap().capability;
-        let edit = grant(ResourceType::Object, "orders", Action::Edit);
+        let confirm = grant(
+            ResourceType::Tool,
+            "sellium-orders-confirm",
+            Action::Execute,
+        );
         let modify_all = grant(ResourceType::Object, "orders", Action::ModifyAll);
-        assert!(rollback.held_by(&[edit.clone(), modify_all.clone()]));
-        assert!(!rollback.held_by(&[edit]));
+        assert!(rollback.held_by(&[confirm.clone(), modify_all.clone()]));
+        assert!(!rollback.held_by(&[confirm]));
         assert!(!rollback.held_by(&[modify_all]));
-        assert_eq!(rollback.label(), "orders:edit + orders:modify_all");
+        assert_eq!(
+            rollback.label(),
+            "tool.sellium-orders-confirm:execute + orders:modify_all"
+        );
         let caps = |keys: &[&str]| {
             CapabilitySet::from_grants(keys.iter().map(|k| parse_permission(k).unwrap()))
         };
-        assert!(rollback.held_by_caps(&caps(&["orders:edit", "orders:modify_all"])));
-        assert!(!rollback.held_by_caps(&caps(&["orders:modify_all"])));
-        assert!(!rollback.held_by_caps(&caps(&["orders:edit"])));
+        let confirm = "tool.sellium-orders-confirm:execute";
+        assert!(rollback.held_by_caps(&caps(&[confirm, "orders:modify_all"])));
+        assert!(!rollback.held_by_caps(&caps(&["orders:edit", "orders:modify_all"])));
+        assert!(!rollback.held_by_caps(&caps(&[confirm, "orders:edit"])));
     }
 }

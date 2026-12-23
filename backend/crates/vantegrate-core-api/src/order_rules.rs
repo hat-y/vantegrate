@@ -10,7 +10,7 @@ use vantegrate_core_store::TenantTx;
 use vantegrate_core_store::custom_objects::ObjectRow;
 use vantegrate_core_store::records::{AccessMode, Visibility, record_visibility_predicate};
 use vantegrate_core_types::FieldError;
-use vantegrate_core_types::grants::{Action, ResourceType};
+use vantegrate_core_types::grants::Action;
 
 use crate::capability::Principal;
 use crate::custom_objects::parse_id;
@@ -206,7 +206,8 @@ async fn delivery_address(
 }
 
 /// The reason of a cancellation, as given to the cancel action: one of the options of the
-/// platform's field, which the person may edit.
+/// platform's field, which the person may edit. Editing the order is not asked: the grant of the
+/// cancel step writes it.
 pub(crate) fn check_reason(
     principal: &Principal,
     object: &ObjectRow,
@@ -230,11 +231,6 @@ pub(crate) fn check_reason(
         return Err(refused("cancelReason must be text".to_string()));
     }
     validate_value(field.kind, &field.config, false, reason).map_err(refused)?;
-    principal.require(
-        ResourceType::Object,
-        &object.permission_resource,
-        Action::Edit,
-    )?;
     crate::records::check_writable(
         principal,
         object,

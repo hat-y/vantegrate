@@ -80,6 +80,7 @@ async fn the_order_actions_keep_their_exact_responses_audit_rows_and_stock_moves
         &["read", "create", "edit"],
     )
     .await;
+    grant_steps(&host, &admin_token, &editor).await;
     let editor_id = sub(&editor);
     let reader = new_user(&host, &admin_token).await;
     grant_on(&host, &admin_token, &reader, "orders", &["read"]).await;

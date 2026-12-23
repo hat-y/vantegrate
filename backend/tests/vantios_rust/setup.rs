@@ -792,7 +792,10 @@ async fn the_actions_catalogue_is_read_only_information_with_each_grant_and_the_
     assert_eq!(ship["group"], "B");
     assert_eq!(ship["reversible"], false);
     assert_eq!(ship["grantKey"], "tool.vantios-orders-ship:execute");
-    assert_eq!(ship["requiredCapability"], "orders:edit");
+    assert_eq!(
+        ship["requiredCapability"],
+        "tool.sellium-orders-dispatch:execute"
+    );
     assert!(!ship["label"].as_str().unwrap().is_empty());
     assert!(!ship["description"].as_str().unwrap().is_empty());
     for (key, grant) in [
@@ -855,12 +858,22 @@ async fn only_a_setup_manager_reads_the_actions_catalogue() {
 #[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
 async fn the_catalogue_lists_the_sets_that_hold_both_the_grant_and_the_screen_capability() {
     let token = admin().await;
-    let both = make_set(&token, &["orders:edit", "tool.vantios-orders-ship:execute"]).await;
-    let screen_only = make_set(&token, &["orders:edit"]).await;
+    let both = make_set(
+        &token,
+        &[
+            "tool.sellium-orders-dispatch:execute",
+            "tool.vantios-orders-ship:execute",
+        ],
+    )
+    .await;
+    let screen_only = make_set(&token, &["tool.sellium-orders-dispatch:execute"]).await;
     let grant_only = make_set(&token, &["tool.vantios-orders-ship:execute"]).await;
     let other_action = make_set(
         &token,
-        &["orders:edit", "tool.vantios-orders-confirm:execute"],
+        &[
+            "tool.sellium-orders-confirm:execute",
+            "tool.vantios-orders-confirm:execute",
+        ],
     )
     .await;
     let approver = make_set(

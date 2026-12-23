@@ -170,6 +170,7 @@ async fn a_reason_needs_the_permission_to_edit_its_field() {
         "orders:modify_all",
     ];
     grant(&host, &t, &user, &grants.map(String::from)).await;
+    grant_steps(&host, &t, &user).await;
     let p = product(&host, &t, 10, 500).await;
     let id = draft(&host, &t, &[(&p, 2)]).await.id();
     let reason = Some(json!({ "cancelReason": "Otro" }));

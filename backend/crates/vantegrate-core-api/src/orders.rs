@@ -7,9 +7,11 @@
 //! Locking: every action first locks the order record row (`FOR UPDATE`), which serializes line
 //! edits and transitions of one order; stock rows are locked after it, in product-id order
 //! (`lock_product_stock`), so two orders sharing products queue instead of deadlocking.
-//! Authorization: `orders:edit` for every action, `orders:modify_all` for `rollback`; record
-//! visibility (OWD, owner, hierarchy, shares) in WRITE mode applies to every action, so an
-//! order the caller cannot edit is the same 404 as a missing one.
+//! Authorization: a change of the lines is editing the order (`orders:edit`); a change of status
+//! asks the grant of its step ([`step_grant`]) and reaching orders at all, plus
+//! `orders:modify_all` for `rollback`. Record visibility (OWD, owner, hierarchy, shares) in WRITE
+//! mode applies to every action, so an order the caller cannot change is the same 404 as a
+//! missing one.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -31,7 +33,10 @@ use vantegrate_core_store::records::{AccessMode, RecordRow, Visibility};
 use vantegrate_core_store::{StoreError, TenantTx};
 use vantegrate_core_types::FieldError;
 use vantegrate_core_types::custom_objects::RecordDto;
-use vantegrate_core_types::grants::{Action, ResourceType};
+use vantegrate_core_types::grants::{
+    Action, ResourceType, TOOL_SELLIUM_ORDERS_CANCEL, TOOL_SELLIUM_ORDERS_CONFIRM,
+    TOOL_SELLIUM_ORDERS_DISPATCH,
+};
 use vantegrate_core_types::orders::{OrderCurrencyTotalDto, OrderDto, OrderLineDto};
 
 use crate::app::AppState;
@@ -41,8 +46,8 @@ use crate::custom_objects::{
 };
 use crate::error::ApiError;
 use crate::order_rules::{self, CANCEL_REASON};
-use crate::permission_sets::internal;
-use crate::records::{field_allowed, open, record_id, record_not_found, shape};
+use crate::permission_sets::{begin, internal};
+use crate::records::{field_allowed, may_read, record_id, record_not_found, shape};
 use crate::validation::Fields;
 
 pub(crate) const ORDER: &str = "Order";
@@ -277,6 +282,7 @@ pub(crate) fn assemble(record: RecordDto, lines: &[OrderLine]) -> OrderDto {
         totals,
         total_cents,
         stock_short: None,
+        steps: Vec::new(),
     }
 }
 
@@ -295,12 +301,12 @@ pub(crate) async fn respond(
         .map_err(|e| internal(&e))?;
     let plain: Vec<OrderLine> = lines.iter().map(|l| l.line.clone()).collect();
     let mut dto = assemble(shape(principal, object, row, projection), &plain);
-    let may_read = |field: &str| {
+    let readable = |field: &str| {
         products
             .as_ref()
             .is_some_and(|(o, _)| field_allowed(&principal.capabilities, o, field, Action::Read))
     };
-    let (sku, stock) = (may_read("sku"), may_read("stock"));
+    let (sku, stock) = (readable("sku"), readable("stock"));
     for (item, found) in dto.items.iter_mut().zip(&lines).filter(|(_, l)| l.visible) {
         item.product_name.clone_from(&found.name);
         item.product_sku = found.sku.clone().filter(|_| sku);
@@ -308,7 +314,41 @@ pub(crate) async fn respond(
         item.available = stock.then_some(found.available);
     }
     dto.stock_short = (status_of(row) == "borrador" && is_short(&lines)).then_some(true);
+    dto.steps = steps_of(tx, principal, object, row).await?;
     Ok((status, Json(dto)).into_response())
+}
+
+/// The status actions `principal` may run on this order now: the ones its status allows, that
+/// the person holds, on an order the person may change.
+async fn steps_of(
+    tx: &mut TenantTx,
+    principal: &Principal,
+    object: &ObjectRow,
+    row: &RecordRow,
+) -> Result<Vec<String>, ApiError> {
+    let from = status_of(row);
+    let steps: Vec<String> = OrderAction::STATUS
+        .into_iter()
+        .filter(|a| next_status(*a, &from).is_some())
+        .filter(|a| require_action(principal, object, *a).is_ok())
+        .filter(|a| require_modify_all(principal, object, *a).is_ok())
+        .map(|a| a.name().to_string())
+        .collect();
+    if steps.is_empty() {
+        return Ok(steps);
+    }
+    let visibility = record_visibility_predicate(
+        principal.user.id,
+        &principal.capabilities,
+        object,
+        AccessMode::Write,
+    );
+    let writable = tx
+        .find_record(object.id, row.id, visibility, false, false)
+        .await
+        .map_err(|e| internal(&e))?
+        .is_some();
+    Ok(if writable { steps } else { Vec::new() })
 }
 
 /// Some product is asked for, over all its lines, beyond what there is.
@@ -624,6 +664,15 @@ pub(crate) enum OrderAction {
 }
 
 impl OrderAction {
+    /// The actions that change the status, in the order the screens show them.
+    const STATUS: [Self; 5] = [
+        Self::Confirm,
+        Self::Ship,
+        Self::Deliver,
+        Self::Cancel,
+        Self::Rollback,
+    ];
+
     pub(crate) fn parse(raw: &str) -> Option<Self> {
         Some(match raw {
             "confirm" => Self::Confirm,
@@ -664,6 +713,70 @@ pub(crate) fn next_status(action: OrderAction, from: &str) -> Option<&'static st
         (OrderAction::Deliver, "enviado") => Some("entregado"),
         _ => None,
     }
+}
+
+/// The `tool.<key>:execute` grant each status action asks (sellium-records S19), the only place
+/// that says it; `None` for a change of the lines, which is editing the order.
+pub(crate) const fn step_grant(action: OrderAction) -> Option<&'static str> {
+    match action {
+        OrderAction::Confirm | OrderAction::Rollback => Some(TOOL_SELLIUM_ORDERS_CONFIRM),
+        OrderAction::Ship | OrderAction::Deliver => Some(TOOL_SELLIUM_ORDERS_DISPATCH),
+        OrderAction::Cancel => Some(TOOL_SELLIUM_ORDERS_CANCEL),
+        OrderAction::AddItem | OrderAction::RemoveItem | OrderAction::SetQty => None,
+    }
+}
+
+/// What the person must hold for `action`, before the order is looked up: the grant of the step
+/// and reaching orders (read, or the edit that was enough before the steps had grants); for the
+/// lines, `orders:edit`.
+fn require_action(
+    principal: &Principal,
+    object: &ObjectRow,
+    action: OrderAction,
+) -> Result<(), ApiError> {
+    let resource = &object.permission_resource;
+    let Some(grant) = step_grant(action) else {
+        return principal.require(ResourceType::Object, resource, Action::Edit);
+    };
+    principal.require(ResourceType::Tool, grant, Action::Execute)?;
+    if may_read(principal, object)
+        || principal
+            .require(ResourceType::Object, resource, Action::Edit)
+            .is_ok()
+    {
+        return Ok(());
+    }
+    principal.require(ResourceType::Object, resource, Action::Read)
+}
+
+/// Going back to draft also asks `orders:modify_all`.
+fn require_modify_all(
+    principal: &Principal,
+    object: &ObjectRow,
+    action: OrderAction,
+) -> Result<(), ApiError> {
+    if action != OrderAction::Rollback {
+        return Ok(());
+    }
+    principal.require(
+        ResourceType::Object,
+        &object.permission_resource,
+        Action::ModifyAll,
+    )
+}
+
+/// The active `Order` object, for who may run `action`: 404, then 403.
+async fn open_order(
+    tx: &mut TenantTx,
+    principal: &Principal,
+    action: OrderAction,
+) -> Result<ObjectRow, ApiError> {
+    let object = load_by_api_name(tx, ORDER).await?;
+    if !object.is_active {
+        return Err(object_not_found());
+    }
+    require_action(principal, &object, action)?;
+    Ok(object)
 }
 
 /// Stock given back when the order leaves `confirmado` for `cancelado` / `borrador` (TS
@@ -733,8 +846,9 @@ pub(crate) fn status_of(row: &RecordRow) -> String {
 
 /// `POST /api/v1/objects/:apiName/records/:id/actions/:action` (200 with the order). Order of
 /// answers: unknown action or an object other than `Order` 404 `ACTION_NOT_FOUND`, body 400,
-/// object 404, `orders:edit` 403 (`orders:modify_all` for `rollback`), order 404 (missing,
-/// deleted or not editable by the caller), state 409, then the action's own rules.
+/// object 404, the step's grant (or `orders:edit` for the lines) 403, `orders:modify_all` for
+/// `rollback` 403, order 404 (missing, deleted or not changeable by the caller), state 409, then
+/// the action's own rules.
 pub(crate) async fn action(
     State(state): State<AppState>,
     principal: Principal,
@@ -761,7 +875,8 @@ pub(crate) async fn action(
     if reason.is_some() && action != OrderAction::Cancel {
         return Err(reason_elsewhere());
     }
-    let (mut tx, object) = open(&state, &principal, ORDER, Action::Edit).await?;
+    let mut tx = begin(&state, &principal.tenant).await?;
+    let object = open_order(&mut tx, &principal, action).await?;
     let user = principal.user.id;
     let updated = match (add, remove) {
         (Some(line), _) => {
@@ -792,7 +907,7 @@ pub(crate) async fn action(
 }
 
 /// The order row of an action, locked (`FOR UPDATE`): `orders:modify_all` first for `rollback`,
-/// then the record's write visibility (an order the caller cannot edit is the same 404 as a
+/// then the record's write visibility (an order the caller cannot change is the same 404 as a
 /// missing one). The order row lock comes first, for every action.
 async fn lock_order(
     tx: &mut TenantTx,
@@ -801,13 +916,7 @@ async fn lock_order(
     id: Uuid,
     action: OrderAction,
 ) -> Result<RecordRow, ApiError> {
-    if action == OrderAction::Rollback {
-        principal.require(
-            ResourceType::Object,
-            &object.permission_resource,
-            Action::ModifyAll,
-        )?;
-    }
+    require_modify_all(principal, object, action)?;
     let visibility = record_visibility_predicate(
         principal.user.id,
         &principal.capabilities,
@@ -918,7 +1027,7 @@ async fn transition_locked(
 }
 
 /// A confirmed VantiOS order action inside the confirming transaction: the active `Order` object,
-/// `orders:edit` on it, then exactly what the REST route runs ([`transition_locked`]) with the
+/// the grant of the step, then exactly what the REST route runs ([`transition_locked`]) with the
 /// status the proposal saw. Returns the order record after the change.
 pub(crate) async fn transition_in_tx(
     tx: &mut TenantTx,
@@ -928,15 +1037,7 @@ pub(crate) async fn transition_in_tx(
     expect_from: &str,
     origin: &Value,
 ) -> Result<RecordRow, ApiError> {
-    let object = load_by_api_name(tx, ORDER).await?;
-    if !object.is_active {
-        return Err(object_not_found());
-    }
-    principal.require(
-        ResourceType::Object,
-        &object.permission_resource,
-        Action::Edit,
-    )?;
+    let object = open_order(tx, principal, action).await?;
     let asked = Asked {
         expect_from: Some(expect_from),
         origin: Some(origin),
@@ -958,29 +1059,16 @@ pub(crate) struct OrderPreview {
 }
 
 /// The order a proposal is about, checked like the action itself: the active `Order` object,
-/// `orders:edit` (`orders:modify_all` too for a rollback) and the record's write visibility.
+/// the grant of the step (`orders:modify_all` too for a rollback) and the record's write
+/// visibility.
 pub(crate) async fn preview_action(
     tx: &mut TenantTx,
     principal: &Principal,
     id: Uuid,
     action: OrderAction,
 ) -> Result<OrderPreview, ApiError> {
-    let object = load_by_api_name(tx, ORDER).await?;
-    if !object.is_active {
-        return Err(object_not_found());
-    }
-    principal.require(
-        ResourceType::Object,
-        &object.permission_resource,
-        Action::Edit,
-    )?;
-    if action == OrderAction::Rollback {
-        principal.require(
-            ResourceType::Object,
-            &object.permission_resource,
-            Action::ModifyAll,
-        )?;
-    }
+    let object = open_order(tx, principal, action).await?;
+    require_modify_all(principal, &object, action)?;
     let visibility = record_visibility_predicate(
         principal.user.id,
         &principal.capabilities,

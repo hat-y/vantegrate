@@ -1875,6 +1875,11 @@ export interface OrderDto {
 	totalCents?: number;
 	/** Only `true`: a draft asks for more of some product than there is. */
 	stockShort?: boolean;
+	/**
+	 * The status actions the caller may run on this order now (`confirm`, `ship`, `deliver`,
+	 * `cancel`, `rollback`); absent when there are none.
+	 */
+	steps?: string[];
 }
 
 /** A line to add: an element of `items` on create and the body of the `add-item` action. */

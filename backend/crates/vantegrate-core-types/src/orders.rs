@@ -95,6 +95,10 @@ pub struct OrderDto {
         skip_serializing_if = "Option::is_none"
     )]
     pub stock_short: Option<bool>,
+    /// The status actions the caller may run on this order now (`confirm`, `ship`, `deliver`,
+    /// `cancel`, `rollback`); absent when there are none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<String>,
 }
 
 /// A line to add: an element of `items` on create and the body of the `add-item` action.

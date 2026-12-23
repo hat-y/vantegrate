@@ -1,6 +1,6 @@
 //! Order actions of group B (T16, S11, S13): `orders.confirm`, `orders.cancel`, `orders.rollback`,
 //! `orders.ship` and `orders.deliver`. Each is offered only to a person who holds what the REST
-//! route of the order asks (`orders:edit`, and `orders:modify_all` as well for the rollback) AND
+//! route of the order asks (the grant of its step, and `orders:modify_all` as well for the rollback) AND
 //! the action's own grant (`tool.vantios-orders-<action>:execute`, from Permission sets); a
 //! proposal stores a pending action and changes nothing; the owner's confirmation runs the REST
 //! route's own logic once (same status, stock moves and record audit as the route) tagged
@@ -49,6 +49,15 @@ async fn create(admin_token: &str, object: &str, data: Value, items: Option<Valu
     let res = rest(admin_token, Method::POST, &path, Some(body)).await;
     res.assert_status(201);
     res
+}
+
+/// The grant of the step a tool moves (sellium-records S19).
+fn step_of(tool: &str) -> &'static str {
+    match tool {
+        "orders.confirm" | "orders.rollback" => "tool.sellium-orders-confirm:execute",
+        "orders.ship" | "orders.deliver" => "tool.sellium-orders-dispatch:execute",
+        _ => "tool.sellium-orders-cancel:execute",
+    }
 }
 
 async fn act(token: &str, order: &str, what: &str) -> Res {
@@ -248,8 +257,9 @@ async fn scenario(tool: &'static str) -> Sc {
                 "deliver",
             ),
         };
-    let mut grants = strings(&["orders:read", "orders:edit", "customers:read"]);
-    let mut without = strings(&["orders:read", "customers:read"]);
+    // Editing the order is in neither: the step's grant alone moves it.
+    let mut grants = strings(&["orders:read", "customers:read", step_of(tool)]);
+    let mut without = strings(&["orders:read", "orders:edit", "customers:read"]);
     if tool == "orders.rollback" {
         grants.push("orders:modify_all".into());
     }
@@ -357,7 +367,9 @@ async fn the_rollback_needs_edit_and_modify_all_to_be_offered_or_confirmed() {
     let both = scenario(tool).await;
     assert!(offered(&both.token).await.contains(&tool.to_string()));
 
-    // `modify_all` without `edit`, and `edit` without `modify_all`: neither is offered.
+    // `modify_all` without the confirm grant, and the grant without `modify_all`: not offered.
+    let confirm_step = "tool.sellium-orders-confirm:execute";
+    let dispatch_step = "tool.sellium-orders-dispatch:execute";
     let own = [grant_of("orders.rollback"), grant_of("orders.ship")];
     let with_own = |g: &[&str]| {
         let mut all = strings(g);
@@ -365,13 +377,13 @@ async fn the_rollback_needs_edit_and_modify_all_to_be_offered_or_confirmed() {
         all
     };
     let only_modify_all = user_with(&with_own(&["orders:read", "orders:modify_all"])).await;
-    let only_edit = user_with(&with_own(&["orders:read", "orders:edit"])).await;
-    for (who, token) in [("modify_all", &only_modify_all), ("edit", &only_edit)] {
+    let only_step = user_with(&with_own(&["orders:read", confirm_step, dispatch_step])).await;
+    for (who, token) in [("modify_all", &only_modify_all), ("grant", &only_step)] {
         let tools = offered(token).await;
         assert!(!tools.contains(&tool.to_string()), "only {who}: {tools:?}");
     }
-    // `modify_all` alone also reaches no other order action; `edit` alone still ships.
-    let ships = offered(&only_edit).await;
+    // `modify_all` alone also reaches no other order action; the dispatch grant still ships.
+    let ships = offered(&only_step).await;
     assert!(ships.contains(&"orders.ship".to_string()), "{ships:?}");
     assert!(
         !offered(&only_modify_all)
@@ -385,8 +397,8 @@ async fn the_rollback_needs_edit_and_modify_all_to_be_offered_or_confirmed() {
     assert!(!p.action.is_empty());
     let before = state(&both.fx).await;
     for (lost, keep) in [
-        ("orders:edit", "orders:modify_all"),
-        ("orders:modify_all", "orders:edit"),
+        (confirm_step, "orders:modify_all"),
+        ("orders:modify_all", confirm_step),
     ] {
         set_grants(&both.token, &with_own(&["orders:read", keep])).await;
         let res = confirm(&both.token, &p.action).await;
@@ -407,7 +419,7 @@ async fn the_rollback_needs_edit_and_modify_all_to_be_offered_or_confirmed() {
 
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
-async fn setup_lists_a_set_as_able_to_roll_back_only_when_it_holds_edit_and_modify_all() {
+async fn setup_lists_a_set_as_able_to_roll_back_only_when_it_holds_the_step_and_modify_all() {
     let admin_token = admin().await;
     let make = |grants: Vec<&'static str>| {
         let admin_token = admin_token.clone();
@@ -427,17 +439,26 @@ async fn setup_lists_a_set_as_able_to_roll_back_only_when_it_holds_edit_and_modi
     };
     let rollback_grant = "tool.vantios-orders-rollback:execute";
     let ship_grant = "tool.vantios-orders-ship:execute";
+    let confirm_step = "tool.sellium-orders-confirm:execute";
+    let dispatch_step = "tool.sellium-orders-dispatch:execute";
     let only_modify_all = make(vec!["orders:modify_all", rollback_grant, ship_grant]).await;
-    let only_edit = make(vec!["orders:edit", rollback_grant, ship_grant]).await;
+    let only_step = make(vec![
+        confirm_step,
+        dispatch_step,
+        rollback_grant,
+        ship_grant,
+    ])
+    .await;
     let both = make(vec![
-        "orders:edit",
+        confirm_step,
+        dispatch_step,
         "orders:modify_all",
         rollback_grant,
         ship_grant,
     ])
     .await;
     // The capability of the screen without the action's own grant is not listed.
-    let no_grant = make(vec!["orders:edit", "orders:modify_all"]).await;
+    let no_grant = make(vec![confirm_step, dispatch_step, "orders:modify_all"]).await;
     // The action's own grant without any capability is not listed either.
     let grant_only = make(vec![rollback_grant, ship_grant]).await;
 
@@ -467,12 +488,12 @@ async fn setup_lists_a_set_as_able_to_roll_back_only_when_it_holds_edit_and_modi
     let rollback = sets("orders.rollback");
     assert!(rollback.contains(&both), "{rollback:?}");
     assert!(!rollback.contains(&only_modify_all), "{rollback:?}");
-    assert!(!rollback.contains(&only_edit), "{rollback:?}");
+    assert!(!rollback.contains(&only_step), "{rollback:?}");
     assert!(!rollback.contains(&no_grant), "{rollback:?}");
     assert!(!rollback.contains(&grant_only), "{rollback:?}");
     let ship = sets("orders.ship");
     assert!(
-        ship.contains(&both) && ship.contains(&only_edit),
+        ship.contains(&both) && ship.contains(&only_step),
         "{ship:?}"
     );
     assert!(!ship.contains(&only_modify_all), "{ship:?}");
@@ -490,8 +511,11 @@ async fn setup_lists_a_set_as_able_to_roll_back_only_when_it_holds_edit_and_modi
             .unwrap()["requiredCapability"]
             .clone()
     };
-    assert_eq!(label("orders.rollback"), "orders:edit + orders:modify_all");
-    assert_eq!(label("orders.confirm"), "orders:edit");
+    assert_eq!(
+        label("orders.rollback"),
+        "tool.sellium-orders-confirm:execute + orders:modify_all"
+    );
+    assert_eq!(label("orders.confirm"), confirm_step);
     let grant_key = |key: &str| {
         listed
             .body
@@ -660,7 +684,7 @@ async fn an_order_that_changed_status_after_the_proposal_blocks_the_confirmation
         let p = propose_for(&s).await;
         assert!(!p.action.is_empty(), "{tool}");
         // Somebody else moves the order meanwhile, with the REST route.
-        act(&s.token, &s.fx.id, s.meanwhile)
+        act(&admin().await, &s.fx.id, s.meanwhile)
             .await
             .assert_status(200);
         let before = state(&s.fx).await;

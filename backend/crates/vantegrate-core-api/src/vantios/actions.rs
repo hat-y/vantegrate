@@ -16,6 +16,7 @@ use serde_json::json;
 use uuid::Uuid;
 use vantegrate_core_store::TenantTx;
 use vantegrate_core_store::vantios::AiPendingAction;
+use vantegrate_core_types::grants::ResourceType;
 use vantegrate_core_types::vantios::{
     VantiosActionDecisionDto, VantiosPendingActionDto, VantiosPendingStatus,
 };
@@ -96,8 +97,9 @@ pub(super) fn write_allowed(principal: &Principal, tool: &str) -> Result<(), Api
         CREATE_RECORD | UPDATE_RECORD | DELETE_RECORD | RESTORE_RECORD | CREATE_USER => {
             require_catalogue_capability(principal, entry)
         }
-        // The order action route: `orders:edit`, and `orders:modify_all` too for a rollback (the
-        // catalogue says so as data). No licence beyond `vantios`, like the REST route.
+        // The order action route: the grant of the step, and `orders:modify_all` too for a
+        // rollback (the catalogue says so as data). No licence beyond `vantios`, like the REST
+        // route.
         CONFIRM_ORDER | CANCEL_ORDER | ROLLBACK_ORDER | SHIP_ORDER | DELIVER_ORDER => {
             require_catalogue_capability(principal, entry)
         }
@@ -120,8 +122,8 @@ fn require_catalogue_capability(
     match cap.resource_key {
         Some(name) => {
             principal.require(cap.resource_type, name, cap.action)?;
-            cap.also.map_or(Ok(()), |also| {
-                principal.require(cap.resource_type, name, also)
+            cap.also.map_or(Ok(()), |(object, also)| {
+                principal.require(ResourceType::Object, object, also)
             })
         }
         None => Err(ApiError::forbidden(format!(
