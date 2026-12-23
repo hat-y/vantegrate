@@ -27,6 +27,8 @@ import type { ViewContext } from './chatTypes';
 import { Composer } from './Composer';
 import { MessageRow } from './MessageRow';
 import { VantiosMark, ViewIcon, viewLabel } from './parts';
+import { VantiosFab } from './VantiosFab';
+import { VantiosLogo } from './VantiosLogo';
 import { useVantiosPrefs } from './prefs';
 import { isVantiosShortcut, vantiosShortcutLabel } from './sse';
 import { useSuggestions } from './suggestions';
@@ -431,32 +433,23 @@ function VantiosChatInner({
               onClick={() => setOpen(true)}
             >
               <span className="vantios-disc">
-                <VantiosMark size={52} />
+                <VantiosLogo size={44} />
               </span>
               VantiOS
             </button>
           </nav>
         )
       ) : (
-      <div className="vantios-fab-wrap" inert={open}>
-        <button
-          ref={fabRef}
-          type="button"
-          className="vantios-fab"
-          aria-label="Abrir VantiOS"
-          aria-keyshortcuts="Meta+J Control+J"
-          aria-controls="vantios-panel"
-          aria-expanded={open}
-          onMouseEnter={() => void prefetchSavedArtifacts(queryClient)}
-          onFocus={() => void prefetchSavedArtifacts(queryClient)}
-          onClick={() => setOpen(true)}
-        >
-          <VantiosMark size={52} />
-        </button>
-        <span className="vantios-fab-tip" aria-hidden="true">
-          Preguntale a VantiOS<kbd className="vantios-kbd">{shortcutLabel}</kbd>
-        </span>
-      </div>
+      <VantiosFab
+        ref={fabRef}
+        shortcutLabel={shortcutLabel}
+        inert={open}
+        aria-controls="vantios-panel"
+        aria-expanded={open}
+        onMouseEnter={() => void prefetchSavedArtifacts(queryClient)}
+        onFocus={() => void prefetchSavedArtifacts(queryClient)}
+        onClick={() => setOpen(true)}
+      />
       )}
 
       {mobile && portalEl

@@ -1526,23 +1526,32 @@ impl DbTools {
                 ));
             }
         };
-        let total_orders: i64 = results
-            .iter()
-            .filter_map(|r| r.get("pedidos").and_then(Value::as_i64))
-            .sum();
+        // Counted apart: adding the rows would count an old mixed order once per currency.
+        let total_orders = tx
+            .sales_order_count(
+                order_object.id,
+                order_visibility,
+                chrono::Utc::now(),
+                (!use_range).then_some(months as i32),
+                from,
+                to,
+                group_str == "status",
+            )
+            .await
+            .map_err(|e| ApiError::internal(&e))?;
         let mut data = if use_range {
             json!({
                 "desde": from.map(|d| d.to_string()),
                 "hasta": to.map(|d| d.to_string()),
                 "agrupado_por": scope,
-                "nota": "Solo pedidos que este usuario puede ver. Totales en importe decimal; un pedido sin moneda se cuenta en la moneda por defecto del cliente (Setup › Moneda).",
+                "nota": "Solo pedidos que este usuario puede ver. Totales en importe decimal; cada importe está en la moneda en que se vendió y monedas distintas nunca se suman.",
                 "resultados": results,
             })
         } else {
             json!({
                 "meses": months,
                 "agrupado_por": scope,
-                "nota": "Solo pedidos que este usuario puede ver. Totales en importe decimal; un pedido sin moneda se cuenta en la moneda por defecto del cliente (Setup › Moneda).",
+                "nota": "Solo pedidos que este usuario puede ver. Totales en importe decimal; cada importe está en la moneda en que se vendió y monedas distintas nunca se suman.",
                 "resultados": results,
             })
         };

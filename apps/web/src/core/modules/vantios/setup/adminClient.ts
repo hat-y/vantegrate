@@ -119,7 +119,7 @@ export const vantiosAdmin = {
   getAppModels: (app: VantiosAppSlug) => request<VantiosAppModelsDto>(`apps/${app}/models`),
   putAppModels: (app: VantiosAppSlug, dto: VantiosModelsSettingsDto) =>
     request<VantiosAppModelsDto>(`apps/${app}/models`, send('PUT', dto)),
-  /** Back to the models of Consumo y topes. */
+  /** Back to the general models. */
   deleteAppModels: (app: VantiosAppSlug) => request<VantiosAppModelsDto>(`apps/${app}/models`, send('DELETE')),
   getActions: () => request<VantiosActionDto[]>('actions'),
   /** Needs the grant `tool.vantios-conversations:execute` (S27). */
@@ -161,4 +161,4 @@ export const ACTIONS_KEY = ['setup', 'vantios', 'actions'] as const;
 export const USAGE_KEY = ['setup', 'vantios', 'usage'] as const;
 export const PROFILE_KEY = ['setup', 'vantios', 'profile'] as const;
 export const VERSIONS_KEY = ['setup', 'vantios', 'versions'] as const;
-export const PERMISSION_SETS_KEY = ['setup', 'vantios', 'permission-sets'] as const;
+export const REVIEW_KEY = ['setup', 'vantios', 'review'] as const;

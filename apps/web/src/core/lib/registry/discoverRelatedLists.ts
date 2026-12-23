@@ -1,6 +1,7 @@
 import type { FieldDefinition } from '@/core/types/customObjects';
 import { isRelationshipField, resolveLookupTarget } from './lookupTarget';
 import { pluralLabelEs, singularLabelEs } from './entityLabels';
+import { RECORD_PAGE_SLUGS } from './recordPages';
 import { slugify } from '@/core/components/navigation/mergeNav';
 
 /** Minimal object shape needed for discovery (subset of ObjectDefinition). */
@@ -34,18 +35,6 @@ export interface RelatedListDefinition {
 }
 
 /**
- * Built-in Sellium entity routes use fixed English plural slugs. Dynamic
- * objects keep slugify(pluralLabel). This map is platform routing, not
- * per-client branching.
- */
-const BUILT_IN_ENTITY_SLUGS: Record<string, string> = {
-  category: 'categories',
-  customer: 'customers',
-  order: 'orders',
-  product: 'products',
-};
-
-/**
  * Normalize apiNames for comparison: strip trailing `__c`, lowercase.
  * Custom objects may be stored with or without the suffix depending on
  * whether the lookup config was authored against the bare or stored form.
@@ -56,7 +45,8 @@ export function normalizeObjectApiName(apiName: string): string {
 
 /** Resolve the URL slug used by EntityScreen links for an object. */
 export function resolveEntitySlug(obj: RelatedListObjectInfo): string {
-  const builtIn = BUILT_IN_ENTITY_SLUGS[normalizeObjectApiName(obj.apiName)];
+  // Built-in routes use fixed English plural slugs; dynamic objects keep slugify(pluralLabel).
+  const builtIn = RECORD_PAGE_SLUGS[normalizeObjectApiName(obj.apiName)];
   if (builtIn) return builtIn;
   const slugBase = (obj.pluralLabel || obj.label || obj.apiName).trim();
   return slugify(slugBase) || slugify(obj.apiName);

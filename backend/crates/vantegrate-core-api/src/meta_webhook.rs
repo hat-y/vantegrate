@@ -27,7 +27,7 @@ use hmac::{Hmac, Mac};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use subtle::ConstantTimeEq;
 use vantegrate_core_store::TenantContext;
 use vantegrate_core_store::channel_integrations::PROVIDER_META_CLOUD;
@@ -35,8 +35,10 @@ use vantegrate_core_store::chat::{ChatChannel, MessageSource, NewMessage};
 use vantegrate_core_store::chat_ingest::{DeliveryOutcome, DeliveryReport};
 use vantegrate_core_types::chat::{MAX_DISPLAY_NAME_CHARS, MAX_MESSAGE_CHARS};
 
+use crate::abuse_limit::Webhook;
 use crate::app::AppState;
 use crate::arconte_whatsapp::{MediaRef, enqueue_media};
+use crate::auth::ClientIp;
 use crate::chat_bot::route_inbound;
 use crate::error::{ApiError, code};
 use crate::modules::{ModuleRequirement, SelliumChat};
@@ -91,6 +93,14 @@ fn hex_decode(text: &str) -> Option<Vec<u8>> {
         .step_by(2)
         .map(|i| u8::from_str_radix(&text[i..i + 2], 16).ok())
         .collect()
+}
+
+/// Whether the header could be a signature at all (`sha256=` + 32 bytes of hex).
+fn signature_is_well_formed(header: Option<&str>) -> bool {
+    header
+        .and_then(|h| h.strip_prefix("sha256="))
+        .and_then(hex_decode)
+        .is_some_and(|sig| sig.len() == 32)
 }
 
 /// `X-Hub-Signature-256: sha256=<hex>` over the raw body (`verify_slice` compares in constant
@@ -370,35 +380,36 @@ async fn tenant_credentials(
 async fn verify(
     State(state): State<AppState>,
     Path(slug): Path<String>,
+    ClientIp(ip): ClientIp,
     Query(query): Query<HashMap<String, String>>,
 ) -> Result<Response, ApiError> {
-    let found = tenant_credentials(&state, &slug).await?;
-    let stored = found.and_then(|(_, c)| c.verify_token);
-    let given = query.get("hub.verify_token");
-    // Always compare, even with nothing stored, so the timing does not tell the cases apart.
-    let matches = secrets_equal(
-        given.map_or("", String::as_str),
-        stored.as_ref().map_or("\u{0}", |s| s.expose()),
-    );
     let challenge = query
         .get("hub.challenge")
         .filter(|c| !c.is_empty() && c.chars().count() <= MAX_CHALLENGE_CHARS);
-    match (
-        matches && stored.is_some() && given.is_some(),
-        query.get("hub.mode").map(String::as_str),
-        challenge,
-    ) {
-        (true, Some("subscribe"), Some(challenge)) => Ok((
-            StatusCode::OK,
-            [(CONTENT_TYPE, "text/plain; charset=utf-8")],
-            challenge.clone(),
-        )
-            .into_response()),
-        _ => {
-            tracing::warn!(event = "meta.webhook.verify_refused", tenant = %slug);
-            Err(refused())
-        }
-    }
+    let check = async {
+        let found = tenant_credentials(&state, &slug).await?;
+        let stored = found.and_then(|(_, c)| c.verify_token);
+        let given = query.get("hub.verify_token");
+        // Always compare, even with nothing stored, so the timing does not tell the cases apart.
+        let matches = secrets_equal(
+            given.map_or("", String::as_str),
+            stored.as_ref().map_or("\u{0}", |s| s.expose()),
+        );
+        let subscribes = query.get("hub.mode").map(String::as_str) == Some("subscribe");
+        let ok = matches && stored.is_some() && given.is_some() && subscribes;
+        Ok(challenge.filter(|_| ok))
+    };
+    let challenge = state
+        .abuse_limiter
+        .authenticate(Webhook::Meta, ip, Instant::now(), true, refused(), check)
+        .await
+        .inspect_err(|_| tracing::warn!(event = "meta.webhook.verify_refused", tenant = %slug))?;
+    Ok((
+        StatusCode::OK,
+        [(CONTENT_TYPE, "text/plain; charset=utf-8")],
+        challenge.clone(),
+    )
+        .into_response())
 }
 
 async fn read_body(body: Body, limit: usize) -> Result<axum::body::Bytes, ApiError> {
@@ -418,6 +429,7 @@ fn header<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
 async fn receive(
     State(state): State<AppState>,
     Path(slug): Path<String>,
+    ClientIp(ip): ClientIp,
     req: Request,
 ) -> Result<Response, ApiError> {
     let limit = MAX_BODY_BYTES.min(state.config.limits.max_body_bytes);
@@ -425,21 +437,38 @@ async fn receive(
     let body = read_body(body, limit).await?;
     // Unknown tenant, no app secret and a bad signature are one answer.
     let invalid = || ApiError::unauthorized("invalid webhook signature");
-    let Some((tenant, credentials)) = tenant_credentials(&state, &slug).await? else {
-        return Err(invalid());
-    };
-    let Some(app_secret) = credentials.app_secret else {
-        tracing::warn!(event = "meta.webhook.no_app_secret", tenant = %slug);
-        return Err(invalid());
-    };
-    if !signature_is_valid(
-        app_secret.expose(),
-        &body,
-        header(&parts.headers, "x-hub-signature-256"),
-    ) {
-        tracing::warn!(event = "meta.webhook.bad_signature", tenant = %slug);
-        return Err(invalid());
+    if state.config.channel_keys.is_none() {
+        return Err(not_configured());
     }
+    let signature = header(&parts.headers, "x-hub-signature-256");
+    let check = async {
+        let Some((tenant, credentials)) = tenant_credentials(&state, &slug).await? else {
+            return Ok(None);
+        };
+        let Some(app_secret) = credentials.app_secret else {
+            tracing::warn!(event = "meta.webhook.no_app_secret", tenant = %slug);
+            return Ok(None);
+        };
+        if !signature_is_valid(app_secret.expose(), &body, signature) {
+            tracing::warn!(event = "meta.webhook.bad_signature", tenant = %slug);
+            return Ok(None);
+        }
+        Ok(Some(tenant))
+    };
+    let tenant = state
+        .abuse_limiter
+        .authenticate(
+            Webhook::Meta,
+            ip,
+            Instant::now(),
+            signature_is_well_formed(signature),
+            invalid(),
+            check,
+        )
+        .await?;
+    state
+        .abuse_limiter
+        .accept_meta(tenant.slug(), Instant::now())?;
     let Some(batches) = parse_payload(&body) else {
         tracing::warn!(event = "meta.webhook.malformed_json", tenant = %slug, bytes = body.len());
         return Ok(ok());

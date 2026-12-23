@@ -219,11 +219,18 @@ fn category_ref(row: &CatalogProductRow) -> CatalogCategoryRefDto {
     }
 }
 
-fn item(row: &CatalogProductRow, media: Vec<CatalogMediaDto>) -> CatalogProductItemDto {
+fn item(
+    row: &CatalogProductRow,
+    media: Vec<CatalogMediaDto>,
+    default_currency: &str,
+) -> CatalogProductItemDto {
     let data = row.data();
     let name = or_default(read_string(&data, &["Name", "name"]), "Product");
     let slug = or_default(read_string(&data, &["slug", "Slug"]), &slugify(&name));
-    let currency = or_default(read_string(&data, &["currency", "Currency"]), "ARS");
+    let currency = or_default(
+        read_string(&data, &["currency", "Currency"]),
+        default_currency,
+    );
     let cents = price_cents(&data);
     CatalogProductItemDto {
         id: row.id.to_string(),
@@ -244,9 +251,13 @@ fn item(row: &CatalogProductRow, media: Vec<CatalogMediaDto>) -> CatalogProductI
     }
 }
 
-fn detail(row: &CatalogProductRow, media: Vec<CatalogMediaDto>) -> CatalogProductDetailDto {
+fn detail(
+    row: &CatalogProductRow,
+    media: Vec<CatalogMediaDto>,
+    default_currency: &str,
+) -> CatalogProductDetailDto {
     let data = row.data();
-    let it = item(row, media);
+    let it = item(row, media, default_currency);
     CatalogProductDetailDto {
         long_description: or_default(
             read_string(&data, &["longDescription", "LongDescription"]),
@@ -451,11 +462,15 @@ async fn list_products(
         })
         .await
         .map_err(|e| internal(&e))?;
+    let default_currency = tx.default_currency().await.map_err(|e| internal(&e))?;
     let mut images = product_images(&state, &tenant, &mut tx, &rows).await?;
     let body = CatalogProductPageDto {
         items: rows
             .iter()
-            .map(|r| item(r, images.remove(&r.id).unwrap_or_default()))
+            .map(|r| {
+                let media = images.remove(&r.id).unwrap_or_default();
+                item(r, media, &default_currency)
+            })
             .collect(),
         total,
         page: args.page,
@@ -485,7 +500,8 @@ async fn product_by_slug(
     let row = rows.first().ok_or_else(ApiError::not_found)?;
     let mut images = product_images(&state, &tenant, &mut tx, &rows).await?;
     let media = images.remove(&row.id).unwrap_or_default();
-    Ok(Json(detail(row, media)).into_response())
+    let default_currency = tx.default_currency().await.map_err(|e| internal(&e))?;
+    Ok(Json(detail(row, media, &default_currency)).into_response())
 }
 
 /// 200 with a BARE array (the TS body; braviktools-front reads `.items`, which stays undefined

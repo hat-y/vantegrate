@@ -315,6 +315,18 @@ export function EntityFormInner({
     initialState,
   );
   const isEditing = mode === 'edit' || mode === 'create';
+  // The refusal stays on its line until that line changes product.
+  const [refused, setRefused] = useState<{ key: string; productId: string; message: string }>();
+  const [seenState, setSeenState] = useState<ActionState>(state);
+  if (seenState !== state) {
+    setSeenState(state);
+    const at = state.kind === 'error' ? state.line : undefined;
+    const line = at && orderLines.filter((l) => l.productId.trim())[at.index];
+    setRefused(line ? { key: line.key, productId: line.productId, message: at.message } : undefined);
+  }
+  const orderLineError = orderLines.some((l) => l.key === refused?.key && l.productId === refused.productId)
+    ? refused
+    : undefined;
   const toasts = useEntityFormToasts(objectKey);
   const lastSuccessRef = useRef<string | null>(null);
   const lastErrorRef = useRef<string | null>(null);
@@ -378,11 +390,8 @@ export function EntityFormInner({
   }, [state, ordered, values]);
 
   function setField(apiName: string, next: unknown) {
-    setValues((current) => {
-      const merged = { ...current, [apiName]: next };
-      onDirtyChange?.(isDirty(merged, initialValues));
-      return merged;
-    });
+    // The parent hears about it from the effect on `values`; an updater must not call out.
+    setValues((current) => ({ ...current, [apiName]: next }));
   }
 
   // Build the initial-values snapshot once for the dirty comparison.
@@ -451,6 +460,7 @@ export function EntityFormInner({
             context="form"
             orderLines={orderLines}
             onOrderLinesChange={setOrderLines}
+            orderLineError={orderLineError}
             lookupOptions={lookupOptions}
             disabled={isPending}
           />

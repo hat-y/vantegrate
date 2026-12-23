@@ -16,7 +16,7 @@
  *   - Click or focus the input — dropdown opens with all options.
  *   - Typing filters the dropdown (case-insensitive substring match).
  *   - ArrowDown / ArrowUp navigate the visible options.
- *   - Enter selects the highlighted option; Escape closes without
+ *   - Enter selects the highlighted option of the open list; Escape closes without
  *     committing. Tab moves focus out and closes.
  *   - The current `value` is preserved verbatim even if it is not in
  *     `options` (the LWC legacy lets users type a model id by hand);
@@ -68,6 +68,27 @@ interface ModelComboboxProps {
    * absorbs `mousedown` as a belt-and-braces guarantee.
    */
   renderOptionExtra?: (modelId: string) => ReactNode;
+  /**
+   * For catalogues of ids (record lookups): `options` and `value` are ids and this gives the text
+   * to show and search. Choosing is always by id, so two equal texts stay two options. Erasing the
+   * text and leaving commits `''`.
+   */
+  labelOf?: (option: string) => string;
+  /** A second text of an option, after its name. */
+  detailOf?: (option: string) => string | undefined;
+  /** An option that is shown but cannot be chosen; say why next to the field. */
+  blockedOf?: (option: string) => boolean;
+  /** For catalogues the server also searches: `options` are then what it answered. */
+  search?: {
+    /** What the person typed; `null` when the typing is over. */
+    onType: (text: string | null) => void;
+    /** `options` already match the text, so they are not filtered again by their label. */
+    matched: boolean;
+    /** The list may still be the previous text's: Enter chooses only what was walked to. */
+    pending: boolean;
+    /** What the list says under its options. */
+    note?: string;
+  };
 }
 
 export default function ModelCombobox({
@@ -79,10 +100,25 @@ export default function ModelCombobox({
   allowFreeEntry = true,
   id,
   renderOptionExtra,
+  labelOf,
+  detailOf,
+  blockedOf,
+  search: remote,
 }: ModelComboboxProps) {
   const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState(value);
   const [highlight, setHighlight] = useState(0);
+  const [walked, setWalked] = useState(false);
+  // What the person typed, against the value it was typed over; `null` shows the value. The ref is
+  // for blur, which can run before the next render.
+  const [draft, setDraftState] = useState<{ over: string; text: string } | null>(null);
+  const draftRef = useRef<string | null>(null);
+  const setDraft = (next: string | null) => {
+    draftRef.current = next;
+    setDraftState(next === null ? null : { over: value, text: next });
+    remote?.onType(next);
+  };
+  const typed = draft && draft.over === value ? draft.text : null;
+  const text = typed ?? (labelOf ? labelOf(value) : value);
   const wrapRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const autoId = useId();
@@ -116,34 +152,30 @@ export default function ModelCombobox({
           window.removeEventListener('scroll', measure, true);
         };
       }, [open]);
-  // Keep the input text in sync with the controlled value, but only
-  // when the value actually changes from outside (e.g. parent reset).
-  // While the user types locally, we do NOT clobber their text.
-  useEffect(() => {
-    if (document.activeElement !== inputRef.current) {
-      setQuery(value);
-    }
-  }, [value]);
-
   // Click outside — close.
   useEffect(() => {
     if (!open) return;
     const handler = (e: MouseEvent) => {
       if (!wrapRef.current?.contains(e.target as Node)) {
         setOpen(false);
-        // Restore the controlled value text on blur.
-        setQuery(value);
+        // Restore the controlled value text. A lookup does it on blur, which also commits an erased text.
+        if (!labelOf) {
+          draftRef.current = null;
+          setDraftState(null);
+        }
       }
     };
     document.addEventListener('mousedown', handler);
     return () => document.removeEventListener('mousedown', handler);
-  }, [open, value]);
+  }, [open, labelOf]);
 
+  const search = typed ?? (labelOf ? '' : value);
+  const matched = remote?.matched ?? false;
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return options;
-    return options.filter((o) => o.toLowerCase().includes(q));
-  }, [query, options]);
+    const q = search.trim().toLowerCase();
+    if (!q || matched) return options;
+    return options.filter((o) => (labelOf ? labelOf(o) : o).toLowerCase().includes(q));
+  }, [search, options, labelOf, matched]);
 
   const visible = useMemo(() => {
     const items = filtered.map((m) => ({ modelId: m, isFree: false }));
@@ -154,15 +186,16 @@ export default function ModelCombobox({
     // redundant noise). Lookups disable this — pick from the catalogue.
     const valueIsFree =
       allowFreeEntry && value.length > 0 && !options.includes(value);
-    if (valueIsFree && query.trim().length === 0) {
+    if (valueIsFree && search.trim().length === 0) {
       return items.concat([{ modelId: value, isFree: true }]);
     }
     return items;
-  }, [filtered, value, options, query, allowFreeEntry]);
+  }, [filtered, value, options, search, allowFreeEntry]);
 
   function commit(next: string) {
+    if (next && blockedOf?.(next)) return;
     onChange(next);
-    setQuery(next);
+    setDraft(null);
     setOpen(false);
     inputRef.current?.focus();
   }
@@ -179,23 +212,34 @@ export default function ModelCombobox({
     e.stopPropagation();
   }
 
+  function openAtValue() {
+    setOpen(true);
+    setWalked(false);
+    setHighlight(Math.max(0, options.indexOf(value)));
+  }
+
   function onKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
     if (e.key === 'ArrowDown') {
       e.preventDefault();
-      if (!open) setOpen(true);
-      setHighlight((h) => (visible.length === 0 ? 0 : (h + 1) % visible.length));
+      if (!open) return openAtValue();
+      setWalked(true);
+      setHighlight((h) => (visible.length === 0 ? 0 : remote?.pending && !walked ? 0 : (h + 1) % visible.length));
       return;
     }
     if (e.key === 'ArrowUp') {
       e.preventDefault();
-      if (!open) setOpen(true);
-      setHighlight((h) =>
-        visible.length === 0 ? 0 : (h - 1 + visible.length) % visible.length,
-      );
+      if (!open) return openAtValue();
+      setWalked(true);
+      setHighlight((h) => (h <= 0 ? Math.max(0, visible.length - 1) : h - 1));
       return;
     }
     if (e.key === 'Enter') {
       e.preventDefault();
+      // Closed, there is nothing to pick: whoever holds the field may use the key (inline edit saves).
+      if (!open) return;
+      e.stopPropagation();
+      if (labelOf && typed === '' && value) return commit('');
+      if (remote?.pending && !walked) return;
       const pick = visible[highlight];
       if (pick) commit(pick.modelId);
       return;
@@ -203,7 +247,7 @@ export default function ModelCombobox({
     if (e.key === 'Escape') {
       e.preventDefault();
       setOpen(false);
-      setQuery(value);
+      setDraft(null);
       inputRef.current?.blur();
       return;
     }
@@ -221,26 +265,34 @@ export default function ModelCombobox({
         aria-autocomplete="list"
         autoComplete="off"
         spellCheck={false}
-        value={query}
+        value={text}
         disabled={disabled}
         placeholder={placeholder}
         onChange={(e) => {
-          setQuery(e.target.value);
+          setDraft(e.target.value);
           setOpen(true);
+          setWalked(false);
           setHighlight(0);
         }}
         onFocus={() => {
           setOpen(true);
-          setHighlight(0);
+          // A record that is not in the list, or none, marks nothing: Enter alone must not choose one.
+          setHighlight(labelOf ? options.indexOf(value) : 0);
+        }}
+        onBlur={() => {
+          if (!labelOf) return;
+          if (draftRef.current?.trim() === '' && value) onChange('');
+          setDraft(null);
+          setOpen(false);
         }}
         onKeyDown={onKeyDown}
         className="w-full bg-surface border border-border-subtle rounded-lg px-3 py-2 text-sm focus:ring-1 focus:ring-primary focus:border-primary outline-none text-text-main placeholder:text-text-muted disabled:opacity-50"
       />
-      {open && pos && (visible.length > 0 || (query.trim().length > 0 && filtered.length === 0)) ? createPortal(
+      {open && pos && (visible.length > 0 || remote?.note || (search.trim().length > 0 && filtered.length === 0)) ? createPortal(
         <ul
           id={listId}
           role="listbox"
-          aria-label="Modelos disponibles"
+          aria-label={labelOf ? 'Opciones' : 'Modelos disponibles'}
           style={{
                 position: 'fixed',
                 top: pos.top,
@@ -256,12 +308,13 @@ export default function ModelCombobox({
         >
           {visible.map((item, idx) => {
             const selected = item.modelId === value;
-            const highlighted = idx === highlight;
+            const highlighted = idx === highlight && !(remote?.pending && !walked);
             return (
               <li
                 key={`${item.modelId}-${item.isFree ? 'free' : 'opt'}`}
                 role="option"
                 aria-selected={highlighted}
+                aria-disabled={blockedOf?.(item.modelId) || undefined}
                 onMouseEnter={() => setHighlight(idx)}
                 onMouseDown={(e) => {
                   // mousedown to beat the input's blur.
@@ -269,13 +322,17 @@ export default function ModelCombobox({
                   commit(item.modelId);
                 }}
                 className={
-                  'flex items-center gap-2 px-3 py-1.5 cursor-pointer ' +
+                  'flex items-center gap-2 px-3 py-1.5 ' +
+                  (blockedOf?.(item.modelId) ? 'cursor-not-allowed opacity-60 ' : 'cursor-pointer ') +
                   (highlighted ? 'bg-surface-alt' : 'bg-transparent') +
                   ' ' +
                   (selected ? 'text-primary font-semibold' : 'text-text-main')
                 }
               >
-                <span className="truncate flex-grow">{item.modelId}</span>
+                <span className="truncate flex-grow">{labelOf ? labelOf(item.modelId) : item.modelId}</span>
+                {detailOf?.(item.modelId) ? (
+                  <span className="shrink-0 text-xs tabular-nums text-text-muted">{detailOf(item.modelId)}</span>
+                ) : null}
                 {item.isFree ? (
                   <span className="text-xs text-text-muted">(valor actual)</span>
                 ) : selected ? (
@@ -296,11 +353,16 @@ export default function ModelCombobox({
               </li>
             );
           })}
-          {filtered.length === 0 && query.trim().length > 0 ? (
+          {filtered.length === 0 && search.trim().length > 0 && !remote?.pending ? (
             <li className="px-3 py-2 text-text-muted text-xs italic">
               {allowFreeEntry
-                ? <>Sin coincidencias — Enter para usar &quot;{query}&quot; literal.</>
+                ? <>Sin coincidencias — Enter para usar &quot;{search}&quot; literal.</>
                 : 'Sin coincidencias'}
+            </li>
+          ) : null}
+          {remote?.note ? (
+            <li role="status" className="px-3 py-2 text-text-muted text-xs">
+              {remote.note}
             </li>
           ) : null}
         </ul>,

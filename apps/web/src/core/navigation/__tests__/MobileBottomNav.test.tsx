@@ -168,6 +168,9 @@ describe('MobileBottomNav & MobileAppsDrawer', () => {
       'Apps',
     ]);
 
+    const vantios = within(nav).getByRole('button', { name: 'VantiOS' });
+    expect(vantios.querySelector('svg.vantios-logo')).toBeTruthy();
+    expect(vantios.querySelector('.vantios-mark')).toBeNull();
     expect(within(nav).getByRole('button', { name: 'Panel' }).getAttribute('aria-current')).toBe('page');
     fireEvent.click(within(nav).getByRole('button', { name: 'Consola' }));
     expect(openTabOrFocusMock).toHaveBeenCalledWith(
@@ -191,13 +194,17 @@ describe('MobileBottomNav & MobileAppsDrawer', () => {
     const dialog = screen.getByRole('dialog', { name: 'Aplicaciones' });
     expect(within(dialog).getByText('Sellium')).toBeTruthy();
     expect(within(dialog).getByText('Arconte')).toBeTruthy();
-    expect(within(dialog).getByText('Clientes')).toBeTruthy();
-    expect(within(dialog).getByText('Productos')).toBeTruthy();
+    for (const listed of ['Panel', 'Consola', 'Pedidos']) {
+      expect(within(dialog).getByText(listed)).toBeTruthy();
+    }
+    // Out of the menu (DEFAULT_ON false): not listed.
+    expect(within(dialog).queryByText('Clientes')).toBeNull();
+    expect(within(dialog).queryByText('Productos')).toBeNull();
     expect(within(dialog).getAllByText('En barra')).toHaveLength(3);
     expect(within(dialog).getByRole('link', { name: /Configuración/ }).getAttribute('href')).toBe('/setup');
 
-    fireEvent.click(within(dialog).getByRole('button', { name: /Productos/ }));
-    expect(pushMock).toHaveBeenCalledWith('/sellium/products');
+    fireEvent.click(within(dialog).getByRole('button', { name: /Pedidos/ }));
+    expect(pushMock).toHaveBeenCalledWith('/sellium/orders');
     expect(screen.queryByRole('dialog', { name: 'Aplicaciones' })).toBeNull();
   });
 

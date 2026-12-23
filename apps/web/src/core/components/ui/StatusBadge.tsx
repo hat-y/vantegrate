@@ -42,7 +42,7 @@ export default function StatusBadge({
   'aria-label': ariaLabel,
 }: StatusBadgeProps): React.ReactElement {
   const classes = [
-    'inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-semibold tracking-wide border',
+    'inline-flex items-center px-2 py-0.5 rounded-md text-xs font-semibold tracking-wide border',
     STATUS_CLASSES[status],
     className ?? '',
   ]

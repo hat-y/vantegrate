@@ -24,10 +24,12 @@
 //   with EntityScreen (server-side hydration).
 // ---------------------------------------------------------------------------
 
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import ModelCombobox from '@/core/components/forms/ModelCombobox';
 import { resolveLookupTarget } from '@/core/lib/registry/lookupTarget';
-import { useLookupOptionsQuery } from './useLookupOptions';
+import { LOOKUP_FAILED } from '@/core/lib/registry/lookupNames';
+import { useLookupOptionsQuery, useLookupSearch } from './useLookupOptions';
+import { LOOKUP_PAGE_SIZE, type LookupOption } from './lookupOptions';
 import type { FieldDefinition } from '@/core/types/customObjects';
 
 // ---------------------------------------------------------------------------
@@ -40,7 +42,13 @@ export interface LookupFieldProps {
   onChange: (next: string) => void;
   error?: string;
   /** Server-hydrated catalogue. Empty/omitted → fetch the lookup target. */
-  options?: Array<{ value: string; label: string }>;
+  options?: LookupOption[];
+  /** The chosen record itself, which may come from a server search and not be in `options`. */
+  onPick?: (option: LookupOption) => void;
+  /** A second text of an option, after its name. */
+  detailOf?: (option: LookupOption) => string | undefined;
+  /** Options that are shown but cannot be chosen; the caller says why. */
+  isBlocked?: (option: LookupOption) => boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -69,39 +77,51 @@ export default function LookupField({
   onChange,
   error,
   options,
+  onPick,
+  detailOf,
+  isBlocked,
 }: LookupFieldProps) {
   const target = resolveLookupTarget(field);
   const currentId = typeof value === 'string' ? value : '';
   const { options: resolvedOptions, failed, retry } = useLookupOptionsQuery(target, options);
 
-  // Map id -> label so the input can show the resolved label, not the
-  // raw id. ModelCombobox's input is text-bound; we want the user to
-  // see something meaningful.
-  const labelByValue = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const opt of resolvedOptions) {
-      map.set(opt.value, opt.label);
+  const capped = resolvedOptions.filter((o) => !o.unresolved).length >= LOOKUP_PAGE_SIZE;
+  const search = useLookupSearch(target, capped);
+  const found = search.result;
+  const [picked, setPicked] = useState<LookupOption | null>(null);
+
+  // Everything goes by id: two records may share a name. A reference without a name (unresolved,
+  // or outside the catalogue) keeps its id in the form, shows why, and is not a choice.
+  const { ids, labelOf, byId } = useMemo(() => {
+    const byId = new Map<string, LookupOption>();
+    for (const opt of [...resolvedOptions, ...(found?.options ?? []), ...(picked ? [picked] : [])]) {
+      if (!byId.has(opt.value) || !opt.unresolved) byId.set(opt.value, opt);
     }
-    return map;
-  }, [resolvedOptions]);
+    return {
+      byId,
+      ids: (found?.options ?? resolvedOptions).filter((o) => !o.unresolved).map((o) => o.value),
+      labelOf: (id: string) => (id ? (byId.get(id)?.label ?? LOOKUP_FAILED) : ''),
+    };
+  }, [resolvedOptions, found, picked]);
 
-  const labelByLabel = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const opt of resolvedOptions) {
-      map.set(opt.label, opt.value);
-    }
-    return map;
-  }, [resolvedOptions]);
+  const note = !capped
+    ? undefined
+    : search.pending
+      ? 'Buscando…'
+      : search.failed
+        ? 'No se pudo buscar. Se muestran las opciones cargadas.'
+        : found
+          ? found.more
+            ? 'Hay más resultados. Escribí más para acotar.'
+            : undefined
+          : 'Hay más: escribí para buscar.';
 
-  const labels = useMemo(
-    () => resolvedOptions.map((o) => o.label),
-    [resolvedOptions],
-  );
-
-  // The value the combobox shows in its input. When the id has a
-  // matching label, prefer the label; otherwise keep the raw id so an
-  // orphan reference remains visible until the user picks a catalogue row.
-  const displayValue = labelByValue.get(currentId) ?? currentId;
+  const choose = (id: string) => {
+    const option = byId.get(id);
+    setPicked(option ?? null);
+    if (option) onPick?.(option);
+    onChange(id);
+  };
 
   if (!target) {
     // Dev-facing warning: the field carries no target objectKey and no
@@ -133,23 +153,18 @@ export default function LookupField({
   return (
     <div className="space-y-1">
       <ModelCombobox
-        value={displayValue}
-        options={labels}
+        value={currentId}
+        options={ids}
+        labelOf={labelOf}
+        detailOf={detailOf ? (id) => { const o = byId.get(id); return o && detailOf(o); } : undefined}
+        blockedOf={isBlocked ? (id) => { const o = byId.get(id); return o !== undefined && isBlocked(o); } : undefined}
         allowFreeEntry={false}
-        onChange={(nextLabel) => {
-          // Selection-only: commit a catalogue label → id. Clear when the
-          // user empties the input. Never invent a new related record.
-          if (nextLabel.trim().length === 0) {
-            onChange('');
-            return;
-          }
-          const matchedId = labelByLabel.get(nextLabel);
-          if (matchedId) {
-            onChange(matchedId);
-            return;
-          }
-          // Ignore free-typed strings that are not in the option list.
-        }}
+        onChange={choose}
+        search={
+          capped
+            ? { onType: search.onType, matched: Boolean(found), pending: search.pending, note }
+            : undefined
+        }
         placeholder="Buscar…"
       />
       {failed ? (

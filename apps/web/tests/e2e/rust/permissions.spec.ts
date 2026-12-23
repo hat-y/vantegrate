@@ -167,8 +167,10 @@ test.describe('permissions', () => {
       await page.getByRole('button', { name: 'Nuevo conjunto' }).click();
       await page.getByLabel('Nombre', { exact: true }).fill(label);
       await page.getByRole('button', { name: 'Crear conjunto' }).click();
-      await page.getByRole('tab', { name: /^Apps y acciones/ }).click();
-      const arconte = page.getByRole('region', { name: 'Arconte' });
+      await page.getByRole('tab', { name: /^Permisos/ }).click();
+      await page.getByRole('table', { name: 'Apps' }).getByRole('button', { name: 'Arconte' }).click();
+      await expect(page).toHaveURL(/[?&]app=arconte/);
+      const arconte = page.getByRole('region', { name: 'Acciones' });
       await expect(arconte.getByRole('switch', { name: 'Aprobar facturas' })).toBeDisabled();
       await arconte.getByRole('switch', { name: 'Ver documentos' }).click();
       await expect(arconte.getByRole('switch', { name: 'Aprobar facturas' })).toBeEnabled();
@@ -247,39 +249,45 @@ test.describe('permissions', () => {
   });
 
   for (const width of [1280, 1440]) {
-    test(`«Apps y acciones» lines the switches up in columns at ${width}px, without overflow`, async ({ browser }) => {
+    test(`an app of «Permisos» lines its controls up in columns at ${width}px, without overflow`, async ({ browser }) => {
       const context = await browser.newContext({ viewport: { width, height: 900 } });
       const page = await context.newPage();
       try {
         await login(page, USERS.bravikAdmin);
-        await page.goto(tenantUrl('bravik', '/setup/administracion/permission-sets?key=operator'));
-        await page.getByRole('tab', { name: /^Apps y acciones/ }).click();
-        await expect(page.getByRole('region', { name: 'Arconte' })).toBeVisible();
+        await page.goto(tenantUrl('bravik', '/setup/administracion/permission-sets?key=operator&pane=apps&app=sellium'));
+        const screens = page.getByRole('region', { name: 'Pantallas y datos' });
+        const actions = page.getByRole('region', { name: 'Acciones' });
+        await expect(actions.getByRole('switch').first()).toBeVisible();
         const overflow = await page.evaluate(
           () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
         );
         expect(overflow).toBeLessThanOrEqual(0);
 
-        // «Puede abrirla» and «Permitido» share one column; «La ve en su menú» is the next one.
-        const centers = async (names: string[]) => {
+        // One column for «Puede entrar» / «En el menú», one for «Ver» and one for the switches of the actions.
+        const columns = async (found: ReturnType<Page['getByRole']>) => {
           const xs: number[] = [];
-          for (const app of ['Arconte', 'Sellium']) {
-            for (const name of names) {
-              const found = page.getByRole('region', { name: app }).getByRole('switch', { name, exact: true });
-              for (const el of await found.all()) {
-                const box = await el.boundingBox();
-                if (box) xs.push(Math.round(box.x + box.width / 2));
-              }
-            }
+          for (const el of await found.all()) {
+            const box = await el.boundingBox();
+            if (box) xs.push(Math.round(box.x + box.width / 2));
           }
           return xs;
         };
-        const first = await centers(['Puede abrirla', 'Ver documentos', 'Ver', 'Enviar']);
-        const second = await centers(['La ve en su menú']);
-        expect(first.length).toBeGreaterThan(5);
-        expect(new Set(first).size).toBe(1);
-        expect(new Set(second).size).toBe(1);
-        expect(second[0]).toBeGreaterThan(first[0]);
+        for (const found of [
+          screens.getByRole('combobox', { name: /^(Puede entrar a |En el menú: )/ }),
+          screens.getByRole('checkbox', { name: /^Ver / }),
+          actions.getByRole('switch'),
+        ]) {
+          const xs = await columns(found);
+          expect(xs.length).toBeGreaterThan(1);
+          expect(new Set(xs).size).toBe(1);
+        }
+
+        // Back returns to the list of apps.
+        await page.getByRole('button', { name: 'Todas las apps' }).click();
+        await expect(page.getByRole('table', { name: 'Apps' })).toBeVisible();
+        await expect(page).toHaveURL(/pane=apps$/);
+        await page.goBack();
+        await expect(screens).toBeVisible();
       } finally {
         await context.close();
       }

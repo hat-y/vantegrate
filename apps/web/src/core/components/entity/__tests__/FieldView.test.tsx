@@ -127,27 +127,15 @@ describe('FieldView', () => {
     expect(link.getAttribute('href')).toBe('/sellium/customers/rec-1');
   });
 
-  it('renders the raw id for kind=lookup when the value is not in the options', () => {
+  it.each([
+    ['the value is not in the options', { customerId: [{ value: 'rec-1', label: 'Alice' }] }],
+    ['no options are supplied at all', undefined],
+  ])('shows neither the id nor a link for kind=lookup when %s', (_case, lookupOptions) => {
     const field = makeField({ kind: 'lookup', apiName: 'customerId' });
-    render(
-      <FieldView
-        field={field}
-        value="rec-orphan"
-        lookupOptions={{
-          customerId: [{ value: 'rec-1', label: 'Alice' }],
-        }}
-      />,
-    );
-    expect(screen.getByText('rec-orphan')).toBeDefined();
-    expect(screen.getByTestId('lookup-record-link').getAttribute('href')).toBe(
-      '/sellium/customers/rec-orphan',
-    );
-  });
-
-  it('renders the raw id for kind=lookup when no options are supplied at all', () => {
-    const field = makeField({ kind: 'lookup', apiName: 'customerId' });
-    render(<FieldView field={field} value="rec-orphan" />);
-    expect(screen.getByText('rec-orphan')).toBeDefined();
+    render(<FieldView field={field} value="rec-orphan" lookupOptions={lookupOptions} />);
+    expect(screen.getByText('No se pudo cargar el nombre')).toBeDefined();
+    expect(screen.queryByText('rec-orphan')).toBeNull();
+    expect(screen.queryByTestId('lookup-record-link')).toBeNull();
   });
 
   it('renders every lookup id when the value is an array of related records', () => {

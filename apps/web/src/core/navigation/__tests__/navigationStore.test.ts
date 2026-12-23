@@ -6,6 +6,7 @@ import {
   NAVIGATION_ERROR_MESSAGE,
   ensureNavigationLoaded,
   getNavigationSnapshot,
+  invalidateNavigation,
   refreshNavigation,
   resetNavigationStore,
 } from '../navigationStore';
@@ -108,5 +109,27 @@ describe('navigation store failures', () => {
     await vi.advanceTimersByTimeAsync(60_000);
     await Promise.all([a, b]);
     expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+});
+
+describe('invalidation after a change in Setup', () => {
+  it('does not ask for a menu nobody has loaded', async () => {
+    stub(() => ok(dto('ventas')));
+    await invalidateNavigation();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('reads again even while a read from before the change is in flight', async () => {
+    let release: (v: unknown) => void = () => {};
+    stub(
+      () => new Promise((resolve) => (release = resolve)),
+      () => ok(dto('compras')),
+    );
+    const before = ensureNavigationLoaded();
+    await invalidateNavigation();
+    release({ ok: true, status: 200, json: async () => dto('ventas') });
+    await before;
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(getNavigationSnapshot().apps)).toContain('compras');
   });
 });

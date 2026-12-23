@@ -1,6 +1,7 @@
 'use client';
 
-import { listPermissionSets } from '../permissions/client';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { PERMISSION_SETS_KEY, accessChanged, permissionSetsQuery, prefetchPermissionPage } from '../queryKeys';
 import { LoadFailure } from './ui/LoadFailure';
 import { userMessage } from '@/core/lib/errors/userError';
 import React, { useMemo, useState } from 'react';
@@ -72,7 +73,18 @@ export function PermissionSetsPage({
 }: PermissionSetsPageProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const [sets, setSets] = useState(initialSets);
+  const queryClient = useQueryClient();
+  // What the server painted is the first answer; after that the list is read like any other. A
+  // failed load is not an empty list: it says so until a retry brings the list.
+  const query = useQuery({
+    ...permissionSetsQuery,
+    initialData: initialError ? undefined : initialSets,
+    staleTime: 5_000,
+    enabled: (q) => !initialError || q.state.data !== undefined,
+  });
+  const sets = query.data ?? initialSets;
+  const setSets = (change: (prev: PermissionSetDto[]) => PermissionSetDto[]) =>
+    queryClient.setQueryData<PermissionSetDto[]>(PERMISSION_SETS_KEY, (prev) => change(prev ?? []));
   const [mode, setMode] = useState<Mode>(() => {
     if (initialKey) {
       const found = initialSets.find((s) => s.key === initialKey);
@@ -90,33 +102,27 @@ export function PermissionSetsPage({
         pane: searchParams.get('pane'),
         resource: searchParams.get('resource'),
         tabId: searchParams.get('tabId'),
+        app: searchParams.get('app'),
       }),
     [searchParams],
   );
-  // The crumb «Conjuntos de permisos» is a link: when the URL loses its `key`, the list is back.
+  // The URL says which set is open: its `key` going away (crumb, back) shows the list again, and
+  // coming back (forward) shows the set.
   const urlKey = searchParams.get('key');
   const [seenUrlKey, setSeenUrlKey] = useState(urlKey);
   if (seenUrlKey !== urlKey) {
     setSeenUrlKey(urlKey);
-    if (!urlKey && mode.kind === 'detail') setMode({ kind: 'list' });
+    const found = urlKey ? sets.find((s) => s.key === urlKey) : undefined;
+    if (found) setMode({ kind: 'detail', set: found });
+    else if (!urlKey && mode.kind === 'detail') setMode({ kind: 'list' });
   }
+  const openSet = mode.kind === 'detail' ? (sets.find((s) => s.key === mode.set.key) ?? mode.set) : null;
 
-  // A failed load is not an empty list: it says so until a retry brings the list.
-  const [loadError, setLoadError] = useState<string | null>(() =>
-    initialError ? userMessage(initialError, 'No se pudieron cargar los conjuntos de permisos.') : null,
-  );
-  const [retrying, setRetrying] = useState(false);
-  const retryLoad = async () => {
-    setRetrying(true);
-    try {
-      setSets(await listPermissionSets());
-      setLoadError(null);
-    } catch (err) {
-      setLoadError(userMessage(err, 'No se pudieron cargar los conjuntos de permisos.'));
-    } finally {
-      setRetrying(false);
-    }
-  };
+  const loadFailure = query.error ?? initialError;
+  const loadError =
+    query.data === undefined && loadFailure
+      ? userMessage(loadFailure, 'No se pudieron cargar los conjuntos de permisos.')
+      : null;
 
   const goList = () => {
     setMode({ kind: 'list' });
@@ -126,27 +132,25 @@ export function PermissionSetsPage({
   const openCreate = () => setCloneState({ source: null });
   const openClone = (source: PermissionSetDto) => setCloneState({ source });
 
-  const pushDetailUrl = (setKey: string, pane: DetailPane) => {
+  const pushDetailUrl = (setKey: string, pane: DetailPane, push = false) => {
     const params = new URLSearchParams();
     params.set('key', setKey);
     for (const [k, v] of Object.entries(detailPaneSearchParams(pane))) {
       params.set(k, v);
     }
-    router.replace(
-      `/setup/administracion/permission-sets?${params.toString()}`,
-      { scroll: false },
-    );
+    router[push ? 'push' : 'replace'](`/setup/administracion/permission-sets?${params.toString()}`, { scroll: false });
   };
 
   const openDetail = (set: PermissionSetDto) => {
     const pane: DetailPane = { id: 'overview' };
     setMode({ kind: 'detail', set });
-    pushDetailUrl(set.key, pane);
+    // A new history entry: back returns to the list with its search and filters.
+    pushDetailUrl(set.key, pane, true);
   };
 
-  const handleDetailPaneChange = (pane: DetailPane) => {
+  const handleDetailPaneChange = (pane: DetailPane, push?: boolean) => {
     if (mode.kind !== 'detail') return;
-    pushDetailUrl(mode.set.key, pane);
+    pushDetailUrl(mode.set.key, pane, push);
   };
 
   const handleCreated = (created: PermissionSetDto) => {
@@ -158,17 +162,19 @@ export function PermissionSetsPage({
     );
     setCloneState(null);
     openDetail(normalized);
+    accessChanged(queryClient);
   };
 
   const handleDeleted = (deleted: PermissionSetDto) => {
     setSets((prev) => prev.filter((s) => s.key !== deleted.key));
     setDeleting(null);
     if (mode.kind === 'detail' && mode.set.key === deleted.key) goList();
+    accessChanged(queryClient);
   };
 
   return (
     <div className="space-y-6">
-      {mode.kind === 'list' ? (
+      {openSet === null ? (
         <>
           <SetupPageHeader
             crumbs={[
@@ -177,7 +183,7 @@ export function PermissionSetsPage({
               { label: 'Conjuntos de permisos' },
             ]}
             title="Conjuntos de permisos"
-            description="Cada conjunto es un rol: lo que una persona puede ver y hacer. Se asignan a personas o a grupos."
+            description="Qué puede ver y hacer cada persona. Se asignan a usuarios o a grupos."
             actions={
               <button type="button" onClick={openCreate} className={setupBtnPrimary}>
                 Nuevo conjunto
@@ -185,7 +191,7 @@ export function PermissionSetsPage({
             }
           />
           {loadError ? (
-            <LoadFailure message={loadError} busy={retrying} onRetry={() => void retryLoad()} />
+            <LoadFailure message={loadError} busy={query.isFetching} onRetry={() => void query.refetch()} />
           ) : (
             <PermissionSetList
               sets={sets}
@@ -193,19 +199,20 @@ export function PermissionSetsPage({
               onClone={openClone}
               onDelete={setDeleting}
               onCreate={openCreate}
+              onIntent={() => prefetchPermissionPage(queryClient)}
             />
           )}
         </>
       ) : (
         <PermissionSetDetail
-          set={mode.set}
+          set={openSet}
           onSetUpdated={(next) => {
-            const normalized = normalizeSet(next, mode.set);
+            const normalized = normalizeSet(next, openSet);
             setSets((prev) => prev.map((s) => (s.key === normalized.key ? normalized : s)));
             setMode({ kind: 'detail', set: normalized });
           }}
-          onClone={() => openClone(mode.set)}
-          onDelete={() => setDeleting(mode.set)}
+          onClone={() => openClone(openSet)}
+          onDelete={() => setDeleting(openSet)}
           pane={detailPane}
           onPaneChange={handleDetailPaneChange}
         />

@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useMemo } from 'react';
 import { Copy, ExternalLink, Trash2, Users } from 'lucide-react';
-import DataTable, { type DataTableColumn, type DataTableSort } from '@/core/components/ui/DataTable';
+import DataTable, { type DataTableColumn } from '@/core/components/ui/DataTable';
+import { useUrlParams, useUrlSort, writeUrl } from '../../useUrlState';
 import type { PermissionSetGroupDto } from '../../permissions/types';
 import {
   CellText,
@@ -21,6 +22,10 @@ function matches(group: PermissionSetGroupDto, query: string): boolean {
   return !q || group.label.toLowerCase().includes(q) || (group.description ?? '').toLowerCase().includes(q);
 }
 
+const SORT_WORDS = { nombre: 'name', conjuntos: 'sets', personas: 'people' } as const;
+
+const setNames = (group: PermissionSetGroupDto) => group.componentSets.map((c) => c.label || c.key).join(', ');
+
 /** The groups, with the same search, table and row menu as the sets. */
 export function PermissionSetGroupList({
   groups,
@@ -28,28 +33,34 @@ export function PermissionSetGroupList({
   onClone,
   onDelete,
   onCreate,
+  onIntent,
 }: {
   groups: PermissionSetGroupDto[];
   onOpen: (group: PermissionSetGroupDto) => void;
   onClone: (group: PermissionSetGroupDto) => void;
   onDelete: (group: PermissionSetGroupDto) => void;
   onCreate: () => void;
+  /** A row was pointed at or focused: its group may be opened next. */
+  onIntent?: (group: PermissionSetGroupDto) => void;
 }) {
-  const [query, setQuery] = useState('');
-  const [sort, setSort] = useState<DataTableSort | null>(null);
+  const query = useUrlParams().get('q') ?? '';
+  const setQuery = (q: string) => writeUrl({ q });
+  const [sort, setSort] = useUrlSort(SORT_WORDS);
+  const sortKey = sort?.key;
+  const sortDirection = sort?.direction;
 
   const visible = useMemo(() => {
     const found = groups.filter((group) => matches(group, query));
-    if (!sort) return found;
-    const sign = sort.direction === 'asc' ? 1 : -1;
+    if (!sortKey) return found;
+    const sign = sortDirection === 'asc' ? 1 : -1;
     const byName = (a: PermissionSetGroupDto, b: PermissionSetGroupDto) =>
       a.label.localeCompare(b.label, 'es', { sensitivity: 'base' });
     const count = (group: PermissionSetGroupDto) =>
-      sort.key === 'sets' ? group.componentSets.length : (group.peopleAssigned ?? -1);
+      sortKey === 'sets' ? group.componentSets.length : (group.peopleAssigned ?? -1);
     return found.sort((a, b) =>
-      sort.key === 'name' ? sign * byName(a, b) : sign * (count(a) - count(b)) || byName(a, b),
+      sortKey === 'name' ? sign * byName(a, b) : sign * (count(a) - count(b)) || byName(a, b),
     );
-  }, [groups, query, sort]);
+  }, [groups, query, sortKey, sortDirection]);
 
   if (groups.length === 0) {
     return (
@@ -97,11 +108,10 @@ export function PermissionSetGroupList({
     {
       key: 'sets',
       header: 'Conjuntos',
-      width: 146,
-      align: 'right',
+      minWidth: 200,
       sortable: true,
-      cellClassName: 'tabular-nums',
-      cell: (group) => group.componentSets.length,
+      cellClassName: '!whitespace-normal text-text-muted',
+      cell: (group) => (setNames(group) ? <CellText text={setNames(group)} lines={2} /> : '—'),
     },
     {
       key: 'people',
@@ -116,7 +126,7 @@ export function PermissionSetGroupList({
       key: 'menu',
       header: 'Acciones',
       headerNode: <span className="sr-only">Acciones</span>,
-      width: 64,
+      width: 76,
       align: 'right',
       cell: menu,
     },
@@ -138,6 +148,8 @@ export function PermissionSetGroupList({
         sort={sort}
         onSortChange={setSort}
         onRowClick={onOpen}
+        onRowMouseEnter={onIntent}
+        rowProps={(group) => ({ onFocus: () => onIntent?.(group) })}
         emptyNode={
           <p className="p-6 text-center text-sm text-text-muted">Ningún grupo coincide con “{query}”.</p>
         }
@@ -146,7 +158,8 @@ export function PermissionSetGroupList({
             title={name(group)}
             lines={[
               plainDescription(group.description),
-              `Conjuntos: ${group.componentSets.length} · Personas: ${group.peopleAssigned ?? '—'}`,
+              `Conjuntos: ${setNames(group) || 'ninguno'}`,
+              `Personas: ${group.peopleAssigned ?? '—'}`,
             ]}
             aside={menu(group)}
           />

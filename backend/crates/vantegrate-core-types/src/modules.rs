@@ -25,6 +25,25 @@ pub const MODULE_KEYS: [&str; 6] = [
     VANTIOS,
 ];
 
+/// A product Vantegrate offers that has no app, module, tab or screen here yet: a catalogue entry
+/// for «Apps de la empresa» and nothing else (setup-vantegrate-look T24). This is the one source
+/// of its name and description. Only Vantegrate contracts a product (L33), from the tenant file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OfferedProduct {
+    pub slug: &'static str,
+    pub label: &'static str,
+    pub description: &'static str,
+    /// The licence that contracts it; `None` while it cannot be contracted.
+    pub module_key: Option<&'static str>,
+}
+
+pub const OFFERED_PRODUCTS: [OfferedProduct; 1] = [OfferedProduct {
+    slug: "revio",
+    label: "Revio",
+    description: "Campañas salientes por WhatsApp: carritos abandonados, reactivación de clientes y cobranza.",
+    module_key: None,
+}];
+
 pub fn is_module_key(key: &str) -> bool {
     MODULE_KEYS.contains(&key)
 }

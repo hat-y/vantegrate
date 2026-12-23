@@ -10,7 +10,8 @@ import http from 'node:http';
  *     observable in the browser), then usage and `[DONE]`.
  * The API reaches it through E2E_LLM_STUB_URL / E2E_LLM_STUB_KEY (scripts/e2e/run-e2e.sh).
  */
-export const STUB_PORT = 3961;
+/** The port of `E2E_LLM_STUB_URL`, so a run can live next to a demo that uses the default one. */
+export const STUB_PORT = Number(new URL(process.env.E2E_LLM_STUB_URL || 'http://127.0.0.1:3961').port);
 export const ANSWER_DELTAS = [
   'Revisé los documentos de Arconte. ',
   'Por ahora no hay documentos con alertas. ',

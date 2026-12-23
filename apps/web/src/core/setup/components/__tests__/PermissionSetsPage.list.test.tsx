@@ -2,7 +2,8 @@
 // T4 / S8: the permission-set list searches, filters, sorts and opens a row menu.
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { renderWithQuery as render } from '@/core/lib/query/testUtils';
 import { ToastProvider } from '@/core/components/ui/Toast';
 import { admins, auditors, sellers, stubApi } from '../permission-sets/__tests__/harness';
 
@@ -33,6 +34,8 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  // The lists keep their filters in the address bar, which jsdom shares between tests.
+  window.history.replaceState(null, '', '/');
   vi.unstubAllGlobals();
 });
 

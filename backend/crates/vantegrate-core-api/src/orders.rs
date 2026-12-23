@@ -29,7 +29,7 @@ use vantegrate_core_store::{StoreError, TenantTx};
 use vantegrate_core_types::FieldError;
 use vantegrate_core_types::custom_objects::RecordDto;
 use vantegrate_core_types::grants::{Action, ResourceType};
-use vantegrate_core_types::orders::{OrderDto, OrderLineDto};
+use vantegrate_core_types::orders::{OrderCurrencyTotalDto, OrderDto, OrderLineDto};
 
 use crate::app::AppState;
 use crate::capability::Principal;
@@ -202,7 +202,24 @@ fn line_dto(l: &OrderLine) -> OrderLineDto {
         qty: l.qty,
         unit_price_cents: l.unit_price_cents,
         line_total_cents: i64::from(l.qty).saturating_mul(l.unit_price_cents),
+        currency: l.currency.clone(),
     }
+}
+
+/// The sum of the lines of each currency, sorted by currency: the only way order money is added.
+fn currency_totals(lines: &[OrderLine]) -> Vec<OrderCurrencyTotalDto> {
+    let mut sums: BTreeMap<&str, i64> = BTreeMap::new();
+    for l in lines {
+        let cents = i64::from(l.qty).saturating_mul(l.unit_price_cents);
+        let sum = sums.entry(l.currency.as_str()).or_insert(0);
+        *sum = sum.saturating_add(cents);
+    }
+    sums.into_iter()
+        .map(|(currency, total_cents)| OrderCurrencyTotalDto {
+            currency: currency.to_string(),
+            total_cents,
+        })
+        .collect()
 }
 
 /// The record as the principal may read it (FLS) plus the lines and their total.
@@ -219,9 +236,12 @@ pub(crate) fn render(
 /// The order DTO from an already shaped record (FLS applied by the caller) and its lines.
 pub(crate) fn assemble(record: RecordDto, lines: &[OrderLine]) -> OrderDto {
     let items: Vec<OrderLineDto> = lines.iter().map(line_dto).collect();
-    let total = items
-        .iter()
-        .fold(0i64, |sum, l| sum.saturating_add(l.line_total_cents));
+    let totals = currency_totals(lines);
+    let (currency, total_cents) = match totals.as_slice() {
+        [] => (None, Some(0)),
+        [one] => (Some(one.currency.clone()), Some(one.total_cents)),
+        _ => (None, None),
+    };
     OrderDto {
         id: record.id,
         object_id: record.object_id,
@@ -232,7 +252,9 @@ pub(crate) fn assemble(record: RecordDto, lines: &[OrderLine]) -> OrderDto {
         owner_id: record.owner_id,
         last_modified_by: record.last_modified_by,
         items,
-        total_cents: total,
+        currency,
+        totals,
+        total_cents,
     }
 }
 
@@ -448,6 +470,26 @@ pub(crate) async fn create_order(
         .map_err(|e| internal(&e))
 }
 
+/// 409 `ORDER_CURRENCY_MISMATCH`, pointing at the line that does not fit.
+fn currency_mismatch(order: &[String], line: &str, pointer: &str) -> ApiError {
+    let detail = match order {
+        [one] => format!(
+            "El pedido está en {one} y este producto en {line}: un pedido lleva una sola moneda"
+        ),
+        // Stored before the rule existed.
+        many => format!(
+            "El pedido mezcla {}: no admite líneas nuevas mientras tenga más de una moneda",
+            many.join(" y ")
+        ),
+    };
+    let mut err = ApiError::conflict("ORDER_CURRENCY_MISMATCH", detail.clone());
+    err.errors = vec![FieldError {
+        pointer: pointer.into(),
+        detail,
+    }];
+    err
+}
+
 async fn insert_line(
     tx: &mut TenantTx,
     order_id: Uuid,
@@ -461,6 +503,9 @@ async fn insert_line(
     {
         Ok(Some(_)) => Ok(()),
         Ok(None) => Err(product_not_found(line.product_id, pointer)),
+        Err(StoreError::OrderCurrencyMismatch { order, line }) => {
+            Err(currency_mismatch(&order, &line, pointer))
+        }
         Err(e) if e.is_foreign_key_violation() => Err(product_not_found(line.product_id, pointer)),
         Err(e) => Err(internal(&e)),
     }
@@ -553,7 +598,7 @@ fn lines_snapshot(lines: &[OrderLine]) -> Value {
         .iter()
         .map(|l| {
             json!({ "id": l.id, "productId": l.product_id, "qty": l.qty,
-                    "unitPriceCents": l.unit_price_cents })
+                    "unitPriceCents": l.unit_price_cents, "currency": l.currency })
         })
         .collect();
     json!({ "items": items })
@@ -747,10 +792,11 @@ pub(crate) struct OrderPreview {
     pub status: String,
     pub number: Option<String>,
     pub customer_id: Option<Uuid>,
-    /// `data.currency` when the order carries one (the caller falls back to the tenant default).
+    /// `data.currency` when the order carries one: what an order without lines is shown in.
     pub currency: Option<String>,
     pub lines: usize,
-    pub total_cents: i64,
+    /// One total per currency of the lines.
+    pub totals: Vec<OrderCurrencyTotalDto>,
 }
 
 /// The order a proposal is about, checked like the action itself: the active `Order` object,
@@ -806,9 +852,7 @@ pub(crate) async fn preview_action(
         customer_id: text("customerId").and_then(|c| Uuid::parse_str(&c).ok()),
         currency: text("currency").map(|c| c.to_uppercase()),
         lines: lines.len(),
-        total_cents: lines.iter().fold(0i64, |sum, l| {
-            sum.saturating_add(i64::from(l.qty).saturating_mul(l.unit_price_cents))
-        }),
+        totals: currency_totals(&lines),
     })
 }
 

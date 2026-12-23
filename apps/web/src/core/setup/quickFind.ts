@@ -1,4 +1,4 @@
-import type { SetupItem, SetupSection } from './types';
+import type { SetupGroup, SetupItem, SetupSection } from './types';
 
 /** Ordered leaf hit for Enter → open first match. */
 export type SetupQuickFindHit = {
@@ -6,6 +6,8 @@ export type SetupQuickFindHit = {
   itemId: string;
   href: string;
   label: string;
+  /** Where the menu shows it: «Aplicaciones · Arconte». */
+  area: string;
 };
 
 export type SetupQuickFindMatch = {
@@ -67,9 +69,10 @@ export function matchSetupQuickFind(
   const matchedItemKeys = new Set<string>();
   const hits: SetupQuickFindHit[] = [];
 
-  const pushHit = (sectionId: string, item: SetupItem, groupId?: string): void => {
+  const pushHit = (section: SetupSection, item: SetupItem, group?: SetupGroup): void => {
     if (item.COMING_SOON) return;
-    const key = groupId ? `${sectionId}/${groupId}/${item.ID}` : `${sectionId}/${item.ID}`;
+    const sectionId = section.ID;
+    const key = group ? `${sectionId}/${group.ID}/${item.ID}` : `${sectionId}/${item.ID}`;
     if (matchedItemKeys.has(key)) return;
     matchedItemKeys.add(key);
     hits.push({
@@ -77,6 +80,7 @@ export function matchSetupQuickFind(
       itemId: item.ID,
       href: itemHref(sectionId, item),
       label: item.LABEL,
+      area: group ? `${section.LABEL} · ${group.LABEL}` : section.LABEL,
     });
   };
 
@@ -87,9 +91,9 @@ export function matchSetupQuickFind(
       matchedSectionIds.add(section.ID);
       for (const group of section.groups ?? []) {
         matchedGroupKeys.add(`${section.ID}:${group.ID}`);
-        for (const item of group.items) pushHit(section.ID, item, group.ID);
+        for (const item of group.items) pushHit(section, item, group);
       }
-      for (const item of section.items) pushHit(section.ID, item);
+      for (const item of section.items) pushHit(section, item);
       continue;
     }
 
@@ -99,21 +103,21 @@ export function matchSetupQuickFind(
       if (groupLabelMatch) {
         matchedSectionIds.add(section.ID);
         matchedGroupKeys.add(groupKey);
-        for (const item of group.items) pushHit(section.ID, item, group.ID);
+        for (const item of group.items) pushHit(section, item, group);
         continue;
       }
       for (const item of group.items) {
         if (!itemTextMatch(item, query)) continue;
         matchedSectionIds.add(section.ID);
         matchedGroupKeys.add(groupKey);
-        pushHit(section.ID, item, group.ID);
+        pushHit(section, item, group);
       }
     }
 
     for (const item of section.items) {
       if (!itemTextMatch(item, query)) continue;
       matchedSectionIds.add(section.ID);
-      pushHit(section.ID, item);
+      pushHit(section, item);
     }
   }
 

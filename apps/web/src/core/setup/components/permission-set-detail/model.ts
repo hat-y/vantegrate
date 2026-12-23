@@ -143,6 +143,9 @@ export function rowWithLevel(row: ObjectMatrixRow, level: AccessLevel): ObjectMa
   return next;
 }
 
+/** Whether the person reads records of the object, which is what gets them into its screens. */
+export const readsRecords = (row: ObjectMatrixRow): boolean => row.canRead || row.canViewAll || row.canModifyAll;
+
 /** The permissions still off that `action` needs. */
 export function missingDependencies(row: ObjectMatrixRow, action: ObjectMatrixAction): ObjectMatrixAction[] {
   return PERM_DEPENDS[action].filter((d) => !isOn(row, d));
@@ -380,7 +383,7 @@ function isDataGrant(key: string, catalog: SetupObjectCatalog): boolean {
   return isFieldLevelGrant(key) || isObjectLevelGrant(key, catalog.objects);
 }
 
-/** The tabs that hold changes: the grants of «Datos» and of «Apps y acciones» that differ. */
+/** Which kind of grant changed: of data objects (`datos`) or of screens and actions (`apps`). */
 export function dirtyTabsOf(
   base: ReadonlyArray<string>,
   draft: ReadonlyArray<string>,
@@ -392,7 +395,9 @@ export function dirtyTabsOf(
   if (!sameGrants(part(base, (k) => isDataGrant(k, catalog)), part(draft, (k) => isDataGrant(k, catalog)))) {
     out.push('datos');
   }
-  if (!sameGrants(part(base, isAppsGrant), part(draft, isAppsGrant))) out.push('apps');
+  // Whatever is not data: an entrance or a grant of no app counts as a change too.
+  const rest = (k: string) => !isDataGrant(k, catalog);
+  if (!sameGrants(part(base, rest), part(draft, rest))) out.push('apps');
   return out;
 }
 

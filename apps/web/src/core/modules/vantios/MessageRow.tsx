@@ -28,7 +28,9 @@ import type { VantiosVisualReportDto } from '@vantegrate/api-types';
 import { formatSize } from './attachments';
 import type { ChatFeedback, ChatMessage, PendingConfirm, ToolStep } from './chatTypes';
 import { FeedbackControl } from './FeedbackControl';
-import { UserAvatar, VantiosMark } from './parts';
+import { Avatar } from '@/core/components/ui/Avatar';
+import { VantiosMark } from './parts';
+import { VantiosLogo } from './VantiosLogo';
 import { reportSavedKey } from './savedArtifacts';
 import { VisualReportCard } from './VisualReportCard';
 import { formatClock } from './voice';
@@ -304,6 +306,8 @@ function Actions({
 }
 
 export interface MessageRowProps {
+  /** A replay outside the chat (Setup) shows the mark without movement. */
+  staticMark?: boolean;
   message: ChatMessage;
   username: string;
   avatarUrl?: string;
@@ -337,6 +341,7 @@ export const MessageRow = memo(function MessageRow({
   savingReportId,
   onSaveReport,
   onExpandReport,
+  staticMark = false,
 }: MessageRowProps) {
   if (message.role === 'user') {
     return (
@@ -361,7 +366,7 @@ export const MessageRow = memo(function MessageRow({
             </ul>
           ) : null}
         </div>
-        <UserAvatar username={username} avatarUrl={avatarUrl} />
+        <Avatar data-testid="vantios-user-avatar" name={username} photoUrl={avatarUrl} size="sm" />
       </div>
     );
   }
@@ -373,7 +378,7 @@ export const MessageRow = memo(function MessageRow({
       data-testid="vantios-message-assistant"
       aria-busy={streaming}
     >
-      <VantiosMark size={26} />
+      {staticMark ? <VantiosLogo size={26} /> : <VantiosMark size={26} />}
       <div className="vantios-body">
         {showSteps && steps.length > 0 ? (
           liveSteps ? <StepsLive steps={steps} /> : <StepsSummary steps={steps} showToolIds={showToolIds} />

@@ -8,6 +8,9 @@
 // ---------------------------------------------------------------------------
 
 import { cache } from 'react';
+import { createLimiter, REFERENCE_CONCURRENCY } from './concurrency';
+import { lookupIssueText, recordName } from './registry/lookupNames';
+import type { LookupOption } from '@/core/components/forms/lookupOptions';
 import { redirect } from 'next/navigation';
 import { BackendError } from '@/core/lib/errors/userError';
 import { backServerFetch } from '@/core/lib/backServerFetch';
@@ -495,35 +498,6 @@ export const listFields = cache(async function listFields(
 // combobox. The list is computed server-side and streamed down as a prop.
 // ---------------------------------------------------------------------------
 
-const LABEL_KEYS = ['name', 'label', 'title', 'displayName', 'nombre', 'titulo'];
-
-/**
- * Pick a human-readable label for a record. Walks a fixed preference of
- * common label-ish keys (case-insensitive) and returns the first non-empty
- * string value. Falls back to the record id when nothing matches.
- *
- * Exported for unit tests; deliberately simple — no language-specific
- * inflection, no nested-attribute resolution. The legacy `displayName` key
- * is the historical LWC convention; `nombre` / `titulo` are the Spanish
- * translations we expect on a few older objects.
- */
-export function deriveRecordLabel(record: RecordEnvelope): string {
-  const data = (record.data ?? {}) as Record<string, unknown>;
-  const lookup = new Map<string, string>();
-  for (const key of Object.keys(data)) {
-    lookup.set(key.toLowerCase(), key);
-  }
-  for (const labelKey of LABEL_KEYS) {
-    const actualKey = lookup.get(labelKey.toLowerCase());
-    if (!actualKey) continue;
-    const value = data[actualKey];
-    if (typeof value === 'string' && value.trim().length > 0) {
-      return value;
-    }
-  }
-  return record.id;
-}
-
 /**
  * Return up to N options for a lookup target object, sorted by label.
  * Server-side only — wraps listRecords. Returns [] on error so a missing
@@ -549,7 +523,7 @@ export async function getLookupOptions(
     const items = Array.isArray(result?.items) ? result.items : [];
     return items.map((record) => ({
       value: record.id,
-      label: deriveRecordLabel(record),
+      label: recordName(record),
     }));
   } catch {
     return [];
@@ -561,12 +535,13 @@ export async function getLookupOptions(
  * `*Id` text FKs whose target object exists), and ensure any IDs already
  * present on `records` resolve to a display name (not a UUID).
  * The dropdown list is capped; specific record IDs are fetched individually
- * when missing from that page.
+ * (once each, a few at a time) when missing from that page: the list has no
+ * filter by id.
  */
 export async function hydrateLookupFieldOptions(
   fields: ReadonlyArray<FieldDefinition>,
   records: ReadonlyArray<{ data?: Record<string, unknown> | null }> = [],
-): Promise<Record<string, Array<{ value: string; label: string }>>> {
+): Promise<Record<string, LookupOption[]>> {
   let knownApiNames: Set<string> | null = null;
   async function targetObjectExists(apiName: string): Promise<boolean> {
     if (!knownApiNames) {
@@ -605,7 +580,8 @@ export async function hydrateLookupFieldOptions(
   const uniqueTargets = Array.from(new Set(lookupTargets.values()));
   const fetched = await Promise.all(
     uniqueTargets.map(async (target) => {
-      const options = await getLookupOptions(target);
+      // The biggest page the API allows: every name in it is one request saved.
+      const options = await getLookupOptions(target, 100);
       return [target, options] as const;
     }),
   );
@@ -635,29 +611,40 @@ export async function hydrateLookupFieldOptions(
     }
   }
 
+  const issues = new Map<string, string>();
+  const limit = createLimiter(REFERENCE_CONCURRENCY);
   await Promise.all(
     Array.from(missingByTarget.entries()).map(async ([target, ids]) => {
       const known = optionsByTarget.get(target) ?? new Map();
       optionsByTarget.set(target, known);
       await Promise.all(
-        Array.from(ids).map(async (id) => {
+        Array.from(ids).map((id) => limit(async () => {
           try {
             const record = await getRecord({ apiName: target, recordId: id });
-            known.set(id, deriveRecordLabel(record));
-          } catch {
-            // Leave unresolved — FieldView falls back to the raw id.
+            known.set(id, recordName(record));
+          } catch (err) {
+            // No name: the option says why, so no screen ever falls back to the id.
+            if (typeof (err as { digest?: unknown })?.digest === 'string') throw err;
+            issues.set(`${target}:${id}`, lookupIssueText(err));
           }
-        }),
+        })),
       );
     }),
   );
 
-  const out: Record<string, Array<{ value: string; label: string }>> = {};
+  const out: Record<string, LookupOption[]> = {};
   for (const [fieldApiName, target] of lookupTargets) {
     const known = optionsByTarget.get(target) ?? new Map();
-    out[fieldApiName] = Array.from(known.entries())
+    const options: LookupOption[] = Array.from(known.entries())
       .map(([value, label]) => ({ value, label }))
       .sort((a, b) => a.label.localeCompare(b.label, 'es'));
+    // Unresolved references of this field's target go last: not choices, only their text.
+    for (const [key, label] of issues) {
+      if (key.startsWith(`${target}:`)) {
+        options.push({ value: key.slice(target.length + 1), label, unresolved: true });
+      }
+    }
+    out[fieldApiName] = options;
   }
   return out;
 }

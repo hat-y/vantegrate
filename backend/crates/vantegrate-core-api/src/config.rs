@@ -18,6 +18,7 @@ use vantegrate_core_store::secrets::SecretKeys;
 use crate::chat_dispatch::DispatchConfig;
 use crate::web_chat_limit::WebChatLimits;
 
+use crate::abuse_limit::AbuseLimits;
 use crate::client_ip::TrustedProxies;
 
 #[derive(Debug, thiserror::Error)]
@@ -127,6 +128,8 @@ pub struct Config {
     pub chat_dispatch: DispatchConfig,
     /// Abuse limits of the public web chat (T64, ADR-0001 D59).
     pub web_chat_limits: WebChatLimits,
+    /// Burst limits of the webhooks and VantiOS; every budget is per instance.
+    pub abuse_limits: AbuseLimits,
     /// Exact origins allowed to call the public catalog and web chat routes from a browser
     /// (`CORS_ALLOWED_ORIGINS`, ADR-0001 D69); empty = no CORS headers at all.
     pub cors_allowed_origins: Vec<String>,
@@ -298,6 +301,33 @@ impl Config {
             read_session_max: number(&get, "WEB_CHAT_READ_SESSION_MAX", wl.read_session_max, 1)?,
             max_entries: wl.max_entries,
         };
+        let al = AbuseLimits::default();
+        let abuse_limits = AbuseLimits {
+            webhook_window: Duration::from_secs(number(
+                &get,
+                "WEBHOOK_RATE_WINDOW_SECS",
+                al.webhook_window.as_secs(),
+                1,
+            )?),
+            webhook_auth_fail_ip_max: number(
+                &get,
+                "WEBHOOK_AUTH_FAIL_IP_MAX",
+                al.webhook_auth_fail_ip_max,
+                1,
+            )?,
+            webhook_meta_max: number(&get, "WEBHOOK_META_MAX", al.webhook_meta_max, 1)?,
+            webhook_email_max: number(&get, "WEBHOOK_EMAIL_MAX", al.webhook_email_max, 1)?,
+            vantios_window: Duration::from_secs(number(
+                &get,
+                "VANTIOS_RATE_WINDOW_SECS",
+                al.vantios_window.as_secs(),
+                1,
+            )?),
+            vantios_runs_max: number(&get, "VANTIOS_RUNS_MAX", al.vantios_runs_max, 1)?,
+            vantios_uploads_max: number(&get, "VANTIOS_UPLOADS_MAX", al.vantios_uploads_max, 1)?,
+            vantios_voice_max: number(&get, "VANTIOS_VOICE_MAX", al.vantios_voice_max, 1)?,
+            max_entries: al.max_entries,
+        };
         let channel_keys = SecretKeys::from_lookup(&get)
             .map_err(|e| ConfigError::Invalid {
                 name: e.name,
@@ -355,6 +385,7 @@ impl Config {
             chat_batch_window,
             chat_dispatch,
             web_chat_limits,
+            abuse_limits,
             provider_gate: Arc::new(provider_gate),
             email_inbound_address,
             email_imap_enabled,
@@ -825,6 +856,43 @@ mod tests {
             }
         );
         assert!(!c.trusted_proxies.is_empty());
+    }
+
+    #[test]
+    fn abuse_limits_default_and_are_configurable() {
+        let get = |extra: &[(&str, &str)]| {
+            let mut vars = OK.to_vec();
+            vars.extend_from_slice(extra);
+            Config::from_lookup(env(&vars))
+        };
+        assert_eq!(get(&[]).unwrap().abuse_limits, AbuseLimits::default());
+        let c = get(&[
+            ("WEBHOOK_RATE_WINDOW_SECS", "30"),
+            ("WEBHOOK_AUTH_FAIL_IP_MAX", "1"),
+            ("WEBHOOK_META_MAX", "2"),
+            ("WEBHOOK_EMAIL_MAX", "3"),
+            ("VANTIOS_RATE_WINDOW_SECS", "90"),
+            ("VANTIOS_RUNS_MAX", "4"),
+            ("VANTIOS_UPLOADS_MAX", "5"),
+            ("VANTIOS_VOICE_MAX", "6"),
+        ])
+        .unwrap()
+        .abuse_limits;
+        assert_eq!(
+            c,
+            AbuseLimits {
+                webhook_window: Duration::from_secs(30),
+                webhook_auth_fail_ip_max: 1,
+                webhook_meta_max: 2,
+                webhook_email_max: 3,
+                vantios_window: Duration::from_secs(90),
+                vantios_runs_max: 4,
+                vantios_uploads_max: 5,
+                vantios_voice_max: 6,
+                max_entries: AbuseLimits::default().max_entries,
+            }
+        );
+        assert!(get(&[("VANTIOS_RUNS_MAX", "0")]).is_err());
     }
 
     #[test]

@@ -157,6 +157,9 @@ pub struct MeUser {
     /// `/refresh` and `POST /auth/password` answers 403 `PASSWORD_CHANGE_REQUIRED`.
     #[serde(rename = "mustChangePassword")]
     pub must_change_password: bool,
+    /// Address of the person's photo (`GET`, signed in), `null` without one.
+    #[serde(rename = "photoUrl")]
+    pub photo_url: Option<String>,
 }
 
 /// `PUT /api/v1/me/display-name` and `PUT /api/v1/admin/users/{id}/display-name` request (user-profile
@@ -221,6 +224,7 @@ mod tests {
                 permission_set_label: Some("Operador".into()),
                 permissions: vec![],
                 must_change_password: false,
+                photo_url: None,
             },
             modules: vec!["arconte".into()],
             default_app_slug: Some("sellium".into()),
@@ -240,7 +244,7 @@ mod tests {
         );
         assert_eq!(
             serde_json::to_value(me).unwrap(),
-            json!({"user":{"email":"a@x.test","role_key":null,"displayName":"A","permissionSetLabel":"Operador","permissions":[],"mustChangePassword":false},"modules":["arconte"],"defaultAppSlug":"sellium"})
+            json!({"user":{"email":"a@x.test","role_key":null,"displayName":"A","permissionSetLabel":"Operador","permissions":[],"mustChangePassword":false,"photoUrl":null},"modules":["arconte"],"defaultAppSlug":"sellium"})
         );
         assert_eq!(
             serde_json::to_value(LogoutResponse { ok: true }).unwrap(),

@@ -5,6 +5,21 @@ use super::*;
 use vantegrate_core_types::grants::{Action, ActionMask};
 
 /// `(sets holding setup:manage, of those with `visible` on the resource, grants of any set)`.
+/// `(set key, mask)` of every grant on the tab `key`.
+async fn tab_holders(key: &str) -> Vec<(String, i32)> {
+    let pool = sql().await;
+    sqlx::query_as(
+        "SELECT s.key, g.actions_mask FROM permission_set_grants g \
+         JOIN permission_sets s ON s.id = g.permission_set_id \
+         WHERE g.tenant_id = $1 AND g.resource_type = 'tab' AND g.resource_key = $2",
+    )
+    .bind(tenant_id(&pool).await)
+    .bind(key)
+    .fetch_all(&pool)
+    .await
+    .unwrap()
+}
+
 async fn grants_on(kind: &str, key: &str) -> (i64, i64, i64) {
     let pool = sql().await;
     let tenant = tenant_id(&pool).await;
@@ -184,7 +199,7 @@ async fn sql_app_id(slug: &str) -> String {
 
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
-async fn a_component_tab_is_granted_and_an_object_tab_is_not() {
+async fn a_component_tab_goes_to_setup_managers_and_an_object_tab_to_the_readers_of_its_object() {
     sweep().await;
     let admin = admin().await;
     let app = slug();
@@ -201,6 +216,17 @@ async fn a_component_tab_is_granted_and_an_object_tab_is_not() {
     let key = format!("{app}.{c}");
     let (managers, granted, any) = grants_on("tab", &key).await;
     assert_eq!((granted, any), (managers, managers));
+    // Every way of reading the object counts; a set that reads another object gets nothing.
+    let readers = new_user(&admin).await;
+    let mut reading = Vec::new();
+    for grant_of in [
+        "customers:read",
+        "customers:view_all",
+        "customers:modify_all",
+    ] {
+        reading.push(grant(&admin, &readers, &[grant_of]).await);
+    }
+    let other = grant(&admin, &readers, &["products:read"]).await;
     let body = json!({ "slug": o, "label": "Clientes", "objectApiName": "Customer",
                        "config": { "columns": 3 } });
     let res = call(
@@ -214,8 +240,30 @@ async fn a_component_tab_is_granted_and_an_object_tab_is_not() {
     assert_eq!(res.body["objectApiName"], "Customer");
     assert_eq!(res.body["componentKey"], Value::Null);
     assert_eq!(res.body["config"], json!({ "columns": 3 }));
-    let (_, _, any) = grants_on("tab", &format!("{app}.{o}")).await;
-    assert_eq!(any, 0, "an object tab writes no grants");
+    let holders = tab_holders(&format!("{app}.{o}")).await;
+    let visible = ActionMask::of(&[Action::Visible]).to_db();
+    for set in &reading {
+        assert!(
+            holders.contains(&(set.clone(), visible)),
+            "{set} {holders:?}"
+        );
+    }
+    assert!(!holders.iter().any(|(k, _)| *k == other), "{holders:?}");
+    // Nobody gets it without reading the object.
+    let pool = sql().await;
+    let without_read: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM permission_set_grants g WHERE g.tenant_id = $1 \
+         AND g.resource_type = 'tab' AND g.resource_key = $2 AND NOT EXISTS ( \
+           SELECT 1 FROM permission_set_grants r WHERE r.permission_set_id = g.permission_set_id \
+             AND r.resource_type = 'object' AND r.resource_key = 'customers' \
+             AND (r.actions_mask & 49) <> 0)",
+    )
+    .bind(tenant_id(&pool).await)
+    .bind(format!("{app}.{o}"))
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(without_read, 0);
     // Tabs are appended in creation order and the administrator sees both.
     assert_eq!(
         listing(&admin).await.last().unwrap(),

@@ -23,7 +23,7 @@
 // REQ-GEN-009: the hook is metadata-driven; no branching by objectKey.
 // ---------------------------------------------------------------------------
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import {
   parseColumns,
@@ -112,19 +112,21 @@ export function useViewPreferences(
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   // Reset cached view when apiName changes (per-object view scope).
-  // We intentionally mirror the parent's "view resolved" into our state.
-  // The cascading-render warning is benign because the props only change on
-  // navigation (the page-level reset effect).
-  /* eslint-disable react-hooks/set-state-in-effect */
-  useEffect(() => {
+  // The page resolved another view (navigation): start over from it. State is adjusted while
+  // rendering; only the ref, which render must not write, waits for the commit.
+  const resolved = `${props.apiName}|${props.initialViewId}|${initialVersion}`;
+  const [synced, setSynced] = useState(resolved);
+  if (synced !== resolved) {
+    setSynced(resolved);
     setViewId(props.initialViewId);
     setViewVersion(initialVersion);
     setStatus('idle');
     setBanner(null);
     setErrorMessage(null);
+  }
+  useLayoutEffect(() => {
     lastPayloadRef.current = null;
-  }, [props.apiName, props.initialViewId, initialVersion]);
-  /* eslint-enable react-hooks/set-state-in-effect */
+  }, [resolved]);
 
   // ---- Snapshot helpers ----------------------------------------------------
 

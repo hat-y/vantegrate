@@ -39,7 +39,7 @@ export function SetupPicker({
           id={id}
           value={value ?? ''}
           onChange={(e) => onChange(e.target.value)}
-          className="min-h-11 w-full rounded-lg border border-border-subtle bg-surface px-3 py-1.5 text-sm font-semibold text-text-main focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
+          className="setup-select min-h-11 w-full rounded-lg border border-border-subtle bg-surface px-3 py-1 text-sm font-semibold text-text-main focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
         >
           {items.some((item) => item.id === value) ? null : (
             // A search can leave the open one out: say it instead of showing another as chosen.
@@ -64,7 +64,7 @@ export function SetupPicker({
               className="flex w-full flex-col gap-1 rounded-lg border border-border-subtle bg-surface p-3 text-left transition-colors hover:bg-surface-workspace/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary aria-pressed:border-primary aria-pressed:bg-primary-soft"
             >
               <span className="flex w-full items-center justify-between gap-2">
-                <span className="flex items-center gap-1.5 text-sm font-semibold text-text-main">
+                <span className="flex items-center gap-2 text-sm font-semibold text-text-main">
                   {item.label}
                   {item.dirty ? (
                     <>

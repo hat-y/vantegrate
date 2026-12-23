@@ -6,7 +6,7 @@
 // Verifies that ConfirmDialog has been refactored to a thin wrapper around
 // the canonical Modal component. Specifically:
 //   - Renders inside the canonical Modal panel (data-testid="modal-shell-panel")
-//   - Title is rendered by Modal at text-lg (not the legacy text-xs uppercase)
+//   - Title is rendered by Modal at text-xl (not the legacy text-xs uppercase)
 //   - description prop is wired through to Modal's aria-describedby
 //   - destructive prop applies red styling to the confirm button
 //   - Focus trap is delegated to Modal (no separate keyboard handler in CD)
@@ -50,7 +50,7 @@ describe('ConfirmDialog wraps canonical Modal (UX-004)', () => {
     expect(screen.getByTestId('modal-shell-backdrop')).toBeTruthy();
   });
 
-  it('(UX-004.b) title is rendered by Modal at text-lg (no legacy text-xs uppercase header)', () => {
+  it('(UX-004.b) title is rendered by Modal at text-xl (no legacy text-xs uppercase header)', () => {
     render(
       <ConfirmDialog
         open
@@ -67,8 +67,8 @@ describe('ConfirmDialog wraps canonical Modal (UX-004)', () => {
     const titleEl = document.getElementById(titleId);
     expect(titleEl).toBeTruthy();
     expect(titleEl!.textContent).toBe('Eliminar registro');
-    // Modal renders the title with text-lg + font-semibold.
-    expect(titleEl!.className).toContain('text-lg');
+    // Modal renders the title with text-xl + font-semibold.
+    expect(titleEl!.className).toContain('text-xl');
     // The legacy "text-xs font-bold uppercase tracking-wider" header style
     // must be gone.
     expect(titleEl!.className).not.toContain('uppercase');
@@ -182,7 +182,7 @@ describe('ConfirmDialog wraps canonical Modal (UX-004)', () => {
 });
 
 describe('ConfirmDialog destructive styling (UX-004)', () => {
-  it('(UX-004.i) destructive=true → confirm button uses red background', () => {
+  it('(UX-004.i) destructive=true → confirm button uses the danger colour', () => {
     render(
       <ConfirmDialog
         open
@@ -196,7 +196,7 @@ describe('ConfirmDialog destructive styling (UX-004)', () => {
     );
 
     const confirmBtn = screen.getByRole('button', { name: /confirmar/i });
-    expect(confirmBtn.className).toMatch(/bg-red/);
+    expect(confirmBtn.className).toMatch(/bg-status-danger/);
   });
 
   it('(UX-004.j) destructive=false (default) → confirm button uses primary background (not red)', () => {
@@ -212,7 +212,7 @@ describe('ConfirmDialog destructive styling (UX-004)', () => {
     );
 
     const confirmBtn = screen.getByRole('button', { name: /confirmar/i });
-    expect(confirmBtn.className).not.toMatch(/bg-red/);
+    expect(confirmBtn.className).not.toMatch(/bg-status-danger/);
   });
 
   it('(UX-004.k) destructive=true with explicit labels → confirm button still applies red', () => {
@@ -231,9 +231,9 @@ describe('ConfirmDialog destructive styling (UX-004)', () => {
     );
 
     const confirmBtn = screen.getByRole('button', { name: 'Eliminar' });
-    expect(confirmBtn.className).toMatch(/bg-red/);
+    expect(confirmBtn.className).toMatch(/bg-status-danger/);
     const cancelBtn = screen.getByRole('button', { name: 'Cancelar' });
-    expect(cancelBtn.className).not.toMatch(/bg-red/);
+    expect(cancelBtn.className).not.toMatch(/bg-status-danger/);
   });
 });
 
@@ -356,7 +356,7 @@ describe('ConfirmDialog chrome snapshot vs Modal (UX-004)', () => {
 
     // Both panels should be the same component instance (data-testid matches).
     expect(wrappedPanel.getAttribute('data-testid')).toBe('modal-shell-panel');
-    // Title styling should match (Modal's text-lg + font-semibold).
+    // Title styling should match (Modal's text-xl + font-semibold).
     expect(wrappedTitle.className).toBe(bareTitle.className);
     expect(wrappedTitle.textContent).toBe(bareTitle.textContent);
   });

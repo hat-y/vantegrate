@@ -1,11 +1,7 @@
 import type { AssignableUser } from '@vantegrate/api-types';
-import {
-  listPermissionSetAssignments,
-  listPermissionSetGroupAssignments,
-  getMutingSet,
-  listPermissionSetGroups,
-  listPermissionSets,
-} from '../permissions/client';
+import type { QueryClient } from '@tanstack/react-query';
+import { getMutingSet } from '../permissions/client';
+import { assignmentsQuery, permissionSetGroupsQuery, permissionSetsQuery } from '../queryKeys';
 
 /** A set or group a person holds directly. */
 export interface AccessEntry {
@@ -30,15 +26,16 @@ export const USER_ACCESS_QUERY_KEY = ['setup', 'users', 'access'] as const;
  * Who holds what. The backend has no «assignments of a user» route, so the picture is built from
  * the assignments of every set and every group (the same routes the permission screens use).
  */
-export async function loadUserAccess(): Promise<UserAccess> {
-  const [sets, groups] = await Promise.all([listPermissionSets(), listPermissionSetGroups()]);
-  const [setRows, groupRows] = await Promise.all([
-    Promise.all(sets.map((set) => listPermissionSetAssignments(set.key))),
-    Promise.all(groups.map((group) => listPermissionSetGroupAssignments(group.key))),
+export async function loadUserAccess({ client }: { client: QueryClient }): Promise<UserAccess> {
+  const [sets, groups] = await Promise.all([
+    client.fetchQuery(permissionSetsQuery),
+    client.fetchQuery(permissionSetGroupsQuery),
   ]);
-  const mutingSets = await Promise.all(
-    groups.map((group) => (group.mutingSetKey ? getMutingSet(group.mutingSetKey) : null)),
-  );
+  const [setRows, groupRows, mutingSets] = await Promise.all([
+    Promise.all(sets.map((set) => client.fetchQuery(assignmentsQuery('set', set.key)))),
+    Promise.all(groups.map((group) => client.fetchQuery(assignmentsQuery('group', group.key)))),
+    Promise.all(groups.map((group) => (group.mutingSetKey ? getMutingSet(group.mutingSetKey) : null))),
+  ]);
   const byUser: UserAccess['byUser'] = {};
   const slot = (userId: string) => (byUser[userId] ??= { sets: [], groups: [] });
   sets.forEach((set, i) =>

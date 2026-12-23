@@ -4,11 +4,12 @@ import { userMessage } from '@/core/lib/errors/userError';
 import React, { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
-import { ArrowLeft, ExternalLink, Minus, Plus } from 'lucide-react';
+import { ExternalLink, Layers, Minus, ShieldCheck } from 'lucide-react';
 import type { AssignableUser } from '@vantegrate/api-types';
+import { OBJECT_CATALOG_KEY, TAB_CATALOG_KEY, accessChanged, meQuery } from '../../queryKeys';
 import { useToast } from '@/core/components/ui/Toast';
 import { useConfirm } from '@/core/components/ui/ConfirmDialog';
-import { actionsFailed, useVantiosActions } from '@/core/modules/vantios/setup/VantiosActionGrantsPane';
+import { actionsAbsent, actionsFailed, useVantiosActions } from '@/core/modules/vantios/setup/actionGrants';
 import {
   fetchObjectCatalog,
   fetchTabCatalog,
@@ -20,26 +21,35 @@ import {
 import { FALLBACK_OBJECT_CATALOG, type SetupObjectCatalog } from '../../permissions/objectCatalog';
 import type { TabCatalogEntry } from '../../permissions/tabCatalog';
 import type { SetupApiError } from '../../permissions/types';
-import { NO_ACCESS, USER_ACCESS_QUERY_KEY, type AccessEntry, type UserAccess } from '../../users/access';
+import { NO_ACCESS, type AccessEntry, type UserAccess } from '../../users/access';
 import { personAbilities, plainLine } from '../../users/abilities';
 import {
   deactivateUser,
-  fetchCanLoginAs,
+  canLoginAsOf,
+  canChangePhotosOf,
   fetchInvitationStatus,
-  fetchMyEmail,
+  invitationQueryKey,
+  myEmailOf,
   reactivateUser,
   revokeUserSessions,
   sendPasswordLink,
   startLoginAs,
 } from '../../users/client';
 import { useLogout } from '@/core/auth/useLogout';
+import { PhotoWindow } from '@/core/account/photo/PhotoWindow';
 import type { CatalogContext } from '../permission-set-groups/grantPhrase';
-import { SetupPageHeader, SetupRowMenu, SetupSection, setupBtn, setupBtnPrimary } from '../ui';
+import { summarize } from '../../users/summary';
+import { SetupBreadcrumbs } from '../SetupBreadcrumbs';
+import { SetupBoxRow, SetupRowMenu, SetupSection, setupBtn } from '../ui';
 import { AbilitiesSection } from '../abilities/AbilitiesSection';
+import { canDoNothing } from '../abilities/model';
 import { AssignModal, type AssignKind, type AssignOption } from './AssignModal';
 import { RenameUserModal } from '../RenameUserModal';
 import { ChangeEmailModal } from './ChangeEmailModal';
-import { ProfilePanel } from './ProfilePanel';
+import { ProfilePanel, firstName } from './ProfilePanel';
+import { SignInBox, StateBox } from './AccessBoxes';
+import { SummaryBox } from './SummaryBox';
+import { setupTextBtn } from './styles';
 
 const EMPTY_TABS: TabCatalogEntry[] = [];
 const SETS_HREF = '/setup/administracion/permission-sets';
@@ -81,20 +91,26 @@ function stateFailure(err: unknown): { text: string; retry: boolean } {
   }
 }
 
-/** One user in two columns: what they hold (left) and who they are and how they get in (right). */
+function assignedWords(groups: number, sets: number): string {
+  const words = [
+    groups > 0 ? `${groups} ${groups === 1 ? 'grupo' : 'grupos'}` : null,
+    sets > 0 ? `${sets} ${sets === 1 ? 'conjunto' : 'conjuntos'}` : null,
+  ].filter(Boolean);
+  return words.length > 0 ? words.join(' y ') : 'Ninguno';
+}
+
+/** One user: who they are on the navy panel, then what they hold, what they can do and how they get in. */
 export function UserDetail({
   user,
   access,
   accessFailed,
   onRetryAccess,
-  onBack,
   onChanged,
 }: {
   user: AssignableUser;
   access: UserAccess | undefined;
   accessFailed: boolean;
   onRetryAccess: () => void;
-  onBack: () => void;
   /** The person changed (name, state): the caller refreshes the users list. */
   onChanged: () => void;
 }) {
@@ -106,10 +122,13 @@ export function UserDetail({
   const [assigning, setAssigning] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const [changingEmail, setChangingEmail] = useState(false);
+  const [changingPhoto, setChangingPhoto] = useState(false);
+  const [showDetail, setShowDetail] = useState(false);
   const [pendingEmail, setPendingEmail] = useState<string | null>(null);
   const logout = useLogout();
-  const me = useQuery({ queryKey: ['setup', 'users', 'my-email'], queryFn: fetchMyEmail, retry: false });
-  const canLoginAsGrant = useQuery({ queryKey: ['setup', 'users', 'can-login-as'], queryFn: fetchCanLoginAs, retry: false });
+  const me = useQuery({ ...meQuery, select: myEmailOf });
+  const canLoginAsGrant = useQuery({ ...meQuery, select: canLoginAsOf });
+  const canChangePhoto = useQuery({ ...meQuery, select: canChangePhotosOf }).data === true;
   const isSelf = !!me.data && me.data === user.email.trim().toLowerCase();
 
   // Convenience only (the backend refuses administrators, inactive people and yourself too).
@@ -120,16 +139,18 @@ export function UserDetail({
     user.roleKey?.trim().toLowerCase() !== 'admin';
 
   const held = access?.byUser[user.id] ?? NO_ACCESS;
-  const invitationKey = ['setup', 'users', 'invitation', user.id] as const;
+  const invitationKey = invitationQueryKey(user.id);
   // A failed lookup only hides the invitation state: the generic link button stays.
   const invitation = useQuery({
     queryKey: invitationKey,
     queryFn: () => fetchInvitationStatus(user.id),
     retry: false,
+    // Fresh enough to use what pointing at the row just asked for.
+    staleTime: 5_000,
   }).data?.state;
 
-  const objectCatalog = useQuery({ queryKey: ['setup', 'object-catalog'], queryFn: fetchObjectCatalog, retry: false });
-  const tabCatalog = useQuery({ queryKey: ['setup', 'tab-catalog'], queryFn: fetchTabCatalog, retry: false });
+  const objectCatalog = useQuery({ queryKey: OBJECT_CATALOG_KEY, queryFn: fetchObjectCatalog, retry: false });
+  const tabCatalog = useQuery({ queryKey: TAB_CATALOG_KEY, queryFn: fetchTabCatalog, retry: false });
   const vantios = useVantiosActions();
   const catalog = useMemo<SetupObjectCatalog>(
     () => objectCatalog.data ?? { objects: [...FALLBACK_OBJECT_CATALOG], fields: [] },
@@ -137,9 +158,10 @@ export function UserDetail({
   );
   const tabs = tabCatalog.data?.tabs ?? EMPTY_TABS;
   const vantiosActions = vantios.isSuccess ? vantios.data : undefined;
+  const vantiosAbsent = actionsAbsent(vantios);
   const ctx = useMemo<CatalogContext>(
-    () => ({ catalog, tabs, actions: vantiosActions ?? [] }),
-    [catalog, tabs, vantiosActions],
+    () => ({ catalog, tabs, actions: vantiosActions ?? [], vantiosAbsent }),
+    [catalog, tabs, vantiosActions, vantiosAbsent],
   );
   const catalogsSettled = !objectCatalog.isPending && !tabCatalog.isPending && !vantios.isPending;
 
@@ -149,7 +171,7 @@ export function UserDetail({
     try {
       await work();
       toast({ title: success, type: 'success' });
-      void queryClient.invalidateQueries({ queryKey: USER_ACCESS_QUERY_KEY });
+      accessChanged(queryClient);
       return true;
     } catch (err) {
       toast({
@@ -338,133 +360,156 @@ export function UserDetail({
       .filter((o) => !taken.some((t) => t.key === o.key))
       .map((o) => ({ ...o, line: plainLine(kind, o.key, access!, ctx) }));
   const abilities = access && catalogsSettled ? personAbilities(held.sets, held.groups, access, ctx) : null;
+  const retryCatalogs =
+    objectCatalog.isError || tabCatalog.isError || actionsFailed(vantios)
+      ? () => {
+          void objectCatalog.refetch();
+          void tabCatalog.refetch();
+          void vantios.refetch();
+        }
+      : undefined;
+  const actionBusy = busy === 'sessions' || busy === 'state' || busy === 'login-as';
+
+  const permissions = (
+    <SetupSection id="user-access" title="Permisos asignados">
+      {accessFailed ? (
+        <div role="alert" className="space-y-2 text-sm text-status-danger">
+          <p>No pudimos cargar lo que tiene asignado.</p>
+          <button type="button" className={setupBtn} onClick={onRetryAccess}>
+            Reintentar
+          </button>
+        </div>
+      ) : !access ? (
+        <div aria-busy="true" className="min-h-14">
+          <span className="sr-only">Cargando permisos…</span>
+        </div>
+      ) : rows.length === 0 ? (
+        <p className="flex flex-col items-center gap-1 rounded-lg border border-dashed border-border-strong p-7 text-center text-sm text-text-muted">
+          <b className="text-text-main">Todavía no tiene permisos</b>
+          Asignale un conjunto o un grupo para que pueda entrar a las apps.
+        </p>
+      ) : (
+        <ul className="divide-y divide-border-subtle">
+          {rows.map(({ kind, item }) => {
+            const Icon = kind === 'group' ? Layers : ShieldCheck;
+            return (
+              <li key={`${kind}-${item.key}`} className="flex items-center gap-3 py-3 first:pt-0 last:pb-0">
+                <span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-lg bg-primary-soft text-primary">
+                  <Icon className="size-4" />
+                </span>
+                <div className="min-w-0 flex-1 text-sm [overflow-wrap:anywhere]">
+                  <p className="text-text-main">{item.label}</p>
+                  <p className="text-text-muted">{plainLine(kind, item.key, access, ctx)}</p>
+                </div>
+                <span className="shrink-0 text-sm text-text-muted">{KIND[kind].label}</span>
+                <SetupRowMenu
+                  label={item.label}
+                  items={[
+                    {
+                      label: 'Ver',
+                      icon: ExternalLink,
+                      onSelect: () => router.push(`${KIND[kind].href}?key=${encodeURIComponent(item.key)}`),
+                    },
+                    { label: 'Quitar', icon: Minus, danger: true, onSelect: () => void revoke(kind, item) },
+                  ]}
+                />
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <button type="button" className={setupBtn} disabled={!access} onClick={() => setAssigning(true)}>
+        Asignar conjunto o grupo
+      </button>
+    </SetupSection>
+  );
+
+  // «Ver detalle» trades the few lines for the full grid, which needs the whole width.
+  const detail = accessFailed || !showDetail ? null : (
+    <AbilitiesSection
+      hint="La suma de todo lo que tiene asignado, menos las excepciones de sus grupos."
+      abilities={abilities}
+      emptyText="Todavía no puede hacer nada en la plataforma."
+      onRetry={retryCatalogs}
+    >
+      <button type="button" className={setupTextBtn} onClick={() => setShowDetail(false)}>
+        Ver resumen
+      </button>
+    </AbilitiesSection>
+  );
 
   return (
-    <div className="space-y-6">
-      <SetupPageHeader
-        crumbs={[
-          { label: 'Configuración', href: '/setup' },
-          { label: 'Personas y acceso' },
-          { label: 'Usuarios', href: '/setup/administracion/users' },
-          { label: user.displayName },
-        ]}
-        title={user.displayName}
-        description="Qué tiene asignado y cómo entra a la plataforma."
-        actions={
-          <button type="button" className={setupBtn} onClick={onBack}>
-            <ArrowLeft className="size-4" aria-hidden="true" />
-            Volver a usuarios
-          </button>
-        }
+    <div className="space-y-4">
+      <SetupBreadcrumbs
+        crumbs={[{ label: 'Usuarios', href: '/setup/administracion/users' }, { label: user.displayName }]}
+      />
+      <ProfilePanel
+        user={user}
+        assigned={accessFailed ? null : access ? assignedWords(held.groups.length, held.sets.length) : '…'}
+        pendingEmail={pendingEmail}
+        busy={actionBusy}
+        onRename={() => setRenaming(true)}
+        onChangeEmail={() => setChangingEmail(true)}
+        onLoginAs={canLoginAs ? () => void loginAs() : undefined}
+        onChangePhoto={canChangePhoto ? () => setChangingPhoto(true) : undefined}
       />
 
-      <div className="grid items-start gap-5 min-[1180px]:grid-cols-[minmax(0,1fr)_20rem]">
-        <div className="min-w-0 space-y-5">
-          <SetupSection
-            id="user-access"
-            title="Permisos asignados"
-            hint={
-              access
-                ? `${rows.length === 1 ? '1 asignado' : `${rows.length} asignados`} · Grupos y conjuntos que le dan acceso.`
-                : 'Grupos y conjuntos que le dan acceso.'
-            }
-            actions={
-              <button type="button" className={setupBtnPrimary} disabled={!access} onClick={() => setAssigning(true)}>
-                <Plus className="size-4" aria-hidden="true" />
-                Asignar
-              </button>
-            }
-          >
-            {accessFailed ? (
-              <div role="alert" className="space-y-2 text-sm text-status-danger">
-                <p>No pudimos cargar lo que tiene asignado.</p>
-                <button type="button" className={setupBtn} onClick={onRetryAccess}>
-                  Reintentar
-                </button>
-              </div>
-            ) : !access ? (
-              <p className="text-sm text-text-muted">Cargando permisos…</p>
-            ) : rows.length === 0 ? (
-              <p className="flex flex-col items-center gap-1 rounded-lg border border-dashed border-border-strong bg-background p-7 text-center text-sm text-text-muted">
-                <b className="text-text-main">Todavía no tiene permisos</b>
-                Asignale un conjunto o un grupo para que pueda entrar a las apps.
-              </p>
-            ) : (
-              <ul className="divide-y divide-border-subtle">
-                {rows.map(({ kind, item }) => (
-                  <li
-                    key={`${kind}-${item.key}`}
-                    className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 py-3 first:pt-0 last:pb-0"
-                  >
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <b className="min-w-0 break-words text-sm font-semibold text-text-main">{item.label}</b>
-                        <span
-                          className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
-                            kind === 'group'
-                              ? 'bg-primary-soft text-primary'
-                              : 'border border-border-subtle bg-surface-alt text-text-muted'
-                          }`}
-                        >
-                          {KIND[kind].label}
-                        </span>
-                      </div>
-                      <p className="mt-0.5 text-sm text-text-muted">{plainLine(kind, item.key, access, ctx)}</p>
-                    </div>
-                    <SetupRowMenu
-                      label={item.label}
-                      items={[
-                        {
-                          label: 'Ver',
-                          icon: ExternalLink,
-                          onSelect: () => router.push(`${KIND[kind].href}?key=${encodeURIComponent(item.key)}`),
-                        },
-                        { label: 'Quitar', icon: Minus, danger: true, onSelect: () => void revoke(kind, item) },
-                      ]}
-                    />
-                  </li>
-                ))}
-              </ul>
-            )}
-          </SetupSection>
+      {/* It stays open after a 403 takes the button away, so what happened can be read. */}
+      {changingPhoto ? (
+        <PhotoWindow
+          userId={user.id}
+          name={user.displayName}
+          email={user.email}
+          photoUrl={user.photoUrl}
+          onClose={() => setChangingPhoto(false)}
+        />
+      ) : null}
 
+      {detail ? (
+        <>
+          {permissions}
+          {detail}
+        </>
+      ) : (
+        <SetupBoxRow>
+          {permissions}
           {accessFailed ? null : (
-            <AbilitiesSection
-              hint="La suma de todo lo que tiene asignado, menos las excepciones de sus grupos."
-              abilities={abilities}
-              emptyText="Todavía no puede hacer nada en la plataforma."
-              onRetry={
-                objectCatalog.isError || tabCatalog.isError || actionsFailed(vantios)
-                  ? () => {
-                      void objectCatalog.refetch();
-                      void tabCatalog.refetch();
-                      void vantios.refetch();
-                    }
-                  : undefined
+            <SummaryBox
+              lines={
+                abilities
+                  ? canDoNothing(abilities)
+                    ? []
+                    : summarize(abilities, [...new Set(tabs.map((t) => t.appLabel))])
+                  : null
               }
+              onRetry={retryCatalogs}
+              onDetail={() => setShowDetail(true)}
             />
           )}
-        </div>
+        </SetupBoxRow>
+      )}
 
-        <ProfilePanel
+      <SetupBoxRow>
+        <SignInBox
           user={user}
-          isSelf={isSelf}
-          pendingEmail={pendingEmail}
-          busy={busy === 'sessions' || busy === 'state' || busy === 'login-as'}
-          onRename={() => setRenaming(true)}
-          onChangeEmail={() => setChangingEmail(true)}
           invitation={invitation}
           linkBusy={busy === 'link'}
+          busy={actionBusy}
           onSendLink={() => void sendLink()}
           onRevokeSessions={() => void revokeSessions()}
+        />
+        <StateBox
+          user={user}
+          isSelf={isSelf}
+          busy={actionBusy}
           onDeactivate={() => void setActive(false)}
           onReactivate={() => void setActive(true)}
-          onLoginAs={canLoginAs ? () => void loginAs() : undefined}
         />
-      </div>
+      </SetupBoxRow>
 
       {assigning && access ? (
         <AssignModal
+          name={firstName(user)}
           options={{ set: optionsFor('set', held.sets), group: optionsFor('group', held.groups) }}
           busy={busy === 'set-add' || busy === 'group-add'}
           onAssign={(kind, option) => void assign(kind, option)}

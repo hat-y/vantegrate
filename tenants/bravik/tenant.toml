@@ -40,6 +40,8 @@ grants = [
     # What the seeds give every setup:manage set (provision adds nothing to a managed set; the
     # test managed_administrator_sets_list_everything_the_seeds_give_setup_managers checks it).
     "app.sellium:visible", "tab.sellium.panel:visible", "tab.sellium.chat-console:visible",
+    "tab.sellium.customers:visible", "tab.sellium.products:visible",
+    "tab.sellium.categories:visible", "tab.sellium.orders:visible",
     "tool.vantios-models:execute", "tool.vantios-conversations:execute",
     # "Ver como" (login-as S3): act as another, non-administrator person.
     "tool.login-as:execute",
@@ -62,8 +64,6 @@ grants = [
     # Arconte (T9): documents read/edit/delete, approve and export.
     "app.arconte:visible",
     "tab.arconte.estadisticas:visible", "tab.arconte.mesa-de-entrada:visible", "tab.arconte.consola:visible",
-    # Present in production (granted by hand to the administrator); kept so managed sync does not remove it.
-    "tab.arconte.process:visible",
     "arconte_documents:read", "arconte_documents:edit", "arconte_documents:delete",
     "tool.arconte_approve:execute", "tool.arconte_export:execute",
     # VantiOS action grant (S13): same population as arconte_approve (migration 0050 backfill rule).
@@ -120,6 +120,19 @@ grants = [
     "products.currency:read", "products.currency:edit",
     "products.stock:read", "products.stock:edit", "products.minStock:read", "products.minStock:edit",
     "products.imageKeys:read", "products.imageKeys:edit",
+    # Every tool of the product (S19c): a test fails when one is missing.
+    "tool.user-photos:execute", "tool.arconte_reprocess:execute", "tool.arconte-settings:execute",
+    "tool.chat-folders:execute", "tool.bot-environment:execute", "tool.assistant-runtime:execute",
+    "tool.email-mailbox:execute", "tool.vantios-arconte-reprocess:execute",
+    "tool.vantios-arconte-export:execute", "tool.vantios-arconte-edit-fields:execute",
+    "tool.vantios-console-assign:execute", "tool.vantios-console-close:execute",
+    "tool.vantios-console-reopen:execute", "tool.vantios-console-take-control:execute",
+    "tool.vantios-console-return-control:execute", "tool.vantios-records-create:execute",
+    "tool.vantios-records-update:execute", "tool.vantios-records-delete:execute",
+    "tool.vantios-records-restore:execute", "tool.vantios-orders-confirm:execute",
+    "tool.vantios-orders-cancel:execute", "tool.vantios-orders-rollback:execute",
+    "tool.vantios-orders-ship:execute", "tool.vantios-orders-deliver:execute",
+    "tool.vantios-users-create:execute",
 ]
 
 [[permission_sets]]
@@ -184,7 +197,7 @@ grants = [
     "orders:read", "orders:create", "orders:edit",
     "products:read",
     "app.sellium:visible",
-    "tab.sellium.orders:visible",
+    "tab.sellium.orders:visible", "tab.sellium.customers:visible", "tab.sellium.products:visible",
 ]
 
 [[permission_sets]]

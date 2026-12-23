@@ -13,9 +13,10 @@ import {
   BASE_STYLE_LABELS,
   BASE_STYLE_OPTIONS,
 } from "@/core/types/assistantRuntime";
+import { setupBtn } from "@/core/setup/components/ui/controls";
 
 const TEXTAREA_CLASS =
-  "mt-1 w-full text-sm font-mono leading-relaxed rounded-lg border border-border-subtle bg-surface-alt p-3 text-text-main placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary resize-y disabled:opacity-60 disabled:cursor-not-allowed";
+  "mt-1 w-full text-sm font-mono rounded-lg border border-border-subtle bg-surface-alt p-3 text-text-main placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary resize-y disabled:opacity-60 disabled:cursor-not-allowed";
 
 const DETAILS_CLASS = "rounded-lg border border-border-subtle bg-surface-alt";
 
@@ -58,23 +59,18 @@ export default function PersonalityPromptLibraryEditor({
   }
 
   return (
-    <section className="bg-surface border border-border-subtle rounded-xl p-4 space-y-3">
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <h3 className="text-xs font-semibold text-text-main">
-            Textos de los estilos
-          </h3>
-          <p className="mt-1 text-xs text-text-muted max-w-prose">
-            Se pegan al system prompt según los diales. La consola de chat no
-            los edita.
-          </p>
-        </div>
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <p className="max-w-[56ch] text-sm text-text-muted">
+          Se suman a las instrucciones según el estilo elegido. La consola de
+          chat no los edita.
+        </p>
         {editable && hasOverride ? (
           <button
             type="button"
             onClick={resetToDefaults}
             disabled={disabled}
-            className="shrink-0 px-3 py-1.5 text-xs font-semibold rounded-lg border border-border-subtle bg-surface text-text-main hover:bg-surface-alt disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+            className={setupBtn}
           >
             Volver a defaults
           </button>
@@ -82,7 +78,7 @@ export default function PersonalityPromptLibraryEditor({
       </div>
 
       <details className={DETAILS_CLASS}>
-        <summary className="cursor-pointer select-none px-3 py-2 text-xs font-semibold text-text-main">
+        <summary className="cursor-pointer select-none px-3 py-3 text-xs max-sm:min-h-11 font-semibold text-text-main">
           Estilos base
         </summary>
         <div className="space-y-3 px-3 pb-3">
@@ -121,7 +117,7 @@ export default function PersonalityPromptLibraryEditor({
 
       {TRAIT_GROUPS.map((group) => (
         <details key={group.key} className={DETAILS_CLASS}>
-          <summary className="cursor-pointer select-none px-3 py-2 text-xs font-semibold text-text-main">
+          <summary className="cursor-pointer select-none px-3 py-3 text-xs max-sm:min-h-11 font-semibold text-text-main">
             {group.label}
           </summary>
           <div className="space-y-3 px-3 pb-3">
@@ -160,11 +156,11 @@ export default function PersonalityPromptLibraryEditor({
       ))}
 
       {!hasOverride && editable ? (
-        <p className="text-[11px] text-text-muted">
-          Estás viendo los defaults del producto. El primer cambio queda
-          guardado en este agente.
+        <p className="max-w-[56ch] text-xs text-text-muted">
+          Estás viendo los textos que vienen con el producto. El primer cambio
+          queda guardado en este asistente.
         </p>
       ) : null}
-    </section>
+    </div>
   );
 }

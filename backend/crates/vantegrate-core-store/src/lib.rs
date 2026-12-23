@@ -40,8 +40,10 @@ pub mod settings;
 pub mod setup_audit;
 pub mod sharing;
 pub mod stored_objects;
+mod system_admin;
 pub mod tenant;
 pub mod user_admin;
+pub mod user_photos;
 pub mod vantios;
 pub mod vantios_attachments;
 pub mod vantios_conversations;
@@ -76,6 +78,9 @@ pub enum StoreError {
         "tenant '{0}' would be left without an active user holding setup:manage; nothing was written for it"
     )]
     LastSetupManager(String),
+    /// A line of another currency than the lines the order already has; nothing was written.
+    #[error("the order has lines in {order:?} and the product is in {line}")]
+    OrderCurrencyMismatch { order: Vec<String>, line: String },
     #[error("migration error: {0}")]
     Migrate(#[from] sqlx::migrate::MigrateError),
 }

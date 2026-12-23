@@ -33,6 +33,7 @@ import { PermissionProvider } from './PermissionProvider';
 import PermissionBoundary from './PermissionBoundary';
 import LoadError from './LoadError';
 import { permissionFailure } from './permissionFailure';
+import RecordDenied from './RecordDenied';
 
 export interface EntityScreenProps {
   objectKey: string;
@@ -84,44 +85,59 @@ async function EntityScreenBody({
   let lookupOptions: Record<string, Array<{ value: string; label: string }>> =
     {};
 
+  const permissions = await resolveTablePermissions({ apiName: objectKey });
+
+  // Without reading the object nothing is fetched (the API would refuse it). A failed read of the
+  // grants also lands here: fail-closed, with the reason and a retry.
+  if (!permissions.canRead) {
+    const unread = await permissionFailure();
+    return (
+      <div data-testid="entity-screen">
+        {unread ? <LoadError message={unread} /> : <RecordDenied />}
+      </div>
+    );
+  }
+
   if (shouldRenderForm) {
     // Parallelize schema + record + related lists — related discovery walks
     // other object schemas but must not serialize behind the parent fetch.
-    const [fieldsResult, recordResult, relatedResult, labelsResult] =
-      await Promise.all([
-        listFields(objectKey),
-        recordId
-          ? getRecord({ apiName: objectKey, recordId }).catch((err: unknown) => {
-              if (err instanceof CustomObjectError && err.statusCode === 404) notFound();
-              throw err;
-            })
-          : Promise.resolve(null),
+    try {
+      const fieldsLoad = listFields(objectKey);
+      const recordLoad = recordId
+        ? getRecord({ apiName: objectKey, recordId }).catch((err: unknown) => {
+            if (err instanceof CustomObjectError && err.statusCode === 404) notFound();
+            throw err;
+          })
+        : Promise.resolve(null);
+      // The names of its references wait only for what they need, not for the related lists.
+      const optionsLoad = Promise.all([fieldsLoad, recordLoad]).then(([loaded, found]) =>
+        hydrateLookupFieldOptions(loaded, found ? [found] : []),
+      );
+      [fields, record, relatedLists, objectLabels, lookupOptions] = await Promise.all([
+        fieldsLoad,
+        recordLoad,
         recordId
           ? loadRelatedListsForRecord(objectKey, recordId)
           : Promise.resolve([] as RelatedListPayload[]),
         resolveObjectLabelInfo(objectKey),
+        optionsLoad,
       ]);
-    fields = fieldsResult;
-    record = recordResult;
-    relatedLists = relatedResult;
-    objectLabels = labelsResult;
-
-    lookupOptions = await hydrateLookupFieldOptions(
-      fields,
-      record ? [record] : [],
-    );
+    } catch (err) {
+      // Refused by the server (a 404 is already «no encontrado»).
+      if (err instanceof CustomObjectError && err.statusCode === 403) {
+        return (
+          <div data-testid="entity-screen">
+            <RecordDenied />
+          </div>
+        );
+      }
+      throw err;
+    }
   }
 
   const showSuccessBanner = fresh && record !== null;
 
-  const permissions = await resolveTablePermissions({ apiName: objectKey });
-
-  const denied = !permissions.canRead && !permissions.grants?.length;
-  const unread = denied ? await permissionFailure() : null;
-
-  const recordSurface = unread ? (
-    <LoadError message={unread} />
-  ) : shouldRenderForm ? (
+  const recordSurface = shouldRenderForm ? (
     <PermissionBoundary
       capability="read"
       table={objectKey}

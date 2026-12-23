@@ -13,7 +13,8 @@ use sqlx::Row;
 use uuid::Uuid;
 use vantegrate_core_types::canonical_email;
 use vantegrate_core_types::grants::{
-    Action, ActionMask, CapabilitySet, Grant, ResourceType, SETUP_WRITE_TOOLS, parse_permission,
+    Action, ActionMask, CapabilitySet, Grant, ResourceType, SETUP_WRITE_TOOLS,
+    SYSTEM_ADMINISTRATOR_SET, parse_permission,
 };
 use vantegrate_core_types::modules::{MODULE_KEYS, is_module_key};
 
@@ -635,6 +636,9 @@ async fn apply_tenant(
             role_ids.insert(r.key.as_str(), id);
         }
         let mut set_ids = HashMap::new();
+        // «Administrador del sistema» is completed after the objects and the navigation exist, so
+        // its plan and audit row are written at the end: `(set, before, was_managed)`.
+        let mut administrator = None;
         for s in &fixture.permission_sets {
             let existing = tx.find_permission_set(&s.key).await?;
             let before = existing
@@ -655,40 +659,10 @@ async fn apply_tenant(
                 }
             }
             tx.set_permission_set_managed(id, s.managed).await?;
-            let after = tx
-                .find_permission_set(&s.key)
-                .await?
-                .map(|r| grant_strings(r.grants))
-                .unwrap_or_default();
-            let created = existing.is_none();
-            let managed_changed = was_managed.is_some_and(|m| m != s.managed);
-            if created || before != after || managed_changed {
-                let (b, a): (BTreeSet<_>, BTreeSet<_>) = (
-                    before.iter().cloned().collect(),
-                    after.iter().cloned().collect(),
-                );
-                let before_json =
-                    was_managed.map(|m| serde_json::json!({ "grants": before, "managed": m }));
-                let after_json = serde_json::json!({
-                    "grants": after, "managed": s.managed, "note": "provision"
-                });
-                tx.insert_system_setup_audit(
-                    "update",
-                    "permission_sets",
-                    "permission_set",
-                    &s.key,
-                    before_json.as_ref(),
-                    Some(&after_json),
-                )
-                .await?;
-                plan.push(SetPlan {
-                    key: s.key.clone(),
-                    created,
-                    managed: s.managed,
-                    managed_changed,
-                    added: a.difference(&b).cloned().collect(),
-                    removed: b.difference(&a).cloned().collect(),
-                });
+            if s.key == SYSTEM_ADMINISTRATOR_SET {
+                administrator = Some((s, before, was_managed));
+            } else {
+                plan.extend(record_set_change(&mut tx, s, &before, was_managed).await?);
             }
             set_ids.insert(s.key.as_str(), id);
         }
@@ -796,6 +770,11 @@ async fn apply_tenant(
         tx.seed_login_as_grant().await?;
         // T35: the module licences (the operator's provisioning) and the module each core
         // navigation entry belongs to (also for tenants seeded before 0019).
+        // S19c: the administrator set holds every grant, of everything that exists by now.
+        tx.complete_system_administrator().await?;
+        if let Some((set, before, was_managed)) = administrator {
+            plan.extend(record_set_change(&mut tx, set, &before, was_managed).await?);
+        }
         tx.license_modules(&fixture.licensed_modules()).await?;
         tx.link_core_navigation_modules().await?;
         // VantiOS: the initial client profile, only for a tenant that has none (never overwrites).
@@ -818,6 +797,50 @@ async fn apply_tenant(
         reinvited,
         plan,
     })
+}
+
+/// The plan entry of one set of the file, with its audit row; `None` when the run left it as it was.
+async fn record_set_change(
+    tx: &mut crate::TenantTx,
+    set: &PermissionSetFixture,
+    before: &[String],
+    was_managed: Option<bool>,
+) -> Result<Option<SetPlan>, StoreError> {
+    let after = tx
+        .find_permission_set(&set.key)
+        .await?
+        .map(|r| grant_strings(r.grants))
+        .unwrap_or_default();
+    let created = was_managed.is_none();
+    let managed_changed = was_managed.is_some_and(|m| m != set.managed);
+    if !created && before == after && !managed_changed {
+        return Ok(None);
+    }
+    let (b, a): (BTreeSet<_>, BTreeSet<_>) = (
+        before.iter().cloned().collect(),
+        after.iter().cloned().collect(),
+    );
+    let before_json = was_managed.map(|m| serde_json::json!({ "grants": before, "managed": m }));
+    let after_json = serde_json::json!({
+        "grants": after, "managed": set.managed, "note": "provision"
+    });
+    tx.insert_system_setup_audit(
+        "update",
+        "permission_sets",
+        "permission_set",
+        &set.key,
+        before_json.as_ref(),
+        Some(&after_json),
+    )
+    .await?;
+    Ok(Some(SetPlan {
+        key: set.key.clone(),
+        created,
+        managed: set.managed,
+        managed_changed,
+        added: a.difference(&b).cloned().collect(),
+        removed: b.difference(&a).cloned().collect(),
+    }))
 }
 
 /// Stores an invitation link of `provision` through the same function the Setup invitation uses.
@@ -926,6 +949,7 @@ fn grants_of(strings: &[String]) -> Vec<Grant> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vantegrate_core_types::grants::all_tools;
 
     fn write(root: &Path, dir: &str, text: &str) {
         std::fs::create_dir_all(root.join(dir)).unwrap();
@@ -1507,6 +1531,32 @@ mod tests {
         assert!(checked >= 3, "checked {checked} administrator sets");
     }
 
+    /// An object screen is in the menu only with its tab grant, and a tenant file is where a
+    /// production set gets its grants: every set that reads an object with a core tab lists it.
+    #[test]
+    fn production_sets_that_read_an_object_list_its_menu_grant() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let mut missing = Vec::new();
+        let mut checked = 0;
+        for e in std::fs::read_dir(root.join("deploy/tenants")).unwrap() {
+            let file = e.unwrap().path();
+            let text = std::fs::read_to_string(&file).unwrap();
+            let f: TenantFixture = toml::from_str(&text).unwrap();
+            for set in &f.permission_sets {
+                let want = crate::navigation::core_object_tab_grants(&set.grants);
+                checked += want.len();
+                missing.extend(
+                    want.into_iter()
+                        .filter(|g| !set.grants.contains(g))
+                        .map(|g| format!("{} {}: {g}", file.display(), set.key)),
+                );
+            }
+        }
+        assert!(missing.is_empty(), "{missing:#?}");
+        // Bravik's administrator, operator and seller: 4 + 4 + 3 object screens.
+        assert!(checked >= 11, "checked {checked} object screens");
+    }
+
     #[test]
     fn object_grants_on_arconte_documents_expand_to_every_field_unless_the_file_lists_its_own() {
         let strings = |v: &[&str]| v.iter().map(ToString::to_string).collect::<Vec<_>>();
@@ -1548,6 +1598,304 @@ mod tests {
                 "arconte_documents:edit".to_string()
             ]
         );
+    }
+
+    /// Gates whose tool is a local name, with how many each file has. A new one fails the scan
+    /// until whoever writes it checks where its values come from and counts it here.
+    const INDIRECT_GATES: &[(&str, &str, usize)] = &[
+        // `take`, `ret` and `tool` are the console's TOOL_ constants.
+        ("api/src/chat_console.rs", "if", 1),
+        ("api/src/chat_console.rs", "ret", 1),
+        ("api/src/chat_console.rs", "take", 2),
+        ("api/src/chat_console.rs", "tool", 1),
+        // What `tab_required_tool` returns.
+        ("api/src/navigation.rs", "tool", 1),
+        // The `granted` closure, whose arguments the scan follows.
+        ("api/src/vantios.rs", "key", 1),
+        // The catalogue's action grants (pinned to `VANTIOS_ACTION_TOOLS` by its test).
+        ("api/src/vantios/actions_catalog.rs", "self.grant", 1),
+        // The parser of `tool.<name>:execute`.
+        ("types/src/grants.rs", "r", 1),
+    ];
+
+    /// The code without its `#[cfg(test)] mod` blocks (tests may name made-up tools) and without
+    /// comment lines; what comes after such a block is kept.
+    fn production_code(text: &str) -> String {
+        let mut rest = text;
+        let mut code = String::new();
+        while let Some(start) = rest.find("#[cfg(test)]\nmod ") {
+            code.push_str(&rest[..start]);
+            let block = &rest[start..];
+            let end = block.find("\n}\n").map_or(block.len(), |e| e + 3);
+            rest = &block[end..];
+        }
+        code.push_str(rest);
+        code.lines()
+            .filter(|l| !l.trim_start().starts_with("//"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    /// The literal or name that starts `text`.
+    fn argument(text: &str) -> (bool, &str) {
+        let text = text.trim_start();
+        match text.strip_prefix('"') {
+            Some(literal) => (true, literal.split('"').next().unwrap_or_default()),
+            None => {
+                let end = text
+                    .find(|c: char| !(c.is_ascii_alphanumeric() || "_:.$".contains(c)))
+                    .unwrap_or(text.len());
+                (false, &text[..end])
+            }
+        }
+    }
+
+    /// Every tool named or gated by the backend that `all_tools()` lacks (or a gate that cannot
+    /// be followed), and how many it checked.
+    fn tool_gaps(files: &[(String, String)]) -> (BTreeSet<String>, usize) {
+        let all = all_tools();
+        let files: Vec<(&str, String)> = files
+            .iter()
+            .map(|(path, text)| (path.as_str(), production_code(text)))
+            .collect();
+        // Every text constant, whatever its name: `(is a literal, value or aliased name)`.
+        let mut constants: HashMap<&str, Vec<(bool, &str)>> = HashMap::new();
+        for (_, code) in &files {
+            for after in code.split("const ").skip(1) {
+                let Some((name, rest)) = after.split_once(':') else {
+                    continue;
+                };
+                let rest = rest.trim_start();
+                if let Some(value) = rest
+                    .strip_prefix("&str =")
+                    .or_else(|| rest.strip_prefix("&'static str ="))
+                {
+                    constants.entry(name).or_default().push(argument(value));
+                }
+            }
+        }
+        let mut missing = BTreeSet::new();
+        let mut seen = 0;
+        let mut indirect: HashMap<(&str, &str), usize> = HashMap::new();
+        for (path, code) in &files {
+            let mut used: Vec<(bool, &str)> = Vec::new();
+            // Gate calls.
+            used.extend(code.split("ResourceType::Tool,").skip(1).map(argument));
+            if code.contains("let granted =") {
+                used.extend(code.split("granted(").skip(1).map(argument));
+            }
+            // Requirement types, also the ones a macro writes.
+            for after in code.split("= ResourceType::Tool;").skip(1) {
+                let Some((_, rest)) = after.split_once("const KEY: &'static str =") else {
+                    continue;
+                };
+                let key = argument(rest);
+                if key.1.starts_with('$') {
+                    for name in code.split("macro_rules! ").skip(1) {
+                        let name = argument(name).1;
+                        for call in code.split(&format!("{name}!(")).skip(1) {
+                            let call = call.split(");").next().unwrap_or_default();
+                            used.extend(call.rsplit_once("= ").map(|(_, v)| argument(v)));
+                        }
+                    }
+                } else {
+                    used.push(key);
+                }
+            }
+            // Spelled permissions and the constants named after tools.
+            used.extend(code.split("\"tool.").skip(1).filter_map(|after| {
+                let name = after.split('"').next()?.strip_suffix(":execute")?;
+                (!name.contains(['{', ' ', '<'])).then_some((true, name))
+            }));
+            used.extend(
+                constants
+                    .keys()
+                    .filter(|n| n.starts_with("TOOL_") && code.contains(&format!("const {n}:")))
+                    .map(|n| (false, *n)),
+            );
+            for (literal, token) in used {
+                let token = if literal {
+                    token
+                } else {
+                    token.rsplit("::").next().unwrap_or(token)
+                };
+                if token.is_empty() {
+                    continue;
+                }
+                let constant = !literal
+                    && token.chars().any(|c| c.is_ascii_uppercase())
+                    && !token.chars().any(|c| c.is_ascii_lowercase());
+                if !literal && !constant {
+                    *indirect.entry((*path, token)).or_default() += 1;
+                    continue;
+                }
+                // Follow aliases down to the literal values.
+                let mut pending = vec![(literal, token)];
+                for _ in 0..100 {
+                    let Some((literal, token)) = pending.pop() else {
+                        break;
+                    };
+                    if literal {
+                        seen += 1;
+                        if !all.contains(&token) {
+                            missing.insert(token.to_string());
+                        }
+                        continue;
+                    }
+                    let token = token.rsplit("::").next().unwrap_or(token);
+                    match constants.get(token) {
+                        Some(values) => pending.extend(values.iter().copied()),
+                        None => {
+                            missing.insert(format!("{path}: {token} (no such constant)"));
+                        }
+                    }
+                }
+            }
+        }
+        for ((path, name), gates) in indirect {
+            let known = INDIRECT_GATES
+                .iter()
+                .find(|(file, n, _)| path.ends_with(file) && *n == name)
+                .map_or(0, |g| g.2);
+            if gates != known {
+                missing.insert(format!("{path}: {name} ({gates} gates, {known} known)"));
+            }
+        }
+        (missing, seen)
+    }
+
+    #[test]
+    fn the_tool_scan_catches_every_way_of_gating_a_tool() {
+        let cases = [
+            (
+                "a constant of any name",
+                "const REPORTS_TOOL: &str = \"reports\";\n\
+                 fn f() { p.require(ResourceType::Tool, REPORTS_TOOL, Action::Execute); }\n",
+                "reports",
+            ),
+            (
+                "code after the tests module",
+                "#[cfg(test)]\nmod tests {\n    fn t() {}\n}\n\
+                 fn f() { caps.allows(ResourceType::Tool, \"later\", Action::Execute); }\n",
+                "later",
+            ),
+            (
+                "a requirement type",
+                "impl Requirement for X {\n    const RESOURCE_TYPE: ResourceType = \
+                 ResourceType::Tool;\n    const KEY: &'static str = \"typed\";\n    \
+                 const ACTION: Action = Action::Execute;\n}\n",
+                "typed",
+            ),
+            (
+                "a permission string",
+                "fn f() { parse(\"tool.spelled:execute\"); }\n",
+                "spelled",
+            ),
+            (
+                "a closure over the gate",
+                "const OTHER: &str = \"closed\";\nfn f() { let granted = |n: &str| \
+                 caps.allows(ResourceType::Tool, n, A); let x = granted(OTHER); }\n",
+                "closed",
+            ),
+            (
+                "a variable nobody vouched for",
+                "fn f(tool: &str) { p.require(ResourceType::Tool, chosen, Action::Execute); }\n",
+                "new.rs: chosen (1 gates, 0 known)",
+            ),
+        ];
+        for (name, source, want) in cases {
+            let (missing, _) = tool_gaps(&[("new.rs".into(), source.into())]);
+            assert!(missing.contains(want), "{name}: {missing:?}");
+        }
+    }
+
+    /// Every tool constant and every tool gate of the backend is in `all_tools()`.
+    #[test]
+    fn all_tools_enumerates_every_tool_the_backend_names() {
+        fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
+            for e in std::fs::read_dir(dir).unwrap() {
+                let path = e.unwrap().path();
+                if path.is_dir() {
+                    sources(&path, out);
+                } else if path.extension().is_some_and(|x| x == "rs") {
+                    out.push(path);
+                }
+            }
+        }
+        let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let mut paths = Vec::new();
+        for e in std::fs::read_dir(&crates).unwrap() {
+            sources(&e.unwrap().path().join("src"), &mut paths);
+        }
+        let files: Vec<_> = paths
+            .iter()
+            .map(|p| {
+                let text = std::fs::read_to_string(p).unwrap();
+                (p.to_string_lossy().into_owned(), text)
+            })
+            .collect();
+        let all = all_tools();
+        let unique: BTreeSet<_> = all.iter().collect();
+        assert_eq!(unique.len(), all.len(), "no tool twice");
+        let (missing, seen) = tool_gaps(&files);
+        assert!(seen >= 40, "the scan found only {seen} tools");
+        assert!(missing.is_empty(), "add to all_tools(): {missing:?}");
+    }
+
+    /// An existing tenant gets a tool through a migration: every tool is named by one (from 0084
+    /// on) that writes the administrator set.
+    #[test]
+    fn a_migration_gives_every_tool_to_the_existing_administrator_sets() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../migrations");
+        let mut text = String::new();
+        for e in std::fs::read_dir(dir).unwrap() {
+            let path = e.unwrap().path();
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            let sql = std::fs::read_to_string(&path).unwrap();
+            if &name[..4] >= "0084" && sql.contains(SYSTEM_ADMINISTRATOR_SET) {
+                text.push_str(&sql);
+            }
+        }
+        let missing: Vec<_> = all_tools()
+            .into_iter()
+            .filter(|t| !text.contains(&format!("'{t}'")))
+            .collect();
+        assert!(missing.is_empty(), "no migration gives {missing:?}");
+    }
+
+    #[test]
+    fn every_tenant_file_gives_the_administrator_every_tool_and_no_retired_tab() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let mut files = Vec::new();
+        for dir in ["tenants", "deploy/tenants"] {
+            for e in std::fs::read_dir(root.join(dir)).unwrap() {
+                let path = e.unwrap().path();
+                let path = if path.is_dir() {
+                    path.join(FIXTURE_FILE)
+                } else {
+                    path
+                };
+                if path.extension().is_some_and(|x| x == "toml") {
+                    files.push(path);
+                }
+            }
+        }
+        assert!(files.len() >= 5, "{files:?}");
+        for file in files {
+            let text = std::fs::read_to_string(&file).unwrap();
+            assert!(!text.contains("tab.arconte.process"), "{}", file.display());
+            let f: TenantFixture = toml::from_str(&text).unwrap();
+            let set = f
+                .permission_sets
+                .iter()
+                .find(|s| s.key == SYSTEM_ADMINISTRATOR_SET)
+                .unwrap_or_else(|| panic!("{}: no administrator set", file.display()));
+            let missing: Vec<_> = all_tools()
+                .into_iter()
+                .filter(|t| !set.grants.contains(&format!("tool.{t}:execute")))
+                .collect();
+            assert!(missing.is_empty(), "{} lacks {missing:?}", file.display());
+        }
     }
 
     #[test]

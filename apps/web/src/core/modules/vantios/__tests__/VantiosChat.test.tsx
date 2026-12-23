@@ -134,11 +134,11 @@ describe('VantiosChat open / close', () => {
     render(<VantiosChat username="Lucía Fernández" />);
     const fab = screen.getByRole('button', { name: 'Abrir VantiOS' });
     expect(screen.queryByRole('complementary', { name: 'VantiOS' })).toBeNull();
-    // S1: the FAB shows the SVG mark (decorative) whose arc spins through the CSS class.
-    const fabMark = fab.querySelector('svg.vantios-mark');
+    // S19b: the button is outside the chat, so it carries the static mark of the favicon.
+    const fabMark = fab.querySelector('svg.vantios-logo');
     expect(fabMark?.getAttribute('aria-hidden')).toBe('true');
     expect(fab.querySelector('img')).toBeNull();
-    expect(fabMark?.querySelector('g.vantios-mark-arc')).toBeTruthy();
+    expect(fab.querySelector('.vantios-mark, .vantios-mark-arc')).toBeNull();
 
     fab.focus();
     fireEvent.keyDown(window, { key: 'j', metaKey: true });
@@ -187,7 +187,8 @@ describe('VantiosChat open / close', () => {
     const live = queueStream();
     await ask('hola');
     expect(screen.getByTestId('vantios-user-avatar').textContent).toBe('L');
-    rerender(<VantiosChat username="lucía" avatarUrl="/avatars/lucia.png" />);
+    rerender(<VantiosChat username="lucía" avatarUrl="/api/v1/users/u1/photo?v=1" />);
+    expect(screen.getByTestId('vantios-user-avatar').querySelector('img')?.getAttribute('src')).toBe('/api/users/u1/photo?v=1');
     expect(screen.getByTestId('vantios-user-avatar').querySelector('img')).toBeTruthy();
     live.push(frame(1, 'RUN_FINISHED', { message_id: 'm', model: 'x', latency_ms: 1 }));
     live.close();

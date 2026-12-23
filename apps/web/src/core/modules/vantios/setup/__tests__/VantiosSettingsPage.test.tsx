@@ -26,10 +26,10 @@ async function renderPage() {
       </ToastProvider>
     </QueryTestWrapper>,
   );
-  await screen.findByLabelText('Nombre visible del asistente');
+  await screen.findByLabelText('Nombre del asistente');
 }
 
-const nameInput = () => screen.getByLabelText('Nombre visible del asistente') as HTMLInputElement;
+const nameInput = () => screen.getByLabelText('Nombre del asistente') as HTMLInputElement;
 const bar = () => screen.queryByRole('region', { name: 'Cambios sin guardar' });
 
 describe('Setup > VantiOS > General', () => {
@@ -124,7 +124,7 @@ describe('Setup > VantiOS > General', () => {
 
   it('asks for confirmation before turning VantiOS off, and applies it only on save', async () => {
     await renderPage();
-    const sw = screen.getByRole('switch', { name: 'VantiOS habilitado' });
+    const sw = screen.getByRole('switch', { name: 'VantiOS encendido' });
     expect(sw.getAttribute('aria-checked')).toBe('true');
 
     fireEvent.click(sw);
@@ -153,11 +153,11 @@ describe('Setup > VantiOS > General', () => {
 
   it('has the enable switch, the suggested questions, privacy and retention and Conocimiento, and nothing of the other pages', async () => {
     await renderPage();
-    expect(screen.getByRole('heading', { level: 1, name: 'General' })).toBeTruthy();
-    expect(screen.getByRole('switch', { name: 'VantiOS habilitado' })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1, name: 'VantiOS en general' })).toBeTruthy();
+    expect(screen.getByRole('switch', { name: 'VantiOS encendido' })).toBeTruthy();
     expect(screen.getByRole('list', { name: 'Preguntas sugeridas de Arconte' })).toBeTruthy();
-    expect(screen.getByRole('heading', { name: 'Privacidad y retención' })).toBeTruthy();
-    expect(screen.getByLabelText('Conservar conversaciones')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Privacidad' })).toBeTruthy();
+    expect(screen.getByLabelText('Guardar conversaciones')).toBeTruthy();
     expect(screen.getByText('Disponible en la próxima fase.')).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Subir documento' }) as HTMLButtonElement).disabled).toBe(true);
     // Models, budget and usage live in their own pages.
@@ -197,6 +197,14 @@ describe('Setup > VantiOS > General', () => {
       </QueryTestWrapper>,
     );
     expect((await screen.findByRole('alert')).textContent).toContain('No tenés permiso para configurar VantiOS');
-    expect(screen.queryByLabelText('Nombre visible del asistente')).toBeNull();
+    expect(screen.queryByLabelText('Nombre del asistente')).toBeNull();
+  });
+
+  it('previews the name and the suggested questions as they are being edited', async () => {
+    await renderPage();
+    const preview = () => screen.getByRole('region', { name: 'Así lo ve tu equipo' });
+    expect(within(preview()).getByText('¿Qué documentos tienen alertas hoy?')).toBeTruthy();
+    fireEvent.change(nameInput(), { target: { value: 'Asistente Bravik' } });
+    expect(within(preview()).getByText('Asistente Bravik')).toBeTruthy();
   });
 });

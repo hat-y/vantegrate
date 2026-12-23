@@ -5,7 +5,8 @@ import type { AssignableUser } from '@vantegrate/api-types';
 import Modal from '@/core/components/ui/Modal';
 import type { SetupApiError } from '../../permissions/types';
 import { changeUserEmail } from '../../users/client';
-import { setupBtn, setupBtnPrimary, setupInput } from '../ui';
+import { SetupField, setupBtn, setupBtnPrimary, setupInput } from '../ui';
+import { firstName } from './ProfilePanel';
 
 const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -20,7 +21,7 @@ export function emailChangeMessage(err: unknown): string {
     case 'EMAIL_NOT_SENT':
       return 'No pudimos enviar el correo. Probá de nuevo en unos minutos.';
     case 'USER_INACTIVE':
-      return 'Está inactivo: primero reactivalo para cambiarle el email.';
+      return 'Está inactivo: primero reactivalo para cambiarle el correo.';
     case 'USER_NOT_FOUND':
       return 'Esa persona ya no existe.';
     case 'VALIDATION_ERROR':
@@ -31,7 +32,7 @@ export function emailChangeMessage(err: unknown): string {
 }
 
 /**
- * «Cambiar email» (user-admin S2): the new address gets a confirmation link and the current one a
+ * «Cambiar correo» (user-admin S2): the new address gets a confirmation link and the current one a
  * notice; the person keeps logging in with the current email until the new one is confirmed.
  */
 export function ChangeEmailModal({
@@ -71,11 +72,11 @@ export function ChangeEmailModal({
     <Modal
       open
       onClose={pending ? () => {} : onClose}
-      title="Cambiar email"
-      description={`Pide el cambio de correo de ${user.displayName}. No cambia hasta que confirme el nuevo.`}
+      title="Cambiar correo"
+      description={`No cambia hasta que ${firstName(user)} confirme el nuevo.`}
       size="sm"
       footer={
-        <div className="flex items-center justify-end gap-3">
+        <div className="flex items-center justify-end gap-3 [&>button]:max-sm:flex-1">
           <button type="button" className={setupBtn} onClick={onClose} disabled={pending}>
             Cancelar
           </button>
@@ -87,7 +88,8 @@ export function ChangeEmailModal({
     >
       <form id={formId} onSubmit={submit} className="space-y-4 py-1" noValidate>
         <p className="text-sm text-text-muted">
-          Le avisamos al correo actual y tiene que confirmar el nuevo antes de usarlo para entrar.
+          Correo actual
+          <span className="block text-base text-text-main [overflow-wrap:anywhere]">{user.email}</span>
         </p>
         {error ? (
           <div
@@ -97,22 +99,21 @@ export function ChangeEmailModal({
             {error}
           </div>
         ) : null}
-        <div>
-          <label htmlFor={`${formId}-email`} className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-text-muted">
-            Nuevo correo electrónico
-          </label>
-          <input
-            id={`${formId}-email`}
-            type="email"
-            autoComplete="off"
-            value={email}
-            onChange={(e) => {
-              setEmail(e.target.value);
-              setError(null);
-            }}
-            className={setupInput}
-          />
-        </div>
+        <SetupField id={`${formId}-email`} label="Correo nuevo" hint="Le mandamos un enlace que vence en 24 horas, y un aviso al actual.">
+          {(aria) => (
+            <input
+              {...aria}
+              type="email"
+              autoComplete="off"
+              value={email}
+              onChange={(e) => {
+                setEmail(e.target.value);
+                setError(null);
+              }}
+              className={setupInput}
+            />
+          )}
+        </SetupField>
       </form>
     </Modal>
   );

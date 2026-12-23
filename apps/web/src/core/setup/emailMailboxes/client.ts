@@ -53,7 +53,7 @@ export function mailboxErrorMessage(err: unknown): string {
   if (code === 'EMAIL_MAILBOX_KEY_TAKEN') return 'Ya tenés una casilla con esa clave. Elegí otra.';
   if (code === 'EMAIL_ADDRESS_TAKEN') return 'Esa dirección ya está en uso por otra casilla.';
   if (code === 'EMAIL_IMAP_NOT_CONFIGURED') {
-    return 'Primero guardá el servidor y la credencial de la lectura IMAP.';
+    return 'Primero guardá el servidor y la credencial para leer el correo.';
   }
   if (status === 403) return 'No tenés permiso para administrar las casillas de correo.';
   if (status === 401) return 'Tu sesión venció. Iniciá sesión de nuevo.';

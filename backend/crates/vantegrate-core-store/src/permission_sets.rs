@@ -56,6 +56,8 @@ pub struct UserRow {
     pub role_key: Option<String>,
     pub role_label: Option<String>,
     pub created_at: DateTime<Utc>,
+    /// SHA-256 of the person's photo, if any.
+    pub photo_version: Option<String>,
 }
 
 /// Input of [`TenantTx::create_permission_set`].
@@ -420,10 +422,13 @@ impl TenantTx {
             Option<String>,
             Option<String>,
             DateTime<Utc>,
+            Option<String>,
         );
         let rows: Vec<Record> = sqlx::query_as(
-            "SELECT u.id, u.email, u.display_name, u.is_active, r.key, r.label, u.created_at \
+            "SELECT u.id, u.email, u.display_name, u.is_active, r.key, r.label, u.created_at, \
+                    p.sha256 \
              FROM users u LEFT JOIN roles r ON r.id = u.role_id AND r.tenant_id = u.tenant_id \
+             LEFT JOIN user_photos p ON p.user_id = u.id AND p.tenant_id = u.tenant_id \
              ORDER BY u.email COLLATE \"C\"",
         )
         .fetch_all(&mut **self)
@@ -431,7 +436,17 @@ impl TenantTx {
         Ok(rows
             .into_iter()
             .map(
-                |(id, email, display_name, is_active, role_key, role_label, created_at)| UserRow {
+                |(
+                    id,
+                    email,
+                    display_name,
+                    is_active,
+                    role_key,
+                    role_label,
+                    created_at,
+                    photo_version,
+                )| UserRow {
+                    photo_version,
                     id,
                     email,
                     display_name,

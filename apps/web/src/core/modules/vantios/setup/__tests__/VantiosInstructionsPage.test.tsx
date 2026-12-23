@@ -15,7 +15,8 @@ import {
   type VantiosProfileVersionSummaryDto,
   type VantiosReviewDto,
 } from '@vantegrate/api-types';
-import { QueryTestWrapper } from '@/core/lib/query/testUtils';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { QueryTestWrapper, createTestQueryClient } from '@/core/lib/query/testUtils';
 import { ToastProvider } from '@/core/components/ui/Toast';
 import { VantiosInstructionsPage } from '../VantiosInstructionsPage';
 
@@ -219,7 +220,7 @@ describe('Instrucciones por cliente', () => {
   it('puts the draft status strip below the header, not on the title line, with who edits, when, and what is live', async () => {
     fake.draft = version(8, VantiosProfileStatus.Draft, content({ about: 'Nuevo texto' }));
     await renderPage();
-    const title = screen.getByRole('heading', { level: 1, name: 'Instrucciones por cliente' });
+    const title = screen.getByRole('heading', { level: 1, name: 'Instrucciones' });
     const header = title.closest('header') as HTMLElement;
     const bar = strip();
     expect(header.contains(bar)).toBe(false);
@@ -243,7 +244,7 @@ describe('Instrucciones por cliente', () => {
   it('has exactly three tabs, with the first one open on Quiénes somos and Palabras propias', async () => {
     await renderPage();
     const tabs = within(screen.getByRole('tablist', { name: 'Bloques del perfil' })).getAllByRole('tab');
-    expect(tabs.map((t) => t.textContent)).toEqual(['Sobre el negocio', 'Reglas', 'Tono']);
+    expect(tabs.map((t) => t.textContent)).toEqual(['Negocio', 'Reglas', 'Tono']);
     expect(tabs[0].getAttribute('aria-selected')).toBe('true');
     expect(screen.getByLabelText('Palabras propias')).toBeTruthy();
     expect(screen.getByText(/Una por línea: palabra = qué significa\. Por ejemplo: OC = orden de compra/)).toBeTruthy();
@@ -252,7 +253,7 @@ describe('Instrucciones por cliente', () => {
 
   it('moves between tabs with the arrow keys', async () => {
     await renderPage();
-    fireEvent.keyDown(screen.getByRole('tab', { name: 'Sobre el negocio' }), { key: 'ArrowRight' });
+    fireEvent.keyDown(screen.getByRole('tab', { name: 'Negocio' }), { key: 'ArrowRight' });
     expect(screen.getByRole('tab', { name: 'Reglas' }).getAttribute('aria-selected')).toBe('true');
     expect(screen.getByLabelText('Reglas generales')).toBeTruthy();
     fireEvent.keyDown(screen.getByRole('tab', { name: 'Reglas' }), { key: 'End' });
@@ -384,7 +385,7 @@ describe('Instrucciones por cliente', () => {
     await renderPage();
     fireEvent.change(about(), { target: { value: 'a'.repeat(2001) } });
     expect(screen.getByText('2001 / 2000 · te pasás por 1')).toBeTruthy();
-    expect(screen.getByRole('tab', { name: /Sobre el negocio.*Se pasa/ })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: /Negocio.*Se pasa/ })).toBeTruthy();
     fireEvent.change(about(), { target: { value: 'a'.repeat(2000) } });
     expect(screen.queryByRole('tab', { name: /Se pasa/ })).toBeNull();
 
@@ -399,6 +400,25 @@ describe('Instrucciones por cliente', () => {
     expect(screen.getByText(/de 8\.000 caracteres en total/).textContent).toBe('8.600 de 8.000 caracteres en total');
     expect(screen.getByText('Pasa los 8.000: se puede publicar, pero cuesta más en cada respuesta')).toBeTruthy();
     await waitFor(() => expect(publishButton().disabled).toBe(false));
+  });
+
+  it('coming back to the page starts from the draft that was saved, not from the first read', async () => {
+    const client = createTestQueryClient();
+    const page = (
+      <QueryClientProvider client={client}>
+        <ToastProvider>
+          <VantiosInstructionsPage debounceMs={10} />
+        </ToastProvider>
+      </QueryClientProvider>
+    );
+    const first = render(page);
+    await screen.findByLabelText('Quiénes somos');
+    fireEvent.change(about(), { target: { value: 'Mayorista de Rosario.' } });
+    await waitFor(() => expect(hit('PUT', '/api/setup/vantios/draft')).toHaveLength(1));
+    await within(strip()).findByText('Borrador v8 · sin publicar');
+    first.unmount();
+    render(page);
+    expect(about().value).toBe('Mayorista de Rosario.');
   });
 
   it('autosaves the edit as a draft after a pause, marks it unpublished and refreshes the review', async () => {

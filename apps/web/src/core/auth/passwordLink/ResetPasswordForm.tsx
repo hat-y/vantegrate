@@ -5,6 +5,7 @@ import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import type { PasswordLinkPurpose, PasswordTokenInfo } from '@vantegrate/api-types';
+import { Avatar } from '@/core/components/ui/Avatar';
 import { useClientBrand } from '../clientBrand';
 import { estimatePasswordStrength, isPasswordAcceptable } from '../passwordStrength';
 import {
@@ -185,12 +186,8 @@ export function ResetPasswordForm() {
   return (
     <PasswordLinkCard title={invite ? 'Creá tu contraseña' : 'Elegí una contraseña nueva'} lead={lead}>
       <div className="mb-5 flex items-center gap-3 rounded-xl border border-border-subtle bg-surface p-3">
-        <div
-          aria-hidden="true"
-          className="grid size-10 flex-none place-items-center rounded-full bg-primary-soft font-bold text-primary"
-        >
-          {(view.displayName || view.emailMasked).charAt(0).toUpperCase()}
-        </div>
+        {/* No photo: nobody is signed in on this page. */}
+        <Avatar name={view.displayName ?? ''} email={view.emailMasked} size="lg" />
         <div className="min-w-0">
           <b className="block break-all text-sm leading-snug">{view.emailMasked}</b>
           <span className="text-[13px] text-text-muted">

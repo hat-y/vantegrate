@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// T5 / S4, S8, S10: the set editor has four tabs (Resumen, Datos, Apps y acciones, Personas) that
+// S6: the set editor has three tabs (Resumen, Permisos, Personas) that
 // edit ONE draft of the grants, with one save bar. Only the HTTP boundary is mocked.
 import React, { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -23,6 +23,7 @@ vi.mock('next/link', () => ({
 
 import { PermissionSetDetail } from '../PermissionSetDetail';
 import { gridLines } from './groupDetailScreen';
+import { openApp, openFields, panel } from './PermissionSetDetail.screen';
 
 const AT = '2026-01-01T00:00:00.000Z';
 const CONFIRM = 'tool.vantios-orders-confirm:execute';
@@ -164,52 +165,39 @@ const renderEditor = (props: React.ComponentProps<typeof Host> = {}) =>
 // A tab with unsaved changes also says so in its name, so open by the start of it.
 const openTab = (name: string) => fireEvent.click(screen.getByRole('tab', { name: new RegExp(`^${name}`) }));
 const bar = () => screen.queryByRole('region', { name: 'Cambios sin guardar' });
-const level = (object: string, name: string) =>
-  within(screen.getByRole('group', { name: `Nivel de acceso a ${object}` })).getByRole('button', { name });
-async function openData() {
-  await screen.findByRole('tab', { name: 'Datos' });
-  openTab('Datos');
-  await screen.findByRole('group', { name: 'Nivel de acceso a Cliente' });
-}
-const pickObject = (label: string) =>
-  fireEvent.click(within(screen.getByRole('list', { name: 'Objetos' })).getByRole('button', { name: new RegExp(`^${label}`) }));
-// One app at a time (titled with the app name only), chosen in the «Apps» list; its tabs are groups
-// inside it, and so are the actions of each tab. A search shows every matching app at once.
-const pickApp = (name: string) =>
-  fireEvent.click(within(screen.getByRole('list', { name: 'Apps' })).getByRole('button', { name: new RegExp(`^${name}`) }));
-const app = (name: string) => {
-  if (!screen.queryByRole('region', { name })) pickApp(name);
-  return within(screen.getByRole('region', { name }));
+// Data without a screen of its own is listed in «Configuración».
+const level = (object: string, name: string) => {
+  openFields(object);
+  return within(screen.getByRole('group', { name: `Nivel de acceso a ${object}` })).getByRole('button', { name });
 };
-const tabRow = (appName: string, tabLabel: string) => within(app(appName).getByRole('group', { name: tabLabel }));
+const openData = () => openApp('Configuración');
+const loaded = () => screen.findByRole('heading', { name: 'Qué puede hacer' });
+const entrySelect = (screenName: string) =>
+  screen.getByRole('combobox', { name: `Puede entrar a ${screenName}` }) as HTMLSelectElement;
+const enter = (screenName: string, value: 'no' | 'hidden' | 'menu') =>
+  fireEvent.change(entrySelect(screenName), { target: { value } });
+const sw = (name: string) => screen.getByRole('switch', { name }) as HTMLButtonElement;
+const box = (name: string) => screen.getByRole('checkbox', { name }) as HTMLInputElement;
 
 describe('header of a set', () => {
-  it('shows crumbs that land on /setup, the name, API name, who modified it, and Clonar / Eliminar', async () => {
+  it('shows the way back to the list, the name, API name, who modified it, and Clonar / Eliminar', async () => {
     const onClone = vi.fn();
     const onDelete = vi.fn();
     renderEditor({ onClone, onDelete });
     expect(screen.getByRole('heading', { level: 1, name: 'Ventas' })).toBeTruthy();
     const crumbs = within(screen.getByRole('navigation', { name: 'Migas' }));
-    expect(crumbs.getByRole('link', { name: 'Configuración' }).getAttribute('href')).toBe('/setup');
     expect(crumbs.getByRole('link', { name: 'Conjuntos de permisos' }).getAttribute('href')).toBe(
       '/setup/administracion/permission-sets',
     );
     expect(document.querySelector('a[href="/setup/administracion"]')).toBeNull();
     expect(screen.getAllByText('Atienden clientes').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('ventas').length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/Modificado por Lucía Fernández/).length).toBeGreaterThan(0);
+    expect(screen.getByRole('button', { name: 'Editar' })).toBeTruthy();
     expect(document.body.textContent).not.toContain('Last Modified By');
     fireEvent.click(screen.getByRole('button', { name: 'Clonar' }));
     fireEvent.click(screen.getByRole('button', { name: 'Eliminar' }));
     expect(onClone).toHaveBeenCalledTimes(1);
     expect(onDelete).toHaveBeenCalledTimes(1);
-    await screen.findByRole('tab', { name: 'Datos' });
-    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual([
-      'Resumen',
-      'Datos',
-      'Apps y acciones',
-      'Personas',
-    ]);
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Resumen', 'Permisos', 'Personas']);
     expect(bar()).toBeNull();
   });
 });
@@ -218,16 +206,14 @@ describe('one save bar for the whole set', () => {
   it('appears with a change in any tab, names the dirty tabs, and saves one PUT with every grant', async () => {
     renderEditor();
     await openData();
-    pickObject('Pedido');
     fireEvent.click(level('Pedido', 'Solo ver'));
     expect(bar()?.textContent).toContain('Tenés cambios sin guardar');
-    expect(bar()?.textContent).toContain('En Datos.');
-    expect(screen.getByRole('tab', { name: 'Datos, con cambios sin guardar' })).toBeTruthy();
+    expect(bar()?.textContent).toContain('En Permisos.');
+    expect(screen.getByRole('tab', { name: 'Permisos, con cambios sin guardar' })).toBeTruthy();
 
-    openTab('Apps y acciones');
-    fireEvent.click(tabRow('Sellium', 'Consola de chat').getByRole('switch', { name: 'La ve en su menú' }));
-    expect(bar()?.textContent).toContain('En Datos y Apps y acciones.');
-    expect(screen.getByRole('tab', { name: 'Apps y acciones, con cambios sin guardar' })).toBeTruthy();
+    await openApp('Sellium');
+    enter('Consola de chat', 'menu');
+    expect(bar()?.textContent).toContain('En Permisos.');
     expect(screen.getByRole('tab', { name: 'Resumen' })).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
@@ -256,15 +242,13 @@ describe('one save bar for the whole set', () => {
     renderEditor();
     await openData();
     fireEvent.click(level('Cliente', 'Sin acceso'));
-    openTab('Apps y acciones');
-    fireEvent.click(tabRow('Arconte', 'Mesa de entrada').getByRole('switch', { name: 'Puede abrirla' }));
+    await openApp('Arconte');
+    enter('Mesa de entrada', 'menu');
     expect(bar()).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Descartar' }));
     expect(bar()).toBeNull();
-    expect(tabRow('Arconte', 'Mesa de entrada').getByRole('switch', { name: 'Puede abrirla' }).getAttribute('aria-checked')).toBe(
-      'false',
-    );
-    openTab('Datos');
+    expect(entrySelect('Mesa de entrada').value).toBe('no');
+    await openData();
     expect(level('Cliente', 'Solo ver').getAttribute('aria-pressed')).toBe('true');
     expect(puts).toHaveLength(0);
   });
@@ -274,7 +258,7 @@ describe('one save bar for the whole set', () => {
     await openData();
     fireEvent.click(level('Cliente', 'Control total'));
     openTab('Personas');
-    openTab('Datos');
+    await openData();
     expect(level('Cliente', 'Control total').getAttribute('aria-pressed')).toBe('true');
     unmount();
 
@@ -334,72 +318,64 @@ describe('one save bar for the whole set', () => {
     renderEditor();
     await openData();
     fireEvent.click(level('Cliente', 'Sin acceso'));
-    fireEvent.click(screen.getByRole('link', { name: 'Configuración' }));
+    fireEvent.click(screen.getByRole('link', { name: 'Conjuntos de permisos' }));
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText(/Tenés cambios sin guardar en «Ventas»/)).toBeTruthy();
     expect(nav.router.push).not.toHaveBeenCalled();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Seguir editando' }));
     expect(screen.queryByRole('dialog')).toBeNull();
-    fireEvent.click(screen.getByRole('link', { name: 'Configuración' }));
+    fireEvent.click(screen.getByRole('link', { name: 'Conjuntos de permisos' }));
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Salir sin guardar' }));
-    expect(nav.router.push).toHaveBeenCalledWith('/setup');
+    expect(nav.router.push).toHaveBeenCalledWith('/setup/administracion/permission-sets');
   });
 
   it('does not ask when nothing changed', async () => {
     renderEditor();
     await openData();
-    fireEvent.click(screen.getByRole('link', { name: 'Configuración' }));
+    fireEvent.click(screen.getByRole('link', { name: 'Conjuntos de permisos' }));
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 });
 
-describe('Datos: level ↔ permissions, dependencies, fields', () => {
-  it('lists the objects with a search, level and a field summary each', async () => {
+describe('data: level ↔ permissions, dependencies, fields', () => {
+  it('lists each data object with its permissions, records and a field summary', async () => {
     renderEditor();
     await openData();
-    const list = within(screen.getByRole('list', { name: 'Objetos' }));
-    expect(list.getByRole('button', { name: /^Cliente.*Solo ver.*Ve 3 de 3 campos · edita 0/ })).toBeTruthy();
-    expect(list.getByRole('button', { name: /^Pedido.*Sin acceso.*No ve ningún campo/ })).toBeTruthy();
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Buscar un objeto' }), { target: { value: 'ped' } });
-    expect(list.queryByRole('button', { name: /^Cliente/ })).toBeNull();
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Buscar un objeto' }), { target: { value: 'zzz' } });
-    expect(screen.getByText('No hay objetos con ese nombre')).toBeTruthy();
+    expect(box('Ver Cliente').checked).toBe(true);
+    expect(box('Ver Pedido').checked).toBe(false);
+    expect(screen.getByRole('button', { name: 'Campos de Cliente: Todos' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Campos de Pedido: 1 oculto' })).toBeTruthy();
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Buscar una pantalla' }), { target: { value: 'ped' } });
+    expect(screen.queryByRole('checkbox', { name: 'Ver Cliente' })).toBeNull();
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Buscar una pantalla' }), { target: { value: 'zzz' } });
+    expect(screen.getByText('Nada coincide con la búsqueda.')).toBeTruthy();
   });
 
   it('choosing a level ticks its permissions; touching one by hand makes it «Personalizado»', async () => {
     renderEditor();
     await openData();
-    const perm = (name: string) => screen.getByRole('checkbox', { name }) as HTMLInputElement;
+    const records = () => (screen.getByRole('combobox', { name: 'Registros de Cliente' }) as HTMLSelectElement).value;
     fireEvent.click(level('Cliente', 'Ver y editar'));
-    expect(['Ver', 'Crear', 'Editar'].map((n) => perm(n).checked)).toEqual([true, true, true]);
-    expect(['Eliminar', 'Ver los de todos', 'Modificar los de todos'].map((n) => perm(n).checked)).toEqual([
-      false,
-      false,
-      false,
-    ]);
+    expect(['Ver', 'Crear', 'Editar', 'Eliminar'].map((n) => box(`${n} Cliente`).checked)).toEqual([true, true, true, false]);
+    expect(records()).toBe('own');
     expect(document.body.textContent).toContain('Elegiste «Ver y editar»: se marcaron Ver, Crear y Editar.');
-    fireEvent.click(perm('Eliminar'));
-    expect(level('Cliente', 'Personalizado').getAttribute('aria-pressed')).toBe('true');
-    expect(document.body.textContent).toContain(
-      'El nivel ahora es «Personalizado» porque cambiaste un permiso a mano.',
-    );
-    fireEvent.click(perm('Eliminar'));
+    fireEvent.click(box('Eliminar Cliente'));
+    expect(screen.getByText('Ahora está personalizado.')).toBeTruthy();
+    fireEvent.click(box('Eliminar Cliente'));
     expect(level('Cliente', 'Ver y editar').getAttribute('aria-pressed')).toBe('true');
   });
 
   it('blocks a permission until the one it needs is on, and says what else went off when it is removed', async () => {
     renderEditor();
     await openData();
-    pickObject('Pedido');
-    const perm = (name: string) => screen.getByRole('checkbox', { name }) as HTMLInputElement;
-    expect(perm('Crear').disabled).toBe(true);
-    expect(document.body.textContent).toContain('Primero activá «Ver».');
+    expect(box('Crear Pedido').disabled).toBe(true);
+    expect(box('Crear Pedido').title).toBe('Primero marcá Ver');
     fireEvent.click(level('Pedido', 'Control total'));
-    expect(perm('Crear').disabled).toBe(false);
-    fireEvent.click(perm('Ver'));
-    expect(perm('Ver').checked).toBe(false);
-    expect(perm('Crear').checked).toBe(false);
-    expect(perm('Crear').disabled).toBe(true);
+    expect(box('Crear Pedido').disabled).toBe(false);
+    fireEvent.click(box('Ver Pedido'));
+    expect(box('Ver Pedido').checked).toBe(false);
+    expect(box('Crear Pedido').checked).toBe(false);
+    expect(box('Crear Pedido').disabled).toBe(true);
     expect(document.body.textContent).toContain('También se quitó');
     expect(document.body.textContent).toContain('porque dependía de «Ver».');
     // Back to where it started: a change that cancels itself is not a change.
@@ -449,97 +425,77 @@ describe('Datos: level ↔ permissions, dependencies, fields', () => {
   it('Editar of a field is blocked while the object has no Editar', async () => {
     renderEditor();
     await openData();
+    openFields('Cliente');
     const nombreEditar = screen.getByRole('radio', { name: 'Cliente · Nombre: editar' }) as HTMLInputElement;
     expect(nombreEditar.disabled).toBe(true);
-    expect(document.body.textContent).toContain('«Editar» está bloqueado porque el objeto no tiene el permiso Editar.');
+    expect(nombreEditar.title).toBe('Primero marcá Editar');
   });
 });
 
-describe('Apps y acciones', () => {
-  it('shows one app at a time, chosen in the list: its tabs first and then its actions', async () => {
+describe('screens and actions of each app', () => {
+  it('lists one row per app with its counts, and shows one app at a time', async () => {
     renderEditor();
-    await screen.findByRole('tab', { name: 'Datos' });
-    openTab('Apps y acciones');
-    const list = within(screen.getByRole('list', { name: 'Apps' }));
-    const names = list.getAllByRole('button').map((b) => b.textContent ?? '');
-    expect(names.filter((n) => n.startsWith('Arconte'))).toEqual(['Arconte0 de 7']);
-    expect(names.filter((n) => n.startsWith('Sellium'))).toEqual(['Sellium1 de 10']);
-    pickApp('Arconte');
-    expect(screen.queryByRole('region', { name: 'Sellium' })).toBeNull();
-    expect(list.getByRole('button', { name: /^Arconte/ }).getAttribute('aria-pressed')).toBe('true');
-    // The phone uses a native select with the same apps.
-    expect((screen.getByRole('combobox', { name: 'Apps' }) as HTMLSelectElement).value).toBe('arconte');
-    expect(document.body.textContent).not.toContain('Procesar');
-    expect(document.body.textContent).not.toContain('Arconte ·');
-
-    const arconte = app('Arconte');
-    // Two tabs of Arconte: two rows, each with its own pair of switches, and then the actions of the app.
-    expect(arconte.getAllByRole('group').map((g) => g.getAttribute('aria-label'))).toEqual([
-      'Mesa de entrada',
-      'Estadísticas',
-      'Acciones de Arconte',
-    ]);
-    expect(arconte.getAllByRole('switch', { name: 'Puede abrirla' })).toHaveLength(2);
-    expect(arconte.getAllByRole('switch', { name: 'La ve en su menú' })).toHaveLength(2);
-    expect(
-      (tabRow('Arconte', 'Mesa de entrada').getByRole('switch', { name: 'La ve en su menú' }) as HTMLButtonElement).disabled,
-    ).toBe(true);
-    // Arconte's own actions (not tied to a tab) sit once in the same block.
-    expect(arconte.getByText('0 de 7 acciones permitidas')).toBeTruthy();
-    expect(arconte.getAllByRole('switch', { name: 'Ver documentos' })).toHaveLength(1);
-    expect(arconte.getAllByText('Para verla en el menú, primero tiene que poder abrirla.')).toHaveLength(1);
-
-    const sellium = tabRow('Sellium', 'Consola de chat');
-    expect(sellium.getByRole('switch', { name: 'Puede abrirla' }).getAttribute('aria-checked')).toBe('true');
-    expect(sellium.getByRole('switch', { name: 'La ve en su menú' }).getAttribute('aria-checked')).toBe('false');
-    expect(app('Sellium').getByText('1 de 10 acciones permitidas')).toBeTruthy();
-    const actions = tabRow('Sellium', 'Acciones de Consola de chat');
-    expect(actions.getByText('Abre la consola y lee las conversaciones de los clientes.')).toBeTruthy();
-    expect(document.body.textContent).not.toContain('Permisos de feature');
+    await loaded();
+    openTab('Permisos');
+    const table = within(await screen.findByRole('table', { name: 'Apps' }));
+    expect(table.getByRole('row', { name: /Arconte/ }).textContent).toContain('0 de 2');
+    expect(table.getByRole('row', { name: /Arconte/ }).textContent).toContain('0 de 7');
+    expect(table.getByRole('row', { name: /Sellium/ }).textContent).toContain('1 de 10');
+    await openApp('Arconte');
+    expect(screen.queryByRole('switch', { name: 'Tomar control' })).toBeNull();
+    expect(screen.getByRole('combobox', { name: /Ir a/ })).toBeTruthy();
+    expect(entrySelect('Mesa de entrada').value).toBe('no');
+    expect(entrySelect('Estadísticas').value).toBe('no');
+    // Arconte's own actions (not tied to a screen) are listed once.
+    expect(screen.getAllByRole('switch', { name: 'Ver documentos' })).toHaveLength(1);
+    fireEvent.change(screen.getByRole('combobox', { name: /Ir a/ }), { target: { value: 'sellium' } });
+    expect(entrySelect('Consola de chat').value).toBe('hidden');
+    expect(screen.getByText('Abre la consola y lee las conversaciones de los clientes.')).toBeTruthy();
   });
 
-  it('toggling a tab of an app with several tabs changes only that tab', async () => {
+  it('the search of the list finds what is inside an app', async () => {
     renderEditor();
-    await screen.findByRole('tab', { name: 'Datos' });
-    openTab('Apps y acciones');
-    fireEvent.click(tabRow('Arconte', 'Estadísticas').getByRole('switch', { name: 'Puede abrirla' }));
-    expect(tabRow('Arconte', 'Estadísticas').getByRole('switch', { name: 'Puede abrirla' }).getAttribute('aria-checked')).toBe('true');
-    expect(tabRow('Arconte', 'Mesa de entrada').getByRole('switch', { name: 'Puede abrirla' }).getAttribute('aria-checked')).toBe('false');
+    await loaded();
+    openTab('Permisos');
+    fireEvent.change(await screen.findByRole('searchbox', { name: 'Buscar app, pantalla o permiso' }), {
+      target: { value: 'email' },
+    });
+    const table = within(screen.getByRole('table', { name: 'Apps' }));
+    expect(table.getAllByRole('row')).toHaveLength(2);
+    expect(table.getByText('Encontrado: Email (Cliente)')).toBeTruthy();
+  });
+
+  it('changing one screen of an app changes only that screen', async () => {
+    renderEditor();
+    await openApp('Arconte');
+    enter('Estadísticas', 'hidden');
+    expect(entrySelect('Estadísticas').value).toBe('hidden');
+    expect(entrySelect('Mesa de entrada').value).toBe('no');
     fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
     await waitFor(() => expect(puts).toHaveLength(1));
     expect(puts[0].body.grants).toContain('tab.arconte.stats:available');
     expect(puts[0].body.grants).not.toContain('tab.arconte.inbox:available');
   });
 
-  it('removing «Puede abrirla» also removes «La ve en su menú» and says so', async () => {
+  it('«No» takes the screen out of the menu too, and warns that its actions cannot be used', async () => {
     renderEditor();
-    await screen.findByRole('tab', { name: 'Datos' });
-    openTab('Apps y acciones');
-    const sellium = tabRow('Sellium', 'Consola de chat');
-    fireEvent.click(sellium.getByRole('switch', { name: 'La ve en su menú' }));
-    expect(sellium.getByRole('switch', { name: 'La ve en su menú' }).getAttribute('aria-checked')).toBe('true');
-    fireEvent.click(sellium.getByRole('switch', { name: 'Puede abrirla' }));
-    expect(sellium.getByRole('switch', { name: 'Puede abrirla' }).getAttribute('aria-checked')).toBe('false');
-    expect(sellium.getByRole('switch', { name: 'La ve en su menú' }).getAttribute('aria-checked')).toBe('false');
+    await openApp('Sellium');
+    enter('Consola de chat', 'menu');
+    enter('Consola de chat', 'no');
+    expect(entrySelect('Consola de chat').value).toBe('no');
     expect(
-      sellium.getByText(
-        'Al quitar «Puede abrirla» también se quitó «La ve en su menú»: sin acceso a la pestaña no puede aparecer en el menú.',
-      ),
-    ).toBeTruthy();
-    expect(
-      tabRow('Sellium', 'Acciones de Consola de chat').getByText(/Hay 1 acción permitida, pero no puede abrir la pestaña: no se van a poder usar\./),
+      screen.getByText(/Hay 1 acción permitida, pero no puede entrar a la pantalla: no se van a poder usar\./),
     ).toBeTruthy();
   });
 
   it('«Permitir todo» and «Quitar todo» act per app and save the feature keys', async () => {
     renderEditor();
-    await screen.findByRole('tab', { name: 'Datos' });
-    openTab('Apps y acciones');
-    const sellium = app('Sellium');
-    fireEvent.click(sellium.getByRole('button', { name: 'Permitir todo' }));
-    expect(sellium.getByText('10 de 10 acciones permitidas')).toBeTruthy();
+    await openApp('Sellium');
+    fireEvent.click(screen.getByRole('button', { name: 'Permitir todo' }));
+    expect(screen.getByText('10 de 10 permitidas')).toBeTruthy();
     // Arconte only has its own actions: «Permitir todo» there does not touch Sellium's keys.
-    expect(app('Arconte').getByText('0 de 7 acciones permitidas')).toBeTruthy();
+    await openApp('Arconte');
+    expect(screen.getByText('0 de 7 permitidas')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
     await waitFor(() => expect(puts).toHaveLength(1));
     expect(puts[0].body.grants).toEqual(
@@ -559,21 +515,18 @@ describe('Apps y acciones', () => {
     expect(puts[0].body.grants).toContain('setup:manage');
   });
 
-  it('searches the actions, and says «Permitir todo» then only covers what is shown', async () => {
+  it('searches the actions, and «Permitir todo» then only covers what is shown', async () => {
     renderEditor();
-    await screen.findByRole('tab', { name: 'Datos' });
-    openTab('Apps y acciones');
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Buscar una acción' }), { target: { value: 'deriva' } });
-    expect(screen.getByRole('status').textContent).toContain(
-      'Con la búsqueda activa, «Permitir todo» y «Quitar todo» afectan solo a las acciones que ves.',
-    );
+    await openApp('Sellium');
+    const search = () => screen.getByRole('searchbox', { name: 'Buscar una acción' });
+    fireEvent.change(search(), { target: { value: 'deriva' } });
     expect(screen.getByText('Asigna o deriva una conversación a otra persona.')).toBeTruthy();
     expect(screen.queryByText('Responde a los clientes por WhatsApp e Instagram.')).toBeNull();
-    fireEvent.click(app('Sellium').getByRole('button', { name: 'Permitir todo' }));
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Buscar una acción' }), { target: { value: '' } });
-    expect(app('Sellium').getByText('2 de 10 acciones permitidas')).toBeTruthy();
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Buscar una acción' }), { target: { value: 'zzzz' } });
-    expect(screen.getByText('No encontramos esa acción')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Permitir todo' }));
+    fireEvent.change(search(), { target: { value: '' } });
+    expect(screen.getByText('2 de 10 permitidas')).toBeTruthy();
+    fireEvent.change(search(), { target: { value: 'zzzz' } });
+    expect(screen.getByText('Ninguna acción coincide.')).toBeTruthy();
   });
 
   it('allows toggling Tomar control directly under Arconte Consola without enabling Sellium tabs', async () => {
@@ -584,14 +537,12 @@ describe('Apps y acciones', () => {
         grants: ['tab.arconte.consola:available', 'tool.chat-console-read:execute'],
       },
     });
-    await screen.findByRole('tab', { name: 'Datos' });
-    openTab('Apps y acciones');
-    const arconteConsole = tabRow('Arconte', 'Acciones de Consola');
-    fireEvent.click(arconteConsole.getByRole('switch', { name: 'Tomar control' }));
-    // Sellium's Consola row is closed, yet shows no false "no se van a poder usar" warning because Arconte Consola is open.
-    expect(
-      tabRow('Sellium', 'Acciones de Consola de chat').queryByText(/no se van a poder usar/),
-    ).toBeNull();
+    await openApp('Arconte');
+    fireEvent.click(sw('Tomar control'));
+    // Sellium's Consola is closed, yet shows no false warning because Arconte Consola is open.
+    await openApp('Sellium');
+    expect(sw('Tomar control').getAttribute('aria-checked')).toBe('true');
+    expect(panel().queryByText(/no se van a poder usar/)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
     await waitFor(() => expect(puts).toHaveLength(1));
     expect(puts[0].body.grants).toEqual(
@@ -599,29 +550,20 @@ describe('Apps y acciones', () => {
     );
   });
 
-  it('lists what VantiOS can do with its grant only as a tooltip, flags irreversible ones, and saves them', async () => {
+  it('lists what VantiOS can do without its grant keys, flags irreversible ones, and saves them', async () => {
     renderEditor();
-    await screen.findByRole('tab', { name: 'Datos' });
-    openTab('Apps y acciones');
-    await within(screen.getByRole('list', { name: 'Apps' })).findByRole('button', { name: /^VantiOS/ });
-    pickApp('VantiOS');
-    expect(await screen.findByRole('heading', { name: 'Lo que VantiOS puede hacer por esta persona' })).toBeTruthy();
-    expect(screen.getByText('Solo funciona si además puede abrir la pestaña de la app.')).toBeTruthy();
-    const section = within(screen.getByRole('region', { name: 'Lo que VantiOS puede hacer por esta persona' }));
-    expect(section.queryByRole('switch', { name: 'Confirmar pedido' })).toBeNull();
-    fireEvent.click(section.getByRole('button', { name: /^Acciones en Pedidos de Sellium/ }));
-    fireEvent.click(section.getByRole('button', { name: /^Acciones en Arconte/ }));
-    expect(section.getByRole('switch', { name: 'Confirmar pedido' }).getAttribute('aria-checked')).toBe('true');
-    expect(section.getByRole('switch', { name: /^Aprobar documento/ }).getAttribute('aria-checked')).toBe('false');
-    expect(section.getByText('Descripción de Confirmar pedido')).toBeTruthy();
+    await openApp('VantiOS');
+    expect(sw('Confirmar pedido').getAttribute('aria-checked')).toBe('true');
+    expect(sw('Aprobar documento').getAttribute('aria-checked')).toBe('false');
+    expect(screen.getByText('Descripción de Confirmar pedido')).toBeTruthy();
     expect(screen.queryByTitle(new RegExp(CONFIRM))).toBeNull();
     expect(screen.queryByText(CONFIRM)).toBeNull();
     expect(document.body.textContent).not.toContain('tool.vantios');
     expect(screen.getAllByText('sensible').length).toBeGreaterThan(0);
 
-    fireEvent.click(section.getByRole('switch', { name: 'Marcar pedido como enviado' }));
-    fireEvent.click(section.getByRole('switch', { name: 'Confirmar pedido' }));
-    fireEvent.click(section.getByRole('switch', { name: 'Modelos' }));
+    fireEvent.click(sw('Marcar pedido como enviado'));
+    fireEvent.click(sw('Confirmar pedido'));
+    fireEvent.click(sw('Modelos'));
     fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
     await waitFor(() => expect(puts).toHaveLength(1));
     const grants = puts[0].body.grants ?? [];
@@ -631,7 +573,7 @@ describe('Apps y acciones', () => {
     expect(grants).toContain('setup:manage');
   });
 
-  it('shows no VantiOS block where the organization does not have it', async () => {
+  it('shows no VantiOS app where the organization does not have it', async () => {
     const fetchMock = vi.mocked(fetch);
     const original = fetchMock.getMockImplementation()!;
     fetchMock.mockImplementation(async (url, init) =>
@@ -640,13 +582,11 @@ describe('Apps y acciones', () => {
         : original(url, init),
     );
     renderEditor();
-    await screen.findByRole('tab', { name: 'Datos' });
-    openTab('Apps y acciones');
-    const list = within(await screen.findByRole('list', { name: 'Apps' }));
-    await waitFor(() => expect(fetchMock.mock.calls.some((c) => c[0] === '/api/setup/vantios/actions')).toBe(true));
-    expect(list.getByRole('button', { name: /^Sellium/ })).toBeTruthy();
-    expect(list.queryByRole('button', { name: /^VantiOS/ })).toBeNull();
-    expect(screen.queryByRole('heading', { name: 'Lo que VantiOS puede hacer por esta persona' })).toBeNull();
+    await loaded();
+    openTab('Permisos');
+    const table = within(await screen.findByRole('table', { name: 'Apps' }));
+    expect(table.getByRole('button', { name: 'Sellium' })).toBeTruthy();
+    expect(table.queryByRole('button', { name: 'VantiOS' })).toBeNull();
   });
 });
 
@@ -654,15 +594,17 @@ describe('Resumen', () => {
   it('generates a calm «Qué puede hacer» from the draft: one grid, no pills, no sensitive banner', async () => {
     renderEditor();
     await openData();
+    await openApp('Sellium');
+    fireEvent.click(sw('Abrir Sellium'));
     openTab('Resumen');
     expect(screen.getByRole('heading', { name: 'Qué puede hacer' })).toBeTruthy();
     expect(screen.queryByText('Sin permisos sensibles')).toBeNull();
     expect(screen.queryByText(/Puede borrar/)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Ver en Datos' })).toBeNull();
-    openTab('Datos');
-    pickObject('Pedido');
+    await openData();
     fireEvent.click(level('Pedido', 'Control total'));
     openTab('Resumen');
+    fireEvent.click(screen.getByRole('button', { name: 'Ver detalle' }));
     expect(screen.queryByText('sensible')).toBeNull();
     expect(document.body.textContent).not.toContain('Incluye permisos sensibles');
     expect(document.body.textContent).not.toContain('eliminar (pedido)');
@@ -679,57 +621,29 @@ describe('Resumen', () => {
     expect(screen.queryByRole('button', { name: 'Ver en Datos' })).toBeNull();
   });
 
-  it('shows «Datos del conjunto» with Nombre and Descripción first and one secondary line', async () => {
+  it('shows the internal name and who modified it only inside the window of the name', async () => {
     renderEditor();
-    await screen.findByRole('tab', { name: 'Datos' });
-    const section = within(screen.getByRole('region', { name: 'Datos del conjunto' }));
-    expect(section.getByLabelText('Nombre')).toBeTruthy();
-    expect(section.getByLabelText('Descripción')).toBeTruthy();
-    expect(section.getByText('Nombre de API').closest('p')!.textContent).toMatch(
-      /^Nombre de API ventas · Modificado por Lucía Fernández · \S.+/,
+    await loaded();
+    expect(screen.queryByText(/Modificado por/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Editar' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByText('Nombre interno').closest('p')!.textContent).toMatch(
+      /^Nombre interno ventas · Modificado por Lucía Fernández · \S.+/,
     );
-    expect(section.queryByText('Creado')).toBeNull();
+    expect(dialog.queryByText('Creado')).toBeNull();
   });
 
-  it('edits the name and description in «Datos del conjunto» through the same save bar', async () => {
+  it('keeps the window open, with what was typed, when the name cannot be saved', async () => {
+    putReply = () => json({ message: 'x', code: 'BOOM' }, 500);
     renderEditor();
-    await screen.findByRole('tab', { name: 'Datos' });
-    const section = within(screen.getByRole('region', { name: 'Datos del conjunto' }));
-    fireEvent.change(section.getByLabelText('Nombre'), { target: { value: 'Ventas Norte' } });
-    fireEvent.change(section.getByLabelText('Descripción'), { target: { value: '  ' } });
-    expect(bar()?.textContent).toContain('En Resumen.');
-    fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
-    await waitFor(() => expect(puts).toHaveLength(1));
-    expect(puts[0].body).toEqual({ label: 'Ventas Norte', description: null });
-    expect(await screen.findByText('Guardaste los cambios de «Ventas Norte».')).toBeTruthy();
-    expect(screen.getByRole('heading', { level: 1, name: 'Ventas Norte' })).toBeTruthy();
-  });
-
-  it('refuses an empty name: says why and sends nothing', async () => {
-    renderEditor();
-    await screen.findByRole('tab', { name: 'Datos' });
-    const section = within(screen.getByRole('region', { name: 'Datos del conjunto' }));
-    fireEvent.change(section.getByLabelText('Nombre'), { target: { value: ' ' } });
-    expect(screen.getByText('El nombre no puede quedar vacío.')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
-    expect(puts).toHaveLength(0);
+    await loaded();
+    fireEvent.click(screen.getByRole('button', { name: 'Editar' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    fireEvent.change(dialog.getByLabelText('Nombre'), { target: { value: 'Ventas Norte' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Guardar' }));
+    expect(await dialog.findByRole('alert')).toBeTruthy();
+    expect((dialog.getByLabelText('Nombre') as HTMLInputElement).value).toBe('Ventas Norte');
+    expect(screen.queryByRole('heading', { level: 1, name: 'Ventas Norte' })).toBeNull();
     expect(screen.queryByText(/Guardaste los cambios/)).toBeNull();
-  });
-
-  it('sends label, description and grants together when both changed', async () => {
-    renderEditor();
-    await openData();
-    fireEvent.click(level('Cliente', 'Sin acceso'));
-    openTab('Resumen');
-    fireEvent.change(
-      within(screen.getByRole('region', { name: 'Datos del conjunto' })).getByLabelText('Descripción'),
-      { target: { value: 'Nueva' } },
-    );
-    expect(bar()?.textContent).toContain('En Resumen y Datos.');
-    fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
-    await waitFor(() => expect(puts).toHaveLength(1));
-    expect(puts[0].body.label).toBe('Ventas');
-    expect(puts[0].body.description).toBe('Nueva');
-    expect(puts[0].body.grants).toEqual(['setup:manage', 'tab.sellium.chat-console:available', 'tool.chat-console-read:execute', CONFIRM].sort());
   });
 });

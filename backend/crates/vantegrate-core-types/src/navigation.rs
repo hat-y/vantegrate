@@ -104,11 +104,24 @@ pub struct AdminAppDto {
     pub tabs: Vec<AdminTabDto>,
 }
 
-/// `{ "apps": [...] }` (list and app reorder).
+/// A product Vantegrate offers that has no app here: shown in «Apps de la empresa», never in the
+/// navigation, permission sets or app routes, and not editable.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct OfferedProductDto {
+    pub slug: String,
+    pub label: String,
+    pub description: String,
+    /// `false` when the company has not contracted it.
+    pub licensed: bool,
+}
+
+/// `{ "apps": [...], "products": [...] }` (list and app reorder).
 #[typeshare]
 #[derive(Debug, Clone, Serialize)]
 pub struct AdminNavigationDto {
     pub apps: Vec<AdminAppDto>,
+    pub products: Vec<OfferedProductDto>,
 }
 
 /// `POST /apps` body. The slug is the permanent identity (immutable, `^[a-z][a-z0-9-]{0,39}$`).

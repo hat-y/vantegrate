@@ -7,6 +7,7 @@
 
 import { useCallback, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { LOOKUP_NAMELESS } from '@/core/lib/registry/lookupNames';
 import type { FieldDefinition, RecordEnvelope } from '@/core/types/customObjects';
 import EntityFormModal from './EntityFormModal';
 import { usePermissions } from './PermissionProvider';
@@ -66,7 +67,8 @@ export default function RelatedListCreateButton({
 
   const mergedLookupOptions = useMemo(() => {
     const next = { ...(lookupOptions ?? {}) };
-    const label = parentLabel?.trim() || parentRecordId;
+    const given = parentLabel?.trim();
+    const label = given && given !== parentRecordId ? given : LOOKUP_NAMELESS;
     next[foreignKeyFieldApiName] = [
       { value: parentRecordId, label },
       ...(next[foreignKeyFieldApiName] ?? []).filter(

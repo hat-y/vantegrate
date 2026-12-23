@@ -92,17 +92,17 @@ test.describe('VantiOS · Conversaciones', () => {
       await shot(page, info, 'conv-2-table');
 
       // «Marcadas 👎» keeps it; «Con error» drops it.
-      await page.getByRole('group', { name: 'Solo' }).getByRole('button', { name: /Marcadas/ }).click();
+      const result = page.getByLabel('Resultado', { exact: true });
+      await result.selectOption({ label: 'Marcadas como malas' });
       await expect(row).toHaveCount(1);
-      await page.getByRole('group', { name: 'Solo' }).getByRole('button', { name: /Marcadas/ }).click();
-      await page.getByRole('group', { name: 'Solo' }).getByRole('button', { name: /Con error/ }).click();
+      await result.selectOption({ label: 'Con error' });
       await expect(row).toHaveCount(0);
-      await page.getByRole('group', { name: 'Solo' }).getByRole('button', { name: /Con error/ }).click();
+      await result.selectOption({ label: 'Todos' });
       await expect(row).toHaveCount(1);
 
       // 3. Open it: the chat on the right, what happened behind it on the left (state 2).
       await row.getByRole('button').first().click();
-      await expect(page).toHaveURL(/\?c=[0-9a-f-]{36}$/);
+      await expect(page).toHaveURL(/[?&]c=[0-9a-f-]{36}$/);
       const turnRow = page.getByTestId('conversation-turn');
       await expect(turnRow).toHaveCount(1);
       const behind = turnRow.getByRole('complementary');
@@ -147,9 +147,9 @@ test.describe('VantiOS · Conversaciones', () => {
       await shot(page, info, 'conv-4-text');
       await page.keyboard.press('Escape');
       await expect(dialog).toBeHidden();
-      await expect(page).toHaveURL(/\?c=/);
+      await expect(page).toHaveURL(/[?&]c=/);
       await page.keyboard.press('Escape');
-      await expect(page).not.toHaveURL(/\?c=/);
+      await expect(page).not.toHaveURL(/[?&]c=/);
       await expect(page.getByRole('heading', { level: 1, name: 'Conversaciones' })).toBeVisible();
       await expect(page.getByLabel('Buscar en el texto')).toHaveValue(question);
     } finally {

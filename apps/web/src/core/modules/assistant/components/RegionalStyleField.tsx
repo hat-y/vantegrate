@@ -37,10 +37,10 @@ export default function RegionalStyleField({
         placeholder="Ej. argentino rioplatense, voseá y chamuyá con soltura."
         className={`${TEXTAREA_CLASS} mt-1`}
       />
-      <p className="mt-1.5 text-[11px] leading-snug text-text-muted">
-        El bot usa este texto en el prompt. Describe cómo habla, no solo el país.
+      <p className="mt-1 max-w-[56ch] text-xs text-text-muted">
+        El asistente usa este texto para responder. Describí cómo habla, no solo el país.
       </p>
-      <div className="mt-2 flex flex-wrap gap-1.5">
+      <div className="mt-2 flex flex-wrap gap-2">
         {REGIONAL_STYLE_PRESETS.map((preset) => {
           const selected = value.trim() === preset.value || value.trim() === preset.id;
           return (
@@ -49,7 +49,7 @@ export default function RegionalStyleField({
               type="button"
               disabled={disabled}
               onClick={() => onChange(preset.value)}
-              className={`px-2 py-1 text-[11px] font-semibold rounded-full border transition-colors disabled:opacity-60 disabled:cursor-not-allowed ${
+              className={`px-2 py-1 text-xs font-semibold max-sm:min-h-11 rounded-full border transition-colors disabled:opacity-60 disabled:cursor-not-allowed ${
                 selected
                   ? 'border-primary bg-primary-soft text-primary'
                   : 'border-border-subtle text-text-muted hover:text-text-main hover:bg-surface-alt'

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 
 /**
  * Tiny external store over `window.localStorage`.
@@ -90,7 +90,7 @@ export function useLocalStorage<T>(
   const hydrated = useHydrated();
   const raw = useStoredRaw(key);
   const initialRef = useRef(initial);
-  useEffect(() => {
+  useLayoutEffect(() => {
     initialRef.current = initial;
   }, [initial]);
 
@@ -139,7 +139,7 @@ export function useLocalStorageString(
   const hydrated = useHydrated();
   const raw = useStoredRaw(key);
   const initialRef = useRef(initial);
-  useEffect(() => {
+  useLayoutEffect(() => {
     initialRef.current = initial;
   }, [initial]);
 

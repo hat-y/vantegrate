@@ -48,6 +48,8 @@ const json = (body: unknown, status = 200) =>
 
 type Call = { method: string; id: string; body?: unknown };
 let rows: Assignment[];
+let groups: unknown[];
+let groupRows: Assignment[];
 let calls: Call[];
 let listFails: boolean;
 let failFor: Set<string>;
@@ -56,6 +58,8 @@ let confirmSpy: { mockRestore: () => void; mock: { calls: unknown[] } };
 beforeEach(() => {
   rows = [{ userId: BETO, email: 'beto@acme.test', displayName: 'Beto', grantedAt: AT }];
   calls = [];
+  groups = [];
+  groupRows = [];
   listFails = false;
   failFor = new Set();
   confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
@@ -77,6 +81,8 @@ beforeEach(() => {
         return new Response(null, { status: 204 });
       }
       if (url === '/api/setup/users') return json(users);
+      if (url === '/api/setup/permission-set-groups') return json({ groups });
+      if (url === '/api/setup/permission-set-groups/sellers/assignments') return json({ assignments: groupRows });
       if (url === '/api/setup/permission-sets/sales/assignments') {
         return listFails ? json({ message: 'sin red' }, 500) : json({ assignments: rows });
       }
@@ -107,25 +113,51 @@ async function renderPane() {
       </ToastProvider>
     </QueryTestWrapper>,
   );
-  await screen.findByText('ana@acme.test');
+  await screen.findByText('beto@acme.test');
 }
 const rowOf = (name: string) => screen.getByRole('row', { name: new RegExp(name) });
+const quitar = (name: string) => {
+  fireEvent.click(within(rowOf(name)).getByRole('button', { name: /^Acciones de/ }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Quitar' }));
+};
+/** «Asignar personas»: tick each name and confirm with the button of the window. */
+async function assign(...names: string[]) {
+  fireEvent.click(screen.getByRole('button', { name: 'Asignar personas' }));
+  const dialog = within(await screen.findByRole('dialog'));
+  for (const name of names) fireEvent.click(dialog.getByRole('checkbox', { name }));
+  fireEvent.click(dialog.getByRole('button', { name: /^Asignar( \(\d+\))?$/ }));
+}
 
 describe('«Personas» tab', () => {
-  it('shows each user by email under a Correo column, without the removed Perfil column', async () => {
+  it('shows who has the set with their email and how they have it, without the removed Perfil column', async () => {
     await renderPane();
-    expect(screen.getByText('beto@acme.test')).toBeTruthy();
-    expect(screen.getByRole('columnheader', { name: 'Correo' })).toBeTruthy();
+    expect(screen.getByRole('columnheader', { name: /Persona/ })).toBeTruthy();
+    expect(screen.getByRole('columnheader', { name: 'Lo tiene por' })).toBeTruthy();
     expect(screen.queryByRole('columnheader', { name: 'Perfil' })).toBeNull();
     expect(screen.queryByRole('columnheader', { name: 'Usuario' })).toBeNull();
+    expect(screen.queryByRole('columnheader', { name: /ingreso/ })).toBeNull();
+    expect(rowOf('Beto').textContent).toContain('Asignado a la persona');
+    expect(screen.queryByText('ana@acme.test')).toBeNull();
     expect(screen.getByRole('tab', { name: 'Personas', selected: true })).toBeTruthy();
+  });
+
+  it('says who has it through a group, and removes nothing from here for them', async () => {
+    groups = [
+      { id: 'g1', key: 'sellers', label: 'Ventas Norte', componentSets: [{ id: aSet.id, key: 'sales', label: 'Ventas' }], createdAt: AT, updatedAt: AT },
+    ];
+    groupRows = [{ userId: ANA, email: 'ana@acme.test', displayName: 'Ana', grantedAt: AT }];
+    await renderPane();
+    expect(rowOf('Ana').textContent).toContain('Grupo «Ventas Norte»');
+    expect(within(rowOf('Ana')).queryByRole('checkbox')).toBeNull();
+    fireEvent.click(within(rowOf('Ana')).getByRole('button', { name: /^Acciones de/ }));
+    expect(screen.queryByRole('menuitem', { name: 'Quitar' })).toBeNull();
+    expect(screen.getByRole('menuitem', { name: 'Ver el grupo «Ventas Norte»' })).toBeTruthy();
   });
 
   it('finds users by email or name', async () => {
     await renderPane();
-    const search = screen.getByPlaceholderText('Buscar por nombre o correo');
+    const search = screen.getByPlaceholderText('Buscar una persona');
     fireEvent.change(search, { target: { value: 'BETO@acme' } });
-    await waitFor(() => expect(screen.queryByText('ana@acme.test')).toBeNull());
     expect(screen.getByText('beto@acme.test')).toBeTruthy();
     fireEvent.change(search, { target: { value: 'nobody@' } });
     expect(screen.queryByText('beto@acme.test')).toBeNull();
@@ -133,37 +165,41 @@ describe('«Personas» tab', () => {
 
   it('assigns at once, says so, and shows the person as assigned', async () => {
     await renderPane();
-    fireEvent.click(within(rowOf('Ana')).getByRole('button', { name: 'Asignar' }));
+    await assign('Ana');
     expect(await screen.findByText('Le asignaste «Ventas» a Ana.')).toBeTruthy();
     expect(calls).toEqual([{ method: 'POST', id: ANA, body: {} }]);
-    await waitFor(() => expect(within(rowOf('Ana')).getByRole('button', { name: 'Quitar' })).toBeTruthy());
+    await waitFor(() => expect(rowOf('Ana').textContent).toContain('Asignado a la persona'));
     // Not part of the draft: the save bar never appears for this.
     expect(screen.queryByRole('region', { name: 'Cambios sin guardar' })).toBeNull();
   });
 
-  it('has no expiration field and sends no expiration, even for an already expiring assignment', async () => {
+  it('offers only active people without the set, with no expiration field, and sends no expiration', async () => {
     await renderPane();
+    fireEvent.click(screen.getByRole('button', { name: 'Asignar personas' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getAllByRole('checkbox').map((c) => c.getAttribute('aria-label'))).toEqual(['Ana', 'Dani']);
     expect(screen.queryByLabelText(/Vence/)).toBeNull();
     expect(screen.queryByText(/vencimiento/i)).toBeNull();
-    fireEvent.click(within(rowOf('Ana')).getByRole('button', { name: 'Asignar' }));
+    fireEvent.click(dialog.getByRole('button', { name: 'Cancelar' }));
+    expect(calls).toHaveLength(0);
+    await assign('Ana');
     expect(await screen.findByText('Le asignaste «Ventas» a Ana.')).toBeTruthy();
     expect(calls[0].body).toEqual({});
-    expect(screen.queryByText(/Vence el/)).toBeNull();
   });
 
   it('a failed assignment says it failed and changes nothing', async () => {
     failFor.add(ANA);
     await renderPane();
-    fireEvent.click(within(rowOf('Ana')).getByRole('button', { name: 'Asignar' }));
+    await assign('Ana');
     expect(await screen.findByText('Ocurrió un error en el servidor. Intentá de nuevo.')).toBeTruthy();
     expect(screen.queryByText(/Le asignaste/)).toBeNull();
-    expect(within(rowOf('Ana')).getByRole('button', { name: 'Asignar' })).toBeTruthy();
+    expect(screen.queryByText('ana@acme.test')).toBeNull();
   });
 
   it('when only the refresh fails, the change is still reported as done, with its own notice', async () => {
     await renderPane();
     listFails = true;
-    fireEvent.click(within(rowOf('Ana')).getByRole('button', { name: 'Asignar' }));
+    await assign('Ana');
     expect(await screen.findByText('Le asignaste «Ventas» a Ana.')).toBeTruthy();
     expect(await screen.findByText('No pudimos actualizar la lista.')).toBeTruthy();
     expect(screen.queryByText(/No se pudo asignar/)).toBeNull();
@@ -171,36 +207,32 @@ describe('«Personas» tab', () => {
 
   it('removes one person after a confirmation dialog, never window.confirm', async () => {
     await renderPane();
-    fireEvent.click(within(rowOf('Beto')).getByRole('button', { name: 'Quitar' }));
+    quitar('Beto');
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText(/¿Querés quitarle «Ventas» a Beto\?/)).toBeTruthy();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
     expect(calls).toHaveLength(0);
-    fireEvent.click(within(rowOf('Beto')).getByRole('button', { name: 'Quitar' }));
+    quitar('Beto');
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Quitar' }));
     expect(await screen.findByText('Le quitaste «Ventas» a Beto.')).toBeTruthy();
     expect(calls).toEqual([{ method: 'DELETE', id: BETO }]);
     expect(confirmSpy.mock.calls).toHaveLength(0);
   });
 
-  it('bulk assign confirms in a dialog, shows the failures and clears the selection', async () => {
+  it('assigning several shows the failures', async () => {
     failFor.add(DANI);
     await renderPane();
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Seleccionar Ana' }));
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Seleccionar Dani' }));
-    fireEvent.click(screen.getByRole('button', { name: /^Asignar seleccionadas/ }));
-    const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByText(/¿Querés asignarle «Ventas» a 2 personas\?/)).toBeTruthy();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Asignar' }));
+    await assign('Ana', 'Dani');
     expect(await screen.findByText('Se asignó a 1 de 2.')).toBeTruthy();
     expect(screen.getByText('Falló con: Dani.')).toBeTruthy();
-    await waitFor(() => expect(screen.queryByText(/seleccionadas?$/)).toBeNull());
     expect(confirmSpy.mock.calls).toHaveLength(0);
   });
 
   it('a bulk action that throws unexpectedly shows an error instead of an unhandled rejection', async () => {
+    rows = [...rows, { userId: DANI, email: 'dani@acme.test', displayName: 'Dani', grantedAt: AT }];
     await renderPane();
     fireEvent.click(screen.getByRole('checkbox', { name: 'Seleccionar Beto' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Seleccionar Dani' }));
     fireEvent.click(screen.getByRole('button', { name: /^Quitar seleccionadas/ }));
     const fetchMock = vi.mocked(fetch);
     const original = fetchMock.getMockImplementation()!;
@@ -209,19 +241,20 @@ describe('«Personas» tab', () => {
       return original(url, init);
     });
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Quitar' }));
-    expect(await screen.findByText('Se quitó a 0 de 1.')).toBeTruthy();
+    expect(await screen.findByText('Se quitó a 0 de 2.')).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText(/seleccionadas?$/)).toBeNull());
   });
 
   it('clears the selection when a filter changes, so nothing is acted on unseen', async () => {
     await renderPane();
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Seleccionar Ana' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Seleccionar Beto' }));
     expect(screen.getAllByText(/1 seleccionada/).length).toBeGreaterThan(0);
-    fireEvent.change(screen.getByLabelText('Estado'), { target: { value: 'all' } });
+    fireEvent.change(screen.getByLabelText('Estado'), { target: { value: 'active' } });
     expect(screen.queryByText(/seleccionadas?$/)).toBeNull();
-    expect((screen.getByRole('checkbox', { name: 'Seleccionar Ana' }) as HTMLInputElement).checked).toBe(false);
+    expect((screen.getByRole('checkbox', { name: 'Seleccionar Beto' }) as HTMLInputElement).checked).toBe(false);
 
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Seleccionar Ana' }));
-    fireEvent.change(screen.getByPlaceholderText('Buscar por nombre o correo'), { target: { value: 'a' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Seleccionar Beto' }));
+    fireEvent.change(screen.getByPlaceholderText('Buscar una persona'), { target: { value: 'b' } });
     expect(screen.queryByText(/seleccionadas?$/)).toBeNull();
   });
 });

@@ -6,7 +6,7 @@ import type { ECBasicOption } from 'echarts/types/dist/shared';
 import type { VantiosSavedArtifactDto, VantiosVisualReportDto } from '@vantegrate/api-types';
 import { ConfirmDialog } from '@/core/components/ui/ConfirmDialog';
 import { LazyEChartCanvas } from './LazyEChartCanvas';
-import { readChartPalette } from './echartsTheme';
+import { readChartPalette } from './chartPalette';
 import { VantiosQueryBoundary } from './VantiosQueryBoundary';
 import {
   appDisplayName,

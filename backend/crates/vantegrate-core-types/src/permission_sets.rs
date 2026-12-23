@@ -144,6 +144,9 @@ pub struct AssignableUser {
     pub role_label: Option<String>,
     #[serde(rename = "createdAt")]
     pub created_at: String,
+    /// Address of the person's photo (`GET`, signed in), `null` without one.
+    #[serde(rename = "photoUrl")]
+    pub photo_url: Option<String>,
 }
 
 /// `GET /api/v1/users` response.

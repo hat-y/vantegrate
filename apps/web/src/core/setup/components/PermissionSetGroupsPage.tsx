@@ -1,9 +1,16 @@
 'use client';
 
-import { listPermissionSetGroups } from '../permissions/client';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  PERMISSION_SET_GROUPS_KEY,
+  accessChanged,
+  permissionSetGroupsQuery,
+  prefetchPermissionPage,
+} from '../queryKeys';
 import { LoadFailure } from './ui/LoadFailure';
 import { userMessage } from '@/core/lib/errors/userError';
 import React, { useState } from 'react';
+import { Plus } from 'lucide-react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { ConfirmDialog } from '@/core/components/ui/ConfirmDialog';
 import { useToast } from '@/core/components/ui/Toast';
@@ -92,7 +99,17 @@ export function PermissionSetGroupsPage({
   const router = useRouter();
   const searchParams = useSearchParams();
   const { toast } = useToast();
-  const [groups, setGroups] = useState(initialGroups);
+  const queryClient = useQueryClient();
+  // Same as the list of sets: the server's answer first, then a list like any other.
+  const query = useQuery({
+    ...permissionSetGroupsQuery,
+    initialData: initialError ? undefined : initialGroups,
+    staleTime: 5_000,
+    enabled: (q) => !initialError || q.state.data !== undefined,
+  });
+  const groups = query.data ?? initialGroups;
+  const setGroups = (change: (prev: PermissionSetGroupDto[]) => PermissionSetGroupDto[]) =>
+    queryClient.setQueryData<PermissionSetGroupDto[]>(PERMISSION_SET_GROUPS_KEY, (prev) => change(prev ?? []));
   const [mode, setMode] = useState<Mode>(() => {
     if (initialKey) {
       const found = initialGroups.find((item) => item.key === initialKey);
@@ -106,30 +123,21 @@ export function PermissionSetGroupsPage({
   );
   const [deleting, setDeleting] = useState<PermissionSetGroupDto | null>(null);
 
-  // The crumb «Grupos de conjuntos» is a link: when the URL loses its `key`, the list is back.
+  // The URL says which group is open (crumb, back and forward move between it and the list).
   const urlKey = searchParams.get('key');
   const [seenUrlKey, setSeenUrlKey] = useState(urlKey);
   if (seenUrlKey !== urlKey) {
     setSeenUrlKey(urlKey);
-    if (!urlKey && mode.kind === 'detail') setMode({ kind: 'list' });
+    const found = urlKey ? groups.find((item) => item.key === urlKey) : undefined;
+    if (found) setMode({ kind: 'detail', group: found });
+    else if (!urlKey && mode.kind === 'detail') setMode({ kind: 'list' });
   }
 
-  // A failed load is not an empty list: it says so until a retry brings the list.
-  const [loadError, setLoadError] = useState<string | null>(() =>
-    initialError ? userMessage(initialError, 'No se pudieron cargar los grupos de conjuntos.') : null,
-  );
-  const [retrying, setRetrying] = useState(false);
-  const retryLoad = async () => {
-    setRetrying(true);
-    try {
-      setGroups(await listPermissionSetGroups());
-      setLoadError(null);
-    } catch (err) {
-      setLoadError(userMessage(err, 'No se pudieron cargar los grupos de conjuntos.'));
-    } finally {
-      setRetrying(false);
-    }
-  };
+  const loadFailure = query.error ?? initialError;
+  const loadError =
+    query.data === undefined && loadFailure
+      ? userMessage(loadFailure, 'No se pudieron cargar los grupos de conjuntos.')
+      : null;
 
   const goList = () => {
     setMode({ kind: 'list' });
@@ -139,18 +147,18 @@ export function PermissionSetGroupsPage({
   const openCreate = () => setForm({ source: null });
   const openClone = (source: PermissionSetGroupDto) => setForm({ source });
 
-  const pushDetailUrl = (groupKey: string, pane: GroupDetailPane) => {
+  const pushDetailUrl = (groupKey: string, pane: GroupDetailPane, push = false) => {
     const params = new URLSearchParams();
     params.set('key', groupKey);
     for (const [k, v] of Object.entries(groupDetailPaneSearchParams(pane))) {
       params.set(k, v);
     }
-    router.replace(`${LIST_HREF}?${params.toString()}`, { scroll: false });
+    router[push ? 'push' : 'replace'](`${LIST_HREF}?${params.toString()}`, { scroll: false });
   };
 
   const openDetail = (group: PermissionSetGroupDto) => {
     setMode({ kind: 'detail', group });
-    pushDetailUrl(group.key, { id: 'overview' });
+    pushDetailUrl(group.key, { id: 'overview' }, true);
   };
 
   const handleCreated = (created: PermissionSetGroupDto) => {
@@ -158,6 +166,7 @@ export function PermissionSetGroupsPage({
     setGroups((prev) => [...prev, normalized].sort((a, b) => a.key.localeCompare(b.key)));
     setForm(null);
     openDetail(normalized);
+    accessChanged(queryClient);
   };
 
   const confirmDelete = async () => {
@@ -172,6 +181,7 @@ export function PermissionSetGroupsPage({
     }
     setGroups((prev) => prev.filter((item) => item.key !== target.key));
     if (mode.kind === 'detail' && mode.group.key === target.key) goList();
+    accessChanged(queryClient);
     toast({ title: `Eliminaste el grupo «${target.label}».`, type: 'success' });
   };
 
@@ -182,15 +192,16 @@ export function PermissionSetGroupsPage({
           <SetupPageHeader
             crumbs={[...BASE_CRUMBS, { label: 'Grupos de conjuntos' }]}
             title="Grupos de conjuntos"
-            description="Da varios permisos de una vez a un equipo: un grupo suma conjuntos, puede restar algunos permisos y se asigna a las personas."
+            description="Reúnen varios conjuntos para darlos de una vez."
             actions={
               <button type="button" onClick={openCreate} className={setupBtnPrimary}>
+                <Plus className="size-4" aria-hidden="true" />
                 Nuevo grupo
               </button>
             }
           />
           {loadError ? (
-            <LoadFailure message={loadError} busy={retrying} onRetry={() => void retryLoad()} />
+            <LoadFailure message={loadError} busy={query.isFetching} onRetry={() => void query.refetch()} />
           ) : (
             <PermissionSetGroupList
               groups={groups}
@@ -198,6 +209,7 @@ export function PermissionSetGroupsPage({
               onClone={openClone}
               onDelete={setDeleting}
               onCreate={openCreate}
+              onIntent={(group) => prefetchPermissionPage(queryClient, group)}
             />
           )}
         </>
@@ -234,9 +246,9 @@ export function PermissionSetGroupsPage({
         onCancel={() => setDeleting(null)}
         onConfirm={() => void confirmDelete()}
         title={`Eliminar «${deleting?.label ?? ''}»`}
-        description="Elimina el grupo de conjuntos de permisos."
-        message={`¿Querés eliminar el grupo «${deleting?.label ?? ''}»? Las personas que lo tienen dejan de recibir los permisos que daba. Los conjuntos que incluye no se borran. No se puede deshacer.`}
-        confirmLabel="Eliminar"
+        description="No hay vuelta atrás."
+        message="Las personas del grupo dejan de recibir los permisos que daba. Los conjuntos que incluye no se borran."
+        confirmLabel="Eliminar grupo"
         destructive
       />
     </div>

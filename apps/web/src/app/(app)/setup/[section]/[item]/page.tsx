@@ -21,9 +21,12 @@ import {
 import { PermissionSetGroupsPage } from '@/core/setup/components/PermissionSetGroupsPage';
 import { ChatFoldersPage } from '@/core/setup/components/ChatFoldersPage';
 import { CompanySettingsPage } from '@/core/setup/components/CompanySettingsPage';
-import { CurrencySettingsPage } from '@/core/setup/components/CurrencySettingsPage';
 import { VantiosSettingsPage } from '@/core/modules/vantios/setup/VantiosSettingsPage';
 import { VantiosAppModelsPage } from '@/core/modules/vantios/setup/VantiosAppModelsPage';
+import { VantiosSummaryPage } from '@/core/modules/vantios/setup/VantiosSummaryPage';
+import { VantiosGeneralModelPage } from '@/core/modules/vantios/setup/VantiosGeneralModelPage';
+import { SelliumSummaryPage } from '@/core/modules/sellium/setup/SelliumSummaryPage';
+import { ArconteSummaryPage } from '@/core/modules/arconte/setup/ArconteSummaryPage';
 import { VantiosUsagePage } from '@/core/modules/vantios/setup/VantiosUsagePage';
 import { VantiosConversationsPage } from '@/core/modules/vantios/setup/VantiosConversationsPage';
 import { VantiosInstructionsPage } from '@/core/modules/vantios/setup/VantiosInstructionsPage';
@@ -118,6 +121,14 @@ export default async function SetupItemPage({
     );
   }
 
+  if (knownSection.ID === 'sellium' && knownItem.ID === 'resumen') {
+    return <SelliumSummaryPage />;
+  }
+
+  if (knownSection.ID === 'arconte' && knownItem.ID === 'resumen') {
+    return <ArconteSummaryPage />;
+  }
+
   if (knownSection.ID === 'arconte' && isArconteSetupView(knownItem.ID)) {
     return (
       <ArconteSetupPage
@@ -149,12 +160,16 @@ export default async function SetupItemPage({
     return <CompanySettingsPage />;
   }
 
-  if (knownSection.ID === 'administracion' && knownItem.ID === 'moneda') {
-    return <CurrencySettingsPage />;
-  }
-
   if (knownSection.ID === 'administracion' && knownItem.ID === 'vantios') {
     return <VantiosSettingsPage />;
+  }
+
+  if (knownSection.ID === 'administracion' && knownItem.ID === 'vantios-resumen') {
+    return <VantiosSummaryPage />;
+  }
+
+  if (knownSection.ID === 'administracion' && knownItem.ID === 'vantios-modelo') {
+    return <VantiosGeneralModelPage />;
   }
 
   if (knownSection.ID === 'administracion' && knownItem.ID === 'vantios-conversaciones') {

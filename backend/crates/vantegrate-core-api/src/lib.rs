@@ -1,5 +1,6 @@
 //! Axum routers (foundations: config, problem+json, tenancy, health, hardening).
 
+pub mod abuse_limit;
 pub mod app;
 pub mod arconte;
 mod arconte_console;
@@ -51,7 +52,9 @@ pub mod objects;
 pub mod onboarding;
 pub mod orders;
 pub mod orders_n8n;
+pub mod origin_guard;
 pub mod permission_sets;
+pub mod photo_clean;
 pub mod profile;
 pub mod provider_auth;
 pub mod provision;
@@ -66,6 +69,7 @@ pub mod sharing_rules;
 pub mod shutdown;
 pub mod telemetry;
 pub mod tenancy;
+pub mod user_photos;
 pub mod users;
 pub mod validation;
 pub mod vantios;

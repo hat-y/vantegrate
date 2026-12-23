@@ -5,12 +5,14 @@ import React, {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useReducer,
   useRef,
 } from 'react';
 import { reducer, INITIAL_TABS_STATE, sameRoute } from './reducer';
 import { readPersisted, writePersisted, clearPersisted } from './persistence';
+import { clearSetupVisits } from './setupRecents';
 import { postBroadcast, SENDER_ID, getChannelCtor } from './broadcast';
 import { pushToRing, popFromRing, clearRing } from './reopenRing';
 import type { DispatcherWrappers, HydrateInput } from './dispatchers';
@@ -89,14 +91,10 @@ export function TabsProvider({ config, children }: TabsProviderProps) {
   const [state, baseDispatch] = useReducer(reducer, INITIAL_TABS_STATE);
 
   // Mutable refs for stable dispatchers and effect guards
-  // Stable dispatcher pattern: keep these refs in sync on every render
+  // Stable dispatcher pattern: these refs are synced after every commit
   // so callbacks always read fresh state without changing identity.
   const stateRef = useRef<TabsState>(state);
-  // eslint-disable-next-line react-hooks/refs -- stable dispatcher pattern
-  stateRef.current = state;
   const configRef = useRef<TabsConfig>(config);
-  // eslint-disable-next-line react-hooks/refs -- stable dispatcher pattern
-  configRef.current = config;
   const hydratedRef = useRef(false);
   const suppressNextPublishRef = useRef(false);
   /** Skips the N publish attempts that immediately follow hydration.
@@ -104,8 +102,11 @@ export function TabsProvider({ config, children }: TabsProviderProps) {
    *  publish and one for the SEED/REPLACE_ALL commit. */
   const skipPublishCountRef = useRef(0);
   const localLamportRef = useRef(state.localLamport);
-  // eslint-disable-next-line react-hooks/refs -- stable dispatcher pattern
-  localLamportRef.current = state.localLamport;
+  useLayoutEffect(() => {
+    stateRef.current = state;
+    configRef.current = config;
+    localLamportRef.current = state.localLamport;
+  });
   /** Per-instance sender ID — stable across the provider's lifetime.
    *  Defaults to the shared SENDER_ID but can be overridden per instance
    *  for multi-window tests. */
@@ -364,6 +365,7 @@ export function TabsProvider({ config, children }: TabsProviderProps) {
   const clear = useCallback((): void => {
     clearRing();
     clearPersisted(configRef.current.storageKey);
+    clearSetupVisits();
     baseDispatch({ type: 'CLEAR' });
   }, [baseDispatch]);
 

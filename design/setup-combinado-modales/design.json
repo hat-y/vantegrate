@@ -1,0 +1,448 @@
+{
+  "title": "Setup · 4 de 4: ventanas (modales)",
+  "brief": "Un bloque azul por pantalla y el resto en blanco. Los ajustes muy chicos se juntaron y el lado derecho muestra qué efecto tiene cada uno.",
+  "feature": "odd/tasks/apps-ui-consistency.md",
+  "artboards": [
+    {
+      "file": "116-m-usuario-nuevo-escritorio.html",
+      "title": "Nuevo usuario · escritorio",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "117-m-usuario-nuevo-laptop.html",
+      "title": "Nuevo usuario · laptop",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "118-m-usuario-nuevo-celular.html",
+      "title": "Nuevo usuario · celular",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "119-m-usuario-nombre-laptop.html",
+      "title": "Editar nombre · laptop",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "120-m-usuario-nombre-celular.html",
+      "title": "Editar nombre · celular",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "121-m-usuario-correo-escritorio.html",
+      "title": "Cambiar correo · escritorio",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "122-m-usuario-correo-laptop.html",
+      "title": "Cambiar correo · laptop",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "123-m-usuario-correo-celular.html",
+      "title": "Cambiar correo · celular",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "124-m-usuario-asignar-escritorio.html",
+      "title": "Asignar permisos · escritorio",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "125-m-usuario-asignar-laptop.html",
+      "title": "Asignar permisos · laptop",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "126-m-usuario-asignar-celular.html",
+      "title": "Asignar permisos · celular",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "127-m-usuario-quitar-laptop.html",
+      "title": "Quitar «Vendedor» · laptop",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "128-m-usuario-quitar-celular.html",
+      "title": "Quitar «Vendedor» · celular",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "129-m-usuario-enlace-laptop.html",
+      "title": "Enviar enlace · laptop",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "130-m-usuario-enlace-celular.html",
+      "title": "Enviar enlace · celular",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "131-m-usuario-sesiones-laptop.html",
+      "title": "Cerrar sesiones · laptop",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "132-m-usuario-sesiones-celular.html",
+      "title": "Cerrar sesiones · celular",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "133-m-usuario-vercomo-laptop.html",
+      "title": "Ver como Juan · laptop",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "134-m-usuario-vercomo-celular.html",
+      "title": "Ver como Juan · celular",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "135-m-usuario-desactivar-laptop.html",
+      "title": "Desactivar a Juan Pérez · laptop",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "136-m-usuario-desactivar-celular.html",
+      "title": "Desactivar a Juan Pérez · celular",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "137-m-conjunto-nuevo-escritorio.html",
+      "title": "Nuevo conjunto · escritorio",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "138-m-conjunto-nuevo-laptop.html",
+      "title": "Nuevo conjunto · laptop",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "139-m-conjunto-nuevo-celular.html",
+      "title": "Nuevo conjunto · celular",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "140-m-conjunto-clonar-escritorio.html",
+      "title": "Clonar «Vendedor» · escritorio",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "141-m-conjunto-clonar-laptop.html",
+      "title": "Clonar «Vendedor» · laptop",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "142-m-conjunto-clonar-celular.html",
+      "title": "Clonar «Vendedor» · celular",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "143-m-conjunto-eliminar-escritorio.html",
+      "title": "Eliminar «Vendedor» · escritorio",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "144-m-conjunto-eliminar-laptop.html",
+      "title": "Eliminar «Vendedor» · laptop",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "145-m-conjunto-eliminar-celular.html",
+      "title": "Eliminar «Vendedor» · celular",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "146-m-conjunto-personas-escritorio.html",
+      "title": "Asignar personas · escritorio",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "147-m-conjunto-personas-laptop.html",
+      "title": "Asignar personas · laptop",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "148-m-conjunto-personas-celular.html",
+      "title": "Asignar personas · celular",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "149-m-grupo-nuevo-escritorio.html",
+      "title": "Nuevo grupo · escritorio",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "150-m-grupo-nuevo-laptop.html",
+      "title": "Nuevo grupo · laptop",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "151-m-grupo-nuevo-celular.html",
+      "title": "Nuevo grupo · celular",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "152-m-grupo-conjunto-laptop.html",
+      "title": "Agregar conjunto · laptop",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "153-m-grupo-conjunto-celular.html",
+      "title": "Agregar conjunto · celular",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "154-m-grupo-excepcion-laptop.html",
+      "title": "Agregar excepción · laptop",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "155-m-grupo-excepcion-celular.html",
+      "title": "Agregar excepción · celular",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "156-m-grupo-eliminar-laptop.html",
+      "title": "Eliminar «Equipo de ventas» · laptop",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "157-m-grupo-eliminar-celular.html",
+      "title": "Eliminar «Equipo de ventas» · celular",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "158-m-casilla-nueva-escritorio.html",
+      "title": "Nueva casilla · escritorio",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "159-m-casilla-nueva-laptop.html",
+      "title": "Nueva casilla · laptop",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "160-m-casilla-nueva-celular.html",
+      "title": "Nueva casilla · celular",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "161-m-casilla-eliminar-laptop.html",
+      "title": "Eliminar «Compras» · laptop",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "162-m-casilla-eliminar-celular.html",
+      "title": "Eliminar «Compras» · celular",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "163-m-clave-nueva-escritorio.html",
+      "title": "Nueva credencial · escritorio",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "164-m-clave-nueva-laptop.html",
+      "title": "Nueva credencial · laptop",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "165-m-clave-nueva-celular.html",
+      "title": "Nueva credencial · celular",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "166-m-clave-quitar-laptop.html",
+      "title": "Quitar «Sistema de gestión» · laptop",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "167-m-clave-quitar-celular.html",
+      "title": "Quitar «Sistema de gestión» · celular",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "168-m-salir-laptop.html",
+      "title": "Tenés 2 cambios sin guardar · laptop",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "169-m-salir-celular.html",
+      "title": "Tenés 2 cambios sin guardar · celular",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "170-m-perfil-foto-escritorio.html",
+      "title": "Cambiar foto · escritorio",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "171-m-perfil-foto-laptop.html",
+      "title": "Cambiar foto · laptop",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "172-m-perfil-foto-celular.html",
+      "title": "Cambiar foto · celular",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "173-m-perfil-correo-escritorio.html",
+      "title": "Cambiar correo · escritorio",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "174-m-perfil-correo-laptop.html",
+      "title": "Cambiar correo · laptop",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "175-m-perfil-correo-celular.html",
+      "title": "Cambiar correo · celular",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "176-m-perfil-clave-escritorio.html",
+      "title": "Cambiar contraseña · escritorio",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "177-m-perfil-clave-laptop.html",
+      "title": "Cambiar contraseña · laptop",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "178-m-perfil-clave-celular.html",
+      "title": "Cambiar contraseña · celular",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 390,
+      "height": 844
+    }
+  ]
+}

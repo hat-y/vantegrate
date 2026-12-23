@@ -239,8 +239,8 @@ async fn order(o: SeedOrder<'_>) -> Uuid {
     for (i, (qty, price)) in o.lines.iter().enumerate() {
         sqlx::query(
             "INSERT INTO order_items (id, tenant_id, order_id, order_object_id, product_id, \
-               product_object_id, position, qty, unit_price_cents) \
-             SELECT $1, o.tenant_id, o.id, o.object_id, p.id, p.object_id, $4, $5, $6 \
+               product_object_id, position, qty, unit_price_cents, currency) \
+             SELECT $1, o.tenant_id, o.id, o.object_id, p.id, p.object_id, $4, $5, $6, $7 \
              FROM custom_object_records o, custom_object_records p WHERE o.id = $2 AND p.id = $3",
         )
         .bind(Uuid::now_v7())
@@ -249,6 +249,13 @@ async fn order(o: SeedOrder<'_>) -> Uuid {
         .bind(i as i32)
         .bind(*qty)
         .bind(*price)
+        // Sold under the default of the time (ARS) when the order named no currency.
+        .bind(
+            o.currency
+                .map(str::trim)
+                .filter(|c| !c.is_empty())
+                .unwrap_or("ARS"),
+        )
         .execute(&sql().await)
         .await
         .unwrap();
@@ -913,7 +920,7 @@ async fn sales_sum_only_the_orders_the_caller_can_see_by_buenos_aires_month_and_
 
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
-async fn orders_without_a_currency_are_sold_in_the_tenants_default_currency() {
+async fn a_sold_line_keeps_its_currency_when_the_tenants_default_changes() {
     let pool = sql().await;
     let tenant = tenant_of("acme").await;
     let previous: Option<String> =
@@ -936,7 +943,7 @@ async fn orders_without_a_currency_are_sold_in_the_tenants_default_currency() {
             .unwrap();
         }
     };
-    let seller = user_with(&grants(&["orders:read"])).await;
+    let seller = user_with(&grants(&["orders:read", "products:read"])).await;
     let seller_id = sub(&seller);
     let p = product("acme", seller_id).await;
     let now = ba_month_start(Utc::now()) + Duration::seconds(30);
@@ -955,6 +962,8 @@ async fn orders_without_a_currency_are_sold_in_the_tenants_default_currency() {
         order(make(None, &[(2, 1500)])).await,
         order(make(Some("USD"), &[(1, 1000)])).await,
         order(make(Some("  "), &[(1, 500)])).await,
+        // No lines: nothing sold yet, so it follows the default of today.
+        order(make(None, &[])).await,
     ];
     let rows = |a: &Asked, key: &str, expected: &str| -> Vec<(String, i64, String)> {
         a.data()["resultados"]
@@ -975,28 +984,27 @@ async fn orders_without_a_currency_are_sold_in_the_tenants_default_currency() {
             .collect()
     };
 
-    // Default ARS (no row, or the ARS row): the two orders without currency are ARS.
+    // Default ARS: the two orders sold without a currency are ARS, and the empty one counts there.
     set_default("ARS").await;
     let ars = ask(&seller, "sellium.sales", json!({"months": 1})).await;
     assert_eq!(
         rows(&ars, "mes", &ba_month(now)),
         [
-            ("ARS".to_string(), 2, "35.00".to_string()),
+            ("ARS".to_string(), 3, "35.00".to_string()),
             ("USD".to_string(), 1, "10.00".to_string())
         ],
         "{}",
         ars.raw
     );
-    // Default USD (Setup › Moneda): the same two orders move to USD and join the explicit one;
-    // nothing is left under a null currency, by month or by status.
+    // Default USD (Setup › Moneda): what was sold stays in pesos; only the empty order moves.
+    // Nothing is left under a null currency, by month or by status.
     set_default("USD").await;
     let usd = ask(&seller, "sellium.sales", json!({"months": 1})).await;
-    assert_eq!(
-        rows(&usd, "mes", &ba_month(now)),
-        [("USD".to_string(), 3, "45.00".to_string())],
-        "{}",
-        usd.raw
-    );
+    let frozen = [
+        ("ARS".to_string(), 2, "35.00".to_string()),
+        ("USD".to_string(), 2, "10.00".to_string()),
+    ];
+    assert_eq!(rows(&usd, "mes", &ba_month(now)), frozen, "{}", usd.raw);
     let by_status = ask(
         &seller,
         "sellium.sales",
@@ -1005,10 +1013,61 @@ async fn orders_without_a_currency_are_sold_in_the_tenants_default_currency() {
     .await;
     assert_eq!(
         rows(&by_status, "estado", "Confirmado"),
-        [("USD".to_string(), 3, "45.00".to_string())],
+        frozen,
         "{}",
         by_status.raw
     );
+    // An old mixed order counts in each of its currencies, never as one sum.
+    let p2 = ids[0];
+    let mixed = order(SeedOrder {
+        product: p2,
+        ..make(None, &[(1, 200)])
+    })
+    .await;
+    sqlx::query("UPDATE order_items SET currency = 'USD', position = 1 WHERE order_id = $1")
+        .bind(mixed)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO order_items (id, tenant_id, order_id, order_object_id, product_id, \
+           product_object_id, position, qty, unit_price_cents, currency) \
+         SELECT $1, tenant_id, order_id, order_object_id, product_id, product_object_id, 0, 1, \
+           300, 'ARS' FROM order_items WHERE order_id = $2",
+    )
+    .bind(Uuid::now_v7())
+    .bind(mixed)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let both = ask(&seller, "sellium.sales", json!({"months": 1})).await;
+    assert_eq!(
+        rows(&both, "mes", &ba_month(now)),
+        [
+            ("ARS".to_string(), 3, "38.00".to_string()),
+            ("USD".to_string(), 3, "12.00".to_string())
+        ],
+        "{}",
+        both.raw
+    );
+    // Amounts of different currencies are never ranked against each other: the limit of a
+    // ranking is per currency, so the larger figures of one do not push the other out.
+    let top = ask(
+        &seller,
+        "sellium.sales",
+        json!({"months": 1, "group_by": "product", "limit": 1}),
+    )
+    .await;
+    let currencies: Vec<&str> = top.data()["resultados"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["moneda"].as_str().unwrap())
+        .collect();
+    assert_eq!(currencies, ["ARS", "USD"], "{}", top.raw);
+    // The mixed order is in both rows and is still one order: five in all.
+    assert!(both.raw.contains("5 pedidos"), "{}", both.raw);
+    forget_records(&[mixed]).await;
     assert!(!usd.raw.contains("null"), "{}", usd.raw);
 
     match previous {
@@ -1108,8 +1167,8 @@ async fn the_sales_query_reads_records_and_order_lines_by_index() {
         .unwrap();
         sqlx::query(
             "INSERT INTO order_items (id, tenant_id, order_id, order_object_id, product_id, \
-               product_object_id, position, qty, unit_price_cents) \
-             SELECT gen_random_uuid(), o.tenant_id, o.id, o.object_id, p.id, p.object_id, pos, 1, 100 \
+               product_object_id, position, qty, unit_price_cents, currency) \
+             SELECT gen_random_uuid(), o.tenant_id, o.id, o.object_id, p.id, p.object_id, pos, 1, 100, 'ARS' \
              FROM (SELECT id, tenant_id, object_id, row_number() OVER (ORDER BY id) AS n \
                    FROM custom_object_records \
                    WHERE tenant_id = $1 AND object_id = $2 AND data ->> 'Name' LIKE 'perf %') o \

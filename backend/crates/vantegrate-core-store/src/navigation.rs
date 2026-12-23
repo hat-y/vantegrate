@@ -1,12 +1,14 @@
 //! Navigation metadata (T11a, migration 0017, ADR-0001 D39): the core apps every tenant gets and
 //! their tabs. Seeding is idempotent and never overwrites an existing app or tab; when it creates
-//! one, every permission set holding `setup:manage` gets it `visible` (like the object default of
-//! T29), so an administrator who later removes the access does not get it back on the next seed.
+//! an app or a component tab, every permission set holding `setup:manage` gets it `visible` (like
+//! the object default of T29); when it creates an object tab, every set that reads the object does
+//! (S17). So whoever later removes the access does not get it back on the next seed. Sets managed
+//! from the repository are never touched: their tenant file lists the grants.
 
 use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 use uuid::Uuid;
-use vantegrate_core_types::grants::{Action, ActionMask};
+use vantegrate_core_types::grants::{Action, ActionMask, ResourceType, SYSTEM_ADMINISTRATOR_SET};
 use vantegrate_core_types::modules;
 
 use crate::setup_audit::SetupAuditEntry;
@@ -98,7 +100,7 @@ const CORE_APPS: &[CoreApp] = &[
 
 /// The `app.<slug>:visible` and `tab.<app>.<tab>:visible` grants the seed gives every set holding
 /// `setup:manage` for the core apps and component tabs a tenant licensed with `licensed` (module
-/// keys) can use. A permission set managed from the repository must list them itself (provision
+/// keys) can use. Object tabs depend on what a set reads, see [`core_object_tab_grants`]. A permission set managed from the repository must list them itself (provision
 /// does not add anything to it), so `deploy/tenants` tests compare against this.
 pub fn core_navigation_grants(licensed: &[&str]) -> Vec<String> {
     let ok = |module: Option<&str>| module.is_none_or(|m| licensed.contains(&m));
@@ -111,6 +113,34 @@ pub fn core_navigation_grants(licensed: &[&str]) -> Vec<String> {
             .filter(|t| ok(t.module) && t.object.is_none())
         {
             out.push(format!("tab.{}.{}:visible", app.slug, t.slug));
+        }
+    }
+    out
+}
+
+/// The `tab.<app>.<tab>:visible` grants a set with `grants` (`resource:action`) needs to have the
+/// core object screens it reads in the menu: one per object tab of an object it holds `read`,
+/// `view_all` or `modify_all` on. The seed gives them when it creates a tab; a tenant file lists
+/// them so that `provision` keeps them (`deploy/tenants` tests compare against this).
+pub fn core_object_tab_grants(grants: &[String]) -> Vec<String> {
+    let objects = vantegrate_core_metadata::builtin::builtin_objects();
+    let reads = |resource: &str| {
+        grants.iter().any(|g| {
+            g.split_once(':').is_some_and(|(key, action)| {
+                key == resource && matches!(action, "read" | "view_all" | "modify_all")
+            })
+        })
+    };
+    let mut out = Vec::new();
+    for app in CORE_APPS {
+        for t in app.tabs {
+            if t.object.is_some_and(|api| {
+                objects
+                    .iter()
+                    .any(|o| o.api_name == api && reads(o.permission_resource))
+            }) {
+                out.push(format!("tab.{}.{}:visible", app.slug, t.slug));
+            }
         }
     }
     out
@@ -173,10 +203,12 @@ impl TenantTx {
                 .bind(t.module)
                 .fetch_optional(&mut **self)
                 .await?;
-                // Object tabs are gated by the object's `read` (T11b); component tabs by a grant.
-                if created.is_some() && t.object.is_none() {
+                if created.is_some() {
                     let key = format!("{}.{}", app.slug, t.slug);
-                    self.grant_setup_managers("tab", &key, visible).await?;
+                    match object_id {
+                        Some(id) => self.grant_object_readers(id, &key).await?,
+                        None => self.grant_setup_managers("tab", &key, visible).await?,
+                    }
                 }
             }
         }
@@ -219,21 +251,91 @@ impl TenantTx {
         resource_key: &str,
         mask: ActionMask,
     ) -> Result<(), StoreError> {
-        for (set_id, _) in self.setup_manager_sets().await? {
-            sqlx::query(
-                "INSERT INTO permission_set_grants \
+        for (set_id, set) in self.setup_manager_sets().await? {
+            // The administrator set holds every bit of a tab, the others only what was asked.
+            let mask = if set == SYSTEM_ADMINISTRATOR_SET && resource_type == "tab" {
+                ResourceType::Tab.allowed()
+            } else {
+                mask
+            };
+            self.add_grant_if_absent(set_id, resource_type, resource_key, mask)
+                .await?;
+        }
+        Ok(())
+    }
+
+    /// Adds the grant to «Administrador del sistema» (the set of that identifier that manages
+    /// setup, unless managed or already granted), for what is created later.
+    pub(crate) async fn grant_system_administrator_set(
+        &mut self,
+        resource_type: &str,
+        resource_key: &str,
+        mask: ActionMask,
+    ) -> Result<(), StoreError> {
+        let set = self
+            .setup_manager_sets()
+            .await?
+            .into_iter()
+            .find(|(_, set)| set == SYSTEM_ADMINISTRATOR_SET)
+            .map(|(id, _)| id);
+        if let Some(set_id) = set {
+            self.add_grant_if_absent(set_id, resource_type, resource_key, mask)
+                .await?;
+        }
+        Ok(())
+    }
+
+    /// Puts the new object tab `tab_key` in the menu of every set that reads its object (`read`,
+    /// `view_all` or `modify_all`), so creating a screen keeps the menu it always gave (S17). Like
+    /// [`Self::grant_setup_managers`], sets managed from the repository are left out.
+    async fn grant_object_readers(
+        &mut self,
+        object_id: Uuid,
+        tab_key: &str,
+    ) -> Result<(), StoreError> {
+        let reads = ActionMask::of(&[Action::Read, Action::ViewAll, Action::ModifyAll]);
+        let sets: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT s.id FROM permission_sets s \
+             JOIN permission_set_grants g ON g.permission_set_id = s.id \
+             JOIN object_definitions o ON o.permission_resource = g.resource_key \
+             WHERE NOT s.managed_by_repo AND o.id = $1 AND g.resource_type = 'object' \
+               AND (g.actions_mask & $2) <> 0 \
+             ORDER BY s.key",
+        )
+        .bind(object_id)
+        .bind(reads.to_db())
+        .fetch_all(&mut **self)
+        .await?;
+        self.grant_system_administrator_set("tab", tab_key, ResourceType::Tab.allowed())
+            .await?;
+        for set_id in sets {
+            self.add_grant_if_absent(set_id, "tab", tab_key, ActionMask::of(&[Action::Visible]))
+                .await?;
+        }
+        Ok(())
+    }
+
+    /// Adds the grant unless the set already has one on that resource.
+    async fn add_grant_if_absent(
+        &mut self,
+        set_id: Uuid,
+        resource_type: &str,
+        resource_key: &str,
+        mask: ActionMask,
+    ) -> Result<(), StoreError> {
+        sqlx::query(
+            "INSERT INTO permission_set_grants \
                    (id, tenant_id, permission_set_id, resource_type, resource_key, actions_mask) \
                  VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING",
-            )
-            .bind(new_id())
-            .bind(self.tenant_id)
-            .bind(set_id)
-            .bind(resource_type)
-            .bind(resource_key)
-            .bind(mask.to_db())
-            .execute(&mut **self)
-            .await?;
-        }
+        )
+        .bind(new_id())
+        .bind(self.tenant_id)
+        .bind(set_id)
+        .bind(resource_type)
+        .bind(resource_key)
+        .bind(mask.to_db())
+        .execute(&mut **self)
+        .await?;
         Ok(())
     }
 }
@@ -723,8 +825,8 @@ fn activation_action(before: bool, after: bool) -> &'static str {
 
 impl TenantTx {
     /// Creates a tab at the end of an app. An object tab (`object_api_name`) must name an existing
-    /// active object and writes no grants (the object's `read` gates it, T11b); any other tab gives
-    /// every `setup:manage` set `visible` on `tab.<app>.<tab>` (once, no back-fill). Audited.
+    /// active object and gives every set that reads it `visible` on `tab.<app>.<tab>` (S17); any
+    /// other tab gives it to every `setup:manage` set. Once, no back-fill. Audited.
     pub async fn create_nav_tab(
         &mut self,
         app_slug: &str,
@@ -783,9 +885,12 @@ impl TenantTx {
             return Ok(CreateTab::Duplicate);
         }
         let key = format!("{app_slug}.{}", tab.slug);
-        if object_id.is_none() {
-            self.grant_setup_managers("tab", &key, ActionMask::of(&[Action::Visible]))
-                .await?;
+        match object_id {
+            Some(id) => self.grant_object_readers(id, &key).await?,
+            None => {
+                self.grant_setup_managers("tab", &key, ActionMask::of(&[Action::Visible]))
+                    .await?
+            }
         }
         let row = self
             .admin_tab(app_slug, tab.slug)

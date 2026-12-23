@@ -50,6 +50,9 @@ export type OrderLineDraft = {
   key: string;
   productId: string;
   qty: number;
+  /** Of a line that already exists: what it was sold in and at. */
+  currency?: string;
+  priceCents?: number;
 };
 
 export function newOrderLineDraft(
@@ -59,6 +62,8 @@ export function newOrderLineDraft(
     key: seed?.key ?? `line-${Math.random().toString(36).slice(2, 10)}`,
     productId: seed?.productId ?? '',
     qty: seed?.qty && seed.qty > 0 ? seed.qty : 1,
+    ...(seed?.currency ? { currency: seed.currency } : {}),
+    ...(seed?.priceCents !== undefined ? { priceCents: seed.priceCents } : {}),
   };
 }
 
@@ -83,6 +88,8 @@ export function parseOrderLinesFromRecord(items: unknown): OrderLineDraft[] {
       key: `existing-${index}`,
       productId,
       qty: Number.isFinite(qty) && qty > 0 ? Math.trunc(qty) : 1,
+      currency: typeof row.currency === 'string' ? row.currency : undefined,
+      priceCents: typeof row.unitPriceCents === 'number' ? row.unitPriceCents : undefined,
     });
   });
 }

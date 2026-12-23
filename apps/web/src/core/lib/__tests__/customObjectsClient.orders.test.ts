@@ -62,8 +62,10 @@ function order(status = 'borrador', extra: Record<string, unknown> = {}): OrderD
     updatedAt: '2026-01-01T00:00:00Z',
     ownerId: 'u1',
     items: [
-      { id: 'l1', productId: PRODUCT, qty: 2, unitPriceCents: 500, lineTotalCents: 1000 },
+      { id: 'l1', productId: PRODUCT, qty: 2, unitPriceCents: 500, lineTotalCents: 1000, currency: 'ARS' },
     ],
+    currency: 'ARS',
+    totals: [{ currency: 'ARS', totalCents: 1000 }],
     totalCents: 1000,
   };
 }
@@ -97,7 +99,7 @@ describe('Order records on Rust', () => {
     expect(created.id).toBe(ID);
     expect(created.data.orderNumber).toBe('ORD-2026-001');
     expect(created.data.items).toEqual([
-      { id: 'l1', productId: PRODUCT, qty: 2, unitPriceCents: 500, lineTotalCents: 1000 },
+      { id: 'l1', productId: PRODUCT, qty: 2, unitPriceCents: 500, lineTotalCents: 1000, currency: 'ARS' },
     ]);
   });
 

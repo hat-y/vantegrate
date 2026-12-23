@@ -109,6 +109,16 @@ export function refreshNavigation(): Promise<void> {
   return ensureNavigationLoaded(true);
 }
 
+/**
+ * After a change that the menu shows (apps, screens, grants): reads it again, also when a read from
+ * before the change is still in flight. Nothing to do when nobody has loaded the menu.
+ */
+export function invalidateNavigation(): Promise<void> {
+  if (snapshot.status === 'idle') return Promise.resolve();
+  inflight = null;
+  return ensureNavigationLoaded(true);
+}
+
 /** Test helper: back to the pristine state (also invalidates any in-flight load). */
 export function resetNavigationStore(): void {
   generation++;

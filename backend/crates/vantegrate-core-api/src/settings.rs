@@ -519,7 +519,7 @@ async fn read_public_brand(
     Ok(res)
 }
 
-fn etag_matches(if_none_match: &str, etag: &str) -> bool {
+pub(crate) fn etag_matches(if_none_match: &str, etag: &str) -> bool {
     if_none_match.split(',').any(|raw| {
         let candidate = raw.trim();
         candidate == "*"

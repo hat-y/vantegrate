@@ -34,8 +34,8 @@ export function SwitchRow({
           <span id={`${id}-label`}>{label}</span>
           {badge}
         </p>
-        {hint ? <p className="max-w-[75ch] text-sm text-text-muted">{hint}</p> : null}
-        {note ? <p className="max-w-[75ch] text-sm text-text-muted">{note}</p> : null}
+        {hint ? <p className="max-w-[56ch] text-sm text-text-muted">{hint}</p> : null}
+        {note ? <p className="max-w-[56ch] text-sm text-text-muted">{note}</p> : null}
         {error ? (
           <p role="alert" className="text-sm font-medium text-status-danger">
             {error}

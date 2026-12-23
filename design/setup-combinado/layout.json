@@ -1,0 +1,193 @@
+{
+  "arrangement": "free",
+  "positions": {
+    "system": {
+      "x": -1700,
+      "y": 0
+    },
+    "00-reglas.html": {
+      "x": 0,
+      "y": 0
+    },
+    "001-resumen-escritorio.html": {
+      "x": 3700,
+      "y": 0
+    },
+    "002-resumen-laptop.html": {
+      "x": 5220,
+      "y": 0
+    },
+    "003-resumen-celular.html": {
+      "x": 6580,
+      "y": 0
+    },
+    "004-usuarios-escritorio.html": {
+      "x": 7400,
+      "y": 0
+    },
+    "005-usuarios-laptop.html": {
+      "x": 8920,
+      "y": 0
+    },
+    "006-usuarios-celular.html": {
+      "x": 10280,
+      "y": 0
+    },
+    "007-usuario-escritorio.html": {
+      "x": 0,
+      "y": 1250
+    },
+    "008-usuario-laptop.html": {
+      "x": 1520,
+      "y": 1250
+    },
+    "009-usuario-celular.html": {
+      "x": 2880,
+      "y": 1250
+    },
+    "010-permisos-escritorio.html": {
+      "x": 3700,
+      "y": 1250
+    },
+    "011-permisos-laptop.html": {
+      "x": 5220,
+      "y": 1250
+    },
+    "012-permisos-celular.html": {
+      "x": 6580,
+      "y": 1250
+    },
+    "013-permiso-escritorio.html": {
+      "x": 7400,
+      "y": 1250
+    },
+    "014-permiso-laptop.html": {
+      "x": 8920,
+      "y": 1250
+    },
+    "015-permiso-celular.html": {
+      "x": 10280,
+      "y": 1250
+    },
+    "016-permiso-permisos-escritorio.html": {
+      "x": 0,
+      "y": 2500
+    },
+    "017-permiso-permisos-laptop.html": {
+      "x": 1520,
+      "y": 2500
+    },
+    "018-permiso-permisos-celular.html": {
+      "x": 2880,
+      "y": 2500
+    },
+    "019-permiso-app-escritorio.html": {
+      "x": 3700,
+      "y": 2500
+    },
+    "020-permiso-app-laptop.html": {
+      "x": 5220,
+      "y": 2500
+    },
+    "021-permiso-app-celular.html": {
+      "x": 6580,
+      "y": 2500
+    },
+    "022-permiso-muchas-escritorio.html": {
+      "x": 7400,
+      "y": 2500
+    },
+    "023-permiso-muchas-laptop.html": {
+      "x": 8920,
+      "y": 2500
+    },
+    "024-permiso-muchas-celular.html": {
+      "x": 10280,
+      "y": 2500
+    },
+    "025-permiso-personas-escritorio.html": {
+      "x": 0,
+      "y": 3750
+    },
+    "026-permiso-personas-laptop.html": {
+      "x": 1520,
+      "y": 3750
+    },
+    "027-permiso-personas-celular.html": {
+      "x": 2880,
+      "y": 3750
+    },
+    "028-grupos-escritorio.html": {
+      "x": 3700,
+      "y": 3750
+    },
+    "029-grupos-laptop.html": {
+      "x": 5220,
+      "y": 3750
+    },
+    "030-grupos-celular.html": {
+      "x": 6580,
+      "y": 3750
+    },
+    "031-grupo-escritorio.html": {
+      "x": 7400,
+      "y": 3750
+    },
+    "032-grupo-laptop.html": {
+      "x": 8920,
+      "y": 3750
+    },
+    "033-grupo-celular.html": {
+      "x": 10280,
+      "y": 3750
+    },
+    "034-grupo-conjuntos-escritorio.html": {
+      "x": 0,
+      "y": 5000
+    },
+    "035-grupo-conjuntos-laptop.html": {
+      "x": 1520,
+      "y": 5000
+    },
+    "036-grupo-conjuntos-celular.html": {
+      "x": 2880,
+      "y": 5000
+    },
+    "037-grupo-personas-escritorio.html": {
+      "x": 3700,
+      "y": 5000
+    },
+    "038-grupo-personas-laptop.html": {
+      "x": 5220,
+      "y": 5000
+    },
+    "039-grupo-personas-celular.html": {
+      "x": 6580,
+      "y": 5000
+    },
+    "040-perfil-escritorio.html": {
+      "x": 7400,
+      "y": 5000
+    },
+    "041-perfil-laptop.html": {
+      "x": 8920,
+      "y": 5000
+    },
+    "042-perfil-celular.html": {
+      "x": 10280,
+      "y": 5000
+    },
+    "043-perfil-pendiente-escritorio.html": {
+      "x": 0,
+      "y": 6250
+    },
+    "044-perfil-pendiente-laptop.html": {
+      "x": 1520,
+      "y": 6250
+    },
+    "045-perfil-pendiente-celular.html": {
+      "x": 2880,
+      "y": 6250
+    }
+  }
+}

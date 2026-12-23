@@ -5,12 +5,13 @@
 # Steps (the same commands web.yml, backend.yml `lint`/`unit` and tenants.yml run):
 # Two lanes run CONCURRENTLY; inside a lane the steps are sequential and stop at the first failure:
 #   web      npm ci, typecheck, lint, TZ=UTC npm test (the WHOLE suite: AGENTS.md lesson 9, CI runs UTC:
-#            lesson 2), then scripts/tenants/test_preview.py
-#   backend  cargo fmt --check, clippy -D warnings, cargo test --workspace, then
+#            lesson 2), then scripts/tenants/test_preview.py and the advisory gate tests
+#   backend  cargo fmt --check, clippy -D warnings, cargo test --workspace (--locked), then
 #            scripts/typeshare/generate.sh --check (contract drift)
 # Each lane's output goes to its own log in a mktemp dir; a failing lane's tail is printed, and the
 # logs are removed when everything passes.
-# Not here, on purpose: the contract shards (scripts/contracts/run-rust.sh) need Postgres, MinIO and
+# Not here, on purpose: the advisory check itself (scripts/security/check-advisories.mjs; a new advisory
+# must not turn unrelated PRs red, see .github/workflows/security-advisories.yml); the contract shards (scripts/contracts/run-rust.sh) need Postgres, MinIO and
 # running servers and take too long; backend.yml runs them on every PR (job `backend`).
 # No step needs a service (cargo test --workspace and the web suite run without Postgres/MinIO), so
 # nothing is started. If a step ever needs one, start it here with `docker compose up -d --wait <svc>`.
@@ -108,13 +109,14 @@ web_lane() {
   lane_step "$1" "web: typecheck"       apps/web npm run typecheck &&
   lane_step "$1" "web: lint"            apps/web npm run lint &&
   lane_step "$1" "web: test (TZ=UTC)"   apps/web env TZ=UTC npm test &&
-  lane_step "$1" "tenants: preview tests" . "$PY" scripts/tenants/test_preview.py
+  lane_step "$1" "tenants: preview tests" . "$PY" scripts/tenants/test_preview.py &&
+  lane_step "$1" "security: advisory gate tests" . node --test scripts/security/check-advisories.test.mjs
 }
 
 backend_lane() {
   lane_step "$1" "backend: fmt"         backend ${MX[@]+"${MX[@]}"} cargo fmt --all --check &&
-  lane_step "$1" "backend: clippy"      backend ${MX[@]+"${MX[@]}"} cargo clippy --workspace --all-targets -- -D warnings &&
-  lane_step "$1" "backend: test"        backend ${MX[@]+"${MX[@]}"} cargo test --workspace &&
+  lane_step "$1" "backend: clippy"      backend ${MX[@]+"${MX[@]}"} cargo clippy --locked --workspace --all-targets -- -D warnings &&
+  lane_step "$1" "backend: test"        backend ${MX[@]+"${MX[@]}"} cargo test --locked --workspace &&
   lane_step "$1" "typeshare: drift"     . scripts/typeshare/generate.sh --check
 }
 

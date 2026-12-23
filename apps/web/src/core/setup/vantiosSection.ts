@@ -4,7 +4,7 @@ import type { SetupItem, SetupSection } from '@/core/setup/types';
 export const VANTIOS_MODULE_KEY = 'vantios';
 
 /**
- * Grant (S26) that shows the Modelos section of Consumo y topes (S7) and lets it change the models. A
+ * Grant (S26) that shows the model pages and lets a person change the models. A
  * normal grant: included in the administrator sets and assigned in Permission sets like any other.
  */
 export const VANTIOS_MODELS_PERMISSION = 'tool.vantios-models:execute';
@@ -18,7 +18,7 @@ export const VANTIOS_CONVERSATIONS_PERMISSION = 'tool.vantios-conversations:exec
 type SetupGroup = NonNullable<SetupSection['groups']>[number];
 
 /**
- * Setup → Administración → VantiOS: General, Consumo y topes (with the Modelos section behind the models grant, S26/S7), Instrucciones por cliente (S20) and Conversaciones (only with the conversations grant, S27).
+ * Setup → Administración → VantiOS: General, Modelo de IA (behind the models grant, S26), Consumo y topes, Instrucciones (S20) and Conversaciones (only with the conversations grant, S27).
  * The items are views of `/api/v1/admin/vantios/*` (see `core/modules/vantios/setup`). Shown only to tenants that hold the VantiOS licence
  * (see `./sections.ts`); the whole Setup area already requires `setup:manage`.
  */
@@ -27,20 +27,33 @@ export const VANTIOS_SETUP_GROUP: SetupGroup = {
   LABEL: 'VantiOS',
   items: [
     {
+      ID: 'vantios-resumen',
+      LABEL: 'Resumen',
+      DESCRIPTION: 'Cuántas personas usan VantiOS y cómo viene el gasto del mes.',
+      KEYWORDS: 'vantios estadísticas números uso',
+    },
+    {
       ID: 'vantios',
       LABEL: 'General',
       DESCRIPTION:
         'Encendé el asistente, elegí cómo se presenta y qué preguntas sugiere, y revisá la privacidad y la retención de las conversaciones.',
     },
     {
+      ID: 'vantios-modelo',
+      LABEL: 'Modelo de IA',
+      DESCRIPTION: 'Elegí con qué modelo responde VantiOS en todas las apps que no tienen uno propio.',
+      KEYWORDS: 'modelos principal ahorro económico openrouter general',
+      REQUIRES_PERMISSION: VANTIOS_MODELS_PERMISSION,
+    },
+    {
       ID: 'vantios-consumo',
       LABEL: 'Consumo y topes',
       DESCRIPTION:
-        'Mirá cuánto gasta el equipo con VantiOS, quién lo usa, fijá el presupuesto mensual, el aviso y qué pasa al llegar al tope, y elegí los modelos.',
+        'Mirá cuánto gasta el equipo con VantiOS, quién lo usa, fijá el presupuesto mensual, el aviso y qué pasa al llegar al tope.',
     },
     {
       ID: 'vantios-instrucciones',
-      LABEL: 'Instrucciones por cliente',
+      LABEL: 'Instrucciones',
       DESCRIPTION:
         'Editá el perfil, el glosario y las reglas que VantiOS usa con tu organización, probalos y publicá una nueva versión.',
     },
@@ -57,13 +70,12 @@ export const VANTIOS_SETUP_GROUP: SetupGroup = {
 /**
  * «Modelo de IA» of an app (S13): the principal and savings model VantiOS uses inside that app. It
  * lives in the Setup of the app, needs the VantiOS licence AND the grant `tool.vantios-models:execute`
- * (so only administrators see it), and without a choice of its own the app uses the models of
- * Consumo y topes.
+ * (so only administrators see it), and without a choice of its own the app uses the general model.
  */
 export const VANTIOS_APP_MODELS_ITEM: SetupItem = {
   ID: 'modelo-ia',
   LABEL: 'Modelo de IA',
-  DESCRIPTION: 'Elegí con qué modelo responde VantiOS dentro de esta app, o usá el de Consumo y topes.',
+  DESCRIPTION: 'Elegí con qué modelo responde VantiOS dentro de esta app, o usá el general.',
   KEYWORDS: 'vantios ia modelo principal ahorro openrouter',
   REQUIRES_MODULE: VANTIOS_MODULE_KEY,
   REQUIRES_PERMISSION: VANTIOS_MODELS_PERMISSION,

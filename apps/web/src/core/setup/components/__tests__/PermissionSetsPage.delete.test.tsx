@@ -2,7 +2,8 @@
 // T4 / S8, L8: Eliminar dialog (with people, without people, last administrator) and its toasts.
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { renderWithQuery as render } from '@/core/lib/query/testUtils';
 import { ToastProvider } from '@/core/components/ui/Toast';
 import { admins, json, sellers, stubApi, type Calls } from '../permission-sets/__tests__/harness';
 

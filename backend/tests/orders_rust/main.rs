@@ -9,6 +9,7 @@ mod onboarding;
 
 mod access;
 mod create;
+mod currency;
 mod filter;
 mod lines;
 mod pins;

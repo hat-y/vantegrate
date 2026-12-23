@@ -23,6 +23,9 @@ import { RELATED_LIST_PAGE_SIZE } from '@/core/lib/registry/relatedLists.types';
 import DataTable, { type DataTableColumn } from '@/core/components/ui/DataTable';
 import { MONEY_CENTS_FIELDS } from '@/core/lib/registry/defaultListColumns';
 import { formatMoneyCents } from './FieldView';
+import { currencyWord, formatCents } from '@/core/lib/money';
+import { LOOKUP_FAILED, LOOKUP_NAMELESS } from '@/core/lib/registry/lookupNames';
+import { RECORD_PAGE_SLUGS, objectHasRecordPage } from '@/core/lib/registry/recordPages';
 import StatusBadge from '@/core/components/ui/StatusBadge';
 import { statusVariant } from '@/core/components/ui/statusVariant';
 import { humanizePicklistValue } from '@/core/lib/registry/picklistLabels';
@@ -38,6 +41,30 @@ import {
 } from '@/core/lib/registry/relatedListValues';
 import RelatedListCreateButton from './RelatedListCreateButton';
 import OrderItemCreateButton from './OrderItemCreateButton';
+
+/** The total of an order; an old one that mixes currencies has one per currency, never a sum. */
+function OrderTotals({ totals }: { totals: NonNullable<RelatedListPayload['totals']> }) {
+  const mixed = totals.length > 1;
+  return (
+    <div role="group" aria-label="Total del pedido" className="border-t border-border-subtle px-5 py-3 text-sm">
+      <dl className="space-y-1">
+        {totals.map((t) => (
+          <div key={t.currency} className="flex justify-end gap-3">
+            <dt className="text-text-muted">{mixed ? `Total en ${currencyWord(t.currency)}` : 'Total'}</dt>
+            <dd className="min-w-32 text-right font-bold tabular-nums text-text-main">
+              {formatCents(t.totalCents, t.currency)}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      {mixed ? (
+        <p className="mt-1 text-right text-text-muted">
+          Este pedido mezcla monedas: cada total va por separado y no se suman.
+        </p>
+      ) : null}
+    </div>
+  );
+}
 
 export interface RelatedListProps {
   payload: RelatedListPayload;
@@ -67,13 +94,21 @@ function cellLabel(
   record: RecordEnvelope,
   col: RelatedListColumn,
   lookupLabels?: Record<string, Record<string, string>>,
+  lookupIssues?: Record<string, Record<string, string>>,
 ): string {
   if (isNameColumn(col.apiName)) {
-    return relatedNameCell(record, col.apiName);
+    const name = relatedNameCell(record, col.apiName);
+    return name === record.id ? LOOKUP_NAMELESS : name;
   }
   const raw = scalarCellValue(record, col.apiName, col.kind);
   if (raw == null || raw === '') return '—';
-  if (MONEY_CENTS_FIELDS.has(col.apiName)) return formatMoneyCents(raw);
+  if (MONEY_CENTS_FIELDS.has(col.apiName)) {
+    // A line of an order says what it was sold in.
+    const currency = record.data?.currency;
+    return typeof currency === 'string' && Number.isInteger(Number(raw))
+      ? formatCents(Number(raw), currency)
+      : formatMoneyCents(raw);
+  }
   if (typeof raw === 'boolean') return raw ? 'Sí' : 'No';
   if (col.kind === 'lookup' || lookupLabels?.[col.apiName] != null) {
     const ids = asLookupIds(raw);
@@ -82,7 +117,7 @@ function cellLabel(
     return ids
       .map((id) =>
         formatLookupQtyLabel(
-          lookupLabels?.[col.apiName]?.[id] ?? id,
+          lookupLabels?.[col.apiName]?.[id] ?? lookupIssues?.[col.apiName]?.[id] ?? LOOKUP_FAILED,
           qtyById[id],
         ),
       )
@@ -109,6 +144,7 @@ function RelatedCell({
   slug,
   fields,
   lookupLabels,
+  lookupIssues,
 }: {
   record: RecordEnvelope;
   col: RelatedListColumn;
@@ -116,8 +152,9 @@ function RelatedCell({
   slug: string;
   fields: RelatedListPayload['fields'];
   lookupLabels?: Record<string, Record<string, string>>;
+  lookupIssues?: Record<string, Record<string, string>>;
 }) {
-  const content = cellLabel(record, col, lookupLabels);
+  const content = cellLabel(record, col, lookupLabels, lookupIssues);
   const primary =
     isNameColumn(col.apiName) || columns[0]?.apiName === col.apiName;
 
@@ -140,10 +177,18 @@ function RelatedCell({
       return (
         <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
           {shown.map((id) => {
+            const name = lookupLabels?.[col.apiName]?.[id];
             const label = formatLookupQtyLabel(
-              lookupLabels?.[col.apiName]?.[id] ?? id,
+              name ?? lookupIssues?.[col.apiName]?.[id] ?? LOOKUP_FAILED,
               qtyById[id],
             );
+            if (!name || !objectHasRecordPage(target)) {
+              return (
+                <span key={id} className={name ? 'text-text-main' : 'text-text-muted'}>
+                  {label}
+                </span>
+              );
+            }
             return (
               <Link
                 key={id}
@@ -162,6 +207,16 @@ function RelatedCell({
         </span>
       );
     }
+  }
+
+  // An order line whose product has no name is not a link.
+  if (primary && record.data?.unresolved) {
+    return <span className="block max-w-[18rem] truncate text-text-muted">{content}</span>;
+  }
+
+  // A custom object has no record page: its row is named, not linked.
+  if (primary && !Object.values(RECORD_PAGE_SLUGS).includes(slug)) {
+    return <span className="block max-w-[18rem] truncate">{content}</span>;
   }
 
   if (primary) {
@@ -211,7 +266,7 @@ export default function RelatedList({
   parentLabel,
   renderRowActions,
 }: RelatedListProps) {
-  const { definition, columns, items, total, fields, lookupLabels, loadError } =
+  const { definition, columns, items, total, fields, lookupLabels, lookupIssues, loadError } =
     payload;
   const viewAllParams = new URLSearchParams();
   viewAllParams.set(
@@ -248,6 +303,7 @@ export default function RelatedList({
           slug={definition.slug}
           fields={fields}
           lookupLabels={lookupLabels}
+          lookupIssues={lookupIssues}
         />
       ),
     })),
@@ -271,6 +327,7 @@ export default function RelatedList({
       orderId={parentRecordId}
       compact
       lookupOptions={payload.lookupOptions?.productId}
+      currencies={payload.totals?.map((t) => t.currency)}
     />
   ) : (
     <RelatedListCreateButton
@@ -358,6 +415,7 @@ export default function RelatedList({
             rowKey={(record) => record.id}
             ariaLabel={definition.label}
           />
+          {isOrderItems && payload.totals?.length ? <OrderTotals totals={payload.totals} /> : null}
           {truncated ? (
             <div
               className="flex flex-wrap items-center justify-between gap-2 border-t border-border-subtle bg-surface-alt/40 px-5 py-2.5"

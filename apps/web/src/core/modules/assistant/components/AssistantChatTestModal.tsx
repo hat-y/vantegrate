@@ -6,6 +6,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Modal from '@/core/components/ui/Modal';
+import { setupBtn, setupBtnPrimary } from '@/core/setup/components/ui/controls';
 import type { AssistantChatTestResponse } from '@/core/types/assistantRuntime';
 import { chatTestAssistantRuntimeConfigAction } from '@/core/modules/assistant/lib/assistantRuntimeActions';
 import { buildRepresentativeSession } from './assistantRuntimeHelpers';
@@ -73,12 +74,31 @@ export default function AssistantChatTestModal({
       open={open}
       onClose={onClose}
       title="Probar el agente en chat"
-      description="Conversá con el agente usando la configuración actual para ver cómo responde."
+      description={<span className="block max-w-[56ch]">Mirá cómo responde el asistente con la configuración actual.</span>}
       size="md"
+      mobileSheet
+      footer={
+        <div className="flex flex-wrap justify-end gap-2">
+          <button type="button" className={`${setupBtn} max-sm:flex-1`} onClick={onClose}>
+            Cancelar
+          </button>
+          <button
+            type="submit"
+            disabled={!canSubmit}
+            aria-busy={state.kind === 'sending'}
+            onClick={() => {
+              void handleSubmit();
+            }}
+            className={`${setupBtnPrimary} max-sm:flex-1`}
+          >
+            {state.kind === 'sending' ? 'Enviando…' : 'Enviar'}
+          </button>
+        </div>
+      }
     >
       <div className="space-y-3">
-        <p className="text-xs text-text-muted">
-          El agente usa el modelo por defecto del backend. Esta prueba es local: no afecta la versión publicada.
+        <p className="max-w-[56ch] text-sm text-text-muted">
+          Usa el modelo por defecto. Esta prueba no afecta la versión publicada.
         </p>
         <label className="block">
           <span className="text-xs font-semibold text-text-main">Mensaje</span>
@@ -93,23 +113,9 @@ export default function AssistantChatTestModal({
             }}
             rows={3}
             placeholder="Escribí un mensaje para probar el agente…"
-            className="mt-1 w-full text-sm rounded-lg border border-border-subtle bg-surface-alt p-3 text-text-main placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary resize-y"
+            className="mt-1 w-full text-sm rounded-lg border border-border-subtle bg-surface p-3 text-text-main placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary resize-y"
           />
         </label>
-        <div className="flex items-center justify-end">
-          <button
-            type="submit"
-            disabled={!canSubmit}
-            aria-busy={state.kind === 'sending'}
-            onClick={() => {
-              void handleSubmit();
-            }}
-            className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-primary text-white hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed transition-opacity"
-          >
-            {state.kind === 'sending' ? 'Enviando…' : 'Enviar'}
-          </button>
-        </div>
-
         {state.kind === 'error' ? (
           <div
             role="alert"
@@ -124,7 +130,7 @@ export default function AssistantChatTestModal({
             <p className="text-xs uppercase tracking-wide text-text-muted">Respuesta</p>
             <p className="text-sm text-text-main whitespace-pre-wrap">{state.value.responseText}</p>
             {state.value.model ? (
-              <p className="text-[11px] text-text-muted">
+              <p className="max-w-[56ch] text-sm text-text-muted">
                 Modelo: <span className="font-mono">{state.value.model}</span>
               </p>
             ) : null}

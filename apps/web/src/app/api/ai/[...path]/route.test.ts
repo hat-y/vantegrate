@@ -323,6 +323,17 @@ describe('failures never relay internal text', () => {
     expect(await res.text()).not.toMatch(/sqlx|t1|Internal Server/);
   });
 
+  it('passes on how long to wait when the backend limits requests', async () => {
+    server.removeAllListeners('request');
+    server.on('request', (_req, res) => {
+      res.writeHead(429, { 'content-type': 'application/problem+json', 'retry-after': '42' });
+      res.end(JSON.stringify({ status: 429, code: 'RATE_LIMITED', detail: 'Esperá 42 segundos.' }));
+    });
+    const res = await get();
+    expect(res.status).toBe(429);
+    expect(res.headers.get('retry-after')).toBe('42');
+  });
+
   it('answers 502 in Spanish when the backend is unreachable', async () => {
     process.env.BACK_URL = 'http://127.0.0.1:1';
     vi.spyOn(console, 'error').mockImplementation(() => {});

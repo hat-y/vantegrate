@@ -1,7 +1,7 @@
 import React from 'react';
 import { Lock } from 'lucide-react';
 
-export const MANAGED_LABEL = 'Estándar';
+export const MANAGED_LABEL = 'Del sistema';
 
 /** Marks a read-only standard permission set whose grants cannot be modified directly. */
 export function ManagedBadge() {

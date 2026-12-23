@@ -37,18 +37,18 @@ test('admin invites a user, the user creates the password from the emailed link 
   await admin.goto(tenantUrl(SLUG, '/setup/administracion/users'));
   await admin.getByRole('button', { name: 'Nuevo usuario' }).click();
   const dialog = admin.getByRole('dialog', { name: 'Nuevo usuario' });
-  await dialog.getByLabel('Nombre').fill(name);
-  await dialog.getByLabel('Correo electrónico').fill(email);
-  await dialog.getByRole('button', { name: 'Crear e invitar' }).click();
+  await dialog.getByLabel('Nombre y apellido').fill(name);
+  await dialog.getByLabel('Correo', { exact: true }).fill(email);
+  await dialog.getByRole('button', { name: 'Crear usuario' }).click();
   await expect(admin.getByText(`Le enviamos la invitación a ${email}`)).toBeVisible();
   await expect(admin.getByText(email, { exact: true })).toBeVisible();
 
   // The same email again is refused inline.
   await admin.getByRole('button', { name: 'Nuevo usuario' }).click();
   const again = admin.getByRole('dialog', { name: 'Nuevo usuario' });
-  await again.getByLabel('Nombre').fill(name);
-  await again.getByLabel('Correo electrónico').fill(email);
-  await again.getByRole('button', { name: 'Crear e invitar' }).click();
+  await again.getByLabel('Nombre y apellido').fill(name);
+  await again.getByLabel('Correo', { exact: true }).fill(email);
+  await again.getByRole('button', { name: 'Crear usuario' }).click();
   await expect(again.getByText('Ya existe un usuario con ese correo.')).toBeVisible();
   await again.getByRole('button', { name: 'Cancelar' }).click();
   await adminContext.close();

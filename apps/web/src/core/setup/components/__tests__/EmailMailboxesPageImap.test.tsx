@@ -119,7 +119,7 @@ async function openImapTab() {
     </QueryTestWrapper>,
   );
   fireEvent.click(await screen.findByRole('button', { name: 'Abrir casilla Facturas de proveedores' }));
-  fireEvent.click(await screen.findByRole('tab', { name: 'Lectura (IMAP)' }));
+  fireEvent.click(await screen.findByRole('button', { name: /Leer el correo directamente/ }));
   await screen.findByRole('option', { name: 'Gmail de facturas (compras@acme.test)' });
 }
 
@@ -137,12 +137,12 @@ describe('EmailMailboxesPage · Lectura (IMAP)', () => {
     expect(screen.getByLabelText('Carpeta')).toHaveProperty('value', 'INBOX');
     expect(screen.getByText(/contraseña de aplicación y cargala sin espacios/)).toBeTruthy();
     expect(screen.getByText(/no se marca, mueve ni borra nada/)).toBeTruthy();
-    expect(screen.getByText('Sin configurar')).toBeTruthy();
+    expect(within(screen.getByRole('dialog')).getByText('Sin configurar')).toBeTruthy();
   });
 
   it('saves only enabled, host, port, folder and the credential key', async () => {
     await openImapTab();
-    fireEvent.click(screen.getByRole('switch', { name: 'Leer esta casilla por IMAP' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Leer el correo directamente' }));
     fireEvent.change(screen.getByLabelText('Credencial'), { target: { value: 'gmail_facturas' } });
     fireEvent.change(screen.getByLabelText('Servidor'), { target: { value: ' imap.gmail.com ' } });
     fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
@@ -158,13 +158,13 @@ describe('EmailMailboxesPage · Lectura (IMAP)', () => {
       credential: 'gmail_facturas',
     });
     expect(put.body).not.toMatch(/secret|password|contraseña/i);
-    expect(within(screen.getByRole('tabpanel', { name: /Lectura \(IMAP\)/ })).getByText('Activa')).toBeTruthy();
+    expect(within(screen.getByRole('dialog')).getByText('Activa')).toBeTruthy();
     expect(screen.getByText('Sin errores')).toBeTruthy();
   });
 
   it('refuses to enable without server and credential, before calling the backend', async () => {
     await openImapTab();
-    fireEvent.click(screen.getByRole('switch', { name: 'Leer esta casilla por IMAP' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Leer el correo directamente' }));
     fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
     expect(await screen.findByText('El servidor es obligatorio para activar la lectura.')).toBeTruthy();
     expect(screen.getByText('Elegí la credencial para activar la lectura.')).toBeTruthy();
@@ -183,7 +183,7 @@ describe('EmailMailboxesPage · Lectura (IMAP)', () => {
       },
     };
     await openImapTab();
-    fireEvent.click(screen.getByRole('switch', { name: 'Leer esta casilla por IMAP' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Leer el correo directamente' }));
     fireEvent.change(screen.getByLabelText('Credencial'), { target: { value: 'gmail_facturas' } });
     fireEvent.change(screen.getByLabelText('Servidor'), { target: { value: '10.0.0.1' } });
     fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
@@ -209,7 +209,7 @@ describe('EmailMailboxesPage · Lectura (IMAP)', () => {
       },
     };
     await openImapTab();
-    const panel = screen.getByRole('tabpanel', { name: /Lectura \(IMAP\)/ });
+    const panel = screen.getByRole('dialog');
     expect(within(panel).getByText('Con error')).toBeTruthy();
     expect(screen.getByText('12/06/2026, 12:30')).toBeTruthy();
     expect(screen.getByText('No se pudo iniciar sesión.')).toBeTruthy();
@@ -244,10 +244,12 @@ describe('EmailMailboxesPage · Lectura (IMAP)', () => {
     expect(imapCalls().some((c) => c.method === 'POST')).toBe(false);
   });
 
-  it('marks the «Lectura (IMAP)» tab while it holds unsaved changes', async () => {
+  it('asks before closing the window with unsaved changes', async () => {
     await openImapTab();
     fireEvent.change(screen.getByLabelText('Carpeta'), { target: { value: 'Facturas' } });
-    expect(within(screen.getByRole('tab', { name: /Lectura \(IMAP\)/ })).getByText(/con cambios sin guardar/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
+    expect(screen.getByRole('button', { name: 'Seguir editando' })).toBeTruthy();
+    expect(imapCalls()).toHaveLength(0);
   });
 
   it('with no usable credential, asks to create one first and disables the form', async () => {
@@ -260,7 +262,7 @@ describe('EmailMailboxesPage · Lectura (IMAP)', () => {
       </QueryTestWrapper>,
     );
     fireEvent.click(await screen.findByRole('button', { name: 'Abrir casilla Facturas de proveedores' }));
-    fireEvent.click(await screen.findByRole('tab', { name: 'Lectura (IMAP)' }));
+    fireEvent.click(await screen.findByRole('button', { name: /Leer el correo directamente/ }));
     expect(await screen.findByRole('heading', { name: 'Primero creá una credencial' })).toBeTruthy();
     expect(
       screen.getByRole('link', { name: /Ir a Credenciales externas/ }).getAttribute('href'),
@@ -268,17 +270,17 @@ describe('EmailMailboxesPage · Lectura (IMAP)', () => {
     await waitFor(() => expect((screen.getByLabelText('Credencial') as HTMLSelectElement).disabled).toBe(true));
     expect(screen.getByLabelText('Servidor').matches(':disabled')).toBe(true);
     expect(screen.getByLabelText('Carpeta').matches(':disabled')).toBe(true);
-    expect(screen.getByRole('switch', { name: 'Leer esta casilla por IMAP' }).matches(':disabled')).toBe(true);
+    expect(screen.getByRole('switch', { name: 'Leer el correo directamente' }).matches(':disabled')).toBe(true);
     expect((screen.getByRole('button', { name: 'Guardar cambios' }) as HTMLButtonElement).disabled).toBe(true);
     expect(imapCalls()).toHaveLength(0);
   });
   it('orders the tab: status, note, switch, credential and fields, then the actions', async () => {
     await openImapTab();
-    const panel = screen.getByRole('tabpanel', { name: /Lectura \(IMAP\)/ });
+    const panel = screen.getByRole('dialog');
     const nodes = [
       within(panel).getByText('Última revisión'),
       within(panel).getByText(/Tu casilla no se\s+modifica/),
-      within(panel).getByRole('switch', { name: 'Leer esta casilla por IMAP' }),
+      within(panel).getByRole('switch', { name: 'Leer el correo directamente' }),
       within(panel).getByLabelText('Credencial'),
       within(panel).getByLabelText('Servidor'),
       within(panel).getByLabelText('Puerto'),
@@ -300,13 +302,13 @@ describe('EmailMailboxesPage · Lectura (IMAP)', () => {
       </QueryTestWrapper>,
     );
     fireEvent.click(await screen.findByRole('button', { name: 'Abrir casilla Facturas de proveedores' }));
-    fireEvent.click(await screen.findByRole('tab', { name: 'Lectura (IMAP)' }));
+    fireEvent.click(await screen.findByRole('button', { name: /Leer el correo directamente/ }));
     const empty = await screen.findByRole('heading', { name: 'Primero creá una credencial' });
     expect(
       empty.compareDocumentPosition(screen.getByLabelText('Servidor')) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     expect(
-      screen.getByRole('switch', { name: 'Leer esta casilla por IMAP' }).compareDocumentPosition(empty) &
+      screen.getByRole('switch', { name: 'Leer el correo directamente' }).compareDocumentPosition(empty) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
   });

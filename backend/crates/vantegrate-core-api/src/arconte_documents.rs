@@ -37,7 +37,10 @@ use vantegrate_core_types::arconte_documents::{
     ArcontePurchasePrice, ArcontePurchasePrices, ArconteSettings, DOCUMENT_TYPES, EXPORT_FORMATS,
     SOURCES, STATUSES, UPLOAD_BODY_LIMIT,
 };
-use vantegrate_core_types::grants::{Action, ResourceType};
+use vantegrate_core_types::grants::{
+    Action, ResourceType, TOOL_ARCONTE_SCREEN_APPROVE, TOOL_ARCONTE_SCREEN_EXPORT,
+    TOOL_ARCONTE_SCREEN_REPROCESS, TOOL_ARCONTE_SETTINGS,
+};
 use vantegrate_core_types::modules;
 
 use crate::app::AppState;
@@ -93,9 +96,9 @@ pub(crate) enum Cap {
 
 /// Tool grant of the user-run feature «Releer» (the screen's capability; VantiOS has its own
 /// `tool.vantios-arconte-reprocess:execute` on top, like approve and export).
-pub(crate) const TOOL_REPROCESS: &str = "arconte_reprocess";
+pub(crate) const TOOL_REPROCESS: &str = TOOL_ARCONTE_SCREEN_REPROCESS;
 /// Tool grant of the Setup surface of the Arconte feature switches and thresholds.
-pub(crate) const TOOL_SETTINGS: &str = "arconte-settings";
+pub(crate) const TOOL_SETTINGS: &str = TOOL_ARCONTE_SETTINGS;
 
 /// The action's own explicit grant is required, whoever the person is (403 names it):
 /// `setup:manage` is not a pass.
@@ -104,8 +107,16 @@ pub(crate) fn require(p: &Principal, cap: Cap) -> Result<(), ApiError> {
         Cap::Read => p.require(ResourceType::Object, "arconte_documents", Action::Read),
         Cap::Edit => p.require(ResourceType::Object, "arconte_documents", Action::Edit),
         Cap::Delete => p.require(ResourceType::Object, "arconte_documents", Action::Delete),
-        Cap::Approve => p.require(ResourceType::Tool, "arconte_approve", Action::Execute),
-        Cap::Export => p.require(ResourceType::Tool, "arconte_export", Action::Execute),
+        Cap::Approve => p.require(
+            ResourceType::Tool,
+            TOOL_ARCONTE_SCREEN_APPROVE,
+            Action::Execute,
+        ),
+        Cap::Export => p.require(
+            ResourceType::Tool,
+            TOOL_ARCONTE_SCREEN_EXPORT,
+            Action::Execute,
+        ),
         Cap::Reprocess => {
             p.require(ResourceType::Object, "arconte_documents", Action::Edit)?;
             p.require(ResourceType::Tool, TOOL_REPROCESS, Action::Execute)

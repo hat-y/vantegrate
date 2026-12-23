@@ -4,6 +4,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Instant;
 
+use vantegrate_core_api::abuse_limit::AbuseLimiter;
 use vantegrate_core_api::app::{AppState, router};
 use vantegrate_core_api::config::{AdminConfig, Config};
 use vantegrate_core_api::web_chat_limit::WebChatLimiter;
@@ -84,6 +85,7 @@ async fn serve() -> Result<(), String> {
         forgot_limiter: Arc::new(ForgotLimiter::new(config.forgot_limits.clone())),
         mailer,
         web_chat_limiter: Arc::new(WebChatLimiter::new(config.web_chat_limits.clone())),
+        abuse_limiter: Arc::new(AbuseLimiter::new(config.abuse_limits.clone())),
         config: Arc::new(config),
         started: Instant::now(),
     };
@@ -166,6 +168,10 @@ async fn admin_store() -> Result<(Store, AdminConfig), String> {
 }
 
 async fn migrate() -> Result<(), String> {
+    // What a migration reports (RAISE NOTICE, e.g. 0086's backfill) is shown to who runs it.
+    telemetry::init(
+        &std::env::var("LOG_FILTER").unwrap_or_else(|_| "warn,sqlx::postgres::notice=info".into()),
+    );
     let (store, _) = admin_store().await?;
     store.migrate().await.map_err(|e| e.to_string())?;
     println!("migrations applied");

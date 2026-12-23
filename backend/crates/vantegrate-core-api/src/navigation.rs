@@ -1,8 +1,9 @@
 //! `GET /api/v1/navigation` (T11b, ADR-0001 D39): the caller's apps and tabs, fail-closed like
 //! Salesforce. An app is listed with `app.<slug>:visible` and no `app.<slug>:hidden`; an object tab
-//! needs the object active and `read` (or `view_all` / `modify_all`) on it; any other tab needs
-//! `tab.<app>.<slug>:visible` ("Default On") or `:available` ("Default Off", `defaultOn: false`).
-//! Without grants nothing is listed. An app or tab whose `module_key` the tenant is not licensed
+//! needs the object active and `read` (or `view_all` / `modify_all`) on it, and is in the menu
+//! (`defaultOn`) only with `tab.<app>.<slug>:visible`: without it the screen stays listed, reachable
+//! from links and search (S17). Any other tab needs `tab.<app>.<slug>:visible` ("Default On") or
+//! `:available` ("Default Off", `defaultOn: false`). Without grants nothing is listed. An app or tab whose `module_key` the tenant is not licensed
 //! for is invisible (T35); an app without the licence hides all its tabs. The chat console is one
 //! tab in Sellium (`chat-console`) and the same console again in Arconte (`consola`, invoices can
 //! arrive in that chat). Both need the read tool (`tool.chat-console-read:execute`) on top of
@@ -42,22 +43,23 @@ fn tab_required_tool(app: &str, slug: &str) -> Option<&'static str> {
     .then_some(TOOL_READ)
 }
 
-/// `Some(default_on)` when the caller may see the tab.
+/// `Some(default_on)` when the caller may see the tab. An object tab is seen with the object's
+/// `read`; its tab grant only decides `default_on` (in the menu or not).
 fn tab_access(principal: &Principal, row: &NavRow, app: &str, slug: &str) -> Option<bool> {
     let caps = &principal.capabilities;
+    let key = format!("{app}.{slug}");
     if let Some(resource) = &row.object_resource {
         let readable = row.object_active == Some(true)
             && [Action::Read, Action::ViewAll, Action::ModifyAll]
                 .into_iter()
                 .any(|a| caps.allows(ResourceType::Object, resource, a));
-        return readable.then_some(true);
+        return readable.then(|| caps.allows(ResourceType::Tab, &key, Action::Visible));
     }
     if let Some(tool) = tab_required_tool(app, slug)
         && !caps.allows(ResourceType::Tool, tool, Action::Execute)
     {
         return None;
     }
-    let key = format!("{app}.{slug}");
     if caps.allows(ResourceType::Tab, &key, Action::Visible) {
         Some(true)
     } else if caps.allows(ResourceType::Tab, &key, Action::Available) {

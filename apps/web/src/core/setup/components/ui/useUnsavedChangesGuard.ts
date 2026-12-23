@@ -3,6 +3,16 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 
+const LEAVE = 'setup:leave';
+
+/**
+ * For a way out that is not a link (an item of «···»): `false` when a page has unsaved changes, and
+ * then that page asks and goes to `href` itself.
+ */
+export function mayLeave(href: string): boolean {
+  return window.dispatchEvent(new CustomEvent<string>(LEAVE, { detail: href, cancelable: true }));
+}
+
 /**
  * Warns before leaving a page with unsaved changes. Closing or reloading the tab gets the browser
  * prompt; a click on an in-app link is held back and `pendingHref` is set, so the page can ask with
@@ -35,9 +45,15 @@ export function useUnsavedChangesGuard(dirty: boolean): {
       ev.stopPropagation();
       setPendingHref(`${url.pathname}${url.search}${url.hash}`);
     };
+    const onLeave = (ev: Event) => {
+      ev.preventDefault();
+      setPendingHref((ev as CustomEvent<string>).detail);
+    };
+    window.addEventListener(LEAVE, onLeave);
     window.addEventListener('beforeunload', onBeforeUnload);
     document.addEventListener('click', onClick, true);
     return () => {
+      window.removeEventListener(LEAVE, onLeave);
       window.removeEventListener('beforeunload', onBeforeUnload);
       document.removeEventListener('click', onClick, true);
     };

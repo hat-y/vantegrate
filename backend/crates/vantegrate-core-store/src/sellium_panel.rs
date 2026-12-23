@@ -49,7 +49,8 @@ pub enum SalesGroup {
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
 pub struct SalesRow {
     pub bucket: String,
-    /// The `currency` of the Order record, or the tenant default when it has none.
+    /// The currency the lines were sold in; an order without lines counts under its own
+    /// `data.currency`, or the tenant default. An old mixed order counts once in each.
     pub currency: Option<String>,
     pub orders: i64,
     /// `qty * unit_price_cents` summed and divided by 100, as NUMERIC text with two decimals.
@@ -97,12 +98,15 @@ pub fn sales_report_sql(group: SalesGroup) -> String {
                         - make_interval(months => $6 - 1)) AT TIME ZONE $7 \
                   {filter} AND {visible} \
              ) \
-             SELECT {bucket} AS bucket, o.currency, count(*) AS orders, \
+             SELECT {bucket} AS bucket, COALESCE(l.currency, o.currency) AS currency, \
+                    count(*) AS orders, \
                     round(COALESCE(sum(l.cents), 0)::numeric / 100, 2)::text AS total \
              FROM o \
              LEFT JOIN LATERAL ( \
-                SELECT sum(i.qty::bigint * i.unit_price_cents) AS cents FROM order_items i \
+                SELECT i.currency, sum(i.qty::bigint * i.unit_price_cents) AS cents \
+                FROM order_items i \
                 WHERE i.tenant_id = o.tenant_id AND i.order_id = o.id \
+                GROUP BY i.currency \
              ) l ON true \
              GROUP BY 1, 2 ORDER BY 1, 2"
     )
@@ -242,6 +246,47 @@ impl TenantTx {
             .await?)
     }
 
+    /// How many visible orders a report covers, each once (an old mixed order has a row per
+    /// currency): created in the last `months` calendar months as of `now`, or within `from..=to`;
+    /// cancelled ones only with `cancelled`.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn sales_order_count(
+        &mut self,
+        order_object: Uuid,
+        visibility: Visibility,
+        now: DateTime<Utc>,
+        months: Option<i32>,
+        from: Option<NaiveDate>,
+        to: Option<NaiveDate>,
+        cancelled: bool,
+    ) -> Result<i64, StoreError> {
+        let visible = Visibility::sql(2, 3, 4);
+        let (user, write, owd) = visibility.args();
+        Ok(sqlx::query_scalar(&format!(
+            "SELECT count(*) FROM custom_object_records r \
+             WHERE r.tenant_id = $8 AND r.object_id = $1 AND r.deleted_at IS NULL \
+               AND ($6::int IS NULL OR r.created_at >= (date_trunc('month', $5 AT TIME ZONE $7) \
+                     - make_interval(months => $6 - 1)) AT TIME ZONE $7) \
+               AND ($9::date IS NULL OR r.created_at >= ($9::timestamp AT TIME ZONE $7)) \
+               AND ($10::date IS NULL OR r.created_at < (($10::date + 1)::timestamp AT TIME ZONE $7)) \
+               AND ($11 OR COALESCE(NULLIF(r.data ->> 'status', ''), 'borrador') <> 'cancelado') \
+               AND {visible}"
+        ))
+        .bind(order_object)
+        .bind(user)
+        .bind(write)
+        .bind(owd)
+        .bind(now)
+        .bind(months)
+        .bind(SALES_TIMEZONE)
+        .bind(self.tenant_id)
+        .bind(from)
+        .bind(to)
+        .bind(cancelled)
+        .fetch_one(&mut **self)
+        .await?)
+    }
+
     /// Non-cancelled orders of the last `months` calendar months grouped by visible Customer.
     #[allow(clippy::too_many_arguments)]
     pub async fn sales_by_customer(
@@ -279,23 +324,31 @@ impl TenantTx {
                 WHERE r.tenant_id = $8 AND r.object_id = $10 AND r.deleted_at IS NULL \
                   AND {customer_visible} \
              ) \
+             SELECT bucket, currency, orders, total FROM ( \
+             SELECT *, row_number() OVER (PARTITION BY currency \
+                        ORDER BY cents DESC, bucket) AS position FROM ( \
              SELECT CASE \
                         WHEN o.customer_id IS NULL THEN 'Sin cliente' \
                         WHEN c.id IS NULL THEN 'Cliente sin acceso' \
                         ELSE COALESCE(NULLIF(btrim(c.data ->> 'Name'), ''), 'Sin nombre') \
                     END AS bucket, \
-                    o.currency, \
+                    COALESCE(l.currency, o.currency) AS currency, \
                     count(*) AS orders, \
-                    round(COALESCE(sum(l.cents), 0)::numeric / 100, 2)::text AS total \
+                    round(COALESCE(sum(l.cents), 0)::numeric / 100, 2)::text AS total, \
+                    COALESCE(sum(l.cents), 0) AS cents \
              FROM o \
              LEFT JOIN c ON c.id::text = o.customer_id \
              LEFT JOIN LATERAL ( \
-                SELECT sum(i.qty::bigint * i.unit_price_cents) AS cents FROM order_items i \
+                SELECT i.currency, sum(i.qty::bigint * i.unit_price_cents) AS cents \
+                FROM order_items i \
                 WHERE i.tenant_id = o.tenant_id AND i.order_id = o.id \
+                GROUP BY i.currency \
              ) l ON true \
              GROUP BY 1, 2 \
-             ORDER BY COALESCE(sum(l.cents), 0) DESC, 1, 2 \
-             LIMIT $14"
+             ) grouped \
+             ) ranked \
+             WHERE position <= $14 \
+             ORDER BY currency, position"
         );
         Ok(sqlx::query_as(&sql)
             .bind(order_object)
@@ -352,20 +405,26 @@ impl TenantTx {
                 WHERE r.tenant_id = $8 AND r.object_id = $10 AND r.deleted_at IS NULL \
                   AND {product_visible} \
              ) \
+             SELECT bucket, currency, orders, quantity, total FROM ( \
+             SELECT *, row_number() OVER (PARTITION BY currency \
+                        ORDER BY cents DESC, bucket) AS position FROM ( \
              SELECT CASE \
                         WHEN p.id IS NULL THEN 'Producto sin acceso' \
                         ELSE COALESCE(NULLIF(btrim(p.data ->> 'Name'), ''), 'Sin nombre') \
                     END AS bucket, \
-                    o.currency, \
+                    i.currency, \
                     count(DISTINCT o.id) AS orders, \
                     COALESCE(sum(i.qty::bigint), 0)::bigint AS quantity, \
-                    round(COALESCE(sum(i.qty::bigint * i.unit_price_cents), 0)::numeric / 100, 2)::text AS total \
+                    round(COALESCE(sum(i.qty::bigint * i.unit_price_cents), 0)::numeric / 100, 2)::text AS total, \
+                    COALESCE(sum(i.qty::bigint * i.unit_price_cents), 0) AS cents \
              FROM o \
              JOIN order_items i ON i.tenant_id = o.tenant_id AND i.order_id = o.id \
              LEFT JOIN p ON p.id = i.product_id \
              GROUP BY 1, 2 \
-             ORDER BY COALESCE(sum(i.qty::bigint * i.unit_price_cents), 0) DESC, 1, 2 \
-             LIMIT $14"
+             ) grouped \
+             ) ranked \
+             WHERE position <= $14 \
+             ORDER BY currency, position"
         );
         Ok(sqlx::query_as(&sql)
             .bind(order_object)
@@ -424,12 +483,15 @@ impl TenantTx {
                   AND ($6::date IS NULL OR r.created_at < (($6::date + 1)::timestamp AT TIME ZONE $7)) \
                   {filter} AND {visible} \
              ) \
-             SELECT {bucket} AS bucket, o.currency, count(*) AS orders, \
+             SELECT {bucket} AS bucket, COALESCE(l.currency, o.currency) AS currency, \
+                    count(*) AS orders, \
                     round(COALESCE(sum(l.cents), 0)::numeric / 100, 2)::text AS total \
              FROM o \
              LEFT JOIN LATERAL ( \
-                SELECT sum(i.qty::bigint * i.unit_price_cents) AS cents FROM order_items i \
+                SELECT i.currency, sum(i.qty::bigint * i.unit_price_cents) AS cents \
+                FROM order_items i \
                 WHERE i.tenant_id = o.tenant_id AND i.order_id = o.id \
+                GROUP BY i.currency \
              ) l ON true \
              GROUP BY 1, 2 ORDER BY 1, 2"
         );
@@ -484,23 +546,31 @@ impl TenantTx {
                 WHERE r.tenant_id = $8 AND r.object_id = $10 AND r.deleted_at IS NULL \
                   AND {customer_visible} \
              ) \
+             SELECT bucket, currency, orders, total FROM ( \
+             SELECT *, row_number() OVER (PARTITION BY currency \
+                        ORDER BY cents DESC, bucket) AS position FROM ( \
              SELECT CASE \
                         WHEN o.customer_id IS NULL THEN 'Sin cliente' \
                         WHEN c.id IS NULL THEN 'Cliente sin acceso' \
                         ELSE COALESCE(NULLIF(btrim(c.data ->> 'Name'), ''), 'Sin nombre') \
                     END AS bucket, \
-                    o.currency, \
+                    COALESCE(l.currency, o.currency) AS currency, \
                     count(*) AS orders, \
-                    round(COALESCE(sum(l.cents), 0)::numeric / 100, 2)::text AS total \
+                    round(COALESCE(sum(l.cents), 0)::numeric / 100, 2)::text AS total, \
+                    COALESCE(sum(l.cents), 0) AS cents \
              FROM o \
              LEFT JOIN c ON c.id::text = o.customer_id \
              LEFT JOIN LATERAL ( \
-                SELECT sum(i.qty::bigint * i.unit_price_cents) AS cents FROM order_items i \
+                SELECT i.currency, sum(i.qty::bigint * i.unit_price_cents) AS cents \
+                FROM order_items i \
                 WHERE i.tenant_id = o.tenant_id AND i.order_id = o.id \
+                GROUP BY i.currency \
              ) l ON true \
              GROUP BY 1, 2 \
-             ORDER BY COALESCE(sum(l.cents), 0) DESC, 1, 2 \
-             LIMIT $14"
+             ) grouped \
+             ) ranked \
+             WHERE position <= $14 \
+             ORDER BY currency, position"
         );
         Ok(sqlx::query_as(&sql)
             .bind(order_object)
@@ -557,20 +627,26 @@ impl TenantTx {
                 WHERE r.tenant_id = $8 AND r.object_id = $10 AND r.deleted_at IS NULL \
                   AND {product_visible} \
              ) \
+             SELECT bucket, currency, orders, quantity, total FROM ( \
+             SELECT *, row_number() OVER (PARTITION BY currency \
+                        ORDER BY cents DESC, bucket) AS position FROM ( \
              SELECT CASE \
                         WHEN p.id IS NULL THEN 'Producto sin acceso' \
                         ELSE COALESCE(NULLIF(btrim(p.data ->> 'Name'), ''), 'Sin nombre') \
                     END AS bucket, \
-                    o.currency, \
+                    i.currency, \
                     count(DISTINCT o.id) AS orders, \
                     COALESCE(sum(i.qty::bigint), 0)::bigint AS quantity, \
-                    round(COALESCE(sum(i.qty::bigint * i.unit_price_cents), 0)::numeric / 100, 2)::text AS total \
+                    round(COALESCE(sum(i.qty::bigint * i.unit_price_cents), 0)::numeric / 100, 2)::text AS total, \
+                    COALESCE(sum(i.qty::bigint * i.unit_price_cents), 0) AS cents \
              FROM o \
              JOIN order_items i ON i.tenant_id = o.tenant_id AND i.order_id = o.id \
              LEFT JOIN p ON p.id = i.product_id \
              GROUP BY 1, 2 \
-             ORDER BY COALESCE(sum(i.qty::bigint * i.unit_price_cents), 0) DESC, 1, 2 \
-             LIMIT $14"
+             ) grouped \
+             ) ranked \
+             WHERE position <= $14 \
+             ORDER BY currency, position"
         );
         Ok(sqlx::query_as(&sql)
             .bind(order_object)

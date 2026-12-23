@@ -11,14 +11,16 @@ import {
   CONSOLE_FEATURE_CATALOG,
   featureGrantKey,
 } from '../../permissions/featureCatalog';
-import { tabGrantKey, type TabCatalogEntry } from '../../permissions/tabCatalog';
-import { VANTIOS_SETTING_GRANTS } from '@/core/modules/vantios/setup/VantiosActionGrantsPane';
+import { findObjectTabs, tabGrantKey, type TabCatalogEntry } from '../../permissions/tabCatalog';
+import { VANTIOS_SETTING_GRANTS } from '@/core/modules/vantios/setup/actionGrants';
 import { PERM_PHRASE } from '../permission-set-detail/model';
 
 export interface CatalogContext {
   catalog: SetupObjectCatalog;
   tabs: ReadonlyArray<TabCatalogEntry>;
   actions: ReadonlyArray<VantiosActionDto>;
+  /** Set only when the server said the organization has no VantiOS, never because a request failed. */
+  vantiosAbsent?: boolean;
 }
 
 const lower = (s: string) => s.toLowerCase();
@@ -35,28 +37,47 @@ function objectPhrase(action: ObjectMatrixAction, objectLabel: string): string {
 
 const OBJECT_ACTION_SET: ReadonlySet<string> = new Set(OBJECT_MATRIX_ACTIONS);
 
+/** A grant key is a technical detail: it is never shown. */
+const UNKNOWN = 'Un permiso que esta pantalla no conoce';
+
+const OTHER_GRANTS: Record<string, string> = {
+  'setup:manage': 'Administrar Configuración',
+  'tool.vantios:execute': 'Usar VantiOS',
+  'tool.login-as:execute': 'Ver como otra persona',
+  'tool.email-mailbox:execute': 'Casillas de correo',
+  'tool.user-photos:execute': 'Cambiar la foto de otras personas',
+};
+
+/** The `:available` key of a screen of an object: taking it away changes nothing, reading gets them in. */
+export function takesNothing(key: string, ctx: CatalogContext): boolean {
+  return [...findObjectTabs(ctx.tabs, ctx.catalog.objects).keys()].some(
+    (t) => tabGrantKey(t.appName, t.tabSlug, 'available') === key,
+  );
+}
+
 /** The phrase of any grant key; a key the catalogs do not know is shown as it is. */
 export function grantPhrase(key: string, ctx: CatalogContext): string {
   const [left = '', action = ''] = key.split(':');
   const appAction = APP_LEVEL_ACTIONS.find((a) => a.key === key);
   if (appAction) return appAction.label;
   const appAccess = /^app\.(.+)$/.exec(left);
-  if (appAccess && action === 'visible') {
+  if (appAccess && (action === 'visible' || action === 'hidden')) {
     const appName = appAccess[1];
     const label = ctx.tabs.find((t) => t.appName === appName)?.appLabel;
-    return label ? `Abrir la app ${label}` : key;
+    if (!label) return UNKNOWN;
+    return action === 'visible' ? `Abrir la app ${label}` : `Tener cerrada la app ${label}`;
   }
   const tab = /^tab\.([^.]+)\.(.+)$/.exec(left);
   if (tab && (action === 'available' || action === 'visible')) {
     const entry = ctx.tabs.find((t) => tabGrantKey(t.appName, t.tabSlug, action) === key);
     if (entry) {
-      return action === 'available'
-        ? `Abrir ${entry.tabLabel} (${entry.appLabel})`
-        : `Ver ${entry.tabLabel} (${entry.appLabel}) en el menú`;
+      const name = `${entry.tabLabel} (${entry.appLabel})`;
+      if (action === 'visible') return `Ver ${name} en el menú`;
+      return takesNothing(key, ctx) ? `Tener ${name} en el menú (no cambia nada por sí solo)` : `Abrir ${name}`;
     }
-    return key;
+    return UNKNOWN;
   }
-  if (left.includes('.')) {
+  if (left.includes('.') && !left.startsWith('tool.')) {
     const field = ctx.catalog.fields.find(
       (f) =>
         fieldGrantKey(f.resource, f.fieldApiName, 'read') === key ||
@@ -65,7 +86,7 @@ export function grantPhrase(key: string, ctx: CatalogContext): string {
     if (field) {
       return `${action === 'edit' ? 'Editar' : 'Ver'} el campo ${field.fieldLabel} de ${lower(field.objectLabel)}`;
     }
-    return key;
+    return UNKNOWN;
   }
   const object = ctx.catalog.objects.find((o) => o.resource === left);
   if (object && OBJECT_ACTION_SET.has(action)) return objectPhrase(action as ObjectMatrixAction, object.label);
@@ -79,5 +100,5 @@ export function grantPhrase(key: string, ctx: CatalogContext): string {
   if (vantios) return vantios.label;
   const setting = VANTIOS_SETTING_GRANTS.find((g) => g.grantKey === key);
   if (setting) return `${setting.label} (VantiOS)`;
-  return key;
+  return OTHER_GRANTS[key] ?? UNKNOWN;
 }

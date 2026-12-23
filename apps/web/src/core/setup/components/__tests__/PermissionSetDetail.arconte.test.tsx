@@ -19,6 +19,7 @@ vi.mock('next/link', () => ({
 }));
 
 import { PermissionSetDetail } from '../PermissionSetDetail';
+import { openApp, panel } from './PermissionSetDetail.screen';
 
 const AT = '2026-01-01T00:00:00.000Z';
 const READ = 'arconte_documents:read';
@@ -102,11 +103,9 @@ async function openApps(grants: string[] = BASE_GRANTS) {
       </ToastProvider>
     </QueryTestWrapper>,
   );
-  await screen.findByRole('tab', { name: 'Datos' });
-  fireEvent.click(screen.getByRole('tab', { name: /^Apps y acciones/ }));
-  await screen.findByRole('region', { name: 'Arconte' }).catch(() => undefined);
+  await openApp((tabs as Array<{ appName: string }>).some((t) => t.appName === 'arconte') ? 'Arconte' : 'Sellium');
 }
-const arconte = () => within(screen.getByRole('region', { name: 'Arconte' }));
+const arconte = panel;
 const sw = (name: string) => arconte().getByRole('switch', { name }) as HTMLButtonElement;
 const on = (name: string) => sw(name).getAttribute('aria-checked') === 'true';
 async function save(): Promise<string[]> {
@@ -126,7 +125,7 @@ const CONTROLS: Array<[string, string]> = [
 ];
 const ALL_KEYS = CONTROLS.map(([, key]) => key);
 
-describe('Arconte app-level actions in «Apps y acciones»', () => {
+describe('Arconte app-level actions in «Permisos»', () => {
   it.each([
     ['three Arconte tabs', THREE],
     ['one Arconte tab', ONE],
@@ -135,7 +134,6 @@ describe('Arconte app-level actions in «Apps y acciones»', () => {
     await openApps();
     for (const [label] of CONTROLS) {
       expect(screen.getAllByRole('switch', { name: label })).toHaveLength(1);
-      expect(within(screen.getByRole('region', { name: 'Arconte' })).getAllByRole('switch', { name: label })).toHaveLength(1);
     }
     expect(screen.queryByRole('switch', { name: 'Ver documentos' })).toBeTruthy();
     // each has a one-line description
@@ -146,7 +144,6 @@ describe('Arconte app-level actions in «Apps y acciones»', () => {
   it('does not show them where the organization has no Arconte tabs', async () => {
     tabs = [SELLIUM];
     await openApps();
-    await screen.findByRole('region', { name: 'Sellium' });
     expect(screen.queryByRole('switch', { name: 'Ver documentos' })).toBeNull();
   });
 
@@ -183,7 +180,7 @@ describe('Arconte app-level actions in «Apps y acciones»', () => {
     await openApps([...BASE_GRANTS, READ, EDIT, REPROCESS, APPROVE, EXPORT, SETTINGS]);
     fireEvent.click(sw('Ver documentos'));
     for (const [label] of CONTROLS) expect(on(label)).toBe(false);
-    const note = arconte().getByRole('status');
+    const note = arconte().getByText(/^Al quitar/);
     expect(note.textContent).toBe(
       'Al quitar «Ver documentos» también se quitó: Editar documentos, Releer documentos, Aprobar facturas, Exportar facturas aprobadas, Configurar Arconte.',
     );
@@ -221,9 +218,12 @@ describe('Arconte app-level actions in «Apps y acciones»', () => {
   it('Resumen lists them and adds no sensitive sentence', async () => {
     await openApps([...BASE_GRANTS, READ, DELETE, APPROVE, EXPORT]);
     fireEvent.click(screen.getByRole('tab', { name: /^Resumen/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ver detalle' }));
     const row = within(screen.getByRole('table', { name: 'Apps y acciones' })).getByRole('row', { name: /^Toda la app/ });
     expect(row.textContent).toContain('Arconte');
-    expect(row.textContent).toContain('Ver documentos · Eliminar documentos · Aprobar facturas · Exportar facturas aprobadas');
+    expect(row.textContent).toContain(
+      'Ver documentos · Eliminar documentos (permiso delicado) · Aprobar facturas (permiso delicado) · Exportar facturas aprobadas (permiso delicado)',
+    );
     expect(screen.queryByRole('note')).toBeNull();
     expect(document.body.textContent).not.toContain('En Arconte puede eliminar documentos');
   });

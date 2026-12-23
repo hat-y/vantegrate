@@ -30,7 +30,6 @@ const {
   listObjects,
   listFields,
   getLookupOptions,
-  deriveRecordLabel,
 } = await import('@/core/lib/customObjectsClient');
 const { CustomObjectError } = await import('@/core/types/customObjects');
 
@@ -283,7 +282,6 @@ describe('FLS: unreadable fields are absent', () => {
     backendFetch.mockResolvedValueOnce(json(rec('r1', {})));
     const record = await getRecord({ apiName: 'Customer', recordId: 'r1' });
     expect(record.data).toEqual({});
-    expect(deriveRecordLabel(record)).toBe('r1');
   });
 
   it('a record whose data member is missing or null is normalized to {}', async () => {
@@ -295,12 +293,12 @@ describe('FLS: unreadable fields are absent', () => {
     expect(out.items.map((r) => r.data)).toEqual([{}, {}]);
   });
 
-  it('lookup options fall back to the id when the label field is unreadable', async () => {
+  it('lookup options say «Sin nombre» when the label field is unreadable', async () => {
     backendFetch.mockResolvedValueOnce(
       json({ items: [rec('r1', {}), rec('r2', { Name: 'Ana' })], total: 2, page: 1, pageSize: 50 }),
     );
     expect(await getLookupOptions('Customer')).toEqual([
-      { value: 'r1', label: 'r1' },
+      { value: 'r1', label: 'Sin nombre' },
       { value: 'r2', label: 'Ana' },
     ]);
   });

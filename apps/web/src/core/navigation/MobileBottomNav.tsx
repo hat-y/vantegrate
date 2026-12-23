@@ -7,7 +7,7 @@ import { useLauncherNavigation } from '@/core/navigation/useLauncherNavigation';
 import { useTabs } from '@/core/tabs/useTabs';
 import { hrefFor } from '@/core/tabs/VantegrateCatalogAdapter';
 import type { NavApp, NavTab } from '@/core/tabs/types';
-import { VantiosMark } from '@/core/modules/vantios/parts';
+import { VantiosLogo } from '@/core/modules/vantios/VantiosLogo';
 import {
   iconForNavTab,
   pickMobileBarTabs,
@@ -136,7 +136,7 @@ export function MobileBottomNav({
             className="flex h-16 flex-col items-center justify-end gap-0.5 pb-1 text-[11px] font-bold leading-none text-text-main focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
             <span className="vantios-disc">
-              <VantiosMark size={48} />
+              <VantiosLogo size={44} />
             </span>
             <span>VantiOS</span>
           </button>

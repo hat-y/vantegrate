@@ -32,6 +32,7 @@ use vantegrate_core_types::auth::{
     LogoutAllResponse, LogoutRequest, LogoutResponse, MeResponse, MeUser, RefreshRequest,
     RefreshResponse, RegisterRequest, RegisterResponse,
 };
+use vantegrate_core_types::users::user_photo_url;
 use vantegrate_core_types::{FieldError, canonical_email};
 
 use crate::app::AppState;
@@ -737,6 +738,11 @@ async fn me(
 ) -> Result<Json<MeResponse>, ApiError> {
     let mut tx = crate::permission_sets::begin(&state, &principal.tenant).await?;
     let default_app_slug = default_app_of(&mut tx, &principal).await?;
+    let photo_url = tx
+        .user_photo_version(principal.user.id)
+        .await
+        .map_err(|e| internal(&e))?
+        .map(|v| user_photo_url(&principal.user.id.to_string(), &v));
     // Last on purpose: a failed statement aborts the transaction, and the label is cosmetic.
     let permission_set_label = match tx.main_permission_set_label(principal.user.id).await {
         Ok(label) => label,
@@ -753,6 +759,7 @@ async fn me(
             permission_set_label,
             permissions: principal.capabilities.permissions(),
             must_change_password: principal.user.must_change_password,
+            photo_url,
         },
         modules: principal.modules.to_vec(),
         default_app_slug,
@@ -883,7 +890,7 @@ fn cookie_raw(headers: &HeaderMap, name: &str) -> Option<String> {
 }
 
 /// Like [`cookie_raw`] but an empty value counts as absent.
-fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
+pub(crate) fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
     cookie_raw(headers, name).filter(|v| !v.is_empty())
 }
 
