@@ -80,7 +80,7 @@ Standard objects for every door («en un futuro incluso vanti va apoder crear es
 - [x] T3 (S12-S13) Duplicates. Risk: item 1. Commit: 5781d3c0 (the files shared with T2 are in the previous one).
 - [x] T4 Independent verification, contracts, demo.
 
-- [x] T5 (S14-S15) Pictures and twins, migration `0091`. Risk: item 1 (files), item 2 (grant). Commit: 1fda0763, 09f73763 and «choose the main picture».
+- [x] T5 (S14-S15) Pictures and twins, migration `0091`. Risk: item 1 (files), item 2 (grant). Commit: 1fda0763, 09f73763, fa84c51c and «keep the order of the pictures».
 - [ ] T6 (S21-S24) Tables, related lists and header. Risk: item 3. Commit:
 - [ ] T7 (S16-S18) Standard fields, migration `0092`. Risk: items 1, 2. Commit:
 - [ ] T8 (S19-S20) Grants of the order steps and read-only sets, migration `0093`. Risk: item 2. Commit:
@@ -109,3 +109,4 @@ Standard objects for every door («en un futuro incluso vanti va apoder crear es
 - L18 T5 closed. Walked at 1280 and 390 with `pictures.cjs`: upload, refused file, main one, removal, header. The tests of the pictures are in the `records` shard. For T6: the gallery and the header crop the picture (S24 wants it whole), and «Información del sistema» writes 15:15 as 03:15:37.
 - L19 `rls_isolation::vantios_knowledge` failed once: a test compared all the global rows while a parallel one wrote one. Both tests that compare the set now take the lock of the ones that write it.
 - L20 T10a, decided: no second description. The answer of `/schema` (`FieldDefinition`, `editable` per caller) gains optional section, help, filled by the system and «asked when creating»; for standard fields they come from `builtin.rs` by name and kind, over the stored row, so a tenant's own field keeps its definition and there is no migration. VantiOS `describe_object` and the screens read it, with `field_allowed` as the only judge.
+- L21 Independent verification and native review of fa84c51c (approved): choosing a middle picture turned the others around, and one removed while it was being chosen still changed the main one. Both fixed with tests seen failing; `/main` is in the matrix of permissions.

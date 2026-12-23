@@ -1,10 +1,11 @@
 //! Product images (T45, migration 0031, ADR-0001 D62): `product_media` ties a `stored_objects` row
 //! (module `media`; the bytes live in the bucket) to a Product record. Every function runs in the
-//! tenant transaction; the app role can SELECT, INSERT and soft-delete (`UPDATE (deleted_at)`).
+//! tenant transaction; the app role can SELECT, INSERT, reorder and soft-delete
+//! (`UPDATE (position, deleted_at)`).
 //!
 //! Callers hold the product record row lock (`find_record(.., lock = true)`) around
-//! [`TenantTx::insert_product_media`], which is what serializes the `position` allocation of one
-//! product.
+//! [`TenantTx::insert_product_media`] and [`TenantTx::make_product_media_main`], which is what
+//! serializes the `position` allocation of one product.
 
 use chrono::{DateTime, Utc};
 use sqlx::FromRow;
@@ -115,21 +116,24 @@ impl TenantTx {
         )
     }
 
-    /// Makes the image the first of its product: the ones ahead of it move after the last one, in
-    /// their order, so no position is used twice. The caller holds the product row lock.
+    /// Makes the image the first of its product: the other live ones move after the last position
+    /// ever used, in their order, so no position is used twice. Nothing moves when it is already
+    /// the first. The caller holds the product row lock.
     pub async fn make_product_media_main(
         &mut self,
         product_id: Uuid,
         id: Uuid,
     ) -> Result<(), StoreError> {
         sqlx::query(
-            "UPDATE product_media m SET position = last.position + ahead.n \
-             FROM (SELECT id, row_number() OVER (ORDER BY position)::int AS n FROM product_media \
-                   WHERE tenant_id = $1 AND product_id = $2 \
-                     AND position < (SELECT position FROM product_media WHERE id = $3)) ahead, \
-                  (SELECT max(position) AS position FROM product_media \
-                   WHERE tenant_id = $1 AND product_id = $2) last \
-             WHERE m.id = ahead.id",
+            "WITH live AS ( \
+               SELECT id, position FROM product_media \
+               WHERE tenant_id = $1 AND product_id = $2 AND deleted_at IS NULL), \
+             others AS ( \
+               SELECT id, row_number() OVER (ORDER BY position)::int AS n FROM live WHERE id <> $3) \
+             UPDATE product_media m SET position = others.n + \
+               (SELECT max(position) FROM product_media WHERE tenant_id = $1 AND product_id = $2) \
+             FROM others \
+             WHERE m.id = others.id AND $3 <> (SELECT id FROM live ORDER BY position LIMIT 1)",
         )
         .bind(self.tenant_id)
         .bind(product_id)

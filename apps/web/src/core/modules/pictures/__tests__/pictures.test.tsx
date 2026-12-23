@@ -328,6 +328,12 @@ describe('the pictures of a product in its record', () => {
     expect((await within(section()).findByRole('alert')).textContent).toBe(
       'No se pudo cambiar la foto principal. Intentá de nuevo.',
     );
+    fetchMock.mockResolvedValueOnce(Response.json({}, { status: 500 }));
+    fireEvent.click(within(section()).getByRole('button', { name: 'Quitar la foto 2' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Quitar' }));
+    await waitFor(() =>
+      expect(within(section()).getByRole('alert').textContent).toBe('No se pudo quitar la foto. Intentá de nuevo.'),
+    );
     expect(shown()).toEqual(['/api/pictures/a', '/api/pictures/b']);
   });
 

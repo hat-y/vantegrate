@@ -435,7 +435,8 @@ async fn list(
 }
 
 /// The image of `id` whose product the caller can see in `mode`; unknown, foreign and
-/// invisible-product images answer alike (404 `MEDIA_NOT_FOUND`).
+/// invisible-product images answer alike (404 `MEDIA_NOT_FOUND`). With `lock` it is read again once
+/// the product is locked, so a removal that was in course is seen.
 async fn visible_media(
     state: &AppState,
     principal: &Principal,
@@ -448,7 +449,7 @@ async fn visible_media(
     if action == Action::Edit {
         require_pictures_edit(principal, &object)?;
     }
-    let row = tx
+    let mut row = tx
         .find_product_media(id)
         .await
         .map_err(|e| internal(&e))?
@@ -459,6 +460,13 @@ async fn visible_media(
         .await
         .map_err(|e| internal(&e))?
         .ok_or_else(media_not_found)?;
+    if lock {
+        row = tx
+            .find_product_media(id)
+            .await
+            .map_err(|e| internal(&e))?
+            .ok_or_else(media_not_found)?;
+    }
     Ok((tx, row))
 }
 
@@ -540,7 +548,7 @@ async fn remove(
 }
 
 /// `POST /api/core/media/{id}/main`: 204. The image becomes the first of its product, the one the
-/// record header, the list and the catalog show; the others keep their order. 410 `MEDIA_GONE`
+/// record header and the catalog show; the others keep their order. 410 `MEDIA_GONE`
 /// for a deleted one.
 async fn make_main(
     State(state): State<AppState>,
