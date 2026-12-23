@@ -26,6 +26,21 @@ Adaptación moderna del Universal Data Dictionary ([Salesforce Architects](https
    - Objetos custom en `custom_object_records (id, tenant_id, object_id, data JSONB, owner_id, created_at, updated_at, deleted_at)` con índice GIN (`USING GIN (data jsonb_path_ops)`). Validación estricta de esquema en `vantegrate-core-metadata` antes de persistir.
    - Campos indexados (`isIndexed`, se define al crear el campo): tabla tipada `custom_object_field_index` al estilo MT_Indexes de Salesforce, con una fila por (registro, campo indexado) y el valor en `num_value` / `date_value` / `text_value` (prefijo de 512 caracteres) / `bool_value`, mantenida por el store en la misma transacción que cada escritura (ADR-0001 D38). No se usan columnas generadas ni índices de expresión sobre el JSON: `pg_input_is_valid` y el cast texto→`timestamptz` no son `IMMUTABLE`. Los valores guardados que no parsean se tratan como NULL al ordenar y filtrar (D37).
 
+## La descripción de un objeto
+
+Qué es un objeto se dice una sola vez, en la respuesta de `GET /api/v1/objects/{apiName}/schema`; las pantallas y VantiOS (`meta.describe_object`) leen esa misma descripción (`objects::describe`). Solo trae los campos que la persona puede leer, y `editable` sale únicamente de su permiso de campo.
+
+Cada campo estándar suma miembros opcionales, ausentes cuando no se saben:
+
+| Miembro | Qué dice |
+| :--- | :--- |
+| `section` `{key, label, order}` | Parte del registro a la que pertenece; los lectores ordenan por `order`. |
+| `help` | Para qué sirve, en castellano. |
+| `systemFilled` | Cuándo la persona no lo escribe: `always` (estado del pedido), `afterCreate` (stock: se carga al crear y después se ajusta), `whenEmpty` (slug: sale del nombre si nadie escribe uno), `files` (imágenes: se suben archivos y el valor no se muestra). No reemplaza a `editable`. |
+| `askOnCreate` | El formulario de alta lo pide de entrada: es obligatorio o se completa casi siempre. |
+
+Salen de `vantegrate-core-metadata/src/builtin.rs` (`present`) y se aplican al leer sobre la fila guardada, por nombre de objeto, nombre de campo y mismo tipo: no hay migración. Un campo propio del cliente con ese nombre y otro tipo, un campo propio cualquiera y los objetos propios quedan como se guardaron (quien los muestra los pone en una sección general). La etiqueta guardada se respeta salvo que sea una que escribió el sistema (el nombre técnico, sus palabras o una etiqueta anterior), así que un cambio del administrador gana. Las rutas de administración devuelven la definición guardada, sin esta capa.
+
 ## Aislamiento con Row-Level Security (RLS)
 Siguiendo [Postgres RLS for Multi-Tenant SaaS](https://medium.com/@wsx5031060310guy/postgres-row-level-security-for-multi-tenant-saas-explained-b334200e0834):
 ```sql

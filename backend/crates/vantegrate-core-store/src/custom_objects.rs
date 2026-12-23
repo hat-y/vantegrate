@@ -100,6 +100,10 @@ impl FieldRow {
             created_at: iso(self.created_at),
             updated_at: iso(self.updated_at),
             editable: None,
+            section: None,
+            help: None,
+            system_filled: None,
+            ask_on_create: None,
         }
     }
 }

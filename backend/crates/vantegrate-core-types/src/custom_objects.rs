@@ -64,6 +64,50 @@ pub struct FieldDefinition {
     /// admin routes, which are not field-level secured.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub editable: Option<bool>,
+    // What a standard field is, only on the discovery schema and absent when unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub section: Option<FieldSection>,
+    /// Spanish hint of what the field is for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub help: Option<String>,
+    /// The system fills it, at the moments said here; separate from who may edit it.
+    #[serde(
+        rename = "systemFilled",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub system_filled: Option<SystemFill>,
+    /// A create form asks for it up front: required or commonly filled.
+    #[serde(
+        rename = "askOnCreate",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub ask_on_create: Option<bool>,
+}
+
+/// The part of a record a field belongs to; readers list sections by `order`.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FieldSection {
+    pub key: String,
+    pub label: String,
+    pub order: i32,
+}
+
+/// When a person does not type a field.
+#[typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SystemFill {
+    /// Never typed: the system moves it (the status of an order, by its steps).
+    Always,
+    /// Typed on a new record, later changed by its own action (stock).
+    AfterCreate,
+    /// Made by the system when nobody writes it (the slug, from the name).
+    WhenEmpty,
+    /// Filled by uploading files; its value is never shown.
+    Files,
 }
 
 /// `GET /admin/custom-objects/objects` and `GET /objects`.

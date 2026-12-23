@@ -1460,6 +1460,25 @@ export interface ExternalCredentialsDto {
 	credentials: ExternalCredentialDto[];
 }
 
+/** The part of a record a field belongs to; readers list sections by `order`. */
+export interface FieldSection {
+	key: string;
+	label: string;
+	order: number;
+}
+
+/** When a person does not type a field. */
+export enum SystemFill {
+	/** Never typed: the system moves it (the status of an order, by its steps). */
+	Always = "always",
+	/** Typed on a new record, later changed by its own action (stock). */
+	AfterCreate = "afterCreate",
+	/** Made by the system when nobody writes it (the slug, from the name). */
+	WhenEmpty = "whenEmpty",
+	/** Filled by uploading files; its value is never shown. */
+	Files = "files",
+}
+
 export interface FieldDefinition {
 	id: string;
 	objectId: string;
@@ -1481,6 +1500,13 @@ export interface FieldDefinition {
 	 * admin routes, which are not field-level secured.
 	 */
 	editable?: boolean;
+	section?: FieldSection;
+	/** Spanish hint of what the field is for. */
+	help?: string;
+	/** The system fills it, at the moments said here; separate from who may edit it. */
+	systemFilled?: SystemFill;
+	/** A create form asks for it up front: required or commonly filled. */
+	askOnCreate?: boolean;
 }
 
 /** One validation failure inside `Problem::errors`. */
