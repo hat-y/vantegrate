@@ -188,6 +188,18 @@ describe('Summary of the company', () => {
     expect(several.getAttribute('href')).toBe('/setup/administracion/users');
   });
 
+  it.each(['pending', { status: 500 }] as Reply[])('never says that nothing is waiting without knowing the people (%o)', async (people) => {
+    replies['/api/setup/settings/company'] = {
+      body: { ...COMPANY, supportEmail: 'a@b.c', website: 'bravik.example' },
+    };
+    replies['/api/setup/users'] = people;
+    mount(<CompanySummary {...account(['sellium-chat'])} />);
+    const review = await box('Para revisar');
+    await vi.waitFor(() => expect(asked).toContain('/api/setup/chat-folders'));
+    await new Promise((done) => setTimeout(done, 50));
+    expect(within(review).queryByText('No hay nada pendiente.')).toBeNull();
+  });
+
   it('says so briefly when nothing is waiting', async () => {
     replies['/api/setup/settings/company'] = {
       body: { ...COMPANY, supportEmail: 'a@b.c', website: 'bravik.example' },

@@ -172,12 +172,13 @@ export function useReview(access: Access, scope: 'company' | 'apps'): Review {
     never.length === 1 ? userPageHref(never[0].id) : HREF.users,
   );
 
-  // The people are not waited for: their own box says when they are loading or could not be read.
   const sources: Source<unknown>[] = [company, documents, folders, mail];
   const asked = sources.filter((s) => s.state !== 'denied');
-  const failed = asked.filter((s) => s.state === 'failed');
+  const failed = [...asked, users].filter((s) => s.state === 'failed');
+  // The people hold nothing back once there is something to show, but «nada pendiente» needs them.
+  const loading = asked.some((s) => s.state === 'loading') || (!signals.length && users.state === 'loading');
   return {
-    state: asked.length === 0 ? 'denied' : asked.some((s) => s.state === 'loading') ? 'loading' : 'ok',
+    state: asked.length === 0 ? 'denied' : loading ? 'loading' : 'ok',
     signals,
     failed: failed.length > 0,
     busy: failed.some((s) => s.busy),
