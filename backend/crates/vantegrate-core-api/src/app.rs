@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use axum::Router;
-use axum::middleware::from_fn_with_state;
+use axum::middleware::{from_fn, from_fn_with_state};
 use axum::routing::get;
 use vantegrate_core_auth::{ForgotLimiter, LoginLimiter};
 use vantegrate_core_mailer::Mailer;
@@ -10,6 +10,7 @@ use vantegrate_core_outbound::Outbound;
 use vantegrate_core_storage::Storage;
 use vantegrate_core_store::Store;
 
+use crate::abuse_limit::AbuseLimiter;
 use crate::web_chat_limit::WebChatLimiter;
 
 use crate::config::Config;
@@ -31,6 +32,8 @@ pub struct AppState {
     pub mailer: Mailer,
     /// Abuse limits of the public web chat (T64, D59), shared by every request of this process.
     pub web_chat_limiter: Arc<WebChatLimiter>,
+    /// Burst limits of the webhooks and VantiOS.
+    pub abuse_limiter: Arc<AbuseLimiter>,
     /// OpenRouter and n8n clients (T36); a section that is not configured answers
     /// `UPSTREAM_NOT_CONFIGURED` when used.
     pub outbound: Outbound,
@@ -124,6 +127,7 @@ pub fn router(state: AppState) -> Router {
         // n8n's inbound mail names its tenant by recipient, not by Host: no Host-based resolution.
         .merge(crate::email_intake::routes())
         .merge(legacy)
-        .fallback(|| async { ApiError::not_found() });
+        .fallback(|| async { ApiError::not_found() })
+        .layer(from_fn(crate::origin_guard::guard));
     hardening::harden(routes, &state.config.limits).with_state(state)
 }

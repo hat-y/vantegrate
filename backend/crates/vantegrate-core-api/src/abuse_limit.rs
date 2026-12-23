@@ -1,0 +1,164 @@
+//! Burst limits of the Meta and inbound email webhooks and of VantiOS. State is in memory: every
+//! budget is per instance.
+
+use std::future::Future;
+use std::net::IpAddr;
+use std::time::{Duration, Instant};
+
+use tokio::sync::Semaphore;
+use uuid::Uuid;
+use vantegrate_core_auth::{KeyedLimiter, Limited};
+
+use crate::error::ApiError;
+
+/// Verifications in flight at once for addresses whose failure budget is spent.
+const SUSPECT_VERIFICATIONS: usize = 2;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AbuseLimits {
+    pub webhook_window: Duration,
+    /// Failed authentications per client address, per webhook.
+    pub webhook_auth_fail_ip_max: u32,
+    /// Signed Meta deliveries per tenant.
+    pub webhook_meta_max: u32,
+    /// Signed inbound mails per client address.
+    pub webhook_email_max: u32,
+    pub vantios_window: Duration,
+    /// Per tenant and person.
+    pub vantios_runs_max: u32,
+    pub vantios_uploads_max: u32,
+    pub vantios_voice_max: u32,
+    /// Upper bound of tracked keys per counter.
+    pub max_entries: usize,
+}
+
+impl Default for AbuseLimits {
+    fn default() -> Self {
+        Self {
+            webhook_window: Duration::from_secs(60),
+            webhook_auth_fail_ip_max: 30,
+            webhook_meta_max: 6000,
+            webhook_email_max: 600,
+            vantios_window: Duration::from_secs(60),
+            vantios_runs_max: 20,
+            vantios_uploads_max: 30,
+            vantios_voice_max: 15,
+            max_entries: 10_000,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Webhook {
+    Meta,
+    Email,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum VantiosAction {
+    Run,
+    Upload,
+    Voice,
+}
+
+pub struct AbuseLimiter {
+    failures: KeyedLimiter<(Webhook, IpAddr)>,
+    meta: KeyedLimiter<String>,
+    email: KeyedLimiter<IpAddr>,
+    runs: KeyedLimiter<(Uuid, Uuid)>,
+    uploads: KeyedLimiter<(Uuid, Uuid)>,
+    voice: KeyedLimiter<(Uuid, Uuid)>,
+    suspects: Semaphore,
+}
+
+fn webhook_limited(l: Limited) -> ApiError {
+    tracing::warn!(event = "webhook.rate_limited");
+    ApiError::rate_limited_with(
+        "Demasiados pedidos; intentá de nuevo más tarde.",
+        l.retry_after_secs,
+    )
+}
+
+impl AbuseLimiter {
+    pub fn new(c: AbuseLimits) -> Self {
+        let n = c.max_entries;
+        let (hook, vantios) = (c.webhook_window, c.vantios_window);
+        Self {
+            failures: KeyedLimiter::new(c.webhook_auth_fail_ip_max, hook, n),
+            meta: KeyedLimiter::new(c.webhook_meta_max, hook, n),
+            email: KeyedLimiter::new(c.webhook_email_max, hook, n),
+            runs: KeyedLimiter::new(c.vantios_runs_max, vantios, n),
+            uploads: KeyedLimiter::new(c.vantios_uploads_max, vantios, n),
+            voice: KeyedLimiter::new(c.vantios_voice_max, vantios, n),
+            suspects: Semaphore::new(SUSPECT_VERIFICATIONS),
+        }
+    }
+
+    /// Runs `verify` (skipped when the request cannot possibly pass) and counts a failure.
+    /// Whatever passes is accepted however many others failed from the same address; an address
+    /// over its budget only has to queue for the lookup and gets 429 when it fails.
+    pub async fn authenticate<T>(
+        &self,
+        hook: Webhook,
+        ip: IpAddr,
+        now: Instant,
+        plausible: bool,
+        refusal: ApiError,
+        verify: impl Future<Output = Result<Option<T>, ApiError>>,
+    ) -> Result<T, ApiError> {
+        if plausible {
+            let _turn = if self.failures.is_spent(&(hook, ip), now) {
+                // Never closed, so acquiring cannot fail.
+                self.suspects.acquire().await.ok()
+            } else {
+                None
+            };
+            if let Some(value) = verify.await? {
+                return Ok(value);
+            }
+        }
+        self.failure(hook, ip, now)?;
+        Err(refusal)
+    }
+
+    /// Counts one failed authentication; `Err` (429) when the address is over its budget.
+    pub fn failure(&self, hook: Webhook, ip: IpAddr, now: Instant) -> Result<(), ApiError> {
+        self.failures
+            .check(&(hook, ip), now)
+            .map_err(webhook_limited)
+    }
+
+    pub fn accept_meta(&self, tenant: &str, now: Instant) -> Result<(), ApiError> {
+        self.meta
+            .check(&tenant.to_string(), now)
+            .map_err(webhook_limited)
+    }
+
+    pub fn accept_email(&self, ip: IpAddr, now: Instant) -> Result<(), ApiError> {
+        self.email.check(&ip, now).map_err(webhook_limited)
+    }
+
+    pub fn vantios(
+        &self,
+        action: VantiosAction,
+        tenant: Uuid,
+        user: Uuid,
+        now: Instant,
+    ) -> Result<(), ApiError> {
+        let limiter = match action {
+            VantiosAction::Run => &self.runs,
+            VantiosAction::Upload => &self.uploads,
+            VantiosAction::Voice => &self.voice,
+        };
+        limiter.check(&(tenant, user), now).map_err(|l| {
+            let secs = l.retry_after_secs;
+            let unit = if secs == 1 { "segundo" } else { "segundos" };
+            ApiError::rate_limited_with(
+                format!(
+                    "Hiciste muchos pedidos seguidos a VantiOS. Probá de nuevo en {secs} {unit}."
+                ),
+                secs,
+            )
+        })
+    }
+}

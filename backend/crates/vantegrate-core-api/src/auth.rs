@@ -890,7 +890,7 @@ fn cookie_raw(headers: &HeaderMap, name: &str) -> Option<String> {
 }
 
 /// Like [`cookie_raw`] but an empty value counts as absent.
-fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
+pub(crate) fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
     cookie_raw(headers, name).filter(|v| !v.is_empty())
 }
 

@@ -4,6 +4,7 @@
 - **Web (Next.js):** Access Token en memoria (5–15 min) + Refresh Token con rotación en cookie `HttpOnly; Secure; SameSite=Lax`.
 - **Desktop (Tauri 2.0):** navegador del sistema + callback localhost/deep-link + Refresh Token en Keychain/Credential Manager/Secret Service.
 - **Mobile (iOS/Android):** `ASWebAuthenticationSession` / Custom Tabs + Keychain / Keystore.
+- **Control de origen (API Rust):** una escritura (POST, PUT, PATCH, DELETE) autenticada por la cookie de sesión o de refresh, sin `Authorization`, se rechaza con 403 `FORBIDDEN` si `Sec-Fetch-Site` (o, sin él, `Origin` y luego `Referer` contra el `Host`) indica otro origen; un subdominio hermano también lo es, porque `SameSite=Lax` no lo frena. Sin evidencia del navegador pasa (servidores y el BFF web). `/api/chat/send` queda fuera: el chat público es cross-site. Límites de pedidos de webhooks y VantiOS (por instancia): `ops/README.md`.
 - **Claims JWT mínimos:** `sub`, `tenant_id`, `profile_id`, `org_slug`. Soporte SSO corporativo B2B (OIDC/SAML) por tenant.
 
 ### Alta de usuarios, invitación y recuperación (enlaces de un solo uso)

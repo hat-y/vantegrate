@@ -25,6 +25,8 @@
 //! [`store_document`] (source `email`, source reference `<mailbox id>:<message-id>:<index>`, so a
 //! retry of the same mail creates nothing twice) with its reading queued.
 
+use std::time::Instant;
+
 use axum::Json;
 use axum::Router;
 use axum::extract::{Request, State};
@@ -48,9 +50,11 @@ use vantegrate_core_types::email_mailbox::{
 };
 use vantegrate_core_types::modules;
 
+use crate::abuse_limit::Webhook;
 use crate::app::AppState;
 use crate::arconte_documents::{feature_on, load_settings};
 use crate::arconte_intake::{FILE_TOO_LARGE, Origin, clean_name, judge, store_document};
+use crate::auth::ClientIp;
 use crate::email_console::console_text;
 use crate::error::ApiError;
 use crate::permission_sets::{begin, internal};
@@ -90,14 +94,28 @@ fn invalid(pointer: &str, detail: &str) -> ApiError {
 /// the gate refuses (nothing is read or stored); 400 for a body that is not what n8n sends.
 async fn receive(
     State(state): State<AppState>,
+    ClientIp(ip): ClientIp,
     request: Request,
 ) -> Result<(StatusCode, Json<InboundEmailResponse>), ApiError> {
-    let auth = ProviderAuth::verify(
+    // The bearer is refused before the body is read, so a flood without it costs nothing.
+    let auth = match ProviderAuth::verify(
         request,
         &state.config.provider_gate,
         INBOUND_EMAIL_BODY_LIMIT,
     )
-    .await?;
+    .await
+    {
+        Ok(auth) => auth,
+        Err(e) => {
+            if e.status == StatusCode::UNAUTHORIZED {
+                state
+                    .abuse_limiter
+                    .failure(Webhook::Email, ip, Instant::now())?;
+            }
+            return Err(e);
+        }
+    };
+    state.abuse_limiter.accept_email(ip, Instant::now())?;
     let body: InboundEmailRequest = auth.json()?;
     if body.recipients.is_empty() || body.recipients.len() > MAX_RECIPIENTS {
         return Err(invalid(

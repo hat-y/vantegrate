@@ -305,6 +305,44 @@ impl ForgotLimiter {
     }
 }
 
+/// One fixed-window counter per key, for a caller that names its own budget. Bounded like the
+/// others and process-local.
+pub struct KeyedLimiter<K> {
+    max: u32,
+    window: Duration,
+    state: Mutex<Windows<K>>,
+}
+
+impl<K: Eq + Hash + Clone> KeyedLimiter<K> {
+    pub fn new(max: u32, window: Duration, max_entries: usize) -> Self {
+        Self {
+            max,
+            window,
+            state: Mutex::new(Windows::new(max_entries)),
+        }
+    }
+
+    fn state(&self) -> std::sync::MutexGuard<'_, Windows<K>> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Counts one event of `key`; `Err` when the key is over its budget.
+    pub fn check(&self, key: &K, now: Instant) -> Result<(), Limited> {
+        let w = self.state().bump(key, self.window, now);
+        if w.count > self.max {
+            return Err(retry_after(w, self.window, now));
+        }
+        Ok(())
+    }
+
+    /// Whether the budget of `key` is used up (nothing is counted).
+    pub fn is_spent(&self, key: &K, now: Instant) -> bool {
+        self.state()
+            .live(key, self.window, now)
+            .is_some_and(|w| w.count >= self.max)
+    }
+}
+
 /// Emails are case-insensitive per tenant (ADR-0001 D6), so `A@x` and `a@x` share one counter.
 /// The key is the canonical email, the same value the store looks up (T21). The API only passes
 /// emails that already canonicalize; anything else keys on its exact text, never a folded form.
@@ -361,6 +399,23 @@ mod tests {
                 .is_ok(),
             "windows are over"
         );
+    }
+
+    #[test]
+    fn a_keyed_limiter_counts_per_key_and_stays_bounded() {
+        let l = KeyedLimiter::new(2, Duration::from_secs(60), 3);
+        let t0 = Instant::now();
+        assert!(l.check(&1u32, t0).is_ok() && !l.is_spent(&1, t0));
+        assert!(l.check(&1, t0).is_ok() && l.is_spent(&1, t0));
+        let over = l.check(&1, t0 + Duration::from_secs(10)).unwrap_err();
+        assert_eq!(over.retry_after_secs, 50);
+        assert!(!l.is_spent(&2, t0));
+        assert!(!l.is_spent(&1, t0 + Duration::from_secs(60)));
+        assert!(l.check(&1, t0 + Duration::from_secs(60)).is_ok());
+        for key in 10..50u32 {
+            l.check(&key, t0 + Duration::from_secs(61)).unwrap();
+            assert!(l.state().map.len() <= 3);
+        }
     }
 
     #[test]

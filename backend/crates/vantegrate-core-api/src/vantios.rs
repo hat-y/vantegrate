@@ -56,6 +56,7 @@ use vantegrate_core_types::vantios::{
     VantiosThreadDetailDto, VantiosThreadDto, VantiosToolTraceDto, VantiosVisualReportDto,
 };
 
+use crate::abuse_limit::VantiosAction;
 use crate::app::AppState;
 use crate::auth::parse_json;
 use crate::capability::Principal;
@@ -536,6 +537,12 @@ async fn run(
         .map_err(|e| internal(&e))?;
     let choice = run::choose_app_model(&settings, app_models.as_ref(), spent, user_spent)
         .map_err(|gate| run::gate_error(gate, chrono::Utc::now()))?;
+    state.abuse_limiter.vantios(
+        VantiosAction::Run,
+        principal.tenant.id(),
+        principal.user.id,
+        Instant::now(),
+    )?;
     let run_id = new_id();
     let mut store = run::DbRunStore {
         state: state.clone(),
