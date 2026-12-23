@@ -58,6 +58,26 @@ describe('backendFetch', () => {
     await stub.close();
   });
 
+  it.each(['sapsa.localhost:3000', null])(
+    'tells the backend the address of the person, not the one of this server (host %s)',
+    async (host) => {
+      const incoming = new Headers({ 'x-forwarded-for': '203.0.113.7' });
+      if (host) incoming.set('host', host);
+      await backendFetch(incoming, '/api/v1/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+      });
+      expect(stub.requests[0].headers['x-forwarded-for']).toBe('203.0.113.7');
+      expect(stub.requests[0].headers['content-type']).toBe('application/json');
+    },
+  );
+
+  it('invents no address when the request brings none', async () => {
+    await backendFetch(new Headers({ host: 'sapsa.localhost:3000' }), '/api/auth/me');
+    expect(stub.requests[0].headers['x-forwarded-for']).toBeUndefined();
+  });
+
   it('delivers the public Host of the incoming request to the backend', async () => {
     const incoming = new Request('http://localhost:3000/api/x', {
       headers: { host: 'sapsa.localhost:3000' },
