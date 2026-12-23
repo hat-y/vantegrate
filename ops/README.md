@@ -112,6 +112,10 @@ The client address is the socket peer unless it is in `TRUSTED_PROXIES`: without
 
 Origin check (no setting): a POST, PUT, PATCH or DELETE without an `Authorization` header, with or without a session (login included), whose `Sec-Fetch-Site`, `Origin` or `Referer` names another origin than the request `Host` gets 403 `FORBIDDEN`; a sibling tenant subdomain is another origin. `/api/chat/send` (the public web chat) and the webhooks are exempt. Caddy must keep the original `Host`.
 
+## Backups
+
+A daily copy of the database on the host and in the bucket (`ops/backup/`, a systemd timer). A rollback of the image does not undo migrations: take a copy first (`sudo systemctl start vantegrate-backup.service`). Installing, testing and restoring: `docs/runbooks/backups.md`.
+
 ## Rollback
 
 CD stores the previous image in `/opt/vantegrate-core/.previous_image` and restores it if the deploy fails. Migrations are forward-only and run before the swap, so keep them expand/contract compatible with the previous image.

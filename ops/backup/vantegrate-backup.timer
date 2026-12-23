@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily copy of the Vantegrate database
+
+[Timer]
+# 03:30 in Buenos Aires.
+OnCalendar=*-*-* 06:30:00 UTC
+# A host that was off at that time copies when it comes back.
+Persistent=true
+
+[Install]
+WantedBy=timers.target
