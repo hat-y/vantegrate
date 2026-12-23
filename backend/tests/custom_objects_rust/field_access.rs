@@ -65,6 +65,10 @@ async fn a_new_field_and_name_go_to_the_setup_manage_sets_only() {
         );
         assert!(got.iter().all(|(k, _)| *k != other), "{f}: {got:?}");
     }
+    // Other suites on this database expect every `setup:manage` set to hold the seeded grants.
+    let path = format!("/api/v1/permission-sets/{plain}");
+    let gone = call(Method::DELETE, &host, &path, Some(&t), None).await;
+    assert!(gone.status.is_success(), "{}: {}", gone.status, gone.body);
 }
 
 #[tokio::test]
