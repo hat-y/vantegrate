@@ -2168,6 +2168,45 @@ export interface ShareResponse {
 	share: ShareDto;
 }
 
+export interface StockAdjustmentDto {
+	/** The stock left. */
+	quantity: number;
+}
+
+/**
+ * `POST /api/v1/sellium/products/{id}/stock-adjustments`. `reason` is `count` (the number there
+ * is), `received` (units that came in) or `lost` (broken or lost).
+ */
+export interface StockAdjustmentRequest {
+	reason: string;
+	quantity: number;
+	note?: string;
+}
+
+/**
+ * One movement. `reason` is `seed`, `confirm`, `cancel`, `rollback`, `adjust`, `count`,
+ * `received` or `lost`. `orderId` and `orderNumber` are `null` for an order the caller cannot
+ * read.
+ */
+export interface StockMovementDto {
+	id: string;
+	reason: string;
+	change: number;
+	quantity: number;
+	note?: string;
+	actorName?: string;
+	orderId?: string;
+	orderNumber?: string;
+	createdAt: string;
+}
+
+/** `GET /api/v1/sellium/products/{id}/stock-movements`, newest first. */
+export interface StockMovementPageDto {
+	items: StockMovementDto[];
+	/** Pass as `cursor` for the older movements; `null` on the last page. */
+	nextCursor?: string;
+}
+
 /** `PATCH /apps/{slug}` body: only the members present change (`icon: null` clears it). */
 export interface UpdateAppRequest {
 	label?: string;

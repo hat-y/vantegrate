@@ -39,6 +39,7 @@ pub mod sellium_panel;
 pub mod settings;
 pub mod setup_audit;
 pub mod sharing;
+pub mod stock;
 pub mod stored_objects;
 mod system_admin;
 pub mod tenant;

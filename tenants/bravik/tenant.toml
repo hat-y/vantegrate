@@ -133,6 +133,7 @@ grants = [
     "tool.vantios-orders-cancel:execute", "tool.vantios-orders-rollback:execute",
     "tool.vantios-orders-ship:execute", "tool.vantios-orders-deliver:execute",
     "tool.vantios-users-create:execute",
+    "tool.sellium-stock-adjust:execute",
 ]
 
 [[permission_sets]]
@@ -183,6 +184,7 @@ grants = [
     "products.stock:read", "products.stock:edit",
     "products.minStock:read", "products.minStock:edit",
     "products.imageKeys:read", "products.imageKeys:edit",
+    "tool.sellium-stock-adjust:execute",
 ]
 
 # Restricted Sellium user (the fixture the e2e permission tests use): reads customers and

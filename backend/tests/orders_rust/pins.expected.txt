@@ -44,4 +44,4 @@ audit cancel update Some("borrador")->Some("cancelado") Some(["Name", "customerI
 setup audit rows cancel 0
 movements cancel 0
 ledger p [(10, "seed"), (-3, "confirm"), (3, "rollback"), (-3, "confirm"), (-2, "confirm")] stock Some(5)
-ledger short [] stock None
+ledger short [(1, "seed")] stock Some(1)

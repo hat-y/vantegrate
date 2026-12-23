@@ -896,7 +896,8 @@ pub fn with_arconte_field_grants(grants: &[String]) -> Vec<String> {
 /// Everything migration 0080 gave the sets that existed, for the sets a tenant file declares:
 /// the field grants of [`with_arconte_field_grants`], `tool.arconte_reprocess:execute` (Releer)
 /// for a set that edits Arconte documents, `tool.arconte_void:execute` for a set that deletes
-/// them (migration 0087), and `tool.arconte-settings:execute` (the Setup surface
+/// them (migration 0087), `tool.sellium-stock-adjust:execute` for a set that edits products
+/// (migration 0089), and `tool.arconte-settings:execute` (the Setup surface
 /// of the feature switches) for an administrator (`setup:manage`) set that manages Arconte
 /// documents. No `setup:manage` pass is left in the API, so an administrator's Arconte grants are
 /// ordinary, visible and revocable grants of its permission set. Migration 0082's three Setup
@@ -922,6 +923,9 @@ pub fn with_arconte_grants(grants: &[String]) -> Vec<String> {
     }
     if holds(ResourceType::Object, "arconte_documents", Action::Delete) {
         add("tool.arconte_void:execute");
+    }
+    if holds(ResourceType::Object, "products", Action::Edit) {
+        add("tool.sellium-stock-adjust:execute");
     }
     if manages_documents && holds(ResourceType::Setup, "setup", Action::Manage) {
         add("tool.arconte-settings:execute");

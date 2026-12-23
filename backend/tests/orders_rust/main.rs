@@ -11,6 +11,7 @@ mod access;
 mod create;
 mod currency;
 mod filter;
+mod inventory;
 mod lines;
 mod pins;
 mod stock;

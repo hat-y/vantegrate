@@ -585,7 +585,15 @@ pub(crate) async fn update_in_tx(
         .update_record_data(row.id, &after, user)
         .await
         .map_err(|e| internal(&e))?;
-    let entry = audit(&object, &updated, "update", Some(before), Some(after), user);
+    let stored = updated.data();
+    let entry = audit(
+        &object,
+        &updated,
+        "update",
+        Some(before),
+        Some(stored),
+        user,
+    );
     tx.insert_audit(&entry).await.map_err(|e| internal(&e))?;
     if let Some(origin) = origin {
         let mut audit_after = serde_json::json!({

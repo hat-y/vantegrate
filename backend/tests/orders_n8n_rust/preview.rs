@@ -103,20 +103,20 @@ async fn a_preview_writes_nothing_and_sees_stock_changes() {
     let t = admin(&host).await;
     let (p, c) = (product(&host, &t, 6, 100).await, customer(&host, &t).await);
     let before = footprint("acme").await;
-    assert_eq!(stock_of(&p).await, None);
+    assert_eq!(stock_of(&p).await, Some(6));
     let first = n8n(&host, PREVIEW, &items(&[(&p, 4)]), None).await;
     first.assert_status(200);
     assert_eq!(
         first.body["items"][0]["stockAvailable"], 6,
-        "the record's stock when no row exists"
+        "the stock it was created with"
     );
     assert_eq!(
         footprint("acme").await,
         before,
         "no order, stock row, ledger row, audit or number"
     );
-    assert_eq!(stock_of(&p).await, None, "no stock seed row either");
-    // After a real confirm the row exists and the preview reads it.
+    assert_eq!(stock_of(&p).await, Some(6), "no stock moved");
+    // After a real confirm the preview reads what is left.
     let agent = new_user(&host, &t).await;
     let req = json!({ "customerId": c, "items": [{ "productId": p, "qty": 4 }] });
     let order = n8n(&host, FROM_AGENT, &req, Some(&agent)).await;

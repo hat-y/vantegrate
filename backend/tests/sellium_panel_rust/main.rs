@@ -11,6 +11,8 @@ mod onboarding;
 #[path = "../common/licence_guard.rs"]
 mod licence_guard;
 
+mod stock_migration;
+
 use base64::Engine;
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
@@ -434,14 +436,11 @@ async fn low_stock_follows_stock_minimum_status_and_the_inventory_row() {
     assert_eq!(n(&panel(host, &t).await, "/lowStockProducts/count"), low0);
 
     // The inventory row wins over the record's `stock` (same rule as the catalog).
-    sqlx::query(
-        "INSERT INTO product_stock (tenant_id, product_id, product_object_id, quantity) \
-         SELECT tenant_id, id, object_id, 2 FROM custom_object_records WHERE id = $1",
-    )
-    .bind(p.parse::<Uuid>().unwrap())
-    .execute(&sql().await)
-    .await
-    .unwrap();
+    sqlx::query("UPDATE product_stock SET quantity = 2 WHERE product_id = $1")
+        .bind(p.parse::<Uuid>().unwrap())
+        .execute(&sql().await)
+        .await
+        .unwrap();
     assert_eq!(
         n(&panel(host, &t).await, "/lowStockProducts/count"),
         low0 + 1

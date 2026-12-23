@@ -57,7 +57,7 @@ async fn creates_a_numbered_draft_owned_by_the_agent_user_with_the_price_snapsho
         (after.stock_rows, after.movements),
         (before.stock_rows, before.movements)
     );
-    assert_eq!(stock_of(&p1).await, None, "a draft reserves no stock");
+    assert_eq!(stock_of(&p1).await, Some(10), "a draft reserves no stock");
     // The record API reads the same order back, and the T57 actions work on it.
     let id = res.body["id"].as_str().unwrap();
     let read = get(&host, &t, &format!("/api/v1/objects/Order/records/{id}")).await;

@@ -115,11 +115,10 @@ async fn the_list_has_exactly_the_members_the_front_reads_and_needs_no_credentia
         (Some(1), Some(1), Some(6))
     );
     let item = &res.body["items"][0];
-    assert_eq!(
-        keys(item),
-        set(ITEM_KEYS),
-        "no stock key without an inventory row, nothing else"
-    );
+    let mut want: Vec<&str> = ITEM_KEYS.to_vec();
+    want.push("stock");
+    assert_eq!(keys(item), set(&want), "nothing else");
+    assert_eq!(item["stock"], 7);
     assert_eq!(item["id"], f.product);
     assert_eq!(item["name"], f.name);
     assert_eq!(item["slug"], f.slug);
@@ -227,18 +226,15 @@ async fn the_slug_route_returns_the_detail_or_404() {
     assert_eq!(res.body["id"], f.product);
     assert_eq!(res.body["longDescription"], "Detalle largo del producto");
     assert_eq!(res.body["status"], "active");
-    assert_eq!(res.body["stock"], 7, "no inventory row: the record's stock");
+    assert_eq!(res.body["stock"], 7, "the stock it was created with");
     assert_eq!(res.body["priceCents"], 125050);
 
     // An inventory row wins over the record's stock, in the detail and (only then) in the list.
-    sqlx::query(
-        "INSERT INTO product_stock (tenant_id, product_id, product_object_id, quantity) \
-        SELECT tenant_id, id, object_id, 3 FROM custom_object_records WHERE id = $1",
-    )
-    .bind(f.product.parse::<Uuid>().unwrap())
-    .execute(&sql().await)
-    .await
-    .unwrap();
+    sqlx::query("UPDATE product_stock SET quantity = 3 WHERE product_id = $1")
+        .bind(f.product.parse::<Uuid>().unwrap())
+        .execute(&sql().await)
+        .await
+        .unwrap();
     let again = public_get(&f.host, &format!("/api/products/{}", f.slug)).await;
     assert_eq!(again.body["stock"], 3);
     let list = public_get(

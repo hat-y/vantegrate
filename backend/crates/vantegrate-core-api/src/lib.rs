@@ -61,6 +61,7 @@ pub mod records;
 pub mod request_context;
 pub mod roles;
 pub mod sellium_panel;
+pub mod sellium_stock;
 pub mod settings;
 pub mod sharing;
 pub mod sharing_rules;

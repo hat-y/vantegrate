@@ -227,6 +227,9 @@ impl TenantTx {
         .fetch_one(&mut **self)
         .await?;
         self.sync_field_index(row.id).await?;
+        if self.start_product_stock(row.id, owner).await? {
+            return self.stored_record(row.id).await;
+        }
         Ok(row)
     }
 }

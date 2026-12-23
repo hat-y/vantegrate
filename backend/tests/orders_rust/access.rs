@@ -48,7 +48,7 @@ async fn an_order_the_caller_cannot_see_is_404_on_every_action() {
     assert_eq!(after.status_field(), "borrador");
     assert_eq!(after.body["items"].as_array().unwrap().len(), 1);
     assert_eq!(order_movements(&id).await, 0);
-    assert_eq!(stock_of(&p).await, None);
+    assert_eq!(stock_of(&p).await, Some(10));
     // The owner runs the whole flow with `edit` alone.
     for what in ["confirm", "ship", "deliver"] {
         act(&host, &owner, &id, what, None).await.assert_status(200);

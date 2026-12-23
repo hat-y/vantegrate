@@ -125,6 +125,7 @@ grants = [
     "tool.vantios-orders-confirm:execute", "tool.vantios-orders-cancel:execute",
     "tool.vantios-orders-rollback:execute", "tool.vantios-orders-ship:execute",
     "tool.vantios-orders-deliver:execute", "tool.vantios-users-create:execute",
+    "tool.sellium-stock-adjust:execute",
 ]
 
 [[permission_sets]]

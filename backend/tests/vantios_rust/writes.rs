@@ -899,3 +899,60 @@ async fn an_export_card_cut_at_500_says_how_many_approved_documents_exist() {
     .await
     .unwrap();
 }
+
+/// A stock typed by VantiOS is a count, like the same write from the screen (sellium-records S3).
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn a_confirmed_stock_update_moves_the_ledger() {
+    let admin_token = admin().await;
+    let body = json!({ "data": { "Name": base("Prod "), "stock": 25 } });
+    let path = "/api/v1/objects/Product/records";
+    let made = call(Method::POST, ACME, path, Some(&admin_token), Some(body)).await;
+    made.assert_status(201);
+    let id: Uuid = made.body["id"].as_str().unwrap().parse().unwrap();
+    let mut grants = strings(&[
+        "products:read",
+        "products:edit",
+        "products:view_all",
+        "products:modify_all",
+        "products.stock:edit",
+        "tool.vantios-records-update:execute",
+        "tool.vantios-records-read:execute",
+    ]);
+    grants.push("tool.vantios:execute".into());
+    let token = user_with(&grants).await;
+    crate::reset_settings().await;
+    stub::ensure();
+    let base_url = env("TENANCY_BASE_URL");
+    let thread = new_thread(&base_url, ACME, &token, None).await;
+    let args = json!({"object": "Product", "id": id, "data": {"stock": 100}});
+    let text = format!("[[S:tool|records.update|{args}]] hacelo");
+    let mut res = post_run(&base_url, ACME, &token, &thread, &text, None).await;
+    assert_eq!(res.status(), 200);
+    let events = read_events(&mut res, |_| false).await;
+    let action = events
+        .iter()
+        .find(|e| e.event == "ACTION_CONFIRM_REQUIRED")
+        .map(|e| e.data["pending_action_id"].as_str().unwrap().to_string())
+        .expect("a pending action");
+    confirm(&token, &action).await.assert_status(200);
+    let ledger: Vec<(i32, String)> = sqlx::query_as(
+        "SELECT delta, reason FROM stock_movements WHERE product_id = $1 ORDER BY created_at, id",
+    )
+    .bind(id)
+    .fetch_all(&sql().await)
+    .await
+    .unwrap();
+    assert_eq!(
+        ledger,
+        [(25, "seed".to_string()), (75, "count".to_string())]
+    );
+    let now: i32 = sqlx::query_scalar(
+        "SELECT (data ->> 'stock')::int FROM custom_object_records WHERE id = $1",
+    )
+    .bind(id)
+    .fetch_one(&sql().await)
+    .await
+    .unwrap();
+    assert_eq!(now, 100);
+}

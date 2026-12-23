@@ -226,6 +226,8 @@ pub const TOOL_ARCONTE_SCREEN_EXPORT: &str = "arconte_export";
 pub const TOOL_ARCONTE_SCREEN_REPROCESS: &str = "arconte_reprocess";
 pub const TOOL_ARCONTE_SCREEN_VOID: &str = "arconte_void";
 pub const TOOL_ARCONTE_SETTINGS: &str = "arconte-settings";
+/// «Ajustar stock» of a product.
+pub const TOOL_SELLIUM_STOCK_ADJUST: &str = "sellium-stock-adjust";
 
 /// Key of the set «Administrador del sistema»: it holds every grant the product defines
 /// (setup-vantegrate-look S19c). The rule goes by this key, never by who holds `setup:manage`.
@@ -244,6 +246,7 @@ pub fn all_tools() -> Vec<&'static str> {
         TOOL_ARCONTE_SCREEN_REPROCESS,
         TOOL_ARCONTE_SCREEN_VOID,
         TOOL_ARCONTE_SETTINGS,
+        TOOL_SELLIUM_STOCK_ADJUST,
     ];
     out.extend(SETUP_WRITE_TOOLS);
     out.extend(chat::CONSOLE_TOOLS);

@@ -265,7 +265,20 @@ impl TenantTx {
         .fetch_one(&mut **self)
         .await?;
         self.sync_field_index(row.id).await?;
+        if self.start_product_stock(row.id, Some(user)).await? {
+            return self.stored_record(row.id).await;
+        }
         Ok(row)
+    }
+
+    /// The record as stored, for the writes that change it again after their own statement.
+    pub(crate) async fn stored_record(&mut self, id: Uuid) -> Result<RecordRow, StoreError> {
+        Ok(sqlx::query_as(&format!(
+            "SELECT {RECORD_COLS} FROM custom_object_records WHERE id = $1"
+        ))
+        .bind(id)
+        .fetch_one(&mut **self)
+        .await?)
     }
 
     /// Replaces the data of a record (the caller holds its row lock) on behalf of `user`.
@@ -275,6 +288,7 @@ impl TenantTx {
         data: &Map<String, Value>,
         user: Uuid,
     ) -> Result<RecordRow, StoreError> {
+        let stock = self.before_record_write(id, data).await?;
         let row: RecordRow = sqlx::query_as(&format!(
             "UPDATE custom_object_records SET data = $2::text::jsonb, last_modified_by = $3, \
              updated_at = now() WHERE id = $1 RETURNING {RECORD_COLS}"
@@ -285,6 +299,10 @@ impl TenantTx {
         .fetch_one(&mut **self)
         .await?;
         self.sync_field_index(row.id).await?;
+        if let Some(stock) = stock {
+            self.after_record_write(row.id, stock, user).await?;
+            return self.stored_record(row.id).await;
+        }
         Ok(row)
     }
 
