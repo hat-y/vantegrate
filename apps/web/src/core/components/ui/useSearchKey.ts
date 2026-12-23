@@ -28,6 +28,11 @@ function isShown(el: HTMLElement): boolean {
   return el.closest('[hidden], [inert]') === null && (el.checkVisibility?.() ?? true);
 }
 
+/** A panel with `role="dialog"` counts too: the search behind it is not what the person is in. */
+function isInDialog(target: EventTarget | null): boolean {
+  return target instanceof Element && target.closest('dialog, [role="dialog"]') !== null;
+}
+
 function firstShown(selector: string): HTMLElement | undefined {
   return Array.from(document.querySelectorAll<HTMLElement>(selector)).find(isShown);
 }
@@ -43,8 +48,8 @@ export function useSearchKey(openGeneral: () => void): void {
       const combined =
         (event.metaKey || event.ctrlKey || event.altKey) && !event.getModifierState('AltGraph');
       if (event.key !== '/' || combined || event.defaultPrevented || isWriting(event.target)) return;
-      // Behind an open dialog there is nothing to move to.
-      if (firstShown('[role="dialog"][aria-modal="true"]')) return;
+      // Nothing moves from inside a dialog, and behind a modal one there is nothing to move to.
+      if (isInDialog(event.target) || firstShown('[role="dialog"][aria-modal="true"]')) return;
       event.preventDefault();
       const search =
         firstShown('input[data-search="list"]:not(:disabled)') ??

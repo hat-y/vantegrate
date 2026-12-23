@@ -6,8 +6,9 @@
 // Arrow segments; click selects a stage (pending) and an action bar confirms
 // with "Marcar como estado actual" before calling onSelect. In a narrow
 // container: the name of the current step over thin segments, each still a
-// 44px target. A cancelled or voided value is not a step: one red segment
-// takes the place of the path.
+// 44px target. A terminal value (cancelled, voided, lost) is not a step of the
+// road: read only, one red segment takes the place of the path; editable, the
+// red segment sits beside the steps and the terminal options after them.
 // ---------------------------------------------------------------------------
 
 import { useEffect, useId, useState } from 'react';
@@ -59,7 +60,11 @@ export default function StatusPath({
   const interactive = Boolean(onSelect) && !disabled;
   const steps = options.filter((o) => !isTerminalNegative(o.value));
   const currentIndex = steps.findIndex((o) => o.value.toLowerCase() === currentLower);
-  const cancelled = isTerminalNegative(current);
+  const terminal = isTerminalNegative(current);
+  // Where an editable path can leave the road to.
+  const exits = interactive
+    ? options.filter((o) => isTerminalNegative(o.value) && o.value.toLowerCase() !== currentLower)
+    : [];
   const actionId = useId();
 
   // The selection is tagged with the value it was made for, so it is
@@ -84,11 +89,26 @@ export default function StatusPath({
 
   if (options.length === 0) return null;
 
-  const pendingOption = pending ? steps.find((o) => o.value === pending) : undefined;
+  const pendingOption = pending
+    ? [...steps, ...exits].find((o) => o.value === pending)
+    : undefined;
   const showActionBar = interactive && pendingOption != null;
   const currentLabel = options.find((o) => o.value.toLowerCase() === currentLower)?.label;
 
-  if (cancelled) {
+  const toggle = (next: string) => setPending(pending === next ? null : next);
+  const terminalSegment = (suffix: string) => (
+    <span
+      className="flex min-h-9 w-full items-center justify-center rounded-lg bg-status-danger px-4 py-2 text-center font-display text-xs font-semibold text-white"
+      aria-current="step"
+      data-testid={`status-path-step-${current}`}
+      data-state="current"
+    >
+      {currentLabel ?? current}
+      {suffix}
+    </span>
+  );
+
+  if (terminal && !interactive) {
     return (
       <div
         className={['w-full min-w-0', className ?? ''].filter(Boolean).join(' ')}
@@ -97,14 +117,7 @@ export default function StatusPath({
         aria-label="Estado"
       >
         <div role="listitem">
-          <span
-            className="flex min-h-9 w-full items-center justify-center rounded-lg bg-status-danger px-4 py-2 text-center font-display text-xs font-semibold text-white"
-            aria-current="step"
-            data-testid={`status-path-step-${current}`}
-            data-state="current"
-          >
-            {currentLabel ?? current} — sin pasos siguientes
-          </span>
+          {terminalSegment(' — sin pasos siguientes')}
         </div>
       </div>
     );
@@ -122,101 +135,130 @@ export default function StatusPath({
           {currentLabel}
         </p>
       ) : null}
-      <ol
-        className={[
-          'flex w-full items-center gap-0.5 @min-[640px]:my-0 @min-[640px]:flex-wrap @min-[640px]:gap-x-0 @min-[640px]:gap-y-1',
-          // 8px from the name to the bar: a 44px button already holds 18px above its bar.
-          currentIndex < 0 ? '' : interactive ? '-my-2.5' : 'mt-2',
-        ].join(' ')}
-      >
-        {steps.map((opt, index) => {
-          const isCurrent = index === currentIndex;
-          const isPending = pending != null && opt.value === pending;
-          const isComplete = currentIndex >= 0 && index < currentIndex;
-          const Tag = interactive ? 'button' : 'span';
+      <div className="flex flex-col gap-2 @min-[640px]:flex-row @min-[640px]:items-center @min-[640px]:gap-3">
+        {terminal ? <div role="listitem">{terminalSegment('')}</div> : null}
+        <ol
+          aria-label="Pasos"
+          className={[
+            'flex w-full items-center gap-0.5 @min-[640px]:my-0 @min-[640px]:w-auto @min-[640px]:flex-1 @min-[640px]:flex-wrap @min-[640px]:gap-x-0 @min-[640px]:gap-y-1',
+            // 8px from the name to the bar: a 44px button already holds 18px above its bar.
+            currentIndex < 0 ? '' : !interactive ? 'mt-2' : exits.length ? '-mt-2.5' : '-my-2.5',
+          ].join(' ')}
+        >
+          {steps.map((opt, index) => {
+            const isCurrent = index === currentIndex;
+            const isPending = pending != null && opt.value === pending;
+            const isComplete = currentIndex >= 0 && index < currentIndex;
+            const Tag = interactive ? 'button' : 'span';
 
-          // The bar is its own layer, so the clip never cuts the focus outline of the button.
-          const bar = isPending
-            ? 'bg-primary-soft shadow-[inset_0_0_0_2px_var(--color-primary)]'
-            : isCurrent
-              ? 'bg-primary'
-              : isComplete
-                ? 'bg-primary/40 @min-[640px]:bg-primary-soft'
-                : 'bg-border-subtle @min-[640px]:bg-surface-alt';
-          const text = isPending
-            ? 'text-primary'
-            : isCurrent
-              ? 'text-white'
-              : isComplete
-                ? 'text-primary'
-                : 'text-text-muted';
+            // The bar is its own layer, so the clip never cuts the focus outline of the button.
+            const bar = isPending
+              ? 'bg-primary-soft shadow-[inset_0_0_0_2px_var(--color-primary)]'
+              : isCurrent
+                ? 'bg-primary'
+                : isComplete
+                  ? 'bg-primary/40 @min-[640px]:bg-primary-soft'
+                  : 'bg-border-subtle @min-[640px]:bg-surface-alt';
+            const text = isPending
+              ? 'text-primary'
+              : isCurrent
+                ? 'text-white'
+                : isComplete
+                  ? 'text-primary'
+                  : 'text-text-muted';
 
-          return (
-            <li
-              key={opt.value}
-              role="listitem"
-              className="flex min-w-0 flex-1 @min-[640px]:-mr-1.5 @min-[640px]:min-w-max @min-[640px]:last:mr-0"
-            >
-              <Tag
-                type={interactive ? 'button' : undefined}
-                className={[
-                  'relative isolate flex w-full select-none items-center justify-center gap-1.5 whitespace-nowrap font-display text-xs font-semibold @min-[640px]:min-h-9 @min-[640px]:px-4',
-                  interactive
-                    ? 'min-h-11 touch-manipulation focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary'
-                    : 'min-h-2',
-                  interactive && !isCurrent ? 'cursor-pointer hover:underline' : 'cursor-default',
-                  text,
-                ].join(' ')}
-                aria-current={isCurrent && !isPending ? 'step' : undefined}
-                aria-pressed={interactive ? isPending : undefined}
-                disabled={interactive ? isCurrent : undefined}
-                onClick={
-                  interactive
-                    ? () => {
-                        if (isCurrent) return;
-                        setPending(pending === opt.value ? null : opt.value);
-                      }
-                    : undefined
-                }
-                data-testid={`status-path-step-${opt.value}`}
-                data-state={
-                  isPending
-                    ? 'pending'
-                    : isCurrent
-                      ? 'current'
-                      : isComplete
-                        ? 'complete'
-                        : 'upcoming'
-                }
+            return (
+              <li
+                key={opt.value}
+                role="listitem"
+                className="flex min-w-0 flex-1 @min-[640px]:-mr-1.5 @min-[640px]:min-w-max @min-[640px]:last:mr-0"
               >
-                <span
-                  aria-hidden="true"
+                <Tag
+                  type={interactive ? 'button' : undefined}
                   className={[
-                    'absolute inset-x-0 top-1/2 -z-10 h-2 -translate-y-1/2 @min-[640px]:inset-y-0 @min-[640px]:h-auto @min-[640px]:translate-y-0',
-                    arrow(index),
-                    bar,
+                    'relative isolate flex w-full select-none items-center justify-center gap-1.5 whitespace-nowrap font-display text-xs font-semibold @min-[640px]:min-h-9 @min-[640px]:px-4',
+                    interactive
+                      ? 'min-h-11 touch-manipulation focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary'
+                      : 'min-h-2',
+                    interactive && !isCurrent ? 'cursor-pointer hover:underline' : 'cursor-default',
+                    text,
                   ].join(' ')}
-                />
-                {isComplete && !isPending ? (
-                  <svg
-                    className="hidden size-3 shrink-0 @min-[640px]:block"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth={3}
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
+                  aria-current={isCurrent && !isPending ? 'step' : undefined}
+                  aria-pressed={interactive ? isPending : undefined}
+                  disabled={interactive ? isCurrent : undefined}
+                  onClick={
+                    interactive
+                      ? () => {
+                          if (!isCurrent) toggle(opt.value);
+                        }
+                      : undefined
+                  }
+                  data-testid={`status-path-step-${opt.value}`}
+                  data-state={
+                    isPending
+                      ? 'pending'
+                      : isCurrent
+                        ? 'current'
+                        : isComplete
+                          ? 'complete'
+                          : 'upcoming'
+                  }
+                >
+                  <span
                     aria-hidden="true"
+                    className={[
+                      'absolute inset-x-0 top-1/2 -z-10 h-2 -translate-y-1/2 @min-[640px]:inset-y-0 @min-[640px]:h-auto @min-[640px]:translate-y-0',
+                      arrow(index),
+                      bar,
+                    ].join(' ')}
+                  />
+                  {isComplete && !isPending ? (
+                    <svg
+                      className="hidden size-3 shrink-0 @min-[640px]:block"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth={3}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="m5 12 5 5 9-10" />
+                    </svg>
+                  ) : null}
+                  <span className="sr-only @min-[640px]:not-sr-only">{opt.label}</span>
+                </Tag>
+              </li>
+            );
+          })}
+        </ol>
+        {exits.length > 0 ? (
+          <ul aria-label="Otros estados" className="flex flex-wrap gap-2">
+            {exits.map((opt) => {
+              const isPending = opt.value === pending;
+              return (
+                <li key={opt.value} role="listitem">
+                  <button
+                    type="button"
+                    className={[
+                      'min-h-11 touch-manipulation whitespace-nowrap rounded-lg border px-3 font-display text-xs font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary @min-[640px]:min-h-9',
+                      isPending
+                        ? 'border-primary bg-primary-soft text-primary'
+                        : 'border-border-subtle bg-surface text-text-muted hover:border-status-danger hover:text-status-danger',
+                    ].join(' ')}
+                    aria-pressed={isPending}
+                    onClick={() => toggle(opt.value)}
+                    data-testid={`status-path-step-${opt.value}`}
+                    data-state={isPending ? 'pending' : 'upcoming'}
                   >
-                    <path d="m5 12 5 5 9-10" />
-                  </svg>
-                ) : null}
-                <span className="sr-only @min-[640px]:not-sr-only">{opt.label}</span>
-              </Tag>
-            </li>
-          );
-        })}
-      </ol>
+                    {opt.label}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        ) : null}
+      </div>
       {showActionBar && pendingOption ? (
         <div
           className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-primary/20 bg-primary-soft/50 px-3 py-2.5"

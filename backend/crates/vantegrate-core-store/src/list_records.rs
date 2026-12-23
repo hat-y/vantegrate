@@ -356,6 +356,7 @@ fn sort_expr(
     target: &SortTarget,
     orders: &[SortOrder],
     joins: &mut Vec<String>,
+    chars: usize,
 ) -> SortExpr {
     let timestamp = |expr: String| SortExpr {
         text: format!("to_char({expr} AT TIME ZONE 'UTC', {TS_FORMAT})"),
@@ -372,7 +373,7 @@ fn sort_expr(
         },
         SortTarget::Field { name, kind } => {
             if matches!(kind, FieldKind::Lookup | FieldKind::Picklist) {
-                return ordered_expr(ctx, name, *kind, orders, joins);
+                return ordered_expr(ctx, name, *kind, orders, joins, chars);
             }
             let base = ctx.text(name);
             let typed = |cast: &'static str| {
@@ -387,19 +388,25 @@ fn sort_expr(
                 SortType::Number => typed("numeric"),
                 SortType::Boolean => typed("boolean"),
                 SortType::Timestamp => timestamp(safe_cast(&base, "timestamptz")),
-                _ => text_expr(&base),
+                _ => text_expr(&base, chars),
             }
         }
     }
 }
 
-/// How much of a text orders it: a cursor stores the value it pages after and holds at most 2000
-/// bytes, and a character takes up to four.
-const SORT_PREFIX_CHARS: usize = 500;
+/// How much text orders a list, shared among its text keys: a cursor stores the values it pages
+/// after, the whole of it is at most 4096 bytes of base64 and a character takes up to four.
+const SORT_TEXT_CHARS: usize = 500;
+
+/// How much of each text key of `sort` orders it.
+fn chars_per_text_key(sort: &[SortSpec]) -> usize {
+    let texts = sort.iter().filter(|s| s.target.ty() == SortType::Text);
+    SORT_TEXT_CHARS / texts.count().max(1)
+}
 
 /// An empty text is an empty value.
-fn text_expr(base: &str) -> SortExpr {
-    let text = format!("left(NULLIF({base}, ''), {SORT_PREFIX_CHARS})");
+fn text_expr(base: &str, chars: usize) -> SortExpr {
+    let text = format!("left(NULLIF({base}, ''), {chars})");
     SortExpr {
         expr: spanish(&text),
         text,
@@ -414,6 +421,7 @@ fn ordered_expr(
     kind: FieldKind,
     orders: &[SortOrder],
     joins: &mut Vec<String>,
+    chars: usize,
 ) -> SortExpr {
     let found = orders.iter().find(|o| match o {
         SortOrder::Options { field, .. } => kind == FieldKind::Picklist && field == name,
@@ -448,7 +456,7 @@ fn ordered_expr(
                 *order_numbers,
             );
             joins.push(join);
-            text_expr(&named)
+            text_expr(&named, chars)
         }
         None => {
             let cast = if kind == FieldKind::Lookup {
@@ -564,9 +572,10 @@ pub fn build(q: &ListQuery<'_>) -> Result<Built, ListError> {
     let bin_sort = [];
     let sort_specs: &[SortSpec] = if q.deleted { &bin_sort } else { q.sort };
     let mut joins = Vec::new();
+    let chars = chars_per_text_key(sort_specs);
     let exprs: Vec<SortExpr> = sort_specs
         .iter()
-        .map(|s| sort_expr(&mut ctx, &s.target, q.orders, &mut joins))
+        .map(|s| sort_expr(&mut ctx, &s.target, q.orders, &mut joins, chars))
         .collect();
     if let Some(after) = q.after.filter(|_| !q.deleted) {
         where_.push_str(" AND ");

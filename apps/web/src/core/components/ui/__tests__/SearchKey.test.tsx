@@ -103,6 +103,27 @@ describe('«/» with a list search on the screen', () => {
     expect(document.activeElement).toBe(yes);
   });
 
+  it('does nothing from inside any dialog, modal or not', () => {
+    render(
+      <Page>
+        {listSearch}
+        <div role="dialog" aria-label="Filtros">
+          <button type="button">Aplicar</button>
+        </div>
+        <dialog open aria-label="Columnas">
+          <button type="button">Listo</button>
+        </dialog>
+      </Page>,
+    );
+    for (const name of ['Aplicar', 'Listo']) {
+      const button = screen.getByRole('button', { name });
+      button.focus();
+      expect(press(button)).toBe(false);
+      expect(document.activeElement).toBe(button);
+    }
+    expect(general()).toBeNull();
+  });
+
   it('prefers the list to the search of its section', () => {
     render(
       <Page>

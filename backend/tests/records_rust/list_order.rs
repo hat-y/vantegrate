@@ -259,3 +259,37 @@ async fn long_texts_page_by_cursor() {
         assert_eq!(got, split("l3 l2 l1"), "limit {limit}");
     }
 }
+
+/// Three text keys, each long enough to fill a cursor on its own: they share it.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn several_long_texts_still_page_by_cursor() {
+    let o = fixture(false).await;
+    let actor = o.fx.actor.clone();
+    let host = &o.fx.host;
+    let admin = admin(host).await;
+    let text = |name: &str| json!({ "apiName": name, "label": name, "kind": "text", "config": {} });
+    let obj = object(host, &admin, &[text("A"), text("B"), text("C")]).await;
+    grant_on(host, &admin, &actor, &resource(&obj), &["read", "create"]).await;
+    let fx = Fx {
+        host: host.clone(),
+        actor: actor.clone(),
+        obj,
+        ids: vec![],
+    };
+    for filler in ["ñandú ", "🙂"] {
+        let long = filler.repeat(600);
+        let tag = base("cut");
+        // Same beyond the cut (newest first), except the first letter of one.
+        for (name, first) in [("l1", "a"), ("l2", "b"), ("l3", "b")] {
+            let value = format!("{first}{long}");
+            let data =
+                json!({ "Name": format!("{name}{tag}"), "A": value, "B": value, "C": value });
+            create(host, &actor, &fx.obj, data).await.assert_status(201);
+        }
+        let extra = [("q", tag.as_str()), ("sort", "A,B,C")];
+        let got = walk(&fx, &actor, &extra, 1).await;
+        let expected: Vec<String> = ["l1", "l3", "l2"].map(|n| format!("{n}{tag}")).to_vec();
+        assert_eq!(got, expected, "{filler}");
+    }
+}

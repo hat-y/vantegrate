@@ -22,13 +22,15 @@ Search key («el atajo de / no funciona»)
 - S12 Reproduced: «/» does nothing after ticking a row or using a drop-down, nor in screens without a list. It moves to the search of the list from anywhere except where the person writes (text fields, text areas, editable content); ticking boxes, drop-downs and buttons are not writing. In screens without a list search it opens the general search. It works with keyboards where «/» needs Shift. One shared rule, not a copy per screen.
 
 ## Tasks
-- [ ] T1 (S8-S11) Order, backend and web. Risk: item 3 (shared record list). Commit:
-- [ ] T2 (S12) Search key. Risk: item 3. Commit:
-- [ ] T3 (S1-S7) Header and path. Risk: item 3 (shared record page). Commit:
-- [ ] T4 Independent verification, contracts, demo.
+- [x] T1 (S8-S11) Order, backend and web. Risk: item 3 (shared record list). Commit:
+- [x] T2 (S12) Search key. Risk: item 3. Commit:
+- [x] T3 (S1-S7) Header and path. Risk: item 3 (shared record page). Commit:
+- [x] T4 Independent verification, contracts, demo.
 
 ## Log
 - L1 (user, verbatim) «Y que se muestra digamos en la cabecera del registro tipo aparece esto: ARC-000023 y que mas? ademas el status path siento que esta muy pegado arriba no? el asc y desc no funciona muy bien con todos, eso tambien quiero que te fijes. Hay que acordarse que esto es estandar entonces todos los registros de un objeto deberian tener esto, al menos que tengan algo custom, asi como hay en SF, pero en si esto deberia ser el estandar al menos que se quiera cambiar la distribuciones de tales. Se podria hacer eso igual tener varias formas de distribuir el documento. Por cierto, el atajo de / no funciona»
 - L2 Several ways to lay out a record are a possibility the user named, not a request yet; where to choose it is Setup, which waits.
 - L3 `feat/frontend-practices` does not touch `EntityDetailHeader` nor `StatusPath`; it touches `EntityDetailLayout` and `GlobalSearch` («/» inside Setup): keep those edits minimal.
 - L4 Walk in the browser: the header, the band of the path and the order work; with a search active no column was ordered (the server refused fields without an index when paging by cursor). On this branch the general search is a placeholder without a text field («La búsqueda de registros aún no está disponible»), so in screens without a list «/» opens it like ⌘K but there is nothing to type in; `feat/frontend-practices` brings the field («Buscar pantalla») and owns that file. S12 is complete only after that merge.
+- L5 (user, verbatim) «Okey me gusta, se ve linda, entonces asi se ven los demas objetos verdad? aunque ahora realmente esto es solo arconte no? Ahora vamos por sellium? Y como quedo lo del setup para poder configurar Arconte?»
+- L6 Independent verification: S7 failed (terminal states could not be chosen nor left in an editable path) plus three small ones; all fixed. Ordering 20,000 orders by the name of 20,000 customers: 23-49 ms per request. Contracts records 237 and core 566, web 4009 passed. The order total shows no currency until the branch with the currency per line is merged.
