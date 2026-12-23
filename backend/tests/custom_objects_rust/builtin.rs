@@ -5,9 +5,9 @@ use super::*;
 
 const CORE: [(&str, &str, usize); 4] = [
     ("Category", "categories", 4),
-    ("Customer", "customers", 7),
-    ("Product", "products", 13),
-    ("Order", "orders", 4),
+    ("Customer", "customers", 12),
+    ("Product", "products", 18),
+    ("Order", "orders", 11),
 ];
 
 /// `(target_type, operation, old_value, new_value, object_version, has_actor)`.
@@ -176,7 +176,7 @@ async fn seed_builtin_creates_missing_objects_and_fields_once_and_never_overwrit
     );
     assert_eq!(
         (b["fieldsInserted"].as_i64(), b["fieldsUpgraded"].as_i64()),
-        (Some(4 + 7 + 13 + 4), Some(0)),
+        (Some(4 + 12 + 18 + 11), Some(0)),
         "{b}"
     );
     assert_eq!(b["objectsAlreadyPresent"], json!([]), "{b}");
@@ -185,11 +185,11 @@ async fn seed_builtin_creates_missing_objects_and_fields_once_and_never_overwrit
             fx.count("object_definitions").await,
             fx.count("field_definitions").await
         ),
-        (4, 28)
+        (4, 45)
     );
     assert_eq!(
         fx.count("custom_object_record_audit").await,
-        4 + 24,
+        4 + 41,
         "one audit row per object and explicit field created (Name is part of the object)"
     );
 
@@ -212,7 +212,7 @@ async fn seed_builtin_creates_missing_objects_and_fields_once_and_never_overwrit
             fx.count("object_definitions").await,
             fx.count("field_definitions").await
         ),
-        (4, 28)
+        (4, 45)
     );
 
     // An admin edit survives a re-seed; a field removed behind the API's back is put back.
@@ -246,7 +246,7 @@ async fn seed_builtin_creates_missing_objects_and_fields_once_and_never_overwrit
         by_name(&fx.host, &fx.token, "Customer").await.body["label"],
         "Mi cliente"
     );
-    assert_eq!(fx.count("field_definitions").await, 28);
+    assert_eq!(fx.count("field_definitions").await, 45);
 }
 
 #[tokio::test]

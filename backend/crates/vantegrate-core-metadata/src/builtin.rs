@@ -3,7 +3,7 @@
 //! are the plural `permission_resource` (`object/customers`, S21) and each carries the
 //! auto-injected `Name` field. Category precedes Product (Product.familyId looks it up).
 //! Order lines (product, qty, price snapshot) live in `order_items` (T56, migration 0024), not in
-//! fields: the Order object keeps customer, status and notes.
+//! fields: the Order object keeps what describes the order as a whole.
 //!
 //! Each field also says here what it is ([`present`]); that is applied over the stored row when
 //! it is read, so it needs no migration and a tenant's own field keeps its definition.
@@ -24,6 +24,8 @@ const ADDRESS: Section = ("direccion", "Dirección", 30);
 const PRICE: Section = ("precio_costo", "Precio y costo", 40);
 const STOCK: Section = ("stock", "Stock", 50);
 const PRESENTATION: Section = ("presentacion", "Presentación", 60);
+const DELIVERY: Section = ("entrega", "Entrega", 70);
+const PAYMENT: Section = ("pago", "Pago", 80);
 
 /// One explicit field of a system object (the `Name` field is added by the store).
 #[derive(Debug, Clone)]
@@ -132,6 +134,39 @@ fn text(api: &'static str, label: &'static str, max: u32, order: i32) -> Builtin
     )
 }
 
+fn picklist(api: &'static str, label: &'static str, options: &[&str], order: i32) -> BuiltinField {
+    let config = json!({ "options": options });
+    field(api, label, FieldKind::Picklist, Value::Null, config, order)
+}
+
+/// The 24 jurisdictions of Argentina.
+const PROVINCES: [&str; 24] = [
+    "Buenos Aires",
+    "Catamarca",
+    "Chaco",
+    "Chubut",
+    "Ciudad Autónoma de Buenos Aires",
+    "Córdoba",
+    "Corrientes",
+    "Entre Ríos",
+    "Formosa",
+    "Jujuy",
+    "La Pampa",
+    "La Rioja",
+    "Mendoza",
+    "Misiones",
+    "Neuquén",
+    "Río Negro",
+    "Salta",
+    "San Juan",
+    "San Luis",
+    "Santa Cruz",
+    "Santa Fe",
+    "Santiago del Estero",
+    "Tierra del Fuego",
+    "Tucumán",
+];
+
 fn status(order: i32) -> BuiltinField {
     let options = json!({ "options": ["activo", "inactivo"] });
     field(
@@ -199,6 +234,22 @@ pub fn builtin_objects() -> Vec<BuiltinObject> {
             text("direccion", "Dirección", 200, 4).in_section(ADDRESS),
             status(5),
             text("notas", "Notas", 1000, 6),
+            picklist("customerType", "Tipo", &["Persona", "Empresa"], 7).in_section(TAX),
+            picklist(
+                "vatCondition",
+                "Condición frente al IVA",
+                &[
+                    "Consumidor final",
+                    "Responsable inscripto",
+                    "Monotributista",
+                    "Exento",
+                ],
+                8,
+            )
+            .in_section(TAX),
+            text("city", "Localidad", 80, 9).in_section(ADDRESS),
+            picklist("province", "Provincia", &PROVINCES, 10).in_section(ADDRESS),
+            text("postalCode", "Código postal", 12, 11).in_section(ADDRESS),
         ],
     };
     let product = BuiltinObject {
@@ -271,6 +322,41 @@ pub fn builtin_objects() -> Vec<BuiltinObject> {
             text("imageKeys", "Imágenes", 2000, 12)
                 .in_section(PRESENTATION)
                 .filled(SystemFill::Files),
+            // In cents and in the product's currency, like the price.
+            field(
+                "costCents",
+                "Costo",
+                FieldKind::Number,
+                Value::Null,
+                json!({ "min": 0, "integer": true }),
+                13,
+            )
+            .in_section(PRICE)
+            .help("Lo que te cuesta, en la moneda del producto."),
+            // A comma separates values in the filters, so that one is only the label's.
+            field(
+                "vatRate",
+                "Alícuota de IVA",
+                FieldKind::Picklist,
+                Value::Null,
+                json!({ "options": [
+                    "21 %",
+                    { "value": "10.5 %", "label": "10,5 %" },
+                    "27 %",
+                    "0 %",
+                ] }),
+                14,
+            )
+            .in_section(PRICE),
+            picklist(
+                "unit",
+                "Unidad de medida",
+                &["Unidad", "Kilogramo", "Metro", "Litro", "Caja", "Pack"],
+                15,
+            )
+            .in_section(PRESENTATION),
+            text("brand", "Marca", 80, 16).in_section(PRESENTATION),
+            text("barcode", "Código de barras", 60, 17).in_section(PRESENTATION),
         ],
     };
     let order_status = [
@@ -300,6 +386,79 @@ pub fn builtin_objects() -> Vec<BuiltinObject> {
             )
             .filled(SystemFill::Always),
             text("notes", "Notas", 1000, 3),
+            field(
+                "deliveryDate",
+                "Fecha de entrega",
+                FieldKind::Date,
+                Value::Null,
+                json!({}),
+                4,
+            )
+            .in_section(DELIVERY),
+            picklist(
+                "deliveryMethod",
+                "Forma de entrega",
+                &["Retiro", "Envío"],
+                5,
+            )
+            .in_section(DELIVERY)
+            .asked(),
+            text("deliveryAddress", "Dirección de entrega", 200, 6)
+                .in_section(DELIVERY)
+                .filled(SystemFill::WhenEmpty)
+                .help("En un envío, si queda vacía se usa la del cliente."),
+            picklist(
+                "paymentMethod",
+                "Forma de pago",
+                &[
+                    "Efectivo",
+                    "Transferencia",
+                    "Tarjeta de débito",
+                    "Tarjeta de crédito",
+                    "Mercado Pago",
+                    "Cheque",
+                    "Cuenta corriente",
+                ],
+                7,
+            )
+            .in_section(PAYMENT)
+            .asked(),
+            field(
+                "paymentStatus",
+                "Estado del pago",
+                FieldKind::Picklist,
+                json!("Pendiente"),
+                json!({ "options": ["Pendiente", "Parcial", "Pagado"] }),
+                8,
+            )
+            .in_section(PAYMENT),
+            picklist(
+                "origin",
+                "Origen",
+                &[
+                    "WhatsApp",
+                    "Instagram",
+                    "Web",
+                    "Mostrador",
+                    "Teléfono",
+                    "Correo",
+                    "Otro",
+                ],
+                9,
+            ),
+            picklist(
+                "cancelReason",
+                "Motivo de cancelación",
+                &[
+                    "El cliente se arrepintió",
+                    "Falta de stock",
+                    "Error de carga",
+                    "Otro",
+                ],
+                10,
+            )
+            .filled(SystemFill::Always)
+            .help("Se pide al cancelar el pedido."),
         ],
     };
     vec![category, customer, product, order]
@@ -319,9 +478,13 @@ pub fn present_own(stored: &mut FieldDefinition) {
     }
 }
 
-/// Says what a field of a system object is: nothing for a field that is not the standard one of
-/// that name and kind. The stored label stays unless it is still one the system wrote.
+/// Says what a field of a system object is: nothing for a field the platform did not create
+/// (`is_standard`), even when it carries a standard name. The stored label stays unless it is
+/// still one the system wrote.
 pub fn present(object_api_name: &str, stored: &mut FieldDefinition) {
+    if !stored.is_standard {
+        return;
+    }
     let Some(object) = builtin_objects()
         .into_iter()
         .find(|o| o.api_name == object_api_name)
@@ -385,11 +548,25 @@ mod tests {
         let resources: Vec<_> = objects.iter().map(|o| o.permission_resource).collect();
         assert_eq!(resources, ["categories", "customers", "products", "orders"]);
         let total: usize = objects.iter().map(|o| o.fields.len()).sum();
-        assert_eq!(total, 3 + 6 + 12 + 3);
+        assert_eq!(total, 3 + 11 + 17 + 10);
         // Lines live in `order_items` (T56): the Order keeps no product/qty field.
         let order = objects.iter().find(|o| o.api_name == "Order").unwrap();
         let fields: Vec<_> = order.fields.iter().map(|f| f.api_name).collect();
-        assert_eq!(fields, ["customerId", "status", "notes"]);
+        assert_eq!(
+            fields,
+            [
+                "customerId",
+                "status",
+                "notes",
+                "deliveryDate",
+                "deliveryMethod",
+                "deliveryAddress",
+                "paymentMethod",
+                "paymentStatus",
+                "origin",
+                "cancelReason"
+            ]
+        );
     }
 
     #[test]

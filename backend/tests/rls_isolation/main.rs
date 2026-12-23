@@ -33,6 +33,7 @@ mod settings;
 mod setup_audit;
 mod setup_grants;
 mod sharing;
+mod standard_fields;
 mod stored_objects;
 mod system_admin;
 mod tab_in_menu;

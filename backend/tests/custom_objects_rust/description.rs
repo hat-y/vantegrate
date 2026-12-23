@@ -196,12 +196,33 @@ async fn a_field_of_the_tenant_keeps_its_own_definition() {
         .await
         .unwrap();
     add_field(&fx, "Product", "stock", "Depósito").await;
-    add_field(&fx, "Product", "brand", "brand").await;
+    add_field(&fx, "Product", "warranty", "warranty").await;
+    // A standard name is the tenant's own when the tenant made the field.
+    sqlx::query("DELETE FROM field_definitions WHERE tenant_id = $1 AND api_name = 'brand'")
+        .bind(fx.tid)
+        .execute(&fx.pool)
+        .await
+        .unwrap();
+    add_field(&fx, "Product", "brand", "Marca propia").await;
     let product = schema(&fx.host, &fx.token, "Product").await;
-    for (field, label) in [("stock", "Depósito"), ("brand", "brand")] {
+    for (field, label) in [
+        ("stock", "Depósito"),
+        ("warranty", "warranty"),
+        ("brand", "Marca propia"),
+    ] {
         assert_eq!(named(&product, field)["label"], label);
         assert_plain(named(&product, field));
     }
+
+    // Nobody says through the API that a field is the platform's.
+    let id = by_name(&fx.host, &fx.token, "Product").await.body["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let body = json!({ "apiName": "claimed", "label": "C", "kind": "text", "isStandard": true });
+    let path = format!("{ADMIN_PATH}/objects/{id}/fields");
+    let res = call(Method::POST, &fx.host, &path, Some(&fx.token), Some(body)).await;
+    res.assert_status(400);
 
     // An object the tenant made has no presentation; its name, which nobody labelled, is in Spanish.
     let name = base("Plain");
@@ -254,4 +275,303 @@ async fn the_schema_says_the_currency_a_new_product_takes_and_that_an_order_need
         currency(&schema(&fx.host, &fx.token, "Product").await),
         "USD"
     );
+}
+
+/// `(label, kind, section label, options, default, askOnCreate, systemFilled)`.
+fn standard(
+    f: &Value,
+) -> (
+    &str,
+    &str,
+    &str,
+    Vec<String>,
+    Option<&str>,
+    bool,
+    Option<&str>,
+) {
+    (
+        f["label"].as_str().unwrap(),
+        f["kind"].as_str().unwrap(),
+        f["section"]["label"]
+            .as_str()
+            .unwrap_or_else(|| panic!("no section: {f}")),
+        f["config"]["options"]
+            .as_array()
+            .map(|o| {
+                let text = |v: &Value| {
+                    v.as_str()
+                        .or_else(|| v["label"].as_str())
+                        .map(str::to_owned)
+                };
+                o.iter().map(|v| text(v).unwrap()).collect()
+            })
+            .unwrap_or_default(),
+        f["defaultValue"].as_str(),
+        f["askOnCreate"] == true,
+        f["systemFilled"].as_str(),
+    )
+}
+
+const PROVINCES: [&str; 24] = [
+    "Buenos Aires",
+    "Catamarca",
+    "Chaco",
+    "Chubut",
+    "Ciudad Autónoma de Buenos Aires",
+    "Córdoba",
+    "Corrientes",
+    "Entre Ríos",
+    "Formosa",
+    "Jujuy",
+    "La Pampa",
+    "La Rioja",
+    "Mendoza",
+    "Misiones",
+    "Neuquén",
+    "Río Negro",
+    "Salta",
+    "San Juan",
+    "San Luis",
+    "Santa Cruz",
+    "Santa Fe",
+    "Santiago del Estero",
+    "Tierra del Fuego",
+    "Tucumán",
+];
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn a_new_tenant_has_the_standard_fields_of_orders_clients_and_products() {
+    let fx = seeded().await;
+    let order = schema(&fx.host, &fx.token, "Order").await;
+    let is = |fields: &[Value],
+              api: &str,
+              want: (&str, &str, &str, &[&str], Option<&str>, bool, Option<&str>)| {
+        let got = standard(named(fields, api));
+        let want = (
+            want.0,
+            want.1,
+            want.2,
+            want.3
+                .iter()
+                .map(|o| o.to_string())
+                .collect::<Vec<String>>(),
+            want.4,
+            want.5,
+            want.6,
+        );
+        assert_eq!(got, want, "{api}");
+    };
+    is(
+        &order,
+        "deliveryDate",
+        (
+            "Fecha de entrega",
+            "date",
+            "Entrega",
+            &[],
+            None,
+            false,
+            None,
+        ),
+    );
+    is(
+        &order,
+        "deliveryMethod",
+        (
+            "Forma de entrega",
+            "picklist",
+            "Entrega",
+            &["Retiro", "Envío"],
+            None,
+            true,
+            None,
+        ),
+    );
+    is(
+        &order,
+        "deliveryAddress",
+        (
+            "Dirección de entrega",
+            "text",
+            "Entrega",
+            &[],
+            None,
+            false,
+            Some("whenEmpty"),
+        ),
+    );
+    let ways = [
+        "Efectivo",
+        "Transferencia",
+        "Tarjeta de débito",
+        "Tarjeta de crédito",
+        "Mercado Pago",
+        "Cheque",
+        "Cuenta corriente",
+    ];
+    is(
+        &order,
+        "paymentMethod",
+        ("Forma de pago", "picklist", "Pago", &ways, None, true, None),
+    );
+    is(
+        &order,
+        "paymentStatus",
+        (
+            "Estado del pago",
+            "picklist",
+            "Pago",
+            &["Pendiente", "Parcial", "Pagado"],
+            Some("Pendiente"),
+            false,
+            None,
+        ),
+    );
+    let origins = [
+        "WhatsApp",
+        "Instagram",
+        "Web",
+        "Mostrador",
+        "Teléfono",
+        "Correo",
+        "Otro",
+    ];
+    is(
+        &order,
+        "origin",
+        ("Origen", "picklist", "General", &origins, None, false, None),
+    );
+    let reasons = [
+        "El cliente se arrepintió",
+        "Falta de stock",
+        "Error de carga",
+        "Otro",
+    ];
+    is(
+        &order,
+        "cancelReason",
+        (
+            "Motivo de cancelación",
+            "picklist",
+            "General",
+            &reasons,
+            None,
+            false,
+            Some("always"),
+        ),
+    );
+
+    let customer = schema(&fx.host, &fx.token, "Customer").await;
+    is(
+        &customer,
+        "customerType",
+        (
+            "Tipo",
+            "picklist",
+            "Datos fiscales",
+            &["Persona", "Empresa"],
+            None,
+            false,
+            None,
+        ),
+    );
+    let vat = [
+        "Consumidor final",
+        "Responsable inscripto",
+        "Monotributista",
+        "Exento",
+    ];
+    is(
+        &customer,
+        "vatCondition",
+        (
+            "Condición frente al IVA",
+            "picklist",
+            "Datos fiscales",
+            &vat,
+            None,
+            false,
+            None,
+        ),
+    );
+    is(
+        &customer,
+        "city",
+        ("Localidad", "text", "Dirección", &[], None, false, None),
+    );
+    is(
+        &customer,
+        "province",
+        (
+            "Provincia",
+            "picklist",
+            "Dirección",
+            &PROVINCES,
+            None,
+            false,
+            None,
+        ),
+    );
+    is(
+        &customer,
+        "postalCode",
+        ("Código postal", "text", "Dirección", &[], None, false, None),
+    );
+
+    let product = schema(&fx.host, &fx.token, "Product").await;
+    is(
+        &product,
+        "costCents",
+        ("Costo", "number", "Precio y costo", &[], None, false, None),
+    );
+    let rates = ["21 %", "10,5 %", "27 %", "0 %"];
+    is(
+        &product,
+        "vatRate",
+        (
+            "Alícuota de IVA",
+            "picklist",
+            "Precio y costo",
+            &rates,
+            None,
+            false,
+            None,
+        ),
+    );
+    let units = ["Unidad", "Kilogramo", "Metro", "Litro", "Caja", "Pack"];
+    is(
+        &product,
+        "unit",
+        (
+            "Unidad de medida",
+            "picklist",
+            "Presentación",
+            &units,
+            None,
+            false,
+            None,
+        ),
+    );
+    is(
+        &product,
+        "brand",
+        ("Marca", "text", "Presentación", &[], None, false, None),
+    );
+    is(
+        &product,
+        "barcode",
+        (
+            "Código de barras",
+            "text",
+            "Presentación",
+            &[],
+            None,
+            false,
+            None,
+        ),
+    );
+    // Fields of one section follow each other in the order the record shows them.
+    let at = |f: &str| named(&order, f)["section"]["order"].as_i64().unwrap();
+    assert!(at("Name") < at("deliveryDate") && at("deliveryDate") < at("paymentMethod"));
 }

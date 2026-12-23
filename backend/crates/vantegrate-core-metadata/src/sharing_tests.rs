@@ -3,6 +3,7 @@ use crate::field_types::FieldKind;
 
 fn field(api: &str, kind: FieldKind, config: Value) -> RecordField {
     RecordField {
+        is_standard: false,
         api_name: api.into(),
         kind,
         required: false,

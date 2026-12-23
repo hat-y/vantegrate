@@ -71,6 +71,7 @@ pub struct FieldRow {
     pub version: i32,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    pub is_standard: bool,
 }
 
 impl FieldRow {
@@ -84,6 +85,7 @@ impl FieldRow {
 
     pub fn dto(&self) -> FieldDefinition {
         FieldDefinition {
+            is_standard: self.is_standard,
             id: self.id.to_string(),
             object_id: self.object_id.to_string(),
             api_name: self.api_name.clone(),
@@ -118,7 +120,7 @@ const OBJECT_COLS: &str = "id, api_name, label, plural_label, description, is_sy
      permission_resource, owd, version, created_at, updated_at";
 const FIELD_COLS: &str = "id, object_id, api_name, label, kind, required, is_unique, \
      default_value::text AS default_value, config::text AS config, is_indexed, is_active, \
-     display_order, version, created_at, updated_at";
+     display_order, version, created_at, updated_at, is_standard";
 
 pub struct NewObject<'a> {
     pub api_name: &'a str,
@@ -578,7 +580,8 @@ impl TenantTx {
                 None
             };
             if !present || stored_name.is_none() {
-                self.insert_name_field(object.id, "Name").await?;
+                let id = self.insert_name_field(object.id, "Name").await?;
+                self.mark_field_standard(id).await?;
                 new_fields.push("Name");
                 inserted += 1;
             }
@@ -675,6 +678,7 @@ impl TenantTx {
             })
             .await?
             .ok_or(StoreError::Db(sqlx::Error::RowNotFound))?;
+        self.mark_field_standard(created.id).await?;
         self.insert_audit(&AuditEntry {
             record_id: created.id,
             object_id,
@@ -690,6 +694,16 @@ impl TenantTx {
 }
 
 impl TenantTx {
+    /// Says a field just inserted by the seed is the platform's (migration 0092: the database
+    /// refuses it for a field of an earlier transaction).
+    async fn mark_field_standard(&mut self, id: Uuid) -> Result<(), StoreError> {
+        sqlx::query("SELECT mark_field_standard($1)")
+            .bind(id)
+            .execute(&mut **self)
+            .await?;
+        Ok(())
+    }
+
     /// The auto-injected `Name` field every object has (required text, order 0): `Name` on a
     /// system object, `Name__c` on a custom one. Part of the object's creation, so not audited
     /// on its own (the object's `create` row covers it, as in TS).
@@ -697,7 +711,7 @@ impl TenantTx {
         &mut self,
         object_id: Uuid,
         stored_name: &str,
-    ) -> Result<(), StoreError> {
+    ) -> Result<Uuid, StoreError> {
         self.insert_field(&NewField {
             object_id,
             api_name: stored_name,
@@ -711,7 +725,7 @@ impl TenantTx {
             display_order: 0,
         })
         .await?
-        .map(|_| ())
+        .map(|f| f.id)
         .ok_or(StoreError::Db(sqlx::Error::RowNotFound))
     }
 }

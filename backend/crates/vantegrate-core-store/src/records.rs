@@ -205,6 +205,7 @@ impl TenantTx {
             if f.is_active {
                 out.push(RecordField {
                     api_name: f.api_name.clone(),
+                    is_standard: f.is_standard,
                     kind,
                     required: f.required,
                     is_unique: f.is_unique,

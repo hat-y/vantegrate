@@ -64,6 +64,9 @@ pub struct FieldDefinition {
     /// admin routes, which are not field-level secured.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub editable: Option<bool>,
+    /// The platform's own field, not one the tenant made with the same name. Server side only.
+    #[serde(skip)]
+    pub is_standard: bool,
     // What a standard field is, only on the discovery schema and absent when unknown.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub section: Option<FieldSection>,

@@ -35,6 +35,8 @@ pub const MAX_PROJECTION_FIELDS: usize = 50;
 pub struct RecordField {
     /// The stored api name (`Rating__c`, `Name`).
     pub api_name: String,
+    /// The platform's own field, not one the tenant made with the same name.
+    pub is_standard: bool,
     pub kind: FieldKind,
     pub required: bool,
     pub is_unique: bool,

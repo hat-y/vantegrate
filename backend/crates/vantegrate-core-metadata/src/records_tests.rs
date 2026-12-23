@@ -3,6 +3,7 @@ use serde_json::json;
 
 fn field(api: &str, kind: FieldKind, required: bool, default: Value, config: Value) -> RecordField {
     RecordField {
+        is_standard: false,
         api_name: api.into(),
         kind,
         required,

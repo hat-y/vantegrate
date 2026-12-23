@@ -1565,6 +1565,75 @@ mod tests {
         assert!(checked >= 11, "checked {checked} object screens");
     }
 
+    /// The rule migration 0092 gives the sets that exist, so a tenant made from a file ends like
+    /// one that was already there: the new standard fields go to who has every earlier field of
+    /// the object, and the cost only to who edits products and has the price.
+    #[test]
+    fn tenant_files_grant_the_standard_fields_the_way_the_migration_does() {
+        const NEW: [&str; 17] = [
+            "deliveryDate",
+            "deliveryMethod",
+            "deliveryAddress",
+            "paymentMethod",
+            "paymentStatus",
+            "origin",
+            "cancelReason",
+            "customerType",
+            "vatCondition",
+            "city",
+            "province",
+            "postalCode",
+            "costCents",
+            "vatRate",
+            "unit",
+            "brand",
+            "barcode",
+        ];
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let mut files = Vec::new();
+        for slug in ["acme", "globex", "bravik"] {
+            files.push(root.join(format!("tenants/{slug}/tenant.toml")));
+        }
+        for e in std::fs::read_dir(root.join("deploy/tenants")).unwrap() {
+            files.push(e.unwrap().path());
+        }
+        let (mut wrong, mut full) = (Vec::new(), 0);
+        for file in files {
+            let text = std::fs::read_to_string(&file).unwrap();
+            let f: TenantFixture = toml::from_str(&text).unwrap();
+            for set in &f.permission_sets {
+                let has = |g: String| set.grants.contains(&g);
+                for object in vantegrate_core_metadata::builtin::builtin_objects() {
+                    let resource = object.permission_resource;
+                    let names = object.fields.iter().map(|f| f.api_name);
+                    let (new, old): (Vec<_>, Vec<_>) = names.partition(|n| NEW.contains(n));
+                    for action in ["read", "edit"] {
+                        let field = |n: &str| has(format!("{resource}.{n}:{action}"));
+                        let covers =
+                            old.iter().all(|n| field(n)) && (action == "read" || field("Name"));
+                        for name in &new {
+                            let want = if *name == "costCents" {
+                                has("products:edit".into()) && field("priceCents")
+                            } else {
+                                covers
+                            };
+                            full += usize::from(want);
+                            if field(name) != want {
+                                wrong.push(format!(
+                                    "{} {}: {resource}.{name}:{action} should be {want}",
+                                    file.display(),
+                                    set.key
+                                ));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+        assert!(full >= 100, "checked {full} grants");
+    }
+
     #[test]
     fn a_set_that_deletes_arconte_documents_also_voids_them() {
         let voids = |grants: &[&str]| {
