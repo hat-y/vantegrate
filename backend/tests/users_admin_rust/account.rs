@@ -1072,3 +1072,246 @@ async fn a_pending_change_can_be_sent_again_cancelled_or_left_to_expire() {
     assert_eq!(mails_to(&new_email).len(), 5);
     done(fx).await;
 }
+
+// --- what ends a pending change, concurrency and the mail texts -----------------------------------
+
+async fn change_password(fx: &Fx, p: &Person) {
+    let body = json!({ "currentPassword": env("CONTRACT_PASSWORD"), "newPassword": NEW_PASSWORD });
+    let res = as_person(fx, p, Method::POST, "/api/v1/auth/password", Some(body)).await;
+    assert_eq!(res.status, 200, "{}", res.body);
+}
+
+/// Asks for a new address and returns the token mailed to it.
+async fn ask_link(fx: &Fx, p: &Person) -> String {
+    let new_email = address("own");
+    let res = ask(fx, p, &new_email).await;
+    assert_eq!(res.status, 202, "{}", res.body);
+    token_of(&wait_for_mails(&new_email, 1).await[0])
+}
+
+async fn assert_retired(fx: &Fx, token: &str) {
+    assert_eq!(link_status(fx, token).await, (410, json!("LINK_INVALID")));
+    let body = json!({ "token": token });
+    let res = call(
+        Method::POST,
+        &fx.host,
+        "/api/v1/auth/email-change/confirm",
+        None,
+        Some(body),
+    )
+    .await;
+    res.assert_problem(410, "LINK_INVALID");
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and friends (run-rust.sh)"]
+async fn changing_the_password_retires_a_pending_email_change() {
+    let fx = Fx::new().await;
+    let u = fx.plain().await;
+    let token = ask_link(&fx, &u).await;
+    // Closing one's other sessions while waiting is not a sign of anything.
+    let other = fx.session(u.id, u.email.clone()).await;
+    let closed = as_person(&fx, &u, Method::POST, CLOSE_OTHERS, None).await;
+    assert_eq!(closed.status, 200, "{}", closed.body);
+    assert_eq!(fx.me(&other.access).await, 401);
+    assert_eq!(link_status(&fx, &token).await.0, 200);
+
+    change_password(&fx, &u).await;
+    assert_eq!(pending(&fx, &u).await, Value::Null);
+    assert_retired(&fx, &token).await;
+    done(fx).await;
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and friends (run-rust.sh)"]
+async fn a_reset_link_and_what_an_administrator_closes_retire_a_pending_email_change() {
+    let fx = Fx::new().await;
+    let a = fx.admin("NULL").await;
+
+    // Password recovery link.
+    let u = fx.plain().await;
+    let token = ask_link(&fx, &u).await;
+    fx.post(
+        &a.access,
+        &format!("/api/v1/admin/users/{}/password-link", u.id),
+    )
+    .await
+    .assert_status(202);
+    super::onboarding::redeem_latest(&env("TENANCY_BASE_URL"), &fx.host, &u.email, NEW_PASSWORD)
+        .await;
+    assert_retired(&fx, &token).await;
+
+    // The administrator closes the sessions.
+    let u = fx.plain().await;
+    let token = ask_link(&fx, &u).await;
+    fx.post(&a.access, &revoke(u.id)).await.assert_status(200);
+    assert_retired(&fx, &token).await;
+
+    // Deactivated and back.
+    let u = fx.plain().await;
+    let token = ask_link(&fx, &u).await;
+    for path in [deactivate(u.id), reactivate(u.id)] {
+        fx.post(&a.access, &path).await.assert_status(200);
+    }
+    assert_retired(&fx, &token).await;
+    let again = fx.session(u.id, u.email.clone()).await;
+    assert_eq!(pending(&fx, &again).await, Value::Null);
+    done(fx).await;
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and friends (run-rust.sh)"]
+async fn a_request_whose_password_changed_while_it_waited_stores_no_link() {
+    let fx = Fx::new().await;
+    let u = fx.plain().await;
+    let new_email = address("own");
+    // Holding the person's row makes the request wait after it has checked the password.
+    let mut tx = fx.pool.begin().await.unwrap();
+    sqlx::query("SELECT id FROM users WHERE id = $1 FOR UPDATE")
+        .bind(u.id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let change = async {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        loop {
+            let waiting: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() \
+                   AND wait_event_type = 'Lock' AND query LIKE '%users%FOR UPDATE%'",
+            )
+            .fetch_one(&fx.pool)
+            .await
+            .unwrap();
+            if waiting > 0 {
+                break;
+            }
+            assert!(std::time::Instant::now() < deadline, "nothing waited");
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        sqlx::query("UPDATE users SET password_hash = password_hash || ' ' WHERE id = $1")
+            .bind(u.id)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+    };
+    let (res, ()) = tokio::join!(ask(&fx, &u, &new_email), change);
+    assert_eq!(res.status, 401, "{}", res.body);
+    assert_eq!(pending(&fx, &u).await, Value::Null);
+    assert!(mails_to(&new_email).is_empty());
+    done(fx).await;
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and friends (run-rust.sh)"]
+async fn two_sessions_closing_the_others_at_once_leave_one_open() {
+    let fx = Fx::new().await;
+    let (id, email) = fx.insert_user().await;
+    for round in 0..3 {
+        let one = fx.session(id, email.clone()).await;
+        let two = fx.session(id, email.clone()).await;
+        let (a, b) = tokio::join!(
+            as_person(&fx, &one, Method::POST, CLOSE_OTHERS, None),
+            as_person(&fx, &two, Method::POST, CLOSE_OTHERS, None),
+        );
+        let open = [fx.me(&one.access).await, fx.me(&two.access).await];
+        assert_eq!(
+            open.iter().filter(|s| **s == 200).count(),
+            1,
+            "round {round}: {open:?}, answers {} {}",
+            a.status,
+            b.status
+        );
+    }
+    done(fx).await;
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and friends (run-rust.sh)"]
+async fn the_mails_say_whether_the_person_or_an_administrator_asked() {
+    const ADMIN_LINK: &str = "pidió actualizar el correo de tu cuenta en Vantegrate";
+    const OWN_WARNING: &str =
+        "Si no fuiste vos, cambiá tu contraseña ahora: eso también cancela el cambio.";
+    let fx = Fx::new().await;
+    let a = fx.admin("NULL").await;
+
+    let u = fx.plain().await;
+    let new_email = address("own");
+    assert_eq!(ask(&fx, &u, &new_email).await.status, 202);
+    let link = wait_for_mails(&new_email, 1).await.remove(0);
+    let notice = wait_for_mails(&u.email, 1).await.remove(0);
+    for body in [&link.text, &link.html] {
+        assert!(body.contains("Pediste desde tu cuenta"), "{body}");
+        assert!(!body.contains("equipo administrador"), "{body}");
+    }
+    for body in [&notice.text, &notice.html] {
+        assert!(body.contains("desde tu cuenta"), "{body}");
+        assert!(body.contains(OWN_WARNING), "{body}");
+        assert!(body.contains("avisale al equipo administrador"), "{body}");
+        assert!(body.contains(&new_email), "{body}");
+        assert!(!body.contains("administradora"), "{body}");
+        assert!(
+            !body.contains("token=") && !body.contains("127.0.0.1"),
+            "{body}"
+        );
+    }
+
+    let v = fx.plain().await;
+    let new_email = address("adm");
+    call(
+        Method::POST,
+        &fx.host,
+        &format!("/api/v1/admin/users/{}/email", v.id),
+        Some(&a.access),
+        Some(json!({ "email": new_email })),
+    )
+    .await
+    .assert_status(202);
+    let link = wait_for_mails(&new_email, 1).await.remove(0);
+    let notice = wait_for_mails(&v.email, 1).await.remove(0);
+    for body in [&link.text, &link.html] {
+        assert!(body.contains(ADMIN_LINK), "{body}");
+        assert!(body.contains("El equipo administrador de"), "{body}");
+        assert!(!body.contains("Pediste"), "{body}");
+    }
+    for body in [&notice.text, &notice.html] {
+        assert!(body.contains("una persona administradora de"), "{body}");
+        assert!(!body.contains(OWN_WARNING), "{body}");
+    }
+    done(fx).await;
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and friends (run-rust.sh)"]
+async fn the_first_renewal_of_a_session_of_the_previous_api_fills_a_missing_sign_in() {
+    let fx = Fx::new().await;
+    let u = fx.plain().await;
+    // Signed in through the previous API: a token, no session row, no date.
+    for sql in [
+        "DELETE FROM user_sessions WHERE family_id = $1",
+        "UPDATE refresh_tokens SET created_at = now() - interval '5 days' WHERE family_id = $1",
+    ] {
+        sqlx::query(sql)
+            .bind(sid(&u))
+            .execute(&fx.pool)
+            .await
+            .unwrap();
+    }
+    sqlx::query("UPDATE users SET last_login_at = NULL WHERE id = $1")
+        .bind(u.id)
+        .execute(&fx.pool)
+        .await
+        .unwrap();
+    assert_eq!(fx.refresh_status(&u.refresh).await, 200);
+    let at_start: Option<bool> = sqlx::query_scalar(
+        "SELECT last_login_at = (SELECT min(created_at) FROM refresh_tokens WHERE family_id = $2) \
+         FROM users WHERE id = $1",
+    )
+    .bind(u.id)
+    .bind(sid(&u))
+    .fetch_one(&fx.pool)
+    .await
+    .unwrap();
+    assert_eq!(at_start, Some(true));
+    done(fx).await;
+}

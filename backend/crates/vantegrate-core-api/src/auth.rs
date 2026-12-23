@@ -408,6 +408,9 @@ async fn refresh(
         .begin_tenant(&tenant)
         .await
         .map_err(|e| internal(&e))?;
+    tx.fill_missing_sign_in(&hash_refresh_token(&presented))
+        .await
+        .map_err(|e| internal(&e))?;
     let outcome = tx
         .rotate_refresh_token(
             &hash_refresh_token(&presented),
@@ -517,6 +520,9 @@ async fn logout_all(State(state): State<AppState>, auth: AuthUser) -> Result<Res
     let mut tx = state
         .store
         .begin_tenant(&auth.tenant)
+        .await
+        .map_err(|e| internal(&e))?;
+    tx.lock_user_sessions(auth.user_id)
         .await
         .map_err(|e| internal(&e))?;
     if active_user(&mut tx, &auth).await?.must_change_password {
@@ -729,6 +735,11 @@ async fn change_password(
         .begin_tenant(&tenant)
         .await
         .map_err(|e| internal(&e))?;
+    tx.lock_user_sessions(user_id)
+        .await
+        .map_err(|e| internal(&e))?;
+    // Closed by another session while this one waited: nothing changes.
+    active_user(&mut tx, &auth).await?;
     let keep_family = match cookie_value(&headers, REFRESH_COOKIE) {
         Some(token) => tx
             .live_family_of_token(user_id, &hash_refresh_token(&token))
@@ -762,7 +773,7 @@ async fn change_password(
 
 /// The authenticated user's row; 401 when it does not exist (or is inactive) in this tenant,
 /// e.g. a token whose `sub` belongs to another tenant.
-async fn active_user(
+pub(crate) async fn active_user(
     tx: &mut vantegrate_core_store::TenantTx,
     auth: &AuthUser,
 ) -> Result<vantegrate_core_store::auth::AuthUser, ApiError> {

@@ -438,7 +438,7 @@ async fn change_email(
         guard.principal.user.id,
         user_id,
         new_email,
-        "/email",
+        EmailChangeAsker::Administrator,
     )
     .await?;
     Ok((StatusCode::ACCEPTED, Json(res)).into_response())
@@ -460,6 +460,13 @@ pub(crate) fn deliverable_email(raw: &str, pointer: &str) -> Result<String, ApiE
     Ok(new_email)
 }
 
+/// Who asks for a change of address: the mails say it, and the refusals point at their field.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum EmailChangeAsker {
+    Administrator,
+    Person,
+}
+
 /// Stores the pending change of `user_id` asked by `actor` (an administrator or the person), mails
 /// the notice and the link, and commits `tx` only when both mails were accepted.
 pub(crate) async fn start_email_change(
@@ -469,7 +476,7 @@ pub(crate) async fn start_email_change(
     actor: Uuid,
     user_id: Uuid,
     new_email: String,
-    pointer: &str,
+    asker: EmailChangeAsker,
 ) -> Result<ChangeEmailResponse, ApiError> {
     let token = new_link_token();
     let expires_at = Utc::now() + Duration::hours(i64::from(EMAIL_CHANGE_TTL_HOURS));
@@ -495,7 +502,10 @@ pub(crate) async fn start_email_change(
         }
         EmailChangeRequest::Same => {
             return Err(ApiError::validation(vec![FieldError {
-                pointer: pointer.into(),
+                pointer: match asker {
+                    EmailChangeAsker::Administrator => "/email".into(),
+                    EmailChangeAsker::Person => "/newEmail".into(),
+                },
                 detail: "El email tiene que ser distinto del actual".into(),
             }]));
         }
@@ -513,27 +523,45 @@ pub(crate) async fn start_email_change(
         EMAIL_CHANGE_LINK_PATH,
         &token,
     );
+    let logo = tenant_logo.as_ref();
+    let (confirmation, notice) = match asker {
+        EmailChangeAsker::Administrator => (
+            templates::email_change_confirmation_with_logo(
+                &tenant_name,
+                &display_name,
+                &new_email,
+                &link,
+                EMAIL_CHANGE_TTL_HOURS,
+                logo,
+            ),
+            templates::email_change_notice_with_logo(&tenant_name, &display_name, &new_email, logo),
+        ),
+        EmailChangeAsker::Person => (
+            templates::own_email_change_confirmation_with_logo(
+                &tenant_name,
+                &display_name,
+                &new_email,
+                &link,
+                EMAIL_CHANGE_TTL_HOURS,
+                logo,
+            ),
+            templates::own_email_change_notice_with_logo(
+                &tenant_name,
+                &display_name,
+                &new_email,
+                logo,
+            ),
+        ),
+    };
     let to_new = Mail {
         to: new_email.clone(),
         to_name: display_name.clone(),
-        content: templates::email_change_confirmation_with_logo(
-            &tenant_name,
-            &display_name,
-            &new_email,
-            &link,
-            EMAIL_CHANGE_TTL_HOURS,
-            tenant_logo.as_ref(),
-        ),
+        content: confirmation,
     };
     let to_current = Mail {
         to: current_email,
         to_name: display_name.clone(),
-        content: templates::email_change_notice_with_logo(
-            &tenant_name,
-            &display_name,
-            &new_email,
-            tenant_logo.as_ref(),
-        ),
+        content: notice,
     };
     // The transaction stays open while the mail goes out and is committed only when BOTH were
     // accepted: on any failure it is dropped (rolled back), so the token and the audit row never

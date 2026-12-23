@@ -56,6 +56,34 @@ impl TenantTx {
         .await?)
     }
 
+    /// Queues the operations that end some of a person's sessions while keeping one, so two of
+    /// them cannot end each other's. Its own statement, before anything is read; the caller then
+    /// checks that its own session still is open.
+    pub async fn lock_user_sessions(&mut self, user_id: Uuid) -> Result<(), StoreError> {
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+            .bind(format!("user-sessions:{}:{user_id}", self.tenant_id))
+            .execute(&mut **self)
+            .await?;
+        Ok(())
+    }
+
+    /// The previous API records no sign-in: before renewing one of its sessions (no row yet), a
+    /// person without a date gets the start of that family. Run before the rotation locks the
+    /// token, so the user row comes first here as it does when a password changes.
+    pub async fn fill_missing_sign_in(&mut self, token_hash: &str) -> Result<(), StoreError> {
+        sqlx::query(
+            "UPDATE users u SET last_login_at = \
+               (SELECT min(f.created_at) FROM refresh_tokens f WHERE f.family_id = t.family_id) \
+             FROM refresh_tokens t \
+             WHERE t.token_hash = $1 AND u.id = t.user_id AND u.last_login_at IS NULL \
+               AND NOT EXISTS (SELECT 1 FROM user_sessions s WHERE s.family_id = t.family_id)",
+        )
+        .bind(token_hash)
+        .execute(&mut **self)
+        .await?;
+        Ok(())
+    }
+
     pub async fn record_sign_in(&mut self, user_id: Uuid) -> Result<(), StoreError> {
         sqlx::query("UPDATE users SET last_login_at = now() WHERE id = $1")
             .bind(user_id)

@@ -25,12 +25,13 @@ use vantegrate_core_types::users::{
 
 use crate::app::AppState;
 use crate::auth::{
-    ClientIp, REFRESH_COOKIE, check_current_password, cleared_cookies, cookie_value, parse_json,
+    AuthUser, ClientIp, REFRESH_COOKIE, active_user, check_current_password, cleared_cookies,
+    cookie_value, parse_json,
 };
 use crate::capability::Principal;
 use crate::error::{ApiError, code};
 use crate::permission_sets::{begin, internal, iso};
-use crate::users::{deliverable_email, start_email_change};
+use crate::users::{EmailChangeAsker, deliverable_email, start_email_change};
 use crate::validation::{Fields, MAX_PASSWORD_LEN};
 
 pub fn routes() -> Router<AppState> {
@@ -65,6 +66,16 @@ impl FromRequestParts<AppState> for Own {
         }
         Ok(Self(principal))
     }
+}
+
+/// Takes the person's turn to end sessions, then makes sure the one asking was not ended while
+/// it waited: of two that would end each other, one stays.
+async fn take_turn(tx: &mut TenantTx, auth: &AuthUser) -> Result<(), ApiError> {
+    tx.lock_user_sessions(auth.user_id)
+        .await
+        .map_err(|e| internal(&e))?;
+    active_user(tx, auth).await?;
+    Ok(())
 }
 
 /// The session of the browser asking: the family of its live refresh cookie.
@@ -142,12 +153,14 @@ async fn list_sessions(
 async fn close_session(
     State(state): State<AppState>,
     Own(principal): Own,
+    auth: AuthUser,
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Result<Response, ApiError> {
     let family = Uuid::parse_str(&id).map_err(|_| ApiError::not_found())?;
     let user_id = principal.user.id;
     let mut tx = begin(&state, &principal.tenant).await?;
+    take_turn(&mut tx, &auth).await?;
     let current = current_session(&mut tx, user_id, &headers).await?;
     if !open_sessions(&mut tx, user_id)
         .await?
@@ -172,10 +185,12 @@ async fn close_session(
 async fn close_others(
     State(state): State<AppState>,
     Own(principal): Own,
+    auth: AuthUser,
     headers: HeaderMap,
 ) -> Result<Json<CloseSessionsResponse>, ApiError> {
     let user_id = principal.user.id;
     let mut tx = begin(&state, &principal.tenant).await?;
+    take_turn(&mut tx, &auth).await?;
     let Some(current) = current_session(&mut tx, user_id, &headers).await? else {
         return Err(ApiError::conflict(
             code::CONFLICT,
@@ -219,6 +234,7 @@ async fn pending_change(
 async fn request_change(
     State(state): State<AppState>,
     Own(principal): Own,
+    auth: AuthUser,
     ClientIp(ip): ClientIp,
     body: Bytes,
 ) -> Result<Response, ApiError> {
@@ -236,7 +252,16 @@ async fn request_change(
     let new_email = deliverable_email(&req.new_email, "/newEmail")?;
     check_current_password(&state, &principal, req.password).await?;
     link_budget(&state, &principal)?;
-    let tx = begin(&state, &principal.tenant).await?;
+    let mut tx = begin(&state, &principal.tenant).await?;
+    // The password was checked before this transaction. Under the lock a change of password
+    // waits behind, so either it retires this link or it is seen here and nothing is stored.
+    tx.lock_email_change(principal.user.id)
+        .await
+        .map_err(|e| internal(&e))?;
+    let now = active_user(&mut tx, &auth).await?;
+    if now.password_hash != principal.user.password_hash {
+        return Err(ApiError::unauthorized("Invalid credentials"));
+    }
     send_link(&state, &principal, tx, new_email).await
 }
 
@@ -298,7 +323,7 @@ async fn send_link(
         user_id,
         user_id,
         new_email,
-        "/newEmail",
+        EmailChangeAsker::Person,
     )
     .await?;
     Ok((StatusCode::ACCEPTED, Json(body)).into_response())

@@ -273,6 +273,8 @@ impl TenantTx {
     /// "close sessions" / "deactivate".
     pub async fn close_all_sessions_of_user(&mut self, user_id: Uuid) -> Result<u64, StoreError> {
         self.invalidate_access_tokens(user_id).await?;
+        // Whoever asked for it may be who the sessions are being closed against.
+        self.retire_email_change_tokens(user_id).await?;
         self.revoke_all_refresh_tokens_of_user(user_id, None).await
     }
 
@@ -372,6 +374,9 @@ impl TenantTx {
         .bind(password_hash)
         .execute(&mut **self)
         .await?;
+        // A change of address asked with the old password must not survive it: its link would
+        // hand the account, and then «forgot password», to whoever asked.
+        self.retire_email_change_tokens(user_id).await?;
         let revoked = sqlx::query(
             "UPDATE refresh_tokens SET revoked_at = now() \
              WHERE user_id = $1 AND revoked_at IS NULL \
