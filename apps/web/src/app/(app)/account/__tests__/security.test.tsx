@@ -173,6 +173,9 @@ describe('one’s own email', () => {
     expect(within(how()).getByText('nueva@sapsa.com')).toBeTruthy();
     fireEvent.click(within(how()).getByRole('button', { name: 'Enviar de nuevo' }));
     await screen.findByText('Le mandamos otro enlace a nueva@sapsa.com');
+    await waitFor(() =>
+      expect(document.activeElement).toBe(within(how()).getByRole('button', { name: 'Enviar de nuevo' })),
+    );
     expect(sent.map((s) => `${s.method} ${s.url}`)).toEqual(['POST /api/account/email-change/resend']);
   });
 

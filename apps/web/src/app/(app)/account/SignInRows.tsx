@@ -62,8 +62,8 @@ export function SignInRows({
     enabled: !actingAsName,
   }).data;
 
-  // Asking and cancelling take away the button that was used: the keyboard goes to the one that
-  // replaces it, once the window has closed.
+  // The button that was used goes away or is disabled for a moment: the keyboard goes back to it, or
+  // to the one that replaces it once the window has closed.
   const nextFocus = useRef<'change' | 'resend' | null>(null);
   const changeButton = useRef<HTMLButtonElement>(null);
   const resendButton = useRef<HTMLButtonElement>(null);
@@ -91,6 +91,7 @@ export function SignInRows({
       toast({ title: emailChangeMessage(err), type: 'error' });
       if ((err as SetupApiError).status === 404) void queryClient.invalidateQueries({ queryKey: EMAIL_CHANGE_KEY });
     } finally {
+      nextFocus.current = 'resend';
       setBusy(null);
     }
   };
