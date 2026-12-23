@@ -30,10 +30,12 @@ export interface QuantityInputProps {
   id: string;
   value: number;
   disabled?: boolean;
+  /** Accessible name when no `<label>` points at the field. */
+  label?: string;
   onCommit: (next: number) => void;
 }
 
-export function QuantityInput({ id, value, disabled, onCommit }: QuantityInputProps) {
+export function QuantityInput({ id, value, disabled, label, onCommit }: QuantityInputProps) {
   const [draft, setDraft] = useState<string>(String(value));
   // Set between focus and blur: the parent's value must not stomp the edit in flight.
   const [editing, setEditing] = useState(false);
@@ -55,6 +57,7 @@ export function QuantityInput({ id, value, disabled, onCommit }: QuantityInputPr
     <input
       data-testid={`quantity-input-${id}`}
       id={id}
+      aria-label={label}
       type="number"
       min={0}
       step={1}

@@ -81,6 +81,8 @@ pub struct ListQuery<'a> {
     pub total: bool,
     /// Order list only: keep the orders with at least one line of this product.
     pub product_id: Option<Uuid>,
+    /// Product lists only: the low-stock ones.
+    pub low_stock: bool,
     /// Recycle Bin: only soft-deleted rows, newest deletion first (`sort` and keyset are ignored;
     /// offset paging only).
     pub deleted: bool,
@@ -554,6 +556,9 @@ fn where_sql(q: &ListQuery<'_>, ctx: &mut Ctx) -> String {
             "EXISTS (SELECT 1 FROM order_items oi WHERE oi.order_id = r.id \
              AND oi.tenant_id = r.tenant_id AND oi.product_id = {p})"
         ));
+    }
+    if q.low_stock {
+        parts.push(crate::sellium_panel::low_stock_condition());
     }
     if let Some(s) = q.search.as_ref().map(|s| search_sql(ctx, s)) {
         parts.push(s);

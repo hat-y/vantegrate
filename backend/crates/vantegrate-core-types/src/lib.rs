@@ -9,6 +9,7 @@ pub mod catalog;
 pub mod channel_integrations;
 pub mod chat;
 pub mod custom_objects;
+pub mod duplicates;
 pub mod email;
 pub mod email_mailbox;
 pub mod external_credentials;

@@ -74,8 +74,8 @@ describe('SelliumPanelPage', () => {
     const priorityCases: Array<[RegExp, string, string]> = [
       [/Necesitan una persona/, '3', '/sellium/chat-console?view=needs'],
       [/Sin asignar/, '1.234', '/sellium/chat-console?view=unassigned'],
-      [/Pedidos por confirmar/, '4', '/sellium/orders'],
-      [/Productos con stock bajo/, '2', '/sellium/products'],
+      [/Pedidos por confirmar/, '4', '/sellium/orders?filter[status]=borrador'],
+      [/Productos con stock bajo/, '2', '/sellium/products?lowStock=1'],
     ];
     for (const [name, value, href] of priorityCases) {
       const link = within(priority).getByRole('link', { name });
@@ -101,6 +101,7 @@ describe('SelliumPanelPage', () => {
     );
 
     const low = screen.getByRole('region', { name: 'Stock bajo' });
+    expect(within(low).getByRole('link', { name: /Ver todos/ }).getAttribute('href')).toBe('/sellium/products?lowStock=1');
     expect(within(low).getByText('Yerba Mate 1kg')).toBeTruthy();
     expect(within(low).getByText('Disponible 2 · Mínimo 10')).toBeTruthy();
     expect(within(low).getByText('Azúcar')).toBeTruthy();

@@ -58,6 +58,7 @@ fn build_with(
         paging,
         total: false,
         product_id: None,
+        low_stock: false,
         deleted: false,
     })
 }
@@ -428,6 +429,7 @@ fn product_filter_is_an_exists_bound_in_both_statements() {
         },
         total: false,
         product_id: Some(Uuid::from_u128(7)),
+        low_stock: false,
         deleted: false,
     };
     let built = build(&q).unwrap();
@@ -461,6 +463,7 @@ fn recycle_bin_lists_only_deleted_rows_newest_deletion_first() {
         },
         total: false,
         product_id: None,
+        low_stock: false,
         deleted: true,
     };
     let built = build(&q).unwrap();

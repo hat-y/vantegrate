@@ -18,6 +18,7 @@ use chrono::{DateTime, Utc};
 use sqlx::FromRow;
 use uuid::Uuid;
 
+use crate::records::Visibility;
 use crate::stock::units_sql;
 use crate::{StoreError, TenantTx, new_id};
 
@@ -46,6 +47,28 @@ pub struct OrderLine {
     /// What the unit price is in, frozen with it.
     pub currency: String,
     pub created_at: DateTime<Utc>,
+}
+
+/// A line with what its product is today.
+#[derive(Debug, Clone, FromRow)]
+pub struct OrderLineProduct {
+    #[sqlx(flatten)]
+    pub line: OrderLine,
+    /// The product is one `visibility` reaches.
+    pub visible: bool,
+    pub name: Option<String>,
+    pub sku: Option<String>,
+    pub deleted: bool,
+    pub available: i32,
+}
+
+/// What the lines of one order add up to in one currency.
+#[derive(Debug, Clone, FromRow)]
+pub struct OrderCurrencySum {
+    pub order_id: Uuid,
+    pub currency: String,
+    pub cents: i64,
+    pub lines: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, FromRow)]
@@ -230,6 +253,93 @@ impl TenantTx {
         .bind(order_id)
         .fetch_all(&mut **self)
         .await?)
+    }
+
+    /// The lines of an order with their products, in one statement. `products` is the Product
+    /// object and the caller's read visibility of it; `None` when they may not read products.
+    pub async fn list_order_lines_with_products(
+        &mut self,
+        order_id: Uuid,
+        products: Option<(Uuid, Visibility)>,
+    ) -> Result<Vec<OrderLineProduct>, StoreError> {
+        let visible = Visibility::sql(3, 4, 5);
+        let (object, (user, write, owd)) = match products {
+            Some((object, visibility)) => (Some(object), visibility.args()),
+            None => (None, Visibility::All.args()),
+        };
+        Ok(sqlx::query_as(&format!(
+            "SELECT i.id, i.order_id, i.product_id, i.position, i.qty, i.unit_price_cents, \
+                    i.currency, i.created_at, r.id IS NOT NULL AS visible, \
+                    NULLIF(btrim(r.data ->> 'Name'), '') AS name, \
+                    NULLIF(btrim(r.data ->> 'sku'), '') AS sku, \
+                    r.deleted_at IS NOT NULL AS deleted, \
+                    COALESCE(s.quantity, {units}, 0) AS available \
+             FROM order_items i \
+             JOIN custom_object_records p ON p.id = i.product_id AND p.tenant_id = i.tenant_id \
+             LEFT JOIN product_stock s \
+               ON s.tenant_id = i.tenant_id AND s.product_id = i.product_id \
+             LEFT JOIN custom_object_records r \
+               ON r.id = i.product_id AND r.object_id = $2 AND {visible} \
+             WHERE i.order_id = $1 ORDER BY i.position",
+            units = units_sql("p.data")
+        ))
+        .bind(order_id)
+        .bind(object)
+        .bind(user)
+        .bind(write)
+        .bind(owd)
+        .fetch_all(&mut **self)
+        .await?)
+    }
+
+    /// The sums of the lines of each of `order_ids`, per currency, in one statement.
+    pub async fn order_currency_sums(
+        &mut self,
+        order_ids: &[Uuid],
+    ) -> Result<Vec<OrderCurrencySum>, StoreError> {
+        Ok(sqlx::query_as(
+            "SELECT order_id, currency, \
+                    LEAST(sum(qty::numeric * unit_price_cents), 9223372036854775807)::bigint \
+                      AS cents, count(*) AS lines \
+             FROM order_items WHERE order_id = ANY($1) \
+             GROUP BY order_id, currency ORDER BY order_id, currency",
+        )
+        .bind(order_ids)
+        .fetch_all(&mut **self)
+        .await?)
+    }
+
+    /// Writes a line again with another quantity: same id, position, price and currency. The
+    /// caller holds the order's row lock.
+    pub async fn set_order_line_qty(
+        &mut self,
+        line: &OrderLine,
+        qty: i32,
+    ) -> Result<(), StoreError> {
+        // The app role may delete and insert lines, not update them.
+        sqlx::query("DELETE FROM order_items WHERE id = $1")
+            .bind(line.id)
+            .execute(&mut **self)
+            .await?;
+        sqlx::query(
+            "INSERT INTO order_items (id, tenant_id, order_id, order_object_id, product_id, \
+               product_object_id, position, qty, unit_price_cents, currency, created_at) \
+             SELECT $1, $2, o.id, o.object_id, p.id, p.object_id, $5, $6, $7, $8, $9 \
+             FROM custom_object_records o, custom_object_records p \
+             WHERE o.id = $3 AND p.id = $4 AND o.tenant_id = $2 AND p.tenant_id = $2",
+        )
+        .bind(line.id)
+        .bind(self.tenant_id)
+        .bind(line.order_id)
+        .bind(line.product_id)
+        .bind(line.position)
+        .bind(qty)
+        .bind(line.unit_price_cents)
+        .bind(&line.currency)
+        .bind(line.created_at)
+        .execute(&mut **self)
+        .await?;
+        Ok(())
     }
 
     /// Removes one line of the order; `false` when it is not a line of that order.

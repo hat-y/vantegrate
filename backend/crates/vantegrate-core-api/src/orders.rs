@@ -2,7 +2,7 @@
 //! builtin `Order` object; this module holds what is specific to it: the lines accepted on
 //! create, the read-only members (`orderNumber`, `status`), the response with `items` and
 //! `totalCents`, and the actions `POST /api/v1/objects/Order/records/:id/actions/:action`
-//! (`confirm`, `ship`, `deliver`, `cancel`, `rollback`, `add-item`, `remove-item`).
+//! (`confirm`, `ship`, `deliver`, `cancel`, `rollback`, `add-item`, `remove-item`, `set-qty`).
 //!
 //! Locking: every action first locks the order record row (`FOR UPDATE`), which serializes line
 //! edits and transitions of one order; stock rows are locked after it, in product-id order
@@ -22,7 +22,9 @@ use chrono::{Datelike, Utc};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 use vantegrate_core_store::custom_objects::{AuditEntry, ObjectRow};
-use vantegrate_core_store::orders::{OrderLine, StockChange, StockError, StockReason};
+use vantegrate_core_store::orders::{
+    OrderLine, OrderLineProduct, StockChange, StockError, StockReason,
+};
 use vantegrate_core_store::records::record_visibility_predicate;
 use vantegrate_core_store::records::{AccessMode, RecordRow, Visibility};
 use vantegrate_core_store::{StoreError, TenantTx};
@@ -38,13 +40,14 @@ use crate::custom_objects::{
 };
 use crate::error::ApiError;
 use crate::permission_sets::internal;
-use crate::records::{open, record_id, record_not_found, shape};
+use crate::records::{field_allowed, open, record_id, record_not_found, shape};
 use crate::validation::Fields;
 
 pub(crate) const ORDER: &str = "Order";
 /// Stored in the record data, never writable and readable by whoever reaches the order.
 pub(crate) const ORDER_NUMBER: &str = "orderNumber";
 const STATUS: &str = "status";
+const PRODUCT: &str = "Product";
 /// Lines per order accepted on create (bounds the lock footprint of one confirm).
 const MAX_LINES: usize = 200;
 
@@ -156,6 +159,24 @@ fn add_item_body(body: &[u8]) -> Result<NewLine, ApiError> {
     line.ok_or_else(|| ApiError::bad_request("VALIDATION_ERROR", "invalid item"))
 }
 
+/// `{itemId, qty}` strictly (the `set-qty` body).
+fn set_qty_body(body: &[u8]) -> Result<(Uuid, i32), ApiError> {
+    let map = object_body(body)?;
+    let mut f = Fields::new();
+    reject_unknown(&mut f, &map, &["itemId", "qty"]);
+    let id = map.get("itemId").and_then(Value::as_str).and_then(parse_id);
+    f.check(id.is_some(), "/itemId", "itemId must be a UUID");
+    let qty = map
+        .get("qty")
+        .and_then(Value::as_i64)
+        .and_then(|q| i32::try_from(q).ok())
+        .filter(|q| *q > 0);
+    f.check(qty.is_some(), "/qty", "qty must be a positive integer");
+    f.finish()?;
+    id.zip(qty)
+        .ok_or_else(|| ApiError::bad_request("VALIDATION_ERROR", "invalid item"))
+}
+
 /// `{itemId}` strictly (the `remove-item` body).
 fn remove_item_body(body: &[u8]) -> Result<Uuid, ApiError> {
     let map = object_body(body)?;
@@ -203,6 +224,10 @@ fn line_dto(l: &OrderLine) -> OrderLineDto {
         unit_price_cents: l.unit_price_cents,
         line_total_cents: i64::from(l.qty).saturating_mul(l.unit_price_cents),
         currency: l.currency.clone(),
+        product_name: None,
+        product_sku: None,
+        product_deleted: None,
+        available: None,
     }
 }
 
@@ -222,26 +247,11 @@ fn currency_totals(lines: &[OrderLine]) -> Vec<OrderCurrencyTotalDto> {
         .collect()
 }
 
-/// The record as the principal may read it (FLS) plus the lines and their total.
-pub(crate) fn render(
-    principal: &Principal,
-    object: &ObjectRow,
-    row: &RecordRow,
-    projection: Option<&[String]>,
-    lines: &[OrderLine],
-) -> OrderDto {
-    assemble(shape(principal, object, row, projection), lines)
-}
-
 /// The order DTO from an already shaped record (FLS applied by the caller) and its lines.
 pub(crate) fn assemble(record: RecordDto, lines: &[OrderLine]) -> OrderDto {
     let items: Vec<OrderLineDto> = lines.iter().map(line_dto).collect();
     let totals = currency_totals(lines);
-    let (currency, total_cents) = match totals.as_slice() {
-        [] => (None, Some(0)),
-        [one] => (Some(one.currency.clone()), Some(one.total_cents)),
-        _ => (None, None),
-    };
+    let (currency, total_cents) = one_total(&totals);
     OrderDto {
         id: record.id,
         object_id: record.object_id,
@@ -255,6 +265,7 @@ pub(crate) fn assemble(record: RecordDto, lines: &[OrderLine]) -> OrderDto {
         currency,
         totals,
         total_cents,
+        stock_short: None,
     }
 }
 
@@ -266,12 +277,81 @@ pub(crate) async fn respond(
     projection: Option<&[String]>,
     status: StatusCode,
 ) -> Result<Response, ApiError> {
+    let products = crate::sellium_panel::readable(tx, principal, PRODUCT).await?;
     let lines = tx
-        .list_order_lines(row.id)
+        .list_order_lines_with_products(row.id, products.as_ref().map(|(o, v)| (o.id, *v)))
         .await
         .map_err(|e| internal(&e))?;
-    let dto = render(principal, object, row, projection, &lines);
+    let plain: Vec<OrderLine> = lines.iter().map(|l| l.line.clone()).collect();
+    let mut dto = assemble(shape(principal, object, row, projection), &plain);
+    let may_read = |field: &str| {
+        products
+            .as_ref()
+            .is_some_and(|(o, _)| field_allowed(&principal.capabilities, o, field, Action::Read))
+    };
+    let (sku, stock) = (may_read("sku"), may_read("stock"));
+    for (item, found) in dto.items.iter_mut().zip(&lines).filter(|(_, l)| l.visible) {
+        item.product_name.clone_from(&found.name);
+        item.product_sku = found.sku.clone().filter(|_| sku);
+        item.product_deleted = found.deleted.then_some(true);
+        item.available = stock.then_some(found.available);
+    }
+    dto.stock_short = (status_of(row) == "borrador" && is_short(&lines)).then_some(true);
     Ok((status, Json(dto)).into_response())
+}
+
+/// Some product is asked for, over all its lines, beyond what there is.
+fn is_short(lines: &[OrderLineProduct]) -> bool {
+    let mut asked: HashMap<Uuid, i64> = HashMap::new();
+    lines.iter().any(|l| {
+        let sum = asked.entry(l.line.product_id).or_insert(0);
+        *sum += i64::from(l.line.qty);
+        *sum > i64::from(l.available)
+    })
+}
+
+/// What the list of orders adds to the data of each row: `lineCount`, `totals` and, when the
+/// order holds one currency, `totalCents` and `currency`.
+pub(crate) async fn add_list_totals(
+    tx: &mut TenantTx,
+    rows: &mut [RecordDto],
+) -> Result<(), ApiError> {
+    let ids: Vec<Uuid> = rows.iter().filter_map(|r| parse_id(&r.id)).collect();
+    let sums = tx
+        .order_currency_sums(&ids)
+        .await
+        .map_err(|e| internal(&e))?;
+    let mut by_order: HashMap<Uuid, (i64, Vec<OrderCurrencyTotalDto>)> = HashMap::new();
+    for sum in sums {
+        let (lines, totals) = by_order.entry(sum.order_id).or_default();
+        *lines += sum.lines;
+        totals.push(OrderCurrencyTotalDto {
+            currency: sum.currency,
+            total_cents: sum.cents,
+        });
+    }
+    for row in rows {
+        let (lines, totals) = parse_id(&row.id)
+            .and_then(|id| by_order.remove(&id))
+            .unwrap_or_default();
+        let (currency, total_cents) = one_total(&totals);
+        if let Value::Object(data) = &mut row.data {
+            data.insert("lineCount".into(), json!(lines));
+            data.insert("totals".into(), json!(totals));
+            data.insert("totalCents".into(), json!(total_cents));
+            data.insert("currency".into(), json!(currency));
+        }
+    }
+    Ok(())
+}
+
+/// The currency and total of an order; neither for one that mixes currencies.
+fn one_total(totals: &[OrderCurrencyTotalDto]) -> (Option<String>, Option<i64>) {
+    match totals {
+        [] => (None, Some(0)),
+        [one] => (Some(one.currency.clone()), Some(one.total_cents)),
+        _ => (None, None),
+    }
 }
 
 // ── Products and stock ─────────────────────────────────────────────────────────────────────────
@@ -294,7 +374,7 @@ async fn product_prices(
     wanted: &[(Uuid, String)],
 ) -> Result<HashMap<Uuid, i64>, ApiError> {
     let product = tx
-        .find_object_by_api_name("Product")
+        .find_object_by_api_name(PRODUCT)
         .await
         .map_err(|e| internal(&e))?;
     let mut prices = HashMap::new();
@@ -522,6 +602,7 @@ pub(crate) enum OrderAction {
     Rollback,
     AddItem,
     RemoveItem,
+    SetQty,
 }
 
 impl OrderAction {
@@ -534,6 +615,7 @@ impl OrderAction {
             "rollback" => Self::Rollback,
             "add-item" => Self::AddItem,
             "remove-item" => Self::RemoveItem,
+            "set-qty" => Self::SetQty,
             _ => return None,
         })
     }
@@ -547,6 +629,7 @@ impl OrderAction {
             Self::Rollback => "rollback",
             Self::AddItem => "add-item",
             Self::RemoveItem => "remove-item",
+            Self::SetQty => "set-qty",
         }
     }
 }
@@ -652,6 +735,10 @@ pub(crate) async fn action(
         OrderAction::RemoveItem => Some(remove_item_body(&body)?),
         _ => None,
     };
+    let set = match action {
+        OrderAction::SetQty => Some(set_qty_body(&body)?),
+        _ => None,
+    };
     let (mut tx, object) = open(&state, &principal, ORDER, Action::Edit).await?;
     let user = principal.user.id;
     let updated = match (add, remove) {
@@ -663,7 +750,13 @@ pub(crate) async fn action(
             let row = lock_order(&mut tx, &principal, &object, id, action).await?;
             remove_item(&mut tx, &object, &row, &status_of(&row), item, user).await?
         }
-        _ => transition_locked(&mut tx, &principal, &object, id, action, None, None).await?,
+        _ => match set {
+            Some((item, qty)) => {
+                let row = lock_order(&mut tx, &principal, &object, id, action).await?;
+                set_qty(&mut tx, &object, &row, &status_of(&row), item, qty, user).await?
+            }
+            None => transition_locked(&mut tx, &principal, &object, id, action, None, None).await?,
+        },
     };
     let res = respond(&mut tx, &principal, &object, &updated, None, StatusCode::OK).await?;
     tx.commit().await.map_err(|e| internal(&e))?;
@@ -741,7 +834,9 @@ async fn transition_locked(
                 OrderAction::Deliver => "deliver_order",
                 OrderAction::Cancel => "cancel_order",
                 OrderAction::Rollback => "rollback_order",
-                OrderAction::AddItem | OrderAction::RemoveItem => "edit_order_items",
+                OrderAction::AddItem | OrderAction::RemoveItem | OrderAction::SetQty => {
+                    "edit_order_items"
+                }
             },
             section: "orders",
             target_type: "record",
@@ -1014,12 +1109,45 @@ async fn remove_item(
         .await
         .map_err(|e: StoreError| internal(&e))?;
     if !removed {
-        return Err(ApiError::new(
-            StatusCode::NOT_FOUND,
-            "ORDER_ITEM_NOT_FOUND",
-            "Order item not found",
-        ));
+        return Err(item_not_found());
     }
+    finish_line_edit(tx, object, row, &before, user).await
+}
+
+fn item_not_found() -> ApiError {
+    ApiError::new(
+        StatusCode::NOT_FOUND,
+        "ORDER_ITEM_NOT_FOUND",
+        "Order item not found",
+    )
+}
+
+/// Changes the quantity of a line in `borrador`; the same number writes nothing. The stock is not
+/// asked: a draft reserves nothing and `confirm` checks it.
+async fn set_qty(
+    tx: &mut TenantTx,
+    object: &ObjectRow,
+    row: &RecordRow,
+    from: &str,
+    item: Uuid,
+    qty: i32,
+    user: Uuid,
+) -> Result<RecordRow, ApiError> {
+    only_in_draft(from, "changed")?;
+    let before = tx
+        .list_order_lines(row.id)
+        .await
+        .map_err(|e| internal(&e))?;
+    let line = before
+        .iter()
+        .find(|l| l.id == item)
+        .ok_or_else(item_not_found)?;
+    if line.qty == qty {
+        return Ok(row.clone());
+    }
+    tx.set_order_line_qty(line, qty)
+        .await
+        .map_err(|e| internal(&e))?;
     finish_line_edit(tx, object, row, &before, user).await
 }
 

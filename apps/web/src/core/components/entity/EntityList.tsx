@@ -78,6 +78,7 @@ import { fieldCapabilitiesFromGrants } from '@/core/lib/permissions/fieldCapabil
 import { scalarCellValue, lineQtyByLookupId } from '@/core/lib/registry/relatedListValues';
 import SortFeedback from './SortFeedback';
 import RecycleBin from './RecycleBin';
+import { columnLabel, computedColumns, type ComputedColumn } from '@/core/lib/registry/computedColumns';
 
 export interface EntityListProps {
   objectKey: string;
@@ -122,6 +123,8 @@ interface ParsedUrlState {
   page: number;
   /** Effective page size. */
   pageSize: number;
+  /** `?lowStock=1`: only the products at or under their minimum (the Panel's card). */
+  lowStock: boolean;
   /** `?bin=1`: the Papelera de reciclaje of the object instead of the list. */
   bin: boolean;
   /** Effective cursor (cursor only). */
@@ -146,6 +149,7 @@ async function readUrlState(
     page: 1,
     pageSize: DEFAULT_PAGE_SIZE,
     bin: false,
+    lowStock: false,
     cursor: undefined,
     sortKeys: [],
     fields: [],
@@ -202,6 +206,7 @@ async function readUrlState(
     page,
     pageSize,
     bin: firstString(sp.bin) === '1',
+    lowStock: firstString(sp.lowStock) === '1',
     cursor,
     sortKeys,
     fields,
@@ -319,6 +324,21 @@ function columnLayout(
   return { minWidth: 150 };
 }
 
+type ListColumn = { field: FieldDefinition } | { computed: ComputedColumn };
+
+/** The field columns with the object's computed ones; with any of those, the status goes last. */
+function withComputed(objectKey: string, fields: FieldDefinition[]): ListColumn[] {
+  const computed = computedColumns(objectKey);
+  const plain = fields.map((field): ListColumn => ({ field }));
+  if (computed.length === 0) return plain;
+  const isStatus = (c: ListColumn) => 'field' in c && fieldBaseName(c.field.apiName) === 'status';
+  return [
+    ...plain.filter((c) => !isStatus(c)),
+    ...computed.map((c): ListColumn => ({ computed: c })),
+    ...plain.filter(isStatus),
+  ];
+}
+
 function ListChrome({
   objectKey,
   slug,
@@ -330,6 +350,7 @@ function ListChrome({
   objectLabels,
   lookupOptions,
   canDelete,
+  lowStock = false,
   children,
 }: {
   objectKey: string;
@@ -343,6 +364,7 @@ function ListChrome({
   objectLabels?: ObjectLabelInfo;
   lookupOptions?: Record<string, Array<{ value: string; label: string }>>;
   canDelete: boolean;
+  lowStock?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -371,6 +393,17 @@ function ListChrome({
           </>
         }
       />
+      {lowStock ? (
+        <p className="flex flex-wrap items-center gap-x-3 text-sm text-text-muted">
+          <span>Solo los productos con stock bajo.</span>
+          <Link
+            href={`/sellium/${slug}`}
+            className="inline-flex min-h-11 items-center font-semibold text-primary hover:underline sm:min-h-9"
+          >
+            Ver todos los productos
+          </Link>
+        </p>
+      ) : null}
       <p className="sr-only" aria-live="polite">
         Atajos: barra diagonal enfoca la búsqueda; N abre Nuevo.
       </p>
@@ -409,6 +442,7 @@ function EmptyState({
   canDelete,
   filtered,
   clearable,
+  lowStock,
 }: {
   objectKey: string;
   slug: string;
@@ -424,6 +458,7 @@ function EmptyState({
   filtered: boolean;
   /** The filters are in the URL: leaving it clears them. A saved view would bring its own back. */
   clearable: boolean;
+  lowStock: boolean;
 }) {
   return (
     <ListChrome
@@ -437,6 +472,7 @@ function EmptyState({
       objectLabels={objectLabels}
       lookupOptions={lookupOptions}
       canDelete={canDelete}
+      lowStock={lowStock}
     >
       <div
         data-testid="entity-list-empty"
@@ -653,6 +689,7 @@ export default async function EntityList({
       sort: requestedSort,
       filter: url.listFilter,
       filterLogic: url.filterLogic ?? undefined,
+      lowStock: url.lowStock || undefined,
     }).then((value) => ({ result: value, rejected: false }) as ListOutcome<typeof value>)
     .catch(async (err: unknown) => {
       // Fallback when the backend rejects the sort key. Other errors
@@ -668,6 +705,7 @@ export default async function EntityList({
           q: url.activeSearch || undefined,
           filter: url.listFilter,
           filterLogic: url.filterLogic ?? undefined,
+          lowStock: url.lowStock || undefined,
         }).catch((retryError: unknown) => {
           // Only a second sort rejection renders an empty table: a failed load is not an empty list.
           if (!isInvalidSortKey(retryError)) throw retryError;
@@ -692,6 +730,7 @@ export default async function EntityList({
             q: url.activeSearch || undefined,
             filter: url.listFilter,
             filterLogic: url.filterLogic ?? undefined,
+            lowStock: url.lowStock || undefined,
           }),
           rejected: true,
         };
@@ -744,7 +783,8 @@ export default async function EntityList({
           objectLabels={objectLabels}
           lookupOptions={lookupOptions}
           canDelete={canDelete}
-          filtered={Boolean(url.activeSearch) || Object.keys(resolved.filters).length > 0}
+          lowStock={url.lowStock}
+          filtered={url.lowStock || Boolean(url.activeSearch) || Object.keys(resolved.filters).length > 0}
           clearable={
             Boolean(url.activeSearch) || [...url.flatParams.keys()].some((k) => k.startsWith('filter'))
           }
@@ -754,6 +794,7 @@ export default async function EntityList({
   }
 
   const nameColumn = columns.find(isNameField) ?? columns[0];
+  const shown = withComputed(objectKey, columns);
   const itemCount = result.items.length;
   // The response envelope decides the pager: offset rows carry page/total,
   // cursor rows (search) carry nextCursor.
@@ -810,15 +851,23 @@ export default async function EntityList({
         objectLabels={objectLabels}
         lookupOptions={lookupOptions}
         canDelete={canDelete}
+        lowStock={url.lowStock}
       >
         <EntityListBulkTable
           objectKey={objectKey}
-          columns={columns.map((field) => ({
-            key: field.id,
-            label: displayFieldLabel(field),
-            sort: { objectApiName: objectKey, fieldApiName: field.apiName },
-            ...columnLayout(field, nameColumn?.id === field.id),
-          }))}
+          columns={shown.map((column) => {
+            if ('computed' in column) {
+              const { id, label, align, width } = column.computed;
+              return { key: id, label, align, width };
+            }
+            const { field } = column;
+            return {
+              key: field.id,
+              label: columnLabel(objectKey, field.apiName) ?? displayFieldLabel(field),
+              sort: { objectApiName: objectKey, fieldApiName: field.apiName },
+              ...columnLayout(field, nameColumn?.id === field.id),
+            };
+          })}
           rows={result.items.map((record) => {
             const currency = columns.some((f) => fieldBaseName(f.apiName) === 'currency')
               ? ''
@@ -836,7 +885,9 @@ export default async function EntityList({
                   lookupOptions={lookupOptions}
                 />
               ),
-              cells: columns.map((field) => {
+              cells: shown.map((column) => {
+                if ('computed' in column) return { content: column.computed.render(record) };
+                const { field } = column;
                 const content = renderCellValue(record, field, lookupOptions, currency);
                 if (nameColumn?.id !== field.id) return { content, empty: content === '—' };
                 const primaryValue = String(record?.data?.[field.apiName] ?? '');

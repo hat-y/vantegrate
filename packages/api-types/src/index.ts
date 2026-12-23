@@ -1239,6 +1239,21 @@ export interface CurrencySettingDto {
 }
 
 /**
+ * Another live customer the caller can read. `matches` lists what they share: `email`, `phone`,
+ * `identificacion`.
+ */
+export interface CustomerTwinDto {
+	id: string;
+	name?: string;
+	matches: string[];
+}
+
+/** `GET /api/v1/sellium/customers/{id}/twins`. */
+export interface CustomerTwinsDto {
+	items: CustomerTwinDto[];
+}
+
+/**
  * `PUT /api/v1/me/display-name` and `PUT /api/v1/admin/users/{id}/display-name` request (user-profile
  * S2): trimmed, 1..=120 characters, no control characters.
  */
@@ -1777,6 +1792,13 @@ export interface OrderLineDto {
 	lineTotalCents: number;
 	/** What the line was sold in (frozen like its price). */
 	currency: string;
+	/** The product's `Name`; absent when the caller cannot read that product. */
+	productName?: string;
+	productSku?: string;
+	/** Only `true`: the product is in the recycle bin. */
+	productDeleted?: boolean;
+	/** What there is of the product now; absent without read on its stock field. */
+	available?: number;
 }
 
 /**
@@ -1806,6 +1828,8 @@ export interface OrderDto {
 	totals: OrderCurrencyTotalDto[];
 	/** Sum of the line totals, in cents; `null` for a mixed order (read `totals`). */
 	totalCents?: number;
+	/** Only `true`: a draft asks for more of some product than there is. */
+	stockShort?: boolean;
 }
 
 /** A line to add: an element of `items` on create and the body of the `add-item` action. */
@@ -2125,6 +2149,12 @@ export interface SelliumPanelDto {
 	customersTotal?: number;
 	/** Live products with status `activo` the caller can read (needs `products:read`). */
 	productsActive?: number;
+}
+
+/** Body of the `set-qty` action: the new quantity of a line of a draft; its price stays. */
+export interface SetOrderItemQtyRequest {
+	itemId: string;
+	qty: number;
 }
 
 /**

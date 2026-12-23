@@ -25,7 +25,7 @@ fn mask(v: &mut Value, ids: &[(String, &str)]) {
                     {
                         *value = json!(format!("<{key}>"));
                     }
-                    "Name" | "orderNumber" if value.is_string() => {
+                    "Name" | "orderNumber" | "productName" if value.is_string() => {
                         *value = json!(format!("<{key}>"));
                     }
                     _ => mask(value, ids),

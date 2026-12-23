@@ -85,7 +85,9 @@ pub fn router(state: AppState) -> Router {
         .nest("/admin/navigation", crate::navigation_admin::routes())
         .nest(
             "/sellium",
-            crate::sellium_panel::routes().merge(crate::sellium_stock::routes()),
+            crate::sellium_panel::routes()
+                .merge(crate::sellium_stock::routes())
+                .merge(crate::duplicates::routes()),
         )
         .nest("/admin/settings", crate::settings::routes())
         .nest(

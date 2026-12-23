@@ -24,6 +24,8 @@ import type { FieldDefinition } from '@/core/types/customObjects';
 import { errorCopyForCode } from '@/core/lib/errors/errorCopy';
 import { SafeError, errorText, userMessage } from '@/core/lib/errors/userError';
 import { usePermissions } from './PermissionProvider';
+import { useRecordChange } from './RecordChange';
+import { sqlOrderToEnvelope, type SqlOrder } from '@/core/lib/registry/sqlOrderHelpers';
 
 export interface OrderItemCreateButtonProps {
   orderId: string;
@@ -71,6 +73,7 @@ export default function OrderItemCreateButton({
   const [qty, setQty] = useState(1);
   const [pending, setPending] = useState(false);
   const router = useRouter();
+  const change = useRecordChange();
   // Rust: add-item is an order action, it needs orders:edit (fail-closed without grants).
   const { grants } = usePermissions();
   const canAddItem = Boolean(grants?.includes('orders:edit'));
@@ -138,13 +141,15 @@ export default function OrderItemCreateButton({
             }),
         );
       }
+      const added = change ? ((await res.json()) as SqlOrder) : null;
       toast({
         title: 'Producto agregado',
         type: 'success',
       });
       setOpen(false);
       reset();
-      router.refresh();
+      if (change && added) change.apply(sqlOrderToEnvelope(added));
+      else router.refresh();
     } catch (err) {
       toast({
         title: 'No se pudo agregar',

@@ -36,10 +36,15 @@ import {
   type OrderLineDraft,
 } from '@/core/lib/registry/useExcludedFields';
 import {
+  CUSTOMER_KEY,
   ORDER_KEY,
   PRODUCT_KEY,
   type EntityExtensionObjectKey,
 } from '@/core/lib/registry/entityExtensionKeys';
+import type { RelatedListPayload } from '@/core/lib/registry/relatedLists.types';
+import OrderProducts from '@/core/modules/orders/components/OrderProducts'; // arch-guard-exempt: module path
+import OrderShortage from '@/core/modules/orders/components/OrderShortage'; // arch-guard-exempt: module path
+import TwinNotice from '@/core/modules/customers/components/TwinNotice'; // arch-guard-exempt: module path
 import AdjustStock from '@/core/modules/stock/components/AdjustStock'; // arch-guard-exempt: module path
 import StockMovements from '@/core/modules/stock/components/StockMovements'; // arch-guard-exempt: module path
 import OrderLineItemsEditor from '@/core/modules/orders/components/OrderLineItemsEditor'; // arch-guard-exempt: module path (core/modules/orders)
@@ -52,9 +57,11 @@ export interface EntityExtensionProps {
    * Where this extension is mounted:
    * - `'form'`   — inside `<EntityForm>` (renders the line-items editor).
    * - `'header'` — among the actions of the record header.
+   * - `'notice'` — between the record header and its tabs.
+   * - `'lead'`   — above the fields of the Details tab.
    * - `'detail'` — under the fields of the Details tab (default).
    */
-  context?: 'form' | 'header' | 'detail';
+  context?: 'form' | 'header' | 'notice' | 'lead' | 'detail';
   /** The record of a record page (`header` and `detail`). */
   recordId?: string;
   recordData?: Record<string, unknown>;
@@ -66,6 +73,7 @@ export interface EntityExtensionProps {
   lookupOptions?: Record<string, Array<{ value: string; label: string }>>;
   disabled?: boolean;
   orderLineError?: { key: string; message: string };
+  relatedLists?: RelatedListPayload[];
 }
 
 export default function EntityExtension(props: EntityExtensionProps) {
@@ -75,9 +83,22 @@ export default function EntityExtension(props: EntityExtensionProps) {
 
   switch (objectKey) {
     case ORDER_KEY: {
-      // Only mount the editor on the form surface (matches the original
-      // `isEditing` guard in EntityForm.tsx). The detail surface is a
-      // sibling that may want its own per-object widgets later.
+      // The editor belongs to the form; a record page shows the notice and the lines.
+      if (context === 'notice') {
+        return <OrderShortage data={rest.recordData ?? {}} />;
+      }
+      if (context === 'lead' && rest.recordId) {
+        return (
+          <OrderProducts
+            orderId={rest.recordId}
+            data={rest.recordData ?? {}}
+            lookupOptions={
+              rest.relatedLists?.find((list) => list.definition.kind === 'order-items')
+                ?.lookupOptions?.productId
+            }
+          />
+        );
+      }
       if (context !== 'form') {
         return <>{children}</>;
       }
@@ -95,7 +116,7 @@ export default function EntityExtension(props: EntityExtensionProps) {
       );
     }
     case PRODUCT_KEY: {
-      if (!rest.recordId || context === 'form') return <>{children}</>;
+      if (!rest.recordId || (context !== 'header' && context !== 'detail')) return <>{children}</>;
       return (
         <>
           {context === 'header' ? (
@@ -106,6 +127,10 @@ export default function EntityExtension(props: EntityExtensionProps) {
           {children}
         </>
       );
+    }
+    case CUSTOMER_KEY: {
+      if (context !== 'notice' || !rest.recordId) return <>{children}</>;
+      return <TwinNotice recordId={rest.recordId} version={rest.recordVersion} />;
     }
     default: {
       // `excludedFields` is exposed via the prop so future per-object

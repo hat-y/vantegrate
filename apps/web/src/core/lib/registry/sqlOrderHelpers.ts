@@ -46,8 +46,9 @@ function orderData(order: SqlOrder): Record<string, unknown> {
 
 /**
  * Rust `OrderDto` -> `RecordEnvelope`. `data` holds only what FLS lets the caller read (it can
- * lack `customerId`/`notes`); `orderNumber` and `status` are read-only members of `data`. Lines
- * and the total ride on `data.items` / `data.totalCents` for the detail and related lists.
+ * lack `customerId`/`notes`); `orderNumber` and `status` are read-only members of `data`. Lines,
+ * the total and the shortage ride on `data.items` / `data.totalCents` / `data.stockShort` for the
+ * detail and related lists.
  */
 export function sqlOrderToEnvelope(order: SqlOrder): RecordEnvelope {
   const data = orderData(order);
@@ -61,14 +62,8 @@ export function sqlOrderToEnvelope(order: SqlOrder): RecordEnvelope {
       // `Name` is the primary list-column key (recordDisplayLabel prefers it); the builtin Order
       // has no Name field, so it mirrors the readable orderNumber.
       Name: orderNumber,
-      items: items.map((i) => ({
-        id: i.id,
-        productId: i.productId,
-        qty: i.qty,
-        unitPriceCents: i.unitPriceCents,
-        lineTotalCents: i.lineTotalCents,
-        currency: i.currency,
-      })),
+      items: items.map((i) => ({ ...i })),
+      stockShort: order.stockShort,
       // `null` for an old order that mixes currencies: read `totals`.
       totalCents: order.totalCents ?? null,
       totals: order.totals,
@@ -172,7 +167,7 @@ function parseItemsInput(
   return [{ productId, qty: readQty(data.qty) }];
 }
 
-/** The seven actions of `POST /api/v1/objects/Order/records/{id}/actions/{action}`. */
+/** The eight actions of `POST /api/v1/objects/Order/records/{id}/actions/{action}`. */
 export const ORDER_ACTIONS = [
   'confirm',
   'ship',
@@ -181,10 +176,11 @@ export const ORDER_ACTIONS = [
   'rollback',
   'add-item',
   'remove-item',
+  'set-qty',
 ] as const;
 export type OrderAction = (typeof ORDER_ACTIONS)[number];
 /** Actions that change the status (no body). */
-export type OrderStatusAction = Exclude<OrderAction, 'add-item' | 'remove-item'>;
+export type OrderStatusAction = Exclude<OrderAction, 'add-item' | 'remove-item' | 'set-qty'>;
 
 export function isOrderAction(value: string): value is OrderAction {
   return (ORDER_ACTIONS as readonly string[]).includes(value);

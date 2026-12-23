@@ -32,6 +32,7 @@ use crate::app::AppState;
 use crate::capability::Principal;
 use crate::custom_objects::{contains_nul, load_by_api_name, not_found, object_body, parse_id};
 use crate::custom_objects::{object_not_found, reject_unknown};
+use crate::duplicates;
 use crate::error::ApiError;
 use crate::orders::{self, ORDER};
 use crate::permission_sets::{begin, internal};
@@ -481,6 +482,7 @@ pub(crate) async fn preview_create_in_tx(
     let keys: Vec<String> = data.keys().cloned().collect();
     check_lookups(tx, principal, &fields, &data, &keys).await?;
     check_unique(tx, &object, &fields, &data, &keys, None).await?;
+    duplicates::check_record(tx, principal, &object, None, &data, None).await?;
     Ok((object, data))
 }
 
@@ -561,6 +563,8 @@ pub(crate) async fn preview_update_in_tx(
     if !changed.is_empty() {
         check_lookups(tx, principal, &fields, &after, &changed).await?;
         check_unique(tx, &object, &fields, &after, &changed, Some(row.id)).await?;
+        duplicates::check_record(tx, principal, &object, Some(&before), &after, Some(row.id))
+            .await?;
     }
     Ok((object, row, after, changed))
 }
@@ -833,6 +837,7 @@ pub(crate) async fn soft_delete_or_restore_in_tx(
             .map_err(|e| internal(&e))?;
         let keys: Vec<String> = data.keys().cloned().collect();
         check_unique(tx, &object, &fields, &data, &keys, Some(row.id)).await?;
+        duplicates::check_restore(tx, principal, &object, &data, row.id).await?;
     }
     let name = data
         .get(ALWAYS_READABLE)

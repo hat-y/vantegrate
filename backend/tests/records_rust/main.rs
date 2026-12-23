@@ -10,6 +10,7 @@
 mod onboarding;
 
 mod access;
+mod duplicates;
 mod fls;
 mod hierarchy;
 mod indexing;

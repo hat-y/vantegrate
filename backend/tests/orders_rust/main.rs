@@ -10,6 +10,7 @@ mod onboarding;
 mod access;
 mod create;
 mod currency;
+mod detail;
 mod filter;
 mod inventory;
 mod lines;

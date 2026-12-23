@@ -170,7 +170,7 @@ export default function EntityDetailHeader({
                 </button>
               ) : null}
               {isActionStatus ? (
-                <ConnectedOrderStatusActions orderId={record.id} status={statusValue} />
+                <ConnectedOrderStatusActions orderId={record.id} status={statusValue} data={data} />
               ) : null}
               {extension ? (
                 <EntityExtension

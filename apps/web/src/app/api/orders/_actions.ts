@@ -7,7 +7,7 @@ import { errorText } from '@/core/lib/errors/userError';
 import { authorizeObjectsRequest } from '../objects/_shared';
 
 /**
- * BFF for the seven Order actions (T57): `POST /api/orders/:id/actions/:action` ->
+ * BFF for the eight Order actions (T57): `POST /api/orders/:id/actions/:action` ->
  * `POST /api/v1/objects/Order/records/:id/actions/:action`.
  *
  * Order of answers: session 401 -> unknown action 404 -> app access -> capability 403 (Rust needs
@@ -78,7 +78,7 @@ export async function handleOrderAction(
     return fail(403, 'FORBIDDEN', 'No tenés permisos para realizar esta acción.');
   }
 
-  const hasBody = action === 'add-item' || action === 'remove-item';
+  const hasBody = action === 'add-item' || action === 'remove-item' || action === 'set-qty';
   const res = await proxyToBackend({
     source: req,
     path: `/api/v1${sqlOrderActionPath(id, action)}`,

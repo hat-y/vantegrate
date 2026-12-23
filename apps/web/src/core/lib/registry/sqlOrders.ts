@@ -189,7 +189,7 @@ export async function patchSqlOrder(
   return sqlOrderToEnvelope(updated);
 }
 
-/** One of the seven actions; status actions send no body. */
+/** One of the eight actions; status actions send no body. */
 export async function runSqlOrderAction(
   orderId: string,
   action: OrderAction,

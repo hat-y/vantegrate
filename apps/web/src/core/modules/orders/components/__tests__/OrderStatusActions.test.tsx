@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 const refresh = vi.fn();
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }));
@@ -80,6 +80,7 @@ describe('OrderStatusActions', () => {
     fetchMock.mockResolvedValue(jsonRes({}));
     render(<OrderStatusActions orderId="a/b" status="borrador" grants={['orders:edit']} />);
     fireEvent.click(screen.getByTestId('order-action-cancel'));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancelar pedido' }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     expect(fetchMock.mock.calls[0][0]).toBe('/api/orders/a%2Fb/actions/cancel');
   });

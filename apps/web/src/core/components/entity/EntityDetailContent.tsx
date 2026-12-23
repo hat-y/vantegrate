@@ -24,6 +24,8 @@ export interface EntityDetailContentProps {
   canEdit: boolean;
   lookupOptions?: Record<string, Array<{ value: string; label: string }>>;
   lookupLabels?: Record<string, Record<string, string>>;
+  /** «Detalles» already shows something of the record: empty fields are not «no data». */
+  hasOwnContent?: boolean;
 }
 
 function isStatusField(field: FieldDefinition): boolean {
@@ -97,6 +99,7 @@ export default function EntityDetailContent({
   onFieldSaved,
   canEdit,
   lookupOptions,
+  hasOwnContent = false,
 }: EntityDetailContentProps) {
   const [showEmpty, setShowEmpty] = useState(false);
   const reserved = new Set<string>(RESERVED_RECORD_KEYS);
@@ -135,7 +138,7 @@ export default function EntityDetailContent({
   const principal = visibleFields.filter((f) => !isLongFormField(f));
   const longForm = visibleFields.filter((f) => isLongFormField(f));
   const isHollow =
-    principal.length === 0 && longForm.length === 0 && emptyCount > 0 && !showEmpty;
+    !hasOwnContent && principal.length === 0 && longForm.length === 0 && emptyCount > 0 && !showEmpty;
 
   return (
     <section data-testid="entity-detail-content" className="space-y-8 p-5 md:p-6">
@@ -212,7 +215,7 @@ export default function EntityDetailContent({
         </div>
       ) : null}
 
-      {principal.length === 0 && longForm.length === 0 && !isHollow ? (
+      {principal.length === 0 && longForm.length === 0 && !isHollow && !hasOwnContent ? (
         <p className="text-sm text-text-muted" data-testid="entity-detail-content-empty">
           Este objeto solo tiene nombre y estado — no hay más campos en Detalles.
         </p>

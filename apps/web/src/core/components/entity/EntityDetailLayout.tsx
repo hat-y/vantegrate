@@ -21,7 +21,7 @@ import EntityDetailContent from './EntityDetailContent';
 import EntityDetailSidebar from './EntityDetailSidebar';
 import EntityListRowActions from './EntityListRowActions';
 import EntityExtension from './EntityExtension';
-import { recordPageExtension } from '@/core/lib/registry/entityExtensionKeys';
+import { recordPageExtension, recordPageLeads } from '@/core/lib/registry/entityExtensionKeys';
 
 export interface EntityDetailLayoutProps {
   objectKey: string;
@@ -158,6 +158,15 @@ export default function EntityDetailLayout({
         lookupOptions={lookupOptions}
         lookupLabels={lookupLabels}
       />
+      {extension && record ? (
+        <EntityExtension
+          objectKey={extension}
+          context="notice"
+          recordId={recordId}
+          recordData={recordData}
+          recordVersion={record.updatedAt}
+        />
+      ) : null}
       <EntityDetailTabs
         parentRecordId={recordId}
         parentLabel={record ? recordDisplayLabel(record) : undefined}
@@ -174,6 +183,15 @@ export default function EntityDetailLayout({
         )}
         details={
           <>
+            {extension && record ? (
+              <EntityExtension
+                objectKey={extension}
+                context="lead"
+                recordId={recordId}
+                recordData={recordData}
+                relatedLists={relatedLists}
+              />
+            ) : null}
             <EntityDetailContent
               record={record}
               fields={fields}
@@ -184,6 +202,7 @@ export default function EntityDetailLayout({
               canEdit={canEdit}
               lookupOptions={lookupOptions}
               lookupLabels={lookupLabels}
+              hasOwnContent={Boolean(extension && recordPageLeads(extension))}
             />
             {extension && record ? (
               <EntityExtension

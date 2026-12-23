@@ -5,12 +5,12 @@
  * the current status and the caller's effective grants. Fail-closed: without `orders:edit`
  * nothing renders, and `rollback` also needs `orders:modify_all` (T57). The BFF and the backend
  * repeat every check; failures show the Spanish copy of the error code (STOCK_INSUFFICIENT,
- * INVALID_STATE_TRANSITION, ...).
+ * INVALID_STATE_TRANSITION, ...). `cancel` asks first; `confirm` says why it is off.
  *
  * Lives next to OrderLineItemsEditor so the generic entity boundary stays free of Order UI.
  */
 
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   availableOrderActions,
@@ -20,6 +20,8 @@ import {
 import { usePermissions } from '@/core/components/entity/PermissionProvider';
 import { errorCopyForCode, humanizeErrorCode } from '@/core/lib/errors/errorCopy';
 import { recordActionClass } from '@/core/components/entity/RecordHeader';
+import { useRecordChange } from '@/core/components/entity/RecordChange';
+import Modal from '@/core/components/ui/Modal';
 
 const LABELS: Record<OrderStatusAction, string> = {
   confirm: 'Confirmar',
@@ -36,6 +38,30 @@ export interface OrderStatusActionsProps {
   grants: readonly string[] | null | undefined;
   /** Called after a successful action; defaults to refreshing the route. */
   onDone?: () => void;
+  /** The order as the record page holds it: number, lines and whether something is short. */
+  data?: Record<string, unknown>;
+  /** A change of the lines is on its way. */
+  saving?: boolean;
+}
+
+/** Why «Confirmar» is off, as far as the page knows; the server checks again. */
+function confirmBlock(data: Record<string, unknown> | undefined): string | undefined {
+  if (data?.stockShort === true) return 'No se puede confirmar: falta stock.';
+  if (Array.isArray(data?.items) && data.items.length === 0) {
+    return 'No se puede confirmar: el pedido no tiene productos.';
+  }
+  return undefined;
+}
+
+/** What cancelling does with the stock: only a confirmed order has taken it. */
+function stockReturn(status: unknown, data: Record<string, unknown> | undefined): string {
+  if (status !== 'confirmado') return 'Todavía no descontó stock, así que no hay nada para devolver.';
+  const lines = Array.isArray(data?.items) ? (data.items as Array<{ qty: number }>) : [];
+  const units = lines.reduce((sum, line) => sum + line.qty, 0);
+  if (units === 1) return 'Vuelve al stock la unidad descontada.';
+  return units > 0
+    ? `Vuelven al stock las ${units.toLocaleString('es-AR')} unidades descontadas.`
+    : 'Vuelven al stock las unidades descontadas.';
 }
 
 async function errorMessage(res: Response): Promise<string> {
@@ -55,12 +81,18 @@ export default function OrderStatusActions({
   status,
   grants,
   onDone,
+  data,
+  saving = false,
 }: OrderStatusActionsProps) {
+  const [asking, setAsking] = useState(false);
+  const blockedId = useId();
   const router = useRouter();
   const [pending, setPending] = useState<OrderStatusAction | null>(null);
   const [error, setError] = useState<string | null>(null);
   const actions = availableOrderActions(status, grants);
   if (actions.length === 0) return null;
+  const blocked = actions.includes('confirm') ? confirmBlock(data) : undefined;
+  const number = typeof data?.orderNumber === 'string' ? data.orderNumber : 'el pedido';
 
   async function run(action: OrderStatusAction) {
     setPending(action);
@@ -91,8 +123,9 @@ export default function OrderStatusActions({
           <button
             key={action}
             type="button"
-            disabled={pending !== null}
-            onClick={() => void run(action)}
+            disabled={pending !== null || saving || (action === 'confirm' && Boolean(blocked))}
+            aria-describedby={action === 'confirm' && blocked ? blockedId : undefined}
+            onClick={() => (action === 'cancel' ? setAsking(true) : void run(action))}
             data-testid={`order-action-${action}`}
             data-variant={variant}
             className={recordActionClass(variant)}
@@ -101,6 +134,37 @@ export default function OrderStatusActions({
           </button>
         );
       })}
+      {blocked ? (
+        <p id={blockedId} className="w-full text-sm text-text-muted">
+          {blocked}
+        </p>
+      ) : null}
+      <Modal
+        open={asking}
+        onClose={() => setAsking(false)}
+        title={`¿Cancelar ${number}?`}
+        description="Un pedido cancelado no se puede reabrir."
+        size="sm"
+        footer={
+          <div className="flex flex-wrap justify-end gap-2">
+            <button type="button" onClick={() => setAsking(false)} className={recordActionClass('secondary')}>
+              Volver
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setAsking(false);
+                void run('cancel');
+              }}
+              className="inline-flex min-h-11 items-center justify-center rounded-md border border-status-danger bg-status-danger px-3 text-sm font-semibold text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2 sm:min-h-9"
+            >
+              Cancelar pedido
+            </button>
+          </div>
+        }
+      >
+        <p className="text-sm text-text-main">{stockReturn(status, data)}</p>
+      </Modal>
       {error ? (
         <p role="alert" className="w-full text-sm text-status-danger" data-testid="order-action-error">
           {error}
@@ -112,8 +176,9 @@ export default function OrderStatusActions({
 
 /** OrderStatusActions fed with the grants of the surrounding PermissionProvider (EntityScreen's). */
 export function ConnectedOrderStatusActions(
-  props: Omit<OrderStatusActionsProps, 'grants'>,
+  props: Omit<OrderStatusActionsProps, 'grants' | 'saving'>,
 ) {
   const { grants } = usePermissions();
-  return <OrderStatusActions {...props} grants={grants} />;
+  const change = useRecordChange();
+  return <OrderStatusActions {...props} grants={grants} saving={change?.saving} />;
 }

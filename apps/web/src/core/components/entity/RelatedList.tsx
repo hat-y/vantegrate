@@ -43,7 +43,7 @@ import RelatedListCreateButton from './RelatedListCreateButton';
 import OrderItemCreateButton from './OrderItemCreateButton';
 
 /** The total of an order; an old one that mixes currencies has one per currency, never a sum. */
-function OrderTotals({ totals }: { totals: NonNullable<RelatedListPayload['totals']> }) {
+export function OrderTotals({ totals }: { totals: NonNullable<RelatedListPayload['totals']> }) {
   const mixed = totals.length > 1;
   return (
     <div role="group" aria-label="Total del pedido" className="border-t border-border-subtle px-5 py-3 text-sm">
@@ -323,7 +323,7 @@ export default function RelatedList({
   const titleId = `related-list-title-${definition.key.replace(/:/g, '-')}`;
 
   const createButton = isOrderItems ? (
-    <OrderItemCreateButton
+    readOnly ? null : <OrderItemCreateButton
       orderId={parentRecordId}
       compact
       lookupOptions={payload.lookupOptions?.productId}
@@ -388,7 +388,7 @@ export default function RelatedList({
             a este registro.
           </p>
           <p className="text-xs text-text-muted">
-            {isOrderItems ? (
+            {isOrderItems && readOnly ? null : isOrderItems ? (
               <>
                 Sumá el primero con{' '}
                 <span className="font-semibold text-text-main">

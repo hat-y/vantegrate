@@ -352,8 +352,10 @@ async function loadOrderProductLines(
         };
       }),
     );
+    const status = (order.data as Record<string, unknown> | null)?.status;
     return {
-      definition,
+      // Lines are added only to a draft.
+      definition: { ...definition, readOnly: typeof status === 'string' && status !== 'borrador' },
       columns,
       fields: productFields.filter((f) => f.isActive !== false),
       items,

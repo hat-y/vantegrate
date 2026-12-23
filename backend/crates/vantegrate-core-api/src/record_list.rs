@@ -30,6 +30,7 @@ use crate::capability::Principal;
 use crate::error::ApiError;
 use crate::permission_sets::internal;
 use crate::records::{may_read, open, readable_fields, shape};
+use vantegrate_core_types::custom_objects::RecordDto;
 
 fn list_error(e: ListError) -> ApiError {
     let status = if e.unprocessable {
@@ -175,6 +176,14 @@ pub(crate) async fn list(
         }
     };
 
+    if params.low_stock && !(object.is_system && object.api_name == "Product") {
+        return Err(list_error(ListError::param(
+            "VALIDATION_ERROR",
+            "lowStock",
+            "lowStock is only supported on the Product object",
+        )));
+    }
+
     let sort: Vec<SortSpec> = cursor::resolve_sort(&params.sort, &sortable).map_err(list_error)?;
     let projection = records::projection(&fields, params.fields.as_deref())
         .map_err(|e| ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, e.code, e.message))?;
@@ -270,6 +279,7 @@ pub(crate) async fn list(
         paging,
         total: params.total,
         product_id,
+        low_stock: params.low_stock,
         deleted: bin,
     })
     .map_err(list_error)?;
@@ -284,11 +294,17 @@ pub(crate) async fn list(
         }
     })?;
 
-    let items: Vec<Value> = page
+    let mut rows: Vec<RecordDto> = page
         .rows
         .iter()
-        .map(|row| {
-            let dto = shape(&principal, &object, row, projection.as_deref());
+        .map(|row| shape(&principal, &object, row, projection.as_deref()))
+        .collect();
+    if crate::orders::is_order(&object) {
+        crate::orders::add_list_totals(&mut tx, &mut rows).await?;
+    }
+    let items: Vec<Value> = rows
+        .into_iter()
+        .map(|dto| {
             // Never a silent `null` item: a row that cannot be serialized fails the request (T25).
             serde_json::to_value(dto).map_err(|e| ApiError::internal(&e))
         })
