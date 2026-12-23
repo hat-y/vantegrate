@@ -1,139 +1,135 @@
 //! S20: every route of Sellium and Arconte that changes something is listed, with what lets a
-//! person through, in `backend/tests/fixtures/sellium_arconte_routes.txt`. Axum cannot enumerate
-//! a router, so the routes are read from the sources that declare them: a new one, in a listed
-//! file or in a file nobody classified, fails here. The listed ones are called against a running
-//! server by `orders_rust::read_only`.
+//! person through, in `backend/tests/fixtures/sellium_arconte_routes.txt`. The routes are read
+//! from the router the server runs ([`crate::app::router`]), so it does not matter which file
+//! declares one or how it is written. Every changing route of the server outside [`PLATFORM`] must
+//! be listed. The listed ones are called against a running server by `orders_rust::read_only`.
+//!
+//! What stays invisible here:
+//! * a change made by a GET or HEAD handler;
+//! * an action chosen inside a handler (`{action}`, a field of the body);
+//! * whatever a middleware or the router's own fallback answers by itself;
+//! * a Sellium or Arconte route mounted under one of the [`PLATFORM`] paths;
+//! * the grant a handler asks: the listed text is checked by `orders_rust::read_only`, not here.
+//!
+//! The reader parses the `Debug` text of axum's router. An axum upgrade that changes that text
+//! fails `the_reader_of_the_router_sees_every_way_a_route_is_added` rather than hiding routes.
 
 use std::collections::BTreeSet;
-use std::path::Path;
+use std::sync::Arc;
+use std::time::Instant;
+
+use axum::Router;
+use vantegrate_core_auth::{ForgotLimiter, LoginLimiter};
+use vantegrate_core_mailer::Mailer;
+use vantegrate_core_outbound::Outbound;
+use vantegrate_core_storage::Storage;
+use vantegrate_core_store::Store;
+
+use crate::abuse_limit::AbuseLimiter;
+use crate::app::{AppState, router};
+use crate::config::Config;
+use crate::web_chat_limit::WebChatLimiter;
 
 const LISTED: &str = include_str!("../../../tests/fixtures/sellium_arconte_routes.txt");
 
-/// The files that declare routes of Sellium and Arconte, with where their router is mounted.
-const SCOPED: &[(&str, &str)] = &[
-    ("arconte.rs", "/api/v1/arconte"),
-    ("arconte_documents.rs", "/api/v1/arconte"),
-    ("assistant_runtime.rs", ""),
-    ("catalog.rs", ""),
-    (
-        "channel_integrations.rs",
-        "/api/v1/admin/integrations/channels",
-    ),
-    ("chat_console.rs", ""),
-    ("chat_folders_admin.rs", ""),
-    ("chat_provider.rs", ""),
-    ("chat_summary.rs", ""),
-    ("chat_web.rs", ""),
-    ("customers_agent.rs", ""),
-    ("duplicates.rs", "/api/v1/sellium"),
-    ("email_intake.rs", ""),
-    ("email_mailboxes.rs", "/api/v1/admin/email-mailboxes"),
-    ("media.rs", ""),
-    ("meta_webhook.rs", ""),
-    ("objects.rs", "/api/v1/objects"),
-    ("orders_n8n.rs", "/api/v1/n8n/orders"),
-    ("records.rs", "/api/v1/objects"),
-    ("sellium_panel.rs", "/api/v1/sellium"),
-    ("sellium_stock.rs", "/api/v1/sellium"),
-    ("settings.rs", "/api/v1/admin/settings"),
-    ("sharing.rs", "/api/v1/objects"),
-    ("sharing_rules.rs", "/api/v1/objects"),
-    ("views.rs", "/api/v1/objects"),
-];
-
-/// The rest of the platform (identity, permissions, Setup of the platform, VantiOS, health).
+/// The paths of the rest of the platform: identity, permissions, Setup of the platform, VantiOS.
 const PLATFORM: &[&str] = &[
-    "app.rs",
-    "auth.rs",
-    "custom_fields.rs",
-    "custom_objects.rs",
-    "external_credentials.rs",
-    "groups.rs",
-    "login_as.rs",
-    "muting.rs",
-    "navigation.rs",
-    "navigation_admin.rs",
-    "onboarding.rs",
-    "permission_sets.rs",
-    "profile.rs",
-    "roles.rs",
-    "user_photos.rs",
-    "users.rs",
-    "vantios.rs",
-    "vantios/admin.rs",
+    "/api/v1/auth",
+    "/api/v1/me",
+    "/api/v1/users",
+    "/api/v1/roles",
+    "/api/v1/permission-sets",
+    "/api/v1/permission-set-groups",
+    "/api/v1/muting-permission-sets",
+    "/api/v1/navigation",
+    "/api/v1/ai",
+    "/api/v1/admin/users",
+    "/api/v1/admin/custom-objects",
+    "/api/v1/admin/navigation",
+    "/api/v1/admin/external-credentials",
+    "/api/v1/admin/vantios",
 ];
 
 const KINDS: [&str; 6] = ["grant", "owner", "open", "provider", "signature", "public"];
 
-/// The text of the first argument of `.route(` resolved to the path it declares.
-fn path_of(source: &str, argument: &str) -> String {
-    let value_of = |name: &str| {
-        let after = [
-            format!("const {name}: &str = \""),
-            format!("let {name} = \""),
-        ]
-        .iter()
-        .find_map(|start| source.split_once(start.as_str()).map(|(_, rest)| rest));
-        let value = after.and_then(|rest| rest.split_once('"'));
-        value
-            .unwrap_or_else(|| panic!("cannot read the route path `{argument}`"))
+/// `(METHOD, path)` of everything `app` routes that is not a plain read. A route whose methods
+/// cannot be told (`any`, a mounted service) is `ANY`, which no line of the list can declare.
+fn changing_routes<S>(app: &Router<S>) -> BTreeSet<(String, String)> {
+    let text = format!("{app:?}");
+    let table = between(
+        &text,
+        "path_router: PathRouter { routes: {",
+        "}, node: Node {",
+    );
+    let paths = between(&text, "node: Node { paths: {", "} }");
+    let path_of = |id: &str| {
+        let after = paths
+            .split_once(&format!("RouteId({id}): \""))
+            .unwrap_or_else(|| panic!("no path for route {id}"))
+            .1;
+        after
+            .split_once('"')
+            .expect("end of the path")
             .0
             .to_string()
     };
-    let argument = argument.trim();
-    if let Some(literal) = argument.strip_prefix('"') {
-        return literal.trim_end_matches('"').to_string();
+    let mut out = BTreeSet::new();
+    let endpoints: Vec<&str> = table.split("RouteId(").skip(1).collect();
+    assert_eq!(
+        endpoints.len(),
+        paths.matches("RouteId(").count(),
+        "every route has an endpoint"
+    );
+    for endpoint in endpoints {
+        let (id, rest) = endpoint.split_once("): ").expect("an endpoint");
+        let path = path_of(id);
+        let mut add = |method: &str| out.insert((method.to_string(), path.clone()));
+        if !rest.starts_with("MethodRouter(") {
+            add("ANY");
+            continue;
+        }
+        let value = |name: &str| between(rest, &format!(" {name}: "), ", ");
+        if !value("fallback").starts_with("Default(") {
+            add("ANY");
+        }
+        for name in ["delete", "patch", "post", "put", "trace", "connect"] {
+            if value(name) != "None" {
+                add(&name.to_uppercase());
+            }
+        }
     }
-    if let Some(rest) = argument.strip_prefix("&format!(\"{base}") {
-        let tail = rest.split_once('"').expect("end of the format string").0;
-        return value_of("base") + &tail.replace("{{", "{").replace("}}", "}");
-    }
-    value_of(argument)
+    out
 }
 
-/// `(METHOD, path)` of every route of `source` that is not a plain read.
-fn changing_routes(source: &str, prefix: &str) -> Vec<(String, String)> {
-    let code = source.split("#[cfg(test)]\nmod ").next().unwrap_or(source);
-    for other in [".route_service(", ".nest_service("] {
-        assert!(!code.contains(other), "`{other}` hides its methods");
-    }
-    let mut routes = Vec::new();
-    for call in code.split(".route(").skip(1) {
-        let (mut depth, mut end, mut comma) = (1, 0, None);
-        for (i, c) in call.char_indices() {
-            match c {
-                '(' => depth += 1,
-                ')' => depth -= 1,
-                ',' if depth == 1 && comma.is_none() => comma = Some(i),
-                _ => {}
-            }
-            if depth == 0 {
-                end = i;
-                break;
-            }
-        }
-        let comma = comma.expect("a route has a path and its methods");
-        let (argument, methods) = (&call[..comma], &call[comma + 1..end]);
-        let path = path_of(source, argument);
-        let path = format!("{prefix}{}", if path == "/" { "" } else { &path });
-        let words: Vec<&str> = methods
-            .split('(')
-            .filter_map(|before| {
-                before
-                    .rsplit(|c: char| !c.is_ascii_alphanumeric() && c != '_')
-                    .next()
-            })
-            .collect();
-        for word in &words {
-            assert!(!["any", "on"].contains(word), "{path}: name its methods");
-        }
-        for method in ["post", "put", "patch", "delete"] {
-            if words.contains(&method) {
-                routes.push((method.to_uppercase(), path.clone()));
-            }
-        }
-    }
-    routes
+fn between<'a>(text: &'a str, start: &str, end: &str) -> &'a str {
+    text.split_once(start)
+        .and_then(|(_, rest)| rest.split_once(end))
+        .unwrap_or_else(|| panic!("the router no longer prints `{start}`"))
+        .0
+}
+
+fn server() -> Router {
+    let config = Config::from_lookup(|name| {
+        Some(match name {
+            "DATABASE_URL" => "postgres://nobody@127.0.0.1:1/nothing".to_string(),
+            "JWT_SECRET" => "0123456789abcdef0123456789abcdef".to_string(),
+            "BASE_DOMAIN" => "localhost".to_string(),
+            _ => return None,
+        })
+    })
+    .expect("a minimal configuration");
+    router(AppState {
+        store: Store::connect_lazy(config.database_url.expose()).expect("a lazy pool"),
+        outbound: Outbound::new(&config.outbound).expect("outbound"),
+        storage: Storage::new(None).expect("storage"),
+        limiter: Arc::new(LoginLimiter::new(config.rate_limit.clone())),
+        forgot_limiter: Arc::new(ForgotLimiter::new(config.forgot_limits.clone())),
+        mailer: Mailer::disabled(),
+        web_chat_limiter: Arc::new(WebChatLimiter::new(config.web_chat_limits.clone())),
+        abuse_limiter: Arc::new(AbuseLimiter::new(config.abuse_limits.clone())),
+        config: Arc::new(config),
+        started: Instant::now(),
+    })
 }
 
 fn listed() -> BTreeSet<(String, String)> {
@@ -159,66 +155,71 @@ fn listed() -> BTreeSet<(String, String)> {
     out
 }
 
-#[test]
-fn every_changing_route_of_sellium_and_arconte_is_listed_with_its_grant() {
-    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut files = Vec::new();
-    for dir in ["", "vantios"] {
-        for entry in std::fs::read_dir(src.join(dir)).unwrap() {
-            let path = entry.unwrap().path();
-            if path.extension().is_some_and(|x| x == "rs") {
-                let name = path.strip_prefix(&src).unwrap().to_string_lossy();
-                files.push((name.into_owned(), std::fs::read_to_string(&path).unwrap()));
-            }
-        }
-    }
-    let mut found = BTreeSet::new();
-    for (name, source) in &files {
-        if name == "route_inventory.rs" || !source.contains(".route(") {
-            continue;
-        }
-        match SCOPED.iter().find(|(file, _)| file == name) {
-            Some((_, prefix)) => found.extend(changing_routes(source, prefix)),
-            None => assert!(
-                PLATFORM.contains(&name.as_str()),
-                "{name} declares routes: add it to SCOPED (Sellium, Arconte) or PLATFORM"
-            ),
-        }
-    }
+fn of_the_platform(path: &str) -> bool {
+    PLATFORM.iter().any(|prefix| {
+        path.strip_prefix(prefix)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+    })
+}
+
+#[tokio::test]
+async fn every_changing_route_of_sellium_and_arconte_is_listed_with_its_grant() {
+    let found: BTreeSet<_> = changing_routes(&server())
+        .into_iter()
+        .filter(|(_, path)| !of_the_platform(path))
+        .collect();
     let listed = listed();
     let missing: Vec<_> = found.difference(&listed).collect();
     let gone: Vec<_> = listed.difference(&found).collect();
     assert!(missing.is_empty(), "not listed with a grant: {missing:?}");
-    assert!(gone.is_empty(), "listed but not declared: {gone:?}");
+    assert!(gone.is_empty(), "listed but not routed: {gone:?}");
 }
 
 #[test]
-fn the_reader_of_the_sources_sees_every_way_a_route_is_written() {
-    let source = r#"
-        const HOOK: &str = "/hook";
-        let base = "/base";
-        Router::new()
-            .route("/a", get(read).post(write))
-            .route("/", delete(remove))
-            .route(HOOK, post(receive).layer(limit(1)))
-            .route(
-                &format!("{base}/{{id}}/x"),
-                axum::routing::put(replace).patch(update),
-            )
-            .route("/only-read", get(read))
-    "#;
-    let found: Vec<String> = changing_routes(source, "/p")
+fn the_reader_of_the_router_sees_every_way_a_route_is_added() {
+    use axum::routing::{MethodFilter, any_service};
+    use axum::routing::{MethodRouter, any, delete, get, on, post, post_service, put};
+
+    async fn nothing() {}
+    fn helper() -> MethodRouter {
+        put(nothing).patch(nothing)
+    }
+    let service = tower::service_fn(|_: axum::extract::Request| async {
+        Ok::<_, std::convert::Infallible>(axum::response::Response::new(axum::body::Body::empty()))
+    });
+    let app: Router = Router::new()
+        .route("/read", get(nothing))
+        .route("/both", get(nothing).post(nothing))
+        .route("/helper", helper())
+        .route("/filtered", on(MethodFilter::DELETE, nothing))
+        .route("/post-service", post_service(service))
+        .route("/any", any(nothing))
+        .route("/any-service", any_service(service))
+        .route_service("/mounted", service)
+        .merge(Router::new().route("/merged", delete(nothing)))
+        .nest("/nested", Router::new().route("/inside", post(nothing)))
+        .layer(axum::middleware::from_fn(
+            |request: axum::extract::Request, next: axum::middleware::Next| async move {
+                next.run(request).await
+            },
+        ));
+    let found: Vec<String> = changing_routes(&app)
         .into_iter()
         .map(|(method, path)| format!("{method} {path}"))
         .collect();
     assert_eq!(
         found,
         [
-            "POST /p/a",
-            "DELETE /p",
-            "POST /p/hook",
-            "PUT /p/base/{id}/x",
-            "PATCH /p/base/{id}/x",
+            "ANY /any",
+            "ANY /any-service",
+            "ANY /mounted",
+            "DELETE /filtered",
+            "DELETE /merged",
+            "PATCH /helper",
+            "POST /both",
+            "POST /nested/inside",
+            "POST /post-service",
+            "PUT /helper",
         ]
     );
 }

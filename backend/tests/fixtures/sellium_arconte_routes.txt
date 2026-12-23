@@ -10,8 +10,9 @@
 #   signature  public webhook: Meta's signature, no person involved
 #   public     public web chat: licence and rate limits, no person involved
 #
-# Checked twice: `route_inventory` (vantegrate-core-api) fails on a route of the source that is not
-# here or one here that is gone; `orders_rust::read_only` calls them with a read-only person.
+# Checked twice: `route_inventory` (vantegrate-core-api) fails on a route of the server's router
+# that is not here (outside the platform's paths) or one here that is gone;
+# `orders_rust::read_only` calls them with a read-only person.
 
 # Records of any object (Order, Customer, Product, Category, custom ones)
 POST   /api/v1/objects/{api_name}/records grant <object>:create
