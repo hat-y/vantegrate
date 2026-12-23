@@ -35,7 +35,7 @@ import {
   severityOf,
   type ArconteDocument,
 } from '../lib/contract';
-import { formatMoney, formatSeconds, isoToDmy, parseAmount } from '../lib/format';
+import { formatBusinessDate, formatMoney, formatSeconds, parseAmount } from '../lib/format';
 import {
   changedFields,
   invalidAmounts,
@@ -386,7 +386,7 @@ function ReviewBody({
                 ) : null}
                 {doc.approvedAt ? (
                   <span>
-                    <b className="font-semibold text-text-main">Aprobado el {isoToDmy(doc.approvedAt)}</b>
+                    <b className="font-semibold text-text-main">Aprobado el {formatBusinessDate(doc.approvedAt)}</b>
                   </span>
                 ) : null}
               </p>
@@ -473,7 +473,7 @@ function ReviewBody({
         {voided ? (
           <div className="rounded-xl border border-border-strong bg-surface-alt px-4 py-3 text-sm">
             <p className="font-semibold">
-              {['Anulado', doc.voidedByName ? `por ${doc.voidedByName}` : '', doc.voidedAt ? `el ${isoToDmy(doc.voidedAt)}` : '']
+              {['Anulado', doc.voidedByName ? `por ${doc.voidedByName}` : '', doc.voidedAt ? `el ${formatBusinessDate(doc.voidedAt)}` : '']
                 .filter(Boolean)
                 .join(' ')}
             </p>

@@ -105,6 +105,14 @@ describe('a voided document', () => {
     expect((document.getElementById('f-supplierName') as HTMLInputElement).disabled).toBe(true);
   });
 
+  // 22:00 in Buenos Aires is already the next day in UTC.
+  it('dates the approval and the voiding in Buenos Aires', async () => {
+    const lateEvening = new Date(Date.UTC(2026, 5, 21, 1, 0)).toISOString();
+    await open(voided({ approvedAt: lateEvening, voidedAt: lateEvening }));
+    expect(screen.getByText('Aprobado el 20/06/2026')).toBeTruthy();
+    expect(screen.getByText('Anulado por Ana Pérez el 20/06/2026')).toBeTruthy();
+  });
+
   it('is found with the «Anulado» filter of the inbox and cannot be picked for export', async () => {
     const f = installFetch(
       (c) => (c.url.pathname === '/api/arconte/settings' ? json(SETTINGS) : undefined),

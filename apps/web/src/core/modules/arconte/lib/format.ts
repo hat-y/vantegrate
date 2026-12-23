@@ -95,6 +95,20 @@ export function formatDateTime(iso: string | null | undefined): string {
   return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
+const BUSINESS_DATE = new Intl.DateTimeFormat('es-AR', {
+  timeZone: 'America/Argentina/Buenos_Aires',
+  day: '2-digit',
+  month: '2-digit',
+  year: 'numeric',
+});
+
+/** The day an instant happened in Buenos Aires, `dd/mm/aaaa`; calendar dates take `isoToDmy`. */
+export function formatBusinessDate(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? '' : BUSINESS_DATE.format(d);
+}
+
 /** `842 KB`, `2,4 MB` (rounded up like the API, so a file over the limit never shows "4,0 MB"). */
 export function formatSize(bytes: number): string {
   if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
