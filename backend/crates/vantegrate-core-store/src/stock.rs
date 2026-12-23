@@ -87,7 +87,8 @@ impl TenantTx {
             return Ok(None);
         };
         let count = units.filter(|_| changed);
-        if count.is_some() {
+        // Also when the number is removed: the ledger must know it before the record forgets it.
+        if changed {
             self.ensure_product_stock(id).await?;
         }
         Ok(Some(StockWrite { count }))

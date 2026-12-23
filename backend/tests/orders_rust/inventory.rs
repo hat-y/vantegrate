@@ -27,6 +27,17 @@ async fn record_stock(host: &str, t: &str, product: &str) -> Value {
     res.body["data"]["stock"].clone()
 }
 
+/// Leaves a product as one from before the ledger: only the record says a number.
+async fn forget_ledger(product: &str) {
+    for table in ["stock_movements", "product_stock"] {
+        sqlx::query(&format!("DELETE FROM {table} WHERE product_id = $1"))
+            .bind(product.parse::<Uuid>().unwrap())
+            .execute(&sql().await)
+            .await
+            .unwrap();
+    }
+}
+
 /// The record says what the ledger says, and returns it.
 async fn one_number(host: &str, t: &str, product: &str) -> i64 {
     let ledger_says = stock_of(product).await.map(i64::from);
@@ -182,16 +193,7 @@ async fn every_way_of_writing_stock_through_the_records_api_is_a_count() {
     .await;
     bare.assert_status(201);
     let bare = bare.id();
-    sqlx::query("DELETE FROM stock_movements WHERE product_id = $1")
-        .bind(bare.parse::<Uuid>().unwrap())
-        .execute(&sql().await)
-        .await
-        .unwrap();
-    sqlx::query("DELETE FROM product_stock WHERE product_id = $1")
-        .bind(bare.parse::<Uuid>().unwrap())
-        .execute(&sql().await)
-        .await
-        .unwrap();
+    forget_ledger(&bare).await;
     sqlx::query("UPDATE custom_object_records SET data = data || '{\"stock\": 30}' WHERE id = $1")
         .bind(bare.parse::<Uuid>().unwrap())
         .execute(&sql().await)
@@ -736,6 +738,15 @@ async fn writing_another_stock_in_the_record_needs_the_adjust_grant() {
             .assert_status(200);
     }
     assert_eq!(one_number(&host, &t, &p).await, 10);
+
+    // A product from before the ledger: clearing its number is no way around the grant.
+    let old = product(&host, &t, 8, 100).await;
+    forget_ledger(&old).await;
+    patch_product(&host, &editor, &old, json!({ "stock": null }))
+        .await
+        .assert_status(200);
+    assert_eq!(one_number(&host, &t, &old).await, 8);
+
     let data = json!({ "Name": base("Prod "), "stock": 6 });
     let made = record(&host, &editor, "Product", data).await;
     made.assert_status(201);
