@@ -229,6 +229,11 @@ const NEXT_ACTIONS: Record<string, readonly OrderStatusAction[]> = {
   enviado: ['deliver'],
 };
 
+/** The actions that move an order forward; cancelling and going back are not the next step. */
+export function isNextOrderStep(action: OrderStatusAction): boolean {
+  return action === 'confirm' || action === 'ship' || action === 'deliver';
+}
+
 /**
  * Status actions to show for an order in `status`, given the caller's effective `/me` grants.
  * Fail-closed: no `orders:edit` (or unknown grants) shows nothing, and `rollback` also needs

@@ -9,6 +9,15 @@ export interface RecordHeaderKey {
   value: ReactNode;
 }
 
+/** The look of an action of the header; one primary at most: what the person does next. */
+export function recordActionClass(variant: 'primary' | 'secondary'): string {
+  const look =
+    variant === 'primary'
+      ? 'border-primary bg-primary text-white hover:bg-primary/90'
+      : 'border-border-subtle bg-surface text-text-main hover:bg-surface-alt';
+  return `inline-flex min-h-11 items-center justify-center whitespace-nowrap rounded-md border px-3 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2 disabled:opacity-50 sm:min-h-9 ${look}`;
+}
+
 export interface RecordHeaderProps {
   /** The list the record belongs to. */
   list: { href: string; label: string };
@@ -18,6 +27,8 @@ export interface RecordHeaderProps {
   /** Under the name. */
   details?: ReactNode;
   actions?: ReactNode;
+  /** The «···» menu: it stays on the line of the title. */
+  menu?: ReactNode;
   keys: RecordHeaderKey[];
   path?: ReactNode;
   testId?: string;
@@ -34,6 +45,7 @@ export default function RecordHeader({
   name,
   details,
   actions,
+  menu,
   keys,
   path,
   testId,
@@ -56,7 +68,7 @@ export default function RecordHeader({
       <header className="@container overflow-hidden rounded-xl border border-border-subtle bg-surface shadow-card">
         <div className="flex flex-wrap items-center gap-3 bg-surface-workspace/40 px-4 py-4 sm:px-5">
           <RecordIcon name={icon} />
-          <div className="min-w-0 flex-1 basis-48">
+          <div className="min-w-0 flex-1 basis-0 @min-[640px]:basis-48">
             <span className="block text-xs leading-4 text-text-muted">{typeLabel}</span>
             <h1 className="break-words font-display text-2xl font-bold leading-8 tracking-tight text-text-main">
               {name}
@@ -64,10 +76,11 @@ export default function RecordHeader({
             {details}
           </div>
           {actions ? (
-            <div className="flex flex-wrap items-center gap-2 @max-[639px]:w-full @min-[640px]:justify-end">
+            <div className="flex flex-wrap items-center gap-2 @max-[639px]:order-last @max-[639px]:w-full @max-[639px]:[&_button]:flex-1 @max-[639px]:[&_button]:justify-center @min-[640px]:justify-end">
               {actions}
             </div>
           ) : null}
+          {menu}
         </div>
 
         {keys.length > 0 ? (

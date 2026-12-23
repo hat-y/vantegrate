@@ -122,7 +122,13 @@ export default function StatusPath({
           {currentLabel}
         </p>
       ) : null}
-      <ol className="flex w-full items-center gap-0.5 @min-[640px]:flex-wrap @min-[640px]:gap-x-0 @min-[640px]:gap-y-1">
+      <ol
+        className={[
+          'flex w-full items-center gap-0.5 @min-[640px]:my-0 @min-[640px]:flex-wrap @min-[640px]:gap-x-0 @min-[640px]:gap-y-1',
+          // 8px from the name to the bar: a 44px button already holds 18px above its bar.
+          currentIndex < 0 ? '' : interactive ? '-my-2.5' : 'mt-2',
+        ].join(' ')}
+      >
         {steps.map((opt, index) => {
           const isCurrent = index === currentIndex;
           const isPending = pending != null && opt.value === pending;

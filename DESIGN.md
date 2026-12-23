@@ -54,7 +54,7 @@ Toda página de Configuración se arma con las piezas de `apps/web/src/core/setu
 ## 6. Pantallas de las Aplicaciones
 Mismas reglas que Setup, con las piezas de `core/components/ui` (lo controla `src/__tests__/apps-ui-audit.test.ts`):
 - **Encabezado:** `PageHeader`: título de 24 px, descripción y acciones; en el celular las acciones van debajo.
-- **Página de un registro:** `RecordHeader` para todos los objetos y los documentos: icono de dos tonos (trazo azul, una parte dorada), tipo, nombre, acciones, hasta cinco datos clave (`recordLayouts`: un estándar y una entrada por objeto que difiere) y la ruta de estados.
+- **Página de un registro:** `RecordHeader` para todos los objetos y los documentos: icono de dos tonos (trazo azul, una parte dorada), tipo, nombre, acciones, hasta cinco datos clave (`recordLayouts`: un estándar y una entrada por objeto que difiere) y la ruta de estados. El menú «···» queda en la línea del nombre; en el celular las demás acciones van debajo, a todo el ancho. Hay como mucho una acción primaria: el paso siguiente si existe, si no «Editar». El dinero lleva la moneda del registro, y ninguna si no se conoce.
 - **Ruta de estados:** `StatusPath` en su propia franja (línea arriba, 12 px de aire; 16 px a los lados en el celular y 20 en la computadora): flechas con tilde en lo hecho y el paso actual en azul; en el celular, el nombre del paso y tramos finos. Cancelado o anulado no es un paso: un solo tramo rojo.
 - **«/»:** lleva al buscador de la lista (`data-search="list"`) desde cualquier lugar salvo donde se escribe; sin lista, abre la búsqueda general (`useSearchKey`).
 - **Números:** `MetricCard`; de a dos por fila en el celular.

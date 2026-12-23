@@ -14,10 +14,12 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   availableOrderActions,
+  isNextOrderStep,
   type OrderStatusAction,
 } from '@/core/lib/registry/sqlOrderHelpers';
 import { usePermissions } from '@/core/components/entity/PermissionProvider';
 import { errorCopyForCode, humanizeErrorCode } from '@/core/lib/errors/errorCopy';
+import { recordActionClass } from '@/core/components/entity/RecordHeader';
 
 const LABELS: Record<OrderStatusAction, string> = {
   confirm: 'Confirmar',
@@ -81,23 +83,26 @@ export default function OrderStatusActions({
   }
 
   return (
-    <div className="space-y-2" data-testid="order-status-actions">
-      <div className="flex flex-wrap gap-2">
-        {actions.map((action) => (
+    // Its buttons sit in the action row of the header, next to the others.
+    <div className="contents" data-testid="order-status-actions">
+      {actions.map((action) => {
+        const variant = isNextOrderStep(action) ? 'primary' : 'secondary';
+        return (
           <button
             key={action}
             type="button"
             disabled={pending !== null}
             onClick={() => void run(action)}
             data-testid={`order-action-${action}`}
-            className="inline-flex min-h-11 items-center rounded-md border border-border-subtle px-3 text-sm font-semibold text-text-main hover:bg-surface-alt focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50 sm:min-h-9"
+            data-variant={variant}
+            className={recordActionClass(variant)}
           >
             {pending === action ? 'Procesando…' : LABELS[action]}
           </button>
-        ))}
-      </div>
+        );
+      })}
       {error ? (
-        <p role="alert" className="text-sm text-status-danger" data-testid="order-action-error">
+        <p role="alert" className="w-full text-sm text-status-danger" data-testid="order-action-error">
           {error}
         </p>
       ) : null}

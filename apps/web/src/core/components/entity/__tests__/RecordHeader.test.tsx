@@ -88,6 +88,7 @@ const PRODUCT = [
   field('priceCents', 'number', 8, 'Precio'),
   field('stock', 'number', 10, 'Stock'),
   field('minStock', 'number', 11, 'Stock mínimo'),
+  field('currency', 'picklist', 12, 'Moneda', options('ARS', 'USD', 'EUR')),
 ];
 const CUSTOMER = [
   field('Name', 'text', 0, 'Nombre'),
@@ -139,13 +140,14 @@ function show(
   );
 }
 
+/** The related list of products an order page loads, with each line's currency. */
 /** The key fields as `[label, value]`. */
 function keys(): Array<[string, string]> {
   const list = screen.queryByTestId('record-keys');
   if (!list) return [];
   return Array.from(list.children).map((cell) => [
     cell.querySelector('dt')!.textContent!,
-    cell.querySelector('dd')!.textContent!,
+    cell.querySelector('dd')!.textContent!.replace(/\u00A0/g, ' '),
   ]);
 }
 
@@ -363,5 +365,52 @@ describe('what the header already did', () => {
     expect(edit).toHaveBeenCalledOnce();
     fireEvent.click(screen.getByRole('button', { name: 'Acciones' }));
     expect(screen.getByRole('menuitem', { name: 'Eliminar' })).toBeTruthy();
+  });
+});
+
+describe('G7: money says its currency, and only the one it has', () => {
+  const price = (data: Record<string, unknown>, hidden: string[] = []) => {
+    show('Product', { Name: 'Casco', priceCents: 9990000, ...data }, { hidden });
+    return keys()[0]![1];
+  };
+
+  it('writes the price with the currency of the product, as the documents do', () => {
+    expect(price({ currency: 'ARS' })).toBe('$ 99.900,00');
+    cleanup();
+    expect(price({ currency: 'USD', priceCents: 1000 })).toBe('US$ 10,00');
+  });
+
+  it('says no currency for a product without one or one the person cannot read', () => {
+    expect(price({})).toBe('99.900,00');
+    cleanup();
+    expect(price({ currency: 'USD' }, ['currency'])).toBe('99.900,00');
+  });
+
+  it('says no currency for the total of an order, which does not have its own yet', () => {
+    show('Order', orderData);
+    expect(keys()[1]![1]).toBe('18.750,00');
+  });
+});
+
+describe('G6: the next step of an order is its primary action', () => {
+  const variants = () =>
+    ['entity-detail-edit', 'order-action-confirm', 'order-action-ship', 'order-action-deliver', 'order-action-cancel', 'order-action-rollback']
+      .map((id) => [id, screen.queryByTestId(id)?.getAttribute('data-variant')])
+      .filter(([, variant]) => variant !== undefined);
+
+  it.each([
+    ['borrador', [['entity-detail-edit', 'secondary'], ['order-action-confirm', 'primary'], ['order-action-cancel', 'secondary']]],
+    ['confirmado', [['entity-detail-edit', 'secondary'], ['order-action-ship', 'primary'], ['order-action-cancel', 'secondary'], ['order-action-rollback', 'secondary']]],
+    ['enviado', [['entity-detail-edit', 'secondary'], ['order-action-deliver', 'primary']]],
+    ['entregado', [['entity-detail-edit', 'primary']]],
+    ['cancelado', [['entity-detail-edit', 'primary']]],
+  ])('%s', (status, expected) => {
+    show('Order', { ...orderData, status }, { grants: ['orders:edit', 'orders:modify_all'] });
+    expect(variants()).toEqual(expected);
+  });
+
+  it('keeps Editar primary for who cannot move the order', () => {
+    show('Order', orderData);
+    expect(variants()).toEqual([['entity-detail-edit', 'primary']]);
   });
 });

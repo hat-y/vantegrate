@@ -13,7 +13,7 @@ import type { FieldDefinition, RecordEnvelope } from '@/core/types/customObjects
 import { recordDisplayLabel } from '@/core/lib/registry/recordDisplayLabel';
 import { pluralLabelEs, singularLabelEs } from '@/core/lib/registry/entityLabels';
 import { recordLayoutFor } from '@/core/lib/registry/recordLayouts';
-import RecordHeader from './RecordHeader';
+import RecordHeader, { recordActionClass } from './RecordHeader';
 import { recordKeys } from './recordKeys';
 import StatusBadge from '@/core/components/ui/StatusBadge';
 import StatusPath from '@/core/components/ui/StatusPath';
@@ -29,6 +29,7 @@ import type { ObjectLabelInfo } from '@/core/lib/registry/entityLabels';
 import { useToast } from '@/core/components/ui/Toast';
 import { fieldAccessFromContext, useFieldAccess, useOptionalPermissions } from './PermissionProvider';
 import { ORDER_KEY } from '@/core/lib/registry/entityExtensionKeys';
+import { availableOrderActions, isNextOrderStep } from '@/core/lib/registry/sqlOrderHelpers';
 import { ConnectedOrderStatusActions } from '@/core/modules/orders/components/OrderStatusActions';
 
 export interface EntityDetailHeaderProps {
@@ -133,6 +134,9 @@ export default function EntityDetailHeader({
         lookupLabels,
       })
     : [];
+  const hasNextStep =
+    isActionStatus && availableOrderActions(statusValue, perms?.grants).some(isNextOrderStep);
+  const editVariant = hasNextStep ? 'secondary' : 'primary';
 
   return (
     <>
@@ -155,7 +159,8 @@ export default function EntityDetailHeader({
                 <button
                   type="button"
                   onClick={onEditClick}
-                  className="inline-flex items-center min-h-11 sm:min-h-9 px-3 rounded-md text-sm font-semibold text-white bg-primary hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2"
+                  className={recordActionClass(editVariant)}
+                  data-variant={editVariant}
                   data-testid="entity-detail-edit"
                   title="Atajo: E"
                 >
@@ -165,8 +170,12 @@ export default function EntityDetailHeader({
               {isActionStatus ? (
                 <ConnectedOrderStatusActions orderId={record.id} status={statusValue} />
               ) : null}
-              <EntityActionsMenu apiName={objectKey} recordId={record.id} onEdit={onEditClick} />
             </>
+          ) : null
+        }
+        menu={
+          record ? (
+            <EntityActionsMenu apiName={objectKey} recordId={record.id} onEdit={onEditClick} />
           ) : null
         }
         keys={keys}

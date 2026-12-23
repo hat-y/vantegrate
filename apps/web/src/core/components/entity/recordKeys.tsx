@@ -5,12 +5,14 @@ import { resolveLookupTarget } from '@/core/lib/registry/lookupTarget';
 import { resolveEntitySlug } from '@/core/lib/registry/discoverRelatedLists';
 import { labelForPicklistValue } from '@/core/lib/registry/picklistLabels';
 import { asLookupIds } from '@/core/lib/registry/relatedListValues';
+import { MONEY_CENTS_FIELDS } from '@/core/lib/registry/defaultListColumns';
+import { formatMoney } from '@/core/modules/arconte/lib/format';
 import {
   standardKeyFields,
   type RecordKey,
   type RecordLayout,
 } from '@/core/lib/registry/recordLayouts';
-import FieldView, { formatMoneyCents } from './FieldView';
+import FieldView from './FieldView';
 import type { RecordHeaderKey } from './RecordHeader';
 
 type Labels = Record<string, Array<{ value: string; label: string }>>;
@@ -35,10 +37,19 @@ const DAY = new Intl.DateTimeFormat('es-AR', {
   year: 'numeric',
 });
 
+/** Cents as the documents write money; without a known currency, only the number. */
+function money(cents: unknown, currency: unknown): string {
+  const amount = Number(cents) / 100;
+  return formatMoney(amount, typeof currency === 'string' ? currency : '');
+}
+
 /** A value as the detail writes it, whole: the header neither cuts nor breaks words. */
 function fieldValue(field: FieldDefinition, input: RecordKeysInput) {
   const value = input.data[field.apiName];
   if (value == null || value === '') return EMPTY;
+  if (MONEY_CENTS_FIELDS.has(field.apiName) && Number.isFinite(Number(value))) {
+    return money(value, input.canRead('currency') ? input.data.currency : undefined);
+  }
   const options = input.lookupOptions?.[field.apiName];
   if (field.kind === 'lookup' || options) {
     const target = resolveLookupTarget(field);
@@ -94,7 +105,8 @@ function keyOf(key: RecordKey, input: RecordKeysInput): RecordHeaderKey | null {
       return {
         id: key.source,
         label: 'Total',
-        value: typeof data.totalCents === 'number' ? formatMoneyCents(data.totalCents) : EMPTY,
+        // The record does not say its currency yet, and guessing one could be wrong.
+        value: typeof data.totalCents === 'number' ? money(data.totalCents, undefined) : EMPTY,
       };
     case 'orderLines':
       return {
