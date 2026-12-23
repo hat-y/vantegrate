@@ -27,6 +27,7 @@
 'use client';
 
 import { useMemo } from 'react';
+import { neverTypedFields } from './recordLockedFields';
 import { isSqlOrderApiName } from './sqlOrderHelpers';
 
 const ORDER_EXCLUDED: ReadonlySet<string> = new Set(['productId', 'qty']);
@@ -34,11 +35,9 @@ const ORDER_EXCLUDED: ReadonlySet<string> = new Set(['productId', 'qty']);
 export function useExcludedFields(objectKey: string): ReadonlySet<string> {
   return useMemo(() => {
     if (isSqlOrderApiName(objectKey)) return ORDER_EXCLUDED;
-    return EMPTY_SET;
+    return neverTypedFields(objectKey);
   }, [objectKey]);
 }
-
-const EMPTY_SET: ReadonlySet<string> = new Set<string>();
 
 // ---------------------------------------------------------------------------
 // OrderLineDraft — type + factory + parser.

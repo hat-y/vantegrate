@@ -6,7 +6,8 @@ const WHAT: Readonly<Record<string, string>> = {
 
 const LIST = new Intl.ListFormat('es-AR', { type: 'conjunction' });
 
-/** «mismo correo y teléfono». */
-export function sharedWith(matches: readonly string[]): string {
-  return `mismo ${LIST.format(matches.map((m) => WHAT[m] ?? 'dato'))}`;
+/** «mismo correo (a@b.com) y teléfono (341 555-0000)». */
+export function sharedWith(matches: readonly string[], values: readonly string[]): string {
+  const parts = matches.map((m, i) => `${WHAT[m] ?? 'dato'}${values[i] ? ` (${values[i]})` : ''}`);
+  return `mismo ${LIST.format(parts)}`;
 }

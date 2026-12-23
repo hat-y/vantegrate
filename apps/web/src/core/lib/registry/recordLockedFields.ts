@@ -10,3 +10,14 @@ const LOCKED_AFTER_CREATE: Readonly<Record<string, ReadonlySet<string>>> = {
 export function isTypedOnlyOnCreate(objectKey: string, fieldApiName: string): boolean {
   return LOCKED_AFTER_CREATE[objectKey]?.has(fieldApiName) ?? false;
 }
+
+/** Keys and addresses of pictures: written only through the API; a person uploads the files. */
+const NEVER_TYPED: Readonly<Record<string, ReadonlySet<string>>> = {
+  Product: new Set(['imageKeys']),
+};
+
+const NO_FIELDS: ReadonlySet<string> = new Set();
+
+export function neverTypedFields(objectName: string): ReadonlySet<string> {
+  return NEVER_TYPED[objectName] ?? NO_FIELDS;
+}

@@ -22,9 +22,9 @@ export function useSavedNotice(objectKey: string): (recordId: string) => void {
           const [twin] = result.items;
           toast({
             title: 'Posible duplicado',
-            description: `Hay otro cliente con el ${sharedWith(twin.matches)}: ${twin.name ?? 'sin nombre'}.`,
+            description: `Se parece a ${twin.name ?? 'otro cliente'}: ${sharedWith(twin.matches, twin.values)}.`,
             type: 'info',
-            link: { label: 'Ver duplicado', href: `/sellium/customers/${twin.id}` },
+            link: { label: `Abrir ${twin.name ?? 'cliente'}`, href: `/sellium/customers/${twin.id}` },
           });
         },
         () => undefined,

@@ -45,6 +45,7 @@ import type { RelatedListPayload } from '@/core/lib/registry/relatedLists.types'
 import OrderProducts from '@/core/modules/orders/components/OrderProducts'; // arch-guard-exempt: module path
 import OrderShortage from '@/core/modules/orders/components/OrderShortage'; // arch-guard-exempt: module path
 import TwinNotice from '@/core/modules/customers/components/TwinNotice'; // arch-guard-exempt: module path
+import ProductPictures from '@/core/modules/pictures/components/ProductPictures'; // arch-guard-exempt: module path
 import AdjustStock from '@/core/modules/stock/components/AdjustStock'; // arch-guard-exempt: module path
 import StockMovements from '@/core/modules/stock/components/StockMovements'; // arch-guard-exempt: module path
 import OrderLineItemsEditor from '@/core/modules/orders/components/OrderLineItemsEditor'; // arch-guard-exempt: module path (core/modules/orders)
@@ -55,16 +56,21 @@ export interface EntityExtensionProps {
   objectKey: EntityExtensionObjectKey;
   /**
    * Where this extension is mounted:
-   * - `'form'`   — inside `<EntityForm>` (renders the line-items editor).
+   * - `'form'`   — inside `<EntityForm>` (line-items editor, pictures).
+   * - `'created'` — in the create modal, once the record exists.
    * - `'header'` — among the actions of the record header.
    * - `'notice'` — between the record header and its tabs.
    * - `'lead'`   — above the fields of the Details tab.
    * - `'detail'` — under the fields of the Details tab (default).
    */
-  context?: 'form' | 'header' | 'notice' | 'lead' | 'detail';
+  context?: 'form' | 'created' | 'header' | 'notice' | 'lead' | 'detail';
   /** The record of a record page (`header` and `detail`). */
   recordId?: string;
   recordData?: Record<string, unknown>;
+  /** The record's pictures, as it answered them. */
+  pictures?: string[];
+  /** This record will never have pictures to offer. */
+  onUnavailable?: () => void;
   /** Changes when the record does. */
   recordVersion?: string;
   children?: ReactNode;
@@ -116,6 +122,18 @@ export default function EntityExtension(props: EntityExtensionProps) {
       );
     }
     case PRODUCT_KEY: {
+      const showsPictures =
+        context === 'created' || (rest.pictures && (context === 'form' || context === 'lead'));
+      if (rest.recordId && showsPictures) {
+        return (
+          <ProductPictures
+            productId={rest.recordId}
+            name={String(rest.recordData?.Name ?? 'este producto')}
+            pictures={rest.pictures}
+            onUnavailable={rest.onUnavailable}
+          />
+        );
+      }
       if (!rest.recordId || (context !== 'header' && context !== 'detail')) return <>{children}</>;
       return (
         <>

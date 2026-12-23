@@ -48,13 +48,14 @@ export default function TwinNotice({ recordId, version }: { recordId: string; ve
       <ul>
         {result.items.map((twin) => (
           <li key={twin.id} className="break-words">
+            {'Se parece a '}
             <Link
               href={`/sellium/customers/${twin.id}`}
-              className="inline-flex min-h-11 items-center font-semibold text-primary hover:underline sm:min-h-0"
+              className="inline-flex min-h-11 items-center font-semibold text-primary underline sm:min-h-0"
             >
               {twin.name ?? 'Ver cliente'}
             </Link>
-            {`: ${sharedWith(twin.matches)}.`}
+            {`: ${sharedWith(twin.matches, twin.values)}.`}
           </li>
         ))}
       </ul>

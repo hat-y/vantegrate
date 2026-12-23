@@ -15,6 +15,7 @@ import { pluralLabelEs, singularLabelEs } from '@/core/lib/registry/entityLabels
 import { recordLayoutFor } from '@/core/lib/registry/recordLayouts';
 import RecordHeader, { recordActionClass } from './RecordHeader';
 import { recordKeys } from './recordKeys';
+import Picture from '@/core/modules/pictures/components/Picture';
 import StatusBadge from '@/core/components/ui/StatusBadge';
 import StatusPath from '@/core/components/ui/StatusPath';
 import { statusVariant } from '@/core/components/ui/statusVariant';
@@ -149,6 +150,17 @@ export default function EntityDetailHeader({
         testId="entity-detail-header"
         list={{ href: `/sellium/${slug}`, label: pluralLabelEs(objectKey, objectLabels) }}
         icon={layout.icon}
+        picture={
+          record?.pictures?.[0] ? (
+            <Picture
+              id={record.pictures[0]}
+              alt={`Foto principal de ${recordLabel}`}
+              side={48}
+              className="size-12 shrink-0 rounded-lg"
+              eager
+            />
+          ) : undefined
+        }
         typeLabel={typeName.charAt(0).toUpperCase() + typeName.slice(1)}
         name={recordLabel}
         details={

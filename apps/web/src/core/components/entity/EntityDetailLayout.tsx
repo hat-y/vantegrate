@@ -190,6 +190,7 @@ export default function EntityDetailLayout({
                 recordId={recordId}
                 recordData={recordData}
                 relatedLists={relatedLists}
+                pictures={record.pictures}
               />
             ) : null}
             <EntityDetailContent

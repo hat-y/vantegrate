@@ -32,7 +32,12 @@ vi.mock('@/core/lib/permissions/requireCapability', () => ({
 }));
 
 const twins = vi.mocked(customerTwinsAction);
-const LUCIA = { id: 'c2', name: 'Lucía Gómez', matches: ['email', 'phone'] };
+const LUCIA = {
+  id: 'c2',
+  name: 'Lucía Gómez',
+  matches: ['email', 'phone'],
+  values: ['lucia@ejemplo.com', '341 555-0000'],
+};
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -97,14 +102,17 @@ describe('the record of a customer with a twin', () => {
   it('shows a notice with a link to it', async () => {
     twins.mockResolvedValue({
       kind: 'ok',
-      items: [LUCIA, { id: 'c3', name: 'Obras SRL', matches: ['identificacion'] }],
+      items: [LUCIA, { id: 'c3', name: 'Obras SRL', matches: ['identificacion'], values: ['20-1-9'] }],
     });
     page();
     const notice = await screen.findByRole('region', { name: 'Posible duplicado' });
     expect(twins).toHaveBeenCalledWith('c1');
     expect(within(notice).getByRole('link', { name: 'Lucía Gómez' }).getAttribute('href')).toBe('/sellium/customers/c2');
-    expect(notice.textContent).toContain('Lucía Gómez: mismo correo y teléfono.');
-    expect(notice.textContent).toContain('Obras SRL: mismo número de identificación.');
+    expect(notice.textContent).toContain(
+      'Se parece a Lucía Gómez: mismo correo (lucia@ejemplo.com) y teléfono (341 555-0000).',
+    );
+    expect(within(notice).getByRole('link', { name: 'Lucía Gómez' }).className.split(' ')).toContain('underline');
+    expect(notice.textContent).toContain('Se parece a Obras SRL: mismo número de identificación (20-1-9).');
   });
 
   it('shows nothing without one, and never for another object', async () => {
@@ -151,9 +159,11 @@ describe('saving a customer in the form', () => {
     wrap(<Opened />, 'Customer');
     fireEvent.submit(document.querySelector('form') as HTMLFormElement);
     expect(await screen.findByText('Posible duplicado')).toBeTruthy();
-    expect(screen.getByText('Hay otro cliente con el mismo correo y teléfono: Lucía Gómez.')).toBeTruthy();
+    expect(
+      screen.getByText('Se parece a Lucía Gómez: mismo correo (lucia@ejemplo.com) y teléfono (341 555-0000).'),
+    ).toBeTruthy();
     expect(saved).toHaveBeenCalledWith('c1');
-    expect(screen.getByRole('link', { name: 'Ver duplicado' }).getAttribute('href')).toBe('/sellium/customers/c2');
+    expect(screen.getByRole('link', { name: 'Abrir Lucía Gómez' }).getAttribute('href')).toBe('/sellium/customers/c2');
   });
 });
 

@@ -14,6 +14,11 @@ import { Check, Plus } from 'lucide-react';
 import type { FieldDefinition, RecordEnvelope } from '@/core/types/customObjects';
 import EntityForm from './EntityForm';
 import Modal from '@/core/components/ui/Modal';
+import EntityExtension from './EntityExtension';
+import { useOptionalPermissions } from './PermissionProvider';
+import { recordActionClass } from './RecordHeader';
+import { recordPageExtension } from '@/core/lib/registry/entityExtensionKeys';
+import { takesPictures } from '@/core/modules/pictures/mayChangePictures';
 import {
   singularLabelEs,
   type ObjectLabelInfo,
@@ -71,17 +76,30 @@ export default function EntityFormModal({
   // the "current" snapshot. For edit/create flows we treat any non-empty
   // current-values record as a dirty signal.
   const [hasEdits, setHasEdits] = useState(false);
+  // A record that takes pictures stays open after it is created, to add them.
+  const [created, setCreated] = useState<{ id: string; values: Record<string, unknown> } | null>(null);
+  const grants = useOptionalPermissions()?.grants;
+  const extension = recordPageExtension(objectKey);
 
   const notify = useSavedNotice(objectKey);
 
   const handleSuccess = useCallback(
-    (newRecordId: string) => {
+    (newRecordId: string, values: Record<string, unknown>) => {
       onSuccess?.(newRecordId);
-      onClose();
       notify(newRecordId);
+      if (mode === 'create' && takesPictures(objectKey, grants)) {
+        setCreated({ id: newRecordId, values });
+      } else {
+        onClose();
+      }
     },
-    [onClose, onSuccess, notify],
+    [onClose, onSuccess, notify, mode, objectKey, grants],
   );
+
+  const finish = useCallback(() => {
+    setCreated(null);
+    onClose();
+  }, [onClose]);
 
   const handleClose = useCallback(async () => {
     if (pending) return;
@@ -104,6 +122,35 @@ export default function EntityFormModal({
   const verb = mode === 'create' ? 'Crear' : 'Editar';
   const title = `${verb} ${singular}`;
   const primaryLabel = mode === 'create' ? `Crear ${singular}` : 'Guardar cambios';
+
+  if (open && created && extension) {
+    return (
+      <Modal
+        description="Ya quedó creado. Agregale fotos ahora o más tarde desde su ficha."
+        open
+        onClose={finish}
+        title={`Fotos del ${singularRaw}`}
+        size={size}
+        footer={
+          <div className="flex justify-end">
+            <button type="button" onClick={finish} className={recordActionClass('primary')}>
+              Listo
+            </button>
+          </div>
+        }
+      >
+        <div className="-mx-5">
+          <EntityExtension
+            objectKey={extension}
+            context="created"
+            recordId={created.id}
+            recordData={created.values}
+            onUnavailable={finish}
+          />
+        </div>
+      </Modal>
+    );
+  }
 
   const footer = (
     <div

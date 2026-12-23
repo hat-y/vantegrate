@@ -48,6 +48,7 @@ import {
   useExcludedFields,
   type OrderLineDraft,
 } from '@/core/lib/registry/useExcludedFields';
+import { recordPageExtension } from '@/core/lib/registry/entityExtensionKeys';
 import { isTypedOnlyOnCreate } from '@/core/lib/registry/recordLockedFields';
 import EntityExtension, { type EntityExtensionObjectKey } from './EntityExtension';
 import { useEntityFormToasts } from './useEntityFormToasts';
@@ -105,7 +106,7 @@ export interface EntityFormProps {
    * existing) record id. The caller closes the modal in response; the
    * form does not auto-close.
    */
-  onSuccess?: (recordId: string) => void;
+  onSuccess?: (recordId: string, values: Record<string, unknown>) => void;
   /**
    * Secondary dismiss for modal create/edit when actions render inside
    * the form (non-footer). Prefer ModalShell footer + formId instead.
@@ -318,6 +319,7 @@ export function EntityFormInner({
     initialState,
   );
   const isEditing = mode === 'edit' || mode === 'create';
+  const pageExtension = recordPageExtension(objectKey);
   // The refusal stays on its line until that line changes product.
   const [refused, setRefused] = useState<{ key: string; productId: string; message: string }>();
   const [seenState, setSeenState] = useState<ActionState>(state);
@@ -350,8 +352,8 @@ export function EntityFormInner({
       lastSuccessRef.current = state.recordId;
       toasts.onSuccess();
     }
-    onSuccess?.(state.recordId);
-  }, [inModal, state, toasts, onSuccess]);
+    onSuccess?.(state.recordId, values);
+  }, [inModal, state, toasts, onSuccess, values]);
 
   // Non-modal flow: still emit a toast on success so the user gets feedback
   // before navigation. (On success, the server action redirects away.)
@@ -458,6 +460,17 @@ export function EntityFormInner({
             onChange={(next) => setField(field.apiName, next)}
           />
         ))}
+        {pageExtension && mode === 'edit' && recordId && record?.pictures ? (
+          <div className="-mx-5 md:-mx-6">
+            <EntityExtension
+              objectKey={pageExtension}
+              context="form"
+              recordId={recordId}
+              recordData={record.data}
+              pictures={record.pictures}
+            />
+          </div>
+        ) : null}
         {excludedFields.has('productId') && isEditing ? (
           <EntityExtension
             objectKey={objectKey as EntityExtensionObjectKey}

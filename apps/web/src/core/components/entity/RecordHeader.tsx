@@ -22,6 +22,8 @@ export interface RecordHeaderProps {
   /** The list the record belongs to. */
   list: { href: string; label: string };
   icon: RecordIconName;
+  /** Takes the place of the icon. */
+  picture?: ReactNode;
   typeLabel: string;
   name: string;
   /** Under the name. */
@@ -41,6 +43,7 @@ export interface RecordHeaderProps {
 export default function RecordHeader({
   list,
   icon,
+  picture,
   typeLabel,
   name,
   details,
@@ -67,7 +70,7 @@ export default function RecordHeader({
 
       <header className="@container overflow-hidden rounded-xl border border-border-subtle bg-surface shadow-card">
         <div className="flex flex-wrap items-center gap-3 bg-surface-workspace/40 px-4 py-4 sm:px-5">
-          <RecordIcon name={icon} />
+          {picture ?? <RecordIcon name={icon} />}
           <div className="min-w-0 flex-1 basis-0 @min-[640px]:basis-48">
             <span className="block text-xs leading-4 text-text-muted">{typeLabel}</span>
             <h1 className="break-words font-display text-2xl font-bold leading-8 tracking-tight text-text-main">

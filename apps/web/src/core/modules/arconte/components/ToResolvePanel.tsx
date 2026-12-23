@@ -5,9 +5,14 @@
  * alerts ("Avisos") and the checks that passed, collapsed. Mirrors design/arconte-os/02.
  */
 
+import Link from 'next/link';
 import { ChevronDown, CircleAlert, CircleCheck, Info, TriangleAlert } from 'lucide-react';
 import StatusBadge from '@/core/components/ui/StatusBadge';
+import { formatMoney } from '../lib/format';
 import {
+  DOCUMENT_TYPE_LABEL,
+  STATUS_LABEL,
+  type DocumentStatus,
   alertIsWarning,
   severityOf,
   type ArconteDocument,
@@ -47,6 +52,20 @@ function titleOf(check: ArconteValidationCheck, doc: ArconteDocument): string {
     default:
       return check.code;
   }
+}
+
+/** The other document, with what the answer says of it. */
+function looksLike(other: NonNullable<ArconteDocument['duplicateOf']>): string {
+  const type = other.documentType ? (DOCUMENT_TYPE_LABEL[other.documentType] ?? other.documentType) : null;
+  const number = other.documentNumber
+    ? [other.pointOfSale, other.documentNumber].filter(Boolean).join('-')
+    : null;
+  const voucher = type
+    ? [type, other.letter, number].filter(Boolean).join(' ')
+    : number && `N.º ${number}`;
+  const total = other.totalAmount ? formatMoney(other.totalAmount, other.currency) : null;
+  const status = STATUS_LABEL[other.status as DocumentStatus] ?? other.status;
+  return `Se parece a ${other.code}: ${[other.supplierName, voucher, total, status].filter(Boolean).join(' · ')}`;
 }
 
 /** Label of a passed check. */
@@ -309,10 +328,18 @@ export default function ToResolvePanel({
               key={`${c.code}-${c.message}`}
               tone={severityOf(c) === 'ERROR' ? 'error' : 'warn'}
               title={titleOf(c, doc)}
-              detail={c.message}
+              detail={c.code === 'DUPLICATE' && doc.duplicateOf ? looksLike(doc.duplicateOf) : c.message}
               code={c.code}
               action={action(c)}
             >
+              {c.code === 'DUPLICATE' && doc.duplicateOf ? (
+                <Link
+                  href={`/arconte/mesa-de-entrada/${doc.duplicateOf.id}`}
+                  className="inline-flex min-h-11 items-center text-xs font-semibold text-primary underline sm:min-h-0"
+                >
+                  Abrir {doc.duplicateOf.code}
+                </Link>
+              ) : null}
               {c.code === 'CONFIDENCE' && lowReadable.length > 0 ? (
                 <div className="mt-1 flex flex-wrap">
                   {lowReadable.map((k) => (

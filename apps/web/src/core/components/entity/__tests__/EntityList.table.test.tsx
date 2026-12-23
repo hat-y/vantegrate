@@ -122,14 +122,15 @@ async function renderList(
   items: unknown[],
   searchParams: Record<string, string> = {},
   envelope: Record<string, unknown> = { total: items.length, page: 1, pageSize: 20 },
+  objectKey = 'Thing',
 ) {
   const fields = fieldsOf(specs);
   listFields.mockResolvedValue(fields);
   listRecords.mockResolvedValue({ items, ...envelope });
   search = new URLSearchParams(searchParams).toString();
   const jsx = await EntityList({
-    grants: readGrants('Thing', fields.map((f) => f.apiName)),
-    objectKey: 'Thing',
+    grants: readGrants(objectKey, fields.map((f) => f.apiName)),
+    objectKey,
     slug: 'things',
     searchParams: Promise.resolve(searchParams),
   });
@@ -255,5 +256,29 @@ describe('table behaviour kept', () => {
     expect(screen.getByTestId('entity-list-bulk-bar').textContent).toContain('1 seleccionado');
     fireEvent.click(screen.getByRole('button', { name: 'Quitar selección' }));
     expect(screen.queryByTestId('entity-list-bulk-bar')).toBeNull();
+  });
+});
+
+describe('the pictures of the products in the list', () => {
+  const rows = [
+    { ...product, pictures: ['a', 'b'] },
+    { ...record('p2', { Name: 'Lija' }), pictures: [] as string[] },
+  ];
+
+  it('shows the main one small beside the name, keeps its place without one, and asks nothing per row', async () => {
+    await renderList(PRODUCT, rows, {}, { total: 2, page: 1, pageSize: 20 }, 'Product');
+    const img = screen.getAllByRole('img', { name: 'Foto de Taladro' })[0];
+    expect(img.getAttribute('src')).toBe('/api/pictures/a');
+    expect(img.getAttribute('loading')).toBe('lazy');
+    expect([img.getAttribute('width'), img.getAttribute('height')]).toEqual(['32', '32']);
+    expect(screen.queryByRole('img', { name: 'Foto de Lija' })).toBeNull();
+    expect(screen.getAllByTestId('picture-empty').length).toBeGreaterThan(0);
+    expect(listRecords).toHaveBeenCalledTimes(1);
+  });
+
+  it('never has a column of picture keys, even when a saved view or the address asks for it', async () => {
+    await renderList(PRODUCT, rows, { fields: 'sku,imageKeys' }, { total: 2, page: 1, pageSize: 20 }, 'Product');
+    expect(screen.queryByText('Imágenes')).toBeNull();
+    expect(screen.getAllByText('SKU').length).toBeGreaterThan(0);
   });
 });
