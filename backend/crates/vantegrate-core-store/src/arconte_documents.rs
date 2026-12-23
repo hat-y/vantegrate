@@ -222,10 +222,13 @@ pub struct ArconteSummaryRow {
 const SIGNED_TOTAL: &str = "CASE WHEN document_type = 'NotaCredito' THEN -abs(total_amount) \
     ELSE total_amount END";
 
-/// The same rule for the lines `l`. They follow the sign of their document, so a discount inside a
-/// credit note, or a line of one already stored negative, keeps its direction.
+/// The same rule for the lines `l`. The sum of the lines of a credit note says which way they are
+/// stored, whatever its total says, so together they subtract and a discount inside it keeps its
+/// relative sign.
 const SIGNED_LINE_AMOUNT: &str = "CASE WHEN document_type = 'NotaCredito' \
-    AND COALESCE(total_amount, 0) >= 0 THEN -l.amount ELSE l.amount END";
+    AND (SELECT COALESCE(sum(s.amount), 0) FROM arconte_document_lines s \
+         WHERE s.document_id = l.document_id AND s.tenant_id = l.tenant_id) >= 0 \
+    THEN -l.amount ELSE l.amount END";
 
 const SIGNED_QUANTITY: &str = "CASE WHEN document_type = 'NotaCredito' THEN -abs(l.quantity) \
     ELSE l.quantity END";

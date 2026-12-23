@@ -1249,6 +1249,69 @@ async fn the_visual_report_subtracts_credit_notes_and_leaves_no_currency_out_of_
         .unwrap();
 }
 
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn the_card_of_a_credit_note_shows_its_total_negative() {
+    let token = user_with(&grants(&APPROVER)).await;
+    let (doc, _) = review_doc("Nota Sur S.A.").await;
+    sqlx::query("UPDATE arconte_documents SET document_type = 'NotaCredito' WHERE id = $1")
+        .bind(doc)
+        .execute(&sql().await)
+        .await
+        .unwrap();
+    let p = propose(&token, doc).await;
+    assert_eq!(p.events[2].data["summary"], "Nota Sur S.A. · $ -412.500,00");
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn the_shares_of_a_report_with_credit_notes_never_pass_100() {
+    let full = user_with(&grants(&VISUAL_READER)).await;
+    let supplier = format!("Partes {}", Uuid::now_v7().simple());
+    let (invoice, _) = review_doc(&supplier).await;
+    let (other, _) = review_doc(&supplier).await;
+    let set = |id: Uuid, kind: &'static str, total: i32| async move {
+        sqlx::query(
+            "UPDATE arconte_documents SET status = 'approved', document_type = $2, \
+               total_amount = $3 WHERE id = $1",
+        )
+        .bind(id)
+        .bind(kind)
+        .bind(total)
+        .execute(&sql().await)
+        .await
+        .unwrap();
+    };
+    let query = json!({"source": "arconte", "groupBy": "document_type", "supplier": supplier,
+                       "from": "2026-01-01"});
+    let shares = |res: &Res| -> Vec<String> {
+        res.body["breakdown"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["sharePercent"].as_str().unwrap().to_string())
+            .collect()
+    };
+
+    // Without negative rows the shares are of the total, as before.
+    set(invoice, "Factura", 3000).await;
+    set(other, "NotaDebito", 1000).await;
+    let plain = visual_query(&full, query.clone()).await;
+    assert_eq!(plain.status, 200, "{}", plain.body);
+    assert_eq!(shares(&plain), ["75.0", "25.0"], "{}", plain.body);
+
+    // 3000 - 1000 = 2000: the invoices are 3000 of the 4000 moved, not 150 % of 2000.
+    set(other, "NotaCredito", 1000).await;
+    let mixed = visual_query(&full, query).await;
+    assert_eq!(mixed.status, 200, "{}", mixed.body);
+    assert_eq!(shares(&mixed), ["75.0", "0.0"], "{}", mixed.body);
+    sqlx::query("UPDATE arconte_documents SET deleted_at = now() WHERE id = ANY($1)")
+        .bind(vec![invoice, other])
+        .execute(&sql().await)
+        .await
+        .unwrap();
+}
+
 /// Takes `:read` and `:edit` of one document field away from a user who already holds it.
 async fn revoke_field(token: &str, field: &str) {
     let revoked = sqlx::query(

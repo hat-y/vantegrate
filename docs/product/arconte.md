@@ -8,7 +8,7 @@ La app tiene tres pestañas: **Estadísticas**, **Mesa de entrada** y **Consola*
 
 Hace falta la licencia `arconte` del tenant y el permission set **Operador de Arconte**. Ese set deja ver la app y las pestañas, leer, corregir, borrar, aprobar, exportar y anular. No deja cambiar la configuración.
 
-Anular tiene su propio permiso, **Anular documentos**, que se da en Conjuntos de permisos junto a aprobar y exportar. Los conjuntos que podían eliminar documentos lo reciben.
+Anular tiene su propio permiso, **Anular documentos**, que se da en Conjuntos de permisos junto a aprobar y exportar. Los conjuntos que podían eliminar documentos lo reciben, y donde un conjunto de silenciado quitaba ese permiso también quita el de anular.
 
 La Consola, además, pide el permiso de lectura del chat (`tool.chat-console-read:execute`), que el set ya trae, y la licencia `sellium-chat`.
 
@@ -46,7 +46,7 @@ Se abre desde la mesa. Muestra el archivo, lo leído y los controles.
 
 **Por resolver** separa errores, advertencias y controles que ya pasaron. Con un error no se puede aprobar. Una advertencia sí deja aprobar.
 
-En las facturas, notas de crédito y notas de débito la moneda es obligatoria. Cuando todos los renglones traen alícuota e importe y suman el neto, también se controla el IVA: si el IVA leído no coincide con el de las alícuotas, es un error.
+En las facturas, notas de crédito y notas de débito la moneda es obligatoria. Cuando todos los renglones traen alícuota e importe y suman el neto (con o sin el no gravado), también se controla el IVA: si el IVA leído no coincide con el de las alícuotas, es un error. No se controla si todas las alícuotas son 0 y se leyó IVA, ni en una factura B o C con IVA 0.
 
 Se puede corregir un dato, guardar, releer o borrar. Releer solo está disponible en Revisión, Validado, Error o con una lectura que no terminó.
 

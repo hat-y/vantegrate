@@ -639,6 +639,85 @@ async fn the_month_and_the_analysis_subtract_credit_notes_and_keep_no_currency_a
     assert_eq!(rows[0]["cantidad"], "-2.00");
     assert_eq!(rows[1]["total"], "-6.00");
     forget_docs(&ids).await;
+
+    // The lines of a credit note say which way it goes, whatever its stored total says.
+    let supplier = base("Signo ");
+    let negative_total = arconte_doc("acme", &supplier, "ARS", "-100.00", "approved").await;
+    let no_total = arconte_doc("acme", &supplier, "ARS", "1.00", "approved").await;
+    let discounted = arconte_doc("acme", &supplier, "ARS", "-90.00", "approved").await;
+    let ids = [negative_total, no_total, discounted];
+    for id in ids {
+        make_credit_note(id).await;
+    }
+    sqlx::query("UPDATE arconte_documents SET total_amount = NULL WHERE id = $1")
+        .bind(no_total)
+        .execute(&sql().await)
+        .await
+        .unwrap();
+    let [positive, negative, goods, discount] =
+        ["Positiva ", "Negativa ", "Mercadería ", "Bonificación "].map(base);
+    add_line("acme", negative_total, 1, &positive, "50").await;
+    add_line("acme", no_total, 1, &negative, "-30").await;
+    add_line("acme", discounted, 1, &goods, "50").await;
+    add_line("acme", discounted, 2, &discount, "-5").await;
+    let by_item = ask(
+        &token,
+        "arconte.analyze",
+        json!({"group_by": "item", "supplier": supplier, "from": "2000-01-01"}),
+    )
+    .await;
+    let rows = by_item.data()["resultados"].as_array().unwrap().clone();
+    let total = |item: &str| {
+        rows.iter()
+            .find(|r| r.to_string().contains(item))
+            .unwrap_or_else(|| panic!("{item} in {rows:?}"))["total"]
+            .clone()
+    };
+    assert_eq!(total(&positive), "-100.00");
+    assert_eq!(total(&negative), "-60.00");
+    assert_eq!(total(&goods), "-100.00");
+    assert_eq!(total(&discount), "10.00");
+    forget_docs(&ids).await;
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn the_document_tools_give_the_total_of_a_credit_note_negative() {
+    let supplier = base("Signo doc ");
+    let positive = arconte_doc("acme", &supplier, "ARS", "1210.50", "review").await;
+    let negative = arconte_doc("acme", &supplier, "ARS", "-80.00", "review").await;
+    make_credit_note(positive).await;
+    make_credit_note(negative).await;
+    let invoice = arconte_doc("acme", &supplier, "ARS", "10.00", "review").await;
+    let expected = [
+        (positive, "NotaCredito", "-1210.50"),
+        (negative, "NotaCredito", "-80.00"),
+        (invoice, "Factura", "10.00"),
+    ];
+    let whole = user_with(&grants(&ARCONTE_READ)).await;
+    let listed = ask(&whole, "arconte.list_docs", json!({"search": supplier})).await;
+    let docs = listed.data()["documentos"].as_array().unwrap().clone();
+    for (id, kind, total) in expected {
+        let row = docs.iter().find(|d| d["id"] == id.to_string()).unwrap();
+        assert_eq!(row["tipo"], kind, "{row}");
+        assert_eq!(row["total"], total, "{row}");
+        let got = ask(&whole, "arconte.get_doc", json!({"id": id})).await;
+        assert_eq!(got.data()["total"], total, "{}", got.raw);
+    }
+
+    // Without the type the person cannot be told it is a credit note, not even by the sign.
+    let part = arconte_reader_with_fields(&["supplierName", "totalAmount", "currency"]).await;
+    let listed = ask(&part, "arconte.list_docs", json!({"search": supplier})).await;
+    let docs = listed.data()["documentos"].as_array().unwrap().clone();
+    let row = docs
+        .iter()
+        .find(|d| d["id"] == positive.to_string())
+        .unwrap();
+    assert!(row["tipo"].is_null(), "{row}");
+    assert_eq!(row["total"], "1210.50");
+    let got = ask(&part, "arconte.get_doc", json!({"id": positive})).await;
+    assert_eq!(got.data()["total"], "1210.50");
+    forget_docs(&[positive, negative, invoice]).await;
 }
 
 #[tokio::test]

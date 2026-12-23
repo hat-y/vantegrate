@@ -14,8 +14,9 @@
 //! tolerance one peso or 0.05 % of the total, whichever is larger, as in Salesforce); `LINES`
 //! (WARN: the lines add up to neither the subtotal nor the total, or there are none in an
 //! invoice); `VAT` (ERROR, invoices with a net and a VAT amount whose lines all have a rate and
-//! an amount and add up to the subtotal: the VAT of each rate against the VAT read, with the
-//! tolerance of `TOTALS`); `CAE` (WARN: missing, not 14 digits, expires before the issue date; invoices of a
+//! an amount and add up to the net, with or without the non taxed amount: the VAT of each rate
+//! against the VAT read, with the tolerance of `TOTALS`; not run when every rate is 0 and VAT was
+//! read, nor on a B or C invoice with VAT 0); `CAE` (WARN: missing, not 14 digits, expires before the issue date; invoices of a
 //! local supplier); `DUPLICATE` (ERROR: another live document has the same `unique_key`, feature
 //! `Duplicates`); `CONFIDENCE` (WARN listing the fields read below the threshold); `QR` (feature
 //! `FiscalCode`, local invoices only: no QR is decoded yet, so an empty `qr_status` or `not_found`
@@ -293,6 +294,16 @@ fn percent(rate: Amount) -> String {
     text.trim_end_matches('0').trim_end_matches(',').to_string()
 }
 
+/// Whether a difference would mean the VAT is wrong: all rates at 0 with VAT read means the rates
+/// were not read, and a B or C invoice does not itemize VAT.
+fn vat_can_be_judged(bases: &BTreeMap<Amount, Amount>, read: Amount, letter: Option<&str>) -> bool {
+    if read == 0 {
+        !matches!(letter, Some("B" | "C"))
+    } else {
+        bases.keys().any(|rate| *rate != 0)
+    }
+}
+
 fn vat_check(
     bases: &BTreeMap<Amount, Amount>,
     read: Amount,
@@ -517,10 +528,17 @@ pub(crate) fn validate(
 
     // VAT
     if invoice
-        && d.net_amount.is_some()
+        && let Some(taxed) = amount(&d.net_amount)
         && let (Some(read), Some(total)) = (amount(&d.vat_amount), total)
         && let Some(bases) = bases_by_rate(lines)
-        && (bases.values().sum::<Amount>() - net).abs() <= tolerance(total)
+        && {
+            // The non-taxed amount may or may not be among the lines.
+            let sum: Amount = bases.values().sum();
+            [taxed, net]
+                .iter()
+                .any(|base| (sum - base).abs() <= tolerance(total))
+        }
+        && vat_can_be_judged(&bases, read, d.letter.as_deref())
     {
         out.push(vat_check(&bases, read, tolerance(total)));
     }
@@ -1417,6 +1435,66 @@ mod tests {
         assert_eq!(sev(&run(&d, &big), "VAT"), ArconteSeverity::Ok);
         let d = taxed("262500.00", "55287.76", "11875.00", "325500.00");
         assert_eq!(sev(&run(&d, &big), "VAT"), ArconteSeverity::Error);
+    }
+
+    #[test]
+    fn a_non_taxed_amount_outside_the_lines_does_not_switch_the_vat_check_off() {
+        let mut d = taxed("1000.00", "100.00", "0.00", "1300.00");
+        d.non_taxed_amount = Some("200.00".into());
+        let checks = run(&d, &[rated("21", "1000.00")]);
+        assert_eq!(sev(&checks, "VAT"), ArconteSeverity::Error);
+        assert_eq!(sev(&checks, "TOTALS"), ArconteSeverity::Ok);
+
+        // The non-taxed part may also be a line of its own.
+        let mut d = taxed("1000.00", "210.00", "0.00", "1410.00");
+        d.non_taxed_amount = Some("200.00".into());
+        let lines = [rated("21", "1000.00"), rated("0", "200.00")];
+        assert_eq!(sev(&run(&d, &lines), "VAT"), ArconteSeverity::Ok);
+    }
+
+    #[test]
+    fn rates_that_were_not_read_do_not_accuse_the_vat() {
+        let zero = [rated("0", "1000.00"), rated("0.00", "500.00")];
+        let d = taxed("1500.00", "315.00", "0.00", "1815.00");
+        assert!(no_vat_check(&d, &zero), "every rate is 0 and VAT was read");
+        // Exempt lines with no VAT are a check that passes.
+        let d = taxed("1500.00", "0.00", "0.00", "1500.00");
+        assert_eq!(sev(&run(&d, &zero), "VAT"), ArconteSeverity::Ok);
+        // One rate read is enough to check.
+        let d = taxed("1500.00", "315.00", "0.00", "1815.00");
+        let mixed = [rated("21", "1000.00"), rated("0", "500.00")];
+        assert_eq!(sev(&run(&d, &mixed), "VAT"), ArconteSeverity::Error);
+    }
+
+    #[test]
+    fn a_b_or_c_invoice_without_itemized_vat_is_not_checked() {
+        let lines = [rated("21", "1000.00")];
+        let with_letter = |letter: Option<&str>, vat: &str| {
+            let mut d = taxed("1000.00", vat, "0.00", "1000.00");
+            d.letter = letter.map(str::to_string);
+            run(&d, &lines)
+        };
+        for letter in ["B", "C"] {
+            assert!(
+                with_letter(Some(letter), "0.00")
+                    .iter()
+                    .all(|c| c.code != "VAT"),
+                "{letter}"
+            );
+            // A VAT that was itemized is still checked.
+            assert_eq!(
+                sev(&with_letter(Some(letter), "100.00"), "VAT"),
+                ArconteSeverity::Error,
+                "{letter}"
+            );
+        }
+        for letter in [Some("A"), Some("M"), None] {
+            assert_eq!(
+                sev(&with_letter(letter, "0.00"), "VAT"),
+                ArconteSeverity::Error,
+                "{letter:?}"
+            );
+        }
     }
 
     #[test]

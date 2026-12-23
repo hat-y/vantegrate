@@ -378,11 +378,12 @@ async fn a_voided_document_does_not_make_another_a_duplicate() {
 async fn voiding_and_exporting_at_once_decide_on_the_locked_row() {
     let t = admin(ACME).await;
     let pool = sql().await;
-    let waiters = || async {
+    // Only who waits for this test's own transaction: other suites hold locks of their own.
+    let waiters = |holder: i32| async move {
         sqlx::query_scalar::<_, i64>(
-            "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() \
-               AND wait_event_type = 'Lock' AND query ILIKE '%arconte_documents%'",
+            "SELECT count(*) FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))",
         )
+        .bind(holder)
         .fetch_one(&sql().await)
         .await
         .unwrap()
@@ -391,6 +392,10 @@ async fn voiding_and_exporting_at_once_decide_on_the_locked_row() {
     // A void in front of a re-export: the export does not bring the document back.
     let (id, _) = insert_doc(ACME, &Seed::new("exported")).await;
     let mut front = pool.begin().await.unwrap();
+    let holder: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&mut *front)
+        .await
+        .unwrap();
     sqlx::query(
         "UPDATE arconte_documents SET status = 'voided', voided_at = now(), voided_by = $2, \
            void_reason = 'antes' WHERE id = $1",
@@ -412,7 +417,7 @@ async fn voiding_and_exporting_at_once_decide_on_the_locked_row() {
             .await
         })
     };
-    while waiters().await == 0 && !export.is_finished() {
+    while waiters(holder).await == 0 && !export.is_finished() {
         tokio::task::yield_now().await;
     }
     front.commit().await.unwrap();
@@ -425,6 +430,10 @@ async fn voiding_and_exporting_at_once_decide_on_the_locked_row() {
     // A writer in front of a void: the void reads the state it left, not the one before.
     let (id, _) = insert_doc(ACME, &Seed::new("exported")).await;
     let mut front = pool.begin().await.unwrap();
+    let holder: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&mut *front)
+        .await
+        .unwrap();
     sqlx::query("UPDATE arconte_documents SET deleted_at = now() WHERE id = $1")
         .bind(id)
         .execute(&mut *front)
@@ -434,7 +443,7 @@ async fn voiding_and_exporting_at_once_decide_on_the_locked_row() {
         let t = t.clone();
         tokio::spawn(async move { void(&t, id, "tarde").await })
     };
-    while waiters().await == 0 && !voiding.is_finished() {
+    while waiters(holder).await == 0 && !voiding.is_finished() {
         tokio::task::yield_now().await;
     }
     front.commit().await.unwrap();

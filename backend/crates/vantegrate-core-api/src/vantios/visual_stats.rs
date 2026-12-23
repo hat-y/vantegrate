@@ -203,6 +203,16 @@ pub(super) fn share_percent_str(part_cents: i128, total_cents: i128) -> String {
     format!("{}.{}", tenths / 10, tenths % 10)
 }
 
+/// What the shares of a breakdown are of: `total`, or with rows that subtract (credit notes) the
+/// money moved, so that no share passes 100 %.
+fn share_base_cents(total: i128, rows: &[i128]) -> i128 {
+    if rows.iter().any(|cents| *cents < 0) {
+        total.max(rows.iter().map(|cents| cents.abs()).sum())
+    } else {
+        total
+    }
+}
+
 fn short_month_name_es(month: u32) -> &'static str {
     match month {
         1 => "Ene",
@@ -693,11 +703,18 @@ async fn build_arconte_report(
         .iter()
         .filter(|r| r.currency == primary_currency || spec.group_by == "currency")
         .collect();
-    let breakdown_total_cents: i128 = if spec.group_by == "currency" || spec.group_by == "item" {
-        breakdown_rows.iter().map(|r| parse_cents(&r.total)).sum()
-    } else {
-        total_cents
-    };
+    let row_cents: Vec<i128> = breakdown_rows
+        .iter()
+        .map(|r| parse_cents(&r.total))
+        .collect();
+    let breakdown_total_cents = share_base_cents(
+        if spec.group_by == "currency" || spec.group_by == "item" {
+            row_cents.iter().sum()
+        } else {
+            total_cents
+        },
+        &row_cents,
+    );
 
     let top3_cents: i128 = breakdown_rows
         .iter()

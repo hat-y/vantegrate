@@ -132,7 +132,7 @@ fn tool_def(name: &str) -> Option<LlmToolDef> {
             }, "required": ["object", "id"]}),
         ),
         "arconte.list_docs" => (
-            "Lista documentos de Arconte, los más recientes primero (hasta 20 por página con `offset`; no sirve para contar: para totales usá arconte.insights o arconte.analyze). Si `hay_mas` es true, pedí `offset` = `siguiente_offset`.",
+            "Lista documentos de Arconte, los más recientes primero (hasta 20 por página con `offset`; no sirve para contar: para totales usá arconte.insights o arconte.analyze). Cada documento trae código, estado, tipo, proveedor, número, fecha, moneda y total (negativo en una nota de crédito). Si `hay_mas` es true, pedí `offset` = `siguiente_offset`.",
             json!({"type": "object", "properties": {
                 "limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIST_ITEMS},
                 "offset": {"type": "integer", "minimum": 0, "maximum": MAX_LIST_OFFSET, "description": "Desde qué posición traer documentos (por defecto 0). Usá siguiente_offset para ver la página siguiente."},
@@ -905,11 +905,12 @@ impl DbTools {
                         "id": d.id,
                         "codigo": d.code,
                         "estado": d.status,
+                        "tipo": d.document_type.as_ref().filter(|_| see("documentType")),
                         "proveedor": d.supplier_name.as_ref().filter(|_| see("supplierName")),
                         "numero": d.document_number.as_ref().filter(|_| see("documentNumber")),
                         "fecha": d.issue_date.filter(|_| see("issueDate")).map(|x| x.to_string()),
                         "moneda": d.currency.as_ref().filter(|_| see("currency")),
-                        "total": d.total_amount.as_ref().filter(|_| see("totalAmount")),
+                        "total": document_total(&self.principal, d),
                         "alertas": d.alert_count,
                     }),
                     arconte_doc_url_for(&self.nav, d.id),
@@ -1020,7 +1021,7 @@ impl DbTools {
                 "no_gravado": text("nonTaxedAmount", &d.non_taxed_amount),
                 "iva": text("vatAmount", &d.vat_amount),
                 "percepciones": text("perceptionsAmount", &d.perceptions_amount),
-                "total": text("totalAmount", &d.total_amount),
+                "total": document_total(&self.principal, &d),
                 "cae": text("cae", &d.cae),
                 "vencimiento_cae": day("caeDueDate", d.cae_due_date),
                 "confianza": d.confidence,
@@ -1823,6 +1824,25 @@ impl DbTools {
     }
 }
 
+/// The total of a document as the model reads it: nothing without `:read` on it; a credit note
+/// is negative whatever its stored sign, only for who may also read the type.
+pub(super) fn document_total(
+    principal: &Principal,
+    doc: &vantegrate_core_store::arconte_documents::ArconteDocumentRow,
+) -> Option<String> {
+    let may = |field: &str| field_allowed(principal, field, Action::Read);
+    let total = doc.total_amount.as_deref().filter(|_| may("totalAmount"))?;
+    let credit = may("documentType") && doc.document_type.as_deref() == Some("NotaCredito");
+    let unsigned = total.trim_start_matches('-');
+    Some(
+        if credit && unsigned.bytes().any(|b| (b'1'..=b'9').contains(&b)) {
+            format!("-{unsigned}")
+        } else {
+            total.to_string()
+        },
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1913,6 +1933,16 @@ mod tests {
                 "error",
                 "voided"
             ])
+        );
+    }
+
+    #[test]
+    fn list_docs_says_the_type_and_the_sign_of_a_credit_note() {
+        let description = &tool_defs(&["arconte.list_docs"])[0].description;
+        assert!(description.contains("tipo"), "{description}");
+        assert!(
+            description.contains("negativo en una nota de crédito"),
+            "{description}"
         );
     }
 

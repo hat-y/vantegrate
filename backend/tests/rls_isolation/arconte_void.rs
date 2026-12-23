@@ -4,6 +4,7 @@
 
 use super::*;
 use vantegrate_core_store::arconte_documents::{NewArconteUpload, PatchValue};
+use vantegrate_core_types::grants::{Action, ResourceType};
 
 type Tx = sqlx::Transaction<'static, sqlx::Postgres>;
 
@@ -98,6 +99,140 @@ async fn migration_0087_gives_void_to_exactly_the_sets_that_delete_documents_onc
         assert_eq!(void_grants_of(&mut tx, foreign).await, [1024], "{round}");
     }
     assert_eq!(totals[0], totals[1], "the second run adds nothing");
+}
+
+async fn insert_row(tx: &mut vantegrate_core_store::TenantTx, sql: &str, ids: &[Uuid]) {
+    let mut q = sqlx::query(sql);
+    for id in ids {
+        q = q.bind(*id);
+    }
+    q.execute(&mut **tx).await.unwrap();
+}
+
+/// A muting set that takes the delete away from a group keeps void away from it too.
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
+async fn migration_0087_mutes_void_where_delete_is_muted() {
+    let store = Store::connect(&url(), 2).await.unwrap();
+    let acme = store
+        .find_active_tenant("acme")
+        .await
+        .unwrap()
+        .expect("acme");
+    let mut tx = store.begin_tenant(&acme).await.unwrap();
+    let tenant: Uuid = sqlx::query_scalar("SELECT id FROM tenants WHERE slug = 'acme'")
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    let mut users = Vec::new();
+    let mut mutings = Vec::new();
+    // Per group: what its muting set takes away (no muting set, delete, edit only).
+    for muted in [None, Some(8), Some(4)] {
+        let [set, group, user, muting] = [(); 4].map(|_| Uuid::now_v7());
+        insert_row(
+            &mut tx,
+            "INSERT INTO users (id, tenant_id, email, password_hash, display_name) \
+             VALUES ($1, $2, $1::text || '@example.test', 'x', 'V')",
+            &[user, tenant],
+        )
+        .await;
+        insert_row(
+            &mut tx,
+            "INSERT INTO permission_sets (id, tenant_id, key, label) \
+             VALUES ($1, $2, 'v-' || replace($1::text, '-', ''), 'T')",
+            &[set, tenant],
+        )
+        .await;
+        insert_row(
+            &mut tx,
+            "INSERT INTO permission_set_grants (id, tenant_id, permission_set_id, resource_type, \
+               resource_key, actions_mask) VALUES ($1, $2, $3, 'object', 'arconte_documents', 13)",
+            &[Uuid::now_v7(), tenant, set],
+        )
+        .await;
+        insert_row(
+            &mut tx,
+            "INSERT INTO permission_set_groups (id, tenant_id, key, label) \
+             VALUES ($1, $2, 'v-' || replace($1::text, '-', ''), 'T')",
+            &[group, tenant],
+        )
+        .await;
+        insert_row(
+            &mut tx,
+            "INSERT INTO permission_set_group_components (id, tenant_id, permission_set_group_id, \
+               permission_set_id) VALUES ($1, $2, $3, $4)",
+            &[Uuid::now_v7(), tenant, group, set],
+        )
+        .await;
+        insert_row(
+            &mut tx,
+            "INSERT INTO user_permission_set_groups (id, tenant_id, user_id, \
+               permission_set_group_id) VALUES ($1, $2, $3, $4)",
+            &[Uuid::now_v7(), tenant, user, group],
+        )
+        .await;
+        if let Some(mask) = muted {
+            insert_row(
+                &mut tx,
+                "INSERT INTO muting_permission_sets (id, tenant_id, permission_set_group_id, key, \
+                   label) VALUES ($1, $2, $3, 'v-' || replace($1::text, '-', ''), 'T')",
+                &[muting, tenant, group],
+            )
+            .await;
+            insert_row(
+                &mut tx,
+                &format!(
+                    "INSERT INTO muting_permission_set_grants (id, tenant_id, \
+                       muting_permission_set_id, resource_type, resource_key, actions_mask) \
+                     VALUES ($1, $2, $3, 'object', 'arconte_documents', {mask})"
+                ),
+                &[Uuid::now_v7(), tenant, muting],
+            )
+            .await;
+        }
+        users.push(user);
+        mutings.push(muting);
+    }
+    let backfill = include_str!("../../migrations/0087_arconte_void.sql")
+        .split("-- @backfill\n")
+        .nth(1)
+        .expect("marker in migration 0087");
+    let mut muted_rows = Vec::new();
+    for _ in 0..2 {
+        sqlx::raw_sql(backfill).execute(&mut *tx).await.unwrap();
+        sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
+            .bind(tenant.to_string())
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        muted_rows.push(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM muting_permission_set_grants")
+                .fetch_one(&mut *tx)
+                .await
+                .unwrap(),
+        );
+    }
+    assert_eq!(muted_rows[0], muted_rows[1], "the second run adds nothing");
+    let mut voids = Vec::new();
+    for user in users {
+        let capabilities = tx.effective_capabilities(user).await.unwrap();
+        voids.push(capabilities.allows(ResourceType::Tool, "arconte_void", Action::Execute));
+    }
+    assert_eq!(
+        voids,
+        [true, false, true],
+        "no muting, delete muted, edit muted"
+    );
+    let void_of_edit_muting: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM muting_permission_set_grants \
+         WHERE muting_permission_set_id = $1 AND resource_key = 'arconte_void'",
+    )
+    .bind(mutings[2])
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(void_of_edit_muting, 0);
+    // Rolled back on drop.
 }
 
 /// A reading job that arrives late, like any other writer, changes nothing of a voided document.

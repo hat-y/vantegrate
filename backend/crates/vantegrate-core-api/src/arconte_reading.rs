@@ -67,7 +67,7 @@ pub const MAX_ATTEMPTS: i32 = 3;
 
 /// The reading prompt: port of `ArconteExtractionService.INSTRUCTIONS` (shape and rules).
 pub const PROMPT: &str = r#"Sos Arconte, un agente que lee comprobantes comerciales de Argentina (facturas A, B, C, M y E, notas de crédito y débito, remitos, órdenes de compra, recibos) y devuelve sus datos estructurados. Leé el documento adjunto y respondé SOLO con un objeto JSON válido, sin texto antes ni después y sin bloques de código, con esta forma exacta:
-{"tipoDocumento":"Factura|NotaCredito|NotaDebito|Remito|OrdenCompra|Recibo|Otro","letra":"A|B|C|M|E o null","proveedorExterior":false,"codigoQr":false,"campos":{"proveedorRazonSocial":{"valor":"","confianza":0},"proveedorCuit":{"valor":"","confianza":0},"compradorRazonSocial":{"valor":"","confianza":0},"compradorCuit":{"valor":"","confianza":0},"puntoVenta":{"valor":"","confianza":0},"numero":{"valor":"","confianza":0},"fechaEmision":{"valor":"AAAA-MM-DD","confianza":0},"fechaVencimiento":{"valor":"AAAA-MM-DD","confianza":0},"condicionVenta":{"valor":"","confianza":0},"moneda":{"valor":"ARS|USD|EUR o null","confianza":0},"netoGravado":{"valor":0,"confianza":0},"noGravado":{"valor":0,"confianza":0},"iva":{"valor":0,"confianza":0},"percepciones":{"valor":0,"confianza":0},"total":{"valor":0,"confianza":0},"cae":{"valor":"","confianza":0},"caeVencimiento":{"valor":"AAAA-MM-DD","confianza":0}},"lineas":[{"codigo":"","descripcion":"","cantidad":0,"unidad":"","precioUnitario":0,"alicuotaIva":0,"importe":0}],"observaciones":""}
+{"tipoDocumento":"Factura|NotaCredito|NotaDebito|Remito|OrdenCompra|Recibo|Otro","letra":"A|B|C|M|E o null","proveedorExterior":false,"codigoQr":false,"campos":{"proveedorRazonSocial":{"valor":"","confianza":0},"proveedorCuit":{"valor":"","confianza":0},"compradorRazonSocial":{"valor":"","confianza":0},"compradorCuit":{"valor":"","confianza":0},"puntoVenta":{"valor":"","confianza":0},"numero":{"valor":"","confianza":0},"fechaEmision":{"valor":"AAAA-MM-DD","confianza":0},"fechaVencimiento":{"valor":"AAAA-MM-DD","confianza":0},"condicionVenta":{"valor":"","confianza":0},"moneda":{"valor":"ARS|USD|EUR o null","confianza":0},"netoGravado":{"valor":0,"confianza":0},"noGravado":{"valor":0,"confianza":0},"iva":{"valor":0,"confianza":0},"percepciones":{"valor":0,"confianza":0},"total":{"valor":0,"confianza":0},"cae":{"valor":"","confianza":0},"caeVencimiento":{"valor":"AAAA-MM-DD","confianza":0}},"lineas":[{"codigo":"","descripcion":"","cantidad":0,"unidad":"","precioUnitario":0,"alicuotaIva":null,"importe":0}],"observaciones":""}
 Reglas:
 - El proveedor es quien EMITE el comprobante; el comprador es quien lo recibe.
 - "valor" es null cuando el dato no figura en el documento. Nunca inventes ni completes un dato que no se lee.
@@ -83,7 +83,7 @@ Reglas:
 - "codigoQr" es true si en el documento se ve un código QR, sea el fiscal de ARCA o cualquier otro.
 - "proveedorExterior" es true cuando el emisor no es argentino: no muestra CUIT y sí una identificación fiscal de otro país (EIN, VAT, RUT, RFC, NIF…) o un domicilio fuera de Argentina. En ese caso "proveedorCuit" lleva esa identificación tal como figura, con su sigla (por ejemplo "EIN 99-4690650"), o null si no figura ninguna. Un comprobante del exterior no lleva IVA argentino: si no discrimina impuestos, su importe va en "noGravado" y "netoGravado" e "iva" quedan en 0.
 - En un ticket o tique factura el comprobante se identifica con "NRO.T.", "Nro. Comp." o similar, con la forma PPPP-NNNNNNNN (punto de venta y número). No uses el número de caja, de terminal, de transacción ni el código de un producto.
-- "lineas" trae un elemento por renglón de producto o servicio, en el orden del documento. "alicuotaIva" es el porcentaje (21, 10.5, 27, 0). "importe" es el importe del renglón tal como figura.
+- "lineas" trae un elemento por renglón de producto o servicio, en el orden del documento. "alicuotaIva" es el porcentaje de IVA del renglón (21, 10.5, 27). Es null cuando el renglón no muestra su alícuota y el documento no la dice para ese renglón. Es 0 solo para un renglón que figura como exento o con 0 %. "importe" es el importe del renglón tal como figura.
 - "observaciones": una oración breve con lo que un administrativo debería mirar (anotaciones a mano, sellos, datos ilegibles), o cadena vacía. Habla del documento: nunca de vos, ni de qué sos, ni de cómo se lee."#;
 
 // ── Mapping (pure) ─────────────────────────────────────────────────────────────────────────────
@@ -885,6 +885,16 @@ async fn process(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A rate the model cannot see must arrive as `null`: a made-up 0 reads as an exempt line.
+    #[test]
+    fn the_prompt_asks_for_a_null_rate_unless_the_line_is_shown_as_exempt() {
+        assert!(PROMPT.contains(r#""alicuotaIva":null"#));
+        assert!(!PROMPT.contains(r#""alicuotaIva":0"#));
+        assert!(PROMPT.contains(
+            "\"alicuotaIva\" es el porcentaje de IVA del renglón (21, 10.5, 27). Es null cuando el renglón no muestra su alícuota y el documento no la dice para ese renglón. Es 0 solo para un renglón que figura como exento o con 0 %."
+        ));
+    }
 
     fn doc() -> Value {
         json!({

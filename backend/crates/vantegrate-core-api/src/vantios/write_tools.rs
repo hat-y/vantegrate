@@ -1069,13 +1069,10 @@ fn document_summary(
     let may = |field: &str| field_allowed(principal, field, Action::Read);
     [
         doc.supplier_name.clone().filter(|_| may("supplierName")),
-        doc.total_amount
-            .as_deref()
-            .filter(|_| may("totalAmount"))
-            .map(|t| {
-                let currency = may("currency").then(|| doc.currency.as_deref().unwrap_or_default());
-                format_money(currency, t)
-            }),
+        super::tools::document_total(principal, doc).map(|t| {
+            let currency = may("currency").then(|| doc.currency.as_deref().unwrap_or_default());
+            format_money(currency, &t)
+        }),
     ]
     .into_iter()
     .flatten()

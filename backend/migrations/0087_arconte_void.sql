@@ -20,6 +20,9 @@ ALTER TABLE arconte_documents
 -- retire a wrong invoice, every permission set that holds `arconte_documents:delete` (object
 -- action 8) receives it; it stays visible and revocable in Conjuntos de permisos.
 --
+-- A muting set that takes that delete (8) away from its group takes `tool.arconte_void` away too:
+-- otherwise the backfill above would give its people a power they did not have.
+--
 -- INSERT-only, idempotent and tenant-scoped (RLS: `app.tenant_id` is set per tenant and every row
 -- carries that tenant's id), one tenant at a time like 0080.
 
@@ -40,6 +43,17 @@ BEGIN
               AND o.resource_type = 'object' AND o.resource_key = 'arconte_documents'
               AND (o.actions_mask & 8) = 8)
         ON CONFLICT (permission_set_id, resource_type, resource_key) DO NOTHING;
+
+        INSERT INTO muting_permission_set_grants
+            (id, tenant_id, muting_permission_set_id, resource_type, resource_key, actions_mask)
+        SELECT public.gen_uuid_v7(), m.tenant_id, m.id, 'tool', 'arconte_void', 1024
+        FROM muting_permission_sets m
+        WHERE m.tenant_id = t AND EXISTS (
+            SELECT 1 FROM muting_permission_set_grants o
+            WHERE o.muting_permission_set_id = m.id AND o.tenant_id = m.tenant_id
+              AND o.resource_type = 'object' AND o.resource_key = 'arconte_documents'
+              AND (o.actions_mask & 8) = 8)
+        ON CONFLICT (muting_permission_set_id, resource_type, resource_key) DO NOTHING;
     END LOOP;
     PERFORM set_config('app.tenant_id', '', true);
 END $$;
