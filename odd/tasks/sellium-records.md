@@ -3,6 +3,31 @@
 Parts 4, 5 and 6 of the plan in `odd/tasks/sellium-arconte-audit.md` (branch `audit/sellium-arconte`, findings F1-F7), on the standard record.
 Worktree `/private/tmp/vantegrate-sellium`, branch `feat/sellium-records` = `feat/standard-record-header` + `feat/frontend-practices` (new Setup, currency per order line). Mockups: `design/standard-record/`.
 
+## Resume here
+Paused by the user on 2026-12-23 to go on in another session. He is told in Rioplatense Spanish, without technical words, and wants to see each thing working before anything is published. **Nothing is pushed: push, PR, merge and deploy wait for his explicit word, when everything here is finished.**
+
+State
+- One branch holds everything: `feat/sellium-records` (Arconte amounts and voiding, standard header, Sellium, new Setup from `main` 87d6952c). `fix/arconte-amounts`, `fix/arconte-void` and `feat/standard-record-header` are inside it.
+- Done and verified: S0-S13. The Log says what was found and decided. T5 (pictures, twins): see its line below.
+- The worktree lives in `/private/tmp`, which a restart of the Mac empties: commits are safe in the clone, uncommitted work is not. If it is gone: `git worktree prune && git worktree add ~/projects/vantegrate-sellium feat/sellium-records`.
+- Demo, data and browser walks: `scripts/dev/demo-walk/README.md`.
+
+Order of the work, one worker at a time (they share files), each with tests seen failing first and its own commits
+1. **T10a (S27), the base.** One description of each object in the server: sections, options, required, defaults, filled by the system, who may read or edit each field. It goes first because the fields, the forms and VantiOS read it. Start: `vantegrate-core-metadata`, `builtin.rs`, `core-types/custom_objects.rs`, `recordLayouts.ts`, `EntityExtension`.
+2. **T7 (S16-S18), standard fields**, migration `0091`. Check the number against `main` first (lesson 12). Mind: field permissions are closed by default, so new ones must be granted to whoever has every field today; the cost only to who edits products, and never in the public catalog nor n8n.
+3. **T8 (S19-S20), a grant per step of an order** and the two read-only sets, migration `0092`. Model: how 0087, 0088 and 0089 add a grant (sets, muting, system administrator, tenant files, `featureCatalog`, `all_tools`). Doors: `orders.rs`, `orders_n8n.rs`, `vantios/write_tools.rs`.
+4. **T6 (S21-S24), tables, related lists and header.** Related lists reuse the engine of the main lists (`list_records`), never sort only the rows shown.
+5. **T9 (S25-S26), forms.** Show the user a mockup first (he asked for mockups before building at the start): new order, edit product, new client, laptop and phone, in `design/`. Measure with `mod.cjs`: today 1022 px of form in 504.
+6. **T10b (S28), VantiOS** with the new fields, steps and an order with its products. Nothing new is turned on.
+7. **T11**, independent verification of S14-S28, the six contract shards, walk of the demo, new demo for the user.
+8. **Publishing**, only when he says so. Before: bring `main`; run on production, read only, `scripts/ops/stock-differences.sql` and `scripts/ops/duplicates.sql` and give him both lists; human review of migrations 0087-0092 and grants; a quiet hour for 0090 (it locks the records while it runs); try the reading of real invoices, because its instructions changed. He was offered one PR or two (Arconte with the header first, then Sellium).
+
+After this, not started: the chat console asks for less when idle (P7); orders from n8n without duplicates on a retry and a direct mailbox instead of the relay (P8); choosing the layout of a record in Setup; a record page for custom objects; discounts and VAT in the total of an order. Open question for him: link the lines of an invoice to Sellium products (kept apart by default).
+
+How to work here
+- Contracts with `CONTRACT_PORT=4318`, one shard at a time; `CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0`. Another session uses `/private/tmp/vantegrate-frontend`: never write there.
+- Known to fail once in a while, untouched here: `webhook::a_body_over_the_limit_is_413`, `email_imap_rust` «hides the size», `chat_test_real_n8n_failures_are_502`.
+
 ## Specs
 Union
 - S0 Both sides keep everything they do: the new Setup and currency per line of `feat/frontend-practices`; the header, order, search key, amounts and voiding of `feat/standard-record-header`. «/» opens «Buscar pantalla» with the cursor in its field in every screen without a list, and in Setup lists it goes to the list. The order header says the currency its lines store.
@@ -77,3 +102,4 @@ Standard objects for every door («en un futuro incluso vanti va apoder crear es
 - L12 Seen in the demo: related lists have no search, filter nor order; the orders of a client show only name and status; a product inside an order says «Ningún otro objeto apunta hacia este registro»; the products of an order appear twice.
 - L13 (user, verbatim) «Tambien hay que tocar los modales hoy son re scrolleables siento yo, y deberia de ser mucho mas facil. Acordate de los permisos tambien porque en un futuro incluso vanti va apoder crear estos pedidos productos o tocar cuaqluier objeto o crearlo. Por eso mismo, estos objetos deberian de ser estandar»
 - L14 Measured at 1280x720: new product 1022 px of form in 504, edit product 1008, new client 543. «Editar Product», a visible Slug, an order that requires a name. VantiOS has `records.create`, `records.update`, `records.delete`, `records.restore` and the steps of an order.
+- L15 (user, verbatim) «Para si queres paremos, arma el plan y seguimos en otra sesion asi no ocupamos todo el contexto de este»

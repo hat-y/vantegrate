@@ -1,0 +1,5 @@
+const L=require('./lib.cjs');(async()=>{const{b,p}=await L.start();const S=n=>p.screenshot({path:`live/s/${n}.png`,fullPage:true});
+for(const [n,l] of [['customers','/sellium/customers?q=Distribuidora'],['products','/sellium/products?q=Guantes'],['orders','/sellium/orders'],['categories','/sellium/categories']]){await L.open(p,l,1280);await p.waitForTimeout(1200);const h=await p.$eval(`a[href*="/sellium/${n}/"]`,e=>e.getAttribute('href'));await L.open(p,h,1280);await p.locator('[role=tab]',{hasText:'Relacionados'}).first().click();await p.waitForTimeout(1500);await S('rel_'+n);
+console.log('\n##',n,(await p.locator('main').innerText()).split('Relacionados').pop().replace(/\s+/g,' ').slice(0,420));
+console.log('  encabezados que ordenan:',await p.$$eval('main th',t=>t.map(x=>x.innerText.trim()+(x.querySelector('button,a')?'*':''))),'| buscador',await p.locator('[role=tabpanel]:visible input[type=search],[role=tabpanel]:visible input[placeholder*=uscar]').count(),'filtros',await p.getByRole('button',{name:/Filtros/}).count())}
+await b.close()})().catch(e=>console.log(e.message.slice(0,300)))
