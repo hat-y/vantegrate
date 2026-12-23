@@ -150,6 +150,16 @@ describe('one’s own email', () => {
     expect(within(how()).queryByText('nueva@sapsa.com')).toBeNull();
   });
 
+  it('leaves the keyboard on what comes next when the button that was used goes away', async () => {
+    await open();
+    await fillEmail('nueva@sapsa.com', 'Secreta-1');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(document.activeElement).toBe(within(how()).getByRole('button', { name: 'Enviar de nuevo' }));
+    fireEvent.click(within(how()).getByRole('button', { name: 'Cancelar cambio' }));
+    const change = await within(how()).findByRole('button', { name: 'Cambiar correo' });
+    await waitFor(() => expect(document.activeElement).toBe(change));
+  });
+
   it('does not ask for the current address', async () => {
     await open();
     const dialog = await fillEmail('ANA@sapsa.com', 'x');

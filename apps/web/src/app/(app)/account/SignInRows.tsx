@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ChangeEmailResponse } from '@vantegrate/api-types';
 import {
@@ -62,6 +62,19 @@ export function SignInRows({
     enabled: !actingAsName,
   }).data;
 
+  // Asking and cancelling take away the button that was used: the keyboard goes to the one that
+  // replaces it, once the window has closed.
+  const nextFocus = useRef<'change' | 'resend' | null>(null);
+  const changeButton = useRef<HTMLButtonElement>(null);
+  const resendButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (asking || !nextFocus.current) return;
+    const button = (nextFocus.current === 'resend' ? resendButton : changeButton).current;
+    if (!button) return;
+    button.focus();
+    nextFocus.current = null;
+  });
+
   /** What the change just made is what is shown: no answer asked before it may replace it. */
   const show = async (value: ChangeEmailResponse | null) => {
     await queryClient.cancelQueries({ queryKey: EMAIL_CHANGE_KEY });
@@ -86,6 +99,7 @@ export function SignInRows({
     setBusy('cancel');
     try {
       await cancelEmailChange();
+      nextFocus.current = 'change';
       await show(null);
       toast({ title: 'Cancelamos el cambio de correo.', type: 'success' });
     } catch (err) {
@@ -99,7 +113,7 @@ export function SignInRows({
     <div className="-m-4 divide-y divide-border-subtle sm:-m-5">
       <Row title={<Breakable text={email} />} note="Correo">
         {actingAsName || pending ? null : (
-          <button type="button" className={setupBtn} onClick={() => setAsking('email')}>
+          <button ref={changeButton} type="button" className={setupBtn} onClick={() => setAsking('email')}>
             Cambiar correo
           </button>
         )}
@@ -110,7 +124,7 @@ export function SignInRows({
           note={`Falta confirmarlo. El enlace vence ${untilWords(pending.expiresAt)}.`}
           tone="bg-status-warning-soft"
         >
-          <button type="button" className={setupBtn} disabled={!!busy} onClick={() => void resend()}>
+          <button ref={resendButton} type="button" className={setupBtn} disabled={!!busy} onClick={() => void resend()}>
             {busy === 'resend' ? 'Enviando…' : 'Enviar de nuevo'}
           </button>
           <button type="button" className={`${setupBtn} !text-status-danger`} disabled={!!busy} onClick={() => void cancel()}>
@@ -136,6 +150,7 @@ export function SignInRows({
           onClose={() => setAsking(null)}
           onRequested={async (change) => {
             await show(change);
+            nextFocus.current = 'resend';
             setAsking(null);
             toast({ title: `Le mandamos el enlace a ${change.newEmail}`, type: 'success' });
           }}

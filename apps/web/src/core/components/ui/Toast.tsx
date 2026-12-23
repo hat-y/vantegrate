@@ -66,7 +66,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
                 : 'bg-white border-surface-alt text-text-main shadow-sm'
             }`}
           >
-            <div className="pr-2">
+            <div className="min-w-0 pr-2 [overflow-wrap:anywhere]">
               <p className="font-medium text-sm">{t.title}</p>
               {t.description && <p className="text-sm opacity-80 mt-0.5">{t.description}</p>}
               {t.action && (
