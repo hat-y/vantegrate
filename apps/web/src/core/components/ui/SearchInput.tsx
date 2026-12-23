@@ -106,6 +106,7 @@ export default function SearchInput({
         placeholder={placeholder}
         aria-label={ariaLabel}
         data-testid={testId}
+        data-search="list"
         className="h-11 sm:h-9 w-full pl-9 pr-8 text-sm bg-surface text-text-main rounded-md border border-border-subtle focus:outline-none focus:ring-2 focus:ring-primary/40 placeholder:text-text-subtle"
       />
       {text && (

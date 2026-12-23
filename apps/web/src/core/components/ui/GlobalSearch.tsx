@@ -1,8 +1,9 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { Search, Command } from 'lucide-react';
 import Modal from '@/core/components/ui/Modal';
+import { useSearchKey } from './useSearchKey';
 
 /**
  * Global search trigger (Cmd/Ctrl+K).
@@ -12,6 +13,7 @@ import Modal from '@/core/components/ui/Modal';
  */
 export default function GlobalSearch() {
   const [open, setOpen] = useState(false);
+  useSearchKey(useCallback(() => setOpen(true), []));
 
   useEffect(() => {
     const down = (e: KeyboardEvent) => {

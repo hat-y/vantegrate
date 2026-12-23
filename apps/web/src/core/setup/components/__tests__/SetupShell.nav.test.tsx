@@ -10,6 +10,7 @@ vi.mock('next/navigation', () => ({
 }));
 
 import { SetupShell } from '../SetupShell';
+import GlobalSearch from '@/core/components/ui/GlobalSearch';
 import { SetupHome } from '../SetupHome';
 import { setupSectionsFor } from '../../sections';
 
@@ -133,6 +134,8 @@ describe('Setup sidebar', () => {
 
   it('focuses the search with the / shortcut', () => {
     mount([]);
+    // The shortcut is the app's: it lives with the general search of the top bar.
+    render(<GlobalSearch />);
     fireEvent.keyDown(document.body, { key: '/' });
     expect(document.activeElement).toBe(sidebarSearch());
   });

@@ -335,6 +335,7 @@ export function AppsTab({
         <input
           id="ps-action-search"
           type="search"
+          data-search="list"
           autoComplete="off"
           placeholder="Buscar en todas las apps, por ejemplo «pedido»"
           value={query}

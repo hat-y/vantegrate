@@ -276,7 +276,6 @@ export default function InboxPage() {
   const [panelOpen, setPanelOpen] = useState(true);
   const [dragging, setDragging] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
-  const searchInput = useRef<HTMLInputElement>(null);
 
   const notify = useCallback(
     (n: UploadNotice) => toast({ title: n.title, description: n.description, type: n.type }),
@@ -505,19 +504,6 @@ export default function InboxPage() {
     uploads.addFiles(arr);
   }
 
-  // "/" focuses the search (as in every list of the app), unless the person is typing somewhere.
-  useEffect(() => {
-    const onKeyDown = (ev: KeyboardEvent) => {
-      if (ev.key !== '/' || ev.metaKey || ev.ctrlKey) return;
-      const tag = (document.activeElement?.tagName ?? '').toUpperCase();
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-      ev.preventDefault();
-      searchInput.current?.focus();
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, []);
-
   return (
     <div className="space-y-4">
       <PageHeader
@@ -663,11 +649,11 @@ export default function InboxPage() {
               aria-hidden="true"
             />
             <input
-              ref={searchInput}
               type="search"
               value={search}
               onChange={(ev) => setSearch(ev.target.value)}
               placeholder="Buscar en registros…  (atajo /)"
+              data-search="list"
               aria-label="Buscar en registros"
               autoComplete="off"
               onKeyDown={(ev) => {

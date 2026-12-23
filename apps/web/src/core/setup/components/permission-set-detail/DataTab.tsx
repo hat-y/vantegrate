@@ -333,6 +333,7 @@ export function DataTab({
                   <input
                     id="ps-field-search"
                     type="search"
+                    data-search="list"
                     autoComplete="off"
                     placeholder="Buscar un campo"
                     value={fieldQuery}
@@ -408,6 +409,7 @@ export function DataTab({
             <input
               id="ps-object-search"
               type="search"
+              data-search="list"
               autoComplete="off"
               placeholder="Buscar un objeto"
               value={objectQuery}

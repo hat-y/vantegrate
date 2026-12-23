@@ -675,6 +675,7 @@ export default function ChatInboxSidebar({
             }`}
             placeholder={arconte ? 'Buscar proveedor, comprobante o código' : 'Buscar en todas las conversaciones'}
             type="search"
+            data-search="list"
             aria-label={arconte ? 'Buscar proveedor, comprobante o código' : 'Buscar en todas las conversaciones'}
           />
           {searching ? (

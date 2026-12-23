@@ -12,7 +12,7 @@ export interface SetupSearchInputProps {
   resultStatus?: string;
   placeholder?: string;
   className?: string;
-  /** DOM id of the input (the sidebar one is `setup-quick-find`, the «/» shortcut target). */
+  /** DOM id of the input (the sidebar one is `setup-quick-find`). */
   id?: string;
   /** Visible label text; the home search hides it and keeps it for screen readers. */
   label?: string;
@@ -74,6 +74,7 @@ export function SetupSearchInput({
         <input
           id={id}
           type="text"
+          data-search="section"
           value={value}
           onChange={(ev) => onChange(ev.target.value)}
           onKeyDown={(ev) => {

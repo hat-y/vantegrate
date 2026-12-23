@@ -6,6 +6,7 @@ import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import InboxPage from '../InboxPage';
+import GlobalSearch from '@/core/components/ui/GlobalSearch';
 import {
   SETTINGS,
   installFetch,
@@ -61,6 +62,24 @@ describe('origin of mailed documents', () => {
     expect(within(row('ARC-000010')).getByText('Factura de junio')).toBeTruthy();
     expect(within(row('ARC-000009')).queryByTestId('arconte-email-from')).toBeNull();
     expect(within(row('ARC-000009')).queryByTestId('arconte-email-subject')).toBeNull();
+  });
+});
+
+describe('the «/» key', () => {
+  it('moves to the search of the list after ticking a row', async () => {
+    api();
+    renderWithProviders(
+      <>
+        <GlobalSearch />
+        <InboxPage />
+      </>,
+    );
+    await screen.findByTestId('arconte-row-ARC-000002');
+    const box = within(row('ARC-000002')).getByRole('checkbox');
+    fireEvent.click(box);
+    box.focus();
+    fireEvent.keyDown(box, { key: '/' });
+    expect(document.activeElement).toBe(screen.getByRole('searchbox', { name: 'Buscar en registros' }));
   });
 });
 

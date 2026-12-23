@@ -123,23 +123,7 @@ export function SetupShell({ sections, children }: SetupShellProps) {
 
   useEffect(() => {
     const onKeyDown = (ev: KeyboardEvent): void => {
-      if (ev.key === 'Escape' && drawerOpen) {
-        setDrawerOpen(false);
-        return;
-      }
-      if (ev.key !== '/' || ev.metaKey || ev.ctrlKey || ev.altKey) return;
-      const target = ev.target;
-      if (!(target instanceof HTMLElement)) return;
-      if (
-        target.tagName === 'INPUT' ||
-        target.tagName === 'TEXTAREA' ||
-        target.tagName === 'SELECT' ||
-        target.isContentEditable
-      ) {
-        return;
-      }
-      ev.preventDefault();
-      document.getElementById('setup-quick-find')?.focus();
+      if (ev.key === 'Escape' && drawerOpen) setDrawerOpen(false);
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
