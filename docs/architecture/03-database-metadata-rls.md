@@ -36,10 +36,26 @@ Cada campo estándar suma miembros opcionales, ausentes cuando no se saben:
 | :--- | :--- |
 | `section` `{key, label, order}` | Parte del registro a la que pertenece; los lectores ordenan por `order`. |
 | `help` | Para qué sirve, en castellano. |
-| `systemFilled` | Cuándo la persona no lo escribe: `always` (estado del pedido), `afterCreate` (stock: se carga al crear y después se ajusta), `whenEmpty` (slug: sale del nombre si nadie escribe uno), `files` (imágenes: se suben archivos y el valor no se muestra). No reemplaza a `editable`. |
+| `systemFilled` | Cuándo la persona no lo escribe: `always` (estado del pedido), `afterCreate` (stock: se carga al crear y después se ajusta), `whenEmpty` (slug: sale del nombre si nadie escribe uno), `files` (imágenes: se suben archivos y el valor no se muestra), `byAction` (motivo de cancelación: lo pide y lo escribe la acción «Cancelar»; no se escribe en ningún otro lado). No reemplaza a `editable`. |
 | `askOnCreate` | El formulario de alta lo pide de entrada: es obligatorio o se completa casi siempre. |
 
-Salen de `vantegrate-core-metadata/src/builtin.rs` (`present`) y se aplican al leer sobre la fila guardada, por nombre de objeto, nombre de campo y mismo tipo: no hay migración. Un campo propio del cliente con ese nombre y otro tipo, un campo propio cualquiera y los objetos propios quedan como se guardaron (quien los muestra los pone en una sección general). La etiqueta guardada se respeta salvo que sea una que escribió el sistema (el nombre técnico, sus palabras o una etiqueta anterior), así que un cambio del administrador gana. Las rutas de administración devuelven la definición guardada, sin esta capa.
+Salen de `vantegrate-core-metadata/src/builtin.rs` (`present`) y se aplican al leer sobre la fila guardada, solo a los campos de la plataforma (`is_standard`), por nombre de objeto, nombre de campo y mismo tipo. Un campo que creó el cliente, aunque lleve un nombre estándar, y los objetos propios quedan como se guardaron (quien los muestra los pone en una sección general). La etiqueta guardada se respeta salvo que sea una que escribió el sistema (el nombre técnico, sus palabras o una etiqueta anterior), así que un cambio del administrador gana. Las rutas de administración devuelven la definición guardada, sin esta capa.
+
+## Campos estándar (migración `0092`)
+
+`field_definitions.is_standard` dice que un campo es de la plataforma; las reglas por nombre de campo de abajo y la descripción solo se aplican a esos. El rol de la app no puede escribirlo: un trigger rechaza insertarlo en `true` y no tiene `UPDATE` sobre la columna. El seed (que desde Setup corre con ese rol) marca lo que acaba de insertar con `mark_field_standard`, `SECURITY DEFINER`, que no toca campos de transacciones anteriores.
+
+| Objeto | Campos (sección) |
+| :--- | :--- |
+| Pedido | `deliveryDate`, `deliveryMethod` (Retiro, Envío), `deliveryAddress` (Entrega); `paymentMethod`, `paymentStatus` (arranca en Pendiente) (Pago); `origin`, `cancelReason` (General) |
+| Cliente | `customerType`, `vatCondition` (Datos fiscales); `city`, `province` (24), `postalCode` (Dirección) |
+| Producto | `costCents` (centavos, moneda del producto), `vatRate` (Precio y costo); `unit`, `brand`, `barcode` (Presentación) |
+
+Las opciones son los textos en castellano; la alícuota «10,5 %» guarda `10.5 %` porque la coma separa valores en los filtros.
+
+`0092` marca los campos estándar anteriores, inserta los nuevos en cada tenant donde el objeto no tiene un campo con ese nombre (el propio del cliente queda como está) y los da así: quien lee (edita) todos los campos anteriores del objeto en un conjunto lee (edita) los nuevos (`Name` se lee siempre, así que su lectura no cuenta); el costo, solo a conjuntos que editan productos y leen (editan) el precio; los conjuntos de silenciamiento que quitan eso quitan también los nuevos; «Administrador del sistema» los recibe todos. Los registros existentes no se reescriben.
+
+Reglas, todas en la escritura común: un pedido nuevo toma `paymentStatus` por defecto, `origin` del canal del chat en que nació (`whatsapp`, `instagram`, `web`, `email`; otro canal no lo completa) y, si es «Envío» sin dirección, la `direccion` del cliente cuando la persona puede leer ese campo de ese cliente (también cuando un cambio lo convierte en envío). `cancelReason` solo lo escribe la acción `cancel` (`{cancelReason}` opcional, una de las opciones, con permiso de edición del campo); en un alta, un `PATCH` u otra acción es `400 READ_ONLY_FIELD`. Entrega y pago se editan en cualquier estado, como las notas; ninguno cambia totales ni pasos.
 
 ## Aislamiento con Row-Level Security (RLS)
 Siguiendo [Postgres RLS for Multi-Tenant SaaS](https://medium.com/@wsx5031060310guy/postgres-row-level-security-for-multi-tenant-saas-explained-b334200e0834):
@@ -83,7 +99,7 @@ La cola de trabajos en segundo plano es la tabla `jobs` (migración 0022, RLS + 
 
 ## Pedidos: líneas, stock y numeración (T56)
 
-El pedido es un registro del objeto builtin `Order` (cliente, estado, notas). Lo que el registro genérico no puede guardar vive en tablas con RLS + `FORCE` y el mismo par de políticas: `order_items` (líneas con `qty > 0` y `unit_price_cents >= 0` como snapshot de precio), `product_stock` (`quantity >= 0`), el ledger append-only `stock_movements` (`delta <> 0`, motivo `confirm|cancel|rollback|adjust|seed`) y `order_number_counters` (contador por tenant y año para `ORD-AAAA-NNN`, sin huecos).
+El pedido es un registro del objeto builtin `Order` (cliente, estado, notas, entrega y pago). Lo que el registro genérico no puede guardar vive en tablas con RLS + `FORCE` y el mismo par de políticas: `order_items` (líneas con `qty > 0` y `unit_price_cents >= 0` como snapshot de precio), `product_stock` (`quantity >= 0`), el ledger append-only `stock_movements` (`delta <> 0`, motivo `confirm|cancel|rollback|adjust|seed`) y `order_number_counters` (contador por tenant y año para `ORD-AAAA-NNN`, sin huecos).
 
 Las claves foráneas a registros llevan `object_id` y fijan el api name (`Order`/`Product`) con claves compuestas `(id, tenant_id, object_id)` y `(object_id, tenant_id, api_name)`: una línea no puede apuntar a un registro de otro tenant ni a un registro de otro objeto, sin triggers. El stock se siembra una vez desde el campo `stock` del Product y luego solo cambia con una fila del ledger. Ver ADR D46.
 

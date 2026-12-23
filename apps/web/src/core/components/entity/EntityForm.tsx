@@ -47,7 +47,8 @@ import {
   type OrderLineDraft,
 } from '@/core/lib/registry/useExcludedFields';
 import { recordPageExtension } from '@/core/lib/registry/entityExtensionKeys';
-import { isTypedOnlyOnCreate } from '@/core/lib/registry/recordLockedFields';
+import { isTypedOnlyOnCreate, isWrittenByAction } from '@/core/lib/registry/recordLockedFields';
+import { bySection } from '@/core/lib/registry/fieldSections';
 import EntityExtension, { type EntityExtensionObjectKey } from './EntityExtension';
 import { useEntityFormToasts } from './useEntityFormToasts';
 
@@ -125,9 +126,9 @@ export interface EntityFormProps {
 // Helpers
 // ---------------------------------------------------------------------------
 
-/** Sort fields by displayOrder ascending. */
+/** By section and display order, as the record page shows them. */
 function sortedFields(fields: FieldDefinition[]): FieldDefinition[] {
-  return [...fields].sort((a, b) => a.displayOrder - b.displayOrder);
+  return [...fields].sort(bySection);
 }
 
 /** Wide / heavy controls span the full modal row (avoid skinny cascade). */
@@ -156,10 +157,11 @@ function buildInitialValues(
   const values: Record<string, unknown> = {};
   for (const field of fields) {
     const fromRecord = record?.data?.[field.apiName];
+    // A default is what a new record starts with; one that exists keeps what it never had empty.
     values[field.apiName] =
       fromRecord != null && fromRecord !== ''
         ? fromRecord
-        : defaultValueFor(field);
+        : defaultValueFor(record ? { ...field, defaultValue: null } : field);
   }
   return values;
 }
@@ -290,7 +292,7 @@ export function EntityFormInner({
   const resolvedFormId = formId ?? generatedFormId;
   const excludedFields = useExcludedFields(objectKey, fields);
   const ordered = sortedFields(fields).filter(
-    (field) => !excludedFields.has(field.apiName),
+    (field) => !excludedFields.has(field.apiName) && !isWrittenByAction(field),
   );
   const [values, setValues] = useState<Record<string, unknown>>(() =>
     buildInitialValues(ordered, record),

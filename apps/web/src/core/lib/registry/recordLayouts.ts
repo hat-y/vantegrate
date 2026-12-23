@@ -1,5 +1,5 @@
 import type { FieldDefinition } from '@/core/types/customObjects';
-import { MONEY_CENTS_FIELDS, fieldBaseName, isBulkyField } from './defaultListColumns';
+import { MONEY_CENTS_FIELDS, fieldBaseName, isLeftOutByDefault } from './defaultListColumns';
 
 /**
  * The layout of a record page: the standard, plus one entry per object that differs from it.
@@ -71,7 +71,7 @@ export function standardKeyFields(fields: readonly FieldDefinition[]): FieldDefi
         name !== 'name' &&
         name !== 'status' &&
         !(hasMoney && name === 'currency') &&
-        !isBulkyField(f)
+        !isLeftOutByDefault(f)
       );
     })
     .slice(0, MAX_KEY_FIELDS);

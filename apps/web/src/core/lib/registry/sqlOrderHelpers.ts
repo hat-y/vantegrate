@@ -253,9 +253,28 @@ export function availableOrderActions(
   );
 }
 
+/**
+ * Members of an order that are not typed into it: the server's, the lines and what the screens
+ * compute. Every other one is a field of the object (standard or of the tenant), which the server
+ * validates.
+ */
+const NOT_ORDER_FIELDS: ReadonlySet<string> = new Set([
+  'Name', 'customerId', 'notes', 'status', 'orderNumber', 'cancelReason', 'items', 'productId',
+  'qty', 'currency', 'totals', 'totalCents', 'lineCount', 'stockShort',
+]);
+
+/** The other fields written, an emptied one as null. */
+function orderFields(data: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [name, value] of Object.entries(data)) {
+    if (!NOT_ORDER_FIELDS.has(name)) out[name] = value === '' ? null : value;
+  }
+  return out;
+}
+
 /** Body of `POST /objects/Order/records`: `{data, items}`; `status`/`orderNumber` are read-only. */
 export function buildSqlOrderCreateBody(data: Record<string, unknown>): {
-  data: { customerId: string; notes?: string };
+  data: { customerId: string; notes?: string } & Record<string, unknown>;
   items: OrderItemInput[];
 } {
   const customerId = readUuid(data.customerId, 'Cliente');
@@ -271,20 +290,21 @@ export function buildSqlOrderCreateBody(data: Record<string, unknown>): {
     typeof data.notes === 'string' && data.notes.trim().length > 0
       ? data.notes.trim()
       : undefined;
+  const filled = Object.fromEntries(
+    Object.entries(orderFields(data)).filter(([, value]) => value != null),
+  );
   return {
-    data: { customerId, ...(notes ? { notes } : {}) },
+    data: { customerId, ...(notes ? { notes } : {}), ...filled },
     items,
   };
 }
 
-/** The only members PATCH accepts on an Order; lines go through the actions, status too. */
-const PATCHABLE_ORDER_FIELDS = ['customerId', 'notes'] as const;
-
+/** Lines go through the actions; the status and the cancellation reason too. */
 export function buildSqlOrderPatchBody(data: Record<string, unknown>): {
   data: Record<string, unknown>;
 } {
-  const out: Record<string, unknown> = {};
-  for (const key of PATCHABLE_ORDER_FIELDS) {
+  const out = orderFields(data);
+  for (const key of ['customerId', 'notes'] as const) {
     if (!(key in data)) continue;
     const value = data[key];
     if (key === 'customerId') {

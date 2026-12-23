@@ -1477,6 +1477,8 @@ export enum SystemFill {
 	WhenEmpty = "whenEmpty",
 	/** Filled by uploading files; its value is never shown. */
 	Files = "files",
+	/** Never typed: asked by an action and written by it (the reason of a cancellation). */
+	ByAction = "byAction",
 }
 
 export interface FieldDefinition {

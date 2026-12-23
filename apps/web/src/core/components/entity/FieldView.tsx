@@ -61,7 +61,9 @@ function formatDate(value: unknown, config: unknown): string {
     if (cfg?.format === 'datetime') {
       return d.toLocaleString('es-AR');
     }
-    return d.toLocaleDateString('es-AR');
+    // A day without a time is that day everywhere: read as UTC midnight, written as UTC.
+    const day = /^\d{4}-\d{2}-\d{2}$/.test(String(value));
+    return d.toLocaleDateString('es-AR', day ? { timeZone: 'UTC' } : undefined);
   } catch {
     return String(value);
   }

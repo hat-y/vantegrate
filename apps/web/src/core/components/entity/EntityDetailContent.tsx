@@ -6,7 +6,8 @@ import type { FieldDefinition, RecordEnvelope } from '@/core/types/customObjects
 import { RESERVED_RECORD_KEYS } from '@/core/types/customObjects';
 import { displayFieldLabel } from '@/core/lib/registry/entityLabels';
 import { useExcludedFields } from '@/core/lib/registry/useExcludedFields';
-import { isTypedOnlyOnCreate } from '@/core/lib/registry/recordLockedFields';
+import { isTypedOnlyOnCreate, isWrittenByAction } from '@/core/lib/registry/recordLockedFields';
+import { bySection, groupBySection } from '@/core/lib/registry/fieldSections';
 import InlineEditableFieldRow from './InlineEditableFieldRow';
 import { fieldAccessFromContext, useFieldAccess, usePermissions } from './PermissionProvider';
 
@@ -85,7 +86,7 @@ function FieldBlock({
           currency={currency}
           lookupOptions={lookupOptions?.[field.apiName]}
           onSaved={(next) => onFieldSaved(field.apiName, next)}
-          disabled={!canEdit || !fls.canEdit || isTypedOnlyOnCreate(field)}
+          disabled={!canEdit || !fls.canEdit || isTypedOnlyOnCreate(field) || isWrittenByAction(field)}
           testId={`inline-detail-${field.apiName}`}
         />
       </dd>
@@ -129,7 +130,7 @@ export default function EntityDetailContent({
           if (!fieldAccessFromContext(perms, f.apiName).canRead) return false;
           return true;
         })
-        .sort((a, b) => a.displayOrder - b.displayOrder),
+        .sort(bySection),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reserved is stable Set
     [fields, perms, objectKey],
   );
@@ -142,10 +143,24 @@ export default function EntityDetailContent({
     ? baseVisible
     : baseVisible.filter((f) => !isEmptyFieldValue(recordData[f.apiName]));
 
-  const principal = visibleFields.filter((f) => !isLongFormField(f));
-  const longForm = visibleFields.filter((f) => isLongFormField(f));
-  const isHollow =
-    !hasOwnContent && principal.length === 0 && longForm.length === 0 && emptyCount > 0 && !showEmpty;
+  const sections = groupBySection(visibleFields);
+  // A record with nothing but General keeps its long texts under their own heading.
+  const onlyGeneral = visibleFields.every((f) => !f.section || f.section.order === 0);
+  const isHollow = !hasOwnContent && visibleFields.length === 0 && emptyCount > 0 && !showEmpty;
+
+  const block = (field: FieldDefinition) => (
+    <FieldBlock
+      key={field.id}
+      field={field}
+      value={recordData[field.apiName]}
+      recordId={recordId}
+      objectKey={objectKey}
+      canEdit={canEdit}
+      onFieldSaved={onFieldSaved}
+      lookupOptions={lookupOptions}
+      currency={currency}
+    />
+  );
 
   return (
     <section data-testid="entity-detail-content" className="space-y-8 p-5 md:p-6">
@@ -178,53 +193,49 @@ export default function EntityDetailContent({
         </div>
       ) : null}
 
-      {principal.length > 0 ? (
-        <div className="space-y-3">
-          <h3 className="font-display text-sm font-bold text-text-main tracking-tight">
-            Información
-          </h3>
-          <dl className="grid grid-cols-1 md:grid-cols-2 gap-x-10 gap-y-6">
-            {principal.map((field) => (
-              <FieldBlock
-                key={field.id}
-                field={field}
-                value={recordData[field.apiName]}
-                recordId={recordId}
-                objectKey={objectKey}
-                canEdit={canEdit}
-                onFieldSaved={onFieldSaved}
-                lookupOptions={lookupOptions}
-                currency={currency}
-              />
-            ))}
-          </dl>
-        </div>
-      ) : null}
+      {sections.map((section, at) => {
+        const long = onlyGeneral ? section.fields.filter(isLongFormField) : [];
+        const short = section.fields.filter((f) => !long.includes(f));
+        const name = section['key'];
+        return (
+          <div
+            key={name}
+            data-testid={`entity-section-${name}`}
+            className={`space-y-8 ${at > 0 ? 'border-t border-border-subtle pt-6' : ''}`}
+          >
+            {short.length > 0 ? (
+              <div className="space-y-3">
+                <h3 className="font-display text-sm font-bold text-text-main tracking-tight">
+                  {name === 'general' ? 'Información' : section.label}
+                </h3>
+                <dl className="grid grid-cols-1 md:grid-cols-2 gap-x-10 gap-y-6">
+                  {short.map((field) =>
+                    isLongFormField(field) ? (
+                      <div key={field.id} className="md:col-span-2 min-w-0">
+                        {block(field)}
+                      </div>
+                    ) : (
+                      block(field)
+                    ),
+                  )}
+                </dl>
+              </div>
+            ) : null}
+            {long.length > 0 ? (
+              <div
+                className={`space-y-3 ${short.length > 0 ? 'border-t border-border-subtle pt-6' : ''}`}
+              >
+                <h3 className="font-display text-sm font-bold text-text-main tracking-tight">
+                  Notas y detalle
+                </h3>
+                <dl className="grid grid-cols-1 gap-y-6">{long.map(block)}</dl>
+              </div>
+            ) : null}
+          </div>
+        );
+      })}
 
-      {longForm.length > 0 ? (
-        <div className="space-y-3 border-t border-border-subtle pt-6">
-          <h3 className="font-display text-sm font-bold text-text-main tracking-tight">
-            Notas y detalle
-          </h3>
-          <dl className="grid grid-cols-1 gap-y-6">
-            {longForm.map((field) => (
-              <FieldBlock
-                key={field.id}
-                field={field}
-                value={recordData[field.apiName]}
-                recordId={recordId}
-                objectKey={objectKey}
-                canEdit={canEdit}
-                onFieldSaved={onFieldSaved}
-                lookupOptions={lookupOptions}
-                currency={currency}
-              />
-            ))}
-          </dl>
-        </div>
-      ) : null}
-
-      {principal.length === 0 && longForm.length === 0 && !isHollow && !hasOwnContent ? (
+      {visibleFields.length === 0 && !isHollow && !hasOwnContent ? (
         <p className="text-sm text-text-muted" data-testid="entity-detail-content-empty">
           Este objeto solo tiene nombre y estado — no hay más campos en Detalles.
         </p>

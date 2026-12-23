@@ -69,6 +69,12 @@ afterEach(async () => {
 });
 
 describe('POST /api/orders/:id/actions/:action', () => {
+  it('forwards the cancellation reason to the cancel action only', async () => {
+    await actionPost(req({ cancelReason: 'Otro' }), ctx('cancel'));
+    await actionPost(req({ cancelReason: 'Otro' }), ctx('confirm'));
+    expect(stub.requests.map((r) => r.body)).toEqual([JSON.stringify({ cancelReason: 'Otro' }), '']);
+  });
+
   it.each(['confirm', 'ship', 'deliver', 'cancel', 'rollback'])(
     '%s hits the exact Rust path with no body, cookie and public host',
     async (action) => {

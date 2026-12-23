@@ -27,6 +27,7 @@ export const MONEY_CENTS_FIELDS: ReadonlySet<string> = new Set([
   'priceCents',
   'totalCents',
   'unitPriceCents',
+  'costCents',
 ]);
 
 export function fieldBaseName(apiName: string): string {
@@ -44,6 +45,20 @@ export function isBulkyField(field: FieldDefinition): boolean {
   );
 }
 
+// Standard fields that arrived after the lists did: there to be chosen, not added on their own.
+const LATER_STANDARD = new Set(
+  [
+    'deliveryDate', 'deliveryMethod', 'deliveryAddress', 'paymentMethod', 'paymentStatus', 'origin',
+    'cancelReason', 'customerType', 'vatCondition', 'city', 'province', 'postalCode', 'costCents',
+    'vatRate', 'unit', 'brand', 'barcode',
+  ].map((name) => name.toLowerCase()),
+);
+
+/** Only a standard field says its section: a tenant's own `brand` is shown like any other. */
+export function isLeftOutByDefault(field: FieldDefinition): boolean {
+  return isBulkyField(field) || (field.section != null && LATER_STANDARD.has(fieldBaseName(field.apiName)));
+}
+
 /** Columns of a list nobody has configured: name, state and the most useful of the rest. */
 export function defaultListFields(fields: FieldDefinition[]): FieldDefinition[] {
   const ordered = [...fields].sort((a, b) => a.displayOrder - b.displayOrder);
@@ -55,7 +70,7 @@ export function defaultListFields(fields: FieldDefinition[]): FieldDefinition[] 
   const rest = ordered.filter(
     (f) =>
       !head.includes(f) &&
-      !isBulkyField(f) &&
+      !isLeftOutByDefault(f) &&
       // The amount already carries its currency code.
       !(hasMoney && fieldBaseName(f.apiName) === 'currency'),
   );

@@ -78,7 +78,9 @@ export async function handleOrderAction(
     return fail(403, 'FORBIDDEN', 'No tenés permisos para realizar esta acción.');
   }
 
-  const hasBody = action === 'add-item' || action === 'remove-item' || action === 'set-qty';
+  // `cancel` may carry its reason; the other status actions send nothing.
+  const hasBody =
+    action === 'cancel' || action === 'add-item' || action === 'remove-item' || action === 'set-qty';
   const res = await proxyToBackend({
     source: req,
     path: `/api/v1${sqlOrderActionPath(id, action)}`,

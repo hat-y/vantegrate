@@ -457,7 +457,7 @@ pub fn builtin_objects() -> Vec<BuiltinObject> {
                 ],
                 10,
             )
-            .filled(SystemFill::Always)
+            .filled(SystemFill::ByAction)
             .help("Se pide al cancelar el pedido."),
         ],
     };

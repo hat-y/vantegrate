@@ -215,3 +215,24 @@ describe('availableOrderActions (status x grants, fail-closed)', () => {
     expect(availableOrderActions(undefined, all)).toEqual([]);
   });
 });
+
+describe('the standard fields of an order (sellium-records S16)', () => {
+  const customerId = 'f0139f64-9e9d-425a-8182-393220696203';
+  const productId = '22222222-2222-4222-8222-222222222201';
+  const written = {
+    deliveryMethod: 'Envío',
+    deliveryDate: '2027-01-15',
+    paymentStatus: 'Pendiente',
+    origin: 'Mostrador',
+  };
+
+  it('travel on create, leaving out what was not filled', () => {
+    const data = { customerId, productId, ...written, deliveryAddress: '', paymentMethod: null };
+    expect(buildSqlOrderCreateBody(data).data).toEqual({ customerId, ...written });
+  });
+
+  it('travel on edit, an emptied one as null; server-owned members never do', () => {
+    const data = { ...written, paymentMethod: '', status: 'x', orderNumber: 'x', totalCents: 1, cancelReason: 'Otro' };
+    expect(buildSqlOrderPatchBody(data).data).toEqual({ ...written, paymentMethod: null });
+  });
+});

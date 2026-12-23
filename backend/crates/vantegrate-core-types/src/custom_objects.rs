@@ -111,6 +111,8 @@ pub enum SystemFill {
     WhenEmpty,
     /// Filled by uploading files; its value is never shown.
     Files,
+    /// Never typed: asked by an action and written by it (the reason of a cancellation).
+    ByAction,
 }
 
 /// `GET /admin/custom-objects/objects` and `GET /objects`.

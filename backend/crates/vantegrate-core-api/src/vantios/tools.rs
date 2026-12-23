@@ -440,6 +440,7 @@ fn described_field(field: &FieldDefinition, kind: FieldKind) -> Value {
             SystemFill::AfterCreate => "solo al crear",
             SystemFill::WhenEmpty => "si queda vacío",
             SystemFill::Files => "al subir archivos",
+            SystemFill::ByAction => "lo pide una acción",
         });
     }
     out

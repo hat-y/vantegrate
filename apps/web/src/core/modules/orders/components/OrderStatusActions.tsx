@@ -26,6 +26,8 @@ import { errorCopyForCode, humanizeErrorCode } from '@/core/lib/errors/errorCopy
 import { recordActionClass } from '@/core/components/entity/RecordHeader';
 import { useRecordChange } from '@/core/components/entity/RecordChange';
 import Modal from '@/core/components/ui/Modal';
+import FieldRenderer from '@/core/components/entity/FieldRenderer';
+import type { FieldDefinition } from '@/core/types/customObjects';
 
 const LABELS: Record<OrderStatusAction, string> = {
   confirm: 'Confirmar',
@@ -48,6 +50,8 @@ export interface OrderStatusActionsProps {
   saving?: boolean;
   /** The order changed elsewhere: shows it as it is; defaults to what follows an action. */
   onStale?: (order: RecordEnvelope) => void;
+  /** The schema's cancellation reason; asked only to who may write it. */
+  reasonField?: FieldDefinition;
 }
 
 /** Why «Confirmar» is off, as far as the page knows; the server checks again. */
@@ -77,15 +81,18 @@ function CancelDialog({
   orderId,
   number,
   grants,
+  reasonField,
   onClose,
   onConfirm,
 }: {
+  reasonField?: FieldDefinition;
   orderId: string;
   number: string;
   grants: OrderStatusActionsProps['grants'];
   onClose: (read: RecordEnvelope | null) => void;
-  onConfirm: () => void;
+  onConfirm: (reason: string | undefined) => void;
 }) {
+  const [reason, setReason] = useState<string>();
   const [read, setRead] = useState<RecordEnvelope | 'failed' | null>(null);
   const [attempt, setAttempt] = useState(0);
 
@@ -129,7 +136,7 @@ function CancelDialog({
             <button
               type="button"
               disabled={!order}
-              onClick={onConfirm}
+              onClick={() => onConfirm(reason)}
               className="inline-flex min-h-11 items-center justify-center rounded-md border border-status-danger bg-status-danger px-3 text-sm font-semibold text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2 disabled:opacity-50 sm:min-h-9"
             >
               Cancelar pedido
@@ -163,6 +170,22 @@ function CancelDialog({
                 : `Este pedido ya está ${String(status)} y no se puede cancelar.`}
         </p>
       )}
+      {cancellable && reasonField?.editable ? (
+        <div className="mt-4 space-y-1.5">
+          <label
+            htmlFor={`field-${reasonField.apiName}`}
+            className="block text-sm font-semibold text-text-main"
+          >
+            {reasonField.label} (opcional)
+          </label>
+          <FieldRenderer
+            field={reasonField}
+            value={reason}
+            mode="edit"
+            onChange={(next) => setReason(typeof next === 'string' ? next : undefined)}
+          />
+        </div>
+      ) : null}
     </Modal>
   );
 }
@@ -187,6 +210,7 @@ export default function OrderStatusActions({
   data,
   saving = false,
   onStale,
+  reasonField,
 }: OrderStatusActionsProps) {
   const [asking, setAsking] = useState(false);
   const blockedId = useId();
@@ -198,13 +222,19 @@ export default function OrderStatusActions({
   const blocked = actions.includes('confirm') ? confirmBlock(data) : undefined;
   const number = typeof data?.orderNumber === 'string' ? data.orderNumber : 'el pedido';
 
-  async function run(action: OrderStatusAction) {
+  async function run(action: OrderStatusAction, cancelReason?: string) {
     setPending(action);
     setError(null);
     try {
       const res = await fetch(
         `/api/orders/${encodeURIComponent(orderId)}/actions/${action}`,
-        { method: 'POST' },
+        cancelReason
+          ? {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ cancelReason }),
+            }
+          : { method: 'POST' },
       );
       if (!res.ok) {
         setError(await errorMessage(res));
@@ -254,9 +284,10 @@ export default function OrderStatusActions({
             if (onStale) onStale(read);
             else (onDone ?? (() => router.refresh()))();
           }}
-          onConfirm={() => {
+          reasonField={reasonField}
+          onConfirm={(reason) => {
             setAsking(false);
-            void run('cancel');
+            void run('cancel', reason);
           }}
         />
       ) : null}

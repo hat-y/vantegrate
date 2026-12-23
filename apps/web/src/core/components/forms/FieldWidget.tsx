@@ -39,6 +39,7 @@ const MONEY_CENTS_FIELDS = new Set([
   'priceCents',
   'totalCents',
   'unitPriceCents',
+  'costCents',
 ]);
 
 const IMAGE_LIST_FIELDS = new Set(['imageKeys', 'images', 'ImageKeys']);
@@ -203,7 +204,7 @@ function MoneyCentsField({
         className="w-full bg-surface border border-border-subtle rounded-lg px-3 py-2 text-sm text-left text-text-main placeholder:text-text-muted focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary disabled:opacity-50"
       />
       <p id={`field-hint-${field.apiName}`} className="text-xs text-text-muted">
-        Precio en la moneda elegida (ej. 1299 o 1299,50).
+        {field.label} en la moneda elegida (ej. 1299 o 1299,50).
       </p>
       {error ? (
         <p id={`field-error-${field.apiName}`} role="alert" className="text-xs text-status-danger">

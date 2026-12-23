@@ -458,7 +458,7 @@ async fn a_new_tenant_has_the_standard_fields_of_orders_clients_and_products() {
             &reasons,
             None,
             false,
-            Some("always"),
+            Some("byAction"),
         ),
     );
 

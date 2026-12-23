@@ -54,7 +54,7 @@ export interface HydratedRow<T = Record<string, unknown>> {
 // Render hint derivation
 // ---------------------------------------------------------------------------
 
-const CURRENCY_FIELD_NAMES = new Set(['priceCents', 'totalCents', 'unitPriceCents']);
+const CURRENCY_FIELD_NAMES = new Set(['priceCents', 'totalCents', 'unitPriceCents', 'costCents']);
 
 const BADGE_FIELD_NAMES = new Set(['stock', 'status']);
 

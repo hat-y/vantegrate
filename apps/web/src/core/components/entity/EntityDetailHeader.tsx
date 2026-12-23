@@ -184,7 +184,12 @@ export default function EntityDetailHeader({
                 </button>
               ) : null}
               {isActionStatus ? (
-                <ConnectedOrderStatusActions orderId={record.id} status={statusValue} data={data} />
+                <ConnectedOrderStatusActions
+                  orderId={record.id}
+                  status={statusValue}
+                  data={data}
+                  reasonField={fields.find((f) => f.apiName === 'cancelReason' && f.systemFilled === 'byAction')}
+                />
               ) : null}
               {extension ? (
                 <EntityExtension

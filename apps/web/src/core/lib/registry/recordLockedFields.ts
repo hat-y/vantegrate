@@ -11,3 +11,8 @@ export function isTypedOnlyOnCreate(field: Pick<FieldDefinition, 'systemFilled'>
 export function isNeverShown(field: Pick<FieldDefinition, 'systemFilled'>): boolean {
   return field.systemFilled === 'files';
 }
+
+/** Asked and written by an action, never typed (the reason of a cancellation). */
+export function isWrittenByAction(field: Pick<FieldDefinition, 'systemFilled'>): boolean {
+  return field.systemFilled === 'byAction';
+}
