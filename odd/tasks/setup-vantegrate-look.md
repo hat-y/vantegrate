@@ -3,14 +3,17 @@
 Llevar a la app el prototipo aprobado el 2026-12-22, primero con los datos que ya existen y después lo que necesita backend. Todo en `core`, sin nada de un cliente en particular.
 Rama `feat/setup-vantegrate-look` (sale de `main` 59e5d2ac, solo tiene diseño y documentos, sin pushear). Historia de las decisiones: `odd/tasks/apps-ui-consistency.md`, L19 a L45.
 
-## Retomar acá (2026-12-22, tercera sesión)
+## Retomar acá (2026-12-23)
 
-Rama `feat/setup-permissions`, encadenada sobre `feat/setup-people-mail-credentials`, `feat/setup-menu-home`, `feat/setup-base` y `feat/setup-vantegrate-look`. Nada pusheado. T1 a T11 construidas y verificadas. T5 cerrada: verificador independiente en «listo».
+Todo está junto en `feat/frontend-practices`, que incluye las demás ramas (`feat/tab-in-menu`, `feat/setup-permissions` y las anteriores). Se trabaja en la copia `/private/tmp/vantegrate-frontend`; la demo del usuario corre desde `/private/tmp/vantegrate-base`. Nada pusheado.
 
-1. **T12**: la medida (366 vistas, 3 tamaños), las 81 pruebas de navegador y `scripts/check.sh` están en verde, y las capturas se miraron. Falta que el usuario lo vea funcionando y la prueba con 5 personas.
-   La revisión de Gentle AI no corrió: el cambio desde `b037562c` supera su límite de tamaño (`lens_context_budget_exceeded`). Va en cada PR, al partir la rama para publicar.
-2. **T19** construida y verificada en `feat/tab-in-menu` (sale de `feat/setup-permissions`, sin pushear). Trae la migración `0083`: comparar el número con `main` antes de publicar. Falta decidir cómo publicar las ramas.
-3. Después, parte B, desde T13.
+Hecho y verificado de forma independiente: T1 a T11, T14 (foto), T19, T20, T22, T23 y T24. `check.sh` en 0, 84 pruebas de navegador en verde, contratos en verde.
+
+1. **Lo que diga el usuario después de probar** la demo nueva.
+2. **T21, seguridad:** falta su confirmación.
+3. **Publicar:** un solo PR contra `main` (L28), con su autorización. Antes: comparar los números de migración (`0083` a `0086`) con `main`, y la revisión de Gentle AI por partes, porque entera supera su límite. Revisión humana obligatoria: migraciones, permisos y dinero.
+4. **T12:** falta la prueba con 5 personas.
+5. Después, el resto de la parte B: T13, T14b, T15 a T18.
 
 ## Cómo arrancar en otra sesión
 
@@ -68,17 +71,17 @@ Rama `feat/setup-permissions`, encadenada sobre `feat/setup-people-mail-credenti
 - [x] T10 (S4, S5, S8) **Arconte.** PR 10. `ra`, `canales` (suma Pantallas y exportación), `lectura` (suma Código fiscal), `alertas`, `modelo-arconte`. `ra` no repite Estadísticas: enlaza. · worker · bba37eb9
 - [x] T11 (S5, S8) **VantiOS.** PR 11. `rv`, `vantios`, `modelo-general`, `consumo`, `instrucciones`, `conversaciones`. · worker · 587ff5c2
 - [x] T19 (S17) **«En el menú» como Salesforce.** Rama `feat/tab-in-menu`, sale de `feat/setup-permissions`. Servidor, migración que conserva el menú de hoy, pantalla de permisos, resúmenes y enlaces entre registros de distintas apps. · workers + verificador («listo»); falta la revisión humana · Risk: items 1 y 2 · 840324b1, 18aa308f, ffdbfc30, edbf8915, b5485565, b047484c, 446cd449
-- [ ] T20 (S18) **Prácticas de frontend.** Rama `feat/frontend-practices`, sale de `feat/tab-in-menu`. (a) Configuración: menú y listas al día después de cada cambio, filtros en la dirección, una sola consulta por dato, esqueletos del tamaño final. (b) Registros y app: nombres de referencias sin pedidos de a uno, búsqueda sin tope ni respuestas viejas, chat de VantiOS cargado aparte, menú de fila y filas con teclado, estados derivados sin efectos. · workers + verificador · Risk: none
+- [x] T20 (S18) **Prácticas de frontend.** Rama `feat/frontend-practices`, sale de `feat/tab-in-menu`. (a) Configuración: menú y listas al día después de cada cambio, filtros en la dirección, una sola consulta por dato, esqueletos del tamaño final. (b) Registros y app: nombres de referencias sin pedidos de a uno, búsqueda sin tope ni respuestas viejas, chat de VantiOS cargado aparte, menú de fila y filas con teclado, estados derivados sin efectos. · workers + verificador · Risk: none · d190e97f, 8b7aa5e9, 540ac703, 93c1744d
 - [ ] T21 (seguridad) **CSP, origen, límites y dependencias.** CSP en modo aviso primero y demás encabezados; control de origen en todos los cambios; límite de pedidos en webhooks y VantiOS; vulnerabilidades conocidas y `--locked` en el CI. Sin arrancar: el usuario pidió primero el frontend. · Risk: items 2 y 5
-- [ ] T22 (S19a-e) **Ajustes después de probarlo.** Ningún permiso sin control («Ver consumo» de VantiOS suma el suyo y se retira la pestaña vieja `arconte.process`), sin el aviso ni la leyenda naranja; ícono fijo de VantiOS fuera del chat; el conjunto Administrador del sistema con todos los permisos, también los que se agreguen después; nombre y descripción se editan desde el título, como en Usuarios; de Personas se entra a la persona. · Risk: items 1 y 2
-- [ ] T23 (S19h, L33) **Un pedido, una sola moneda.** El pedido toma la moneda de sus productos y el servidor rechaza una línea de otra moneda, por cualquier camino (pantalla, importación, bot, VantiOS); la pantalla lo avisa antes. Totales, panel, estadísticas y VantiOS separan por moneda y nunca suman monedas distintas. Los pedidos viejos mezclados no se reescriben: se muestran con un total por moneda. · verificador y revisión humana · Risk: items 1 y 3
-- [ ] T24 (S19i, L33) **Revio en «Apps de la empresa».** Aparece como «No contratada», igual que cualquier producto que la empresa no tiene, y dice cómo pedirla. Sin botón para contratar. No abre nada: Revio todavía no existe como app. · Risk: none
+- [x] T22 (S19a-e, g) **Ajustes después de probarlo.** Ningún permiso sin control («Ver consumo» de VantiOS suma el suyo y se retira la pestaña vieja `arconte.process`), sin el aviso ni la leyenda naranja; ícono fijo de VantiOS fuera del chat; el conjunto Administrador del sistema con todos los permisos, también los que se agreguen después; nombre y descripción se editan desde el título, como en Usuarios; de Personas se entra a la persona. · workers + verificador · Risk: items 1 y 2 · cb324a0e, 2a4a6f2c, 540ac703
+- [x] T23 (S19h, L33) **Un pedido, una sola moneda.** El pedido toma la moneda de sus productos y el servidor rechaza una línea de otra moneda, por cualquier camino (pantalla, importación, bot, VantiOS); la pantalla lo avisa antes. Totales, panel, estadísticas y VantiOS separan por moneda y nunca suman monedas distintas. Los pedidos viejos mezclados no se reescriben: se muestran con un total por moneda. · workers + verificador; falta la revisión humana · Risk: items 1 y 3 · 2990a03d, 23535663, 0bcbc47a, 17026520
+- [x] T24 (S19i, L33) **Revio en «Apps de la empresa».** Aparece como «No contratada», igual que cualquier producto que la empresa no tiene, y dice cómo pedirla. Sin botón para contratar. No abre nada: Revio todavía no existe como app. · Risk: none · 2990a03d, 23535663
 - [ ] T12 (S2) **Auditoría final de la parte A.** Control contra la app en los tres tamaños, capturas y revisión a ojo de cada vista y modal, y prueba con 5 personas (tareas en `reglas.md`). · verify + usuario
 
 ### Parte B · Necesita backend
 
 - [ ] T13 (S13, S14) **Sesiones, último ingreso y correo propio.** Migración: `refresh_tokens` hoy no guarda dispositivo, lugar ni última actividad; las sesiones ya abiertas dicen «Dispositivo desconocido». Decidir qué se guarda de la IP y por cuánto tiempo. Ruta propia en `/api/v1/me` que reutiliza el cambio de correo de administradores (`users.rs`, 24 h) y pide la contraseña. Pantallas `perfil`, `perfil-pendiente`, `m-perfil-correo`, `m-perfil-clave`. · Risk: items 1 y 2
-- [ ] T14 (S13, S19f) **Foto.** Migración, subida y borrado de la foto propia, y la de otra persona con un permiso nuevo y «Administrar Configuración»; mostrarla en encabezado, listas y consola. `m-perfil-foto`. Adelantada por S19f. · Risk: items 1 y 2
+- [x] T14 (S13, S19f) **Foto.** Migración, subida y borrado de la foto propia, y la de otra persona con un permiso nuevo y «Administrar Configuración»; mostrarla en encabezado, listas y consola. `m-perfil-foto`. Adelantada por S19f. · workers + verificador · Risk: items 1 y 2 · 2a4a6f2c, 1fcf4d1e
 - [ ] T14b (S13) **Cargo y teléfono.** · Risk: item 1
 - [ ] T15 (S5) **Números que faltan.** Primera respuesta, resolución, resueltos sin una persona, chats sin carpeta, por día y por canal; conversaciones de VantiOS por día, marcadas como malas y con error (confirmar primero si se registra); costo por conversación. Definiciones y fuentes en `reglas.md`. · Risk: none
 - [ ] T16 (S11) **Credenciales, segunda parte.** Hoy el `PUT` exige el secreto y el registro entero: agregar cambio parcial. El servidor rechaza cambiar dirección o conexión sin la clave. Probar credenciales genéricas sin permitir direcciones internas (mismo cuidado que `email_imap.rs`). «Quién la usa» para los flujos. `m-clave-*`. · Risk: item 2
@@ -144,4 +147,5 @@ Las redirecciones van en `core/setup/redirects.ts`. Al juntar pantallas, cada pa
 - L31 (usuario, 2026-12-22, después de probar): los seis pedidos de S19.
 - L32 (usuario, 2026-12-22): S19 g, h, i. Hallazgo por (h): `orders.rs` toma `price_cents` de cada producto sin mirar su moneda y suma; un pedido con productos en pesos y en dólares da un total falso, en la moneda por defecto. Arconte separa por moneda. Revio no existe en el código (solo en el conocimiento de VantiOS).
 - L33 (usuario, 2026-12-22, eligiendo entre opciones): "Un pedido, una sola moneda" y, sobre quién contrata o da de baja una app, "Solo Vantegrate".
+- L34 Verificadores de T14, T20 y T22 a T24: «listo» los dos, después de corregir el enlace a la persona (usaba `user` y la pantalla lee `usuario`), una respuesta vieja que podía quedar tras un cambio, y la migración `0086`, que tomaba la moneda de hoy del producto en vez de la que tenía al venderse. Medido en modo producción contra `8729aa9e`: entre 26 % y 37 % menos JavaScript por pantalla; la causa era la librería de gráficos, cargada solo para leer colores. Quedan: Commerce, Metrix y Trazzo no se listan; las participaciones por moneda de los reportes de Arconte todavía mezclan monedas; `provision` vuelve a completar al Administrador del sistema.
 - L3 Limpieza: `design/setup-home`, `design/setup-como-telefono` y `design/setup-vantegrate` son direcciones descartadas; se pueden borrar si el usuario lo aprueba.
