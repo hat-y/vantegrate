@@ -146,6 +146,8 @@ export default function EntityDetailLayout({
         onFieldSaved={onFieldSaved}
         canEdit={canEdit}
         objectLabels={objectLabels}
+        lookupOptions={lookupOptions}
+        lookupLabels={lookupLabels}
       />
       <EntityDetailTabs
         parentRecordId={recordId}

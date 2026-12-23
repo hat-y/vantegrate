@@ -33,7 +33,8 @@ export function fieldBaseName(apiName: string): string {
   return apiName.replace(/__c$/, '').toLowerCase();
 }
 
-function isBulky(field: FieldDefinition): boolean {
+/** Identifiers, long texts, notes, images and lists: never picked by default. */
+export function isBulkyField(field: FieldDefinition): boolean {
   if (field.kind === 'image' || field.kind === 'array') return true;
   if (HIDDEN_NAMES.has(fieldBaseName(field.apiName))) return true;
   const config = field.config as { maxLength?: number; multiline?: boolean } | null | undefined;
@@ -54,7 +55,7 @@ export function defaultListFields(fields: FieldDefinition[]): FieldDefinition[] 
   const rest = ordered.filter(
     (f) =>
       !head.includes(f) &&
-      !isBulky(f) &&
+      !isBulkyField(f) &&
       // The amount already carries its currency code.
       !(hasMoney && fieldBaseName(f.apiName) === 'currency'),
   );

@@ -38,11 +38,13 @@ Si un documento sigue en **Procesando** más de lo que admite el servidor, dice 
 
 Exportar baja un archivo con los comprobantes aprobados que se eligieron, o con todos los que están listos si no se eligió ninguno. Después quedan como exportados.
 
+Ordenar por una columna va de menor a mayor, después al revés y después vuelve al orden de llegada. El total se ordena como número con el signo que se muestra, el estado según el recorrido del documento, el proveedor por orden alfabético en español y los vacíos quedan al final. La tecla «/» lleva al buscador.
+
 El total de una nota de crédito se muestra en negativo y resta en todos los totales. El valor guardado y el archivo exportado no cambian. Un documento sin moneda no se toma como pesos: se muestra y se suma aparte, como **Sin moneda**.
 
 ## Revisión
 
-Se abre desde la mesa. Muestra el archivo, lo leído y los controles.
+Se abre desde la mesa. Muestra el archivo, lo leído y los controles. La cabecera trae el código, las acciones, cinco datos (Proveedor, Comprobante, Total, Emisión y Confianza promedio) y la ruta de estados; un documento anulado muestra un solo tramo rojo.
 
 **Por resolver** separa errores, advertencias y controles que ya pasaron. Con un error no se puede aprobar. Una advertencia sí deja aprobar.
 

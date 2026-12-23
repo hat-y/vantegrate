@@ -109,7 +109,7 @@ describe('EntityDetailHeader', () => {
       ),
     );
 
-    expect(screen.getByText('Borrador')).toBeTruthy();
+    expect(screen.getByRole('list', { name: 'Estado' }).textContent).toContain('Borrador');
   });
 
   it('renders the actions menu when a record is present and calls onEdit from Editar', async () => {

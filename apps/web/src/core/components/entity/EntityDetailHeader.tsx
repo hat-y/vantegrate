@@ -2,18 +2,19 @@
 'use client';
 
 // ---------------------------------------------------------------------------
-// EntityDetailHeader — scan chrome only.
-//
-// Breadcrumb → title + actions → StatusPath. Business fields live in Detalles.
+// EntityDetailHeader — the standard record header of an object's record: the
+// layout of the object picks the icon and the key fields.
 // ---------------------------------------------------------------------------
 
 import { userMessage } from '@/core/lib/errors/userError';
 import { rethrowNavigation } from './actionErrors';
 import { useTransition } from 'react';
-import Link from 'next/link';
 import type { FieldDefinition, RecordEnvelope } from '@/core/types/customObjects';
 import { recordDisplayLabel } from '@/core/lib/registry/recordDisplayLabel';
-import { pluralLabelEs } from '@/core/lib/registry/entityLabels';
+import { pluralLabelEs, singularLabelEs } from '@/core/lib/registry/entityLabels';
+import { recordLayoutFor } from '@/core/lib/registry/recordLayouts';
+import RecordHeader from './RecordHeader';
+import { recordKeys } from './recordKeys';
 import StatusBadge from '@/core/components/ui/StatusBadge';
 import StatusPath from '@/core/components/ui/StatusPath';
 import { statusVariant } from '@/core/components/ui/statusVariant';
@@ -26,7 +27,7 @@ import EntityDetailHotkeys from './EntityDetailHotkeys';
 import { inlinePatchRecordAction } from './InlineEdit.actions';
 import type { ObjectLabelInfo } from '@/core/lib/registry/entityLabels';
 import { useToast } from '@/core/components/ui/Toast';
-import { useFieldAccess } from './PermissionProvider';
+import { fieldAccessFromContext, useFieldAccess, useOptionalPermissions } from './PermissionProvider';
 import { ORDER_KEY } from '@/core/lib/registry/entityExtensionKeys';
 import { ConnectedOrderStatusActions } from '@/core/modules/orders/components/OrderStatusActions';
 
@@ -40,6 +41,8 @@ export interface EntityDetailHeaderProps {
   onFieldSaved?: (apiName: string, nextValue: unknown) => void;
   canEdit?: boolean;
   objectLabels?: ObjectLabelInfo;
+  lookupOptions?: Record<string, Array<{ value: string; label: string }>>;
+  lookupLabels?: Record<string, Record<string, string>>;
 }
 
 export default function EntityDetailHeader({
@@ -52,6 +55,8 @@ export default function EntityDetailHeader({
   onFieldSaved,
   canEdit = false,
   objectLabels,
+  lookupOptions,
+  lookupLabels,
 }: EntityDetailHeaderProps) {
   const recordLabel = record ? recordDisplayLabel(record) : 'Registro';
   const data = recordData ?? record?.data ?? {};
@@ -71,6 +76,7 @@ export default function EntityDetailHeader({
     : String(statusValue ?? '');
 
   const statusFls = useFieldAccess(statusField?.apiName ?? 'status');
+  const perms = useOptionalPermissions();
   const canInline = Boolean(record && onFieldSaved);
   // Pedidos change status through actions (OrderStatusActions), never through the status path.
   const isActionStatus = objectKey === ORDER_KEY;
@@ -114,36 +120,37 @@ export default function EntityDetailHeader({
     });
   };
 
-  return (
-    <div className="space-y-3" data-testid="entity-detail-header">
-      <EntityDetailHotkeys />
-      <nav aria-label="Migas de pan" className="text-sm text-text-muted">
-        <Link
-          href={`/sellium/${slug}`}
-          className="inline-flex min-h-11 items-center hover:text-primary hover:underline font-medium sm:min-h-0"
-        >
-          {pluralLabelEs(objectKey, objectLabels)}
-        </Link>
-        <span aria-hidden="true"> / </span>
-        <span aria-current="page" className="text-text-main">
-          {recordLabel}
-        </span>
-      </nav>
+  const layout = recordLayoutFor(objectKey);
+  const typeName = singularLabelEs(objectKey, objectLabels);
+  const keys = record
+    ? recordKeys({
+        layout,
+        fields,
+        canRead: (apiName) => fieldAccessFromContext(perms, apiName).canRead,
+        record,
+        data,
+        lookupOptions,
+        lookupLabels,
+      })
+    : [];
 
-      <header className="rounded-xl border border-border-subtle bg-surface overflow-hidden">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4 px-5 pt-5 pb-4 bg-surface-workspace/40">
-          <div className="space-y-2 min-w-0">
-            <h1 className="font-display text-2xl font-bold text-text-main tracking-tight break-words sm:truncate">
-              {recordLabel}
-            </h1>
-            {statusField && statusValue && statusOptions.length === 0 ? (
-              <StatusBadge status={statusVariant(String(statusValue))}>
-                {statusLabel}
-              </StatusBadge>
-            ) : null}
-          </div>
-          {record ? (
-            <div className="flex items-center gap-2 shrink-0">
+  return (
+    <>
+      <EntityDetailHotkeys />
+      <RecordHeader
+        testId="entity-detail-header"
+        list={{ href: `/sellium/${slug}`, label: pluralLabelEs(objectKey, objectLabels) }}
+        icon={layout.icon}
+        typeLabel={typeName.charAt(0).toUpperCase() + typeName.slice(1)}
+        name={recordLabel}
+        details={
+          statusField && statusValue && statusOptions.length === 0 ? (
+            <StatusBadge status={statusVariant(String(statusValue))}>{statusLabel}</StatusBadge>
+          ) : null
+        }
+        actions={
+          record ? (
+            <>
               {onEditClick && canEdit ? (
                 <button
                   type="button"
@@ -155,34 +162,25 @@ export default function EntityDetailHeader({
                   Editar
                 </button>
               ) : null}
-              <EntityActionsMenu
-                apiName={objectKey}
-                recordId={record.id}
-                onEdit={onEditClick}
-              />
-            </div>
-          ) : null}
-        </div>
-
-        {statusField && statusValue && statusOptions.length > 0 ? (
-          <div className="px-5 pb-5">
+              {isActionStatus ? (
+                <ConnectedOrderStatusActions orderId={record.id} status={statusValue} />
+              ) : null}
+              <EntityActionsMenu apiName={objectKey} recordId={record.id} onEdit={onEditClick} />
+            </>
+          ) : null
+        }
+        keys={keys}
+        path={
+          statusField && statusValue && statusOptions.length > 0 ? (
             <StatusPath
               options={statusOptions}
               value={String(statusValue)}
               disabled={!canEditStatus}
-              onSelect={
-                canEditStatus ? selectStatus : undefined
-              }
+              onSelect={canEditStatus ? selectStatus : undefined}
             />
-          </div>
-        ) : null}
-
-        {isActionStatus && record ? (
-          <div className="px-5 pb-5">
-            <ConnectedOrderStatusActions orderId={record.id} status={statusValue} />
-          </div>
-        ) : null}
-      </header>
-    </div>
+          ) : null
+        }
+      />
+    </>
   );
 }

@@ -17,6 +17,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useUrlPatch } from '../lib/urlState';
 import { Ban, Check, RefreshCw, Save, Trash2 } from 'lucide-react';
 import StatusPath from '@/core/components/ui/StatusPath';
+import RecordHeader from '@/core/components/entity/RecordHeader';
+import { DOCUMENT_LAYOUT } from '@/core/lib/registry/recordLayouts';
 import { ConfirmDialog } from '@/core/components/ui/ConfirmDialog';
 import { useToast } from '@/core/components/ui/Toast';
 import { userMessage } from '@/core/lib/errors/userError';
@@ -29,13 +31,13 @@ import {
   STATUS_LABEL,
   STUCK_COPY,
   canBeReread,
-  confidenceOf,
   isReading,
   isStuck,
   severityOf,
   type ArconteDocument,
 } from '../lib/contract';
 import { formatBusinessDate, formatMoney, formatSeconds, parseAmount } from '../lib/format';
+import { documentKeys } from './documentKeys';
 import {
   changedFields,
   invalidAmounts,
@@ -353,45 +355,31 @@ function ReviewBody({
     } else focusField(key);
   }
 
-  const confidence = confidenceOf(doc);
-
   return (
     <div className="space-y-4">
       <div className="space-y-3">
-        <nav aria-label="Migas de pan" className="text-sm leading-5 text-text-muted">
-          <Link href={LIST_HREF} className="font-medium hover:text-primary hover:underline">
-            Documentos
-          </Link>
-          <span aria-hidden="true"> / </span>
-          <span aria-current="page" className="text-text-main">
-            {doc.code}
-          </span>
-        </nav>
-
-        <header className="@container overflow-hidden rounded-xl border border-border-subtle bg-surface shadow-card">
-          <div className="flex flex-col gap-3 bg-surface-workspace/40 px-5 pb-4 pt-5 @min-[720px]:flex-row @min-[720px]:items-start @min-[720px]:justify-between @min-[720px]:gap-4">
-            <div className="min-w-0">
-              <h1 className="font-display break-words text-2xl font-bold leading-8 tracking-tight">{doc.code}</h1>
-              <p className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-xs leading-4 text-text-muted">
-                {doc.fileName ? <span className="min-w-0 break-all font-mono">{doc.fileName}</span> : null}
-                {confidence !== null ? (
-                  <span>
-                    Confianza promedio <b className="font-semibold text-text-main">{confidence}%</b>
-                  </span>
-                ) : null}
-                {doc.processingMs ? (
-                  <span>
-                    leído en <b className="font-semibold text-text-main">{formatSeconds(doc.processingMs)}</b>
-                  </span>
-                ) : null}
-                {doc.approvedAt ? (
-                  <span>
-                    <b className="font-semibold text-text-main">Aprobado el {formatBusinessDate(doc.approvedAt)}</b>
-                  </span>
-                ) : null}
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2 @max-[639px]:grid @max-[639px]:grid-cols-2 @min-[720px]:flex-none @min-[720px]:justify-end">
+        <RecordHeader
+          list={{ href: LIST_HREF, label: 'Documentos' }}
+          icon={DOCUMENT_LAYOUT.icon}
+          typeLabel={DOCUMENT_LAYOUT.typeLabel}
+          name={doc.code}
+          details={
+            <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs leading-4 text-text-muted">
+              {doc.fileName ? <span className="min-w-0 break-all font-mono">{doc.fileName}</span> : null}
+              {doc.processingMs ? (
+                <span>
+                  leído en <b className="font-semibold text-text-main">{formatSeconds(doc.processingMs)}</b>
+                </span>
+              ) : null}
+              {doc.approvedAt ? (
+                <span>
+                  <b className="font-semibold text-text-main">Aprobado el {formatBusinessDate(doc.approvedAt)}</b>
+                </span>
+              ) : null}
+            </p>
+          }
+          actions={
+            <div className="flex flex-wrap items-center gap-2 @max-[639px]:grid @max-[639px]:w-full @max-[639px]:grid-cols-2 @min-[640px]:max-w-xl @min-[640px]:justify-end">
               {kept ? null : (
                 <Btn
                   className="@max-[639px]:order-4"
@@ -456,21 +444,22 @@ function ReviewBody({
                 role="status"
                 hidden={!whyBlocked}
                 className={[
-                  'w-0 min-w-full text-xs font-medium leading-4 @max-[639px]:order-3 @max-[639px]:col-span-2 @max-[639px]:w-auto @max-[639px]:text-right @min-[720px]:text-right',
+                  'w-0 min-w-full text-xs font-medium leading-4 @max-[639px]:order-3 @max-[639px]:col-span-2 @max-[639px]:w-auto @max-[639px]:text-right @min-[640px]:text-right',
                   dirty ? 'text-status-warning' : 'text-status-danger',
                 ].join(' ')}
               >
                 {whyBlocked}
               </p>
             </div>
-          </div>
-          <div className="px-5 pb-4">
+          }
+          keys={documentKeys(doc, access)}
+          path={
             <StatusPath
               options={voided ? [...PATH_OPTIONS, { value: 'voided', label: STATUS_LABEL.voided }] : PATH_OPTIONS}
               value={status}
             />
-          </div>
-        </header>
+          }
+        />
 
         {voided ? (
           <div className="rounded-xl border border-border-strong bg-surface-alt px-4 py-3 text-sm">

@@ -31,7 +31,8 @@ describe('StatusPath', () => {
 
   it('exposes only the current stage as the current step', () => {
     render(<StatusPath options={options} value="enviado" />);
-    const marked = options.filter(
+    // «cancelado» is not a step of a path that is not cancelled.
+    const marked = options.slice(0, -1).filter(
       (o) => screen.getByTestId(`status-path-step-${o.value}`).getAttribute('aria-current') === 'step',
     );
     expect(marked.map((o) => o.value)).toEqual(['enviado']);
