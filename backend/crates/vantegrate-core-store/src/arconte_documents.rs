@@ -499,6 +499,24 @@ fn push_filters(
     }
 }
 
+/// What orders the inbox by `column`. `DOC_COLS` casts the amounts to text under their own names
+/// and a bare name in `ORDER BY` means that output column, so numbers are qualified by the table.
+/// `signed`: the reader sees the document type, so a credit note is shown, and ordered, negative.
+fn order_expr(column: &str, signed: bool) -> String {
+    match column {
+        "total_amount" if signed => "(CASE WHEN document_type = 'NotaCredito' \
+             THEN -abs(total_amount) ELSE total_amount END)"
+            .to_string(),
+        "total_amount" | "confidence" => format!("arconte_documents.{column}"),
+        // The life of the document, not the English word.
+        "status" => "array_position(ARRAY['processing', 'review', 'validated', 'approved', \
+             'exported', 'error', 'voided'], status)"
+            .to_string(),
+        "supplier_name" => "NULLIF(supplier_name, '') COLLATE \"es-x-icu\"".to_string(),
+        other => other.to_string(),
+    }
+}
+
 impl TenantTx {
     pub async fn list_arconte_documents(
         &mut self,
@@ -520,9 +538,10 @@ impl TenantTx {
         match sort {
             Some(s) => {
                 let dir = if s.desc { "DESC" } else { "ASC" };
+                let signed = !f.hidden_fields.contains(&"documentType");
                 q.push(format!(
                     " ORDER BY {} {dir} NULLS LAST, created_at DESC, id DESC LIMIT ",
-                    s.column
+                    order_expr(s.column, signed)
                 ));
             }
             None => {

@@ -42,6 +42,21 @@ pub struct Search<'a> {
     pub fields: &'a [String],
 }
 
+/// What a sorted picklist or lookup is ordered by, instead of what it stores.
+#[derive(Debug, Clone)]
+pub enum SortOrder {
+    /// A picklist: the position of the value among its options; other values go after them.
+    Options { field: String, values: Vec<String> },
+    /// A lookup: the name of the referenced record, among those `visibility` reaches. `object_id`
+    /// is the referenced object; `order_numbers`: it names its records by `orderNumber` too.
+    Names {
+        field: String,
+        object_id: Uuid,
+        visibility: Visibility,
+        order_numbers: bool,
+    },
+}
+
 #[derive(Debug, Clone, Copy)]
 pub enum Paging {
     /// Keyset page of `limit` rows (one more is read to know whether there is a next page).
@@ -57,6 +72,8 @@ pub struct ListQuery<'a> {
     pub tree: &'a Node,
     pub search: Option<Search<'a>>,
     pub sort: &'a [SortSpec],
+    /// One per sorted picklist or lookup; a lookup without one orders every row as empty.
+    pub orders: &'a [SortOrder],
     /// The sort values of the last row of the previous page.
     pub after: Option<&'a [Option<String>]>,
     pub paging: Paging,
@@ -75,6 +92,7 @@ pub enum Bind {
     Uuid(Option<Uuid>),
     Bool(bool),
     Text(String),
+    TextList(Vec<String>),
     Int(i64),
 }
 
@@ -291,7 +309,54 @@ struct SortExpr {
     cast: &'static str,
 }
 
-fn sort_expr(ctx: &mut Ctx, target: &SortTarget) -> SortExpr {
+/// The join that names the records a lookup points to, and the name of the row's one. The
+/// subquery aliases the table `r`, so the one visibility predicate applies to it as written.
+fn names_join(
+    ctx: &mut Ctx,
+    n: usize,
+    field: &str,
+    object_id: Uuid,
+    visibility: Visibility,
+    order_numbers: bool,
+) -> (String, String) {
+    let id = ctx.text(field);
+    let (user, write, owd) = visibility.args();
+    let user = ctx.bind(Bind::Uuid(user));
+    let write = ctx.bind(Bind::Bool(write));
+    let owd = ctx.bind(Bind::Text(owd.to_string()));
+    let visible = Visibility::sql(placeholder(&user), placeholder(&write), placeholder(&owd));
+    let object = ctx.bind(Bind::Uuid(Some(object_id)));
+    let number = if order_numbers {
+        ", NULLIF(r.data ->> 'orderNumber', '')"
+    } else {
+        ""
+    };
+    let join = format!(
+        " LEFT JOIN (SELECT r.id AS ref{n}_id, \
+         COALESCE(NULLIF(r.data ->> 'Name', ''){number}) AS ref{n}_name \
+         FROM custom_object_records r WHERE r.object_id = {object} AND r.deleted_at IS NULL \
+         AND {visible}) ref{n} ON ref{n}.ref{n}_id = {}",
+        safe_cast(&id, "uuid")
+    );
+    (join, format!("ref{n}.ref{n}_name"))
+}
+
+/// The number of a `$n` placeholder.
+fn placeholder(p: &str) -> usize {
+    p[1..].parse().unwrap_or_default()
+}
+
+/// Spanish alphabetical order: capitals and accents do not separate words, `ñ` follows `n`.
+fn spanish(expr: &str) -> String {
+    format!("({expr} COLLATE \"es-x-icu\")")
+}
+
+fn sort_expr(
+    ctx: &mut Ctx,
+    target: &SortTarget,
+    orders: &[SortOrder],
+    joins: &mut Vec<String>,
+) -> SortExpr {
     let timestamp = |expr: String| SortExpr {
         text: format!("to_char({expr} AT TIME ZONE 'UTC', {TS_FORMAT})"),
         expr,
@@ -305,7 +370,10 @@ fn sort_expr(ctx: &mut Ctx, target: &SortTarget) -> SortExpr {
             text: "r.id::text".into(),
             cast: "uuid",
         },
-        SortTarget::Field { name, .. } => {
+        SortTarget::Field { name, kind } => {
+            if matches!(kind, FieldKind::Lookup | FieldKind::Picklist) {
+                return ordered_expr(ctx, name, *kind, orders, joins);
+            }
             let base = ctx.text(name);
             let typed = |cast: &'static str| {
                 let expr = safe_cast(&base, cast);
@@ -319,11 +387,75 @@ fn sort_expr(ctx: &mut Ctx, target: &SortTarget) -> SortExpr {
                 SortType::Number => typed("numeric"),
                 SortType::Boolean => typed("boolean"),
                 SortType::Timestamp => timestamp(safe_cast(&base, "timestamptz")),
-                _ => SortExpr {
-                    text: base.clone(),
-                    expr: base,
-                    cast: "text",
-                },
+                _ => text_expr(&base),
+            }
+        }
+    }
+}
+
+/// An empty text is an empty value.
+fn text_expr(base: &str) -> SortExpr {
+    let text = format!("NULLIF({base}, '')");
+    SortExpr {
+        expr: spanish(&text),
+        text,
+        cast: "text",
+    }
+}
+
+/// A picklist or a lookup, ordered by what [`SortOrder`] says.
+fn ordered_expr(
+    ctx: &mut Ctx,
+    name: &str,
+    kind: FieldKind,
+    orders: &[SortOrder],
+    joins: &mut Vec<String>,
+) -> SortExpr {
+    let found = orders.iter().find(|o| match o {
+        SortOrder::Options { field, .. } => kind == FieldKind::Picklist && field == name,
+        SortOrder::Names { field, .. } => kind == FieldKind::Lookup && field == name,
+    });
+    match found {
+        Some(SortOrder::Options { values, .. }) => {
+            let value = ctx.text(name);
+            let options = ctx.bind(Bind::TextList(values.clone()));
+            let expr = format!(
+                "(CASE WHEN {value} <> '' THEN COALESCE(array_position({options}::text[], {value}), \
+                 cardinality({options}::text[]) + 1)::numeric END)"
+            );
+            SortExpr {
+                text: format!("{expr}::text"),
+                expr,
+                cast: "numeric",
+            }
+        }
+        Some(SortOrder::Names {
+            object_id,
+            visibility,
+            order_numbers,
+            ..
+        }) => {
+            let (join, named) = names_join(
+                ctx,
+                joins.len(),
+                name,
+                *object_id,
+                *visibility,
+                *order_numbers,
+            );
+            joins.push(join);
+            text_expr(&named)
+        }
+        None => {
+            let cast = if kind == FieldKind::Lookup {
+                "text"
+            } else {
+                "numeric"
+            };
+            SortExpr {
+                expr: format!("NULL::{cast}"),
+                text: "NULL::text".into(),
+                cast,
             }
         }
     }
@@ -427,9 +559,10 @@ pub fn build(q: &ListQuery<'_>) -> Result<Built, ListError> {
     let mut where_ = where_sql(q, &mut ctx);
     let bin_sort = [];
     let sort_specs: &[SortSpec] = if q.deleted { &bin_sort } else { q.sort };
+    let mut joins = Vec::new();
     let exprs: Vec<SortExpr> = sort_specs
         .iter()
-        .map(|s| sort_expr(&mut ctx, &s.target))
+        .map(|s| sort_expr(&mut ctx, &s.target, q.orders, &mut joins))
         .collect();
     if let Some(after) = q.after.filter(|_| !q.deleted) {
         where_.push_str(" AND ");
@@ -461,9 +594,10 @@ pub fn build(q: &ListQuery<'_>) -> Result<Built, ListError> {
         format!(" OFFSET {}", ctx.bind(Bind::Int(o)))
     });
     let sql = format!(
-        "SELECT {RECORD_COLS}, ARRAY[{}]::text[] AS sort_vals FROM custom_object_records r \
+        "SELECT {RECORD_COLS}, ARRAY[{}]::text[] AS sort_vals FROM custom_object_records r{} \
          WHERE {where_} ORDER BY {} LIMIT {limit_p}{offset_sql}",
         texts.join(", "),
+        joins.concat(),
         order.join(", ")
     );
     let page = Statement {
@@ -513,6 +647,7 @@ fn bind_all<'q, O>(
             Bind::Uuid(v) => q.bind(*v),
             Bind::Bool(v) => q.bind(*v),
             Bind::Text(v) => q.bind(v.as_str()),
+            Bind::TextList(v) => q.bind(v.as_slice()),
             Bind::Int(v) => q.bind(*v),
         };
     }

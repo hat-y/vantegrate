@@ -7,7 +7,12 @@ use super::*;
 use base64::Engine;
 
 /// The names of the pages, in order, following `nextCursor` until it is null.
-async fn walk(fx: &Fx, token: &str, extra: &[(&str, &str)], limit: usize) -> Vec<String> {
+pub(crate) async fn walk(
+    fx: &Fx,
+    token: &str,
+    extra: &[(&str, &str)],
+    limit: usize,
+) -> Vec<String> {
     let limit = limit.to_string();
     let mut out = Vec::new();
     let mut cursor: Option<String> = None;
@@ -30,7 +35,7 @@ async fn walk(fx: &Fx, token: &str, extra: &[(&str, &str)], limit: usize) -> Vec
     panic!("the cursor never ended");
 }
 
-fn forged(sort: Value, values: Value) -> String {
+pub(crate) fn forged(sort: Value, values: Value) -> String {
     let doc = json!({ "v": 1, "kind": "records", "sort": sort, "values": values });
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(doc.to_string())
 }

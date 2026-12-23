@@ -345,6 +345,17 @@ fn pointed(status: StatusCode, code: &'static str, key: &str, detail: String) ->
     err
 }
 
+/// `read` on the object, or `view_all` / `modify_all`, which imply it.
+pub(crate) fn may_read(principal: &Principal, object: &ObjectRow) -> bool {
+    [Action::Read, Action::ViewAll, Action::ModifyAll]
+        .into_iter()
+        .any(|a| {
+            principal
+                .capabilities
+                .allows(ResourceType::Object, &object.permission_resource, a)
+        })
+}
+
 /// Every lookup among `keys` must name a LIVE record of its target object of this tenant (422
 /// `LOOKUP_TARGET_MISSING`, TS code) that the caller can READ (the same visibility predicate as
 /// a read: an invisible record answers like a missing one, no existence leak); the target row is
@@ -373,17 +384,7 @@ async fn check_lookups(
         let live = match (parse_id(raw), target_object) {
             // Salesforce: a lookup needs `read` (or `view_all` / `modify_all`, which imply it) on the target object as well as a visible target
             // record (T24); without it the answer is the same 422 as a missing target.
-            (Some(id), Some(target_object))
-                if [Action::Read, Action::ViewAll, Action::ModifyAll]
-                    .into_iter()
-                    .any(|a| {
-                        principal.capabilities.allows(
-                            ResourceType::Object,
-                            &target_object.permission_resource,
-                            a,
-                        )
-                    }) =>
-            {
+            (Some(id), Some(target_object)) if may_read(principal, &target_object) => {
                 let visibility = record_visibility_predicate(
                     principal.user.id,
                     &principal.capabilities,

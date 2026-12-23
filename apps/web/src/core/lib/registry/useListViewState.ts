@@ -351,6 +351,7 @@ export function useListViewState(
       }
       // Any sort change resets to page 1 (REQ-FE-URL-001 scenario).
       params.delete('page');
+      params.delete('cursor');
       writeUrl(params);
     },
     [sp, writeUrl],

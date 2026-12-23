@@ -22,6 +22,7 @@ mod export;
 mod fls;
 mod insights;
 mod list;
+mod order;
 mod pins;
 mod settings;
 mod stuck;

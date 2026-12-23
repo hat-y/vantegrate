@@ -15,6 +15,7 @@ mod hierarchy;
 mod indexing;
 mod lifecycle;
 mod list_filters;
+mod list_order;
 mod list_paging;
 mod list_visibility;
 mod navigation;

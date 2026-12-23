@@ -232,13 +232,17 @@ function ConversationsList({
     return () => window.clearTimeout(id);
   }, [typed, filters, onFilters]);
 
+  /** Ascending, descending, then the default order again (newest first). */
   const sortBy = (key: SortKey) => {
-    const text = key === 'persona' || key === 'titulo' || key === 'estado';
-    onFilters(
-      filters.orden === key
-        ? { ...filters, dir: filters.dir === 'asc' ? 'desc' : 'asc', pagina: 1 }
-        : { ...filters, orden: key, dir: text ? 'asc' : 'desc', pagina: 1 },
-    );
+    const next: Pick<Filters, 'orden' | 'dir'> =
+      filters.orden !== key
+        ? { orden: key, dir: 'asc' }
+        : filters.dir === 'asc'
+          ? { orden: key, dir: 'desc' }
+          : key === INITIAL.orden
+            ? { orden: key, dir: 'asc' }
+            : { orden: INITIAL.orden, dir: INITIAL.dir };
+    onFilters({ ...filters, ...next, pagina: 1 });
   };
 
   const forbidden = query.error instanceof AdminApiError && query.error.status === 403;
@@ -423,6 +427,7 @@ function ConversationsList({
                 <input
                   id="conv-q"
                   type="search"
+                  data-search="list"
                   value={typed}
                   onChange={(event) => setTyped(event.target.value)}
                   placeholder="Pregunta, respuesta o herramienta…"
@@ -550,7 +555,7 @@ function ConversationsList({
                   ariaLabel="Conversaciones de VantiOS"
                   caption="Conversaciones de VantiOS. Ordená con los botones de los encabezados; abrí una con Enter."
                   sort={{ key: filters.orden, direction: filters.dir }}
-                  // The server always sorts by something: the third click goes back to the first direction.
+                  // The third click reports no sort: the column is the current one.
                   onSortChange={(next) => sortBy((next?.key as SortKey | undefined) ?? filters.orden)}
                   onRowClick={(row) => onOpen(row.id)}
                   rowClassName={(row) => (lastOpened === row.id ? 'bg-primary-soft' : '')}

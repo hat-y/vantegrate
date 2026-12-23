@@ -14,12 +14,13 @@ use axum::http::StatusCode;
 use serde_json::{Value, json};
 use uuid::Uuid;
 use vantegrate_core_metadata::field_types::FieldKind;
-use vantegrate_core_metadata::list::cursor::{self, SortField, SortSpec};
+use vantegrate_core_metadata::list::cursor::{self, SortField, SortSpec, SortTarget};
 use vantegrate_core_metadata::list::filters::coerce;
 use vantegrate_core_metadata::list::logic;
 use vantegrate_core_metadata::list::{ListError, ListParams, query_pairs};
 use vantegrate_core_metadata::records::{self, RecordField};
-use vantegrate_core_store::list_records::{self, Leaf, ListQuery, Paging, Search};
+use vantegrate_core_store::TenantTx;
+use vantegrate_core_store::list_records::{self, Leaf, ListQuery, Paging, Search, SortOrder};
 use vantegrate_core_store::records::{AccessMode, record_visibility_predicate};
 use vantegrate_core_types::FieldError;
 use vantegrate_core_types::grants::Action;
@@ -28,7 +29,7 @@ use crate::app::AppState;
 use crate::capability::Principal;
 use crate::error::ApiError;
 use crate::permission_sets::internal;
-use crate::records::{open, readable_fields, shape};
+use crate::records::{may_read, open, readable_fields, shape};
 
 fn list_error(e: ListError) -> ApiError {
     let status = if e.unprocessable {
@@ -54,6 +55,71 @@ fn sort_fields(fields: &[RecordField]) -> Vec<SortField> {
             kind: f.kind,
             is_indexed: f.is_indexed,
         })
+        .collect()
+}
+
+/// What the picklists and lookups of the sort are ordered by. A lookup orders by the name the
+/// caller is shown: of a LIVE record it can read, of an active object it can read (the rule of a
+/// lookup write). Anything else has no name here, so it orders as an empty value and the order
+/// never tells what it is called.
+async fn sort_orders(
+    tx: &mut TenantTx,
+    principal: &Principal,
+    fields: &[RecordField],
+    sort: &[SortSpec],
+) -> Result<Vec<SortOrder>, ApiError> {
+    let mut orders = Vec::new();
+    for spec in sort {
+        let SortTarget::Field { name, kind } = &spec.target else {
+            continue;
+        };
+        let Some(field) = fields.iter().find(|f| f.key() == name) else {
+            continue;
+        };
+        match kind {
+            FieldKind::Picklist => orders.push(SortOrder::Options {
+                field: name.clone(),
+                values: option_values(&field.config),
+            }),
+            FieldKind::Lookup => {
+                let Some(api_name) = field.config.get("objectApiName").and_then(Value::as_str)
+                else {
+                    continue;
+                };
+                let target = tx
+                    .find_object_by_api_name(api_name)
+                    .await
+                    .map_err(|e| internal(&e))?;
+                let Some(target) = target.filter(|t| t.is_active && may_read(principal, t)) else {
+                    continue;
+                };
+                orders.push(SortOrder::Names {
+                    field: name.clone(),
+                    object_id: target.id,
+                    visibility: record_visibility_predicate(
+                        principal.user.id,
+                        &principal.capabilities,
+                        &target,
+                        AccessMode::Read,
+                    ),
+                    order_numbers: crate::orders::is_order(&target),
+                });
+            }
+            _ => {}
+        }
+    }
+    Ok(orders)
+}
+
+/// The values of a picklist config (`string` or `{value, label?}` entries), in their order.
+fn option_values(config: &Value) -> Vec<String> {
+    config
+        .get("options")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|o| o.as_str().or_else(|| o.get("value")?.as_str()))
+        .map(str::to_string)
         .collect()
 }
 
@@ -144,6 +210,12 @@ pub(crate) async fn list(
         None => None,
         Some(raw) => {
             let decoded = cursor::decode(raw).map_err(list_error)?;
+            if decoded.outdated(&sort) {
+                return Err(list_error(ListError::bad(
+                    "INVALID_CURSOR",
+                    "cursor is malformed",
+                )));
+            }
             if !decoded.matches(&sort) {
                 return Err(list_error(ListError::bad(
                     "INVALID_QUERY",
@@ -178,6 +250,7 @@ pub(crate) async fn list(
             limit: params.limit,
         }
     };
+    let orders = sort_orders(&mut tx, &principal, &fields, &sort).await?;
     let visibility = record_visibility_predicate(
         principal.user.id,
         &principal.capabilities,
@@ -195,6 +268,7 @@ pub(crate) async fn list(
         tree: &tree,
         search,
         sort: &sort,
+        orders: &orders,
         after: after.as_deref(),
         paging,
         total: params.total,

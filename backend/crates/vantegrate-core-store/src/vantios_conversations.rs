@@ -42,8 +42,8 @@ impl ConversationSort {
     fn sql(self) -> &'static str {
         match self {
             Self::Date => "created_at",
-            Self::Person => "lower(person)",
-            Self::Title => "lower(COALESCE(title, ''))",
+            Self::Person => "person COLLATE \"es-x-icu\"",
+            Self::Title => "title COLLATE \"es-x-icu\"",
             Self::Turns => "turns",
             Self::Tools => "tools",
             Self::Cost => "cost",

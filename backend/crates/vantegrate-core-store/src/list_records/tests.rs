@@ -53,6 +53,7 @@ fn build_with(
         tree: &tree,
         search,
         sort,
+        orders: &[],
         after,
         paging,
         total: false,
@@ -419,6 +420,7 @@ fn product_filter_is_an_exists_bound_in_both_statements() {
         tree: &tree,
         search: None,
         sort: &sort,
+        orders: &[],
         after: None,
         paging: Paging::Offset {
             limit: 5,
@@ -451,6 +453,7 @@ fn recycle_bin_lists_only_deleted_rows_newest_deletion_first() {
         tree: &tree,
         search: None,
         sort: &sort,
+        orders: &[],
         after: None,
         paging: Paging::Offset {
             limit: 5,
