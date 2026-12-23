@@ -264,20 +264,20 @@ impl TenantTx {
         Ok(())
     }
 
-    /// Adds the grant to «Administrador del sistema» (unless managed or already granted), for what
-    /// is created later.
+    /// Adds the grant to «Administrador del sistema» (the set of that identifier that manages
+    /// setup, unless managed or already granted), for what is created later.
     pub(crate) async fn grant_system_administrator_set(
         &mut self,
         resource_type: &str,
         resource_key: &str,
         mask: ActionMask,
     ) -> Result<(), StoreError> {
-        let set: Option<Uuid> = sqlx::query_scalar(
-            "SELECT id FROM permission_sets WHERE key = $1 AND NOT managed_by_repo",
-        )
-        .bind(SYSTEM_ADMINISTRATOR_SET)
-        .fetch_optional(&mut **self)
-        .await?;
+        let set = self
+            .setup_manager_sets()
+            .await?
+            .into_iter()
+            .find(|(_, set)| set == SYSTEM_ADMINISTRATOR_SET)
+            .map(|(id, _)| id);
         if let Some(set_id) = set {
             self.add_grant_if_absent(set_id, resource_type, resource_key, mask)
                 .await?;

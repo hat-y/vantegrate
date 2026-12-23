@@ -11,9 +11,7 @@ use uuid::Uuid;
 use vantegrate_core_metadata::builtin::{BuiltinField, BuiltinObject, builtin_objects};
 use vantegrate_core_metadata::field_types::FieldKind;
 use vantegrate_core_types::custom_objects::{FieldDefinition, ObjectDefinition, SeedReport};
-use vantegrate_core_types::grants::{
-    Action, ActionMask, ResourceType, SETUP_KEY, SYSTEM_ADMINISTRATOR_SET,
-};
+use vantegrate_core_types::grants::{Action, ActionMask, ResourceType, SETUP_KEY};
 
 use crate::{StoreError, TenantTx, new_id};
 
@@ -353,21 +351,19 @@ impl TenantTx {
     }
 
     /// `(id, key)` of every permission set of the tenant holding `setup:manage` directly (the
-    /// "administrator" sets that get access to a new field by default, S29), plus the set
-    /// «Administrador del sistema» by its identifier: everything created later reaches it. Sets managed from the
+    /// "administrator" sets that get access to a new field by default, S29). Sets managed from the
     /// repository are left out: `provision` keeps them exactly as the tenant file says, so
     /// nothing is added to them behind its back (their grants change in the file).
     pub async fn setup_manager_sets(&mut self) -> Result<Vec<(Uuid, String)>, StoreError> {
         Ok(sqlx::query_as(
-            "SELECT s.id, s.key FROM permission_sets s WHERE NOT s.managed_by_repo AND (s.key = $4 \
-               OR EXISTS (SELECT 1 FROM permission_set_grants g WHERE g.permission_set_id = s.id \
-                 AND g.resource_type = $1 AND g.resource_key = $2 AND (g.actions_mask & $3) <> 0)) \
+            "SELECT s.id, s.key FROM permission_sets s WHERE NOT s.managed_by_repo AND EXISTS ( \
+               SELECT 1 FROM permission_set_grants g WHERE g.permission_set_id = s.id \
+                 AND g.resource_type = $1 AND g.resource_key = $2 AND (g.actions_mask & $3) <> 0) \
              ORDER BY s.key",
         )
         .bind(ResourceType::Setup.as_str())
         .bind(SETUP_KEY)
         .bind(ActionMask::of(&[Action::Manage]).to_db())
-        .bind(SYSTEM_ADMINISTRATOR_SET)
         .fetch_all(&mut **self)
         .await?)
     }

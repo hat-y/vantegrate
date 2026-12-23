@@ -204,6 +204,23 @@ fn check_label(f: &mut Fields, label: &str) {
         .max_chars(label, MAX_LABEL_CHARS, "/label", "label");
 }
 
+/// The name of an offered product is taken, however it is written (case and spaces ignored).
+fn check_not_a_product(f: &mut Fields, label: &str) {
+    let plain = |s: &str| {
+        s.chars()
+            .filter(|c| !c.is_whitespace())
+            .flat_map(char::to_lowercase)
+            .collect::<String>()
+    };
+    f.check(
+        !OFFERED_PRODUCTS
+            .iter()
+            .any(|p| plain(p.label) == plain(label)),
+        "/label",
+        "label is the name of a Vantegrate product",
+    );
+}
+
 fn check_icon(f: &mut Fields, icon: Option<&str>) {
     if let Some(icon) = icon {
         f.required(icon, "/icon", "icon")
@@ -344,6 +361,7 @@ async fn create_app(
         "slug is the name of a Vantegrate product",
     );
     check_label(&mut f, &req.label);
+    check_not_a_product(&mut f, &req.label);
     check_icon(&mut f, req.icon.as_deref());
     check_module_key(&mut f, req.module_key.as_deref());
     f.finish()?;
@@ -391,6 +409,7 @@ async fn update_app(
     let mut f = Fields::new();
     if let Some(label) = &req.label {
         check_label(&mut f, label);
+        check_not_a_product(&mut f, label);
     }
     check_icon(&mut f, req.icon.as_ref().and_then(|i| i.as_deref()));
     f.check(

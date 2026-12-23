@@ -471,10 +471,17 @@ pub(crate) async fn create_order(
 }
 
 /// 409 `ORDER_CURRENCY_MISMATCH`, pointing at the line that does not fit.
-fn currency_mismatch(order: &str, line: &str, pointer: &str) -> ApiError {
-    let detail = format!(
-        "El pedido está en {order} y este producto en {line}: un pedido lleva una sola moneda"
-    );
+fn currency_mismatch(order: &[String], line: &str, pointer: &str) -> ApiError {
+    let detail = match order {
+        [one] => format!(
+            "El pedido está en {one} y este producto en {line}: un pedido lleva una sola moneda"
+        ),
+        // Stored before the rule existed.
+        many => format!(
+            "El pedido mezcla {}: no admite líneas nuevas mientras tenga más de una moneda",
+            many.join(" y ")
+        ),
+    };
     let mut err = ApiError::conflict("ORDER_CURRENCY_MISMATCH", detail.clone());
     err.errors = vec![FieldError {
         pointer: pointer.into(),

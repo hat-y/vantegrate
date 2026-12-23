@@ -179,15 +179,13 @@ impl TenantTx {
             Some(c) => c,
             None => self.default_currency().await?,
         };
-        let other: Option<String> = sqlx::query_scalar(
-            "SELECT currency FROM order_items WHERE order_id = $1 AND currency <> $2 \
-             ORDER BY position LIMIT 1",
+        let order: Vec<String> = sqlx::query_scalar(
+            "SELECT DISTINCT currency FROM order_items WHERE order_id = $1 ORDER BY currency",
         )
         .bind(order_id)
-        .bind(&currency)
-        .fetch_optional(&mut **self)
+        .fetch_all(&mut **self)
         .await?;
-        if let Some(order) = other {
+        if order.iter().any(|c| *c != currency) {
             return Err(StoreError::OrderCurrencyMismatch {
                 order,
                 line: currency,

@@ -879,3 +879,78 @@ async fn toolsets_defer_other_apps_and_activate_on_demand_without_leaking_unauth
         "restricted user must not see apps.enable_tools: {restricted_tools:?}"
     );
 }
+
+/// S19c gave the administrator set every action grant; `setup:manage` alone still gives none.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn setup_manage_without_the_action_grants_is_offered_no_action() {
+    stub::ensure();
+    reset_settings().await;
+    let base_url = env("TENANCY_BASE_URL");
+    let offered = |token: String| {
+        let base_url = base_url.clone();
+        async move {
+            let thread = new_thread(&base_url, ACME, &token, None).await;
+            let before = stub::count();
+            let mut res =
+                post_run(&base_url, ACME, &token, &thread, "[[S:plain]] hola", None).await;
+            let events = read_events(&mut res, |_| false).await;
+            assert_eq!(events.last().unwrap().event, "RUN_FINISHED");
+            stub::since(before)[0].tools()
+        }
+    };
+    // The screens' own capabilities, so only the action grant is missing.
+    let screens: Vec<String> = [
+        "setup:manage",
+        "customers:read",
+        "customers:create",
+        "customers:edit",
+        "customers:delete",
+        "orders:read",
+        "orders:edit",
+        "orders:modify_all",
+        "arconte_documents:read",
+        "arconte_documents:edit",
+        "tool.arconte_approve:execute",
+        "tool.arconte_export:execute",
+        "tool.arconte_reprocess:execute",
+        "tool.chat-console-read:execute",
+        "tool.chat-console-close:execute",
+        "tool.chat-console-transfer:execute",
+    ]
+    .iter()
+    .map(|g| (*g).to_string())
+    .collect();
+    let writes = [
+        "records.create",
+        "records.update",
+        "records.delete",
+        "records.restore",
+        "orders.confirm",
+        "orders.cancel",
+        "orders.rollback",
+        "orders.ship",
+        "orders.deliver",
+        "users.create",
+        "arconte.approve_doc",
+        "arconte.reprocess_doc",
+        "arconte.export_docs",
+        "arconte.edit_fields",
+        "console.assign_thread",
+        "console.close_thread",
+        "console.reopen_thread",
+        "console.take_control",
+        "console.return_control",
+    ];
+    let tools = offered(user_with(&screens).await).await;
+    let got: Vec<&String> = tools
+        .iter()
+        .filter(|t| writes.contains(&t.as_str()))
+        .collect();
+    assert!(got.is_empty(), "{got:?}");
+    // Control: the same person with one action grant is offered that action.
+    let mut with = screens.clone();
+    with.push("tool.vantios-records-create:execute".into());
+    let tools = offered(user_with(&with).await).await;
+    assert!(tools.iter().any(|t| t == "records.create"), "{tools:?}");
+}

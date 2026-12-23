@@ -111,7 +111,7 @@ async fn read_photo(request: Request) -> Result<NewUserPhoto, ApiError> {
         Sniffed::Unreadable(_) => return Err(unreadable()),
     };
     if info.width > USER_PHOTO_MAX_DIMENSION || info.height > USER_PHOTO_MAX_DIMENSION {
-        return Err(file_error("La foto no puede superar 8192×8192 px"));
+        return Err(file_error("La foto no puede superar 4096×4096 px"));
     }
     let clean = photo_clean::clean(info.content_type, file.data).ok_or_else(unreadable)?;
     Ok(NewUserPhoto {

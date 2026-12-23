@@ -16,9 +16,9 @@ CREATE TABLE user_photos (
         CONSTRAINT user_photos_sha256_check
         CHECK (sha256 ~ '^[0-9a-f]{64}$'),
     width        INTEGER NOT NULL
-        CONSTRAINT user_photos_width_check CHECK (width BETWEEN 1 AND 8192),
+        CONSTRAINT user_photos_width_check CHECK (width BETWEEN 1 AND 4096),
     height       INTEGER NOT NULL
-        CONSTRAINT user_photos_height_check CHECK (height BETWEEN 1 AND 8192),
+        CONSTRAINT user_photos_height_check CHECK (height BETWEEN 1 AND 4096),
     updated_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
     FOREIGN KEY (user_id, tenant_id) REFERENCES users (id, tenant_id) ON DELETE CASCADE
 );

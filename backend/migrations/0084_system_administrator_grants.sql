@@ -1,6 +1,7 @@
 -- «Administrador del sistema» holds every grant the product defines (setup-vantegrate-look T22,
--- S19c). The set is found by its `system_administrator` identifier, never by who holds
--- `setup:manage`, and no other set is touched.
+-- S19c). It is the set with the `system_administrator` identifier that already holds
+-- `setup:manage`: a tenant set that merely uses that identifier stays as it is, holding
+-- `setup:manage` under another identifier gives nothing, and no other set is touched.
 --
 -- `grant_system_administrator` adds what the set of ONE tenant lacks and ORs missing bits into what
 -- it has; nothing is ever removed or narrowed:
@@ -36,6 +37,11 @@ BEGIN
             SELECT id FROM permission_sets AS s
             WHERE s.tenant_id = p_tenant AND s."key" = 'system_administrator'
               AND (p_include_managed OR NOT s.managed_by_repo)
+              AND EXISTS (
+                  SELECT 1 FROM permission_set_grants m
+                  WHERE m.permission_set_id = s.id AND m.tenant_id = s.tenant_id
+                    AND m.resource_type = 'setup' AND m.resource_key = 'setup'
+                    AND (m.actions_mask & 512) = 512)
         ), want (kind, res, mask) AS (
             SELECT 'setup', 'setup', 512
             UNION ALL

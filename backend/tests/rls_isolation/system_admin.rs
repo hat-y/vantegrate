@@ -20,6 +20,15 @@ fn backfill_sql() -> &'static str {
         .expect("marker in migration 0084")
 }
 
+/// The tests that rewrite the administrator sets take turns (they run in parallel and would lock
+/// each other's rows in opposite order).
+async fn one_at_a_time(tx: &mut sqlx::PgConnection) {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('test:administrator-sets', 0))")
+        .execute(tx)
+        .await
+        .unwrap();
+}
+
 async fn grants_of(tx: &mut Tx, tenant: Uuid, set: Uuid) -> Grants {
     enter_tenant(tx, tenant).await;
     let rows: Vec<(String, i32)> = sqlx::query_as(
@@ -169,7 +178,9 @@ async fn migration_0084_gives_every_grant_to_the_administrator_set_of_each_tenan
     let pool = pool(1).await;
     let acme = tenant_id(&pool, "acme").await;
     let globex = tenant_id(&pool, "globex").await;
+    let bravik = tenant_id(&pool, "bravik").await;
     let mut tx = pool.begin().await.unwrap();
+    one_at_a_time(&mut tx).await;
 
     insert_custom(&mut tx, acme, "Adm").await;
     // Only acme: nothing of it may reach globex.
@@ -201,7 +212,9 @@ async fn migration_0084_gives_every_grant_to_the_administrator_set_of_each_tenan
         ],
     )
     .await;
-    let other_admin = reset_admin(&mut tx, globex, &[]).await;
+    let other_admin = reset_admin(&mut tx, globex, &[("setup", "setup", 512)]).await;
+    // A tenant whose set merely uses the identifier, without `setup:manage`: it stays as it is.
+    let merely = reset_admin(&mut tx, bravik, &[("object", "customers", 1)]).await;
     // Other sets, one of them holding setup:manage: untouched but for the retired tab.
     enter_tenant(&mut tx, acme).await;
     let manager = insert_set(
@@ -224,6 +237,11 @@ async fn migration_0084_gives_every_grant_to_the_administrator_set_of_each_tenan
         assert_eq!(
             grants_of(&mut tx, globex, other_admin).await,
             everything(&mut tx, globex).await,
+            "round {round}"
+        );
+        assert_eq!(
+            grants_of(&mut tx, bravik, merely).await,
+            Grants::from([("object/customers".to_string(), 1)]),
             "round {round}"
         );
         assert_eq!(
@@ -254,14 +272,15 @@ async fn migration_0084_gives_every_grant_to_the_administrator_set_of_each_tenan
     assert_eq!(before, after, "a re-run rewrites nothing");
 }
 
-/// What is created after the seed reaches the administrator set, found by its identifier even when
-/// it does not manage setup. Everything rolls back on drop.
+/// What is created after the seed reaches the administrator set, tabs with every bit; a set that
+/// uses its identifier without `setup:manage` receives nothing. Everything rolls back on drop.
 #[tokio::test]
 #[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
-async fn apps_tabs_and_new_fields_reach_the_administrator_set_by_its_identifier() {
+async fn apps_tabs_and_new_fields_reach_the_administrator_set_that_manages_setup() {
     let store = Store::connect(&url(), 1).await.unwrap();
     let tenant = store.find_active_tenant("acme").await.unwrap().unwrap();
     let mut tx = store.begin_tenant(&tenant).await.unwrap();
+    one_at_a_time(&mut tx).await;
     let admin: Uuid =
         sqlx::query_scalar("SELECT id FROM permission_sets WHERE key = 'system_administrator'")
             .fetch_one(&mut *tx)
@@ -271,12 +290,13 @@ async fn apps_tabs_and_new_fields_reach_the_administrator_set_by_its_identifier(
         .fetch_one(&mut *tx)
         .await
         .unwrap();
-    // Without `setup:manage`: only the identifier can bring the new things here.
-    sqlx::query("DELETE FROM permission_set_grants WHERE permission_set_id = $1")
-        .bind(admin)
-        .execute(&mut *tx)
-        .await
-        .unwrap();
+    sqlx::query(
+        "DELETE FROM permission_set_grants WHERE permission_set_id = $1 AND resource_type <> 'setup'",
+    )
+    .bind(admin)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
     assert!(
         tx.setup_manager_sets()
             .await
@@ -317,10 +337,44 @@ async fn apps_tabs_and_new_fields_reach_the_administrator_set_by_its_identifier(
         got,
         [
             ("app/sa-app".to_string(), 128),
+            ("setup/setup".to_string(), 512),
             ("tab/sa-app.clients".to_string(), 192),
             ("tab/sa-app.own".to_string(), 192),
         ]
     );
+
+    // Without `setup:manage` the identifier alone brings nothing.
+    sqlx::query("DELETE FROM permission_set_grants WHERE permission_set_id = $1")
+        .bind(admin)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let app = NewApp {
+        slug: "sa-none",
+        label: "B",
+        icon: None,
+        module_key: None,
+    };
+    tx.create_nav_app(&app, actor).await.unwrap();
+    let tab = NewTab {
+        slug: "clients",
+        label: "T",
+        icon: None,
+        component_key: Some("X"),
+        object_api_name: Some("Customer"),
+        module_key: None,
+        config: &config,
+    };
+    tx.create_nav_tab("sa-none", &tab, actor).await.unwrap();
+    tx.complete_system_administrator().await.unwrap();
+    let got: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM permission_set_grants WHERE permission_set_id = $1",
+    )
+    .bind(admin)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(got, 0);
 }
 
 /// The seed (and `provision`, the same code) leaves the administrator set of a fixture tenant with

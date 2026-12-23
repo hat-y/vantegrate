@@ -260,7 +260,12 @@ async fn a_file_that_is_not_a_photo_is_refused_and_changes_nothing() {
     let mut huge = jpeg(1);
     huge.resize(5 * 1024 * 1024 + 1, 0);
     let cut = jpeg(1)[..60].to_vec();
-    let cases: [(&str, &str, &[u8], u16, &str); 6] = [
+    // 4097 px wide: the height and width of the frame header.
+    let mut wide = jpeg(1);
+    let frame = wide.windows(2).position(|w| w == [0xFF, 0xC0]).unwrap();
+    wide[frame + 7..frame + 9].copy_from_slice(&4097u16.to_be_bytes());
+    let cases: [(&str, &str, &[u8], u16, &str); 7] = [
+        ("file", "image/jpeg", &wide, 400, "VALIDATION_ERROR"),
         (
             "file",
             "image/png",

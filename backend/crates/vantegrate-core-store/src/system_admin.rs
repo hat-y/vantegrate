@@ -1,8 +1,9 @@
 //! The set «Administrador del sistema» (`system_administrator`) holds every grant the product
 //! defines (setup-vantegrate-look S19c). One implementation, in the database
 //! (`grant_system_administrator`, migration 0084), used by the migration and by the seeds.
-//! Objects, fields, apps and tabs created through the API reach the set in the same transaction
-//! that creates them ([`TenantTx::setup_manager_sets`] includes it).
+//! It is the set of that identifier holding `setup:manage`; a set that merely uses the identifier
+//! stays as it is. Objects, fields, apps and tabs created through the API reach it in the same
+//! transaction that creates them.
 
 use vantegrate_core_types::arconte_documents::FIELD_KEYS;
 use vantegrate_core_types::grants::all_tools;

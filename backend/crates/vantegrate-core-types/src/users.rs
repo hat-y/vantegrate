@@ -9,7 +9,7 @@ pub const USER_PHOTO_MAX_BYTES: usize = 5 * 1024 * 1024;
 /// Upload body: the photo plus multipart framing.
 pub const USER_PHOTO_BODY_LIMIT: usize = USER_PHOTO_MAX_BYTES + 64 * 1024;
 /// The largest side, in pixels.
-pub const USER_PHOTO_MAX_DIMENSION: u32 = 8192;
+pub const USER_PHOTO_MAX_DIMENSION: u32 = 4096;
 /// What a photo may be, decided by its bytes. Never SVG.
 pub const USER_PHOTO_CONTENT_TYPES: [&str; 3] = ["image/png", "image/jpeg", "image/webp"];
 

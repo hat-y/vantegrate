@@ -125,9 +125,13 @@ async fn an_old_mixed_order_shows_one_total_per_currency_and_takes_no_more_lines
     assert_eq!(res.body.get("totalCents"), Some(&Value::Null), "no sum");
     assert_eq!(totals(&res.body), [of("ARS", 2000), of("USD", 500)]);
     for product in [&pesos, &dollars] {
-        add(&host, &t, &id, product)
-            .await
-            .assert_problem(409, "ORDER_CURRENCY_MISMATCH");
+        let res = add(&host, &t, &id, product).await;
+        res.assert_problem(409, "ORDER_CURRENCY_MISMATCH");
+        let detail = res.body["detail"].as_str().unwrap();
+        assert!(
+            detail.contains("mezcla ARS y USD") && !detail.contains("está en"),
+            "{detail}"
+        );
     }
     // Removing the odd line makes it an ordinary order again.
     let line = res.body["items"][1]["id"].as_str().unwrap();

@@ -166,6 +166,10 @@ async fn admin_store() -> Result<(Store, AdminConfig), String> {
 }
 
 async fn migrate() -> Result<(), String> {
+    // What a migration reports (RAISE NOTICE, e.g. 0086's backfill) is shown to who runs it.
+    telemetry::init(
+        &std::env::var("LOG_FILTER").unwrap_or_else(|_| "warn,sqlx::postgres::notice=info".into()),
+    );
     let (store, _) = admin_store().await?;
     store.migrate().await.map_err(|e| e.to_string())?;
     println!("migrations applied");

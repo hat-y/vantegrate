@@ -307,4 +307,64 @@ mod tests {
             }
         }
     }
+
+    /// Mutated small images in a fixed-seed loop: whatever the bytes, `clean` answers.
+    #[test]
+    fn mutated_images_never_panic() {
+        let mut png = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+        for (kind, data) in [
+            (b"IHDR", &[0u8; 13][..]),
+            (b"IDAT", b"pixels"),
+            (b"IEND", b""),
+        ] {
+            png.extend(chunk(kind, data));
+        }
+        let mut jpeg = vec![0xFF, 0xD8, 0xFF, 0xE1, 0, 30];
+        jpeg.extend_from_slice(
+            b"Exif\0\0II\x2a\0\x08\0\0\0\x01\0\x12\x01\x03\0\x01\0\0\0\x06\0\0\0",
+        );
+        jpeg.extend_from_slice(&[0xFF, 0xC0, 0, 11, 8, 0, 1, 0, 1, 1, 1, 0x11, 0]);
+        jpeg.extend_from_slice(&[0xFF, 0xDA, 0, 2, 1, 0xFF, 0x00, 0xFF, 0xD0, 2, 0xFF, 0xD9]);
+        let mut webp = b"RIFF\x22\0\0\0WEBPVP8X\x0a\0\0\0\x0c\0\0\0\0\0\0\0\0\0".to_vec();
+        webp.extend_from_slice(b"VP8 \x03\0\0\0pic\0");
+        let mut seed: u64 = 0x5eed_cafe_f00d_d00d;
+        let mut next = move |below: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed % below as u64) as usize
+        };
+        for (kind, base) in [
+            ("image/png", png),
+            ("image/jpeg", jpeg),
+            ("image/webp", webp),
+        ] {
+            assert!(
+                clean(kind, &base).is_some(),
+                "{kind}: the seed input is valid"
+            );
+            for _ in 0..20_000 {
+                let mut bytes = base.clone();
+                for _ in 0..=next(6) {
+                    let at = next(bytes.len().max(1));
+                    match next(5) {
+                        0 => bytes[at] = next(256) as u8,
+                        // Lengths live in runs of four bytes: push them to the edges.
+                        1 => {
+                            let edge = [0x00, 0xFF, 0x7F, 0x80][next(4)];
+                            let end = (at + 4).min(bytes.len());
+                            bytes[at..end].fill(edge);
+                        }
+                        2 => bytes.truncate(at.max(1)),
+                        3 => bytes.insert(at, next(256) as u8),
+                        _ => {
+                            let copy = bytes[at..].to_vec();
+                            bytes.extend(copy.into_iter().take(32));
+                        }
+                    }
+                }
+                let _ = clean(kind, &bytes);
+            }
+        }
+    }
 }

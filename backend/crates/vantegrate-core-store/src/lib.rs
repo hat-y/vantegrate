@@ -79,8 +79,8 @@ pub enum StoreError {
     )]
     LastSetupManager(String),
     /// A line of another currency than the lines the order already has; nothing was written.
-    #[error("the order is in {order} and the product is in {line}")]
-    OrderCurrencyMismatch { order: String, line: String },
+    #[error("the order has lines in {order:?} and the product is in {line}")]
+    OrderCurrencyMismatch { order: Vec<String>, line: String },
     #[error("migration error: {0}")]
     Migrate(#[from] sqlx::migrate::MigrateError),
 }

@@ -1600,7 +1600,216 @@ mod tests {
         );
     }
 
-    /// Every tool constant and every literal tool gate of the backend is in `all_tools()`.
+    /// Gates whose tool is a local name, with how many each file has. A new one fails the scan
+    /// until whoever writes it checks where its values come from and counts it here.
+    const INDIRECT_GATES: &[(&str, &str, usize)] = &[
+        // `take`, `ret` and `tool` are the console's TOOL_ constants.
+        ("api/src/chat_console.rs", "if", 1),
+        ("api/src/chat_console.rs", "ret", 1),
+        ("api/src/chat_console.rs", "take", 2),
+        ("api/src/chat_console.rs", "tool", 1),
+        // What `tab_required_tool` returns.
+        ("api/src/navigation.rs", "tool", 1),
+        // The `granted` closure, whose arguments the scan follows.
+        ("api/src/vantios.rs", "key", 1),
+        // The catalogue's action grants (pinned to `VANTIOS_ACTION_TOOLS` by its test).
+        ("api/src/vantios/actions_catalog.rs", "self.grant", 1),
+        // The parser of `tool.<name>:execute`.
+        ("types/src/grants.rs", "r", 1),
+    ];
+
+    /// The code without its `#[cfg(test)] mod` blocks (tests may name made-up tools) and without
+    /// comment lines; what comes after such a block is kept.
+    fn production_code(text: &str) -> String {
+        let mut rest = text;
+        let mut code = String::new();
+        while let Some(start) = rest.find("#[cfg(test)]\nmod ") {
+            code.push_str(&rest[..start]);
+            let block = &rest[start..];
+            let end = block.find("\n}\n").map_or(block.len(), |e| e + 3);
+            rest = &block[end..];
+        }
+        code.push_str(rest);
+        code.lines()
+            .filter(|l| !l.trim_start().starts_with("//"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    /// The literal or name that starts `text`.
+    fn argument(text: &str) -> (bool, &str) {
+        let text = text.trim_start();
+        match text.strip_prefix('"') {
+            Some(literal) => (true, literal.split('"').next().unwrap_or_default()),
+            None => {
+                let end = text
+                    .find(|c: char| !(c.is_ascii_alphanumeric() || "_:.$".contains(c)))
+                    .unwrap_or(text.len());
+                (false, &text[..end])
+            }
+        }
+    }
+
+    /// Every tool named or gated by the backend that `all_tools()` lacks (or a gate that cannot
+    /// be followed), and how many it checked.
+    fn tool_gaps(files: &[(String, String)]) -> (BTreeSet<String>, usize) {
+        let all = all_tools();
+        let files: Vec<(&str, String)> = files
+            .iter()
+            .map(|(path, text)| (path.as_str(), production_code(text)))
+            .collect();
+        // Every text constant, whatever its name: `(is a literal, value or aliased name)`.
+        let mut constants: HashMap<&str, Vec<(bool, &str)>> = HashMap::new();
+        for (_, code) in &files {
+            for after in code.split("const ").skip(1) {
+                let Some((name, rest)) = after.split_once(':') else {
+                    continue;
+                };
+                let rest = rest.trim_start();
+                if let Some(value) = rest
+                    .strip_prefix("&str =")
+                    .or_else(|| rest.strip_prefix("&'static str ="))
+                {
+                    constants.entry(name).or_default().push(argument(value));
+                }
+            }
+        }
+        let mut missing = BTreeSet::new();
+        let mut seen = 0;
+        let mut indirect: HashMap<(&str, &str), usize> = HashMap::new();
+        for (path, code) in &files {
+            let mut used: Vec<(bool, &str)> = Vec::new();
+            // Gate calls.
+            used.extend(code.split("ResourceType::Tool,").skip(1).map(argument));
+            if code.contains("let granted =") {
+                used.extend(code.split("granted(").skip(1).map(argument));
+            }
+            // Requirement types, also the ones a macro writes.
+            for after in code.split("= ResourceType::Tool;").skip(1) {
+                let Some((_, rest)) = after.split_once("const KEY: &'static str =") else {
+                    continue;
+                };
+                let key = argument(rest);
+                if key.1.starts_with('$') {
+                    for name in code.split("macro_rules! ").skip(1) {
+                        let name = argument(name).1;
+                        for call in code.split(&format!("{name}!(")).skip(1) {
+                            let call = call.split(");").next().unwrap_or_default();
+                            used.extend(call.rsplit_once("= ").map(|(_, v)| argument(v)));
+                        }
+                    }
+                } else {
+                    used.push(key);
+                }
+            }
+            // Spelled permissions and the constants named after tools.
+            used.extend(code.split("\"tool.").skip(1).filter_map(|after| {
+                let name = after.split('"').next()?.strip_suffix(":execute")?;
+                (!name.contains(['{', ' ', '<'])).then_some((true, name))
+            }));
+            used.extend(
+                constants
+                    .keys()
+                    .filter(|n| n.starts_with("TOOL_") && code.contains(&format!("const {n}:")))
+                    .map(|n| (false, *n)),
+            );
+            for (literal, token) in used {
+                let token = if literal {
+                    token
+                } else {
+                    token.rsplit("::").next().unwrap_or(token)
+                };
+                if token.is_empty() {
+                    continue;
+                }
+                let constant = !literal
+                    && token.chars().any(|c| c.is_ascii_uppercase())
+                    && !token.chars().any(|c| c.is_ascii_lowercase());
+                if !literal && !constant {
+                    *indirect.entry((*path, token)).or_default() += 1;
+                    continue;
+                }
+                // Follow aliases down to the literal values.
+                let mut pending = vec![(literal, token)];
+                for _ in 0..100 {
+                    let Some((literal, token)) = pending.pop() else {
+                        break;
+                    };
+                    if literal {
+                        seen += 1;
+                        if !all.contains(&token) {
+                            missing.insert(token.to_string());
+                        }
+                        continue;
+                    }
+                    let token = token.rsplit("::").next().unwrap_or(token);
+                    match constants.get(token) {
+                        Some(values) => pending.extend(values.iter().copied()),
+                        None => {
+                            missing.insert(format!("{path}: {token} (no such constant)"));
+                        }
+                    }
+                }
+            }
+        }
+        for ((path, name), gates) in indirect {
+            let known = INDIRECT_GATES
+                .iter()
+                .find(|(file, n, _)| path.ends_with(file) && *n == name)
+                .map_or(0, |g| g.2);
+            if gates != known {
+                missing.insert(format!("{path}: {name} ({gates} gates, {known} known)"));
+            }
+        }
+        (missing, seen)
+    }
+
+    #[test]
+    fn the_tool_scan_catches_every_way_of_gating_a_tool() {
+        let cases = [
+            (
+                "a constant of any name",
+                "const REPORTS_TOOL: &str = \"reports\";\n\
+                 fn f() { p.require(ResourceType::Tool, REPORTS_TOOL, Action::Execute); }\n",
+                "reports",
+            ),
+            (
+                "code after the tests module",
+                "#[cfg(test)]\nmod tests {\n    fn t() {}\n}\n\
+                 fn f() { caps.allows(ResourceType::Tool, \"later\", Action::Execute); }\n",
+                "later",
+            ),
+            (
+                "a requirement type",
+                "impl Requirement for X {\n    const RESOURCE_TYPE: ResourceType = \
+                 ResourceType::Tool;\n    const KEY: &'static str = \"typed\";\n    \
+                 const ACTION: Action = Action::Execute;\n}\n",
+                "typed",
+            ),
+            (
+                "a permission string",
+                "fn f() { parse(\"tool.spelled:execute\"); }\n",
+                "spelled",
+            ),
+            (
+                "a closure over the gate",
+                "const OTHER: &str = \"closed\";\nfn f() { let granted = |n: &str| \
+                 caps.allows(ResourceType::Tool, n, A); let x = granted(OTHER); }\n",
+                "closed",
+            ),
+            (
+                "a variable nobody vouched for",
+                "fn f(tool: &str) { p.require(ResourceType::Tool, chosen, Action::Execute); }\n",
+                "new.rs: chosen (1 gates, 0 known)",
+            ),
+        ];
+        for (name, source, want) in cases {
+            let (missing, _) = tool_gaps(&[("new.rs".into(), source.into())]);
+            assert!(missing.contains(want), "{name}: {missing:?}");
+        }
+    }
+
+    /// Every tool constant and every tool gate of the backend is in `all_tools()`.
     #[test]
     fn all_tools_enumerates_every_tool_the_backend_names() {
         fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -1614,48 +1823,21 @@ mod tests {
             }
         }
         let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-        let mut files = Vec::new();
+        let mut paths = Vec::new();
         for e in std::fs::read_dir(&crates).unwrap() {
-            sources(&e.unwrap().path().join("src"), &mut files);
+            sources(&e.unwrap().path().join("src"), &mut paths);
         }
+        let files: Vec<_> = paths
+            .iter()
+            .map(|p| {
+                let text = std::fs::read_to_string(p).unwrap();
+                (p.to_string_lossy().into_owned(), text)
+            })
+            .collect();
         let all = all_tools();
         let unique: BTreeSet<_> = all.iter().collect();
         assert_eq!(unique.len(), all.len(), "no tool twice");
-        let mut missing = BTreeSet::new();
-        let mut seen = 0;
-        for file in files {
-            // Unit tests may name made-up tools.
-            let text = std::fs::read_to_string(&file).unwrap();
-            let code = text.split("#[cfg(test)]\nmod tests").next().unwrap();
-            let constants = code.lines().filter_map(|l| {
-                let l = l.trim_start();
-                let l = l
-                    .strip_prefix("pub(crate) ")
-                    .or(l.strip_prefix("pub "))
-                    .unwrap_or(l);
-                let rest = l.strip_prefix("const TOOL_")?;
-                rest.split_once(": &str = \"")?
-                    .1
-                    .split_once('"')
-                    .map(|x| x.0)
-            });
-            let gates = code
-                .split("ResourceType::Tool,")
-                .skip(1)
-                .filter_map(|after| {
-                    after
-                        .trim_start()
-                        .strip_prefix('"')?
-                        .split_once('"')
-                        .map(|x| x.0)
-                });
-            for name in constants.chain(gates) {
-                seen += 1;
-                if !all.contains(&name) {
-                    missing.insert(name.to_string());
-                }
-            }
-        }
+        let (missing, seen) = tool_gaps(&files);
         assert!(seen >= 40, "the scan found only {seen} tools");
         assert!(missing.is_empty(), "add to all_tools(): {missing:?}");
     }

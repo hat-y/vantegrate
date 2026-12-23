@@ -1065,6 +1065,8 @@ async fn a_sold_line_keeps_its_currency_when_the_tenants_default_changes() {
         .map(|r| r["moneda"].as_str().unwrap())
         .collect();
     assert_eq!(currencies, ["ARS", "USD"], "{}", top.raw);
+    // The mixed order is in both rows and is still one order: five in all.
+    assert!(both.raw.contains("5 pedidos"), "{}", both.raw);
     forget_records(&[mixed]).await;
     assert!(!usd.raw.contains("null"), "{}", usd.raw);
 

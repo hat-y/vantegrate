@@ -246,6 +246,47 @@ impl TenantTx {
             .await?)
     }
 
+    /// How many visible orders a report covers, each once (an old mixed order has a row per
+    /// currency): created in the last `months` calendar months as of `now`, or within `from..=to`;
+    /// cancelled ones only with `cancelled`.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn sales_order_count(
+        &mut self,
+        order_object: Uuid,
+        visibility: Visibility,
+        now: DateTime<Utc>,
+        months: Option<i32>,
+        from: Option<NaiveDate>,
+        to: Option<NaiveDate>,
+        cancelled: bool,
+    ) -> Result<i64, StoreError> {
+        let visible = Visibility::sql(2, 3, 4);
+        let (user, write, owd) = visibility.args();
+        Ok(sqlx::query_scalar(&format!(
+            "SELECT count(*) FROM custom_object_records r \
+             WHERE r.tenant_id = $8 AND r.object_id = $1 AND r.deleted_at IS NULL \
+               AND ($6::int IS NULL OR r.created_at >= (date_trunc('month', $5 AT TIME ZONE $7) \
+                     - make_interval(months => $6 - 1)) AT TIME ZONE $7) \
+               AND ($9::date IS NULL OR r.created_at >= ($9::timestamp AT TIME ZONE $7)) \
+               AND ($10::date IS NULL OR r.created_at < (($10::date + 1)::timestamp AT TIME ZONE $7)) \
+               AND ($11 OR COALESCE(NULLIF(r.data ->> 'status', ''), 'borrador') <> 'cancelado') \
+               AND {visible}"
+        ))
+        .bind(order_object)
+        .bind(user)
+        .bind(write)
+        .bind(owd)
+        .bind(now)
+        .bind(months)
+        .bind(SALES_TIMEZONE)
+        .bind(self.tenant_id)
+        .bind(from)
+        .bind(to)
+        .bind(cancelled)
+        .fetch_one(&mut **self)
+        .await?)
+    }
+
     /// Non-cancelled orders of the last `months` calendar months grouped by visible Customer.
     #[allow(clippy::too_many_arguments)]
     pub async fn sales_by_customer(

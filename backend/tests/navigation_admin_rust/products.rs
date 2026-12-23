@@ -66,7 +66,7 @@ async fn revio_is_listed_as_not_contracted_and_no_navigation_route_touches_it() 
         Method::POST,
         &format!("{ADMIN}/apps"),
         Some(&t),
-        Some(json!({ "slug": "revio", "label": "Revio" })),
+        Some(json!({ "slug": "revio", "label": "Otra" })),
     )
     .await;
     made.assert_problem(400, "VALIDATION_ERROR");
@@ -74,4 +74,41 @@ async fn revio_is_listed_as_not_contracted_and_no_navigation_route_touches_it() 
     let after = call(Method::GET, ADMIN, Some(&t), None).await;
     assert_eq!(slugs(&after.body), apps);
     assert_eq!(after.body["products"], want);
+}
+
+/// The name of an offered product cannot be taken by another app, however it is written.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn no_app_is_created_or_renamed_with_the_name_of_an_offered_product() {
+    let t = admin().await;
+    let apps = format!("{ADMIN}/apps");
+    let slug = format!("na-{}", &uuid::Uuid::now_v7().simple().to_string()[20..]);
+    for label in ["Revio", "  re VIO ", "REVIO"] {
+        let body = json!({ "slug": slug, "label": label });
+        let made = call(Method::POST, &apps, Some(&t), Some(body)).await;
+        made.assert_problem(400, "VALIDATION_ERROR");
+        assert_eq!(made.pointers(), ["/label"], "{label}");
+    }
+    let body = json!({ "slug": slug, "label": "Revios" });
+    call(Method::POST, &apps, Some(&t), Some(body))
+        .await
+        .assert_status(201);
+    let one = format!("{apps}/{slug}");
+    for label in ["Revio", "r e v i o"] {
+        let res = call(
+            Method::PATCH,
+            &one,
+            Some(&t),
+            Some(json!({ "label": label })),
+        )
+        .await;
+        res.assert_problem(400, "VALIDATION_ERROR");
+        assert_eq!(res.pointers(), ["/label"], "{label}");
+    }
+    // The shared tenant keeps no test app.
+    let list = call(Method::GET, ADMIN, Some(&t), None).await;
+    let ours = list.body["apps"].as_array().unwrap();
+    let ours = ours.iter().find(|a| a["slug"] == slug.as_str()).unwrap();
+    assert_eq!(ours["label"], "Revios", "a refused rename changes nothing");
+    sweep().await;
 }
