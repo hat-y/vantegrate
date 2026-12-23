@@ -26,7 +26,7 @@ Part 2 (user approved: «Los exportados se anulan, los trabados se releen y subi
 - [x] T1 (S1-S6) Amounts, backend and web. Risk: item 3 (shared validation and aggregates). Route: worker. Commit: 88d86343, 372ba9c5
 - [x] T2 (S7-S10) Void instead of delete, migration `0087_arconte_void.sql` (0083-0086 are taken by unmerged branches). Risk: items 1, 2. Route: worker. Commit: d68036ee, 9face774
 - [x] T3 (S11-S14) Stuck readings, polling, filters. Route: same worker. Commit: the same two (the files are shared)
-- [ ] T4 Independent verification of T1-T3, full contract suite, demo for the user.
+- [x] T4 Independent verification of T1-T3, full contract suite, demo for the user.
 
 ## Log
 - L1 (user, verbatim) «Dale», to «¿Arranco con las partes 1 y 2 de Arconte? Las haría en una rama nueva desde `main`, con sus pruebas, y te las muestro funcionando antes de publicar nada.»
@@ -35,3 +35,4 @@ Part 2 (user approved: «Los exportados se anulan, los trabados se releen y subi
 - L4 T2-T3: voiding also re-checks the documents flagged as its duplicates, so the right invoice is not left blocked. Parent review added: a stuck document can be deleted from its screen, as the server accepts, and the upload notice no longer promises a place in a filtered table. Before merging: compare migration numbers with main (0087) and add `tool.arconte_void` to the full list of the system administrator of `feat/frontend-practices` (its 0084). `email_imap_rust` failed once and passed on the next run: cause unknown.
 - L5 Independent verification: S3 failed (a non-taxed amount switched the VAT check off) plus seven smaller findings; all fixed with tests and closed in a second pass, which found one more (the «Principal» card of a visual report), fixed too; its RED was not observed (run in the wrong shard). Known and not fixed: a reading that ends while another copy is being voided can stay flagged as duplicate until edited; the text of the checks writes «$» for any currency (as before).
 - L6 Contract suite on the final code: core, records, vantios_a, vantios_b, vantios_c exit 0. chat failed once in `webhook::a_body_over_the_limit_is_413` (connection reset while the client was still writing; neither the test nor its code changed here) and was run again.
+- L7 Demo on :4100 walked in a browser: wrong VAT blocks and its correction allows approval; exported has no «Eliminar»; voiding frees its replacement; 0 list requests in 13 s with a stuck reading. The walk found two cut texts in the inbox and a useless «Guardar cambios» in a voided document, fixed. Final web suite 3963 passed. Not published: waiting for the user.
