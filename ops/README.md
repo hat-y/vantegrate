@@ -95,7 +95,7 @@ Then `DATABASE_URL=postgres://vantegrate_app:<app password>@postgres:5432/vanteg
 
 ## Request limits and origin check
 
-Counters live in the API process: **every budget is per instance** (two instances allow twice as much, a restart forgets them). Exceeding one answers 429 `RATE_LIMITED` with `Retry-After`. Defaults apply when unset; to change one in production, add it to the `core-api` environment in `compose/docker-compose.prod.yml`.
+Counters live in the API process: **every budget is per instance** (two instances allow twice as much, a restart forgets them). Exceeding one answers 429 `RATE_LIMITED` with `Retry-After`. Defaults apply when unset; to change one in production, set it in the compose variables.
 
 | Variable | Default | What it counts, per window |
 | --- | --- | --- |

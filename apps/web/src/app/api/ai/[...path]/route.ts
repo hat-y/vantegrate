@@ -58,6 +58,8 @@ async function relay(req: NextRequest, path: string[], method: string) {
   });
   const disposition = raw.headers.get('content-disposition');
   if (disposition) out.set('Content-Disposition', disposition);
+  const retryAfter = raw.headers.get('retry-after');
+  if (retryAfter) out.set('Retry-After', retryAfter);
   const run = raw.headers.get('x-run-id');
   if (run) out.set('x-run-id', run);
   if (type.startsWith('text/event-stream')) out.set('X-Accel-Buffering', 'no');
