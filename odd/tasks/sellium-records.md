@@ -23,12 +23,18 @@ Duplicates (approved: «Aviso de clientes duplicados y SKU único»)
 - S12 Creating or editing a customer with the e-mail, phone or identification of another live one gives a notice with a link to it; it does not stop. The record of a customer with a twin shows it. A person who may not read the other one learns nothing about it.
 - S13 Two live products cannot have the same SKU (ignoring capitals and outer spaces); the message says which product has it. Products already repeated stay as they are until their SKU is edited. The e-mail of a customer must look like one.
 
+Images and twins (user: «para mi tiene mas sentido que permita subir una imagen», «El posible duplicado no deberia aparecer a quien se pareceria?»)
+- S14 A product has pictures uploaded from the screen: in its record and in the edit form a person sees them, uploads one or several (button, drop, or camera on the phone), chooses the main one, and removes one after a question. No text box asks for keys or addresses. The server route that stores product pictures already exists. A new product takes its pictures right after it is created, without losing what was typed. The main picture shows in the record header in place of the product icon, and small in the list of products.
+- S15 A possible duplicate always says who: customers, «Se parece a Lucía Gómez», with what they share and its value, and a visible link that opens it; the same in the notice after saving. In Arconte, «Posible documento duplicado» names the other document with its supplier, voucher, total and status, and a link that opens it. What the person may not read is not said.
+
 ## Tasks
 - [x] T0 (S0) Merge of both branches. Risk: item 3. Commit: d393b027.
 - [x] T1 (S1-S6) Stock, migration `0089`. Risk: items 1, 2, 3. Commit: 55eee5cb, 30b58e4c.
 - [x] T2 (S7-S11) Order. Risk: item 3. Commit: ec102c36.
 - [x] T3 (S12-S13) Duplicates. Risk: item 1. Commit: 5781d3c0 (the files shared with T2 are in the previous one).
 - [x] T4 Independent verification, contracts, demo.
+
+- [ ] T5 (S14-S15) Pictures and twins. Risk: item 1 (files). Commit:
 
 ## Log
 - L1 (user, verbatim) «Okey me gusta, se ve linda, entonces asi se ven los demas objetos verdad? aunque ahora realmente esto es solo arconte no? Ahora vamos por sellium? Y como quedo lo del setup para poder configurar Arconte?»
@@ -39,3 +45,5 @@ Duplicates (approved: «Aviso de clientes duplicados y SKU único»)
 - L6 T2-T3: fmt, clippy, 770 unit, contracts core, records, chat, vantios_a and vantios_c, 4767 web tests exit 0. Migration 0090 rewrites `custom_object_records` (four generated columns) and locks it while it runs: publish at a quiet hour. Going back to the previous API after it answers a 500 to a repeated SKU. `scripts/ops/duplicates.sql` lists today's repeated ones.
 - L7 Walk of the demo: quantities change without reloading, shortages, cancel dialog, adjustment, twin customer, repeated SKU and «/» work, no errors. Independent verification: S5 (the grant could be avoided through the records API and VantiOS) and S8 (a typed quantity ignored after another person's change) failed; false twins with placeholder values. S3 now asks for the grant. Ten points in correction.
 - L8 Second verification: everything closed but one hole (clearing the stock of a product from before the ledger), fixed with its test. `main` now has the new Setup (PR #136): merged without conflicts. On the result: fmt, clippy, unit, typeshare, the six contract shards, typecheck, lint and 4808 web tests exit 0. The phone list of orders was missing the total: fixed. Nothing published: the user wants it when everything is finished.
+- L9 (user, verbatim) «El posible duplicado no deberia aparecer a quien se pareceria? Por cierto, el objeto Pedidos solo tiene esos campos? esta bien? TIpo estos objetos tienen campos que tienen sentidos tenerlos como estandar? En editar producto me deja poner una imagen pero no me deja subir una imagen, como hago esto? Porque para mi tiene mas sentido que permita subir una imagen. Por ciertos ambas aplicaciones tanto sellium como arconte tienen todos los permisos sets? verdad?»
+- L10 Fields today: Order has name, customer, status and notes (plus number, date, lines and total). The product has `imageKeys`, a text field, though `POST /api/admin/products/:id/media` exists and no screen calls it. New standard fields wait for the user's choice.
