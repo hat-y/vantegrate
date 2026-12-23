@@ -33,6 +33,7 @@ export const CONSOLE_STATUS_LABEL: Record<string, string> = {
   approved: 'Aprobado',
   exported: 'Exportado',
   error: 'Con error',
+  voided: 'Anulado',
 };
 
 export const CONSOLE_STATUS_TONE: Record<string, 'info' | 'warning' | 'primary' | 'success' | 'neutral' | 'danger'> = {
@@ -42,6 +43,7 @@ export const CONSOLE_STATUS_TONE: Record<string, 'info' | 'warning' | 'primary' 
   approved: 'success',
   exported: 'neutral',
   error: 'danger',
+  voided: 'neutral',
 };
 
 export const CHANNEL_FILTERS = [
@@ -52,7 +54,7 @@ export const CHANNEL_FILTERS = [
   { value: 'TikTok', label: 'TikTok' },
 ] as const;
 
-export const STATUS_FILTERS = ['processing', 'review', 'validated', 'approved', 'exported', 'error'] as const;
+export const STATUS_FILTERS = ['processing', 'review', 'validated', 'approved', 'exported', 'error', 'voided'] as const;
 
 export function statusLabel(status: string): string {
   return CONSOLE_STATUS_LABEL[status] ?? status;

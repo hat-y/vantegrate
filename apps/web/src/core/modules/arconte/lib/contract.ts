@@ -56,7 +56,8 @@ export type DocumentStatus =
   | 'validated'
   | 'approved'
   | 'exported'
-  | 'error';
+  | 'error'
+  | 'voided';
 
 export type DocumentSource = 'upload' | 'whatsapp' | 'email';
 
@@ -67,6 +68,7 @@ export const STATUS_LABEL: Record<DocumentStatus, string> = {
   approved: 'Aprobado',
   exported: 'Exportado',
   error: 'Error',
+  voided: 'Anulado',
 };
 
 /** Tone of each status (StatusBadge variants). */
@@ -77,6 +79,7 @@ export const STATUS_TONE = {
   approved: 'success',
   exported: 'neutral',
   error: 'danger',
+  voided: 'neutral',
 } as const;
 
 export const SOURCE_LABEL: Record<DocumentSource, string> = {
@@ -129,6 +132,28 @@ export type Severity = 'OK' | 'WARN' | 'ERROR';
 export function severityOf(check: ArconteValidationCheck): Severity {
   return String(check.severity) as Severity;
 }
+
+type Reading = Pick<ArconteDocument, 'status' | 'processingStuck'>;
+
+/** A reading the server still expects to finish; the screens poll while there is one. */
+export function isReading(doc: Reading): boolean {
+  return doc.status === 'processing' && !doc.processingStuck;
+}
+
+/** In `processing` past the server's limit: it says so and can be read again. */
+export function isStuck(doc: Reading): boolean {
+  return doc.status === 'processing' && Boolean(doc.processingStuck);
+}
+
+/** The states «Releer» is accepted in by the server. */
+export function canBeReread(doc: Reading): boolean {
+  return ['review', 'validated', 'error'].includes(doc.status) || isStuck(doc);
+}
+
+export const STUCK_COPY = 'La lectura no terminó';
+export const REREAD_HINT =
+  'Releer reemplaza todos los campos: necesitás el permiso de Releer y de edición sobre todos.';
+export const REREAD_OFF = 'Releer está desactivado para tu organización.';
 
 export function alertIsWarning(alert: ArconteAlert): boolean {
   return String(alert.level) === 'warn';

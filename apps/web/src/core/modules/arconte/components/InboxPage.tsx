@@ -6,12 +6,12 @@
  * and pagination (`10 / 20 / 50 / 100`, default `20`), and unified responsive `DataTable`.
  *
  * Period, filters, search, status, sort, page, and pageSize live in the URL so reload keeps
- * the exact view. The list polls while any document is `processing`, and `keepPreviousData`
+ * the exact view. The list polls while a reading is still expected to finish, and `keepPreviousData`
  * avoids flashing empty states while fetching the next page or sort order.
  */
 
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
-import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, Columns3, Download, Search, Upload, X } from 'lucide-react';
 import {
   DataTablePagination,
@@ -31,15 +31,19 @@ import {
   DOCUMENT_TYPE_LABEL,
   EXPORT_FORMATS,
   PERIODS,
+  REREAD_HINT,
+  REREAD_OFF,
   SOURCE_LABEL,
   STATUS_LABEL,
+  isReading,
+  type ArconteDocument,
   type DocumentSource,
   type DocumentStatus,
 } from '../lib/contract';
 import { useUploads, type UploadNotice } from '../lib/useUploads';
 import { dateParam, inboxDays, oneOf, useUrlPatch } from '../lib/urlState';
 import ArconteFilterPanelTrigger from './ArconteFilterPanelTrigger';
-import DocumentsTable, { COLUMN_LABEL, isExportable, type ColumnKey } from './DocumentsTable';
+import DocumentsTable, { COLUMN_LABEL, isExportable, type ColumnKey, type RowReread } from './DocumentsTable';
 import UploadPanel from './UploadPanel';
 import PermissionsUnavailable from './PermissionsUnavailable';
 import { Btn, Card, FOCUS, useDismiss, useFocusTrap } from './ui';
@@ -78,6 +82,7 @@ const FILTERS: { key: StatusFilter; label: string; dot: string }[] = [
   { key: 'approved', label: STATUS_LABEL.approved, dot: 'bg-status-success' },
   { key: 'exported', label: STATUS_LABEL.exported, dot: 'bg-text-muted' },
   { key: 'error', label: STATUS_LABEL.error, dot: 'bg-status-danger' },
+  { key: 'voided', label: STATUS_LABEL.voided, dot: 'bg-border-strong' },
   { key: 'alerts', label: 'Con alertas', dot: 'bg-status-warning' },
 ];
 
@@ -89,6 +94,7 @@ const FILTER_NAME: Record<StatusFilter, string> = {
   approved: STATUS_LABEL.approved,
   exported: STATUS_LABEL.exported,
   error: STATUS_LABEL.error,
+  voided: STATUS_LABEL.voided,
   alerts: 'Con alertas',
 };
 
@@ -279,8 +285,6 @@ export default function InboxPage() {
   const uploads = useUploads({
     notify,
     onAccepted: (id) => {
-      setFilter('all');
-      clearAllExtraFilters();
       setFresh((prev) => new Set(prev).add(id));
       setTimeout(
         () =>
@@ -347,7 +351,7 @@ export default function InboxPage() {
       return out;
     },
     refetchInterval: (q) =>
-      q.state.data?.documents.some((d) => d.status === 'processing') ? POLL_MS : false,
+      q.state.data?.documents.some(isReading) ? POLL_MS : false,
   });
 
   const docs = useMemo(() => list.data?.documents ?? [], [list.data]);
@@ -384,6 +388,37 @@ export default function InboxPage() {
   const exportCount = selected.size || readyToExport;
   // The file carries every field of the document: all of them must be readable.
   const { access, unavailable } = useArconteFieldAccess();
+
+  // ── Releer a stuck reading ──────────────────────────────────────────
+  const rereadOff = settings.data?.features.Reread === false;
+  const reprocess = useMutation({
+    mutationFn: (doc: ArconteDocument) => arconteDocuments.reprocess(doc.id),
+    onSuccess: () =>
+      toast({
+        title: 'Arconte está leyendo el documento otra vez',
+        description: 'Los datos extraídos se actualizan en unos segundos.',
+        type: 'info',
+      }),
+    onError: (err) =>
+      toast({
+        title: 'No se pudo completar la acción',
+        description: userMessage(err, 'No se pudo releer el documento. Intentá de nuevo.'),
+        type: 'error',
+      }),
+    onSettled: (_out, _err, doc) => {
+      void queryClient.invalidateQueries({ queryKey: ['arconte', 'document', doc.id] });
+      return queryClient.invalidateQueries({ queryKey: ['arconte', 'documents'] });
+    },
+  });
+  const { mutate: runReread, isPending: rereadRunning } = reprocess;
+  const reread = useMemo<RowReread>(
+    () => ({
+      disabled: rereadRunning || rereadOff || !access.canReread,
+      title: rereadOff ? REREAD_OFF : access.canReread ? undefined : REREAD_HINT,
+      run: runReread,
+    }),
+    [access.canReread, rereadOff, rereadRunning, runReread],
+  );
 
   // ── Export ──────────────────────────────────────────────────────────
   const [menuOpen, setMenuOpen] = useState(false);
@@ -913,6 +948,7 @@ export default function InboxPage() {
               hidden={hiddenCols}
               selected={selected}
               fresh={fresh}
+              reread={reread}
               threshold={threshold}
               sort={sort}
               onSortChange={setSortChoice}

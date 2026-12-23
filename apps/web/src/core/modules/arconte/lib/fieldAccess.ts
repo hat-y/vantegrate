@@ -16,6 +16,7 @@ import { fieldGrantKey } from '@/core/setup/permissions/fieldCatalog';
 import { ARCONTE_FIELD_KEYS, ARCONTE_RESOURCE } from '@/core/setup/permissions/arconteFields';
 
 const REPROCESS_GRANT = 'tool.arconte_reprocess:execute';
+const VOID_GRANT = 'tool.arconte_void:execute';
 
 export interface ArconteFieldAccess {
   canRead: (key: string) => boolean;
@@ -24,6 +25,8 @@ export interface ArconteFieldAccess {
   editAll: boolean;
   /** Releer: edit on every field plus the user-run feature's own grant. */
   canReread: boolean;
+  /** Anular documento: its own grant. */
+  canVoid: boolean;
   /** Read on every field (Exportar writes all of them to the file). */
   readAll: boolean;
 }
@@ -42,6 +45,7 @@ export function arconteFieldAccess(grants: ReadonlySet<string> | null): ArconteF
     canEdit,
     editAll,
     canReread: editAll && grants?.has(REPROCESS_GRANT) === true,
+    canVoid: grants?.has(VOID_GRANT) === true,
     readAll: ARCONTE_FIELD_KEYS.every(canRead),
   };
 }

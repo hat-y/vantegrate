@@ -16,6 +16,7 @@ import {
   CircleCheck,
   Mail,
   MessageCircle,
+  RefreshCw,
   TriangleAlert,
   Upload,
 } from "lucide-react";
@@ -29,6 +30,9 @@ import {
   DOCUMENT_TYPE_LABEL,
   SOURCE_LABEL,
   STATUS_LABEL,
+  STUCK_COPY,
+  isReading,
+  isStuck,
   STATUS_TONE,
   alertIsWarning,
   confidenceOf,
@@ -40,7 +44,7 @@ import { formatDocumentTotal, isoToDmy } from "../lib/format";
 import { useArconteFieldAccess } from "../lib/fieldAccess";
 import NoAccess from "./NoAccess";
 import { userMessage } from "@/core/lib/errors/userError";
-import { Pulse } from "./ui";
+import { Btn, Pulse } from "./ui";
 
 export type ColumnKey = "num" | "fecha" | "conf";
 
@@ -175,6 +179,33 @@ function AlertCell({ doc }: { doc: ArconteDocument }) {
   );
 }
 
+/** «Releer» from a row whose reading did not finish. */
+export interface RowReread {
+  disabled: boolean;
+  title?: string;
+  run: (doc: ArconteDocument) => void;
+}
+
+function StuckNotice({ doc, reread }: { doc: ArconteDocument; reread: RowReread }) {
+  return (
+    <div className="flex flex-col items-start gap-1">
+      <span className="text-xs font-medium leading-4 text-status-warning">{STUCK_COPY}</span>
+      <Btn
+        size="sm"
+        disabled={reread.disabled}
+        title={reread.title}
+        onClick={(ev) => {
+          ev.stopPropagation();
+          reread.run(doc);
+        }}
+      >
+        <RefreshCw className="size-4" aria-hidden="true" />
+        Releer
+      </Btn>
+    </div>
+  );
+}
+
 export default function DocumentsTable({
   docs,
   hidden,
@@ -185,6 +216,7 @@ export default function DocumentsTable({
   onSortChange,
   onToggle,
   onToggleAll,
+  reread,
 }: {
   docs: ArconteDocument[];
   hidden: ReadonlySet<ColumnKey>;
@@ -195,6 +227,7 @@ export default function DocumentsTable({
   onSortChange?: (next: DataTableSort | null) => void;
   onToggle: (id: string, on: boolean) => void;
   onToggleAll: (on: boolean) => void;
+  reread: RowReread;
 }) {
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -371,9 +404,10 @@ export default function DocumentsTable({
                 status={STATUS_TONE[status] ?? "neutral"}
                 className="gap-1.5"
               >
-                {status === "processing" ? <Pulse /> : null}
+                {isReading(doc) ? <Pulse /> : null}
                 {STATUS_LABEL[status] ?? doc.status}
               </StatusBadge>
+              {isStuck(doc) ? <StuckNotice doc={doc} reread={reread} /> : null}
               {status === "error" && doc.errorMessage ? (
                 <span
                   className="block truncate text-xs leading-4 text-status-danger"
@@ -402,7 +436,7 @@ export default function DocumentsTable({
     );
 
     return cols;
-  }, [hidden, noAccess, threshold]);
+  }, [hidden, noAccess, reread, threshold]);
 
   return (
     <DataTable
@@ -474,7 +508,7 @@ export default function DocumentsTable({
                 status={STATUS_TONE[status] ?? "neutral"}
                 className="shrink-0 gap-1.5"
               >
-                {status === "processing" ? <Pulse /> : null}
+                {isReading(doc) ? <Pulse /> : null}
                 {STATUS_LABEL[status] ?? doc.status}
               </StatusBadge>
             </div>
@@ -524,6 +558,8 @@ export default function DocumentsTable({
                 )}
               </span>
             </div>
+
+            {isStuck(doc) ? <StuckNotice doc={doc} reread={reread} /> : null}
 
             {status === "error" && doc.errorMessage ? (
               <p className="truncate text-xs text-status-danger">

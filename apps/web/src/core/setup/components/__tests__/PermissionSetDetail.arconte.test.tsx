@@ -26,6 +26,7 @@ const EDIT = 'arconte_documents:edit';
 const DELETE = 'arconte_documents:delete';
 const APPROVE = 'tool.arconte_approve:execute';
 const EXPORT = 'tool.arconte_export:execute';
+const VOID = 'tool.arconte_void:execute';
 const REPROCESS = 'tool.arconte_reprocess:execute';
 const SETTINGS = 'tool.arconte-settings:execute';
 const VANTIOS_APPROVE = 'tool.vantios-arconte-approve:execute';
@@ -122,6 +123,7 @@ const CONTROLS: Array<[string, string]> = [
   ['Releer documentos', REPROCESS],
   ['Aprobar facturas', APPROVE],
   ['Exportar facturas aprobadas', EXPORT],
+  ['Anular documentos', VOID],
   ['Configurar Arconte', SETTINGS],
 ];
 const ALL_KEYS = CONTROLS.map(([, key]) => key);
@@ -130,7 +132,7 @@ describe('Arconte app-level actions in «Apps y acciones»', () => {
   it.each([
     ['three Arconte tabs', THREE],
     ['one Arconte tab', ONE],
-  ])('renders the seven controls once, whatever the tabs (%s)', async (_n, list) => {
+  ])('renders the eight controls once, whatever the tabs (%s)', async (_n, list) => {
     tabs = list;
     await openApps();
     for (const [label] of CONTROLS) {
@@ -164,7 +166,7 @@ describe('Arconte app-level actions in «Apps y acciones»', () => {
     expect(grants.filter((g) => g.startsWith('tool.vantios-'))).toEqual([VANTIOS_APPROVE]);
   });
 
-  it('blocks the six that need «Ver documentos» until it is on, and says why', async () => {
+  it('blocks the seven that need «Ver documentos» until it is on, and says why', async () => {
     await openApps();
     for (const [label, key] of CONTROLS.filter(([, k]) => k !== READ)) {
       expect(sw(label).disabled).toBe(true);
@@ -180,18 +182,18 @@ describe('Arconte app-level actions in «Apps y acciones»', () => {
   });
 
   it('turning «Ver documentos» off clears what needed it, says so, and leaves VantiOS grants alone', async () => {
-    await openApps([...BASE_GRANTS, READ, EDIT, REPROCESS, APPROVE, EXPORT, SETTINGS]);
+    await openApps([...BASE_GRANTS, READ, EDIT, REPROCESS, APPROVE, EXPORT, VOID, SETTINGS]);
     fireEvent.click(sw('Ver documentos'));
     for (const [label] of CONTROLS) expect(on(label)).toBe(false);
     const note = arconte().getByRole('status');
     expect(note.textContent).toBe(
-      'Al quitar «Ver documentos» también se quitó: Editar documentos, Releer documentos, Aprobar facturas, Exportar facturas aprobadas, Configurar Arconte.',
+      'Al quitar «Ver documentos» también se quitó: Editar documentos, Releer documentos, Aprobar facturas, Exportar facturas aprobadas, Anular documentos, Configurar Arconte.',
     );
     const grants = await save();
     expect(grants).toEqual([...BASE_GRANTS].sort());
   });
 
-  it('«Permitir todo» turns on all seven Arconte actions, including the sensitive ones, without touching VantiOS', async () => {
+  it('«Permitir todo» turns on all eight Arconte actions, including the sensitive ones, without touching VantiOS', async () => {
     await openApps();
     fireEvent.click(arconte().getByRole('button', { name: 'Permitir todo' }));
     for (const [label] of CONTROLS) expect(on(label)).toBe(true);
@@ -200,7 +202,7 @@ describe('Arconte app-level actions in «Apps y acciones»', () => {
     expect(all).toContain(VANTIOS_APPROVE);
   });
 
-  it('«Quitar todo» removes all seven Arconte actions without touching VantiOS', async () => {
+  it('«Quitar todo» removes all eight Arconte actions without touching VantiOS', async () => {
     await openApps([...BASE_GRANTS, ...ALL_KEYS]);
     fireEvent.click(arconte().getByRole('button', { name: 'Quitar todo' }));
     for (const [label] of CONTROLS) expect(on(label)).toBe(false);

@@ -142,6 +142,14 @@ export const APP_LEVEL_ACTIONS: ReadonlyArray<AppActionDef> = [
   },
   {
     appName: 'arconte',
+    key: 'tool.arconte_void:execute',
+    label: 'Anular documentos',
+    hint: 'Anula un documento exportado: queda guardado y deja de sumar. No se puede deshacer.',
+    sensitive: true,
+    dependsOn: [ARCONTE_READ],
+  },
+  {
+    appName: 'arconte',
     key: ARCONTE_SETTINGS_GRANT,
     label: 'Configurar Arconte',
     hint: 'Activa y desactiva las funciones de Arconte y cambia sus umbrales en Setup.',

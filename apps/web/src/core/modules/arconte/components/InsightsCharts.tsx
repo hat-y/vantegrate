@@ -154,6 +154,7 @@ const STATUS_STYLE: Record<DocumentStatus, { stroke: string; dot: string; chip: 
   approved: { stroke: 'stroke-status-success', dot: 'bg-status-success', chip: 'bg-status-success-soft text-status-success' },
   exported: { stroke: 'stroke-primary', dot: 'bg-primary', chip: 'bg-primary-soft text-primary' },
   error: { stroke: 'stroke-status-danger', dot: 'bg-status-danger', chip: 'bg-status-danger-soft text-status-danger' },
+  voided: { stroke: 'stroke-text-muted', dot: 'bg-text-muted', chip: 'bg-surface-alt text-text-muted' },
 };
 
 /** Documents per status: donut and legend with counts and share. */
