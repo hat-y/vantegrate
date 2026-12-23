@@ -38,7 +38,8 @@ fn steps_sql() -> &'static str {
     include_str!("../../migrations/0093_order_step_grants.sql")
         .split("-- @backfill\n")
         .nth(1)
-        .expect("marker in migration 0093")
+        .and_then(|sql| sql.split("-- @ready-backfill\n").next())
+        .expect("markers in migration 0093")
 }
 
 /// The tests that rewrite the administrator sets take turns (they run in parallel and would lock

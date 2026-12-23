@@ -777,6 +777,8 @@ async fn apply_tenant(
         }
         tx.license_modules(&fixture.licensed_modules()).await?;
         tx.link_core_navigation_modules().await?;
+        // S20: after the objects, the navigation and the licences they are made from.
+        tx.offer_ready_permission_sets().await?;
         // VantiOS: the initial client profile, only for a tenant that has none (never overwrites).
         if let Some(profile) = &fixture.vantios_profile {
             tx.seed_ai_profile_if_absent(profile).await?;

@@ -28,6 +28,7 @@ mod orders_store;
 mod password_tokens;
 mod permission_sets_managed;
 mod product_media;
+mod ready_sets;
 mod records;
 mod session_generation;
 mod settings;
@@ -734,6 +735,7 @@ async fn migrator_is_not_privileged_but_owns_the_schema() {
             "product_media",
             "product_stock",
             "profiles",
+            "ready_permission_sets",
             "record_shares",
             "refresh_tokens",
             "role_ancestors",

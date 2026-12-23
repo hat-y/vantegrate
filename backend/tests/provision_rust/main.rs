@@ -307,7 +307,9 @@ async fn the_first_run_creates_everything_and_invites_each_new_user_by_email() {
     let by_table = |t: &str| counts[TABLES.iter().position(|x| *x == t).unwrap()];
     assert_eq!(by_table("users"), 2);
     assert_eq!(by_table("roles"), 2);
-    assert_eq!(by_table("permission_sets"), 2);
+    // The two of the file plus the ready «Consulta de Sellium» (sellium-records S20), held by
+    // nobody; this tenant has no arconte licence.
+    assert_eq!(by_table("permission_sets"), 3);
     assert_eq!(by_table("tenant_modules"), 2);
     assert_eq!(by_table("user_permission_sets"), 2);
     assert!(by_table("meta_apps") > 0, "core navigation seeded");
