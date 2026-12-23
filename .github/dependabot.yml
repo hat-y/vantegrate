@@ -1,0 +1,37 @@
+# Security-oriented and low volume. npm and cargo open NO routine version bumps
+# (open-pull-requests-limit: 0 leaves only security updates, which need "Dependabot security updates"
+# enabled in the repository settings), grouped into one PR per ecosystem. Actions are pinned by SHA,
+# which advisories do not cover, so they get one grouped monthly PR of minor and patch releases.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 1
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: npm
+    directory: "/apps/web"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+    groups:
+      npm-security:
+        applies-to: security-updates
+        patterns: ["*"]
+
+  - package-ecosystem: cargo
+    directory: "/backend"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+    groups:
+      cargo-security:
+        applies-to: security-updates
+        patterns: ["*"]

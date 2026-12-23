@@ -1,0 +1,66 @@
+name: security-advisories
+# Known vulnerabilities in what ships (scripts/security/check-advisories.mjs): daily, on demand, and
+# on changes to the dependency files. NOT a required check: branch protection keeps `check` and
+# `backend` only, so an advisory published overnight never turns an unrelated PR red. Fix it with an
+# upgrade; only when no fix exists, add a dated entry to scripts/security/advisory-exceptions.json.
+on:
+  schedule:
+    - cron: "17 9 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "apps/web/package.json"
+      - "apps/web/package-lock.json"
+      - "backend/Cargo.toml"
+      - "backend/Cargo.lock"
+      - "backend/crates/*/Cargo.toml"
+      - "backend/tests/Cargo.toml"
+      - "scripts/security/**"
+      - ".github/workflows/security-advisories.yml"
+  push:
+    branches: [main]
+    paths:
+      - "apps/web/package.json"
+      - "apps/web/package-lock.json"
+      - "backend/Cargo.toml"
+      - "backend/Cargo.lock"
+      - "backend/crates/*/Cargo.toml"
+      - "backend/tests/Cargo.toml"
+      - "scripts/security/**"
+      - ".github/workflows/security-advisories.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  npm-advisories:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+      # Reads package-lock.json only: nothing is installed.
+      - run: node scripts/security/check-advisories.mjs npm
+
+  cargo-advisories:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+      - uses: jdx/mise-action@c37c93293d6b742fc901e1406b8f764f6fb19dac # v2.4.4
+        with:
+          install_args: rust
+      - name: Install cargo-audit (pinned)
+        run: |
+          cargo install --locked cargo-audit@0.23.0 --root "${RUNNER_TEMP}/audit-tools"
+          echo "${RUNNER_TEMP}/audit-tools/bin" >> "$GITHUB_PATH"
+      - run: node scripts/security/check-advisories.mjs cargo

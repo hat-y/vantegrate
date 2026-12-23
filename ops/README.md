@@ -93,6 +93,25 @@ openssl rand -hex 24      # POSTGRES_PASSWORD, VANTEGRATE_MIGRATOR_PASSWORD, VAN
 
 Then `DATABASE_URL=postgres://vantegrate_app:<app password>@postgres:5432/vantegrate` and `MIGRATION_DATABASE_URL=postgres://vantegrate_migrator:<migrator password>@postgres:5432/vantegrate`. The passwords are only read by initdb on the first start; changing them later needs `ALTER ROLE` (re-run `bootstrap.sql`, it is idempotent).
 
+## Request limits and origin check
+
+Counters live in the API process: **every budget is per instance** (two instances allow twice as much, a restart forgets them). Exceeding one answers 429 `RATE_LIMITED` with `Retry-After`. Defaults apply when unset; to change one in production, set it in the compose variables.
+
+| Variable | Default | What it counts, per window |
+| --- | --- | --- |
+| `WEBHOOK_RATE_WINDOW_SECS` | 60 | Window of the three below |
+| `WEBHOOK_AUTH_FAIL_IP_MAX` | 30 | Refused signature or token per client address, per webhook (Meta, inbound email). A correctly signed delivery is never refused because of these |
+| `WEBHOOK_META_MAX` | 6000 | Signed Meta deliveries per tenant (every receipt is one; Meta retries a 429) |
+| `WEBHOOK_EMAIL_MAX` | 6000 | Signed inbound mails per client address. n8n sends the mail of every tenant from one address and marks it read before posting, so a 429 can lose it: this only stops a runaway sender, never a burst |
+| `VANTIOS_RATE_WINDOW_SECS` | 60 | Window of the three below |
+| `VANTIOS_RUNS_MAX` | 20 | VantiOS messages per tenant and person, on top of the monthly budget |
+| `VANTIOS_UPLOADS_MAX` | 30 | VantiOS file uploads per tenant and person |
+| `VANTIOS_VOICE_MAX` | 15 | Voice notes transcribed per tenant and person |
+
+The client address is the socket peer unless it is in `TRUSTED_PROXIES`: without it everything behind Caddy shares one failure budget (signed deliveries still pass, and the email ceiling covers all senders together).
+
+Origin check (no setting): a POST, PUT, PATCH or DELETE without an `Authorization` header, with or without a session (login included), whose `Sec-Fetch-Site`, `Origin` or `Referer` names another origin than the request `Host` gets 403 `FORBIDDEN`; a sibling tenant subdomain is another origin. `/api/chat/send` (the public web chat) and the webhooks are exempt. Caddy must keep the original `Host`.
+
 ## Rollback
 
 CD stores the previous image in `/opt/vantegrate-core/.previous_image` and restores it if the deploy fails. Migrations are forward-only and run before the swap, so keep them expand/contract compatible with the previous image.

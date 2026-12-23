@@ -19,6 +19,8 @@
 //! invented). The monthly budget and the per-person cap gate a note like any turn: a spent budget
 //! with the `pause` policy refuses it (429) before any audio leaves the server.
 
+use std::time::Instant;
+
 use axum::Json;
 use axum::extract::{Path, Request, State};
 use axum::http::{StatusCode, header};
@@ -36,6 +38,7 @@ use vantegrate_core_types::vantios::{
 
 use super::VantiosUser;
 use super::run;
+use crate::abuse_limit::VantiosAction;
 use crate::app::AppState;
 use crate::capability::Principal;
 use crate::error::ApiError;
@@ -280,6 +283,12 @@ pub(super) async fn transcribe(
     // The same budget and per-person cap as a turn; `degrade` has nothing to degrade here.
     run::choose_model(&settings, spent, user_spent)
         .map_err(|gate| run::gate_error(gate, chrono::Utc::now()))?;
+    state.abuse_limiter.vantios(
+        VantiosAction::Voice,
+        principal.tenant.id(),
+        principal.user.id,
+        Instant::now(),
+    )?;
     let prefs = tx
         .ai_user_prefs(principal.user.id)
         .await

@@ -356,6 +356,69 @@ async fn authorization_header_wins_over_the_session_cookie_and_needs_the_bearer_
     assert_unauthorized(&me("acme.localhost", &basic).await);
 }
 
+/// A form of another site needs no cookie to sign the person into an account of the attacker.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and friends (run-rust.sh)"]
+async fn a_login_from_another_origin_is_403_and_opens_no_session() {
+    let body = json!({ "email": email(), "password": password() });
+    for evidence in [
+        ("sec-fetch-site", "cross-site".to_string()),
+        ("origin", "http://globex.localhost".to_string()),
+    ] {
+        let refused = call(
+            Method::POST,
+            "acme.localhost",
+            "/api/v1/auth/login",
+            Some(body.clone()),
+            &[evidence],
+        )
+        .await;
+        assert_eq!(refused.status, 403, "{}", refused.body);
+        assert_eq!(refused.body["code"], "FORBIDDEN");
+        assert!(refused.set_cookies.is_empty());
+    }
+}
+
+/// Refresh reads the cookie and rotates the token: a write a sibling subdomain must not trigger.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and friends (run-rust.sh)"]
+async fn a_cookie_write_from_another_origin_is_403_and_changes_nothing() {
+    let res = login_as("acme.localhost", &email(), &password()).await;
+    let token = res.body["refreshToken"].as_str().unwrap().to_string();
+    for evidence in [
+        ("sec-fetch-site", "same-site".to_string()),
+        ("origin", "http://globex.localhost".to_string()),
+    ] {
+        let headers = [refresh_cookie(&token), evidence];
+        let refused = call(
+            Method::POST,
+            "acme.localhost",
+            "/api/v1/auth/refresh",
+            None,
+            &headers,
+        )
+        .await;
+        assert_eq!(refused.status, 403, "{}", refused.body);
+        assert_eq!(refused.content_type, "application/problem+json");
+        assert_eq!(refused.body["code"], "FORBIDDEN");
+        assert!(refused.set_cookies.is_empty());
+    }
+    // The token was not rotated: the app's own origin can still use it.
+    let headers = [
+        refresh_cookie(&token),
+        ("origin", "http://acme.localhost".to_string()),
+    ];
+    let own = call(
+        Method::POST,
+        "acme.localhost",
+        "/api/v1/auth/refresh",
+        None,
+        &headers,
+    )
+    .await;
+    assert_eq!(own.status, 200, "{}", own.body);
+}
+
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL and friends (run-rust.sh)"]
 async fn refresh_token_is_stored_hashed_in_a_new_family_and_logout_revokes_it() {

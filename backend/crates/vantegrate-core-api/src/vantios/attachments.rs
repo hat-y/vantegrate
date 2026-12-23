@@ -19,6 +19,8 @@
 //! `.md` as extracted text inside [`wrap_untrusted`] blocks (it is DATA, never instructions) and
 //! clipped in size.
 
+use std::time::Instant;
+
 use axum::Json;
 use axum::body::Body;
 use axum::extract::{Path, Request, State};
@@ -39,6 +41,7 @@ use vantegrate_core_types::vantios::{
 
 use super::VantiosUser;
 use super::attachment_files::{self as files, CONTENT_TYPES, Kind, Refusal};
+use crate::abuse_limit::VantiosAction;
 use crate::app::AppState;
 use crate::capability::Principal;
 use crate::error::ApiError;
@@ -187,6 +190,12 @@ pub(super) async fn upload(
     if !state.storage.is_configured() {
         return Err(StorageError::NotConfigured.into());
     }
+    state.abuse_limiter.vantios(
+        VantiosAction::Upload,
+        principal.tenant.id(),
+        principal.user.id,
+        Instant::now(),
+    )?;
 
     let limit = max_bytes(&state, settings.max_attachment_mb);
     let too_large = || {

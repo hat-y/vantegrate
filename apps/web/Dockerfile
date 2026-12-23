@@ -26,7 +26,7 @@ FROM --platform=$TARGETPLATFORM node:20-bookworm-slim AS runtime
 WORKDIR /app
 ENV NODE_ENV=production PORT=3000 NEXT_TELEMETRY_DISABLED=1
 # Keep in step with the sharp version in package-lock.json.
-ARG SHARP_VERSION=0.34.5
+ARG SHARP_VERSION=0.35.6
 USER node
 COPY --from=builder --chown=node:node /app/apps/web/.next/standalone ./
 COPY --from=builder --chown=node:node /app/apps/web/.next/static ./.next/static

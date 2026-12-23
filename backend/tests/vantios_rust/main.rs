@@ -20,6 +20,7 @@ mod attachments;
 mod conversations;
 mod diagnosis;
 mod knowledge;
+mod limits;
 mod orders;
 mod permissions;
 mod setup;

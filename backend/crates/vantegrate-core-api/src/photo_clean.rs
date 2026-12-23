@@ -38,7 +38,9 @@ fn orientation(exif: &[u8]) -> Option<u16> {
         })
     };
     let ifd = usize::try_from(u32_at(4)?).ok()?;
-    let count = usize::from(u16_at(ifd)?);
+    // The file says how many entries there are: never walk more than fit in the block.
+    let fit = tiff.len().saturating_sub(ifd.saturating_add(2)) / 12;
+    let count = usize::from(u16_at(ifd)?).min(fit);
     (0..count)
         .map(|i| ifd.saturating_add(2 + i * 12))
         .find(|&at| u16_at(at) == Some(0x0112))
@@ -260,6 +262,27 @@ mod tests {
         let want = riff(&[(b"VP8X", &[0; 10]), (b"VP8 ", b"pic")]);
         assert_eq!(clean("image/webp", &input), Some(want));
         assert_eq!(clean("image/webp", &input[..40]), None, "cut short");
+    }
+
+    #[test]
+    fn exif_blocks_that_claim_entries_they_do_not_have_cost_nothing() {
+        // 20 bytes each, claiming 65,535 entries: walking them all would take about a minute.
+        let mut file = vec![0xFF, 0xD8];
+        for _ in 0..20_000 {
+            file.extend_from_slice(b"\xFF\xE1\0\x12Exif\0\0MM\0\x2a\0\0\0\x08\xFF\xFF");
+        }
+        file.extend_from_slice(&[0xFF, 0xD9]);
+        let started = std::time::Instant::now();
+        assert_eq!(
+            clean("image/jpeg", &file).unwrap(),
+            [0xFF, 0xD8, 0xFF, 0xD9]
+        );
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
+        // A wrong count does not hide an entry that is there.
+        let mut turned =
+            b"Exif\0\0MM\0\x2a\0\0\0\x08\xFF\xFF\x01\x12\0\x03\0\0\0\x01\0\x06".to_vec();
+        turned.extend_from_slice(&[0; 2]);
+        assert_eq!(orientation(&turned), Some(6));
     }
 
     #[test]

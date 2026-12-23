@@ -58,9 +58,9 @@ RUN cargo chef prepare --recipe-path recipe.json
 FROM chef AS builder
 COPY --from=planner /app/recipe.json recipe.json
 # Dependencies only: this layer is reused until the dependency graph changes.
-RUN cargo chef cook --release --target "$(cat /rust-target)" -p vantegrate-core-api --recipe-path recipe.json
+RUN cargo chef cook --locked --release --target "$(cat /rust-target)" -p vantegrate-core-api --recipe-path recipe.json
 COPY . .
-RUN cargo build --release --target "$(cat /rust-target)" -p vantegrate-core-api \
+RUN cargo build --locked --release --target "$(cat /rust-target)" -p vantegrate-core-api \
  && mkdir -p /out \
  && cp "target/$(cat /rust-target)/release/vantegrate-core-api" /out/vantegrate-core-api
 

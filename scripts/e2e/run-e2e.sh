@@ -78,8 +78,8 @@ create_hardened_database "$DB_NAME"
 
 echo "[e2e] building the API"
 cd "$REPO_ROOT/backend"
-cargo build --quiet -p vantegrate-core-api
-cargo build --quiet -p vantegrate-integration-tests --example smtp_sink
+cargo build --locked --quiet -p vantegrate-core-api
+cargo build --locked --quiet -p vantegrate-integration-tests --example smtp_sink
 BIN="$REPO_ROOT/backend/target/debug/vantegrate-core-api"
 SINK_BIN="$REPO_ROOT/backend/target/debug/examples/smtp_sink"
 MAIL_DIR="$LOG_DIR/mail"
