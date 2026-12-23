@@ -1305,6 +1305,13 @@ async fn the_shares_of_a_report_with_credit_notes_never_pass_100() {
     let mixed = visual_query(&full, query).await;
     assert_eq!(mixed.status, 200, "{}", mixed.body);
     assert_eq!(shares(&mixed), ["75.0", "0.0"], "{}", mixed.body);
+    let main = mixed.body["kpis"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|k| k["label"] == "Principal")
+        .unwrap_or_else(|| panic!("{}", mixed.body));
+    assert_eq!(main["value"], "75,0 %", "the card says what the table says");
     sqlx::query("UPDATE arconte_documents SET deleted_at = now() WHERE id = ANY($1)")
         .bind(vec![invoice, other])
         .execute(&sql().await)

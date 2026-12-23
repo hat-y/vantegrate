@@ -716,11 +716,8 @@ async fn build_arconte_report(
         &row_cents,
     );
 
-    let top3_cents: i128 = breakdown_rows
-        .iter()
-        .take(3)
-        .map(|r| parse_cents(&r.total))
-        .sum();
+    // Rows that subtract are no part of what the main ones add up to.
+    let top3_cents: i128 = row_cents.iter().take(3).filter(|cents| **cents > 0).sum();
     let top_share = share_percent_str(top3_cents, breakdown_total_cents.max(total_cents));
     let top_name = breakdown_rows
         .first()
