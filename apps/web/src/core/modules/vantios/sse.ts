@@ -7,20 +7,6 @@ export interface SseRecord {
   data: string;
 }
 
-export function isApplePlatform(platform?: string): boolean {
-  const value =
-    platform ?? (typeof navigator !== 'undefined' ? `${navigator.platform} ${navigator.userAgent}` : '');
-  return /Mac|iPhone|iPad|iPod/i.test(value);
-}
-
-export function vantiosShortcutLabel(platform?: string): '⌘J' | 'Ctrl+J' {
-  return isApplePlatform(platform) ? '⌘J' : 'Ctrl+J';
-}
-
-export function searchShortcutLabel(platform?: string): '⌘K' | 'Ctrl+K' {
-  return isApplePlatform(platform) ? '⌘K' : 'Ctrl+K';
-}
-
 export function isVantiosShortcut(event: {
   key: string;
   metaKey: boolean;

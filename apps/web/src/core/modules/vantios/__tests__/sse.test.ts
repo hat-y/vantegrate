@@ -3,9 +3,7 @@ import {
   SseParser,
   isTerminal,
   isVantiosShortcut,
-  searchShortcutLabel,
   toVantiosEvent,
-  vantiosShortcutLabel,
 } from '../sse';
 
 describe('VantiOS shortcut', () => {
@@ -18,13 +16,6 @@ describe('VantiOS shortcut', () => {
     expect(isVantiosShortcut({ ...base, key: 'j' })).toBe(false);
   });
 
-  it('formats shortcut labels for Apple vs Windows/Linux platforms', () => {
-    expect(vantiosShortcutLabel('MacIntel')).toBe('⌘J');
-    expect(vantiosShortcutLabel('Win32')).toBe('Ctrl+J');
-    expect(vantiosShortcutLabel('Linux x86_64')).toBe('Ctrl+J');
-    expect(searchShortcutLabel('MacIntel')).toBe('⌘K');
-    expect(searchShortcutLabel('Win32')).toBe('Ctrl+K');
-  });
 });
 
 function feedAll(chunks: string[]) {

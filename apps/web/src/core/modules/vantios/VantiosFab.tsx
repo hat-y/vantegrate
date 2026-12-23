@@ -26,7 +26,7 @@ export function VantiosFab({
         <VantiosLogo size={44} />
       </button>
       <span className="vantios-fab-tip" aria-hidden="true">
-        Preguntale a VantiOS<kbd className="vantios-kbd">{shortcutLabel}</kbd>
+        Preguntale a VantiOS{shortcutLabel ? <kbd className="vantios-kbd">{shortcutLabel}</kbd> : null}
       </span>
     </div>
   );

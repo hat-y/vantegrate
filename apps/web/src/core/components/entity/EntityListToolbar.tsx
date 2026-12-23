@@ -27,6 +27,7 @@
 import React, { useCallback, useMemo } from 'react';
 import { X } from 'lucide-react';
 import type { FieldDefinition } from '@/core/types/customObjects';
+import { useKeyboard } from '@/core/lib/shortcuts';
 import SearchInput from '@/core/components/ui/SearchInput';
 import FilterPanelTrigger from './FilterPanelTrigger';
 import { useListViewState } from '@/core/hooks/useListViewState';
@@ -62,6 +63,7 @@ export default function EntityListToolbar({
   renderColumnTrigger,
   renderViewIndicator,
 }: EntityListToolbarProps) {
+  const keyboard = useKeyboard();
   const [state, setters] = useListViewState(objectKey);
   const { setFilters, setQ, clearAll: clearAllUrl } = setters;
 
@@ -122,7 +124,7 @@ export default function EntityListToolbar({
             }}
             onDebouncedChange={handleSearchChange}
             ariaLabel="Buscar en registros"
-            placeholder="Buscar en registros… (atajo /)"
+            placeholder={keyboard === 'none' ? 'Buscar en registros…' : 'Buscar en registros… (atajo /)'}
             testId="entity-list-search"
           />
         </div>

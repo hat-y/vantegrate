@@ -3,7 +3,8 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { Search, Command } from 'lucide-react';
+import { Search } from 'lucide-react';
+import { useKeyboard, withMod } from '@/core/lib/shortcuts';
 import Modal from '@/core/components/ui/Modal';
 import { useSearchKey } from './useSearchKey';
 import { matchSetupQuickFind } from '@/core/setup/quickFind';
@@ -74,6 +75,8 @@ export default function GlobalSearch() {
   const router = useRouter();
   const nav = usePublishedSetupNav();
   const inSetup = nav !== null;
+  const keyboard = useKeyboard();
+  const searchKeys = withMod(keyboard, 'K');
   const wanted = query.trim();
   const hits = useMemo(
     () => (nav && wanted ? matchSetupQuickFind(nav, wanted).hits : []),
@@ -107,10 +110,11 @@ export default function GlobalSearch() {
       >
         <Search className="w-4 h-4 text-text-muted group-hover:text-primary transition-colors" />
         <span className="flex-1 text-left">{inSetup ? 'Buscar en Configuración' : 'Buscar…'}</span>
-        <kbd className="hidden sm:inline-flex items-center gap-1 font-body text-xs font-semibold bg-background border border-border-subtle px-1.5 rounded text-text-muted">
-          <Command className="w-3 h-3" aria-hidden="true" />
-          <span>K</span>
-        </kbd>
+        {searchKeys ? (
+          <kbd className="hidden sm:inline-flex items-center font-body text-xs font-semibold bg-background border border-border-subtle px-1.5 rounded text-text-muted">
+            {searchKeys}
+          </kbd>
+        ) : null}
       </button>
 
       <Modal
@@ -158,13 +162,15 @@ export default function GlobalSearch() {
             </>
           )}
 
-          <div className="flex-shrink-0 border-t border-border-subtle p-3 bg-surface-alt rounded-b-2xl text-[11px] text-text-muted flex items-center justify-end">
-            <span>Presioná</span>
-            <kbd className="px-1.5 py-0.5 rounded border border-border-subtle bg-surface mx-1">
-              Esc
-            </kbd>
-            <span>para cerrar</span>
-          </div>
+          {keyboard === 'none' ? null : (
+            <div className="flex-shrink-0 border-t border-border-subtle p-3 bg-surface-alt rounded-b-2xl text-[11px] text-text-muted flex items-center justify-end">
+              <span>Presioná</span>
+              <kbd className="px-1.5 py-0.5 rounded border border-border-subtle bg-surface mx-1">
+                Esc
+              </kbd>
+              <span>para cerrar</span>
+            </div>
+          )}
         </div>
       </Modal>
     </>

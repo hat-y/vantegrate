@@ -46,6 +46,7 @@ import ArconteFilterPanelTrigger from './ArconteFilterPanelTrigger';
 import DocumentsTable, { COLUMN_LABEL, isExportable, type ColumnKey, type RowReread } from './DocumentsTable';
 import UploadPanel from './UploadPanel';
 import PermissionsUnavailable from './PermissionsUnavailable';
+import { useKeyboard } from '@/core/lib/shortcuts';
 import { Btn, Card, FOCUS, useDismiss, useFocusTrap } from './ui';
 
 const POLL_MS = 4000;
@@ -136,6 +137,7 @@ function triggerDownload(blob: Blob, fileName: string) {
 }
 
 export default function InboxPage() {
+  const keyboard = useKeyboard();
   const queryClient = useQueryClient();
   const { toast } = useToast();
 
@@ -652,7 +654,7 @@ export default function InboxPage() {
               type="search"
               value={search}
               onChange={(ev) => setSearch(ev.target.value)}
-              placeholder="Buscar en registros…  (atajo /)"
+              placeholder={keyboard === 'none' ? 'Buscar en registros…' : 'Buscar en registros… (atajo /)'}
               data-search="list"
               aria-label="Buscar en registros"
               autoComplete="off"

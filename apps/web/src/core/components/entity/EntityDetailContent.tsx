@@ -7,6 +7,7 @@ import { RESERVED_RECORD_KEYS } from '@/core/types/customObjects';
 import { displayFieldLabel } from '@/core/lib/registry/entityLabels';
 import { useExcludedFields } from '@/core/lib/registry/useExcludedFields';
 import { isTypedOnlyOnCreate, isWrittenByAction } from '@/core/lib/registry/recordLockedFields';
+import { useKeyboard } from '@/core/lib/shortcuts';
 import { bySection, groupBySection } from '@/core/lib/registry/fieldSections';
 import InlineEditableFieldRow from './InlineEditableFieldRow';
 import { fieldAccessFromContext, useFieldAccess, usePermissions } from './PermissionProvider';
@@ -105,6 +106,7 @@ export default function EntityDetailContent({
   hasOwnContent = false,
 }: EntityDetailContentProps) {
   const [showEmpty, setShowEmpty] = useState(false);
+  const keyboard = useKeyboard();
   const reserved = new Set<string>(RESERVED_RECORD_KEYS);
   const perms = usePermissions();
   const excludedFields = useExcludedFields(objectKey, fields);
@@ -166,7 +168,7 @@ export default function EntityDetailContent({
     <section data-testid="entity-detail-content" className="space-y-8 p-5 md:p-6">
       {canEdit ? (
         <p className="text-xs text-text-muted -mt-2" data-testid="entity-detail-edit-hint">
-          Clic en un campo para editarlo. <span className="font-semibold text-text-main">Editar</span> (o tecla E) abre el formulario completo.
+          Clic en un campo para editarlo. <span className="font-semibold text-text-main">Editar</span> {keyboard === 'none' ? '' : '(o tecla E) '}abre el formulario completo.
         </p>
       ) : null}
 

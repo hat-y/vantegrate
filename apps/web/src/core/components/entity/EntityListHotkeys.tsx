@@ -2,7 +2,7 @@
 
 // ---------------------------------------------------------------------------
 // EntityListHotkeys — Operate accelerators for the list surface.
-//   n → open Nuevo (when permitted)
+//   N, with Shift or without it → open Nuevo (when permitted)
 // «/» is the app's shortcut (components/ui/useSearchKey).
 // Skips when focus is already in an editable field.
 // ---------------------------------------------------------------------------
@@ -23,7 +23,6 @@ export default function EntityListHotkeys(): null {
       if (isTypingTarget(e.target)) return;
 
       if (e.key === 'n' || e.key === 'N') {
-        if (e.shiftKey) return;
         e.preventDefault();
         const create = document.querySelector<HTMLButtonElement>(
           '[data-testid="create-entity-button"]',

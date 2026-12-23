@@ -18,6 +18,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { chatKeys } from '@/core/modules/chat/lib/chatConsoleQueries';
 import { useEffectivePermissions } from '@/core/auth/useEffectivePermissions';
 import { SafeError, errorText, userMessage } from '@/core/lib/errors/userError';
+import { useKeyboard } from '@/core/lib/shortcuts';
 import { useChatConsoleChrome } from './ChatConsoleChrome';
 import { CHAT_TOOL, canUseChatTool } from '@/core/modules/chat/lib/chatToolGate';
 import { REPLY_WINDOW_CLOSED_COPY } from '@/core/modules/chat/lib/chatReplyWindow';
@@ -52,6 +53,7 @@ export default function MessageComposer({
   const perms = useEffectivePermissions();
   const permsLoading = perms.loading;
   const [text, setText] = useState('');
+  const keyboard = useKeyboard();
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { breakpoint } = useChatConsoleChrome();
@@ -215,7 +217,7 @@ export default function MessageComposer({
           </div>
           <div className="flex items-center gap-2 text-xs text-text-muted">
             <span className="min-w-0 flex-1">
-              Enter envía · Shift+Enter nueva línea
+              {keyboard === 'none' ? 'Enter envía' : 'Enter envía · Shift+Enter nueva línea'}
               {hitl ? (
                 <>
                   {' '}
