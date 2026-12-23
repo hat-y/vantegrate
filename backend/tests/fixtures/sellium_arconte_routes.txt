@@ -1,0 +1,106 @@
+# Every route of Sellium and Arconte that changes something (sellium-records S20), one per line:
+#
+#   METHOD PATH KIND what lets a person through
+#
+# KIND
+#   grant      a grant of the permission-set editor; a person with only the ready sets gets 403
+#   owner      also open to the record's owner without a further grant (known exception)
+#   open       KNOWN EXCEPTION: who only reads is let through; kept as it was, see the text
+#   provider   n8n: bearer and HMAC of the provider gate, no person involved
+#   signature  public webhook: Meta's signature, no person involved
+#   public     public web chat: licence and rate limits, no person involved
+#
+# Checked twice: `route_inventory` (vantegrate-core-api) fails on a route of the source that is not
+# here or one here that is gone; `orders_rust::read_only` calls them with a read-only person.
+
+# Records of any object (Order, Customer, Product, Category, custom ones)
+POST   /api/v1/objects/{api_name}/records grant <object>:create
+PATCH  /api/v1/objects/{api_name}/records/{record_id} grant <object>:edit, field edit
+POST   /api/v1/objects/{api_name}/records/{record_id}/delete grant <object>:delete
+POST   /api/v1/objects/{api_name}/records/{record_id}/restore grant <object>:delete
+POST   /api/v1/objects/{api_name}/records/{record_id}/actions/{action} grant tool.sellium-orders-confirm|dispatch|cancel; lines orders:edit; rollback also orders:modify_all
+POST   /api/v1/objects/{api_name}/records/{record_id}/shares owner record owner, <object>:modify_all or setup:manage
+DELETE /api/v1/objects/{api_name}/records/{record_id}/shares/{user_id} owner record owner, <object>:modify_all or setup:manage
+POST   /api/v1/objects/{api_name}/sharing-rules grant setup:manage
+PUT    /api/v1/objects/{api_name}/sharing-rules/{rule_id} grant setup:manage
+DELETE /api/v1/objects/{api_name}/sharing-rules/{rule_id} grant setup:manage
+POST   /api/v1/objects/{api_name}/views open a person's own list views: <object>:read is enough
+PATCH  /api/v1/objects/{api_name}/views/{view_id} open a person's own list views: <object>:read is enough
+DELETE /api/v1/objects/{api_name}/views/{view_id} open a person's own list views: <object>:read is enough
+
+# Sellium
+POST   /api/v1/sellium/products/{id}/stock-adjustments grant tool.sellium-stock-adjust, products:edit, stock field
+POST   /api/admin/products/{id}/media grant products:edit, products.imageKeys:edit
+DELETE /api/core/media/{id} grant products:edit, products.imageKeys:edit
+POST   /api/core/media/{id}/main grant products:edit, products.imageKeys:edit
+
+# Chat console (also shown in Arconte)
+POST   /api/chat/conversations/{id}/messages grant tool.chat-console-send
+POST   /api/chat/conversations/{id}/messages/{message_id}/retry grant tool.chat-console-send
+PUT    /api/chat/conversations/{id}/human-in-the-loop grant tool.chat-console-take-control|return-control
+PATCH  /api/chat/conversations/{id}/display-name grant tool.chat-console-send
+POST   /api/chat/conversations/{id}/rating grant tool.chat-console-send
+PATCH  /api/chat/conversations/{id}/folder grant tool.chat-console-send
+POST   /api/chat/conversations/{id}/block grant tool.chat-console-send
+POST   /api/chat/conversations/{id}/unblock grant tool.chat-console-send
+POST   /api/chat/blocked/{id}/unblock grant tool.chat-console-send
+POST   /api/chat/conversations/{id}/assign grant tool.chat-console-transfer
+POST   /api/chat/conversations/{id}/close grant tool.chat-console-close
+POST   /api/chat/conversations/{id}/reopen grant tool.chat-console-close
+POST   /api/chat/conversations/{id}/discard grant tool.chat-console-dismiss
+POST   /api/chat/conversations/{id}/read open tool.chat-console-read moves the read marker
+POST   /api/chat/conversations/{id}/summarize open tool.chat-console-read asks the AI provider for a summary (stores nothing)
+POST   /api/chat/folders/admin grant setup:manage, tool.chat-folders
+PATCH  /api/chat/folders/{id} grant setup:manage, tool.chat-folders
+POST   /api/chat/folder-rules grant setup:manage, tool.chat-folders
+PATCH  /api/chat/folder-rules/{id} grant setup:manage, tool.chat-folders
+DELETE /api/chat/folder-rules/{id} grant setup:manage, tool.chat-folders
+
+# Assistant of the chat
+POST   /api/assistant-runtime-configs grant setup:manage, tool.assistant-runtime
+PATCH  /api/assistant-runtime-configs/{id} grant setup:manage, tool.assistant-runtime
+POST   /api/assistant-runtime-configs/{id}/publish grant setup:manage, tool.assistant-runtime
+POST   /api/assistant-runtime-configs/{id}/archive grant setup:manage, tool.assistant-runtime
+POST   /api/assistant-runtime-configs/{id}/duplicate grant setup:manage, tool.assistant-runtime
+POST   /api/assistant-runtime-configs/published/personality grant setup:manage, tool.assistant-runtime
+POST   /api/assistant-runtime-configs/{id}/preview grant setup:manage
+POST   /api/assistant-runtime-configs/{id}/chat-test grant setup:manage
+POST   /api/assistant-runtime-configs/{id}/chat-test-real grant setup:manage
+
+# Arconte
+POST   /api/v1/arconte/process open app.arconte:visible and the licence: runs the pilot's reading and stores the run
+POST   /api/v1/arconte/documents/upload grant arconte_documents:edit
+PATCH  /api/v1/arconte/documents/{id} grant arconte_documents:edit, field edit
+DELETE /api/v1/arconte/documents/{id} grant arconte_documents:delete
+POST   /api/v1/arconte/documents/{id}/approve grant tool.arconte_approve
+POST   /api/v1/arconte/documents/{id}/reprocess grant arconte_documents:edit, tool.arconte_reprocess
+POST   /api/v1/arconte/documents/{id}/void grant tool.arconte_void
+POST   /api/v1/arconte/documents/export grant tool.arconte_export
+PUT    /api/v1/arconte/settings grant tool.arconte-settings
+
+# Setup of Sellium and Arconte
+PUT    /api/v1/admin/settings/currency grant setup:manage
+PUT    /api/v1/admin/settings/bot-environment grant setup:manage, tool.bot-environment
+PUT    /api/v1/admin/settings/company grant setup:manage
+POST   /api/v1/admin/settings/company/logo grant setup:manage
+DELETE /api/v1/admin/settings/company/logo grant setup:manage
+POST   /api/v1/admin/integrations/channels/lines grant setup:manage
+PATCH  /api/v1/admin/integrations/channels/lines/{id} grant setup:manage
+PUT    /api/v1/admin/integrations/channels/credentials/{kind} grant setup:manage, tool.external-credentials
+POST   /api/v1/admin/email-mailboxes grant tool.email-mailbox
+PUT    /api/v1/admin/email-mailboxes/{id} grant tool.email-mailbox
+DELETE /api/v1/admin/email-mailboxes/{id} grant tool.email-mailbox
+PUT    /api/v1/admin/email-mailboxes/{id}/imap grant tool.email-mailbox
+POST   /api/v1/admin/email-mailboxes/{id}/imap/test grant tool.email-mailbox
+
+# Routes with their own guard
+POST   /api/v1/n8n/orders/from-agent provider creates a draft for the agent's user (who needs orders:create)
+POST   /api/v1/n8n/orders/preview provider reads only
+POST   /api/customers/from-agent provider writes for the agent's user (who needs customers:create)
+POST   /api/chat/display-name provider
+PATCH  /api/chat/display-name provider
+POST   /api/chat/needs-human provider
+PATCH  /api/chat/needs-human provider
+POST   /api/v1/webhooks/inbound-email provider inbound mail
+POST   /webhooks/meta/{tenant} signature
+POST   /api/chat/send public

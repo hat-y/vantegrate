@@ -64,6 +64,8 @@ pub mod record_list;
 pub mod records;
 pub mod request_context;
 pub mod roles;
+#[cfg(test)]
+mod route_inventory;
 pub mod sellium_panel;
 pub mod sellium_stock;
 pub mod settings;

@@ -15,6 +15,7 @@ mod filter;
 mod inventory;
 mod lines;
 mod pins;
+mod read_only;
 mod standard_fields;
 mod steps;
 mod stock;
