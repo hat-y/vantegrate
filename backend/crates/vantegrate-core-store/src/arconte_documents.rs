@@ -215,6 +215,25 @@ pub struct ArconteSummaryRow {
     pub finished_untouched: i64,
 }
 
+/// What every sum adds for a document: a credit note subtracts whatever its stored sign.
+const SIGNED_TOTAL: &str = "CASE WHEN document_type = 'NotaCredito' THEN -abs(total_amount) \
+    ELSE total_amount END";
+
+/// The same rule for the lines `l`. They follow the sign of their document, so a discount inside a
+/// credit note, or a line of one already stored negative, keeps its direction.
+const SIGNED_LINE_AMOUNT: &str = "CASE WHEN document_type = 'NotaCredito' \
+    AND COALESCE(total_amount, 0) >= 0 THEN -l.amount ELSE l.amount END";
+
+const SIGNED_QUANTITY: &str = "CASE WHEN document_type = 'NotaCredito' THEN -abs(l.quantity) \
+    ELSE l.quantity END";
+
+/// The currency a sum is grouped by; a document without one is never counted as pesos.
+const CURRENCY_KEY: &str = "COALESCE(upper(NULLIF(btrim(currency), '')), 'Sin moneda')";
+
+/// Order of the per-currency totals: the group without currency last, so it is the main one only
+/// when there is no other.
+const CURRENCY_ORDER: &str = "bool_and(NULLIF(btrim(currency), '') IS NULL), count(*) DESC, 1";
+
 /// `(key, documents, amount)` of one slice of the Estadísticas aggregates.
 pub type ArconteSliceRow = (String, i64, Option<String>);
 
@@ -318,7 +337,9 @@ fn push_analyze_filters(q: &mut QueryBuilder<'_, Postgres>, f: &ArconteAnalyzeFi
             .push(")");
     }
     if let Some(currency) = &f.currency {
-        q.push(" AND upper(COALESCE(NULLIF(btrim(d.currency), ''), 'ARS')) = ")
+        q.push(" AND ")
+            .push(CURRENCY_KEY)
+            .push(" = ")
             .push_bind(currency.to_uppercase());
     }
 }
@@ -626,12 +647,12 @@ impl TenantTx {
         .bind(since)
         .fetch_all(&mut **self)
         .await?;
-        let totals = sqlx::query_as(
-            "SELECT coalesce(currency, 'ARS'), count(*), sum(total_amount)::text \
+        let totals = sqlx::query_as(&format!(
+            "SELECT {CURRENCY_KEY}, count(*), sum({SIGNED_TOTAL})::text \
              FROM arconte_documents WHERE deleted_at IS NULL AND created_at >= $1 \
                AND status IN ('approved', 'exported') AND total_amount IS NOT NULL \
-             GROUP BY 1 ORDER BY count(*) DESC, 1",
-        )
+             GROUP BY 1 ORDER BY {CURRENCY_ORDER}"
+        ))
         .bind(since)
         .fetch_all(&mut **self)
         .await?;
@@ -668,13 +689,13 @@ impl TenantTx {
         currency: &str,
         limit: i64,
     ) -> Result<Vec<(String, i64, Option<String>)>, StoreError> {
-        Ok(sqlx::query_as(
-            "SELECT supplier_name, count(*), sum(total_amount)::text FROM arconte_documents \
+        Ok(sqlx::query_as(&format!(
+            "SELECT supplier_name, count(*), sum({SIGNED_TOTAL})::text FROM arconte_documents \
              WHERE deleted_at IS NULL AND created_at >= $1 AND status IN ('approved', 'exported') \
                AND supplier_name IS NOT NULL AND total_amount IS NOT NULL \
-               AND coalesce(currency, 'ARS') = $2 \
-             GROUP BY supplier_name ORDER BY sum(total_amount) DESC, supplier_name LIMIT $3",
-        )
+               AND {CURRENCY_KEY} = $2 \
+             GROUP BY supplier_name ORDER BY sum({SIGNED_TOTAL}) DESC, supplier_name LIMIT $3"
+        ))
         .bind(since)
         .bind(currency)
         .bind(limit)
@@ -744,26 +765,26 @@ impl TenantTx {
         .bind(end)
         .fetch_all(&mut **self)
         .await?;
-        let totals: Vec<ArconteSliceRow> = sqlx::query_as(
-            "SELECT coalesce(currency, 'ARS'), count(*), sum(total_amount)::text \
+        let totals: Vec<ArconteSliceRow> = sqlx::query_as(&format!(
+            "SELECT {CURRENCY_KEY}, count(*), sum({SIGNED_TOTAL})::text \
              FROM arconte_documents WHERE deleted_at IS NULL AND created_at >= $1 \
                AND created_at < $2 AND status IN ('approved', 'exported') \
                AND total_amount IS NOT NULL \
-             GROUP BY 1 ORDER BY count(*) DESC, 1",
-        )
+             GROUP BY 1 ORDER BY {CURRENCY_ORDER}"
+        ))
         .bind(start)
         .bind(end)
         .fetch_all(&mut **self)
         .await?;
         let top_suppliers = match totals.first() {
-            Some((currency, _, _)) => sqlx::query_as(
-                "SELECT supplier_name, count(*), sum(total_amount)::text FROM arconte_documents \
+            Some((currency, _, _)) => sqlx::query_as(&format!(
+                "SELECT supplier_name, count(*), sum({SIGNED_TOTAL})::text FROM arconte_documents \
                      WHERE deleted_at IS NULL AND created_at >= $1 AND created_at < $2 \
                        AND status IN ('approved', 'exported') \
                        AND supplier_name IS NOT NULL AND total_amount IS NOT NULL \
-                       AND coalesce(currency, 'ARS') = $3 \
-                     GROUP BY supplier_name ORDER BY sum(total_amount) DESC, supplier_name LIMIT 6",
-            )
+                       AND {CURRENCY_KEY} = $3 \
+                     GROUP BY supplier_name ORDER BY sum({SIGNED_TOTAL}) DESC, supplier_name LIMIT 6"
+            ))
             .bind(start)
             .bind(end)
             .bind(currency)
@@ -1318,10 +1339,10 @@ impl TenantTx {
                 .filter(|r| r.1 == currency)
                 .map(|r| r.0)
                 .collect();
-            let total: String = sqlx::query_scalar(
-                "SELECT COALESCE(sum(total_amount), 0)::text FROM arconte_documents \
-                 WHERE id = ANY($1)",
-            )
+            let total: String = sqlx::query_scalar(&format!(
+                "SELECT COALESCE(sum({SIGNED_TOTAL}), 0)::text FROM arconte_documents \
+                 WHERE id = ANY($1)"
+            ))
             .bind(&in_currency)
             .fetch_one(&mut **self)
             .await?;
@@ -1340,31 +1361,33 @@ impl TenantTx {
         push_analyze_filters(&mut count_q, f);
         let total_documents: i64 = count_q.build_query_scalar().fetch_one(&mut **self).await?;
 
-        let mut totals_q = QueryBuilder::new(
-            "SELECT upper(COALESCE(NULLIF(btrim(d.currency), ''), 'ARS')) AS currency, \
+        let mut totals_q = QueryBuilder::new(format!(
+            "SELECT {CURRENCY_KEY} AS currency, \
                     count(*) AS documents, \
-                    round(COALESCE(sum(d.total_amount), 0), 2)::text AS total \
-             FROM arconte_documents d",
-        );
+                    round(COALESCE(sum({SIGNED_TOTAL}), 0), 2)::text AS total \
+             FROM arconte_documents d"
+        ));
         push_analyze_filters(&mut totals_q, f);
-        totals_q.push(" GROUP BY 1 ORDER BY count(*) DESC, 1");
+        totals_q.push(format!(" GROUP BY 1 ORDER BY {CURRENCY_ORDER}"));
         let totals_by_currency: Vec<(String, i64, String)> =
             totals_q.build_query_as().fetch_all(&mut **self).await?;
 
         let rows: Vec<ArconteAnalyzeRow> = if f.group_by == ArconteAnalyzeGroup::Item {
-            let mut q = QueryBuilder::new(
+            let mut q = QueryBuilder::new(format!(
                 "SELECT btrim(l.description) AS bucket, \
-                        upper(COALESCE(NULLIF(btrim(d.currency), ''), 'ARS')) AS currency, \
+                        {CURRENCY_KEY} AS currency, \
                         count(DISTINCT d.id) AS documents, \
-                        round(COALESCE(sum(l.amount), 0), 2)::text AS total, \
+                        round(COALESCE(sum({SIGNED_LINE_AMOUNT}), 0), 2)::text AS total, \
                         round(COALESCE(avg(l.unit_price), 0), 2)::text AS average, \
-                        round(COALESCE(sum(l.quantity), 0), 2)::text AS quantity \
+                        round(COALESCE(sum({SIGNED_QUANTITY}), 0), 2)::text AS quantity \
                  FROM arconte_document_lines l \
-                 JOIN arconte_documents d ON d.id = l.document_id AND d.tenant_id = l.tenant_id",
-            );
+                 JOIN arconte_documents d ON d.id = l.document_id AND d.tenant_id = l.tenant_id"
+            ));
             push_analyze_filters(&mut q, f);
             q.push(" AND NULLIF(btrim(l.description), '') IS NOT NULL")
-                .push(" GROUP BY 1, 2 ORDER BY COALESCE(sum(l.amount), 0) DESC, 1, 2 LIMIT ")
+                .push(format!(
+                    " GROUP BY 1, 2 ORDER BY COALESCE(sum({SIGNED_LINE_AMOUNT}), 0) DESC, 1, 2 LIMIT "
+                ))
                 .push_bind(f.limit);
             q.build_query_as().fetch_all(&mut **self).await?
         } else {
@@ -1382,22 +1405,20 @@ impl TenantTx {
                 ArconteAnalyzeGroup::DocumentType => {
                     "COALESCE(NULLIF(btrim(d.document_type), ''), 'Sin tipo')".to_string()
                 }
-                ArconteAnalyzeGroup::Currency => {
-                    "upper(COALESCE(NULLIF(btrim(d.currency), ''), 'ARS'))".to_string()
-                }
+                ArconteAnalyzeGroup::Currency => CURRENCY_KEY.to_string(),
                 ArconteAnalyzeGroup::Item => unreachable!(),
             };
             let order_by = match f.group_by {
                 ArconteAnalyzeGroup::Month | ArconteAnalyzeGroup::Day => "1 ASC, 2 ASC",
                 ArconteAnalyzeGroup::Status => "count(*) DESC, 1, 2",
-                _ => "COALESCE(sum(d.total_amount), 0) DESC, 1, 2",
+                _ => &format!("COALESCE(sum({SIGNED_TOTAL}), 0) DESC, 1, 2"),
             };
             let mut q = QueryBuilder::new(format!(
                 "SELECT {bucket_expr} AS bucket, \
-                        upper(COALESCE(NULLIF(btrim(d.currency), ''), 'ARS')) AS currency, \
+                        {CURRENCY_KEY} AS currency, \
                         count(*) AS documents, \
-                        round(COALESCE(sum(d.total_amount), 0), 2)::text AS total, \
-                        round(COALESCE(avg(d.total_amount), 0), 2)::text AS average, \
+                        round(COALESCE(sum({SIGNED_TOTAL}), 0), 2)::text AS total, \
+                        round(COALESCE(avg({SIGNED_TOTAL}), 0), 2)::text AS average, \
                         NULL::text AS quantity \
                  FROM arconte_documents d"
             ));

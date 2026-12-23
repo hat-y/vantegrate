@@ -1199,6 +1199,56 @@ async fn the_visual_arconte_report_needs_read_on_every_field_it_groups_filters_o
     assert_eq!(res.status, 200, "{}", res.body);
 }
 
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn the_visual_report_subtracts_credit_notes_and_leaves_no_currency_out_of_pesos() {
+    let full = user_with(&grants(&VISUAL_READER)).await;
+    let supplier = format!("Visual {}", Uuid::now_v7().simple());
+    let (first, _) = review_doc(&supplier).await;
+    let (second, _) = review_doc(&supplier).await;
+    let approve = |ids: Vec<Uuid>| async move {
+        sqlx::query("UPDATE arconte_documents SET status = 'approved' WHERE id = ANY($1)")
+            .bind(ids)
+            .execute(&sql().await)
+            .await
+            .unwrap();
+    };
+    approve(vec![first, second]).await;
+    let query = json!({"source": "arconte", "groupBy": "supplier", "supplier": supplier,
+                       "from": "2026-01-01"});
+    let invoices = visual_query(&full, query.clone()).await;
+    assert_eq!(invoices.status, 200, "{}", invoices.body);
+    assert_eq!(invoices.body["currency"], "ARS");
+    assert_eq!(invoices.body["breakdown"][0]["total"], "825000.00");
+    assert_eq!(invoices.body["breakdown"][0]["count"], 2);
+
+    let (note, _) = review_doc(&supplier).await;
+    let (unknown, _) = review_doc(&supplier).await;
+    let (other, _) = review_doc(&supplier).await;
+    sqlx::query(
+        "UPDATE arconte_documents SET \
+           document_type = CASE WHEN id = $1 THEN 'NotaCredito' ELSE document_type END, \
+           currency = CASE WHEN id = $1 THEN currency END, total_amount = 500 \
+         WHERE id = ANY($2)",
+    )
+    .bind(note)
+    .bind(vec![note, unknown, other])
+    .execute(&sql().await)
+    .await
+    .unwrap();
+    approve(vec![note, unknown, other]).await;
+    let mixed = visual_query(&full, query).await;
+    assert_eq!(mixed.status, 200, "{}", mixed.body);
+    assert_eq!(mixed.body["currency"], "ARS");
+    assert_eq!(mixed.body["breakdown"][0]["total"], "824500.00");
+    assert_eq!(mixed.body["breakdown"][0]["count"], 3);
+    sqlx::query("UPDATE arconte_documents SET deleted_at = now() WHERE id = ANY($1)")
+        .bind(vec![first, second, note, unknown, other])
+        .execute(&sql().await)
+        .await
+        .unwrap();
+}
+
 /// Takes `:read` and `:edit` of one document field away from a user who already holds it.
 async fn revoke_field(token: &str, field: &str) {
     let revoked = sqlx::query(
@@ -1376,4 +1426,54 @@ async fn the_approve_and_export_cards_show_only_what_the_person_may_read() {
         .find(|e| e.event == "ACTION_CONFIRM_REQUIRED")
         .expect("a card");
     assert!(ask.data["summary"].as_str().unwrap().contains("412.500,00"));
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn the_export_card_subtracts_credit_notes_and_never_adds_a_missing_currency_to_pesos() {
+    let (invoice, _) = review_doc("Proveedor A S.A.").await;
+    let (note, _) = review_doc("Proveedor A S.A.").await;
+    let (unknown, _) = review_doc("Proveedor B S.A.").await;
+    let ids = [invoice, note, unknown];
+    sqlx::query(
+        "UPDATE arconte_documents SET status = 'approved', approved_at = now(), \
+           document_type = CASE WHEN id = $2 THEN 'NotaCredito' ELSE document_type END, \
+           currency = CASE WHEN id = $3 THEN NULL ELSE currency END, \
+           total_amount = CASE WHEN id = $2 THEN 500 WHEN id = $3 THEN 100 ELSE total_amount END \
+         WHERE id = ANY($1)",
+    )
+    .bind(&ids[..])
+    .bind(note)
+    .bind(unknown)
+    .execute(&sql().await)
+    .await
+    .unwrap();
+    let exporter = user_with(&grants(&[
+        "app.arconte:visible",
+        "arconte_documents:read",
+        "tool.arconte_export:execute",
+        "tool.vantios-arconte-export:execute",
+    ]))
+    .await;
+    crate::reset_settings().await;
+    stub::ensure();
+    let base_url = env("TENANCY_BASE_URL");
+    let thread = new_thread(&base_url, ACME, &exporter, None).await;
+    let args = json!({"ids": ids});
+    let text = format!("[[S:tool|arconte.export_docs|{args}]] exportá");
+    let mut res = post_run(&base_url, ACME, &exporter, &thread, &text, None).await;
+    let events = read_events(&mut res, |_| false).await;
+    let ask = events
+        .iter()
+        .find(|e| e.event == "ACTION_CONFIRM_REQUIRED")
+        .unwrap_or_else(|| panic!("{events:?}"));
+    let summary = ask.data["summary"].as_str().unwrap();
+    assert!(summary.contains("$ 412.000,00"), "{summary}");
+    assert!(summary.contains("100,00 (Sin moneda)"), "{summary}");
+    assert!(!summary.contains("$ 100,00"), "{summary}");
+    sqlx::query("UPDATE arconte_documents SET deleted_at = now() WHERE id = ANY($1)")
+        .bind(&ids[..])
+        .execute(&sql().await)
+        .await
+        .unwrap();
 }

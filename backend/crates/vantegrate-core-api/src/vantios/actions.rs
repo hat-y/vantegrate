@@ -145,7 +145,8 @@ pub(super) fn format_money(currency: Option<&str>, amount: &str) -> String {
     }
     let frac = format!("{frac:0<2}");
     let prefix = match currency.map(str::trim) {
-        None | Some("" | "ARS") => "$".to_string(),
+        Some("") => return format!("{sign}{grouped},{frac} (Sin moneda)"),
+        None | Some("ARS") => "$".to_string(),
         Some("USD") => "US$".to_string(),
         Some(other) => other.to_string(),
     };

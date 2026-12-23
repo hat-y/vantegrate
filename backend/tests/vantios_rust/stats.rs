@@ -540,6 +540,107 @@ async fn insights_count_approved_and_filter_by_calendar_month_in_buenos_aires() 
     forget_docs(&ids).await;
 }
 
+async fn make_credit_note(id: Uuid) {
+    sqlx::query("UPDATE arconte_documents SET document_type = 'NotaCredito' WHERE id = $1")
+        .bind(id)
+        .execute(&sql().await)
+        .await
+        .unwrap();
+}
+
+async fn forget_currency(id: Uuid) {
+    sqlx::query("UPDATE arconte_documents SET currency = NULL WHERE id = $1")
+        .bind(id)
+        .execute(&sql().await)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn the_month_and_the_analysis_subtract_credit_notes_and_keep_no_currency_apart() {
+    let token = user_with(&grants(&ARCONTE_READ)).await;
+    let month = json!({"mes": "2011-04"});
+    let before = ask(&token, "arconte.insights", month.clone()).await;
+    let before = before.data().clone();
+
+    let supplier = base("Nota ");
+    let invoice = arconte_doc("acme", &supplier, "ARS", "1000.00", "approved").await;
+    let positive = arconte_doc("acme", &supplier, "ARS", "100.00", "approved").await;
+    let negative = arconte_doc("acme", &supplier, "ARS", "-50.00", "exported").await;
+    let unknown = arconte_doc("acme", &supplier, "ARS", "70.00", "approved").await;
+    make_credit_note(positive).await;
+    make_credit_note(negative).await;
+    forget_currency(unknown).await;
+    let ids = [invoice, positive, negative, unknown];
+    let at = Utc.with_ymd_and_hms(2011, 4, 15, 12, 0, 0).unwrap();
+    for id in ids {
+        set_created_at(id, at).await;
+    }
+
+    let after = ask(&token, "arconte.insights", month).await;
+    let after = after.data().clone();
+    let amount = |v: &Value, list: &str, key: &str| {
+        v[list]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["key"] == key)
+            .and_then(|t| t["amount"].as_str().map(cents))
+            .unwrap_or(0)
+    };
+    let delta = |key: &str| amount(&after, "totals", key) - amount(&before, "totals", key);
+    assert_eq!(delta("ARS"), 85_000);
+    assert_eq!(delta("Sin moneda"), 7_000);
+    assert_eq!(amount(&after, "topSuppliers", &supplier), 85_000);
+
+    let analysis = ask(
+        &token,
+        "arconte.analyze",
+        json!({"group_by": "supplier", "supplier": supplier, "from": "2000-01-01"}),
+    )
+    .await;
+    let rows = analysis.data()["resultados"].as_array().unwrap().clone();
+    let row = |currency: &str| {
+        rows.iter()
+            .find(|r| r["moneda"] == currency)
+            .unwrap_or_else(|| panic!("{currency} in {rows:?}"))
+            .clone()
+    };
+    assert_eq!(row("ARS")["total"], "850.00");
+    assert_eq!(row("ARS")["documentos"], 3);
+    assert_eq!(row("ARS")["promedio"], "283.33");
+    assert_eq!(row("Sin moneda")["total"], "70.00");
+    assert_eq!(analysis.data()["totales_por_moneda"][0]["total"], "850.00");
+
+    let pesos = ask(
+        &token,
+        "arconte.analyze",
+        json!({"group_by": "supplier", "supplier": supplier, "currency": "ARS", "from": "2000-01-01"}),
+    )
+    .await;
+    assert_eq!(pesos.data()["total_documentos"], 3);
+    let item = base("Tornillos ");
+    add_line("acme", invoice, 1, &item, "30").await;
+    add_line("acme", positive, 1, &item, "10").await;
+    add_line("acme", negative, 1, &item, "-4").await;
+    let discount = base("Descuento ");
+    add_line("acme", invoice, 2, &discount, "-3").await;
+    let by_item = ask(
+        &token,
+        "arconte.analyze",
+        json!({"group_by": "item", "supplier": supplier, "from": "2000-01-01"}),
+    )
+    .await;
+    let rows = by_item.data()["resultados"].as_array().unwrap().clone();
+    assert_eq!(rows.len(), 2, "{rows:?}");
+    // 2 x 30 bought, 2 x 10 and 2 x 4 given back; the discount of an invoice still subtracts.
+    assert_eq!(rows[0]["total"], "32.00");
+    assert_eq!(rows[0]["cantidad"], "-2.00");
+    assert_eq!(rows[1]["total"], "-6.00");
+    forget_docs(&ids).await;
+}
+
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
 async fn purchase_prices_are_the_rest_lines_capped_and_the_cap_is_said() {

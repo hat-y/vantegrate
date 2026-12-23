@@ -8,12 +8,14 @@
 //! edit (`PATCH`), in the same transaction as the change.
 //!
 //! Validation checks, in order (`code`: severity): `REQUIRED` (ERROR: supplier, supplier tax id
-//! unless foreign, number, issue date, total for invoices); `SUPPLIER_TAX_ID` (ERROR when the CUIT
+//! unless foreign, number, issue date, total and currency for invoices); `SUPPLIER_TAX_ID` (ERROR when the CUIT
 //! check digit fails; a foreign supplier is not checked, WARN when it has no identification);
 //! `BUYER_TAX_ID` (WARN); `TOTALS` (ERROR: net + non taxed + VAT + perceptions against the total,
 //! tolerance one peso or 0.05 % of the total, whichever is larger, as in Salesforce); `LINES`
 //! (WARN: the lines add up to neither the subtotal nor the total, or there are none in an
-//! invoice); `CAE` (WARN: missing, not 14 digits, expires before the issue date; invoices of a
+//! invoice); `VAT` (ERROR, invoices with a net and a VAT amount whose lines all have a rate and
+//! an amount and add up to the subtotal: the VAT of each rate against the VAT read, with the
+//! tolerance of `TOTALS`); `CAE` (WARN: missing, not 14 digits, expires before the issue date; invoices of a
 //! local supplier); `DUPLICATE` (ERROR: another live document has the same `unique_key`, feature
 //! `Duplicates`); `CONFIDENCE` (WARN listing the fields read below the threshold); `QR` (feature
 //! `FiscalCode`, local invoices only: no QR is decoded yet, so an empty `qr_status` or `not_found`
@@ -39,7 +41,7 @@
 //! edit. History = documents of the same supplier tax id (digits) in the tenant, not in `error` nor
 //! `processing`, issued before this one for AMOUNT and PRICE.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use chrono::{Duration, NaiveDate, Utc};
 use serde_json::Value;
@@ -268,6 +270,61 @@ fn has_value(d: &ArconteDocumentRow, api: &str) -> bool {
     }
 }
 
+/// The line amounts added by VAT rate; `None` without lines or when one lacks its rate or amount.
+fn bases_by_rate(lines: &[ArconteLineRow]) -> Option<BTreeMap<Amount, Amount>> {
+    let mut bases = BTreeMap::new();
+    for l in lines {
+        let rate = parse_amount(l.vat_rate.as_deref())?;
+        *bases.entry(rate).or_insert(0) += parse_amount(l.amount.as_deref())?;
+    }
+    (!bases.is_empty()).then_some(bases)
+}
+
+/// `rate` percent of `base`, half up (away from zero).
+fn vat_of(base: Amount, rate: Amount) -> Amount {
+    let product = base * rate;
+    let scale = 100 * UNIT;
+    (product.abs() + scale / 2) / scale * product.signum()
+}
+
+/// `21` or `10,5`.
+fn percent(rate: Amount) -> String {
+    let text = format!("{},{:04}", rate / UNIT, rate % UNIT);
+    text.trim_end_matches('0').trim_end_matches(',').to_string()
+}
+
+fn vat_check(
+    bases: &BTreeMap<Amount, Amount>,
+    read: Amount,
+    allowed: Amount,
+) -> ArconteValidationCheck {
+    let calculated: Amount = bases.iter().map(|(rate, base)| vat_of(*base, *rate)).sum();
+    let field = Some("vatAmount");
+    if (calculated - read).abs() <= allowed {
+        return check(
+            "VAT",
+            ArconteSeverity::Ok,
+            format!("El IVA coincide con los renglones: {}.", money(calculated)),
+            field,
+        );
+    }
+    let message = match bases.first_key_value() {
+        Some((rate, base)) if bases.len() == 1 => format!(
+            "El {} % de {} es {} y se leyó {}.",
+            percent(*rate),
+            money(*base),
+            money(calculated),
+            money(read)
+        ),
+        _ => format!(
+            "Según los renglones el IVA es {} y se leyó {}.",
+            money(calculated),
+            money(read)
+        ),
+    };
+    check("VAT", ArconteSeverity::Error, message, field)
+}
+
 /// The checks of a document, in the order the person sees them (the `REREAD` note is not here).
 pub(crate) fn validate(
     d: &ArconteDocumentRow,
@@ -296,6 +353,9 @@ pub(crate) fn validate(
     }
     if invoice && d.total_amount.is_none() {
         missing.push("Total");
+    }
+    if invoice && blank(&d.currency) {
+        missing.push("Moneda");
     }
     out.push(if missing.is_empty() {
         check("REQUIRED", Ok, "Están todos los datos obligatorios.", None)
@@ -453,6 +513,16 @@ pub(crate) fn validate(
                 None,
             )
         });
+    }
+
+    // VAT
+    if invoice
+        && d.net_amount.is_some()
+        && let (Some(read), Some(total)) = (amount(&d.vat_amount), total)
+        && let Some(bases) = bases_by_rate(lines)
+        && (bases.values().sum::<Amount>() - net).abs() <= tolerance(total)
+    {
+        out.push(vat_check(&bases, read, tolerance(total)));
     }
 
     // CAE (given by ARCA: a foreign invoice has none)
@@ -1280,6 +1350,145 @@ mod tests {
         assert_eq!(sev(&run(&d, &near), "LINES"), ArconteSeverity::Ok);
         let far = vec![line("A", "1001.0100", "1001.01")];
         assert_eq!(sev(&run(&d, &far), "LINES"), ArconteSeverity::Warn);
+    }
+
+    fn rated(rate: &str, amount: &str) -> ArconteLineRow {
+        let mut l = line("A", amount, amount);
+        l.vat_rate = Some(rate.into());
+        l
+    }
+
+    /// Net, VAT and total as read, plus perceptions.
+    fn taxed(net: &str, vat: &str, perceptions: &str, total: &str) -> ArconteDocumentRow {
+        let mut d = row();
+        d.net_amount = Some(net.into());
+        d.vat_amount = Some(vat.into());
+        d.perceptions_amount = Some(perceptions.into());
+        d.total_amount = Some(total.into());
+        d
+    }
+
+    fn no_vat_check(d: &ArconteDocumentRow, lines: &[ArconteLineRow]) -> bool {
+        run(d, lines).iter().all(|c| c.code != "VAT")
+    }
+
+    #[test]
+    fn a_vat_that_is_not_the_rate_of_the_lines_blocks_the_approval() {
+        let d = taxed("262500.00", "51125.00", "11875.00", "325500.00");
+        let lines = [rated("21", "178500.00"), rated("21.00", "84000.00")];
+        let checks = run(&d, &lines);
+        let vat = find(&checks, "VAT");
+        assert_eq!(vat.severity, ArconteSeverity::Error);
+        assert_eq!(vat.field.as_deref(), Some("vatAmount"));
+        assert_eq!(
+            vat.message,
+            "El 21 % de $ 262.500,00 es $ 55.125,00 y se leyó $ 51.125,00."
+        );
+        assert_eq!(sev(&checks, "TOTALS"), ArconteSeverity::Ok);
+        assert_eq!(status_for(&checks), "review");
+
+        let right = taxed("262500.00", "55125.00", "11875.00", "329500.00");
+        let checks = run(&right, &lines);
+        let vat = find(&checks, "VAT");
+        assert_eq!(vat.severity, ArconteSeverity::Ok);
+        assert_eq!(
+            vat.message,
+            "El IVA coincide con los renglones: $ 55.125,00."
+        );
+    }
+
+    #[test]
+    fn the_vat_tolerance_is_the_one_of_the_totals() {
+        let lines = [rated("21", "1000.00")];
+        let with_vat = |vat: &str| {
+            let d = taxed("1000.00", vat, "0.00", "1210.00");
+            sev(&run(&d, &lines), "VAT")
+        };
+        assert_eq!(with_vat("211.00"), ArconteSeverity::Ok, "1.00 is within");
+        assert_eq!(with_vat("209.00"), ArconteSeverity::Ok);
+        assert_eq!(with_vat("211.01"), ArconteSeverity::Error, "1.01 is not");
+        assert_eq!(with_vat("208.99"), ArconteSeverity::Error);
+        // 0.05 % of a big total: 162.75 for 325500.
+        let big = [rated("21", "262500.00")];
+        let d = taxed("262500.00", "55287.75", "11875.00", "325500.00");
+        assert_eq!(sev(&run(&d, &big), "VAT"), ArconteSeverity::Ok);
+        let d = taxed("262500.00", "55287.76", "11875.00", "325500.00");
+        assert_eq!(sev(&run(&d, &big), "VAT"), ArconteSeverity::Error);
+    }
+
+    #[test]
+    fn several_rates_are_added_up_by_rate() {
+        let lines = [rated("21", "1000.00"), rated("10.5", "1000.00")];
+        let d = taxed("2000.00", "315.00", "0.00", "2315.00");
+        assert_eq!(sev(&run(&d, &lines), "VAT"), ArconteSeverity::Ok);
+        let d = taxed("2000.00", "420.00", "0.00", "2420.00");
+        let checks = run(&d, &lines);
+        assert_eq!(sev(&checks, "VAT"), ArconteSeverity::Error);
+        assert_eq!(
+            find(&checks, "VAT").message,
+            "Según los renglones el IVA es $ 315,00 y se leyó $ 420,00."
+        );
+        // A rate with decimals is written the Argentine way.
+        let d = taxed("1000.00", "210.00", "0.00", "1210.00");
+        assert_eq!(
+            find(&run(&d, &[rated("10.50", "1000.00")]), "VAT").message,
+            "El 10,5 % de $ 1.000,00 es $ 105,00 y se leyó $ 210,00."
+        );
+    }
+
+    #[test]
+    fn the_vat_is_only_checked_on_an_invoice_with_rated_lines_that_match_the_net() {
+        let d = taxed("1000.00", "100.00", "0.00", "1100.00");
+        let lines = [rated("21", "1000.00")];
+        assert_eq!(sev(&run(&d, &lines), "VAT"), ArconteSeverity::Error);
+
+        assert!(no_vat_check(&d, &[]), "no lines");
+        assert!(no_vat_check(
+            &d,
+            &[rated("21", "500.00"), line("B", "500", "500.00")]
+        ));
+        let mut no_amount = rated("21", "1000.00");
+        no_amount.amount = None;
+        assert!(no_vat_check(&d, &[rated("21", "1000.00"), no_amount]));
+        assert!(
+            no_vat_check(&d, &[rated("21", "1100.00")]),
+            "the lines match the total, not the net"
+        );
+        assert!(no_vat_check(&d, &[rated("21", "700.00")]));
+        let mut no_net = d.clone();
+        no_net.net_amount = None;
+        assert!(no_vat_check(&no_net, &lines));
+        let mut unread = d.clone();
+        unread.vat_amount = None;
+        assert!(no_vat_check(&unread, &lines));
+        for kind in ["Remito", "OrdenCompra", "Recibo", "Otro"] {
+            let mut other = d.clone();
+            other.document_type = Some(kind.into());
+            assert!(no_vat_check(&other, &lines), "{kind}");
+        }
+        for kind in ["NotaCredito", "NotaDebito"] {
+            let mut invoice = d.clone();
+            invoice.document_type = Some(kind.into());
+            assert_eq!(sev(&run(&invoice, &lines), "VAT"), ArconteSeverity::Error);
+        }
+        let mut foreign = d.clone();
+        foreign.supplier_foreign = true;
+        assert_eq!(sev(&run(&foreign, &lines), "VAT"), ArconteSeverity::Error);
+    }
+
+    #[test]
+    fn an_invoice_without_currency_is_missing_a_required_datum() {
+        for currency in [None, Some("  ".to_string())] {
+            let mut d = row();
+            d.currency = currency;
+            let checks = run(&d, &two_lines());
+            let required = find(&checks, "REQUIRED");
+            assert_eq!(required.severity, ArconteSeverity::Error);
+            assert_eq!(required.message, "No se pudo leer: Moneda.");
+            assert_eq!(status_for(&checks), "review");
+            d.document_type = Some("Remito".into());
+            assert_eq!(sev(&run(&d, &[]), "REQUIRED"), ArconteSeverity::Ok);
+        }
     }
 
     #[test]

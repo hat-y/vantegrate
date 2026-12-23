@@ -418,6 +418,7 @@ fn quoted_fields(code: &str) -> &'static [&'static str] {
             "documentNumber",
             "issueDate",
             "totalAmount",
+            "currency",
         ],
         "SUPPLIER_TAX_ID" => &["supplierTaxId", "supplierForeign"],
         "BUYER_TAX_ID" => &["buyerTaxId"],
@@ -429,6 +430,7 @@ fn quoted_fields(code: &str) -> &'static [&'static str] {
             "totalAmount",
         ],
         "LINES" => &["lines", "netAmount", "totalAmount"],
+        "VAT" => &["lines", "netAmount", "vatAmount"],
         "CAE" => &["cae", "caeDueDate", "issueDate"],
         "DUPLICATE" => &[
             "supplierTaxId",

@@ -593,7 +593,9 @@ impl DbTools {
         };
         let mut summary = sums
             .iter()
-            .map(|(currency, _, total)| format_money(currency.as_deref(), total))
+            .map(|(currency, _, total)| {
+                format_money(Some(currency.as_deref().unwrap_or_default()), total)
+            })
             .collect::<Vec<_>>()
             .join(" + ");
         if let Some(f) = &format {
@@ -1071,7 +1073,7 @@ fn document_summary(
             .as_deref()
             .filter(|_| may("totalAmount"))
             .map(|t| {
-                let currency = doc.currency.as_deref().filter(|_| may("currency"));
+                let currency = may("currency").then(|| doc.currency.as_deref().unwrap_or_default());
                 format_money(currency, t)
             }),
     ]

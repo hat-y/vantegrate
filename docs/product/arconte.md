@@ -33,11 +33,15 @@ Estados:
 
 Exportar baja un archivo con los comprobantes aprobados que se eligieron, o con todos los que están listos si no se eligió ninguno. Después quedan como exportados.
 
+El total de una nota de crédito se muestra en negativo y resta en todos los totales. El valor guardado y el archivo exportado no cambian. Un documento sin moneda no se toma como pesos: se muestra y se suma aparte, como **Sin moneda**.
+
 ## Revisión
 
 Se abre desde la mesa. Muestra el archivo, lo leído y los controles.
 
 **Por resolver** separa errores, advertencias y controles que ya pasaron. Con un error no se puede aprobar. Una advertencia sí deja aprobar.
+
+En las facturas, notas de crédito y notas de débito la moneda es obligatoria. Cuando todos los renglones traen alícuota e importe y suman el neto, también se controla el IVA: si el IVA leído no coincide con el de las alícuotas, es un error.
 
 Se puede corregir un dato, guardar, releer o borrar. Guardar y aprobar se confirman cuando el servidor responde. Si el servidor rechaza el cambio, el mensaje queda en la pantalla y el comprobante no cambia de estado. Detalles y Renglones quedan en la dirección, así que recargar abre la misma pestaña.
 
