@@ -29,6 +29,10 @@ function titleOf(check: ArconteValidationCheck, doc: ArconteDocument): string {
       return 'El total no coincide con la suma de los importes';
     case 'LINES':
       return check.message.startsWith('No se leyeron') ? 'No se leyeron renglones' : 'Los renglones no coinciden con los importes';
+    case 'VAT': {
+      const rate = /^El ([\d,]+) % de /.exec(check.message)?.[1];
+      return rate ? `El IVA no coincide con el ${rate} %` : 'El IVA no coincide con los renglones';
+    }
     case 'CAE':
       return 'Revisá el CAE';
     case 'DUPLICATE':
@@ -53,6 +57,7 @@ function okLabel(code: string): string {
     BUYER_TAX_ID: 'CUIT del cliente',
     TOTALS: 'Subtotal + impuestos = total',
     LINES: 'Suma de renglones',
+    VAT: 'IVA por alícuota',
     CAE: 'CAE',
     DUPLICATE: 'Duplicado',
     CONFIDENCE: 'Confianza de la lectura',
@@ -83,6 +88,7 @@ const CHECK_FIELDS: Record<string, readonly string[]> = {
   BUYER_TAX_ID: ['buyerTaxId'],
   CAE: ['cae', 'caeDueDate'],
   LINES: ['lines'],
+  VAT: ['lines', 'netAmount', 'vatAmount'],
   TOTALS: ['netAmount', 'nonTaxedAmount', 'vatAmount', 'perceptionsAmount', 'totalAmount'],
 };
 

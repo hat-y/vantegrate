@@ -28,7 +28,7 @@ export default function LinesTab({
   noAccess?: boolean;
   onChange: (next: LineDraft[]) => void;
 }) {
-  const total = formatMoney(sumLines(lines), currency || 'ARS') || formatMoney(0, currency || 'ARS');
+  const total = formatMoney(sumLines(lines), currency) || formatMoney(0, currency);
 
   const edit = (uid: number, field: LineField, text: string) => {
     onChange(

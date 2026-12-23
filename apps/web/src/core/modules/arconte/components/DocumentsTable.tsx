@@ -36,7 +36,7 @@ import {
   type ArconteDocument,
   type DocumentSource,
 } from "../lib/contract";
-import { formatMoney, isoToDmy } from "../lib/format";
+import { formatDocumentTotal, isoToDmy } from "../lib/format";
 import { useArconteFieldAccess } from "../lib/fieldAccess";
 import NoAccess from "./NoAccess";
 import { userMessage } from "@/core/lib/errors/userError";
@@ -339,7 +339,7 @@ export default function DocumentsTable({
           <NoAccess unknown={unknown} />
         ) : doc.totalAmount ? (
           <b className="font-semibold">
-            {formatMoney(doc.totalAmount, doc.currency)}
+            {formatDocumentTotal(doc, noAccess("currency"))}
           </b>
         ) : (
           <span className="text-text-muted">—</span>
@@ -518,7 +518,7 @@ export default function DocumentsTable({
                 {noAccess("totalAmount") ? (
                   <NoAccess unknown={unknown} />
                 ) : doc.totalAmount ? (
-                  formatMoney(doc.totalAmount, doc.currency)
+                  formatDocumentTotal(doc, noAccess("currency"))
                 ) : (
                   "—"
                 )}

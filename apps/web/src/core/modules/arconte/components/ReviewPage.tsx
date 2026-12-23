@@ -203,7 +203,7 @@ function ReviewBody({
   const checks = doc.validation ?? [];
   const errorCount = checks.filter((c) => severityOf(c) === 'ERROR').length;
   const low = lowConfidenceFields(doc, draft, threshold);
-  const currency = textOf(doc, draft, 'currency') || 'ARS';
+  const currency = textOf(doc, draft, 'currency');
 
   // Messages under the fields: the last validation (without the fields edited since) plus the
   // live reconciliation of the amounts.
@@ -221,6 +221,12 @@ function ReviewBody({
       )} · diferencia ${formatMoney(Math.abs(recon.difference), currency)}`,
     };
   }
+
+  // The saved VAT check already says what the live hint under the field would.
+  const vatExplained =
+    checks.some((c) => c.code === 'VAT' && severityOf(c) === 'ERROR') &&
+    !changed.includes('vatAmount') &&
+    !linesChanged(savedLines, linesDraft);
 
   // ── Approve gate ────────────────────────────────────────────────────
   let whyBlocked = '';
@@ -519,6 +525,7 @@ function ReviewBody({
                 messages={messages}
                 low={new Set<string>(low)}
                 lines={lines}
+                vatExplained={vatExplained}
                 onText={(key: FieldKey, text: string) => setDraft((d) => ({ ...d, [key]: text }))}
               />
             </Card>

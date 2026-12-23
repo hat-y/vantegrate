@@ -33,12 +33,30 @@ export function parseAmount(text: string | null | undefined): number | null {
 
 const CURRENCY_PREFIX: Record<string, string> = { ARS: '$ ', USD: 'US$ ' };
 
-/** `$ 2.960.224,50`, `US$ 1.240,00` or `EUR 10,00`. */
+/** The key the API gives the amounts of documents without a currency. */
+export const NO_CURRENCY = 'Sin moneda';
+
+/** `$ 2.960.224,50`, `US$ 1.240,00` or `EUR 10,00`; a missing currency is never taken as pesos. */
 export function formatMoney(value: number | string | null | undefined, currency?: string | null): string {
   const text = formatNumber(value, 2, 2);
-  if (!text) return '';
-  const cur = (currency ?? 'ARS').toUpperCase();
+  if (!text || !currency) return text;
+  if (currency === NO_CURRENCY) return `${text} · ${NO_CURRENCY}`;
+  const cur = currency.toUpperCase();
   return `${CURRENCY_PREFIX[cur] ?? `${cur} `}${text}`;
+}
+
+/**
+ * The total of a document in a list: a credit note subtracts, whatever its stored sign. A currency
+ * the person may not read is left unsaid instead of reported as missing.
+ */
+export function formatDocumentTotal(
+  doc: { totalAmount?: string; currency?: string; documentType?: string },
+  currencyHidden: boolean,
+): string {
+  const credit = doc.documentType === 'NotaCredito';
+  const total = credit ? Math.abs(Number(doc.totalAmount)) : doc.totalAmount;
+  const text = formatMoney(total, doc.currency || (currencyHidden ? '' : NO_CURRENCY));
+  return text && credit ? `− ${text}` : text;
 }
 
 /** `2026-06-02` → `02/06/2026`. */

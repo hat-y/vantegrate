@@ -253,7 +253,16 @@ export interface FieldMessage {
   text: string;
 }
 
-const REQUIRED_KEYS: FieldKey[] = ['supplierName', 'supplierTaxId', 'documentNumber', 'issueDate', 'totalAmount'];
+const REQUIRED_KEYS: FieldKey[] = ['supplierName', 'supplierTaxId', 'documentNumber', 'issueDate', 'totalAmount', 'currency'];
+
+/** The currency is required of invoices only, like the API does. */
+const INVOICE_TYPES = new Set(['Factura', 'NotaCredito', 'NotaDebito']);
+
+function required(doc: ArconteDocument, key: FieldKey): boolean {
+  if (key === 'supplierTaxId') return !doc.supplierForeign;
+  if (key === 'currency') return INVOICE_TYPES.has(doc.documentType ?? '');
+  return true;
+}
 
 function isBlank(doc: ArconteDocument, key: FieldKey): boolean {
   return baselineText(doc, key).trim() === '';
@@ -279,8 +288,7 @@ export function savedFieldMessages(
     const level = sev === 'ERROR' ? 'error' : 'warn';
     if (c.code === 'REQUIRED') {
       for (const k of REQUIRED_KEYS) {
-        if (k === 'supplierTaxId' && doc.supplierForeign) continue;
-        if (isBlank(doc, k)) put(k, { level, text: 'Dato obligatorio sin completar.' });
+        if (required(doc, k) && isBlank(doc, k)) put(k, { level, text: 'Dato obligatorio sin completar.' });
       }
       continue;
     }
@@ -293,8 +301,7 @@ export function savedFieldMessages(
 export function firstMissingRequired(doc: ArconteDocument, canRead: (key: string) => boolean = () => true): FieldKey | null {
   for (const k of REQUIRED_KEYS) {
     if (!canRead(k)) continue;
-    if (k === 'supplierTaxId' && doc.supplierForeign) continue;
-    if (isBlank(doc, k)) return k;
+    if (required(doc, k) && isBlank(doc, k)) return k;
   }
   return null;
 }
