@@ -3,7 +3,7 @@
 import React from 'react';
 import Link from 'next/link';
 
-/** Rows of a box: an icon or initials, a title, its detail and a short text on the right. */
+/** Rows of a box: an icon or avatar, a title, its detail and a short text on the right. */
 export function SetupRows({ children }: { children: React.ReactNode }) {
   return <ul className="divide-y divide-border-subtle">{children}</ul>;
 }
@@ -45,21 +45,5 @@ export function SetupRow({
         <div className={row}>{body}</div>
       )}
     </li>
-  );
-}
-
-/** The initials of a person, in place of a photo. */
-export function SetupInitials({ name }: { name: string }) {
-  return (
-    <span
-      aria-hidden="true"
-      className="grid size-8 place-items-center rounded-full bg-primary-soft text-xs font-semibold text-primary"
-    >
-      {name
-        .split(/\s+/)
-        .slice(0, 2)
-        .map((word) => word.charAt(0).toUpperCase())
-        .join('')}
-    </span>
   );
 }

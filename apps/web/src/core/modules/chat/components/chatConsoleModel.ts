@@ -54,7 +54,6 @@ export interface ConversationExtras {
   assignedToMe?: boolean;
   assigneeId?: string | null;
   assigneeName?: string | null;
-  assigneeInitials?: string | null;
   /** Arconte mode only: the newest document of the conversation and how many it carries. */
   latestDocument?: ArconteLatestDocument | null;
   documentCount?: number | null;

@@ -50,5 +50,22 @@ export default {
     { name: 'ventana asignar', act: opens('Asignar permisos', 'Asignar conjunto o grupo') },
     { name: 'ventana cambiar correo', act: opens('Cambiar correo', 'Cambiar correo') },
     { name: 'ventana editar nombre', act: opens('Editar nombre', /^Editar nombre de /) },
+    { name: 'ventana foto', act: opens('Cambiar foto', /^Cambiar foto de /) },
+    {
+      name: 'ventana foto con imagen elegida',
+      act: async (page) => {
+        await opens('Cambiar foto', /^Cambiar foto de /)(page);
+        await page.getByRole('dialog').locator('input[type=file]').setInputFiles({
+          name: 'foto.png',
+          mimeType: 'image/png',
+          // One grey pixel: enough to draw the preview and the zoom; nothing is uploaded.
+          buffer: Buffer.from(
+            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNoAAAAggCBd81ytgAAAABJRU5ErkJggg==',
+            'base64',
+          ),
+        });
+        await page.getByRole('application').waitFor();
+      },
+    },
   ],
 };

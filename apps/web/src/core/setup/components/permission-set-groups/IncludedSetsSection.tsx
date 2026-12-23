@@ -19,6 +19,7 @@ import {
   setupBtn,
   setupBtnPrimary,
   setupRowLink,
+  mayLeave,
 } from '../ui';
 
 export interface IncludedSetsSectionProps {
@@ -74,7 +75,13 @@ export function IncludedSetsSection({
     <SetupRowMenu
       label={row.label}
       items={[
-        { label: 'Abrir', icon: ExternalLink, onSelect: () => router.push(hrefOf(row.key)) },
+        {
+          label: 'Abrir',
+          icon: ExternalLink,
+          onSelect: () => {
+            if (mayLeave(hrefOf(row.key))) router.push(hrefOf(row.key));
+          },
+        },
         {
           label: 'Quitar del grupo',
           icon: Minus,

@@ -28,7 +28,8 @@ import type { VantiosVisualReportDto } from '@vantegrate/api-types';
 import { formatSize } from './attachments';
 import type { ChatFeedback, ChatMessage, PendingConfirm, ToolStep } from './chatTypes';
 import { FeedbackControl } from './FeedbackControl';
-import { UserAvatar, VantiosMark } from './parts';
+import { Avatar } from '@/core/components/ui/Avatar';
+import { VantiosMark } from './parts';
 import { VantiosLogo } from './VantiosLogo';
 import { reportSavedKey } from './savedArtifacts';
 import { VisualReportCard } from './VisualReportCard';
@@ -365,7 +366,7 @@ export const MessageRow = memo(function MessageRow({
             </ul>
           ) : null}
         </div>
-        <UserAvatar username={username} avatarUrl={avatarUrl} />
+        <Avatar data-testid="vantios-user-avatar" name={username} photoUrl={avatarUrl} size="sm" />
       </div>
     );
   }

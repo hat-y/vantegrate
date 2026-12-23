@@ -2,15 +2,9 @@
 
 import React from 'react';
 import type { AssignableUser } from '@vantegrate/api-types';
+import { Avatar } from '@/core/components/ui/Avatar';
 import { userStateLabel } from '../../users/access';
 import { SetupPageHeader, SetupPanelColumns, SetupPanelFacts, setupPanelBtn, setupPanelBtnMain } from '../ui';
-
-/** Up to two initials of the name; the email's first letter when there is no name. */
-export function initialsOf(user: Pick<AssignableUser, 'displayName' | 'email'>): string {
-  const words = user.displayName.trim().split(/\s+/).filter(Boolean);
-  const letters = words.length > 1 ? [words[0]![0], words[1]![0]] : [(words[0] ?? user.email)[0]];
-  return letters.join('').toUpperCase();
-}
 
 export function firstName(user: Pick<AssignableUser, 'displayName' | 'email'>): string {
   return user.displayName.trim().split(/\s+/)[0] || user.email;
@@ -36,6 +30,7 @@ export function ProfilePanel({
   onRename,
   onChangeEmail,
   onLoginAs,
+  onChangePhoto,
 }: {
   user: AssignableUser;
   /** What they hold, in words; `null` when it could not be loaded. */
@@ -47,6 +42,8 @@ export function ProfilePanel({
   onChangeEmail: () => void;
   /** Present only when «Ver como» may be offered for this person. */
   onLoginAs?: () => void;
+  /** Present only when the viewer may change other people's photos. */
+  onChangePhoto?: () => void;
 }) {
   const facts: [string, React.ReactNode][] = [['Estado', userStateLabel(user)]];
   if (assigned) facts.push(['Permisos asignados', assigned]);
@@ -56,12 +53,7 @@ export function ProfilePanel({
     <SetupPanelColumns label="Ficha de la persona">
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-4 sm:gap-5">
-          <span
-            aria-hidden="true"
-            className="grid size-16 shrink-0 place-items-center rounded-full bg-primary-soft font-display text-2xl font-bold text-primary sm:size-20"
-          >
-            {initialsOf(user)}
-          </span>
+          <Avatar name={user.displayName} email={user.email} photoUrl={user.photoUrl} size="xl" />
           <div className="min-w-0 flex-auto [overflow-wrap:anywhere] [&_h1]:text-panel-fg [&_p]:max-w-none [&_p]:text-panel-muted">
             <SetupPageHeader crumbs={[]} title={user.displayName} description={user.email} />
           </div>
@@ -69,6 +61,11 @@ export function ProfilePanel({
             <button type="button" className={setupPanelBtn} aria-label={`Editar nombre de ${user.email}`} onClick={onRename}>
               Editar nombre
             </button>
+            {onChangePhoto ? (
+              <button type="button" className={setupPanelBtn} aria-label={`Cambiar foto de ${user.displayName}`} onClick={onChangePhoto}>
+                Cambiar foto
+              </button>
+            ) : null}
             {user.isActive ? (
               <button type="button" className={setupPanelBtn} onClick={onChangeEmail}>
                 Cambiar correo

@@ -3,13 +3,13 @@
 import React, { useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { useClientBrand } from '@/core/auth/clientBrand';
+import { Avatar } from '@/core/components/ui/Avatar';
 import { readSetupVisits } from '@/core/tabs/setupRecents';
 import { CURRENCY_QUERY_KEY, fetchDefaultCurrency } from '../../currency/client';
 import { companyLogoSrc } from '../../company/client';
 import { loadUserAccess, USER_ACCESS_QUERY_KEY } from '../../users/access';
 import { LoadFailure } from '../ui/LoadFailure';
-import {  SetupBoxRow,  SetupInitials,
-  userPageHref,  SetupPageHeader,  SetupPanel,  SetupPanelFacts,  SetupRow,  SetupRows,  setupPanelBtnMain,} from '../ui';
+import {  SetupBoxRow,  userPageHref,  SetupPageHeader,  SetupPanel,  SetupPanelFacts,  SetupRow,  SetupRows,  setupPanelBtnMain,} from '../ui';
 import { AppStatesBox, ReviewBox } from './boxes';
 import {
   HREF,
@@ -161,7 +161,7 @@ function PeopleBox({ access }: { access: Access }) {
               <SetupRow
                 key={user.id}
                 href={access.pages.has(HREF.users) ? userPageHref(user.id) : undefined}
-                lead={<SetupInitials name={user.displayName} />}
+                lead={<Avatar name={user.displayName} email={user.email} photoUrl={user.photoUrl} />}
                 title={user.displayName}
                 detail={holds(user.id) || user.email}
               />

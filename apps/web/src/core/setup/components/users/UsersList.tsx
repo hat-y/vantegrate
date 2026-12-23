@@ -4,12 +4,12 @@ import React, { useMemo } from 'react';
 import { ExternalLink } from 'lucide-react';
 import type { AssignableUser } from '@vantegrate/api-types';
 import DataTable, { type DataTableColumn } from '@/core/components/ui/DataTable';
+import { Avatar } from '@/core/components/ui/Avatar';
 import { useUrlParams, useUrlSort, writeUrl } from '../../useUrlState';
 import StatusBadge from '@/core/components/ui/StatusBadge';
 import { NO_ACCESS, userStateLabel, type UserAccess } from '../../users/access';
 import {
   SetupFilter,
-  SetupInitials,
   SetupList,
   SetupRowCard,
   SetupRowMenu,
@@ -117,7 +117,9 @@ export function UsersList({
       </ul>
     );
   };
-  const initials = (user: AssignableUser) => <SetupInitials name={user.displayName.trim() || user.email} />;
+  const avatar = (user: AssignableUser) => (
+    <Avatar name={user.displayName} email={user.email} photoUrl={user.photoUrl} />
+  );
   const address = (user: AssignableUser) => (
     <span className="block truncate text-text-muted" title={user.email}>
       {user.email}
@@ -132,7 +134,7 @@ export function UsersList({
       sortable: true,
       cell: (user) => (
         <div className="flex items-center gap-3">
-          <span className="shrink-0">{initials(user)}</span>
+          {avatar(user)}
           <div className="min-w-0">
             {name(user)}
             {address(user)}
@@ -234,7 +236,7 @@ export function UsersList({
         }
         renderMobileCard={(user) => (
           <SetupRowCard
-            leading={initials(user)}
+            leading={avatar(user)}
             title={name(user)}
             lines={[address(user), held(user)]}
             aside={status(user)}

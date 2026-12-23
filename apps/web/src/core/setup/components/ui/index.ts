@@ -5,7 +5,7 @@ export { SetupFilter, SetupList, SetupRowCard, SetupSearch, setupRowLink } from 
 export { SetupRowMenu, type SetupRowMenuItem } from './SetupRowMenu';
 export { SetupSection } from './SetupSection';
 export { SetupPanel, SetupPanelColumns, SetupPanelFacts, SetupPanelStats, SetupPanelStat } from './SetupPanel';
-export { SetupInitials, SetupRow, SetupRows } from './SetupRows';
+export { SetupRow, SetupRows } from './SetupRows';
 export { SetupBoxRow, SetupColumns } from './SetupLayout';
 export { SetupRadio } from './SetupRadio';
 export { SetupField } from './SetupField';
@@ -14,7 +14,7 @@ export { SetupSwitch } from './SetupSwitch';
 export { SetupTabs, setupTabId, setupPanelId, type SetupTabSpec } from './SetupTabs';
 export { SetupPicker, type SetupPickerItem } from './SetupPicker';
 export { SaveBar } from './SaveBar';
-export { useUnsavedChangesGuard } from './useUnsavedChangesGuard';
+export { useUnsavedChangesGuard, mayLeave } from './useUnsavedChangesGuard';
 export { CellText, plainDescription } from './table';
 export { DraftModal } from './DraftModal';
 export { PersonLink, PeopleNames, userPageHref } from './PersonLink';

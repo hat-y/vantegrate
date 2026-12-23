@@ -26,6 +26,7 @@ import { personAbilities, plainLine } from '../../users/abilities';
 import {
   deactivateUser,
   canLoginAsOf,
+  canChangePhotosOf,
   fetchInvitationStatus,
   invitationQueryKey,
   myEmailOf,
@@ -35,6 +36,7 @@ import {
   startLoginAs,
 } from '../../users/client';
 import { useLogout } from '@/core/auth/useLogout';
+import { PhotoWindow } from '@/core/account/photo/PhotoWindow';
 import type { CatalogContext } from '../permission-set-groups/grantPhrase';
 import { summarize } from '../../users/summary';
 import { SetupBreadcrumbs } from '../SetupBreadcrumbs';
@@ -120,11 +122,13 @@ export function UserDetail({
   const [assigning, setAssigning] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const [changingEmail, setChangingEmail] = useState(false);
+  const [changingPhoto, setChangingPhoto] = useState(false);
   const [showDetail, setShowDetail] = useState(false);
   const [pendingEmail, setPendingEmail] = useState<string | null>(null);
   const logout = useLogout();
   const me = useQuery({ ...meQuery, select: myEmailOf });
   const canLoginAsGrant = useQuery({ ...meQuery, select: canLoginAsOf });
+  const canChangePhoto = useQuery({ ...meQuery, select: canChangePhotosOf }).data === true;
   const isSelf = !!me.data && me.data === user.email.trim().toLowerCase();
 
   // Convenience only (the backend refuses administrators, inactive people and yourself too).
@@ -447,7 +451,19 @@ export function UserDetail({
         onRename={() => setRenaming(true)}
         onChangeEmail={() => setChangingEmail(true)}
         onLoginAs={canLoginAs ? () => void loginAs() : undefined}
+        onChangePhoto={canChangePhoto ? () => setChangingPhoto(true) : undefined}
       />
+
+      {/* It stays open after a 403 takes the button away, so what happened can be read. */}
+      {changingPhoto ? (
+        <PhotoWindow
+          userId={user.id}
+          name={user.displayName}
+          email={user.email}
+          photoUrl={user.photoUrl}
+          onClose={() => setChangingPhoto(false)}
+        />
+      ) : null}
 
       {detail ? (
         <>

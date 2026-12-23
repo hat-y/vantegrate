@@ -16,6 +16,8 @@ import type {
   VantiosConversationTurnDto,
 } from '@vantegrate/api-types';
 import Modal from '@/core/components/ui/Modal';
+import { Avatar } from '@/core/components/ui/Avatar';
+import { usersQuery } from '@/core/setup/queryKeys';
 import { useToast } from '@/core/components/ui/Toast';
 import { SetupBreadcrumbs } from '@/core/setup/components/SetupBreadcrumbs';
 import { PersonLink } from '@/core/setup/components/ui';
@@ -34,7 +36,6 @@ import {
   formatTokens,
   formatUsdMicro,
   hasError,
-  initials,
   isMarkedDown,
   isProblem,
 } from './conversationsFormat';
@@ -178,6 +179,8 @@ export function ConversationDetail({ id, onBack }: { id: string; onBack: () => v
     refetchOnReconnect: false,
   });
   const conversation = query.data;
+  // The conversation names the person by id: their photo comes with the users of Setup.
+  const people = useQuery(usersQuery);
 
   // Esc goes back to the list, unless the text dialog is open (it closes first).
   useEffect(() => {
@@ -257,6 +260,7 @@ export function ConversationDetail({ id, onBack }: { id: string; onBack: () => v
   }
 
   const person = conversation.personName;
+  const photoUrl = people.data?.find((u) => u.id === conversation.personId)?.photoUrl;
   const turns = conversation.turns;
   const problems = turns.filter(isProblem).length;
   const shown = onlyProblems ? turns.filter(isProblem) : turns;
@@ -296,12 +300,7 @@ export function ConversationDetail({ id, onBack }: { id: string; onBack: () => v
 
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-text-muted">
         <span className="inline-flex items-center gap-2">
-          <span
-            aria-hidden="true"
-            className="grid h-6 w-6 place-items-center rounded-full border border-primary-soft bg-primary-soft text-xs font-bold text-primary"
-          >
-            {initials(person)}
-          </span>
+          <Avatar name={person} photoUrl={photoUrl} size="xs" />
           <span className="font-semibold">
             <PersonLink id={conversation.personId} name={person} />
           </span>
@@ -446,9 +445,9 @@ export function ConversationDetail({ id, onBack }: { id: string; onBack: () => v
                   ) : null}
                   <span className="h-px flex-1 bg-border-subtle" />
                 </div>
-                <MessageRow staticMark message={user} username={person} showSteps onResume={noop} onDecide={noop} />
+                <MessageRow staticMark message={user} username={person} avatarUrl={photoUrl} showSteps onResume={noop} onDecide={noop} />
                 {turn.answer || turn.toolCalls.length > 0 || hasError(turn) ? (
-                  <MessageRow staticMark message={assistant} username={person} showSteps onResume={noop} onDecide={noop} />
+                  <MessageRow staticMark message={assistant} username={person} avatarUrl={photoUrl} showSteps onResume={noop} onDecide={noop} />
                 ) : (
                   <p className="text-xs text-text-muted">No hubo respuesta.</p>
                 )}

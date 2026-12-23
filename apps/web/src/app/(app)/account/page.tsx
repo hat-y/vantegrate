@@ -2,6 +2,7 @@ import { fetchMe } from '@/core/auth/me';
 import PageHeader from '@/core/components/ui/PageHeader';
 import { ChangePasswordForm } from './password/ChangePasswordForm';
 import { DisplayNameForm } from './DisplayNameForm';
+import { ProfilePhoto } from './ProfilePhoto';
 
 const SECTION_CLASS =
   'scroll-mt-24 rounded-xl border border-border-subtle bg-surface p-5 shadow-card';
@@ -19,6 +20,13 @@ export default async function AccountPage() {
   return (
     <div className="mx-auto max-w-2xl space-y-6">
       <PageHeader title="Mi perfil" />
+
+      <ProfilePhoto
+        name={user.displayName}
+        email={user.email}
+        photoUrl={user.photoUrl}
+        actingAsName={me.actingAs?.userDisplayName ?? null}
+      />
 
       <section aria-labelledby="datos-personales-title" className={SECTION_CLASS}>
         <h2 id="datos-personales-title" className={SECTION_TITLE_CLASS}>

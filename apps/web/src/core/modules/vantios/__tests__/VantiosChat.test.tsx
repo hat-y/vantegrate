@@ -187,7 +187,8 @@ describe('VantiosChat open / close', () => {
     const live = queueStream();
     await ask('hola');
     expect(screen.getByTestId('vantios-user-avatar').textContent).toBe('L');
-    rerender(<VantiosChat username="lucía" avatarUrl="/avatars/lucia.png" />);
+    rerender(<VantiosChat username="lucía" avatarUrl="/api/v1/users/u1/photo?v=1" />);
+    expect(screen.getByTestId('vantios-user-avatar').querySelector('img')?.getAttribute('src')).toBe('/api/users/u1/photo?v=1');
     expect(screen.getByTestId('vantios-user-avatar').querySelector('img')).toBeTruthy();
     live.push(frame(1, 'RUN_FINISHED', { message_id: 'm', model: 'x', latency_ms: 1 }));
     live.close();

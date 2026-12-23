@@ -481,6 +481,16 @@ describe('group detail: «Al entrar se abre» (S10)', () => {
     expect(writes()[1]?.body).toEqual({ defaultAppSlug: 'arconte' });
   });
 
+  it('«Abrir» of an included set asks before leaving with unsaved changes', async () => {
+    renderDetail(withMuting);
+    await ready();
+    removeException('Eliminar pedidos');
+    section('Conjuntos incluidos');
+    fireEvent.click(screen.getByRole('button', { name: 'Acciones de «Ventas»' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Abrir' }));
+    expect(await screen.findByRole('dialog', { name: 'Tenés cambios sin guardar' })).toBeTruthy();
+  });
+
   it('the people of the group link to their page', async () => {
     renderDetail(withMuting);
     section('Personas');

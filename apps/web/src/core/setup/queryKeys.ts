@@ -5,6 +5,7 @@
  */
 
 import type { QueryClient } from '@tanstack/react-query';
+import { chatKeys } from '@/core/modules/chat/lib/chatConsoleQueries';
 import { invalidateNavigation } from '@/core/navigation/navigationStore';
 import type { ChatFoldersAdminDto, SelliumPanelDto } from '@vantegrate/api-types';
 import { NAVIGATION_QUERY_KEY, fetchNavigation } from './components/companyApps/client';
@@ -115,6 +116,12 @@ export function accessChanged(client: QueryClient, except?: readonly unknown[]):
   }
   void invalidateNavigation();
   announceShellStale();
+}
+
+/** After a photo changed: every list of people and the operators of the chat bring the new address. */
+export function photosChanged(client: QueryClient): void {
+  accessChanged(client);
+  void client.invalidateQueries({ queryKey: chatKeys.operators });
 }
 
 /** After a change in the apps and screens of the company. */

@@ -32,6 +32,8 @@ export interface AppShellProps {
   vantios?: boolean;
   /** Name of the person being viewed while an administrator is in «Ver como» (`/me` `actingAs`). */
   actingAsName?: string | null;
+  /** `photoUrl` of `/me`: in the account menu and next to what one writes to VantiOS. */
+  photoUrl?: string | null;
 }
 
 export default function AppShell({
@@ -42,6 +44,7 @@ export default function AppShell({
   canManageSetup,
   vantios = false,
   actingAsName = null,
+  photoUrl = null,
 }: AppShellProps) {
   const pathname = usePathname();
   const tabs = useTabs();
@@ -144,6 +147,7 @@ export default function AppShell({
             ) : null}
             <UserProfileDropdown
               username={username}
+              photoUrl={photoUrl}
               profile={profile}
               permissionSetLabel={permissionSetLabel}
               canManageSetup={canManageSetup}
@@ -213,6 +217,7 @@ export default function AppShell({
       {vantios ? (
         <VantiosChatLoader
           username={username}
+          avatarUrl={photoUrl ?? undefined}
           open={vantiosOpen}
           onOpenChange={handleVantiosOpenChange}
         />

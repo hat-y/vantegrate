@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import Modal from '@/core/components/ui/Modal';
+import { Avatar } from '@/core/components/ui/Avatar';
 import type { AssignableUserDto } from '../../permissions/types';
 import { SetupSearch, setupBtn, setupBtnPrimary } from '../ui';
 import { nameOf } from './usePeopleActions';
@@ -77,6 +78,7 @@ export function AssignPeopleModal({
                       setPicked(next);
                     }}
                   />
+                  <Avatar name={u.displayName} email={u.email} photoUrl={u.photoUrl} />
                   <span className="min-w-0 text-sm">
                     <span className="block text-text-main">{nameOf(u)}</span>
                     <span className="block truncate text-text-muted">{u.email}</span>

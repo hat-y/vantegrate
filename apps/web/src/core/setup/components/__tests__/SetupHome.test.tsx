@@ -40,6 +40,7 @@ const USERS = ['Lucía Gómez', 'Andrés Ruiz', 'Juan Pérez', 'María Fernánde
   displayName,
   isActive: true,
   createdAt: '2026-01-01T00:00:00Z',
+  ...(i === 0 ? { photoUrl: '/api/v1/users/u0/photo?v=1' } : {}),
 }));
 
 let replies: Record<string, Reply>;
@@ -214,6 +215,7 @@ describe('Summary of the company', () => {
       '/setup/administracion/users',
     );
     expect(within(people).getByText('AR')).toBeTruthy();
+    expect([...people.querySelectorAll('img')].map((i) => i.getAttribute('src'))).toContain('/api/users/u0/photo?v=1');
     // Each row leads to the person.
     expect(within(people).getByRole('link', { name: /Lucía Gómez/ }).getAttribute('href')).toBe(
       '/setup/administracion/users?user=u0',

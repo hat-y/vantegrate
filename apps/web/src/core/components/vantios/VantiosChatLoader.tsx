@@ -34,6 +34,7 @@ function subscribeMobile(onChange: () => void): () => void {
 
 export interface VantiosChatLoaderProps {
   username: string;
+  avatarUrl?: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   load?: LoadVantios;
@@ -41,6 +42,7 @@ export interface VantiosChatLoaderProps {
 
 export function VantiosChatLoader({
   username,
+  avatarUrl,
   open,
   onOpenChange,
   load = loadChat,
@@ -120,6 +122,7 @@ export function VantiosChatLoader({
     return (
       <chat.Chat
         username={username}
+        avatarUrl={avatarUrl}
         open={settled && open}
         onOpenChange={onOpenChange}
         embeddedInBottomNav

@@ -6,18 +6,19 @@ import { ExternalLink, Minus } from 'lucide-react';
 import DataTable, { type DataTableColumn, type DataTableSort } from '@/core/components/ui/DataTable';
 import { ConfirmDialog } from '@/core/components/ui/ConfirmDialog';
 import StatusBadge from '@/core/components/ui/StatusBadge';
+import { Avatar } from '@/core/components/ui/Avatar';
 import { userMessage } from '@/core/lib/errors/userError';
 import { plural } from '../permission-sets/permissionSetMeta';
 import {
   SetupFilter,
   PersonLink,
-  SetupInitials,
   SetupList,
   SetupRowCard,
   SetupRowMenu,
   SetupSearch,
   setupBtn,
   setupBtnPrimary,
+  mayLeave,
   type SetupRowMenuItem,
 } from '../ui';
 import { LoadFailure } from '../ui/LoadFailure';
@@ -97,7 +98,10 @@ export function SetPeople({
     const items: SetupRowMenuItem[] = p.groups.map((g) => ({
       label: `Ver el grupo «${g.label}»`,
       icon: ExternalLink,
-      onSelect: () => router.push(`${GROUPS_HREF}?key=${encodeURIComponent(g.key)}`),
+      onSelect: () => {
+        const href = `${GROUPS_HREF}?key=${encodeURIComponent(g.key)}`;
+        if (mayLeave(href)) router.push(href);
+      },
     }));
     if (p.direct) {
       items.push({ label: 'Quitar', icon: Minus, danger: true, disabled: actions.busy, onSelect: () => setConfirm([p.user]) });
@@ -127,9 +131,7 @@ export function SetPeople({
       rowHeader: true,
       cell: (p) => (
         <span className="flex items-center gap-3">
-          <span className="shrink-0">
-            <SetupInitials name={nameOf(p.user)} />
-          </span>
+          <Avatar name={p.user.displayName} email={p.user.email} photoUrl={p.user.photoUrl} />
           {identity(p)}
         </span>
       ),
@@ -247,20 +249,21 @@ export function SetPeople({
               renderMobileCard={(p) => (
                 <SetupRowCard
                   leading={
-                    p.direct ? (
-                      <label className="grid size-11 place-items-center">
-                        <input
-                          type="checkbox"
-                          className="accent-primary"
-                          aria-label={`Seleccionar ${nameOf(p.user)}`}
-                          checked={selected.has(p.user.id)}
-                          disabled={actions.busy}
-                          onChange={(e) => toggle(p.user.id, e.target.checked)}
-                        />
-                      </label>
-                    ) : (
-                      <SetupInitials name={nameOf(p.user)} />
-                    )
+                    <span className="flex items-center gap-1">
+                      {p.direct ? (
+                        <label className="grid size-11 place-items-center">
+                          <input
+                            type="checkbox"
+                            className="accent-primary"
+                            aria-label={`Seleccionar ${nameOf(p.user)}`}
+                            checked={selected.has(p.user.id)}
+                            disabled={actions.busy}
+                            onChange={(e) => toggle(p.user.id, e.target.checked)}
+                          />
+                        </label>
+                      ) : null}
+                      <Avatar name={p.user.displayName} email={p.user.email} photoUrl={p.user.photoUrl} />
+                    </span>
                   }
                   title={identity(p)}
                   lines={[isGroup ? `Desde el ${dayOf(p.since)}` : how(p)]}

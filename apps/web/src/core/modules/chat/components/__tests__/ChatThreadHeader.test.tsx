@@ -118,7 +118,7 @@ describe('identity row', () => {
   it('puts the assignee in a button that opens the assign flow', async () => {
     thread({ assignedUserId: BRUNO.id, assignedUserName: BRUNO.name });
     const button = screen.getByTestId('assignee-button');
-    expect(button.textContent).toBe('Bruno Paz');
+    expect(button.textContent).toBe('BPBruno Paz');
     fireEvent.click(button);
     expect(await screen.findByRole('dialog', { name: 'Asignar conversación' })).toBeTruthy();
   });

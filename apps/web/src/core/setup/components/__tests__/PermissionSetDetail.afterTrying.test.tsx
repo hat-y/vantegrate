@@ -11,7 +11,7 @@ import { withArconteCatalog } from '../../permissions/arconteFields';
 import type { PermissionSetDto } from '../../permissions/types';
 
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  useRouter: () => ({ push: (href: string) => push(href), replace: vi.fn() }),
   useSearchParams: () => new URLSearchParams(),
 }));
 vi.mock('next/link', () => ({
@@ -77,15 +77,19 @@ const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
 const USERS = [
-  { id: 'u1', email: 'ana@x.com', displayName: 'Ana', isActive: true },
+  { id: 'u1', email: 'ana@x.com', displayName: 'Ana', isActive: true, photoUrl: '/api/v1/users/u1/photo?v=1' },
   { id: 'u2', email: 'bob@x.com', displayName: 'Bob', isActive: true },
 ];
 let assigned: Array<{ userId: string; grantedAt: string }>;
+let groups: unknown[];
+const push = vi.fn();
 let puts: Array<{ grants?: string[]; description?: string | null; label?: string }>;
 
 beforeEach(() => {
   puts = [];
   assigned = [];
+  groups = [];
+  push.mockReset();
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string, init?: RequestInit) => {
@@ -97,13 +101,14 @@ beforeEach(() => {
         puts.push(body);
         return json({ ...BASE, ...body, grants: body.grants ?? undefined });
       }
+      if (url.includes('permission-set-groups/team/assignments')) return json({ assignments: assigned });
       if (init?.method === 'POST') {
         assigned = [{ userId: 'u1', grantedAt: AT }];
         return json({});
       }
       if (url.includes('permission-sets/ventas/assignments')) return json({ assignments: assigned });
       if (url === '/api/setup/users') return json({ users: USERS });
-      if (url === '/api/setup/permission-set-groups') return json({ groups: [] });
+      if (url === '/api/setup/permission-set-groups') return json({ groups });
       return json({ message: `unexpected ${url}` }, 500);
     }),
   );
@@ -273,6 +278,29 @@ describe('from «Personas» to the person', () => {
     expect(link.getAttribute('href')).toBe('/setup/administracion/users?user=u1');
     expect(screen.getByRole('checkbox', { name: 'Seleccionar Ana' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Acciones de «Ana»' })).toBeTruthy();
+  });
+
+  it('shows the photo of who has one', async () => {
+    assigned = [{ userId: 'u1', grantedAt: AT }];
+    await open([]);
+    openTab('Personas');
+    await screen.findByRole('link', { name: 'Ana' });
+    expect(screen.getByRole('tabpanel').querySelector('img')?.getAttribute('src')).toBe('/api/users/u1/photo?v=1');
+  });
+
+  it('«Ver el grupo» in «…» asks like every other way out', async () => {
+    assigned = [{ userId: 'u1', grantedAt: AT }];
+    groups = [{ id: 'g1', key: 'team', label: 'Equipo', componentSets: [{ id: BASE.id, key: 'ventas', label: 'Ventas' }] }];
+    await open([]);
+    openApp('Sellium');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Ver Pedido' }));
+    openTab('Personas');
+    fireEvent.click(await screen.findByRole('button', { name: 'Acciones de «Ana»' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Ver el grupo «Equipo»' }));
+    expect(await screen.findByRole('dialog', { name: 'Tenés cambios sin guardar' })).toBeTruthy();
+    expect(push).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Salir sin guardar' }));
+    expect(push).toHaveBeenCalledWith('/setup/administracion/permission-set-groups?key=team');
   });
 
   it('with unsaved changes it asks before leaving', async () => {

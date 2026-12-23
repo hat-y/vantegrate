@@ -5,9 +5,11 @@ import Link from 'next/link';
 import { useLogout } from '@/core/auth/useLogout';
 import { LogOut, Settings, User } from 'lucide-react';
 import { useMenuKeyboard } from '@/core/hooks/useMenuKeyboard';
+import { Avatar } from '@/core/components/ui/Avatar';
 
 interface UserProfileDropdownProps {
   username: string;
+  photoUrl?: string | null;
   /** Hierarchy profile key; no longer shown (the menu shows the permission set). */
   profile?: string;
   /** The main permission set from `/me` (user-profile S1, L6); `null` shows «Sin conjunto de permisos». */
@@ -18,6 +20,7 @@ interface UserProfileDropdownProps {
 
 export function UserProfileDropdown({
   username,
+  photoUrl,
   permissionSetLabel,
   canManageSetup,
 }: UserProfileDropdownProps) {
@@ -45,8 +48,6 @@ export function UserProfileDropdown({
     };
   }, [open]);
 
-  const initials = username ? username.charAt(0).toUpperCase() : 'U';
-
   return (
     <div ref={containerRef} className="relative z-50">
       <button
@@ -67,9 +68,7 @@ export function UserProfileDropdown({
             {profileLabel}
           </span>
         </div>
-        <div className="w-9 h-9 rounded-full bg-primary-soft text-primary font-bold flex items-center justify-center overflow-hidden shadow-sm border border-primary-soft">
-          {initials}
-        </div>
+        <Avatar name={username} photoUrl={photoUrl} size="lg" className="shadow-sm" />
       </button>
 
       {open && (

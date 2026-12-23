@@ -105,6 +105,12 @@ export function canLoginAsOf(me: Me): boolean {
   return permissions.includes(LOGIN_AS_GRANT) && !me.actingAs;
 }
 
+/** Changing another person's photo takes both (S19f); the backend decides. */
+export function canChangePhotosOf(me: Me): boolean {
+  const permissions = Array.isArray(me.user?.permissions) ? me.user.permissions : [];
+  return permissions.includes('setup:manage') && permissions.includes('tool.user-photos:execute');
+}
+
 /** Opens «Ver como» as this person: the BFF swaps the session cookies. Rejects with `SetupApiError`. */
 export async function startLoginAs(userId: string): Promise<{ success: true; expiresIn: number }> {
   const res = await fetch(`/api/setup/users/${encodeURIComponent(userId)}/login-as`, { method: 'POST' });
