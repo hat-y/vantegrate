@@ -358,6 +358,9 @@ async fn a_draft_born_in_a_chat_is_pending_of_payment_and_takes_its_channel() {
     let insta = chat_client("instagram").await;
     assert_eq!(order(insta.clone(), None).await, "Instagram");
     assert_eq!(order(insta.clone(), Some("Whatsapp")).await, "WhatsApp");
+    // A blank channel says nothing: the client's counts.
+    assert_eq!(order(insta.clone(), Some("")).await, "Instagram");
+    assert_eq!(order(insta.clone(), Some("   ")).await, "Instagram");
     assert_eq!(order(chat_client("web").await, None).await, "Web");
     // A channel with no origin of its own, or a client with none, leaves it empty.
     assert!(order(chat_client("TikTok").await, None).await.is_null());

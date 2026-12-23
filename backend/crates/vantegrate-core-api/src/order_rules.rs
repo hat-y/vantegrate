@@ -7,7 +7,8 @@ use serde_json::{Map, Value};
 use vantegrate_core_metadata::field_types::validate_value;
 use vantegrate_core_metadata::records::RecordField;
 use vantegrate_core_store::TenantTx;
-use vantegrate_core_store::records::{AccessMode, record_visibility_predicate};
+use vantegrate_core_store::custom_objects::ObjectRow;
+use vantegrate_core_store::records::{AccessMode, Visibility, record_visibility_predicate};
 use vantegrate_core_types::FieldError;
 use vantegrate_core_types::grants::{Action, ResourceType};
 
@@ -24,6 +25,7 @@ const METHOD: &str = "deliveryMethod";
 const ADDRESS: &str = "deliveryAddress";
 const DELIVERY: &str = "Envío";
 const CLIENT_ADDRESS: &str = "direccion";
+const CLIENT: &str = "customerId";
 
 pub(crate) fn standard<'a>(fields: &'a [RecordField], key: &str) -> Option<&'a RecordField> {
     fields.iter().find(|f| f.is_standard && f.key() == key)
@@ -81,8 +83,9 @@ fn origin_of(channel: &str) -> Option<&'static str> {
     })
 }
 
-/// A change that turns the order into a delivery takes the client's address too. Returns the key
-/// written, if any.
+/// A change that turns the order into a delivery takes the client's address too, and a draft
+/// delivery whose client changes leaves the previous client's address for the new one's. Returns
+/// the name of the field changed, if any.
 pub(crate) async fn on_update(
     tx: &mut TenantTx,
     principal: &Principal,
@@ -90,11 +93,65 @@ pub(crate) async fn on_update(
     before: &Map<String, Value>,
     after: &mut Map<String, Value>,
 ) -> Result<Option<String>, ApiError> {
-    if before.get(METHOD) == after.get(METHOD) {
-        return Ok(None);
+    let was = after.get(ADDRESS).cloned();
+    let left_behind = follows_the_client(tx, fields, before, after).await?;
+    if left_behind {
+        after.remove(ADDRESS);
     }
-    let written = delivery_address(tx, principal, fields, after).await?;
-    Ok(written.then(|| ADDRESS.to_string()))
+    if left_behind || before.get(METHOD) != after.get(METHOD) {
+        delivery_address(tx, principal, fields, after).await?;
+    }
+    Ok((after.get(ADDRESS) != was.as_ref()).then(|| ADDRESS.to_string()))
+}
+
+/// The draft delivery changes client and still says, exactly, the previous client's address: the
+/// system put it there, or somebody copied it. That record is read as the system, to compare only.
+async fn follows_the_client(
+    tx: &mut TenantTx,
+    fields: &[RecordField],
+    before: &Map<String, Value>,
+    after: &Map<String, Value>,
+) -> Result<bool, ApiError> {
+    if standard(fields, ADDRESS).is_none()
+        || standard(fields, METHOD).is_none()
+        || after.get(METHOD).and_then(Value::as_str) != Some(DELIVERY)
+        || after.get("status").and_then(Value::as_str) != Some("borrador")
+        || before.get(CLIENT) == after.get(CLIENT)
+        || blank(after.get(ADDRESS))
+    {
+        return Ok(false);
+    }
+    let Some(previous) = before
+        .get(CLIENT)
+        .and_then(Value::as_str)
+        .and_then(parse_id)
+    else {
+        return Ok(false);
+    };
+    let Some(client) = client_object(tx).await? else {
+        return Ok(false);
+    };
+    let row = tx
+        .find_record(client.id, previous, Visibility::All, true, false)
+        .await
+        .map_err(|e| internal(&e))?;
+    Ok(row.and_then(|r| r.data().remove(CLIENT_ADDRESS)).as_ref() == after.get(ADDRESS))
+}
+
+/// The Customer object, when its address field is the platform's.
+async fn client_object(tx: &mut TenantTx) -> Result<Option<ObjectRow>, ApiError> {
+    let Some(client) = tx
+        .find_object_by_api_name("Customer")
+        .await
+        .map_err(|e| internal(&e))?
+    else {
+        return Ok(None);
+    };
+    let fields = tx
+        .record_fields(client.id)
+        .await
+        .map_err(|e| internal(&e))?;
+    Ok(standard(&fields, CLIENT_ADDRESS).map(|_| client))
 }
 
 /// A delivery without an address takes the client's, only when the person may read that field
@@ -111,18 +168,10 @@ async fn delivery_address(
     if data.get(METHOD).and_then(Value::as_str) != Some(DELIVERY) || !blank(data.get(ADDRESS)) {
         return Ok(false);
     }
-    let Some(id) = data
-        .get("customerId")
-        .and_then(Value::as_str)
-        .and_then(parse_id)
-    else {
+    let Some(id) = data.get(CLIENT).and_then(Value::as_str).and_then(parse_id) else {
         return Ok(false);
     };
-    let Some(client) = tx
-        .find_object_by_api_name("Customer")
-        .await
-        .map_err(|e| internal(&e))?
-    else {
+    let Some(client) = client_object(tx).await? else {
         return Ok(false);
     };
     if !client.is_active
@@ -134,13 +183,6 @@ async fn delivery_address(
             Action::Read,
         )
     {
-        return Ok(false);
-    }
-    let client_fields = tx
-        .record_fields(client.id)
-        .await
-        .map_err(|e| internal(&e))?;
-    if standard(&client_fields, CLIENT_ADDRESS).is_none() {
         return Ok(false);
     }
     let visibility = record_visibility_predicate(
@@ -167,7 +209,7 @@ async fn delivery_address(
 /// platform's field, which the person may edit.
 pub(crate) fn check_reason(
     principal: &Principal,
-    object: &vantegrate_core_store::custom_objects::ObjectRow,
+    object: &ObjectRow,
     fields: &[RecordField],
     reason: &Value,
 ) -> Result<(), ApiError> {

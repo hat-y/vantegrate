@@ -216,6 +216,7 @@ pub(crate) fn parse_agent_order(map: &Map<String, Value>) -> Result<AgentOrder, 
         channel: map
             .get("channel")
             .and_then(Value::as_str)
+            .filter(|channel| !channel.trim().is_empty())
             .map(str::to_string),
     })
 }

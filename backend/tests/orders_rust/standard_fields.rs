@@ -207,3 +207,70 @@ async fn delivery_and_payment_are_edited_after_confirming_without_moving_totals_
         .await
         .assert_status(400);
 }
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn a_draft_delivery_follows_its_new_client_unless_somebody_wrote_the_address() {
+    let host = acme();
+    let t = admin(&host).await;
+    let (ana, beto) = (
+        client(&host, &t, "Córdoba 123").await,
+        client(&host, &t, "Salta 9").await,
+    );
+    let nobody = customer(&host, &t).await;
+    let address = |res: &Res| res.body["data"]["deliveryAddress"].clone();
+    let send = json!({ "deliveryMethod": "Envío" });
+
+    let res = order_with(&host, &t, &t, &ana, send.clone()).await;
+    res.assert_status(201);
+    let id = res.id();
+    // The web form sends the address it shows next to the new client.
+    let data = json!({ "customerId": beto, "deliveryAddress": "Córdoba 123" });
+    let res = patch(&host, &t, &id, data).await;
+    res.assert_status(200);
+    assert_eq!(address(&res), "Salta 9");
+    let res = patch(&host, &t, &id, json!({ "customerId": nobody })).await;
+    assert!(address(&res).is_null(), "{}", res.body);
+
+    // Written by somebody, before or with the change: it stays.
+    let res = patch(
+        &host,
+        &t,
+        &id,
+        json!({ "customerId": ana, "deliveryAddress": "Depósito" }),
+    )
+    .await;
+    assert_eq!(address(&res), "Depósito");
+    let res = patch(&host, &t, &id, json!({ "customerId": beto })).await;
+    assert_eq!(address(&res), "Depósito");
+
+    // Once confirmed the address is the order's.
+    let res = order_with(&host, &t, &t, &ana, send.clone()).await;
+    let id = res.id();
+    act(&host, &t, &id, "confirm", None)
+        .await
+        .assert_status(200);
+    let res = patch(&host, &t, &id, json!({ "customerId": beto })).await;
+    res.assert_status(200);
+    assert_eq!(address(&res), "Córdoba 123");
+
+    // A new client's address the person may not read is not copied, and the old one goes.
+    let res = order_with(&host, &t, &t, &ana, send).await;
+    let id = res.id();
+    let user = new_user(&host, &t).await;
+    grant_on(
+        &host,
+        &t,
+        &user,
+        "orders",
+        &["read", "edit", "view_all", "modify_all"],
+    )
+    .await;
+    let grants = ["customers:read", "customers:view_all"].map(String::from);
+    grant(&host, &t, &user, &grants).await;
+    patch(&host, &user, &id, json!({ "customerId": beto }))
+        .await
+        .assert_status(200);
+    let res = get_order(&host, &t, &id).await;
+    assert!(address(&res).is_null(), "{}", res.body);
+}
