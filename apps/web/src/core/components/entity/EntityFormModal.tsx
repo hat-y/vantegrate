@@ -19,6 +19,7 @@ import {
   type ObjectLabelInfo,
 } from '@/core/lib/registry/entityLabels';
 import { useConfirm } from '@/core/components/ui/ConfirmDialog';
+import { useSavedNotice } from '@/core/lib/registry/useSavedNotice';
 
 export interface EntityFormModalProps {
   open: boolean;
@@ -71,12 +72,15 @@ export default function EntityFormModal({
   // current-values record as a dirty signal.
   const [hasEdits, setHasEdits] = useState(false);
 
+  const notify = useSavedNotice(objectKey);
+
   const handleSuccess = useCallback(
     (newRecordId: string) => {
       onSuccess?.(newRecordId);
       onClose();
+      notify(newRecordId);
     },
-    [onClose, onSuccess],
+    [onClose, onSuccess, notify],
   );
 
   const handleClose = useCallback(async () => {

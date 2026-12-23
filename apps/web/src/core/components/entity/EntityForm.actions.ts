@@ -34,6 +34,9 @@ export type ActionState =
 
 type SubmitMode = 'edit' | 'create';
 
+/** Refusals whose server message names what is wrong. */
+const SAYS_WHY: ReadonlySet<string> = new Set(['DUPLICATE_SKU', 'INVALID_EMAIL']);
+
 const ORDER_OBJECT_API_NAME = 'Order';
 const ORDER_LINES_KEY = 'items';
 const SUBMIT_METADATA = new Set(['objectKey', 'slug', 'recordId', 'mode', 'redirect']);
@@ -60,6 +63,9 @@ function errorState(error: unknown, fields?: FieldDefinition[]): ActionState {
     const index = Number.parseInt(issues[0]?.path ?? '', 10);
     const message = humanizeErrorCode(error.code);
     return { kind: 'error', error: message, ...(Number.isNaN(index) ? {} : { line: { index, message } }) };
+  }
+  if (error instanceof CustomObjectError && SAYS_WHY.has(error.code)) {
+    return { kind: 'error', error: userMessage(error, humanizeErrorCode(error.code)) };
   }
   if (error instanceof CustomObjectError) {
     const rawIssues = Array.isArray(error.issues)

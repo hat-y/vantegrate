@@ -7,6 +7,7 @@
 import { patchRecord } from '@/core/lib/customObjectsClient';
 import { requireCapability } from '@/core/lib/permissions/requireCapability';
 import { humanizeErrorCode } from '@/core/lib/errors/errorCopy';
+import { userMessage } from '@/core/lib/errors/userError';
 import { valueFromFormData } from '@/core/lib/registry/forms/formDataCoercion';
 import {
   CustomObjectError,
@@ -84,7 +85,10 @@ export async function inlinePatchRecordAction(input: {
       return {
         kind: 'error',
         code: error.code,
-        message: humanizeErrorCode(error.code),
+        // These two refusals name what is wrong.
+        message: ['DUPLICATE_SKU', 'INVALID_EMAIL'].includes(error.code)
+          ? userMessage(error, humanizeErrorCode(error.code))
+          : humanizeErrorCode(error.code),
         issues: error.issues,
       };
     }

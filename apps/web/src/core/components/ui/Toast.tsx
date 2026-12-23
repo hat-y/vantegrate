@@ -1,6 +1,7 @@
 'use client';
 
 import React, { createContext, useContext, useState, useCallback } from 'react';
+import Link from 'next/link';
 import { X } from 'lucide-react';
 
 export type ToastType = 'success' | 'error' | 'info';
@@ -12,6 +13,8 @@ export interface ToastMessage {
   type?: ToastType;
   /** Optional button (e.g. «Reintentar»). An error toast with an action stays until dismissed or acted on. */
   action?: { label: string; onClick: () => void };
+  /** Optional link; a toast with one stays until dismissed or followed. */
+  link?: { label: string; href: string };
 }
 
 interface ToastContextValue {
@@ -27,7 +30,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     const id = Math.random().toString(36).substring(2, 9);
     setToasts((prev) => [...prev, { ...message, id }]);
 
-    if (message.type === 'error' && message.action) return;
+    if (message.link || (message.type === 'error' && message.action)) return;
     setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
     }, 5000);
@@ -69,6 +72,15 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
             <div className="pr-2">
               <p className="font-medium text-sm">{t.title}</p>
               {t.description && <p className="text-sm opacity-80 mt-0.5">{t.description}</p>}
+              {t.link && (
+                <Link
+                  href={t.link.href}
+                  onClick={() => setToasts((prev) => prev.filter((toast) => toast.id !== t.id))}
+                  className="mt-2 inline-block rounded-md border border-current px-2 py-1 text-sm font-semibold hover:bg-black/5"
+                >
+                  {t.link.label}
+                </Link>
+              )}
               {t.action && (
                 <button
                   type="button"
