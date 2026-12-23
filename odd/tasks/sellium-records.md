@@ -26,8 +26,8 @@ Duplicates (approved: «Aviso de clientes duplicados y SKU único»)
 ## Tasks
 - [x] T0 (S0) Merge of both branches. Risk: item 3. Commit: d393b027.
 - [x] T1 (S1-S6) Stock, migration `0089`. Risk: items 1, 2, 3. Commit: 55eee5cb, 30b58e4c.
-- [ ] T2 (S7-S11) Order. Risk: item 3. Commit:
-- [ ] T3 (S12-S13) Duplicates. Risk: item 1. Commit:
+- [x] T2 (S7-S11) Order. Risk: item 3. Commit: ec102c36.
+- [x] T3 (S12-S13) Duplicates. Risk: item 1. Commit: 5781d3c0 (the files shared with T2 are in the previous one).
 - [ ] T4 Independent verification, contracts, demo.
 
 ## Log
@@ -36,3 +36,4 @@ Duplicates (approved: «Aviso de clientes duplicados y SKU único»)
 - L3 Migration `0088_arconte_void_system_administrator.sql` gives `tool.arconte_void` to the system administrator set (its full list lives in 0084 and in the tenant files); 0084 and 0087 are not edited, since a database may already have them. Stock takes 0089.
 - L4 T0: 12 conflicts resolved, six contract shards, unit and 4713 web tests exit 0. `chat_test_real_n8n_failures_are_502` failed once (a call counter shared by parallel tests, untouched by both branches). Old orders with two currencies show «—» in the list: part of T2.
 - L5 T1: record writes, orders and adjustments go through one function; a test fails if another file writes the ledger or record data. A new product writes «Stock inicial» at once, so its number also shows in the public catalog, as for any product that already had movements. Going back to the previous API version after publishing could make both numbers differ again: run `scripts/ops/stock-differences.sql` in that case. RED seen against a copy of the base for eight contract tests.
+- L6 T2-T3: fmt, clippy, 770 unit, contracts core, records, chat, vantios_a and vantios_c, 4767 web tests exit 0. Migration 0090 rewrites `custom_object_records` (four generated columns) and locks it while it runs: publish at a quiet hour. Going back to the previous API after it answers a 500 to a repeated SKU. `scripts/ops/duplicates.sql` lists today's repeated ones.
