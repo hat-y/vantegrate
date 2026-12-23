@@ -7,7 +7,7 @@ import type { ECBasicOption } from 'echarts/types/dist/shared';
 import type { VantiosVisualReportDto } from '@vantegrate/api-types';
 import Modal from '@/core/components/ui/Modal';
 import { LazyEChartCanvas } from './LazyEChartCanvas';
-import { readChartPalette } from './echartsTheme';
+import { readChartPalette } from './chartPalette';
 import {
   appDisplayName,
   escapeHtml,

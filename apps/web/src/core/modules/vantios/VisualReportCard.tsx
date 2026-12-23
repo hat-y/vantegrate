@@ -5,7 +5,7 @@ import { Bookmark, Maximize2 } from 'lucide-react';
 import type { ECBasicOption } from 'echarts/types/dist/shared';
 import type { VantiosVisualReportDto } from '@vantegrate/api-types';
 import { LazyEChartCanvas } from './LazyEChartCanvas';
-import { readChartPalette } from './echartsTheme';
+import { readChartPalette } from './chartPalette';
 import {
   appDisplayName,
   escapeHtml,
