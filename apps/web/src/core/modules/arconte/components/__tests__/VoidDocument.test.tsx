@@ -101,7 +101,7 @@ describe('a voided document', () => {
     expect(screen.getByText('Motivo: Se cargó dos veces')).toBeTruthy();
     for (const name of ['Aprobar', 'Eliminar', 'Releer', 'Anular documento']) expect(button(name)).toBeNull();
     expect(screen.queryByText('Listo para aprobar')).toBeNull();
-    expect((button('Guardar cambios') as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Guardar cambios' })).toBeNull();
     expect((document.getElementById('f-supplierName') as HTMLInputElement).disabled).toBe(true);
   });
 

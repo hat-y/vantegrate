@@ -403,17 +403,19 @@ function ReviewBody({
                   Releer
                 </Btn>
               )}
-              <Btn
-                className={[
-                  '@max-[639px]:order-1 @max-[639px]:!px-2',
-                  showApprove ? '' : '@max-[639px]:col-span-2',
-                ].join(' ')}
-                disabled={!canSave}
-                onClick={() => void save()}
-              >
-                <Save className="size-4 @max-[639px]:hidden" aria-hidden="true" />
-                Guardar cambios
-              </Btn>
+              {voided ? null : (
+                <Btn
+                  className={[
+                    '@max-[639px]:order-1 @max-[639px]:!px-2',
+                    showApprove ? '' : '@max-[639px]:col-span-2',
+                  ].join(' ')}
+                  disabled={!canSave}
+                  onClick={() => void save()}
+                >
+                  <Save className="size-4 @max-[639px]:hidden" aria-hidden="true" />
+                  Guardar cambios
+                </Btn>
+              )}
               {kept ? null : (
                 <Btn
                   className="@max-[639px]:order-5"

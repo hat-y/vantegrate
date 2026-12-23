@@ -189,7 +189,7 @@ export interface RowReread {
 function StuckNotice({ doc, reread }: { doc: ArconteDocument; reread: RowReread }) {
   return (
     <div className="flex flex-col items-start gap-1">
-      <span className="text-xs font-medium leading-4 text-status-warning">{STUCK_COPY}</span>
+      <span className="whitespace-normal text-xs font-medium leading-4 text-status-warning">{STUCK_COPY}</span>
       <Btn
         size="sm"
         disabled={reread.disabled}
@@ -371,7 +371,7 @@ export default function DocumentsTable({
         noAccess("totalAmount") ? (
           <NoAccess unknown={unknown} />
         ) : doc.totalAmount ? (
-          <b className="font-semibold">
+          <b className="whitespace-normal font-semibold">
             {formatDocumentTotal(doc, noAccess("currency"))}
           </b>
         ) : (
