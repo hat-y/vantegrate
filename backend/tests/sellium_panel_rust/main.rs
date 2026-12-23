@@ -338,7 +338,9 @@ async fn a_user_only_counts_the_orders_and_sections_they_can_see() {
     let host = ACME;
     let t = admin(host).await;
     let all = &["read", "create", "edit"][..];
-    let seller = user_with(host, &t, &[("customers", all), ("orders", all)], &[]).await;
+    // Confirming asks its own grant (sellium-records S19), not only editing.
+    let confirms = &["tool.sellium-orders-confirm:execute"];
+    let seller = user_with(host, &t, &[("customers", all), ("orders", all)], confirms).await;
     let viewer = user_with(host, &t, &[("orders", &["read"][..])], &[]).await;
     let p = product(host, &t, 50, 0).await;
     let seller_before = panel(host, &seller).await;

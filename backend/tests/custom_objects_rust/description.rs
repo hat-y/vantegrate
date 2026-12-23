@@ -614,6 +614,17 @@ async fn a_field_of_the_tenant_is_not_filled_by_the_rules_of_orders() {
         records("Order"),
         order["id"].as_str().unwrap()
     );
+    // Cancelling asks its own grant (sellium-records S19).
+    sqlx::query(
+        "INSERT INTO permission_set_grants (id, tenant_id, permission_set_id, resource_type, \
+         resource_key, actions_mask) \
+         SELECT gen_random_uuid(), tenant_id, id, 'tool', 'sellium-orders-cancel', 1024 \
+         FROM permission_sets WHERE tenant_id = $1 ON CONFLICT DO NOTHING",
+    )
+    .bind(fx.tid)
+    .execute(&fx.pool)
+    .await
+    .unwrap();
     let body = Some(json!({ "cancelReason": "Otro" }));
     let res = call(Method::POST, &fx.host, &path, Some(&fx.token), body).await;
     res.assert_problem(400, "VALIDATION_ERROR");

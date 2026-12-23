@@ -1718,6 +1718,9 @@ mod tests {
         ("api/src/vantios.rs", "key", 1),
         // The catalogue's action grants (pinned to `VANTIOS_ACTION_TOOLS` by its test).
         ("api/src/vantios/actions_catalog.rs", "self.grant", 1),
+        // What `step_grant` returns: the three TOOL_SELLIUM_ORDERS_ constants.
+        ("api/src/orders.rs", "grant", 1),
+        ("api/src/vantios/actions_catalog.rs", "grant", 1),
         // The parser of `tool.<name>:execute`.
         ("types/src/grants.rs", "r", 1),
     ];
