@@ -864,10 +864,12 @@ async fn the_user_catalog_lists_email_role_and_state_sorted_by_email() {
             "email",
             "id",
             "isActive",
+            "photoUrl",
             "roleKey",
             "roleLabel"
         ]
     );
+    assert!(fresh["photoUrl"].is_null(), "{fresh}");
     assert!(fresh.get("passwordHash").is_none() && fresh.get("password_hash").is_none());
 }
 

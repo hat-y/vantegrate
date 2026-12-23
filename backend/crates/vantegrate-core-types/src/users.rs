@@ -4,6 +4,28 @@
 use serde::{Deserialize, Serialize};
 use typeshare::typeshare;
 
+/// The largest photo of a person (the phone photo itself; the web may shrink it first).
+pub const USER_PHOTO_MAX_BYTES: usize = 5 * 1024 * 1024;
+/// Upload body: the photo plus multipart framing.
+pub const USER_PHOTO_BODY_LIMIT: usize = USER_PHOTO_MAX_BYTES + 64 * 1024;
+/// The largest side, in pixels.
+pub const USER_PHOTO_MAX_DIMENSION: u32 = 8192;
+/// What a photo may be, decided by its bytes. Never SVG.
+pub const USER_PHOTO_CONTENT_TYPES: [&str; 3] = ["image/png", "image/jpeg", "image/webp"];
+
+/// Where a photo of this version is read; a new photo is a new address.
+pub fn user_photo_url(user_id: &str, version: &str) -> String {
+    format!("/api/v1/users/{user_id}/photo?v={version}")
+}
+
+/// Response of `PUT` and `DELETE` of a photo; `photoUrl` is `null` without one.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UserPhotoResponse {
+    #[serde(rename = "photoUrl")]
+    pub photo_url: Option<String>,
+}
+
 /// Response of `deactivate` and `reactivate`: the state of the person after the call.
 /// `changed` is `false` when they were already in that state (the call is idempotent: nothing
 /// was written, no audit row).

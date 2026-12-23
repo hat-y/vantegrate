@@ -13,7 +13,8 @@ use sqlx::Row;
 use uuid::Uuid;
 use vantegrate_core_types::canonical_email;
 use vantegrate_core_types::grants::{
-    Action, ActionMask, CapabilitySet, Grant, ResourceType, SETUP_WRITE_TOOLS, parse_permission,
+    Action, ActionMask, CapabilitySet, Grant, ResourceType, SETUP_WRITE_TOOLS,
+    SYSTEM_ADMINISTRATOR_SET, parse_permission,
 };
 use vantegrate_core_types::modules::{MODULE_KEYS, is_module_key};
 
@@ -635,6 +636,9 @@ async fn apply_tenant(
             role_ids.insert(r.key.as_str(), id);
         }
         let mut set_ids = HashMap::new();
+        // «Administrador del sistema» is completed after the objects and the navigation exist, so
+        // its plan and audit row are written at the end: `(set, before, was_managed)`.
+        let mut administrator = None;
         for s in &fixture.permission_sets {
             let existing = tx.find_permission_set(&s.key).await?;
             let before = existing
@@ -655,40 +659,10 @@ async fn apply_tenant(
                 }
             }
             tx.set_permission_set_managed(id, s.managed).await?;
-            let after = tx
-                .find_permission_set(&s.key)
-                .await?
-                .map(|r| grant_strings(r.grants))
-                .unwrap_or_default();
-            let created = existing.is_none();
-            let managed_changed = was_managed.is_some_and(|m| m != s.managed);
-            if created || before != after || managed_changed {
-                let (b, a): (BTreeSet<_>, BTreeSet<_>) = (
-                    before.iter().cloned().collect(),
-                    after.iter().cloned().collect(),
-                );
-                let before_json =
-                    was_managed.map(|m| serde_json::json!({ "grants": before, "managed": m }));
-                let after_json = serde_json::json!({
-                    "grants": after, "managed": s.managed, "note": "provision"
-                });
-                tx.insert_system_setup_audit(
-                    "update",
-                    "permission_sets",
-                    "permission_set",
-                    &s.key,
-                    before_json.as_ref(),
-                    Some(&after_json),
-                )
-                .await?;
-                plan.push(SetPlan {
-                    key: s.key.clone(),
-                    created,
-                    managed: s.managed,
-                    managed_changed,
-                    added: a.difference(&b).cloned().collect(),
-                    removed: b.difference(&a).cloned().collect(),
-                });
+            if s.key == SYSTEM_ADMINISTRATOR_SET {
+                administrator = Some((s, before, was_managed));
+            } else {
+                plan.extend(record_set_change(&mut tx, s, &before, was_managed).await?);
             }
             set_ids.insert(s.key.as_str(), id);
         }
@@ -796,6 +770,11 @@ async fn apply_tenant(
         tx.seed_login_as_grant().await?;
         // T35: the module licences (the operator's provisioning) and the module each core
         // navigation entry belongs to (also for tenants seeded before 0019).
+        // S19c: the administrator set holds every grant, of everything that exists by now.
+        tx.complete_system_administrator().await?;
+        if let Some((set, before, was_managed)) = administrator {
+            plan.extend(record_set_change(&mut tx, set, &before, was_managed).await?);
+        }
         tx.license_modules(&fixture.licensed_modules()).await?;
         tx.link_core_navigation_modules().await?;
         // VantiOS: the initial client profile, only for a tenant that has none (never overwrites).
@@ -818,6 +797,50 @@ async fn apply_tenant(
         reinvited,
         plan,
     })
+}
+
+/// The plan entry of one set of the file, with its audit row; `None` when the run left it as it was.
+async fn record_set_change(
+    tx: &mut crate::TenantTx,
+    set: &PermissionSetFixture,
+    before: &[String],
+    was_managed: Option<bool>,
+) -> Result<Option<SetPlan>, StoreError> {
+    let after = tx
+        .find_permission_set(&set.key)
+        .await?
+        .map(|r| grant_strings(r.grants))
+        .unwrap_or_default();
+    let created = was_managed.is_none();
+    let managed_changed = was_managed.is_some_and(|m| m != set.managed);
+    if !created && before == after && !managed_changed {
+        return Ok(None);
+    }
+    let (b, a): (BTreeSet<_>, BTreeSet<_>) = (
+        before.iter().cloned().collect(),
+        after.iter().cloned().collect(),
+    );
+    let before_json = was_managed.map(|m| serde_json::json!({ "grants": before, "managed": m }));
+    let after_json = serde_json::json!({
+        "grants": after, "managed": set.managed, "note": "provision"
+    });
+    tx.insert_system_setup_audit(
+        "update",
+        "permission_sets",
+        "permission_set",
+        &set.key,
+        before_json.as_ref(),
+        Some(&after_json),
+    )
+    .await?;
+    Ok(Some(SetPlan {
+        key: set.key.clone(),
+        created,
+        managed: set.managed,
+        managed_changed,
+        added: a.difference(&b).cloned().collect(),
+        removed: b.difference(&a).cloned().collect(),
+    }))
 }
 
 /// Stores an invitation link of `provision` through the same function the Setup invitation uses.
@@ -926,6 +949,7 @@ fn grants_of(strings: &[String]) -> Vec<Grant> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vantegrate_core_types::grants::all_tools;
 
     fn write(root: &Path, dir: &str, text: &str) {
         std::fs::create_dir_all(root.join(dir)).unwrap();
@@ -1574,6 +1598,122 @@ mod tests {
                 "arconte_documents:edit".to_string()
             ]
         );
+    }
+
+    /// Every tool constant and every literal tool gate of the backend is in `all_tools()`.
+    #[test]
+    fn all_tools_enumerates_every_tool_the_backend_names() {
+        fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
+            for e in std::fs::read_dir(dir).unwrap() {
+                let path = e.unwrap().path();
+                if path.is_dir() {
+                    sources(&path, out);
+                } else if path.extension().is_some_and(|x| x == "rs") {
+                    out.push(path);
+                }
+            }
+        }
+        let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let mut files = Vec::new();
+        for e in std::fs::read_dir(&crates).unwrap() {
+            sources(&e.unwrap().path().join("src"), &mut files);
+        }
+        let all = all_tools();
+        let unique: BTreeSet<_> = all.iter().collect();
+        assert_eq!(unique.len(), all.len(), "no tool twice");
+        let mut missing = BTreeSet::new();
+        let mut seen = 0;
+        for file in files {
+            // Unit tests may name made-up tools.
+            let text = std::fs::read_to_string(&file).unwrap();
+            let code = text.split("#[cfg(test)]\nmod tests").next().unwrap();
+            let constants = code.lines().filter_map(|l| {
+                let l = l.trim_start();
+                let l = l
+                    .strip_prefix("pub(crate) ")
+                    .or(l.strip_prefix("pub "))
+                    .unwrap_or(l);
+                let rest = l.strip_prefix("const TOOL_")?;
+                rest.split_once(": &str = \"")?
+                    .1
+                    .split_once('"')
+                    .map(|x| x.0)
+            });
+            let gates = code
+                .split("ResourceType::Tool,")
+                .skip(1)
+                .filter_map(|after| {
+                    after
+                        .trim_start()
+                        .strip_prefix('"')?
+                        .split_once('"')
+                        .map(|x| x.0)
+                });
+            for name in constants.chain(gates) {
+                seen += 1;
+                if !all.contains(&name) {
+                    missing.insert(name.to_string());
+                }
+            }
+        }
+        assert!(seen >= 40, "the scan found only {seen} tools");
+        assert!(missing.is_empty(), "add to all_tools(): {missing:?}");
+    }
+
+    /// An existing tenant gets a tool through a migration: every tool is named by one (from 0084
+    /// on) that writes the administrator set.
+    #[test]
+    fn a_migration_gives_every_tool_to_the_existing_administrator_sets() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../migrations");
+        let mut text = String::new();
+        for e in std::fs::read_dir(dir).unwrap() {
+            let path = e.unwrap().path();
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            let sql = std::fs::read_to_string(&path).unwrap();
+            if &name[..4] >= "0084" && sql.contains(SYSTEM_ADMINISTRATOR_SET) {
+                text.push_str(&sql);
+            }
+        }
+        let missing: Vec<_> = all_tools()
+            .into_iter()
+            .filter(|t| !text.contains(&format!("'{t}'")))
+            .collect();
+        assert!(missing.is_empty(), "no migration gives {missing:?}");
+    }
+
+    #[test]
+    fn every_tenant_file_gives_the_administrator_every_tool_and_no_retired_tab() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let mut files = Vec::new();
+        for dir in ["tenants", "deploy/tenants"] {
+            for e in std::fs::read_dir(root.join(dir)).unwrap() {
+                let path = e.unwrap().path();
+                let path = if path.is_dir() {
+                    path.join(FIXTURE_FILE)
+                } else {
+                    path
+                };
+                if path.extension().is_some_and(|x| x == "toml") {
+                    files.push(path);
+                }
+            }
+        }
+        assert!(files.len() >= 5, "{files:?}");
+        for file in files {
+            let text = std::fs::read_to_string(&file).unwrap();
+            assert!(!text.contains("tab.arconte.process"), "{}", file.display());
+            let f: TenantFixture = toml::from_str(&text).unwrap();
+            let set = f
+                .permission_sets
+                .iter()
+                .find(|s| s.key == SYSTEM_ADMINISTRATOR_SET)
+                .unwrap_or_else(|| panic!("{}: no administrator set", file.display()));
+            let missing: Vec<_> = all_tools()
+                .into_iter()
+                .filter(|t| !set.grants.contains(&format!("tool.{t}:execute")))
+                .collect();
+            assert!(missing.is_empty(), "{} lacks {missing:?}", file.display());
+        }
     }
 
     #[test]

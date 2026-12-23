@@ -106,6 +106,25 @@ grants = [
     "products.currency:read", "products.currency:edit",
     "products.stock:read", "products.stock:edit", "products.minStock:read", "products.minStock:edit",
     "products.imageKeys:read", "products.imageKeys:edit",
+    # Every tool of the product (S19c): a test fails when one is missing.
+    "tool.user-photos:execute", "tool.arconte_reprocess:execute", "tool.arconte-settings:execute",
+    "tool.chat-folders:execute", "tool.bot-environment:execute", "tool.assistant-runtime:execute",
+    "tool.email-mailbox:execute", "tool.external-credentials:execute", "tool.vantios:execute",
+    "tool.vantios-attachments:execute", "tool.vantios-voice:execute", "tool.vantios-usage:execute",
+    "tool.vantios-models:execute", "tool.vantios-conversations:execute",
+    "tool.vantios-knowledge:execute", "tool.vantios-arconte-read:execute",
+    "tool.vantios-sellium-read:execute", "tool.vantios-console-read:execute",
+    "tool.vantios-records-read:execute", "tool.vantios-visual-stats:execute",
+    "tool.vantios-users-read:execute", "tool.vantios-arconte-approve:execute",
+    "tool.vantios-arconte-reprocess:execute", "tool.vantios-arconte-export:execute",
+    "tool.vantios-arconte-edit-fields:execute", "tool.vantios-console-assign:execute",
+    "tool.vantios-console-close:execute", "tool.vantios-console-reopen:execute",
+    "tool.vantios-console-take-control:execute", "tool.vantios-console-return-control:execute",
+    "tool.vantios-records-create:execute", "tool.vantios-records-update:execute",
+    "tool.vantios-records-delete:execute", "tool.vantios-records-restore:execute",
+    "tool.vantios-orders-confirm:execute", "tool.vantios-orders-cancel:execute",
+    "tool.vantios-orders-rollback:execute", "tool.vantios-orders-ship:execute",
+    "tool.vantios-orders-deliver:execute", "tool.vantios-users-create:execute",
 ]
 
 [[permission_sets]]

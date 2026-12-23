@@ -8,7 +8,7 @@
 use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 use uuid::Uuid;
-use vantegrate_core_types::grants::{Action, ActionMask};
+use vantegrate_core_types::grants::{Action, ActionMask, ResourceType, SYSTEM_ADMINISTRATOR_SET};
 use vantegrate_core_types::modules;
 
 use crate::setup_audit::SetupAuditEntry;
@@ -251,7 +251,34 @@ impl TenantTx {
         resource_key: &str,
         mask: ActionMask,
     ) -> Result<(), StoreError> {
-        for (set_id, _) in self.setup_manager_sets().await? {
+        for (set_id, set) in self.setup_manager_sets().await? {
+            // The administrator set holds every bit of a tab, the others only what was asked.
+            let mask = if set == SYSTEM_ADMINISTRATOR_SET && resource_type == "tab" {
+                ResourceType::Tab.allowed()
+            } else {
+                mask
+            };
+            self.add_grant_if_absent(set_id, resource_type, resource_key, mask)
+                .await?;
+        }
+        Ok(())
+    }
+
+    /// Adds the grant to «Administrador del sistema» (unless managed or already granted), for what
+    /// is created later.
+    pub(crate) async fn grant_system_administrator_set(
+        &mut self,
+        resource_type: &str,
+        resource_key: &str,
+        mask: ActionMask,
+    ) -> Result<(), StoreError> {
+        let set: Option<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM permission_sets WHERE key = $1 AND NOT managed_by_repo",
+        )
+        .bind(SYSTEM_ADMINISTRATOR_SET)
+        .fetch_optional(&mut **self)
+        .await?;
+        if let Some(set_id) = set {
             self.add_grant_if_absent(set_id, resource_type, resource_key, mask)
                 .await?;
         }
@@ -279,6 +306,8 @@ impl TenantTx {
         .bind(reads.to_db())
         .fetch_all(&mut **self)
         .await?;
+        self.grant_system_administrator_set("tab", tab_key, ResourceType::Tab.allowed())
+            .await?;
         for set_id in sets {
             self.add_grant_if_absent(set_id, "tab", tab_key, ActionMask::of(&[Action::Visible]))
                 .await?;

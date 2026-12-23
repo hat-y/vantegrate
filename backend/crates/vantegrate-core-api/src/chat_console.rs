@@ -72,6 +72,7 @@ use vantegrate_core_types::chat::{
     TOOL_DISMISS, TOOL_READ, TOOL_RETURN_CONTROL, TOOL_SEND, TOOL_TAKE_CONTROL, TOOL_TRANSFER,
 };
 use vantegrate_core_types::grants::{Action, ResourceType};
+use vantegrate_core_types::users::user_photo_url;
 
 use crate::app::AppState;
 use crate::auth::parse_json;
@@ -1091,6 +1092,10 @@ async fn list_operators(
         .effective_capabilities_of(&ids)
         .await
         .map_err(|e| internal(&e))?;
+    let mut photos = tx
+        .user_photo_versions(&ids)
+        .await
+        .map_err(|e| internal(&e))?;
     let mut operators = Vec::new();
     for user in users {
         let assignable = capabilities.get(&user.id).is_some_and(|caps| {
@@ -1100,6 +1105,9 @@ async fn list_operators(
         });
         if assignable {
             operators.push(ChatOperatorDto {
+                photo_url: photos
+                    .remove(&user.id)
+                    .map(|v| user_photo_url(&user.id.to_string(), &v)),
                 id: user.id.to_string(),
                 name: user.display_name,
                 email: user.email,

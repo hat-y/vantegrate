@@ -217,6 +217,41 @@ pub const SETUP_WRITE_TOOLS: [&str; 3] = [
     TOOL_ASSISTANT_RUNTIME,
 ];
 
+/// `tool.user-photos:execute`: setting or removing the photo of ANOTHER person, on top of
+/// `setup:manage` (one's own photo needs no grant).
+pub const TOOL_USER_PHOTOS: &str = "user-photos";
+/// The Arconte screen grants (not the VantiOS action grants of the same verbs).
+pub const TOOL_ARCONTE_SCREEN_APPROVE: &str = "arconte_approve";
+pub const TOOL_ARCONTE_SCREEN_EXPORT: &str = "arconte_export";
+pub const TOOL_ARCONTE_SCREEN_REPROCESS: &str = "arconte_reprocess";
+pub const TOOL_ARCONTE_SETTINGS: &str = "arconte-settings";
+
+/// Key of the set «Administrador del sistema»: it holds every grant the product defines
+/// (setup-vantegrate-look S19c). The rule goes by this key, never by who holds `setup:manage`.
+pub const SYSTEM_ADMINISTRATOR_SET: &str = "system_administrator";
+
+/// EVERY `tool.<name>:execute` grant the product defines. The one list the seed, `provision`, the
+/// tenant files and the migrations are checked against for [`SYSTEM_ADMINISTRATOR_SET`]: a new tool
+/// goes here (a test fails otherwise) and in a migration that gives it to that set.
+pub fn all_tools() -> Vec<&'static str> {
+    use crate::{chat, email_mailbox, external_credentials, vantios};
+    let mut out = vec![
+        TOOL_LOGIN_AS,
+        TOOL_USER_PHOTOS,
+        TOOL_ARCONTE_SCREEN_APPROVE,
+        TOOL_ARCONTE_SCREEN_EXPORT,
+        TOOL_ARCONTE_SCREEN_REPROCESS,
+        TOOL_ARCONTE_SETTINGS,
+    ];
+    out.extend(SETUP_WRITE_TOOLS);
+    out.extend(chat::CONSOLE_TOOLS);
+    out.extend(email_mailbox::EMAIL_TOOLS);
+    out.extend(external_credentials::CREDENTIAL_TOOLS);
+    out.extend(vantios::VANTIOS_TOOLS);
+    out.extend(vantios::VANTIOS_ACTION_TOOLS);
+    out
+}
+
 /// One stored grant: the actions of one resource.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Grant {

@@ -1330,3 +1330,74 @@ async fn setup_managers_get_the_three_setup_write_grants_and_a_managed_set_keeps
         "a reader gets no Setup write grant: {grants:?}"
     );
 }
+
+// --- «Administrador del sistema» holds everything (setup-vantegrate-look S19c) -----------------
+
+/// What the administrator set of `tenant` lacks: tools, apps, tabs, objects and fields.
+async fn lacks(pool: &sqlx::PgPool, tenant: Uuid) -> Vec<String> {
+    let (_, held) = set_state(pool, tenant, "system_administrator").await;
+    let has = |kind: &str, resource: &str, mask: i32| {
+        held.iter()
+            .any(|g| g.0 == kind && g.1 == resource && g.2 & mask == mask)
+    };
+    let mut missing: Vec<String> = vantegrate_core_types::grants::all_tools()
+        .into_iter()
+        .filter(|t| !has("tool", t, 1024))
+        .map(|t| format!("tool {t}"))
+        .collect();
+    let rows: Vec<(String, String, i32)> = sqlx::query_as(
+        "SELECT 'setup', 'setup', 512 \
+         UNION ALL SELECT 'app', slug, 128 FROM meta_apps WHERE tenant_id = $1 \
+         UNION ALL SELECT 'tab', a.slug || '.' || t.slug, 192 FROM meta_tabs t \
+           JOIN meta_apps a ON a.id = t.app_id WHERE t.tenant_id = $1 \
+         UNION ALL SELECT 'object', permission_resource, 63 FROM object_definitions \
+           WHERE tenant_id = $1 \
+         UNION ALL SELECT 'field', o.permission_resource || '.' || f.api_name, 5 \
+           FROM field_definitions f JOIN object_definitions o ON o.id = f.object_id \
+           WHERE f.tenant_id = $1",
+    )
+    .bind(tenant)
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    assert!(rows.len() > 20, "objects and navigation are seeded");
+    missing.extend(
+        rows.into_iter()
+            .filter(|(kind, resource, mask)| !has(kind, resource, *mask))
+            .map(|(kind, resource, _)| format!("{kind} {resource}")),
+    );
+    missing
+}
+
+#[tokio::test]
+#[ignore = "requires PROVISION_BIN and friends (run-rust.sh)"]
+async fn a_new_tenant_gives_every_grant_to_the_administrator_set_and_a_second_run_nothing() {
+    let scratch = Scratch::new();
+    let slug = new_slug();
+    let (admin, op) = (format!("admin@{slug}.test"), format!("op@{slug}.test"));
+    let file = scratch.file(
+        &slug,
+        &tenant_toml(
+            &slug,
+            false,
+            &[(&admin, "system_administrator"), (&op, "operator")],
+        ),
+    );
+    assert!(provision(&file).ok);
+    let pool = sql().await;
+    let tenant = tenant_id(&pool, &slug).await.unwrap();
+    assert_eq!(lacks(&pool, tenant).await, Vec::<String>::new());
+    let operator = set_state(&pool, tenant, "operator").await.1;
+    assert!(operator.iter().all(|g| g.0 != "tool"), "{operator:?}");
+
+    let before = set_state(&pool, tenant, "system_administrator").await;
+    let rows = audit(&pool, tenant).await.len();
+    let again = provision(&file);
+    assert!(again.ok, "{}", again.stderr);
+    assert!(plan_lines(&again.stderr).is_empty(), "{}", again.stderr);
+    assert_eq!(
+        set_state(&pool, tenant, "system_administrator").await,
+        before
+    );
+    assert_eq!(audit(&pool, tenant).await.len(), rows);
+}

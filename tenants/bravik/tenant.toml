@@ -64,8 +64,6 @@ grants = [
     # Arconte (T9): documents read/edit/delete, approve and export.
     "app.arconte:visible",
     "tab.arconte.estadisticas:visible", "tab.arconte.mesa-de-entrada:visible", "tab.arconte.consola:visible",
-    # Present in production (granted by hand to the administrator); kept so managed sync does not remove it.
-    "tab.arconte.process:visible",
     "arconte_documents:read", "arconte_documents:edit", "arconte_documents:delete",
     "tool.arconte_approve:execute", "tool.arconte_export:execute",
     # VantiOS action grant (S13): same population as arconte_approve (migration 0050 backfill rule).
@@ -122,6 +120,19 @@ grants = [
     "products.currency:read", "products.currency:edit",
     "products.stock:read", "products.stock:edit", "products.minStock:read", "products.minStock:edit",
     "products.imageKeys:read", "products.imageKeys:edit",
+    # Every tool of the product (S19c): a test fails when one is missing.
+    "tool.user-photos:execute", "tool.arconte_reprocess:execute", "tool.arconte-settings:execute",
+    "tool.chat-folders:execute", "tool.bot-environment:execute", "tool.assistant-runtime:execute",
+    "tool.email-mailbox:execute", "tool.vantios-arconte-reprocess:execute",
+    "tool.vantios-arconte-export:execute", "tool.vantios-arconte-edit-fields:execute",
+    "tool.vantios-console-assign:execute", "tool.vantios-console-close:execute",
+    "tool.vantios-console-reopen:execute", "tool.vantios-console-take-control:execute",
+    "tool.vantios-console-return-control:execute", "tool.vantios-records-create:execute",
+    "tool.vantios-records-update:execute", "tool.vantios-records-delete:execute",
+    "tool.vantios-records-restore:execute", "tool.vantios-orders-confirm:execute",
+    "tool.vantios-orders-cancel:execute", "tool.vantios-orders-rollback:execute",
+    "tool.vantios-orders-ship:execute", "tool.vantios-orders-deliver:execute",
+    "tool.vantios-users-create:execute",
 ]
 
 [[permission_sets]]

@@ -58,7 +58,8 @@ async fn ledger_total() -> i64 {
 async fn a_tool_turn_streams_in_order_stores_trace_and_ledger_and_replays_only_later_events() {
     stub::ensure();
     reset_settings().await;
-    let token = admin().await;
+    // The administrator holds every action (S19c): the caller here holds none.
+    let token = user_with(&[]).await;
     let base_url = env("TENANCY_BASE_URL");
     let thread = new_thread(&base_url, ACME, &token, None).await;
     let calls_before = stub::count();
@@ -195,7 +196,8 @@ async fn text_reaches_the_client_while_the_model_is_still_answering() {
 async fn a_tool_the_model_invents_is_refused_and_the_turn_goes_on() {
     stub::ensure();
     reset_settings().await;
-    let token = admin().await;
+    // The administrator holds every action (S19c): the caller here holds none.
+    let token = user_with(&[]).await;
     let base_url = env("TENANCY_BASE_URL");
     let thread = new_thread(&base_url, ACME, &token, None).await;
     let calls_before = stub::count();

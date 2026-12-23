@@ -11,7 +11,9 @@ use uuid::Uuid;
 use vantegrate_core_metadata::builtin::{BuiltinField, BuiltinObject, builtin_objects};
 use vantegrate_core_metadata::field_types::FieldKind;
 use vantegrate_core_types::custom_objects::{FieldDefinition, ObjectDefinition, SeedReport};
-use vantegrate_core_types::grants::{Action, ActionMask, ResourceType, SETUP_KEY};
+use vantegrate_core_types::grants::{
+    Action, ActionMask, ResourceType, SETUP_KEY, SYSTEM_ADMINISTRATOR_SET,
+};
 
 use crate::{StoreError, TenantTx, new_id};
 
@@ -351,19 +353,21 @@ impl TenantTx {
     }
 
     /// `(id, key)` of every permission set of the tenant holding `setup:manage` directly (the
-    /// "administrator" sets that get access to a new field by default, S29). Sets managed from the
+    /// "administrator" sets that get access to a new field by default, S29), plus the set
+    /// «Administrador del sistema» by its identifier: everything created later reaches it. Sets managed from the
     /// repository are left out: `provision` keeps them exactly as the tenant file says, so
     /// nothing is added to them behind its back (their grants change in the file).
     pub async fn setup_manager_sets(&mut self) -> Result<Vec<(Uuid, String)>, StoreError> {
         Ok(sqlx::query_as(
-            "SELECT s.id, s.key FROM permission_sets s WHERE NOT s.managed_by_repo AND EXISTS ( \
-               SELECT 1 FROM permission_set_grants g WHERE g.permission_set_id = s.id \
-                 AND g.resource_type = $1 AND g.resource_key = $2 AND (g.actions_mask & $3) <> 0) \
+            "SELECT s.id, s.key FROM permission_sets s WHERE NOT s.managed_by_repo AND (s.key = $4 \
+               OR EXISTS (SELECT 1 FROM permission_set_grants g WHERE g.permission_set_id = s.id \
+                 AND g.resource_type = $1 AND g.resource_key = $2 AND (g.actions_mask & $3) <> 0)) \
              ORDER BY s.key",
         )
         .bind(ResourceType::Setup.as_str())
         .bind(SETUP_KEY)
         .bind(ActionMask::of(&[Action::Manage]).to_db())
+        .bind(SYSTEM_ADMINISTRATOR_SET)
         .fetch_all(&mut **self)
         .await?)
     }
@@ -557,6 +561,16 @@ impl TenantTx {
                     .objects_already_present
                     .push(spec.api_name.to_string());
             }
+            // What is new here reaches the administrator set; what existed keeps its grants.
+            let mut new_fields = Vec::new();
+            if !present {
+                self.grant_system_administrator_set(
+                    "object",
+                    &object.permission_resource,
+                    ResourceType::Object.allowed(),
+                )
+                .await?;
+            }
             let mut inserted = 0;
             let stored_name = if present {
                 self.find_field_by_api_name(object.id, "Name").await?
@@ -565,6 +579,7 @@ impl TenantTx {
             };
             if !present || stored_name.is_none() {
                 self.insert_name_field(object.id, "Name").await?;
+                new_fields.push("Name");
                 inserted += 1;
             }
             for field in &spec.fields {
@@ -581,8 +596,18 @@ impl TenantTx {
                     };
                     self.insert_builtin_field(object.id, field, actor, version)
                         .await?;
+                    new_fields.push(field.api_name);
                     inserted += 1;
                 }
+            }
+            for field in new_fields {
+                let resource = format!("{}.{field}", object.permission_resource);
+                self.grant_system_administrator_set(
+                    "field",
+                    &resource,
+                    ResourceType::Field.allowed(),
+                )
+                .await?;
             }
             report.fields_inserted += inserted;
             match spec.api_name {

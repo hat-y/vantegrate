@@ -336,3 +336,26 @@ async fn me_default_app_skips_an_app_whose_module_is_not_licensed() {
     .await
     .assert_status(204);
 }
+
+/// S19c: the administrator holds every grant, also of modules the tenant has not contracted, and
+/// such a grant opens nothing.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn a_grant_of_an_unlicensed_module_opens_nothing() {
+    let _licence = licence_guard::LicenceGuard::new("acme", "arconte");
+    reset().await;
+    let t = admin().await;
+    let documents = "/api/v1/arconte/documents";
+    call(Method::GET, documents, Some(&t), None)
+        .await
+        .assert_status(200);
+    revoke("arconte").await;
+    let me = call(Method::GET, ME, Some(&t), None).await;
+    let held = me.body["user"]["permissions"].as_array().unwrap().clone();
+    for grant in ["arconte_documents:read", "tool.arconte-settings:execute"] {
+        assert!(held.iter().any(|p| p == grant), "{grant}: {held:?}");
+    }
+    let refused = call(Method::GET, documents, Some(&t), None).await;
+    refused.assert_status(403);
+    reset().await;
+}

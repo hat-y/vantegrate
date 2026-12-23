@@ -542,6 +542,8 @@ export interface AssignableUser {
 	roleKey?: string;
 	roleLabel?: string;
 	createdAt: string;
+	/** Address of the person's photo (`GET`, signed in), `null` without one. */
+	photoUrl?: string;
 }
 
 /** One row of `GET /api/v1/permission-sets/:key/assignments` (`email` replaces TS `username`). */
@@ -1034,6 +1036,8 @@ export interface ChatOperatorDto {
 	id: string;
 	name: string;
 	email: string;
+	/** Address of the person's photo (`GET`, signed in), `null` without one. */
+	photoUrl?: string;
 }
 
 /** Answer of `GET /api/chat/operators`; `currentUserId` lets the UI offer "assign to me". */
@@ -1636,6 +1640,8 @@ export interface MeUser {
 	 * `/refresh` and `POST /auth/password` answers 403 `PASSWORD_CHANGE_REQUIRED`.
 	 */
 	mustChangePassword: boolean;
+	/** Address of the person's photo (`GET`, signed in), `null` without one. */
+	photoUrl?: string;
 }
 
 /** `GET /api/v1/auth/me` response (S17). */
@@ -2202,6 +2208,11 @@ export interface UserActiveResponse {
 	id: string;
 	isActive: boolean;
 	changed: boolean;
+}
+
+/** Response of `PUT` and `DELETE` of a photo; `photoUrl` is `null` without one. */
+export interface UserPhotoResponse {
+	photoUrl?: string;
 }
 
 /** `GET /api/v1/users` response. */

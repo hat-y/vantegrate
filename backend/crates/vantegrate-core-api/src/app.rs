@@ -55,15 +55,22 @@ pub fn router(state: AppState) -> Router {
         .nest("/permission-sets", permission_sets::routes())
         .nest("/permission-set-groups", groups::routes())
         .nest("/muting-permission-sets", muting::routes())
-        .nest("/users", users::routes())
+        .nest(
+            "/users",
+            users::routes().merge(crate::user_photos::user_routes()),
+        )
         .nest(
             "/admin/users",
             crate::onboarding::admin_routes()
                 .merge(crate::profile::admin_routes())
                 .merge(users::admin_routes())
+                .merge(crate::user_photos::admin_routes())
                 .merge(crate::login_as::admin_routes()),
         )
-        .nest("/me", crate::profile::routes())
+        .nest(
+            "/me",
+            crate::profile::routes().merge(crate::user_photos::me_routes()),
+        )
         .nest("/admin/custom-objects", custom_objects::routes())
         .nest("/objects", objects::routes())
         .nest("/n8n/orders", crate::orders_n8n::routes())
