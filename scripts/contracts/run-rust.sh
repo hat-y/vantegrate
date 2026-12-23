@@ -31,7 +31,7 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # A new suite: add its `if step` block AND put its name in one shard here.
 SHARD_NAMES=(core records chat vantios_a vantios_b vantios_c)
 SHARD_core=(rls_isolation rbac_engine job_queue tenant_resolution http_hardening api_contracts auth_rust
-  onboarding_rust roles_rust permission_sets_rust users_admin_rust login_as_rust groups_rust muting_rust custom_objects_rust
+  onboarding_rust roles_rust permission_sets_rust users_admin_rust account_rust login_as_rust groups_rust muting_rust custom_objects_rust
   navigation_admin_rust settings_rust integrations_rust modules_rust)
 SHARD_records=(records_rust orders_rust sellium_panel_rust orders_n8n_rust catalog_rust cors_rust
   product_media_rust auth_limits object_storage provision_rust)
@@ -402,7 +402,16 @@ echo "[rust] users_admin_rust (deactivate/reactivate and close sessions of anoth
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 LIMITS_BASE_URL="http://$HOST:$LIMITS_PORT" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
-  perl -e 'alarm 300; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test users_admin_rust -- --ignored --test-threads=1
+  perl -e 'alarm 300; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test users_admin_rust -- --ignored --test-threads=1 --skip account::
+fi
+
+# account:: runs apart (lesson 7): its own partition and alarm inside the users_admin_rust binary.
+if step account_rust; then
+echo "[rust] account_rust (own account: open sessions with device and address, closing one or the others with immediate effect, every way of ending a session, last sign-in for administrators, 90-day purge job, own email change: password, pending, resend, cancel, expiry, limits, views and temporary passwords refused)"
+TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
+LIMITS_BASE_URL="http://$HOST:$LIMITS_PORT" JWT_SECRET="$JWT_SECRET" \
+CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
+  perl -e 'alarm 300; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test users_admin_rust -- --ignored --test-threads=1 account::
 fi
 
 if step login_as_rust; then

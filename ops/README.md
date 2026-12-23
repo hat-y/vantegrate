@@ -108,9 +108,15 @@ Counters live in the API process: **every budget is per instance** (two instance
 | `VANTIOS_UPLOADS_MAX` | 30 | VantiOS file uploads per tenant and person |
 | `VANTIOS_VOICE_MAX` | 15 | Voice notes transcribed per tenant and person |
 
+Fixed, not configurable: a person may ask for 5 email-change links per hour (request and resend together).
+
 The client address is the socket peer unless it is in `TRUSTED_PROXIES`: without it everything behind Caddy shares one failure budget (signed deliveries still pass, and the email ceiling covers all senders together).
 
 Origin check (no setting): a POST, PUT, PATCH or DELETE without an `Authorization` header, with or without a session (login included), whose `Sec-Fetch-Site`, `Origin` or `Referer` names another origin than the request `Host` gets 403 `FORBIDDEN`; a sibling tenant subdomain is another origin. `/api/chat/send` (the public web chat) and the webhooks are exempt. Caddy must keep the original `Host`.
+
+## User sessions
+
+The API records, per sign-in, a short device label and the client address (IPv6 cut to its /64), and deletes what nobody has used for 90 days (daily job). The address is the real one only when the web server and Caddy are in `TRUSTED_PROXIES`.
 
 ## Rollback
 

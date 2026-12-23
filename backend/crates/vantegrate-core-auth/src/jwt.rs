@@ -28,6 +28,10 @@ pub struct Claims {
     /// counts as generation 0, so any "close the sessions" event kills it and it cannot bypass one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sg: Option<u64>,
+    /// The session (refresh-token family) of the token; a closed one refuses it at once. Absent in
+    /// "Ver como" tokens and in those of the API before user sessions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sid: Option<String>,
     /// "Ver como" (login-as L4): the administrator who is acting as `sub`. Absent in every ordinary
     /// token (old tokens stay valid and unaffected); when present, `las` must be present too and
     /// the Principal re-validates both against the database on every request.
@@ -108,6 +112,7 @@ mod tests {
             exp,
             nbf: None,
             sg: Some(3),
+            sid: None,
             act: None,
             las: None,
         }
@@ -139,6 +144,7 @@ mod tests {
         let bare = sign(
             &Claims {
                 sg: None,
+                sid: None,
                 ..claims(2000)
             },
             SECRET,

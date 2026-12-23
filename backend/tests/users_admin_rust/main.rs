@@ -16,6 +16,7 @@
 #[path = "../common/onboarding.rs"]
 mod onboarding;
 
+mod account;
 mod photo;
 
 use reqwest::{Method, StatusCode};

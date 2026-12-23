@@ -245,6 +245,52 @@ impl TenantTx {
         Ok(())
     }
 
+    /// The change still waiting for the person's confirmation: `(new email, expiry)`.
+    pub async fn pending_email_change(
+        &mut self,
+        user_id: Uuid,
+    ) -> Result<Option<(String, DateTime<Utc>)>, StoreError> {
+        Ok(sqlx::query_as(
+            "SELECT new_email, expires_at FROM password_tokens \
+             WHERE user_id = $1 AND purpose = 'email_change' AND used_at IS NULL \
+               AND expires_at > now() \
+             ORDER BY created_at DESC, id DESC LIMIT 1",
+        )
+        .bind(user_id)
+        .fetch_optional(&mut **self)
+        .await?)
+    }
+
+    /// Locks the user's row, in its own statement, so that resending and cancelling a pending
+    /// change queue behind each other and each reads what the other left.
+    pub async fn lock_email_change(&mut self, user_id: Uuid) -> Result<(), StoreError> {
+        sqlx::query("SELECT id FROM users WHERE id = $1 FOR UPDATE")
+            .bind(user_id)
+            .execute(&mut **self)
+            .await?;
+        Ok(())
+    }
+
+    /// Cancels one's own pending change: its link stops working. Audited only when there was one.
+    pub async fn cancel_email_change(&mut self, user_id: Uuid) -> Result<(), StoreError> {
+        self.lock_email_change(user_id).await?;
+        let pending = self.pending_email_change(user_id).await?;
+        self.retire_email_change_tokens(user_id).await?;
+        if let Some((new_email, _)) = pending {
+            self.insert_setup_audit(&SetupAuditEntry {
+                actor: user_id,
+                action: "user_email_change_cancel",
+                section: "users",
+                target_type: "user",
+                target_key: &user_id.to_string(),
+                before: Some(&json!({ "pendingEmail": new_email })),
+                after: None,
+            })
+            .await?;
+        }
+        Ok(())
+    }
+
     /// The email-change link with this hash, with its user; `None` when this tenant has none.
     pub async fn find_email_change_token(
         &mut self,
