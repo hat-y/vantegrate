@@ -13,14 +13,15 @@ State
 - Demo, data and browser walks: `scripts/dev/demo-walk/README.md`.
 
 Order of the work, one worker at a time (they share files), each with tests seen failing first and its own commits
+0. **Close T5: choose the main picture.** Migration `0091_product_picture_position.sql` with `GRANT UPDATE (position) ON product_media TO vantegrate_app;` (check the number against `main`), then `git apply odd/tasks/sellium-choose-main-picture.patch` and delete that file, and let `position` pass in `backend/tests/rls_isolation/product_media.rs:151`. The route `api/pictures/[id]/main` is already there and nothing calls it yet. Then walk pictures in a browser and a phone (nobody has yet), and run the core and chat shards. To weigh: the list downloads the whole picture (up to 5 MB), there are no small versions.
 1. **T10a (S27), the base.** One description of each object in the server: sections, options, required, defaults, filled by the system, who may read or edit each field. It goes first because the fields, the forms and VantiOS read it. Start: `vantegrate-core-metadata`, `builtin.rs`, `core-types/custom_objects.rs`, `recordLayouts.ts`, `EntityExtension`.
-2. **T7 (S16-S18), standard fields**, migration `0091`. Check the number against `main` first (lesson 12). Mind: field permissions are closed by default, so new ones must be granted to whoever has every field today; the cost only to who edits products, and never in the public catalog nor n8n.
-3. **T8 (S19-S20), a grant per step of an order** and the two read-only sets, migration `0092`. Model: how 0087, 0088 and 0089 add a grant (sets, muting, system administrator, tenant files, `featureCatalog`, `all_tools`). Doors: `orders.rs`, `orders_n8n.rs`, `vantios/write_tools.rs`.
+2. **T7 (S16-S18), standard fields**, migration `0092`. Check the number against `main` first (lesson 12). Mind: field permissions are closed by default, so new ones must be granted to whoever has every field today; the cost only to who edits products, and never in the public catalog nor n8n.
+3. **T8 (S19-S20), a grant per step of an order** and the two read-only sets, migration `0093`. Model: how 0087, 0088 and 0089 add a grant (sets, muting, system administrator, tenant files, `featureCatalog`, `all_tools`). Doors: `orders.rs`, `orders_n8n.rs`, `vantios/write_tools.rs`.
 4. **T6 (S21-S24), tables, related lists and header.** Related lists reuse the engine of the main lists (`list_records`), never sort only the rows shown.
 5. **T9 (S25-S26), forms.** Show the user a mockup first (he asked for mockups before building at the start): new order, edit product, new client, laptop and phone, in `design/`. Measure with `mod.cjs`: today 1022 px of form in 504.
 6. **T10b (S28), VantiOS** with the new fields, steps and an order with its products. Nothing new is turned on.
 7. **T11**, independent verification of S14-S28, the six contract shards, walk of the demo, new demo for the user.
-8. **Publishing**, only when he says so. Before: bring `main`; run on production, read only, `scripts/ops/stock-differences.sql` and `scripts/ops/duplicates.sql` and give him both lists; human review of migrations 0087-0092 and grants; a quiet hour for 0090 (it locks the records while it runs); try the reading of real invoices, because its instructions changed. He was offered one PR or two (Arconte with the header first, then Sellium).
+8. **Publishing**, only when he says so. Before: bring `main`; run on production, read only, `scripts/ops/stock-differences.sql` and `scripts/ops/duplicates.sql` and give him both lists; human review of migrations 0087-0093 and grants; a quiet hour for 0090 (it locks the records while it runs); try the reading of real invoices, because its instructions changed. He was offered one PR or two (Arconte with the header first, then Sellium).
 
 After this, not started: the chat console asks for less when idle (P7); orders from n8n without duplicates on a retry and a direct mailbox instead of the relay (P8); choosing the layout of a record in Setup; a record page for custom objects; discounts and VAT in the total of an order. Open question for him: link the lines of an invoice to Sellium products (kept apart by default).
 
@@ -79,10 +80,10 @@ Standard objects for every door («en un futuro incluso vanti va apoder crear es
 - [x] T3 (S12-S13) Duplicates. Risk: item 1. Commit: 5781d3c0 (the files shared with T2 are in the previous one).
 - [x] T4 Independent verification, contracts, demo.
 
-- [ ] T5 (S14-S15) Pictures and twins. Risk: item 1 (files). Commit:
+- [ ] T5 (S14-S15) Pictures and twins. Risk: item 1 (files). Commit: 1fda0763, 09f73763. Missing: choosing the main picture (today the oldest one).
 - [ ] T6 (S21-S24) Tables, related lists and header. Risk: item 3. Commit:
-- [ ] T7 (S16-S18) Standard fields, migration `0091`. Risk: items 1, 2. Commit:
-- [ ] T8 (S19-S20) Grants of the order steps and read-only sets, migration `0092`. Risk: item 2. Commit:
+- [ ] T7 (S16-S18) Standard fields, migration `0092`. Risk: items 1, 2. Commit:
+- [ ] T8 (S19-S20) Grants of the order steps and read-only sets, migration `0093`. Risk: item 2. Commit:
 - [ ] T9 (S25-S26) Forms. Risk: item 3. Commit:
 - [ ] T10 (S27-S28) One description of each object, VantiOS. Risk: items 2, 3. Commit:
 - [ ] T11 Independent verification, contracts, demo.
@@ -103,3 +104,4 @@ Standard objects for every door («en un futuro incluso vanti va apoder crear es
 - L13 (user, verbatim) «Tambien hay que tocar los modales hoy son re scrolleables siento yo, y deberia de ser mucho mas facil. Acordate de los permisos tambien porque en un futuro incluso vanti va apoder crear estos pedidos productos o tocar cuaqluier objeto o crearlo. Por eso mismo, estos objetos deberian de ser estandar»
 - L14 Measured at 1280x720: new product 1022 px of form in 504, edit product 1008, new client 543. «Editar Product», a visible Slug, an order that requires a name. VantiOS has `records.create`, `records.update`, `records.delete`, `records.restore` and the steps of an order.
 - L15 (user, verbatim) «Para si queres paremos, arma el plan y seguimos en otra sesion asi no ocupamos todo el contexto de este»
+- L16 T5: fmt, clippy, 787 unit, typeshare, shards records and vantios_b, typecheck, lint and 4837 web tests exit 0. A set that edits products but not the pictures field can no longer upload nor delete them.
