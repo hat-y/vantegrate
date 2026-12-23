@@ -131,6 +131,7 @@ export function pickRelatedListColumns(
       apiName: f.apiName,
       label: displayFieldLabel(f),
       kind: f.kind,
+      ...(f.section ? { section: f.section } : {}),
       ...(options.length > 0 ? { options } : {}),
     };
   });

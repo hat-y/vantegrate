@@ -6,7 +6,7 @@ import { resolveLookupTarget } from '@/core/lib/registry/lookupTarget';
 import { resolveEntitySlug } from '@/core/lib/registry/discoverRelatedLists';
 import { labelForPicklistValue } from '@/core/lib/registry/picklistLabels';
 import { asLookupIds } from '@/core/lib/registry/relatedListValues';
-import { MONEY_CENTS_FIELDS } from '@/core/lib/registry/defaultListColumns';
+import { isMoneyCents } from '@/core/lib/registry/defaultListColumns';
 import { formatMoney } from '@/core/modules/arconte/lib/format';
 import { formatCents } from '@/core/lib/money';
 import { objectHasRecordPage } from '@/core/lib/registry/recordPages';
@@ -64,7 +64,7 @@ function orderTotal(data: Record<string, unknown>) {
 function fieldValue(field: FieldDefinition, input: RecordKeysInput) {
   const value = input.data[field.apiName];
   if (value == null || value === '') return EMPTY;
-  if (MONEY_CENTS_FIELDS.has(field.apiName) && Number.isFinite(Number(value))) {
+  if (isMoneyCents(field) && Number.isFinite(Number(value))) {
     return money(value, input.canRead('currency') ? input.data.currency : undefined);
   }
   const options = input.lookupOptions?.[field.apiName];

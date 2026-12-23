@@ -66,7 +66,7 @@ import {
   listLabelForPicklistValue,
 } from '@/core/lib/registry/picklistLabels';
 import {
-  MONEY_CENTS_FIELDS,
+  isMoneyCents,
   defaultListFields,
   fieldBaseName,
 } from '@/core/lib/registry/defaultListColumns';
@@ -283,7 +283,7 @@ function renderCellValue(
   if (field.kind === 'number') {
     return (
       <>
-        {currency && MONEY_CENTS_FIELDS.has(field.apiName) ? `${currency} ` : null}
+        {currency && isMoneyCents(field) ? `${currency} ` : null}
         <FieldView field={field} value={value} />
       </>
     );
@@ -313,7 +313,7 @@ function columnLayout(
   if (isName) return { role: 'name', minWidth: 220 };
   if (fieldBaseName(field.apiName) === 'status') return { role: 'status', width: 130 };
   if (field.kind === 'number') {
-    return { align: 'right', width: MONEY_CENTS_FIELDS.has(field.apiName) ? 170 : 120 };
+    return { align: 'right', width: isMoneyCents(field) ? 170 : 120 };
   }
   if (field.kind === 'picklist' || field.kind === 'boolean' || field.kind === 'date') {
     return { width: 130 };

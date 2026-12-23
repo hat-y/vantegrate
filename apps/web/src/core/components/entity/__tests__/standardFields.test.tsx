@@ -6,8 +6,9 @@ import { cleanup, screen, within } from '@testing-library/react';
 import { renderWithQuery } from '@/core/lib/query/testUtils';
 import { ToastProvider } from '@/core/components/ui/Toast';
 import type { FieldDefinition, RecordEnvelope } from '@/core/types/customObjects';
-import { defaultListFields } from '@/core/lib/registry/defaultListColumns';
+import { defaultListFields, isMoneyCents } from '@/core/lib/registry/defaultListColumns';
 import { standardKeyFields } from '@/core/lib/registry/recordLayouts';
+import { pickRelatedListColumns } from '@/core/lib/registry/loadRelatedLists';
 import EntityDetailContent from '../EntityDetailContent';
 import { EntityFormInner } from '../EntityForm';
 import { PermissionProvider } from '../PermissionProvider';
@@ -134,7 +135,10 @@ describe('the record page', () => {
   });
 
   it('writes the cost as money in the currency of the product', () => {
-    const fields = [field('costCents', 'Costo', 'number'), field('currency', 'Moneda', 'text')];
+    const fields = [
+      field('costCents', 'Costo', 'number', { section: GENERAL }),
+      field('currency', 'Moneda', 'text'),
+    ];
     provide(
       <EntityDetailContent
         record={null}
@@ -148,6 +152,47 @@ describe('the record page', () => {
       grantsFor('orders', fields),
     );
     expect(screen.getByTestId('inline-detail-costCents').textContent).toContain('US$ 1.250,50');
+  });
+});
+
+describe('a `costCents` the tenant made', () => {
+  const own = [field('costCents', 'Flete', 'number'), field('currency', 'Moneda', 'text')];
+
+  it('is a number like any other on the record page and in the form', () => {
+    provide(
+      <EntityDetailContent
+        record={null}
+        recordId="r1"
+        objectKey="Product"
+        fields={own}
+        recordData={{ costCents: 125050, currency: 'USD' }}
+        onFieldSaved={() => {}}
+        canEdit={false}
+      />,
+      grantsFor('orders', own),
+    );
+    const shown = screen.getByTestId('inline-detail-costCents').textContent;
+    expect(shown).toContain('125.050');
+    expect(shown).not.toContain('US$');
+    cleanup();
+    provide(
+      <EntityFormInner objectKey="Order" mode="create" fields={own} record={null} />,
+      grantsFor('orders', own),
+    );
+    expect(screen.getByLabelText('Flete').getAttribute('type')).toBe('number');
+    expect(screen.queryByText(/en la moneda elegida/)).toBeNull();
+  });
+
+  it('stays a number in a related list, unlike the platform one', () => {
+    const [platform] = pickRelatedListColumns([field('costCents', 'Costo', 'number', { section: GENERAL })]);
+    const [tenant] = pickRelatedListColumns([own[0]]);
+    expect([isMoneyCents(platform), isMoneyCents(tenant)]).toEqual([true, false]);
+  });
+
+  it('does not hide the currency column as money of the platform would', () => {
+    const named = [field('Name', 'Nombre', 'text'), ...own];
+    expect(defaultListFields(named).map((f) => f.apiName)).toEqual(['Name', 'costCents', 'currency']);
+    expect(standardKeyFields(named).map((f) => f.apiName)).toEqual(['costCents', 'currency']);
   });
 });
 

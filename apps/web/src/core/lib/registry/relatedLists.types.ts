@@ -28,6 +28,8 @@ export interface RelatedListColumn {
   apiName: string;
   label: string;
   kind: FieldKind;
+  /** Of a standard field, as the schema says it. */
+  section?: FieldDefinition['section'];
   /** Picklist/status options when present on the field config. */
   options?: Array<{ value: string; label: string }>;
 }

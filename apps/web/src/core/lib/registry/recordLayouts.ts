@@ -1,5 +1,5 @@
 import type { FieldDefinition } from '@/core/types/customObjects';
-import { MONEY_CENTS_FIELDS, fieldBaseName, isLeftOutByDefault } from './defaultListColumns';
+import { fieldBaseName, isLeftOutByDefault, isMoneyCents } from './defaultListColumns';
 
 /**
  * The layout of a record page: the standard, plus one entry per object that differs from it.
@@ -61,7 +61,7 @@ const MAX_KEY_FIELDS = 5;
  * the status is the path. `fields` are the ones the person can read.
  */
 export function standardKeyFields(fields: readonly FieldDefinition[]): FieldDefinition[] {
-  const hasMoney = fields.some((f) => MONEY_CENTS_FIELDS.has(f.apiName));
+  const hasMoney = fields.some(isMoneyCents);
   return [...fields]
     .sort((a, b) => a.displayOrder - b.displayOrder)
     .filter((f) => {

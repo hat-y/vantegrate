@@ -23,12 +23,19 @@ const HIDDEN_NAMES = new Set([
   'comentarios',
 ]);
 
-export const MONEY_CENTS_FIELDS: ReadonlySet<string> = new Set([
+const MONEY_CENTS_FIELDS: ReadonlySet<string> = new Set([
   'priceCents',
   'totalCents',
   'unitPriceCents',
-  'costCents',
 ]);
+
+/**
+ * An amount kept in cents. `costCents` came later and a tenant may have a field of its own with
+ * that name: only the platform's says a section.
+ */
+export function isMoneyCents(field: { apiName: string; section?: FieldDefinition['section'] }): boolean {
+  return MONEY_CENTS_FIELDS.has(field.apiName) || (field.apiName === 'costCents' && field.section != null);
+}
 
 export function fieldBaseName(apiName: string): string {
   return apiName.replace(/__c$/, '').toLowerCase();
@@ -66,7 +73,7 @@ export function defaultListFields(fields: FieldDefinition[]): FieldDefinition[] 
     ordered.find((f) => fieldBaseName(f.apiName) === 'name'),
     ordered.find((f) => fieldBaseName(f.apiName) === 'status'),
   ].filter((f): f is FieldDefinition => f != null);
-  const hasMoney = ordered.some((f) => MONEY_CENTS_FIELDS.has(f.apiName));
+  const hasMoney = ordered.some(isMoneyCents);
   const rest = ordered.filter(
     (f) =>
       !head.includes(f) &&

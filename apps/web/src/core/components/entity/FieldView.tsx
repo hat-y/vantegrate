@@ -16,7 +16,7 @@ import { resolveLookupTarget } from '@/core/lib/registry/lookupTarget';
 import { resolveEntitySlug } from '@/core/lib/registry/discoverRelatedLists';
 import { labelForPicklistValue } from '@/core/lib/registry/picklistLabels';
 import { asLookupIds, formatLookupQtyLabel } from '@/core/lib/registry/relatedListValues';
-import { MONEY_CENTS_FIELDS } from '@/core/lib/registry/defaultListColumns';
+import { isMoneyCents } from '@/core/lib/registry/defaultListColumns';
 import { formatMoney } from '@/core/modules/arconte/lib/format';
 import { LOOKUP_FAILED } from '@/core/lib/registry/lookupNames';
 import { objectHasRecordPage } from '@/core/lib/registry/recordPages';
@@ -177,7 +177,7 @@ export default function FieldView({
 
   switch (field.kind) {
     case 'number':
-      if (MONEY_CENTS_FIELDS.has(field.apiName)) {
+      if (isMoneyCents(field)) {
         return (
           <span>
             {currency && Number.isFinite(Number(value))

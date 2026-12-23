@@ -232,7 +232,14 @@ describe('the standard fields of an order (sellium-records S16)', () => {
   });
 
   it('travel on edit, an emptied one as null; server-owned members never do', () => {
-    const data = { ...written, paymentMethod: '', status: 'x', orderNumber: 'x', totalCents: 1, cancelReason: 'Otro' };
+    const data = { ...written, paymentMethod: '', status: 'x', orderNumber: 'x', totalCents: 1 };
     expect(buildSqlOrderPatchBody(data).data).toEqual({ ...written, paymentMethod: null });
+  });
+
+  // The platform's own is never in a form; a tenant may have one of its own.
+  it('include a `cancelReason` the tenant made', () => {
+    const data = { customerId, productId, cancelReason: 'mía' };
+    expect(buildSqlOrderCreateBody(data).data).toEqual({ customerId, cancelReason: 'mía' });
+    expect(buildSqlOrderPatchBody({ cancelReason: 'mía' }).data).toEqual({ cancelReason: 'mía' });
   });
 });

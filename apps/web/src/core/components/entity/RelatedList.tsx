@@ -21,7 +21,7 @@ import type {
 } from '@/core/lib/registry/relatedLists.types';
 import { RELATED_LIST_PAGE_SIZE } from '@/core/lib/registry/relatedLists.types';
 import DataTable, { type DataTableColumn } from '@/core/components/ui/DataTable';
-import { MONEY_CENTS_FIELDS } from '@/core/lib/registry/defaultListColumns';
+import { isMoneyCents } from '@/core/lib/registry/defaultListColumns';
 import { formatMoneyCents } from './FieldView';
 import { currencyWord, formatCents } from '@/core/lib/money';
 import { LOOKUP_FAILED, LOOKUP_NAMELESS } from '@/core/lib/registry/lookupNames';
@@ -102,7 +102,7 @@ function cellLabel(
   }
   const raw = scalarCellValue(record, col.apiName, col.kind);
   if (raw == null || raw === '') return '—';
-  if (MONEY_CENTS_FIELDS.has(col.apiName)) {
+  if (isMoneyCents(col)) {
     // A line of an order says what it was sold in.
     const currency = record.data?.currency;
     return typeof currency === 'string' && Number.isInteger(Number(raw))

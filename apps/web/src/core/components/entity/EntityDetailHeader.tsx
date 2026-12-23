@@ -34,6 +34,7 @@ import EntityExtension from './EntityExtension';
 import { mayAdjustStock } from '@/core/modules/stock/components/AdjustStock'; // arch-guard-exempt: module path
 import { availableOrderActions, isNextOrderStep } from '@/core/lib/registry/sqlOrderHelpers';
 import { ConnectedOrderStatusActions } from '@/core/modules/orders/components/OrderStatusActions';
+import { isWrittenByAction } from '@/core/lib/registry/recordLockedFields';
 
 export interface EntityDetailHeaderProps {
   objectKey: string;
@@ -188,7 +189,7 @@ export default function EntityDetailHeader({
                   orderId={record.id}
                   status={statusValue}
                   data={data}
-                  reasonField={fields.find((f) => f.apiName === 'cancelReason' && f.systemFilled === 'byAction')}
+                  reasonField={fields.find(isWrittenByAction)}
                 />
               ) : null}
               {extension ? (

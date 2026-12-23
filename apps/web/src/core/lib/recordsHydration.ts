@@ -6,6 +6,7 @@
 // columns from field metadata without hardcoding column lists.
 // ---------------------------------------------------------------------------
 
+import { isMoneyCents } from '@/core/lib/registry/defaultListColumns';
 import type {
   FieldDefinition,
   FieldKind,
@@ -54,8 +55,6 @@ export interface HydratedRow<T = Record<string, unknown>> {
 // Render hint derivation
 // ---------------------------------------------------------------------------
 
-const CURRENCY_FIELD_NAMES = new Set(['priceCents', 'totalCents', 'unitPriceCents', 'costCents']);
-
 const BADGE_FIELD_NAMES = new Set(['stock', 'status']);
 
 const RENDER_HINT_BY_KIND: Record<FieldKind, RenderHint> = {
@@ -72,7 +71,7 @@ const RENDER_HINT_BY_KIND: Record<FieldKind, RenderHint> = {
 
 function resolveRenderHint(field: FieldDefinition): RenderHint {
   // Explicit render hint overrides based on apiName
-  if (CURRENCY_FIELD_NAMES.has(field.apiName)) return 'currency';
+  if (isMoneyCents(field)) return 'currency';
   if (field.kind === 'number' && BADGE_FIELD_NAMES.has(field.apiName)) return 'badge';
   if (field.kind === 'text' && field.apiName === 'status') return 'badge';
   if (field.kind === 'picklist') return 'picklist';

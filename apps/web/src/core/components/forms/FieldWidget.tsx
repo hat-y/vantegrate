@@ -14,6 +14,7 @@
 
 import React, { useMemo, useState } from 'react';
 import type { FieldDefinition } from '@/core/types/customObjects';
+import { isMoneyCents } from '@/core/lib/registry/defaultListColumns';
 import {
   coerceMoneyDraftToCents,
   formatMajorFromCents,
@@ -35,18 +36,7 @@ interface FieldWidgetProps {
   inputId?: string;
 }
 
-const MONEY_CENTS_FIELDS = new Set([
-  'priceCents',
-  'totalCents',
-  'unitPriceCents',
-  'costCents',
-]);
-
 const IMAGE_LIST_FIELDS = new Set(['imageKeys', 'images', 'ImageKeys']);
-
-function isMoneyCentsField(field: FieldDefinition): boolean {
-  return MONEY_CENTS_FIELDS.has(field.apiName);
-}
 
 function isImageListField(field: FieldDefinition): boolean {
   return IMAGE_LIST_FIELDS.has(field.apiName);
@@ -545,7 +535,7 @@ export default function FieldWidget({
   if (isImageListField(field)) {
     return <ImageListField {...props} />;
   }
-  if (isMoneyCentsField(field)) {
+  if (isMoneyCents(field)) {
     return <MoneyCentsField {...props} />;
   }
   switch (field.kind) {

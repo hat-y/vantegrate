@@ -259,7 +259,7 @@ export function availableOrderActions(
  * validates.
  */
 const NOT_ORDER_FIELDS: ReadonlySet<string> = new Set([
-  'Name', 'customerId', 'notes', 'status', 'orderNumber', 'cancelReason', 'items', 'productId',
+  'Name', 'customerId', 'notes', 'status', 'orderNumber', 'items', 'productId',
   'qty', 'currency', 'totals', 'totalCents', 'lineCount', 'stockShort',
 ]);
 
