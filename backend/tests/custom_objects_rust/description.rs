@@ -223,3 +223,35 @@ async fn a_field_of_the_tenant_keeps_its_own_definition() {
     let own = schema(&fx.host, &fx.token, &api_name).await;
     assert_eq!(own[0]["label"], "Razón social");
 }
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn the_schema_says_the_currency_a_new_product_takes_and_that_an_order_needs_a_customer() {
+    let fx = seeded().await;
+    let order = schema(&fx.host, &fx.token, "Order").await;
+    assert_eq!(named(&order, "customerId")["required"], true);
+    // What is stored is untouched: the rule is the order's own, not the field's.
+    let admin = by_name(&fx.host, &fx.token, "Order").await;
+    let id = admin.assert_status(200).body["id"].as_str().unwrap();
+    let path = format!("{ADMIN_PATH}/objects/{id}/fields");
+    let stored = call(Method::GET, &fx.host, &path, Some(&fx.token), None).await;
+    let items = stored.assert_status(200).body["items"].as_array().unwrap();
+    assert_eq!(named(items, "customerId")["required"], false);
+    let currency = |fields: &[Value]| named(fields, "currency")["defaultValue"].clone();
+    assert_eq!(
+        currency(&schema(&fx.host, &fx.token, "Product").await),
+        "ARS"
+    );
+    sqlx::query(
+        "INSERT INTO tenant_settings (tenant_id, default_currency) VALUES ($1, 'USD') \
+         ON CONFLICT (tenant_id) DO UPDATE SET default_currency = 'USD'",
+    )
+    .bind(fx.tid)
+    .execute(&fx.pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        currency(&schema(&fx.host, &fx.token, "Product").await),
+        "USD"
+    );
+}

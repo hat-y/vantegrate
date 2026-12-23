@@ -1011,3 +1011,67 @@ async fn describe_object_tells_the_model_what_each_field_is_for_this_person() {
             "lo_completa_el_sistema": "solo al crear"})
     );
 }
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn describe_object_says_the_tenant_currency_and_that_an_order_needs_a_customer() {
+    stub::ensure();
+    reset_settings().await;
+    forget_spent().await;
+    let token = user_with(
+        &[
+            "products:read",
+            "products.currency:read",
+            "orders:read",
+            "orders.customerId:read",
+        ]
+        .map(String::from),
+    )
+    .await;
+    let base_url = env("TENANCY_BASE_URL");
+    let pool = sql().await;
+    let tenant = tenant_id(&pool).await;
+    let set = "INSERT INTO tenant_settings (tenant_id, default_currency) VALUES ($1, $2) \
+               ON CONFLICT (tenant_id) DO UPDATE SET default_currency = $2";
+    let before: Option<String> =
+        sqlx::query_scalar("SELECT default_currency FROM tenant_settings WHERE tenant_id = $1")
+            .bind(tenant)
+            .fetch_optional(&pool)
+            .await
+            .unwrap();
+    sqlx::query(set)
+        .bind(tenant)
+        .bind("USD")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let thread = new_thread(&base_url, ACME, &token, None).await;
+    let mut seen = Vec::new();
+    for object in ["Product", "Order"] {
+        let count = stub::count();
+        let text =
+            format!("[[S:tool|meta.describe_object|{{\"object\":\"{object}\"}}]] qué campos tiene");
+        let mut res = post_run(&base_url, ACME, &token, &thread, &text, None).await;
+        read_events(&mut res, |_| false).await;
+        let result = stub::since(count)[1].tool_results().pop().unwrap();
+        let json = &result[result.find('{').unwrap()..=result.rfind('}').unwrap()];
+        seen.push(serde_json::from_str::<Value>(json).unwrap());
+    }
+    sqlx::query(set)
+        .bind(tenant)
+        .bind(before.unwrap_or_else(|| "ARS".into()))
+        .execute(&pool)
+        .await
+        .unwrap();
+    let field = |i: usize, name: &str| {
+        seen[i]["campos"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["campo"] == name)
+            .cloned()
+            .unwrap_or_else(|| panic!("{name}: {}", seen[i]))
+    };
+    assert_eq!(field(0, "currency")["valor_por_defecto"], "USD");
+    assert_eq!(field(1, "customerId")["obligatorio"], true);
+}

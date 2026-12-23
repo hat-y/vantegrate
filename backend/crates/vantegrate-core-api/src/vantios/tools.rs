@@ -809,7 +809,7 @@ impl DbTools {
         let mut fields = field_list(&mut tx, &object, true).await?;
         // The same description the screens read: a field the caller cannot read is not even
         // named. A stored kind the code does not know cannot be written, so it is not offered.
-        describe(&self.principal, &object, &mut fields);
+        describe(&mut tx, &self.principal, &object, &mut fields).await?;
         let described: Vec<Value> = fields
             .items
             .iter()

@@ -8,8 +8,10 @@ use axum::Json;
 use axum::Router;
 use axum::extract::{Path, Query, State};
 use axum::routing::get;
+use serde_json::Value;
 use vantegrate_core_metadata::builtin;
 use vantegrate_core_metadata::records::payload_key;
+use vantegrate_core_store::TenantTx;
 use vantegrate_core_store::custom_objects::ObjectRow;
 use vantegrate_core_types::custom_objects::{FieldList, ObjectList, ObjectSchema};
 use vantegrate_core_types::grants::{Action, ResourceType, SETUP_KEY};
@@ -20,7 +22,7 @@ use crate::custom_fields::field_list;
 use crate::custom_objects::{list_query, load_by_api_name, object_list};
 use crate::error::ApiError;
 use crate::permission_sets::begin;
-use crate::records::field_allowed;
+use crate::records::{CURRENCY_KEY, field_allowed, tenant_currency};
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -34,9 +36,16 @@ pub fn routes() -> Router<AppState> {
 /// What an object's fields are to this person, the one description every reader takes: only the
 /// ones it may read (FLS, S28), each flagged with whether it may edit it, and what the standard
 /// ones are (S27).
-pub(crate) fn describe(principal: &Principal, object: &ObjectRow, fields: &mut FieldList) {
+pub(crate) async fn describe(
+    tx: &mut TenantTx,
+    principal: &Principal,
+    object: &ObjectRow,
+    fields: &mut FieldList,
+) -> Result<(), ApiError> {
+    let currency = tenant_currency(tx, object).await?;
     fields.items.retain_mut(|f| {
         let key = payload_key(&f.api_name);
+        let is_currency = key == CURRENCY_KEY;
         let readable = field_allowed(&principal.capabilities, object, key, Action::Read);
         f.editable =
             Some(readable && field_allowed(&principal.capabilities, object, key, Action::Edit));
@@ -45,9 +54,13 @@ pub(crate) fn describe(principal: &Principal, object: &ObjectRow, fields: &mut F
         } else {
             builtin::present_own(f);
         }
+        if let Some(currency) = currency.as_ref().filter(|_| is_currency) {
+            f.default_value = Value::String(currency.clone());
+        }
         readable
     });
     fields.total = fields.items.len() as i64;
+    Ok(())
 }
 
 async fn list(
@@ -98,7 +111,7 @@ async fn schema(
         ));
     }
     let mut fields = field_list(&mut tx, &object, !include_inactive).await?;
-    describe(&principal, &object, &mut fields);
+    describe(&mut tx, &principal, &object, &mut fields).await?;
     Ok(Json(ObjectSchema {
         object: object.dto(),
         fields,

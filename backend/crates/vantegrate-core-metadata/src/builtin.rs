@@ -39,6 +39,8 @@ pub struct BuiltinField {
     help: Option<&'static str>,
     system_filled: Option<SystemFill>,
     ask_on_create: bool,
+    /// A create needs it although the stored field does not say so: the object's own rule.
+    needed: bool,
     /// Labels it was shipped with before, still stored in older tenants.
     former_labels: &'static [&'static str],
 }
@@ -65,6 +67,13 @@ impl BuiltinField {
     fn asked(self) -> Self {
         Self {
             ask_on_create: true,
+            ..self
+        }
+    }
+
+    fn needed(self) -> Self {
+        Self {
+            needed: true,
             ..self
         }
     }
@@ -107,6 +116,7 @@ fn field(
         help: None,
         system_filled: None,
         ask_on_create: false,
+        needed: false,
         former_labels: &[],
     }
 }
@@ -277,7 +287,9 @@ pub fn builtin_objects() -> Vec<BuiltinObject> {
         description: "Pedido generado por un cliente",
         permission_resource: "orders",
         fields: vec![
-            lookup("customerId", "Cliente", "Customer", 1).asked(),
+            lookup("customerId", "Cliente", "Customer", 1)
+                .asked()
+                .needed(),
             field(
                 "status",
                 "Estado",
@@ -336,6 +348,7 @@ pub fn present(object_api_name: &str, stored: &mut FieldDefinition) {
     stored.help = spec.help.map(str::to_string);
     stored.system_filled = spec.system_filled;
     stored.ask_on_create = spec.ask_on_create.then_some(true);
+    stored.required |= spec.needed;
 }
 
 /// A label nobody chose: the api name, its words (`priceCents` -> `Price Cents`, and for a

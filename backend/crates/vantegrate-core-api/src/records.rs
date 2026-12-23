@@ -212,7 +212,7 @@ pub(crate) async fn require_create(
 
 /// The payload key of the builtin Product currency field.
 const PRODUCT: &str = "Product";
-const CURRENCY_KEY: &str = "currency";
+pub(crate) const CURRENCY_KEY: &str = "currency";
 
 /// T59 (S34): the builtin Product's `currency` default is the tenant default currency, so a create
 /// without `currency` stores it in the record data. Only the default of the field definition
@@ -224,15 +224,25 @@ async fn apply_tenant_currency(
     object: &ObjectRow,
     fields: &mut [RecordField],
 ) -> Result<(), ApiError> {
-    if !object.is_system || object.api_name != PRODUCT {
-        return Ok(());
-    }
-    let Some(field) = fields.iter_mut().find(|f| f.key() == CURRENCY_KEY) else {
+    let Some(currency) = tenant_currency(tx, object).await? else {
         return Ok(());
     };
-    let currency = tx.default_currency().await.map_err(|e| internal(&e))?;
-    field.default_value = Value::String(currency);
+    if let Some(field) = fields.iter_mut().find(|f| f.key() == CURRENCY_KEY) {
+        field.default_value = Value::String(currency);
+    }
     Ok(())
+}
+
+/// The currency a new record of the object starts in: only the builtin Product has one.
+pub(crate) async fn tenant_currency(
+    tx: &mut TenantTx,
+    object: &ObjectRow,
+) -> Result<Option<String>, ApiError> {
+    if !object.is_system || object.api_name != PRODUCT {
+        return Ok(None);
+    }
+    let currency = tx.default_currency().await.map_err(|e| internal(&e))?;
+    Ok(Some(currency))
 }
 
 fn record_error(e: RecordError) -> ApiError {
