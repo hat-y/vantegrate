@@ -10,14 +10,15 @@ export function initialsOf(name: string, email?: string): string {
 }
 
 const API_PHOTO = '/api/v1/users/';
+const HERE = 'http://here.invalid';
 
 /**
  * Where the browser gets a `photoUrl` of the API: the route of the web that carries the session.
  * An address of another site is never loaded.
  */
 export function photoSrc(photoUrl: string | null | undefined): string | undefined {
-  // Browsers read a backslash as a slash, so «/\\site» is another site too.
-  if (!photoUrl || !/^\/(?![/\\])/.test(photoUrl)) return undefined;
+  // Resolved the way the browser does: backslashes and tabs can turn a path into another site.
+  if (!photoUrl?.startsWith('/') || new URL(photoUrl, HERE).origin !== HERE) return undefined;
   return photoUrl.startsWith(API_PHOTO) ? `/api/users/${photoUrl.slice(API_PHOTO.length)}` : photoUrl;
 }
 

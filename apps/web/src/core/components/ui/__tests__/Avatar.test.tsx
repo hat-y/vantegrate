@@ -26,6 +26,7 @@ describe('photoSrc', () => {
     expect(photoSrc(URL1)).toBe('/api/users/u1/photo?v=abc');
     expect(photoSrc(undefined)).toBeUndefined();
     expect(photoSrc('/\\otro.example/foto')).toBeUndefined();
+    expect(photoSrc('/\t/otro.example/foto')).toBeUndefined();
     expect(photoSrc('https://evil.example/x.png')).toBeUndefined();
     expect(photoSrc('//evil.example/x.png')).toBeUndefined();
   });
