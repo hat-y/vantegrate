@@ -1,9 +1,11 @@
 import type { NextConfig } from "next";
+import { securityHeaders } from "./src/core/security/headers";
 
 const nextConfig: NextConfig = {
   // output: 'standalone' ships a minimal .next/standalone tree the
   // Dockerfile expects; run with `node server.js`.
   output: "standalone",
+  headers: async () => securityHeaders(process.env.NODE_ENV === "production"),
   experimental: {
     // The middleware (proxy) buffers request bodies up to 10 MB by default. Arconte uploads
     // several invoices in one multipart request (API limit: 8 files x 4 MB), so allow the
