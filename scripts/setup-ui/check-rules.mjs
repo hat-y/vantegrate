@@ -33,6 +33,7 @@ export const ROUTES = [
   '/setup/administracion/permission-set-groups',
   '/setup/administracion/correo',
   '/setup/administracion/credenciales-externas',
+  '/account',
 ];
 
 const EXAMPLES = 8;

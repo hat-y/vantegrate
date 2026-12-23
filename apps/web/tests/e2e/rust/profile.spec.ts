@@ -43,12 +43,11 @@ test('a person renames themselves and sees the new name and their permission set
     await page.getByRole('menuitem', { name: 'Mi perfil' }).click();
     await page.waitForURL('**/account');
     await page.getByRole('heading', { name: 'Mi perfil' }).waitFor();
-    await expect(page.getByRole('region', { name: 'Seguridad' })).toBeVisible();
-    const data = page.getByRole('region', { name: 'Datos personales' });
-    await expect(data.getByText(OPERATOR.email, { exact: true })).toBeVisible();
-    await expect(data.getByText('Conjunto de permisos', { exact: true })).toBeVisible();
-    await expect(data.getByText('Conjunto de permisos', { exact: true })).toBeVisible();
-    await expect(data.getByText(permissionSetLabel as string, { exact: true })).toBeVisible();
+    const access = page.getByRole('region', { name: 'Cómo entrás' });
+    await expect(access.getByText(OPERATOR.email, { exact: true })).toBeVisible();
+    await expect(
+      page.getByRole('region', { name: 'Tu cuenta' }).getByText(permissionSetLabel as string, { exact: true }),
+    ).toBeVisible();
     await page.getByLabel('Nombre', { exact: true }).fill(newName);
     await page.getByRole('button', { name: 'Guardar nombre' }).click();
     await expect(page.getByText('Guardamos tu nombre')).toBeVisible();

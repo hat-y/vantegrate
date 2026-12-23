@@ -3,6 +3,7 @@ import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { ToastProvider } from '@/core/components/ui/Toast';
+import { QueryTestWrapper } from '@/core/lib/query/testUtils';
 
 vi.mock('server-only', () => ({}));
 const refresh = vi.fn();
@@ -14,6 +15,8 @@ vi.mock('next/navigation', () => ({
 }));
 const fetchMe = vi.fn();
 vi.mock('@/core/auth/me', () => ({ fetchMe: () => fetchMe() }));
+vi.mock('@/core/lib/backServerFetch', () => ({ backServerFetch: async () => null }));
+vi.mock('@/core/auth/useLogout', () => ({ useLogout: () => vi.fn() }));
 
 import AccountPage from '../page';
 import ChangePasswordPage from '../password/page';
@@ -42,34 +45,33 @@ const me = (over: Record<string, unknown> = {}) => ({
   },
 });
 const renderPage = async () =>
-  render(<ToastProvider>{await AccountPage()}</ToastProvider>);
+  render(
+    <QueryTestWrapper>
+      <ToastProvider>{await AccountPage()}</ToastProvider>
+    </QueryTestWrapper>,
+  );
 
 describe('«Mi perfil» page', () => {
-  it('has the title and the two sections', async () => {
+  it('has the title and its sections', async () => {
     fetchMe.mockResolvedValue(me());
+    fetchMock.mockImplementation(async (url: string) => new Response(url === '/api/account/sessions' ? '{"sessions":[]}' : 'null'));
     await renderPage();
     expect(screen.getByRole('heading', { level: 1, name: 'Mi perfil' })).toBeTruthy();
     expect(screen.getByRole('region', { name: 'Datos personales' })).toBeTruthy();
-    expect(screen.getByRole('region', { name: 'Seguridad' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Cómo entrás' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Dónde está abierta' })).toBeTruthy();
   });
 
   it('shows email and permission set as plain read-only text, not as fields', async () => {
     fetchMe.mockResolvedValue(me());
     await renderPage();
-    const data = screen.getByRole('region', { name: 'Datos personales' });
-    expect(within(data).getByText('ana@sapsa.com')).toBeTruthy();
-    expect(within(data).getByText('Es con el que iniciás sesión.')).toBeTruthy();
-    expect(within(data).getByText('Operador')).toBeTruthy();
-    expect(within(data).queryByLabelText('Email')).toBeNull();
-    expect(within(data).getAllByRole('textbox')).toHaveLength(1);
-  });
-
-  it('labels the line «Conjunto de permisos», not «Rol»', async () => {
-    fetchMe.mockResolvedValue(me());
-    await renderPage();
-    const data = screen.getByRole('region', { name: 'Datos personales' });
-    expect(within(data).getByText('Conjunto de permisos')).toBeTruthy();
-    expect(within(data).queryByText('Rol')).toBeNull();
+    const access = screen.getByRole('region', { name: 'Cómo entrás' });
+    expect(within(access).getByText('ana@sapsa.com')).toBeTruthy();
+    expect(within(access).queryByRole('textbox')).toBeNull();
+    const head = screen.getByRole('region', { name: 'Tu cuenta' });
+    expect(within(head).getByText('Operador')).toBeTruthy();
+    expect(within(screen.getByRole('region', { name: 'Datos personales' })).getAllByRole('textbox')).toHaveLength(1);
+    expect(screen.queryByText('Rol')).toBeNull();
   });
 
   it('says «Sin conjunto de permisos» when /me has no permission set label', async () => {
@@ -84,8 +86,10 @@ describe('«Mi perfil» page', () => {
 
   it('saves the new name', async () => {
     fetchMe.mockResolvedValue(me());
-    fetchMock.mockResolvedValue(
-      new Response(JSON.stringify({ displayName: 'Ana María' }), {
+    fetchMock.mockImplementation(async (url: string) =>
+      new Response(JSON.stringify(
+        url === '/api/account/display-name' ? { displayName: 'Ana María' } : url === '/api/account/sessions' ? { sessions: [] } : null,
+      ), {
         status: 200,
         headers: { 'content-type': 'application/json' },
       }),
@@ -96,20 +100,20 @@ describe('«Mi perfil» page', () => {
     fireEvent.change(field, { target: { value: 'Ana María' } });
     fireEvent.click(screen.getByRole('button', { name: 'Guardar nombre' }));
     await waitFor(() => expect(refresh).toHaveBeenCalled());
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls.filter(([url]) => url === '/api/account/display-name')).toHaveLength(1);
     expect(screen.getByText('Guardamos tu nombre')).toBeTruthy();
   });
 
-  it('has the change password form with the strength meter inside Seguridad', async () => {
+  it('keeps the #seguridad anchor on «Cómo entrás», where the password is changed', async () => {
     fetchMe.mockResolvedValue(me());
+    fetchMock.mockImplementation(async (url: string) => new Response(url === '/api/account/sessions' ? '{"sessions":[]}' : 'null'));
     await renderPage();
-    const security = screen.getByRole('region', { name: 'Seguridad' });
-    expect(security.id).toBe('seguridad');
-    expect(within(security).getByLabelText('Contraseña actual')).toBeTruthy();
-    expect(within(security).getByLabelText('Nueva contraseña')).toBeTruthy();
-    expect(within(security).getByRole('button', { name: 'Cambiar contraseña' })).toBeTruthy();
-    fireEvent.change(within(security).getByLabelText('Nueva contraseña'), { target: { value: 'abc' } });
-    expect(security.querySelector('[role="meter"], [role="progressbar"], [id$="-hint"]')).toBeTruthy();
+    const access = screen.getByRole('region', { name: 'Cómo entrás' });
+    expect(access.id).toBe('seguridad');
+    fireEvent.click(within(access).getByRole('button', { name: 'Cambiar contraseña' }));
+    const dialog = screen.getByRole('dialog', { name: 'Cambiar contraseña' });
+    fireEvent.change(within(dialog).getByLabelText('Nueva contraseña'), { target: { value: 'abc' } });
+    expect(within(dialog).getByRole('meter')).toBeTruthy();
   });
 });
 

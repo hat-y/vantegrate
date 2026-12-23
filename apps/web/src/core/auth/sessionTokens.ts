@@ -123,10 +123,13 @@ const recent = new Map<string, { at: number; outcome: Promise<RefreshOutcome> }>
 async function rotate(source: HostSource, refreshToken: string): Promise<RefreshOutcome> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REFRESH_TIMEOUT_MS);
+  // The API names the device of the session from it (only login and refresh send it).
+  const incoming = source instanceof Headers ? source : source?.headers;
+  const agent = incoming?.get('user-agent');
   try {
     const res = await backendFetch(source, '/api/v1/auth/refresh', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...(agent ? { 'User-Agent': agent } : {}) },
       body: JSON.stringify({ refreshToken }),
       signal: controller.signal,
     });
