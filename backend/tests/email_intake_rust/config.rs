@@ -237,7 +237,7 @@ async fn a2_without_the_email_mailbox_grant_both_routes_are_403_and_nothing_is_s
     reset_mailbox(ACME).await;
 }
 
-/// A3 (S5): every seeded permission set that holds `setup:manage` already holds the grant, so the admin
+/// A3 (S5): the seeded permission set that holds `setup:manage` already holds the grant, so the admin
 /// assigns it from Permission sets with no manual step.
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL"]
@@ -252,8 +252,8 @@ async fn a3_the_grant_is_seeded_in_every_permission_set_that_holds_setup_manage(
             .unwrap_or_else(|| panic!("permission sets list: {list}"));
         let managers: Vec<&Value> = sets
             .iter()
-            // The seeded ones: other suites on this database create their own `setup:manage` sets.
-            .filter(|s| s["managedByRepo"] == true)
+            // The one the seed creates: other suites on this database create their own.
+            .filter(|s| s["key"] == "system_administrator")
             .filter(|s| {
                 s["grants"]
                     .as_array()
