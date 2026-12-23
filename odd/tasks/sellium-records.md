@@ -40,6 +40,13 @@ Record page («Las tablas como se muestran dentro de un registro no me gusta muc
 - S23 In each related list a person searches, filters and orders by any column (ascending, descending, none) over all its records, not only the ones shown, with the same rules as the main lists (S8-S11 of standard-record-header), without reloading the page and by pages. «Ver todos» opens the main list with that filter. Products of an order and stock movements can be ordered too; movements are filtered by reason and date.
 - S24 The icon of the header is larger (48 px, 40 on the phone) and, when the product has a main picture, the picture takes its place (56 px, rounded, whole image).
 
+Forms («Tambien hay que tocar los modales hoy son re scrolleables siento yo, y deberia de ser mucho mas facil»)
+- S25 The windows to create and edit a record are easy and short. Creating asks only what is needed to begin (what is required and the few fields people always fill), the rest under «Más datos», closed. Fields go in two columns by their size (a price is not as wide as the window), in the same sections as the record. At 1280x720 creating an order, a product or a client does not scroll, and editing one with its new fields shows its sections at once with at most one short scroll; the title and the buttons are always in sight. On the phone it takes the whole screen, one column, 44 px. The first field has the cursor, Enter goes on, Ctrl/⌘+Enter saves, and closing with something typed asks first. An error takes the person to its field.
+- S26 No window asks for what the system knows: the name of an order (it is its number), its state when creating, the slug (from the name) or keys. No English or internal word («Editar Product», «borrador», «Slug»). Titles: «Nuevo pedido», «Editar producto». Selects say their options as the record does. The same rules for every `Modal` of Sellium and Arconte: no scroll inside a scroll, never wider or taller than its content needs.
+Standard objects for every door («en un futuro incluso vanti va apoder crear estos pedidos productos o tocar cuaqluier objeto o crearlo. Por eso mismo, estos objetos deberian de ser estandar»)
+- S27 What an object is lives once, in the server: its fields, types, options, which are required, defaults, sections, which the system fills, and its rules (SKU, e-mail, stock, steps of an order). The screens, the API, n8n and VantiOS read that description and go through the same validation and the same grants; none has its own list. What a person cannot do by hand, VantiOS cannot do for them, field by field.
+- S28 VantiOS already creates, edits, deletes and restores records and moves orders, always asking first. It learns the new fields and steps from that description, creates an order with its products, and says before proposing what is missing or not permitted. A new object or field that an administrator creates works for it without code. Nothing it can do is turned on by this change.
+
 ## Tasks
 - [x] T0 (S0) Merge of both branches. Risk: item 3. Commit: d393b027.
 - [x] T1 (S1-S6) Stock, migration `0089`. Risk: items 1, 2, 3. Commit: 55eee5cb, 30b58e4c.
@@ -51,7 +58,9 @@ Record page («Las tablas como se muestran dentro de un registro no me gusta muc
 - [ ] T6 (S21-S24) Tables, related lists and header. Risk: item 3. Commit:
 - [ ] T7 (S16-S18) Standard fields, migration `0091`. Risk: items 1, 2. Commit:
 - [ ] T8 (S19-S20) Grants of the order steps and read-only sets, migration `0092`. Risk: item 2. Commit:
-- [ ] T9 Independent verification, contracts, demo.
+- [ ] T9 (S25-S26) Forms. Risk: item 3. Commit:
+- [ ] T10 (S27-S28) One description of each object, VantiOS. Risk: items 2, 3. Commit:
+- [ ] T11 Independent verification, contracts, demo.
 
 ## Log
 - L1 (user, verbatim) «Okey me gusta, se ve linda, entonces asi se ven los demas objetos verdad? aunque ahora realmente esto es solo arconte no? Ahora vamos por sellium? Y como quedo lo del setup para poder configurar Arconte?»
@@ -66,3 +75,5 @@ Record page («Las tablas como se muestran dentro de un registro no me gusta muc
 - L10 Fields today: Order has name, customer, status and notes (plus number, date, lines and total). The product has `imageKeys`, a text field, though `POST /api/admin/products/:id/media` exists and no screen calls it. New standard fields wait for the user's choice.
 - L11 (user, verbatim) «Si agrega los campos, si separa para tener todo con los permisos sets como deberia. Las tablas como se muestran dentro de un registro no me gusta mucho. En el header, tenemos el producto pero si este producto tuviese una imagen se pondria ahi?. Ademas este icono se ve medio chico quizas. Por cierto los relacionados y todo eso deberia de mostrar bien todo. Los filtros y los sorts tanto asc como desc deberia de funcionar»
 - L12 Seen in the demo: related lists have no search, filter nor order; the orders of a client show only name and status; a product inside an order says «Ningún otro objeto apunta hacia este registro»; the products of an order appear twice.
+- L13 (user, verbatim) «Tambien hay que tocar los modales hoy son re scrolleables siento yo, y deberia de ser mucho mas facil. Acordate de los permisos tambien porque en un futuro incluso vanti va apoder crear estos pedidos productos o tocar cuaqluier objeto o crearlo. Por eso mismo, estos objetos deberian de ser estandar»
+- L14 Measured at 1280x720: new product 1022 px of form in 504, edit product 1008, new client 543. «Editar Product», a visible Slug, an order that requires a name. VantiOS has `records.create`, `records.update`, `records.delete`, `records.restore` and the steps of an order.
