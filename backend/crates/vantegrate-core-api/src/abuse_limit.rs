@@ -38,7 +38,7 @@ impl Default for AbuseLimits {
             webhook_window: Duration::from_secs(60),
             webhook_auth_fail_ip_max: 30,
             webhook_meta_max: 6000,
-            webhook_email_max: 600,
+            webhook_email_max: 6000,
             vantios_window: Duration::from_secs(60),
             vantios_runs_max: 20,
             vantios_uploads_max: 30,

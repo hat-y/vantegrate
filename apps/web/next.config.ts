@@ -7,6 +7,8 @@ const nextConfig: NextConfig = {
   output: "standalone",
   headers: async () => securityHeaders(process.env.NODE_ENV === "production"),
   experimental: {
+    // Upgrades come from Dependabot and the advisory check, not from text Next writes in AGENTS.md.
+    agentUpgrade: false,
     // The middleware (proxy) buffers request bodies up to 10 MB by default. Arconte uploads
     // several invoices in one multipart request (API limit: 8 files x 4 MB), so allow the
     // BFF's own cap (33 MB) through; the BFF and the API keep enforcing their limits.

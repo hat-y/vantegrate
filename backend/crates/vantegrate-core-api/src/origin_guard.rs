@@ -1,17 +1,21 @@
-//! Writes authenticated by a session cookie must come from the app's own origin: Caddy sends
-//! `/api/v1/*` and some `/api/*` paths straight here, and `SameSite=Lax` does not stop a sibling
-//! tenant subdomain. Same rules as `apps/web/src/core/auth/requestOrigin.ts`.
+//! Writes asked for by a browser must come from the app's own origin: Caddy sends `/api/v1/*` and
+//! some `/api/*` paths straight here, and `SameSite=Lax` does not stop a sibling tenant subdomain,
+//! nor a cross-site login, which needs no cookie. Same rules as `apps/web/src/core/auth/requestOrigin.ts`.
 
 use axum::extract::Request;
 use axum::http::{HeaderMap, Method, Uri, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 
-use crate::auth::{REFRESH_COOKIE, SESSION_COOKIE, cookie_value};
 use crate::error::ApiError;
 
-/// The public web chat is embedded in other sites and never reads the session.
-const CROSS_SITE_PATH: &str = "/api/chat/send";
+/// Never read the session: the public web chat is embedded in other sites, and webhooks carry
+/// their own signature.
+fn is_cross_site_by_design(path: &str) -> bool {
+    path == "/api/chat/send"
+        || path.starts_with("/webhooks/")
+        || path.starts_with("/api/v1/webhooks/")
+}
 
 pub async fn guard(req: Request, next: Next) -> Response {
     let writes = matches!(
@@ -19,21 +23,15 @@ pub async fn guard(req: Request, next: Next) -> Response {
         Method::POST | Method::PUT | Method::PATCH | Method::DELETE
     );
     if writes
-        && req.uri().path() != CROSS_SITE_PATH
-        && cookie_is_the_credential(req.headers())
+        && !is_cross_site_by_design(req.uri().path())
+        // Another site cannot send this header without a CORS preflight.
+        && !req.headers().contains_key(header::AUTHORIZATION)
         && is_foreign(req.headers(), req.uri())
     {
         tracing::warn!(event = "request.foreign_origin");
         return ApiError::forbidden("Solicitud no permitida desde otro origen.").into_response();
     }
     next.run(req).await
-}
-
-fn cookie_is_the_credential(headers: &HeaderMap) -> bool {
-    !headers.contains_key(header::AUTHORIZATION)
-        && [SESSION_COOKIE, REFRESH_COOKIE]
-            .iter()
-            .any(|name| cookie_value(headers, name).is_some())
 }
 
 /// Whether the browser's evidence names another origin. No evidence is not foreign: servers and

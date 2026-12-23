@@ -1,4 +1,4 @@
-//! The cross-origin guard of cookie-authenticated writes, over a tiny router (no database).
+//! The cross-origin guard of writes, over a tiny router (no database).
 
 use axum::Router;
 use axum::body::Body;
@@ -15,7 +15,9 @@ fn app() -> Router {
     Router::new()
         .route("/api/v1/x", any(|| async { "ok" }))
         .route("/api/chat/send", any(|| async { "ok" }))
+        .route("/api/v1/auth/login", any(|| async { "ok" }))
         .route("/webhooks/meta/{tenant}", any(|| async { "ok" }))
+        .route("/api/v1/webhooks/inbound-email", any(|| async { "ok" }))
         .layer(from_fn(origin_guard::guard))
 }
 
@@ -118,28 +120,39 @@ async fn every_write_method_is_guarded_and_reads_are_not() {
 }
 
 #[tokio::test]
-async fn only_a_session_cookie_used_as_the_credential_is_guarded() {
+async fn a_foreign_write_is_refused_with_or_without_a_session() {
+    let cross = ("sec-fetch-site", "cross-site");
+    // A cross-site form carries no Lax cookie: without this, it could sign the person into an
+    // account of the attacker.
+    let evil = ("origin", "https://evil.test");
+    let login = "/api/v1/auth/login";
+    for headers in [vec![cross, evil], vec![evil], vec![cross]] {
+        let got = status(Method::POST, login, &headers).await;
+        assert_eq!(got, StatusCode::FORBIDDEN, "{headers:?}");
+    }
+    let own = [("sec-fetch-site", "same-origin")];
+    assert_eq!(status(Method::POST, login, &own).await, StatusCode::OK);
+    for cookie in ["theme=dark", "vantegrate_session=", "vantegrate_refresh=r"] {
+        let got = status(Method::POST, "/api/v1/x", &[("cookie", cookie), cross]).await;
+        assert_eq!(got, StatusCode::FORBIDDEN, "{cookie}");
+    }
+}
+
+#[tokio::test]
+async fn servers_and_bearer_clients_are_not_browsers_to_guard() {
     let cross = ("sec-fetch-site", "cross-site");
     // No browser evidence: servers and the web BFF, which forward only the cookie.
     assert_eq!(post(&[]).await, StatusCode::OK);
-    // A bearer (n8n, API clients) is the credential even if a cookie rides along.
+    let login = status(Method::POST, "/api/v1/auth/login", &[]).await;
+    assert_eq!(login, StatusCode::OK);
+    // A bearer (n8n, API clients): another site cannot send one without a CORS preflight.
     let got = post(&[cross, ("authorization", "Bearer t")]).await;
     assert_eq!(got, StatusCode::OK);
-    // No session at all, or an empty one, or an unrelated cookie.
-    for cookie in ["theme=dark", "vantegrate_session=", "xvantegrate_session=1"] {
-        let got = status(Method::POST, "/api/v1/x", &[("cookie", cookie), cross]).await;
-        assert_eq!(got, StatusCode::OK, "{cookie}");
+    // Webhooks carry their own signature and never read the session.
+    for hook in ["/webhooks/meta/acme", "/api/v1/webhooks/inbound-email"] {
+        let got = status(Method::POST, hook, &[cross]).await;
+        assert_eq!(got, StatusCode::OK, "{hook}");
     }
-    // The refresh cookie is a session credential too (refresh, logout).
-    let got = status(
-        Method::POST,
-        "/api/v1/x",
-        &[("cookie", "vantegrate_refresh=r"), cross],
-    )
-    .await;
-    assert_eq!(got, StatusCode::FORBIDDEN);
-    let meta = status(Method::POST, "/webhooks/meta/acme", &[cross]).await;
-    assert_eq!(meta, StatusCode::OK);
 }
 
 #[tokio::test]

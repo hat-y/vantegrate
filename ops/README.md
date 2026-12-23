@@ -102,7 +102,7 @@ Counters live in the API process: **every budget is per instance** (two instance
 | `WEBHOOK_RATE_WINDOW_SECS` | 60 | Window of the three below |
 | `WEBHOOK_AUTH_FAIL_IP_MAX` | 30 | Refused signature or token per client address, per webhook (Meta, inbound email). A correctly signed delivery is never refused because of these |
 | `WEBHOOK_META_MAX` | 6000 | Signed Meta deliveries per tenant (every receipt is one; Meta retries a 429) |
-| `WEBHOOK_EMAIL_MAX` | 600 | Signed inbound mails per client address |
+| `WEBHOOK_EMAIL_MAX` | 6000 | Signed inbound mails per client address. n8n sends the mail of every tenant from one address and marks it read before posting, so a 429 can lose it: this only stops a runaway sender, never a burst |
 | `VANTIOS_RATE_WINDOW_SECS` | 60 | Window of the three below |
 | `VANTIOS_RUNS_MAX` | 20 | VantiOS messages per tenant and person, on top of the monthly budget |
 | `VANTIOS_UPLOADS_MAX` | 30 | VantiOS file uploads per tenant and person |
@@ -110,7 +110,7 @@ Counters live in the API process: **every budget is per instance** (two instance
 
 The client address is the socket peer unless it is in `TRUSTED_PROXIES`: without it everything behind Caddy shares one failure budget (signed deliveries still pass, and the email ceiling covers all senders together).
 
-Origin check (no setting): a POST, PUT, PATCH or DELETE authenticated by the session or refresh cookie (no `Authorization` header) whose `Sec-Fetch-Site`, `Origin` or `Referer` names another origin than the request `Host` gets 403 `FORBIDDEN`; a sibling tenant subdomain is another origin. `/api/chat/send` (the public web chat) is exempt. Caddy must keep the original `Host`.
+Origin check (no setting): a POST, PUT, PATCH or DELETE without an `Authorization` header, with or without a session (login included), whose `Sec-Fetch-Site`, `Origin` or `Referer` names another origin than the request `Host` gets 403 `FORBIDDEN`; a sibling tenant subdomain is another origin. `/api/chat/send` (the public web chat) and the webhooks are exempt. Caddy must keep the original `Host`.
 
 ## Rollback
 

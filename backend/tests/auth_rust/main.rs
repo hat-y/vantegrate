@@ -356,6 +356,29 @@ async fn authorization_header_wins_over_the_session_cookie_and_needs_the_bearer_
     assert_unauthorized(&me("acme.localhost", &basic).await);
 }
 
+/// A form of another site needs no cookie to sign the person into an account of the attacker.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and friends (run-rust.sh)"]
+async fn a_login_from_another_origin_is_403_and_opens_no_session() {
+    let body = json!({ "email": email(), "password": password() });
+    for evidence in [
+        ("sec-fetch-site", "cross-site".to_string()),
+        ("origin", "http://globex.localhost".to_string()),
+    ] {
+        let refused = call(
+            Method::POST,
+            "acme.localhost",
+            "/api/v1/auth/login",
+            Some(body.clone()),
+            &[evidence],
+        )
+        .await;
+        assert_eq!(refused.status, 403, "{}", refused.body);
+        assert_eq!(refused.body["code"], "FORBIDDEN");
+        assert!(refused.set_cookies.is_empty());
+    }
+}
+
 /// Refresh reads the cookie and rotates the token: a write a sibling subdomain must not trigger.
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL and friends (run-rust.sh)"]
