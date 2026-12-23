@@ -147,9 +147,9 @@ test.describe('VantiOS · Conversaciones', () => {
       await shot(page, info, 'conv-4-text');
       await page.keyboard.press('Escape');
       await expect(dialog).toBeHidden();
-      await expect(page).toHaveURL(/\?c=/);
+      await expect(page).toHaveURL(/[?&]c=/);
       await page.keyboard.press('Escape');
-      await expect(page).not.toHaveURL(/\?c=/);
+      await expect(page).not.toHaveURL(/[?&]c=/);
       await expect(page.getByRole('heading', { level: 1, name: 'Conversaciones' })).toBeVisible();
       await expect(page.getByLabel('Buscar en el texto')).toHaveValue(question);
     } finally {
