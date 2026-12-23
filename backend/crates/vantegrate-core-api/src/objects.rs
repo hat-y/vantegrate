@@ -42,6 +42,8 @@ pub(crate) fn describe(principal: &Principal, object: &ObjectRow, fields: &mut F
             Some(readable && field_allowed(&principal.capabilities, object, key, Action::Edit));
         if object.is_system {
             builtin::present(&object.api_name, f);
+        } else {
+            builtin::present_own(f);
         }
         readable
     });

@@ -203,7 +203,7 @@ async fn a_field_of_the_tenant_keeps_its_own_definition() {
         assert_plain(named(&product, field));
     }
 
-    // An object the tenant made has no presentation, not even on its name.
+    // An object the tenant made has no presentation; its name, which nobody labelled, is in Spanish.
     let name = base("Plain");
     let made = json!({ "apiName": name, "label": name, "pluralLabel": name });
     call(
@@ -215,7 +215,11 @@ async fn a_field_of_the_tenant_keeps_its_own_definition() {
     )
     .await
     .assert_status(201);
-    let own = schema(&fx.host, &fx.token, &format!("{name}__c")).await;
-    assert_eq!(own[0]["label"], "Name");
+    let api_name = format!("{name}__c");
+    let own = schema(&fx.host, &fx.token, &api_name).await;
+    assert_eq!(own[0]["label"], "Nombre");
     assert_plain(&own[0]);
+    relabel(&fx, &api_name, "Name__c", "Razón social").await;
+    let own = schema(&fx.host, &fx.token, &api_name).await;
+    assert_eq!(own[0]["label"], "Razón social");
 }

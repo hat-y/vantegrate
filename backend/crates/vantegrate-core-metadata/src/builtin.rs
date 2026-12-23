@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 use vantegrate_core_types::custom_objects::{FieldDefinition, FieldSection, SystemFill};
 
 use crate::field_types::FieldKind;
+use crate::names::is_builtin_field;
 
 /// A section of the standard records: `(key, label, order)`.
 type Section = (&'static str, &'static str, i32);
@@ -296,6 +297,14 @@ pub fn builtin_objects() -> Vec<BuiltinObject> {
 fn name_field() -> BuiltinField {
     let name = field("Name", "Nombre", FieldKind::Text, Value::Null, json!({}), 0);
     name.asked()
+}
+
+/// The label of the `Name` of an object the tenant made, unless somebody changed it.
+pub fn present_own(stored: &mut FieldDefinition) {
+    let name = name_field();
+    if is_builtin_field(&stored.api_name) && shipped_label(&name, &stored.label) {
+        stored.label = name.label.to_string();
+    }
 }
 
 /// Says what a field of a system object is: nothing for a field that is not the standard one of
