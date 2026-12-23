@@ -14,7 +14,7 @@ use uuid::Uuid;
 use vantegrate_core_types::canonical_email;
 use vantegrate_core_types::grants::{
     Action, ActionMask, CapabilitySet, Grant, ORDER_STEP_TOOLS, ResourceType, SETUP_WRITE_TOOLS,
-    SYSTEM_ADMINISTRATOR_SET, parse_permission,
+    SYSTEM_ADMINISTRATOR_SET, TOOL_SELLIUM_STOCK_ADJUST, parse_permission,
 };
 use vantegrate_core_types::modules::{MODULE_KEYS, is_module_key};
 
@@ -649,7 +649,12 @@ async fn apply_tenant(
             let id = tx
                 .upsert_permission_set(&s.key, &s.label, &s.description)
                 .await?;
-            let declared = grants_of(&with_arconte_grants(&s.grants));
+            let mut declared = grants_of(&with_arconte_grants(&s.grants));
+            // What an administrator takes from a set stays taken: only a new set, or one the
+            // repository manages, receives these (the administrator set is completed below).
+            if was_managed.is_some() && !s.managed {
+                declared.retain(|g| !kept_as_the_administrator_left_it(g));
+            }
             if s.managed {
                 tx.sync_permission_set_grants(id, &declared).await?;
             } else {
@@ -943,6 +948,13 @@ pub fn with_arconte_grants(grants: &[String]) -> Vec<String> {
         }
     }
     out
+}
+
+/// The grants a re-run never adds to an unmanaged set that exists, listed or derived.
+fn kept_as_the_administrator_left_it(grant: &Grant) -> bool {
+    grant.resource_type == ResourceType::Tool
+        && (grant.resource_key == TOOL_SELLIUM_STOCK_ADJUST
+            || ORDER_STEP_TOOLS.contains(&grant.resource_key.as_str()))
 }
 
 /// Grants of a fixture list, merged per resource (`orders:read` + `orders:edit` = one row).

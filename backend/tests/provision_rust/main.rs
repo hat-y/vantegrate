@@ -1403,3 +1403,118 @@ async fn a_new_tenant_gives_every_grant_to_the_administrator_set_and_a_second_ru
     );
     assert_eq!(audit(&pool, tenant).await.len(), rows);
 }
+
+/// The grants of one set as `resource:action` strings read from the editor's API.
+async fn editor_grants(slug: &str, token: &str, set: &str) -> Vec<String> {
+    let path = format!("/api/v1/permission-sets/{set}");
+    let (status, body) = http(slug, reqwest::Method::GET, &path, Some(token), None).await;
+    assert_eq!(status, 200, "{body}");
+    serde_json::from_value(body["grants"].clone()).unwrap()
+}
+
+/// Grants an administrator may take away for good (sellium-records S19).
+const TAKEN_AWAY: [&str; 4] = [
+    "tool.sellium-orders-confirm:execute",
+    "tool.sellium-orders-dispatch:execute",
+    "tool.sellium-orders-cancel:execute",
+    "tool.sellium-stock-adjust:execute",
+];
+
+/// Each set of the tenant but the ready ones holds `tool` exactly when it holds `object` with
+/// `bit`: what migrations 0089 and 0093 give the sets of an existing tenant.
+async fn follows(pool: &sqlx::PgPool, tenant: Uuid, tool: &str, kind: &str, on: &str, bit: i32) {
+    let wrong: Vec<(String,)> = sqlx::query_as(
+        "SELECT s.key FROM permission_sets s WHERE s.tenant_id = $1 \
+           AND s.key NOT IN ('sellium_read_only', 'arconte_read_only') \
+           AND EXISTS (SELECT 1 FROM permission_set_grants g WHERE g.permission_set_id = s.id \
+                 AND g.resource_type = $2 AND g.resource_key = $3 AND (g.actions_mask & $4) = $4) \
+           <> EXISTS (SELECT 1 FROM permission_set_grants t WHERE t.permission_set_id = s.id \
+                 AND t.resource_type = 'tool' AND t.resource_key = $5)",
+    )
+    .bind(tenant)
+    .bind(kind)
+    .bind(on)
+    .bind(bit)
+    .bind(tool)
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    assert!(wrong.is_empty(), "{tool} against {on}: {wrong:?}");
+}
+
+#[tokio::test]
+#[ignore = "requires PROVISION_BIN and friends (run-rust.sh)"]
+async fn a_re_run_never_gives_back_what_an_administrator_took_from_a_set() {
+    let scratch = Scratch::new();
+    let slug = new_slug();
+    let admin = format!("admin@{slug}.test");
+    let base = tenant_toml(&slug, false, &[(&admin, "system_administrator")]).replace(
+        "grants = [\"orders:read\"]\n",
+        "grants = [\"orders:read\", \"orders:edit\", \"products:read\", \"products:edit\"]\n",
+    ) + "
+[[permission_sets]]
+key = \"sales_agent\"
+label = \"Sales\"
+grants = [\"orders:read\", \"orders:edit\", \"tool.sellium-orders-cancel:execute\", \"tool.sellium-stock-adjust:execute\"]
+
+[[permission_sets]]
+key = \"editor_only\"
+label = \"Editor\"
+grants = [\"orders:edit\"]
+";
+    let file = scratch.file(&slug, &base);
+    let first = provision(&file);
+    assert!(first.ok, "{}", first.stderr);
+    let pool = sql().await;
+    let tenant = tenant_id(&pool, &slug).await.unwrap();
+    // A new tenant holds what a migrated one does.
+    for step in ["confirm", "dispatch", "cancel"] {
+        let tool = format!("sellium-orders-{step}");
+        follows(&pool, tenant, &tool, "object", "orders", 4).await;
+    }
+    // `sales_agent` lists the adjustment without editing products: a file may.
+    redeem(&slug, &admin).await;
+    let (_, session) = login(&slug, &admin, CHOSEN_PASSWORD).await;
+    let token = session["accessToken"].as_str().unwrap().to_string();
+    let sets = ["operator", "sales_agent", "editor_only"];
+    for set in sets {
+        let held = editor_grants(&slug, &token, set).await;
+        assert!(held.contains(&TAKEN_AWAY[2].to_string()), "{set}: {held:?}");
+        let kept: Vec<String> = held
+            .into_iter()
+            .filter(|g| !TAKEN_AWAY.contains(&g.as_str()))
+            .collect();
+        let path = format!("/api/v1/permission-sets/{set}");
+        let body = json!({ "grants": kept });
+        let (status, body) =
+            http(&slug, reqwest::Method::PUT, &path, Some(&token), Some(body)).await;
+        assert_eq!(status, 200, "{body}");
+    }
+
+    // The same file again, with a set it did not have before.
+    let grown = base
+        + "
+[[permission_sets]]
+key = \"new_hands\"
+label = \"New hands\"
+grants = [\"orders:edit\", \"products:edit\"]
+";
+    let again = provision(&scratch.file(&slug, &grown));
+    assert!(again.ok, "{}", again.stderr);
+    for set in sets {
+        let held = editor_grants(&slug, &token, set).await;
+        assert!(
+            !held.iter().any(|g| TAKEN_AWAY.contains(&g.as_str())),
+            "{set}: {held:?}"
+        );
+    }
+    let fresh = editor_grants(&slug, &token, "new_hands").await;
+    let admins = editor_grants(&slug, &token, "system_administrator").await;
+    for tool in TAKEN_AWAY {
+        assert!(fresh.contains(&tool.to_string()), "{tool}: {fresh:?}");
+        assert!(admins.contains(&tool.to_string()), "{tool}: {admins:?}");
+    }
+    let before = snapshot(&pool, tenant).await;
+    assert!(provision(&scratch.file(&slug, &grown)).ok);
+    assert_eq!(snapshot(&pool, tenant).await, before, "a third run");
+}
