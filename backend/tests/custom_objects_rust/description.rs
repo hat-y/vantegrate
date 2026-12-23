@@ -114,7 +114,7 @@ async fn the_schema_of_a_standard_object_says_what_each_field_is() {
 }
 
 /// A tenant of its own with the four objects and an administrator who reads every field.
-async fn seeded() -> Bare {
+pub(super) async fn seeded() -> Bare {
     let fx = Bare::new().await;
     fx.seed().await.assert_status(200);
     sqlx::query(

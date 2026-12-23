@@ -33,8 +33,9 @@ GRANT EXECUTE ON FUNCTION mark_field_standard(UUID) TO vantegrate_app;
 --      stays as it is and not standard), audited like the seed's;
 --   3. a permission set that reads (edits) every earlier field of the object reads (edits) the new
 --      ones; `Name` is readable by all, so reading does not ask for its grant. The cost goes only
---      to who edits products and reads (edits) the price. A muting set that takes any of that away
---      takes the new fields away too;
+--      to who edits products and reads (edits) the price. A muting set hides of the new fields,
+--      bit by bit, whatever it hides of any earlier one (reading `Name` aside); of the cost, what it
+--      hides of the price, and both where it takes the editing of products away;
 --   4. «Administrador del sistema» gets them through the rule of 0084.
 -- Idempotent: only what this run inserts is granted.
 
@@ -200,9 +201,9 @@ BEGIN
             WHERE f.tenant_id = t AND f.is_active AND NOT (f.id = ANY (added))
               AND f.object_id IN (SELECT object_id FROM fresh)
         ), taken AS (
-            -- A field is taken away from reading when both bits are muted (edit implies read).
+            -- Each bit muted on some earlier field; reading `Name` cannot be taken away.
             SELECT m.id AS muting_id, e.object_id,
-                   bool_or(e.name <> 'Name' AND (held.mask & 5) = 5) AS reads,
+                   bool_or(e.name <> 'Name' AND (held.mask & 1) = 1) AS reads,
                    bool_or((held.mask & 4) = 4) AS edits
             FROM muting_permission_sets m
             CROSS JOIN earlier e
@@ -217,13 +218,12 @@ BEGIN
             GROUP BY m.id, e.object_id
         ), general AS (
             SELECT k.muting_id, f.resource || '.' || f.name AS key,
-                   CASE WHEN k.reads THEN 5 WHEN k.edits THEN 4 ELSE 0 END AS mask
+                   CASE WHEN k.reads THEN 1 ELSE 0 END + CASE WHEN k.edits THEN 4 ELSE 0 END AS mask
             FROM taken k
             JOIN fresh f ON f.object_id = k.object_id AND f.name <> 'costCents'
         ), cost AS (
             SELECT m.id AS muting_id, f.resource || '.' || f.name AS key,
-                   CASE WHEN (edit.mask & 4) = 4 OR (price.mask & 5) = 5 THEN 5
-                        WHEN (price.mask & 4) = 4 THEN 4 ELSE 0 END AS mask
+                   (price.mask & 5) | CASE WHEN (edit.mask & 4) = 4 THEN 5 ELSE 0 END AS mask
             FROM muting_permission_sets m
             CROSS JOIN fresh f
             CROSS JOIN LATERAL (

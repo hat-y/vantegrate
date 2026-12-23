@@ -10,6 +10,7 @@
 mod builtin;
 mod description;
 mod field_access;
+mod migration;
 mod rules;
 
 use reqwest::{Method, StatusCode};

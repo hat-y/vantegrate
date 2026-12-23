@@ -586,10 +586,16 @@ impl TenantTx {
                 inserted += 1;
             }
             for field in &spec.fields {
+                // A tenant's own field of that name, suffixed or not, keeps it (as 0092 does).
+                let own = format!("{}__c", field.api_name);
                 if self
                     .find_field_by_api_name(object.id, field.api_name)
                     .await?
                     .is_none()
+                    && self
+                        .find_field_by_api_name(object.id, &own)
+                        .await?
+                        .is_none()
                 {
                     // A new object keeps version 1 for all its fields; a reconciled one counts each.
                     let version = if present {

@@ -289,6 +289,14 @@ async fn migration_0092_leaves_an_old_tenant_like_a_new_one_and_grants_only_as_m
     let member = set(&mut tx, acme, &all("customers", &customers, 5)).await;
     let muted_field = muting(&mut tx, acme, member, &[("field", "customers.phone", 5)]).await;
     let muted_write = muting(&mut tx, acme, member, &[("field", "customers.email", 4)]).await;
+    let muted_read = muting(&mut tx, acme, member, &[("field", "customers.phone", 1)]).await;
+    let price_unread = muting(
+        &mut tx,
+        acme,
+        editor,
+        &[("field", "products.priceCents", 1)],
+    )
+    .await;
     let price_muted = muting(
         &mut tx,
         acme,
@@ -335,6 +343,15 @@ async fn migration_0092_leaves_an_old_tenant_like_a_new_one_and_grants_only_as_m
     assert_eq!(
         new_grants(&mut tx, true, price_muted).await,
         each("products", NEW[2].1, 4)
+    );
+    // Bit by bit: a muted read is only the read, on the new fields as on the earlier one.
+    assert_eq!(
+        new_grants(&mut tx, true, muted_read).await,
+        each("customers", customer, 1)
+    );
+    assert_eq!(
+        new_grants(&mut tx, true, price_unread).await,
+        each("products", NEW[2].1, 1)
     );
     let admin: Uuid =
         sqlx::query_scalar("SELECT id FROM permission_sets WHERE key = 'system_administrator'")
