@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CustomObjectError } from '@/core/types/customObjects';
 import {
-  availableOrderActions,
+  orderSteps,
   buildSqlOrderCreateBody,
   buildSqlOrderPatchBody,
   sqlOrderActionPath,
@@ -186,33 +186,24 @@ describe('sqlOrderStatusTransitionPath', () => {
   });
 });
 
-describe('availableOrderActions (status x grants, fail-closed)', () => {
-  const edit = ['orders:edit'];
-  const all = ['orders:edit', 'orders:modify_all'];
-
-  it('shows the actions of each status', () => {
-    expect(availableOrderActions('borrador', edit)).toEqual(['confirm', 'cancel']);
-    expect(availableOrderActions('confirmado', all)).toEqual(['ship', 'cancel', 'rollback']);
-    expect(availableOrderActions('enviado', edit)).toEqual(['deliver']);
-    expect(availableOrderActions('entregado', all)).toEqual([]);
-    expect(availableOrderActions('cancelado', all)).toEqual([]);
+describe('orderSteps (what the server says this person may do, sellium-records S19)', () => {
+  it('keeps the steps the server answers, in its order', () => {
+    expect(orderSteps(['ship', 'cancel', 'rollback'])).toEqual(['ship', 'cancel', 'rollback']);
+    expect(orderSteps(['deliver'])).toEqual(['deliver']);
   });
 
-  it('hides rollback without modify_all', () => {
-    expect(availableOrderActions('confirmado', edit)).toEqual(['ship', 'cancel']);
+  it('shows nothing without them, and ignores what is not a step', () => {
+    expect(orderSteps(undefined)).toEqual([]);
+    expect(orderSteps(null)).toEqual([]);
+    expect(orderSteps('confirm')).toEqual([]);
+    expect(orderSteps(['add-item', 'teleport', 'confirm'])).toEqual(['confirm']);
   });
 
-  it('shows nothing without orders:edit, even with modify_all alone', () => {
-    expect(availableOrderActions('borrador', ['orders:read'])).toEqual([]);
-    expect(availableOrderActions('confirmado', ['orders:modify_all'])).toEqual([]);
-    expect(availableOrderActions('borrador', [])).toEqual([]);
-    expect(availableOrderActions('borrador', undefined)).toEqual([]);
-    expect(availableOrderActions('borrador', null)).toEqual([]);
-  });
-
-  it('shows nothing for an unknown or missing status', () => {
-    expect(availableOrderActions('weird', all)).toEqual([]);
-    expect(availableOrderActions(undefined, all)).toEqual([]);
+  it('travel with the order to the screen', () => {
+    const order = { id: 'o', data: {}, items: [], totals: [], steps: ['confirm'] };
+    expect(sqlOrderToEnvelope(order as never).data.steps).toEqual(['confirm']);
+    const none = { id: 'o', data: {}, items: [], totals: [] };
+    expect(sqlOrderToEnvelope(none as never).data.steps).toEqual([]);
   });
 });
 

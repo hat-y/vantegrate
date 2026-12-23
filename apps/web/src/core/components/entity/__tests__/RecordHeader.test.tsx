@@ -170,7 +170,7 @@ const customerOptions = {
 
 describe('S1/S3: header of an order', () => {
   it('shows type, name, actions and Cliente, Total, Productos, Fecha', () => {
-    show('Order', orderData, { lookupOptions: customerOptions, grants: ['orders:edit'] });
+    show('Order', { ...orderData, steps: ['confirm', 'cancel'] }, { lookupOptions: customerOptions, grants: ['orders:edit'] });
     const header = screen.getByTestId('entity-detail-header');
     expect(within(header).getByText('Order')).toBeTruthy();
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
@@ -227,7 +227,7 @@ describe('S1/S3: header of an order', () => {
   it('keeps the order actions among the header actions; its path is only shown', async () => {
     const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) });
     vi.stubGlobal('fetch', fetch);
-    show('Order', orderData, { grants: ['orders:edit'] });
+    show('Order', { ...orderData, steps: ['confirm', 'cancel'] }, { grants: ['orders:edit'] });
     fireEvent.click(screen.getByRole('button', { name: 'Confirmar' }));
     await waitFor(() =>
       expect(fetch).toHaveBeenCalledWith('/api/orders/rec-1/actions/confirm', { method: 'POST' }),
@@ -442,7 +442,12 @@ describe('G6: the next step of an order is its primary action', () => {
     ['entregado', [['entity-detail-edit', 'primary']]],
     ['cancelado', [['entity-detail-edit', 'primary']]],
   ])('%s', (status, expected) => {
-    show('Order', { ...orderData, status }, { grants: ['orders:edit', 'orders:modify_all'] });
+    const steps: Record<string, string[]> = {
+      borrador: ['confirm', 'cancel'],
+      confirmado: ['ship', 'cancel', 'rollback'],
+      enviado: ['deliver'],
+    };
+    show('Order', { ...orderData, status, steps: steps[status] }, { grants: ['orders:edit', 'orders:modify_all'] });
     expect(variants()).toEqual(expected);
   });
 

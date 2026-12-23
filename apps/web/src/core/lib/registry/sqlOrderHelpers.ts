@@ -67,6 +67,7 @@ export function sqlOrderToEnvelope(order: SqlOrder): RecordEnvelope {
       Name: orderName(data),
       items: items.map((i) => ({ ...i })),
       stockShort: order.stockShort,
+      steps: order.steps ?? [],
       // `null` for an old order that mixes currencies: read `totals`.
       totalCents: order.totalCents ?? null,
       totals: order.totals,
@@ -223,14 +224,13 @@ export function sqlOrderStatusTransitionPath(
   return sqlOrderActionPath(id, action);
 }
 
-const EDIT_GRANT = 'orders:edit';
-const MODIFY_ALL_GRANT = 'orders:modify_all';
-
-const NEXT_ACTIONS: Record<string, readonly OrderStatusAction[]> = {
-  borrador: ['confirm', 'cancel'],
-  confirmado: ['ship', 'cancel', 'rollback'],
-  enviado: ['deliver'],
-};
+const STATUS_ACTIONS: readonly OrderStatusAction[] = [
+  'confirm',
+  'ship',
+  'deliver',
+  'cancel',
+  'rollback',
+];
 
 /** The actions that move an order forward; cancelling and going back are not the next step. */
 export function isNextOrderStep(action: OrderStatusAction): boolean {
@@ -238,18 +238,14 @@ export function isNextOrderStep(action: OrderStatusAction): boolean {
 }
 
 /**
- * Status actions to show for an order in `status`, given the caller's effective `/me` grants.
- * Fail-closed: no `orders:edit` (or unknown grants) shows nothing, and `rollback` also needs
- * `orders:modify_all` (T57). The backend repeats every check; this only avoids dead buttons.
+ * The status actions of `OrderDto.steps`: what the server says this person may run on this order
+ * now (a grant per step, its status and the record's access). The screens keep no rule of their
+ * own; anything else is nothing.
  */
-export function availableOrderActions(
-  status: unknown,
-  grants: readonly string[] | null | undefined,
-): OrderStatusAction[] {
-  if (typeof status !== 'string' || !Array.isArray(grants)) return [];
-  if (!grants.includes(EDIT_GRANT)) return [];
-  return (NEXT_ACTIONS[status.trim().toLowerCase()] ?? []).filter(
-    (action) => action !== 'rollback' || grants.includes(MODIFY_ALL_GRANT),
+export function orderSteps(value: unknown): OrderStatusAction[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((step): step is OrderStatusAction =>
+    STATUS_ACTIONS.includes(step as OrderStatusAction),
   );
 }
 
@@ -260,7 +256,7 @@ export function availableOrderActions(
  */
 const NOT_ORDER_FIELDS: ReadonlySet<string> = new Set([
   'Name', 'customerId', 'notes', 'status', 'orderNumber', 'items', 'productId',
-  'qty', 'currency', 'totals', 'totalCents', 'lineCount', 'stockShort',
+  'qty', 'currency', 'totals', 'totalCents', 'lineCount', 'stockShort', 'steps',
 ]);
 
 /** The other fields written, an emptied one as null. */

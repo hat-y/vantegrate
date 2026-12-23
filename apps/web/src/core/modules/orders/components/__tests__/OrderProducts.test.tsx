@@ -61,6 +61,13 @@ const totalsOf = (lines: Line[]) =>
     totalCents: lines.filter((l) => l.currency === currency).reduce((a, l) => a + l.qty * l.unitPriceCents, 0),
   }));
 
+/** What the server says a person with every step grant may run. */
+const STEPS: Record<string, string[]> = {
+  borrador: ['confirm', 'cancel'],
+  confirmado: ['ship', 'cancel'],
+  enviado: ['deliver'],
+};
+
 function record(status: string, lines: Line[], extra: Record<string, unknown> = {}): RecordEnvelope {
   const totals = totalsOf(lines);
   return {
@@ -74,6 +81,7 @@ function record(status: string, lines: Line[], extra: Record<string, unknown> = 
       totals,
       totalCents: totals.length > 1 ? null : (totals[0]?.totalCents ?? 0),
       currency: totals.length === 1 ? totals[0].currency : null,
+      steps: STEPS[status] ?? [],
       ...extra,
     },
     createdAt: '2026-12-22T13:56:00.000Z',
@@ -87,7 +95,7 @@ function record(status: string, lines: Line[], extra: Record<string, unknown> = 
 /** What the server answers to an action on the lines. */
 function order(lines: Line[], extra: Record<string, unknown> = {}, status = 'borrador') {
   const base = record(status, lines);
-  const { items: _items, totals, totalCents, currency, ...data } = base.data;
+  const { items: _items, totals, totalCents, currency, steps, ...data } = base.data;
   return new Response(
     JSON.stringify({
       ...base,
@@ -97,6 +105,7 @@ function order(lines: Line[], extra: Record<string, unknown> = {}, status = 'bor
       totals,
       totalCents,
       currency,
+      steps,
       ...extra,
     }),
     { status: 200 },
@@ -375,6 +384,13 @@ describe('S8: editing in draft', () => {
 });
 
 describe('S9: not enough stock', () => {
+  it('is not said to who can neither confirm nor change the lines', () => {
+    const readOnly = GRANTS.filter((g) => g !== 'orders:edit');
+    show(record('borrador', [line('a', { available: 0 })], { stockShort: true, steps: [] }), readOnly);
+    expect(screen.queryByRole('region', { name: 'Falta stock para confirmar' })).toBeNull();
+    expect(screen.queryByTestId('order-status-actions')).toBeNull();
+  });
+
   it('says which product, how many were asked and how many there are, and why «Confirmar» is off', () => {
     show(record('borrador', [line('a', { available: 0, qty: 1 }), line('b')], { stockShort: true }));
     const notice = screen.getByRole('region', { name: 'Falta stock para confirmar' });

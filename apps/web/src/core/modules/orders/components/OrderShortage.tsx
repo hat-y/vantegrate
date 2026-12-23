@@ -1,8 +1,13 @@
 'use client';
 
-/** The notice of a draft that asks for more than there is. */
+/**
+ * The notice of a draft that asks for more than there is, to who can do something about it:
+ * confirm it or change its lines.
+ */
 
 import type { OrderLineDto } from '@vantegrate/api-types';
+import { useOptionalPermissions } from '@/core/components/entity/PermissionProvider';
+import { orderSteps } from '@/core/lib/registry/sqlOrderHelpers';
 
 /** «pediste N y hay M» per product that is short, over all its lines. */
 function shortProducts(lines: OrderLineDto[]): string[] {
@@ -18,7 +23,9 @@ function shortProducts(lines: OrderLineDto[]): string[] {
 }
 
 export default function OrderShortage({ data }: { data: Record<string, unknown> }) {
+  const edits = useOptionalPermissions()?.grants?.includes('orders:edit');
   if (data.status !== 'borrador' || data.stockShort !== true) return null;
+  if (!edits && !orderSteps(data.steps).includes('confirm')) return null;
   const short = shortProducts(Array.isArray(data.items) ? (data.items as OrderLineDto[]) : []);
   return (
     <section

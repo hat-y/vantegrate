@@ -21,7 +21,7 @@ const REASON = {
 beforeEach(() => {
   fetchMock.mockReset();
   fetchMock.mockImplementation(
-    async () => new Response(JSON.stringify({ id: ID, data: { status: 'borrador' }, items: [] })),
+    async () => new Response(JSON.stringify({ id: ID, data: { status: 'borrador' }, items: [], steps: ['confirm', 'cancel'] })),
   );
   vi.stubGlobal('fetch', fetchMock);
 });
@@ -35,7 +35,7 @@ async function ask(reasonField: FieldDefinition | undefined) {
     <OrderStatusActions
       orderId={ID}
       status="borrador"
-      grants={['orders:edit']}
+      steps={['confirm', 'cancel']}
       reasonField={reasonField}
     />,
   );

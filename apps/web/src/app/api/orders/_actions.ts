@@ -10,14 +10,17 @@ import { authorizeObjectsRequest } from '../objects/_shared';
  * BFF for the eight Order actions (T57): `POST /api/orders/:id/actions/:action` ->
  * `POST /api/v1/objects/Order/records/:id/actions/:action`.
  *
- * Order of answers: session 401 -> unknown action 404 -> app access -> capability 403 (Rust needs
- * `orders:edit`, plus `orders:modify_all` for rollback; the objects BFF would ask for `create`
- * on POST, which is wrong here) -> proxy. A /me failure denies (fail-closed). Error bodies keep
+ * Order of answers: session 401 -> unknown action 404 -> for the lines, capability 403
+ * (`orders:edit`; the objects BFF would ask for `create` on POST, which is wrong here) -> proxy.
+ * A /me failure denies them (fail-closed). The status steps have their own grant each, which only
+ * the backend judges. Error bodies keep
  * their `code`, and known codes get Spanish `message`/`error` (STOCK_INSUFFICIENT,
  * INVALID_STATE_TRANSITION, ...).
  */
 
 const TIMEOUT_MS = 60_000;
+/** They change the lines: editing the order. */
+const LINE_ACTIONS: ReadonlySet<string> = new Set(['add-item', 'remove-item', 'set-qty']);
 
 function fail(status: number, code: string, message: string): NextResponse {
   return NextResponse.json(
@@ -62,20 +65,22 @@ export async function handleOrderAction(
     return fail(400, 'VALIDATION', 'Ruta inválida.');
   }
 
-  let grants: readonly string[];
-  try {
-    grants = await fetchEffectiveGrants(auth.cookieHeader);
-  } catch (err) {
-    const status = Number((err as { statusCode?: unknown })?.statusCode ?? (err as { status?: unknown })?.status);
-    const code = (err as { code?: unknown })?.code;
-    if (status === 401) return fail(401, 'UNAUTHORIZED', 'No autorizado.');
-    if (status === 403) {
-      return fail(403, typeof code === 'string' ? code : 'FORBIDDEN', errorText({ status: 403 }));
+  if (LINE_ACTIONS.has(action)) {
+    let grants: readonly string[];
+    try {
+      grants = await fetchEffectiveGrants(auth.cookieHeader);
+    } catch (err) {
+      const status = Number((err as { statusCode?: unknown })?.statusCode ?? (err as { status?: unknown })?.status);
+      const code = (err as { code?: unknown })?.code;
+      if (status === 401) return fail(401, 'UNAUTHORIZED', 'No autorizado.');
+      if (status === 403) {
+        return fail(403, typeof code === 'string' ? code : 'FORBIDDEN', errorText({ status: 403 }));
+      }
+      return fail(503, 'PERMISSIONS_UNAVAILABLE', 'No se pudieron cargar tus permisos. Intentá de nuevo.');
     }
-    return fail(503, 'PERMISSIONS_UNAVAILABLE', 'No se pudieron cargar tus permisos. Intentá de nuevo.');
-  }
-  if (!grants.includes('orders:edit') || (action === 'rollback' && !grants.includes('orders:modify_all'))) {
-    return fail(403, 'FORBIDDEN', 'No tenés permisos para realizar esta acción.');
+    if (!grants.includes('orders:edit')) {
+      return fail(403, 'FORBIDDEN', 'No tenés permisos para realizar esta acción.');
+    }
   }
 
   // `cancel` may carry its reason; the other status actions send nothing.

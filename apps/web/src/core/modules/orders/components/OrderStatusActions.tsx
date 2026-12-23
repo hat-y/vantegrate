@@ -1,10 +1,9 @@
 'use client';
 
 /**
- * Status action buttons of one Pedido (confirm / ship / deliver / cancel / rollback), driven by
- * the current status and the caller's effective grants. Fail-closed: without `orders:edit`
- * nothing renders, and `rollback` also needs `orders:modify_all` (T57). The BFF and the backend
- * repeat every check; failures show the Spanish copy of the error code (STOCK_INSUFFICIENT,
+ * Status action buttons of one Pedido (confirm / ship / deliver / cancel / rollback): one per
+ * step the server says this person may run on it now (`steps`). Fail-closed: without steps
+ * nothing renders. The backend repeats every check; failures show the Spanish copy of the error code (STOCK_INSUFFICIENT,
  * INVALID_STATE_TRANSITION, ...). `cancel` asks first, reading the order again; `confirm` tells a
  * screen reader why it is off (the screen shows it elsewhere).
  *
@@ -14,14 +13,13 @@
 import { useEffect, useId, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
-  availableOrderActions,
   isNextOrderStep,
+  orderSteps,
   type OrderStatusAction,
   sqlOrderToEnvelope,
   type SqlOrder,
 } from '@/core/lib/registry/sqlOrderHelpers';
 import type { RecordEnvelope } from '@/core/types/customObjects';
-import { usePermissions } from '@/core/components/entity/PermissionProvider';
 import { errorCopyForCode, humanizeErrorCode } from '@/core/lib/errors/errorCopy';
 import { recordActionClass } from '@/core/components/entity/RecordHeader';
 import { useRecordChange } from '@/core/components/entity/RecordChange';
@@ -40,8 +38,8 @@ const LABELS: Record<OrderStatusAction, string> = {
 export interface OrderStatusActionsProps {
   orderId: string;
   status: unknown;
-  /** Effective `/me` grants (`resource:action`). */
-  grants: readonly string[] | null | undefined;
+  /** `OrderDto.steps`: the actions this person may run now. */
+  steps: unknown;
   /** Called after a successful action; defaults to refreshing the route. */
   onDone?: () => void;
   /** The order as the record page holds it: number, lines and whether something is short. */
@@ -80,7 +78,6 @@ function stockReturn(status: unknown, data: Record<string, unknown>): string {
 function CancelDialog({
   orderId,
   number,
-  grants,
   reasonField,
   onClose,
   onConfirm,
@@ -88,7 +85,6 @@ function CancelDialog({
   reasonField?: FieldDefinition;
   orderId: string;
   number: string;
-  grants: OrderStatusActionsProps['grants'];
   onClose: (read: RecordEnvelope | null) => void;
   onConfirm: (reason: string | undefined) => void;
 }) {
@@ -117,7 +113,7 @@ function CancelDialog({
 
   const order = read === 'failed' ? null : read;
   const status = order?.data.status;
-  const cancellable = availableOrderActions(status, grants).includes('cancel');
+  const cancellable = orderSteps(order?.data.steps).includes('cancel');
   const close = () => onClose(order);
 
   return (
@@ -167,6 +163,8 @@ function CancelDialog({
               ? stockReturn(status, order.data)
               : status === 'cancelado'
                 ? 'Este pedido ya está cancelado.'
+                : status === 'borrador' || status === 'confirmado'
+                  ? 'No podés cancelar este pedido.'
                 : `Este pedido ya está ${String(status)} y no se puede cancelar.`}
         </p>
       )}
@@ -205,7 +203,7 @@ async function errorMessage(res: Response): Promise<string> {
 export default function OrderStatusActions({
   orderId,
   status,
-  grants,
+  steps,
   onDone,
   data,
   saving = false,
@@ -217,7 +215,7 @@ export default function OrderStatusActions({
   const router = useRouter();
   const [pending, setPending] = useState<OrderStatusAction | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const actions = availableOrderActions(status, grants);
+  const actions = orderSteps(steps);
   if (actions.length === 0) return null;
   const blocked = actions.includes('confirm') ? confirmBlock(data) : undefined;
   const number = typeof data?.orderNumber === 'string' ? data.orderNumber : 'el pedido';
@@ -277,7 +275,6 @@ export default function OrderStatusActions({
         <CancelDialog
           orderId={orderId}
           number={number}
-          grants={grants}
           onClose={(read) => {
             setAsking(false);
             if (!read || read.data.status === status) return;
@@ -302,11 +299,10 @@ export default function OrderStatusActions({
 
 /** OrderStatusActions fed with the grants of the surrounding PermissionProvider (EntityScreen's). */
 export function ConnectedOrderStatusActions(
-  props: Omit<OrderStatusActionsProps, 'grants' | 'saving' | 'onStale'>,
+  props: Omit<OrderStatusActionsProps, 'steps' | 'saving' | 'onStale'>,
 ) {
-  const { grants } = usePermissions();
   const change = useRecordChange();
   return (
-    <OrderStatusActions {...props} grants={grants} saving={change?.saving} onStale={change?.apply} />
+    <OrderStatusActions {...props} steps={props.data?.steps} saving={change?.saving} onStale={change?.apply} />
   );
 }

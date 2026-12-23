@@ -28,19 +28,20 @@ const FIELDS = [
     config: { options: ['Falta de stock', 'Otro'] },
   }),
 ];
-const DATA = { Name: 'ORD-1', orderNumber: 'ORD-1', status: 'borrador', items: [] };
+const DATA = { Name: 'ORD-1', orderNumber: 'ORD-1', status: 'borrador', items: [], steps: ['confirm', 'cancel'] };
 
 describe('cancelling from the header of an order', () => {
   it('asks the reason and sends the chosen one', async () => {
     const fetchMock = vi.fn(
       async (..._: [string, RequestInit?]) =>
-        new Response(JSON.stringify({ id: 'o1', data: { status: 'borrador' }, items: [] })),
+        new Response(JSON.stringify({ id: 'o1', data: { status: 'borrador' }, items: [], steps: ['confirm', 'cancel'] })),
     );
     vi.stubGlobal('fetch', fetchMock);
-    const grants = ['orders:read', 'orders:edit', 'orders.status:read', 'orders.cancelReason:edit'];
+    // Cancels without editing orders.
+    const grants = ['orders:read', 'orders.status:read', 'orders.cancelReason:edit'];
     renderWithQuery(
       <PermissionProvider
-        value={{ apiName: 'Order', canRead: true, canCreate: false, canEdit: true, canDelete: false, profile: 'user', grants }}
+        value={{ apiName: 'Order', canRead: true, canCreate: false, canEdit: false, canDelete: false, profile: 'user', grants }}
       >
         <ToastProvider>
           <EntityDetailHeader

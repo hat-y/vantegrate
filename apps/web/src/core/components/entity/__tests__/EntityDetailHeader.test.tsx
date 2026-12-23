@@ -130,10 +130,15 @@ describe('EntityDetailHeader — Order status actions (POST /api/orders/:id/acti
     createdBy: 'o',
     lastModifiedBy: 'o',
   });
+  const withSteps = <T extends { data: object }>(rec: T, steps: string[] | undefined): T => ({
+    ...rec,
+    data: { ...rec.data, steps },
+  });
   const renderHeader = (
     objectKey: string,
     status: string,
     grants: string[] | undefined,
+    steps?: string[],
   ) =>
     render(
       <PermissionProvider
@@ -150,7 +155,7 @@ describe('EntityDetailHeader — Order status actions (POST /api/orders/:id/acti
         <EntityDetailHeader
           objectKey={objectKey}
           slug="orders"
-          record={record(status)}
+          record={withSteps(record(status), steps)}
           fields={[]}
         />
       </PermissionProvider>,
@@ -161,38 +166,30 @@ describe('EntityDetailHeader — Order status actions (POST /api/orders/:id/acti
     vi.unstubAllGlobals();
   });
 
-  it('shows the confirm/cancel buttons of a borrador for orders:edit', () => {
-    renderHeader('Order', 'borrador', ['orders:edit']);
+  it('shows the buttons of the steps the order says, without orders:edit', () => {
+    renderHeader('Order', 'borrador', ['orders:read'], ['confirm', 'cancel']);
     expect(screen.getByTestId('order-action-confirm')).toBeTruthy();
     expect(screen.getByTestId('order-action-cancel')).toBeTruthy();
     expect(screen.queryByTestId('order-action-rollback')).toBeNull();
   });
 
-  it('rollback appears for a confirmado only with modify_all', () => {
-    renderHeader('Order', 'confirmado', ['orders:edit']);
-    expect(screen.queryByTestId('order-action-rollback')).toBeNull();
-    cleanup();
-    renderHeader('Order', 'confirmado', ['orders:edit', 'orders:modify_all']);
-    expect(screen.getByTestId('order-action-rollback')).toBeTruthy();
-  });
-
-  it('shows no action buttons without orders:edit or without grants', () => {
-    renderHeader('Order', 'borrador', ['orders:read']);
+  it('shows no action buttons to who edits orders but holds no step', () => {
+    renderHeader('Order', 'borrador', ['orders:edit', 'orders:modify_all']);
     expect(screen.queryByTestId('order-status-actions')).toBeNull();
     cleanup();
-    renderHeader('Order', 'borrador', undefined);
+    renderHeader('Order', 'borrador', undefined, []);
     expect(screen.queryByTestId('order-status-actions')).toBeNull();
   });
 
   it('does not show order actions for other objects', () => {
-    renderHeader('Customer', 'borrador', ['customers:edit', 'orders:edit']);
+    renderHeader('Customer', 'borrador', ['customers:edit', 'orders:edit'], ['confirm']);
     expect(screen.queryByTestId('order-status-actions')).toBeNull();
   });
 
   it('clicking Confirmar POSTs the exact action URL', async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response('{}', { status: 200 }));
     vi.stubGlobal('fetch', fetchMock);
-    renderHeader('Order', 'borrador', ['orders:edit']);
+    renderHeader('Order', 'borrador', ['orders:edit'], ['confirm']);
     fireEvent.click(screen.getByTestId('order-action-confirm'));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
     expect(fetchMock).toHaveBeenCalledWith(`/api/orders/${ID}/actions/confirm`, { method: 'POST' });
