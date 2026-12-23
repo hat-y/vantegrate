@@ -208,7 +208,6 @@ async fn bad_list_queries_get_the_stable_codes() {
             "INVALID_FILTER_VALUE",
         ),
         (vec![("sort", "Nope")], 400, "INVALID_SORT_KEY"),
-        (vec![("sort", "notas")], 422, "CURSOR_UNSTABLE_SORT"),
         (vec![("cursor", "!!!")], 400, "INVALID_CURSOR"),
         (
             vec![("cursor", &cursor), ("legacy", "offset")],
@@ -227,6 +226,8 @@ async fn bad_list_queries_get_the_stable_codes() {
         let res = list(&a, &t, &pairs).await;
         a.assert_error(&res, status, code);
     }
+    let unindexed = list(&a, &t, &[("sort", "notas")]).await;
+    a.assert_unindexed_cursor_sort(&unindexed);
     let anonymous = a.get(RECORDS).await;
     assert_eq!(anonymous.status, 401, "{}", anonymous.body);
 }

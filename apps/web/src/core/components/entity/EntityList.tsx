@@ -29,7 +29,6 @@
 // ---------------------------------------------------------------------------
 
 // arch-guard-exempt-file: pre-existing JSX prop `apiName={objectKey}` forwards to EntityListToolbar; PR5a does not own this debt.
-import { userMessage } from '@/core/lib/errors/userError';
 import React, { Suspense, type ReactNode } from 'react';
 import Link from 'next/link';
 import {
@@ -602,8 +601,6 @@ function resolveViewState(
 }
 
 
-const SORT_FAILED = 'No se pudo ordenar por esa columna';
-
 export default async function EntityList({
   objectKey,
   slug,
@@ -641,8 +638,7 @@ export default async function EntityList({
   // the failure to the user.
   // The rejection travels as a value next to the list result (no mutation of
   // an outer variable from inside the `.catch` callbacks).
-  type SortRejection = { message: string; requestedSort: string[] };
-  type ListOutcome<R> = { result: R; rejection: SortRejection | null };
+  type ListOutcome<R> = { result: R; rejected: boolean };
 
   const [fields, listed, views, objectLabels] = await Promise.all([
     listFields(objectKey),
@@ -657,17 +653,13 @@ export default async function EntityList({
       sort: requestedSort,
       filter: url.listFilter,
       filterLogic: url.filterLogic ?? undefined,
-    }).then((value) => ({ result: value, rejection: null }) as ListOutcome<typeof value>)
+    }).then((value) => ({ result: value, rejected: false }) as ListOutcome<typeof value>)
     .catch(async (err: unknown) => {
       // Fallback when the backend rejects the sort key. Other errors
       // propagate so the error boundary can handle them. The fallback
       // strips the sort keys so the table still renders and we surface
       // the rejection via the SortFeedback client toast.
       if (isInvalidSortKey(err)) {
-        const rejection: SortRejection = {
-          message: userMessage(err, SORT_FAILED),
-          requestedSort: [...requestedSort],
-        };
         const fallback = await listRecords({
           apiName: objectKey,
           ...(url.mode === 'legacy'
@@ -685,17 +677,13 @@ export default async function EntityList({
               : { items: [] as never[], page: 1, pageSize: url.pageSize, total: 0 };
           return placeholder;
         });
-        return { result: fallback, rejection };
+        return { result: fallback, rejected: true };
       }
       // Only the cursor page (search, `q`) can emit CURSOR_UNSTABLE_SORT: a
       // non-indexed column cannot be a cursor sort key. The offset envelope
       // ignores `q`, so retry on the cursor page WITHOUT the sort (search keeps
       // working) and surface the rejection through the SortFeedback toast.
       if (isCursorUnstableSort(err) && url.mode === 'cursor') {
-        const rejection: SortRejection = {
-          message: userMessage(err, SORT_FAILED),
-          requestedSort: [...requestedSort],
-        };
         return {
           result: await listRecords({
             apiName: objectKey,
@@ -705,7 +693,7 @@ export default async function EntityList({
             filter: url.listFilter,
             filterLogic: url.filterLogic ?? undefined,
           }),
-          rejection,
+          rejected: true,
         };
       }
       throw err;
@@ -714,7 +702,7 @@ export default async function EntityList({
     resolveObjectLabelInfo(objectKey),
   ]);
 
-  const { result, rejection: sortRejection } = listed;
+  const { result, rejected: sortRejected } = listed;
   const baselineView = views.find((v) => v.isDefault) ?? null;
   const viewId = baselineView?.id ?? null;
   const resolved = resolveViewState(url, baselineView);
@@ -738,14 +726,8 @@ export default async function EntityList({
   const lookupOptions = await hydrateLookupFieldOptions(columns, result.items);
 
   // SortFeedback client toast (mounted as a sibling). The RSC cannot call
-  // useToast itself, so we route the rejection detail through this client
-  // child. Render is null when there is no rejection — layout stays put.
-  const sortBanner = sortRejection ? (
-    <SortFeedback
-      requestedSort={sortRejection.requestedSort}
-      errorMessage={sortRejection.message}
-    />
-  ) : null;
+  // useToast itself. Render is null when there is no rejection — layout stays put.
+  const sortBanner = sortRejected ? <SortFeedback objectApiName={objectKey} /> : null;
 
   if (result.items.length === 0) {
     return (

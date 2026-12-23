@@ -11,12 +11,10 @@
 // the column header "did nothing" while the table still showed unsorted
 // (or default-sorted) rows.
 //
-// New contract:
-//   - When the backend rejects the requested sort key, a non-modal toast
-//     surfaces the backend's message inline, so the user can see exactly
-//     which column failed.
-//   - The visual indicator (header arrow) clears from the failing column,
-//     matching the "this sort is not active" reality.
+// Contract:
+//   - A rejected sort says only what a person needs, with no internal names.
+//   - The order leaves the URL, so no header claims an order that was not
+//     applied; the rest of the view (search) stays.
 // ---------------------------------------------------------------------------
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -62,10 +60,15 @@ vi.mock('@/core/types/customObjects', async (importOriginal) => {
   };
 });
 
+let query = '';
+const replace = vi.fn((href: string) => {
+  query = href.split('?')[1] ?? '';
+});
+
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }),
+  useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace }),
   usePathname: () => '/sellium/customers',
-  useSearchParams: () => new URLSearchParams(''),
+  useSearchParams: () => new URLSearchParams(query),
 }));
 
 vi.mock('../DeleteEntityButton.actions', () => ({
@@ -81,6 +84,7 @@ vi.mock('@/core/components/ui/Toast', () => ({
 }));
 
 import EntityList from '../EntityList';
+import SortableHeader from '../SortableHeader';
 import { withPermissions } from './permissionTestUtils';
 
 beforeEach(() => {
@@ -89,13 +93,14 @@ beforeEach(() => {
   hydrateLookupFieldOptions.mockResolvedValue({});
   listViewPreferences.mockResolvedValue([]);
   resolveObjectLabelInfo.mockResolvedValue({});
-  // Always reject with InvalidSortKey so the fallback path (which also
-  // rejects) surfaces the toast contract.
-  listRecords.mockRejectedValue(
-    Object.assign(new Error('Unknown sort key: foo'), {
-      code: 'INVALID_SORT_KEY',
-    }),
-  );
+  query = 'sort=Name&q=ana';
+  // The sorted page is refused; without the sort the list loads.
+  listRecords.mockImplementation(async (input: { sort?: string[] }) => {
+    if (input.sort) {
+      throw Object.assign(new Error('Unknown sort key: Name'), { code: 'INVALID_SORT_KEY' });
+    }
+    return { items: [], nextCursor: null, pageSize: 20 };
+  });
   listFields.mockResolvedValue([
     {
       id: 'f1', objectId: 'obj-1', apiName: 'Name', label: 'Name', kind: 'text',
@@ -107,24 +112,42 @@ beforeEach(() => {
   ]);
 });
 
+const header = () => (
+  <table>
+    <thead>
+      <tr>
+        <SortableHeader fieldApiName="Name" label="Nombre" fieldId="f1" objectApiName="Customer" />
+      </tr>
+    </thead>
+  </table>
+);
+
 describe('EntityList — sort rejection is visible to the user', () => {
-  it('surfaces a non-modal toast when the backend rejects the sort (any path)', async () => {
+  it('says it without internal names and stops claiming that order', async () => {
+    const column = render(header());
+    const th = () => screen.getByRole('columnheader', { name: 'Nombre' });
+    expect(th().getAttribute('aria-sort')).toBe('ascending');
+
     const jsx = await EntityList({
       objectKey: 'Customer',
       slug: 'customers',
-      searchParams: Promise.resolve({ sort: 'foo' }),
+      searchParams: Promise.resolve({ sort: 'Name', q: 'ana' }),
     });
+    render(withPermissions(jsx as React.ReactElement));
 
-    // The list renders even though the requested sort was rejected by the
-    // backend, AND the user gets a toast with the offending key. The render
-    // path does NOT throw — the listing surface stays operable.
-    await render(withPermissions(jsx as React.ReactElement));
-
-    // Toast surfaced with an actionable message — the user can see which
-    // column failed to sort.
-    expect(toastMock).toHaveBeenCalledTimes(1);
-    const call = toastMock.mock.calls[0]![0] as { title: string; description: string };
-    expect(call.title.toLowerCase()).toMatch(/no se puede ordenar|sort|columna/);
-    expect(call.description.toLowerCase()).toContain('foo');
+    expect(toastMock.mock.calls).toEqual([
+      [
+        {
+          type: 'info',
+          title: 'No se pudo ordenar por esta columna',
+          description: 'Se muestra el orden de siempre.',
+        },
+      ],
+    ]);
+    expect(replace).toHaveBeenCalledWith('/sellium/customers?q=ana', { scroll: false });
+    column.rerender(header());
+    expect(screen.getAllByRole('columnheader', { name: 'Nombre' })[0]!.getAttribute('aria-sort')).toBe(
+      'none',
+    );
   });
 });

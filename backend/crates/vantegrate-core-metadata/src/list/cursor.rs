@@ -94,19 +94,14 @@ pub struct SortSpec {
 pub struct SortField {
     pub name: String,
     pub kind: FieldKind,
-    pub is_indexed: bool,
 }
 
 /// `sort=-created_at,Rating` to specs. Built-ins: `created_at`/`createdAt`, `updated_at`/
 /// `updatedAt`, `id`; a custom field by payload or stored name (`__c` stripped). Unknown name:
-/// 400 `INVALID_SORT_KEY`. In cursor mode a custom field must be indexed (422
-/// `CURSOR_UNSTABLE_SORT`; the legacy offset mode sorts by any field, as TS). `id` desc is
-/// appended as the tiebreaker unless the last sort is already `id`.
-pub fn resolve_sort(
-    raw: &[String],
-    fields: &[SortField],
-    cursor_mode: bool,
-) -> Result<Vec<SortSpec>, ListError> {
+/// 400 `INVALID_SORT_KEY`. Every field sorts in both paging modes, indexed or not (D31): `id`
+/// desc is appended as the tiebreaker unless the last sort is already `id`, which makes keyset
+/// pages stable.
+pub fn resolve_sort(raw: &[String], fields: &[SortField]) -> Result<Vec<SortSpec>, ListError> {
     let mut specs = Vec::new();
     for item in raw {
         let (desc, name) = item
@@ -131,20 +126,6 @@ pub fn resolve_sort(
             },
         };
         specs.push(SortSpec { target, desc });
-    }
-    if cursor_mode {
-        for spec in &specs {
-            if let SortTarget::Field { name, .. } = &spec.target
-                && !fields.iter().any(|f| &f.name == name && f.is_indexed)
-            {
-                return Err(ListError::unprocessable(
-                    "CURSOR_UNSTABLE_SORT",
-                    format!(
-                        "Field \"{name}\" is not indexed and cannot be used as a cursor sort key"
-                    ),
-                ));
-            }
-        }
     }
     if specs.last().is_none_or(|s| s.target != SortTarget::Id) {
         specs.push(SortSpec {

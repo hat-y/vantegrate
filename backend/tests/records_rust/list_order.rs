@@ -1,6 +1,7 @@
 //! Order of record lists (standard-record-header S9, S10, S11): Spanish text, numbers and dates,
 //! picklists by their options, references by the name shown (never by a name the reader cannot
-//! read), empty values last and cursor pages that neither repeat nor skip rows.
+//! read), empty values last and cursor pages that neither repeat nor skip rows, with a search too
+//! and without any field being indexed.
 
 use super::list_filters::{Fx, qs};
 use super::list_paging::{forged, walk};
@@ -47,11 +48,12 @@ impl Order {
 }
 
 /// Records `r1`..`r8`, created in that order (ties and empties fall back to newest first).
-async fn fixture() -> Order {
+/// `indexed`: whether the fields are indexed (no order needs it).
+async fn fixture(indexed: bool) -> Order {
     let host = host("acme");
     let admin = admin(&host).await;
     let target = object(&host, &admin, &[]).await;
-    let field = |name: &str, kind: &str, config: Value| json!({ "apiName": name, "label": name, "kind": kind, "config": config, "isIndexed": true });
+    let field = |name: &str, kind: &str, config: Value| json!({ "apiName": name, "label": name, "kind": kind, "config": config, "isIndexed": indexed });
     let options = json!({ "options": [
         "zulu", { "value": "alpha", "label": "Alfa" }, "mike"
     ] });
@@ -139,6 +141,20 @@ async fn fixture() -> Order {
     out
 }
 
+/// Each kind of column in both directions over `r1`..`r8`: (`sort`, expected `Name`s).
+const CASES: [(&str, &str); 8] = [
+    // alce, Árbol, banana (newest first), nube, ñu, Zorro, empty.
+    ("Tx", "r3 r2 r8 r1 r7 r6 r4 r5"),
+    ("-Tx", "r4 r6 r7 r8 r1 r2 r3 r5"),
+    ("Amt", "r4 r1 r7 r3 r6 r2 r8 r5"),
+    ("-Amt", "r8 r6 r2 r3 r7 r1 r4 r5"),
+    ("Day", "r6 r2 r3 r8 r4 r1 r7 r5"),
+    ("-Day", "r7 r4 r1 r8 r3 r2 r6 r5"),
+    // The order of the options: zulu, alpha, mike.
+    ("Pick", "r8 r6 r3 r4 r1 r7 r2 r5"),
+    ("-Pick", "r7 r2 r4 r1 r8 r6 r3 r5"),
+];
+
 fn split(order: &str) -> Vec<String> {
     order.split(' ').map(str::to_string).collect()
 }
@@ -146,20 +162,9 @@ fn split(order: &str) -> Vec<String> {
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
 async fn text_numbers_dates_and_picklists_are_ordered_as_shown_with_empties_last() {
-    let o = fixture().await;
+    let o = fixture(true).await;
     let actor = o.fx.actor.clone();
-    let cases = [
-        // alce, Árbol, banana (newest first), nube, ñu, Zorro, empty.
-        ("Tx", "r3 r2 r8 r1 r7 r6 r4 r5"),
-        ("-Tx", "r4 r6 r7 r8 r1 r2 r3 r5"),
-        ("Amt", "r4 r1 r7 r3 r6 r2 r8 r5"),
-        ("-Amt", "r8 r6 r2 r3 r7 r1 r4 r5"),
-        ("Day", "r6 r2 r3 r8 r4 r1 r7 r5"),
-        ("-Day", "r7 r4 r1 r8 r3 r2 r6 r5"),
-        // The order of the options: zulu, alpha, mike.
-        ("Pick", "r8 r6 r3 r4 r1 r7 r2 r5"),
-        ("-Pick", "r7 r2 r4 r1 r8 r6 r3 r5"),
-    ];
+    let cases = CASES;
     for (sort, expected) in cases {
         assert_eq!(o.names(&actor, sort).await, split(expected), "sort {sort}");
     }
@@ -168,7 +173,7 @@ async fn text_numbers_dates_and_picklists_are_ordered_as_shown_with_empties_last
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
 async fn references_are_ordered_by_the_name_shown_and_hidden_names_do_not_count() {
-    let o = fixture().await;
+    let o = fixture(true).await;
     let actor = o.fx.actor.clone();
     // alberto, Álvaro, beta (newest first), Zoe; a deleted or private target and no target at all
     // have no name to show.
@@ -190,7 +195,7 @@ async fn references_are_ordered_by_the_name_shown_and_hidden_names_do_not_count(
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
 async fn a_cursor_issued_before_names_and_option_ranks_is_an_invalid_cursor() {
-    let o = fixture().await;
+    let o = fixture(true).await;
     let id = o.fx.id("r1").to_string();
     for (field, value) in [("Ref", o.target("beta")), ("Pick", "alpha")] {
         let old = forged(
@@ -209,4 +214,48 @@ async fn a_cursor_issued_before_names_and_option_ranks_is_an_invalid_cursor() {
     o.fx.list(&o.fx.actor, &qs(&[("sort", "Tx"), ("cursor", &old)]))
         .await
         .assert_status(200);
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn a_search_is_ordered_by_any_column_over_cursor_pages() {
+    let o = fixture(false).await;
+    let actor = o.fx.actor.clone();
+    // No text of this one holds the searched letter.
+    create(&o.fx.host, &actor, &o.fx.obj, json!({ "Name": "x9" }))
+        .await
+        .assert_status(201);
+    let mut cases = CASES.to_vec();
+    cases.extend([
+        ("Ref", "r4 r3 r8 r2 r1 r7 r6 r5"),
+        ("-Ref", "r1 r8 r2 r3 r4 r7 r6 r5"),
+        ("Name", "r1 r2 r3 r4 r5 r6 r7 r8"),
+        ("-Name", "r8 r7 r6 r5 r4 r3 r2 r1"),
+    ]);
+    for (sort, expected) in cases {
+        for limit in [1, 2, 3] {
+            let got = walk(&o.fx, &actor, &[("q", "r"), ("sort", sort)], limit).await;
+            assert_eq!(got, split(expected), "sort {sort} limit {limit}");
+        }
+    }
+}
+
+/// A cursor holds the value it pages after, so a long text is ordered by its beginning: further
+/// pages still work and the rows that share it keep the newest-first tie break.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn long_texts_page_by_cursor() {
+    let o = fixture(false).await;
+    let actor = o.fx.actor.clone();
+    let shared = "ñ".repeat(1500);
+    for (name, tail) in [("l1", "b"), ("l2", "a"), ("l3", "c")] {
+        let data = json!({ "Name": name, "Tx": format!("{shared}{tail}") });
+        create(&o.fx.host, &actor, &o.fx.obj, data)
+            .await
+            .assert_status(201);
+    }
+    for limit in [1, 2] {
+        let got = walk(&o.fx, &actor, &[("q", "ñññ"), ("sort", "Tx")], limit).await;
+        assert_eq!(got, split("l3 l2 l1"), "limit {limit}");
+    }
 }

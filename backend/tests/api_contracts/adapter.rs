@@ -189,6 +189,14 @@ impl Adapter {
         }
     }
 
+    /// A cursor page sorted by a field that is not indexed: TS refuses it, Rust sorts it (D31).
+    pub fn assert_unindexed_cursor_sort(&self, res: &Response) {
+        match self.target {
+            Target::Ts => self.assert_error(res, 422, "CURSOR_UNSTABLE_SORT"),
+            Target::Rust => assert_eq!(res.status, 200, "{}", res.body),
+        }
+    }
+
     pub async fn send(&self, method: Method, logical: &str, req: Req<'_>) -> Response {
         let url = format!("{}{}", self.base_url, self.path(logical));
         let mut b = self.client.request(method.clone(), &url);

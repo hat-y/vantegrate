@@ -151,10 +151,10 @@ async fn sorts_by_builtins_and_indexed_fields_with_nulls_last_across_pages() {
 #[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
 async fn sort_keys_are_checked_against_the_definitions() {
     let fx = fixture().await;
-    // Not indexed: unstable as a cursor key, fine for the legacy offset mode.
+    // No field needs an index to be sorted by, in either paging mode.
     for sort in ["Tx", "-Pick", "Name", "Flag"] {
         let res = fx.list(&fx.actor, &qs(&[("sort", sort)])).await;
-        res.assert_problem(422, "CURSOR_UNSTABLE_SORT");
+        assert_eq!(names(&res).len(), 5, "cursor {sort}");
         let legacy = fx
             .list(&fx.actor, &qs(&[("sort", sort), ("legacy", "offset")]))
             .await;

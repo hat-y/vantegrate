@@ -53,7 +53,6 @@ fn sort_fields(fields: &[RecordField]) -> Vec<SortField> {
         .map(|f| SortField {
             name: f.key().to_string(),
             kind: f.kind,
-            is_indexed: f.is_indexed,
         })
         .collect()
 }
@@ -124,8 +123,8 @@ fn option_values(config: &Value) -> Vec<String> {
 }
 
 /// 200 with the page, only readable fields. Order of failures (TS): query schema 400, unknown object 404, capability
-/// 403, sort key 400, `fields` 422, filters and `filterLogic` 422, `cursor` + `legacy` 400, sort
-/// stability 422, cursor 400.
+/// 403, sort key 400, `fields` 422, filters and `filterLogic` 422, `cursor` + `legacy` 400,
+/// cursor 400.
 pub(crate) async fn list(
     State(state): State<AppState>,
     principal: Principal,
@@ -176,7 +175,7 @@ pub(crate) async fn list(
         }
     };
 
-    cursor::resolve_sort(&params.sort, &sortable, false).map_err(list_error)?;
+    let sort: Vec<SortSpec> = cursor::resolve_sort(&params.sort, &sortable).map_err(list_error)?;
     let projection = records::projection(&fields, params.fields.as_deref())
         .map_err(|e| ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, e.code, e.message))?;
 
@@ -204,8 +203,6 @@ pub(crate) async fn list(
             "Provide either 'cursor' or 'legacy=offset', not both",
         )));
     }
-    let sort: Vec<SortSpec> =
-        cursor::resolve_sort(&params.sort, &sortable, !params.legacy).map_err(list_error)?;
     let after = match params.cursor.as_deref() {
         None => None,
         Some(raw) => {

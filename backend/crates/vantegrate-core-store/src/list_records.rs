@@ -393,9 +393,13 @@ fn sort_expr(
     }
 }
 
+/// How much of a text orders it: a cursor stores the value it pages after and holds at most 2000
+/// bytes, and a character takes up to four.
+const SORT_PREFIX_CHARS: usize = 500;
+
 /// An empty text is an empty value.
 fn text_expr(base: &str) -> SortExpr {
-    let text = format!("NULLIF({base}, '')");
+    let text = format!("left(NULLIF({base}, ''), {SORT_PREFIX_CHARS})");
     SortExpr {
         expr: spanish(&text),
         text,
