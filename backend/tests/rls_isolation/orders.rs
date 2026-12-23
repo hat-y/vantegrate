@@ -102,8 +102,8 @@ async fn line(
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
         "INSERT INTO order_items (id, tenant_id, order_id, order_object_id, product_id, \
-           product_object_id, position, qty, unit_price_cents) \
-         SELECT $1, $2, o.id, o.object_id, p.id, p.object_id, $5, $6, $7 \
+           product_object_id, position, qty, unit_price_cents, currency) \
+         SELECT $1, $2, o.id, o.object_id, p.id, p.object_id, $5, $6, $7, 'ARS' \
          FROM custom_object_records o, custom_object_records p WHERE o.id = $3 AND p.id = $4",
     )
     .bind(Uuid::now_v7())
@@ -165,7 +165,8 @@ async fn raw_line(
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
         "INSERT INTO order_items (id, tenant_id, order_id, order_object_id, product_id, \
-           product_object_id, position, qty, unit_price_cents) VALUES ($1, $2, $3, $4, $5, $6, 0, 1, 1)",
+           product_object_id, position, qty, unit_price_cents, currency) \
+         VALUES ($1, $2, $3, $4, $5, $6, 0, 1, 1, 'ARS')",
     )
     .bind(Uuid::now_v7())
     .bind(tenant)
@@ -425,8 +426,8 @@ async fn lines_stock_and_movements_only_point_at_records_of_the_right_object_and
     let mut tx = tx_as(&pool, acme.tenant).await;
     let err = sqlx::query(
         "INSERT INTO order_items (id, tenant_id, order_id, order_object_id, order_api_name, \
-           product_id, product_object_id, position, qty, unit_price_cents) \
-         SELECT $1, $2, c.id, c.object_id, 'Order', p.id, p.object_id, 0, 1, 1 \
+           product_id, product_object_id, position, qty, unit_price_cents, currency) \
+         SELECT $1, $2, c.id, c.object_id, 'Order', p.id, p.object_id, 0, 1, 1, 'ARS' \
          FROM custom_object_records c, custom_object_records p WHERE c.id = $3 AND p.id = $4",
     )
     .bind(Uuid::now_v7())

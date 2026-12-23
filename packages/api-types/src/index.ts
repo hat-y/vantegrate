@@ -55,9 +55,22 @@ export interface AdminAppDto {
 	tabs: AdminTabDto[];
 }
 
-/** `{ "apps": [...] }` (list and app reorder). */
+/**
+ * A product Vantegrate offers that has no app here: shown in «Apps de la empresa», never in the
+ * navigation, permission sets or app routes, and not editable.
+ */
+export interface OfferedProductDto {
+	slug: string;
+	label: string;
+	description: string;
+	/** `false` when the company has not contracted it. */
+	licensed: boolean;
+}
+
+/** `{ "apps": [...], "products": [...] }` (list and app reorder). */
 export interface AdminNavigationDto {
 	apps: AdminAppDto[];
+	products: OfferedProductDto[];
 }
 
 /** `POST /api/customers/from-agent`: 201 when the customer was created, 200 when it existed. */
@@ -1737,6 +1750,12 @@ export interface ObjectSchema {
 	fields: FieldList;
 }
 
+/** The sum of the lines of one currency. */
+export interface OrderCurrencyTotalDto {
+	currency: string;
+	totalCents: number;
+}
+
 /** One line of an order. `unitPriceCents` is the Product price when the line was added. */
 export interface OrderLineDto {
 	id: string;
@@ -1745,6 +1764,8 @@ export interface OrderLineDto {
 	unitPriceCents: number;
 	/** `qty * unitPriceCents`. */
 	lineTotalCents: number;
+	/** What the line was sold in (frozen like its price). */
+	currency: string;
 }
 
 /**
@@ -1762,8 +1783,18 @@ export interface OrderDto {
 	ownerId?: string;
 	lastModifiedBy?: string;
 	items: OrderLineDto[];
-	/** Sum of the line totals, in cents. */
-	totalCents: number;
+	/**
+	 * The one currency of the lines; `null` for an old order that mixes currencies (and for one
+	 * without lines).
+	 */
+	currency?: string;
+	/**
+	 * One total per currency of the lines, sorted by currency. Amounts of different currencies
+	 * are never added.
+	 */
+	totals: OrderCurrencyTotalDto[];
+	/** Sum of the line totals, in cents; `null` for a mixed order (read `totals`). */
+	totalCents?: number;
 }
 
 /** A line to add: an element of `items` on create and the body of the `add-item` action. */

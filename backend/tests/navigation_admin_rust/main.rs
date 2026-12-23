@@ -12,6 +12,7 @@ mod audit;
 mod chat_console_tab;
 mod crud;
 mod edit;
+mod products;
 mod reorder;
 
 use base64::Engine;

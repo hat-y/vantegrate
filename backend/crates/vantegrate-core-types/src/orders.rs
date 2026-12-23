@@ -20,6 +20,18 @@ pub struct OrderLineDto {
     #[serde(rename = "lineTotalCents")]
     #[typeshare(serialized_as = "i32")]
     pub line_total_cents: i64,
+    /// What the line was sold in (frozen like its price).
+    pub currency: String,
+}
+
+/// The sum of the lines of one currency.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OrderCurrencyTotalDto {
+    pub currency: String,
+    #[serde(rename = "totalCents")]
+    #[typeshare(serialized_as = "i32")]
+    pub total_cents: i64,
 }
 
 /// An Order record (same members as `RecordDto`, `data` holds the read-only `orderNumber` and
@@ -43,10 +55,16 @@ pub struct OrderDto {
     #[serde(rename = "lastModifiedBy")]
     pub last_modified_by: Option<String>,
     pub items: Vec<OrderLineDto>,
-    /// Sum of the line totals, in cents.
+    /// The one currency of the lines; `null` for an old order that mixes currencies (and for one
+    /// without lines).
+    pub currency: Option<String>,
+    /// One total per currency of the lines, sorted by currency. Amounts of different currencies
+    /// are never added.
+    pub totals: Vec<OrderCurrencyTotalDto>,
+    /// Sum of the line totals, in cents; `null` for a mixed order (read `totals`).
     #[serde(rename = "totalCents")]
-    #[typeshare(serialized_as = "i32")]
-    pub total_cents: i64,
+    #[typeshare(serialized_as = "Option<i32>")]
+    pub total_cents: Option<i64>,
 }
 
 /// A line to add: an element of `items` on create and the body of the `add-item` action.

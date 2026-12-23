@@ -1535,14 +1535,14 @@ impl DbTools {
                 "desde": from.map(|d| d.to_string()),
                 "hasta": to.map(|d| d.to_string()),
                 "agrupado_por": scope,
-                "nota": "Solo pedidos que este usuario puede ver. Totales en importe decimal; un pedido sin moneda se cuenta en la moneda por defecto del cliente (Setup › Moneda).",
+                "nota": "Solo pedidos que este usuario puede ver. Totales en importe decimal; cada importe está en la moneda en que se vendió y monedas distintas nunca se suman.",
                 "resultados": results,
             })
         } else {
             json!({
                 "meses": months,
                 "agrupado_por": scope,
-                "nota": "Solo pedidos que este usuario puede ver. Totales en importe decimal; un pedido sin moneda se cuenta en la moneda por defecto del cliente (Setup › Moneda).",
+                "nota": "Solo pedidos que este usuario puede ver. Totales en importe decimal; cada importe está en la moneda en que se vendió y monedas distintas nunca se suman.",
                 "resultados": results,
             })
         };

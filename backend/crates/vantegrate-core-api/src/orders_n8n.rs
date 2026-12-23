@@ -498,6 +498,7 @@ async fn preview(
     let mut tx = begin(&state, &tenant).await?;
     require_orders_module(&mut tx).await?;
     let lines = parse_preview(&json_object(&auth)?)?;
+    let default_currency = tx.default_currency().await.map_err(|e| internal(&e))?;
     let object = tx
         .find_object_by_api_name("Product")
         .await
@@ -524,7 +525,9 @@ async fn preview(
             let info = ProductInfo {
                 name: text_of(&data, &["Name", "name"]).unwrap_or_else(|| id.to_string()),
                 status: text_of(&data, &["status", "Status"]).unwrap_or_else(|| "activo".into()),
-                currency: text_of(&data, &["currency", "Currency"]).unwrap_or_else(|| "ARS".into()),
+                currency: text_of(&data, &["currency", "Currency"])
+                    .map(|c| c.to_uppercase())
+                    .unwrap_or_else(|| default_currency.clone()),
                 price_cents: price_cents(&data),
                 stock: stock.get(&id).copied().unwrap_or(0),
             };

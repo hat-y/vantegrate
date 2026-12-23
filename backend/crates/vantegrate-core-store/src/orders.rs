@@ -38,6 +38,8 @@ pub struct OrderLine {
     pub qty: i32,
     /// Price of one unit when the line was added, in cents.
     pub unit_price_cents: i64,
+    /// What the unit price is in, frozen with it.
+    pub currency: String,
     pub created_at: DateTime<Utc>,
 }
 
@@ -123,7 +125,8 @@ impl From<sqlx::Error> for StockError {
     }
 }
 
-const LINE_COLS: &str = "id, order_id, product_id, position, qty, unit_price_cents, created_at";
+const LINE_COLS: &str =
+    "id, order_id, product_id, position, qty, unit_price_cents, currency, created_at";
 const MOVE_COLS: &str = "id, product_id, order_id, delta, reason, actor_id, created_at";
 
 impl TenantTx {
@@ -146,6 +149,12 @@ impl TenantTx {
     /// Appends a line at the next position. The object of both records is read from the records
     /// themselves, so the composite foreign keys reject (23503) a record that is not an Order /
     /// a Product. `None` when either record does not exist in this tenant.
+    ///
+    /// THE rule of one order, one currency (every path that adds a line comes through here): the
+    /// line takes the product's currency (the tenant default without one) and is refused with
+    /// [`StoreError::OrderCurrencyMismatch`] unless every line of the order is in it. The order
+    /// row is locked first, in its own statement, so two writers of an order queue and the second
+    /// reads what the first wrote.
     pub async fn insert_order_line(
         &mut self,
         order_id: Uuid,
@@ -153,12 +162,43 @@ impl TenantTx {
         qty: i32,
         unit_price_cents: i64,
     ) -> Result<Option<OrderLine>, StoreError> {
+        sqlx::query("SELECT 1 FROM custom_object_records WHERE id = $1 FOR NO KEY UPDATE")
+            .bind(order_id)
+            .execute(&mut **self)
+            .await?;
+        let own: Option<Option<String>> = sqlx::query_scalar(
+            "SELECT substring(upper(btrim(data ->> 'currency')) FROM '^[A-Z]{3}$') \
+             FROM custom_object_records WHERE id = $1 AND tenant_id = $2",
+        )
+        .bind(product_id)
+        .bind(self.tenant_id)
+        .fetch_optional(&mut **self)
+        .await?;
+        let Some(own) = own else { return Ok(None) };
+        let currency = match own {
+            Some(c) => c,
+            None => self.default_currency().await?,
+        };
+        let other: Option<String> = sqlx::query_scalar(
+            "SELECT currency FROM order_items WHERE order_id = $1 AND currency <> $2 \
+             ORDER BY position LIMIT 1",
+        )
+        .bind(order_id)
+        .bind(&currency)
+        .fetch_optional(&mut **self)
+        .await?;
+        if let Some(order) = other {
+            return Err(StoreError::OrderCurrencyMismatch {
+                order,
+                line: currency,
+            });
+        }
         Ok(sqlx::query_as(&format!(
             "INSERT INTO order_items (id, tenant_id, order_id, order_object_id, product_id, \
-               product_object_id, position, qty, unit_price_cents) \
+               product_object_id, position, qty, unit_price_cents, currency) \
              SELECT $1, $2, o.id, o.object_id, p.id, p.object_id, \
                (SELECT COALESCE(max(position) + 1, 0) FROM order_items WHERE order_id = o.id), \
-               $5, $6 \
+               $5, $6, $7 \
              FROM custom_object_records o, custom_object_records p \
              WHERE o.id = $3 AND p.id = $4 AND o.tenant_id = $2 AND p.tenant_id = $2 \
              RETURNING {LINE_COLS}"
@@ -169,6 +209,7 @@ impl TenantTx {
         .bind(product_id)
         .bind(qty)
         .bind(unit_price_cents)
+        .bind(&currency)
         .fetch_optional(&mut **self)
         .await?)
     }

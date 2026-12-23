@@ -2,11 +2,13 @@
 //! numbers, lines, stock seeding, ordered row locks and guarded stock deltas with their ledger.
 
 use super::orders::{Fx, fixture};
+use super::vantios_grants::enter_tenant;
 use super::*;
+use sqlx::postgres::PgPoolOptions;
 use std::collections::BTreeSet;
 use std::time::Duration;
-use vantegrate_core_store::TenantContext;
 use vantegrate_core_store::orders::{StockChange, StockError, StockReason};
+use vantegrate_core_store::{StoreError, TenantContext};
 
 async fn stores() -> (Store, TenantContext, TenantContext) {
     let store = Store::connect(&url(), 8).await.unwrap();
@@ -517,5 +519,156 @@ async fn locks_are_taken_in_product_id_order_so_opposite_requests_do_not_deadloc
         let (r1, r2) = both.unwrap_or_else(|_| panic!("round {round}: deadlock or stall"));
         r1.unwrap_or_else(|e| panic!("round {round}: {e}"));
         r2.unwrap_or_else(|e| panic!("round {round}: {e}"));
+    }
+}
+
+fn backfill_sql() -> &'static str {
+    include_str!("../../migrations/0086_order_line_currency.sql")
+        .split("-- @backfill\n")
+        .nth(1)
+        .and_then(|rest| rest.split("\nALTER TABLE order_items ALTER").next())
+        .expect("marker in migration 0086")
+}
+
+/// Sets `data.currency` of a record of the fixture.
+async fn set_currency(tx: &mut sqlx::Transaction<'static, sqlx::Postgres>, id: Uuid, code: &str) {
+    sqlx::query(
+        "UPDATE custom_object_records SET data = jsonb_set(data, '{currency}', to_jsonb($2::text)) \
+         WHERE id = $1",
+    )
+    .bind(id)
+    .bind(code)
+    .execute(&mut **tx)
+    .await
+    .unwrap();
+}
+
+/// Two writers of one order cannot put two currencies in it (lesson 14): the second one waits
+/// for the order and then reads the first line. Everything is removed at the end.
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
+async fn two_simultaneous_first_lines_of_different_currencies_do_not_both_enter() {
+    let (store, acme, _, fx) = setup().await;
+    let raw = pool(1).await;
+    let mut tx = raw.begin().await.unwrap();
+    enter_tenant(&mut tx, acme.id()).await;
+    set_currency(&mut tx, fx.product_b, "USD").await;
+    tx.commit().await.unwrap();
+
+    let mut first = store.begin_tenant(&acme).await.unwrap();
+    let line = first
+        .insert_order_line(fx.order, fx.product_a, 1, 100)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        line.currency, "ARS",
+        "a product without one: the tenant default"
+    );
+    let second = tokio::spawn({
+        let (store, acme, order, product) = (store.clone(), acme.clone(), fx.order, fx.product_b);
+        async move {
+            let mut tx = store.begin_tenant(&acme).await.unwrap();
+            tx.insert_order_line(order, product, 1, 100).await
+        }
+    });
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(!second.is_finished(), "it waits for the first writer");
+    first.commit().await.unwrap();
+    let refused = second.await.unwrap().unwrap_err();
+    assert!(
+        matches!(&refused, StoreError::OrderCurrencyMismatch { order, line }
+            if order == "ARS" && line == "USD"),
+        "{refused}"
+    );
+    let mut tx = store.begin_tenant(&acme).await.unwrap();
+    assert_eq!(tx.list_order_lines(fx.order).await.unwrap().len(), 1);
+    tx.delete_order_line(fx.order, line.id).await.unwrap();
+    // With no lines left the order is free again.
+    let line = tx
+        .insert_order_line(fx.order, fx.product_b, 1, 100)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(line.currency, "USD");
+    drop(tx);
+}
+
+/// Migration 0086 on lines that have no currency yet, as its owner; everything rolls back.
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
+async fn migration_0086_takes_the_currency_from_the_product_then_the_order_then_the_default() {
+    let raw = pool(1).await;
+    let (acme, globex) = (fixture(&raw, "acme").await, fixture(&raw, "globex").await);
+    let owner = PgPoolOptions::new()
+        .max_connections(1)
+        .connect(&migrator_url())
+        .await
+        .unwrap();
+    let mut tx = owner.begin().await.unwrap();
+    sqlx::query("ALTER TABLE order_items ALTER COLUMN currency DROP NOT NULL")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    // `(tenant fixture, order currency, product currency, tenant default, expected)`.
+    for (fx, order, product, want) in [
+        (&acme, Some("USD"), " usd ", "USD"),
+        (&acme, Some("usd"), "pesos", "USD"),
+        (&globex, None, "", "USD"),
+    ] {
+        enter_tenant(&mut tx, fx.tenant).await;
+        sqlx::query(
+            "INSERT INTO tenant_settings (tenant_id, default_currency) VALUES ($1, $2) \
+             ON CONFLICT (tenant_id) DO UPDATE SET default_currency = $2",
+        )
+        .bind(fx.tenant)
+        .bind(if fx.tenant == globex.tenant {
+            "USD"
+        } else {
+            "ARS"
+        })
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        if let Some(order) = order {
+            set_currency(&mut tx, fx.order, order).await;
+        }
+        set_currency(&mut tx, fx.product_a, product).await;
+        sqlx::query("DELETE FROM order_items WHERE order_id = $1")
+            .bind(fx.order)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO order_items (id, tenant_id, order_id, order_object_id, product_id, \
+               product_object_id, position, qty, unit_price_cents) \
+             SELECT $1, o.tenant_id, o.id, o.object_id, p.id, p.object_id, 0, 2, 999 \
+             FROM custom_object_records o, custom_object_records p WHERE o.id = $2 AND p.id = $3",
+        )
+        .bind(Uuid::now_v7())
+        .bind(fx.order)
+        .bind(fx.product_a)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        for round in 0..2 {
+            sqlx::raw_sql(backfill_sql())
+                .execute(&mut *tx)
+                .await
+                .unwrap();
+            enter_tenant(&mut tx, fx.tenant).await;
+            let got: (String, i32, i64) = sqlx::query_as(
+                "SELECT currency, qty, unit_price_cents FROM order_items WHERE order_id = $1",
+            )
+            .bind(fx.order)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+            assert_eq!(
+                got,
+                (want.to_string(), 2, 999),
+                "round {round}: amounts untouched"
+            );
+        }
     }
 }

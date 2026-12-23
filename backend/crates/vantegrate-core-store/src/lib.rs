@@ -78,6 +78,9 @@ pub enum StoreError {
         "tenant '{0}' would be left without an active user holding setup:manage; nothing was written for it"
     )]
     LastSetupManager(String),
+    /// A line of another currency than the lines the order already has; nothing was written.
+    #[error("the order is in {order} and the product is in {line}")]
+    OrderCurrencyMismatch { order: String, line: String },
     #[error("migration error: {0}")]
     Migrate(#[from] sqlx::migrate::MigrateError),
 }
