@@ -223,7 +223,8 @@ const saveBar = () => screen.queryByRole('region', { name: 'Cambios sin guardar'
 
 /** The detail finished loading the sets, the exception and the catalogue. */
 async function ready() {
-  await waitFor(() => expect(resultItems().length).toBeGreaterThan(0));
+  // The first render of the file also pays for loading the screen: 1 s is short on a busy runner.
+  await waitFor(() => expect(resultItems().length).toBeGreaterThan(0), { timeout: 5000 });
   await waitFor(() => expect(within(section('Conjuntos incluidos')).getByRole('button', { name: 'Agregar conjunto' })).toBeTruthy());
 }
 
