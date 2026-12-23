@@ -20,6 +20,7 @@ Antes de modificar código, abre **únicamente** el documento de la capa que vas
 - **Estructura del monorepo, `CODEOWNERS` o workflows CI:** leer `docs/architecture/02-monorepo-core-custom.md`.
 - **Tablas `meta_*`, JSONB, migraciones SQL, RLS u offline sync:** leer `docs/architecture/03-database-metadata-rls.md`.
 - **OAuth 2.1, Permission Sets, API `/api/v1/`, MCP o Skills de Agentes:** leer `docs/architecture/04-auth-permissions-mcp.md`.
+- **Control de origen, CSP, encabezados, límites de pedidos o `TRUSTED_PROXIES`:** leer `docs/architecture/06-web-security-concepts.md`.
 - **SLOs de latencia, caché, seguridad CI, observabilidad o dónde poner tests:** leer `docs/architecture/05-latency-testing-ops.md`.
 - **Alta de un cliente nuevo, `deploy/tenants/`, `ops/platform/` (Caddy de la VM) o el workflow `provision`:** leer `docs/runbooks/provisioning.md`.
 
