@@ -23,7 +23,7 @@ Part 2 (user approved: «Los exportados se anulan, los trabados se releen y subi
 - S14 «Releer» is enabled only in the states the server accepts.
 
 ## Tasks
-- [ ] T1 (S1-S6) Amounts, backend and web. Risk: item 3 (shared validation and aggregates). Route: worker. Commit:
+- [x] T1 (S1-S6) Amounts, backend and web. Risk: item 3 (shared validation and aggregates). Route: worker. Commit: 88d86343, 372ba9c5
 - [ ] T2 (S7-S10) Void instead of delete, migration `0087_arconte_void.sql` (0083-0086 are taken by unmerged branches). Risk: items 1, 2. Route: worker. Commit:
 - [ ] T3 (S11-S14) Stuck readings, polling, filters. Route: same worker. Commit:
 - [ ] T4 Independent verification of T1-T3, full contract suite, demo for the user.
@@ -31,3 +31,4 @@ Part 2 (user approved: «Los exportados se anulan, los trabados se releen y subi
 ## Log
 - L1 (user, verbatim) «Dale», to «¿Arranco con las partes 1 y 2 de Arconte? Las haría en una rama nueva desde `main`, con sus pruebas, y te las muestro funcionando antes de publicar nada.»
 - L2 Nothing is pushed or merged without the user's explicit word. RDD is off: independent verifier instead of native review.
+- L3 T1 checks: fmt, clippy, unit, vantios_b, vantios_c, typecheck, lint and web suite exit 0; core and vantios_a exit 0 before the last fixes; records and chat are left for T4. Parent review added: lines of a credit note subtract in the analysis by item (a discount line of an invoice keeps its sign), the reading prompt no longer suggests ARS but «$» alone in an Argentine document is still ARS, and the chat card shows a credit note negative. The new assertion by item was not seen failing on its own. Documents approved before this keep their state: validation runs on reading and on editing.
