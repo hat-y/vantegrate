@@ -204,7 +204,10 @@ export async function submitEntityAction(
   for (const [key, value] of formData.entries()) {
     if (SUBMIT_METADATA.has(key)) continue;
     if (key.startsWith('kind-') || key.startsWith('label-')) continue;
-    data[key] = valueFromFormData(value, kindByApiName.get(key));
+    const kind = kindByApiName.get(key);
+    // A new record says nothing of an empty number: the server's default applies, if it has one.
+    if (mode === 'create' && kind === 'number' && typeof value === 'string' && !value.trim()) continue;
+    data[key] = valueFromFormData(value, kind);
   }
 
   let grants: readonly string[] = [];
