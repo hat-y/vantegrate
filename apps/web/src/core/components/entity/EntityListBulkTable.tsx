@@ -45,7 +45,7 @@ export interface EntityListBulkTableProps {
   rows: EntityListBulkRow[];
 }
 
-const CARD_FIELDS = 3;
+const CARD_FIELDS = 4;
 const ACTIONS_COL_PX = 64;
 
 const rowId = (row: EntityListBulkRow) => row.record.id;

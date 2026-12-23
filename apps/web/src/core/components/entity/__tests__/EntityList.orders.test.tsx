@@ -133,6 +133,31 @@ describe('the list of orders', () => {
     expect(listRecords).toHaveBeenCalledTimes(1);
   });
 
+  it('says the total also in the card of a phone', async () => {
+    const measure: (() => void)[] = [];
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(fn: () => void) {
+          measure.push(fn);
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(375);
+    try {
+      await show();
+      act(() => measure.forEach((fn) => fn()));
+      const [card] = within(screen.getByTestId('data-table-cards')).getAllByRole('listitem');
+      expect(card.textContent).toContain('$ 99.900,00');
+      expect(card.textContent).toContain('Lucía Gómez');
+    } finally {
+      width.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('keeps those columns when the person saved a view', async () => {
     listViewPreferences.mockResolvedValue([
       { id: 'v', isDefault: true, columns: ['Name', 'status', 'customerId'], sort: [], filters: [], pageSize: 20 },
