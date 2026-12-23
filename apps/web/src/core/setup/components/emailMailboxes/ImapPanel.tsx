@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useId, useState } from 'react';
+import React, { useId, useState } from 'react';
 import Link from 'next/link';
 import { ChevronRight, Info, KeyRound } from 'lucide-react';
 import type { EmailMailboxDto } from '@vantegrate/api-types';
@@ -20,11 +20,10 @@ import {
 } from '../../emailMailboxes/client';
 import {
   SetupField,
-  SetupSection,
   SwitchRow,
   setupBtn,
   setupBtnPrimary,
-  setupInput,
+  setupInput, DraftModal
 } from '../ui';
 import { LoadFailure } from '../ui/LoadFailure';
 import { EXTERNAL_CREDENTIALS_HREF, formatInstant } from './shared';
@@ -34,14 +33,8 @@ const DEFAULT_FOLDER = 'INBOX';
 
 type Feedback = { kind: 'ok' | 'error'; text: string } | null;
 
-/** «Lectura (IMAP)»: the connection of the client's own mailbox. Only the KEY of a credential is handled here, never a secret. */
-export function ImapPanel({
-  mailbox,
-  onDirtyChange,
-}: {
-  mailbox: EmailMailboxDto;
-  onDirtyChange: (dirty: boolean) => void;
-}) {
+/** «Leer el correo directamente»: the connection of the client's own mailbox. Only the KEY of a credential is handled here, never a secret. */
+export function ImapModal({ mailbox, onClose }: { mailbox: EmailMailboxDto; onClose: () => void }) {
   const formId = useId();
   const queryClient = useQueryClient();
   const saved = mailbox.imap;
@@ -80,9 +73,6 @@ export function ImapPanel({
     host.trim() !== savedForm.host ||
     port.trim() !== savedForm.port ||
     folder !== savedForm.folder;
-  useEffect(() => {
-    onDirtyChange(dirty);
-  }, [dirty, onDirtyChange]);
 
   const portNumber = Number(port);
   const errors = {
@@ -96,17 +86,6 @@ export function ImapPanel({
   };
   const err = (pointer: keyof typeof errors | '/enabled') =>
     (showErrors ? errors[pointer as keyof typeof errors] : undefined) ?? serverErrors[pointer];
-
-  const discard = () => {
-    setEnabled(savedForm.enabled);
-    setCredential(savedForm.credential);
-    setHost(savedForm.host);
-    setPort(savedForm.port);
-    setFolder(savedForm.folder);
-    setServerErrors({});
-    setShowErrors(false);
-    setFeedback(null);
-  };
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -183,11 +162,29 @@ export function ImapPanel({
       : { label: 'Activa', status: 'success' as const };
 
   return (
-    <SetupSection
-      id="email-imap"
-      title="Lectura directa (IMAP)"
-      hint="Vantegrate lee la casilla de tu empresa y manda los adjuntos a Arconte, sin que tengas que configurar un reenvío."
+    <DraftModal
+      dirty={dirty}
+      onClose={onClose}
+      title="Leer el correo directamente"
+      description="Vantegrate lee tu casilla y manda los adjuntos a Arconte, sin reenvío."
+      footer={(close) => (
+        <>
+          <button type="button" className={setupBtn} onClick={close} disabled={saving || testing}>
+            {dirty ? 'Cancelar' : 'Listo'}
+          </button>
+          <button
+            type="submit"
+            form={formId}
+            className={setupBtnPrimary}
+            disabled={locked || !dirty}
+            aria-busy={saving}
+          >
+            {saving ? 'Guardando…' : 'Guardar cambios'}
+          </button>
+        </>
+      )}
     >
+      <div className="space-y-4 py-1">
       {credentials.isPending ? (
         <p className="text-sm text-text-muted">Cargando credenciales…</p>
       ) : null}
@@ -209,7 +206,7 @@ export function ImapPanel({
         id={formId}
         onSubmit={submit}
         noValidate
-        aria-label="Lectura directa (IMAP)"
+        aria-label="Lectura directa del correo"
         className="@container space-y-4"
       >
         <dl className="grid gap-3 rounded-lg border border-border-subtle bg-surface-workspace p-3 text-sm @min-[640px]:grid-cols-3">
@@ -247,7 +244,7 @@ export function ImapPanel({
         </div>
         <SwitchRow
           id={`${formId}-enabled`}
-          label="Leer esta casilla por IMAP"
+          label="Leer el correo directamente"
           hint="Revisamos la casilla cada 2 minutos."
           checked={enabled}
           onChange={setEnabled}
@@ -372,50 +369,34 @@ export function ImapPanel({
         </p>
         {!mailbox.ownAddress ? (
           <p className="text-sm text-text-muted">
-            Para activar la lectura cargá antes tu dirección de correo en «Límites y dirección».
+            Para activar la lectura cargá antes «La casilla de tu empresa».
           </p>
         ) : null}
 
-        <div className="sticky bottom-0 z-10 -mx-5 -mb-5 space-y-2 rounded-b-xl border-t border-border-subtle bg-surface px-5 py-3 [@media(min-height:900px)]:static [@media(min-height:900px)]:mx-0 [@media(min-height:900px)]:mb-0 [@media(min-height:900px)]:bg-transparent [@media(min-height:900px)]:px-0">
-          <div aria-live="polite" className="min-h-0">
-            {feedback ? (
-              <p
-                role={feedback.kind === 'error' ? 'alert' : 'status'}
-                className={`text-sm font-medium ${feedback.kind === 'error' ? 'text-status-danger' : 'text-status-success'}`}
-              >
-                {feedback.text}
-              </p>
-            ) : null}
-          </div>
-          {dirty && saved?.host ? (
-            <p className="text-sm text-text-muted">Guardá los cambios para poder probar la conexión.</p>
+        <button
+          type="button"
+          className={`${setupBtn} max-sm:w-full`}
+          onClick={() => void test()}
+          disabled={!canTest}
+          aria-busy={testing}
+        >
+          {testing ? 'Probando…' : 'Probar conexión'}
+        </button>
+        <div aria-live="polite">
+          {feedback ? (
+            <p
+              role={feedback.kind === 'error' ? 'alert' : 'status'}
+              className={`text-sm font-medium ${feedback.kind === 'error' ? 'text-status-danger' : 'text-status-success'}`}
+            >
+              {feedback.text}
+            </p>
           ) : null}
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="submit"
-              className={setupBtnPrimary}
-              disabled={locked || !dirty}
-              aria-busy={saving}
-            >
-              {saving ? 'Guardando…' : 'Guardar cambios'}
-            </button>
-            <button
-              type="button"
-              className={setupBtn}
-              onClick={() => void test()}
-              disabled={!canTest}
-              aria-busy={testing}
-            >
-              {testing ? 'Probando…' : 'Probar conexión'}
-            </button>
-            {dirty ? (
-              <button type="button" className={setupBtn} onClick={discard} disabled={locked}>
-                Descartar
-              </button>
-            ) : null}
-          </div>
         </div>
+        {dirty && saved?.host ? (
+          <p className="text-sm text-text-muted">Guardá los cambios para poder probar la conexión.</p>
+        ) : null}
       </form>
-    </SetupSection>
+      </div>
+    </DraftModal>
   );
 }

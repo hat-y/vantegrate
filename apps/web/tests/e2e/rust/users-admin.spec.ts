@@ -23,7 +23,7 @@ async function openTarget(admin: Page) {
     .locator('tr', { hasText: TARGET.email })
     .getByRole('button', { name: /^Abrir a / })
     .click();
-  return admin.getByRole('complementary', { name: 'Ficha de la persona' });
+  return admin.locator('main :is([data-setup-panel], [data-setup-box])');
 }
 
 async function loginRefused(browser: Parameters<typeof loginAs>[0]): Promise<void> {
@@ -58,7 +58,7 @@ test('an administrator renames, deactivates, reactivates and signs out another p
     // S5: close their sessions. The person's open session stops working at once.
     const operator = await loginAs(browser, TARGET);
     expect((await bff(operator.page, 'bravik', 'GET', '/api/auth/me')).status()).toBe(200);
-    await side.getByRole('button', { name: 'Cerrar sesiones' }).click();
+    await side.getByRole('button', { name: 'Cerrar sus sesiones' }).click();
     await admin.getByRole('dialog', { name: 'Cerrar sesiones' }).getByRole('button', { name: 'Cerrar sesiones' }).click();
     await expect(admin.getByText(`Cerramos las sesiones de ${newName}.`)).toBeVisible();
     await expect.poll(async () => (await bff(operator.page, 'bravik', 'GET', '/api/auth/me')).status()).toBe(401);
@@ -69,7 +69,7 @@ test('an administrator renames, deactivates, reactivates and signs out another p
     await admin.getByRole('dialog', { name: `Desactivar a ${newName}` }).getByRole('button', { name: 'Desactivar' }).click();
     await expect(admin.getByText(`Desactivamos a ${newName}.`)).toBeVisible();
     await expect(side.getByText('Inactivo', { exact: true })).toBeVisible();
-    await expect(side.getByRole('button', { name: 'Cambiar email' })).toHaveCount(0);
+    await expect(side.getByRole('button', { name: 'Cambiar correo' })).toHaveCount(0);
     await loginRefused(browser);
 
     // S4: reactivate. The same password works again.
@@ -95,7 +95,7 @@ test('an administrator cannot deactivate themselves: the button is not offered',
       .locator('tr', { hasText: ADMIN.email })
       .getByRole('button', { name: /^Abrir a / })
       .click();
-    const side = admin.getByRole('complementary', { name: 'Ficha de la persona' });
+    const side = admin.locator('main :is([data-setup-panel], [data-setup-box])');
     await expect(side.getByText('No podés desactivar tu propia cuenta.')).toBeVisible();
     await expect(side.getByRole('button', { name: 'Desactivar' })).toHaveCount(0);
   } finally {

@@ -14,7 +14,7 @@ import { MobileAppsDrawer } from '@/core/navigation/MobileAppsDrawer';
 import { ActiveAppBadge } from '@/core/components/ui/ActiveAppBadge';
 import GlobalSearch from '@/core/components/ui/GlobalSearch';
 import { UserProfileDropdown } from '@/core/components/ui/UserProfileDropdown';
-import { VantiosChat } from '@/core/modules/vantios/VantiosChat';
+import { VantiosChatLoader } from '@/core/components/vantios/VantiosChatLoader';
 import { installJwt401Interceptor } from '@/core/tabs/hooks/useLogoutCleanup';
 import { useLogout } from '@/core/auth/useLogout';
 import { LoginAsBanner } from '@/core/components/LoginAsBanner';
@@ -32,6 +32,8 @@ export interface AppShellProps {
   vantios?: boolean;
   /** Name of the person being viewed while an administrator is in «Ver como» (`/me` `actingAs`). */
   actingAsName?: string | null;
+  /** `photoUrl` of `/me`: in the account menu and next to what one writes to VantiOS. */
+  photoUrl?: string | null;
 }
 
 export default function AppShell({
@@ -42,6 +44,7 @@ export default function AppShell({
   canManageSetup,
   vantios = false,
   actingAsName = null,
+  photoUrl = null,
 }: AppShellProps) {
   const pathname = usePathname();
   const tabs = useTabs();
@@ -144,6 +147,7 @@ export default function AppShell({
             ) : null}
             <UserProfileDropdown
               username={username}
+              photoUrl={photoUrl}
               profile={profile}
               permissionSetLabel={permissionSetLabel}
               canManageSetup={canManageSetup}
@@ -211,11 +215,11 @@ export default function AppShell({
       />
       {actingAsName ? <LoginAsBanner userName={actingAsName} /> : null}
       {vantios ? (
-        <VantiosChat
+        <VantiosChatLoader
           username={username}
+          avatarUrl={photoUrl ?? undefined}
           open={vantiosOpen}
           onOpenChange={handleVantiosOpenChange}
-          embeddedInBottomNav
         />
       ) : null}
     </div>

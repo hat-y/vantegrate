@@ -1,0 +1,329 @@
+{
+  "title": "Setup · 1 de 4: resumen, personas, permisos y perfil",
+  "brief": "Un bloque azul por pantalla y el resto en blanco. Los ajustes muy chicos se juntaron y el lado derecho muestra qué efecto tiene cada uno.",
+  "feature": "odd/tasks/apps-ui-consistency.md",
+  "artboards": [
+    {
+      "file": "00-reglas.html",
+      "title": "Reglas y mediciones",
+      "tradeoff": "Qué regla seguimos, de dónde sale y cuánto cambió",
+      "width": 1280,
+      "height": 1000
+    },
+    {
+      "file": "001-resumen-escritorio.html",
+      "title": "Resumen de la empresa · escritorio",
+      "tradeoff": "El inicio habla de la empresa: datos, personas, lo último que abriste y qué falta",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "002-resumen-laptop.html",
+      "title": "Resumen de la empresa · laptop",
+      "tradeoff": "El inicio habla de la empresa: datos, personas, lo último que abriste y qué falta",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "003-resumen-celular.html",
+      "title": "Resumen de la empresa · celular",
+      "tradeoff": "El inicio habla de la empresa: datos, personas, lo último que abriste y qué falta",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "004-usuarios-escritorio.html",
+      "title": "Usuarios · escritorio",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "005-usuarios-laptop.html",
+      "title": "Usuarios · laptop",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "006-usuarios-celular.html",
+      "title": "Usuarios · celular",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "007-usuario-escritorio.html",
+      "title": "Una persona · escritorio",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "008-usuario-laptop.html",
+      "title": "Una persona · laptop",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "009-usuario-celular.html",
+      "title": "Una persona · celular",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "010-permisos-escritorio.html",
+      "title": "Conjuntos de permisos · escritorio",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "011-permisos-laptop.html",
+      "title": "Conjuntos de permisos · laptop",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "012-permisos-celular.html",
+      "title": "Conjuntos de permisos · celular",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "013-permiso-escritorio.html",
+      "title": "Un conjunto · Resumen · escritorio",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "014-permiso-laptop.html",
+      "title": "Un conjunto · Resumen · laptop",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "015-permiso-celular.html",
+      "title": "Un conjunto · Resumen · celular",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "016-permiso-permisos-escritorio.html",
+      "title": "Un conjunto · Permisos por app · escritorio",
+      "tradeoff": "Pantalla y datos en la misma fila; la app es un filtro y no importa cuántas haya",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "017-permiso-permisos-laptop.html",
+      "title": "Un conjunto · Permisos por app · laptop",
+      "tradeoff": "Pantalla y datos en la misma fila; la app es un filtro y no importa cuántas haya",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "018-permiso-permisos-celular.html",
+      "title": "Un conjunto · Permisos por app · celular",
+      "tradeoff": "Pantalla y datos en la misma fila; la app es un filtro y no importa cuántas haya",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "019-permiso-app-escritorio.html",
+      "title": "Un conjunto · Permisos de Sellium · escritorio",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "020-permiso-app-laptop.html",
+      "title": "Un conjunto · Permisos de Sellium · laptop",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "021-permiso-app-celular.html",
+      "title": "Un conjunto · Permisos de Sellium · celular",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "022-permiso-muchas-escritorio.html",
+      "title": "Un conjunto · Con 14 apps (ejemplo) · escritorio",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "023-permiso-muchas-laptop.html",
+      "title": "Un conjunto · Con 14 apps (ejemplo) · laptop",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "024-permiso-muchas-celular.html",
+      "title": "Un conjunto · Con 14 apps (ejemplo) · celular",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "025-permiso-personas-escritorio.html",
+      "title": "Un conjunto · Personas · escritorio",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "026-permiso-personas-laptop.html",
+      "title": "Un conjunto · Personas · laptop",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "027-permiso-personas-celular.html",
+      "title": "Un conjunto · Personas · celular",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "028-grupos-escritorio.html",
+      "title": "Grupos de conjuntos · escritorio",
+      "tradeoff": "El vacío enseña con ejemplos",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "029-grupos-laptop.html",
+      "title": "Grupos de conjuntos · laptop",
+      "tradeoff": "El vacío enseña con ejemplos",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "030-grupos-celular.html",
+      "title": "Grupos de conjuntos · celular",
+      "tradeoff": "El vacío enseña con ejemplos",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "031-grupo-escritorio.html",
+      "title": "Un grupo · Resumen · escritorio",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "032-grupo-laptop.html",
+      "title": "Un grupo · Resumen · laptop",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "033-grupo-celular.html",
+      "title": "Un grupo · Resumen · celular",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "034-grupo-conjuntos-escritorio.html",
+      "title": "Un grupo · Conjuntos y excepciones · escritorio",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "035-grupo-conjuntos-laptop.html",
+      "title": "Un grupo · Conjuntos y excepciones · laptop",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "036-grupo-conjuntos-celular.html",
+      "title": "Un grupo · Conjuntos y excepciones · celular",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "037-grupo-personas-escritorio.html",
+      "title": "Un grupo · Personas · escritorio",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "038-grupo-personas-laptop.html",
+      "title": "Un grupo · Personas · laptop",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "039-grupo-personas-celular.html",
+      "title": "Un grupo · Personas · celular",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "040-perfil-escritorio.html",
+      "title": "Mi perfil · escritorio",
+      "tradeoff": "Una columna de secciones, como el resto de Configuración",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "041-perfil-laptop.html",
+      "title": "Mi perfil · laptop",
+      "tradeoff": "Una columna de secciones, como el resto de Configuración",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "042-perfil-celular.html",
+      "title": "Mi perfil · celular",
+      "tradeoff": "Una columna de secciones, como el resto de Configuración",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "043-perfil-pendiente-escritorio.html",
+      "title": "Mi perfil · Correo sin confirmar · escritorio",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "044-perfil-pendiente-laptop.html",
+      "title": "Mi perfil · Correo sin confirmar · laptop",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "045-perfil-pendiente-celular.html",
+      "title": "Mi perfil · Correo sin confirmar · celular",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 390,
+      "height": 844
+    }
+  ]
+}

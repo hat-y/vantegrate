@@ -6,7 +6,7 @@
 
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, cleanup, fireEvent } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent, within } from '@testing-library/react';
 import type { FieldDefinition, RecordEnvelope } from '@/core/types/customObjects';
 
 vi.mock('next/navigation', () => ({
@@ -29,6 +29,7 @@ import EntityDetailHeader from '../EntityDetailHeader';
 import EntityDetailContent from '../EntityDetailContent';
 import EntityDetailSidebar from '../EntityDetailSidebar';
 import EntityDetailLayout from '../EntityDetailLayout';
+import GlobalSearch from '@/core/components/ui/GlobalSearch';
 import { withPermissions } from './permissionTestUtils';
 
 // ---------------------------------------------------------------------------
@@ -348,6 +349,32 @@ describe('EntityDetailLayout', () => {
     document.body.innerHTML = '';
   });
 
+  it('«/» on a record page opens «Buscar pantalla» ready to type', async () => {
+    const record = makeRecord({ data: { Name: 'ACME' } });
+    render(
+      withPermissions(
+        <>
+          <GlobalSearch />
+          <EntityDetailLayout
+            objectKey="Order"
+            slug="orders"
+            recordId="rec-1"
+            record={record}
+            fields={[makeField({ apiName: 'Name', label: 'Name' })]}
+            recordData={record.data}
+            onFieldSaved={vi.fn()}
+            canEdit
+            onEditClick={vi.fn()}
+          />
+        </>,
+      ),
+    );
+    fireEvent.keyDown(document.body, { key: '/' });
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('searchbox', { name: 'Buscar pantalla' })),
+    );
+  });
+
   it('composes header, content, and sidebar in the documented order', () => {
     const onEdit = vi.fn();
     const fields = [makeField({ apiName: 'Name', label: 'Name' })];
@@ -412,7 +439,8 @@ describe('EntityDetailLayout', () => {
     fireEvent.click(screen.getByTestId('entity-tab-related'));
     const links = screen.getByTestId('related-outbound-links');
     expect(links.textContent).toContain('Taladro');
-    expect(links.textContent).toContain('Ver producto');
+    expect(links.textContent).toContain('No se pudo cargar el nombre');
+    expect(within(links).getAllByRole('link')).toHaveLength(1);
     expect(links.textContent).not.toContain('01a29c48');
     expect(screen.getByRole('table', { name: 'Productos' }).textContent).toContain('189.999,00');
   });

@@ -6,6 +6,11 @@ import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: vi.fn() }),
+  usePathname: () => '/sellium/orders',
+}));
+
 import GlobalSearch from '../GlobalSearch';
 import SearchInput from '../SearchInput';
 import Modal from '../Modal';

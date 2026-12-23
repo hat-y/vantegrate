@@ -16,6 +16,8 @@
 #[path = "../common/onboarding.rs"]
 mod onboarding;
 
+mod photo;
+
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
 use sqlx::postgres::PgPoolOptions;

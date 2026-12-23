@@ -3,12 +3,13 @@
  * Kept free of 'use client' so Server Components can parse searchParams.
  */
 
-/** The four tabs of a set: Resumen, Datos, Apps y acciones, Personas. */
+/** Where a pane belongs; a set shows `datos` and `apps` together, as «Permisos». */
 export type EditorTab = 'resumen' | 'datos' | 'apps' | 'personas';
 
 export type DetailPane =
   | { id: 'overview' }
-  | { id: 'apps' }
+  /** «Permisos»: the list of apps or, with `app`, one of them. */
+  | { id: 'apps'; app?: string }
   | { id: 'object-settings' }
   | { id: 'object'; resource: string }
   | { id: 'tab'; tabId: string }
@@ -25,12 +26,13 @@ export function parseDetailPane(query: {
   pane?: string | null;
   resource?: string | null;
   tabId?: string | null;
+  app?: string | null;
 }): DetailPane {
   const pane = query.pane?.trim() || 'overview';
   if (pane === 'object-settings') return { id: 'object-settings' };
   if (pane === 'assignments') return { id: 'assignments' };
   if (pane === 'vantios') return { id: 'vantios' };
-  if (pane === 'apps') return { id: 'apps' };
+  if (pane === 'apps') return query.app?.trim() ? { id: 'apps', app: query.app.trim() } : { id: 'apps' };
   if (pane === 'object' && query.resource?.trim()) {
     return { id: 'object', resource: query.resource.trim() };
   }
@@ -62,7 +64,7 @@ export function detailPaneSearchParams(
     case 'vantios':
       return { pane: 'vantios' };
     case 'apps':
-      return { pane: 'apps' };
+      return pane.app ? { pane: 'apps', app: pane.app } : { pane: 'apps' };
     case 'object':
       return { pane: 'object', resource: pane.resource };
     case 'tab':
@@ -80,7 +82,7 @@ export function groupDetailPaneSearchParams(
   return { pane: pane.id };
 }
 
-/** The tab a deep link opens: the old panes of the object, tab and VantiOS screens map onto the four tabs. */
+/** The tab a deep link opens, old panes of objects, tabs and VantiOS included. */
 export function tabOfPane(pane: DetailPane): EditorTab {
   switch (pane.id) {
     case 'object-settings':
@@ -94,19 +96,5 @@ export function tabOfPane(pane: DetailPane): EditorTab {
       return 'personas';
     default:
       return 'resumen';
-  }
-}
-
-/** The URL pane of a tab (`resource` keeps the object that is open in «Datos»). */
-export function paneOfTab(tab: EditorTab, resource?: string): DetailPane {
-  switch (tab) {
-    case 'datos':
-      return resource ? { id: 'object', resource } : { id: 'object-settings' };
-    case 'apps':
-      return { id: 'apps' };
-    case 'personas':
-      return { id: 'assignments' };
-    default:
-      return { id: 'overview' };
   }
 }

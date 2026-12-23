@@ -82,7 +82,7 @@ describe('AssistantRuntimeSettings — page header (S10)', () => {
     const crumbs = screen.getAllByRole('navigation', { name: 'Migas' });
     expect(crumbs).toHaveLength(1);
     expect(within(crumbs[0]).getByText('Sellium')).toBeDefined();
-    expect(crumbs[0].textContent).toContain('Asistente del chat');
+    expect(crumbs[0].textContent).toBe('Sellium');
     expect(document.body.textContent ?? '').not.toMatch(/asignado a este bot/i);
   });
 });

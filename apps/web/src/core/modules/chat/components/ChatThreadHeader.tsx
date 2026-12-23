@@ -27,6 +27,7 @@ import type {
   ChatRelatedRecordDto,
 } from '@vantegrate/api-types';
 import { getChannelLabel, getInitials, WEB_VISITOR_LABEL } from '@/core/lib/format';
+import { Avatar } from '@/core/components/ui/Avatar';
 import { useEffectivePermissions } from '@/core/auth/useEffectivePermissions';
 import { CHAT_TOOL, canUseChatTool } from '@/core/modules/chat/lib/chatToolGate';
 import { getBlockState } from '@/core/modules/chat/lib/chatApi';
@@ -144,6 +145,7 @@ export default function ChatThreadHeader(props: ChatThreadHeaderProps) {
   const channelIcon = getChannelIconSrc(props.channel);
   const channelLabel = getChannelLabel(props.channel) || 'Canal';
   const [assigning, setAssigning] = useState(false);
+  const assigneePhoto = operators.data?.operators?.find((o) => o.id === props.assignedUserId)?.photoUrl;
   const canTransfer = canUseChatTool(perms, CHAT_TOOL.transfer);
   const canRead = canUseChatTool(perms, CHAT_TOOL.read);
   const blockState = useQuery({
@@ -168,6 +170,7 @@ export default function ChatThreadHeader(props: ChatThreadHeaderProps) {
   const canRename = canUseChatTool(perms, CHAT_TOOL.send);
   const canClose = canUseChatTool(perms, CHAT_TOOL.close);
   const canDismiss = canUseChatTool(perms, CHAT_TOOL.dismiss);
+  const canReadCustomers = canUseChatTool(perms, 'customers:read');
   const holdsControl =
     props.isHumanInTheLoop &&
     !!props.assignedUserId &&
@@ -214,7 +217,7 @@ export default function ChatThreadHeader(props: ChatThreadHeaderProps) {
     }
   }
 
-  const href = recordHref(props.relatedRecord);
+  const href = canReadCustomers && props.relatedRecord?.name ? recordHref(props.relatedRecord) : null;
   const assignLabel = props.assignedUserName || 'Asignar';
   const assignTitle = props.assignedUserName ? `Asignada a ${props.assignedUserName}` : 'Asignar';
 
@@ -355,7 +358,11 @@ export default function ChatThreadHeader(props: ChatThreadHeaderProps) {
                 onClick={() => setAssigning((open) => !open)}
                 className={`inline-flex ${touch} max-w-40 items-center gap-1.5 rounded-lg border border-border-strong bg-surface px-2 text-xs font-semibold hover:bg-surface-alt`}
               >
-                <User className="h-4 w-4 shrink-0" aria-hidden />
+                {props.assignedUserName ? (
+                  <Avatar name={props.assignedUserName} photoUrl={assigneePhoto} size="xs" />
+                ) : (
+                  <User className="h-4 w-4 shrink-0" aria-hidden />
+                )}
                 <span className="truncate @max-[560px]:hidden">{assignLabel}</span>
               </button>
               {assigning ? (
@@ -373,7 +380,7 @@ export default function ChatThreadHeader(props: ChatThreadHeaderProps) {
               title={assignTitle}
               className={`inline-flex ${touch} max-w-40 items-center gap-1.5 rounded-lg border border-border-subtle bg-surface-alt px-2 text-xs font-semibold text-text-muted`}
             >
-              <User className="h-4 w-4 shrink-0" aria-hidden />
+              <Avatar name={props.assignedUserName} photoUrl={assigneePhoto} size="xs" />
               <span className="truncate @max-[560px]:hidden">{props.assignedUserName}</span>
             </span>
           ) : null}

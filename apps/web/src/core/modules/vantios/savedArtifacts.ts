@@ -253,6 +253,13 @@ export function formatCompactMoney(raw: string | number, currency: string): stri
   return `${prefix}${Math.round(num)}`;
 }
 
+/** A report grouped by currency: each row is in its own, and rows are never added. */
+export const splitByCurrency = (report: VantiosVisualReportDto): boolean =>
+  report.refreshQuery?.groupBy === 'currency';
+
+export const rowCurrency = (report: VantiosVisualReportDto, name: string | undefined): string =>
+  splitByCurrency(report) && name ? name : report.currency;
+
 export function formatSharePercent(raw: string): string {
   return `${raw.replace('.', ',')} %`;
 }
@@ -262,7 +269,8 @@ export function reportToCsv(report: VantiosVisualReportDto): string {
     const safe = /^[=+\-@]/.test(val) ? `'${val}` : val;
     return `"${safe.replace(/"/g, '""')}"`;
   };
-  const header = `${report.breakdownLabel},Operaciones,ParticipacionPct,Promedio${report.currency},Total${report.currency}`;
+  const unit = splitByCurrency(report) ? '' : report.currency;
+  const header = `${report.breakdownLabel},Operaciones,ParticipacionPct,Promedio${unit},Total${unit}`;
   const rows = report.breakdown.map((row) =>
     [escape(row.name), String(row.count), row.sharePercent, row.average, row.total].join(','),
   );

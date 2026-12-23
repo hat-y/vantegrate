@@ -1030,8 +1030,9 @@ async fn emails_are_canonical_ascii_lowercase_and_non_ascii_is_rejected() {
 
 const AGENT: &str = "agent@example.test";
 
-/// Capabilities of the `sales_agent` set minus the muted `orders:delete` (tenants/*/tenant.toml).
-const AGENT_PERMISSIONS: [&str; 10] = [
+/// Capabilities of the `sales_agent` set minus the muted `orders:delete` (tenants/*/tenant.toml),
+/// plus the menu grants the seed gives the readers of an object when it creates its tabs (S17).
+const AGENT_PERMISSIONS: [&str; 12] = [
     "app.sellium:visible",
     "customers.phone:edit",
     "customers.phone:read",
@@ -1041,7 +1042,9 @@ const AGENT_PERMISSIONS: [&str; 10] = [
     "orders:edit",
     "orders:read",
     "products:read",
+    "tab.sellium.customers:visible",
     "tab.sellium.orders:visible",
+    "tab.sellium.products:visible",
 ];
 
 async fn token_for(host: &str, email: &str) -> String {

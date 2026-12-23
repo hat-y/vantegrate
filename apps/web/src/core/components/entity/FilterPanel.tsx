@@ -22,6 +22,7 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 're
 import { createPortal } from 'react-dom';
 import type { RefObject, SelectHTMLAttributes } from 'react';
 import { ChevronDown, Plus, X } from 'lucide-react';
+import type { LookupOption } from '@/core/components/forms/lookupOptions';
 import type { FieldDefinition } from '@/core/types/customObjects';
 import { displayFieldLabel } from '@/core/lib/registry/entityLabels';
 import {
@@ -298,7 +299,7 @@ function ValueInput({
 
 export default function FilterPanel({
   fields,
-  lookupOptions,
+  lookupOptions: allLookupOptions,
   criteria,
   onChange,
   onFieldSelected,
@@ -325,6 +326,17 @@ export default function FilterPanel({
     maxHeight: PANEL_MAX_HEIGHT,
     placed: false,
   });
+  // A record the person cannot see is not something to filter by.
+  const lookupOptions = useMemo(
+    () =>
+      Object.fromEntries(
+        Object.entries(allLookupOptions ?? {}).map(([key, list]) => [
+          key,
+          list.filter((o) => !(o as LookupOption).unresolved),
+        ]),
+      ),
+    [allLookupOptions],
+  );
   const canOfferLogic = allowFilterLogic && criteria.length >= 2;
   const showLogic = canOfferLogic && logicEditorOpen;
 
@@ -348,13 +360,6 @@ export default function FilterPanel({
       return describeFilterLogicError(err);
     }
   }, [showLogic, logicMode, customLogic, completeCount, incompleteCount]);
-
-  // Dropping below 2 rows collapses the editor (AND implícito).
-  useEffect(() => {
-    if (!canOfferLogic && logicEditorOpen) {
-      onLogicEditorClose();
-    }
-  }, [canOfferLogic, logicEditorOpen, onLogicEditorClose]);
 
   const recomputePosition = (): void => {
     const trigger = triggerRef.current;
@@ -441,7 +446,10 @@ export default function FilterPanel({
   };
 
   const removeCriterion = (id: string): void => {
-    onChange(criteria.filter((c) => c.id !== id));
+    const next = criteria.filter((c) => c.id !== id);
+    onChange(next);
+    // Custom logic needs two rows: with fewer it goes back to «all of them».
+    if (next.length < 2 && logicEditorOpen) onLogicEditorClose();
   };
 
   const headerHint =

@@ -185,11 +185,11 @@ export function PromptAssemblyPanel({
 
   return (
     <div className="flex flex-1 flex-col">
-      <header className="space-y-2.5 border-b border-border-subtle px-4 py-3.5 sm:px-5">
-        <h2 className="font-display text-xl font-semibold text-text-main">Cómo se arma el prompt</h2>
+      <header className="space-y-2 border-b border-border-subtle px-4 py-4 sm:px-5">
+        <h2 className="font-display text-base font-semibold text-primary">Cómo se arma el prompt</h2>
         {appLayers.length > 1 && activeAppLayer ? (
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs font-medium text-text-muted">Simular armado para:</span>
+            <span className="text-xs text-text-muted">Simular armado para:</span>
             <Segmented
               label="App para simular armado"
               options={appLayers.map((l) => ({ id: l.key, label: appLabelFor(l) }))}
@@ -233,7 +233,7 @@ export function PromptAssemblyPanel({
                 className={`overflow-hidden rounded-lg border border-border-subtle ${layer.locked ? 'bg-surface-alt' : 'bg-surface'}`}
               >
                 <div className="space-y-1 p-3">
-                  <div className="flex flex-wrap items-center gap-1.5 text-sm font-semibold text-text-main">
+                  <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-text-main">
                     <span className="min-w-0 flex-1">{layer.name}</span>
                     {layer.locked ? <StatusPill tone="neutral">Bloqueado</StatusPill> : null}
                     {layer.cacheable ? <StatusPill tone="info">Caché</StatusPill> : null}
@@ -255,7 +255,7 @@ export function PromptAssemblyPanel({
                 {isOpen ? (
                   <pre
                     id={preId}
-                    className="max-h-56 overflow-y-auto whitespace-pre-wrap break-words border-t border-border-subtle bg-background p-3 font-mono text-xs leading-relaxed text-text-main"
+                    className="max-h-56 overflow-y-auto whitespace-pre-wrap break-words border-t border-border-subtle bg-background p-3 font-mono text-xs text-text-main"
                   >
                     {layer.content}
                   </pre>
@@ -275,7 +275,7 @@ export function PromptAssemblyPanel({
           pagan a una fracción en cada pregunta.
         </p>
 
-        <p className="rounded-lg border border-border-subtle bg-surface-alt p-3 text-xs leading-relaxed text-text-muted">
+        <p className="rounded-lg border border-border-subtle bg-surface-alt p-3 text-xs text-text-muted">
           La prueba de respuestas se incorporará en la vista de <b className="text-text-main">Benchmark</b>. Desde acá
           editás el perfil, auditás el prompt completo y publicás los cambios.
         </p>

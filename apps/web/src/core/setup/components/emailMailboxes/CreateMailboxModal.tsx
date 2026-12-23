@@ -76,7 +76,7 @@ export function CreateMailboxModal({
       open
       onClose={pending ? () => {} : onClose}
       title="Nueva casilla"
-      description="Cada casilla tiene su propia dirección para reenviar correos. La lectura directa (IMAP) se configura después, dentro de la casilla."
+      description="Tiene su propia dirección para que reenvíes tus correos."
       size="sm"
       mobileSheet
       footer={
@@ -126,7 +126,7 @@ export function CreateMailboxModal({
         <SetupField
           id={`${formId}-key`}
           label="Clave"
-          hint="Forma parte de la dirección de la casilla y no se puede cambiar. Minúsculas, números y guiones."
+          hint="Forma parte de la dirección. Minúsculas, números y guiones; después no se cambia."
           error={fieldErrors['/key']}
         >
           {(aria) => (
@@ -147,7 +147,7 @@ export function CreateMailboxModal({
             />
           )}
         </SetupField>
-        <SetupField id={`${formId}-purpose`} label="Destino" error={fieldErrors['/purpose']}>
+        <SetupField id={`${formId}-purpose`} label="A dónde van los adjuntos" error={fieldErrors['/purpose']}>
           {(aria) => (
             <select
               {...aria}
@@ -166,8 +166,8 @@ export function CreateMailboxModal({
         </SetupField>
         <SetupField
           id={`${formId}-own`}
-          label="Dirección propia (opcional)"
-          hint="La casilla de tu empresa desde la que reenviás o que se va a leer por IMAP."
+          label="Tu dirección (opcional)"
+          hint="La casilla de tu empresa desde la que reenviás."
           error={fieldErrors['/ownAddress']}
         >
           {(aria) => (

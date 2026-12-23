@@ -7,6 +7,7 @@ import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import InsightsPage from '../InsightsPage';
+import GlobalSearch from '@/core/components/ui/GlobalSearch';
 import type { ArconteInsights } from '../../lib/contract';
 import { installFetch, json, problem, renderWithProviders } from './kit';
 import { resetNav } from './navMock';
@@ -78,6 +79,21 @@ afterEach(() => {
 });
 
 describe('Estadísticas', () => {
+  it('«/» opens «Buscar pantalla» ready to type', async () => {
+    api({ 30: insights() });
+    renderWithProviders(
+      <>
+        <GlobalSearch />
+        <InsightsPage />
+      </>,
+    );
+    await screen.findByTestId('kpi-received');
+    fireEvent.keyDown(document.body, { key: '/' });
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('searchbox', { name: 'Buscar pantalla' })),
+    );
+  });
+
   it('shows the real figures of the period in Argentine format', async () => {
     const fetch = api({ 30: insights() });
     renderWithProviders(<InsightsPage />);

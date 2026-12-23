@@ -26,7 +26,8 @@ import PageHeader from '@/core/components/ui/PageHeader';
 import { arconteDocuments } from '../lib/client';
 import type { ArconteInsights } from '../lib/contract';
 import { NO_CURRENCY, formatMoney, formatNumber } from '../lib/format';
-import { BarList, StatusDonut, VolumeChart, sourceLabel, type Bar } from './InsightsCharts';
+import { BarList, type BarItem } from '@/core/components/ui/BarList';
+import { StatusDonut, VolumeChart, sourceLabel } from './InsightsCharts';
 import { readInsightDays, useUrlPatch } from '../lib/urlState';
 import { useArconteFieldAccess } from '../lib/fieldAccess';
 import PermissionsUnavailable from './PermissionsUnavailable';
@@ -163,7 +164,7 @@ export default function InsightsPage() {
   const amountHidden = !accessLoading && !(access.canRead('totalAmount') && access.canRead('currency'));
   const suppliersHidden = amountHidden || (!accessLoading && !access.canRead('supplierName'));
 
-  const suppliers: Bar[] =
+  const suppliers: BarItem[] =
     data?.topSuppliers.map((s) => ({
       key: s.key,
       label: s.key,
@@ -172,7 +173,7 @@ export default function InsightsPage() {
       amount: formatNumber(s.amount),
     })) ?? [];
   const sourceTotal = data?.bySource.reduce((sum, s) => sum + s.total, 0) ?? 0;
-  const sources: Bar[] =
+  const sources: BarItem[] =
     data?.bySource.map((s) => ({
       key: s.key,
       label: sourceLabel(s.key),

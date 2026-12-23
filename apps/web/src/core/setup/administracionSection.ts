@@ -47,19 +47,13 @@ export const ADMINISTRACION_SETUP_SECTION: SetupSection = {
           ID: 'empresa',
           LABEL: 'Datos de la empresa',
           DESCRIPTION:
-            'Configurá el nombre visible, el logo del inicio de sesión y los datos generales de tu organización.',
-        },
-        {
-          ID: 'moneda',
-          LABEL: 'Moneda',
-          DESCRIPTION:
-            'Elegí la moneda por defecto de la organización (ARS o USD) para los productos nuevos.',
+            'El nombre, el logo del inicio de sesión, los datos fiscales, la moneda y la zona horaria.',
         },
         {
           ID: 'navegacion',
-          LABEL: 'Apps y pestañas',
+          LABEL: 'Apps de la empresa',
           DESCRIPTION:
-            'Ordená, renombrá, ocultá y creá las apps y pestañas del menú. Nada se elimina: se ocultan.',
+            'Qué apps tiene la empresa, y el orden y el nombre de sus pantallas en el menú.',
         },
         {
           ID: 'credenciales-externas',

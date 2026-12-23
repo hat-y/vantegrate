@@ -81,13 +81,13 @@ describe('AppLauncher driven by GET /api/navigation', () => {
     // The static NavApp list (sellium/arconte) is not a source anymore.
     expect(screen.queryByText('SELLIUM')).toBeNull();
     expect(screen.queryByText('Chat Console')).toBeNull();
-    // Both available and default-on tabs are listed for the selected app.
+    // A tab out of the menu (defaultOn false) is not listed (S17).
     expect(screen.getByText('PEDIDOS')).toBeTruthy();
-    expect(screen.getByText('EXTRA')).toBeTruthy();
+    expect(screen.queryByText('EXTRA')).toBeNull();
   });
 
-  it('picking a tab opens that (available) tab', async () => {
-    serve(() => json({ apps: [app('ventas', [tab('pedidos'), tab('extra', { defaultOn: false })])] }));
+  it('picking a tab opens that tab', async () => {
+    serve(() => json({ apps: [app('ventas', [tab('pedidos'), tab('extra')])] }));
     await openLauncher();
     await waitFor(() => expect(tiles()).toEqual(['ventas']));
     fireEvent.click(screen.getByText('EXTRA'));

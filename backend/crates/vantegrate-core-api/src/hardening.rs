@@ -18,6 +18,7 @@ use vantegrate_core_types::arconte::PROCESS_BODY_LIMIT;
 use vantegrate_core_types::arconte_documents::UPLOAD_BODY_LIMIT;
 use vantegrate_core_types::media::MEDIA_UPLOAD_BODY_LIMIT;
 use vantegrate_core_types::settings::COMPANY_LOGO_BODY_LIMIT;
+use vantegrate_core_types::users::USER_PHOTO_BODY_LIMIT;
 
 use std::time::Duration;
 
@@ -85,6 +86,17 @@ fn is_company_logo_upload(req: &Request) -> bool {
     req.method() == Method::POST && req.uri().path() == COMPANY_LOGO_UPLOAD_PATH
 }
 
+/// `PUT /api/v1/me/photo` and `PUT /api/v1/admin/users/{id}/photo`: a photo plus multipart framing.
+fn is_user_photo_upload(req: &Request) -> bool {
+    let path = req.uri().path();
+    req.method() == Method::PUT
+        && (path == "/api/v1/me/photo"
+            || path
+                .strip_prefix("/api/v1/admin/users/")
+                .and_then(|rest| rest.strip_suffix("/photo"))
+                .is_some_and(|id| !id.contains('/')))
+}
+
 /// `POST /api/v1/webhooks/inbound-email`: n8n posts a whole raw mail (attachments included) in base64.
 fn is_inbound_email(req: &Request) -> bool {
     req.method() == Method::POST && req.uri().path() == crate::email_intake::INBOUND_PATH
@@ -104,6 +116,8 @@ fn body_limit_for(req: &Request, limits: &Limits) -> usize {
         limits.max_body_bytes.max(MEDIA_UPLOAD_BODY_LIMIT)
     } else if is_company_logo_upload(req) {
         limits.max_body_bytes.max(COMPANY_LOGO_BODY_LIMIT)
+    } else if is_user_photo_upload(req) {
+        limits.max_body_bytes.max(USER_PHOTO_BODY_LIMIT)
     } else if is_vantios_upload(req) {
         limits
             .max_body_bytes

@@ -1022,12 +1022,23 @@ impl DbTools {
                 .map(|n| clip_name(&n)),
             None => None,
         };
-        let currency = match order.currency.clone() {
-            Some(c) => c,
-            None => tx
-                .default_currency()
-                .await
-                .map_err(|e| ApiError::internal(&e))?,
+        // One amount per currency, never a sum of two; an order without lines shows a zero.
+        let amounts = if order.totals.is_empty() {
+            let currency = match order.currency.clone() {
+                Some(c) => c,
+                None => tx
+                    .default_currency()
+                    .await
+                    .map_err(|e| ApiError::internal(&e))?,
+            };
+            format_money(Some(&currency), &cents_text(0))
+        } else {
+            order
+                .totals
+                .iter()
+                .map(|t| format_money(Some(&t.currency), &cents_text(t.total_cents)))
+                .collect::<Vec<_>>()
+                .join(" + ")
         };
         let verb = match action {
             OrderAction::Confirm => "Confirmar",
@@ -1036,17 +1047,11 @@ impl DbTools {
             OrderAction::Ship => "Marcar como enviado",
             _ => "Marcar como entregado",
         };
-        let summary = [
-            customer,
-            Some(format_money(
-                Some(&currency),
-                &cents_text(order.total_cents),
-            )),
-        ]
-        .into_iter()
-        .flatten()
-        .collect::<Vec<_>>()
-        .join(" · ");
+        let summary = [customer, Some(amounts)]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join(" · ");
         Ok(Draft {
             // Only the id and the status the person is shown: the confirmation refuses an order
             // that moved on since.

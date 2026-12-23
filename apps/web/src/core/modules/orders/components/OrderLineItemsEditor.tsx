@@ -10,8 +10,11 @@
  * this editor is `EntityExtension` (the closed-union sibling).
  */
 
+import { useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import LookupField from '@/core/components/forms/LookupField';
+import type { LookupOption } from '@/core/components/forms/lookupOptions';
+import { currencyBlocked, formatCents, otherCurrencyReason } from '@/core/lib/money';
 import type { FieldDefinition } from '@/core/types/customObjects';
 import {
   newOrderLineDraft,
@@ -46,8 +49,10 @@ const PRODUCT_LOOKUP_FIELD: FieldDefinition = {
 export interface OrderLineItemsEditorProps {
   lines: OrderLineDraft[];
   onChange: (next: OrderLineDraft[]) => void;
-  lookupOptions?: Array<{ value: string; label: string }>;
+  lookupOptions?: LookupOption[];
   disabled?: boolean;
+  /** What the server refused about one line. */
+  lineError?: { key: string; message: string };
 }
 
 export default function OrderLineItemsEditor({
@@ -55,7 +60,17 @@ export default function OrderLineItemsEditor({
   onChange,
   lookupOptions = [],
   disabled = false,
+  lineError,
 }: OrderLineItemsEditorProps) {
+  // A product found by searching is not in `lookupOptions`: its price comes with the pick.
+  const [picked, setPicked] = useState<Record<string, LookupOption>>({});
+  const known = (productId: string) => picked[productId] ?? lookupOptions.find((o) => o.value === productId);
+  const currencyOf = (line: OrderLineDraft) => line.currency ?? known(line.productId)?.currency;
+  const currenciesOf = (list: OrderLineDraft[]) => [
+    ...new Set(list.filter((l) => l.productId).flatMap((l) => currencyOf(l) ?? [])),
+  ];
+  const reason = lines.length > 1 ? otherCurrencyReason(currenciesOf(lines)) : undefined;
+
   function updateLine(key: string, patch: Partial<OrderLineDraft>) {
     onChange(
       lines.map((line) => (line.key === key ? { ...line, ...patch } : line)),
@@ -106,14 +121,18 @@ export default function OrderLineItemsEditor({
         </button>
       </div>
 
+      {reason ? <p className="max-w-[56ch] text-sm text-text-muted">{reason}</p> : null}
+
       <ul className="space-y-2">
         {lines.map((line, index) => {
           const isOnlyLine = lines.length === 1;
           const isCleared = isOnlyLine && line.productId.trim().length === 0;
+          const others = currenciesOf(lines.filter((other) => other.key !== line.key));
+          const price = line.priceCents ?? known(line.productId)?.priceCents;
           return (
             <li
               key={line.key}
-              className="grid grid-cols-1 sm:grid-cols-[1fr_7rem_auto] gap-2 items-end"
+              className="grid grid-cols-1 sm:grid-cols-[1fr_7rem_auto] gap-2 items-start"
               data-testid={`order-line-row-${index}`}
             >
               <div className="min-w-0 space-y-1">
@@ -124,10 +143,19 @@ export default function OrderLineItemsEditor({
                   field={PRODUCT_LOOKUP_FIELD}
                   value={line.productId}
                   options={lookupOptions}
+                  error={lineError?.key === line.key ? lineError.message : undefined}
+                  detailOf={(o) => (o.priceCents === undefined ? undefined : formatCents(o.priceCents, o.currency))}
+                  isBlocked={(o) => currencyBlocked(o.currency, others)}
+                  onPick={(o) => setPicked((all) => ({ ...all, [o.value]: o }))}
                   onChange={(next) =>
-                    updateLine(line.key, { productId: next })
+                    updateLine(line.key, { productId: next, currency: undefined, priceCents: undefined })
                   }
                 />
+                {line.productId && price !== undefined ? (
+                  <p className="text-xs tabular-nums text-text-muted">
+                    {`Precio: ${formatCents(price, currencyOf(line))}`}
+                  </p>
+                ) : null}
               </div>
               <div className="space-y-1">
                 <label
@@ -149,7 +177,7 @@ export default function OrderLineItemsEditor({
                 title={isOnlyLine ? 'Limpiar producto' : 'Quitar producto'}
                 aria-label={isOnlyLine ? `Limpiar producto ${index + 1}` : `Quitar producto ${index + 1}`}
                 onClick={() => removeLine(line.key)}
-                className="inline-flex h-10 w-10 items-center justify-center rounded-md text-text-muted hover:bg-status-danger-soft hover:text-status-danger disabled:opacity-50"
+                className="inline-flex h-11 w-11 self-center items-center justify-center rounded-md text-text-muted hover:bg-status-danger-soft hover:text-status-danger disabled:opacity-50"
               >
                 <Trash2 className="h-4 w-4" aria-hidden />
               </button>

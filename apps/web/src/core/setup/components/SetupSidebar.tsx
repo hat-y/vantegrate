@@ -1,10 +1,11 @@
 'use client';
 
 import React, { useMemo, useState, useSyncExternalStore } from 'react';
-import { ChevronDown } from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import type { SetupItem, SetupSection } from '../types';
+import { AppMark, AreaIcon, ClientMark, type SetupAppId } from './home/icons';
 
 const LINK_FOCUS =
   'focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary';
@@ -16,44 +17,104 @@ function isActive(pathname: string, href: string): boolean {
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
-function SidebarItem({
-  item,
-  pathname,
-  onNavigate,
-}: {
-  item: SetupItem;
-  pathname: string;
-  onNavigate?: () => void;
-}) {
+const APPS_SUMMARY = '/setup/aplicaciones';
+const COMPANY_SUMMARY = ['/setup', '/setup/resumen'];
+
+function SidebarItem({ item, pathname }: { item: SetupItem; pathname: string }) {
   if (!item.HREF) return null;
   const active = isActive(pathname, item.HREF);
   return (
     <li>
       <Link
         href={item.HREF}
-        onClick={onNavigate}
         aria-current={active ? 'page' : undefined}
         className={[
-          'flex min-h-11 items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors @[920px]/workspace:min-h-9',
+          'flex min-h-11 items-center rounded-lg px-3 py-2 text-sm font-normal transition-colors @[920px]/workspace:min-h-9',
           LINK_FOCUS,
           active ? 'bg-surface-workspace text-primary' : `text-text-muted hover:text-text-main ${ROW_STATES}`,
         ].join(' ')}
       >
         <span className="min-w-0">{item.LABEL}</span>
-        {active ? <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-vantios-arc" /> : null}
       </Link>
       {item.HINT ? <p className="px-3 pb-1 text-xs text-text-muted">{item.HINT}</p> : null}
     </li>
   );
 }
 
+/** A summary page shown as a row of the menu, with its mark; in the list it points on, like an area. */
+function SummaryLink({
+  href,
+  active,
+  icon,
+  chevron = false,
+}: {
+  href: string;
+  active: boolean;
+  icon: React.ReactNode;
+  chevron?: boolean;
+}) {
+  return (
+    <Link
+      href={href}
+      aria-current={active ? 'page' : undefined}
+      className={[
+        'flex min-h-11 items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors',
+        LINK_FOCUS,
+        active ? 'bg-surface-workspace font-semibold text-primary' : `font-normal text-text-main ${ROW_STATES}`,
+      ].join(' ')}
+    >
+      {icon}
+      <span>Resumen</span>
+      {chevron ? <ChevronRight className="ml-auto size-4 shrink-0 text-text-muted" aria-hidden="true" /> : null}
+    </Link>
+  );
+}
+
+function GroupButton({
+  label,
+  icon,
+  open,
+  panelId,
+  onClick,
+}: {
+  label: string;
+  icon: React.ReactNode;
+  open: boolean;
+  panelId: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-expanded={open}
+      aria-controls={panelId}
+      onClick={onClick}
+      className={[
+        'flex min-h-11 w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-sm text-text-main transition-colors',
+        open ? 'font-semibold' : 'font-normal',
+        ROW_STATES,
+        LINK_FOCUS,
+      ].join(' ')}
+    >
+      <span className="flex min-w-0 items-center gap-3">
+        {icon}
+        {label}
+      </span>
+      <ChevronRight
+        className={`size-4 shrink-0 text-text-muted transition-transform ${open ? 'rotate-90' : ''}`}
+        aria-hidden="true"
+      />
+    </button>
+  );
+}
+
 export interface SetupSidebarProps {
   /** The regrouped navigation (`setupNavFor`). */
   sections: SetupSection[];
-  matchedItemKeys: ReadonlySet<string>;
-  searchActive?: boolean;
-  /** Optional callback fired when a navigation link is clicked (used to close the mobile drawer). */
-  onNavigate?: () => void;
+  /** `list`: the areas as the page itself, on a phone. */
+  variant?: 'menu' | 'list';
+  /** An area or app to show open in the list, when the address names one. */
+  initialOpen?: string;
 }
 
 const STORAGE_KEY = 'setup-sidebar-groups';
@@ -94,12 +155,6 @@ function writeStored(state: Record<string, boolean>): void {
   listeners.forEach((l) => l());
 }
 
-/**
- * Sidebar of /setup: collapsible task areas plus an `Aplicaciones` parent block nesting product
- * groups (Sellium, Arconte, VantiOS). Items that do not exist yet stay on the Setup home only.
- * Active parents and sub-groups start open on arrival; other
- * open states persist in localStorage. During Quick Find only matching items stay visible.
- */
 function findActivePath(
   sections: readonly SetupSection[],
   pathname: string,
@@ -114,16 +169,20 @@ function findActivePath(
       }
     }
   }
-  return { currentSection: sections[0]?.ID, currentSubGroup: undefined };
+  return {
+    currentSection: pathname === APPS_SUMMARY ? 'aplicaciones' : undefined,
+    currentSubGroup: undefined,
+  };
 }
 
-export function SetupSidebar({
-  sections,
-  matchedItemKeys,
-  searchActive = false,
-  onNavigate,
-}: SetupSidebarProps) {
+/**
+ * The areas of Setup: the company summary, the task areas and `Aplicaciones`, which nests its
+ * summary and the product groups (Sellium, Arconte, VantiOS). Items that do not exist yet are left
+ * out. The area of the current page starts open; other open states persist in localStorage.
+ */
+export function SetupSidebar({ sections, variant = 'menu', initialOpen }: SetupSidebarProps) {
   const pathname = usePathname() ?? '';
+  const list = variant === 'list';
   const { currentSection, currentSubGroup } = findActivePath(sections, pathname);
 
   const routeKey = `${currentSection ?? ''}:${currentSubGroup ?? ''}`;
@@ -141,15 +200,27 @@ export function SetupSidebar({
   if (closedVisit.routeKey !== routeKey) {
     setClosedVisit({ routeKey, closed: {} });
   }
+  // The list opens only what was asked for, and forgets it when left.
+  const [listOpen, setListOpen] = useState<Record<string, boolean>>({});
 
   const isActiveId = (id: string): boolean => id === currentSection || id === currentSubGroup;
   const isOpen = (id: string): boolean => {
+    if (list) {
+      const asked =
+        id === initialOpen ||
+        sections.some((s) => s.ID === id && s.groups?.some((g) => g.ID === initialOpen));
+      return listOpen[id] ?? asked;
+    }
     if (isActiveId(id)) {
       return !(closedVisit.routeKey === routeKey && closedVisit.closed[id]);
     }
     return stored[id] ?? false;
   };
   const toggle = (id: string): void => {
+    if (list) {
+      setListOpen((prev) => ({ ...prev, [id]: !isOpen(id) }));
+      return;
+    }
     if (isActiveId(id)) {
       setClosedVisit((prev) => ({
         routeKey,
@@ -163,80 +234,78 @@ export function SetupSidebar({
     writeStored({ ...stored, [id]: !isOpen(id) });
   };
 
-  return (
-    <div className="flex flex-col gap-1">
-      {sections.map((section) => {
-        if (section.groups && section.groups.length > 0) {
-          const visibleSubGroups = section.groups
-            .map((g) => ({
-              group: g,
-              items: g.items.filter(
-                (item) =>
-                  !item.COMING_SOON &&
-                  (!searchActive || matchedItemKeys.has(`${section.ID}/${g.ID}/${item.ID}`)),
-              ),
-            }))
-            .filter(({ items }) => items.length > 0);
-          if (visibleSubGroups.length === 0) return null;
-          const parentOpen = searchActive || isOpen(section.ID);
-          const parentPanelId = `setup-nav-${section.ID}`;
+  const idBase = list ? 'setup-list' : 'setup-nav';
+  const real = (items: SetupItem[]) => items.filter((item) => !item.COMING_SOON);
+  const row = list ? 'border-b border-border-subtle py-1 last:border-b-0' : '';
+  const pages = (entries: SetupItem[], id: string, open: boolean) => (
+    <ul id={id} hidden={!open} className="ml-8 flex flex-col gap-px pb-2 pt-1">
+      {entries.map((item) => (
+        <SidebarItem key={item.ID} item={item} pathname={pathname} />
+      ))}
+    </ul>
+  );
 
+  return (
+    <div
+      data-setup-box={list ? '' : undefined}
+      className={
+        list
+          ? 'flex flex-col rounded-xl border border-border-subtle bg-surface px-1 sm:px-2'
+          : 'flex flex-col gap-1'
+      }
+    >
+      <div className={row}>
+        <SummaryLink
+          href={list ? '/setup/resumen' : '/setup'}
+          active={!list && COMPANY_SUMMARY.includes(pathname)}
+          icon={<ClientMark />}
+          chevron={list}
+        />
+      </div>
+      {sections.map((section) => {
+        const open = isOpen(section.ID);
+        const panelId = `${idBase}-${section.ID}`;
+        const button = (
+          <GroupButton
+            label={section.LABEL}
+            icon={<AreaIcon area={section.ID} />}
+            open={open}
+            panelId={panelId}
+            onClick={() => toggle(section.ID)}
+          />
+        );
+        if (section.groups && section.groups.length > 0) {
+          const groups = section.groups
+            .map((group) => ({ group, entries: real(group.items) }))
+            .filter(({ entries }) => entries.length > 0);
+          if (groups.length === 0) return null;
           return (
-            <div key={section.ID}>
-              <button
-                type="button"
-                aria-expanded={parentOpen}
-                aria-controls={parentPanelId}
-                onClick={() => toggle(section.ID)}
-                className={[
-                  'flex min-h-10 w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-[15px] font-semibold text-text-main transition-colors',
-                  ROW_STATES,
-                  LINK_FOCUS,
-                ].join(' ')}
-              >
-                <span className="min-w-0">{section.LABEL}</span>
-                <ChevronDown
-                  className={`size-4 shrink-0 text-text-muted transition-transform ${parentOpen ? 'rotate-180' : ''}`}
-                  aria-hidden="true"
-                />
-              </button>
+            <div key={section.ID} className={row}>
+              {button}
               <div
-                id={parentPanelId}
-                hidden={!parentOpen}
-                className="ml-2 mt-1 flex flex-col gap-1 border-l border-border-subtle pl-2 pb-1"
+                id={panelId}
+                hidden={!open}
+                className="ml-5 mt-1 flex flex-col gap-1 border-l border-border-subtle pl-2 pb-1"
               >
-                {visibleSubGroups.map(({ group, items }) => {
-                  const subOpen = searchActive || isOpen(group.ID);
-                  const subListId = `setup-nav-${section.ID}-${group.ID}`;
+                <SummaryLink
+                  href={APPS_SUMMARY}
+                  active={pathname === APPS_SUMMARY}
+                  icon={<AreaIcon area="resumen" />}
+                  chevron={list}
+                />
+                {groups.map(({ group, entries }) => {
+                  const subOpen = isOpen(group.ID);
+                  const subListId = `${panelId}-${group.ID}`;
                   return (
                     <nav key={group.ID} aria-label={group.LABEL}>
-                      <button
-                        type="button"
-                        aria-expanded={subOpen}
-                        aria-controls={subListId}
+                      <GroupButton
+                        label={group.LABEL}
+                        icon={<AppMark app={group.ID as SetupAppId} size={20} />}
+                        open={subOpen}
+                        panelId={subListId}
                         onClick={() => toggle(group.ID)}
-                        className={[
-                          'flex min-h-10 w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm font-medium text-text-main transition-colors',
-                          ROW_STATES,
-                          LINK_FOCUS,
-                        ].join(' ')}
-                      >
-                        <span className="min-w-0">{group.LABEL}</span>
-                        <ChevronDown
-                          className={`size-4 shrink-0 text-text-muted transition-transform ${subOpen ? 'rotate-180' : ''}`}
-                          aria-hidden="true"
-                        />
-                      </button>
-                      <ul id={subListId} hidden={!subOpen} className="flex flex-col gap-px pb-1.5 pt-0.5">
-                        {items.map((item) => (
-                          <SidebarItem
-                            key={item.ID}
-                            item={item}
-                            pathname={pathname}
-                            onNavigate={onNavigate}
-                          />
-                        ))}
-                      </ul>
+                      />
+                      {pages(entries, subListId, subOpen)}
                     </nav>
                   );
                 })}
@@ -245,42 +314,12 @@ export function SetupSidebar({
           );
         }
 
-        const items = section.items.filter(
-          (item) =>
-            !item.COMING_SOON && (!searchActive || matchedItemKeys.has(`${section.ID}/${item.ID}`)),
-        );
-        if (items.length === 0) return null;
-        const open = searchActive || isOpen(section.ID);
-        const listId = `setup-nav-${section.ID}`;
+        const entries = real(section.items);
+        if (entries.length === 0) return null;
         return (
-          <nav key={section.ID} aria-label={section.LABEL}>
-            <button
-              type="button"
-              aria-expanded={open}
-              aria-controls={listId}
-              onClick={() => toggle(section.ID)}
-              className={[
-                'flex min-h-10 w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-[15px] font-semibold text-text-main transition-colors',
-                ROW_STATES,
-                LINK_FOCUS,
-              ].join(' ')}
-            >
-              <span className="min-w-0">{section.LABEL}</span>
-              <ChevronDown
-                className={`size-4 shrink-0 text-text-muted transition-transform ${open ? 'rotate-180' : ''}`}
-                aria-hidden="true"
-              />
-            </button>
-            <ul id={listId} hidden={!open} className="flex flex-col gap-px pb-2 pt-1">
-              {items.map((item) => (
-                <SidebarItem
-                  key={item.ID}
-                  item={item}
-                  pathname={pathname}
-                  onNavigate={onNavigate}
-                />
-              ))}
-            </ul>
+          <nav key={section.ID} aria-label={section.LABEL} className={row}>
+            {button}
+            {pages(entries, panelId, open)}
           </nav>
         );
       })}

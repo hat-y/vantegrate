@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { CustomObjectError } from '@/core/types/customObjects';
-import { listObjects, listFields, listRecords, getLookupOptions, deriveRecordLabel } from '@/core/lib/customObjectsClient';
+import { listObjects, listFields, listRecords, getLookupOptions } from '@/core/lib/customObjectsClient';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -382,7 +382,7 @@ describe('getLookupOptions', () => {
     expect(result[0]?.label).toBe('Alice');
   });
 
-  it('falls back to the record id when no label-like field is found', async () => {
+  it('says «Sin nombre», never the id, when no title-like field is found', async () => {
     vi.mocked(backServerFetch).mockResolvedValueOnce({
       items: [makeRecordEnvelope('rec-orphan', { foo: 'bar' })],
       total: 1,
@@ -391,10 +391,10 @@ describe('getLookupOptions', () => {
     });
 
     const result = await getLookupOptions('Customer');
-    expect(result[0]?.label).toBe('rec-orphan');
+    expect(result[0]?.label).toBe('Sin nombre');
   });
 
-  it('falls back to the record id when label-like fields are empty strings', async () => {
+  it('says «Sin nombre» when title-like fields are empty strings', async () => {
     vi.mocked(backServerFetch).mockResolvedValueOnce({
       items: [makeRecordEnvelope('rec-1', { name: '', title: '   ' })],
       total: 1,
@@ -403,70 +403,6 @@ describe('getLookupOptions', () => {
     });
 
     const result = await getLookupOptions('Customer');
-    expect(result[0]?.label).toBe('rec-1');
-  });
-});
-
-// ---------------------------------------------------------------------------
-// deriveRecordLabel — pure helper. Tested directly to keep the precedence
-// table fully covered even if getLookupOptions is refactored.
-// ---------------------------------------------------------------------------
-
-describe('deriveRecordLabel', () => {
-  function makeRecord(data: Record<string, unknown> = {}, id = 'rec-1') {
-    return {
-      id,
-      objectId: 'obj-1',
-      data,
-      createdAt: '2024-01-01T00:00:00.000Z',
-      updatedAt: '2024-01-01T00:00:00.000Z',
-      deletedAt: null,
-      createdBy: 'user-1',
-      lastModifiedBy: 'user-1',
-    };
-  }
-
-  it('returns the name field when present', () => {
-    expect(deriveRecordLabel(makeRecord({ name: 'Alice' }))).toBe('Alice');
-  });
-
-  it('falls back to label when name is missing', () => {
-    expect(deriveRecordLabel(makeRecord({ label: 'L-Alice' }))).toBe('L-Alice');
-  });
-
-  it('falls back to title when name and label are missing', () => {
-    expect(deriveRecordLabel(makeRecord({ title: 'T-Alice' }))).toBe('T-Alice');
-  });
-
-  it('falls back to displayName when earlier keys are missing', () => {
-    expect(deriveRecordLabel(makeRecord({ displayName: 'D-Alice' }))).toBe('D-Alice');
-  });
-
-  it('falls back to nombre when earlier keys are missing', () => {
-    expect(deriveRecordLabel(makeRecord({ nombre: 'N-Alice' }))).toBe('N-Alice');
-  });
-
-  it('falls back to titulo when earlier keys are missing', () => {
-    expect(deriveRecordLabel(makeRecord({ titulo: 'T2-Alice' }))).toBe('T2-Alice');
-  });
-
-  it('returns the record id when no label-like field is found', () => {
-    expect(deriveRecordLabel(makeRecord({ foo: 'bar' }, 'rec-orphan'))).toBe('rec-orphan');
-  });
-
-  it('returns the record id when all label-like fields are empty or whitespace', () => {
-    expect(deriveRecordLabel(makeRecord({ name: '', title: '   ' }))).toBe('rec-1');
-  });
-
-  it('ignores non-string label values', () => {
-    expect(deriveRecordLabel(makeRecord({ name: 42 }))).toBe('rec-1');
-  });
-
-  it('prefers name over label when both are present', () => {
-    expect(deriveRecordLabel(makeRecord({ name: 'Alice', label: 'Wrong' }))).toBe('Alice');
-  });
-
-  it('matches label keys case-insensitively', () => {
-    expect(deriveRecordLabel(makeRecord({ Name: 'Alice' }))).toBe('Alice');
+    expect(result[0]?.label).toBe('Sin nombre');
   });
 });

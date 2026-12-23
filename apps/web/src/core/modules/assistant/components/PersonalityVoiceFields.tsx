@@ -10,7 +10,7 @@ import {
 } from '@/core/types/assistantRuntime';
 
 const SELECT_CLASS =
-  'w-full text-sm rounded-lg border border-border-subtle bg-surface-alt p-2 text-text-main focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary disabled:opacity-60 disabled:cursor-not-allowed';
+  'setup-select w-full text-sm leading-5 rounded-lg border border-border-subtle bg-surface-alt p-2 text-text-main max-sm:min-h-11 focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary disabled:opacity-60 disabled:cursor-not-allowed';
 
 const TRAIT_ROWS: { key: 'warmth' | 'enthusiasm' | 'listsAndHeadings' | 'emojiLevel'; label: string }[] =
   [

@@ -18,13 +18,22 @@ describe('legacySetupRedirect', () => {
     expect(legacySetupRedirect('arconte', 'preguntas')).toBe('/setup/arconte/canales');
   });
 
+  it('sends the Arconte pages that were merged to the one that holds them now', () => {
+    expect(legacySetupRedirect('arconte', 'fiscal')).toBe('/setup/arconte/lectura');
+    expect(legacySetupRedirect('arconte', 'pantallas')).toBe('/setup/arconte/canales');
+  });
+
+  it('sends Moneda to the company data, which holds it now', () => {
+    expect(legacySetupRedirect('administracion', 'moneda')).toBe('/setup/administracion/empresa');
+  });
+
   it('sends the retired permission catalogue to the permission sets list', () => {
     expect(legacySetupRedirect('administracion', 'permission-catalog')).toBe('/setup/administracion/permission-sets');
   });
 
-  it('sends the retired VantiOS Modelos page to the Modelos section of Consumo y topes', () => {
+  it('sends the retired VantiOS Modelos page to the general model', () => {
     expect(legacySetupRedirect('administracion', 'vantios-modelos')).toBe(
-      '/setup/administracion/vantios-consumo#modelos',
+      '/setup/administracion/vantios-modelo',
     );
   });
 

@@ -52,6 +52,7 @@ export default async function AppLayout({
         canManageSetup={manageSetup}
         vantios={canUseVantios(me)}
         actingAsName={me.actingAs?.userDisplayName ?? null}
+        photoUrl={me.user.photoUrl ?? null}
       >
         {children}
       </AppShell>

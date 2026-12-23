@@ -1,0 +1,357 @@
+{
+  "title": "Setup · 3 de 4: empresa, correo y credenciales",
+  "brief": "Un bloque azul por pantalla y el resto en blanco. Los ajustes muy chicos se juntaron y el lado derecho muestra qué efecto tiene cada uno.",
+  "feature": "odd/tasks/apps-ui-consistency.md",
+  "artboards": [
+    {
+      "file": "046-empresa-escritorio.html",
+      "title": "Datos de la empresa · escritorio",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "047-empresa-laptop.html",
+      "title": "Datos de la empresa · laptop",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "048-empresa-celular.html",
+      "title": "Datos de la empresa · celular",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "049-menu-escritorio.html",
+      "title": "Apps de la empresa · escritorio",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "050-menu-laptop.html",
+      "title": "Apps de la empresa · laptop",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "051-menu-celular.html",
+      "title": "Apps de la empresa · celular",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "052-correo-escritorio.html",
+      "title": "Correo, muchas casillas · escritorio",
+      "tradeoff": "Desde 4 casillas: tabla con buscador; los problemas van primero",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "053-correo-laptop.html",
+      "title": "Correo, muchas casillas · laptop",
+      "tradeoff": "Desde 4 casillas: tabla con buscador; los problemas van primero",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "054-correo-celular.html",
+      "title": "Correo, muchas casillas · celular",
+      "tradeoff": "Desde 4 casillas: tabla con buscador; los problemas van primero",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "055-correo-pocas-escritorio.html",
+      "title": "Correo, pocas casillas · escritorio",
+      "tradeoff": "Hasta 3 casillas: tarjetas",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "056-correo-pocas-laptop.html",
+      "title": "Correo, pocas casillas · laptop",
+      "tradeoff": "Hasta 3 casillas: tarjetas",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "057-correo-pocas-celular.html",
+      "title": "Correo, pocas casillas · celular",
+      "tradeoff": "Hasta 3 casillas: tarjetas",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "058-casilla-escritorio.html",
+      "title": "Una casilla · escritorio",
+      "tradeoff": "Lo marcado «Propuesta» viene de comparar con Salesforce; hoy no existe",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "059-casilla-laptop.html",
+      "title": "Una casilla · laptop",
+      "tradeoff": "Lo marcado «Propuesta» viene de comparar con Salesforce; hoy no existe",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "060-casilla-celular.html",
+      "title": "Una casilla · celular",
+      "tradeoff": "Lo marcado «Propuesta» viene de comparar con Salesforce; hoy no existe",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "061-claves-escritorio.html",
+      "title": "Credenciales externas · escritorio",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "062-claves-laptop.html",
+      "title": "Credenciales externas · laptop",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "063-claves-celular.html",
+      "title": "Credenciales externas · celular",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "179-m-pantalla-nombre-laptop.html",
+      "title": "Cambiar nombre · laptop",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "180-m-pantalla-nombre-celular.html",
+      "title": "Cambiar nombre · celular",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "181-m-pantalla-quienes-escritorio.html",
+      "title": "Quién entra a «Consola» · escritorio",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "182-m-pantalla-quienes-laptop.html",
+      "title": "Quién entra a «Consola» · laptop",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "183-m-pantalla-quienes-celular.html",
+      "title": "Quién entra a «Consola» · celular",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "184-menu-app-escritorio.html",
+      "title": "Una app de la empresa · escritorio",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "185-menu-app-laptop.html",
+      "title": "Una app de la empresa · laptop",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "186-menu-app-celular.html",
+      "title": "Una app de la empresa · celular",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "187-menu-vg-escritorio.html",
+      "title": "Apps de la empresa · vista de Vantegrate · escritorio",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "188-menu-vg-laptop.html",
+      "title": "Apps de la empresa · vista de Vantegrate · laptop",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "189-menu-vg-celular.html",
+      "title": "Apps de la empresa · vista de Vantegrate · celular",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "190-clave-gestion-escritorio.html",
+      "title": "Una credencial · con dirección · escritorio",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "191-clave-gestion-laptop.html",
+      "title": "Una credencial · con dirección · laptop",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "192-clave-gestion-celular.html",
+      "title": "Una credencial · con dirección · celular",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "193-clave-correo-escritorio.html",
+      "title": "Una credencial · usuario y contraseña · escritorio",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "194-clave-correo-laptop.html",
+      "title": "Una credencial · usuario y contraseña · laptop",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "195-clave-correo-celular.html",
+      "title": "Una credencial · usuario y contraseña · celular",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "196-clave-ia-escritorio.html",
+      "title": "Una credencial · IA · escritorio",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "197-clave-ia-laptop.html",
+      "title": "Una credencial · IA · laptop",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "198-clave-ia-celular.html",
+      "title": "Una credencial · IA · celular",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "199-m-clave-reemplazar-escritorio.html",
+      "title": "Reemplazar clave · escritorio",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "200-m-clave-reemplazar-laptop.html",
+      "title": "Reemplazar clave · laptop",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "201-m-clave-reemplazar-celular.html",
+      "title": "Reemplazar clave · celular",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "202-m-clave-direccion-escritorio.html",
+      "title": "Cambiar conexión · escritorio",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "203-m-clave-direccion-laptop.html",
+      "title": "Cambiar conexión · laptop",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "204-m-clave-direccion-celular.html",
+      "title": "Cambiar conexión · celular",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "205-m-clave-nombre-laptop.html",
+      "title": "Cambiar nombre · laptop",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "206-m-clave-nombre-celular.html",
+      "title": "Cambiar nombre · celular",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "207-m-app-activar-laptop.html",
+      "title": "Activar Compras en Bravik · laptop",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "208-m-app-activar-celular.html",
+      "title": "Activar Compras en Bravik · celular",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "209-m-app-baja-laptop.html",
+      "title": "Dar de baja Sellium en Bravik · laptop",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "210-m-app-baja-celular.html",
+      "title": "Dar de baja Sellium en Bravik · celular",
+      "tradeoff": "Navegable: se puede tocar todo",
+      "width": 390,
+      "height": 844
+    }
+  ]
+}

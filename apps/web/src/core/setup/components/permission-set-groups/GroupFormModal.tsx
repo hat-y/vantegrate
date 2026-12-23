@@ -98,8 +98,9 @@ export function GroupFormModal({ source, takenKeys, onClose, onCreated }: GroupF
       description={
         source
           ? `Se copia con sus conjuntos (${setKeys.length}). No se copian las personas ni las excepciones.`
-          : 'Un grupo nuevo, vacío. Los conjuntos y las excepciones se agregan después.'
+          : 'Los conjuntos y las excepciones los agregás después.'
       }
+      mobileSheet
       footer={
         <div className="flex justify-end gap-2">
           <button type="button" onClick={onClose} disabled={pending} className={setupBtn}>
@@ -124,30 +125,12 @@ export function GroupFormModal({ source, takenKeys, onClose, onCreated }: GroupF
               {...aria}
               value={name}
               autoComplete="off"
-              placeholder="Por ejemplo, Equipo de ventas"
+              placeholder="Equipo de ventas"
               onChange={(event) => {
                 setName(event.target.value);
                 if (!apiTouched) setApiName(slugifyKey(event.target.value));
               }}
               className={setupInput}
-            />
-          )}
-        </SetupField>
-        <SetupField
-          id="psg-key"
-          label="Nombre de API"
-          hint="Se arma solo con el nombre y podés cambiarlo. Después no se puede editar."
-        >
-          {(aria) => (
-            <input
-              {...aria}
-              value={apiName}
-              autoComplete="off"
-              onChange={(event) => {
-                setApiTouched(true);
-                setApiName(event.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, ''));
-              }}
-              className={`${setupInput} font-mono`}
             />
           )}
         </SetupField>
@@ -157,13 +140,38 @@ export function GroupFormModal({ source, takenKeys, onClose, onCreated }: GroupF
               {...aria}
               value={description}
               rows={3}
-              placeholder="Qué conjuntos agrupa y a quién está dirigido."
+              placeholder="Para quién es este grupo."
               onChange={(event) => setDescription(event.target.value)}
               className={`${setupInput} h-auto resize-y py-2`}
             />
           )}
         </SetupField>
         <DefaultAppSelect id="psg-default-app" value={app} onChange={setApp} disabled={pending} error={appError} />
+        <details>
+          <summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary sm:min-h-6 sm:py-1">
+            Nombre interno
+          </summary>
+          <div className="pt-2">
+            <SetupField
+              id="psg-key"
+              label="Nombre interno"
+              hint="Se arma solo con el nombre y podés cambiarlo. Después no se puede editar."
+            >
+              {(aria) => (
+                <input
+                  {...aria}
+                  value={apiName}
+                  autoComplete="off"
+                  onChange={(event) => {
+                    setApiTouched(true);
+                    setApiName(event.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, ''));
+                  }}
+                  className={`${setupInput} font-mono`}
+                />
+              )}
+            </SetupField>
+          </div>
+        </details>
       </form>
     </Modal>
   );

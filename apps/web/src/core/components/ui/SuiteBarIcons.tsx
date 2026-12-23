@@ -3,6 +3,7 @@
 import React, { forwardRef, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { ChevronRight, CircleHelp, Settings } from 'lucide-react';
+import { useMenuKeyboard } from '@/core/hooks/useMenuKeyboard';
 
 export interface SuiteBarIconsProps {
   className?: string;
@@ -28,6 +29,7 @@ export const SuiteBarIcons = forwardRef<HTMLDivElement, SuiteBarIconsProps>(
     const { className } = props;
     const [open, setOpen] = useState(false);
     const containerRef = useRef<HTMLDivElement>(null);
+    const { triggerRef, menuRef: attachItems, onTriggerKeyDown, onMenuKeyDown } = useMenuKeyboard(open, setOpen);
 
     useEffect(() => {
       if (!open) return;
@@ -61,6 +63,8 @@ export const SuiteBarIcons = forwardRef<HTMLDivElement, SuiteBarIconsProps>(
       >
         <div ref={containerRef} className="relative">
           <button
+            ref={triggerRef}
+            onKeyDown={onTriggerKeyDown}
             type="button"
             data-testid="suite-bar-setup"
             aria-label="Configuración"
@@ -81,6 +85,8 @@ export const SuiteBarIcons = forwardRef<HTMLDivElement, SuiteBarIconsProps>(
           {open ? (
             <div
               role="menu"
+              ref={attachItems}
+              onKeyDown={onMenuKeyDown}
               aria-label="Menú de configuración"
               className="absolute right-0 top-full z-50 mt-2 w-60 rounded-lg border border-border-subtle bg-surface py-1 shadow-card"
             >

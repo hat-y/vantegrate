@@ -2,7 +2,7 @@
 
 /**
  * Charts of Estadísticas, as small SVG components (the app has no chart library): an area chart
- * with a keyboard-reachable cursor, a donut with its legend and ranked bars. Colors are the
+ * with a keyboard-reachable cursor and a donut with its legend. Colors are the
  * design-system tokens, through Tailwind classes (`stroke-primary`, `bg-status-info`...), never
  * a literal color.
  */
@@ -219,37 +219,6 @@ export function StatusDonut({ slices }: { slices: ArconteInsightsSlice[] }) {
         })}
       </ul>
     </div>
-  );
-}
-
-/** Ranked horizontal bars: `value` sizes the bar, `detail` and `amount` are the texts around it. */
-export interface Bar {
-  key: string;
-  label: string;
-  value: number;
-  detail: string;
-  amount?: string;
-}
-
-export function BarList({ bars, label }: { bars: Bar[]; label: string }) {
-  const max = Math.max(1, ...bars.map((b) => b.value));
-  return (
-    <ul aria-label={label} className="m-0 flex list-none flex-col gap-4 p-5">
-      {bars.map((b) => (
-        <li key={b.key}>
-          <div className="mb-1.5 flex justify-between gap-2 text-xs leading-4">
-            <b className="min-w-0 truncate font-semibold">{b.label}</b>
-            <span className="whitespace-nowrap text-text-muted">{b.detail}</span>
-          </div>
-          <div className="flex items-center gap-3">
-            <div aria-hidden="true" className="h-2.5 flex-1 overflow-hidden rounded-full bg-surface-alt">
-              <i className="block h-full rounded-full bg-primary" style={{ width: `${Math.max(2, (b.value / max) * 100)}%` }} />
-            </div>
-            {b.amount ? <span className="min-w-[92px] text-right font-mono text-xs font-bold">{b.amount}</span> : null}
-          </div>
-        </li>
-      ))}
-    </ul>
   );
 }
 

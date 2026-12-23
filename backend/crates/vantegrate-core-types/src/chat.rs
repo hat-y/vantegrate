@@ -297,6 +297,9 @@ pub struct ChatOperatorDto {
     pub id: String,
     pub name: String,
     pub email: String,
+    /// Address of the person's photo (`GET`, signed in), `null` without one.
+    #[serde(rename = "photoUrl")]
+    pub photo_url: Option<String>,
 }
 
 /// Answer of `GET /api/chat/operators`; `currentUserId` lets the UI offer "assign to me".

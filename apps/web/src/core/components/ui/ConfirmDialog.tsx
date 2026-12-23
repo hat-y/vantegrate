@@ -143,11 +143,11 @@ export function ConfirmDialog({
   destructive = false,
 }: ConfirmDialogProps) {
   const confirmBtnClass = destructive
-    ? 'px-3 py-1.5 text-xs font-semibold rounded-lg bg-red-600 text-white hover:bg-red-700 focus:outline-none focus:ring-2 focus:ring-red-600'
-    : 'px-3 py-1.5 text-xs font-semibold rounded-lg bg-primary text-white hover:opacity-90 focus:outline-none focus:ring-2 focus:ring-primary';
+    ? 'min-h-11 px-3 py-1 text-sm font-semibold rounded-lg sm:min-h-9 bg-status-danger text-surface hover:opacity-90 focus:outline-none focus:ring-2 focus:ring-status-danger'
+    : 'min-h-11 px-3 py-1 text-sm font-semibold rounded-lg sm:min-h-9 bg-primary text-surface hover:opacity-90 focus:outline-none focus:ring-2 focus:ring-primary';
 
   const cancelBtnClass =
-    'px-3 py-1.5 text-xs font-semibold rounded-lg border border-border-subtle text-text-main hover:bg-surface-alt focus:outline-none focus:ring-2 focus:ring-primary';
+    'min-h-11 px-3 py-1 text-sm font-semibold rounded-lg sm:min-h-9 border border-border-subtle text-text-main hover:bg-surface-alt focus:outline-none focus:ring-2 focus:ring-primary';
 
   return (
     <Modal
@@ -157,22 +157,14 @@ export function ConfirmDialog({
       description={description}
       size="sm"
     >
-      <div data-testid="confirm-dialog">
-        <div className="px-5 py-4 text-sm text-text-main">{message}</div>
+      {/* The band of buttons reaches the edges of the window, like the footer of a Modal. */}
+      <div data-testid="confirm-dialog" className="-mx-5 -mb-3">
+        <div className="px-5 pb-4 pt-1 text-sm text-text-main">{message}</div>
         <div className="flex justify-end gap-2 border-t border-border-subtle bg-surface-alt px-5 py-3">
-          <button
-            type="button"
-            onClick={onCancel}
-            className={cancelBtnClass}
-          >
+          <button type="button" onClick={onCancel} className={cancelBtnClass}>
             {cancelLabel}
           </button>
-          <button
-            type="button"
-            onClick={onConfirm}
-            className={confirmBtnClass}
-            autoFocus
-          >
+          <button type="button" onClick={onConfirm} className={confirmBtnClass} autoFocus>
             {confirmLabel}
           </button>
         </div>

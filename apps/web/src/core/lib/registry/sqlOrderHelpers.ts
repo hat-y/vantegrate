@@ -67,8 +67,12 @@ export function sqlOrderToEnvelope(order: SqlOrder): RecordEnvelope {
         qty: i.qty,
         unitPriceCents: i.unitPriceCents,
         lineTotalCents: i.lineTotalCents,
+        currency: i.currency,
       })),
-      totalCents: order.totalCents,
+      // `null` for an old order that mixes currencies: read `totals`.
+      totalCents: order.totalCents ?? null,
+      totals: order.totals,
+      currency: order.currency,
     },
     createdAt: order.createdAt,
     updatedAt: order.updatedAt,

@@ -165,7 +165,8 @@ async fn operators_are_the_active_holders_of_send_or_take_control_and_nobody_els
             .unwrap()
             .ends_with("@example.test")
     );
-    assert_eq!(sender_row.as_object().unwrap().len(), 3);
+    assert_eq!(sender_row.as_object().unwrap().len(), 4);
+    assert_eq!(sender_row.get("photoUrl"), Some(&serde_json::Value::Null));
 
     // Every listed user belongs to this tenant.
     let pool = sql().await;

@@ -3,13 +3,13 @@
 import { userMessage } from '@/core/lib/errors/userError';
 import React, { useId, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { UserPlus } from 'lucide-react';
 import type { InviteUserResponse } from '@vantegrate/api-types';
 import Modal from '@/core/components/ui/Modal';
-import { listPermissionSets } from '../permissions/client';
+import { permissionSetsQuery } from '../queryKeys';
 import { fieldErrorFor, type SetupApiError } from '../permissions/types';
 import { inviteUser } from '../users/client';
-import { setupBtn, setupBtnPrimary, setupInput } from './ui';
+import { plainDescription, setupBtn, setupBtnPrimary, setupInput } from './ui';
+import { OptionCard } from './users/OptionCard';
 
 const LABEL_CLASS = 'mb-1 block text-sm font-semibold text-text-main';
 
@@ -41,12 +41,7 @@ export function NewUserModal({ open, onClose, onInvited, onSavedWithoutEmail }: 
   const [emailError, setEmailError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
 
-  const available = useQuery({
-    queryKey: ['setup', 'permission-sets'],
-    queryFn: listPermissionSets,
-    enabled: open,
-    retry: false,
-  });
+  const available = useQuery({ ...permissionSetsQuery, enabled: open });
 
   const toggle = (value: string) =>
     setChosen((prev) => (prev.includes(value) ? prev.filter((k) => k !== value) : [...prev, value]));
@@ -83,7 +78,7 @@ export function NewUserModal({ open, onClose, onInvited, onSavedWithoutEmail }: 
   };
 
   const footer = (
-    <div className="flex items-center justify-end gap-3">
+    <div className="flex items-center justify-end gap-3 [&>button]:max-sm:flex-1">
       <button
         type="button"
         onClick={onClose}
@@ -99,8 +94,7 @@ export function NewUserModal({ open, onClose, onInvited, onSavedWithoutEmail }: 
         aria-busy={pending}
         className={setupBtnPrimary}
       >
-        <UserPlus className="size-4" aria-hidden="true" />
-        {pending ? (sendNow ? 'Enviando invitación…' : 'Creando usuario…') : sendNow ? 'Crear e invitar' : 'Crear usuario'}
+        {pending ? (sendNow ? 'Enviando invitación…' : 'Creando usuario…') : 'Crear usuario'}
       </button>
     </div>
   );
@@ -110,8 +104,9 @@ export function NewUserModal({ open, onClose, onInvited, onSavedWithoutEmail }: 
       open={open}
       onClose={pending ? () => {} : onClose}
       title="Nuevo usuario"
-      description="Le enviamos un correo con un enlace para que cree su contraseña. Vos no ves ni elegís ninguna contraseña."
+      description="Le mandamos un correo para que cree su contraseña. Vos no la ves."
       size="md"
+      mobileSheet
       footer={footer}
     >
       <form id={formId} onSubmit={submit} className="space-y-4 py-1">
@@ -125,7 +120,7 @@ export function NewUserModal({ open, onClose, onInvited, onSavedWithoutEmail }: 
         ) : null}
         <div>
           <label htmlFor={`${formId}-name`} className={LABEL_CLASS}>
-            Nombre
+            Nombre y apellido
           </label>
           <input
             id={`${formId}-name`}
@@ -139,7 +134,7 @@ export function NewUserModal({ open, onClose, onInvited, onSavedWithoutEmail }: 
         </div>
         <div>
           <label htmlFor={`${formId}-email`} className={LABEL_CLASS}>
-            Correo electrónico
+            Correo
           </label>
           <input
             id={`${formId}-email`}
@@ -151,7 +146,7 @@ export function NewUserModal({ open, onClose, onInvited, onSavedWithoutEmail }: 
               setEmailError(null);
             }}
             aria-invalid={emailError ? true : undefined}
-            aria-describedby={emailError ? `${formId}-email-error` : undefined}
+            aria-describedby={emailError ? `${formId}-email-error` : `${formId}-email-hint`}
             className={setupInput}
             required
           />
@@ -159,7 +154,11 @@ export function NewUserModal({ open, onClose, onInvited, onSavedWithoutEmail }: 
             <p id={`${formId}-email-error`} className="mt-1 text-sm font-medium text-status-danger">
               {emailError}
             </p>
-          ) : null}
+          ) : (
+            <p id={`${formId}-email-hint`} className="mt-1 text-sm text-text-muted">
+              Con este correo va a entrar.
+            </p>
+          )}
         </div>
         <fieldset>
           <legend className={LABEL_CLASS}>Conjuntos de permisos</legend>
@@ -172,38 +171,28 @@ export function NewUserModal({ open, onClose, onInvited, onSavedWithoutEmail }: 
           ) : available.data.length === 0 ? (
             <p className="text-sm text-text-muted">Todavía no hay conjuntos de permisos.</p>
           ) : (
-            <ul className="max-h-48 space-y-1 overflow-y-auto rounded-lg border border-border-subtle p-2">
-              {available.data.map(({ key: value, label }) => (
+            <ul className="space-y-2">
+              {available.data.map(({ key: value, label, description }) => (
                 <li key={value}>
-                  <label className="flex min-h-11 cursor-pointer items-center gap-2 rounded-md px-2 text-sm text-text-main hover:bg-surface-alt">
-                    <input
-                      type="checkbox"
-                      checked={chosen.includes(value)}
-                      onChange={() => toggle(value)}
-                      className="size-4 accent-primary"
-                    />
-                    {label}
-                  </label>
+                  <OptionCard
+                    type="checkbox"
+                    label={label}
+                    line={plainDescription(description)}
+                    checked={chosen.includes(value)}
+                    onChange={() => toggle(value)}
+                  />
                 </li>
               ))}
             </ul>
           )}
         </fieldset>
-        <div>
-          <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm font-semibold text-text-main">
-            <input
-              type="checkbox"
-              checked={sendNow}
-              onChange={(e) => setSendNow(e.target.checked)}
-              aria-describedby={`${formId}-send-hint`}
-              className="size-4 accent-primary"
-            />
-            Enviar la invitación ahora
-          </label>
-          <p id={`${formId}-send-hint`} className="mt-1 text-sm text-text-muted">
-            Si la desmarcás, podés probar el usuario con «Ver como» y mandarle la invitación después
-          </p>
-        </div>
+        <OptionCard
+          type="checkbox"
+          label="Enviar la invitación ahora"
+          line="Si no, la mandás después desde su ficha."
+          checked={sendNow}
+          onChange={() => setSendNow((now) => !now)}
+        />
       </form>
     </Modal>
   );

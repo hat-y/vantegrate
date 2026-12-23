@@ -8,7 +8,7 @@ import { ToastProvider } from '@/core/components/ui/Toast';
 import { ARCONTE_SETUP_SECTION } from '@/core/setup/arconteSection';
 import { VANTIOS_APP_MODELS_ITEM } from '@/core/setup/vantiosSection';
 import { VantiosAppModelsPage } from '../VantiosAppModelsPage';
-import { MODELS, json } from './fixtures';
+import { EMPTY_USAGE, MODELS, USAGE, json } from './fixtures';
 
 const INHERITED: VantiosAppModelsDto = {
   app: 'arconte',
@@ -30,11 +30,13 @@ let state: VantiosAppModelsDto;
 let calls: Call[];
 let getReply: () => Response;
 let putReply: (body: Record<string, string>) => Response;
+let usageReply: () => Response;
 
 beforeEach(() => {
   state = INHERITED;
   calls = [];
   getReply = () => json(state);
+  usageReply = () => json(USAGE);
   putReply = (body) => json({ ...OWN, standardModel: body.standardModel, lightModel: body.lightModel });
   vi.stubGlobal(
     'fetch',
@@ -43,6 +45,7 @@ beforeEach(() => {
       const method = init?.method ?? 'GET';
       calls.push({ method, url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
       if (url === '/api/setup/vantios/models') return json(MODELS);
+      if (url === '/api/setup/vantios/usage') return usageReply();
       if (url === '/api/setup/vantios/apps/arconte/models') {
         if (method === 'PUT') return putReply(JSON.parse(String(init?.body)));
         if (method === 'DELETE') return json(INHERITED);
@@ -66,45 +69,48 @@ async function renderPage() {
       </ToastProvider>
     </QueryTestWrapper>,
   );
-  await screen.findByRole('heading', { level: 1, name: 'Modelo de IA' });
+  await screen.findByRole('heading', { level: 1, name: 'Modelo de IA de Arconte' });
 }
 
-const picker = (name: string) => screen.getByRole('group', { name });
+const select = (name: string) => screen.getByRole('combobox', { name }) as HTMLSelectElement;
+const chosen = (name: string) => select(name).selectedOptions[0].textContent;
+const choose = (name: string, value: string) => fireEvent.change(select(name), { target: { value } });
+const general = () => screen.getByRole('radio', { name: /El general/ }) as HTMLInputElement;
+const own = () => screen.getByRole('radio', { name: /Uno propio para Arconte/ }) as HTMLInputElement;
+const save = () => screen.queryByRole('button', { name: 'Guardar cambios' });
 const writes = () => calls.filter((c) => c.method !== 'GET' && c.url.includes('/apps/'));
 
 describe('Setup > Arconte > Modelo de IA', () => {
-  it('without a choice of its own says the app uses the one of Consumo y topes, by name, and offers to choose', async () => {
+  it('without a choice of its own marks the general one and says its models by name', async () => {
     await renderPage();
     const line = await screen.findByTestId('app-models-inherited');
-    await waitFor(() => expect(line.textContent).toContain('OpenAI: GPT-6 Luna'));
-    expect(line.textContent).toContain('Usa el de VantiOS (Consumo y topes)');
-    expect(line.textContent).toContain('Gemini 2.5 Flash Lite');
-    expect(screen.queryByRole('group', { name: 'Modelo principal' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Elegir un modelo para Arconte' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Volver al de Consumo y topes' })).toBeNull();
+    await waitFor(() => expect(line.textContent).toBe('OpenAI: GPT-6 Luna, y Google: Gemini 2.5 Flash Lite al llegar al tope'));
+    expect(general().checked).toBe(true);
+    expect(own().checked).toBe(false);
+    expect(screen.queryByRole('group', { name: 'Para responder' })).toBeNull();
+    expect(save()).toBeNull();
   });
 
-  it('with its own models shows the pickers with them and the way back, and no message about inheriting', async () => {
+  it('with its own models marks its own one and shows the pickers with them', async () => {
     state = OWN;
     await renderPage();
-    await screen.findByRole('searchbox', { name: 'Modelo principal' });
-    expect(within(picker('Modelo principal')).getByTestId(/-chosen$/).textContent).toContain('Gemini 2.5 Pro');
-    expect(within(picker('Modelo de ahorro')).getByTestId(/-chosen$/).textContent).toContain('Vendor: Free');
-    expect(screen.queryByTestId('app-models-inherited')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Volver al de Consumo y topes' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Guardar modelo' }).hasAttribute('disabled')).toBe(true);
+    await screen.findByRole('combobox', { name: 'Para responder' });
+    expect(own().checked).toBe(true);
+    expect(chosen('Para responder')).toContain('Gemini 2.5 Pro');
+    expect(chosen('Al llegar al tope')).toContain('Vendor: Free');
+    expect(save()).toBeNull();
   });
 
-  it('choosing starts from the models of Consumo y topes; nothing is sent until the save is confirmed, then only the two models go', async () => {
+  it('choosing starts from the general models; nothing is sent until the save is confirmed, then only the two models go', async () => {
     await renderPage();
-    fireEvent.click(await screen.findByRole('button', { name: 'Elegir un modelo para Arconte' }));
-    await screen.findByRole('searchbox', { name: 'Modelo principal' });
-    expect(within(picker('Modelo principal')).getByTestId(/-chosen$/).textContent).toContain('OpenAI: GPT-6 Luna');
-    fireEvent.click(within(picker('Modelo principal')).getByRole('button', { name: /Gemini 2.5 Pro/ }));
-    expect(screen.getByText('Cambios sin guardar')).toBeTruthy();
+    fireEvent.click(await screen.findByRole('radio', { name: /Uno propio para Arconte/ }));
+    await screen.findByRole('combobox', { name: 'Para responder' });
+    expect(chosen('Para responder')).toContain('OpenAI: GPT-6 Luna');
+    choose('Para responder', 'google/gemini-2.5-pro');
+    expect(screen.getByRole('region', { name: 'Cambios sin guardar' })).toBeTruthy();
     expect(writes()).toHaveLength(0);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Guardar modelo' }));
+    fireEvent.click(save() as HTMLElement);
     const dialog = await screen.findByRole('dialog', { name: 'Guardar el modelo de Arconte' });
     expect(dialog.getAttribute('aria-describedby')).toBeTruthy();
     expect(writes()).toHaveLength(0);
@@ -118,21 +124,55 @@ describe('Setup > Arconte > Modelo de IA', () => {
         body: { standardModel: 'google/gemini-2.5-pro', lightModel: 'google/gemini-2.5-flash-lite' },
       },
     ]);
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Volver al de Consumo y topes' })).toBeTruthy());
+    await waitFor(() => expect(own().checked).toBe(true));
+    expect(save()).toBeNull();
   });
 
-  it('cancelling the confirmation or the choice sends nothing', async () => {
+  it('cancelling the confirmation or discarding the choice sends nothing', async () => {
     await renderPage();
-    fireEvent.click(await screen.findByRole('button', { name: 'Elegir un modelo para Arconte' }));
-    await screen.findByRole('searchbox', { name: 'Modelo principal' });
-    fireEvent.click(within(picker('Modelo principal')).getByRole('button', { name: /Gemini 2.5 Pro/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'Guardar modelo' }));
+    fireEvent.click(await screen.findByRole('radio', { name: /Uno propio para Arconte/ }));
+    await screen.findByRole('combobox', { name: 'Para responder' });
+    choose('Para responder', 'google/gemini-2.5-pro');
+    fireEvent.click(save() as HTMLElement);
     const dialog = await screen.findByRole('dialog', { name: 'Guardar el modelo de Arconte' });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
-    expect(screen.getByTestId('app-models-inherited')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Descartar' }));
+    expect(general().checked).toBe(true);
+    expect(save()).toBeNull();
     expect(writes()).toHaveLength(0);
+  });
+
+  it('shows what the app spent this month, with the way to Consumo y topes', async () => {
+    await renderPage();
+    const list = await screen.findByRole('list', { name: 'Gasto del mes de Arconte' });
+    expect(list.textContent).toBe('Arconte21.000 usosUS$ 24,70');
+    expect(screen.getByText('En diciembre, del total de US$ 41,20.')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Ver consumo' }).getAttribute('href')).toBe(
+      '/setup/administracion/vantios-consumo',
+    );
+    expect(document.querySelectorAll('[data-setup-box]')).toHaveLength(2);
+  });
+
+  it('says so when the app spent nothing this month', async () => {
+    usageReply = () => json(EMPTY_USAGE);
+    await renderPage();
+    await screen.findByText('Arconte todavía no tiene consumo este mes.');
+  });
+
+  it('leaves the spend out without permission, and offers a retry on other failures', async () => {
+    usageReply = () => json({ code: 'FORBIDDEN' }, 403);
+    await renderPage();
+    await screen.findByTestId('app-models-inherited');
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Gasto de Arconte' })).toBeNull());
+    cleanup();
+
+    usageReply = () => json({ message: 'boom' }, 500);
+    await renderPage();
+    await screen.findByText('No se pudo cargar el gasto de Arconte.');
+    usageReply = () => json(USAGE);
+    fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
+    await screen.findByRole('list', { name: 'Gasto del mes de Arconte' });
   });
 
   it('shows the server error under the field and keeps the choice when a model is refused', async () => {
@@ -146,27 +186,28 @@ describe('Setup > Arconte > Modelo de IA', () => {
         400,
       );
     await renderPage();
-    await screen.findByRole('searchbox', { name: 'Modelo principal' });
-    fireEvent.click(within(picker('Modelo principal')).getByRole('button', { name: /Vendor: Free/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'Guardar modelo' }));
+    await screen.findByRole('combobox', { name: 'Para responder' });
+    choose('Para responder', 'vendor/free-model');
+    fireEvent.click(save() as HTMLElement);
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Guardar' }));
     const error = await screen.findByText(/«x\/y» no está en el catálogo de modelos/);
-    expect(screen.getByRole('searchbox', { name: 'Modelo de ahorro' }).getAttribute('aria-describedby')).toContain(error.id);
-    expect(screen.getByText('Cambios sin guardar')).toBeTruthy();
+    expect(screen.getByRole('combobox', { name: 'Al llegar al tope' }).getAttribute('aria-describedby')).toContain(error.id);
+    expect(save()).toBeTruthy();
   });
 
-  it('going back to Consumo y topes asks first, then deletes the choice and shows the inherited state', async () => {
+  it('going back to the general one asks first, then deletes the choice', async () => {
     state = OWN;
     await renderPage();
-    fireEvent.click(await screen.findByRole('button', { name: 'Volver al de Consumo y topes' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Volver al modelo de Consumo y topes' });
+    fireEvent.click(await screen.findByRole('radio', { name: /El general/ }));
+    fireEvent.click(save() as HTMLElement);
+    const dialog = await screen.findByRole('dialog', { name: 'Volver al modelo general' });
     expect(dialog.getAttribute('aria-describedby')).toBeTruthy();
     expect(writes()).toHaveLength(0);
     state = INHERITED;
     fireEvent.click(within(dialog).getByRole('button', { name: 'Volver' }));
-    await screen.findByText('Arconte vuelve a usar el modelo de Consumo y topes');
+    await screen.findByText('Arconte vuelve a usar el modelo general');
     expect(writes()).toEqual([{ method: 'DELETE', url: '/api/setup/vantios/apps/arconte/models', body: undefined }]);
-    await screen.findByTestId('app-models-inherited');
+    await waitFor(() => expect(general().checked).toBe(true));
   });
 
   it('draws no section when the account lacks the grant (403), and an error with a retry on other failures', async () => {
@@ -174,7 +215,7 @@ describe('Setup > Arconte > Modelo de IA', () => {
     await renderPage();
     await waitFor(() => expect(calls.some((c) => c.url.endsWith('/apps/arconte/models'))).toBe(true));
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Modelo de IA' })).toBeNull());
-    expect(screen.queryByRole('button', { name: /Elegir un modelo/ })).toBeNull();
+    expect(screen.queryByRole('radio')).toBeNull();
     cleanup();
 
     getReply = () => json({ message: 'boom' }, 500);

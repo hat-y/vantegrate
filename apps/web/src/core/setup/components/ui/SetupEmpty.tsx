@@ -16,12 +16,12 @@ export function SetupEmpty({
   action?: React.ReactNode;
 }) {
   return (
-    <section className="rounded-xl border border-border-subtle bg-surface px-6 py-12 text-center">
+    <section data-setup-box="" className="rounded-xl border border-border-subtle bg-surface px-6 py-12 text-center">
       <div className="mx-auto mb-3 flex size-11 items-center justify-center rounded-xl border border-border-subtle bg-surface-workspace text-text-main">
         <Icon className="size-5" aria-hidden="true" />
       </div>
-      <h2 className="font-display text-xl font-semibold text-text-main">{title}</h2>
-      <p className="mx-auto mt-1.5 max-w-[46ch] text-sm text-text-muted">{description}</p>
+      <h2 className="font-display text-base font-semibold text-primary">{title}</h2>
+      <p className="mx-auto mt-2 max-w-[46ch] text-sm text-text-muted">{description}</p>
       {action ? <div className="mt-4 flex justify-center">{action}</div> : null}
     </section>
   );

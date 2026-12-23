@@ -12,13 +12,6 @@ import type { ConversationExtras } from '@/core/modules/chat/components/chatCons
 
 export type ConsoleConversation = Conversation & ConversationExtras;
 
-export function initialsOf(name: string | null | undefined): string | null {
-  const parts = (name ?? '').trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return null;
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
-}
-
 export function toConsoleConversation(
   dto: ChatConversationDto,
   opts: { assignedToMe?: boolean } = {},
@@ -44,7 +37,6 @@ export function toConsoleConversation(
     isUnread: dto.isUnread,
     assigneeId: dto.assignedUserId ?? null,
     assigneeName: dto.assignedUserName ?? null,
-    assigneeInitials: initialsOf(dto.assignedUserName),
     // The API only says "me" through the `assigned_to=me` filter.
     assignedToMe: opts.assignedToMe === true ? true : undefined,
     // Only the Arconte-mode list (`scope=arconte`) sends them.

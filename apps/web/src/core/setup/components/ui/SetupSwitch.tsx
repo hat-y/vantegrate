@@ -31,7 +31,7 @@ export function SetupSwitch({
       aria-labelledby={label ? undefined : labelledBy}
       disabled={disabled}
       onClick={() => onChange(!checked)}
-      className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-2 rounded-lg px-1 text-sm font-medium text-text-muted transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60 aria-checked:text-text-main sm:min-h-9"
+      className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-2 rounded-lg px-1 text-sm text-text-muted transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60 aria-checked:text-text-main sm:min-h-9"
     >
       <span
         aria-hidden="true"

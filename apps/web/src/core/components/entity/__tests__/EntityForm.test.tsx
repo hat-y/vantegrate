@@ -396,6 +396,25 @@ describe('submitEntityAction', () => {
     );
   });
 
+  it('puts a refusal for another currency on its line, without field names', async () => {
+    vi.mocked(createRecord).mockRejectedValueOnce(
+      CustomObjectError.fromProblem(409, {
+        code: 'ORDER_CURRENCY_MISMATCH',
+        detail: 'El pedido está en ARS',
+        errors: [{ pointer: '/items/1/productId', detail: 'x' }],
+      }),
+    );
+    const formData = new FormData();
+    formData.set('objectKey', 'Order');
+    formData.set('mode', 'create');
+    formData.set('slug', 'orders');
+
+    const result = await submitEntityAction({ kind: 'idle' }, formData);
+
+    const message = 'Ese producto está en otra moneda. Un pedido lleva una sola moneda: hacé otro pedido para venderlo.';
+    expect(result).toEqual({ kind: 'error', error: message, line: { index: 1, message } });
+  });
+
   it('returns translated validation issues from CustomObjectError', async () => {
     const issues = [{
       path: 'data.total',

@@ -22,7 +22,6 @@ describe('setupNavFor: grouping of the Setup sidebar', () => {
     expect(sections.map((s) => s.LABEL)).toEqual([
       'Personas y acceso',
       'Empresa',
-      'Apps y menú',
       'Integraciones',
       'Aplicaciones',
     ]);
@@ -32,8 +31,7 @@ describe('setupNavFor: grouping of the Setup sidebar', () => {
         .map((g) => [g.LABEL, g.items.map((i) => i.LABEL)]),
     ).toEqual([
       ['Personas y acceso', ['Usuarios', 'Conjuntos de permisos', 'Grupos de conjuntos']],
-      ['Empresa', ['Datos de la empresa', 'Moneda']],
-      ['Apps y menú', ['Apps y pestañas del menú']],
+      ['Empresa', ['Datos de la empresa', 'Apps de la empresa']],
       ['Integraciones', ['Credenciales externas']],
     ]);
 
@@ -45,23 +43,19 @@ describe('setupNavFor: grouping of the Setup sidebar', () => {
         [
           'Carpetas y reglas',
           'Asistente del chat',
-          'Modelos de lenguaje',
-          'Plantillas de prompt',
-          'Herramientas',
         ],
       ],
       [
         'Arconte',
         [
-          'Canales de ingreso',
-          'Código fiscal del documento',
+          'Resumen',
+          'Canales y exportación',
           'Lectura y aprobación',
           'Alertas',
-          'Pantallas y exportación',
           'Modelo de IA',
         ],
       ],
-      ['VantiOS', ['General', 'Consumo y topes', 'Instrucciones por cliente']],
+      ['VantiOS', ['Resumen', 'General', 'Modelo de IA', 'Consumo y topes', 'Instrucciones']],
     ]);
   });
 
@@ -71,9 +65,11 @@ describe('setupNavFor: grouping of the Setup sidebar', () => {
         ?.groups?.find((g) => g.ID === 'vantios')!
         .items.map((i) => i.LABEL);
     expect(vantios([VANTIOS_MODELS_PERMISSION, VANTIOS_CONVERSATIONS_PERMISSION])).toEqual([
+      'Resumen',
       'General',
+      'Modelo de IA',
       'Consumo y topes',
-      'Instrucciones por cliente',
+      'Instrucciones',
       'Conversaciones',
     ]);
     expect(vantios([])).not.toContain('Conversaciones');
@@ -84,22 +80,23 @@ describe('setupNavFor: grouping of the Setup sidebar', () => {
     expect(sections.map((g) => g.LABEL)).toEqual([
       'Personas y acceso',
       'Empresa',
-      'Apps y menú',
       'Aplicaciones',
     ]);
     expect(appsSection(sections)?.groups?.map((g) => g.LABEL)).toEqual(['Sellium']);
   });
 
-  it('has no VantiOS Modelos entry, with or without its grant: it lives inside Consumo y topes', () => {
+  it('shows the general model of VantiOS only with the models grant', () => {
     const items = (perms: string[]) =>
       appsSection(nav(['vantios'], perms))
         ?.groups?.find((g) => g.ID === 'vantios')
         ?.items.map((i) => i.LABEL);
-    expect(items([])).toEqual(['General', 'Consumo y topes', 'Instrucciones por cliente']);
+    expect(items([])).toEqual(['Resumen', 'General', 'Consumo y topes', 'Instrucciones']);
     expect(items([VANTIOS_MODELS_PERMISSION])).toEqual([
+      'Resumen',
       'General',
+      'Modelo de IA',
       'Consumo y topes',
-      'Instrucciones por cliente',
+      'Instrucciones',
     ]);
   });
 
@@ -113,32 +110,28 @@ describe('setupNavFor: grouping of the Setup sidebar', () => {
       '/setup/administracion/permission-sets',
       '/setup/administracion/permission-set-groups',
       '/setup/administracion/empresa',
-      '/setup/administracion/moneda',
       '/setup/administracion/navegacion',
       '/setup/administracion/carpetas',
       '/setup/agentes/general',
+      '/setup/arconte/resumen',
       '/setup/arconte/canales',
-      '/setup/arconte/fiscal',
       '/setup/arconte/lectura',
       '/setup/arconte/alertas',
-      '/setup/arconte/pantallas',
       '/setup/arconte/modelo-ia',
+      '/setup/administracion/vantios-resumen',
       '/setup/administracion/vantios',
+      '/setup/administracion/vantios-modelo',
       '/setup/administracion/vantios-consumo',
       '/setup/administracion/vantios-instrucciones',
     ]);
   });
 
-  it('shows the three Agentes stubs as Próximamente rows with no link', () => {
-    const soon = nav([])
-      .flatMap((g) => [...g.items, ...(g.groups ?? []).flatMap((sub) => sub.items)])
-      .filter((i) => i.COMING_SOON);
-    expect(soon.map((i) => i.LABEL)).toEqual([
-      'Modelos de lenguaje',
-      'Plantillas de prompt',
-      'Herramientas',
-    ]);
-    expect(soon.every((i) => i.HREF === undefined)).toBe(true);
+  it('has no «Próximamente» row: the menu only lists what works', () => {
+    expect(
+      nav([])
+        .flatMap((g) => [...g.items, ...(g.groups ?? []).flatMap((sub) => sub.items)])
+        .filter((i) => i.COMING_SOON),
+    ).toEqual([]);
   });
 
   it('lists Personas y acceso without the permission catalogue', () => {
@@ -225,7 +218,7 @@ describe('setupNavFor: Modelo de IA of Arconte and of Sellium (S13)', () => {
     expect(match.hits.map((h) => h.href)).toEqual([
       '/setup/sellium/modelo-ia',
       '/setup/arconte/modelo-ia',
-      '/setup/administracion/vantios-consumo',
+      '/setup/administracion/vantios-modelo',
     ]);
     expect(match.matchedItemKeys.has('aplicaciones/sellium/modelo-ia')).toBe(true);
     expect(match.matchedItemKeys.has('aplicaciones/arconte/modelo-ia')).toBe(true);
@@ -240,7 +233,66 @@ describe('setupNavFor: Modelo de IA of Arconte and of Sellium (S13)', () => {
     expect(entry(['sellium-chat', 'vantios'], [VANTIOS_MODELS_PERMISSION], 'arconte')).toBeUndefined();
     expect(entry(['arconte', 'vantios'], [VANTIOS_MODELS_PERMISSION], 'sellium')).toBeUndefined();
     const sections = setupSectionsFor(['arconte', 'sellium-chat', 'vantios'], []);
-    expect(sections.find((s) => s.ID === 'sellium')).toBeUndefined();
+    expect(JSON.stringify(sections.find((s) => s.ID === 'sellium'))).not.toContain('modelo-ia');
     expect(JSON.stringify(sections.find((s) => s.ID === 'arconte'))).not.toContain('modelo-ia');
+  });
+});
+
+describe('setupNavFor: what each account can reach does not depend on how the menu is grouped', () => {
+  const reachable = (modules: string[], permissions: string[]) =>
+    nav(modules, permissions)
+      .flatMap((g) => [...g.items, ...(g.groups ?? []).flatMap((sub) => sub.items)])
+      .filter((i) => !i.COMING_SOON)
+      .map((i) => i.HREF)
+      .sort();
+
+  it('an administrator with every licence and grant', () => {
+    expect(
+      reachable(
+        ['sellium-chat', 'sellium-orders', 'arconte', 'vantios'],
+        [
+          EXTERNAL_CREDENTIALS_PERMISSION,
+          EMAIL_MAILBOX_PERMISSION,
+          VANTIOS_MODELS_PERMISSION,
+          VANTIOS_CONVERSATIONS_PERMISSION,
+        ],
+      ),
+    ).toEqual([
+      '/setup/administracion/carpetas',
+      '/setup/administracion/correo',
+      '/setup/administracion/credenciales-externas',
+      '/setup/administracion/empresa',
+      '/setup/administracion/navegacion',
+      '/setup/administracion/permission-set-groups',
+      '/setup/administracion/permission-sets',
+      '/setup/administracion/users',
+      '/setup/administracion/vantios',
+      '/setup/administracion/vantios-consumo',
+      '/setup/administracion/vantios-conversaciones',
+      '/setup/administracion/vantios-instrucciones',
+      '/setup/administracion/vantios-modelo',
+      '/setup/administracion/vantios-resumen',
+      '/setup/agentes/general',
+      '/setup/arconte/alertas',
+      '/setup/arconte/canales',
+      '/setup/arconte/lectura',
+      '/setup/arconte/modelo-ia',
+      '/setup/arconte/resumen',
+      '/setup/sellium/modelo-ia',
+      '/setup/sellium/resumen',
+    ]);
+  });
+
+  it('an account with no extra grant and only Sellium', () => {
+    expect(reachable(['sellium-chat'], [])).toEqual([
+      '/setup/administracion/carpetas',
+      '/setup/administracion/empresa',
+      '/setup/administracion/navegacion',
+      '/setup/administracion/permission-set-groups',
+      '/setup/administracion/permission-sets',
+      '/setup/administracion/users',
+      '/setup/agentes/general',
+      '/setup/sellium/resumen',
+    ]);
   });
 });

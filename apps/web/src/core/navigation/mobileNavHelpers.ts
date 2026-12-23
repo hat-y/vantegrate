@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { hrefFor } from '@/core/tabs/VantegrateCatalogAdapter';
 import type { NavApp, NavTab, Tab } from '@/core/tabs/types';
+import { menuTabs } from '@/core/navigation/menuTabs';
 
 /**
  * Resolves which app context to surface in mobile navigation based on the current pathname,
@@ -57,7 +58,7 @@ export function resolveMobileActiveApp(
  */
 export function pickMobileBarTabs(app: NavApp | null, limit = 3): NavTab[] {
   if (!app || app.tabs.length === 0) return [];
-  const sorted = [...app.tabs].sort((a, b) => {
+  const sorted = menuTabs(app).sort((a, b) => {
     const aOn = a.DEFAULT_ON === true ? 0 : 1;
     const bOn = b.DEFAULT_ON === true ? 0 : 1;
     if (aOn !== bOn) return aOn - bOn;

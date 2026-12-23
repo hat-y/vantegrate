@@ -187,6 +187,43 @@ describe('S1/S3: header of an order', () => {
     expect(icon()).toBe('order');
   });
 
+  it('says the currency the lines of the order store', () => {
+    show('Order', {
+      ...orderData,
+      currency: 'USD',
+      totals: [{ currency: 'USD', totalCents: 4000 }],
+      totalCents: 4000,
+    });
+    expect(keys()[1]).toEqual(['Total', 'US$ 40,00']);
+  });
+
+  it('shows one total per currency for an old mixed order, never a sum', () => {
+    show('Order', {
+      ...orderData,
+      totalCents: null,
+      totals: [
+        { currency: 'ARS', totalCents: 300000 },
+        { currency: 'USD', totalCents: 4000 },
+      ],
+    });
+    expect(keys()[1]).toEqual(['Total', '$ 3.000,00US$ 40,00']);
+  });
+
+  it('links the customer only with a real name: a failed read says why', () => {
+    show('Order', orderData, {
+      lookupOptions: {
+        customerId: [
+          { value: 'c-1', label: 'No tenés permiso para verlo', unresolved: true } as {
+            value: string;
+            label: string;
+          },
+        ],
+      },
+    });
+    expect(keys()[0]).toEqual(['Cliente', 'No tenés permiso para verlo']);
+    expect(within(screen.getByTestId('record-keys')).queryByRole('link')).toBeNull();
+  });
+
   it('keeps the order actions among the header actions; its path is only shown', async () => {
     const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) });
     vi.stubGlobal('fetch', fetch);

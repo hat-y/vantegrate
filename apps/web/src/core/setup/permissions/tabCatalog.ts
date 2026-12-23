@@ -238,6 +238,25 @@ export function findTabsForResource(
   return [byApi[0]!];
 }
 
+/**
+ * The screens of an object, with their object. Reading it is what gets a person into them; their
+ * `:visible` key only says whether they are in the menu (core-api/src/navigation.rs `tab_access`).
+ * Only the object mark of the catalogue counts (`objectApiName`, in the tab id): a tab that is merely
+ * named like an object is an ordinary one for the server.
+ */
+export function findObjectTabs<T extends { resource: string; apiName: string | null }>(
+  catalog: ReadonlyArray<TabCatalogEntry>,
+  objects: ReadonlyArray<T>,
+): Map<TabCatalogEntry, T> {
+  const found = new Map<TabCatalogEntry, T>();
+  for (const tab of catalog) {
+    const key = extractObjectKeyFromTabId(tab.tabId);
+    const object = key === null ? undefined : objects.find((o) => o.apiName === key || o.resource === key);
+    if (object) found.set(tab, object);
+  }
+  return found;
+}
+
 /** Tabs that do not map to any object in the Setup catalog. */
 export function findOrphanTabs(
   tabCatalog: ReadonlyArray<TabCatalogEntry>,

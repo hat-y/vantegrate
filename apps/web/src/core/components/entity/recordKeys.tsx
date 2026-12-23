@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import type { OrderCurrencyTotalDto } from '@vantegrate/api-types';
 import type { FieldDefinition, RecordEnvelope } from '@/core/types/customObjects';
 import { displayFieldLabel } from '@/core/lib/registry/entityLabels';
 import { resolveLookupTarget } from '@/core/lib/registry/lookupTarget';
@@ -7,6 +8,9 @@ import { labelForPicklistValue } from '@/core/lib/registry/picklistLabels';
 import { asLookupIds } from '@/core/lib/registry/relatedListValues';
 import { MONEY_CENTS_FIELDS } from '@/core/lib/registry/defaultListColumns';
 import { formatMoney } from '@/core/modules/arconte/lib/format';
+import { formatCents } from '@/core/lib/money';
+import { objectHasRecordPage } from '@/core/lib/registry/recordPages';
+import type { LookupOption } from '@/core/components/forms/lookupOptions';
 import {
   standardKeyFields,
   type RecordKey,
@@ -43,6 +47,19 @@ function money(cents: unknown, currency: unknown): string {
   return formatMoney(amount, typeof currency === 'string' ? currency : '');
 }
 
+/** One total per currency of the lines; without them, the number the record holds. */
+function orderTotal(data: Record<string, unknown>) {
+  const totals = Array.isArray(data.totals) ? (data.totals as OrderCurrencyTotalDto[]) : [];
+  if (totals.length > 0) {
+    return totals.map((t) => (
+      <span key={t.currency} className="block">
+        {formatCents(t.totalCents, t.currency)}
+      </span>
+    ));
+  }
+  return typeof data.totalCents === 'number' ? money(data.totalCents, data.currency) : EMPTY;
+}
+
 /** A value as the detail writes it, whole: the header neither cuts nor breaks words. */
 function fieldValue(field: FieldDefinition, input: RecordKeysInput) {
   const value = input.data[field.apiName];
@@ -53,22 +70,27 @@ function fieldValue(field: FieldDefinition, input: RecordKeysInput) {
   const options = input.lookupOptions?.[field.apiName];
   if (field.kind === 'lookup' || options) {
     const target = resolveLookupTarget(field);
-    const slug = target ? resolveEntitySlug({ apiName: target }) : null;
+    const slug =
+      target && objectHasRecordPage(target) ? resolveEntitySlug({ apiName: target }) : null;
     return asLookupIds(value).map((id) => {
-      const label =
-        input.lookupLabels?.[field.apiName]?.[id] ?? options?.find((o) => o.value === id)?.label;
-      // Without its name the record is not shown by its identifier.
-      if (!label || label === id) return <span key={id}>No disponible</span>;
+      const option = options?.find((o) => o.value === id) as LookupOption | undefined;
+      const name =
+        input.lookupLabels?.[field.apiName]?.[id] ??
+        (option?.unresolved ? undefined : option?.label);
+      // Without its name the record is neither a link nor shown by its identifier.
+      if (!name || name === id) {
+        return <span key={id}>{option?.unresolved ? option.label : 'No disponible'}</span>;
+      }
       return slug ? (
         <Link
           key={id}
           href={`/sellium/${slug}/${id}`}
           className="inline-flex min-h-11 items-center text-primary hover:underline sm:min-h-0"
         >
-          {label}
+          {name}
         </Link>
       ) : (
-        <span key={id}>{label}</span>
+        <span key={id}>{name}</span>
       );
     });
   }
@@ -102,12 +124,7 @@ function keyOf(key: RecordKey, input: RecordKeysInput): RecordHeaderKey | null {
       };
     }
     case 'orderTotal':
-      return {
-        id: key.source,
-        label: 'Total',
-        // The record does not say its currency yet, and guessing one could be wrong.
-        value: typeof data.totalCents === 'number' ? money(data.totalCents, undefined) : EMPTY,
-      };
+      return { id: key.source, label: 'Total', value: orderTotal(data) };
     case 'orderLines':
       return {
         id: key.source,

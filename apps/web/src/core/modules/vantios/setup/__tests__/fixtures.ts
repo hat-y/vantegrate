@@ -146,6 +146,10 @@ export type Api = {
   modelsPutReply: (body: VantiosModelsSettingsDto) => Response | Promise<Response>;
   /** Bodies of `PUT /models-settings`. */
   modelsPuts: VantiosModelsSettingsDto[];
+  /** Licences of `/api/auth/me`. */
+  modules: string[];
+  /** `GET /apps/{app}/models`. */
+  appModelsReply: (app: string) => Response;
   /** Every URL fetched, in order. */
   urls: string[];
 };
@@ -160,6 +164,15 @@ export function stubVantiosApi(): Api {
     modelsSettingsReply: () => json(MODELS_SETTINGS),
     modelsPutReply: (body) => json(body),
     modelsPuts: [],
+    modules: ['vantios', 'arconte', 'sellium-chat'],
+    appModelsReply: (app) =>
+      json({
+        app,
+        custom: app === 'arconte',
+        ...MODELS_SETTINGS,
+        tenantStandardModel: MODELS_SETTINGS.standardModel,
+        tenantLightModel: MODELS_SETTINGS.lightModel,
+      }),
     urls: [],
   };
   vi.stubGlobal(
@@ -181,6 +194,9 @@ export function stubVantiosApi(): Api {
       if (url === '/api/setup/vantios/settings') return json(api.settings);
       if (url === '/api/setup/vantios/models') return api.modelsReply();
       if (url === '/api/setup/vantios/usage') return json(api.usage);
+      if (url === '/api/auth/me') return json({ modules: api.modules });
+      const app = /^\/api\/setup\/vantios\/apps\/(\w+)\/models$/.exec(url);
+      if (app) return api.appModelsReply(app[1]);
       return json({ message: 'no existe' }, 404);
     }),
   );

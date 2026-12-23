@@ -8,6 +8,7 @@
 
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { ChatConversationDto } from '@vantegrate/api-types';
+import { Avatar } from '@/core/components/ui/Avatar';
 import { assignErrorMessage, operatorsErrorMessage } from '@/core/modules/chat/lib/chatMessages';
 import { useAssignMutation, useOperatorsQuery } from '@/core/modules/chat/lib/chatConsoleQueries';
 
@@ -116,6 +117,7 @@ export default function ChatAssignPanel({
                 disabled={assign.isPending}
                 onClick={() => choose(operators.data.currentUserId)}
               >
+                {me ? <Avatar name={me.name} email={me.email} photoUrl={me.photoUrl} size="xs" /> : null}
                 <span className="min-w-0 flex-1 truncate">Asignarme</span>
                 {me?.name ? <span className="truncate text-xs font-normal text-text-muted">{me.name}</span> : null}
               </button>
@@ -130,7 +132,8 @@ export default function ChatAssignPanel({
                   disabled={assign.isPending}
                   onClick={() => choose(u.id)}
                 >
-                  {u.name}
+                  <Avatar name={u.name} email={u.email} photoUrl={u.photoUrl} size="xs" />
+                  <span className="min-w-0 truncate">{u.name}</span>
                 </button>
               </li>
             ))}

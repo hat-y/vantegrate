@@ -312,7 +312,7 @@ describe('LookupField', () => {
     expect(input.value).toBe('Alice');
   });
 
-  it('shows the raw id in the input when no option matches', () => {
+  it('never shows the raw id when no option matches', () => {
     const field = makeField();
     renderWithQuery(
       <LookupField
@@ -324,7 +324,7 @@ describe('LookupField', () => {
     );
 
     const input = screen.getByRole('combobox') as HTMLInputElement;
-    expect(input.value).toBe('rec-orphan');
+    expect(input.value).toBe('No se pudo cargar el nombre');
   });
 
   // --- Suffix heuristic: customerId => Customer ---

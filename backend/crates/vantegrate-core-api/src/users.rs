@@ -27,7 +27,7 @@ use vantegrate_core_types::permission_sets::{
 };
 use vantegrate_core_types::users::{
     ChangeEmailRequest, ChangeEmailResponse, ConfirmEmailChangeRequest, EmailChangeTokenInfo,
-    RevokeSessionsResponse, UserActiveResponse,
+    RevokeSessionsResponse, UserActiveResponse, user_photo_url,
 };
 use vantegrate_core_types::{FieldError, canonical_email};
 
@@ -192,6 +192,9 @@ async fn list(
         users: rows
             .into_iter()
             .map(|u| AssignableUser {
+                photo_url: u
+                    .photo_version
+                    .map(|v| user_photo_url(&u.id.to_string(), &v)),
                 id: u.id.to_string(),
                 email: u.email,
                 display_name: u.display_name,

@@ -4,6 +4,12 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { QueryClientProvider } from '@tanstack/react-query';
 import { makeQueryClient } from '@/core/lib/query/makeQueryClient';
 import SelliumPanelPage from '../page';
+import GlobalSearch from '@/core/components/ui/GlobalSearch';
+
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: vi.fn() }),
+  usePathname: () => '/sellium/panel',
+}));
 
 const fetchMock = vi.fn();
 
@@ -43,6 +49,21 @@ afterEach(() => {
 });
 
 describe('SelliumPanelPage', () => {
+  it('«/» opens «Buscar pantalla» ready to type', async () => {
+    fetchMock.mockReturnValue(reply(FULL));
+    render(
+      <QueryClientProvider client={makeQueryClient()}>
+        <GlobalSearch />
+        <SelliumPanelPage />
+      </QueryClientProvider>,
+    );
+    await screen.findByText('Atención prioritaria');
+    fireEvent.keyDown(document.body, { key: '/' });
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('searchbox', { name: 'Buscar pantalla' })),
+    );
+  });
+
   it('renders priority KPIs, chat queues, low-stock items, and catalog totals with es-AR format and exact links', async () => {
     fetchMock.mockReturnValue(reply(FULL));
     renderPage();

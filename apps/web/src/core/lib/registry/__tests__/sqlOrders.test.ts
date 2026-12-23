@@ -26,9 +26,11 @@ const ORDER: SqlOrder = {
   createdAt: '2026-08-01T12:00:00.000Z',
   updatedAt: '2026-08-02T12:00:00.000Z',
   items: [
-    { id: 'l1', productId: 'prod-a', qty: 2, unitPriceCents: 500, lineTotalCents: 1000 },
-    { id: 'l2', productId: 'prod-b', qty: 1, unitPriceCents: 250, lineTotalCents: 250 },
+    { id: 'l1', productId: 'prod-a', qty: 2, unitPriceCents: 500, lineTotalCents: 1000, currency: 'ARS' },
+    { id: 'l2', productId: 'prod-b', qty: 1, unitPriceCents: 250, lineTotalCents: 250, currency: 'ARS' },
   ],
+  currency: 'ARS',
+  totals: [{ currency: 'ARS', totalCents: 1250 }],
   totalCents: 1250,
 };
 
@@ -65,8 +67,8 @@ describe('sqlOrderToEnvelope', () => {
       totalCents: 1250,
     });
     expect(envelope.data.items).toEqual([
-      { id: 'l1', productId: 'prod-a', qty: 2, unitPriceCents: 500, lineTotalCents: 1000 },
-      { id: 'l2', productId: 'prod-b', qty: 1, unitPriceCents: 250, lineTotalCents: 250 },
+      { id: 'l1', productId: 'prod-a', qty: 2, unitPriceCents: 500, lineTotalCents: 1000, currency: 'ARS' },
+      { id: 'l2', productId: 'prod-b', qty: 1, unitPriceCents: 250, lineTotalCents: 250, currency: 'ARS' },
     ]);
     expect(envelope.createdBy).toBe('owner-1');
     expect(envelope.deletedAt).toBeNull();

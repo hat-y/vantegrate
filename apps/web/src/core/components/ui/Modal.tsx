@@ -163,11 +163,11 @@ export default function Modal({
         onClick={(event) => event.stopPropagation()}
         data-testid="modal-shell-panel"
       >
-        <header className="flex shrink-0 items-center justify-between gap-3 px-5 py-3.5 border-b border-border-subtle">
+        <header className="flex shrink-0 items-center justify-between gap-3 px-5 py-3 border-b border-border-subtle">
           <div className="min-w-0">
             <h2
               id={titleId}
-              className="text-lg font-semibold tracking-tight text-text-main"
+              className="text-xl font-semibold tracking-tight text-text-main"
             >
               {title}
             </h2>
@@ -184,7 +184,7 @@ export default function Modal({
             type="button"
             onClick={onClose}
             aria-label="Cerrar"
-            className="inline-flex items-center justify-center text-text-muted hover:text-text-main hover:bg-surface-alt transition-colors p-1 rounded focus:outline-none focus:ring-2 focus:ring-primary"
+            className="inline-flex items-center justify-center text-text-muted hover:text-text-main hover:bg-surface-alt transition-colors size-11 shrink-0 p-1 sm:size-7 rounded focus:outline-none focus:ring-2 focus:ring-primary"
             data-testid="modal-shell-close"
           >
             <X className="size-5" aria-hidden="true" strokeWidth={2} />

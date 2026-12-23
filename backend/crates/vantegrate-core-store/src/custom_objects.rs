@@ -557,6 +557,16 @@ impl TenantTx {
                     .objects_already_present
                     .push(spec.api_name.to_string());
             }
+            // What is new here reaches the administrator set; what existed keeps its grants.
+            let mut new_fields = Vec::new();
+            if !present {
+                self.grant_system_administrator_set(
+                    "object",
+                    &object.permission_resource,
+                    ResourceType::Object.allowed(),
+                )
+                .await?;
+            }
             let mut inserted = 0;
             let stored_name = if present {
                 self.find_field_by_api_name(object.id, "Name").await?
@@ -565,6 +575,7 @@ impl TenantTx {
             };
             if !present || stored_name.is_none() {
                 self.insert_name_field(object.id, "Name").await?;
+                new_fields.push("Name");
                 inserted += 1;
             }
             for field in &spec.fields {
@@ -581,8 +592,18 @@ impl TenantTx {
                     };
                     self.insert_builtin_field(object.id, field, actor, version)
                         .await?;
+                    new_fields.push(field.api_name);
                     inserted += 1;
                 }
+            }
+            for field in new_fields {
+                let resource = format!("{}.{field}", object.permission_resource);
+                self.grant_system_administrator_set(
+                    "field",
+                    &resource,
+                    ResourceType::Field.allowed(),
+                )
+                .await?;
             }
             report.fields_inserted += inserted;
             match spec.api_name {

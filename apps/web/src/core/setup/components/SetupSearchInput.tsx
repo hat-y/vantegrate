@@ -12,17 +12,15 @@ export interface SetupSearchInputProps {
   resultStatus?: string;
   placeholder?: string;
   className?: string;
-  /** DOM id of the input (the sidebar one is `setup-quick-find`). */
+  /** DOM id of the input. */
   id?: string;
-  /** Visible label text; the home search hides it and keeps it for screen readers. */
+  /** Visible label text; `hideLabel` keeps it for screen readers only. */
   label?: string;
   hideLabel?: boolean;
-  /** Shows the «/» shortcut hint next to the label. */
-  showShortcut?: boolean;
 }
 
 /**
- * The Setup search, on top of the sidebar on every Setup page.
+ * The field of a Setup search (the header window, and the list of areas on a phone).
  * Matching lives in `quickFind.ts`; this only collects the text.
  */
 export function SetupSearchInput({
@@ -35,28 +33,15 @@ export function SetupSearchInput({
   id = 'setup-quick-find',
   label = 'Buscar en Configuración',
   hideLabel = false,
-  showShortcut = true,
 }: SetupSearchInputProps) {
   const statusId = `${id}-status`;
   return (
     <div className={['relative', className ?? ''].join(' ')}>
       <label
         htmlFor={id}
-        className={
-          hideLabel
-            ? 'sr-only'
-            : 'mb-2 flex items-baseline justify-between gap-2 text-sm font-semibold text-text-main'
-        }
+        className={hideLabel ? 'sr-only' : 'mb-2 block text-sm font-semibold text-text-main'}
       >
-        <span>{label}</span>
-        {showShortcut && !hideLabel ? (
-          <kbd
-            className="hidden font-body text-xs font-medium text-text-muted sm:inline"
-            title="Atajo: /"
-          >
-            /
-          </kbd>
-        ) : null}
+        {label}
       </label>
       <div className="relative">
         <span

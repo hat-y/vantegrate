@@ -52,7 +52,7 @@ export function RenameUserModal({ user, onClose, onRenamed }: RenameUserModalPro
   };
 
   const footer = (
-    <div className="flex items-center justify-end gap-3">
+    <div className="flex items-center justify-end gap-3 [&>button]:max-sm:flex-1">
       <button
         type="button"
         onClick={onClose}

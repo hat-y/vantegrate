@@ -1,0 +1,320 @@
+'use client';
+
+import type {
+  VantiosModelCatalogDto,
+  VantiosSettingsDto,
+} from '@vantegrate/api-types';
+import { arconteDocuments } from '@/core/modules/arconte/lib/client';
+import { MODELS_KEY, SETTINGS_KEY, USAGE_KEY, vantiosAdmin } from '@/core/modules/vantios/setup/adminClient';
+import { COMPANY_PROFILE_QUERY_KEY, fetchCompanyProfile } from '../../company/client';
+import { EMAIL_MAILBOXES_QUERY_KEY, fetchEmailMailboxes } from '../../emailMailboxes/client';
+import { setupNavFor } from '../../nav';
+import {
+  ARCONTE_SETTINGS_KEY,
+  arconteInsightsKey,
+  chatFoldersQuery,
+  selliumPanelQuery,
+  usersQuery,
+} from '../../queryKeys';
+import { SELLIUM_MODULE_KEYS } from '../../selliumSection';
+import type { SetupSection } from '../../types';
+import { VANTIOS_MODELS_PERMISSION } from '../../vantiosSection';
+import type { SetupAppId } from './icons';
+import { useSource, type Source } from './source';
+
+export interface HomeProps {
+  /** Registry sections the caller may see (`setupSectionsFor`). */
+  sections: SetupSection[];
+  /** Licences and grants of `/me`. */
+  modules: string[];
+  permissions: string[];
+}
+
+export const HREF = {
+  company: '/setup/administracion/empresa',
+  users: '/setup/administracion/users',
+  folders: '/setup/administracion/carpetas',
+  mail: '/setup/administracion/correo',
+  usage: '/setup/administracion/vantios-consumo',
+  apps: '/setup/aplicaciones',
+  documents: '/arconte/mesa-de-entrada',
+};
+
+/** What the caller may open, from the same navigation the menu shows. */
+export function accessOf({ sections, modules, permissions }: HomeProps) {
+  const nav = setupNavFor(sections);
+  const pages = new Map(
+    nav
+      .flatMap((s) => [
+        ...s.items.map((item) => ({ item, area: s.LABEL, areaId: s.ID })),
+        ...(s.groups ?? []).flatMap((g) => g.items.map((item) => ({ item, area: g.LABEL, areaId: s.ID }))),
+      ])
+      .filter(({ item }) => item.HREF)
+      .map((entry) => [entry.item.HREF as string, entry]),
+  );
+  const firstPage = (app: SetupAppId) =>
+    nav
+      .find((s) => s.ID === 'aplicaciones')
+      ?.groups?.find((g) => g.ID === app)
+      ?.items.find((i) => i.HREF)?.HREF;
+  return {
+    pages,
+    firstPage,
+    sellium: SELLIUM_MODULE_KEYS.some((key) => modules.includes(key)),
+    chat: modules.includes('sellium-chat'),
+    orders: modules.includes('sellium-orders'),
+    arconte: modules.includes('arconte'),
+    vantios: modules.includes('vantios'),
+    models: modules.includes('vantios') && permissions.includes(VANTIOS_MODELS_PERMISSION),
+  };
+}
+export type Access = ReturnType<typeof accessOf>;
+
+export const useCompany = () => useSource(COMPANY_PROFILE_QUERY_KEY, fetchCompanyProfile);
+export const useUsers = () => useSource(usersQuery.queryKey, usersQuery.queryFn);
+export const useUsage = (access: Access) => useSource(USAGE_KEY, vantiosAdmin.getUsage, access.vantios);
+
+export interface Signal {
+  key: string;
+  count: number;
+  title: string;
+  detail: string;
+  href: string;
+}
+
+export interface Review {
+  state: 'loading' | 'denied' | 'ok';
+  signals: Signal[];
+  failed: boolean;
+  busy: boolean;
+  retry: () => void;
+}
+
+const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
+
+const COMPANY_FIELDS: [key: 'legalName' | 'taxId' | 'supportEmail' | 'website', label: string][] = [
+  ['legalName', 'razón social'],
+  ['taxId', 'CUIT'],
+  ['supportEmail', 'correo de soporte'],
+  ['website', 'sitio web'],
+];
+
+const joined = (names: string[]) => {
+  const text = names.length > 1 ? `${names.slice(0, -1).join(', ')} y ${names.at(-1)}` : (names[0] ?? '');
+  return text.charAt(0).toUpperCase() + text.slice(1);
+};
+
+/** What is waiting for someone, from the reads the screens that solve it already make. */
+export function useReview(access: Access, scope: 'company' | 'apps'): Review {
+  const company = useSource(COMPANY_PROFILE_QUERY_KEY, fetchCompanyProfile, scope === 'company');
+  const documents = useSource(
+    ['setup', 'home', 'arconte-documents'],
+    () => arconteDocuments.list({ days: 30, pageSize: 1 }),
+    access.arconte,
+  );
+  const folders = useSource(
+    chatFoldersQuery.queryKey,
+    chatFoldersQuery.queryFn,
+    access.chat && access.pages.has(HREF.folders),
+  );
+  const mail = useSource(
+    EMAIL_MAILBOXES_QUERY_KEY,
+    fetchEmailMailboxes,
+    scope === 'company' && access.pages.has(HREF.mail),
+  );
+
+  const signals: Signal[] = [];
+  const add = (key: string, count: number, one: string, many: string, detail: string, href: string) => {
+    if (count > 0) signals.push({ key, count, title: plural(count, one, many), detail, href });
+  };
+  add(
+    'documents',
+    documents.data?.summary?.toReview ?? 0,
+    'Documento espera a una persona',
+    'Documentos esperan a una persona',
+    'Arconte',
+    HREF.documents,
+  );
+  if (company.data) {
+    const missing = COMPANY_FIELDS.filter(([key]) => !company.data?.[key]).map(([, label]) => label);
+    add(
+      'company',
+      missing.length,
+      'Dato de la empresa sin cargar',
+      'Datos de la empresa sin cargar',
+      joined(missing),
+      HREF.company,
+    );
+  }
+  add('folders', folders.data?.unfiledCount ?? 0, 'Chat sin carpeta', 'Chats sin carpeta', 'Sellium', HREF.folders);
+  add(
+    'mail',
+    mail.data?.mailboxes.filter((m) => m.imap?.enabled && m.imap.lastError).length ?? 0,
+    'Casilla que no pudo leer el correo',
+    'Casillas que no pudieron leer el correo',
+    'Correo',
+    HREF.mail,
+  );
+
+  const sources: Source<unknown>[] = [company, documents, folders, mail];
+  const asked = sources.filter((s) => s.state !== 'denied');
+  const failed = asked.filter((s) => s.state === 'failed');
+  return {
+    state: asked.length === 0 ? 'denied' : asked.some((s) => s.state === 'loading') ? 'loading' : 'ok',
+    signals,
+    failed: failed.length > 0,
+    busy: failed.some((s) => s.busy),
+    retry: () => failed.forEach((s) => s.retry()),
+  };
+}
+
+export interface AppState {
+  app: SetupAppId;
+  name: string;
+  detail: string;
+  status: string;
+  href?: string;
+}
+
+const NAMES: Record<SetupAppId, string> = { sellium: 'Sellium', arconte: 'Arconte', vantios: 'VantiOS' };
+
+/** Each licensed app the caller may see and what the platform knows about it today. */
+export function useAppStates(access: Access) {
+  const arconte = useSource(
+    ARCONTE_SETTINGS_KEY,
+    () => arconteDocuments.settings(),
+    access.arconte,
+  );
+  const vantios = useSource<VantiosSettingsDto>(SETTINGS_KEY, vantiosAdmin.getSettings, access.vantios);
+  // Only names the model: without it the row is just shorter.
+  const models = useSource<VantiosModelCatalogDto>(MODELS_KEY, vantiosAdmin.getModels, access.models);
+
+  const apps: AppState[] = [];
+  const push = (app: SetupAppId, detail: string, status: string) =>
+    apps.push({ app, name: NAMES[app], detail, status, href: access.firstPage(app) });
+  if (access.sellium) {
+    push('sellium', access.chat && access.orders ? 'Chat y pedidos' : access.chat ? 'Chat' : 'Pedidos', 'Activa');
+  }
+  if (arconte.data) {
+    const channels = [
+      arconte.data.features?.EmailIntake ? 'correo' : null,
+      arconte.data.features?.WhatsAppIntake ? 'WhatsApp' : null,
+    ].filter((c): c is string => c !== null);
+    push('arconte', channels.length ? joined(channels) : 'Subida manual', 'Activa');
+  }
+  if (vantios.data) {
+    const model = models.data?.models?.find((m) => m.id === vantios.data?.standardModel)?.name;
+    push('vantios', model ?? 'Asistente', vantios.data.enabled ? 'Encendido' : 'Apagado');
+  }
+  const failed = [arconte, vantios].filter((s) => s.state === 'failed');
+  return {
+    loading: arconte.state === 'loading' || vantios.state === 'loading',
+    failed: failed.length > 0,
+    busy: failed.some((s) => s.busy),
+    retry: () => failed.forEach((s) => s.retry()),
+    apps,
+  };
+}
+
+export interface AppFigure {
+  app: SetupAppId;
+  name: string;
+  state: 'loading' | 'failed' | 'ok';
+  busy: boolean;
+  retry: () => void;
+  value?: string;
+  label?: string;
+  /** One value per day, oldest first, with the title and value name of its chart. */
+  daily?: {
+    title: string;
+    valueHeader: string;
+    points: { day: number; label: string; value: number }[];
+    money?: boolean;
+  };
+  note?: { strong: string; text: string };
+}
+
+const nf = new Intl.NumberFormat('es-AR');
+const dayOf = (iso: string) => Number(iso.slice(8, 10));
+const shortDay = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
+
+/** One column per licensed app, only with figures the API returns today. */
+export function useAppFigures(access: Access, usage: ReturnType<typeof useUsage>): AppFigure[] {
+  const panel = useSource(selliumPanelQuery.queryKey, selliumPanelQuery.queryFn, access.sellium);
+  const insights = useSource(
+    arconteInsightsKey(30),
+    () => arconteDocuments.insights(30),
+    access.arconte,
+  );
+  const users = useUsers();
+  const figures: AppFigure[] = [];
+  const column = <T,>(app: SetupAppId, source: Source<T>, fill: (data: T) => Partial<AppFigure> | null) => {
+    if (source.state === 'denied') return;
+    const filled = source.data !== undefined ? fill(source.data) : {};
+    if (!filled) return;
+    figures.push({
+      app,
+      name: NAMES[app],
+      state: source.state,
+      busy: source.busy,
+      retry: source.retry,
+      ...filled,
+    });
+  };
+
+  column('sellium', panel, ({ chat, ordersToConfirm }) => {
+    if (chat) {
+      return {
+        value: nf.format(chat.open),
+        label: plural(chat.open, 'chat abierto', 'chats abiertos'),
+        note: {
+          strong: nf.format(chat.needsHuman),
+          text: plural(chat.needsHuman, 'espera a una persona', 'esperan a una persona'),
+        },
+      };
+    }
+    if (ordersToConfirm === undefined || ordersToConfirm === null) return null;
+    return {
+      value: nf.format(ordersToConfirm),
+      label: plural(ordersToConfirm, 'pedido sin confirmar', 'pedidos sin confirmar'),
+    };
+  });
+  column('arconte', insights, (data) => ({
+    value: nf.format(data.received),
+    label: plural(data.received, 'documento en los últimos 30 días', 'documentos en los últimos 30 días'),
+    daily:
+      data.granularity !== 'week' && data.series?.length
+        ? {
+            title: 'Documentos por día, últimos 30 días',
+            valueHeader: 'Documentos',
+            points: data.series.map((s) => ({ day: dayOf(s.key), label: shortDay(s.key), value: s.total })),
+          }
+        : undefined,
+    note: data.read
+      ? { strong: `${Math.floor((data.untouched * 100) / data.read)} %`, text: 'leídos sin tocar' }
+      : undefined,
+  }));
+  column('vantios', usage, (data) => {
+    const used = data.users.filter((u) => u.tokens > 0 || u.costMicroUsd > 0).length;
+    const total = users.data?.length;
+    return {
+      value: total !== undefined && total >= used ? `${used} de ${total}` : nf.format(used),
+      label: plural(used, 'persona lo usó este mes', 'personas lo usaron este mes'),
+      daily: data.byDay.length
+        ? {
+            title: 'Gasto de VantiOS por día',
+            valueHeader: 'Gasto',
+            money: true,
+            points: Array.from({ length: dayOf(data.today) }, (_, i) => ({
+              day: i + 1,
+              label: shortDay(`${data.today.slice(0, 8)}${String(i + 1).padStart(2, '0')}`),
+              value: data.byDay.find((d) => dayOf(d.day) === i + 1)?.costMicroUsd ?? 0,
+            })),
+          }
+        : undefined,
+      // The bars are money while the number above them is people: say so.
+      note: data.byDay.length ? { strong: 'Gasto', text: 'de cada día en las barras' } : undefined,
+    };
+  });
+  return figures;
+}

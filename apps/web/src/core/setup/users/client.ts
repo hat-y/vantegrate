@@ -9,6 +9,7 @@ import type {
   PasswordLinkResponse,
 } from '@vantegrate/api-types';
 import { parseError } from '../permissions/client';
+import type { Me } from '../queryKeys';
 
 /**
  * Setup → Usuarios client over the Next BFF (`/api/setup/users...`), which forwards to the Rust
@@ -26,6 +27,8 @@ export async function inviteUser(input: InviteUserRequest): Promise<InviteUserRe
   if (!res.ok) throw await parseError(res);
   return (await res.json()) as InviteUserResponse;
 }
+
+export const invitationQueryKey = (userId: string) => ['setup', 'users', 'invitation', userId] as const;
 
 /** Whether the user's invitation is `pending` (never sent), `sent` or `accepted`. */
 export async function fetchInvitationStatus(userId: string): Promise<InvitationStatusResponse> {
@@ -85,27 +88,27 @@ export function revokeUserSessions(userId: string): Promise<unknown> {
   return adminPost(userId, 'sessions/revoke');
 }
 
-/** Email of the signed-in administrator, or `null` when it cannot be read (the backend still guards). */
-export async function fetchMyEmail(): Promise<string | null> {
-  const res = await fetch('/api/auth/me', { cache: 'no-store' });
-  if (!res.ok) return null;
-  const body = (await res.json()) as { user?: { email?: unknown } };
-  return typeof body.user?.email === 'string' ? body.user.email.trim().toLowerCase() : null;
+/** Email of the signed-in administrator, from `/api/auth/me`, or `null` (the backend still guards). */
+export function myEmailOf(me: Me): string | null {
+  return typeof me.user?.email === 'string' ? me.user.email.trim().toLowerCase() : null;
 }
 
 export const LOGIN_AS_GRANT = 'tool.login-as:execute';
 
 /**
  * Whether the signed-in administrator may open «Ver como» (grant `tool.login-as:execute`, login-as
- * S3) and is not already in one (`actingAs`, nested views are refused). `false` when /me cannot be
- * read: the button is a convenience, the backend decides.
+ * S3) and is not already in one (`actingAs`, nested views are refused). The button is a
+ * convenience, the backend decides.
  */
-export async function fetchCanLoginAs(): Promise<boolean> {
-  const res = await fetch('/api/auth/me', { cache: 'no-store' });
-  if (!res.ok) return false;
-  const body = (await res.json()) as { user?: { permissions?: unknown }; actingAs?: unknown };
-  const permissions = Array.isArray(body.user?.permissions) ? body.user.permissions : [];
-  return permissions.includes(LOGIN_AS_GRANT) && !body.actingAs;
+export function canLoginAsOf(me: Me): boolean {
+  const permissions = Array.isArray(me.user?.permissions) ? me.user.permissions : [];
+  return permissions.includes(LOGIN_AS_GRANT) && !me.actingAs;
+}
+
+/** Changing another person's photo takes both (S19f); the backend decides. */
+export function canChangePhotosOf(me: Me): boolean {
+  const permissions = Array.isArray(me.user?.permissions) ? me.user.permissions : [];
+  return permissions.includes('setup:manage') && permissions.includes('tool.user-photos:execute');
 }
 
 /** Opens «Ver como» as this person: the BFF swaps the session cookies. Rejects with `SetupApiError`. */

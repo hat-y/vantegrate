@@ -2,7 +2,8 @@
 // T4 / S8: Clonar / Nuevo conjunto modal.
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { renderWithQuery as render } from '@/core/lib/query/testUtils';
 import { ToastProvider } from '@/core/components/ui/Toast';
 import { admins, json, stubApi, type Calls } from '../permission-sets/__tests__/harness';
 
@@ -64,7 +65,7 @@ describe('clone modal', () => {
     const dialog = screen.getByRole('dialog');
     expect(dialog.getAttribute('aria-describedby')).toBeTruthy();
     expect(field('Nombre').value).toBe('Copia de Administradores');
-    expect(field('Nombre de API').value).toBe('copia_de_administradores');
+    expect(field('Nombre interno').value).toBe('copia_de_administradores');
     expect(field('Descripción').value).toBe('Gestionan todo el Setup');
     expect(dialog.textContent).toContain('Se copia la descripción y todos los permisos del conjunto.');
     expect(dialog.textContent).toContain('No se copia a las personas ni los grupos');
@@ -73,15 +74,15 @@ describe('clone modal', () => {
   it('keeps deriving the API name from the name until the user edits it', () => {
     openClone();
     fireEvent.change(field('Nombre'), { target: { value: 'Supervisión de ventas' } });
-    expect(field('Nombre de API').value).toBe('supervision_de_ventas');
-    fireEvent.change(field('Nombre de API'), { target: { value: 'mi_clave' } });
+    expect(field('Nombre interno').value).toBe('supervision_de_ventas');
+    fireEvent.change(field('Nombre interno'), { target: { value: 'mi_clave' } });
     fireEvent.change(field('Nombre'), { target: { value: 'Otro nombre' } });
-    expect(field('Nombre de API').value).toBe('mi_clave');
+    expect(field('Nombre interno').value).toBe('mi_clave');
   });
 
   it('rejects an invalid API name in Spanish, without calling the backend', () => {
     openClone();
-    fireEvent.change(field('Nombre de API'), { target: { value: '1Mal Nombre' } });
+    fireEvent.change(field('Nombre interno'), { target: { value: '1Mal Nombre' } });
     expect(screen.getByRole('alert').textContent).toBe(
       'Usá minúsculas, números, _ o -; empezá con una letra y no pases de 63 caracteres.',
     );
@@ -94,9 +95,9 @@ describe('clone modal', () => {
     openClone();
     fireEvent.click(screen.getByRole('button', { name: 'Clonar' }));
     await waitFor(() =>
-      expect(screen.getByRole('alert').textContent).toBe('Ya existe un conjunto con ese nombre de API. Probá con otro.'),
+      expect(screen.getByRole('alert').textContent).toBe('Ya existe un conjunto con ese nombre interno. Probá con otro.'),
     );
-    expect(field('Nombre de API').getAttribute('aria-invalid')).toBe('true');
+    expect(field('Nombre interno').getAttribute('aria-invalid')).toBe('true');
     expect(screen.getByRole('dialog')).toBeTruthy();
   });
 

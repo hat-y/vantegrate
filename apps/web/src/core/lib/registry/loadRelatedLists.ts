@@ -8,6 +8,8 @@
 
 import { cache } from 'react';
 import { backServerFetch } from '@/core/lib/backServerFetch';
+import { createLimiter, REFERENCE_CONCURRENCY } from '@/core/lib/concurrency';
+import { optionFacts, type LookupOption } from '@/core/components/forms/lookupOptions';
 import type {
   FieldDefinition,
   ObjectDefinition,
@@ -31,6 +33,7 @@ import {
   type RelatedListPayload,
 } from './relatedLists.types';
 import { collectRecordFieldValues, pruneEmptyRelatedColumns } from './relatedListValues';
+import { lookupIssueText, recordName } from './lookupNames';
 import { isSqlOrderApiName, listSqlOrders, getSqlOrderRaw } from './sqlOrders';
 
 export {
@@ -40,25 +43,6 @@ export {
 } from './relatedLists.types';
 
 const MAX_RELATED_COLUMNS = 5;
-
-const LABEL_KEYS = ['name', 'label', 'title', 'displayName', 'nombre', 'titulo'];
-
-function deriveLabel(record: RecordEnvelope): string {
-  const data = (record.data ?? {}) as Record<string, unknown>;
-  const lookup = new Map<string, string>();
-  for (const key of Object.keys(data)) {
-    lookup.set(key.toLowerCase(), key);
-  }
-  for (const labelKey of LABEL_KEYS) {
-    const actualKey = lookup.get(labelKey);
-    if (!actualKey) continue;
-    const value = data[actualKey];
-    if (typeof value === 'string' && value.trim().length > 0) {
-      return value;
-    }
-  }
-  return record.id;
-}
 
 function unwrapItems(raw: unknown): unknown[] {
   if (Array.isArray(raw)) return raw;
@@ -235,66 +219,87 @@ async function fetchRelatedRecords(
   }
 }
 
+type ReferenceName = { name: string; issue?: boolean };
+type ReferenceReader = (target: string, id: string) => Promise<ReferenceName>;
+type RelatedLookupOptions = Record<string, LookupOption[]>;
+
+/**
+ * Names of the records outside the option pages: each one is read once per load, however many lists
+ * point at it, and only a few at a time.
+ */
+function createReferenceReader(): ReferenceReader {
+  const limit = createLimiter(REFERENCE_CONCURRENCY);
+  const reads = new Map<string, Promise<ReferenceName>>();
+  return (target, id) => {
+    const key = `${target}:${id}`;
+    let read = reads.get(key);
+    if (!read) {
+      read = limit(async () => {
+        try {
+          const record = await backServerFetch<RecordEnvelope>(
+            `/objects/${encodeURIComponent(target)}/records/${encodeURIComponent(id)}`,
+          );
+          return { name: recordName(record) };
+        } catch (err) {
+          return { name: lookupIssueText(err), issue: true };
+        }
+      });
+      reads.set(key, read);
+    }
+    return read;
+  };
+}
+
 async function resolveRelatedLookupLabels(
   columns: RelatedListColumn[],
   fields: FieldDefinition[],
   items: RecordEnvelope[],
-): Promise<Record<string, Record<string, string>>> {
+  options: RelatedLookupOptions,
+  readName: ReferenceReader,
+): Promise<{
+  lookupLabels: Record<string, Record<string, string>>;
+  lookupIssues: Record<string, Record<string, string>>;
+}> {
   const fieldByApi = new Map(fields.map((f) => [f.apiName, f]));
-  const idsByTarget = new Map<string, Set<string>>();
-  const fieldToTarget = new Map<string, string>();
+  const lookupLabels: Record<string, Record<string, string>> = {};
+  const lookupIssues: Record<string, Record<string, string>> = {};
 
-  for (const col of columns) {
-    const field = fieldByApi.get(col.apiName);
-    if (!field) continue;
-    if (col.kind !== 'lookup' && field.kind !== 'lookup') continue;
-    const target = resolveLookupTarget(field);
-    if (!target) continue;
-    fieldToTarget.set(col.apiName, target);
-    let set = idsByTarget.get(target);
-    if (!set) {
-      set = new Set();
-      idsByTarget.set(target, set);
-    }
-    for (const item of items) {
-      for (const raw of collectRecordFieldValues(item, col.apiName)) {
-        if (raw == null || raw === '') continue;
-        set.add(String(raw));
-      }
-    }
-  }
-
-  const labelByTargetId = new Map<string, Map<string, string>>();
   await Promise.all(
-    Array.from(idsByTarget.entries()).map(async ([target, ids]) => {
-      const map = new Map<string, string>();
-      labelByTargetId.set(target, map);
+    columns.map(async (col) => {
+      const field = fieldByApi.get(col.apiName);
+      if (!field) return;
+      if (col.kind !== 'lookup' && field.kind !== 'lookup') return;
+      const target = resolveLookupTarget(field);
+      if (!target) return;
+      // The option page of the target already names most of them.
+      const known = new Map((options[col.apiName] ?? []).map((o) => [o.value, o.label] as const));
+      const labels: Record<string, string> = {};
+      const issues: Record<string, string> = {};
+      const ids = new Set(
+        items
+          .flatMap((item) => collectRecordFieldValues(item, col.apiName))
+          .filter((raw) => raw != null && raw !== '')
+          .map(String),
+      );
       await Promise.all(
         Array.from(ids).map(async (id) => {
-          try {
-            const record = await backServerFetch<RecordEnvelope>(
-              `/objects/${encodeURIComponent(target)}/records/${encodeURIComponent(id)}`,
-            );
-            map.set(id, deriveLabel(record));
-          } catch {
-            map.set(id, id);
-          }
+          const seen = known.get(id);
+          const found = seen !== undefined ? { name: seen } : await readName(target, id);
+          if (found.issue) issues[id] = found.name;
+          else labels[id] = found.name;
         }),
       );
+      lookupLabels[col.apiName] = labels;
+      lookupIssues[col.apiName] = issues;
     }),
   );
-
-  const out: Record<string, Record<string, string>> = {};
-  for (const [fieldApiName, target] of fieldToTarget) {
-    const map = labelByTargetId.get(target) ?? new Map();
-    out[fieldApiName] = Object.fromEntries(map.entries());
-  }
-  return out;
+  return { lookupLabels, lookupIssues };
 }
 
 async function loadOrderProductLines(
   parentRecordId: string,
   productFields: FieldDefinition[],
+  readName: ReferenceReader,
 ): Promise<RelatedListPayload> {
   const definition = {
     key: 'Order:items',
@@ -313,27 +318,30 @@ async function loadOrderProductLines(
   ];
 
   try {
-    const order = await getSqlOrderRaw(parentRecordId);
+    const [order, lookupOptions] = await Promise.all([
+      getSqlOrderRaw(parentRecordId),
+      hydrateRelatedLookupOptions(productFields, [
+        { fieldApiName: 'productId', targetApiName: 'Product' },
+      ]),
+    ]);
+    const products = new Map((lookupOptions.productId ?? []).map((o) => [o.value, o.label] as const));
     const lines = order.items ?? [];
     const items: RecordEnvelope[] = await Promise.all(
       lines.map(async (line) => {
-        let name = 'Producto no disponible';
-        try {
-          const product = await backServerFetch<RecordEnvelope>(
-            `/objects/Product/records/${encodeURIComponent(line.productId)}`,
-          );
-          name = deriveLabel(product);
-        } catch {
-          // The line stays, without a name.
-        }
+        const seen = products.get(line.productId);
+        // The line stays, saying why it has no name.
+        const { name, issue: unresolved } =
+          seen !== undefined ? { name: seen, issue: false } : await readName('Product', line.productId);
         return {
           id: line.id ?? `${line.productId}:${line.qty}`,
           objectId: 'sql:order_items',
           data: {
             Name: name,
+            ...(unresolved ? { unresolved } : {}),
             productId: line.productId,
             qty: line.qty,
             unitPriceCents: line.unitPriceCents ?? null,
+            currency: line.currency,
             orderId: parentRecordId,
           },
           createdAt: toIsoFallback(order.createdAt),
@@ -344,15 +352,13 @@ async function loadOrderProductLines(
         };
       }),
     );
-    const lookupOptions = await hydrateRelatedLookupOptions(productFields, [
-      { fieldApiName: 'productId', targetApiName: 'Product' },
-    ]);
     return {
       definition,
       columns,
       fields: productFields.filter((f) => f.isActive !== false),
       items,
       total: items.length,
+      totals: order.totals ?? [],
       lookupOptions,
     };
   } catch {
@@ -372,9 +378,9 @@ function toIsoFallback(value: string | Date): string {
   return value instanceof Date ? value.toISOString() : value;
 }
 
-async function listLookupTargetOptions(
+const listLookupTargetOptions = cache(async (
   targetApiName: string,
-): Promise<Array<{ value: string; label: string; stock?: number }>> {
+): Promise<LookupOption[]> => {
   const qs = new URLSearchParams();
   qs.set('legacy', 'offset');
   qs.set('page', '1');
@@ -386,28 +392,22 @@ async function listLookupTargetOptions(
     );
     const items = Array.isArray(result?.items) ? result.items : [];
     return items.map((record) => {
-      // The Product CO data payload mirrors the SQL `product_stock.stock`
-      // value (see backend tests/setup). Other COs (Customer, Category, …)
-      // don't carry a stock snapshot — leave `stock` undefined so consumers
-      // skip the qty check.
-      const data = (record.data ?? {}) as Record<string, unknown>;
-      const rawStock = data.stock;
-      const stock = typeof rawStock === 'number' && Number.isFinite(rawStock) ? rawStock : undefined;
+      // A Product also carries its stock, price and currency; other objects have none of them.
       return {
         value: record.id,
-        label: deriveLabel(record),
-        ...(stock !== undefined ? { stock } : {}),
+        label: recordName(record),
+        ...optionFacts(record.data as Record<string, unknown> | undefined),
       };
     });
   } catch {
     return [];
   }
-}
+});
 
 async function hydrateRelatedLookupOptions(
   fields: ReadonlyArray<FieldDefinition>,
   extraTargets: ReadonlyArray<{ fieldApiName: string; targetApiName: string }> = [],
-): Promise<Record<string, Array<{ value: string; label: string; stock?: number }>>> {
+): Promise<Record<string, LookupOption[]>> {
   const targets = new Map<string, string>();
   for (const field of fields) {
     if (field.isActive === false || field.kind !== 'lookup') continue;
@@ -429,7 +429,7 @@ async function hydrateRelatedLookupOptions(
     }),
   );
   const byTarget = new Map(fetched);
-  const out: Record<string, Array<{ value: string; label: string; stock?: number }>> = {};
+  const out: Record<string, LookupOption[]> = {};
   for (const [fieldApiName, target] of targets) {
     out[fieldApiName] = byTarget.get(target) ?? [];
   }
@@ -476,6 +476,7 @@ export async function loadRelatedListsForRecord(
     }),
   );
   const fieldsByObject = new Map<string, FieldDefinition[]>(fieldEntries);
+  const readName = createReferenceReader();
 
   // Pedido → Productos is M2M via order_items (not a Product.orderId lookup).
   if (isSqlOrderApiName(parentApiName)) {
@@ -483,14 +484,14 @@ export async function loadRelatedListsForRecord(
       fieldsByObject.get('Product') ??
       fieldsByObject.get('Product__c') ??
       [];
-    const lines = await loadOrderProductLines(parentRecordId, productFields);
+    const linesList = loadOrderProductLines(parentRecordId, productFields, readName);
     // Still discover other inbound lists if any appear later.
     const definitions = discoverRelatedLists(
       parentApiName,
       objects,
       fieldsByObject,
     );
-    const others = await Promise.all(
+    const othersList = Promise.all(
       definitions.map(async (definition) => {
         const fields = fieldsByObject.get(definition.childObjectApiName) ?? [];
         const columns = withNameColumn(
@@ -499,27 +500,26 @@ export async function loadRelatedListsForRecord(
           ),
           definition.singularLabel,
         );
-        const { items, total, loadError } = await fetchRelatedRecords(
-          definition,
-          parentRecordId,
-        );
-        const lookupLabels = loadError
-          ? undefined
-          : await resolveRelatedLookupLabels(columns, fields, items);
-        const lookupOptions = await hydrateRelatedLookupOptions(fields);
+        const [{ items, total, loadError }, lookupOptions] = await Promise.all([
+          fetchRelatedRecords(definition, parentRecordId),
+          hydrateRelatedLookupOptions(fields),
+        ]);
+        const references = loadError
+          ? {}
+          : await resolveRelatedLookupLabels(columns, fields, items, lookupOptions, readName);
         return {
           definition,
           columns,
           fields: fields.filter((f) => f.isActive !== false),
           items,
           total,
-          lookupLabels,
+          ...references,
           lookupOptions,
           ...(loadError ? { loadError } : {}),
         };
       }),
     );
-    return [lines, ...others].map(finalizeRelatedList);
+    return [await linesList, ...(await othersList)].map(finalizeRelatedList);
   }
 
   const definitions = discoverRelatedLists(parentApiName, objects, fieldsByObject).map(
@@ -556,26 +556,25 @@ export async function loadRelatedListsForRecord(
           ].slice(0, MAX_RELATED_COLUMNS);
         }
       }
-      const { items, total, loadError } = await fetchRelatedRecords(
-        definition,
-        parentRecordId,
-      );
-      const lookupLabels = loadError
-        ? undefined
-        : await resolveRelatedLookupLabels(columns, fields, items);
-      const lookupOptions = await hydrateRelatedLookupOptions(
-        fields,
-        isSqlOrderApiName(definition.childObjectApiName)
-          ? [{ fieldApiName: 'productId', targetApiName: 'Product' }]
-          : [],
-      );
+      const [{ items, total, loadError }, lookupOptions] = await Promise.all([
+        fetchRelatedRecords(definition, parentRecordId),
+        hydrateRelatedLookupOptions(
+          fields,
+          isSqlOrderApiName(definition.childObjectApiName)
+            ? [{ fieldApiName: 'productId', targetApiName: 'Product' }]
+            : [],
+        ),
+      ]);
+      const references = loadError
+        ? {}
+        : await resolveRelatedLookupLabels(columns, fields, items, lookupOptions, readName);
       return {
         definition,
         columns,
         fields: fields.filter((f) => f.isActive !== false),
         items,
         total,
-        lookupLabels,
+        ...references,
         lookupOptions,
         ...(loadError ? { loadError } : {}),
       };

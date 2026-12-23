@@ -19,7 +19,7 @@ export interface ClonePermissionSetModalProps {
   onCreated: (created: PermissionSetDto) => void;
 }
 
-const DUPLICATE_MESSAGE = 'Ya existe un conjunto con ese nombre de API. Probá con otro.';
+const DUPLICATE_MESSAGE = 'Ya existe un conjunto con ese nombre interno. Probá con otro.';
 
 /**
  * «Clonar» (with `source`) and «Nuevo conjunto» (without) share this modal. A clone copies the
@@ -45,7 +45,7 @@ function CloneForm({ source, onClose, onCreated }: ClonePermissionSetModalProps)
 
   const nameError = !name.trim() ? 'Escribí un nombre para el conjunto.' : undefined;
   const apiRuleError = apiName && !API_NAME_RULE.test(apiName) ? API_NAME_MESSAGE : undefined;
-  const apiMissing = !apiName ? 'El nombre de API no puede quedar vacío.' : undefined;
+  const apiMissing = !apiName ? 'El nombre interno no puede quedar vacío.' : undefined;
   const apiError = duplicate
     ? DUPLICATE_MESSAGE
     : (apiRuleError ?? (apiTouched || nameTouched ? apiMissing : undefined));
@@ -77,7 +77,7 @@ function CloneForm({ source, onClose, onCreated }: ClonePermissionSetModalProps)
       } else {
         toast({
           title: `Creaste «${result.label}»`,
-          description: 'Elegí qué puede hacer en «Datos» y «Apps y acciones».',
+          description: 'Elegí qué puede hacer en «Permisos».',
           type: 'success',
         });
       }
@@ -104,6 +104,7 @@ function CloneForm({ source, onClose, onCreated }: ClonePermissionSetModalProps)
       open
       onClose={onClose}
       size="sm"
+      mobileSheet
       title={isNew ? 'Nuevo conjunto' : `Clonar «${source.label}»`}
       description={
         isNew
@@ -152,7 +153,7 @@ function CloneForm({ source, onClose, onCreated }: ClonePermissionSetModalProps)
         </SetupField>
         <SetupField
           id="ps-clone-key"
-          label="Nombre de API"
+          label="Nombre interno"
           hint="Se arma solo con el nombre y podés cambiarlo. Después no se puede editar."
           error={apiError}
         >
@@ -182,7 +183,7 @@ function CloneForm({ source, onClose, onCreated }: ClonePermissionSetModalProps)
             />
           )}
         </SetupField>
-        <div className="space-y-1 rounded-lg border border-border-subtle bg-surface-alt px-3 py-2.5 text-sm text-text-main">
+        <div className="space-y-1 rounded-lg border border-border-subtle bg-surface-alt px-3 py-3 text-sm text-text-main">
           <h3 className="font-semibold">{isNew ? 'Cómo arranca' : 'Qué se copia'}</h3>
           {isNew ? (
             <p>

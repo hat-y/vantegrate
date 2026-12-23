@@ -4,7 +4,7 @@ import type { StatusBadgeStatus } from '@/core/components/ui/StatusBadge';
 export const KEY_PATTERN = /^[a-z0-9][a-z0-9-]{0,30}$/;
 export const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export const MIB = 1024 * 1024;
-export const TAB_PREFIX = 'email-mailbox';
+export const CHANNEL_PAGE_HREF = '/setup/administracion/correo';
 export const ARCONTE_CHANNELS_HREF = '/setup/arconte/canales';
 export const EXTERNAL_CREDENTIALS_HREF = '/setup/administracion/credenciales-externas';
 
@@ -29,26 +29,74 @@ export function formatMegabytes(bytes: number): string {
   return `${new Intl.NumberFormat('es-AR', { maximumFractionDigits: 2 }).format(bytes / MIB)} MB`;
 }
 
-/** How the mailbox receives mail: direct IMAP reading (working or failing) or forwarding only. */
-export function receptionOf(m: EmailMailboxDto): { label: string; status: StatusBadgeStatus } {
-  if (m.imap?.enabled) {
-    return m.imap.lastError
-      ? { label: 'Lectura IMAP con error', status: 'danger' }
-      : { label: 'Lectura IMAP activa', status: 'success' };
-  }
-  return { label: 'Solo reenvío', status: 'neutral' };
+export type MailboxState = 'failing' | 'confirm' | 'noaddress' | 'waiting' | 'receiving' | 'unknown';
+
+/** Listed in the order a list shows them: what needs a person first. */
+export const MAILBOX_STATES: Record<MailboxState, { label: string; status: StatusBadgeStatus }> = {
+  failing: { label: 'No conecta', status: 'danger' },
+  confirm: { label: 'Falta confirmar', status: 'warning' },
+  noaddress: { label: 'Sin dirección', status: 'warning' },
+  receiving: { label: 'Recibiendo', status: 'primary' },
+  waiting: { label: 'Sin correos', status: 'neutral' },
+  unknown: { label: 'Sin datos', status: 'neutral' },
+};
+
+/** `messages` is newest first, and `undefined` when it could not be loaded. */
+export function mailboxState(m: EmailMailboxDto, messages: EmailMessageDto[] | undefined): MailboxState {
+  if (m.imap?.enabled && m.imap.lastError) return 'failing';
+  // Anything received after the confirmation means the forwarding already works.
+  if (messages?.[0]?.confirmationCode) return 'confirm';
+  if (!m.aliasAddress && !m.imap?.enabled) return 'noaddress';
+  if (!messages) return 'unknown';
+  return messages.length === 0 ? 'waiting' : 'receiving';
 }
 
-/** The same state in one word, for the title and the list: «Activa», «Con error» or «Solo reenvío». */
-export function receptionBadgeOf(m: EmailMailboxDto): {
-  label: string;
-  status: StatusBadgeStatus;
-} {
-  const full = receptionOf(m);
-  if (!m.imap?.enabled) return full;
+const STATE_ORDER = Object.keys(MAILBOX_STATES);
+export const stateRank = (state: MailboxState) => STATE_ORDER.indexOf(state);
+
+const zoned = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'America/Argentina/Buenos_Aires',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+const clock = new Intl.DateTimeFormat('es-AR', {
+  timeZone: 'America/Argentina/Buenos_Aires',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+});
+
+/** «Hoy, 10:24», «Ayer, 09:15» or «19/12, 12:40» (with the year when it is another one). */
+export function shortInstant(iso: string, now: number = Date.now()): string {
+  const date = new Date(iso);
+  const day = zoned.format(date);
+  const time = clock.format(date);
+  if (day === zoned.format(now)) return `Hoy, ${time}`;
+  if (day === zoned.format(now - 86_400_000)) return `Ayer, ${time}`;
+  const [year, month, dayOfMonth] = day.split('-');
+  const suffix = year === zoned.format(now).slice(0, 4) ? '' : `/${year}`;
+  return `${dayOfMonth}/${month}${suffix}, ${time}`;
+}
+
+/** For a narrow column: the time today, the day otherwise. */
+export const briefInstant = (iso: string, now: number = Date.now()) =>
+  shortInstant(iso, now).replace(/^Hoy, |, \d\d:\d\d$/, '');
+
+/** The API returns only the newest mails of a mailbox. */
+const MESSAGES_PER_MAILBOX = 50;
+
+/** What arrived this month (Buenos Aires). `partial`: older mails of the month were not returned. */
+export function monthStats(messages: EmailMessageDto[], now: number = Date.now()) {
+  const month = zoned.format(now).slice(0, 7);
+  const thisMonth = messages.filter((m) => zoned.format(new Date(m.receivedAt)).startsWith(month));
+  const ignored = thisMonth.filter((m) => m.result !== 'created' && !m.confirmationCode);
+  const noAttachments = ignored.filter((m) => m.reason === 'NO_VALID_ATTACHMENTS').length;
   return {
-    label: m.imap.lastError ? "Con error" : "Activa",
-    status: full.status,
+    documents: thisMonth.reduce((n, m) => n + m.documentsCreated, 0),
+    noAttachments,
+    notTaken: ignored.length - noAttachments,
+    partial: messages.length >= MESSAGES_PER_MAILBOX && thisMonth.length === messages.length,
   };
 }
 
@@ -64,7 +112,7 @@ export function relativeAgo(iso: string, now: number = Date.now()): string {
   return `hace ${Math.floor(hours / 24)} d`;
 }
 
-/** Line under the list badge when IMAP is on: the last check, or the error that stopped it. */
+/** Line under the list badge when direct reading is on: the last check, or the error that stopped it. */
 export function imapListNote(
   m: EmailMailboxDto,
   now: number = Date.now(),
@@ -76,8 +124,8 @@ export function imapListNote(
     : "";
   if (imap.lastError) return `${imap.lastError.replace(/\.$/, "")}${when}`;
   return imap.lastPolledAt
-    ? `Lectura IMAP${when}`
-    : "Lectura IMAP · todavía sin revisar";
+    ? `Lectura directa${when}`
+    : "Lectura directa · todavía sin revisar";
 }
 
 const REASON_COPY: Record<string, string> = {
@@ -103,8 +151,19 @@ export function resultLine(m: EmailMessageDto): string {
   return (m.reason && REASON_COPY[m.reason]) || 'No se tomó ningún adjunto';
 }
 
-export function resultStatus(m: EmailMessageDto): StatusBadgeStatus {
-  return m.result === 'created' ? 'success' : m.confirmationCode ? 'info' : 'neutral';
+export type MailOutcome = 'arconte' | 'empty' | 'confirmation' | 'rejected';
+
+export const MAIL_OUTCOMES: Record<MailOutcome, { label: string; status: StatusBadgeStatus }> = {
+  arconte: { label: 'En Arconte', status: 'primary' },
+  empty: { label: 'Sin adjuntos', status: 'neutral' },
+  confirmation: { label: 'Confirmación', status: 'info' },
+  rejected: { label: 'No entró', status: 'neutral' },
+};
+
+export function outcomeOf(m: EmailMessageDto): MailOutcome {
+  if (m.result === 'created') return 'arconte';
+  if (m.confirmationCode) return 'confirmation';
+  return m.reason === 'NO_VALID_ATTACHMENTS' ? 'empty' : 'rejected';
 }
 
 export function discardedLine(m: EmailMessageDto): string | null {

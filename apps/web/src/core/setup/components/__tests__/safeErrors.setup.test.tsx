@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { ToastProvider } from '@/core/components/ui/Toast';
 import { QueryTestWrapper } from '@/core/lib/query/testUtils';
 import { ChatFoldersPage } from '../ChatFoldersPage';
-import { CurrencySettingsPage } from '../CurrencySettingsPage';
+import { CompanySettingsPage } from '../CompanySettingsPage';
 import { DefaultAppSelect } from '../DefaultAppSelect';
 import { NavigationAdminPage } from '../NavigationAdminPage';
 import { PermissionSetGroupsPage } from '../PermissionSetGroupsPage';
@@ -45,16 +45,16 @@ afterEach(() => {
 describe('Setup failures', () => {
   it('says in Spanish that the currency could not be loaded when the network fails', async () => {
     offline();
-    show(<CurrencySettingsPage />);
-    expect(await screen.findByRole('button', { name: 'Reintentar' })).toBeTruthy();
-    expect(screen.getByText('No se pudo cargar la moneda.')).toBeTruthy();
+    show(<CompanySettingsPage />);
+    expect(await screen.findByText('No se pudo cargar la moneda.')).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: 'Reintentar' }).length).toBeGreaterThan(0);
     expect(document.body.textContent).not.toContain('Failed to fetch');
   });
 
   it('never shows the raw detail of a failed currency load', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => reply({ message: 'connection refused 10.0.0.1:5432' }, 500)));
-    show(<CurrencySettingsPage />);
-    await screen.findByRole('button', { name: 'Reintentar' });
+    show(<CompanySettingsPage />);
+    await screen.findAllByRole('button', { name: 'Reintentar' });
     expect(document.body.textContent).not.toContain('10.0.0.1');
   });
 
@@ -69,6 +69,7 @@ describe('Setup failures', () => {
     holds();
     offline();
     show(<ChatFoldersPage initialFolders={[]} initialRules={[]} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Agregar carpeta' }));
     fireEvent.change(screen.getByPlaceholderText('Ventas'), { target: { value: 'Soporte' } });
     fireEvent.click(screen.getByRole('button', { name: 'Crear carpeta' }));
     expect(await screen.findByText('No se pudo crear la carpeta. Intentá de nuevo.')).toBeTruthy();

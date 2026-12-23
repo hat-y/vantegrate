@@ -1,23 +1,12 @@
 'use client';
 
-import React, {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, Mail, Plus, Trash2 } from "lucide-react";
-import type { EmailMailboxDto } from "@vantegrate/api-types";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ConfirmDialog } from "@/core/components/ui/ConfirmDialog";
-import DataTable, {
-  type DataTableColumn,
-} from "@/core/components/ui/DataTable";
-import StatusBadge from "@/core/components/ui/StatusBadge";
-import { useToast } from "@/core/components/ui/Toast";
-import { arconteDocuments } from "@/core/modules/arconte/lib/client";
+import React, { useMemo, useState } from 'react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { Mail, Plus } from 'lucide-react';
+import type { EmailMailboxDto } from '@vantegrate/api-types';
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import { ConfirmDialog } from '@/core/components/ui/ConfirmDialog';
+import { useToast } from '@/core/components/ui/Toast';
 import {
   EMAIL_MAILBOXES_QUERY_KEY,
   EmailMailboxApiError,
@@ -26,50 +15,22 @@ import {
   fetchEmailMailboxes,
   fetchEmailMessages,
   mailboxErrorMessage,
-} from "../emailMailboxes/client";
-import { CreateMailboxModal } from "./emailMailboxes/CreateMailboxModal";
-import { ForwardPanel } from "./emailMailboxes/ForwardPanel";
-import { ImapPanel } from "./emailMailboxes/ImapPanel";
-import { LimitsPanel } from "./emailMailboxes/LimitsPanel";
-import { MessagesPanel } from "./emailMailboxes/MessagesPanel";
-import { AliasRow, StatusPanel } from "./emailMailboxes/StatusPanel";
-import {
-  TAB_PREFIX,
-  imapListNote,
-  purposeLabel,
-  receptionBadgeOf,
-} from "./emailMailboxes/shared";
-import {
-  CellText,
-  setupBtn,
-  setupBtnPrimary,
-  SetupEmpty,
-  SetupPageHeader,
-  setupPanelId,
-  setupTabId,
-  SetupTabs,
-} from './ui';
+} from '../emailMailboxes/client';
+import { CreateMailboxModal } from './emailMailboxes/CreateMailboxModal';
+import { MailboxDetail } from './emailMailboxes/MailboxDetail';
+import { MailboxList } from './emailMailboxes/MailboxList';
+import { RecentMail } from './emailMailboxes/MessagesPanel';
+import { ListSkeleton } from './emailMailboxes/Skeleton';
+import { setupBtn, setupBtnPrimary, SetupEmpty, SetupPageHeader } from './ui';
 
-const MAILBOX_PARAM = "casilla";
-/** Width of the page content (not the viewport) under which the detail is laid out as on a phone. */
-const PHONE_CONTENT_WIDTH = 640;
-
-type TabId = 'mails' | 'imap' | 'forward' | 'limits';
-const TAB_LABELS: Record<TabId, string> = {
-  mails: 'Últimos correos',
-  imap: 'Lectura (IMAP)',
-  forward: 'Cómo reenviar',
-  limits: 'Límites',
-};
-const TAB_ORDER: TabId[] = ['mails', 'imap', 'forward', 'limits'];
+const MAILBOX_PARAM = 'casilla';
 
 /**
  * Setup → Integraciones → Correo.
  *
- * A table of the mailboxes of the organization; opening one shows its status, its latest mails,
- * the direct IMAP reading, how to forward and its limits. Governed by `tool.email-mailbox:execute`
- * in Conjuntos de permisos. No secret lives here: the IMAP reading only names a credential of
- * Setup → Credenciales externas.
+ * The mailboxes of the organization with their latest mails; opening one shows its address and its
+ * settings. Governed by `tool.email-mailbox:execute` in Conjuntos de permisos. No secret lives here:
+ * the direct reading only names a credential of Setup → Credenciales externas.
  */
 export function EmailMailboxesPage() {
   const queryClient = useQueryClient();
@@ -112,90 +73,44 @@ export function EmailMailboxesPage() {
     },
   });
 
-  const columns = useMemo<DataTableColumn<EmailMailboxDto>[]>(
-    () => [
-      {
-        key: 'name',
-        header: 'Nombre',
-        minWidth: 180,
-        cell: (m) => (
-          <button
-            type="button"
-            aria-label={`Abrir casilla ${m.name}`}
-            onClick={() => openMailbox(m.key)}
-            className="block w-full min-w-0 truncate rounded text-left font-semibold text-text-main hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-            title={m.name}
-          >
-            {m.name}
-          </button>
-        ),
-      },
-      {
-        key: 'alias',
-        header: 'Dirección',
-        minWidth: 260,
-        cell: (m) =>
-          m.aliasAddress ? (
-            <CellText text={m.aliasAddress} className="text-xs" />
-          ) : (
-            <span className="text-xs text-text-muted">Sin dirección</span>
-          ),
-      },
-      {
-        key: 'purpose',
-        header: 'Destino',
-        width: 110,
-        cell: (m) => <span className="text-text-main">{purposeLabel(m.purpose)}</span>,
-      },
-      {
-        key: "reception",
-        header: "Estado",
-        width: 280,
-        cell: (m) => {
-          const r = receptionBadgeOf(m);
-          const note = imapListNote(m);
-          return (
-            <div className="min-w-0 space-y-1">
-              <StatusBadge status={r.status}>{r.label}</StatusBadge>
-              {note ? (
-                <p
-                  className={`text-xs ${m.imap?.lastError ? "text-status-danger" : "text-text-muted"}`}
-                >
-                  {note}
-                </p>
-              ) : null}
-            </div>
-          );
-        },
-      },
-    ],
-    [],
-  );
+  const inbox = useQueries({
+    queries: (selectedKey && selected ? [] : mailboxes).map((m) => ({
+      queryKey: emailMessagesQueryKey(m.id),
+      queryFn: () => fetchEmailMessages(m.id),
+      retry: false,
+    })),
+  });
+  const entries = mailboxes.map((mailbox, i) => ({ mailbox, messages: inbox[i]?.data }));
+  const recent = entries
+    .flatMap(({ mailbox, messages }) =>
+      (messages ?? []).map((message) => ({ message, mailboxId: mailbox.id, mailboxName: mailbox.name })),
+    )
+    .sort((a, b) => b.message.receivedAt.localeCompare(a.message.receivedAt));
+  const loading = query.isPending || inbox.some((q) => q.isLoading);
 
   const canCreate = !query.isPending && !forbidden && !query.isError;
 
+  const removeDialog = (
+    <RemoveDialog
+      mailbox={removing}
+      onClose={() => setRemoving(null)}
+      onConfirm={(m) => {
+        if (!remove.isPending) remove.mutate(m.id);
+      }}
+    />
+  );
+
   if (selected) {
     return (
-      <MailboxDetail
-        key={selected.id}
-        mailbox={selected}
-        onBack={backToList}
-        onRemove={() => setRemoving(selected)}
-        dialog={
-          <RemoveDialog
-            mailbox={removing}
-            onClose={() => setRemoving(null)}
-            onConfirm={(m) => {
-              if (!remove.isPending) remove.mutate(m.id);
-            }}
-          />
-        }
-      />
+      <>
+        <MailboxDetail key={selected.id} mailbox={selected} onRemove={() => setRemoving(selected)} />
+        {removeDialog}
+      </>
     );
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <SetupPageHeader
         crumbs={[
           { label: 'Configuración', href: '/setup' },
@@ -203,7 +118,7 @@ export function EmailMailboxesPage() {
           { label: 'Correo' },
         ]}
         title="Correo"
-        description="Cada casilla recibe correos con facturas y remitos y manda sus adjuntos a Arconte. Reenviá el correo de tu empresa a la dirección de la casilla o dejá que Vantegrate lo lea por IMAP."
+        description="Reenviá tus facturas a una casilla y Arconte las lee solo."
         actions={
           canCreate && mailboxes.length > 0 ? (
             <button type="button" className={setupBtnPrimary} onClick={() => setCreating(true)}>
@@ -223,8 +138,8 @@ export function EmailMailboxesPage() {
         </p>
       ) : null}
 
-      {query.isPending ? (
-        <p className="text-sm text-text-muted">Cargando casillas…</p>
+      {loading ? (
+        <ListSkeleton />
       ) : forbidden ? (
         <p
           role="alert"
@@ -260,50 +175,15 @@ export function EmailMailboxesPage() {
           }
         />
       ) : (
-        <div className="overflow-hidden rounded-xl border border-border-subtle bg-surface">
-          <DataTable
-            rows={mailboxes}
-            columns={columns}
-            rowKey={(m) => m.id}
-            ariaLabel="Casillas de correo"
-            onRowClick={(m) => openMailbox(m.key)}
-            renderMobileCard={(m) => {
-              const r = receptionBadgeOf(m);
-              const note = imapListNote(m);
-              return (
-                <article className="space-y-3 p-1">
-                  <div className="flex items-start justify-between gap-2">
-                    <button
-                      type="button"
-                      aria-label={`Abrir casilla ${m.name}`}
-                      onClick={() => openMailbox(m.key)}
-                      className="flex min-h-11 min-w-0 flex-1 items-center text-left text-sm font-semibold text-text-main focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-                    >
-                      <span className="truncate">{m.name}</span>
-                    </button>
-                    <StatusBadge status={r.status}>{r.label}</StatusBadge>
-                  </div>
-                  {m.aliasAddress ? (
-                    <AliasRow
-                      address={m.aliasAddress}
-                      label={`Copiar la dirección de ${m.name}`}
-                    />
-                  ) : null}
-                  <p className="text-xs text-text-muted">
-                    Destino: {purposeLabel(m.purpose)}
-                  </p>
-                  {note ? (
-                    <p
-                      className={`text-xs ${m.imap?.lastError ? "text-status-danger" : "text-text-muted"}`}
-                    >
-                      {note}
-                    </p>
-                  ) : null}
-                </article>
-              );
-            }}
+        <>
+          <MailboxList entries={entries} onOpen={openMailbox} onRemove={setRemoving} />
+          <RecentMail
+            rows={recent}
+            mailboxes={mailboxes}
+            failed={inbox.some((q) => q.isError)}
+            onRetry={() => inbox.filter((q) => q.isError).forEach((q) => void q.refetch())}
           />
-        </div>
+        </>
       )}
 
       {creating && query.data ? (
@@ -320,6 +200,7 @@ export function EmailMailboxesPage() {
           }}
         />
       ) : null}
+      {removeDialog}
     </div>
   );
 }
@@ -341,175 +222,12 @@ function RemoveDialog({
       onConfirm={() => {
         if (mailbox) onConfirm(mailbox);
       }}
-      title="Eliminar casilla"
+      title={`Eliminar «${mailbox?.name ?? ''}»`}
       description="Se elimina la casilla y su lista de correos recibidos."
       message={`Se elimina la casilla «${mailbox?.name ?? ''}» y su lista de correos. Los documentos que ya entraron a Arconte se conservan. Esta acción no se puede deshacer.`}
       confirmLabel="Eliminar"
       cancelLabel="Cancelar"
       destructive
     />
-  );
-}
-
-function MailboxDetail({
-  mailbox,
-  onBack,
-  onRemove,
-  dialog,
-}: {
-  mailbox: EmailMailboxDto;
-  onBack: () => void;
-  onRemove: () => void;
-  dialog: React.ReactNode;
-}) {
-  const [tab, setTab] = useState<TabId>("mails");
-  const rootRef = useRef<HTMLDivElement>(null);
-  // Measured (not a viewport media query): the app sidebar narrows the content, so the phone
-  // layout depends on the width the page actually has. Unknown (no ResizeObserver) = not a phone.
-  const [phone, setPhone] = useState(false);
-  useEffect(() => {
-    const el = rootRef.current;
-    if (!el || typeof ResizeObserver === "undefined") return;
-    const measure = () =>
-      setPhone(el.clientWidth > 0 && el.clientWidth < PHONE_CONTENT_WIDTH);
-    measure();
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-  const [limitsDirty, setLimitsDirty] = useState(false);
-  const [imapDirty, setImapDirty] = useState(false);
-  const onLimitsDirty = useCallback((d: boolean) => setLimitsDirty(d), []);
-  const onImapDirty = useCallback((d: boolean) => setImapDirty(d), []);
-
-  const messages = useQuery({
-    queryKey: emailMessagesQueryKey(mailbox.id),
-    queryFn: () => fetchEmailMessages(mailbox.id),
-    retry: false,
-  });
-  const settings = useQuery({
-    queryKey: ['arconte', 'settings', 'email-intake-status'],
-    queryFn: ({ signal }) => arconteDocuments.settings(signal),
-    retry: false,
-  });
-  const needsCode = (messages.data ?? []).some((m) => m.confirmationCode);
-
-  const tabs = TAB_ORDER.map((id) => ({
-    id,
-    label: TAB_LABELS[id],
-    dirty: id === 'limits' ? limitsDirty : id === 'imap' ? imapDirty : false,
-  }));
-
-  const panel = (id: TabId, children: React.ReactNode) => (
-    <div
-      role="tabpanel"
-      id={setupPanelId(TAB_PREFIX, id)}
-      aria-labelledby={setupTabId(TAB_PREFIX, id)}
-      hidden={tab !== id}
-    >
-      {children}
-    </div>
-  );
-
-  const removeButton = (
-    <button
-      type="button"
-      className={`${setupBtn} text-status-danger hover:bg-status-danger-soft`}
-      onClick={onRemove}
-    >
-      <Trash2 className="size-4" aria-hidden="true" />
-      Eliminar casilla
-    </button>
-  );
-  const reception = receptionBadgeOf(mailbox);
-
-  return (
-    <div ref={rootRef} className="@container space-y-4 @min-[640px]:space-y-6">
-      <SetupPageHeader
-        crumbs={[
-          { label: 'Configuración', href: '/setup' },
-          { label: 'Integraciones' },
-          { label: 'Correo', href: '/setup/administracion/correo' },
-          { label: mailbox.name },
-        ]}
-        title={mailbox.name}
-        badge={<StatusBadge status={reception.status}>{reception.label}</StatusBadge>}
-        description="Estado, últimos correos, lectura directa y límites de esta casilla."
-        actions={
-          <>
-            <button type="button" className={setupBtn} onClick={onBack}>
-              <ArrowLeft className="size-4" aria-hidden="true" />
-              Volver a casillas
-            </button>
-            {phone ? null : removeButton}
-          </>
-        }
-      />
-
-      <div className="grid items-start gap-4 @min-[1180px]:grid-cols-[minmax(0,1fr)_22rem] @min-[1180px]:gap-5">
-        <div className="min-w-0 space-y-4 @min-[1180px]:col-start-2 @min-[1180px]:row-start-1">
-          <StatusPanel
-            mailbox={mailbox}
-            intake={
-              settings.isPending
-                ? { state: 'loading' }
-                : settings.isError
-                  ? { state: 'error' }
-                  : { state: 'ready', on: settings.data.features.EmailIntake }
-            }
-            lastMail={messages.data?.[0]}
-            lastMailState={messages.isPending ? 'loading' : messages.isError ? 'error' : 'ready'}
-          />
-        </div>
-
-        <div className="min-w-0 space-y-4 @min-[1180px]:col-start-1 @min-[1180px]:row-start-1">
-          {needsCode && tab !== "mails" ? (
-            <p
-              role="status"
-              className="rounded-lg border border-status-info bg-status-info-soft px-3 py-2.5 text-sm font-semibold text-status-info"
-            >
-              Llegó un correo de confirmación de reenvío.{' '}
-              <button
-                type="button"
-                className="underline underline-offset-4"
-                onClick={() => setTab('mails')}
-              >
-                Ver código
-              </button>
-            </p>
-          ) : null}
-          <SetupTabs
-            label="Casilla de correo"
-            prefix={TAB_PREFIX}
-            tabs={tabs}
-            value={tab}
-            onChange={setTab}
-          />
-          {panel(
-            'mails',
-            <MessagesPanel
-              messages={messages.data}
-              loading={messages.isPending}
-              failed={messages.isError}
-              onRetry={() => void messages.refetch()}
-            />,
-          )}
-          {panel(
-            "imap",
-            <ImapPanel mailbox={mailbox} onDirtyChange={onImapDirty} />,
-          )}
-          {panel("forward", <ForwardPanel mailbox={mailbox} />)}
-          {panel(
-            "limits",
-            <LimitsPanel
-              mailbox={mailbox}
-              onDirtyChange={onLimitsDirty}
-              removeAction={phone ? removeButton : undefined}
-            />,
-          )}
-        </div>
-      </div>
-      {dialog}
-    </div>
   );
 }

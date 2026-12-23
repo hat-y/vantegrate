@@ -2,56 +2,40 @@
 
 import React from 'react';
 import Link from 'next/link';
+import { ChevronLeft } from 'lucide-react';
 
 export type SetupCrumb = {
   label: string;
   href?: string;
 };
 
-/** Default target in /setup for intermediate task-group crumbs that have no dedicated landing page. */
-const GROUP_HREF: Record<string, string> = {
-  'Personas y acceso': '/setup#setup-home-personas',
-  Usuario: '/setup#setup-home-personas',
-  Administración: '/setup#setup-home-personas',
-  Empresa: '/setup#setup-home-empresa',
-  'Apps y menú': '/setup#setup-home-apps',
-  Integraciones: '/setup#setup-home-integraciones',
-  Aplicaciones: '/setup#setup-home-aplicaciones',
-  Sellium: '/setup#setup-home-sellium',
-  Consola: '/setup#setup-home-sellium',
-  Agentes: '/setup#setup-home-sellium',
-  Arconte: '/setup#setup-home-arconte',
-  VantiOS: '/setup#setup-home-vantios',
+/** Areas and apps have no page of their own: going back to one opens it in the list of `/setup`. */
+const AREA_HREF: Record<string, string> = {
+  'Personas y acceso': '/setup#personas',
+  Empresa: '/setup#empresa',
+  Integraciones: '/setup#integraciones',
+  Sellium: '/setup#sellium',
+  Arconte: '/setup#arconte',
+  VantiOS: '/setup#vantios',
 };
 
 /**
- * Shared Setup breadcrumbs. Include group labels (e.g. Empresa) when the
- * sidebar shows them so crumbs mirror the tree and every ancestor navigates.
+ * The way back of a Setup page: a link to the parent of the current crumb. Where the menu is
+ * showing it already says where you are, so only a detail keeps it (back to its list).
  */
 export function SetupBreadcrumbs({ crumbs }: { crumbs: SetupCrumb[] }) {
+  const parent = crumbs.at(-2);
+  if (!parent) return null;
+  const detail = !!parent.href && parent.href !== '/setup';
   return (
-    <nav className="mb-2 text-xs text-text-muted" aria-label="Migas">
-      {crumbs.map((crumb, index) => {
-        const isLast = index === crumbs.length - 1;
-        const href = !isLast ? (crumb.href ?? GROUP_HREF[crumb.label]) : undefined;
-        return (
-          <React.Fragment key={`${crumb.label}-${index}`}>
-            {index > 0 ? <span className="mx-1.5">/</span> : null}
-            {href ? (
-              <Link
-                href={href}
-                className="relative underline-offset-2 after:absolute after:-inset-x-1 after:-inset-y-3.5 sm:after:hidden transition-colors hover:text-primary hover:underline"
-              >
-                {crumb.label}
-              </Link>
-            ) : isLast ? (
-              <span className="font-semibold text-text-main">{crumb.label}</span>
-            ) : (
-              <span>{crumb.label}</span>
-            )}
-          </React.Fragment>
-        );
-      })}
+    <nav aria-label="Migas" className={detail ? 'mb-1' : 'mb-1 @[920px]/workspace:hidden'}>
+      <Link
+        href={parent.href ?? AREA_HREF[parent.label] ?? '/setup'}
+        className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-text-muted transition-colors hover:text-primary hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary sm:min-h-6"
+      >
+        <ChevronLeft className="size-4" aria-hidden="true" />
+        {parent.label}
+      </Link>
     </nav>
   );
 }

@@ -273,3 +273,36 @@ async fn an_agent_user_without_edit_on_a_written_field_is_refused_like_the_recor
         .await
         .assert_status(201);
 }
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, N8N_PROVIDER_TOKEN, N8N_PROVIDER_HMAC_KEY"]
+async fn the_bot_cannot_mix_currencies_in_one_order() {
+    let host = acme();
+    let t = admin(&host).await;
+    let agent = new_user(&host, &t).await;
+    let pesos = product(&host, &t, 10, 100).await;
+    let dollars = product(&host, &t, 10, 100).await;
+    let path = format!("/api/v1/objects/Product/records/{dollars}");
+    let change = json!({ "data": { "currency": "USD" } });
+    let headers = [("authorization", format!("Bearer {t}"))];
+    send(
+        Method::PATCH,
+        &host,
+        &path,
+        &headers,
+        Some(change.to_string().into_bytes()),
+    )
+    .await
+    .assert_status(200);
+    let c = customer(&host, &t).await;
+    let before = footprint("acme").await;
+    let req = body(&c, &[(&pesos, 1), (&dollars, 1)]);
+    let res = n8n(&host, FROM_AGENT, &req, Some(&agent)).await;
+    res.assert_problem(409, "ORDER_CURRENCY_MISMATCH");
+    assert_eq!(res.pointers(), ["/items/1/productId"]);
+    let after = footprint("acme").await;
+    assert_eq!(
+        (after.orders, after.lines, after.counters),
+        (before.orders, before.lines, before.counters)
+    );
+}

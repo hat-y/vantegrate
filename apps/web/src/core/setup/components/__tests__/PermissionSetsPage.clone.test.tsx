@@ -3,7 +3,8 @@
 // carries every grant of the source, that one included.
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { renderWithQuery as render } from '@/core/lib/query/testUtils';
 import type { PermissionSet } from '@vantegrate/api-types';
 import { ToastProvider } from '@/core/components/ui/Toast';
 

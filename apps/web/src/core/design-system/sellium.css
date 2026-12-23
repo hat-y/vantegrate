@@ -136,8 +136,8 @@
 }
 
 /*
-  Neutral text scope (Setup). Navy stays for what leads: the page title, the current page of the
-  sidebar, links and primary buttons. Section titles, labels and values read in near-black. Modals
+  Neutral text scope (Setup). Navy stays for what leads: page, section and box titles, the current
+  page of the sidebar, links and primary buttons. Labels and values read in near-black. Modals
   render in <body>, outside the scope, so the ones opened from a neutral page follow it too.
 */
 [data-tone='neutral'],

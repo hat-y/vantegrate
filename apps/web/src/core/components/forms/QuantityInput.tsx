@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 
 /**
  * Shared controlled number input for the Pedido qty field.
@@ -14,7 +14,7 @@ import { useEffect, useRef, useState } from 'react';
  *   - Local state is a string so the user can erase the value entirely.
  *   - `onChange` only updates local state; the parent stays untouched
  *     until the user commits (blur or Enter).
- *   - `useEffect` mirrors external `value` changes back into local state so
+ *   - external `value` changes replace the local draft while rendering, so
  *     programmatic resets (submit, clear-form, validation) are reflected,
  *     BUT only when the user is NOT in the middle of editing. While the
  *     user is editing (between focus and blur), the parent re-render is
@@ -35,18 +35,14 @@ export interface QuantityInputProps {
 
 export function QuantityInput({ id, value, disabled, onCommit }: QuantityInputProps) {
   const [draft, setDraft] = useState<string>(String(value));
-  // Set to true between focus and blur. While editing, the parent's value
-  // prop is ignored on re-render to avoid stomp-ing the in-flight edit.
-  const isEditingRef = useRef(false);
-
-  // Sync external value changes back into local draft, but only when the
-  // user is NOT editing. Programmatic resets (e.g. after submit) still work
-  // because the parent typically re-renders after commit, when isEditing
-  // is false again.
-  useEffect(() => {
-    if (isEditingRef.current) return;
-    setDraft(String(value));
-  }, [value]);
+  // Set between focus and blur: the parent's value must not stomp the edit in flight.
+  const [editing, setEditing] = useState(false);
+  // A new value from the parent replaces the draft while rendering (not in an effect).
+  const [seen, setSeen] = useState(value);
+  if (seen !== value) {
+    setSeen(value);
+    if (!editing) setDraft(String(value));
+  }
 
   function commit() {
     const parsed = draft === '' ? 0 : Number(draft);
@@ -66,17 +62,17 @@ export function QuantityInput({ id, value, disabled, onCommit }: QuantityInputPr
       disabled={disabled}
       onChange={(e) => setDraft(e.target.value)}
       onFocus={() => {
-        isEditingRef.current = true;
+        setEditing(true);
       }}
       onBlur={() => {
-        isEditingRef.current = false;
+        setEditing(false);
         commit();
       }}
       onKeyDown={(e) => {
         if (e.key === 'Enter') {
           e.preventDefault();
           // Enter is an explicit commit; treat as blur for editing state.
-          isEditingRef.current = false;
+          setEditing(false);
           commit();
         }
       }}

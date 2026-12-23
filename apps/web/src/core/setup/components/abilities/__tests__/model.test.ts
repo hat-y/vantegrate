@@ -39,6 +39,7 @@ describe('the data', () => {
 describe('the screens', () => {
   it('lists only the screens it opens, whether they are in the menu, and their actions', () => {
     const { screens } = abilities([
+      'app.sellium:visible',
       'tab.sellium.chat-console:available',
       'tab.sellium.panel:available',
       'tab.sellium.panel:visible',
@@ -63,7 +64,7 @@ describe('the screens', () => {
 
   it('puts the actions of the shared console under the app that opens it, once', () => {
     const { screens } = abilities(
-      ['tab.arconte.consola:available', 'tool.chat-console-read:execute'],
+      ['app.arconte:visible', 'tab.arconte.consola:available', 'tool.chat-console-read:execute'],
       [CONSOLE, ARCONTE_CONSOLE],
     );
     expect(screens).toMatchObject([{ app: 'Arconte', name: 'Consola', access: 'open', actions: [{ label: 'Ver conversaciones' }] }]);
@@ -75,7 +76,7 @@ describe('the screens', () => {
   });
 
   it('gives the actions of an app itself their own row and marks the ones that cannot be undone', () => {
-    const { screens } = abilities(['arconte_documents:read', 'arconte_documents:delete'], [ARCONTE_CONSOLE]);
+    const { screens } = abilities(['app.arconte:visible', 'arconte_documents:read', 'arconte_documents:delete'], [ARCONTE_CONSOLE]);
     expect(screens).toEqual([
       {
         id: 'arconte/*',
@@ -100,19 +101,49 @@ describe('the screens', () => {
       requiredCapability: 'x:y',
       reversible: false,
     } as never;
-    const { screens } = abilities(['tool.vantios-arconte-approve:execute', 'tool.vantios-models:execute'], [], [approve]);
+    const { screens } = abilities(['tool.vantios:execute', 'tool.vantios-arconte-approve:execute', 'tool.vantios-models:execute'], [], [approve]);
     expect(screens).toEqual([
       {
         id: 'vantios/*',
         app: 'VantiOS',
         name: APP_WIDE,
-        access: null,
-        actions: [
-          { label: 'Modelos', sensitive: false },
-          { label: 'Aprobar documento', sensitive: true },
-        ],
+        access: 'menu',
+        actions: [{ label: 'Aprobar documento', sensitive: true }],
       },
+      // The models page is under Configuración and does not need VantiOS opened; the web asks `setup:manage`.
+      { id: 'setup/*', app: 'Configuración', name: APP_WIDE, access: 'closed', actions: [{ label: 'Modelos', sensitive: false }] },
     ]);
+  });
+});
+
+describe('a screen opens by the rule of the server', () => {
+  const CLIENTS = { ...tab('sellium', 'Sellium', 'customers', 'Clientes'), tabId: 'tab-dynamic-Customer' };
+  const access = (grants: string[], tabs: TabCatalogEntry[]) =>
+    abilities(grants, tabs).screens.map((s) => [s.name, s.access]);
+
+  it('never without the grant of the app, and never when the app is closed for them', () => {
+    const inside = ['tab.sellium.panel:available', 'tab.sellium.panel:visible'];
+    expect(access(inside, [PANEL])).toEqual([['Panel', 'closed']]);
+    expect(access([...inside, 'app.sellium:visible', 'app.sellium:hidden'], [PANEL])).toEqual([['Panel', 'closed']]);
+    expect(access([...inside, 'app.sellium:visible'], [PANEL])).toEqual([['Panel', 'menu']]);
+  });
+
+  it('with its records and nothing else, when it shows an object', () => {
+    // S17: reading opens it; only «visible» puts it in the menu.
+    expect(access(['app.sellium:visible', 'customers:read'], [CLIENTS])).toEqual([['Clientes', 'open']]);
+    expect(access(['app.sellium:visible', 'customers:read', 'tab.sellium.customers:visible'], [CLIENTS])).toEqual([['Clientes', 'menu']]);
+    expect(access(['app.sellium:visible', 'tab.sellium.customers:visible', 'tab.sellium.customers:available'], [CLIENTS])).toEqual([
+      ['Clientes', 'closed'],
+    ]);
+  });
+
+  it('the console needs its own reading grant', () => {
+    expect(access(['app.sellium:visible', 'tab.sellium.chat-console:available'], [CONSOLE])).toEqual([['Consola', 'closed']]);
+  });
+
+  it('VantiOS is one row that opens only with its own grant', () => {
+    expect(access(['tool.vantios-models:execute'], [])).toEqual([[APP_WIDE, 'closed']]);
+    expect(access(['tool.vantios:execute'], [])).toEqual([[APP_WIDE, 'menu']]);
   });
 });
 
@@ -122,5 +153,39 @@ describe('in one line', () => {
     expect(reachedNames(some)).toEqual(['Pedido', 'Sellium']);
     expect(canDoNothing(some)).toBe(false);
     expect(canDoNothing(abilities([]))).toBe(true);
+  });
+});
+
+// S17: the screen of an object opens by reading it; its tab key only says whether it is in the menu.
+describe('the screens of an object', () => {
+  const CLIENTS = { ...tab('sellium', 'Sellium', 'customers', 'Clientes'), tabId: 'tab-dynamic-Customer' };
+  const access = (grants: string[]) =>
+    abilities(['app.sellium:visible', ...grants], [CLIENTS]).screens.map((s) => s.access);
+
+  it.each(['customers:read', 'customers:view_all', 'customers:modify_all'])('%s opens it, outside the menu', (grant) => {
+    expect(access([grant])).toEqual(['open']);
+    expect(access([grant, 'tab.sellium.customers:available'])).toEqual(['open']);
+  });
+
+  it('is in the menu only with «visible»', () => {
+    expect(access(['customers:read', 'tab.sellium.customers:visible'])).toEqual(['menu']);
+  });
+
+  it('does not open with the tab alone', () => {
+    expect(access(['tab.sellium.customers:available', 'tab.sellium.customers:visible'])).toEqual(['closed']);
+  });
+
+  it('takes a tab only named like the object for an ordinary one', () => {
+    const named = tab('sellium', 'Sellium', 'customers', 'Clientes');
+    const of = (grants: string[]) =>
+      abilities(['app.sellium:visible', ...grants], [named]).screens.map((s) => s.access);
+    expect(of(['customers:read'])).toEqual([]);
+    expect(of(['tab.sellium.customers:available'])).toEqual(['open']);
+  });
+
+  it('follows the object of a tab named otherwise', () => {
+    const buyers = { ...tab('sellium', 'Sellium', 'buyers', 'Compradores'), tabId: 'tab-dynamic-Customer' };
+    const twins = abilities(['app.sellium:visible', 'customers:read'], [CLIENTS, buyers]).screens;
+    expect(twins.map((s) => [s.name, s.access])).toEqual([['Clientes', 'open'], ['Compradores', 'open']]);
   });
 });

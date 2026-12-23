@@ -38,7 +38,12 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useToast } from "@/core/components/ui/Toast";
 import { useEffectivePermissions } from "@/core/auth/useEffectivePermissions";
 import { ASSISTANT_RUNTIME_GRANT } from "@/core/setup/permissions/featureCatalog";
-import { SetupPageHeader } from "@/core/setup/components/ui";
+import { Bot } from "lucide-react";
+import {
+  SetupColumns,
+  SetupEmpty,
+  SetupPageHeader,
+} from "@/core/setup/components/ui";
 import { LoadError } from "@/core/components/errors/ErrorScreen";
 import { userMessage } from "@/core/lib/errors/userError";
 import {
@@ -56,6 +61,7 @@ import {
   publishAssistantRuntimeConfigAction,
 } from "@/core/modules/assistant/lib/assistantRuntimeActions";
 import AssistantVersionList from "./AssistantVersionList";
+import AssistantTryBox from "./AssistantTryBox";
 import AssistantGuardrailsBanner from "./AssistantGuardrailsBanner";
 import AssistantDetailPanel, { type SaveState } from "./AssistantDetailPanel";
 import AssistantPreviewModal, {
@@ -131,16 +137,12 @@ export default function AssistantRuntimeSettings({
     return (
       <section className="space-y-6">
         <PageHeader />
-        <div
-          role="status"
-          className="bg-surface border border-border-subtle rounded-xl p-5 text-sm text-text-main"
-        >
-          <p className="font-semibold">
-            El asistente del chat todavía no está conectado en este entorno.
-          </p>
-          <p className="mt-1 text-text-muted">
-            Pedile a quien administra la instalación que lo conecte.
-          </p>
+        <div role="status">
+          <SetupEmpty
+            icon={Bot}
+            title="El asistente del chat todavía no está conectado en este entorno."
+            description="Pedile a quien administra la instalación que lo conecte."
+          />
         </div>
       </section>
     );
@@ -514,32 +516,24 @@ function AssistantEditor({
     return (
       <section className="space-y-6">
         <PageHeader />
-        <AssistantGuardrailsBanner />
-        <div
-          role="status"
-          className="bg-surface border border-border-subtle rounded-xl p-5 text-sm text-text-main"
-        >
-          <p className="font-semibold">
-            Todavía no hay versiones del asistente del chat.
-          </p>
-          <p className="mt-1 text-text-muted">
-            Todavía no se puede crear la primera versión desde esta pantalla.
-            Pedile a soporte de Vantegrate que inicialice el asistente del
-            chat; cuando exista, vas a poder editarlo acá.
-          </p>
+        <div role="status">
+          <SetupEmpty
+            icon={Bot}
+            title="Todavía no hay versiones del asistente del chat."
+            description="La primera no se puede crear desde esta pantalla. Pedile a soporte de Vantegrate que inicialice el asistente del chat."
+          />
         </div>
+        <AssistantGuardrailsBanner />
       </section>
     );
   }
 
   return (
     <section
-      className="space-y-6"
+      className="space-y-5"
       aria-busy={lifecyclePending || undefined}
     >
       <PageHeader />
-
-      <AssistantGuardrailsBanner />
 
       {refreshFailure ? (
         <div
@@ -557,7 +551,18 @@ function AssistantEditor({
         </div>
       ) : null}
 
-      <div className="grid grid-cols-1 lg:grid-cols-[18rem_minmax(0,1fr)] gap-6">
+      <SetupColumns
+        aside={
+          <AssistantTryBox
+            blocked={lifecyclePending}
+            isDirty={isDirty}
+            hasPublished={items.some((i) => i.status === "published")}
+            onOpenPreview={handleOpenPreview}
+            onOpenChat={() => setChatOpen(true)}
+            onOpenChatReal={() => setChatTestRealOpen(true)}
+          />
+        }
+      >
         <AssistantVersionList
           items={items}
           selectedId={selectedId}
@@ -581,14 +586,12 @@ function AssistantEditor({
             onPublish={handlePublish}
             onArchive={handleArchive}
             onDuplicate={handleDuplicate}
-            onOpenPreview={handleOpenPreview}
-            onOpenChat={() => setChatOpen(true)}
-            onOpenChatReal={() => setChatTestRealOpen(true)}
-            hasPublished={items.some((i) => i.status === "published")}
             canWrite={canWrite}
           />
         ) : null}
-      </div>
+
+        <AssistantGuardrailsBanner />
+      </SetupColumns>
 
       {/* Polite live region for save success; rendered after the panel so
           screen readers don't preempt earlier announcements. */}
@@ -630,7 +633,7 @@ function PageHeader(): React.ReactElement {
         { label: "Asistente del chat" },
       ]}
       title="Asistente del chat"
-      description="Editá el prompt del sistema y los parámetros comerciales del asistente que responde en el chat de Sellium."
+      description="Responde primero en el chat."
     />
   );
 }

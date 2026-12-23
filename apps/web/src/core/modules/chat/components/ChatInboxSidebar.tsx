@@ -41,10 +41,11 @@ import type { ChatFolder, Conversation } from '@/core/modules/chat/lib/chatClien
 import { formatMessageClock } from '@/core/modules/chat/lib/chatInterventionWindow';
 import { getInitials, getContactDisplay } from '@/core/lib/format';
 import ChannelAvatar from '@/core/modules/chat/components/ChannelAvatar';
+import { Avatar } from '@/core/components/ui/Avatar';
 import ChatFilterPanelTrigger from '@/core/modules/chat/components/ChatFilterPanelTrigger';
 import { useChatConsoleChrome } from '@/core/modules/chat/components/ChatConsoleChrome';
 import ChatViewBar from '@/core/modules/chat/components/ChatViewBar';
-import { chatKeys } from '@/core/modules/chat/lib/chatConsoleQueries';
+import { chatKeys, useOperatorsQuery } from '@/core/modules/chat/lib/chatConsoleQueries';
 import { getConversation } from '@/core/modules/chat/lib/chatApi';
 
 const ChatBlockedContacts = dynamic(() => import('@/core/modules/chat/components/ChatBlockedContacts'));
@@ -316,6 +317,9 @@ export default function ChatInboxSidebar({
   }, [conversations, searchQuery, appliedCriteria, view, views, server]);
 
   const queryClient = useQueryClient();
+  // Only asked when a row has someone: their photo comes with the operators of the chat.
+  const operators = useOperatorsQuery(conversations.some((c) => conversationExtras(c).assigneeName));
+  const operatorPhotos = new Map(operators.data?.operators?.map((o) => [o.id, o.photoUrl]));
   const listRef = useRef<HTMLDivElement>(null);
   const [listHeight, setListHeight] = useState(0);
   const rowHeight = arconte ? 76 : 56;
@@ -1318,15 +1322,14 @@ export default function ChatInboxSidebar({
                         {extras.isUnread ? (
                           <span role="img" aria-label="No leída" title="No leída" className="h-2 w-2 rounded-full bg-status-info" />
                         ) : null}
-                        {extras.assigneeInitials ? (
-                          <span
-                            role="img"
-                            aria-label={`Asignada a ${extras.assigneeName ?? extras.assigneeInitials}`}
-                            title={`Asignada a ${extras.assigneeName ?? extras.assigneeInitials}`}
-                            className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-primary bg-primary-soft text-xs font-semibold"
-                          >
-                            {extras.assigneeInitials}
-                          </span>
+                        {extras.assigneeName ? (
+                          <Avatar
+                            name={extras.assigneeName}
+                            photoUrl={operatorPhotos.get(extras.assigneeId ?? '')}
+                            size="sm"
+                            className="border border-primary"
+                            label={`Asignada a ${extras.assigneeName}`}
+                          />
                         ) : null}
                       </span>
                     </span>

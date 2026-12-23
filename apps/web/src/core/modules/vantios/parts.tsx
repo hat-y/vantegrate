@@ -1,12 +1,12 @@
 'use client';
 
 import React from 'react';
-import Image from 'next/image';
 import { AppIcon } from '@/core/components/AppIcon';
 import { Globe } from 'lucide-react';
 import type { ViewContext } from './chatTypes';
 
 /**
+ * The ANIMATED mark, only for the chat (panel header and messages); anywhere else use `VantiosLogo`.
  * The VantiOS mark as inline SVG (geometry of the brand-kit chat button). Colours come from the
  * --color-vantios-* tokens via vantios.css; only the arc rotates (CSS `transform`, see
  * `--vantios-mark-spin`).
@@ -47,24 +47,6 @@ export function VantiosMark({
         d="M18.8 18.5H23.7L32 39L40.3 18.5H45.2L34.6 46.5H29.4L18.8 18.5Z"
       />
     </svg>
-  );
-}
-
-function initialsOf(name: string): string {
-  const c = name.trim().charAt(0);
-  return c ? c.toUpperCase() : 'U';
-}
-
-/** Same avatar as the top bar: the photo when there is one, otherwise the initial. */
-export function UserAvatar({ username, avatarUrl }: { username: string; avatarUrl?: string }) {
-  return (
-    <span data-testid="vantios-user-avatar" className="vantios-avatar" aria-hidden="true">
-      {avatarUrl ? (
-        <Image src={avatarUrl} alt="" width={28} height={28} unoptimized />
-      ) : (
-        initialsOf(username)
-      )}
-    </span>
   );
 }
 

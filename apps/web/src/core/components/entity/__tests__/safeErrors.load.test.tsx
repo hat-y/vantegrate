@@ -68,6 +68,13 @@ describe('permissionFailure', () => {
 });
 
 describe('record that does not load', () => {
+  beforeEach(async () => {
+    const { resolveTablePermissions } = await import('@/core/lib/permissions/resolveTablePermissions');
+    vi.mocked(resolveTablePermissions).mockResolvedValue({
+      apiName: 'Customer', canRead: true, canCreate: false, canEdit: false, canDelete: false,
+      profile: 'user', grants: ['customers:read'],
+    });
+  });
   const open = () => EntityScreenBody({ objectKey: 'Customer', slug: 'customers', recordId: 'r1' });
 
   it('opens the not-found screen when it does not exist', async () => {

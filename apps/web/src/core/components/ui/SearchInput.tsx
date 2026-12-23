@@ -16,7 +16,7 @@
 // scope (REQ-FE-SEARCH-002). Defaults stay unchanged for non-entity uses.
 // ---------------------------------------------------------------------------
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Search, X } from 'lucide-react';
 
 export interface SearchInputProps {
@@ -55,10 +55,10 @@ export default function SearchInput({
   const text = draft && draft.source === value ? draft.text : value;
 
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // Latest callback, read by the timer. Updated in an effect so renders stay
+  // Latest callback, read by the timer. Updated in a layout effect so renders stay
   // pure and a new callback identity never re-arms the timer.
   const onDebouncedChangeRef = useRef(onDebouncedChange);
-  useEffect(() => {
+  useLayoutEffect(() => {
     onDebouncedChangeRef.current = onDebouncedChange;
   }, [onDebouncedChange]);
 

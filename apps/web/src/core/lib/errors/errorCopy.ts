@@ -11,6 +11,8 @@ const ERROR_CODE_COPY: Record<string, string> = {
   CUSTOMER_NOT_FOUND: 'No se encontró el cliente.',
   PRODUCT_NOT_FOUND: 'No se encontró el producto.',
   LOOKUP_TARGET_MISSING: 'El registro relacionado no existe o está inactivo.',
+  ORDER_CURRENCY_MISMATCH:
+    'Ese producto está en otra moneda. Un pedido lleva una sola moneda: hacé otro pedido para venderlo.',
   STOCK_INSUFFICIENT: 'No hay stock suficiente para confirmar el pedido.',
   INVALID_STATE_TRANSITION:
     'Ese cambio de estado no es válido para este pedido.',

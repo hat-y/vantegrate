@@ -30,10 +30,10 @@ use vantegrate_core_store::navigation::{
     TabChanges, UpdateTab,
 };
 use vantegrate_core_types::FieldError;
-use vantegrate_core_types::modules::is_module_key;
+use vantegrate_core_types::modules::{OFFERED_PRODUCTS, is_module_key};
 use vantegrate_core_types::navigation::{
     AdminAppDto, AdminNavigationDto, AdminTabDto, CreateAppRequest, CreateTabRequest,
-    ReorderRequest, UpdateAppRequest, UpdateTabRequest,
+    OfferedProductDto, ReorderRequest, UpdateAppRequest, UpdateTabRequest,
 };
 
 use crate::app::AppState;
@@ -98,6 +98,26 @@ fn render_app(a: AdminApp) -> AdminAppDto {
         created_at: iso(a.created_at),
         updated_at: iso(a.updated_at),
         tabs: a.tabs.into_iter().map(render_tab).collect(),
+    }
+}
+
+/// The apps of the company plus the offered products that have no app.
+fn admin_dto(apps: Vec<AdminApp>, licensed: &[String]) -> AdminNavigationDto {
+    let products = OFFERED_PRODUCTS
+        .iter()
+        .filter(|p| !apps.iter().any(|a| a.slug == p.slug))
+        .map(|p| OfferedProductDto {
+            slug: p.slug.into(),
+            label: p.label.into(),
+            description: p.description.into(),
+            licensed: p
+                .module_key
+                .is_some_and(|key| licensed.iter().any(|m| m == key)),
+        })
+        .collect();
+    AdminNavigationDto {
+        apps: apps.into_iter().map(render_app).collect(),
+        products,
     }
 }
 
@@ -182,6 +202,23 @@ fn check_slug(f: &mut Fields, slug: &str) {
 fn check_label(f: &mut Fields, label: &str) {
     f.required_text(label, "/label", "label")
         .max_chars(label, MAX_LABEL_CHARS, "/label", "label");
+}
+
+/// The name of an offered product is taken, however it is written (case and spaces ignored).
+fn check_not_a_product(f: &mut Fields, label: &str) {
+    let plain = |s: &str| {
+        s.chars()
+            .filter(|c| !c.is_whitespace())
+            .flat_map(char::to_lowercase)
+            .collect::<String>()
+    };
+    f.check(
+        !OFFERED_PRODUCTS
+            .iter()
+            .any(|p| plain(p.label) == plain(label)),
+        "/label",
+        "label is the name of a Vantegrate product",
+    );
 }
 
 fn check_icon(f: &mut Fields, icon: Option<&str>) {
@@ -306,9 +343,7 @@ async fn list(
 ) -> Result<Json<AdminNavigationDto>, ApiError> {
     let mut tx = begin(&state, &guard.principal.tenant).await?;
     let apps = tx.admin_navigation().await.map_err(|e| internal(&e))?;
-    Ok(Json(AdminNavigationDto {
-        apps: apps.into_iter().map(render_app).collect(),
-    }))
+    Ok(Json(admin_dto(apps, &guard.principal.modules)))
 }
 
 async fn create_app(
@@ -320,7 +355,13 @@ async fn create_app(
         parse_members(&body, &["slug", "label", "icon", "moduleKey"], &[])?;
     let mut f = Fields::new();
     check_slug(&mut f, &req.slug);
+    f.check(
+        !OFFERED_PRODUCTS.iter().any(|p| p.slug == req.slug),
+        "/slug",
+        "slug is the name of a Vantegrate product",
+    );
     check_label(&mut f, &req.label);
+    check_not_a_product(&mut f, &req.label);
     check_icon(&mut f, req.icon.as_deref());
     check_module_key(&mut f, req.module_key.as_deref());
     f.finish()?;
@@ -368,6 +409,7 @@ async fn update_app(
     let mut f = Fields::new();
     if let Some(label) = &req.label {
         check_label(&mut f, label);
+        check_not_a_product(&mut f, label);
     }
     check_icon(&mut f, req.icon.as_ref().and_then(|i| i.as_deref()));
     f.check(
@@ -408,9 +450,7 @@ async fn reorder_apps(
     match done {
         Reorder::Done(apps) => {
             tx.commit().await.map_err(|e| internal(&e))?;
-            Ok(Json(AdminNavigationDto {
-                apps: apps.into_iter().map(render_app).collect(),
-            }))
+            Ok(Json(admin_dto(apps, &guard.principal.modules)))
         }
         Reorder::Mismatch(m) => Err(mismatch("app", m)),
         Reorder::AppNotFound => Err(ApiError::not_found()),

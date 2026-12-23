@@ -29,7 +29,7 @@ export function SetupField({
       </label>
       {children({ id, 'aria-describedby': describedBy, 'aria-invalid': Boolean(error) })}
       {hint ? (
-        <p id={`${id}-hint`} className="text-sm text-text-muted">
+        <p id={`${id}-hint`} className="max-w-[56ch] text-sm text-text-muted">
           {hint}
         </p>
       ) : null}

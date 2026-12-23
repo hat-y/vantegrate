@@ -12,60 +12,31 @@ export const ARCONTE_MODULE_KEY = 'arconte';
 export const ARCONTE_SETUP_SECTION: SetupSection = {
   ID: 'arconte',
   LABEL: 'Arconte',
-  items: [],
-  groups: [
+  items: [
     {
-      ID: 'ingreso',
-      LABEL: 'Ingreso',
-      items: [
-        {
-          ID: 'canales',
-          LABEL: 'Canales de ingreso',
-          DESCRIPTION:
-            'Cómo entran los documentos a la Mesa de entrada: subida manual, WhatsApp y correo.',
-        },
-        {
-          ID: 'fiscal',
-          LABEL: 'Código fiscal del documento',
-          DESCRIPTION:
-            'Formatos fiscales que se cruzan con lo leído del comprobante (QR de ARCA en Argentina).',
-        },
-      ],
+      ID: 'resumen',
+      LABEL: 'Resumen',
+      DESCRIPTION: 'Cuántos documentos entraron, en qué están y cuántos se leyeron sin tocar.',
+      KEYWORDS: 'arconte estadísticas números documentos',
+    },
+    {
+      ID: 'canales',
+      LABEL: 'Canales y exportación',
+      DESCRIPTION: 'Por dónde entran los documentos y en qué formato se exportan.',
+      KEYWORDS: 'canales de ingreso whatsapp correo subida manual pantallas exportación excel csv minutos',
     },
     {
       ID: 'lectura',
-      LABEL: 'Lectura',
-      items: [
-        {
-          ID: 'lectura',
-          LABEL: 'Lectura y aprobación',
-          DESCRIPTION:
-            'Umbral de confianza, relectura, aprobación automática y duplicados.',
-        },
-        {
-          ID: 'alertas',
-          LABEL: 'Alertas',
-          DESCRIPTION:
-            'Comparan cada documento con el historial de su proveedor y avisan de vencimientos. Nunca frenan un documento.',
-        },
-      ],
+      LABEL: 'Lectura y aprobación',
+      DESCRIPTION: 'Cuándo se aprueba solo, cuándo lo mira una persona y qué código fiscal se comprueba.',
+      KEYWORDS: 'umbral confianza duplicados código fiscal del documento qr arca',
     },
     {
-      ID: 'uso',
-      LABEL: 'Uso',
-      items: [
-        {
-          ID: 'pantallas',
-          LABEL: 'Pantallas y exportación',
-          DESCRIPTION:
-            'Período al abrir Estadísticas, formato de exportación y minutos de carga manual.',
-        },
-      ],
+      ID: 'alertas',
+      LABEL: 'Alertas',
+      DESCRIPTION:
+        'Comparan cada documento con el historial de su proveedor y avisan de vencimientos. Nunca frenan un documento.',
     },
-    {
-      ID: 'ia',
-      LABEL: 'Inteligencia artificial',
-      items: [VANTIOS_APP_MODELS_ITEM],
-    },
+    VANTIOS_APP_MODELS_ITEM,
   ],
 };

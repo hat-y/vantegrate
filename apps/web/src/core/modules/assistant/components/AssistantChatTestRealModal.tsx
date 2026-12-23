@@ -13,6 +13,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Modal from "@/core/components/ui/Modal";
+import { setupBtn, setupBtnPrimary } from "@/core/setup/components/ui/controls";
 import type { AssistantChatTestRealResponse } from "@/core/types/assistantRuntime";
 import { chatTestRealAssistantRuntimeConfigAction } from "@/core/modules/assistant/lib/assistantRuntimeActions";
 import { buildRepresentativeSession } from "./assistantRuntimeHelpers";
@@ -78,25 +79,32 @@ export default function AssistantChatTestRealModal({
       open={open}
       onClose={onClose}
       title="Probar el agente en el flujo real"
-      description="Probá el agente con el flujo real de conversación, tal como lo vería un cliente."
+      description={<span className="block max-w-[56ch]">Tal como lo vería un cliente.</span>}
       size="md"
+      mobileSheet
+      footer={
+        <div className="flex flex-wrap justify-end gap-2">
+          <button type="button" className={`${setupBtn} max-sm:flex-1`} onClick={onClose}>
+            Cancelar
+          </button>
+          <button
+            type="submit"
+            disabled={!canSubmit}
+            aria-busy={state.kind === "sending"}
+            onClick={() => {
+              void handleSubmit();
+            }}
+            className={`${setupBtnPrimary} max-sm:flex-1`}
+          >
+            {state.kind === "sending" ? "Enviando…" : "Enviar al flujo real"}
+          </button>
+        </div>
+      }
     >
       <div className="space-y-3">
-        <p className="text-xs text-text-muted">
-          Esta prueba usa la versión <strong>publicada</strong> del bot y la
-          pasa por el gateway real (n8n). La conversación se persiste en
-          <code className="px-1 py-0.5 rounded bg-surface-alt mx-1">
-            chat_messages
-          </code>
-          y
-          <code className="px-1 py-0.5 rounded bg-surface-alt mx-1">
-            console_messages
-          </code>
-          con un sessionId que empieza en
-          <code className="px-1 py-0.5 rounded bg-surface-alt mx-1">
-            arc-test-
-          </code>
-          para que la puedas filtrar.
+        <p className="max-w-[56ch] text-sm text-text-muted">
+          Usa la versión <strong>publicada</strong> y pasa por el mismo camino que un cliente. La
+          conversación queda guardada como de prueba, con un código que empieza en arc-test-.
         </p>
         <label className="block">
           <span className="text-xs font-semibold text-text-main">Mensaje</span>
@@ -110,24 +118,10 @@ export default function AssistantChatTestRealModal({
               }
             }}
             rows={3}
-            placeholder="Escribí un mensaje para probar el agente en producción…"
-            className="mt-1 w-full text-sm rounded-lg border border-border-subtle bg-surface-alt p-3 text-text-main placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary resize-y"
+            placeholder="Escribí un mensaje como si fueras un cliente…"
+            className="mt-1 w-full text-sm rounded-lg border border-border-subtle bg-surface p-3 text-text-main placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary resize-y"
           />
         </label>
-        <div className="flex items-center justify-end">
-          <button
-            type="submit"
-            disabled={!canSubmit}
-            aria-busy={state.kind === "sending"}
-            onClick={() => {
-              void handleSubmit();
-            }}
-            className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-primary text-white hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed transition-opacity"
-          >
-            {state.kind === "sending" ? "Enviando…" : "Enviar al flujo real"}
-          </button>
-        </div>
-
         {state.kind === "error" ? (
           <div
             role="alert"
@@ -136,8 +130,8 @@ export default function AssistantChatTestRealModal({
             <p>{state.message}</p>
             {state.code === "CONFIG_NOT_PUBLISHED" ? (
               <p className="mt-2 text-xs">
-                El bot no tiene una versión publicada todavía. Publicá un draft
-                antes de probar el flujo real.
+                Todavía no hay una versión publicada. Publicá un borrador antes
+                de probar el flujo real.
               </p>
             ) : null}
           </div>
@@ -151,13 +145,10 @@ export default function AssistantChatTestRealModal({
             <p className="text-sm text-text-main whitespace-pre-wrap">
               {state.value.responseText}
             </p>
-            <div className="text-[11px] text-text-muted space-y-1">
+            <div className="text-xs text-text-muted space-y-1">
+              <p>Respondió la versión publicada.</p>
               <p>
-                <span className="font-semibold">usedConfig:</span>{" "}
-                <span className="font-mono">{state.value.usedConfig}</span>
-              </p>
-              <p>
-                <span className="font-semibold">sessionId:</span>{" "}
+                <span className="font-semibold">Código de la prueba:</span>{" "}
                 <span className="font-mono break-all">
                   {state.value.sessionId}
                 </span>

@@ -38,6 +38,10 @@ function backend(url: string) {
   if (u.pathname === '/api/chat/conversations') return reply(listReply(u.searchParams));
   if (u.pathname === '/api/chat/views/counts') return reply({ body: COUNTS });
   if (u.pathname === '/api/chat/folders') return reply({ body: { folders: [FOLDER], unfiledCount: 7 } });
+  if (u.pathname === '/api/chat/operators') {
+    const photoUrl = `/api/v1/users/${ANA}/photo?v=1`;
+    return reply({ body: { operators: [{ id: ANA, name: 'Ana Molina', email: 'ana@x.com', photoUrl }], currentUserId: ANA } });
+  }
   return reply({ status: 404, body: {} });
 }
 const listCalls = () =>
@@ -170,6 +174,11 @@ describe('unread and assignee in the dense list', () => {
     const assigned = screen.getByRole('link', { name: /Contacto c2/ });
     const badge = assigned.querySelector('[aria-label="Asignada a Ana Molina"]');
     expect(badge?.textContent).toBe('AM');
+    await waitFor(() =>
+      expect(assigned.querySelector('[aria-label="Asignada a Ana Molina"] img')?.getAttribute('src')).toBe(
+        `/api/users/${ANA}/photo?v=1`,
+      ),
+    );
     expect(read.querySelector('[aria-label^="Asignada a"]')).toBeNull();
   });
 });

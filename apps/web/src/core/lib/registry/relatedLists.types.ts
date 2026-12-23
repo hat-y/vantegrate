@@ -4,6 +4,8 @@
 // without pulling next/headers via backServerFetch.
 // ---------------------------------------------------------------------------
 
+import type { OrderCurrencyTotalDto } from '@vantegrate/api-types';
+import type { LookupOption } from '@/core/components/forms/lookupOptions';
 import type {
   FieldDefinition,
   FieldKind,
@@ -55,5 +57,9 @@ export interface RelatedListPayload {
    * POSTing. Missing/undefined means "stock unknown" — callers must skip
    * the qty check instead of failing.
    */
-  lookupOptions?: Record<string, Array<{ value: string; label: string; stock?: number }>>;
+  /** Per field and id, why there is no name (no permission / load failure). */
+  lookupIssues?: Record<string, Record<string, string>>;
+  lookupOptions?: Record<string, LookupOption[]>;
+  /** Order lines: one total per currency of the lines, as the server adds them. */
+  totals?: OrderCurrencyTotalDto[];
 }

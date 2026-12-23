@@ -8,7 +8,6 @@ import {
   formatSeconds,
   formatUsdMicro,
   hasError,
-  initials,
   isMarkedDown,
   isProblem,
   readableResult,
@@ -54,10 +53,7 @@ describe('dates are Buenos Aires time whatever the zone of the machine', () => {
 });
 
 describe('names and flags', () => {
-  it('builds initials and app labels', () => {
-    expect(initials('Marcela Ibáñez')).toBe('MI');
-    expect(initials('Tomás')).toBe('T');
-    expect(initials('  ')).toBe('?');
+  it('builds app labels', () => {
     expect(appLabel('arconte')).toBe('Arconte');
     expect(appLabel('sellium')).toBe('Sellium');
     expect(appLabel('otra')).toBe('Otra');

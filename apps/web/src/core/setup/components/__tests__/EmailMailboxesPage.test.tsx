@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { EmailMailboxDto, EmailMessageDto } from '@vantegrate/api-types';
 import { QueryTestWrapper } from '@/core/lib/query/testUtils';
 import { ToastProvider } from '@/core/components/ui/Toast';
@@ -93,6 +93,7 @@ let emailIntake: boolean;
 let calls: { method: string; url: string; body?: string }[];
 let writeReply: { status: number; body: unknown } | null;
 let listStatus: number;
+let messagesStatus: number;
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -104,6 +105,7 @@ beforeEach(() => {
   calls = [];
   writeReply = null;
   listStatus = 200;
+  messagesStatus = 200;
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string, init?: RequestInit) => {
@@ -111,7 +113,11 @@ beforeEach(() => {
       calls.push({ method, url, body: init?.body as string | undefined });
       if (url === '/api/arconte/settings') return json({ features: { EmailIntake: emailIntake } });
       const messagesMatch = /^\/api\/setup\/email-mailboxes\/([^/]+)\/messages$/.exec(url);
-      if (messagesMatch) return json({ messages: messages[messagesMatch[1]] ?? [] });
+      if (messagesMatch) {
+        return messagesStatus === 200
+          ? json({ messages: messages[messagesMatch[1]] ?? [] })
+          : json({ code: 'X' }, messagesStatus);
+      }
       if (url === '/api/setup/email-mailboxes' && method === 'GET') {
         return listStatus === 200
           ? json({ mailboxes, ...CEILING })
@@ -167,6 +173,11 @@ function renderPage() {
 }
 
 const FACTURAS_ALIAS = 'entrada+acme.facturas@mail.vantegrate.test';
+/** The back link is a plain `next/link` to the page without the parameter. */
+const backToList = () => {
+  expect(screen.getByRole('link', { name: 'Correo' }).getAttribute('href')).toBe('/setup/administracion/correo');
+  act(() => nav.set(''));
+};
 const openDetail = async (name: RegExp | string = 'Facturas de proveedores') =>
   fireEvent.click(await screen.findByRole('button', { name: `Abrir casilla ${name}` }));
 
@@ -179,10 +190,10 @@ describe('EmailMailboxesPage', () => {
     const dialog = screen.getByRole('dialog');
     fireEvent.change(within(dialog).getByLabelText('Nombre'), { target: { value: 'Facturas Sur' } });
     expect((within(dialog).getByLabelText('Clave') as HTMLInputElement).value).toBe('facturas-sur');
-    expect((within(dialog).getByLabelText('Destino') as HTMLSelectElement).value).toBe('arconte');
+    expect((within(dialog).getByLabelText('A dónde van los adjuntos') as HTMLSelectElement).value).toBe('arconte');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Crear casilla' }));
 
-    expect(await within(await screen.findByRole('region', { name: 'Estado de la casilla' })).findByText('entrada+acme.facturas-sur@mail.vantegrate.test')).toBeTruthy();
+    expect(await within(await screen.findByRole('region', { name: 'entrada+acme.facturas-sur@mail.vantegrate.test' })).findByText('entrada+acme.facturas-sur@mail.vantegrate.test')).toBeTruthy();
     const post = calls.find((c) => c.method === 'POST');
     expect(JSON.parse(post!.body!)).toEqual({ key: 'facturas-sur', name: 'Facturas Sur', purpose: 'arconte' });
   });
@@ -193,14 +204,14 @@ describe('EmailMailboxesPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Nueva casilla' }));
     const dialog = screen.getByRole('dialog');
     fireEvent.change(within(dialog).getByLabelText('Nombre'), { target: { value: 'Compras' } });
-    fireEvent.change(within(dialog).getByLabelText('Dirección propia (opcional)'), { target: { value: 'sin-arroba' } });
+    fireEvent.change(within(dialog).getByLabelText('Tu dirección (opcional)'), { target: { value: 'sin-arroba' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Crear casilla' }));
     expect(await within(dialog).findByText('No es una dirección de correo válida.')).toBeTruthy();
     expect(calls.some((c) => c.method === 'POST')).toBe(false);
 
-    fireEvent.change(within(dialog).getByLabelText('Dirección propia (opcional)'), { target: { value: 'compras@acme.test' } });
+    fireEvent.change(within(dialog).getByLabelText('Tu dirección (opcional)'), { target: { value: 'compras@acme.test' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Crear casilla' }));
-    await screen.findByRole('region', { name: 'Estado de la casilla' });
+    await screen.findByRole('heading', { level: 1, name: 'Compras' });
     expect(JSON.parse(calls.find((c) => c.method === 'POST')!.body!)).toEqual({
       key: 'compras',
       name: 'Compras',
@@ -245,7 +256,7 @@ describe('EmailMailboxesPage', () => {
     fireEvent.change(within(dialog).getByLabelText('Nombre'), { target: { value: 'Compras' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Crear casilla' }));
     const msg = await within(dialog).findByText('Esa dirección es de la plataforma.');
-    expect(msg.id).toBe(within(dialog).getByLabelText('Dirección propia (opcional)').getAttribute('id') + '-error');
+    expect(msg.id).toBe(within(dialog).getByLabelText('Tu dirección (opcional)').getAttribute('id') + '-error');
   });
 
   it('lists the mailboxes in a table with name, address, destination and how they receive mail', async () => {
@@ -253,18 +264,20 @@ describe('EmailMailboxesPage', () => {
       { ...FACTURAS, imap: { enabled: true, host: 'imap.gmail.com', port: 993, folder: 'INBOX', credential: 'gmail' } },
       { ...REMITOS, imap: { enabled: true, host: 'imap.gmail.com', port: 993, folder: 'INBOX', credential: 'gmail', lastError: 'No se pudo iniciar sesión.' } },
       { ...FACTURAS, id: 'mb-3', name: 'Compras', key: 'compras', aliasAddress: 'entrada+acme.compras@mail.vantegrate.test' },
+      { ...FACTURAS, id: 'mb-4', name: 'Fletes', key: 'fletes', aliasAddress: 'entrada+acme.fletes@mail.vantegrate.test' },
     ];
+    messages = { 'mb-1': [CREATED_MAIL] };
     renderPage();
     const table = await screen.findByRole('table', { name: 'Casillas de correo' });
-    for (const h of ['Nombre', 'Dirección', 'Destino', 'Estado']) {
+    for (const h of ['Casilla', 'Va a', 'Este mes', 'Último correo', 'Estado']) {
       expect(within(table).getByRole('columnheader', { name: h })).toBeTruthy();
     }
     expect(within(table).getByText(FACTURAS_ALIAS)).toBeTruthy();
-    expect(within(table).getByText('Activa')).toBeTruthy();
-    expect(within(table).getByText('Con error')).toBeTruthy();
-    expect(within(table).getByText('Solo reenvío')).toBeTruthy();
-    expect(within(table).getAllByText('Arconte')).toHaveLength(3);
-    expect(within(table).getByText(FACTURAS_ALIAS).getAttribute('title')).toBe(FACTURAS_ALIAS);
+    expect(within(table).getByText('Recibiendo')).toBeTruthy();
+    expect(within(table).getByText('No conecta')).toBeTruthy();
+    expect(within(table).getAllByText('Sin correos')).toHaveLength(2);
+    expect(within(table).getAllByText('Arconte')).toHaveLength(4);
+    expect(within(table).getByText(FACTURAS_ALIAS).getAttribute('title')).toBe(`Dirección para reenviar: ${FACTURAS_ALIAS}`);
   });
 
   it('under the list badge says how the IMAP reading goes: last check, or the error, and nothing for forward-only', async () => {
@@ -275,10 +288,10 @@ describe('EmailMailboxesPage', () => {
       { ...FACTURAS, id: 'mb-3', name: 'Compras', key: 'compras', aliasAddress: 'entrada+acme.compras@mail.vantegrate.test' },
     ];
     renderPage();
-    const table = await screen.findByRole('table', { name: 'Casillas de correo' });
-    expect(within(table).getByText('Lectura IMAP · revisó hace 1 min')).toBeTruthy();
-    expect(within(table).getByText('No se pudo iniciar sesión · revisó hace 2 min')).toBeTruthy();
-    expect(within(table).queryAllByText(/revisó hace/)).toHaveLength(2);
+    const list = await screen.findByRole('region', { name: 'Casillas' });
+    expect(within(list).getByText('Lectura directa · revisó hace 1 min')).toBeTruthy();
+    expect(within(list).getByText('No se pudo iniciar sesión · revisó hace 2 min')).toBeTruthy();
+    expect(within(list).queryAllByText(/revisó hace/)).toHaveLength(2);
   });
 
   it('shows the reception badge next to the title of the detail', async () => {
@@ -287,32 +300,18 @@ describe('EmailMailboxesPage', () => {
       { ...REMITOS, imap: { enabled: true, host: 'imap.gmail.com', port: 993, folder: 'INBOX', credential: 'gmail', lastError: 'No se pudo iniciar sesión.' } },
       { ...FACTURAS, id: 'mb-3', name: 'Compras', key: 'compras', aliasAddress: 'entrada+acme.compras@mail.vantegrate.test' },
     ];
+    messages = { 'mb-1': [CREATED_MAIL] };
     renderPage();
-    for (const [name, badge] of [['Facturas de proveedores', 'Activa'], ['Remitos', 'Con error'], ['Compras', 'Solo reenvío']]) {
+    for (const [name, badge] of [['Facturas de proveedores', 'Recibiendo'], ['Remitos', 'No conecta'], ['Compras', 'Sin correos']]) {
       await openDetail(name);
       const title = await screen.findByRole('heading', { level: 1, name });
-      expect(within(title.parentElement!).getByText(badge)).toBeTruthy();
-      fireEvent.click(screen.getByRole('button', { name: 'Volver a casillas' }));
-      await screen.findByRole('table', { name: 'Casillas de correo' });
+      expect(await within(title.parentElement!).findByText(badge)).toBeTruthy();
+      backToList();
+      await screen.findByRole('region', { name: 'Casillas' });
     }
   });
 
-  it('folds the status details behind «Ver estado» (used on narrow screens) while the address stays in view', async () => {
-    mailboxes = [FACTURAS];
-    renderPage();
-    await openDetail();
-    const status = await screen.findByRole('region', { name: 'Estado de la casilla' });
-    const toggle = within(status).getByRole('button', { name: 'Ver estado' });
-    expect(toggle.getAttribute('aria-expanded')).toBe('false');
-    expect(within(status).getByText(FACTURAS_ALIAS)).toBeTruthy();
-    fireEvent.click(toggle);
-    const open = within(status).getByRole('button', { name: 'Ocultar estado' });
-    expect(open.getAttribute('aria-expanded')).toBe('true');
-    fireEvent.click(open);
-    expect(within(status).getByRole('button', { name: 'Ver estado' }).getAttribute('aria-expanded')).toBe('false');
-  });
-
-  it('on a phone moves «Eliminar casilla» to the bottom of «Límites» and still confirms before deleting', async () => {
+  it('on a phone keeps «Eliminar casilla» at the bottom of the mailbox and still confirms before deleting', async () => {
     class FakeResizeObserver {
       observe() {}
       disconnect() {}
@@ -321,13 +320,8 @@ describe('EmailMailboxesPage', () => {
     const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(390);
     mailboxes = [FACTURAS];
     renderPage();
-    await screen.findByTestId('data-table-cards');
     await openDetail();
-    await screen.findByRole('heading', { level: 1, name: 'Facturas de proveedores' });
-    fireEvent.click(await screen.findByRole('tab', { name: 'Límites' }));
-    const limits = screen.getByRole('tabpanel', { name: /Límites/ });
-    expect(screen.getAllByRole('button', { name: 'Eliminar casilla', hidden: true })).toHaveLength(1);
-    fireEvent.click(within(limits).getByRole('button', { name: 'Eliminar casilla' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Eliminar casilla' }));
     const dialog = await screen.findByRole('dialog');
     expect(calls.some((c) => c.method === 'DELETE')).toBe(false);
     fireEvent.click(within(dialog).getByRole('button', { name: 'Eliminar' }));
@@ -336,13 +330,13 @@ describe('EmailMailboxesPage', () => {
   });
 
   it('opens the detail from the name and from the whole row, and goes back to the list', async () => {
-    mailboxes = [FACTURAS, REMITOS];
+    mailboxes = [FACTURAS, REMITOS, { ...FACTURAS, id: 'mb-3', key: 'c', name: 'C' }, { ...FACTURAS, id: 'mb-4', key: 'd', name: 'D' }];
     renderPage();
     const table = await screen.findByRole('table', { name: 'Casillas de correo' });
     fireEvent.click(within(table).getByText('entrada+acme.remitos@mail.vantegrate.test'));
     expect(await screen.findByRole('heading', { level: 1, name: 'Remitos' })).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Volver a casillas' }));
+    backToList();
     expect(await screen.findByRole('table', { name: 'Casillas de correo' })).toBeTruthy();
     await openDetail();
     expect(await screen.findByRole('heading', { level: 1, name: 'Facturas de proveedores' })).toBeTruthy();
@@ -359,10 +353,10 @@ describe('EmailMailboxesPage', () => {
       { ...FACTURAS, imap: { enabled: true, host: 'imap.gmail.com', port: 993, folder: 'INBOX', credential: 'gmail' } },
     ];
     renderPage();
-    expect(await screen.findByTestId('data-table-cards')).toBeTruthy();
+    const cards = await screen.findByRole('region', { name: 'Casillas' });
     expect(screen.queryByRole('table')).toBeNull();
-    expect(screen.getByText('Activa')).toBeTruthy();
-    expect(screen.getByText(FACTURAS_ALIAS)).toBeTruthy();
+    expect(within(cards).getByText('Sin correos')).toBeTruthy();
+    expect(within(cards).getByText(FACTURAS_ALIAS)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Abrir casilla Facturas de proveedores' }));
     expect(await screen.findByRole('heading', { level: 1, name: 'Facturas de proveedores' })).toBeTruthy();
     width.mockRestore();
@@ -373,15 +367,24 @@ describe('EmailMailboxesPage', () => {
     messages = { 'mb-1': [CONFIRMATION_MAIL, CREATED_MAIL] };
     renderPage();
     await openDetail();
-    const status = await screen.findByRole('region', { name: 'Estado de la casilla' });
-    expect(within(status).getByText(FACTURAS_ALIAS)).toBeTruthy();
-    expect(within(status).getByText('Solo reenvío')).toBeTruthy();
-    expect(await within(status).findByText('forwarding-noreply@google.com')).toBeTruthy();
-    expect(within(status).getByText(/12\/06\/2026.*13:00/)).toBeTruthy();
+    const address = await screen.findByRole('region', { name: FACTURAS_ALIAS });
+    expect((await screen.findByRole('button', { name: /A dónde van los adjuntos/ })).textContent).toContain('Arconte');
+    expect(screen.getAllByText('Falta confirmar').length).toBeGreaterThan(0);
+    const latest = screen.getByRole('region', { name: 'Últimos correos' });
+    expect(within(latest).getByText('forwarding-noreply@google.com')).toBeTruthy();
+    expect(within(latest).getAllByText('12/06')).toHaveLength(2);
 
-    fireEvent.click(within(status).getByRole('button', { name: /Copiar la dirección de Facturas de proveedores/ }));
+    fireEvent.click(within(address).getByRole('button', { name: /Copiar la dirección de Facturas de proveedores/ }));
     await waitFor(() => expect(navigator.clipboard.writeText).toHaveBeenCalledWith(FACTURAS_ALIAS));
-    expect(await within(status).findByRole('button', { name: 'Dirección copiada' })).toBeTruthy();
+    expect(await within(address).findByRole('button', { name: 'Dirección copiada' })).toBeTruthy();
+  });
+
+  it('copies the address from the list', async () => {
+    mailboxes = [FACTURAS];
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Acciones de «Facturas de proveedores»' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Copiar la dirección' }));
+    await waitFor(() => expect(navigator.clipboard.writeText).toHaveBeenCalledWith(FACTURAS_ALIAS));
   });
 
   it('«Ingreso a Arconte» is one clickable row that links to the Arconte channels', async () => {
@@ -412,6 +415,7 @@ describe('EmailMailboxesPage', () => {
     messages = { 'mb-1': [CONFIRMATION_MAIL, CREATED_MAIL] };
     renderPage();
     await openDetail();
+    fireEvent.click(await screen.findByRole('button', { name: 'Ver todos' }));
     const table = await screen.findByRole('table', { name: 'Últimos correos recibidos' });
     expect(within(table).getByText('Factura 0001-00001234')).toBeTruthy();
     expect(within(table).getByText('2 documentos enviados a Arconte')).toBeTruthy();
@@ -434,9 +438,10 @@ describe('EmailMailboxesPage', () => {
     mailboxes = [FACTURAS];
     messages = { 'mb-1': [CONFIRMATION_MAIL, CREATED_MAIL] };
     renderPage();
-    await screen.findByTestId('data-table-cards');
-    fireEvent.click(screen.getByRole('button', { name: 'Abrir casilla Facturas de proveedores' }));
-    expect(await screen.findByText('Factura 0001-00001234')).toBeTruthy();
+    await openDetail();
+    fireEvent.click(await screen.findByRole('button', { name: 'Ver todos' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('Factura 0001-00001234')).toBeTruthy();
     expect(screen.queryByRole('table', { name: 'Últimos correos recibidos' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Ver código' }));
     expect(screen.getByText('123456')).toBeTruthy();
@@ -447,8 +452,8 @@ describe('EmailMailboxesPage', () => {
     mailboxes = [FACTURAS];
     renderPage();
     await openDetail();
-    fireEvent.click(await screen.findByRole('tab', { name: 'Cómo reenviar' }));
-    const panel = screen.getByRole('tabpanel');
+    fireEvent.click(await screen.findByRole('button', { name: /Cómo reenviar/ }));
+    const panel = screen.getByRole('dialog');
     expect(within(panel).getByText(FACTURAS_ALIAS)).toBeTruthy();
     expect(within(panel).getByText(/Ver código/)).toBeTruthy();
   });
@@ -457,7 +462,7 @@ describe('EmailMailboxesPage', () => {
     mailboxes = [FACTURAS];
     renderPage();
     await openDetail();
-    fireEvent.click(await screen.findByRole('tab', { name: 'Límites' }));
+    fireEvent.click(await screen.findByRole('button', { name: /Archivos por correo/ }));
     fireEvent.change(screen.getByLabelText('Adjuntos por correo'), { target: { value: '11' } });
     fireEvent.change(screen.getByLabelText('Tamaño por adjunto (MB)'), { target: { value: '5' } });
     fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
@@ -473,7 +478,7 @@ describe('EmailMailboxesPage', () => {
     mailboxes = [FACTURAS];
     renderPage();
     await openDetail();
-    fireEvent.click(await screen.findByRole('tab', { name: 'Límites' }));
+    fireEvent.click(await screen.findByRole('button', { name: /Archivos por correo/ }));
     fireEvent.change(screen.getByLabelText('Tu dirección de correo (opcional)'), { target: { value: 'sin-arroba' } });
     fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
     expect(await screen.findByText('No es una dirección de correo válida.')).toBeTruthy();
@@ -484,7 +489,7 @@ describe('EmailMailboxesPage', () => {
     mailboxes = [FACTURAS];
     renderPage();
     await openDetail();
-    fireEvent.click(await screen.findByRole('tab', { name: 'Límites' }));
+    fireEvent.click(await screen.findByRole('button', { name: /Archivos por correo/ }));
     fireEvent.change(screen.getByLabelText('Adjuntos por correo'), { target: { value: '8' } });
     fireEvent.change(screen.getByLabelText('Tamaño por adjunto (MB)'), { target: { value: '1,5' } });
     fireEvent.change(screen.getByLabelText('Tu dirección de correo (opcional)'), { target: { value: '' } });
@@ -501,20 +506,18 @@ describe('EmailMailboxesPage', () => {
     });
   });
 
-  it('marks the «Límites» tab while it holds unsaved changes and clears the mark after saving', async () => {
+  it('asks before closing «Editar casilla» with changes and not after saving them', async () => {
     mailboxes = [FACTURAS];
     renderPage();
     await openDetail();
-    const tab = await screen.findByRole('tab', { name: 'Límites' });
-    expect(within(tab).queryByText(/con cambios sin guardar/)).toBeNull();
-    fireEvent.click(tab);
+    fireEvent.click(await screen.findByRole('button', { name: /Archivos por correo/ }));
     fireEvent.change(screen.getByLabelText('Adjuntos por correo'), { target: { value: '8' } });
-    expect(within(screen.getByRole('tab', { name: /Límites/ })).getByText(/con cambios sin guardar/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Cerrar' }));
+    expect(screen.getByRole('button', { name: 'Seguir editando' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Seguir editando' }));
     fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
     await screen.findByText('Cambios guardados.');
-    await waitFor(() =>
-      expect(within(screen.getByRole('tab', { name: /Límites/ })).queryByText(/con cambios sin guardar/)).toBeNull(),
-    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
   it('shows the server problem next to the field it names', async () => {
@@ -525,7 +528,7 @@ describe('EmailMailboxesPage', () => {
     };
     renderPage();
     await openDetail();
-    fireEvent.click(await screen.findByRole('tab', { name: 'Límites' }));
+    fireEvent.click(await screen.findByRole('button', { name: /Archivos por correo/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
     expect(await screen.findByText('No puede ser una dirección de la casilla global de la plataforma.')).toBeTruthy();
   });
@@ -542,9 +545,9 @@ describe('EmailMailboxesPage', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Eliminar' }));
     expect(await screen.findByText('Casilla eliminada.')).toBeTruthy();
     expect(calls.find((c) => c.method === 'DELETE')?.url).toBe('/api/setup/email-mailboxes/mb-1');
-    const table = await screen.findByRole('table', { name: 'Casillas de correo' });
-    expect(within(table).queryByText('Facturas de proveedores')).toBeNull();
-    expect(within(table).getByText('Remitos')).toBeTruthy();
+    const list = await screen.findByRole('region', { name: 'Casillas' });
+    expect(within(list).queryByText('Facturas de proveedores')).toBeNull();
+    expect(within(list).getByText('Remitos')).toBeTruthy();
   });
 
   it('cancelling the confirmation deletes nothing', async () => {
@@ -568,5 +571,29 @@ describe('EmailMailboxesPage', () => {
     renderPage();
     expect(await screen.findByText('No se pudieron cargar las casillas.')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Reintentar' })).toBeTruthy();
+  });
+
+  it('offers a retry when the latest mails cannot be loaded', async () => {
+    mailboxes = [FACTURAS];
+    messages = { 'mb-1': [CREATED_MAIL] };
+    messagesStatus = 500;
+    renderPage();
+    await openDetail();
+    const retry = await screen.findByRole('button', { name: 'Reintentar' });
+    expect(screen.getByText('No se pudieron cargar los correos recibidos.')).toBeTruthy();
+    messagesStatus = 200;
+    fireEvent.click(retry);
+    expect((await screen.findAllByText('Factura 0001-00001234')).length).toBeGreaterThan(0);
+  });
+
+  it('keeps the mailbox when deleting it fails, and says why', async () => {
+    mailboxes = [FACTURAS];
+    writeReply = { status: 403, body: { code: 'FORBIDDEN' } };
+    renderPage();
+    await openDetail();
+    fireEvent.click(await screen.findByRole('button', { name: 'Eliminar casilla' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Eliminar' }));
+    expect(await screen.findByText('No tenés permiso para administrar las casillas de correo.')).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1, name: 'Facturas de proveedores' })).toBeTruthy();
   });
 });

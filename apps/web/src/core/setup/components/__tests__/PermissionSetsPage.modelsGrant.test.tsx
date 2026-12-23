@@ -3,7 +3,7 @@
 // the VantiOS actions as «Modelos», assignable and removable like any other.
 import React, { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { PermissionSet, VantiosActionDto } from '@vantegrate/api-types';
 import { ToastProvider } from '@/core/components/ui/Toast';
 import { QueryTestWrapper } from '@/core/lib/query/testUtils';
@@ -18,6 +18,7 @@ vi.mock('next/link', () => ({
 }));
 
 import { PermissionSetDetail } from '../PermissionSetDetail';
+import { openApp, panel } from './PermissionSetDetail.screen';
 import type { PermissionSetDto } from '../../permissions/types';
 
 const AT = '2026-01-01T00:00:00.000Z';
@@ -87,10 +88,11 @@ function renderDetail(set: PermissionSet) {
     </QueryTestWrapper>,
   );
 }
-const models = async () =>
-  within(await screen.findByRole('region', { name: 'Lo que VantiOS puede hacer por esta persona' })).getByRole('switch', {
-    name: 'Modelos',
-  });
+const vantiosSwitch = async (name: string) => {
+  await openApp('VantiOS');
+  return panel().getByRole('switch', { name });
+};
+const models = () => vantiosSwitch('Modelos');
 
 describe('the models grant in the permission set editor', () => {
   it('is listed with its label and description, on for a set that holds it and off for one that does not', async () => {
@@ -130,15 +132,12 @@ describe('the models grant in the permission set editor', () => {
 describe('the conversations grant in the permission set editor (S27)', () => {
   const CONVERSATIONS = 'tool.vantios-conversations:execute';
   const withIt: PermissionSet = { ...admins, grants: [...admins.grants, CONVERSATIONS] };
-  const conversations = async () =>
-    within(await screen.findByRole('region', { name: 'Lo que VantiOS puede hacer por esta persona' })).getByRole('switch', {
-      name: 'Conversaciones',
-    });
+  const conversations = () => vantiosSwitch('Conversaciones');
 
-  it('is listed in the VantiOS section as «Conversaciones», on only for a set that holds it, without showing its key', async () => {
+  it('is listed in the VantiOS app as «Conversaciones», on only for a set that holds it, without showing its key', async () => {
     renderDetail(withIt);
     expect((await conversations()).getAttribute('aria-checked')).toBe('true');
-    expect(document.body.textContent).toContain('cada apertura queda auditada');
+    expect(document.body.textContent).toContain('cada apertura queda registrada');
     expect(document.body.textContent).not.toContain(CONVERSATIONS);
     cleanup();
     renderDetail(admins);
