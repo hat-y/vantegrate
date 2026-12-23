@@ -575,3 +575,46 @@ async fn a_new_tenant_has_the_standard_fields_of_orders_clients_and_products() {
     let at = |f: &str| named(&order, f)["section"]["order"].as_i64().unwrap();
     assert!(at("Name") < at("deliveryDate") && at("deliveryDate") < at("paymentMethod"));
 }
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn a_field_of_the_tenant_is_not_filled_by_the_rules_of_orders() {
+    let fx = seeded().await;
+    sqlx::query(
+        "DELETE FROM field_definitions WHERE tenant_id = $1 \
+         AND api_name IN ('paymentStatus', 'cancelReason')",
+    )
+    .bind(fx.tid)
+    .execute(&fx.pool)
+    .await
+    .unwrap();
+    add_field(&fx, "Order", "paymentStatus", "Cobro").await;
+    add_field(&fx, "Order", "cancelReason", "Comentario de baja").await;
+    let records = |object: &str| format!("/api/v1/objects/{object}/records");
+    let post = |object: &'static str, body: Value| {
+        let path = records(object);
+        let (host, token) = (fx.host.clone(), fx.token.clone());
+        async move {
+            let res = call(Method::POST, &host, &path, Some(&token), Some(body)).await;
+            res.assert_status(201).body.clone()
+        }
+    };
+    let customer = post("Customer", json!({ "data": { "Name": "C" } })).await;
+    let product = post("Product", json!({ "data": { "Name": "P" } })).await;
+    let order = post(
+        "Order",
+        json!({ "data": { "Name": "O", "customerId": customer["id"], "cancelReason": "mía" },
+            "items": [{ "productId": product["id"], "qty": 1 }] }),
+    )
+    .await;
+    assert_eq!(order["data"]["cancelReason"], "mía");
+    assert!(order["data"].get("paymentStatus").is_none(), "{order}");
+    let path = format!(
+        "{}/{}/actions/cancel",
+        records("Order"),
+        order["id"].as_str().unwrap()
+    );
+    let body = Some(json!({ "cancelReason": "Otro" }));
+    let res = call(Method::POST, &fx.host, &path, Some(&fx.token), body).await;
+    res.assert_problem(400, "VALIDATION_ERROR");
+}

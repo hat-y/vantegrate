@@ -668,3 +668,28 @@ async fn d49_category_without_stored_slug_shows_a_derived_slug_but_filtering_by_
         "D49: the filter matches the stored slug only"
     );
 }
+
+/// The cost of a product is nobody's business on the public side (S17).
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn the_public_catalog_never_says_what_a_product_costs() {
+    let fx = fixture(&acme()).await;
+    let cost = 918_273_645_i64;
+    let path = format!("/api/v1/objects/Product/records/{}", fx.product);
+    let body = serde_json::to_vec(&json!({ "data": { "costCents": cost } })).unwrap();
+    let auth = [("authorization", format!("Bearer {}", fx.token))];
+    let saved = send(Method::PATCH, &fx.host, &path, &auth, Some(body)).await;
+    saved.assert_status(200);
+    assert_eq!(saved.body["data"]["costCents"], cost);
+    for path in [
+        format!("/api/products?category={}", fx.category_slug),
+        format!("/api/products/{}", fx.slug),
+        "/api/categories".to_string(),
+    ] {
+        let res = public_get(&fx.host, &path).await;
+        res.assert_status(200);
+        let body = res.body.to_string();
+        assert!(!body.contains(&cost.to_string()), "{path}: {body}");
+        assert!(!body.to_lowercase().contains("cost"), "{path}: {body}");
+    }
+}

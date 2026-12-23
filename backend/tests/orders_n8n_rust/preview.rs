@@ -192,3 +192,30 @@ async fn an_invalid_preview_body_is_400_with_pointers() {
     res.assert_status(200);
     assert_eq!(res.body["items"][0]["qty"], 2);
 }
+
+/// What n8n reads never says what a product costs (S17).
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, N8N_PROVIDER_TOKEN, N8N_PROVIDER_HMAC_KEY"]
+async fn neither_the_preview_nor_the_draft_say_what_a_product_costs() {
+    let host = acme();
+    let t = admin(&host).await;
+    let agent = new_user(&host, &t).await;
+    let cost = 918_273_645_i64;
+    let data = json!({ "Name": base("Prod "), "stock": 5, "priceCents": 500, "costCents": cost });
+    let res = record(&host, &t, "Product", data).await;
+    res.assert_status(201);
+    let p = res.body["id"].as_str().unwrap().to_string();
+    let lines = json!([{ "productId": p, "qty": 1 }]);
+    let preview = n8n(&host, PREVIEW, &json!({ "items": lines }), None).await;
+    preview.assert_status(200);
+    let req = json!({ "customerId": customer(&host, &t).await, "items": lines });
+    let draft = n8n(&host, FROM_AGENT, &req, Some(&agent)).await;
+    draft.assert_status(201);
+    for res in [preview, draft] {
+        let body = res.body.to_string();
+        assert!(
+            !body.contains(&cost.to_string()) && !body.contains("costCents"),
+            "{body}"
+        );
+    }
+}

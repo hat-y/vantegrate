@@ -21,6 +21,7 @@ mod list_paging;
 mod list_visibility;
 mod navigation;
 mod pins;
+mod product_cost;
 mod recycle_bin;
 mod rules;
 mod sharing;

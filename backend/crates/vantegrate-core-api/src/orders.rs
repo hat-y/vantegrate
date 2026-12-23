@@ -21,6 +21,7 @@ use axum::response::{IntoResponse, Response};
 use chrono::{Datelike, Utc};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
+use vantegrate_core_metadata::records::RecordField;
 use vantegrate_core_store::custom_objects::{AuditEntry, ObjectRow};
 use vantegrate_core_store::orders::{
     OrderLine, OrderLineProduct, StockChange, StockError, StockReason,
@@ -39,6 +40,7 @@ use crate::custom_objects::{
     load_by_api_name, object_body, object_not_found, parse_id, reject_unknown,
 };
 use crate::error::ApiError;
+use crate::order_rules::{self, CANCEL_REASON};
 use crate::permission_sets::internal;
 use crate::records::{field_allowed, open, record_id, record_not_found, shape};
 use crate::validation::Fields;
@@ -188,17 +190,26 @@ fn remove_item_body(body: &[u8]) -> Result<Uuid, ApiError> {
     id.ok_or_else(|| ApiError::bad_request("VALIDATION_ERROR", "invalid itemId"))
 }
 
-/// 400 `READ_ONLY_FIELD` naming `/data/orderNumber` and `/data/status` when a create or PATCH
-/// body writes them (the number is allocated by the server, the status moves by actions).
-pub(crate) fn reject_read_only(data: &Map<String, Value>) -> Result<(), ApiError> {
+/// 400 `READ_ONLY_FIELD` naming `/data/orderNumber`, `/data/status` and `/data/cancelReason` when
+/// a create or PATCH body writes them (the number is allocated by the server, the status and the
+/// reason are written by the actions).
+pub(crate) fn reject_read_only(
+    fields: &[RecordField],
+    data: &Map<String, Value>,
+) -> Result<(), ApiError> {
     let mut errors = Vec::new();
-    for key in [ORDER_NUMBER, STATUS] {
+    for key in [ORDER_NUMBER, STATUS, CANCEL_REASON] {
+        if key == CANCEL_REASON && order_rules::standard(fields, key).is_none() {
+            continue;
+        }
         if data.contains_key(key) || data.contains_key(&format!("{key}__c")) {
-            let detail = if key == STATUS {
-                "status is read-only: it moves through the order actions (confirm, ship, \
-                 deliver, cancel, rollback)"
-            } else {
-                "orderNumber is read-only: the server allocates it"
+            let detail = match key {
+                STATUS => {
+                    "status is read-only: it moves through the order actions (confirm, ship, \
+                     deliver, cancel, rollback)"
+                }
+                CANCEL_REASON => "cancelReason is read-only: the cancel action writes it",
+                _ => "orderNumber is read-only: the server allocates it",
             };
             errors.push(FieldError {
                 pointer: format!("/data/{key}"),
@@ -505,11 +516,13 @@ async fn move_stock(
 /// (with the number in `data`).
 pub(crate) async fn create_order(
     tx: &mut TenantTx,
+    principal: &Principal,
     object: &ObjectRow,
     mut data: Map<String, Value>,
     items: &[NewLine],
-    user: Uuid,
+    channel: Option<&str>,
 ) -> Result<RecordRow, ApiError> {
+    let user = principal.user.id;
     // TS CreateOrderSchema requires the customer; the builtin field itself is optional, so the
     // order rule lives here, before anything is written.
     let has_customer = data
@@ -531,6 +544,11 @@ pub(crate) async fn create_order(
         .map(|(i, l)| (l.product_id, format!("/items/{i}/productId")))
         .collect();
     let prices = product_prices(tx, &wanted).await?;
+    let fields = tx
+        .record_fields(object.id)
+        .await
+        .map_err(|e| internal(&e))?;
+    order_rules::on_create(tx, principal, &fields, &mut data, channel).await?;
     data.insert(STATUS.into(), json!("borrador"));
     let row = tx
         .insert_record(object.id, &data, user)
@@ -739,6 +757,10 @@ pub(crate) async fn action(
         OrderAction::SetQty => Some(set_qty_body(&body)?),
         _ => None,
     };
+    let reason = cancel_reason(&body);
+    if reason.is_some() && action != OrderAction::Cancel {
+        return Err(reason_elsewhere());
+    }
     let (mut tx, object) = open(&state, &principal, ORDER, Action::Edit).await?;
     let user = principal.user.id;
     let updated = match (add, remove) {
@@ -755,7 +777,13 @@ pub(crate) async fn action(
                 let row = lock_order(&mut tx, &principal, &object, id, action).await?;
                 set_qty(&mut tx, &object, &row, &status_of(&row), item, qty, user).await?
             }
-            None => transition_locked(&mut tx, &principal, &object, id, action, None, None).await?,
+            None => {
+                let asked = Asked {
+                    reason,
+                    ..Asked::default()
+                };
+                transition_locked(&mut tx, &principal, &object, id, action, asked).await?
+            }
         },
     };
     let res = respond(&mut tx, &principal, &object, &updated, None, StatusCode::OK).await?;
@@ -792,6 +820,32 @@ async fn lock_order(
         .ok_or_else(record_not_found)
 }
 
+/// The `cancelReason` member of an action body; `null`, a body that is not an object or one
+/// without it are all "no reason", which every action takes as before.
+fn cancel_reason(body: &[u8]) -> Option<Value> {
+    let body: Value = serde_json::from_slice(body).ok()?;
+    body.get(CANCEL_REASON).filter(|v| !v.is_null()).cloned()
+}
+
+fn reason_elsewhere() -> ApiError {
+    let detail = "cancelReason is read-only: the cancel action writes it";
+    let mut err = ApiError::bad_request("READ_ONLY_FIELD", detail);
+    err.errors = vec![FieldError {
+        pointer: format!("/{CANCEL_REASON}"),
+        detail: detail.into(),
+    }];
+    err
+}
+
+/// What one caller of a transition brings besides the action.
+#[derive(Default)]
+struct Asked<'a> {
+    /// The status the proposal saw.
+    expect_from: Option<&'a str>,
+    origin: Option<&'a Value>,
+    reason: Option<Value>,
+}
+
 /// Lock, state check and transition of one order, in the caller's transaction: what the REST
 /// action route and VantiOS' confirmation both run. `expect_from` is the status the proposal saw:
 /// when the order moved since (read under the lock) the answer is 409 `ORDER_CHANGED` and nothing
@@ -803,9 +857,13 @@ async fn transition_locked(
     object: &ObjectRow,
     id: Uuid,
     action: OrderAction,
-    expect_from: Option<&str>,
-    origin: Option<&Value>,
+    asked: Asked<'_>,
 ) -> Result<RecordRow, ApiError> {
+    let Asked {
+        expect_from,
+        origin,
+        reason,
+    } = asked;
     let row = lock_order(tx, principal, object, id, action).await?;
     let from = status_of(&row);
     if let Some(expected) = expect_from.filter(|e| *e != from) {
@@ -815,7 +873,16 @@ async fn transition_locked(
         ));
     }
     let user = principal.user.id;
-    let updated = transition(tx, object, &row, action, &from, user).await?;
+    if let Some(reason) = &reason
+        && next_status(action, &from).is_some()
+    {
+        let fields = tx
+            .record_fields(object.id)
+            .await
+            .map_err(|e| internal(&e))?;
+        order_rules::check_reason(principal, object, &fields, reason)?;
+    }
+    let updated = transition(tx, object, &row, action, &from, user, reason).await?;
     if let Some(origin) = origin {
         let mut after = json!({
             "object": object.api_name,
@@ -870,16 +937,12 @@ pub(crate) async fn transition_in_tx(
         &object.permission_resource,
         Action::Edit,
     )?;
-    transition_locked(
-        tx,
-        principal,
-        &object,
-        id,
-        action,
-        Some(expect_from),
-        Some(origin),
-    )
-    .await
+    let asked = Asked {
+        expect_from: Some(expect_from),
+        origin: Some(origin),
+        reason: None,
+    };
+    transition_locked(tx, principal, &object, id, action, asked).await
 }
 
 /// What a proposal reads of an order: nothing is locked or written.
@@ -1003,6 +1066,7 @@ async fn transition(
     action: OrderAction,
     from: &str,
     user: Uuid,
+    reason: Option<Value>,
 ) -> Result<RecordRow, ApiError> {
     let next = next_status(action, from).ok_or_else(|| invalid_transition(action, from))?;
     let lines = tx
@@ -1023,6 +1087,9 @@ async fn transition(
     let before = row.data();
     let mut after = before.clone();
     after.insert(STATUS.into(), json!(next));
+    if let Some(reason) = reason {
+        after.insert(CANCEL_REASON.into(), reason);
+    }
     let updated = tx
         .update_record_data(row.id, &after, user)
         .await

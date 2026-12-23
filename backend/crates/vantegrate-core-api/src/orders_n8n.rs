@@ -60,6 +60,8 @@ pub(crate) struct AgentOrder {
     pub items: Vec<NewLine>,
     /// `displayName` of the lines that carried one: logged, never stored (TS).
     pub display_names: Vec<String>,
+    /// The channel of the chat, when the workflow says it.
+    pub channel: Option<String>,
 }
 
 /// zod `z.coerce.number().int()`: a JSON integer or a string holding one (n8n expressions often
@@ -211,6 +213,10 @@ pub(crate) fn parse_agent_order(map: &Map<String, Value>) -> Result<AgentOrder, 
         notes,
         items,
         display_names,
+        channel: map
+            .get("channel")
+            .and_then(Value::as_str)
+            .map(str::to_string),
     })
 }
 
@@ -278,7 +284,7 @@ async fn from_agent(
         written.push("notes");
     }
     require_create(&mut tx, &principal, &object, &written).await?;
-    let customer_name = customer_name(&mut tx, input.customer_id).await?;
+    let (customer_name, customer_channel) = customer(&mut tx, input.customer_id).await?;
     // `Name` is required on every record; an agent draft is named after its customer.
     let mut data = Map::new();
     let name: String = format!("Pedido {customer_name}")
@@ -298,7 +304,9 @@ async fn from_agent(
             customer_id = %input.customer_id,
         );
     }
-    let row = create_order(&mut tx, &object, data, &input.items, agent).await?;
+    // The conversation's channel when the call says it, else the one the client wrote from.
+    let channel = input.channel.as_deref().or(customer_channel.as_deref());
+    let row = create_order(&mut tx, &principal, &object, data, &input.items, channel).await?;
     let entry = AuditEntry {
         record_id: row.id,
         object_id: object.id,
@@ -319,12 +327,13 @@ async fn from_agent(
     Ok((StatusCode::CREATED, Json(dto)).into_response())
 }
 
-/// The `Name` of a LIVE Customer record of the tenant (catalog-style lookup, no record
-/// visibility: the agent acts for the tenant); 404 `CUSTOMER_NOT_FOUND` otherwise.
-async fn customer_name(
+/// The `Name` of a LIVE Customer record of the tenant and the chat channel it wrote from, if the
+/// chat made it (catalog-style lookup, no record visibility: the agent acts for the tenant); 404
+/// `CUSTOMER_NOT_FOUND` otherwise.
+async fn customer(
     tx: &mut vantegrate_core_store::TenantTx,
     id: Uuid,
-) -> Result<String, ApiError> {
+) -> Result<(String, Option<String>), ApiError> {
     use vantegrate_core_store::records::Visibility;
     let object = tx
         .find_object_by_api_name("Customer")
@@ -345,12 +354,9 @@ async fn customer_name(
             format!("No se encontró el cliente: {id}"),
         )
     })?;
-    Ok(row
-        .data()
-        .get("Name")
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .to_string())
+    let data = row.data();
+    let text = |key: &str| data.get(key).and_then(Value::as_str).map(str::to_string);
+    Ok((text("Name").unwrap_or_default(), text("channel")))
 }
 
 // ── POST /preview ──────────────────────────────────────────────────────────────────────────────

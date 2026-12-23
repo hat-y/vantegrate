@@ -15,6 +15,7 @@ mod filter;
 mod inventory;
 mod lines;
 mod pins;
+mod standard_fields;
 mod stock;
 mod transitions;
 

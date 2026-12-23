@@ -141,7 +141,7 @@ pub(crate) fn shape(
 /// 403 `FORBIDDEN` with a `/data/<field>` pointer per field the principal may not edit: the keys
 /// the caller wrote and, on create (`required`), every required field that has no default and is
 /// not editable (the create could never succeed; Salesforce refuses it too, S29).
-fn check_writable(
+pub(crate) fn check_writable(
     principal: &Principal,
     object: &ObjectRow,
     keys: impl Iterator<Item = String>,
@@ -227,7 +227,10 @@ async fn apply_tenant_currency(
     let Some(currency) = tenant_currency(tx, object).await? else {
         return Ok(());
     };
-    if let Some(field) = fields.iter_mut().find(|f| f.key() == CURRENCY_KEY) {
+    if let Some(field) = fields
+        .iter_mut()
+        .find(|f| f.is_standard && f.key() == CURRENCY_KEY)
+    {
         field.default_value = Value::String(currency);
     }
     Ok(())
@@ -550,13 +553,13 @@ pub(crate) async fn preview_update_in_tx(
         &object.permission_resource,
         Action::Edit,
     )?;
-    if orders::is_order(&object) {
-        orders::reject_read_only(input)?;
-    }
     let fields = tx
         .record_fields(object.id)
         .await
         .map_err(|e| internal(&e))?;
+    if orders::is_order(&object) {
+        orders::reject_read_only(&fields, input)?;
+    }
     let given = records::given_keys(&fields, input).map_err(record_error)?;
     check_writable(principal, &object, given.into_iter())?;
     let patch = records::prepare_patch(&fields, input).map_err(record_error)?;
@@ -569,7 +572,12 @@ pub(crate) async fn preview_update_in_tx(
         .map_err(|e| internal(&e))?
         .ok_or_else(record_not_found)?;
     let before = row.data();
-    let (after, changed) = records::apply_patch(&before, &patch);
+    let (mut after, mut changed) = records::apply_patch(&before, &patch);
+    if orders::is_order(&object) && !changed.is_empty() {
+        let filled =
+            crate::order_rules::on_update(tx, principal, &fields, &before, &mut after).await?;
+        changed.extend(filled.filter(|key| !changed.contains(key)));
+    }
     if !changed.is_empty() {
         crate::sellium_stock::require_for_write(principal, &object, &before, &after)?;
         check_lookups(tx, principal, &fields, &after, &changed).await?;
@@ -646,11 +654,11 @@ async fn create(
     let (input, whole) = data_body_with(&body, extra)?;
     let (mut tx, object) = open(&state, &principal, &api_name, Action::Create).await?;
     let row = if orders::is_order(&object) {
-        orders::reject_read_only(&input)?;
         let mut fields = tx
             .record_fields(object.id)
             .await
             .map_err(|e| internal(&e))?;
+        orders::reject_read_only(&fields, &input)?;
         apply_tenant_currency(&mut tx, &object, &mut fields).await?;
         let given = records::given_keys(&fields, &input).map_err(record_error)?;
         check_writable(&principal, &object, create_keys(&fields, given).into_iter())?;
@@ -660,7 +668,7 @@ async fn create(
         check_unique(&mut tx, &object, &fields, &data, &keys, None).await?;
         let user = principal.user.id;
         let items = orders::parse_items(whole.get("items"))?;
-        let row = orders::create_order(&mut tx, &object, data, &items, user).await?;
+        let row = orders::create_order(&mut tx, &principal, &object, data, &items, None).await?;
         let entry = audit(&object, &row, "create", None, Some(row.data()), user);
         tx.insert_audit(&entry).await.map_err(|e| internal(&e))?;
         row

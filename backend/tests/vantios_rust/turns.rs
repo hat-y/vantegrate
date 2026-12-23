@@ -1075,3 +1075,39 @@ async fn describe_object_says_the_tenant_currency_and_that_an_order_needs_a_cust
     assert_eq!(field(0, "currency")["valor_por_defecto"], "USD");
     assert_eq!(field(1, "customerId")["obligatorio"], true);
 }
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn the_record_tools_say_the_cost_of_a_product_only_to_who_may_read_it() {
+    stub::ensure();
+    reset_settings().await;
+    forget_spent().await;
+    let base_url = env("TENANCY_BASE_URL");
+    let cost = 918_273_645_i64;
+    let sku = base("VCOST-");
+    let path = "/api/v1/objects/Product/records";
+    let body = json!({ "data": { "Name": base("Prod "), "sku": sku, "costCents": cost } });
+    let admin_token = admin().await;
+    let made = call(Method::POST, ACME, path, Some(&admin_token), Some(body)).await;
+    made.assert_status(201);
+    let id = made.body["id"].as_str().unwrap().to_string();
+    let common = ["products:read", "products:view_all", "products.sku:read"];
+    for (extra, sees) in [(None, false), (Some("products.costCents:read"), true)] {
+        let grants: Vec<String> = common.iter().chain(&extra).map(|g| g.to_string()).collect();
+        let token = user_with(&grants).await;
+        let thread = new_thread(&base_url, ACME, &token, None).await;
+        for text in [
+            format!(
+                "[[S:tool|records.list|{{\"object\":\"Product\",\"search\":\"{sku}\"}}]] listá"
+            ),
+            format!("[[S:tool|records.get|{{\"object\":\"Product\",\"id\":\"{id}\"}}]] abrí"),
+        ] {
+            let count = stub::count();
+            let mut res = post_run(&base_url, ACME, &token, &thread, &text, None).await;
+            read_events(&mut res, |_| false).await;
+            let result = stub::since(count)[1].tool_results().pop().unwrap();
+            assert!(result.contains(&sku), "{result}");
+            assert_eq!(result.contains(&cost.to_string()), sees, "{result}");
+        }
+    }
+}

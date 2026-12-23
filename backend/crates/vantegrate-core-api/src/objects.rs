@@ -54,7 +54,7 @@ pub(crate) async fn describe(
         } else {
             builtin::present_own(f);
         }
-        if let Some(currency) = currency.as_ref().filter(|_| is_currency) {
+        if let Some(currency) = currency.as_ref().filter(|_| is_currency && f.is_standard) {
             f.default_value = Value::String(currency.clone());
         }
         readable

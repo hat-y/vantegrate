@@ -252,7 +252,7 @@ async fn migration_0092_leaves_an_old_tenant_like_a_new_one_and_grants_only_as_m
     .unwrap();
 
     enter(&mut tx, acme).await;
-    let mut all = |resource: &str, fields: &[String], mask: i32| -> Vec<(&str, String, i32)> {
+    let all = |resource: &str, fields: &[String], mask: i32| -> Vec<(&str, String, i32)> {
         fields
             .iter()
             .map(|f| ("field", format!("{resource}.{f}"), mask))
