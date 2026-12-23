@@ -14,7 +14,7 @@ State
 
 Order of the work, one worker at a time (they share files), each with tests seen failing first and its own commits
 0. Done (T5): the main picture is chosen from the screen.
-1. **T10a (S27), the base.** One description of each object in the server: sections, options, required, defaults, filled by the system, who may read or edit each field. It goes first because the fields, the forms and VantiOS read it. Start: `vantegrate-core-metadata`, `builtin.rs`, `core-types/custom_objects.rs`, `recordLayouts.ts`, `EntityExtension`.
+1. Done (T10a): the schema answer is the one description; screens and VantiOS read it.
 2. **T7 (S16-S18), standard fields**, migration `0092`. Check the number against `main` first (lesson 12). Mind: field permissions are closed by default, so new ones must be granted to whoever has every field today; the cost only to who edits products, and never in the public catalog nor n8n.
 3. **T8 (S19-S20), a grant per step of an order** and the two read-only sets, migration `0093`. Model: how 0087, 0088 and 0089 add a grant (sets, muting, system administrator, tenant files, `featureCatalog`, `all_tools`). Doors: `orders.rs`, `orders_n8n.rs`, `vantios/write_tools.rs`.
 4. **T6 (S21-S24), tables, related lists and header.** Related lists reuse the engine of the main lists (`list_records`), never sort only the rows shown.
@@ -85,7 +85,8 @@ Standard objects for every door («en un futuro incluso vanti va apoder crear es
 - [ ] T7 (S16-S18) Standard fields, migration `0092`. Risk: items 1, 2. Commit:
 - [ ] T8 (S19-S20) Grants of the order steps and read-only sets, migration `0093`. Risk: item 2. Commit:
 - [ ] T9 (S25-S26) Forms. Risk: item 3. Commit:
-- [ ] T10 (S27-S28) One description of each object, VantiOS. Risk: items 2, 3. Commit:
+- [x] T10a (S27) One description of each object. Risk: items 2, 3. Commit: f7e8522b, 36980121, b40f2953, 6b457c75.
+- [ ] T10b (S28) VantiOS. Risk: items 2, 3. Commit:
 - [ ] T11 Independent verification, contracts, demo.
 
 ## Log
@@ -110,3 +111,5 @@ Standard objects for every door («en un futuro incluso vanti va apoder crear es
 - L19 `rls_isolation::vantios_knowledge` failed once: a test compared all the global rows while a parallel one wrote one. Both tests that compare the set now take the lock of the ones that write it.
 - L20 T10a, decided: no second description. The answer of `/schema` (`FieldDefinition`, `editable` per caller) gains optional section, help, filled by the system and «asked when creating»; for standard fields they come from `builtin.rs` by name and kind, over the stored row, so a tenant's own field keeps its definition and there is no migration. VantiOS `describe_object` and the screens read it, with `field_allowed` as the only judge.
 - L21 Independent verification and native review of fa84c51c (approved): choosing a middle picture turned the others around, and one removed while it was being chosen still changed the main one. Both fixed with tests seen failing; `/main` is in the matrix of permissions.
+- L22 T10a: independent verification and native review approved; no field a person may not read is described. Setup keeps showing the stored label. `POST /api/customers/from-agent` (n8n) writes without the shared validation: moving it would refuse calls n8n makes today (channel, sessionId, phones of 41-50), so it stays; to look at in T10b with the user.
+- L23 T7, decided: `field_definitions.is_standard`, set only by the migration and the seed, says a field is the platform's; `present` and every behaviour by name ask for it, so a tenant's own `marca` keeps its definition. Option values are the Spanish texts. The address of an order is filled by the server from the client when it is «Envío», none was given and the person may read it. The reason of a cancellation is asked but the API does not require it. The record page groups by section; the short forms are T9.
