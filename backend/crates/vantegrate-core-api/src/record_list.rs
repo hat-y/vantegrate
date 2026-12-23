@@ -29,6 +29,7 @@ use crate::app::AppState;
 use crate::capability::Principal;
 use crate::error::ApiError;
 use crate::permission_sets::internal;
+use crate::records::ALWAYS_READABLE;
 use crate::records::{may_read, open, readable_fields, shape};
 use vantegrate_core_types::custom_objects::RecordDto;
 
@@ -233,11 +234,15 @@ pub(crate) async fn list(
     };
 
     // TS: the legacy envelope ignores `q`.
-    let text_fields: Vec<String> = fields
+    let mut text_fields: Vec<String> = fields
         .iter()
         .filter(|f| f.kind == FieldKind::Text)
         .map(|f| f.key().to_string())
         .collect();
+    // An order is found by its number, which whoever reaches it reads.
+    if crate::orders::is_order(&object) {
+        text_fields.push(crate::orders::ORDER_NUMBER.to_string());
+    }
     let search = params
         .q
         .as_deref()
@@ -256,7 +261,12 @@ pub(crate) async fn list(
             limit: params.limit,
         }
     };
-    let orders = sort_orders(&mut tx, &principal, &fields, &sort).await?;
+    let mut orders = sort_orders(&mut tx, &principal, &fields, &sort).await?;
+    if crate::orders::is_order(&object) {
+        orders.push(SortOrder::Number {
+            field: ALWAYS_READABLE.to_string(),
+        });
+    }
     let visibility = record_visibility_predicate(
         principal.user.id,
         &principal.capabilities,

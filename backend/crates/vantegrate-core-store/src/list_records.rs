@@ -42,7 +42,7 @@ pub struct Search<'a> {
     pub fields: &'a [String],
 }
 
-/// What a sorted picklist or lookup is ordered by, instead of what it stores.
+/// What a sorted picklist, lookup or order number is ordered by, instead of what it stores.
 #[derive(Debug, Clone)]
 pub enum SortOrder {
     /// A picklist: the position of the value among its options; other values go after them.
@@ -55,6 +55,9 @@ pub enum SortOrder {
         visibility: Visibility,
         order_numbers: bool,
     },
+    /// A text field of the Order list: ordered by the order number (by year, then by its number
+    /// whatever its digits); an order without one, by the field.
+    Number { field: String },
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -390,6 +393,12 @@ fn sort_expr(
                 SortType::Number => typed("numeric"),
                 SortType::Boolean => typed("boolean"),
                 SortType::Timestamp => timestamp(safe_cast(&base, "timestamptz")),
+                _ if orders
+                    .iter()
+                    .any(|o| matches!(o, SortOrder::Number { field } if field == name)) =>
+                {
+                    text_expr(&order_number_or(&base), chars)
+                }
                 _ => text_expr(&base, chars),
             }
         }
@@ -404,6 +413,17 @@ const SORT_TEXT_CHARS: usize = 500;
 fn chars_per_text_key(sort: &[SortSpec]) -> usize {
     let texts = sort.iter().filter(|s| s.target.ty() == SortType::Text);
     SORT_TEXT_CHARS / texts.count().max(1)
+}
+
+/// `ORD-<year>-<number>` with the number padded, so that it orders as a text; `else_` without one.
+fn order_number_or(else_: &str) -> String {
+    let part = |n: u8| format!("NULLIF(split_part(r.data ->> 'orderNumber', '-', {n}), '')");
+    format!(
+        "COALESCE({} || '-' || {} || '-' || lpad({}, 19, '0'), {else_})",
+        part(1),
+        part(2),
+        part(3)
+    )
 }
 
 /// An empty text is an empty value.
@@ -428,6 +448,7 @@ fn ordered_expr(
     let found = orders.iter().find(|o| match o {
         SortOrder::Options { field, .. } => kind == FieldKind::Picklist && field == name,
         SortOrder::Names { field, .. } => kind == FieldKind::Lookup && field == name,
+        SortOrder::Number { .. } => false,
     });
     match found {
         Some(SortOrder::Options { values, .. }) => {
@@ -460,7 +481,7 @@ fn ordered_expr(
             joins.push(join);
             text_expr(&named, chars)
         }
-        None => {
+        None | Some(SortOrder::Number { .. }) => {
             let cast = if kind == FieldKind::Lookup {
                 "text"
             } else {

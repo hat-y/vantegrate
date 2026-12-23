@@ -18,8 +18,11 @@ JOIN object_definitions o ON o.id = r.object_id AND o.tenant_id = r.tenant_id AN
 JOIN tenants t ON t.id = r.tenant_id
 CROSS JOIN LATERAL (VALUES
     ('email', NULLIF(lower(btrim(r.data ->> 'email')), '')),
-    ('phone', NULLIF(regexp_replace(r.data ->> 'phone', '[^0-9]', '', 'g'), '')),
-    ('identification', NULLIF(lower(regexp_replace(r.data ->> 'identificacion', '[^[:alnum:]]', '', 'g')), ''))
+    ('phone', NULLIF(regexp_replace(
+        regexp_replace(r.data ->> 'phone', '[^0-9]', '', 'g'), '^0+$', ''), '')),
+    ('identification', NULLIF(regexp_replace(
+        lower(regexp_replace(r.data ->> 'identificacion', '[^[:alnum:]]', '', 'g')),
+        '^(0+|sn|na)$', ''), ''))
 ) AS k (kind, value)
 WHERE r.deleted_at IS NULL AND k.value IS NOT NULL
 GROUP BY t.slug, k.kind, k.value

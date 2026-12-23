@@ -918,6 +918,7 @@ async fn a_confirmed_stock_update_moves_the_ledger() {
         "products.stock:edit",
         "tool.vantios-records-update:execute",
         "tool.vantios-records-read:execute",
+        "tool.sellium-stock-adjust:execute",
     ]);
     grants.push("tool.vantios:execute".into());
     let token = user_with(&grants).await;
@@ -955,4 +956,72 @@ async fn a_confirmed_stock_update_moves_the_ledger() {
     .await
     .unwrap();
     assert_eq!(now, 100);
+}
+
+/// sellium-records X1: without «Ajustar stock» VantiOS says so instead of proposing, and a
+/// proposal made with it writes nothing once it is gone.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn a_stock_update_without_the_adjust_grant_is_neither_proposed_nor_confirmed() {
+    let admin_token = admin().await;
+    let body = json!({ "data": { "Name": base("Prod "), "stock": 25 } });
+    let path = "/api/v1/objects/Product/records";
+    let made = call(Method::POST, ACME, path, Some(&admin_token), Some(body)).await;
+    made.assert_status(201);
+    let id: Uuid = made.body["id"].as_str().unwrap().parse().unwrap();
+    let grants = strings(&[
+        "products:read",
+        "products:edit",
+        "products:view_all",
+        "products:modify_all",
+        "products.stock:edit",
+        "tool.vantios-records-update:execute",
+        "tool.vantios-records-read:execute",
+        "tool.vantios:execute",
+    ]);
+    let token = user_with(&grants).await;
+    crate::reset_settings().await;
+    stub::ensure();
+    let base_url = env("TENANCY_BASE_URL");
+    let args = json!({"object": "Product", "id": id, "data": {"stock": 100}});
+    let text = format!("[[S:tool|records.update|{args}]] hacelo");
+
+    let thread = new_thread(&base_url, ACME, &token, None).await;
+    let mut res = post_run(&base_url, ACME, &token, &thread, &text, None).await;
+    let events = read_events(&mut res, |_| false).await;
+    assert!(events.iter().all(|e| e.event != "ACTION_CONFIRM_REQUIRED"));
+    let said: Vec<String> = events.iter().map(|e| e.data.to_string()).collect();
+    assert!(said.join("\n").contains("Ajustar stock"), "{said:?}");
+
+    // Proposed with the grant, confirmed after it was taken away.
+    let adjust = strings(&["tool.sellium-stock-adjust:execute"]);
+    let both: Vec<String> = grants.iter().chain(&adjust).cloned().collect();
+    let token = user_with(&both).await;
+    let thread = new_thread(&base_url, ACME, &token, None).await;
+    let mut res = post_run(&base_url, ACME, &token, &thread, &text, None).await;
+    let events = read_events(&mut res, |_| false).await;
+    let action = events
+        .iter()
+        .find(|e| e.event == "ACTION_CONFIRM_REQUIRED")
+        .map(|e| e.data["pending_action_id"].as_str().unwrap().to_string())
+        .expect("a pending action");
+    sqlx::query(
+        "DELETE FROM permission_set_grants g USING user_permission_sets u \
+         WHERE g.permission_set_id = u.permission_set_id AND u.user_id = $1 \
+           AND g.resource_key = 'sellium-stock-adjust'",
+    )
+    .bind(sub(&token))
+    .execute(&sql().await)
+    .await
+    .unwrap();
+    let refused = confirm(&token, &action).await;
+    assert_ne!(refused.status.as_u16(), 200, "{}", refused.body);
+    let now: i32 = sqlx::query_scalar(
+        "SELECT (data ->> 'stock')::int FROM custom_object_records WHERE id = $1",
+    )
+    .bind(id)
+    .fetch_one(&sql().await)
+    .await
+    .unwrap();
+    assert_eq!(now, 25);
 }

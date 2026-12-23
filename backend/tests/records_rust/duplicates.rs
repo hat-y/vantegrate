@@ -428,3 +428,40 @@ async fn one_transaction_writes_thousands_of_products() {
     assert_eq!(written.rows_affected(), 20000);
     tx.rollback().await.unwrap();
 }
+
+/// sellium-records X3: what people type when they have nothing is nobody's twin.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn placeholders_make_no_twins() {
+    let host = host("acme");
+    let t = admin(&host).await;
+    for (phone, identification) in [
+        ("0", "0"),
+        ("000-000", "00-0.000"),
+        ("s/n", "s/n"),
+        ("-", "S.N."),
+        ("", "SN"),
+        ("", "n/a"),
+        ("", "NA"),
+    ] {
+        let data = json!({ "Name": "P", "phone": phone, "identificacion": identification });
+        let first = made(&host, &t, CUSTOMERS, data.clone()).await;
+        let second = made(&host, &t, CUSTOMERS, data).await;
+        for id in [first, second] {
+            let found = twins_of(&host, &t, &id).await;
+            assert!(found.is_empty(), "{phone} {identification}: {found:?}");
+        }
+    }
+    // A number that only has zeros in it is still a number.
+    let number = format!("0{}0", digits());
+    let data = json!({ "Name": "P", "phone": number, "identificacion": format!("sn{number}") });
+    let first = made(&host, &t, CUSTOMERS, data.clone()).await;
+    let second = made(&host, &t, CUSTOMERS, data).await;
+    assert_eq!(
+        twins_of(&host, &t, &second).await,
+        [(
+            first,
+            vec!["identificacion".to_string(), "phone".to_string()]
+        )]
+    );
+}

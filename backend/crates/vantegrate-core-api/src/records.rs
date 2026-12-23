@@ -561,6 +561,7 @@ pub(crate) async fn preview_update_in_tx(
     let before = row.data();
     let (after, changed) = records::apply_patch(&before, &patch);
     if !changed.is_empty() {
+        crate::sellium_stock::require_for_write(principal, &object, &before, &after)?;
         check_lookups(tx, principal, &fields, &after, &changed).await?;
         check_unique(tx, &object, &fields, &after, &changed, Some(row.id)).await?;
         duplicates::check_record(tx, principal, &object, Some(&before), &after, Some(row.id))

@@ -376,3 +376,67 @@ async fn the_products_list_narrows_to_low_stock_as_the_panel_counts_it() {
         .await
         .assert_status(400);
 }
+
+/// sellium-records X5: the list orders and finds orders by their number, not their `Name`.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn the_list_of_orders_sorts_and_searches_by_the_order_number() {
+    let host = acme();
+    let t = admin(&host).await;
+    let p = product(&host, &t, 10, 100).await;
+    let buyer = customer(&host, &t).await;
+    let mut ids = Vec::new();
+    let mut numbers = Vec::new();
+    for _ in 0..3 {
+        let res = make_order(&host, &t, &buyer, &[(&p, 1)]).await;
+        res.assert_status(201);
+        ids.push(res.id());
+        numbers.push(res.number());
+    }
+    // Names in the opposite order, and a number past the three digits.
+    let pool = sql().await;
+    let long = format!(
+        "{}-{}",
+        &numbers[2][..8],
+        4_000_000_000_u64 + u64::from(Uuid::now_v7().as_u128() as u32)
+    );
+    numbers[2] = long.clone();
+    for (i, name) in ["Pedido 9", "Pedido 5", "Pedido 1"].iter().enumerate() {
+        sqlx::query(
+            "UPDATE custom_object_records SET data = data || \
+             jsonb_build_object('Name', $2::text, 'orderNumber', $3::text) WHERE id = $1",
+        )
+        .bind(ids[i].parse::<Uuid>().unwrap())
+        .bind(name)
+        .bind(&numbers[i])
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    let found = |query: String| {
+        let (host, t) = (host.clone(), t.clone());
+        async move {
+            let path = format!("/api/v1/objects/Order/records?{query}");
+            let res = call(Method::GET, &host, &path, Some(&t), None).await;
+            res.assert_status(200);
+            res.body["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|r| r["id"].as_str().unwrap().to_string())
+                .collect::<Vec<_>>()
+        }
+    };
+    let filter = format!("filter[customerId]={buyer}");
+    let sorted = found(format!("legacy=offset&sort=Name&{filter}")).await;
+    assert_eq!(sorted, ids);
+    let back = found(format!("legacy=offset&sort=-Name&{filter}")).await;
+    assert_eq!(back, [ids[2].clone(), ids[1].clone(), ids[0].clone()]);
+    // Paged by cursor, the same order.
+    let path = format!("/api/v1/objects/Order/records?limit=2&sort=Name&{filter}");
+    let first = call(Method::GET, &host, &path, Some(&t), None).await;
+    let cursor = first.body["nextCursor"].as_str().expect("a next page");
+    let rest = found(format!("limit=2&sort=Name&{filter}&cursor={cursor}")).await;
+    assert_eq!(rest, ids[2..]);
+    assert_eq!(found(format!("q={long}")).await, [ids[2].clone()]);
+}

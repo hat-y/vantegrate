@@ -482,10 +482,6 @@ async fn adjusting_takes_its_own_grant_and_a_muted_or_foreign_one_opens_nothing(
     adjust(&host, &editor, &p, one.clone())
         .await
         .assert_problem(403, "FORBIDDEN");
-    // Writing the field still asks what it asked.
-    patch_product(&host, &editor, &p, json!({ "stock": 11 }))
-        .await
-        .assert_status(200);
 
     // The grant without editing products is not enough either.
     let reader = new_user(&host, &t).await;
@@ -559,7 +555,7 @@ async fn adjusting_takes_its_own_grant_and_a_muted_or_foreign_one_opens_nothing(
     movements(&globex, &other, &p, "")
         .await
         .assert_problem(404, "RECORD_NOT_FOUND");
-    assert_eq!(one_number(&host, &t, &p).await, 12);
+    assert_eq!(one_number(&host, &t, &p).await, 11);
 }
 
 #[tokio::test]
@@ -697,4 +693,57 @@ async fn a_page_of_fifty_thousand_movements_is_read_by_index() {
         assert!(!plan.contains("Seq Scan on stock_movements"), "{plan}");
         assert!(!plan.contains("Rows Removed by Filter"), "{plan}");
     }
+}
+
+/// sellium-records X1: changing the number through the record asks the adjustment's grant too.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn writing_another_stock_in_the_record_needs_the_adjust_grant() {
+    let host = acme();
+    let t = admin(&host).await;
+    let p = product(&host, &t, 10, 100).await;
+    let editor = new_user(&host, &t).await;
+    let acts = ["read", "create", "edit", "view_all", "modify_all"];
+    grant_on(&host, &t, &editor, "products", &acts).await;
+
+    for data in [
+        json!({ "stock": 11 }),
+        json!({ "stock": 0 }),
+        json!({ "stock": 11, "priceCents": 5 }),
+    ] {
+        let res = patch_product(&host, &editor, &p, data).await;
+        res.assert_problem(403, "STOCK_ADJUST_REQUIRED");
+        assert_eq!(
+            res.body["detail"],
+            "Para cambiar el stock hace falta el permiso «Ajustar stock». No se guardó nada."
+        );
+        assert_eq!(res.pointers(), ["/data/stock"]);
+    }
+    assert_eq!(one_number(&host, &t, &p).await, 10);
+    let path = format!("/api/v1/objects/Product/records/{p}");
+    let kept = call(Method::GET, &host, &path, Some(&t), None).await;
+    assert_eq!(kept.body["data"]["priceCents"], 100);
+
+    // The same number, other fields, clearing it and the initial number of a new product do not.
+    for data in [
+        json!({ "stock": 10 }),
+        json!({ "stock": 10.7, "priceCents": 7 }),
+        json!({ "stock": null }),
+        json!({ "priceCents": 9 }),
+    ] {
+        patch_product(&host, &editor, &p, data)
+            .await
+            .assert_status(200);
+    }
+    assert_eq!(one_number(&host, &t, &p).await, 10);
+    let data = json!({ "Name": base("Prod "), "stock": 6 });
+    let made = record(&host, &editor, "Product", data).await;
+    made.assert_status(201);
+    assert_eq!(one_number(&host, &t, &made.id()).await, 6);
+
+    grant(&host, &t, &editor, &[ADJUST.to_string()]).await;
+    patch_product(&host, &editor, &p, json!({ "stock": 11 }))
+        .await
+        .assert_status(200);
+    assert_eq!(one_number(&host, &t, &p).await, 11);
 }

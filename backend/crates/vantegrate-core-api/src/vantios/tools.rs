@@ -376,6 +376,8 @@ impl Failed {
 impl From<ApiError> for Failed {
     fn from(e: ApiError) -> Self {
         let summary = match e.status.as_u16() {
+            // Which permission is missing is what the person has to hear.
+            403 if e.code == crate::sellium_stock::ADJUST_REQUIRED => &e.detail,
             403 if e.code == super::actions::NOT_GRANTED => "No tenés permiso para esa acción.",
             403 => "No tenés acceso a eso.",
             404 => "No encontré lo que se pidió.",

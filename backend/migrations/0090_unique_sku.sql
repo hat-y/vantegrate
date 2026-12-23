@@ -3,13 +3,18 @@
 -- A record's e-mail, phone, identification and SKU as they are compared, so a twin is found by an
 -- index: under RLS an index on `lower(data ->> ...)` cannot be used (the functions are not
 -- leakproof), one on a column can. `left` keeps a long value of a custom object inside an index row.
+-- What people type when they have nothing is nobody's twin: a phone or identification of zeros
+-- only, and «s/n», «sn», «n/a», «na» as identification.
 ALTER TABLE custom_object_records
     ADD COLUMN twin_email text GENERATED ALWAYS AS
         (NULLIF(left(lower(btrim(data ->> 'email')), 200), '')) STORED,
     ADD COLUMN twin_phone text GENERATED ALWAYS AS
-        (NULLIF(left(regexp_replace(data ->> 'phone', '[^0-9]', '', 'g'), 200), '')) STORED,
+        (NULLIF(left(regexp_replace(
+            regexp_replace(data ->> 'phone', '[^0-9]', '', 'g'), '^0+$', ''), 200), '')) STORED,
     ADD COLUMN twin_identification text GENERATED ALWAYS AS
-        (NULLIF(left(lower(regexp_replace(data ->> 'identificacion', '[^[:alnum:]]', '', 'g')), 200), '')) STORED,
+        (NULLIF(left(regexp_replace(
+            lower(regexp_replace(data ->> 'identificacion', '[^[:alnum:]]', '', 'g')),
+            '^(0+|sn|na)$', ''), 200), '')) STORED,
     ADD COLUMN sku_key text GENERATED ALWAYS AS
         (NULLIF(left(lower(btrim(data ->> 'sku')), 200), '')) STORED;
 

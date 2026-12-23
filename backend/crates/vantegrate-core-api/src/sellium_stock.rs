@@ -2,6 +2,7 @@
 //! ledger with a reason and `GET …/stock-movements` pages it. Adjusting takes
 //! `tool.sellium-stock-adjust:execute` plus what editing the number takes (`products:edit`, the
 //! `stock` field and write visibility of the record); reading takes `products:read` and the field.
+//! A record write that changes the number asks that grant too ([`require_for_write`]).
 
 use std::collections::HashMap;
 
@@ -9,10 +10,12 @@ use axum::Json;
 use axum::Router;
 use axum::body::Bytes;
 use axum::extract::{Path, Query, State};
+use axum::http::StatusCode;
 use axum::routing::{get, post};
-use serde_json::Value;
+use serde_json::{Map, Value};
 use uuid::Uuid;
 use vantegrate_core_store::TenantTx;
+use vantegrate_core_store::custom_objects::ObjectRow;
 
 use vantegrate_core_store::orders::StockError;
 use vantegrate_core_store::records::{AccessMode, record_visibility_predicate};
@@ -41,6 +44,51 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/products/{id}/stock-adjustments", post(adjust))
         .route("/products/{id}/stock-movements", get(movements))
+}
+
+/// The code of a record write that changes `stock` without «Ajustar stock»; VantiOS passes its
+/// detail on to the person.
+pub(crate) const ADJUST_REQUIRED: &str = "STOCK_ADJUST_REQUIRED";
+
+/// The whole units a `stock` value stands for, as the store counts them.
+fn units(value: Option<&Value>) -> Option<i32> {
+    value
+        .and_then(Value::as_f64)
+        .map(|n| n.trunc().clamp(0.0, f64::from(i32::MAX)) as i32)
+}
+
+/// The gate of a change of an existing product's record from `before` to `after`: another number
+/// of units is an adjustment. The same number, clearing the field (the ledger keeps its number)
+/// and the initial number of a new product are not.
+pub(crate) fn require_for_write(
+    principal: &Principal,
+    object: &ObjectRow,
+    before: &Map<String, Value>,
+    after: &Map<String, Value>,
+) -> Result<(), ApiError> {
+    if !(object.is_system && object.api_name == PRODUCT) {
+        return Ok(());
+    }
+    let changes =
+        units(after.get(STOCK)).is_some_and(|new| new != units(before.get(STOCK)).unwrap_or(0));
+    if !changes
+        || principal
+            .require(
+                ResourceType::Tool,
+                TOOL_SELLIUM_STOCK_ADJUST,
+                Action::Execute,
+            )
+            .is_ok()
+    {
+        return Ok(());
+    }
+    let detail = "Para cambiar el stock hace falta el permiso «Ajustar stock». No se guardó nada.";
+    let mut err = ApiError::new(StatusCode::FORBIDDEN, ADJUST_REQUIRED, detail);
+    err.errors = vec![FieldError {
+        pointer: format!("/data/{STOCK}"),
+        detail: detail.into(),
+    }];
+    Err(err)
 }
 
 fn forbidden() -> ApiError {
