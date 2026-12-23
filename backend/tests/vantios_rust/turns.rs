@@ -954,3 +954,60 @@ async fn setup_manage_without_the_action_grants_is_offered_no_action() {
     let tools = offered(user_with(&with).await).await;
     assert!(tools.iter().any(|t| t == "records.create"), "{tools:?}");
 }
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn describe_object_tells_the_model_what_each_field_is_for_this_person() {
+    stub::ensure();
+    reset_settings().await;
+    forget_spent().await;
+    let token = user_with(
+        &[
+            "products:read",
+            "products.stock:edit",
+            "products.familyId:read",
+            "products.status:read",
+        ]
+        .map(String::from),
+    )
+    .await;
+    let base_url = env("TENANCY_BASE_URL");
+    let thread = new_thread(&base_url, ACME, &token, None).await;
+    let before = stub::count();
+    let text = "[[S:tool|meta.describe_object|{\"object\":\"Product\"}]] qué campos tiene";
+    let mut res = post_run(&base_url, ACME, &token, &thread, text, None).await;
+    let events = read_events(&mut res, |_| false).await;
+    assert_eq!(events[1].data["status"], "ok", "{}", events[1].data);
+    let seen = stub::since(before)[1].tool_results().remove(0);
+    let json = &seen[seen.find('{').unwrap()..=seen.rfind('}').unwrap()];
+    let described: Value = serde_json::from_str(json).unwrap_or_else(|e| panic!("{e}: {seen}"));
+    let fields = described["campos"].as_array().unwrap();
+    let names: Vec<_> = fields
+        .iter()
+        .map(|f| f["campo"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["Name", "familyId", "status", "stock"]);
+    assert_eq!(
+        fields[0],
+        json!({"campo": "Name", "tipo": "Text", "etiqueta": "Nombre", "obligatorio": true,
+            "editable": false})
+    );
+    assert_eq!(
+        fields[1],
+        json!({"campo": "familyId", "tipo": "Lookup", "etiqueta": "Categoría",
+            "obligatorio": false, "editable": false,
+            "ayuda": "Grupo del catálogo (ej. Inalámbricas)."})
+    );
+    assert_eq!(
+        fields[2],
+        json!({"campo": "status", "tipo": "Picklist", "etiqueta": "Estado",
+            "obligatorio": false, "editable": false, "valor_por_defecto": "activo",
+            "opciones": ["activo", "inactivo"]})
+    );
+    assert_eq!(
+        fields[3],
+        json!({"campo": "stock", "tipo": "Number", "etiqueta": "Stock", "obligatorio": false,
+            "editable": true, "valor_por_defecto": 0,
+            "lo_completa_el_sistema": "solo al crear"})
+    );
+}

@@ -12,6 +12,8 @@ use axum::extract::{Path, RawQuery, State};
 use chrono::NaiveDate;
 use serde_json::{Value, json};
 use uuid::Uuid;
+use vantegrate_core_metadata::field_types::FieldKind;
+use vantegrate_core_metadata::records::payload_key;
 use vantegrate_core_outbound::LlmToolDef;
 use vantegrate_core_store::arconte_documents::{
     ArconteAnalyzeFilter, ArconteAnalyzeGroup, ArconteAnalyzeStatus, ArconteDocumentFilter,
@@ -22,6 +24,7 @@ use vantegrate_core_store::vantios_knowledge::QueryVector;
 use vantegrate_core_types::arconte_documents::{COUNTED_STATUSES, STATUSES};
 use vantegrate_core_types::canonical_email;
 use vantegrate_core_types::chat::TOOL_READ;
+use vantegrate_core_types::custom_objects::{FieldDefinition, SystemFill};
 use vantegrate_core_types::grants::{Action, CapabilitySet, ResourceType, SETUP_KEY};
 use vantegrate_core_types::navigation::NavigationDto;
 use vantegrate_core_types::vantios::{TOOL_USERS_READ, VantiosToolStatus};
@@ -36,11 +39,13 @@ use crate::arconte_documents::{
 use crate::capability::Principal;
 use crate::chat_console::{ensure_in_scope, list_for_assistant};
 use crate::chat_summary::build_prompt;
+use crate::custom_fields::field_list;
 use crate::custom_objects::load_by_api_name;
 use crate::error::ApiError;
 use crate::modules::console_licence;
+use crate::objects::describe;
 use crate::permission_sets::begin;
-use crate::records::{readable_fields, shape};
+use crate::records::shape;
 use crate::vantios::ResolvedChip;
 use crate::vantios_prompt::wrap_untrusted;
 
@@ -112,7 +117,7 @@ fn tool_def(name: &str) -> Option<LlmToolDef> {
             json!({"type": "object", "properties": {}}),
         ),
         "meta.describe_object" => (
-            "Describe los campos de un objeto que el usuario puede leer.",
+            "Describe los campos de un objeto que el usuario puede leer: nombre técnico y visible, tipo, si es obligatorio, valor por defecto, opciones, ayuda, cuándo lo completa el sistema y si la persona puede editarlo.",
             json!({"type": "object", "properties": {"object": object}, "required": ["object"]}),
         ),
         "records.list" => (
@@ -409,6 +414,35 @@ pub(super) fn require_arconte(principal: &Principal, cap: Cap) -> Result<(), Api
         return Err(ApiError::forbidden("app 'arconte' is hidden for this user"));
     }
     require(principal, cap)
+}
+
+/// A field as the model reads it: its description, with absent members left out.
+fn described_field(field: &FieldDefinition, kind: FieldKind) -> Value {
+    let mut out = json!({
+        "campo": payload_key(&field.api_name),
+        "tipo": format!("{kind:?}"),
+        "etiqueta": field.label,
+        "obligatorio": field.required,
+        "editable": field.editable == Some(true),
+    });
+    if !field.default_value.is_null() {
+        out["valor_por_defecto"] = field.default_value.clone();
+    }
+    if let Some(options) = field.config.get("options") {
+        out["opciones"] = options.clone();
+    }
+    if let Some(help) = &field.help {
+        out["ayuda"] = json!(help);
+    }
+    if let Some(fill) = field.system_filled {
+        out["lo_completa_el_sistema"] = json!(match fill {
+            SystemFill::Always => "siempre",
+            SystemFill::AfterCreate => "solo al crear",
+            SystemFill::WhenEmpty => "si queda vacío",
+            SystemFill::Files => "al subir archivos",
+        });
+    }
+    out
 }
 
 fn text_arg(args: &Value, key: &str) -> Option<String> {
@@ -772,15 +806,14 @@ impl DbTools {
             &object.permission_resource,
             Action::Read,
         )?;
-        let fields = tx
-            .record_fields(object.id)
-            .await
-            .map_err(|e| ApiError::internal(&e))?;
-        // FLS: a field the caller cannot read is not even named.
-        let readable = readable_fields(&self.principal, &object, fields);
-        let described: Vec<Value> = readable
+        let mut fields = field_list(&mut tx, &object, true).await?;
+        // The same description the screens read: a field the caller cannot read is not even
+        // named. A stored kind the code does not know cannot be written, so it is not offered.
+        describe(&self.principal, &object, &mut fields);
+        let described: Vec<Value> = fields
+            .items
             .iter()
-            .map(|f| json!({"campo": f.key(), "tipo": format!("{:?}", f.kind)}))
+            .filter_map(|f| FieldKind::parse(&f.kind).map(|kind| described_field(f, kind)))
             .collect();
         Ok(Found {
             summary: format!("{} campos de {}", described.len(), object.label),
