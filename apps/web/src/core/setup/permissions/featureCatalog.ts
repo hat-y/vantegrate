@@ -158,6 +158,14 @@ export const APP_LEVEL_ACTIONS: ReadonlyArray<AppActionDef> = [
   },
   {
     appName: 'sellium',
+    key: 'tool.sellium-stock-adjust:execute',
+    label: 'Ajustar stock',
+    hint: 'Suma, resta o corrige las unidades de un producto, con su motivo. Pide poder editar productos.',
+    sensitive: false,
+    dependsOn: [],
+  },
+  {
+    appName: 'sellium',
     key: CHAT_FOLDERS_GRANT,
     label: 'Administrar carpetas y reglas del chat',
     hint: 'Crea, renombra, ordena y archiva carpetas, y crea o elimina las reglas que acomodan las conversaciones. Además hace falta «Administrar Configuración».',

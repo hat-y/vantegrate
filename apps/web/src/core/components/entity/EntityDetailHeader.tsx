@@ -28,7 +28,8 @@ import { inlinePatchRecordAction } from './InlineEdit.actions';
 import type { ObjectLabelInfo } from '@/core/lib/registry/entityLabels';
 import { useToast } from '@/core/components/ui/Toast';
 import { fieldAccessFromContext, useFieldAccess, useOptionalPermissions } from './PermissionProvider';
-import { ORDER_KEY } from '@/core/lib/registry/entityExtensionKeys';
+import { ORDER_KEY, recordPageExtension } from '@/core/lib/registry/entityExtensionKeys';
+import EntityExtension from './EntityExtension';
 import { availableOrderActions, isNextOrderStep } from '@/core/lib/registry/sqlOrderHelpers';
 import { ConnectedOrderStatusActions } from '@/core/modules/orders/components/OrderStatusActions';
 
@@ -121,6 +122,7 @@ export default function EntityDetailHeader({
     });
   };
 
+  const extension = recordPageExtension(objectKey);
   const layout = recordLayoutFor(objectKey);
   const typeName = singularLabelEs(objectKey, objectLabels);
   const keys = record
@@ -169,6 +171,14 @@ export default function EntityDetailHeader({
               ) : null}
               {isActionStatus ? (
                 <ConnectedOrderStatusActions orderId={record.id} status={statusValue} />
+              ) : null}
+              {extension ? (
+                <EntityExtension
+                  objectKey={extension}
+                  context="header"
+                  recordId={record.id}
+                  recordData={data}
+                />
               ) : null}
             </>
           ) : null

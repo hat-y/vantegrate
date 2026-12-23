@@ -37,8 +37,11 @@ import {
 } from '@/core/lib/registry/useExcludedFields';
 import {
   ORDER_KEY,
+  PRODUCT_KEY,
   type EntityExtensionObjectKey,
 } from '@/core/lib/registry/entityExtensionKeys';
+import AdjustStock from '@/core/modules/stock/components/AdjustStock'; // arch-guard-exempt: module path
+import StockMovements from '@/core/modules/stock/components/StockMovements'; // arch-guard-exempt: module path
 import OrderLineItemsEditor from '@/core/modules/orders/components/OrderLineItemsEditor'; // arch-guard-exempt: module path (core/modules/orders)
 
 export type { EntityExtensionObjectKey };
@@ -48,11 +51,15 @@ export interface EntityExtensionProps {
   /**
    * Where this extension is mounted:
    * - `'form'`   — inside `<EntityForm>` (renders the line-items editor).
-   * - `'detail'` — sibling to the form (default; renders nothing today
-   *               so the closed-union status path keeps owning lifecycle
-   *               chrome).
+   * - `'header'` — among the actions of the record header.
+   * - `'detail'` — under the fields of the Details tab (default).
    */
-  context?: 'form' | 'detail';
+  context?: 'form' | 'header' | 'detail';
+  /** The record of a record page (`header` and `detail`). */
+  recordId?: string;
+  recordData?: Record<string, unknown>;
+  /** Changes when the record does. */
+  recordVersion?: string;
   children?: ReactNode;
   orderLines?: OrderLineDraft[];
   onOrderLinesChange?: (next: OrderLineDraft[]) => void;
@@ -83,6 +90,19 @@ export default function EntityExtension(props: EntityExtensionProps) {
             disabled={rest.disabled}
             lineError={rest.orderLineError}
           />
+          {children}
+        </>
+      );
+    }
+    case PRODUCT_KEY: {
+      if (!rest.recordId || context === 'form') return <>{children}</>;
+      return (
+        <>
+          {context === 'header' ? (
+            <AdjustStock recordId={rest.recordId} stock={Number(rest.recordData?.stock) || 0} />
+          ) : (
+            <StockMovements recordId={rest.recordId} version={rest.recordVersion} />
+          )}
           {children}
         </>
       );

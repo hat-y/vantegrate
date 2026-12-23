@@ -20,6 +20,8 @@ import EntityDetailHeader from './EntityDetailHeader';
 import EntityDetailContent from './EntityDetailContent';
 import EntityDetailSidebar from './EntityDetailSidebar';
 import EntityListRowActions from './EntityListRowActions';
+import EntityExtension from './EntityExtension';
+import { recordPageExtension } from '@/core/lib/registry/entityExtensionKeys';
 
 export interface EntityDetailLayoutProps {
   objectKey: string;
@@ -139,6 +141,8 @@ export default function EntityDetailLayout({
     relatedLists,
   );
 
+  const extension = recordPageExtension(objectKey);
+
   return (
     <div className="space-y-5" data-testid="entity-detail-layout">
       <EntityDetailHeader
@@ -169,17 +173,27 @@ export default function EntityDetailLayout({
           />
         )}
         details={
-          <EntityDetailContent
-            record={record}
-            fields={fields}
-            recordId={recordId}
-            objectKey={objectKey}
-            recordData={recordData}
-            onFieldSaved={onFieldSaved}
-            canEdit={canEdit}
-            lookupOptions={lookupOptions}
-            lookupLabels={lookupLabels}
-          />
+          <>
+            <EntityDetailContent
+              record={record}
+              fields={fields}
+              recordId={recordId}
+              objectKey={objectKey}
+              recordData={recordData}
+              onFieldSaved={onFieldSaved}
+              canEdit={canEdit}
+              lookupOptions={lookupOptions}
+              lookupLabels={lookupLabels}
+            />
+            {extension && record ? (
+              <EntityExtension
+                objectKey={extension}
+                context="detail"
+                recordId={recordId}
+                recordVersion={record.updatedAt}
+              />
+            ) : null}
+          </>
         }
         sidebar={<EntityDetailSidebar record={record} />}
       />

@@ -48,6 +48,7 @@ import {
   useExcludedFields,
   type OrderLineDraft,
 } from '@/core/lib/registry/useExcludedFields';
+import { isTypedOnlyOnCreate } from '@/core/lib/registry/recordLockedFields';
 import EntityExtension, { type EntityExtensionObjectKey } from './EntityExtension';
 import { useEntityFormToasts } from './useEntityFormToasts';
 
@@ -190,6 +191,7 @@ function formValue(value: unknown): string {
 
 function EntityFormField({
   field,
+  locked,
   isEditing,
   mode,
   inModal,
@@ -198,6 +200,7 @@ function EntityFormField({
   onChange,
 }: {
   field: FieldDefinition;
+  locked: boolean;
   isEditing: boolean;
   mode: EntityFormMode;
   inModal: boolean;
@@ -209,7 +212,7 @@ function EntityFormField({
   const canSee = fls.canRead || (mode === 'create' && fls.canCreate);
   if (!canSee) return null;
 
-  const canWrite = mode === 'create' ? fls.canCreate : fls.canEdit;
+  const canWrite = mode === 'create' ? fls.canCreate : fls.canEdit && !locked;
   const fieldMode: EntityFormMode = isEditing && canWrite ? mode : 'view';
   const hint = isEditing ? displayFieldHint(field.apiName) : null;
 
@@ -446,6 +449,7 @@ export function EntityFormInner({
           <EntityFormField
             key={field.id}
             field={field}
+            locked={isTypedOnlyOnCreate(objectKey, field.apiName)}
             isEditing={isEditing}
             mode={mode}
             inModal={inModal}

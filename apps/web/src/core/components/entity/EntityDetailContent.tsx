@@ -6,6 +6,7 @@ import type { FieldDefinition, RecordEnvelope } from '@/core/types/customObjects
 import { RESERVED_RECORD_KEYS } from '@/core/types/customObjects';
 import { displayFieldLabel, displayFieldHint } from '@/core/lib/registry/entityLabels';
 import { useExcludedFields } from '@/core/lib/registry/useExcludedFields';
+import { isTypedOnlyOnCreate } from '@/core/lib/registry/recordLockedFields';
 import InlineEditableFieldRow from './InlineEditableFieldRow';
 import { fieldAccessFromContext, useFieldAccess, usePermissions } from './PermissionProvider';
 
@@ -80,7 +81,7 @@ function FieldBlock({
           apiName={objectKey}
           lookupOptions={lookupOptions?.[field.apiName]}
           onSaved={(next) => onFieldSaved(field.apiName, next)}
-          disabled={!canEdit || !fls.canEdit}
+          disabled={!canEdit || !fls.canEdit || isTypedOnlyOnCreate(objectKey, field.apiName)}
           testId={`inline-detail-${field.apiName}`}
         />
       </dd>
