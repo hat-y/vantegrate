@@ -17,6 +17,7 @@ const ERROR_CODE_COPY: Record<string, string> = {
   INVALID_STATE_TRANSITION:
     'Ese cambio de estado no es válido para este pedido.',
   ORDER_EMPTY: 'El pedido no tiene productos.',
+  STOCK_ADJUST_REQUIRED: 'Para cambiar el stock hace falta el permiso «Ajustar stock».',
   DUPLICATE_SKU: 'Ya hay otro producto con ese SKU.',
   INVALID_EMAIL: 'Escribí un correo válido, como nombre@dominio.com.',
   ORDER_ITEM_NOT_FOUND: 'Esa línea ya no está en el pedido.',

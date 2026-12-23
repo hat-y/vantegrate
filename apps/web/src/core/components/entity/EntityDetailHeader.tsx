@@ -28,8 +28,9 @@ import { inlinePatchRecordAction } from './InlineEdit.actions';
 import type { ObjectLabelInfo } from '@/core/lib/registry/entityLabels';
 import { useToast } from '@/core/components/ui/Toast';
 import { fieldAccessFromContext, useFieldAccess, useOptionalPermissions } from './PermissionProvider';
-import { ORDER_KEY, recordPageExtension } from '@/core/lib/registry/entityExtensionKeys';
+import { ORDER_KEY, PRODUCT_KEY, recordPageExtension } from '@/core/lib/registry/entityExtensionKeys';
 import EntityExtension from './EntityExtension';
+import { mayAdjustStock } from '@/core/modules/stock/components/AdjustStock'; // arch-guard-exempt: module path
 import { availableOrderActions, isNextOrderStep } from '@/core/lib/registry/sqlOrderHelpers';
 import { ConnectedOrderStatusActions } from '@/core/modules/orders/components/OrderStatusActions';
 
@@ -138,7 +139,8 @@ export default function EntityDetailHeader({
     : [];
   const hasNextStep =
     isActionStatus && availableOrderActions(statusValue, perms?.grants).some(isNextOrderStep);
-  const editVariant = hasNextStep ? 'secondary' : 'primary';
+  const adjusts = extension === PRODUCT_KEY && mayAdjustStock(perms);
+  const editVariant = hasNextStep || adjusts ? 'secondary' : 'primary';
 
   return (
     <>

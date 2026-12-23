@@ -14,6 +14,7 @@ import { RELATED_LIST_PAGE_SIZE } from './relatedLists.types';
 import {
   buildSqlOrderCreateBody,
   buildSqlOrderPatchBody,
+  orderName,
   sqlOrderActionPath,
   sqlOrderToEnvelope,
   type OrderAction,
@@ -130,7 +131,7 @@ export async function listSqlOrders(input: {
       const data = row.data !== null && typeof row.data === 'object' ? row.data : {};
       return {
         ...row,
-        data: { Name: (data as Record<string, unknown>).orderNumber ?? '', ...data },
+        data: { ...data, Name: orderName(data as Record<string, unknown>) },
         deletedAt: row.deletedAt ?? null,
         createdBy: row.createdBy ?? row.ownerId ?? '',
         lastModifiedBy: row.lastModifiedBy ?? '',

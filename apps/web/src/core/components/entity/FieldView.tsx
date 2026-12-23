@@ -17,6 +17,7 @@ import { resolveEntitySlug } from '@/core/lib/registry/discoverRelatedLists';
 import { labelForPicklistValue } from '@/core/lib/registry/picklistLabels';
 import { asLookupIds, formatLookupQtyLabel } from '@/core/lib/registry/relatedListValues';
 import { MONEY_CENTS_FIELDS } from '@/core/lib/registry/defaultListColumns';
+import { formatMoney } from '@/core/modules/arconte/lib/format';
 import { LOOKUP_FAILED } from '@/core/lib/registry/lookupNames';
 import { objectHasRecordPage } from '@/core/lib/registry/recordPages';
 import type { LookupOption } from '@/core/components/forms/lookupOptions';
@@ -27,6 +28,8 @@ export interface FieldViewProps {
   emptyFallback?: string;
   lookupOptions?: Record<string, Array<{ value: string; label: string }>>;
   lookupLabels?: Record<string, Record<string, string>>;
+  /** What the record's amounts are in; without it an amount says no currency. */
+  currency?: string;
   /** Qty per related id, from items[] lines (Pedido ×2). */
   lookupQty?: Record<string, number>;
 }
@@ -88,6 +91,7 @@ export default function FieldView({
   lookupOptions,
   lookupLabels,
   lookupQty,
+  currency,
 }: FieldViewProps) {
   const fallback = emptyFallback ?? '—';
 
@@ -172,7 +176,13 @@ export default function FieldView({
   switch (field.kind) {
     case 'number':
       if (MONEY_CENTS_FIELDS.has(field.apiName)) {
-        return <span>{formatMoneyCents(value)}</span>;
+        return (
+          <span>
+            {currency && Number.isFinite(Number(value))
+              ? formatMoney(Number(value) / 100, currency)
+              : formatMoneyCents(value)}
+          </span>
+        );
       }
       return <span>{formatNumber(value)}</span>;
 

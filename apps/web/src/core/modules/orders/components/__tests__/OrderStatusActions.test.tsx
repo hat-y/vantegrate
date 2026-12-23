@@ -77,12 +77,17 @@ describe('OrderStatusActions', () => {
   });
 
   it('encodes the order id in the URL', async () => {
-    fetchMock.mockResolvedValue(jsonRes({}));
+    fetchMock.mockImplementation(async (url: string) =>
+      jsonRes(url.includes('/actions/') ? {} : { id: 'a/b', data: { status: 'borrador' }, items: [] }),
+    );
     render(<OrderStatusActions orderId="a/b" status="borrador" grants={['orders:edit']} />);
     fireEvent.click(screen.getByTestId('order-action-cancel'));
-    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancelar pedido' }));
-    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
-    expect(fetchMock.mock.calls[0][0]).toBe('/api/orders/a%2Fb/actions/cancel');
+    const confirmIt = within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancelar pedido' });
+    await waitFor(() => expect((confirmIt as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(confirmIt);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/objects/Order/records/a%2Fb');
+    expect(fetchMock.mock.calls[1][0]).toBe('/api/orders/a%2Fb/actions/cancel');
   });
 
   it.each([

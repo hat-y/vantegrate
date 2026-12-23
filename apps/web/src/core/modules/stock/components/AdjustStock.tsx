@@ -7,7 +7,11 @@ import { useRouter } from 'next/navigation';
 import Modal from '@/core/components/ui/Modal';
 import { useToast } from '@/core/components/ui/Toast';
 import { recordActionClass } from '@/core/components/entity/RecordHeader';
-import { useFieldAccess, usePermissions } from '@/core/components/entity/PermissionProvider';
+import {
+  fieldAccessFromContext,
+  usePermissions,
+  type PermissionContextValue,
+} from '@/core/components/entity/PermissionProvider';
 import { rethrowNavigation } from '@/core/components/entity/actionErrors';
 import { userMessage } from '@/core/lib/errors/userError';
 import { adjustStockAction, type AdjustStockResult } from '../actions';
@@ -41,16 +45,24 @@ function outcome(reason: Reason, typed: string, stock: number) {
   return { quantity, left, problem: null };
 }
 
+/** Whether «Ajustar stock» is offered: then it is the next step of the product's header. */
+export function mayAdjustStock(permissions: PermissionContextValue | null): boolean {
+  return Boolean(
+    permissions?.grants?.includes(ADJUST_GRANT) &&
+      fieldAccessFromContext(permissions, 'stock').canEdit,
+  );
+}
+
 export default function AdjustStock({ recordId, stock }: { recordId: string; stock: number }) {
-  const { grants } = usePermissions();
-  const field = useFieldAccess('stock');
+  const permissions = usePermissions();
   const [open, setOpen] = useState(false);
-  if (!field.canEdit || !grants?.includes(ADJUST_GRANT)) return null;
+  if (!mayAdjustStock(permissions)) return null;
   return (
     <>
       <button
         type="button"
-        className={recordActionClass('secondary')}
+        className={recordActionClass('primary')}
+        data-variant="primary"
         onClick={() => setOpen(true)}
         data-testid="adjust-stock"
       >

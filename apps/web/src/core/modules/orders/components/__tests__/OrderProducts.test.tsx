@@ -85,8 +85,8 @@ function record(status: string, lines: Line[], extra: Record<string, unknown> = 
 }
 
 /** What the server answers to an action on the lines. */
-function order(lines: Line[], extra: Record<string, unknown> = {}) {
-  const base = record('borrador', lines);
+function order(lines: Line[], extra: Record<string, unknown> = {}, status = 'borrador') {
+  const base = record(status, lines);
   const { items: _items, totals, totalCents, currency, ...data } = base.data;
   return new Response(
     JSON.stringify({
@@ -287,6 +287,23 @@ describe('S8: editing in draft', () => {
     expect(qtyOf('Producto a').value).toBe('2');
   });
 
+  it('sends again a quantity it sent before, once someone else changed the line', async () => {
+    fetchMock
+      .mockResolvedValueOnce(order([line('a', { qty: 5 }), line('b')]))
+      // Removing the other line answers with what a second person left in this one.
+      .mockResolvedValueOnce(order([line('a', { qty: 7 })]))
+      .mockResolvedValueOnce(order([line('a', { qty: 5 })]));
+    show(record('borrador', [line('a'), line('b')]));
+    type(qtyOf('Producto a'), '5');
+    await waitFor(() => expect(keys()).toContain('$ 105,00'));
+    fireEvent.click(products().getByRole('button', { name: 'Quitar Producto b' }));
+    await waitFor(() => expect(qtyOf('Producto a').value).toBe('7'));
+    type(qtyOf('Producto a'), '5');
+    await waitFor(() => expect(qtyOf('Producto a').value).toBe('5'));
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(sent()[2]).toEqual(['/api/orders/o1/actions/set-qty', { itemId: 'a', qty: 5 }]);
+  });
+
   it.each(['0', ''])('does not send the quantity «%s»', async (value) => {
     show(record('borrador', [line('a')]));
     type(qtyOf('Producto a'), value);
@@ -303,6 +320,19 @@ describe('S8: editing in draft', () => {
     await waitFor(() => expect(confirm().disabled).toBe(true));
     answer(order([line('a', { qty: 4 })]));
     await waitFor(() => expect(confirm().disabled).toBe(false));
+  });
+
+  it('says why the only line cannot be removed', () => {
+    show(record('borrador', [line('a')]));
+    expect(products().queryByRole('button', { name: /Quitar/ })).toBeNull();
+    expect(
+      products().getByText(
+        'Un pedido lleva al menos un producto: para quitar este, agregá otro primero o cancelá el pedido.',
+      ),
+    ).toBeTruthy();
+    cleanup();
+    show(record('confirmado', [line('a')]));
+    expect(products().queryByText(/al menos un producto/)).toBeNull();
   });
 
   it('removes a line, and never the last one', async () => {
@@ -353,6 +383,8 @@ describe('S9: not enough stock', () => {
     expect(confirm().disabled).toBe(true);
     const why = document.getElementById(confirm().getAttribute('aria-describedby') ?? '');
     expect(why?.textContent).toBe('No se puede confirmar: falta stock.');
+    // Said to a screen reader only: the notice below already says it on the screen.
+    expect(why?.className).toBe('sr-only');
   });
 
   it('adds up the lines of one product', () => {
@@ -372,28 +404,78 @@ describe('S9: not enough stock', () => {
 });
 
 describe('S10: «Cancelar pedido»', () => {
+  const two = [line('a'), line('b', { qty: 3 })];
+  /** The order as the server holds it now, whatever the page shows. */
+  const serverHas = (status: string, lines: Line[] = two) =>
+    fetchMock.mockImplementation(async (url: string) =>
+      url.includes('/actions/') ? new Response('{}', { status: 200 }) : order(lines, {}, status),
+    );
   const ask = () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancelar pedido' }));
     return screen.getByRole('dialog', { name: '¿Cancelar ORD-2026-006?' });
   };
+  const cancel = (dialog: HTMLElement) =>
+    within(dialog).queryByRole('button', { name: 'Cancelar pedido' }) as HTMLButtonElement | null;
+  const posted = () => fetchMock.mock.calls.filter(([url]) => String(url).includes('/actions/'));
 
   it.each([
     ['borrador', 2, 'Todavía no descontó stock, así que no hay nada para devolver.'],
     ['confirmado', 2, 'Vuelven al stock las 5 unidades descontadas.'],
     ['confirmado', 1, 'Vuelve al stock la unidad descontada.'],
   ])('asks first in %s and says what goes back (%i lines)', async (status, many, text) => {
-    fetchMock.mockResolvedValue(new Response('{}', { status: 200 }));
-    show(record(status, many === 2 ? [line('a'), line('b', { qty: 3 })] : [line('a', { qty: 1 })]));
+    const lines = many === 2 ? two : [line('a', { qty: 1 })];
+    serverHas(status, lines);
+    show(record(status, lines));
     const dialog = ask();
     expect(dialog.getAttribute('aria-describedby')).toBeTruthy();
     expect(dialog.textContent).toContain('Un pedido cancelado no se puede reabrir.');
-    expect(dialog.textContent).toContain(text);
-    expect(fetchMock).not.toHaveBeenCalled();
+    await waitFor(() => expect(dialog.textContent).toContain(text));
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/objects/Order/records/o1');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Volver' }));
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(fetchMock).not.toHaveBeenCalled();
-    fireEvent.click(within(ask()).getByRole('button', { name: 'Cancelar pedido' }));
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/orders/o1/actions/cancel', { method: 'POST' }));
+    expect(posted()).toEqual([]);
+    const again = ask();
+    await waitFor(() => expect(cancel(again)?.disabled).toBe(false));
+    fireEvent.click(cancel(again)!);
+    await waitFor(() => expect(posted()).toEqual([['/api/orders/o1/actions/cancel', { method: 'POST' }]]));
+  });
+
+  it('says what is true now when the page is stale, and the page follows on closing', async () => {
+    serverHas('confirmado');
+    show(record('borrador', two));
+    const dialog = ask();
+    expect(cancel(dialog)?.disabled).toBe(true);
+    expect(dialog.textContent).not.toContain('no hay nada para devolver');
+    await waitFor(() => expect(dialog.textContent).toContain('Vuelven al stock las 5 unidades descontadas.'));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Volver' }));
+    await waitFor(() => expect(products().queryByRole('spinbutton')).toBeNull());
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['enviado', 'Este pedido ya está enviado y no se puede cancelar.'],
+    ['entregado', 'Este pedido ya está entregado y no se puede cancelar.'],
+    ['cancelado', 'Este pedido ya está cancelado.'],
+  ])('says it can no longer be cancelled when it is %s', async (status, text) => {
+    serverHas(status);
+    show(record('borrador', two));
+    const dialog = ask();
+    await waitFor(() => expect(dialog.textContent).toContain(text));
+    expect(cancel(dialog)).toBeNull();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Volver' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Cancelar pedido' })).toBeNull());
+    expect(posted()).toEqual([]);
+  });
+
+  it('does not offer to cancel while it cannot read the order, and tries again', async () => {
+    fetchMock.mockRejectedValueOnce(new Error('down'));
+    show(record('borrador', two));
+    const dialog = ask();
+    await waitFor(() => expect(dialog.textContent).toContain('No se pudo revisar el pedido.'));
+    expect(cancel(dialog)?.disabled).toBe(true);
+    serverHas('borrador');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Reintentar' }));
+    await waitFor(() => expect(cancel(dialog)?.disabled).toBe(false));
   });
 
   it.each(['enviado', 'entregado', 'cancelado'])('is not offered in %s', (status) => {

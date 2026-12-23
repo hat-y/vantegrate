@@ -85,7 +85,8 @@ function fieldValue(field: FieldDefinition, input: RecordKeysInput) {
         <Link
           key={id}
           href={`/sellium/${slug}/${id}`}
-          className="inline-flex min-h-11 items-center text-primary hover:underline sm:min-h-0"
+          // 44 px to touch on a phone without moving the text off the line of the other values.
+          className="relative text-primary hover:underline before:absolute before:inset-x-0 before:-inset-y-3 sm:before:hidden"
         >
           {name}
         </Link>

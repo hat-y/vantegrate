@@ -160,7 +160,7 @@ export const APP_LEVEL_ACTIONS: ReadonlyArray<AppActionDef> = [
     appName: 'sellium',
     key: 'tool.sellium-stock-adjust:execute',
     label: 'Ajustar stock',
-    hint: 'Suma, resta o corrige las unidades de un producto, con su motivo. Pide poder editar productos.',
+    hint: 'Suma, resta o corrige las unidades de un producto, con su motivo o editando su stock. Pide poder editar productos.',
     sensitive: false,
     dependsOn: [],
   },

@@ -35,7 +35,11 @@ export type ActionState =
 type SubmitMode = 'edit' | 'create';
 
 /** Refusals whose server message names what is wrong. */
-const SAYS_WHY: ReadonlySet<string> = new Set(['DUPLICATE_SKU', 'INVALID_EMAIL']);
+const SAYS_WHY: ReadonlySet<string> = new Set([
+  'DUPLICATE_SKU',
+  'INVALID_EMAIL',
+  'STOCK_ADJUST_REQUIRED',
+]);
 
 const ORDER_OBJECT_API_NAME = 'Order';
 const ORDER_LINES_KEY = 'items';

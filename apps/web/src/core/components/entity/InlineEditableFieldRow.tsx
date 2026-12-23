@@ -38,6 +38,8 @@ export interface InlineEditableFieldRowProps {
   onSaved: (nextValue: unknown) => void;
   onError?: (code: string, message: string) => void;
   disabled?: boolean;
+  /** What the record's amounts are in. */
+  currency?: string;
   testId?: string;
 }
 
@@ -55,6 +57,7 @@ export default function InlineEditableFieldRow({
   onError,
   disabled = false,
   testId,
+  currency,
 }: InlineEditableFieldRowProps): ReactElement {
   const [mode, setMode] = useState<InlineEditMode>('view');
   // Draft edit, tagged with the prop value it started from: when `value`
@@ -273,6 +276,7 @@ export default function InlineEditableFieldRow({
               field={field}
               value={value}
               lookupOptions={lookupMap}
+              currency={currency}
             />
             {mode === 'error' && errorMessage ? (
               <p
@@ -294,7 +298,7 @@ export default function InlineEditableFieldRow({
         </div>
       ) : popoverKind ? (
         <>
-          <FieldView field={field} value={value} lookupOptions={lookupMap} />
+          <FieldView field={field} value={value} lookupOptions={lookupMap} currency={currency} />
           <InlinePopover
             anchorRef={cellRef}
             onClose={cancel}

@@ -55,6 +55,7 @@ function FieldBlock({
   canEdit,
   onFieldSaved,
   lookupOptions,
+  currency,
 }: {
   field: FieldDefinition;
   value: unknown;
@@ -63,6 +64,7 @@ function FieldBlock({
   canEdit: boolean;
   onFieldSaved: (apiName: string, nextValue: unknown) => void;
   lookupOptions?: Record<string, Array<{ value: string; label: string }>>;
+  currency?: string;
 }) {
   const fls = useFieldAccess(field.apiName);
   if (!fls.canRead) return null;
@@ -81,6 +83,7 @@ function FieldBlock({
           value={value}
           recordId={recordId}
           apiName={objectKey}
+          currency={currency}
           lookupOptions={lookupOptions?.[field.apiName]}
           onSaved={(next) => onFieldSaved(field.apiName, next)}
           disabled={!canEdit || !fls.canEdit || isTypedOnlyOnCreate(objectKey, field.apiName)}
@@ -105,6 +108,11 @@ export default function EntityDetailContent({
   const reserved = new Set<string>(RESERVED_RECORD_KEYS);
   const perms = usePermissions();
   const excludedFields = useExcludedFields(objectKey);
+  // As the header writes it: the record's currency, when the person may read it.
+  const currency =
+    fieldAccessFromContext(perms, 'currency').canRead && typeof recordData.currency === 'string'
+      ? recordData.currency
+      : undefined;
 
   const baseVisible = useMemo(
     () =>
@@ -187,6 +195,7 @@ export default function EntityDetailContent({
                 canEdit={canEdit}
                 onFieldSaved={onFieldSaved}
                 lookupOptions={lookupOptions}
+                currency={currency}
               />
             ))}
           </dl>
@@ -209,6 +218,7 @@ export default function EntityDetailContent({
                 canEdit={canEdit}
                 onFieldSaved={onFieldSaved}
                 lookupOptions={lookupOptions}
+                currency={currency}
               />
             ))}
           </dl>

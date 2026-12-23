@@ -23,6 +23,7 @@ import {
 } from '@/core/lib/registry/sqlOrders';
 import {
   buildSqlOrderCreateBody,
+  orderName,
   sqlOrderStatusTransitionPath,
   type SqlOrder,
 } from '@/core/lib/registry/sqlOrderHelpers';
@@ -230,12 +231,12 @@ export async function listRecords<T = Record<string, unknown>>(input: {
   const path = `/objects/${input.apiName}/records${qs ? `?${qs}` : ''}`;
   const listed = toListEnvelope(await customObjectsFetch<RecordListEnvelope<T>>(path));
   if (!isSqlOrderApiName(input.apiName)) return listed;
-  // The builtin Order has no Name field: the readable orderNumber is the display column.
+  // The readable order number is the display column, whatever `Name` the order stores.
   return {
     ...listed,
     items: listed.items.map((row) => ({
       ...row,
-      data: { Name: (row.data as Record<string, unknown>).orderNumber ?? '', ...row.data },
+      data: { ...row.data, Name: orderName(row.data as Record<string, unknown>) },
     })),
   };
 }

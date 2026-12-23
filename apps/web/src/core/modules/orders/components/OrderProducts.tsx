@@ -76,7 +76,7 @@ export default function OrderProducts({
     setRefusals((n) => n + 1);
   }
 
-  function send(action: 'set-qty' | 'remove-item', body: object, failed: string) {
+  function send(action: 'set-qty' | 'remove-item', body: object, failed: string, saved?: () => void) {
     change?.enqueue(async () => {
       try {
         const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}/actions/${action}`, {
@@ -90,6 +90,7 @@ export default function OrderProducts({
           return;
         }
         setError(null);
+        saved?.();
         change.apply(sqlOrderToEnvelope((await res.json()) as OrderDto));
       } catch {
         refuse(`${failed} Revisá tu conexión e intentá de nuevo.`);
@@ -104,7 +105,10 @@ export default function OrderProducts({
     }
     if (qty === (asked.current[line.id] ?? line.qty)) return;
     asked.current[line.id] = qty;
-    send('set-qty', { itemId: line.id, qty }, 'No se pudo cambiar la cantidad.');
+    // Once saved, the line's own number is what to compare with: another person may change it.
+    send('set-qty', { itemId: line.id, qty }, 'No se pudo cambiar la cantidad.', () => {
+      if (asked.current[line.id] === qty) delete asked.current[line.id];
+    });
   }
 
   function removeLine(line: OrderLineDto) {
@@ -205,6 +209,11 @@ export default function OrderProducts({
             )}
           />
           {totals.length > 0 ? <OrderTotals totals={totals} /> : null}
+          {editable && lines.length === 1 ? (
+            <p className="text-sm text-text-muted">
+              Un pedido lleva al menos un producto: para quitar este, agregá otro primero o cancelá el pedido.
+            </p>
+          ) : null}
         </>
       )}
     </section>

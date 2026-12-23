@@ -85,8 +85,8 @@ export async function inlinePatchRecordAction(input: {
       return {
         kind: 'error',
         code: error.code,
-        // These two refusals name what is wrong.
-        message: ['DUPLICATE_SKU', 'INVALID_EMAIL'].includes(error.code)
+        // These refusals name what is wrong.
+        message: ['DUPLICATE_SKU', 'INVALID_EMAIL', 'STOCK_ADJUST_REQUIRED'].includes(error.code)
           ? userMessage(error, humanizeErrorCode(error.code))
           : humanizeErrorCode(error.code),
         issues: error.issues,

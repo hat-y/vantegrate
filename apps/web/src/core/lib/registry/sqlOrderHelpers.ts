@@ -38,6 +38,11 @@ export function formatOrderRef(value: unknown): string {
   return value.trim();
 }
 
+/** What an order is called: its number, else the `Name` it stores. */
+export function orderName(data: Record<string, unknown>): string {
+  return formatOrderRef(data.orderNumber) || formatOrderRef(data.Name);
+}
+
 function orderData(order: SqlOrder): Record<string, unknown> {
   return order.data !== null && typeof order.data === 'object'
     ? (order.data as Record<string, unknown>)
@@ -52,16 +57,14 @@ function orderData(order: SqlOrder): Record<string, unknown> {
  */
 export function sqlOrderToEnvelope(order: SqlOrder): RecordEnvelope {
   const data = orderData(order);
-  const orderNumber = formatOrderRef(data.orderNumber);
   const items = Array.isArray(order.items) ? order.items : [];
   return {
     id: order.id,
     objectId: order.objectId,
     data: {
       ...data,
-      // `Name` is the primary list-column key (recordDisplayLabel prefers it); the builtin Order
-      // has no Name field, so it mirrors the readable orderNumber.
-      Name: orderNumber,
+      // `Name` is the primary list-column key (recordDisplayLabel prefers it): the order number.
+      Name: orderName(data),
       items: items.map((i) => ({ ...i })),
       stockShort: order.stockShort,
       // `null` for an old order that mixes currencies: read `totals`.
