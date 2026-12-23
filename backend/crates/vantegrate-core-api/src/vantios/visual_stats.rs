@@ -23,7 +23,7 @@ use vantegrate_core_store::arconte_documents::{
 };
 use vantegrate_core_store::sellium_panel::SalesGroup;
 use vantegrate_core_store::vantios_saved::{AiSavedArtifact, NewAiSavedArtifact};
-use vantegrate_core_types::arconte_documents::STATUSES;
+use vantegrate_core_types::arconte_documents::COUNTED_STATUSES;
 use vantegrate_core_types::grants::{Action, ResourceType};
 use vantegrate_core_types::modules::{ARCONTE, SELLIUM_ORDERS};
 use vantegrate_core_types::vantios::{
@@ -598,7 +598,7 @@ async fn build_arconte_report(
         None if spec.group_by == "status" => ArconteAnalyzeStatus::All,
         None | Some("approved_or_exported") => ArconteAnalyzeStatus::ApprovedOrExported,
         Some("all") => ArconteAnalyzeStatus::All,
-        Some(s) if STATUSES.contains(&s) => ArconteAnalyzeStatus::Exact(s.to_string()),
+        Some(s) if COUNTED_STATUSES.contains(&s) => ArconteAnalyzeStatus::Exact(s.to_string()),
         Some(_) => return Err(Failed::new("Estado de documento inválido.")),
     };
     let currency_filter = spec

@@ -6,7 +6,9 @@ La app tiene tres pestañas: **Estadísticas**, **Mesa de entrada** y **Consola*
 
 ## Quién entra
 
-Hace falta la licencia `arconte` del tenant y el permission set **Operador de Arconte**. Ese set deja ver la app y las pestañas, leer, corregir, borrar, aprobar y exportar. No deja cambiar la configuración.
+Hace falta la licencia `arconte` del tenant y el permission set **Operador de Arconte**. Ese set deja ver la app y las pestañas, leer, corregir, borrar, aprobar, exportar y anular. No deja cambiar la configuración.
+
+Anular tiene su propio permiso, **Anular documentos**, que se da en Conjuntos de permisos junto a aprobar y exportar. Los conjuntos que podían eliminar documentos lo reciben.
 
 La Consola, además, pide el permiso de lectura del chat (`tool.chat-console-read:execute`), que el set ya trae, y la licencia `sellium-chat`.
 
@@ -16,7 +18,7 @@ Quien administra la configuración entra a **Configuración → Arconte**. Ahí 
 
 Ahí están los comprobantes del período. Se puede filtrar por origen (subida, WhatsApp, correo), por estado y por texto. El período, el origen, la búsqueda y el estado quedan en la dirección: recargar la página los conserva. Si la dirección no trae un período, se usa el que tiene configurado el tenant.
 
-Para cargar un archivo, se arrastra o se elige. Cada archivo avisa si se aceptó o por qué se rechazó (tipo, tamaño o archivo vacío). Los aceptados figuran en **Procesando** hasta que la lectura termina.
+Para cargar un archivo, se arrastra o se elige. Cargar no cambia la búsqueda, los filtros, el orden ni la página. Cada archivo avisa si se aceptó o por qué se rechazó (tipo, tamaño o archivo vacío). Los aceptados figuran en **Procesando** hasta que la lectura termina.
 
 Estados:
 
@@ -28,6 +30,9 @@ Estados:
 | Aprobado | Una persona lo aprobó |
 | Exportado | Salió en un archivo de exportación |
 | Error | La lectura no pudo terminar. El motivo está en el renglón. Se puede releer |
+| Anulado | Estaba exportado y se anuló. Queda guardado, con quién, cuándo y por qué, y no suma en ningún total |
+
+Si un documento sigue en **Procesando** más de lo que admite el servidor, dice **La lectura no terminó** y ofrece **Releer**, en la mesa y en la revisión.
 
 **Con alertas** marca diferencias con el historial del proveedor (precio, monto, vencimiento). Una alerta no frena la aprobación.
 
@@ -43,7 +48,11 @@ Se abre desde la mesa. Muestra el archivo, lo leído y los controles.
 
 En las facturas, notas de crédito y notas de débito la moneda es obligatoria. Cuando todos los renglones traen alícuota e importe y suman el neto, también se controla el IVA: si el IVA leído no coincide con el de las alícuotas, es un error.
 
-Se puede corregir un dato, guardar, releer o borrar. Guardar y aprobar se confirman cuando el servidor responde. Si el servidor rechaza el cambio, el mensaje queda en la pantalla y el comprobante no cambia de estado. Detalles y Renglones quedan en la dirección, así que recargar abre la misma pestaña.
+Se puede corregir un dato, guardar, releer o borrar. Releer solo está disponible en Revisión, Validado, Error o con una lectura que no terminó.
+
+Un documento exportado no se elimina ni se relee: se anula con **Anular documento**, con un motivo de 1 a 500 caracteres. El anulado es definitivo: no se edita, relee, aprueba, exporta ni elimina, y no hace que otro quede como duplicado. En el sistema contable hay que anularlo aparte.
+
+Guardar y aprobar se confirman cuando el servidor responde. Si el servidor rechaza el cambio, el mensaje queda en la pantalla y el comprobante no cambia de estado. Detalles y Renglones quedan en la dirección, así que recargar abre la misma pestaña.
 
 ## Estadísticas
 

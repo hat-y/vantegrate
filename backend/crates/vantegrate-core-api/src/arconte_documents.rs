@@ -7,7 +7,8 @@
 //! plus one capability per action, each satisfied only by its own explicit grant (Salesforce
 //! style: `setup:manage` passes none of them, migration 0080 gave administrator sets every one):
 //! read `arconte_documents:read`, edit `arconte_documents:edit`, delete `arconte_documents:delete`,
-//! approve `tool.arconte_approve:execute`, export `tool.arconte_export:execute`, re-read (Releer)
+//! approve `tool.arconte_approve:execute`, export `tool.arconte_export:execute`, void (an exported
+//! document, which is never deleted) `tool.arconte_void:execute`, re-read (Releer)
 //! edit plus `tool.arconte_reprocess:execute`; settings are read with the read capability (the
 //! screens use their thresholds) and written only with `tool.arconte-settings:execute`.
 
@@ -34,8 +35,8 @@ use vantegrate_core_types::FieldError;
 use vantegrate_core_types::arconte_documents::{
     ArconteDocument, ArconteDocumentCounts, ArconteDocumentLine, ArconteDocumentList,
     ArconteDocumentSummary, ArconteExportRequest, ArconteInsights, ArconteInsightsSlice,
-    ArcontePurchasePrice, ArcontePurchasePrices, ArconteSettings, DOCUMENT_TYPES, EXPORT_FORMATS,
-    SOURCES, STATUSES, UPLOAD_BODY_LIMIT,
+    ArcontePurchasePrice, ArcontePurchasePrices, ArconteSettings, COUNTED_STATUSES, DOCUMENT_TYPES,
+    EXPORT_FORMATS, SOURCES, STATUSES, UPLOAD_BODY_LIMIT,
 };
 use vantegrate_core_types::grants::{Action, ResourceType};
 use vantegrate_core_types::modules;
@@ -67,6 +68,7 @@ pub fn routes() -> Router<AppState> {
         .route("/documents/{id}/file", get(get_document_file))
         .route("/documents/{id}/approve", post(approve_document))
         .route("/documents/{id}/reprocess", post(reprocess_document))
+        .route("/documents/{id}/void", post(void_document))
         .route("/settings", get(get_settings).put(put_settings))
         .route("/insights", get(get_insights))
         .route("/purchase-prices", get(get_purchase_prices))
@@ -85,6 +87,7 @@ pub(crate) enum Cap {
     Delete,
     Approve,
     Export,
+    Void,
     /// Releer: the object `:edit` AND the user-run feature's grant.
     Reprocess,
     /// The Arconte feature settings (write).
@@ -106,6 +109,7 @@ pub(crate) fn require(p: &Principal, cap: Cap) -> Result<(), ApiError> {
         Cap::Delete => p.require(ResourceType::Object, "arconte_documents", Action::Delete),
         Cap::Approve => p.require(ResourceType::Tool, "arconte_approve", Action::Execute),
         Cap::Export => p.require(ResourceType::Tool, "arconte_export", Action::Execute),
+        Cap::Void => p.require(ResourceType::Tool, "arconte_void", Action::Execute),
         Cap::Reprocess => {
             p.require(ResourceType::Object, "arconte_documents", Action::Edit)?;
             p.require(ResourceType::Tool, TOOL_REPROCESS, Action::Execute)
@@ -269,6 +273,7 @@ fn line_dto(l: ArconteLineRow) -> ArconteDocumentLine {
 }
 
 pub(crate) fn to_dto(r: ArconteDocumentRow, lines: Option<Vec<ArconteLineRow>>) -> ArconteDocument {
+    let processing_stuck = stuck_in_processing(&r).then_some(true);
     ArconteDocument {
         id: r.id.to_string(),
         code: r.code,
@@ -313,6 +318,11 @@ pub(crate) fn to_dto(r: ArconteDocumentRow, lines: Option<Vec<ArconteLineRow>>) 
         approved_at: r.approved_at.map(iso),
         approved_by: r.approved_by.map(|u| u.to_string()),
         exported_at: r.exported_at.map(iso),
+        voided_at: r.voided_at.map(iso),
+        voided_by: r.voided_by.map(|u| u.to_string()),
+        voided_by_name: None,
+        void_reason: r.void_reason,
+        processing_stuck,
         created_by: r.created_by.map(|u| u.to_string()),
         created_at: iso(r.created_at),
         updated_at: iso(r.updated_at),
@@ -1323,7 +1333,7 @@ pub(crate) async fn insights_in(
             .into_iter()
             .map(|(key, total, amount)| slice(key, total, amount, main.as_deref()))
             .collect(),
-        by_status: fixed_slices(&STATUSES, row.by_status),
+        by_status: fixed_slices(&COUNTED_STATUSES, row.by_status),
         by_source: fixed_slices(&SOURCES, row.by_source),
     })
 }
@@ -1407,9 +1417,17 @@ async fn detail(
         .arconte_document_lines(id)
         .await
         .map_err(|e| internal(&e))?;
+    let voided_by = row.voided_by;
     let mut documents = [to_dto(row, Some(lines))];
     attach_email_senders(tx, &mut documents).await?;
     let [mut document] = documents;
+    if let Some(user) = voided_by {
+        document.voided_by_name = tx
+            .chat_user_names(&[user])
+            .await
+            .map_err(|e| internal(&e))?
+            .remove(&user);
+    }
     redact(principal, &mut document);
     Ok(document)
 }
@@ -1720,6 +1738,7 @@ fn not_editable(status: &str) -> ApiError {
         "approved" => "El documento está aprobado y no se puede modificar.",
         "exported" => "El documento ya fue exportado y no se puede modificar.",
         "processing" => "El documento todavía se está procesando y no se puede modificar.",
+        "voided" => "El documento está anulado y no se puede modificar.",
         _ => "El documento no se puede modificar en este estado.",
     })
 }
@@ -2162,12 +2181,17 @@ async fn reprocess_document(
     Ok(Json(out))
 }
 
+/// In `processing` for longer than STUCK_PROCESSING_MINUTES.
+fn stuck_in_processing(row: &ArconteDocumentRow) -> bool {
+    row.status == "processing"
+        && Utc::now() - row.updated_at > Duration::minutes(i64::from(STUCK_PROCESSING_MINUTES))
+}
+
 /// Whether a document can be read again: in Revisión, Validado or Error, or in `processing` for
 /// longer than STUCK_PROCESSING_MINUTES (the worker died and its reading job is lost).
 pub(crate) fn reprocessable(row: &ArconteDocumentRow) -> Result<(), ApiError> {
-    let stuck = row.status == "processing"
-        && Utc::now() - row.updated_at > Duration::minutes(i64::from(STUCK_PROCESSING_MINUTES));
-    if !stuck && !matches!(row.status.as_str(), "review" | "validated" | "error") {
+    if !stuck_in_processing(row) && !matches!(row.status.as_str(), "review" | "validated" | "error")
+    {
         return Err(invalid_state(
             "Solo se puede volver a procesar un documento en Revisión, Validado o Error.",
         ));
@@ -2242,10 +2266,24 @@ async fn delete_document(
     require(&principal, Cap::Delete)?;
     let id = doc_id(&id)?;
     let mut tx = begin(&state, &principal.tenant).await?;
-    tx.find_arconte_document(id, true)
+    let row = tx
+        .find_arconte_document(id, true)
         .await
         .map_err(|e| internal(&e))?
         .ok_or_else(not_found)?;
+    match row.status.as_str() {
+        "exported" => {
+            return Err(invalid_state(
+                "El documento ya fue exportado y no se puede eliminar. Anulalo.",
+            ));
+        }
+        "voided" => {
+            return Err(invalid_state(
+                "El documento está anulado y no se puede eliminar.",
+            ));
+        }
+        _ => {}
+    }
     if !tx
         .soft_delete_arconte_document(id)
         .await
@@ -2255,6 +2293,78 @@ async fn delete_document(
     }
     tx.commit().await.map_err(|e| internal(&e))?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+// ── Void ───────────────────────────────────────────────────────────────────────────────────────
+
+const MAX_VOID_REASON: usize = 500;
+
+/// The `reason` of the body, trimmed: 1 to 500 characters.
+fn void_reason(body: &Map<String, Value>) -> Result<String, ApiError> {
+    let mut f = Fields::new();
+    reject_unknown(&mut f, body, &["reason"]);
+    let reason = body
+        .get("reason")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|r| (1..=MAX_VOID_REASON).contains(&r.chars().count()) && !r.contains('\0'));
+    if reason.is_none() {
+        f.reject("/reason", "Escribí el motivo, de 1 a 500 caracteres.");
+    }
+    f.finish()?;
+    Ok(reason.unwrap_or_default().to_string())
+}
+
+/// `exported` -> `voided`, under the row lock, with its audit row. The documents that were marked
+/// as its duplicates are checked again, so the right load of an invoice can be approved.
+async fn void_document(
+    State(state): State<AppState>,
+    ArconteAccess(principal): ArconteAccess,
+    Path(id): Path<String>,
+    body: Bytes,
+) -> Result<Json<ArconteDocument>, ApiError> {
+    require(&principal, Cap::Void)?;
+    let id = doc_id(&id)?;
+    let reason = void_reason(&object_body(&body)?)?;
+    let actor = principal.user.id;
+    let mut tx = begin(&state, &principal.tenant).await?;
+    let row = tx
+        .find_arconte_document(id, true)
+        .await
+        .map_err(|e| internal(&e))?
+        .ok_or_else(not_found)?;
+    if row.status != "exported"
+        || !tx
+            .void_arconte_document(id, actor, &reason)
+            .await
+            .map_err(|e| internal(&e))?
+    {
+        return Err(invalid_state(
+            "Solo se puede anular un documento exportado.",
+        ));
+    }
+    let before = serde_json::json!({"status": row.status});
+    let after = serde_json::json!({"status": "voided", "reason": reason});
+    tx.insert_setup_audit(&SetupAuditEntry {
+        actor,
+        action: "void_document",
+        section: "arconte",
+        target_type: "arconte_document",
+        target_key: &id.to_string(),
+        before: Some(&before),
+        after: Some(&after),
+    })
+    .await
+    .map_err(|e| internal(&e))?;
+    let settings = load_settings(&mut tx).await?;
+    for twin in tx.lock_arconte_twins(id).await.map_err(|e| internal(&e))? {
+        crate::arconte_validation::assess(&mut tx, twin, &settings)
+            .await
+            .map_err(|e| internal(&e))?;
+    }
+    let out = detail(&mut tx, &principal, id).await?;
+    tx.commit().await.map_err(|e| internal(&e))?;
+    Ok(Json(out))
 }
 
 // ── Export ─────────────────────────────────────────────────────────────────────────────────────

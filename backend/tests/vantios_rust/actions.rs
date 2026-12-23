@@ -1135,7 +1135,7 @@ const VISUAL_READER: [&str; 3] = [
     "tool.vantios-visual-stats:execute",
 ];
 
-async fn visual_query(token: &str, query: Value) -> Res {
+pub(crate) async fn visual_query(token: &str, query: Value) -> Res {
     call(
         Method::POST,
         ACME,

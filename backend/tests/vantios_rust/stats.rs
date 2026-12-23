@@ -1385,3 +1385,78 @@ async fn the_arconte_read_tools_leave_out_what_the_person_cannot_read() {
     assert!(rest_prices["lines"].as_array().unwrap().is_empty());
     forget_docs(&[id]).await;
 }
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn a_voided_document_counts_in_no_month_analysis_or_visual_report() {
+    let token = user_with(&grants(&[
+        "app.arconte:visible",
+        "arconte_documents:read",
+        "tool.vantios-visual-stats:execute",
+    ]))
+    .await;
+    let month = json!({"mes": "2010-05"});
+    let before = ask(&token, "arconte.insights", month.clone()).await;
+    let before = before.data().clone();
+
+    let supplier = base("Anulada ");
+    let id = arconte_doc("acme", &supplier, "ARS", "400.00", "exported").await;
+    set_created_at(id, Utc.with_ymd_and_hms(2010, 5, 15, 12, 0, 0).unwrap()).await;
+    add_line("acme", id, 1, &supplier, "200").await;
+    sqlx::query(
+        "UPDATE arconte_documents SET status = 'voided', voided_at = now(), void_reason = 'x', \
+           voided_by = (SELECT id FROM users u WHERE u.tenant_id = arconte_documents.tenant_id \
+                        LIMIT 1), alert_count = 1 WHERE id = $1",
+    )
+    .bind(id)
+    .execute(&sql().await)
+    .await
+    .unwrap();
+
+    let after = ask(&token, "arconte.insights", month).await;
+    let after = after.data().clone();
+    for key in [
+        "received",
+        "read",
+        "approved",
+        "waiting",
+        "failed",
+        "withAlerts",
+        "byStatus",
+        "totals",
+        "topSuppliers",
+    ] {
+        assert_eq!(after[key], before[key], "{key}");
+    }
+
+    for group_by in ["supplier", "status", "item", "month"] {
+        let analysis = ask(
+            &token,
+            "arconte.analyze",
+            json!({"group_by": group_by, "supplier": supplier, "status": "all", "from": "2000-01-01"}),
+        )
+        .await;
+        assert_eq!(analysis.data()["total_documentos"], 0, "{group_by}");
+    }
+    // Its own state is not a figure to ask for.
+    let asked = ask(
+        &token,
+        "arconte.analyze",
+        json!({"group_by": "supplier", "status": "voided"}),
+    )
+    .await;
+    assert_eq!(
+        tool_event(&asked, "TOOL_CALL_RESULT").data["status"],
+        "error"
+    );
+
+    let report = crate::actions::visual_query(
+        &token,
+        json!({"source": "arconte", "groupBy": "status", "status": "all", "supplier": supplier,
+               "from": "2000-01-01"}),
+    )
+    .await;
+    assert_eq!(report.status, 200, "{}", report.body);
+    assert_eq!(report.body["breakdown"], json!([]), "{}", report.body);
+    forget_docs(&[id]).await;
+}

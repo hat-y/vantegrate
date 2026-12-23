@@ -24,7 +24,9 @@ mod insights;
 mod list;
 mod pins;
 mod settings;
+mod stuck;
 mod transitions;
+mod void;
 
 use base64::Engine;
 use reqwest::{Method, StatusCode, header::HeaderMap};
@@ -61,6 +63,16 @@ impl Raw {
             .and_then(|v| v.to_str().ok())
             .unwrap_or_default()
             .to_string()
+    }
+
+    /// Asserts the status of an answer whose body is a file.
+    pub fn ok_status(&self, status: u16) {
+        assert_eq!(
+            self.status.as_u16(),
+            status,
+            "{}",
+            String::from_utf8_lossy(&self.bytes)
+        );
     }
 
     /// Asserts the status and returns the JSON body.

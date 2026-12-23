@@ -6,6 +6,7 @@
 //! `RLS_DATABASE_URL=... cargo test -p vantegrate-integration-tests --test rls_isolation -- --ignored`
 
 mod arconte;
+mod arconte_void;
 mod assistant_runtime;
 mod audit_order;
 mod channel_integrations;

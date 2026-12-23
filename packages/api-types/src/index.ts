@@ -245,6 +245,17 @@ export interface ArconteDocument {
 	approvedAt?: string;
 	approvedBy?: string;
 	exportedAt?: string;
+	/** Who voided the document, when and why; only for status `voided`. */
+	voidedAt?: string;
+	voidedBy?: string;
+	/** Display name of `voidedBy`; only in the detail and the actions. */
+	voidedByName?: string;
+	voidReason?: string;
+	/**
+	 * `true` for a document in `processing` past the server's limit (its reading did not finish
+	 * and it can be read again); absent otherwise.
+	 */
+	processingStuck?: boolean;
 	createdBy?: string;
 	createdAt: string;
 	updatedAt: string;

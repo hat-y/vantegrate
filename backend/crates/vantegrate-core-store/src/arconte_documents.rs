@@ -17,7 +17,7 @@ pub(crate) const DOC_COLS: &str = "id, code, status, source, source_reference, f
     total_amount::text AS total_amount, cae, cae_due_date, confidence::text AS confidence, \
     field_confidence::text AS field_confidence, corrected_fields, human_touched, qr_status, notes, \
     alert_count, validation::text AS validation, alerts::text AS alerts, error_message, \
-    processing_ms, model, approved_at, approved_by, exported_at, created_by, created_at, updated_at, \
+    processing_ms, model, approved_at, approved_by, exported_at, voided_at, voided_by, void_reason, created_by, created_at, updated_at, \
     conversation_id";
 
 const LINE_COLS: &str = "line_number, code, description, quantity::text AS quantity, unit, \
@@ -71,6 +71,9 @@ pub struct ArconteDocumentRow {
     pub approved_at: Option<DateTime<Utc>>,
     pub approved_by: Option<Uuid>,
     pub exported_at: Option<DateTime<Utc>>,
+    pub voided_at: Option<DateTime<Utc>>,
+    pub voided_by: Option<Uuid>,
+    pub void_reason: Option<String>,
     pub created_by: Option<Uuid>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
@@ -320,7 +323,9 @@ fn push_analyze_filters(q: &mut QueryBuilder<'_, Postgres>, f: &ArconteAnalyzeFi
             .push_bind(to);
     }
     match &f.status {
-        ArconteAnalyzeStatus::All => {}
+        ArconteAnalyzeStatus::All => {
+            q.push(" AND d.status <> 'voided'");
+        }
         ArconteAnalyzeStatus::ApprovedOrExported => {
             q.push(" AND d.status IN ('approved', 'exported')");
         }
@@ -628,21 +633,22 @@ impl TenantTx {
                     count(*) FILTER (WHERE alert_count > 0), \
                     round(avg(processing_ms) FILTER (WHERE processing_ms IS NOT NULL \
                       AND status IN ('review', 'validated', 'approved', 'exported')) / 1000.0, 1)::text \
-             FROM arconte_documents WHERE deleted_at IS NULL AND created_at >= $1",
+             FROM arconte_documents WHERE deleted_at IS NULL AND created_at >= $1 \
+               AND status <> 'voided'",
         )
         .bind(since)
         .fetch_one(&mut **self)
         .await?;
         let by_status = sqlx::query_as(
             "SELECT status, count(*), NULL::text FROM arconte_documents \
-             WHERE deleted_at IS NULL AND created_at >= $1 GROUP BY status",
+             WHERE deleted_at IS NULL AND created_at >= $1 AND status <> 'voided' GROUP BY status",
         )
         .bind(since)
         .fetch_all(&mut **self)
         .await?;
         let by_source = sqlx::query_as(
             "SELECT source, count(*), NULL::text FROM arconte_documents \
-             WHERE deleted_at IS NULL AND created_at >= $1 GROUP BY source",
+             WHERE deleted_at IS NULL AND created_at >= $1 AND status <> 'voided' GROUP BY source",
         )
         .bind(since)
         .fetch_all(&mut **self)
@@ -660,6 +666,7 @@ impl TenantTx {
             "SELECT to_char(date_trunc('{}', created_at AT TIME ZONE $2), 'YYYY-MM-DD'), \
                     count(*), NULL::text \
              FROM arconte_documents WHERE deleted_at IS NULL AND created_at >= $1 \
+               AND status <> 'voided' \
              GROUP BY 1 ORDER BY 1",
             series_bucket(weekly)
         ))
@@ -751,7 +758,8 @@ impl TenantTx {
                         count(*) FILTER (WHERE status = 'error'), \
                         count(*) FILTER (WHERE alert_count > 0) \
                  FROM arconte_documents \
-                 WHERE deleted_at IS NULL AND created_at >= $1 AND created_at < $2",
+                 WHERE deleted_at IS NULL AND created_at >= $1 AND created_at < $2 \
+                   AND status <> 'voided'",
             )
             .bind(start)
             .bind(end)
@@ -759,7 +767,8 @@ impl TenantTx {
             .await?;
         let by_status = sqlx::query_as(
             "SELECT status, count(*), NULL::text FROM arconte_documents \
-             WHERE deleted_at IS NULL AND created_at >= $1 AND created_at < $2 GROUP BY status",
+             WHERE deleted_at IS NULL AND created_at >= $1 AND created_at < $2 \
+               AND status <> 'voided' GROUP BY status",
         )
         .bind(start)
         .bind(end)
@@ -887,7 +896,8 @@ impl TenantTx {
         Ok(true)
     }
 
-    /// The oldest other live document (not `error`, not `processing`) with this duplicate key.
+    /// The oldest other live document (not `error`, `processing` or `voided`) with this duplicate
+    /// key.
     pub async fn find_arconte_twin(
         &mut self,
         unique_key: &str,
@@ -895,7 +905,7 @@ impl TenantTx {
     ) -> Result<Option<String>, StoreError> {
         Ok(sqlx::query_scalar(
             "SELECT code FROM arconte_documents WHERE deleted_at IS NULL AND unique_key = $1 \
-               AND id <> $2 AND status NOT IN ('error', 'processing') \
+               AND id <> $2 AND status NOT IN ('error', 'processing', 'voided') \
              ORDER BY created_at, id LIMIT 1",
         )
         .bind(unique_key)
@@ -904,7 +914,7 @@ impl TenantTx {
         .await?)
     }
 
-    /// The most recent other documents (at most 25, not `error`, not `processing`; latest issue
+    /// The most recent other documents (at most 25, not `error`, `processing` or `voided`; latest issue
     /// date first) of the supplier whose tax id has these digits, with their lines that carry a
     /// unit price.
     pub async fn arconte_supplier_history(
@@ -919,7 +929,8 @@ impl TenantTx {
             "SELECT id, code, document_type, point_of_sale, document_number, issue_date, \
                     total_amount::text AS total_amount, currency \
              FROM arconte_documents \
-             WHERE deleted_at IS NULL AND id <> $1 AND status NOT IN ('error', 'processing') \
+             WHERE deleted_at IS NULL AND id <> $1 \
+               AND status NOT IN ('error', 'processing', 'voided') \
                AND regexp_replace(supplier_tax_id, '[^0-9]', '', 'g') = $2 \
              ORDER BY issue_date DESC NULLS LAST, created_at DESC, id DESC LIMIT 25",
         )
@@ -1158,11 +1169,48 @@ impl TenantTx {
             > 0)
     }
 
-    /// Soft delete of a live document (any status); `false` = no row matched.
+    /// `exported` -> `voided`, stamped with who, when and why; `false` = no row matched.
+    pub async fn void_arconte_document(
+        &mut self,
+        id: Uuid,
+        actor: Uuid,
+        reason: &str,
+    ) -> Result<bool, StoreError> {
+        Ok(sqlx::query(
+            "UPDATE arconte_documents SET status = 'voided', voided_at = clock_timestamp(), \
+               voided_by = $2, void_reason = $3, updated_at = clock_timestamp() \
+             WHERE id = $1 AND deleted_at IS NULL AND status = 'exported'",
+        )
+        .bind(id)
+        .bind(actor)
+        .bind(reason)
+        .execute(&mut **self)
+        .await?
+        .rows_affected()
+            > 0)
+    }
+
+    /// Locks, in id order, the other documents still open to a check that share the duplicate key
+    /// of `id`: the ones whose `DUPLICATE` result changes when `id` stops counting.
+    pub async fn lock_arconte_twins(&mut self, id: Uuid) -> Result<Vec<Uuid>, StoreError> {
+        Ok(sqlx::query_scalar(
+            "SELECT id FROM arconte_documents \
+             WHERE deleted_at IS NULL AND id <> $1 AND status IN ('review', 'validated', 'error') \
+               AND unique_key = (SELECT unique_key FROM arconte_documents WHERE id = $1) \
+             ORDER BY id FOR UPDATE",
+        )
+        .bind(id)
+        .fetch_all(&mut **self)
+        .await?)
+    }
+
+    /// Soft delete of a live document that never left in an export (an `exported` or `voided` one
+    /// is kept); `false` = no row matched.
     pub async fn soft_delete_arconte_document(&mut self, id: Uuid) -> Result<bool, StoreError> {
         Ok(sqlx::query(
             "UPDATE arconte_documents SET deleted_at = clock_timestamp(), \
-               updated_at = clock_timestamp() WHERE id = $1 AND deleted_at IS NULL",
+               updated_at = clock_timestamp() \
+             WHERE id = $1 AND deleted_at IS NULL AND status NOT IN ('exported', 'voided')",
         )
         .bind(id)
         .execute(&mut **self)

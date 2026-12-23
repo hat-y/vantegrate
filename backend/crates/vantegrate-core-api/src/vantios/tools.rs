@@ -19,7 +19,7 @@ use vantegrate_core_store::arconte_documents::{
 use vantegrate_core_store::records::{AccessMode, record_visibility_predicate};
 use vantegrate_core_store::sellium_panel::SalesGroup;
 use vantegrate_core_store::vantios_knowledge::QueryVector;
-use vantegrate_core_types::arconte_documents::STATUSES;
+use vantegrate_core_types::arconte_documents::{COUNTED_STATUSES, STATUSES};
 use vantegrate_core_types::canonical_email;
 use vantegrate_core_types::chat::TOOL_READ;
 use vantegrate_core_types::grants::{Action, CapabilitySet, ResourceType, SETUP_KEY};
@@ -136,7 +136,7 @@ fn tool_def(name: &str) -> Option<LlmToolDef> {
             json!({"type": "object", "properties": {
                 "limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIST_ITEMS},
                 "offset": {"type": "integer", "minimum": 0, "maximum": MAX_LIST_OFFSET, "description": "Desde qué posición traer documentos (por defecto 0). Usá siguiente_offset para ver la página siguiente."},
-                "status": {"type": "string", "enum": STATUSES, "description": "Estado del documento para filtrar: processing = procesando, review = en revisión, validated = validado, approved = aprobado, exported = exportado, error = con error."},
+                "status": {"type": "string", "enum": STATUSES, "description": "Estado del documento para filtrar: processing = procesando, review = en revisión, validated = validado, approved = aprobado, exported = exportado, error = con error, voided = anulado."},
                 "search": {"type": "string", "description": "Texto a buscar (proveedor, código, número)."},
                 "alerts_only": {"type": "boolean"},
             }}),
@@ -1080,7 +1080,7 @@ impl DbTools {
             .await
             .map_err(|e| ApiError::internal(&e))?;
         let slice = |(key, total, amount): &(String, i64, Option<String>)| json!({"key": key, "total": total, "amount": amount});
-        let by_status: Vec<Value> = STATUSES
+        let by_status: Vec<Value> = COUNTED_STATUSES
             .iter()
             .map(|k| {
                 let n = row.by_status.iter().find(|r| r.0 == *k).map_or(0, |r| r.1);
@@ -1211,7 +1211,9 @@ impl DbTools {
                 ArconteAnalyzeStatus::ApprovedOrExported,
                 "approved_or_exported",
             ),
-            Some(s) if STATUSES.contains(&s) => (ArconteAnalyzeStatus::Exact(s.to_string()), s),
+            Some(s) if COUNTED_STATUSES.contains(&s) => {
+                (ArconteAnalyzeStatus::Exact(s.to_string()), s)
+            }
             Some(_) => {
                 return Err(Failed::new(
                     "El estado debe ser all, approved_or_exported, processing, review, validated, approved, exported o error.",
@@ -1908,7 +1910,8 @@ mod tests {
                 "validated",
                 "approved",
                 "exported",
-                "error"
+                "error",
+                "voided"
             ])
         );
     }
