@@ -60,20 +60,53 @@ DECLARE
     n_default_today bigint := 0;
     summary text;
 BEGIN
+    -- The joins below are by equality over whole tables. With missing or stale statistics the
+    -- planner takes them for a few rows and loops one inside the other (35 s instead of 1 s on
+    -- 20,000 lines); this keeps them hashed whatever it believes. Local to this transaction.
+    PERFORM set_config('enable_nestloop', 'off', true);
     FOR t IN SELECT id FROM tenants LOOP
         PERFORM set_config('app.tenant_id', t::text, true);
         today := COALESCE(
             (SELECT default_currency FROM tenant_settings WHERE tenant_id = t), 'ARS');
 
         FOR part IN
-            WITH line AS (
+            WITH line AS MATERIALIZED (
                 SELECT i.id, i.created_at, i.product_id, i.order_id
                 FROM order_items i
                 WHERE i.tenant_id = t AND i.currency IS NULL
+            ), product_change AS MATERIALIZED (
+                -- Only the audit rows that change a product's currency, read once per tenant:
+                -- reading the audit again for every line held `order_items` for minutes.
+                SELECT a.record_id, a.object_id, a.created_at, a.id,
+                       substring(upper(btrim(a.old_value ->> 'currency')) FROM '^[A-Z]{3}$')
+                           AS before
+                FROM custom_object_record_audit a
+                WHERE a.tenant_id = t AND a.target_type = 'record' AND a.operation = 'update'
+                  AND substring(upper(btrim(a.old_value ->> 'currency')) FROM '^[A-Z]{3}$')
+                      IS DISTINCT FROM
+                      substring(upper(btrim(a.new_value ->> 'currency')) FROM '^[A-Z]{3}$')
+            ), default_change AS MATERIALIZED (
+                SELECT s.created_at, s.id, s.before ->> 'currency' AS before
+                FROM setup_audit_trail s
+                WHERE s.tenant_id = t AND s.target_type = 'setting'
+                  AND s.target_key = 'default_currency'
+            ), product_then AS MATERIALIZED (
+                -- The first change after each line.
+                SELECT DISTINCT ON (l.id) l.id, c.before
+                FROM line l
+                JOIN custom_object_records p ON p.id = l.product_id AND p.tenant_id = t
+                JOIN product_change c ON c.record_id = p.id AND c.object_id = p.object_id
+                    AND c.created_at > l.created_at
+                ORDER BY l.id, c.created_at, c.id
+            ), default_then AS MATERIALIZED (
+                SELECT DISTINCT ON (l.id) l.id, c.before
+                FROM line l
+                JOIN default_change c ON c.created_at > l.created_at
+                ORDER BY l.id, c.created_at, c.id
             ), known AS (
                 SELECT l.id,
-                       c.changed IS TRUE AS changed,
-                       CASE WHEN c.changed THEN c.before
+                       c.id IS NOT NULL AS changed,
+                       CASE WHEN c.id IS NOT NULL THEN c.before
                             ELSE substring(upper(btrim(p.data ->> 'currency')) FROM '^[A-Z]{3}$')
                        END AS product,
                        substring(upper(btrim(o.data ->> 'currency')) FROM '^[A-Z]{3}$') AS own,
@@ -81,28 +114,8 @@ BEGIN
                 FROM line l
                 JOIN custom_object_records p ON p.id = l.product_id AND p.tenant_id = t
                 JOIN custom_object_records o ON o.id = l.order_id AND o.tenant_id = t
-                LEFT JOIN LATERAL (
-                    SELECT true AS changed,
-                           substring(upper(btrim(a.old_value ->> 'currency')) FROM '^[A-Z]{3}$')
-                               AS before
-                    FROM custom_object_record_audit a
-                    WHERE a.tenant_id = t AND a.object_id = p.object_id AND a.record_id = p.id
-                      AND a.target_type = 'record' AND a.operation = 'update'
-                      AND a.created_at > l.created_at
-                      AND substring(upper(btrim(a.old_value ->> 'currency')) FROM '^[A-Z]{3}$')
-                          IS DISTINCT FROM
-                          substring(upper(btrim(a.new_value ->> 'currency')) FROM '^[A-Z]{3}$')
-                    ORDER BY a.created_at, a.id
-                    LIMIT 1
-                ) c ON true
-                LEFT JOIN LATERAL (
-                    SELECT s.before ->> 'currency' AS before
-                    FROM setup_audit_trail s
-                    WHERE s.tenant_id = t AND s.target_type = 'setting'
-                      AND s.target_key = 'default_currency' AND s.created_at > l.created_at
-                    ORDER BY s.created_at, s.id
-                    LIMIT 1
-                ) d ON true
+                LEFT JOIN product_then c ON c.id = l.id
+                LEFT JOIN default_then d ON d.id = l.id
             ), picked AS (
                 SELECT id,
                        COALESCE(product, own, default_then, today) AS currency,
@@ -131,6 +144,7 @@ BEGIN
             END CASE;
         END LOOP;
     END LOOP;
+    PERFORM set_config('enable_nestloop', 'on', true);
     PERFORM set_config('app.tenant_id', '', true);
     summary := format('history=%s product=%s order=%s default_at_sale=%s default_today=%s',
                       n_history, n_product, n_order, n_default_at_sale, n_default_today);
