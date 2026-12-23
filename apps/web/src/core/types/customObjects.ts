@@ -10,6 +10,7 @@ import { SafeError, errorText } from '@/core/lib/errors/userError';
 import type {
   FieldDefinition as GeneratedFieldDefinition,
   ObjectDefinition,
+  SystemFill,
   RecordCursorPage,
   RecordDto,
   RecordOffsetPage,
@@ -40,8 +41,9 @@ export type FieldKind =
  * Fields the caller cannot read are ABSENT from the discovery schema (fail-closed),
  * so UI code must never assume a field of the object exists.
  */
-export type FieldDefinition = Omit<GeneratedFieldDefinition, 'kind'> & {
+export type FieldDefinition = Omit<GeneratedFieldDefinition, 'kind' | 'systemFilled'> & {
   kind: FieldKind;
+  systemFilled?: `${SystemFill}`;
 };
 
 // --- Record shapes ---------------------------------------------------------

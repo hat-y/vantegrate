@@ -37,8 +37,6 @@ import { submitEntityAction, type ActionState } from './EntityForm.actions';
 import { defaultValueFor } from '@/core/lib/registry/fieldDefaults';
 import {
   displayFieldLabel,
-  displayFieldLabelForApiName,
-  displayFieldHint,
 } from '@/core/lib/registry/entityLabels';
 import FieldRenderer from './FieldRenderer';
 import { useFieldAccess } from './PermissionProvider';
@@ -215,7 +213,7 @@ function EntityFormField({
 
   const canWrite = mode === 'create' ? fls.canCreate : fls.canEdit && !locked;
   const fieldMode: EntityFormMode = isEditing && canWrite ? mode : 'view';
-  const hint = isEditing ? displayFieldHint(field.apiName) : null;
+  const hint = isEditing ? field.help : null;
 
   return (
     <div
@@ -290,7 +288,7 @@ export function EntityFormInner({
 }: EntityFormProps) {
   const generatedFormId = useId();
   const resolvedFormId = formId ?? generatedFormId;
-  const excludedFields = useExcludedFields(objectKey);
+  const excludedFields = useExcludedFields(objectKey, fields);
   const ordered = sortedFields(fields).filter(
     (field) => !excludedFields.has(field.apiName),
   );
@@ -426,7 +424,12 @@ export function EntityFormInner({
                   {issue.path ? (
                     <>
                       <span className="font-medium">
-                        {displayFieldLabelForApiName(issue.path)}
+                        {displayFieldLabel(
+                          fields.find((f) => f.apiName === issue.path) ?? {
+                            apiName: issue.path,
+                            label: issue.path,
+                          },
+                        )}
                       </span>
                       : {issue.message}
                     </>
@@ -451,7 +454,7 @@ export function EntityFormInner({
           <EntityFormField
             key={field.id}
             field={field}
-            locked={isTypedOnlyOnCreate(objectKey, field.apiName)}
+            locked={isTypedOnlyOnCreate(field)}
             isEditing={isEditing}
             mode={mode}
             inModal={inModal}

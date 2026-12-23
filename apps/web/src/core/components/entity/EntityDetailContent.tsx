@@ -4,7 +4,7 @@
 import { useMemo, useState } from 'react';
 import type { FieldDefinition, RecordEnvelope } from '@/core/types/customObjects';
 import { RESERVED_RECORD_KEYS } from '@/core/types/customObjects';
-import { displayFieldLabel, displayFieldHint } from '@/core/lib/registry/entityLabels';
+import { displayFieldLabel } from '@/core/lib/registry/entityLabels';
 import { useExcludedFields } from '@/core/lib/registry/useExcludedFields';
 import { isTypedOnlyOnCreate } from '@/core/lib/registry/recordLockedFields';
 import InlineEditableFieldRow from './InlineEditableFieldRow';
@@ -68,14 +68,13 @@ function FieldBlock({
 }) {
   const fls = useFieldAccess(field.apiName);
   if (!fls.canRead) return null;
-  const hint = displayFieldHint(field.apiName);
   return (
     <div className="space-y-1.5 min-w-0">
       <dt className="text-xs font-semibold uppercase tracking-wide text-text-muted">
         {displayFieldLabel(field)}
       </dt>
-      {hint ? (
-        <p className="text-[11px] text-text-muted -mt-0.5">{hint}</p>
+      {field.help ? (
+        <p className="text-[11px] text-text-muted -mt-0.5">{field.help}</p>
       ) : null}
       <dd className="text-sm text-text-main border-b border-border-subtle/70 pb-2">
         <InlineEditableFieldRow
@@ -86,7 +85,7 @@ function FieldBlock({
           currency={currency}
           lookupOptions={lookupOptions?.[field.apiName]}
           onSaved={(next) => onFieldSaved(field.apiName, next)}
-          disabled={!canEdit || !fls.canEdit || isTypedOnlyOnCreate(objectKey, field.apiName)}
+          disabled={!canEdit || !fls.canEdit || isTypedOnlyOnCreate(field)}
           testId={`inline-detail-${field.apiName}`}
         />
       </dd>
@@ -107,7 +106,7 @@ export default function EntityDetailContent({
   const [showEmpty, setShowEmpty] = useState(false);
   const reserved = new Set<string>(RESERVED_RECORD_KEYS);
   const perms = usePermissions();
-  const excludedFields = useExcludedFields(objectKey);
+  const excludedFields = useExcludedFields(objectKey, fields);
   // As the header writes it: the record's currency, when the person may read it.
   const currency =
     fieldAccessFromContext(perms, 'currency').canRead && typeof recordData.currency === 'string'

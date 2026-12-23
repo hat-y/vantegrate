@@ -77,7 +77,7 @@ import { fromViewFilters } from '@/core/lib/filterLogic';
 import { fieldCapabilitiesFromGrants } from '@/core/lib/permissions/fieldCapabilitiesFromGrants';
 import { scalarCellValue, lineQtyByLookupId } from '@/core/lib/registry/relatedListValues';
 import SortFeedback from './SortFeedback';
-import { neverTypedFields } from '@/core/lib/registry/recordLockedFields';
+import { isNeverShown } from '@/core/lib/registry/recordLockedFields';
 import RecycleBin from './RecycleBin';
 import { columnLabel, computedColumns, type ComputedColumn } from '@/core/lib/registry/computedColumns';
 
@@ -747,9 +747,8 @@ export default async function EntityList({
   const viewId = baselineView?.id ?? null;
   const resolved = resolveViewState(url, baselineView);
 
-  const neverTyped = neverTypedFields(objectKey);
   const readableFields = fields.filter(
-    (f) => !neverTyped.has(f.apiName) && fieldCapabilitiesFromGrants(objectKey, f.apiName, grants).canRead,
+    (f) => !isNeverShown(f) && fieldCapabilitiesFromGrants(objectKey, f.apiName, grants).canRead,
   );
   const ordered = sortedFields(readableFields);
   const defaultColumnFields = defaultListFields(readableFields);

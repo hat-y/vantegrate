@@ -1,23 +1,13 @@
-/**
- * Fields a person types only when the record is new; afterwards they change through their own
- * action. Outside the entity boundary, which names no object.
- */
-const LOCKED_AFTER_CREATE: Readonly<Record<string, ReadonlySet<string>>> = {
-  // «Ajustar stock» (core/modules/stock).
-  Product: new Set(['stock']),
-};
+/** What a person does not type, as the schema answer says of each field. */
 
-export function isTypedOnlyOnCreate(objectKey: string, fieldApiName: string): boolean {
-  return LOCKED_AFTER_CREATE[objectKey]?.has(fieldApiName) ?? false;
+import type { FieldDefinition } from '@/core/types/customObjects';
+
+/** Typed only when the record is new; afterwards it changes through its own action. */
+export function isTypedOnlyOnCreate(field: Pick<FieldDefinition, 'systemFilled'>): boolean {
+  return field.systemFilled === 'afterCreate';
 }
 
-/** Keys and addresses of pictures: written only through the API; a person uploads the files. */
-const NEVER_TYPED: Readonly<Record<string, ReadonlySet<string>>> = {
-  Product: new Set(['imageKeys']),
-};
-
-const NO_FIELDS: ReadonlySet<string> = new Set();
-
-export function neverTypedFields(objectName: string): ReadonlySet<string> {
-  return NEVER_TYPED[objectName] ?? NO_FIELDS;
+/** Filled by uploading files: its value is never written nor shown. */
+export function isNeverShown(field: Pick<FieldDefinition, 'systemFilled'>): boolean {
+  return field.systemFilled === 'files';
 }

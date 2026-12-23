@@ -199,7 +199,7 @@ describe('EntityDetailContent', () => {
       makeField({ id: 'f-name', apiName: 'Name', label: 'Name', displayOrder: 1 }),
       makeField({ id: 'f-customer', apiName: 'customerId', label: 'Customer', kind: 'lookup', displayOrder: 2 }),
       makeField({ id: 'f-qty', apiName: 'qty', label: 'Qty', kind: 'number', displayOrder: 3 }),
-      makeField({ id: 'f-notes', apiName: 'notes', label: 'Notes', kind: 'text', displayOrder: 4 }),
+      makeField({ id: 'f-notes', apiName: 'notes', label: 'Notas', kind: 'text', displayOrder: 4 }),
     ];
     const record = makeRecord({
       data: {
@@ -450,7 +450,7 @@ describe('EntityDetailLayout', () => {
       makeField({
         id: 'f-family',
         apiName: 'familyId',
-        label: 'Familia',
+        label: 'Categoría',
         kind: 'lookup',
         config: { objectApiName: 'Category' },
       }),

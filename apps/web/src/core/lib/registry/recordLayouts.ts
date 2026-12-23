@@ -40,7 +40,7 @@ const OBJECT_LAYOUTS: Readonly<Record<string, RecordLayout>> = {
     icon: 'product',
     keys: ['priceCents', 'stock', 'minStock', 'sku', 'familyId'].map(field),
   },
-  Customer: { icon: 'customer', labels: { email: 'Correo', phone: 'Teléfono' } },
+  Customer: { icon: 'customer', labels: { email: 'Correo' } },
 };
 
 /** Arconte documents are not records of an object, so their keys are their own. */

@@ -9,61 +9,15 @@
 import type { FieldDefinition } from '@/core/types/customObjects';
 
 // ---------------------------------------------------------------------------
-// Field-level Spanish overrides keyed by field apiName (metadata-driven).
-// These are generic field-name translations, never per-object.
+// A standard field comes with its Spanish label and hint in the schema answer.
+// Only the line fields older tenants still store on an order, which are no
+// longer standard, are translated here.
 // ---------------------------------------------------------------------------
 
-const FIELD_LABEL_ES: Record<string, string> = {
-  Name: 'Nombre',
-  name: 'Nombre',
-  Email: 'Email',
-  email: 'Email',
-  phone: 'Teléfono',
-  Phone: 'Teléfono',
-  identificacion: 'Identificación',
-  direccion: 'Dirección',
-  status: 'Estado',
-  Status: 'Estado',
-  notas: 'Notas',
-  notes: 'Notas',
-  Notes: 'Notas',
-  sku: 'SKU',
-  SKU: 'SKU',
-  // Catalog taxonomy — Operate glossary wins over seed Spanish that still
-  // reads as jargon (Familia / Subcategoría / Descripción corta|larga).
-  familyId: 'Categoría',
-  subcategory: 'Tipo',
-  shortDescription: 'Resumen',
-  longDescription: 'Detalle',
-  priceCents: 'Precio',
-  currency: 'Moneda',
-  stock: 'Stock',
-  minStock: 'Stock mínimo',
-  imageKeys: 'Imágenes',
-  customerId: 'Cliente',
+const RETIRED_FIELD_LABEL_ES: Record<string, string> = {
   productId: 'Producto',
   qty: 'Cantidad',
   Quantity: 'Cantidad',
-};
-
-/**
- * apiNames whose FIELD_LABEL_ES entry always wins — even when the schema
- * already has a Spanish label. Used for clarify passes that replace
- * misleading localized copy without waiting on a seed migration.
- */
-const FIELD_LABEL_FORCE_ES = new Set([
-  'familyId',
-  'subcategory',
-  'shortDescription',
-  'longDescription',
-]);
-
-/** Short helper under the control; answers “what is this for?” once. */
-const FIELD_HINT_ES: Record<string, string> = {
-  familyId: 'Grupo del catálogo (ej. Inalámbricas).',
-  subcategory: 'Opcional. Afina dentro de la categoría (ej. Taladros).',
-  shortDescription: 'Una línea para listados y búsqueda.',
-  longDescription: 'Texto completo de la ficha del producto.',
 };
 
 // ---------------------------------------------------------------------------
@@ -148,35 +102,14 @@ function applyEnglishPlural(word: string): string {
 // ---------------------------------------------------------------------------
 
 /**
- * Human label for a field in list / form / detail. Prefers the Spanish
- * override when the schema label appears to be an auto-generated English
- * default, or when the apiName is in the force-clarify set.
+ * Label of a field in list / form / detail: the schema's, unless it is the
+ * auto-generated one of a retired order field.
  */
 export function displayFieldLabel(
   field: Pick<FieldDefinition, 'apiName' | 'label'>,
 ): string {
-  const mapped = FIELD_LABEL_ES[field.apiName];
-  if (!mapped) return field.label;
-  if (
-    FIELD_LABEL_FORCE_ES.has(field.apiName) ||
-    isAutoLabel(field.label, field.apiName)
-  ) {
-    return mapped;
-  }
-  return field.label;
-}
-
-/** Resolve a raw apiName (e.g. validation path) to a display label. */
-export function displayFieldLabelForApiName(apiName: string): string {
-  return FIELD_LABEL_ES[apiName] ?? apiName;
-}
-
-/**
- * Optional helper under a form control. Returns null when no clarify
- * hint is registered for this apiName.
- */
-export function displayFieldHint(apiName: string): string | null {
-  return FIELD_HINT_ES[apiName] ?? null;
+  const mapped = RETIRED_FIELD_LABEL_ES[field.apiName];
+  return mapped && isAutoLabel(field.label, field.apiName) ? mapped : field.label;
 }
 
 // ---------------------------------------------------------------------------

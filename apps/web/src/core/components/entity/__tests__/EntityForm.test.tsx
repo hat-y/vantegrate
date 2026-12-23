@@ -750,7 +750,7 @@ describe('EntityForm view-mode Editar link', () => {
       id: 'f-1',
       objectId: 'obj-1',
       apiName: 'Name',
-      label: 'Name',
+      label: 'Nombre',
       kind: 'text',
       required: false,
       isUnique: false,

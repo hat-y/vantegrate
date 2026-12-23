@@ -12,7 +12,7 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }),
 }));
 
-const field = (apiName: string, label: string, displayOrder: number) =>
+const field = (apiName: string, label: string, displayOrder: number, extra: Partial<FieldDefinition> = {}) =>
   ({
     id: apiName,
     apiName,
@@ -21,9 +21,10 @@ const field = (apiName: string, label: string, displayOrder: number) =>
     required: false,
     displayOrder,
     config: {},
+    ...extra,
   }) as unknown as FieldDefinition;
 
-const FIELDS = [field('stock', 'Stock', 1), field('minStock', 'Stock mínimo', 2)];
+const FIELDS = [field('stock', 'Stock', 1, { systemFilled: 'afterCreate' }), field('minStock', 'Stock mínimo', 2)];
 const RECORD = {
   id: 'p1',
   data: { stock: 20, minStock: 6 },

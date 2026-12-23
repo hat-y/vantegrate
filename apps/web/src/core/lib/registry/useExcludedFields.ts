@@ -27,16 +27,21 @@
 'use client';
 
 import { useMemo } from 'react';
-import { neverTypedFields } from './recordLockedFields';
+import type { FieldDefinition } from '@/core/types/customObjects';
+import { isNeverShown } from './recordLockedFields';
 import { isSqlOrderApiName } from './sqlOrderHelpers';
 
+const NO_FIELDS: readonly FieldDefinition[] = [];
 const ORDER_EXCLUDED: ReadonlySet<string> = new Set(['productId', 'qty']);
 
-export function useExcludedFields(objectKey: string): ReadonlySet<string> {
+export function useExcludedFields(
+  objectKey: string,
+  fields: readonly FieldDefinition[] = NO_FIELDS,
+): ReadonlySet<string> {
   return useMemo(() => {
     if (isSqlOrderApiName(objectKey)) return ORDER_EXCLUDED;
-    return neverTypedFields(objectKey);
-  }, [objectKey]);
+    return new Set(fields.filter(isNeverShown).map((f) => f.apiName));
+  }, [objectKey, fields]);
 }
 
 // ---------------------------------------------------------------------------

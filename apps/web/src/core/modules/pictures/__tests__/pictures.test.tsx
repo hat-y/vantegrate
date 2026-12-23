@@ -44,7 +44,7 @@ const field = (apiName: string, label: string, displayOrder: number) =>
     createdAt: '',
     updatedAt: '',
   }) as FieldDefinition;
-const FIELDS = [field('Name', 'Nombre', 0), field('imageKeys', 'Imágenes', 1)];
+const FIELDS = [field('Name', 'Nombre', 0), { ...field('imageKeys', 'Imágenes', 1), systemFilled: 'files' as const }];
 
 const record = (pictures?: string[]): RecordEnvelope => ({
   id: 'p1',
