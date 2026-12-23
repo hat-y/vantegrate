@@ -265,15 +265,11 @@ describe('the pictures of the products in the list', () => {
     { ...record('p2', { Name: 'Lija' }), pictures: [] as string[] },
   ];
 
-  it('shows the main one small beside the name, keeps its place without one, and asks nothing per row', async () => {
+  it('shows none: they are seen inside the record', async () => {
     await renderList(PRODUCT, rows, {}, { total: 2, page: 1, pageSize: 20 }, 'Product');
-    const img = screen.getAllByRole('img', { name: 'Foto de Taladro' })[0];
-    expect(img.getAttribute('src')).toBe('/api/pictures/a');
-    expect(img.getAttribute('loading')).toBe('lazy');
-    expect([img.getAttribute('width'), img.getAttribute('height')]).toEqual(['32', '32']);
-    expect(screen.queryByRole('img', { name: 'Foto de Lija' })).toBeNull();
-    expect(screen.getAllByTestId('picture-empty').length).toBeGreaterThan(0);
-    expect(listRecords).toHaveBeenCalledTimes(1);
+    expect(screen.getAllByText('Taladro').length).toBeGreaterThan(0);
+    expect(document.querySelector('img')).toBeNull();
+    expect(screen.queryByTestId('picture-empty')).toBeNull();
   });
 
   it('never has a column of picture keys, even when a saved view or the address asks for it', async () => {

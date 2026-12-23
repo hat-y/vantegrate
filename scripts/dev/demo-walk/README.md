@@ -18,7 +18,7 @@ Fictitious data and a browser walk for Sellium and Arconte, used while building 
    python3 dups.py       # a twin client; a repeated SKU and a bad e-mail are refused
    node sellium.cjs && node live.cjs   # Sellium and Arconte walks; screenshots in live/
    ```
-   `head.cjs` headers, `sort.cjs` order of lists, `rel.cjs` related lists, `mod.cjs` size and scroll of the windows.
+   `head.cjs` headers, `pictures.cjs` the pictures of a product, `sort.cjs` order of lists, `rel.cjs` related lists, `mod.cjs` size and scroll of the windows.
 3. If the worktree is somewhere else, change the path of playwright in `lib.cjs`.
 
 Login: `admin@bravik.example.test` / `E2e-Seed-Pass-1!`, http://bravik.localhost:4100

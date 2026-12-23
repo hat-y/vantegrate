@@ -77,7 +77,6 @@ import { fromViewFilters } from '@/core/lib/filterLogic';
 import { fieldCapabilitiesFromGrants } from '@/core/lib/permissions/fieldCapabilitiesFromGrants';
 import { scalarCellValue, lineQtyByLookupId } from '@/core/lib/registry/relatedListValues';
 import SortFeedback from './SortFeedback';
-import Picture from '@/core/modules/pictures/components/Picture';
 import { neverTypedFields } from '@/core/lib/registry/recordLockedFields';
 import RecycleBin from './RecycleBin';
 import { columnLabel, computedColumns, type ComputedColumn } from '@/core/lib/registry/computedColumns';
@@ -303,22 +302,6 @@ function renderCellValue(
   return (
     <span className="block truncate" title={text}>
       {text}
-    </span>
-  );
-}
-
-/** The main picture, small, beside the name of a record that has pictures to show. */
-function withThumbnail(record: RecordEnvelope, name: string, link: ReactNode): ReactNode {
-  if (!record.pictures) return link;
-  const [main] = record.pictures;
-  return (
-    <span className="flex min-w-0 items-center gap-2">
-      {main ? (
-        <Picture id={main} alt={`Foto de ${name}`} side={32} className="size-8 shrink-0 rounded" />
-      ) : (
-        <span aria-hidden="true" data-testid="picture-empty" className="size-8 shrink-0 rounded bg-surface-alt" />
-      )}
-      <span className="min-w-0 flex-1">{link}</span>
     </span>
   );
 }
@@ -911,7 +894,7 @@ export default async function EntityList({
                 if (nameColumn?.id !== field.id) return { content, empty: content === '—' };
                 const primaryValue = String(record?.data?.[field.apiName] ?? '');
                 return {
-                  content: withThumbnail(record, primaryValue, (
+                  content: (
                     <Link
                       href={`/sellium/${slug}/${record.id}`}
                       className={
@@ -922,7 +905,7 @@ export default async function EntityList({
                     >
                       {content}
                     </Link>
-                  )),
+                  ),
                 };
               }),
             };

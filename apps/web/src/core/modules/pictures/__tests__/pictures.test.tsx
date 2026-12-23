@@ -93,6 +93,11 @@ const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => 
   if (method === 'GET' && url === '/api/products/p1/pictures') {
     return Response.json(stored.map((id, position) => ({ id, position })));
   }
+  const main = /^\/api\/pictures\/(\w+)\/main$/.exec(url);
+  if (method === 'POST' && main) {
+    stored = [main[1], ...stored.filter((id) => id !== main[1])];
+    return new Response(null, { status: 204 });
+  }
   const one = /^\/api\/pictures\/(\w+)$/.exec(url);
   if (method === 'DELETE' && one) {
     stored = stored.filter((id) => id !== one[1]);
@@ -286,6 +291,16 @@ describe('the pictures of a product in its record', () => {
     expect(FakeXhr.all.map((x) => x.name)).toEqual(['soltada.png']);
   });
 
+  it('chooses the main one', async () => {
+    stored = ['a', 'b'];
+    page(['a', 'b']);
+    expect(within(section()).queryByRole('button', { name: 'Hacer principal la foto 1' })).toBeNull();
+    fireEvent.click(within(section()).getByRole('button', { name: 'Hacer principal la foto 2' }));
+    await waitFor(() => expect(shown()).toEqual(['/api/pictures/b', '/api/pictures/a']));
+    expect(calls).toEqual(['POST /api/pictures/b/main', 'GET /api/products/p1/pictures']);
+    expect(router.refresh).toHaveBeenCalled();
+  });
+
   it('removes one after a question, the main one and the last one too', async () => {
     stored = ['a', 'b'];
     page(['a', 'b']);
@@ -309,10 +324,9 @@ describe('the pictures of a product in its record', () => {
   it('says when a change could not be made', async () => {
     page(['a', 'b']);
     fetchMock.mockResolvedValueOnce(Response.json({}, { status: 500 }));
-    fireEvent.click(within(section()).getByRole('button', { name: 'Quitar la foto 2' }));
-    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Quitar' }));
+    fireEvent.click(within(section()).getByRole('button', { name: 'Hacer principal la foto 2' }));
     expect((await within(section()).findByRole('alert')).textContent).toBe(
-      'No se pudo quitar la foto. Intentá de nuevo.',
+      'No se pudo cambiar la foto principal. Intentá de nuevo.',
     );
     expect(shown()).toEqual(['/api/pictures/a', '/api/pictures/b']);
   });

@@ -101,3 +101,44 @@ async fn an_empty_file_and_a_renamed_file_that_is_no_image_are_refused() {
     }
     assert_eq!(media_rows(&p).await, 0);
 }
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, STORAGE_S3_*"]
+async fn the_chosen_main_picture_goes_first_and_the_others_keep_their_order() {
+    let host = acme();
+    let t = admin(&host).await;
+    let p = product(&host, &t).await;
+    let mut ids = Vec::new();
+    for seed in 0..3 {
+        ids.push(
+            upload(&host, &t, &p, "image/png", &png(4, 4, 10, seed))
+                .await
+                .id(),
+        );
+    }
+    let [a, b, c] = [&ids[0], &ids[1], &ids[2]];
+    let main = |media: String, token: String, host: String| async move {
+        let path = format!("/api/core/media/{media}/main");
+        call(Method::POST, &host, &path, Some(&token), None).await
+    };
+    for (chosen, order) in [(c, [c, a, b]), (b, [b, c, a]), (b, [b, c, a])] {
+        main(chosen.clone(), t.clone(), host.clone())
+            .await
+            .assert_status(204);
+        assert_eq!(pictures(&host, &t, &p).await.0, json!(order));
+    }
+    // Someone who only reads, and another tenant, move nothing.
+    let reader = new_user(&host, &t).await;
+    grant_on(&host, &t, &reader, "products", &["read", "view_all"]).await;
+    main(a.clone(), reader, host.clone())
+        .await
+        .assert_problem(403, "FORBIDDEN");
+    main(a.clone(), admin(&globex()).await, globex())
+        .await
+        .assert_problem(404, "MEDIA_NOT_FOUND");
+    remove(&host, &t, a).await.assert_status(204);
+    main(a.clone(), t.clone(), host.clone())
+        .await
+        .assert_problem(410, "MEDIA_GONE");
+    assert_eq!(pictures(&host, &t, &p).await.0, json!([b, c]));
+}

@@ -27,6 +27,7 @@ export async function listPictures(productId: string): Promise<string[]> {
 }
 
 export const removePicture = (id: string) => send(pictureUrl(id), 'DELETE');
+export const makeMainPicture = (id: string) => send(`${pictureUrl(id)}/main`, 'POST');
 
 /** Why the chosen file is not even sent; `null` when it can be. */
 export function fileProblem(file: File): string | null {

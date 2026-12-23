@@ -6,7 +6,7 @@
 //!
 //! Order of answers on every route: no/invalid session 401, `media` licence 403
 //! `MODULE_NOT_LICENSED`, the capability on the Product object 403 (`read` to list and serve,
-//! `edit` to upload and delete: media belongs to the product, the TS
+//! `edit` to upload, choose the main one and delete: media belongs to the product, the TS
 //! `media:*` keys are not ported; a change also asks `edit` on the `imageKeys` field, the pictures
 //! field of the product), then 404 for a product or image the caller cannot see (the same record visibility as
 //! the records API, WRITE mode for upload and delete; another tenant's id is a 404 through RLS).
@@ -65,6 +65,7 @@ pub fn routes() -> Router<AppState> {
             post(upload).get(list),
         )
         .route("/api/core/media/{id}", get(serve).delete(remove))
+        .route("/api/core/media/{id}/main", post(make_main))
 }
 
 /// `POST /api/admin/products/{id}/media`, the request `hardening` gives the upload body limit.
@@ -535,6 +536,35 @@ async fn remove(
         let scope = scope(&principal.tenant)?;
         delete_quietly(&state.storage, &scope, &key, "image deleted").await;
     }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// `POST /api/core/media/{id}/main`: 204. The image becomes the first of its product, the one the
+/// record header, the list and the catalog show; the others keep their order. 410 `MEDIA_GONE`
+/// for a deleted one.
+async fn make_main(
+    State(state): State<AppState>,
+    guard: RequireModule<Media>,
+    Path(raw_id): Path<String>,
+) -> Result<StatusCode, ApiError> {
+    let principal = guard.principal;
+    let id = media_id(&raw_id)?;
+    let (mut tx, row) = visible_media(
+        &state,
+        &principal,
+        id,
+        Action::Edit,
+        AccessMode::Write,
+        true,
+    )
+    .await?;
+    if row.deleted_at.is_some() {
+        return Err(media_gone());
+    }
+    tx.make_product_media_main(row.product_id, id)
+        .await
+        .map_err(|e| internal(&e))?;
+    tx.commit().await.map_err(|e| internal(&e))?;
     Ok(StatusCode::NO_CONTENT)
 }
 

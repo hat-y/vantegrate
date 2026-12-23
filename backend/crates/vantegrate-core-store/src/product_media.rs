@@ -115,6 +115,30 @@ impl TenantTx {
         )
     }
 
+    /// Makes the image the first of its product: the ones ahead of it move after the last one, in
+    /// their order, so no position is used twice. The caller holds the product row lock.
+    pub async fn make_product_media_main(
+        &mut self,
+        product_id: Uuid,
+        id: Uuid,
+    ) -> Result<(), StoreError> {
+        sqlx::query(
+            "UPDATE product_media m SET position = last.position + ahead.n \
+             FROM (SELECT id, row_number() OVER (ORDER BY position)::int AS n FROM product_media \
+                   WHERE tenant_id = $1 AND product_id = $2 \
+                     AND position < (SELECT position FROM product_media WHERE id = $3)) ahead, \
+                  (SELECT max(position) AS position FROM product_media \
+                   WHERE tenant_id = $1 AND product_id = $2) last \
+             WHERE m.id = ahead.id",
+        )
+        .bind(self.tenant_id)
+        .bind(product_id)
+        .bind(id)
+        .execute(&mut **self)
+        .await?;
+        Ok(())
+    }
+
     /// Soft-deletes the image and its stored object together; `false` when it was already
     /// deleted (nothing changes).
     pub async fn soft_delete_product_media(&mut self, id: Uuid) -> Result<bool, StoreError> {

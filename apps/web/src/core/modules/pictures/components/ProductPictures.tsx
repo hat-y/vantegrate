@@ -15,6 +15,7 @@ import {
   PictureError,
   fileProblem,
   listPictures,
+  makeMainPicture,
   removePicture,
   uploadPicture,
   uploadProblem,
@@ -203,6 +204,17 @@ export default function ProductPictures({ productId, name, pictures, onUnavailab
               <div className="flex min-h-11 flex-wrap items-center gap-x-3 text-sm sm:min-h-9">
                 {index === 0 ? (
                   <span className="font-semibold text-text-muted">Principal</span>
+                ) : canChange ? (
+                  <button
+                    type="button"
+                    aria-label={`Hacer principal la foto ${index + 1}`}
+                    className="min-h-11 font-semibold text-primary hover:underline sm:min-h-9"
+                    onClick={() =>
+                      void change(() => makeMainPicture(id), 'No se pudo cambiar la foto principal. Intentá de nuevo.')
+                    }
+                  >
+                    Hacer principal
+                  </button>
                 ) : null}
                 {canChange ? (
                   <button
