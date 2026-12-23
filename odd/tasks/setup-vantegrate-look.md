@@ -5,7 +5,7 @@ Rama `feat/setup-vantegrate-look` (sale de `main` 59e5d2ac, solo tiene diseño y
 
 ## Retomar acá (2026-12-23)
 
-Todo está junto en `feat/frontend-practices`, que incluye las demás ramas (`feat/tab-in-menu`, `feat/setup-permissions` y las anteriores). Se trabaja en la copia `/private/tmp/vantegrate-frontend`; la demo del usuario corre desde `/private/tmp/vantegrate-base`. Nada pusheado.
+Todo está junto en `feat/security-practices`, que incluye las demás ramas. Se trabaja en la copia `/private/tmp/vantegrate-frontend`; la demo del usuario corre desde `/private/tmp/vantegrate-base` y no incluye T21. El PR sale de esta rama.
 
 Hecho y verificado de forma independiente: T1 a T11, T14 (foto), T19, T20, T22, T23 y T24. `check.sh` en 0, 84 pruebas de navegador en verde, contratos en verde.
 
@@ -153,3 +153,5 @@ Las redirecciones van en `core/setup/redirects.ts`. Al juntar pantallas, cada pa
 - L36 (evidencia, 2026-12-23): `check.sh` en 0, 84 de 84 pruebas de navegador, imagen de producción probada, CSP sin avisos en compilación de producción. La primera vuelta del verificador encontró que un formulario de otro sitio podía iniciar sesión directo en la API (existía antes); corregido y vuelto a atacar.
 - L37 (evidencia, 2026-12-23): contratos completos en una sola base, 1309 en verde (`exit=0`). Dos pruebas anteriores a T21 fallaban por su cuenta y se corrigieron sin tocar el producto: la del permiso de casillas miraba conjuntos creados por otras suites, y el servidor IMAP simulado no hacía `flush` y a veces dejaba colgado al lector.
 - L38 (evidencia, 2026-12-23): revisión de Gentle AI de T21 en tres partes (backend, web, CI y dependencias), las tres aprobadas. En el backend pidió una corrección: con una avalancha de firmas falsas, los mensajes válidos de Meta esperaban en una fila de a dos; se quitó la fila (a437a6c8). Quedan como mejoras sin bloquear: pruebas HTTP del 429 de los webhooks, qué webhook y qué límite en el log, contar los avisos de CSP descartados y rechazar fechas imposibles en las excepciones de vulnerabilidades.
+- L39 (usuario, 2026-12-23): "Dale hace el PR". Confirmó subirlo con el repositorio público y buscar claves antes: ninguna en los commits.
+- L40 (evidencia, 2026-12-23): 84 de 84 pruebas de navegador con la versión final. Revisión de Gentle AI del backend anterior a T21, en tres partes: permisos y menú, aprobada; monedas y pedidos, aprobada; fotos, sin aprobar. En fotos encontró que una imagen armada a propósito ocupaba al servidor, corregido en d0e54c1b y dado por resuelto; los otros dos hallazgos (código sin conectar) salen de cómo se partió la revisión: las conexiones están en `lib.rs` y `app.rs`. Queda para la revisión humana.

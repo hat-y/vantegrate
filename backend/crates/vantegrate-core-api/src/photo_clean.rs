@@ -266,7 +266,7 @@ mod tests {
 
     #[test]
     fn exif_blocks_that_claim_entries_they_do_not_have_cost_nothing() {
-        // 22 bytes each, claiming 65,535 entries: walking them all would take about a minute.
+        // 20 bytes each, claiming 65,535 entries: walking them all would take about a minute.
         let mut file = vec![0xFF, 0xD8];
         for _ in 0..20_000 {
             file.extend_from_slice(b"\xFF\xE1\0\x12Exif\0\0MM\0\x2a\0\0\0\x08\xFF\xFF");
