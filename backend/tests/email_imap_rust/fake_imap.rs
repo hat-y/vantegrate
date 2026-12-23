@@ -295,6 +295,7 @@ where
     let _ = write
         .write_all(b"* OK [CAPABILITY IMAP4rev1] stand-in ready\r\n")
         .await;
+    let _ = write.flush().await;
     let mut logged_in = false;
     let mut line = String::new();
     loop {
@@ -306,6 +307,7 @@ where
         let words = tokens(&line);
         let (Some(tag), Some(cmd)) = (words.first(), words.get(1)) else {
             let _ = write.write_all(b"* BAD empty command\r\n").await;
+            let _ = write.flush().await;
             continue;
         };
         let verb = cmd.to_uppercase();
@@ -324,7 +326,8 @@ where
         let done = verb == "LOGOUT";
         let mut out = reply.body;
         out.extend_from_slice(format!("{tag} {}\r\n", reply.status).as_bytes());
-        if write.write_all(&out).await.is_err() || done {
+        // Without the flush, tokio-rustls may keep the end of a large answer: the reader hangs.
+        if write.write_all(&out).await.is_err() || write.flush().await.is_err() || done {
             break;
         }
     }
