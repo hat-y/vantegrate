@@ -32,6 +32,7 @@
 import React, { Suspense, type ReactNode } from 'react';
 import Link from 'next/link';
 import {
+  getRecord,
   hydrateLookupFieldOptions,
   listFields,
   listRecords,
@@ -69,6 +70,8 @@ import SortFeedback from './SortFeedback';
 import { isNeverShown } from '@/core/lib/registry/recordLockedFields';
 import RecycleBin from './RecycleBin';
 import { columnLabel } from '@/core/lib/registry/computedColumns';
+import { recordName } from '@/core/lib/registry/lookupNames';
+import { isSqlOrderApiName } from '@/core/lib/registry/sqlOrderHelpers';
 
 export interface EntityListProps {
   objectKey: string;
@@ -117,6 +120,8 @@ interface ParsedUrlState {
   lowStock: boolean;
   /** `?bin=1`: the Papelera de reciclaje of the object instead of the list. */
   bin: boolean;
+  /** `?productId=`: the orders with a line of this product (a product's «Ver todos»). */
+  productId: string | undefined;
   /** Effective cursor (cursor only). */
   cursor: string | undefined;
   /** Effective sort (string[]). */
@@ -140,6 +145,7 @@ async function readUrlState(
     pageSize: DEFAULT_PAGE_SIZE,
     bin: false,
     lowStock: false,
+    productId: undefined,
     cursor: undefined,
     sortKeys: [],
     fields: [],
@@ -197,6 +203,7 @@ async function readUrlState(
     pageSize,
     bin: firstString(sp.bin) === '1',
     lowStock: firstString(sp.lowStock) === '1',
+    productId: firstString(sp.productId) || undefined,
     cursor,
     sortKeys,
     fields,
@@ -256,6 +263,7 @@ function ListChrome({
   lookupOptions,
   canDelete,
   lowStock = false,
+  productName,
   children,
 }: {
   objectKey: string;
@@ -270,6 +278,8 @@ function ListChrome({
   lookupOptions?: Record<string, Array<{ value: string; label: string }>>;
   canDelete: boolean;
   lowStock?: boolean;
+  /** The product whose orders these are, as the sentence names it. */
+  productName?: string | null;
   children: ReactNode;
 }) {
   return (
@@ -298,6 +308,17 @@ function ListChrome({
           </>
         }
       />
+      {productName ? (
+        <p className="flex flex-wrap items-center gap-x-3 text-sm text-text-muted">
+          <span>{`Solo los pedidos con ${productName}.`}</span>
+          <Link
+            href={`/sellium/${slug}`}
+            className="inline-flex min-h-11 items-center font-semibold text-primary hover:underline sm:min-h-9"
+          >
+            Ver todos los pedidos
+          </Link>
+        </p>
+      ) : null}
       {lowStock ? (
         <p className="flex flex-wrap items-center gap-x-3 text-sm text-text-muted">
           <span>Solo los productos con stock bajo.</span>
@@ -348,6 +369,7 @@ function EmptyState({
   filtered,
   clearable,
   lowStock,
+  productName,
 }: {
   objectKey: string;
   slug: string;
@@ -364,6 +386,7 @@ function EmptyState({
   /** The filters are in the URL: leaving it clears them. A saved view would bring its own back. */
   clearable: boolean;
   lowStock: boolean;
+  productName: string | null;
 }) {
   return (
     <ListChrome
@@ -378,6 +401,7 @@ function EmptyState({
       lookupOptions={lookupOptions}
       canDelete={canDelete}
       lowStock={lowStock}
+      productName={productName}
     >
       <div
         data-testid="entity-list-empty"
@@ -571,6 +595,8 @@ export default async function EntityList({
   // Surface the requested sort keys so the SortFeedback client component
   // can toast a clear error if the backend rejects them. The implicit
   // default `-createdAt` counts as a user-visible request.
+  // Only orders are listed by the lines they hold.
+  const ofProduct = url.productId && isSqlOrderApiName(objectKey) ? { productId: url.productId } : {};
   const requestedSort = url.sortKeys.length > 0 ? url.sortKeys : ['-createdAt'];
 
   // Track any backend rejection of the requested sort. If both the
@@ -595,6 +621,7 @@ export default async function EntityList({
       filter: url.listFilter,
       filterLogic: url.filterLogic ?? undefined,
       lowStock: url.lowStock || undefined,
+      ...ofProduct,
     }).then((value) => ({ result: value, rejected: false }) as ListOutcome<typeof value>)
     .catch(async (err: unknown) => {
       // Fallback when the backend rejects the sort key. Other errors
@@ -611,6 +638,7 @@ export default async function EntityList({
           filter: url.listFilter,
           filterLogic: url.filterLogic ?? undefined,
           lowStock: url.lowStock || undefined,
+          ...ofProduct,
         }).catch((retryError: unknown) => {
           // Only a second sort rejection renders an empty table: a failed load is not an empty list.
           if (!isInvalidSortKey(retryError)) throw retryError;
@@ -636,6 +664,7 @@ export default async function EntityList({
             filter: url.listFilter,
             filterLogic: url.filterLogic ?? undefined,
             lowStock: url.lowStock || undefined,
+            ...ofProduct,
           }),
           rejected: true,
         };
@@ -667,7 +696,19 @@ export default async function EntityList({
   // objects with many lookup fields). Columns toggled on later stay
   // cold until the next render. The skeleton (EntityListSkeleton)
   // paints a representative header + 3 rows in the meantime.
-  const lookupOptions = await hydrateLookupFieldOptions(columns, result.items);
+  // A reference the list is filtered by is named too, though its column may be hidden.
+  const filteredBy = readableFields.filter((f) => f.kind === 'lookup' && url.activeFilter[f.apiName]);
+  const lookupOptions = await hydrateLookupFieldOptions(
+    [...columns, ...filteredBy.filter((f) => !columns.includes(f))],
+    filteredBy.length > 0
+      ? [...result.items, { data: Object.fromEntries(filteredBy.map((f) => [f.apiName, url.activeFilter[f.apiName]])) }]
+      : result.items,
+  );
+  const productName = ofProduct.productId
+    ? await getRecord({ apiName: 'Product', recordId: ofProduct.productId })
+        .then((record) => `«${recordName(record)}»`)
+        .catch(() => 'un producto')
+    : null;
 
   // SortFeedback client toast (mounted as a sibling). The RSC cannot call
   // useToast itself. Render is null when there is no rejection — layout stays put.
@@ -689,9 +730,10 @@ export default async function EntityList({
           lookupOptions={lookupOptions}
           canDelete={canDelete}
           lowStock={url.lowStock}
-          filtered={url.lowStock || Boolean(url.activeSearch) || Object.keys(resolved.filters).length > 0}
+          productName={productName}
+          filtered={Boolean(productName) || url.lowStock || Boolean(url.activeSearch) || Object.keys(resolved.filters).length > 0}
           clearable={
-            Boolean(url.activeSearch) || [...url.flatParams.keys()].some((k) => k.startsWith('filter'))
+            Boolean(url.activeSearch) || Boolean(productName) || [...url.flatParams.keys()].some((k) => k.startsWith('filter'))
           }
         />
       </>
@@ -757,6 +799,7 @@ export default async function EntityList({
         lookupOptions={lookupOptions}
         canDelete={canDelete}
         lowStock={url.lowStock}
+        productName={productName}
       >
         <EntityListBulkTable
           objectKey={objectKey}

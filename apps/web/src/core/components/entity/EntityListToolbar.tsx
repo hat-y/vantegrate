@@ -88,7 +88,9 @@ export default function EntityListToolbar({
       const kind = field?.kind ?? 'text';
       const fieldLabel = field ? displayFieldLabel(field) : clause.field;
       const opLabel = operatorChipLabel(kind, criterion.operator);
-      const valueLabel = criterionValueLabel(kind, criterion.operator, criterion.value);
+      const written = criterionValueLabel(kind, criterion.operator, criterion.value);
+      // A reference is said by its name, never by its identifier.
+      const valueLabel = lookupOptions?.[clause.field]?.find((o) => o.value === written)?.label ?? written;
       items.push({
         key: `filter-${clause.field}-${clause.operator}-${index}`,
         label: valueLabel ? `${fieldLabel} ${opLabel} ${valueLabel}` : `${fieldLabel} ${opLabel}`,
@@ -108,7 +110,7 @@ export default function EntityListToolbar({
       });
     }
     return items;
-  }, [state.filters, state.q, fields, setFilters, setQ]);
+  }, [state.filters, state.q, fields, lookupOptions, setFilters, setQ]);
 
   return (
     <div

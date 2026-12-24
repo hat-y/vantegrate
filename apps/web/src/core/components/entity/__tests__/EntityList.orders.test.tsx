@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 
 const listRecords = vi.fn();
+const getRecord = vi.fn();
+const address = vi.hoisted(() => ({ query: '' }));
 const listFields = vi.fn();
 const listViewPreferences = vi.fn();
 const hydrateLookupFieldOptions = vi.fn();
@@ -12,7 +14,7 @@ vi.mock('@/core/lib/customObjectsClient', () => ({
   listFields: (...args: unknown[]) => listFields(...args),
   listRecords: (...args: unknown[]) => listRecords(...args),
   hydrateLookupFieldOptions: (...args: unknown[]) => hydrateLookupFieldOptions(...args),
-  getRecord: vi.fn(),
+  getRecord: (...args: unknown[]) => getRecord(...args),
 }));
 vi.mock('@/core/lib/viewPreferencesClient', () => ({
   listViewPreferences: (...args: unknown[]) => listViewPreferences(...args),
@@ -21,7 +23,7 @@ vi.mock('@/core/lib/registry/objectLabels', () => ({ resolveObjectLabelInfo: asy
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }),
   usePathname: () => '/sellium/orders',
-  useSearchParams: () => new URLSearchParams(''),
+  useSearchParams: () => new URLSearchParams(address.query),
 }));
 vi.mock('../DeleteEntityButton.actions', () => ({ deleteEntity: vi.fn() }));
 vi.mock('@/core/components/ui/ConfirmDialog', () => ({
@@ -97,7 +99,10 @@ beforeEach(() => {
     pageSize: 20,
   });
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  address.query = '';
+});
 
 async function show(params: Record<string, string> = {}, objectKey = 'Order', slug = 'orders') {
   const node = await EntityList({
@@ -184,5 +189,35 @@ describe('a list the Panel opened filtered', () => {
     await show({}, 'Product', 'products');
     expect(listRecords.mock.calls[0][0].lowStock).toBeUndefined();
     expect(screen.queryByText('Solo los productos con stock bajo.')).toBeNull();
+  });
+});
+
+describe('the list «Ver todos» of a related list opens', () => {
+  it('says the relation as a filter with the name, and can take it away', async () => {
+    address.query = 'filter%5BcustomerId%5D=c1';
+    listViewPreferences.mockResolvedValue([
+      { id: 'v', isDefault: true, columns: ['Name', 'status'], sort: [], filters: [], pageSize: 20 },
+    ]);
+    await show({ 'filter[customerId]': 'c1' });
+    expect(listRecords).toHaveBeenCalledWith(expect.objectContaining({ filter: { customerId: 'c1' } }));
+    expect(screen.getByRole('button', { name: /Quitar Cliente .*Lucía Gómez/ })).toBeTruthy();
+    // Even with the column hidden, the name is asked for.
+    const [fields, rows] = hydrateLookupFieldOptions.mock.calls[0];
+    expect((fields as Array<{ apiName: string }>).map((f) => f.apiName)).toContain('customerId');
+    expect(rows).toContainEqual({ data: { customerId: 'c1' } });
+  });
+
+  it('says the orders of one product and offers all of them', async () => {
+    getRecord.mockResolvedValue({ id: 'p1', data: { Name: 'Taladro' } });
+    await show({ productId: 'p1' });
+    expect(listRecords).toHaveBeenCalledWith(expect.objectContaining({ productId: 'p1' }));
+    expect(screen.getByText('Solo los pedidos con «Taladro».')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Ver todos los pedidos' }).getAttribute('href')).toBe('/sellium/orders');
+  });
+
+  it('does not name a product the person cannot read', async () => {
+    getRecord.mockRejectedValue(new Error('403'));
+    await show({ productId: 'p1' });
+    expect(screen.getByText('Solo los pedidos con un producto.')).toBeTruthy();
   });
 });
