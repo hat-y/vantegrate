@@ -18,7 +18,7 @@ use crate::capability::Principal;
 use crate::custom_fields::field_list;
 use crate::error::ApiError;
 use crate::objects::describe;
-use crate::orders::{self, OrderAction, next_status, step_grant};
+use crate::orders::{self, OrderAction, next_status};
 use crate::records::field_allowed;
 
 const STATUSES: [&str; 5] = [
@@ -127,27 +127,28 @@ fn step_word(action: OrderAction) -> &'static str {
     }
 }
 
-/// The steps of an order, read from its state machine and their grants.
+/// The steps of an order, read from its state machine; what each asks, from the catalogue.
 fn steps(principal: &Principal) -> Value {
     let all = [
-        (OrderAction::Confirm, "confirmar"),
-        (OrderAction::Ship, "enviar"),
-        (OrderAction::Deliver, "entregar"),
-        (OrderAction::Cancel, "cancelar"),
-        (OrderAction::Rollback, "volver a borrador"),
+        (OrderAction::Confirm, "confirmar", "orders.confirm"),
+        (OrderAction::Ship, "enviar", "orders.ship"),
+        (OrderAction::Deliver, "entregar", "orders.deliver"),
+        (OrderAction::Cancel, "cancelar", "orders.cancel"),
+        (
+            OrderAction::Rollback,
+            "volver a borrador",
+            "orders.rollback",
+        ),
     ];
     let list: Vec<Value> = all
         .into_iter()
-        .map(|(action, name)| {
+        .map(|(action, name, tool)| {
             let from: Vec<&str> = STATUSES
                 .into_iter()
                 .filter(|s| next_status(action, s).is_some())
                 .collect();
-            let held = step_grant(action).is_some_and(|grant| {
-                principal
-                    .require(ResourceType::Tool, grant, Action::Execute)
-                    .is_ok()
-            });
+            let held = actions_catalog::find(tool)
+                .is_some_and(|a| a.capability.held_by_caps(&principal.capabilities));
             json!({
                 "paso": name,
                 "desde": from,

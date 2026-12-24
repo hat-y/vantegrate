@@ -341,9 +341,16 @@ async fn what_is_not_permitted_is_said_in_the_editors_words_instead_of_proposing
     assert!(t.action.is_none());
     assert!(t.told.contains("«Crear» en Pedidos"), "{}", t.told);
     let t = turn(&token, "meta.describe_object", json!({"object": "Order"})).await;
+    let described = json_of(&t.told);
     assert_eq!(
-        json_of(&t.told)["acciones"]["crear"],
+        described["acciones"]["crear"],
         "No: falta «Crear» en Pedidos (Conjuntos de permisos)."
+    );
+    assert!(described["productos"].is_string(), "{described}");
+    assert_eq!(
+        described["pasos"][0],
+        json!({"paso": "confirmar", "desde": ["borrador"], "queda": "confirmado",
+               "permiso": "Confirmar pedidos", "la_persona_lo_tiene": false})
     );
 
     // No grant of the VantiOS action: the tool is not even offered.
