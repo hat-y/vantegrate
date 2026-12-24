@@ -219,6 +219,15 @@ describe('SelliumSummaryPage', () => {
     await waitFor(() => expect(text(panel)).toContain('1 de 1 cerrado: lo contestó solo el asistente.'));
   });
 
+  it.each([
+    [1, 'Al único cerrado no lo contestó solo el asistente.'],
+    [12, 'A ninguno de los 12 cerrados lo contestó solo el asistente.'],
+  ])('says in words that the assistant alone answered none of %i closed', async (timed, words) => {
+    serve(BOTH, { [CHAT_MONTH]: { body: { ...month, closing: { timed, medianSeconds: 60, withoutPerson: 0 } } } });
+    const panel = await region('Sellium');
+    await waitFor(() => expect(text(panel)).toContain(words));
+  });
+
   it('does not read the chat month without the chat licence', async () => {
     const fetchMock = serve(['sellium-orders']);
     await waitFor(async () => expect(text(await region('Sellium'))).toContain('40Clientes'));

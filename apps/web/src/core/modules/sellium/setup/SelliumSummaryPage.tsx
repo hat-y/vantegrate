@@ -86,9 +86,14 @@ function monthFigures({ firstResponse, closing }: SelliumChatMonthDto) {
       label: 'Cerrados sin que responda una persona',
       value: withoutPerson > 0 && percent === 0 ? 'menos de 1 %' : `${percent} %`,
       bar: percent,
-      hint: `${nf.format(withoutPerson)} de ${nf.format(timed)} ${timed === 1 ? 'cerrado' : 'cerrados'}: ${
-        withoutPerson === 1 ? 'lo' : 'los'
-      } contestó solo el asistente.`,
+      hint:
+        withoutPerson === 0
+          ? timed === 1
+            ? 'Al único cerrado no lo contestó solo el asistente.'
+            : `A ninguno de los ${nf.format(timed)} cerrados lo contestó solo el asistente.`
+          : `${nf.format(withoutPerson)} de ${nf.format(timed)} ${timed === 1 ? 'cerrado' : 'cerrados'}: ${
+              withoutPerson === 1 ? 'lo' : 'los'
+            } contestó solo el asistente.`,
     });
   }
   return stats;

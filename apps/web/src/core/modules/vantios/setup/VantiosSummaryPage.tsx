@@ -171,7 +171,7 @@ export function VantiosSummaryPage() {
         <div
           className={
             expected && !none
-              ? '[&>div]:min-h-[22rem] [&>div]:grid-rows-2 @[720px]/workspace:[&>div]:min-h-32 @[720px]/workspace:[&>div]:grid-rows-1'
+              ? '[&>div]:min-h-[15.5rem] [&>div]:grid-rows-[auto_1fr] @[720px]/workspace:[&>div]:min-h-32 @[720px]/workspace:[&>div]:grid-rows-1'
               : '[&>div]:min-h-32'
           }
         >
@@ -216,8 +216,8 @@ export function VantiosSummaryPage() {
           </SetupPanelStats>
         </div>
         {expected ? (
-          // Its own node without data: moving the one of the skeleton would be a jump.
-          <div key={none ? 'none' : 'month'} className="mt-5">
+          // Another node once it is read: moving the one of the skeleton would be a jump.
+          <div key={conversations.state === 'loading' ? 'loading' : 'read'} className="mt-5">
             {written ? (
               <div key="chart" className="space-y-3 border-t border-panel-line pt-5">
                 <h3 className="text-base font-semibold">Conversaciones por día</h3>
