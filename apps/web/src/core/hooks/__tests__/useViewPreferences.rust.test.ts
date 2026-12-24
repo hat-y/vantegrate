@@ -10,7 +10,7 @@ import { useViewPreferences } from '../useViewPreferences';
 import { viewContent } from '@/core/lib/listView';
 import type { ViewPreferenceDTO } from '@/core/types/viewPreferences';
 
-const view = (version: number) => ({ id: 'view-1', version }) as ViewPreferenceDTO;
+const view = (version: number) => ({ id: 'view-1', version, savedByPerson: true }) as ViewPreferenceDTO;
 
 const res = (status: number, body: unknown) => ({
   ok: status < 300,

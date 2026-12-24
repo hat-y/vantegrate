@@ -22,7 +22,7 @@ import {
   computedColumns,
   computedFilterFields,
 } from '@/core/lib/registry/computedColumns';
-import { filterParamKey, parseFilters, parsePage, parseSort } from '@/core/hooks/useListViewState';
+import { LAST_ASKABLE_PAGE, filterParamKey, parseFilters, parsePage, parseSort } from '@/core/hooks/useListViewState';
 import { conditionText, conditionsAtFault } from '@/core/lib/filterConditions';
 import { usePageState } from '@/core/lib/pageState';
 import { chipAt, useKeptFocus } from '@/core/hooks/useKeptFocus';
@@ -44,7 +44,7 @@ import { userMessage } from '@/core/lib/errors/userError';
 import type { FieldDefinition, RecordEnvelope } from '@/core/types/customObjects';
 import RecordSection, { SECTION_BUTTON, SectionMessage, SortSelect, TableLoading } from './RecordSection';
 import ListRowCard from './ListRowCard';
-import { columnLayout, isNameField, renderCellValue, withComputed } from './listColumns';
+import { columnLayout, isNameField, nameType, renderCellValue, withComputed } from './listColumns';
 import { FilterPanelButton } from './FilterPanelTrigger';
 import RelatedListCreateButton from './RelatedListCreateButton';
 import { relatedPageAction } from './RelatedList.actions';
@@ -65,8 +65,6 @@ const LINK_FOCUS =
   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:rounded-sm';
 
 const CARD_FIELDS = 5;
-/** Far past any real list: a bigger number in an address is still a page past the end. */
-const LAST_ASKABLE_PAGE = 100_000;
 
 interface View {
   q: string;
@@ -232,7 +230,7 @@ export default function RelatedList({ payload, parentRecordId, parentLabel, rend
       <Link
         href={`/sellium/${definition.slug}/${record.id}`}
         title={name}
-        className={`block truncate font-semibold text-primary hover:underline ${LINK_FOCUS}`}
+        className={`block truncate text-primary hover:underline ${nameType(name)} ${LINK_FOCUS}`}
       >
         {name}
       </Link>
@@ -327,7 +325,8 @@ export default function RelatedList({ payload, parentRecordId, parentLabel, rend
   const carried = new URLSearchParams([[byLines ? 'productId' : `filter[${foreignKey}]`, parentRecordId]]);
   if (view.q) carried.set('q', view.q);
   for (const clause of view.filters) carried.append(filterParamKey(clause.field, clause.operator), String(clause.value));
-  if (view.sort) carried.set('sort', sortKeyOf(view.sort));
+  // Without one of their choosing the list shows the newest first, over the order of any view.
+  carried.set('sort', view.sort ? sortKeyOf(view.sort) : '-createdAt');
   carried.set('from', 'related');
   const list = payload.listHref === undefined ? `/sellium/${definition.slug}` : payload.listHref;
   const viewAll = list === null ? null : `${list}?${carried}`;

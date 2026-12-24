@@ -1,9 +1,10 @@
 'use client';
 
 /**
- * Saving the list on screen as the person's view: only when they ask. A person has one saved view
- * per list; it is created as the default the first time and updated after that, sending only what
- * differs, so a column or a condition they cannot see today stays stored.
+ * The person's saved view: written only when they ask, and marked as theirs. A person has one per
+ * list; it is created as the default the first time and updated after that, sending only what
+ * differs, so a column or a condition they cannot see today stays stored. A row the screen of
+ * before wrote by itself becomes theirs, whole.
  *
  * 412 re-reads the view and retries once; at the limit of 100 views (which the automatic saving
  * of before could fill) the last one changed becomes the saved view.
@@ -17,6 +18,7 @@ import { viewEtag, type ViewPreferenceDTO, type ViewSaveStatus } from '@/core/ty
 export const VIEW_CONFLICT_MESSAGE =
   'Otra persona cambió esta vista. Recargá la página para ver los cambios e intentá de nuevo.';
 const SAVE_FAILED = 'No se pudo guardar la vista. Intentá de nuevo.';
+const REMOVE_FAILED = 'No se pudo quitar la vista. Intentá de nuevo.';
 
 type Content = ReturnType<typeof viewContent>;
 
@@ -25,13 +27,16 @@ export interface UseViewPreferencesResult {
   errorMessage: string | null;
   /** True when it was saved. */
   save: (content: Content, differences: ViewDifferences) => Promise<boolean>;
+  /** True when it was taken away. */
+  remove: () => Promise<boolean>;
 }
 
-export function useViewPreferences(apiName: string, view: ViewPreferenceDTO | null): UseViewPreferencesResult {
+/** `row`: the person's default view of the list, saved by them or not. */
+export function useViewPreferences(apiName: string, row: ViewPreferenceDTO | null): UseViewPreferencesResult {
   const [status, setStatus] = useState<ViewSaveStatus>('idle');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   // Another view (or a newer version) came with the page: the last outcome is not about it.
-  const current = `${apiName}|${view?.id}|${view?.version}`;
+  const current = `${apiName}|${row?.id}|${row?.version}`;
   const [of, setOf] = useState(current);
   if (of !== current) {
     setOf(current);
@@ -44,7 +49,7 @@ export function useViewPreferences(apiName: string, view: ViewPreferenceDTO | nu
       setStatus('saving');
       setErrorMessage(null);
       try {
-        await write(apiName, view, content, differences);
+        await write(apiName, row, content, differences);
         setStatus('saved');
         return true;
       } catch (err) {
@@ -57,40 +62,66 @@ export function useViewPreferences(apiName: string, view: ViewPreferenceDTO | nu
         return false;
       }
     },
-    [apiName, view],
+    [apiName, row],
   );
 
-  return { status, errorMessage, save };
+  const remove = useCallback(async () => {
+    if (!row) return false;
+    setErrorMessage(null);
+    try {
+      const res = await fetch(`${viewsPath(apiName)}/${encodeURIComponent(row.id)}`, {
+        method: 'DELETE',
+        credentials: 'same-origin',
+      });
+      // Already gone is what was asked for.
+      if (!res.ok && res.status !== 404) {
+        throw new BackendError(res.status, parseProblem(await res.text()), REMOVE_FAILED);
+      }
+      setStatus('idle');
+      return true;
+    } catch (err) {
+      setErrorMessage(userMessage(err, NETWORK_COPY));
+      return false;
+    }
+  }, [apiName, row]);
+
+  return { status, errorMessage, save, remove };
 }
 
-async function write(apiName: string, view: ViewPreferenceDTO | null, content: Content, differences: ViewDifferences) {
-  const views = `/api/objects/${encodeURIComponent(apiName)}/views`;
-  if (!view) {
-    const whole = { ...content, is_default: true };
+const viewsPath = (apiName: string) => `/api/objects/${encodeURIComponent(apiName)}/views`;
+
+async function write(apiName: string, row: ViewPreferenceDTO | null, content: Content, differences: ViewDifferences) {
+  const views = viewsPath(apiName);
+  const whole = { ...content, saved_by_person: true };
+  if (!row) {
+    const first = { ...whole, is_default: true };
     try {
-      await send('POST', views, whole);
+      await send('POST', views, first);
     } catch (err) {
       if (!(err instanceof BackendError) || err.code !== 'VIEW_LIMIT_REACHED') throw err;
       const [last] = await list(views);
       if (!last) throw err;
-      await send('PATCH', `${views}/${encodeURIComponent(last.id)}`, whole, last.version);
+      await send('PATCH', `${views}/${encodeURIComponent(last.id)}`, first, last.version);
     }
     return;
   }
-  const changed: Partial<Content> = {
-    ...(differences.columns ? { columns: content.columns } : {}),
-    ...(differences.filters ? { filters: content.filters } : {}),
-    ...(differences.sort ? { sort: content.sort } : {}),
-    ...(differences.pageSize ? { page_size: content.page_size } : {}),
-  };
-  const path = `${views}/${encodeURIComponent(view.id)}`;
+  const body = row.savedByPerson
+    ? {
+        ...(differences.columns ? { columns: content.columns } : {}),
+        ...(differences.filters ? { filters: content.filters } : {}),
+        ...(differences.sort ? { sort: content.sort } : {}),
+        ...(differences.pageSize ? { page_size: content.page_size } : {}),
+        saved_by_person: true,
+      }
+    : whole;
+  const path = `${views}/${encodeURIComponent(row.id)}`;
   try {
-    await send('PATCH', path, changed, view.version);
+    await send('PATCH', path, body, row.version);
   } catch (err) {
     if (!(err instanceof BackendError) || err.status !== 412) throw err;
-    const fresh = (await list(views)).find((v) => v.id === view.id);
+    const fresh = (await list(views)).find((v) => v.id === row.id);
     if (!fresh) throw err;
-    await send('PATCH', path, changed, fresh.version);
+    await send('PATCH', path, body, fresh.version);
   }
 }
 

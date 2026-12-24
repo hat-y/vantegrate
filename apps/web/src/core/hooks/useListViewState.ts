@@ -46,7 +46,7 @@ import {
   type ListViewMode,
   type SortKey,
 } from '@/core/lib/listParams';
-import { addressOf, effectiveParams } from '@/core/lib/listView';
+import { EDITED, addressOf, effectiveParams, isLinkedVisit } from '@/core/lib/listView';
 import { useSavedView } from './useSavedView';
 
 export * from '@/core/lib/listParams';
@@ -152,7 +152,10 @@ export function useListViewState(
       // Skip no-ops: SearchInput debounce / callback-identity churn must not
       // replace+refresh the same URL in a loop (floods ?_rsc= GETs).
       if (nextShown.toString() === shown.toString()) return;
-      const qs = addressOf(nextShown, saved).toString();
+      const next = addressOf(nextShown, saved);
+      // A link brings its own differences with the view: only the person's changes offer to save.
+      if (isLinkedVisit(next)) next.set(EDITED, '1');
+      const qs = next.toString();
       const href = qs ? `${pathname}?${qs}` : pathname;
       if (options) router.replace(href, options);
       else router.replace(href);

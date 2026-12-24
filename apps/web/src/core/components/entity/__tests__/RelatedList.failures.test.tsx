@@ -37,7 +37,10 @@ const open = (query: string) => {
 const section = () => within(screen.getByTestId('related-list'));
 const asked = () => vi.mocked(relatedPageAction).mock.lastCall![0].query;
 
-beforeEach(() => vi.mocked(relatedPageAction).mockReset());
+// In braces: a hook that returns the mock hands vitest a cleanup that calls it.
+beforeEach(() => {
+  vi.mocked(relatedPageAction).mockReset();
+});
 afterEach(cleanup);
 
 describe('a related list that cannot answer', () => {
@@ -85,9 +88,26 @@ describe('«Ver todos»', () => {
     window.history.replaceState(null, '', '/sellium/categories/c1');
     const view = render(<RelatedList payload={{ ...payload, listHref: '/campo/visitas' }} parentRecordId="c1" />);
     expect(screen.getByTestId('related-list-view-all').getAttribute('href')).toBe(
-      '/campo/visitas?filter%5BcategoryId%5D=c1&from=related',
+      '/campo/visitas?filter%5BcategoryId%5D=c1&sort=-createdAt&from=related',
     );
     view.rerender(<RelatedList payload={{ ...payload, listHref: null }} parentRecordId="c1" />);
     expect(screen.queryByTestId('related-list-view-all')).toBeNull();
+  });
+});
+
+describe('the number of an order in a related list', () => {
+  it('is written as in the main list', () => {
+    window.history.replaceState(null, '', '/sellium/customers/c1');
+    render(
+      <RelatedList
+        payload={{
+          ...payload,
+          definition: { ...payload.definition, key: 'Order:customerId', childObjectApiName: 'Order', slug: 'orders' },
+          items: [{ id: 'o1', data: { Name: 'ORD-2026-001' } } as unknown as RecordEnvelope],
+        }}
+        parentRecordId="c1"
+      />,
+    );
+    expect(screen.getByRole('link', { name: 'ORD-2026-001' }).className).toContain('font-mono');
   });
 });

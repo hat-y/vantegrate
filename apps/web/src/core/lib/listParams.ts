@@ -13,6 +13,8 @@ export type ListViewMode = 'cursor' | 'legacy';
 
 const MAX_SORT_KEYS = 5;
 export const DEFAULT_PAGE_SIZE = 20;
+/** Far past any real list: a bigger number in an address is still a page past the end. */
+export const LAST_ASKABLE_PAGE = 100_000;
 export const DEFAULT_COLUMNS_CAP = 50;
 
 // ─── Pure helpers (exported for unit tests) ─────────────────────────────────

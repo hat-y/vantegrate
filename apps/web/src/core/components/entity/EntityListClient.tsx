@@ -13,7 +13,9 @@ import { asListed } from '@/core/lib/registry/computedColumns';
 import { useListViewState } from '@/core/hooks/useListViewState';
 import { useSavedView } from '@/core/hooks/useSavedView';
 import { useViewPreferences } from '@/core/hooks/useViewPreferences';
-import { effectiveParams, isLinkedVisit, viewContent, viewDifferences } from '@/core/lib/listView';
+import { EDITED, effectiveParams, isLinkedVisit, viewContent, viewDifferences } from '@/core/lib/listView';
+import { useConfirm } from '@/core/components/ui/ConfirmDialog';
+import type { ViewPreferenceDTO } from '@/core/types/viewPreferences';
 
 export interface EntityListClientProps {
   objectKey: string;
@@ -26,6 +28,8 @@ export interface EntityListClientProps {
    * not "zero columns".
    */
   defaultColumns: string[];
+  /** The person's default view row, which they may not have saved themselves. */
+  row?: ViewPreferenceDTO | null;
   /** The saved view could not be read: nothing is offered that would write over it. */
   viewsFailed?: boolean;
   /** The filters on screen were refused: there is nothing to save. */
@@ -37,6 +41,7 @@ export default function EntityListClient({
   fields,
   lookupOptions,
   defaultColumns,
+  row = null,
   viewsFailed = false,
   refusedFilter = false,
 }: EntityListClientProps): React.ReactElement {
@@ -45,13 +50,27 @@ export default function EntityListClient({
   const address = useSearchParams();
   const view = useSavedView();
   const [state, { setColumns }] = useListViewState(objectKey);
-  const { status, errorMessage, save } = useViewPreferences(objectKey, view);
+  const { status, errorMessage, save, remove } = useViewPreferences(objectKey, row);
+  const { showConfirm, dialog } = useConfirm();
 
   const params = useMemo(() => new URLSearchParams(address?.toString()), [address]);
   const shown = useMemo(() => effectiveParams(params, view), [params, view]);
   const differences = viewDifferences(shown, view, defaultColumns);
-  // A list opened from a record or a card is a look at it, not how the person wants this list.
-  const differs = !viewsFailed && !refusedFilter && !isLinkedVisit(params) && Object.values(differences).some(Boolean);
+  const linked = isLinkedVisit(params);
+  // What a link says it lists is not part of how the person wants this list.
+  const savable = linked ? { ...differences, filters: false } : differences;
+  // A visit by a link differs on arrival: only what the person changes there counts.
+  const changed = !viewsFailed && !refusedFilter && (!linked || params.has(EDITED));
+  const canSave = changed && Object.values(savable).some(Boolean);
+  const differs = changed && Object.values(differences).some(Boolean) && (canSave || view !== null);
+  const fromView = view !== null && view.filters.clauses.length > 0 && !differences.filters;
+
+  const leave = () => {
+    router.replace(pathname);
+    router.refresh();
+    // The buttons go away with what they took.
+    document.querySelector<HTMLInputElement>('[data-search="list"]')?.focus();
+  };
 
   const selectedColumns = state.columns.length > 0 ? state.columns : defaultColumns;
 
@@ -85,21 +104,33 @@ export default function EntityListClient({
       ) : null}
       <ViewIndicator
         saved={view !== null}
+        fromView={fromView}
         differs={differs}
+        canSave={canSave}
+        linked={linked}
         status={status}
         errorMessage={errorMessage}
         onSave={() => {
-          void save(viewContent(shown, defaultColumns), differences).then((saved) => {
+          const content = viewContent(shown, defaultColumns);
+          if (linked) content.filters = { logic: 'and', clauses: [] };
+          void save(content, savable).then((saved) => {
             if (saved) router.refresh();
           });
         }}
-        onReset={() => {
-          router.replace(pathname);
-          router.refresh();
-          // The buttons go away with the difference.
-          document.querySelector<HTMLInputElement>('[data-search="list"]')?.focus();
+        onReset={leave}
+        onRemove={() => {
+          void showConfirm({
+            title: 'Quitar vista',
+            description: 'Se quita tu vista guardada de esta lista.',
+            message: 'La lista vuelve a las columnas, los filtros y el orden de la plataforma.',
+            confirmLabel: 'Quitar vista',
+            destructive: true,
+          }).then(async (yes) => {
+            if (yes && (await remove())) leave();
+          });
         }}
       />
+      {dialog}
     </>
   );
 }

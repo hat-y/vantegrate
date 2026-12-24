@@ -122,7 +122,7 @@ describe('«Ver todos»', () => {
   it('carries the relation, the search, the filters and the order in use', async () => {
     render(<RelatedList payload={payload} parentRecordId="p1" />);
     const link = () => new URL(screen.getByRole('link', { name: 'Ver todos los Pedidos' }).getAttribute('href')!, 'http://x');
-    expect([...link().searchParams]).toEqual([['productId', 'p1'], ['from', 'related']]);
+    expect([...link().searchParams]).toEqual([['productId', 'p1'], ['sort', '-createdAt'], ['from', 'related']]);
     add('lineCount', '__gte', '2');
     fireEvent.click(within(screen.getByRole('columnheader', { name: 'Total' })).getByRole('button'));
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'ORD' } });

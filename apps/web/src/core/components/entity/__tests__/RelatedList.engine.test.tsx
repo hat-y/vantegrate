@@ -78,7 +78,7 @@ describe('a related list', () => {
     expect(row.textContent).toContain('22/12/2026');
     expect(row.textContent).toContain('$ 5,00');
     expect(screen.getByRole('link', { name: 'Ver todos los Pedidos' }).getAttribute('href')).toBe(
-      '/sellium/orders?productId=p1&from=related',
+      '/sellium/orders?productId=p1&sort=-createdAt&from=related',
     );
     expect(screen.getByRole('region', { name: 'Pedidos' }).textContent).toContain('(23)');
     expect(screen.queryByText(/Nuevo pedido/i)).toBeNull();

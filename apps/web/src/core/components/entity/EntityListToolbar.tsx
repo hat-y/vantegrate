@@ -38,6 +38,12 @@ import { asListed, columnLabel, computedFilterFields } from '@/core/lib/registry
 import { conditionText } from '@/core/lib/filterConditions';
 import { isFilterableField } from '@/core/lib/filterOperators';
 
+/** What the order chip calls what every record has and no field describes. */
+const SYSTEM_COLUMNS: Record<string, string> = {
+  createdAt: 'Fecha de creación',
+  updatedAt: 'Última modificación',
+};
+
 export interface EntityListToolbarProps {
   objectKey: string;
   fields: FieldDefinition[];
@@ -111,7 +117,9 @@ export default function EntityListToolbar({
     if (fromRecord) {
       for (const key of state.sort) {
         const field = filterable.find((f) => f.apiName === key.field);
-        const label = columnLabel(objectKey, key.field) ?? (field ? displayFieldLabel(field) : key.field);
+        const label =
+          columnLabel(objectKey, key.field) ??
+          (field ? displayFieldLabel(field) : (SYSTEM_COLUMNS[key.field] ?? 'una columna'));
         items.push({
           key: `sort-${key.field}`,
           label: `Orden: ${label}, ${key.direction === 'asc' ? 'ascendente' : 'descendente'}`,

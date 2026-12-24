@@ -17,6 +17,61 @@ import {
 } from './listParams';
 import { fromViewFilters, isImplicitAndLogic, toViewFilterTree } from './filterLogic';
 
+/** In the address of a visit by a link: the person changed something of it. */
+export const EDITED = 'edited';
+
+type StoredView = ViewPreferenceDTO;
+
+/** A stored condition that can be asked; groups keep only such, and an empty group goes. */
+function soundFilters(node: unknown): ViewPreferenceDTO['filters'] {
+  const tree = Array.isArray(node) ? { logic: 'and', clauses: node } : (node as { logic?: unknown; clauses?: unknown } | null);
+  const clauses = Array.isArray(tree?.clauses) ? tree.clauses : [];
+  return {
+    logic: tree?.logic === 'or' ? 'or' : 'and',
+    clauses: clauses.flatMap((clause): ViewPreferenceDTO['filters']['clauses'] => {
+      const leaf = clause as { field?: unknown; operator?: unknown; value?: unknown; clauses?: unknown } | null;
+      if (!leaf || typeof leaf !== 'object') return [];
+      if ('clauses' in leaf) {
+        const group = soundFilters(leaf);
+        return group.clauses.length > 0 ? [group] : [];
+      }
+      if (typeof leaf.field !== 'string' || typeof leaf.operator !== 'string') return [];
+      if (leaf.operator !== 'null' && (leaf.value === undefined || leaf.value === null)) return [];
+      return [{ field: leaf.field, operator: leaf.operator, value: leaf.value }];
+    }),
+  };
+}
+
+/** The stored row with only what can be shown and asked: a broken one never breaks its list. */
+function sound(row: StoredView): StoredView {
+  const list = <T,>(value: T[] | unknown): T[] => (Array.isArray(value) ? (value as T[]) : []);
+  return {
+    ...row,
+    columns: list<string>(row.columns).filter((c) => typeof c === 'string'),
+    sort: list<StoredView['sort'][number]>(row.sort).filter((k) => typeof k?.field === 'string'),
+    filters: soundFilters(row.filters),
+  };
+}
+
+/**
+ * What a stored view does. One a person saved applies whole. One written by the screen of before,
+ * on its own, keeps giving its columns and nothing else (filters and order would hide records
+ * nobody asked to hide); with the name as its only column it gives nothing.
+ */
+export function appliedView(row: StoredView | null): { view: StoredView | null; columns: string[] } {
+  if (!row) return { view: null, columns: [] };
+  const read = sound(row);
+  if (read.savedByPerson) return { view: read, columns: read.columns };
+  return { view: null, columns: read.columns.some((c) => c !== 'Name') ? read.columns : [] };
+}
+
+/** The order by the units of one product is of that visit: no view may hold it. */
+const storedSort = (params: URLSearchParams) =>
+  (params.get('sort') ?? '')
+    .split(',')
+    .filter((key) => key && key.replace(/^-/, '') !== 'productQty')
+    .join(',');
+
 /** In the address: no filters, or no order, though the view has them. */
 export const NONE = 'none';
 
@@ -98,7 +153,7 @@ export function viewDifferences(
   return {
     columns: columns(shown) !== columns(saved),
     filters: filtersKey(shown) !== filtersKey(saved),
-    sort: (shown.get('sort') ?? '') !== (saved.get('sort') ?? ''),
+    sort: storedSort(shown) !== storedSort(saved),
     pageSize: parsePageSize(shown) !== parsePageSize(saved),
   };
 }
@@ -109,7 +164,7 @@ export function viewContent(shown: URLSearchParams, defaultColumns: string[]) {
   return {
     columns: nameFirst(named.length > 0 ? named : defaultColumns).slice(0, 50),
     filters: asTree(toViewFilterTree(parseFilters(shown), parseFilterLogicParam(shown))),
-    sort: (shown.get('sort') ?? '')
+    sort: storedSort(shown)
       .split(',')
       .filter(Boolean)
       .map((key) =>

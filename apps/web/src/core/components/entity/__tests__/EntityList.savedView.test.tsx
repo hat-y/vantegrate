@@ -9,6 +9,7 @@ const listRecords = vi.fn();
 const listViewPreferences = vi.fn();
 const replace = vi.fn();
 const refresh = vi.fn();
+const showConfirm = vi.fn();
 const address = vi.hoisted(() => ({ query: '' }));
 
 const field = (apiName: string, label: string, kind: string, displayOrder: number) => ({
@@ -51,7 +52,7 @@ vi.mock('next/navigation', () => ({
 }));
 vi.mock('../DeleteEntityButton.actions', () => ({ deleteEntity: vi.fn() }));
 vi.mock('@/core/components/ui/ConfirmDialog', () => ({
-  useConfirm: () => ({ showConfirm: vi.fn(), dialog: null }),
+  useConfirm: () => ({ showConfirm: (options: unknown) => showConfirm(options), dialog: null }),
 }));
 vi.mock('@/core/components/ui/Toast', () => ({ useToast: () => ({ toast: vi.fn() }) }));
 
@@ -96,13 +97,13 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function show(query = '') {
+async function show(query = '', readable = FIELDS.map((f) => f.apiName)) {
   cleanup();
   address.query = query;
   const node = await EntityList({
     objectKey: 'Customer',
     slug: 'customers',
-    grants: readGrants('Customer', FIELDS.map((f) => f.apiName)),
+    grants: readGrants('Customer', readable),
     searchParams: Promise.resolve(Object.fromEntries(new URLSearchParams(query))),
   });
   await act(async () => {
@@ -234,7 +235,7 @@ describe('saving', () => {
     expect(url).toBe('/api/objects/Customer/views/view-1');
     expect(init.method).toBe('PATCH');
     expect(init.headers['If-Match']).toBe('"3"');
-    expect(JSON.parse(init.body)).toEqual({ sort: [{ field: 'Name', direction: 'asc' }] });
+    expect(JSON.parse(init.body)).toEqual({ sort: [{ field: 'Name', direction: 'asc' }], saved_by_person: true });
     expect(refresh).toHaveBeenCalled();
   });
 
@@ -264,13 +265,14 @@ describe('saving', () => {
       sort: [{ field: 'Name', direction: 'asc' }],
       page_size: 20,
       is_default: true,
+      saved_by_person: true,
     });
   });
 
   it('keeps the columns a person chose once they save them', async () => {
     await show('fields=Name%2Ccity');
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' })));
-    expect(JSON.parse(fetchSpy.mock.lastCall![1].body)).toEqual({ columns: ['Name', 'city'] });
+    expect(JSON.parse(fetchSpy.mock.lastCall![1].body)).toEqual({ columns: ['Name', 'city'], saved_by_person: true });
   });
 });
 
@@ -280,7 +282,7 @@ describe('what the view cannot apply', () => {
     await show();
     expect(
       screen.getByText(
-        'Tu vista guardada tiene condiciones que no se aplicaron, sobre «Ciudad» y un campo que ya no existe: el campo cambió, se quitó o no lo podés ver.',
+        'Tu vista guardada tiene condiciones que no se aplicaron, sobre «Ciudad» y un campo que no existe o no podés ver.',
       ),
     ).toBeTruthy();
     expect(screen.queryByText(/gone/)).toBeNull();
@@ -331,5 +333,185 @@ describe('a filter the server refuses', () => {
   it('any other failure is still not a list', async () => {
     listRecords.mockRejectedValue(Object.assign(new Error('boom'), { code: 'INTERNAL_ERROR' }));
     await expect(show()).rejects.toThrow('boom');
+  });
+});
+
+const button = (name: string | RegExp) => screen.queryByRole('button', { name });
+const press = async (name: string) => act(async () => fireEvent.click(screen.getByRole('button', { name })));
+const sent = () => JSON.parse(fetchSpy.mock.lastCall![1].body);
+
+describe('a view the screen of before saved on its own', () => {
+  const old = (over: Partial<ViewPreferenceDTO> = {}) => listViewPreferences.mockResolvedValue([view({ savedByPerson: false, ...over })]);
+
+  it('keeps its columns and nothing else, as today', async () => {
+    old();
+    await show();
+    expect(heads()).toEqual(['Nombre', 'Estado', 'Acciones']);
+    expect(asked()).toMatchObject({ filter: {}, sort: ['-createdAt'], pageSize: 20 });
+    expect(asked().filterLogic).toBeUndefined();
+    expect(notice()).toBeNull();
+    expect(button('Quitar vista')).toBeNull();
+    expect(screen.queryByText(/de tu vista/)).toBeNull();
+  });
+
+  it('with the name as its only column is as if there were none', async () => {
+    old({ columns: ['Name'] });
+    await show();
+    expect(heads()).toEqual(['Nombre', 'Estado', 'Ciudad', 'Acciones']);
+    expect(notice()).toBeNull();
+  });
+
+  it('says nothing about conditions it never applies', async () => {
+    old({ droppedFilters: ['city'] });
+    await show();
+    expect(screen.queryByText(/no se aplicaron/)).toBeNull();
+  });
+
+  it('becomes the person’s when they save: the same row, whole, and no second default', async () => {
+    old();
+    await show('sort=Name');
+    expect(button('Volver a la vista')).toBeNull();
+    await press('Guardar vista');
+    const [url, init] = fetchSpy.mock.lastCall!;
+    expect([url, init.method, init.headers['If-Match']]).toEqual(['/api/objects/Customer/views/view-1', 'PATCH', '"3"']);
+    expect(sent()).toEqual({
+      columns: ['Name', 'status'],
+      filters: { logic: 'and', clauses: [] },
+      sort: [{ field: 'Name', direction: 'asc' }],
+      page_size: 20,
+      saved_by_person: true,
+    });
+  });
+});
+
+describe('stored JSON nobody should have written', () => {
+  it('never breaks the list', async () => {
+    listViewPreferences.mockResolvedValue([
+      view({
+        columns: [1, null, 'status'] as never,
+        sort: [1, null, { direction: 'asc' }, { field: 'city', direction: 'desc' }] as never,
+        filters: {
+          logic: 'or',
+          clauses: [1, null, { field: 'status' }, { field: 'city', operator: 'eq' }, { logic: 'and', clauses: [null] },
+            { field: 'status', operator: 'eq', value: 'confirmado' }],
+        } as never,
+      }),
+    ]);
+    await show();
+    expect(asked()).toMatchObject({ filter: { status: 'confirmado' }, sort: ['-city'] });
+    expect(asked().filter).toEqual({ status: 'confirmado' });
+    expect(heads()).toEqual(['Nombre', 'Estado', 'Acciones']);
+  });
+});
+
+describe('where the filters come from', () => {
+  it('is said while they are the view’s, and not once they are not', async () => {
+    await show();
+    expect(screen.getByText('Filtros de tu vista guardada.')).toBeTruthy();
+    await show('sort=Name');
+    expect(screen.getByText('Filtros de tu vista guardada.')).toBeTruthy();
+    await show('filter%5Bcity%5D=Salta');
+    expect(screen.queryByText('Filtros de tu vista guardada.')).toBeNull();
+  });
+});
+
+describe('«Quitar vista»', () => {
+  it('asks first, then deletes it and goes back to the list of the platform', async () => {
+    showConfirm.mockResolvedValue(false);
+    await show('sort=Name');
+    await press('Quitar vista');
+    expect(showConfirm.mock.lastCall![0]).toMatchObject({ title: 'Quitar vista', confirmLabel: 'Quitar vista' });
+    expect(showConfirm.mock.lastCall![0].description).toBeTruthy();
+    expect(fetchSpy).not.toHaveBeenCalled();
+    showConfirm.mockResolvedValue(true);
+    await press('Quitar vista');
+    const [url, init] = fetchSpy.mock.lastCall!;
+    expect([url, init.method]).toEqual(['/api/objects/Customer/views/view-1', 'DELETE']);
+    expect(replace).toHaveBeenLastCalledWith('/sellium/customers');
+    expect(refresh).toHaveBeenCalled();
+  });
+
+  it('is offered for a view whose columns are gone, and says when it could not', async () => {
+    listViewPreferences.mockResolvedValue([view({ columns: [], filters: { logic: 'and', clauses: [] }, sort: [] })]);
+    showConfirm.mockResolvedValue(true);
+    fetchSpy.mockResolvedValue({ ok: false, status: 500, text: async () => '{}' });
+    await show();
+    await press('Quitar vista');
+    expect(screen.getByRole('alert').textContent).toBe('No se pudo quitar la vista. Intentá de nuevo.');
+    expect(replace).not.toHaveBeenCalled();
+  });
+});
+
+describe('a visit by a link, changed afterwards', () => {
+  const link = 'from=related&filter%5Bcity%5D=Salta&sort=-createdAt';
+
+  /** Opens the link and clicks a header, which is a change of the person. */
+  async function changed() {
+    await show(link);
+    expect(notice()).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Nombre/ }));
+    await show(written().toString());
+  }
+
+  it('says it differs, and saves the columns and the order but never the filters of the link', async () => {
+    await changed();
+    expect(notice()!.textContent).toContain('Desde un enlace se guardan las columnas y el orden, no los filtros.');
+    await press('Guardar cambios');
+    expect(sent()).toEqual({ sort: [{ field: 'Name', direction: 'asc' }], saved_by_person: true });
+  });
+
+  it('goes back to the view', async () => {
+    await changed();
+    await press('Volver a la vista');
+    expect(replace).toHaveBeenLastCalledWith('/sellium/customers');
+  });
+
+  it('without a view, saves no filter at all', async () => {
+    listViewPreferences.mockResolvedValue([]);
+    await changed();
+    await press('Guardar vista');
+    expect(sent().filters).toEqual({ logic: 'and', clauses: [] });
+  });
+
+  it('with only filters that differ, offers to go back and nothing to save', async () => {
+    await show('from=related&edited=1&filter%5Bcity%5D=Salta&sort=-city');
+    expect(button('Guardar cambios')).toBeNull();
+    expect(button('Volver a la vista')).not.toBeNull();
+  });
+});
+
+describe('a page past the end', () => {
+  beforeEach(() => {
+    listRecords.mockImplementation(async ({ page, pageSize }: { page: number; pageSize: number }) => ({
+      items: Array.from({ length: Math.max(0, Math.min(pageSize, 120 - (page - 1) * pageSize)) }, (_, i) => ({
+        id: `r${i}`,
+        data: { Name: `n${i}` },
+      })),
+      total: 120,
+      page,
+      pageSize,
+    }));
+  });
+
+  it.each(['500', '100000000000000000000'])('page=%s shows the last one', async (page) => {
+    await show(`page=${page}`);
+    expect(screen.getByTestId('pagination-count').textContent).toBe('Mostrando 101–120 de 120 registros');
+    expect(listRecords).toHaveBeenCalledTimes(2);
+    expect(screen.queryByTestId('entity-list-empty')).toBeNull();
+  });
+
+  it.each(['-3', '0', 'abc'])('page=%s is the first one', async (page) => {
+    await show(`page=${page}`);
+    expect(asked()).toMatchObject({ page: 1 });
+    expect(listRecords).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a dropped condition over a field the person may not read', () => {
+  it('is said without naming the field', async () => {
+    listViewPreferences.mockResolvedValue([view({ droppedFilters: ['city'] })]);
+    await show('', ['Name', 'status']);
+    expect(screen.getByText(/condiciones que no se aplicaron, sobre un campo que no existe o no podés ver/)).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/Ciudad|«city»/);
   });
 });

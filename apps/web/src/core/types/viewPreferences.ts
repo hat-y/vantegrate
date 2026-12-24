@@ -134,6 +134,7 @@ export interface CreateViewPreferenceInput {
   filters: ViewFilterTreeNode;
   sort: SortKeyDTO[];
   density?: ViewDensity;
+  saved_by_person?: boolean;
 }
 
 /** Body of `PATCH /api/v1/objects/:apiName/views/:id`; same constraint as the create input. */
@@ -142,6 +143,7 @@ export interface PatchViewPreferenceInput {
   filters?: ViewFilterTreeNode;
   sort?: SortKeyDTO[];
   density?: ViewDensity;
+  saved_by_person?: boolean;
 }
 
 // Compile-time proof that both inputs are valid Rust `ViewWriteRequest` bodies.

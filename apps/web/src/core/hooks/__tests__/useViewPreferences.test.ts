@@ -104,7 +104,7 @@ describe('useViewPreferences', () => {
     });
     const [url, init] = spy.mock.calls[2];
     expect([url, init.method, init.headers['If-Match']]).toEqual(['/api/objects/Order/views/last', 'PATCH', '"7"']);
-    expect(JSON.parse(init.body)).toMatchObject({ is_default: true, columns: ['Name'] });
+    expect(JSON.parse(init.body)).toMatchObject({ is_default: true, saved_by_person: true, columns: ['Name'] });
     expect(result.current.status).toBe('saved');
   });
 

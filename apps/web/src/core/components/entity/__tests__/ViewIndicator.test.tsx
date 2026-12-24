@@ -10,19 +10,31 @@ afterEach(cleanup);
 
 const props = (over: Partial<ViewIndicatorProps> = {}): ViewIndicatorProps => ({
   saved: true,
+  fromView: false,
   differs: true,
+  canSave: true,
+  linked: false,
   status: 'idle',
   errorMessage: null,
   onSave: vi.fn(),
   onReset: vi.fn(),
+  onRemove: vi.fn(),
   ...over,
 });
 const button = (name: string) => screen.queryByRole('button', { name });
 
 describe('ViewIndicator', () => {
-  it('shows nothing while the screen is the view', () => {
-    const { container } = render(<ViewIndicator {...props({ differs: false })} />);
+  it('shows nothing while there is no view and nothing to save', () => {
+    const { container } = render(<ViewIndicator {...props({ saved: false, differs: false })} />);
     expect(container.firstChild).toBeNull();
+  });
+
+  it('while the screen is the view, only says so and offers to take it away', () => {
+    const given = props({ differs: false, fromView: true });
+    render(<ViewIndicator {...given} />);
+    expect(screen.getByTestId('view-state').textContent).toBe('Filtros de tu vista guardada.Quitar vista');
+    fireEvent.click(button('Quitar vista')!);
+    expect(given.onRemove).toHaveBeenCalledOnce();
   });
 
   it('offers to save the changes and to go back', () => {

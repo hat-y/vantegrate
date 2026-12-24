@@ -45,7 +45,7 @@ import EntityListRowActions from './EntityListRowActions';
 import Pagination from './Pagination';
 import EntityListClient from './EntityListClient';
 import EntityListBulkTable from './EntityListBulkTable';
-import { columnLayout, isNameField, renderCellValue, withComputed } from './listColumns';
+import { columnLayout, isNameField, nameType, renderCellValue, withComputed } from './listColumns';
 import EntityListHotkeys from './EntityListHotkeys';
 import {
   displayFieldLabel,
@@ -55,11 +55,10 @@ import {
 import { resolveObjectLabelInfo } from '@/core/lib/registry/objectLabels';
 import { defaultListFields, fieldBaseName } from '@/core/lib/registry/defaultListColumns';
 import { listViewPreferences } from '@/core/lib/viewPreferencesClient';
-import { looksLikeOrderReference } from '@/core/lib/registry/looksLikeOrderReference';
 import { fromViewFilters } from '@/core/lib/filterLogic';
-import { addressOf, effectiveParams, speaksOfFilters } from '@/core/lib/listView';
+import { addressOf, appliedView, effectiveParams, speaksOfFilters } from '@/core/lib/listView';
 import { conditionsAtFault, isFilterError } from '@/core/lib/filterConditions';
-import { filterParamKey, parseFilters } from '@/core/lib/listParams';
+import { LAST_ASKABLE_PAGE, filterParamKey, parseFilters } from '@/core/lib/listParams';
 import { SECTION_BUTTON, SectionMessage } from './RecordSection';
 import { SavedViewProvider } from '@/core/hooks/useSavedView';
 import type { ViewPreferenceDTO } from '@/core/types/viewPreferences';
@@ -155,7 +154,7 @@ function readUrlState(address: URLSearchParams, params: URLSearchParams = addres
   const pageSizeRaw = firstString(sp.pageSize);
   const pageRaw = firstString(sp.page);
   const pageSize = clampPageSize(parseInt(limitRaw || pageSizeRaw, 10) || DEFAULT_PAGE_SIZE);
-  const page = parseInt(pageRaw, 10) || 1;
+  const page = Math.min(Math.max(parseInt(pageRaw, 10) || 1, 1), LAST_ASKABLE_PAGE);
   const cursor = firstString(sp.cursor) || undefined;
   const activeSearch = firstString(sp.q);
   const mode: 'cursor' | 'legacy' = cursor || activeSearch.trim() ? 'cursor' : 'legacy';
@@ -251,6 +250,7 @@ function ListChrome({
   ordered,
   defaultColumns,
   view,
+  row,
   viewsFailed,
   refusedFilter = false,
   droppedConditions,
@@ -268,6 +268,8 @@ function ListChrome({
   /** apiNames of the columns shown when neither the URL nor the view names them. */
   defaultColumns: string[];
   view: ViewPreferenceDTO | null;
+  /** The default view row, whether the person saved it or not. */
+  row: ViewPreferenceDTO | null;
   viewsFailed: boolean;
   /** The filters on screen were refused: there is nothing to save. */
   refusedFilter?: boolean;
@@ -343,6 +345,7 @@ function ListChrome({
               objectKey={objectKey}
               fields={ordered}
               defaultColumns={defaultColumns}
+              row={row}
               viewsFailed={viewsFailed}
               refusedFilter={refusedFilter}
               lookupOptions={lookupOptions}
@@ -350,7 +353,7 @@ function ListChrome({
           </Suspense>
           {droppedConditions.length > 0 ? (
             <p role="status" className="mt-2 text-sm text-status-warning">
-              {`Tu vista guardada tiene condiciones que no se aplicaron, sobre ${new Intl.ListFormat('es').format(droppedConditions)}: el campo cambió, se quitó o no lo podés ver.`}
+              {`Tu vista guardada tiene condiciones que no se aplicaron, sobre ${new Intl.ListFormat('es').format(droppedConditions)}.`}
             </p>
           ) : null}
         </div>
@@ -494,12 +497,12 @@ export default async function EntityList({
 
   // A view that could not be read is said: listing without it in silence would pass for it.
   const viewsLoad = listViewPreferences(objectKey).then(
-    (views) => ({ view: views.find((v) => v.isDefault) ?? null, failed: false }),
+    (views) => ({ row: views.find((v) => v.isDefault) ?? null, failed: false }),
     (err: unknown) => {
       if (typeof (err as { digest?: unknown })?.digest === 'string') throw err;
-      return { view: null, failed: true };
+      return { row: null, failed: true };
     },
-  );
+  ).then((saved) => ({ ...saved, ...appliedView(saved.row) }));
 
   // Track any backend rejection of the requested sort. If both the
   // primary and the legacy-offset attempts reject, the page still
@@ -591,28 +594,52 @@ export default async function EntityList({
     resolveObjectLabelInfo(objectKey),
   ]);
   const { view } = saved;
-  const url = readUrlState(address, effectiveParams(address, view));
+  let url = readUrlState(address, effectiveParams(address, view));
   const viewSize = view?.pageSize ?? DEFAULT_PAGE_SIZE;
   const droppedConditions = speaksOfFilters(address)
     ? []
     : [
         ...new Set(
           (view?.droppedFilters ?? []).map((name) => {
-            const found = fields.find((f) => fieldBaseName(f.apiName) === fieldBaseName(name));
-            return found ? `«${columnLabel(objectKey, found.apiName) ?? displayFieldLabel(found)}»` : 'un campo que ya no existe';
+            // Never the name of a field the person may not read.
+            const found = fields.find(
+              (f) =>
+                fieldBaseName(f.apiName) === fieldBaseName(name) &&
+                fieldCapabilitiesFromGrants(objectKey, f.apiName, grants).canRead,
+            );
+            return found
+              ? `«${columnLabel(objectKey, found.apiName) ?? displayFieldLabel(found)}»`
+              : 'un campo que no existe o no podés ver';
           }),
         ),
       ];
 
-  const { result, rejected: sortRejected, badFilter } = listed;
+  // Past the end (rows went away, an old or a typed address): the last page there is.
+  let answered = listed;
+  const first = answered.result;
+  if (!answered.badFilter && first.items.length === 0) {
+    const again = isCursorEnvelope(first)
+      ? url.cursor
+        ? { ...url, cursor: undefined, mode: url.activeSearch.trim() ? ('cursor' as const) : ('legacy' as const), page: 1 }
+        : null
+      : url.page > 1 && first.total > 0
+        ? { ...url, page: Math.ceil(first.total / url.pageSize) }
+        : null;
+    if (again) {
+      url = again;
+      answered = await list(again);
+    }
+  }
+  const { result, rejected: sortRejected, badFilter } = answered;
 
   const readableFields = fields.filter(
     (f) => !isNeverShown(f) && fieldCapabilitiesFromGrants(objectKey, f.apiName, grants).canRead,
   );
   const ordered = sortedFields(readableFields);
-  const defaultColumnFields = defaultListFields(readableFields);
+  // Without a view of their own, what the old one showed is still how the list starts.
+  const defaultColumnFields = resolveVisibleColumns(readableFields, saved.columns);
   const defaultColumns = defaultColumnFields.map((f) => f.apiName);
-  const columns = resolveVisibleColumns(readableFields, url.fields);
+  const columns = url.fields.length > 0 ? resolveVisibleColumns(readableFields, url.fields) : defaultColumnFields;
   const rowDisabled = !canRead;
 
   // Hydrate lookup options only for the visible columns (not the
@@ -656,6 +683,7 @@ export default async function EntityList({
     ordered,
     defaultColumns,
     view,
+    row: saved.row,
     viewsFailed: saved.failed,
     refusedFilter: badFilter,
     droppedConditions,
@@ -805,11 +833,7 @@ export default async function EntityList({
                       content: (
                         <Link
                           href={`/sellium/${slug}/${record.id}`}
-                          className={
-                            looksLikeOrderReference(primaryValue)
-                              ? 'font-mono text-xs text-primary hover:underline block truncate'
-                              : 'font-semibold text-primary hover:underline block truncate'
-                          }
+                          className={`block truncate text-primary hover:underline ${nameType(primaryValue)}`}
                         >
                           {content}
                         </Link>

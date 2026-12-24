@@ -297,3 +297,19 @@ describe('«Número»', () => {
     expect(screen.getByRole('button', { name: 'Quitar Nombre contiene 004' })).toBeTruthy();
   });
 });
+
+describe('the number of an order', () => {
+  it('is written in the typeface of identifiers', async () => {
+    await show();
+    expect(screen.getByRole('link', { name: 'ORD-2026-001' }).className).toContain('font-mono');
+  });
+
+  it('and the order of a link names the column in words', async () => {
+    address.query = 'from=related&sort=-createdAt';
+    await show({ from: 'related', sort: '-createdAt' });
+    expect(screen.getByRole('button', { name: 'Quitar Orden: Fecha, descendente' })).toBeTruthy();
+    cleanup();
+    await show({ from: 'related', sort: '-createdAt' }, 'Product', 'products');
+    expect(screen.getByRole('button', { name: 'Quitar Orden: Fecha de creación, descendente' })).toBeTruthy();
+  });
+});

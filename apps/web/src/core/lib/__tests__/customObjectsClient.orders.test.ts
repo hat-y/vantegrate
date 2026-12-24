@@ -74,7 +74,9 @@ const call = (n = 0) => {
   return { path, method: init.method, body: init.body };
 };
 
-beforeEach(() => backendFetch.mockReset());
+beforeEach(() => {
+  backendFetch.mockReset();
+});
 
 describe('Order records on Rust', () => {
   it('createRecord POSTs /objects/Order/records with {data, items} and returns the lines', async () => {
