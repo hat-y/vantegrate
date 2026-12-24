@@ -49,6 +49,13 @@ export const SETUP_ACTIONS: ActionEntry[] = [
     group: 'Organización',
     sensitive: true,
   },
+  {
+    key: 'tool.agent-lab:execute',
+    label: 'Usar el Laboratorio',
+    hint: 'Ver y probar los agentes de IA de la empresa. Es para la gente de Vantegrate. Además hace falta «Administrar Configuración».',
+    group: 'Organización',
+    sensitive: true,
+  },
 ];
 
 export type ScreenEntry = {

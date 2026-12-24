@@ -73,6 +73,12 @@ path = "users_admin_rust/main.rs"
 name = "summary_figures_rust"
 path = "summary_figures_rust/main.rs"
 
+# The laboratory of agents (laboratorio L1): its own grant, the agents of the contracted modules and
+# the model each one uses, per tenant (TENANCY_BASE_URL + TENANCY_ADMIN_DATABASE_URL).
+[[test]]
+name = "agent_lab_rust"
+path = "agent_lab_rust/main.rs"
+
 # "Ver como" (login-as T3, S2-S5): grant-gated view as another person, actor claims, impersonator
 # recorded on writes, exit/refresh, invalidation by sessions/deactivation (TENANCY_BASE_URL +
 # TENANCY_ADMIN_DATABASE_URL + JWT_SECRET). Serial: every test builds its own tenant.

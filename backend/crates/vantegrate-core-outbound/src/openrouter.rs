@@ -147,6 +147,11 @@ impl OpenRouterClient {
         Self { transport, config }
     }
 
+    /// The model of a request that names none.
+    pub fn default_model(&self) -> &str {
+        &self.config.model
+    }
+
     pub async fn complete(
         &self,
         request: &ChatCompletionRequest,

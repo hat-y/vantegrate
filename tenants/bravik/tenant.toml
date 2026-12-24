@@ -138,6 +138,7 @@ grants = [
     "products.brand:read", "products.brand:edit",
     "products.barcode:read", "products.barcode:edit",
     # Every tool of the product (S19c): a test fails when one is missing.
+    "tool.agent-lab:execute",
     "tool.user-photos:execute", "tool.arconte_reprocess:execute", "tool.arconte_void:execute", "tool.arconte-settings:execute",
     "tool.chat-folders:execute", "tool.bot-environment:execute", "tool.assistant-runtime:execute",
     "tool.email-mailbox:execute", "tool.vantios-arconte-reprocess:execute",
