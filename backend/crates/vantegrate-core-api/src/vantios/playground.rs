@@ -266,6 +266,8 @@ pub(super) async fn run(
             .clone(),
         Err(gate) => return Err(run::gate_error(gate, chrono::Utc::now())),
     };
+    // Its spend has no app, so it is the cap of `vantios` it obeys.
+    crate::ai_usage::ensure_open(&mut tx, "vantios").await?;
     let draft = tx.draft_ai_profile().await.map_err(|e| internal(&e))?;
     let (profile, profile_source) = match draft {
         Some(d) => (Some(d), "draft"),

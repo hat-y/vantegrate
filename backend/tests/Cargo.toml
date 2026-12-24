@@ -355,3 +355,9 @@ path = "provision_rust/main.rs"
 [[test]]
 name = "sellium_panel_rust"
 path = "sellium_panel_rust/main.rs"
+
+# AI spend and monthly caps of the company and of each application (T26): permissions, licences,
+# tenant isolation, figures, rejected bodies and audit (TENANCY_BASE_URL).
+[[test]]
+name = "ai_usage_rust"
+path = "ai_usage_rust/main.rs"

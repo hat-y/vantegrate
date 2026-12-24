@@ -372,6 +372,9 @@ async fn process(
     // service.ts:105-113: no webhook configured = 503 (TS code ARCONTE_BACKEND_NOT_CONFIGURED,
     // here the shared UPSTREAM_NOT_CONFIGURED of every outbound client, D42/D45).
     let client = state.outbound.arconte()?.clone();
+    let mut tx = begin(&state, &principal.tenant).await?;
+    crate::ai_usage::ensure_open(&mut tx, "arconte").await?;
+    drop(tx);
 
     let prompt = resolve_prompt(input.prompt.as_deref(), input.schema_hint.as_deref());
     let run_ts = Utc::now();

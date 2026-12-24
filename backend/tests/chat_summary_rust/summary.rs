@@ -388,3 +388,31 @@ async fn a_summary_with_an_unreadable_own_credential_is_503_and_never_uses_the_p
     assert_eq!(stub::count(), before, "OpenRouter saw no call");
     clear(&pool, acme).await;
 }
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn selliums_own_cap_stops_the_summary_and_the_general_one_does_not() {
+    stub::ensure();
+    let admin_token = admin(ACME).await;
+    let id = seed_conversation(ACME).await;
+    seed_messages(ACME, id, &[msg("hola", "channel", Some("Ana"))]).await;
+    let pool = sql().await;
+    ai_caps::general_cap(&pool, "acme", 0, "pause").await;
+    ai_caps::app_cap(&pool, "acme", "sellium", 0, "warn").await;
+    summarize(ACME, &id.to_string(), &admin_token)
+        .await
+        .assert_status(200);
+
+    ai_caps::app_cap(&pool, "acme", "sellium", 0, "pause").await;
+    let (calls, mark) = (stub::count(), ai_ledger::mark(&pool).await);
+    summarize(ACME, &id.to_string(), &admin_token)
+        .await
+        .assert_problem(429, "AI_APP_CAP_REACHED");
+    assert_eq!(stub::count(), calls, "no provider call");
+    assert!(
+        ai_ledger::since(&pool, "acme", "chat_summary", mark)
+            .await
+            .is_empty()
+    );
+    ai_caps::forget(&pool, "acme").await;
+}

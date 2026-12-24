@@ -177,6 +177,10 @@ pub async fn embed_query(
     // be read means a text-only search, like any other embedding failure.
     let embedder = {
         let mut tx = begin(state, &principal.tenant).await.ok()?;
+        // The spend of a search has no app: the cap of `vantios` stops the call, not the search.
+        if tx.ai_app_stopped("vantios").await.ok()? {
+            return None;
+        }
         let openrouter = crate::external_credentials::openrouter_for(state, &mut tx)
             .await
             .map_err(|e| tracing::warn!(error = %e.detail, "kb.search: provider key unreadable"))

@@ -769,6 +769,7 @@ async fn chat_test(
         let mut tx = begin(&state, &guard.principal.tenant).await?;
         let row = load(&mut tx, id).await?;
         let prompt = render_row(&row, &session, Mode::Preview)?.0;
+        crate::ai_usage::ensure_open(&mut tx, "sellium").await?;
         // The tenant's own OpenRouter credential when it has one, else the platform's (S12).
         let openrouter = crate::external_credentials::openrouter_for(&state, &mut tx).await?;
         (prompt, openrouter)
@@ -829,6 +830,7 @@ async fn chat_test_real(
                 )
             })?;
         let prompt = render_row(&published, &session, Mode::Prod)?.0;
+        crate::ai_usage::ensure_open(&mut tx, "sellium").await?;
         (
             prompt,
             tx.bot_environment().await.map_err(|e| internal(&e))?,

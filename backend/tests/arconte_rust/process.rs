@@ -524,3 +524,39 @@ async fn without_the_webhook_a_valid_run_is_503_upstream_not_configured_and_vali
 fn rand_octet() -> u8 {
     (Uuid::now_v7().as_bytes()[15] % 250) + 1
 }
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, ARCONTE_STUB_ADDR and TENANCY_ADMIN_DATABASE_URL"]
+async fn arcontes_own_cap_stops_the_comparison_and_the_general_one_does_not() {
+    stub::ensure();
+    let t = arconte_user().await;
+    let pool = sql().await;
+    ai_caps::general_cap(&pool, "acme", 0, "pause").await;
+    ai_caps::app_cap(&pool, "acme", "arconte", 0, "warn").await;
+    post_process(&t, process_body(&["ok/a"]))
+        .await
+        .assert_status(200);
+
+    ai_caps::app_cap(&pool, "acme", "arconte", 0, "pause").await;
+    let mark = ai_ledger::mark(&pool).await;
+    let stored = || async {
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM arconte_runs")
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+    };
+    let before = stored().await;
+    let res = post_process(&t, process_body(&["ok/a"])).await;
+    res.assert_problem(429, "AI_APP_CAP_REACHED");
+    assert_eq!(
+        res.body["detail"],
+        "Se llegó al tope mensual de IA de Arconte. Vuelve a estar disponible el mes próximo o cuando un administrador amplíe el tope de la aplicación."
+    );
+    assert_eq!(stored().await, before, "no run is stored");
+    assert!(
+        ai_ledger::since(&pool, "acme", "arconte_test", mark)
+            .await
+            .is_empty()
+    );
+    ai_caps::forget(&pool, "acme").await;
+}

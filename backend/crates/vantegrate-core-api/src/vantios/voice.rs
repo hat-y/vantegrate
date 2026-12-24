@@ -283,6 +283,7 @@ pub(super) async fn transcribe(
     // The same budget and per-person cap as a turn; `degrade` has nothing to degrade here.
     run::choose_model(&settings, spent, user_spent)
         .map_err(|gate| run::gate_error(gate, chrono::Utc::now()))?;
+    crate::ai_usage::ensure_open(&mut tx, "vantios").await?;
     state.abuse_limiter.vantios(
         VantiosAction::Voice,
         principal.tenant.id(),

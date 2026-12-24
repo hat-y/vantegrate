@@ -373,3 +373,76 @@ async fn a_failed_control_reading_keeps_the_first_one() {
     );
     reset_settings().await;
 }
+
+const CAP_MESSAGE: &str = "Arconte llegó a su tope mensual de IA y no leyó este documento. Cargalo a mano o tocá Releer cuando se amplíe el tope o empiece el mes.";
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and ARCONTE_STUB_ADDR"]
+async fn arcontes_own_cap_stops_the_reading_and_the_document_is_not_lost() {
+    stub::ensure();
+    configure(&["read/good"], "ctrl/agree", json!({})).await;
+    let pool = sql().await;
+    ai_caps::app_cap(&pool, "acme", "arconte", 0, "pause").await;
+    let mark = ai_ledger::mark(&pool).await;
+    let (cuit, number) = (valid_cuit(), fresh_number());
+    let marker = format!("{} cuit={cuit} number={number}", token("capped-"));
+    let (t, id, bytes) = upload_one(&marker).await;
+    let doc = wait_read(ACME, &t, &id).await;
+    assert_eq!(doc["status"], "error", "{doc}");
+    assert_eq!(doc["errorMessage"], CAP_MESSAGE);
+    assert!(stub::requests_for(&bytes).is_empty(), "nothing was sent");
+    assert!(
+        ai_ledger::since(&pool, "acme", "arconte_read", mark)
+            .await
+            .is_empty()
+    );
+    // A person can enter it by hand...
+    let edited = raw(
+        Method::PATCH,
+        ACME,
+        &doc_path(&id),
+        Some(&t),
+        Some(json!({ "supplierName": "Cargado a mano" })),
+    )
+    .await
+    .ok(200);
+    assert_eq!(edited["supplierName"], "Cargado a mano");
+    // ...or read it again once the cap allows it.
+    ai_caps::forget(&pool, "acme").await;
+    raw(
+        Method::POST,
+        ACME,
+        &format!("{}/reprocess", doc_path(&id)),
+        Some(&t),
+        None,
+    )
+    .await
+    .ok(200);
+    let doc = wait_read(ACME, &t, &id).await;
+    assert_eq!(doc["status"], "validated", "{doc}");
+    assert_eq!(stub::requests_for(&bytes).len(), 1);
+    reset_settings().await;
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and ARCONTE_STUB_ADDR"]
+async fn neither_the_general_cap_nor_a_warning_cap_stops_the_reading() {
+    stub::ensure();
+    configure(&["read/good"], "ctrl/agree", json!({})).await;
+    let pool = sql().await;
+    ai_caps::general_cap(&pool, "acme", 0, "pause").await;
+    ai_caps::app_cap(&pool, "acme", "arconte", 0, "warn").await;
+    ai_caps::app_cap(&pool, "acme", "sellium", 0, "pause").await;
+    let marker = format!(
+        "{} cuit={} number={}",
+        token("uncapped-"),
+        valid_cuit(),
+        fresh_number()
+    );
+    let (t, id, bytes) = upload_one(&marker).await;
+    let doc = wait_read(ACME, &t, &id).await;
+    assert_eq!(doc["status"], "validated", "{doc}");
+    assert_eq!(stub::requests_for(&bytes).len(), 1);
+    ai_caps::forget(&pool, "acme").await;
+    reset_settings().await;
+}

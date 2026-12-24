@@ -428,3 +428,39 @@ async fn both_tests_count_as_a_spend_of_sellium_and_a_refused_one_does_not() {
     }
     assert_eq!(spent[1].2, "unknown", "the flow did not say its model");
 }
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, OPENROUTER_STUB_ADDR, CHAT_STUB_ADDR"]
+async fn selliums_own_cap_stops_both_tests_and_the_general_one_does_not() {
+    stub::ensure();
+    let token = admin(ACME).await;
+    let bot = unique("arc-cap");
+    let id = publish_new(ACME, &token, &bot, "Publicada", "P {{assistant.name}}.").await;
+    let pool = sql().await;
+    let message = json!({ "message": "hola", "session": {} });
+    ai_caps::general_cap(&pool, "acme", 0, "pause").await;
+    for action in ["chat-test", "chat-test-real"] {
+        run(&token, &id, action, message.clone())
+            .await
+            .assert_status(200);
+    }
+
+    ai_caps::app_cap(&pool, "acme", "sellium", 0, "pause").await;
+    let mark = ai_ledger::mark(&pool).await;
+    let (openrouter, n8n) = (stub::count(Which::OpenRouter), stub::count(Which::N8n));
+    for action in ["chat-test", "chat-test-real"] {
+        run(&token, &id, action, message.clone())
+            .await
+            .assert_problem(429, "AI_APP_CAP_REACHED");
+    }
+    assert_eq!(
+        (stub::count(Which::OpenRouter), stub::count(Which::N8n)),
+        (openrouter, n8n)
+    );
+    assert!(
+        ai_ledger::since(&pool, "acme", "assistant_test", mark)
+            .await
+            .is_empty()
+    );
+    ai_caps::forget(&pool, "acme").await;
+}

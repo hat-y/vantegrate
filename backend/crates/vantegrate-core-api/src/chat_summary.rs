@@ -114,6 +114,7 @@ async fn summarize(
             .await
             .map_err(|e| internal(&e))?
             .ok_or_else(not_found)?;
+        crate::ai_usage::ensure_open(&mut tx, "sellium").await?;
         let messages = tx
             .list_chat_summary_messages(id, MAX_SUMMARY_MESSAGES)
             .await

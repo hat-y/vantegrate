@@ -803,6 +803,8 @@ pub fn register(runner: JobRunner, outbound: Outbound, storage: Storage) -> JobR
 
 /// Shown when the job ran out of attempts: the person can press "Releer".
 pub(crate) const READ_FAILED: &str = "No se pudo leer el documento; probá Releer";
+/// Shown when Arconte's monthly AI cap stopped the reading.
+pub(crate) const READ_CAPPED: &str = "Arconte llegó a su tope mensual de IA y no leyó este documento. Cargalo a mano o tocá Releer cuando se amplíe el tope o empiece el mes.";
 
 async fn handle(ctx: JobContext, outbound: Outbound, storage: Storage) -> Result<(), JobError> {
     let JobContext { store, tenant, job } = ctx;
@@ -852,6 +854,15 @@ async fn process(
     let Some(file) = file.filter(|f| f.status == "processing") else {
         return Ok(()); // deleted, or already read by another job
     };
+    // Arconte's own cap: the document stays, in `error`, to be typed in or read again later.
+    let mut tx = store.begin_tenant(tenant).await?;
+    if crate::ai_usage::stopped(&mut tx, "arconte").await? {
+        tx.fail_arconte_reading(id, READ_CAPPED).await?;
+        crate::arconte_whatsapp::reply_after_reading(&mut tx, id).await?;
+        tx.commit().await?;
+        return Ok(());
+    }
+    drop(tx);
 
     let mut spent = Vec::new();
     let outcome = read_document(

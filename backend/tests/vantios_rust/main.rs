@@ -15,6 +15,9 @@ mod licence_guard;
 #[path = "../common/arconte_fields.rs"]
 mod arconte_fields;
 
+#[path = "../common/ai_caps.rs"]
+mod ai_caps;
+
 mod actions;
 mod attachments;
 mod conversations;
