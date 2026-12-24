@@ -30,12 +30,26 @@ export async function adjustStockAction(
   }
 }
 
+export interface MovementsQuery {
+  /** `what`, `when`, `change` or `left`; `-` descending. Newest first without it. */
+  sort?: string;
+  reason?: string;
+  /** Days, `YYYY-MM-DD`, both included. */
+  from?: string;
+  to?: string;
+}
+
 export async function stockMovementsAction(
   recordId: string,
   cursor?: string,
+  wanted: MovementsQuery = {},
 ): Promise<StockMovementsResult> {
   try {
-    const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : '';
+    const params = new URLSearchParams();
+    for (const [name, value] of Object.entries({ cursor, ...wanted })) {
+      if (value) params.set(name, value);
+    }
+    const query = params.size > 0 ? `?${params}` : '';
     const page = await backServerFetch<StockMovementPageDto>(
       `${path(recordId)}/stock-movements${query}`,
     );

@@ -2,14 +2,21 @@
 
 /** «Movimientos de stock» of a product: newest first, by pages. */
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import DataTable, { type DataTableColumn } from '@/core/components/ui/DataTable';
+import DataTable, { type DataTableColumn, type DataTableSort } from '@/core/components/ui/DataTable';
+import RecordSection, {
+  SECTION_BUTTON,
+  SECTION_CONTROL,
+  SectionMessage,
+  SortSelect,
+  TableLoading,
+} from '@/core/components/entity/RecordSection';
 import { useFieldAccess } from '@/core/components/entity/PermissionProvider';
 import { rethrowNavigation } from '@/core/components/entity/actionErrors';
 import { userMessage } from '@/core/lib/errors/userError';
 import type { StockMovementDto } from '@vantegrate/api-types';
-import { stockMovementsAction, type StockMovementsResult } from '../actions';
+import { stockMovementsAction, type MovementsQuery, type StockMovementsResult } from '../actions';
 
 const TITLE = 'Movimientos de stock';
 
@@ -40,6 +47,7 @@ const COLUMNS: DataTableColumn<StockMovementDto>[] = [
     header: 'Qué pasó',
     minWidth: 200,
     rowHeader: true,
+    sortable: true,
     cellClassName: 'whitespace-normal text-left font-normal',
     cell: (m) => (
       <div className="min-w-0">
@@ -57,11 +65,12 @@ const COLUMNS: DataTableColumn<StockMovementDto>[] = [
       </div>
     ),
   },
-  { key: 'when', header: 'Fecha', width: 160, cell: (m) => WHEN.format(new Date(m.createdAt)) },
+  { key: 'when', header: 'Fecha', width: 160, sortable: true, cell: (m) => WHEN.format(new Date(m.createdAt)) },
   {
     key: 'change',
     header: 'Cambio',
-    width: 90,
+    width: 100,
+    sortable: true,
     align: 'right',
     cell: (m) => (
       <span className={m.change < 0 ? 'text-status-danger' : 'text-status-success'}>
@@ -70,7 +79,7 @@ const COLUMNS: DataTableColumn<StockMovementDto>[] = [
       </span>
     ),
   },
-  { key: 'left', header: 'Quedó', width: 90, align: 'right', cell: (m) => m.quantity },
+  { key: 'left', header: 'Quedó', width: 100, sortable: true, align: 'right', cell: (m) => m.quantity },
 ];
 
 /** `version` changes when the record does, so the list is read again from its newest page. */
@@ -80,9 +89,28 @@ export default function StockMovements({ recordId, version }: { recordId: string
   return <Movements key={`${recordId}:${version ?? ''}`} recordId={recordId} />;
 }
 
-async function load(recordId: string, cursor?: string): Promise<StockMovementsResult> {
+type Filters = Pick<MovementsQuery, 'reason' | 'from' | 'to'>;
+
+const NO_FILTERS: Filters = {};
+
+function queryOf(sort: DataTableSort | null, filters: Filters): MovementsQuery {
+  const query: MovementsQuery = {};
+  if (sort) query.sort = sort.direction === 'desc' ? `-${sort.key}` : sort.key;
+  if (filters.reason) query.reason = filters.reason;
+  if (filters.from) query.from = filters.from;
+  if (filters.to) query.to = filters.to;
+  return query;
+}
+
+async function load(
+  recordId: string,
+  cursor: string | undefined,
+  query: MovementsQuery,
+): Promise<StockMovementsResult> {
   try {
-    return await stockMovementsAction(recordId, cursor);
+    return Object.keys(query).length > 0
+      ? await stockMovementsAction(recordId, cursor, query)
+      : await stockMovementsAction(recordId, cursor);
   } catch (err) {
     rethrowNavigation(err);
     return { kind: 'error', error: userMessage(err, 'No se pudieron cargar los movimientos.') };
@@ -94,70 +122,140 @@ function Movements({ recordId }: { recordId: string }) {
   const [cursor, setCursor] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [sort, setSort] = useState<DataTableSort | null>(null);
+  const [filters, setFilters] = useState<Filters>(NO_FILTERS);
+  // An answer to an order or filter that was left behind says nothing.
+  const asked = useRef(0);
 
-  const show = useCallback((result: StockMovementsResult, older: boolean) => {
-    setBusy(false);
-    if (result.kind === 'error') {
-      setError(result.error);
-      return;
-    }
-    setError(null);
-    setItems((current) => (older ? [...(current ?? []), ...result.items] : result.items));
-    setCursor(result.nextCursor ?? null);
-  }, []);
+  const read = useCallback(
+    (from: string | undefined, query: MovementsQuery) => {
+      const mine = ++asked.current;
+      return load(recordId, from, query).then((result) => {
+        if (mine !== asked.current) return;
+        setBusy(false);
+        if (result.kind === 'error') {
+          setError(result.error);
+          return;
+        }
+        setError(null);
+        setItems((current) => (from ? [...(current ?? []), ...result.items] : result.items));
+        setCursor(result.nextCursor ?? null);
+      });
+    },
+    [recordId],
+  );
 
   useEffect(() => {
-    let live = true;
-    void load(recordId).then((result) => {
-      if (live) show(result, false);
-    });
-    return () => {
-      live = false;
-    };
-  }, [recordId, show]);
+    void read(undefined, {});
+  }, [read]);
 
+  const show = (nextSort: DataTableSort | null, nextFilters: Filters) => {
+    setSort(nextSort);
+    setFilters(nextFilters);
+    setCursor(null);
+    setBusy(true);
+    void read(undefined, queryOf(nextSort, nextFilters));
+  };
   const more = (from?: string) => {
     setBusy(true);
-    void load(recordId, from).then((result) => show(result, from !== undefined));
+    void read(from, queryOf(sort, filters));
   };
 
-  const button =
-    'min-h-11 sm:min-h-9 text-sm font-semibold text-primary hover:underline disabled:opacity-50 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40';
+  const filtered = Boolean(filters.reason || filters.from || filters.to);
+  const newestFirst = !sort || (sort.key === 'when' && sort.direction === 'desc');
+  const day = (member: 'from' | 'to', label: string) => (
+    <label className="flex items-center gap-2 text-sm text-text-muted">
+      <span className="w-12 shrink-0 @min-[640px]:w-auto">{label}</span>
+      <input
+        type="date"
+        className={`${SECTION_CONTROL} flex-1`}
+        value={filters[member] ?? ''}
+        onChange={(event) => show(sort, { ...filters, [member]: event.target.value })}
+      />
+    </label>
+  );
 
   return (
-    <section className="border-t border-border-subtle p-5 md:p-6 space-y-3" data-testid="stock-movements">
-      <h3 className="font-display text-sm font-bold text-text-main tracking-tight">{TITLE}</h3>
-      {items ? (
+    <RecordSection
+      title={TITLE}
+      testId="stock-movements"
+      busy={busy && items !== null}
+      toolbar={
+        <div className="flex flex-col gap-2 @min-[640px]:flex-row @min-[640px]:flex-wrap @min-[640px]:items-center @min-[640px]:gap-3">
+          <label className="flex items-center gap-2 text-sm text-text-muted">
+            <span className="w-12 shrink-0 @min-[640px]:w-auto">Motivo</span>
+            <select
+              className={`${SECTION_CONTROL} flex-1`}
+              value={filters.reason ?? ''}
+              onChange={(event) => show(sort, { ...filters, reason: event.target.value })}
+            >
+              <option value="">Todos</option>
+              {Object.entries(WHAT).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+          {day('from', 'Desde')}
+          {day('to', 'Hasta')}
+          {filtered ? (
+            <button type="button" className={SECTION_BUTTON} onClick={() => show(sort, NO_FILTERS)}>
+              Quitar filtros
+            </button>
+          ) : null}
+          <SortSelect columns={COLUMNS} sort={sort} onChange={(next) => show(next, filters)} />
+        </div>
+      }
+    >
+      {items && items.length > 0 ? (
         <DataTable
           rows={items}
           columns={COLUMNS}
           rowKey={(m) => m.id}
           ariaLabel={TITLE}
-          emptyTitle="Todavía no hay movimientos."
+          sort={sort}
+          onSortChange={(next) => show(next, filters)}
+          renderMobileCard={(m) => (
+            <div className="space-y-1 text-sm">
+              <div className="flex items-start justify-between gap-3">
+                {COLUMNS[0].cell(m)}
+                <span className="shrink-0 font-semibold tabular-nums">{COLUMNS[2].cell(m)}</span>
+              </div>
+              <div className="flex justify-between gap-3 text-text-muted">
+                <span className="tabular-nums">{COLUMNS[1].cell(m)}</span>
+                <span className="tabular-nums">{`Quedó ${m.quantity}`}</span>
+              </div>
+            </div>
+          )}
+        />
+      ) : items ? (
+        <SectionMessage
+          title={filtered ? 'No encontramos movimientos con esos filtros.' : 'Todavía no hay movimientos.'}
         />
       ) : error ? null : (
-        <p className="text-sm text-text-muted">Cargando…</p>
+        <TableLoading label="Cargando…" />
       )}
       {error ? (
-        <div role="alert" className="text-sm text-status-danger">
+        <div role="alert" className="flex flex-wrap items-center gap-3 px-4 py-3 text-sm text-status-danger">
           {error}{' '}
-          <button type="button" className={button} disabled={busy} onClick={() => more(cursor ?? undefined)}>
+          <button type="button" className={SECTION_BUTTON} disabled={busy} onClick={() => more(cursor ?? undefined)}>
             Reintentar
           </button>
         </div>
       ) : null}
       {items && items.length > 0 ? (
-        <div className="flex items-center justify-between gap-3 text-xs text-text-muted">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle bg-surface-alt/40 px-4 py-2.5 text-xs text-text-muted">
           <span>
             {items.length} {items.length === 1 ? 'movimiento' : 'movimientos'}
           </span>
           {cursor && !error ? (
-            <button type="button" className={button} disabled={busy} onClick={() => more(cursor)}>
-              Ver anteriores
+            <button type="button" className={SECTION_BUTTON} disabled={busy} onClick={() => more(cursor)}>
+              {newestFirst ? 'Ver anteriores' : 'Ver más'}
             </button>
           ) : null}
         </div>
       ) : null}
-    </section>
+    </RecordSection>
   );
 }

@@ -172,4 +172,44 @@ describe('«Movimientos de stock»', () => {
     renderWith(<StockMovements recordId="p1" />, ['products:read']);
     expect(screen.queryByRole('heading', { name: 'Movimientos de stock' })).toBeNull();
   });
+
+  it('orders by each column and filters by reason and date in the server, keeping the rows meanwhile', async () => {
+    vi.mocked(stockMovementsAction).mockResolvedValue({
+      kind: 'ok',
+      items: [movement({ reason: 'confirm' })],
+      nextCursor: 'm1',
+    });
+    renderWith(<StockMovements recordId="p1" />);
+    const table = await screen.findByRole('table', { name: 'Movimientos de stock' });
+    const header = (name: string) => within(table).getByRole('columnheader', { name });
+    const sort = (name: string) => fireEvent.click(within(header(name)).getByRole('button'));
+    const last = () => vi.mocked(stockMovementsAction).mock.lastCall;
+    for (const [head, key] of [['Qué pasó', 'what'], ['Fecha', 'when'], ['Cambio', 'change'], ['Quedó', 'left']]) {
+      sort(head);
+      expect(last()).toEqual(['p1', undefined, { sort: key }]);
+      expect(header(head).getAttribute('aria-sort')).toBe('ascending');
+      sort(head);
+      expect(last()).toEqual(['p1', undefined, { sort: `-${key}` }]);
+      expect(header(head).getAttribute('aria-sort')).toBe('descending');
+      sort(head);
+      expect(header(head).getAttribute('aria-sort')).toBe('none');
+      expect(screen.getByRole('table', { name: 'Movimientos de stock' })).toBe(table);
+    }
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Ver anteriores' })).toHaveProperty('disabled', false));
+    sort('Cambio');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Ver más' })).toHaveProperty('disabled', false));
+    fireEvent.click(screen.getByRole('button', { name: 'Ver más' }));
+    expect(last()).toEqual(['p1', 'm1', { sort: 'change' }]);
+    fireEvent.change(screen.getByLabelText('Motivo'), { target: { value: 'received' } });
+    fireEvent.change(screen.getByLabelText('Desde'), { target: { value: '2026-12-01' } });
+    fireEvent.change(screen.getByLabelText('Hasta'), { target: { value: '2026-12-31' } });
+    expect(last()).toEqual(['p1', undefined, { sort: 'change', reason: 'received', from: '2026-12-01', to: '2026-12-31' }]);
+    vi.mocked(stockMovementsAction).mockResolvedValue({ kind: 'ok', items: [], nextCursor: undefined });
+    fireEvent.change(screen.getByLabelText('Motivo'), { target: { value: 'lost' } });
+    expect(await screen.findByText('No encontramos movimientos con esos filtros.')).toBeTruthy();
+    vi.mocked(stockMovementsAction).mockResolvedValue({ kind: 'ok', items: [movement({})], nextCursor: undefined });
+    fireEvent.click(screen.getByRole('button', { name: 'Quitar filtros' }));
+    expect(last()).toEqual(['p1', undefined, { sort: 'change' }]);
+    expect(await screen.findByRole('table', { name: 'Movimientos de stock' })).toBeTruthy();
+  });
 });
