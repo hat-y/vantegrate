@@ -1,7 +1,14 @@
 // People: the states of its screens besides the plain one (see ../states.mjs).
 const LONG = 'María Fernanda de los Ángeles Rodríguez Etcheverry';
 
-const person = (id, displayName, email, isActive = true) => ({ id, email, displayName, isActive, createdAt: '2026-03-15T12:00:00Z' });
+const person = (id, displayName, email, isActive = true) => ({
+  id,
+  email,
+  displayName,
+  isActive,
+  createdAt: '2026-03-15T12:00:00Z',
+  lastLoginAt: isActive ? '2025-03-15T12:00:00Z' : null,
+});
 
 const longList = {
   '/users': (body) => ({

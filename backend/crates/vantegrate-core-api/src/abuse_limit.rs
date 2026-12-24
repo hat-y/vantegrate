@@ -57,7 +57,12 @@ pub enum VantiosAction {
     Voice,
 }
 
+/// Email-change links a person may ask for (request and resend together) in an hour.
+const EMAIL_CHANGE_MAX: u32 = 5;
+const EMAIL_CHANGE_WINDOW: Duration = Duration::from_secs(3600);
+
 pub struct AbuseLimiter {
+    email_changes: KeyedLimiter<(Uuid, Uuid)>,
     failures: KeyedLimiter<(Webhook, IpAddr)>,
     meta: KeyedLimiter<String>,
     email: KeyedLimiter<IpAddr>,
@@ -79,6 +84,7 @@ impl AbuseLimiter {
         let n = c.max_entries;
         let (hook, vantios) = (c.webhook_window, c.vantios_window);
         Self {
+            email_changes: KeyedLimiter::new(EMAIL_CHANGE_MAX, EMAIL_CHANGE_WINDOW, n),
             failures: KeyedLimiter::new(c.webhook_auth_fail_ip_max, hook, n),
             meta: KeyedLimiter::new(c.webhook_meta_max, hook, n),
             email: KeyedLimiter::new(c.webhook_email_max, hook, n),
@@ -122,6 +128,15 @@ impl AbuseLimiter {
 
     pub fn accept_email(&self, ip: IpAddr, now: Instant) -> Result<(), ApiError> {
         self.email.check(&ip, now).map_err(webhook_limited)
+    }
+
+    pub fn email_change(&self, tenant: Uuid, user: Uuid, now: Instant) -> Result<(), ApiError> {
+        self.email_changes.check(&(tenant, user), now).map_err(|l| {
+            ApiError::rate_limited_with(
+                "Pediste demasiados enlaces seguidos. Probá de nuevo más tarde.",
+                l.retry_after_secs,
+            )
+        })
     }
 
     pub fn vantios(

@@ -7,6 +7,7 @@ import groups from './states/groups.mjs';
 import mail from './states/mail.mjs';
 import permissionSets from './states/permissionSets.mjs';
 import users from './states/users.mjs';
+import account from './states/account.mjs';
 
 // Extra states of a screen. The demo database has no VantiOS spend, so without them only the empty
 // screens would be measured. The answers are changed inside the browser: nothing is written.
@@ -72,6 +73,7 @@ export const STATES = {
   '/setup/arconte/modelo-ia': [{ name: 'modelo propio, con gasto', answers, act: own }],
   '/setup/administracion/vantios-consumo': [{ name: 'con gasto', answers }],
   ...users,
+  ...account,
   ...company,
   ...vantios,
   ...arconte,

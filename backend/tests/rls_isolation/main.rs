@@ -35,6 +35,7 @@ mod sharing;
 mod stored_objects;
 mod system_admin;
 mod tab_in_menu;
+mod user_sessions;
 mod vantios;
 mod vantios_actions;
 mod vantios_app_models;
@@ -746,6 +747,7 @@ async fn migrator_is_not_privileged_but_owns_the_schema() {
             "user_permission_set_groups",
             "user_permission_sets",
             "user_photos",
+            "user_sessions",
             "users",
             "vantios_knowledge_chunks",
             "view_preferences"

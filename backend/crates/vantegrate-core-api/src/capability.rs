@@ -124,14 +124,15 @@ async fn load_principal(parts: &mut Parts, state: &AppState) -> Result<Principal
         .begin_tenant(&auth.tenant)
         .await
         .map_err(|e| internal(&e))?;
-    let user = tx
-        .find_user_by_id(auth.user_id)
+    let found = tx
+        .find_session_user(auth.user_id, auth.session_id)
         .await
         .map_err(|e| internal(&e))?
-        .filter(|u| u.is_active)
+        .filter(|s| s.user.is_active)
         .ok_or_else(|| ApiError::unauthorized("User not found"))?;
-    // Same lookup, no extra query: a token issued before the user's sessions were closed is dead.
-    crate::auth::ensure_session_valid(&auth, &user)?;
+    // Same lookup, no extra query: a token of an ended or revoked session is dead.
+    crate::auth::ensure_session_valid(&auth, &found)?;
+    let user = found.user;
     let role_key = tx
         .find_user_role_key(user.id)
         .await

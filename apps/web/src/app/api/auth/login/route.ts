@@ -81,11 +81,13 @@ export async function POST(req: NextRequest) {
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), LOGIN_TIMEOUT_MS);
+  // The API names the device of the session from it (only login and refresh send it).
+  const agent = req.headers.get('user-agent');
   let upstream: Response;
   try {
     upstream = await backendFetch(req, '/api/v1/auth/login', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...(agent ? { 'User-Agent': agent } : {}) },
       body: JSON.stringify({ email, password }),
       signal: controller.signal,
     });

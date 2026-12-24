@@ -864,6 +864,7 @@ async fn the_user_catalog_lists_email_role_and_state_sorted_by_email() {
             "email",
             "id",
             "isActive",
+            "lastLoginAt",
             "photoUrl",
             "roleKey",
             "roleLabel"
