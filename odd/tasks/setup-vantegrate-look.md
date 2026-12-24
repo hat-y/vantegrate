@@ -177,3 +177,4 @@ Las redirecciones van en `core/setup/redirects.ts`. Al juntar pantallas, cada pa
   - **No se muestra:** nada anterior a que se registre, ni comparaciones con un mes sin datos.
   - Ruta propia, separada del panel de Sellium que se abre todo el tiempo, con el permiso y la licencia que ya cubren esos datos. Migración `0094`, solo índices.
 - L49 (2026-12-24): T15 construida, f07d7dd1 y el commit que sigue. Se corrigió el diseño: «Correo» sí es un canal (`0079`, solo recibe), y una respuesta que nunca llegó no cuenta.
+- L50 (evidencia, 2026-12-24): T15 verificada recalculando cada número sobre miles de conversaciones al azar. Se corrigió: VantiOS decía dos cosas distintas con «conversaciones este mes» (ahora, siempre, en las que alguien escribió), un envío `failed` contaba como respuesta, y los saltos al cargar. Gentle AI aprobó las dos partes. Demo con datos de ejemplo en el puerto 3100. Falta: que la vea el usuario, PR, copia de la base, backend y después web.

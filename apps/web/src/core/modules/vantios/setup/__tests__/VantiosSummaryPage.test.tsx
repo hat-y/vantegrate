@@ -118,7 +118,7 @@ describe('Setup > VantiOS > Resumen', () => {
     const table = within(panel()).getByRole('table', { name: 'Conversaciones por día' });
     expect(within(table).getAllByRole('row')).toHaveLength(23);
     expect(within(stat('Conversaciones este mes')).getByText('230')).toBeTruthy();
-    expect(within(stat('Conversaciones este mes')).getByText('Con mensajes este mes, unas 1 por día')).toBeTruthy();
+    expect(within(stat('Conversaciones este mes')).getByText('Con mensajes este mes, una por día')).toBeTruthy();
     expect(within(stat('Marcadas como malas')).getByText('0 de cada 100')).toBeTruthy();
     expect(within(stat('Con error')).getByText('Menos de 1 de cada 100')).toBeTruthy();
     expect(urls.filter((u) => u.includes('/conversations'))).toEqual(['/api/setup/vantios/conversations/month']);

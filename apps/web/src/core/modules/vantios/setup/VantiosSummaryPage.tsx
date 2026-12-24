@@ -112,7 +112,7 @@ export function VantiosSummaryPage() {
   const writtenHint = !written
     ? undefined
     : perDay > 0
-      ? `Con mensajes este mes, unas ${formatCount(perDay)} por día`
+      ? `Con mensajes este mes, ${perDay === 1 ? 'una' : `unas ${formatCount(perDay)}`} por día`
       : 'Con mensajes este mes';
   // A month without conversations has no figure about them.
   const none = conversations.state === 'ok' && !written;
