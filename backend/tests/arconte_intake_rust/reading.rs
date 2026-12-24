@@ -421,6 +421,25 @@ async fn arcontes_own_cap_stops_the_reading_and_the_document_is_not_lost() {
     let doc = wait_read(ACME, &t, &id).await;
     assert_eq!(doc["status"], "validated", "{doc}");
     assert_eq!(stub::requests_for(&bytes).len(), 1);
+
+    // Reading a good document again while capped is refused: it keeps its state and its data.
+    ai_caps::app_cap(&pool, "acme", "arconte", 0, "pause").await;
+    let refused = raw(
+        Method::POST,
+        ACME,
+        &format!("{}/reprocess", doc_path(&id)),
+        Some(&t),
+        None,
+    )
+    .await
+    .ok(429);
+    assert_eq!(refused["code"], "AI_APP_CAP_REACHED");
+    let kept = raw(Method::GET, ACME, &doc_path(&id), Some(&t), None)
+        .await
+        .ok(200);
+    assert_eq!(kept["status"], "validated");
+    assert_eq!(kept["supplierName"], doc["supplierName"]);
+    ai_caps::forget(&pool, "acme").await;
     reset_settings().await;
 }
 
