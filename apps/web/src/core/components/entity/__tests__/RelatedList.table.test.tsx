@@ -52,3 +52,25 @@ describe('RelatedList', () => {
     expect(within(table).queryByRole('link')).toBeNull();
   });
 });
+
+describe('a related list with nothing in it', () => {
+  const empty = (over: Partial<typeof payload>) => {
+    render(<RelatedList payload={{ ...payload, items: [], total: 0, ...over }} parentRecordId="c1" />);
+    return screen.getByTestId('related-list-empty').textContent;
+  };
+  const label = payload.definition.label.toLocaleLowerCase('es');
+
+  it('does not claim there are none to who may not see every one', () => {
+    expect(empty({})).toBe(`No hay ${label} vinculados a este registro que puedas ver.`);
+    cleanup();
+    expect(empty({ seesAll: true })).toBe(`Todavía no hay ${label} vinculados a este registro.`);
+  });
+
+  it('says the same of the orders of a product', () => {
+    const definition = { ...payload.definition, kind: 'by-lines' as const };
+    expect(empty({ definition })).toBe('No hay pedidos con este producto que puedas ver.');
+    cleanup();
+    expect(empty({ definition, seesAll: true })).toBe('Este producto todavía no está en ningún pedido.');
+  });
+});
+

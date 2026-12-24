@@ -95,15 +95,14 @@ function viewOf(members: URLSearchParams): View {
   const q = members.get('q') ?? '';
   const cursors = (members.get('cursors') ?? '').split(',').map((c) => c || undefined);
   const page = Math.min(parsePage(members.get('page')), LAST_ASKABLE_PAGE);
-  return {
-    q,
-    filters: parseFilters(members),
-    sort: sort ? { key: sort.field, direction: sort.direction } : null,
-    // A page of a search is reached by its cursor: without one it is the first.
-    page: q && !cursors[page - 1] ? 1 : page,
-    cursors,
-  };
+  return { q, filters: parseFilters(members), sort: sort ? { key: sort.field, direction: sort.direction } : null, page, cursors };
 }
+
+/** A page of a search is reached by its cursor: one typed in the address has none. */
+const lacksCursor = (view: View) => Boolean(view.q) && view.page > 1 && !view.cursors[view.page - 1];
+
+/** How many pages of a search are walked, at most, to reach a typed one. */
+const MAX_WALK = 100;
 
 /** The list as the record page brought it. */
 const isFirst = (view: View) => !view.q && view.filters.length === 0 && !view.sort && view.page === 1;
@@ -138,6 +137,17 @@ function fieldOf(column: RelatedListColumn, fields: FieldDefinition[]): FieldDef
   );
 }
 
+/** An empty list claims there are none only to who sees every record. */
+function emptyWords({ kind, label }: RelatedListPayload['definition'], seesAll: boolean): string {
+  if (kind === 'by-lines') {
+    return seesAll ? 'Este producto todavía no está en ningún pedido.' : 'No hay pedidos con este producto que puedas ver.';
+  }
+  const things = label.toLocaleLowerCase('es');
+  return seesAll
+    ? `Todavía no hay ${things} vinculados a este registro.`
+    : `No hay ${things} vinculados a este registro que puedas ver.`;
+}
+
 type Loaded = Extract<RelatedPageResult, { kind: 'ok' }>;
 
 export default function RelatedList({ payload, parentRecordId, parentLabel, renderRowActions }: RelatedListProps) {
@@ -160,21 +170,36 @@ export default function RelatedList({ payload, parentRecordId, parentLabel, rend
   const child = definition.childObjectApiName;
   const foreignKey = definition.foreignKeyFieldApiName;
 
-  const show = (next: View) => keep(membersOf(next));
-
   useEffect(() => {
     const asked = viewOf(new URLSearchParams(kept));
     if (isFirst(asked)) return;
     // Only the answer to the last question counts.
     let live = true;
-    const input = { childApiName: child, foreignKey, parentId: parentRecordId, query: queryOf(asked) };
-    relatedPageAction(input)
-      .catch((err: unknown): RelatedPageResult => {
-        rethrowNavigation(err);
-        return { kind: 'error', error: userMessage(err, 'No se pudieron cargar estos registros.') };
-      })
+    const ask = (view: View) =>
+      relatedPageAction({ childApiName: child, foreignKey, parentId: parentRecordId, query: queryOf(view) }).catch(
+        (err: unknown): RelatedPageResult => {
+          rethrowNavigation(err);
+          return { kind: 'error', error: userMessage(err, 'No se pudieron cargar estos registros.') };
+        },
+      );
+    // Page by page up to the typed one, or to the last there is.
+    const walk = async () => {
+      let view: View = { ...asked, page: 1, cursors: [] };
+      let result = await ask(view);
+      while (live && result.kind === 'ok' && result.nextCursor && view.page < Math.min(asked.page, MAX_WALK)) {
+        const cursors = [...view.cursors];
+        cursors[view.page] = result.nextCursor;
+        view = { ...view, page: view.page + 1, cursors };
+        result = await ask(view);
+      }
+      if (live && result.kind === 'ok') keep(membersOf(view));
+      return result;
+    };
+    const walking = lacksCursor(asked);
+    (walking ? walk() : ask(asked))
       .then((result) => {
-        if (!live) return;
+        // A walk that ended well has written where it got to, and that is asked next.
+        if (!live || (walking && result.kind === 'ok')) return;
         // Past the end (rows went away, or an old address): one jump to the last page there is.
         if (result.kind === 'ok' && result.items.length === 0 && asked.page > 1) {
           // A search knows only the page before; a counted list, how many pages it has.
@@ -200,9 +225,14 @@ export default function RelatedList({ payload, parentRecordId, parentLabel, rend
   // While an answer is on its way the rows on screen stay, marked busy. Coming back to a list as
   // it was left there are none to keep, and a refused question shows none: never the first rows
   // under a filter or order that was not applied.
-  const [cameBack] = useState(() => !isFirst(view));
+  // The server renders without the address, so what is kept counts only once the person turns it.
+  const [turned, setTurned] = useState(false);
   const current = isFirst(view) || failure ? null : loaded;
-  const waiting = busy && !current && cameBack;
+  const waiting = busy && !current && !turned;
+  const show = (next: View) => {
+    if (!waiting) setTurned(true);
+    keep(membersOf(next));
+  };
   const none = Boolean(failure) || waiting;
   const items = none ? [] : (current?.items ?? payload.items);
   const total = none ? null : current ? current.total : payload.total;
@@ -474,11 +504,7 @@ export default function RelatedList({ payload, parentRecordId, parentLabel, rend
         ) : (
           <SectionMessage
             testId="related-list-empty"
-            title={
-              byLines
-                ? 'Este producto todavía no está en ningún pedido.'
-                : `Todavía no hay ${definition.label.toLocaleLowerCase('es')} vinculados a este registro.`
-            }
+            title={emptyWords(definition, payload.seesAll === true)}
           />
         )
       ) : (

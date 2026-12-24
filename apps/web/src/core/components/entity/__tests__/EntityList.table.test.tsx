@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { pluralLabelEs } from '@/core/lib/registry/entityLabels';
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
@@ -124,13 +125,14 @@ async function renderList(
   searchParams: Record<string, string> = {},
   envelope: Record<string, unknown> = { total: items.length, page: 1, pageSize: 20 },
   objectKey = 'Thing',
+  extraGrants: string[] = [],
 ) {
   const fields = fieldsOf(specs);
   listFields.mockResolvedValue(fields);
   listRecords.mockResolvedValue({ items, ...envelope });
   search = new URLSearchParams(searchParams).toString();
   const jsx = await EntityList({
-    grants: readGrants(objectKey, fields.map((f) => f.apiName)),
+    grants: [...readGrants(objectKey, fields.map((f) => f.apiName)), ...extraGrants],
     objectKey,
     slug: 'things',
     searchParams: Promise.resolve(searchParams),
@@ -172,9 +174,14 @@ afterEach(async () => {
 });
 
 describe('nothing to list', () => {
-  it('invites to create the first one only when there is none', async () => {
-    await renderList(CUSTOMER, []);
-    expect(screen.getByTestId('entity-list-empty').textContent).toContain('Creá el primero');
+  it.each([
+    ['creates and sees all', ['customers:create', 'customers:view_all'], 'Todavía no hay {}', 'Creá el primero con + Nuevo.'],
+    ['creates, sees some', ['customers:create'], 'No hay {} que puedas ver', 'Creá uno con + Nuevo.'],
+    ['reads all', ['customers:view_all'], 'Todavía no hay {}', ''],
+    ['reads some', [], 'No hay {} que puedas ver', ''],
+  ])('says it by what the person may do and see: %s', async (_name, grants, title, invite) => {
+    await renderList(CUSTOMER, [], {}, { total: 0, page: 1, pageSize: 20 }, 'Customer', grants);
+    expect(screen.getByTestId('entity-list-empty').textContent).toBe(title.replace('{}', pluralLabelEs('Customer').toLowerCase()) + invite);
     expect(screen.queryByRole('link', { name: 'Quitar búsqueda y filtros' })).toBeNull();
   });
 
