@@ -45,7 +45,6 @@ function Bar({ percent, label }: { percent: number; label: string }) {
 
 type Row = { model: string; label: string; usage: VantiosUsageDto['byModel'][number] };
 
-/** One ledger row per model, with the role(s) it has in the saved settings. */
 /** What the server stores when a flow did not say its model. */
 const UNKNOWN_MODEL = 'unknown';
 const NO_COST = 'Sin costo informado';
@@ -54,6 +53,7 @@ const noCost = (u: { costMicroUsd: number; unknownCostUses: number }) => u.costM
 
 const personCost = (u: VantiosUsageDto['users'][number]) => (noCost(u) ? NO_COST : formatUsd(u.costCents));
 
+/** One ledger row per model, with the role(s) it has in the saved settings. */
 function modelRows(usage: VantiosUsageDto, saved: VantiosModelsSettingsDto): Row[] {
   return usage.byModel.map((m) => {
     const tiers = tiersUsing(saved, m.model);
