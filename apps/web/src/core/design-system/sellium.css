@@ -61,6 +61,8 @@
   --color-text-placeholder: #5C6470;  /* same floor as muted — placeholders must stay readable */
   --color-border-subtle: #E2E8F0;     /* separators */
   --color-border-strong: #CBD5E1;     /* stronger chrome edges (search hover, icons) */
+  /* The edge of a field a person types in: 4.76:1 on white, above the 3:1 of WCAG 1.4.11. */
+  --color-border-field: #64748B;
 
   /* --- Type families ------------------------------------------------------ */
   --font-display: 'Outfit', sans-serif;
@@ -191,6 +193,39 @@ body:has([data-tone='neutral']) > [role='dialog'][aria-modal='true'] {
      sidebar row. Pairs with border-l-primary on the same row. */
   .shadow-inset-primary {
     box-shadow: inset 3px 0 0 0 var(--color-primary);
+  }
+
+  /* ----------------------------------------------------------------------
+     The controls of a record window (sellium-records S25b): what is typed
+     reads at 16/24, the edge is seen and numbers line up on the right. Said
+     here so that every widget inside the window follows, lookups included.
+     ---------------------------------------------------------------------- */
+  .record-form :is(input, select, textarea) {
+    font-size: 1rem;
+    line-height: 1.5rem;
+    border-color: var(--color-border-field);
+  }
+  .record-form :is(input:not([type='radio'], [type='checkbox'], [type='file']), select) {
+    height: 2.5rem;
+  }
+  @media (max-width: 639px) {
+    .record-form :is(input:not([type='radio'], [type='checkbox'], [type='file']), select) {
+      height: 2.75rem;
+    }
+  }
+  .record-form :is(input, select, textarea)[aria-invalid='true'] {
+    border-color: var(--color-status-danger);
+  }
+  .record-form input:is([type='number'], [inputmode='decimal'], [inputmode='numeric']) {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+  .record-form input::-webkit-outer-spin-button,
+  .record-form input::-webkit-inner-spin-button {
+    appearance: none;
+  }
+  .record-form input[type='number'] {
+    appearance: textfield;
   }
 
   /* ----------------------------------------------------------------------

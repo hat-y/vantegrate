@@ -360,7 +360,7 @@ describe('Modal mobileSheet', () => {
     const panel = screen.getByTestId('modal-shell-panel');
     expect(panel.className).not.toContain('max-sm:');
     expect(panel.className).toBe(
-      'relative flex w-full max-w-2xl mx-4 max-h-[calc(100vh-4rem)] flex-col overflow-hidden bg-surface border border-border-subtle rounded-xl shadow-modal animate-modal-enter outline-none',
+      'relative flex w-full max-w-2xl mx-4 max-h-[calc(100dvh-3rem)] flex-col overflow-hidden bg-surface border border-border-subtle rounded-xl shadow-modal animate-modal-enter outline-none',
     );
     expect(screen.getByTestId('modal-shell-root').hasAttribute('data-mobile-sheet')).toBe(false);
   });

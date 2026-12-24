@@ -25,7 +25,10 @@ export interface ModalProps {
    * surfaces (or annotate the file with `// modal-no-description: <reason>`).
    */
   description?: ReactNode;
-  size?: 'sm' | 'md' | 'lg' | 'xl';
+  /** `form` (600px), `lines` (760px) and `edit` (880px) are the windows of a record. */
+  size?: 'sm' | 'md' | 'lg' | 'xl' | 'form' | 'lines' | 'edit';
+  /** The description is only read aloud: the window says enough with its title and fields. */
+  hideDescription?: boolean;
   children: ReactNode;
   /** Optional sticky chrome below the scrollable body (e.g. form actions). */
   footer?: ReactNode;
@@ -42,7 +45,16 @@ const SIZE_CLASSES: Record<NonNullable<ModalProps['size']>, string> = {
   md: 'max-w-2xl',
   lg: 'max-w-4xl',
   xl: 'max-w-6xl',
+  form: 'max-w-[600px]',
+  lines: 'max-w-[760px]',
+  edit: 'max-w-[880px]',
 };
+
+const FOCUSABLE =
+  'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
+
+// The open dialogs, the last one on top: only it answers Escape and Tab.
+const openDialogs: string[] = [];
 
 // Below `sm` (640px): edge to edge, full height, no radius or border. `motion-reduce` drops the
 // entrance animation on top of the global prefers-reduced-motion override.
@@ -60,6 +72,7 @@ export default function Modal({
   children,
   footer,
   mobileSheet = false,
+  hideDescription = false,
 }: ModalProps) {
   const panelRef = useRef<HTMLDivElement>(null);
   const previouslyFocusedRef = useRef<HTMLElement | null>(null);
@@ -74,16 +87,28 @@ export default function Modal({
   );
   const hasDescription = description != null && description !== '';
 
+  useEffect(() => {
+    if (!open) return;
+    openDialogs.push(titleId);
+    return () => {
+      openDialogs.splice(openDialogs.indexOf(titleId), 1);
+    };
+  }, [open, titleId]);
+
   const handleKeyDown = useCallback(
     (event: KeyboardEvent) => {
+      if (openDialogs.at(-1) !== titleId) return;
       if (event.key === 'Escape') {
+        // A list of options that closes with Escape keeps it for itself.
+        if (event.defaultPrevented) return;
         onClose();
         return;
       }
       if (event.key !== 'Tab' || !panelRef.current) return;
 
-      const focusables = panelRef.current.querySelectorAll<HTMLElement>(
-        'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      const focusables = [...panelRef.current.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
+        // Inside a closed «Más datos» only its summary is reachable.
+        (el) => el.tagName === 'SUMMARY' || !el.closest('details:not([open])'),
       );
       if (focusables.length === 0) return;
 
@@ -101,7 +126,7 @@ export default function Modal({
         first.focus();
       }
     },
-    [onClose],
+    [onClose, titleId],
   );
 
   useEffect(() => {
@@ -125,10 +150,8 @@ export default function Modal({
         '[data-testid="modal-shell-body"]',
       ) as HTMLElement | null;
       const root = bodyRegion ?? panel;
-      const focusables = root.querySelectorAll<HTMLElement>(
-        'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-      );
-      focusables[0]?.focus();
+      const first = root.querySelector<HTMLElement>('[data-autofocus]');
+      (first ?? root.querySelector<HTMLElement>(FOCUSABLE))?.focus();
     });
 
     return () => {
@@ -159,7 +182,7 @@ export default function Modal({
 
       <div
         ref={panelRef}
-        className={`relative flex w-full ${maxWidth} mx-4 max-h-[calc(100vh-4rem)] flex-col overflow-hidden bg-surface border border-border-subtle rounded-xl shadow-modal animate-modal-enter outline-none${sheetPanel}`}
+        className={`relative flex w-full ${maxWidth} mx-4 max-h-[calc(100dvh-3rem)] flex-col overflow-hidden bg-surface border border-border-subtle rounded-xl shadow-modal animate-modal-enter outline-none${sheetPanel}`}
         onClick={(event) => event.stopPropagation()}
         data-testid="modal-shell-panel"
       >
@@ -174,7 +197,7 @@ export default function Modal({
             {hasDescription ? (
               <p
                 id={descriptionId}
-                className="text-sm text-text-muted mt-1"
+                className={hideDescription ? 'sr-only' : 'text-sm text-text-muted mt-1'}
               >
                 {description}
               </p>
@@ -184,14 +207,14 @@ export default function Modal({
             type="button"
             onClick={onClose}
             aria-label="Cerrar"
-            className="inline-flex items-center justify-center text-text-muted hover:text-text-main hover:bg-surface-alt transition-colors size-11 shrink-0 p-1 sm:size-7 rounded focus:outline-none focus:ring-2 focus:ring-primary"
+            className="inline-flex items-center justify-center text-text-muted hover:text-text-main hover:bg-surface-alt transition-colors size-11 shrink-0 p-1 rounded focus:outline-none focus:ring-2 focus:ring-primary"
             data-testid="modal-shell-close"
           >
             <X className="size-5" aria-hidden="true" strokeWidth={2} />
           </button>
         </header>
         <div
-          className="min-h-0 flex-1 overflow-y-auto px-5 py-3"
+          className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-3"
           data-testid="modal-shell-body"
         >
           {children}
