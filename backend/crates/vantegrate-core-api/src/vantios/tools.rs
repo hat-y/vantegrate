@@ -361,6 +361,13 @@ impl Failed {
         }
     }
 
+    pub(super) fn with_data(summary: &str, data: String) -> Self {
+        Self {
+            data: Some(data),
+            ..Self::new(summary)
+        }
+    }
+
     pub(super) fn message(&self) -> &str {
         &self.summary
     }
@@ -551,7 +558,7 @@ fn date_arg(args: &Value, key: &str) -> Result<Option<NaiveDate>, Failed> {
     }
 }
 
-fn encode_query_component(raw: &str) -> String {
+pub(super) fn encode_query_component(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
     for byte in raw.as_bytes() {
         if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {

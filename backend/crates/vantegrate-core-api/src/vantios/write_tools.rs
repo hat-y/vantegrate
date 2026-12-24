@@ -205,10 +205,14 @@ pub(super) fn definition(tool: &str) -> Option<(&'static str, Value)> {
             }, "required": ["conversation_id"]}),
         ),
         CREATE_RECORD => (
-            "Propone crear un registro en un objeto (excepto pedidos). Validá los campos con meta.describe_object antes de llamarla. No lo crea: la persona tiene que confirmarlo en pantalla.",
+            "Propone crear un registro. Antes mirá meta.describe_object y pedile a la persona lo que falte; si no sabés cuál registro quiso decir, preguntá. Un pedido (Order) va con `items`. No lo crea: la persona tiene que confirmarlo en pantalla.",
             json!({"type": "object", "properties": {
                 "object": object,
-                "data": {"type": "object", "description": "Campos a cargar por su apiName (incluí Name si el objeto lo pide)."},
+                "data": {"type": "object", "description": "Campos a cargar por su apiName (incluí Name si el objeto lo pide). En un pedido, customerId es el nombre o id del cliente tal como lo dijo la persona."},
+                "items": {"type": "array", "maxItems": 50, "description": "Solo pedidos: sus productos.", "items": {"type": "object", "properties": {
+                    "product": {"type": "string", "description": "Nombre, SKU o id del producto tal como lo dijo la persona; nunca inventes un id."},
+                    "quantity": {"type": "integer", "minimum": 1},
+                }, "required": ["product", "quantity"]}},
             }, "required": ["object", "data"]}),
         ),
         UPDATE_RECORD => (
@@ -247,14 +251,14 @@ pub(super) fn definition(tool: &str) -> Option<(&'static str, Value)> {
 }
 
 /// What a proposal stores and shows.
-struct Draft {
-    payload: Value,
-    title: String,
-    summary: String,
+pub(super) struct Draft {
+    pub payload: Value,
+    pub title: String,
+    pub summary: String,
 }
 
 /// The summary column holds 2000 characters.
-const MAX_SUMMARY_CHARS: usize = 1900;
+pub(super) const MAX_SUMMARY_CHARS: usize = 1900;
 
 /// Why a document edit cannot be proposed, in words the model can act on: the fields that failed
 /// validation or lack the person's `:edit` (their names, never values).
@@ -384,9 +388,17 @@ impl DbTools {
     ) -> Result<ToolOutput, Failed> {
         let spec =
             actions_catalog::find(tool).ok_or_else(|| Failed::new("Esa herramienta no existe."))?;
-        let mut tx = begin(&self.state, &self.principal.tenant).await?;
         write_allowed(&self.principal, tool)?;
+        // An order manages its own transactions: its preview is never committed.
+        let order = match tool {
+            CREATE_RECORD if self.is_order(args) => Some(self.draft_order_create(args).await?),
+            _ => None,
+        };
+        let mut tx = begin(&self.state, &self.principal.tenant).await?;
         let draft = match tool {
+            _ if order.is_some() => {
+                order.ok_or_else(|| Failed::new("No pude preparar la acción."))?
+            }
             APPROVE_DOC => self.draft_approval(&mut tx, args).await?,
             REPROCESS_DOC => self.draft_reprocess(&mut tx, args).await?,
             EXPORT_DOCS => self.draft_export(&mut tx, args).await?,
@@ -443,6 +455,11 @@ impl DbTools {
             visual_report: None,
             activate_tools: Vec::new(),
         })
+    }
+
+    fn is_order(&self, args: &Value) -> bool {
+        self.object_name(args)
+            .is_ok_and(|name| name == crate::orders::ORDER)
     }
 
     async fn draft_approval(&self, tx: &mut TenantTx, args: &Value) -> Result<Draft, Failed> {
@@ -1030,6 +1047,10 @@ fn card(lines: Vec<String>) -> String {
     format!("{cut}…")
 }
 
+fn is_order_payload(payload: &Value) -> bool {
+    payload.get("object").and_then(Value::as_str) == Some(crate::orders::ORDER)
+}
+
 fn data_object(args: &Value) -> Result<&Map<String, Value>, Failed> {
     let obj = args
         .get("data")
@@ -1307,6 +1328,14 @@ pub(super) async fn execute(
                 OrderAction::Ship => format!("Pedido {number} marcado como enviado."),
                 _ => format!("Pedido {number} marcado como entregado."),
             }
+        }
+        CREATE_RECORD if is_order_payload(payload) => {
+            let (object, id, number) =
+                super::order_proposals::create(tx, principal, payload, &origin).await?;
+            let nav = navigation_for(tx, principal).await?;
+            link = record_url_for(&nav, &object.api_name, id)
+                .map(|url| (format!("Abrir {}", object.label), url));
+            format!("Pedido {number} creado.")
         }
         CREATE_RECORD => {
             let object = payload

@@ -45,12 +45,14 @@ interface Call {
 let calls: Call[];
 let streams: Live[]; // answers to run / resume requests, in order
 let actionStatus = 200;
+let actionBody: object = {};
 let threadList: { status: number; body?: unknown };
 
 function installFetch() {
   calls = [];
   streams = [];
   actionStatus = 200;
+  actionBody = {};
   threadList = { status: 404 };
   vi.stubGlobal(
     'fetch',
@@ -81,7 +83,7 @@ function installFetch() {
         });
       }
       if (/\/api\/ai\/actions\/[^/]+\/(confirm|reject)$/.test(url)) {
-        return new Response('{}', { status: actionStatus });
+        return new Response(JSON.stringify(actionBody), { status: actionStatus });
       }
       return new Response('{}', { status: 404 });
     }),
@@ -442,6 +444,16 @@ describe('VantiosChat confirmation card', () => {
     const card = await withConfirmation();
     fireEvent.click(within(card).getByRole('button', { name: 'Aprobar' }));
     await within(card).findByText(message);
+    expect(within(card).queryByRole('button', { name: 'Aprobar' })).toBeNull();
+  });
+
+  it('says what changed when the data of a proposal is no longer the same', async () => {
+    const detail = 'Cambió el precio de Taladro desde que armé la propuesta. No creé el pedido: pedímelo de nuevo.';
+    actionStatus = 409;
+    actionBody = { code: 'AI_ACTION_STALE', detail };
+    const card = await withConfirmation();
+    fireEvent.click(within(card).getByRole('button', { name: 'Aprobar' }));
+    await within(card).findByText(detail);
     expect(within(card).queryByRole('button', { name: 'Aprobar' })).toBeNull();
   });
 

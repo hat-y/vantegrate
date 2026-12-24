@@ -259,7 +259,7 @@ pub(crate) const CATALOG: [ActionSpec; 19] = [
         grant: TOOL_RECORDS_CREATE,
         app: "records",
         label: "Crear registro",
-        description: "Crea un registro en cualquier objeto sobre el que la persona pueda crear (excepto pedidos).",
+        description: "Crea un registro en cualquier objeto sobre el que la persona pueda crear; un pedido, con sus productos.",
         group: A,
         capability: ANY_OBJECT_CREATE,
         reversible: false,

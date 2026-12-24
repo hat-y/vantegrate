@@ -20,6 +20,7 @@ mod described;
 pub mod knowledge;
 mod model_values;
 mod models;
+mod order_proposals;
 mod playground;
 mod pricing;
 pub mod retention;
