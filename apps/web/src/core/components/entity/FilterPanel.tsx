@@ -366,9 +366,12 @@ export default function FilterPanel({
     const width = Math.min(PANEL_MAX_WIDTH, window.innerWidth - VIEWPORT_EDGE * 2);
     const preferred = align === 'start' ? rect.left : rect.right - width;
     const left = Math.max(VIEWPORT_EDGE, Math.min(preferred, window.innerWidth - width - VIEWPORT_EDGE));
-    const top = rect.bottom + PANEL_GAP;
-    const maxHeight = Math.max(240, window.innerHeight - top - VIEWPORT_EDGE);
-    setPosition({ top, left, width, maxHeight: Math.min(PANEL_MAX_HEIGHT, maxHeight), placed: true });
+    const below = rect.bottom + PANEL_GAP;
+    const room = window.innerHeight - below - VIEWPORT_EDGE;
+    // Too low to open downwards: it takes the height it needs from the bottom of the screen.
+    const maxHeight = Math.min(PANEL_MAX_HEIGHT, room >= 240 ? room : window.innerHeight - VIEWPORT_EDGE * 2);
+    const top = room >= 240 ? below : window.innerHeight - VIEWPORT_EDGE - maxHeight;
+    setPosition({ top, left, width, maxHeight, placed: true });
   };
 
   useLayoutEffect(() => {

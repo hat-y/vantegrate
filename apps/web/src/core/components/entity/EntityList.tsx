@@ -823,6 +823,8 @@ export default async function EntityList({
               label: columnLabel(objectKey, field.apiName) ?? displayFieldLabel(field),
               sort: { objectApiName: objectKey, fieldApiName: field.apiName },
               ...columnLayout(field, nameColumn?.id === field.id),
+              // An order is named by its number: short, so the counted columns have their room.
+              ...(nameColumn?.id === field.id && columnLabel(objectKey, field.apiName) ? { minWidth: 150 } : {}),
             };
           })}
           rows={result.items.map((record) => {
