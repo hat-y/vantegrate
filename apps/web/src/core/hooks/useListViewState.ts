@@ -46,6 +46,8 @@ import {
   type ListViewMode,
   type SortKey,
 } from '@/core/lib/listParams';
+import { addressOf, effectiveParams } from '@/core/lib/listView';
+import { useSavedView } from './useSavedView';
 
 export * from '@/core/lib/listParams';
 
@@ -123,7 +125,11 @@ export function useListViewState(
   const sp = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
-  const shown = useMemo(() => new URLSearchParams(sp.toString()), [sp]);
+  const saved = useSavedView();
+  const shown = useMemo(
+    () => effectiveParams(new URLSearchParams(sp.toString()), saved),
+    [sp, saved],
+  );
 
   const state = useMemo<ListViewState>(
     () => ({
@@ -146,7 +152,7 @@ export function useListViewState(
       // Skip no-ops: SearchInput debounce / callback-identity churn must not
       // replace+refresh the same URL in a loop (floods ?_rsc= GETs).
       if (nextShown.toString() === shown.toString()) return;
-      const qs = nextShown.toString();
+      const qs = addressOf(nextShown, saved).toString();
       const href = qs ? `${pathname}?${qs}` : pathname;
       if (options) router.replace(href, options);
       else router.replace(href);
@@ -155,7 +161,7 @@ export function useListViewState(
       // this path.
       router.refresh();
     },
-    [router, pathname, shown],
+    [router, pathname, shown, saved],
   );
 
   const setSort = useCallback(

@@ -151,6 +151,3 @@ export type PatchViewWire = AssertViewWrite<PatchViewPreferenceInput>;
 
 /** Closed union for the indicator status (REQ-FE-VIEW-004). */
 export type ViewSaveStatus = 'idle' | 'saving' | 'saved' | 'error';
-
-/** Banner variants for sticky error states (REQ-FE-VIEW-005). */
-export type ViewBanner = 'forbidden';

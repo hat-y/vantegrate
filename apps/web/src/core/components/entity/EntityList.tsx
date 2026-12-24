@@ -15,14 +15,7 @@
 //     the toolbar's `?q=` write goes to the backend (D9 Option A).
 //   • `?limit` and `?cursor` from PR2b are passed through.
 //
-// PR3b wiring (design #748 §4, §5):
-//   • Server-side GET /api/objects/:apiName/views on mount resolves the
-//     signed-in user's default view preference.
-//   • The toolbar receives `renderColumnTrigger` + `renderViewIndicator`
-//     callbacks so the popover + indicator live as siblings of the toolbar
-//     (REQ-FE-COL-001, REQ-FE-VIEW-004).
-//   • URL-vs-view merge precedence (carry-forward #7): server-resolved view
-//     is the baseline; URL overrides apply LAST per field.
+// The person's saved view (their default) is applied under the URL: see `core/lib/listView.ts`.
 //
 // URL state: page, limit, cursor, sort, filter[<apiName>__<op>], q.
 // NEVER branches on objectKey for behavior — only plural labels for chrome.
@@ -63,8 +56,10 @@ import { resolveObjectLabelInfo } from '@/core/lib/registry/objectLabels';
 import { defaultListFields, fieldBaseName } from '@/core/lib/registry/defaultListColumns';
 import { listViewPreferences } from '@/core/lib/viewPreferencesClient';
 import { looksLikeOrderReference } from '@/core/lib/registry/looksLikeOrderReference';
-import { clauseToListFilterEntry } from '@/core/lib/filterOperators';
 import { fromViewFilters } from '@/core/lib/filterLogic';
+import { effectiveParams, speaksOfFilters } from '@/core/lib/listView';
+import { SavedViewProvider } from '@/core/hooks/useSavedView';
+import type { ViewPreferenceDTO } from '@/core/types/viewPreferences';
 import { fieldCapabilitiesFromGrants } from '@/core/lib/permissions/fieldCapabilitiesFromGrants';
 import SortFeedback from './SortFeedback';
 import { isNeverShown } from '@/core/lib/registry/recordLockedFields';
@@ -132,32 +127,22 @@ interface ParsedUrlState {
   flatParams: URLSearchParams;
 }
 
-async function readUrlState(
+/** The query of the page as one set of parameters. */
+async function readAddress(
   searchParams: Promise<Record<string, string | string[] | undefined>> | undefined,
-): Promise<ParsedUrlState> {
-  const empty: ParsedUrlState = {
-    activeSearch: '',
-    activeFilter: {},
-    listFilter: {},
-    filterLogic: null,
-    mode: 'legacy',
-    page: 1,
-    pageSize: DEFAULT_PAGE_SIZE,
-    bin: false,
-    lowStock: false,
-    productId: undefined,
-    cursor: undefined,
-    sortKeys: [],
-    fields: [],
-    flatParams: new URLSearchParams(),
-  };
-  if (!searchParams) return empty;
-  const sp = await searchParams;
+): Promise<URLSearchParams> {
   const flat = new URLSearchParams();
-  for (const [k, v] of Object.entries(sp)) {
+  for (const [k, v] of Object.entries((await searchParams) ?? {})) {
     if (typeof v === 'string') flat.set(k, v);
     else if (Array.isArray(v)) flat.set(k, v.join(','));
   }
+  return flat;
+}
+
+/** `address` is what the links keep; what is listed is `params`, the address over the view. */
+function readUrlState(address: URLSearchParams, params: URLSearchParams = address): ParsedUrlState {
+  const sp: Record<string, string> = {};
+  for (const [k, v] of params) sp[k] = v;
   const limitRaw = firstString(sp.limit);
   const pageSizeRaw = firstString(sp.pageSize);
   const pageRaw = firstString(sp.page);
@@ -167,7 +152,7 @@ async function readUrlState(
   const activeSearch = firstString(sp.q);
   const mode: 'cursor' | 'legacy' = cursor || activeSearch.trim() ? 'cursor' : 'legacy';
   const activeFilter: Record<string, string> = {};
-  for (const [key, raw] of Object.entries(sp)) {
+  for (const [key, raw] of params) {
     if (!key.startsWith('filter[') || !key.endsWith(']')) continue;
     const inner = key.slice('filter['.length, -1);
     // The backend rejects `__eq` as a suffix operator (eq is implicit).
@@ -207,7 +192,7 @@ async function readUrlState(
     cursor,
     sortKeys,
     fields,
-    flatParams: flat,
+    flatParams: address,
   };
 }
 
@@ -257,8 +242,9 @@ function ListChrome({
   fields,
   ordered,
   defaultColumns,
-  viewId,
-  baselineView,
+  view,
+  viewsFailed,
+  droppedConditions,
   objectLabels,
   lookupOptions,
   canDelete,
@@ -270,10 +256,12 @@ function ListChrome({
   slug: string;
   fields: FieldDefinition[];
   ordered: FieldDefinition[];
-  /** apiNames of the columns shown when the URL has no `?fields=`. */
+  /** apiNames of the columns shown when neither the URL nor the view names them. */
   defaultColumns: string[];
-  viewId: string | null;
-  baselineView: import('@/core/types/viewPreferences').ViewPreferenceDTO | null;
+  view: ViewPreferenceDTO | null;
+  viewsFailed: boolean;
+  /** The fields of the conditions of the view that were not applied, as a person names them. */
+  droppedConditions: string[];
   objectLabels?: ObjectLabelInfo;
   lookupOptions?: Record<string, Array<{ value: string; label: string }>>;
   canDelete: boolean;
@@ -283,6 +271,7 @@ function ListChrome({
   children: ReactNode;
 }) {
   return (
+    <SavedViewProvider view={view}>
     <div className="space-y-5" data-testid="entity-list">
       <EntityListHotkeys />
       <PageHeader
@@ -343,89 +332,65 @@ function ListChrome({
               objectKey={objectKey}
               fields={ordered}
               defaultColumns={defaultColumns}
-              viewId={viewId}
-              baselineView={baselineView}
+              viewsFailed={viewsFailed}
               lookupOptions={lookupOptions}
             />
           </Suspense>
+          {droppedConditions.length > 0 ? (
+            <p role="status" className="mt-2 text-sm text-status-warning">
+              {`Tu vista guardada tiene condiciones que no se aplicaron, sobre ${new Intl.ListFormat('es').format(droppedConditions)}: el campo cambió, se quitó o no lo podés ver.`}
+            </p>
+          ) : null}
         </div>
         <div className="relative z-0 bg-surface">{children}</div>
       </div>
     </div>
+    </SavedViewProvider>
   );
 }
 
 function EmptyState({
   objectKey,
-  slug,
-  fields,
-  ordered,
-  defaultColumns,
-  viewId,
-  baselineView,
   objectLabels,
-  lookupOptions,
-  canDelete,
   filtered,
-  clearable,
-  lowStock,
-  productName,
+  clearHref,
 }: {
   objectKey: string;
-  slug: string;
-  fields: FieldDefinition[];
-  ordered: FieldDefinition[];
-  defaultColumns: string[];
-  viewId: string | null;
-  baselineView: import('@/core/types/viewPreferences').ViewPreferenceDTO | null;
   objectLabels?: ObjectLabelInfo;
-  lookupOptions?: Record<string, Array<{ value: string; label: string }>>;
-  canDelete: boolean;
   /** A search or a filter is on: the object may well have records. */
   filtered: boolean;
-  /** The filters are in the URL: leaving it clears them. A saved view would bring its own back. */
-  clearable: boolean;
-  lowStock: boolean;
-  productName: string | null;
+  /** The address without them; null when there is nothing a link would take away. */
+  clearHref: string | null;
 }) {
   return (
-    <ListChrome
-      objectKey={objectKey}
-      slug={slug}
-      fields={fields}
-      ordered={ordered}
-      defaultColumns={defaultColumns}
-      viewId={viewId}
-      baselineView={baselineView}
-      objectLabels={objectLabels}
-      lookupOptions={lookupOptions}
-      canDelete={canDelete}
-      lowStock={lowStock}
-      productName={productName}
+    <div
+      data-testid="entity-list-empty"
+      className="flex flex-col items-center justify-center px-4 py-16 text-center"
     >
-      <div
-        data-testid="entity-list-empty"
-        className="flex flex-col items-center justify-center px-4 py-16 text-center"
-      >
-        <p className="text-lg text-text-muted">
-          {filtered
-            ? 'No encontramos resultados'
-            : `Todavía no hay ${pluralLabelEs(objectKey, objectLabels).toLowerCase()}`}
-        </p>
-        <p className="mt-1 text-sm text-text-subtle">
-          {filtered ? 'Probá con otra búsqueda o cambiá los filtros.' : 'Creá el primero con + Nuevo.'}
-        </p>
-        {clearable ? (
-          <Link
-            href={`/sellium/${slug}`}
-            className="mt-4 inline-flex min-h-11 items-center rounded-md border border-border-subtle bg-surface px-4 text-sm font-semibold text-text-main hover:bg-surface-alt focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 sm:min-h-9"
-          >
-            Quitar búsqueda y filtros
-          </Link>
-        ) : null}
-      </div>
-    </ListChrome>
+      <p className="text-lg text-text-muted">
+        {filtered
+          ? 'No encontramos resultados'
+          : `Todavía no hay ${pluralLabelEs(objectKey, objectLabels).toLowerCase()}`}
+      </p>
+      <p className="mt-1 text-sm text-text-subtle">
+        {filtered ? 'Probá con otra búsqueda o cambiá los filtros.' : 'Creá el primero con + Nuevo.'}
+      </p>
+      {clearHref ? (
+        <Link
+          href={clearHref}
+          className="mt-4 inline-flex min-h-11 items-center rounded-md border border-border-subtle bg-surface px-4 text-sm font-semibold text-text-main hover:bg-surface-alt focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 sm:min-h-9"
+        >
+          Quitar búsqueda y filtros
+        </Link>
+      ) : null}
+    </div>
   );
+}
+
+/** The size of the address, unless the view (or the platform) already says it. */
+function setSize(params: URLSearchParams, key: 'limit' | 'pageSize', pageSize: number, viewSize: number) {
+  if (pageSize !== viewSize) params.set(key, String(pageSize));
+  else params.delete(key);
 }
 
 /**
@@ -437,13 +402,13 @@ function buildCursorHref(
   nextCursor: string,
   pageSize: number,
   otherParams: URLSearchParams,
+  viewSize: number,
 ): string {
   const params = new URLSearchParams(otherParams);
   params.delete('page'); // cursor mode does not use page=
   params.delete('legacy'); // legacy + cursor is a 400
   params.set('cursor', nextCursor);
-  if (pageSize !== DEFAULT_PAGE_SIZE) params.set('limit', String(pageSize));
-  else params.delete('limit');
+  setSize(params, 'limit', pageSize, viewSize);
   return `?${params.toString()}`;
 }
 
@@ -456,13 +421,13 @@ function buildCursorHref(
 function buildCursorFirstPageHref(
   pageSize: number,
   otherParams: URLSearchParams,
+  viewSize: number,
 ): string {
   const params = new URLSearchParams(otherParams);
   params.delete('cursor');
   params.delete('page');
   params.delete('legacy');
-  if (pageSize !== DEFAULT_PAGE_SIZE) params.set('limit', String(pageSize));
-  else params.delete('limit');
+  setSize(params, 'limit', pageSize, viewSize);
   const qs = params.toString();
   return qs ? `?${qs}` : '?';
 }
@@ -474,97 +439,17 @@ function buildLegacyHref(
   otherParams: URLSearchParams,
   page: number,
   pageSize: number,
+  viewSize: number,
 ): string {
   const params = new URLSearchParams(otherParams);
   params.delete('cursor');
   params.set('legacy', 'offset');
   if (page > 1) params.set('page', String(page));
   else params.delete('page');
-  if (pageSize !== DEFAULT_PAGE_SIZE) params.set('pageSize', String(pageSize));
-  else params.delete('pageSize');
   params.delete('limit');
+  setSize(params, 'pageSize', pageSize, viewSize);
   return `?${params.toString()}`;
 }
-
-/**
- * Resolve the user's saved view + URL overrides into the effective list
- * state. Precedence (locked — design #748 §5 + spec #744 §5.7 OQ-4):
- *   1. Server-resolved view is the baseline.
- *   2. URL searchParams are explicit overrides applied LAST per field.
- *
- * When the URL carries no view-related keys (the default share-URL case),
- * the resolved state is identical to the view. When the URL does carry
- * keys, those keys win.
- */
-function resolveViewState(
-  url: ParsedUrlState,
-  baselineView: import('@/core/types/viewPreferences').ViewPreferenceDTO | null,
-): {
-  fields: string[];
-  sortKeys: string[];
-  pageSize: number;
-  filters: Record<string, unknown>;
-  filterLogic: string | null;
-  activeSearch: string;
-} {
-  // Filters: union of view + URL, with URL keys winning for shared fields.
-  // View clauses may arrive as a tree or flat array; flatten for listRecords.
-  const filterMap: Record<string, unknown> = {};
-  let viewLogic: string | null = null;
-  if (baselineView) {
-    const fromView = fromViewFilters(baselineView.filters);
-    viewLogic = fromView.filterLogic;
-    for (const f of fromView.clauses) {
-      const entry = clauseToListFilterEntry(f);
-      if (entry) filterMap[entry.key] = entry.value;
-    }
-  }
-  for (const [key, value] of Object.entries(url.listFilter)) {
-    filterMap[key] = value;
-  }
-
-  // Sort: URL wins if present.
-  const sortKeys =
-    url.sortKeys.length > 0
-      ? url.sortKeys
-      : baselineView
-        ? baselineView.sort.map((k) => (k.direction === 'desc' ? `-${k.field}` : k.field))
-        : [];
-
-  // Page size: URL wins if non-default.
-  const pageSize =
-    url.pageSize !== DEFAULT_PAGE_SIZE
-      ? url.pageSize
-      : baselineView?.pageSize ?? DEFAULT_PAGE_SIZE;
-
-  // Fields: URL wins if present, otherwise view's columns (with Name forced).
-  const fields =
-    url.fields.length > 0
-      ? url.fields
-      : baselineView && baselineView.columns.length > 0
-        ? baselineView.columns
-        : [];
-
-  // filterLogic: URL wins when present; else view-derived (only if URL has no
-  // filter overrides that would invalidate ordinals — URL filters alone use
-  // URL logic).
-  const urlHasFilters = Object.keys(url.listFilter).length > 0;
-  const filterLogic = url.filterLogic
-    ? url.filterLogic
-    : urlHasFilters
-      ? null
-      : viewLogic;
-
-  return {
-    fields,
-    sortKeys,
-    pageSize,
-    filters: filterMap,
-    filterLogic,
-    activeSearch: url.activeSearch,
-  };
-}
-
 
 export default async function EntityList({
   objectKey,
@@ -574,30 +459,35 @@ export default async function EntityList({
   grants = [],
   canDelete = true,
 }: EntityListProps) {
-  // Parse URL state (cheap), then schema + records + view preferences in
-  // parallel. listViewPreferences tolerates 404 (returns []) — the toolbar's
-  // auto-save flow will POST a fresh view on the user's first action.
-  const url = await readUrlState(searchParams);
+  // Parse URL state (cheap), then schema + view + records in parallel; the records wait for the
+  // view, which says their filters, order and page size where the URL says nothing.
+  const address = await readAddress(searchParams);
+  const asked = readUrlState(address);
 
-  if (url.bin) {
+  if (asked.bin) {
     // Called as a function (not mounted as an element): the bin is a server render of this list.
     return RecycleBin({
       objectKey,
       slug,
-      page: url.page,
-      pageSize: url.pageSize,
-      viewParams: url.flatParams,
+      page: asked.page,
+      pageSize: asked.pageSize,
+      viewParams: address,
       objectLabels: await resolveObjectLabelInfo(objectKey),
       canDelete,
     });
   }
 
-  // Surface the requested sort keys so the SortFeedback client component
-  // can toast a clear error if the backend rejects them. The implicit
-  // default `-createdAt` counts as a user-visible request.
   // Only orders are listed by the lines they hold.
-  const ofProduct = url.productId && isSqlOrderApiName(objectKey) ? { productId: url.productId } : {};
-  const requestedSort = url.sortKeys.length > 0 ? url.sortKeys : ['-createdAt'];
+  const ofProduct = asked.productId && isSqlOrderApiName(objectKey) ? { productId: asked.productId } : {};
+
+  // A view that could not be read is said: listing without it in silence would pass for it.
+  const viewsLoad = listViewPreferences(objectKey).then(
+    (views) => ({ view: views.find((v) => v.isDefault) ?? null, failed: false }),
+    (err: unknown) => {
+      if (typeof (err as { digest?: unknown })?.digest === 'string') throw err;
+      return { view: null, failed: true };
+    },
+  );
 
   // Track any backend rejection of the requested sort. If both the
   // primary and the legacy-offset attempts reject, the page still
@@ -607,9 +497,10 @@ export default async function EntityList({
   // an outer variable from inside the `.catch` callbacks).
   type ListOutcome<R> = { result: R; rejected: boolean };
 
-  const [fields, listed, views, objectLabels] = await Promise.all([
-    listFields(objectKey),
-    listRecords({
+  const list = (url: ParsedUrlState) => {
+    // The implicit default `-createdAt` counts as a user-visible request.
+    const requestedSort = url.sortKeys.length > 0 ? url.sortKeys : ['-createdAt'];
+    return listRecords({
       apiName: objectKey,
       // Offset mode (default, S32): page + pageSize (+ total). Cursor mode
       // (search or cursor in the URL): limit + cursor.
@@ -670,15 +561,30 @@ export default async function EntityList({
         };
       }
       throw err;
-    }),
-    listViewPreferences(objectKey).catch(() => []),
+    });
+  };
+
+  const [fields, saved, listed, objectLabels] = await Promise.all([
+    listFields(objectKey),
+    viewsLoad,
+    viewsLoad.then(({ view }) => list(readUrlState(address, effectiveParams(address, view)))),
     resolveObjectLabelInfo(objectKey),
   ]);
+  const { view } = saved;
+  const url = readUrlState(address, effectiveParams(address, view));
+  const viewSize = view?.pageSize ?? DEFAULT_PAGE_SIZE;
+  const droppedConditions = speaksOfFilters(address)
+    ? []
+    : [
+        ...new Set(
+          (view?.droppedFilters ?? []).map((name) => {
+            const found = fields.find((f) => fieldBaseName(f.apiName) === fieldBaseName(name));
+            return found ? `«${columnLabel(objectKey, found.apiName) ?? displayFieldLabel(found)}»` : 'un campo que ya no existe';
+          }),
+        ),
+      ];
 
   const { result, rejected: sortRejected } = listed;
-  const baselineView = views.find((v) => v.isDefault) ?? null;
-  const viewId = baselineView?.id ?? null;
-  const resolved = resolveViewState(url, baselineView);
 
   const readableFields = fields.filter(
     (f) => !isNeverShown(f) && fieldCapabilitiesFromGrants(objectKey, f.apiName, grants).canRead,
@@ -686,7 +592,7 @@ export default async function EntityList({
   const ordered = sortedFields(readableFields);
   const defaultColumnFields = defaultListFields(readableFields);
   const defaultColumns = defaultColumnFields.map((f) => f.apiName);
-  const columns = resolveVisibleColumns(readableFields, resolved.fields);
+  const columns = resolveVisibleColumns(readableFields, url.fields);
   const rowDisabled = !canRead;
 
   // Hydrate lookup options only for the visible columns (not the
@@ -701,7 +607,12 @@ export default async function EntityList({
   const lookupOptions = await hydrateLookupFieldOptions(
     [...columns, ...filteredBy.filter((f) => !columns.includes(f))],
     filteredBy.length > 0
-      ? [...result.items, { data: Object.fromEntries(filteredBy.map((f) => [f.apiName, url.activeFilter[f.apiName]])) }]
+      ? [
+          ...result.items,
+          ...filteredBy.flatMap((f) =>
+            url.activeFilter[f.apiName].split(',').map((value) => ({ data: { [f.apiName]: value } })),
+          ),
+        ]
       : result.items,
   );
   const productName = ofProduct.productId
@@ -714,31 +625,25 @@ export default async function EntityList({
   // useToast itself. Render is null when there is no rejection — layout stays put.
   const sortBanner = sortRejected ? <SortFeedback objectApiName={objectKey} /> : null;
 
-  if (result.items.length === 0) {
-    return (
-      <>
-        {sortBanner}
-        <EmptyState
-          objectKey={objectKey}
-          slug={slug}
-          fields={fields}
-          ordered={ordered}
-          defaultColumns={defaultColumns}
-          viewId={viewId}
-          baselineView={baselineView}
-          objectLabels={objectLabels}
-          lookupOptions={lookupOptions}
-          canDelete={canDelete}
-          lowStock={url.lowStock}
-          productName={productName}
-          filtered={Boolean(productName) || url.lowStock || Boolean(url.activeSearch) || Object.keys(resolved.filters).length > 0}
-          clearable={
-            Boolean(url.activeSearch) || Boolean(productName) || [...url.flatParams.keys()].some((k) => k.startsWith('filter'))
-          }
-        />
-      </>
-    );
-  }
+  const empty = result.items.length === 0;
+  const viewFilters = view !== null && fromViewFilters(view.filters).clauses.length > 0;
+  const clearable =
+    Boolean(url.activeSearch) || Boolean(productName) || Object.keys(url.listFilter).length > 0;
+  const chrome = {
+    objectKey,
+    slug,
+    fields,
+    ordered,
+    defaultColumns,
+    view,
+    viewsFailed: saved.failed,
+    droppedConditions,
+    objectLabels,
+    lookupOptions,
+    canDelete,
+    lowStock: url.lowStock,
+    productName,
+  };
 
   const nameColumn = columns.find(isNameField) ?? columns[0];
   const shown = withComputed(objectKey, columns, [
@@ -767,10 +672,10 @@ export default async function EntityList({
     const cursorEnv: RecordListCursorEnvelope = result;
     const viewParams = url.flatParams;
     prevHref = url.cursor
-      ? buildCursorFirstPageHref(url.pageSize, viewParams)
+      ? buildCursorFirstPageHref(url.pageSize, viewParams, viewSize)
       : null;
     nextHref = cursorEnv.nextCursor
-      ? buildCursorHref(cursorEnv.nextCursor, url.pageSize, viewParams)
+      ? buildCursorHref(cursorEnv.nextCursor, url.pageSize, viewParams, viewSize)
       : null;
   } else {
     const offsetEnv: RecordListOffsetEnvelope = result;
@@ -779,108 +684,107 @@ export default async function EntityList({
     const viewParams = url.flatParams;
     prevHref =
       legacyPage > 1
-        ? buildLegacyHref(viewParams, legacyPage - 1, url.pageSize)
+        ? buildLegacyHref(viewParams, legacyPage - 1, url.pageSize, viewSize)
         : null;
     nextHref =
       legacyPage < totalPages
-        ? buildLegacyHref(viewParams, legacyPage + 1, url.pageSize)
+        ? buildLegacyHref(viewParams, legacyPage + 1, url.pageSize, viewSize)
         : null;
   }
 
   return (
     <>
       {sortBanner}
-      <ListChrome
-        objectKey={objectKey}
-        slug={slug}
-        fields={fields}
-        ordered={ordered}
-        defaultColumns={defaultColumns}
-        viewId={viewId}
-        baselineView={baselineView}
-        objectLabels={objectLabels}
-        lookupOptions={lookupOptions}
-        canDelete={canDelete}
-        lowStock={url.lowStock}
-        productName={productName}
-      >
-        <EntityListBulkTable
-          objectKey={objectKey}
-          columns={shown.map((column) => {
-            if ('computed' in column) {
-              const { id, label, align, width, sort } = column.computed;
-              return {
-                key: id,
-                label,
-                align,
-                width,
-                sort: sort ? { objectApiName: objectKey, fieldApiName: sort } : undefined,
-              };
-            }
-            const { field } = column;
-            return {
-              key: field.id,
-              label: columnLabel(objectKey, field.apiName) ?? displayFieldLabel(field),
-              sort: { objectApiName: objectKey, fieldApiName: field.apiName },
-              ...columnLayout(field, nameColumn?.id === field.id),
-              // An order is named by its number: short, so the counted columns have their room.
-              ...(nameColumn?.id === field.id && columnLabel(objectKey, field.apiName) ? { minWidth: 150 } : {}),
-            };
-          })}
-          rows={result.items.map((record) => {
-            const currency = columns.some((f) => fieldBaseName(f.apiName) === 'currency')
-              ? ''
-              : String(record.data?.currency ?? '');
-            return {
-              record,
-              disabled: rowDisabled,
-              disabledTitle: rowDisabled ? UNREADABLE_ROW_TITLE : undefined,
-              actions: (
-                <EntityListRowActions
-                  objectKey={objectKey}
-                  slug={slug}
-                  fields={fields}
-                  record={record}
-                  lookupOptions={lookupOptions}
-                  objectLabels={objectLabels}
-                />
-              ),
-              cells: shown.map((column) => {
-                if ('computed' in column) return { content: column.computed.render(record) };
+      <ListChrome {...chrome}>
+        {empty ? (
+          <EmptyState
+            objectKey={objectKey}
+            objectLabels={objectLabels}
+            filtered={Boolean(productName) || url.lowStock || Boolean(url.activeSearch) || Object.keys(url.listFilter).length > 0}
+            // Leaving the address clears them; a saved view's own filters are told to stay out.
+            clearHref={clearable ? `/sellium/${slug}${viewFilters ? '?filters=none' : ''}` : null}
+          />
+        ) : (
+          <>
+            <EntityListBulkTable
+              objectKey={objectKey}
+              columns={shown.map((column) => {
+                if ('computed' in column) {
+                  const { id, label, align, width, sort } = column.computed;
+                  return {
+                    key: id,
+                    label,
+                    align,
+                    width,
+                    sort: sort ? { objectApiName: objectKey, fieldApiName: sort } : undefined,
+                  };
+                }
                 const { field } = column;
-                const content = renderCellValue(record, field, lookupOptions, currency);
-                if (nameColumn?.id !== field.id) return { content, empty: content === '—' };
-                const primaryValue = String(record?.data?.[field.apiName] ?? '');
                 return {
-                  content: (
-                    <Link
-                      href={`/sellium/${slug}/${record.id}`}
-                      className={
-                        looksLikeOrderReference(primaryValue)
-                          ? 'font-mono text-xs text-primary hover:underline block truncate'
-                          : 'font-semibold text-primary hover:underline block truncate'
-                      }
-                    >
-                      {content}
-                    </Link>
-                  ),
+                  key: field.id,
+                  label: columnLabel(objectKey, field.apiName) ?? displayFieldLabel(field),
+                  sort: { objectApiName: objectKey, fieldApiName: field.apiName },
+                  ...columnLayout(field, nameColumn?.id === field.id),
+                  // An order is named by its number: short, so the counted columns have their room.
+                  ...(nameColumn?.id === field.id && columnLabel(objectKey, field.apiName) ? { minWidth: 150 } : {}),
                 };
-              }),
-            };
-          })}
-        />
-        <Pagination
-          apiName={objectKey}
-          prevHref={prevHref}
-          nextHref={nextHref}
-          itemCount={itemCount}
-          pageSize={url.pageSize}
-          mode={paginationMode}
-          currentPage={legacyPage}
-          totalPages={totalPages}
-          total={totalCount}
-        />
-    </ListChrome>
+              })}
+              rows={result.items.map((record) => {
+                const currency = columns.some((f) => fieldBaseName(f.apiName) === 'currency')
+                  ? ''
+                  : String(record.data?.currency ?? '');
+                return {
+                  record,
+                  disabled: rowDisabled,
+                  disabledTitle: rowDisabled ? UNREADABLE_ROW_TITLE : undefined,
+                  actions: (
+                    <EntityListRowActions
+                      objectKey={objectKey}
+                      slug={slug}
+                      fields={fields}
+                      record={record}
+                      lookupOptions={lookupOptions}
+                      objectLabels={objectLabels}
+                    />
+                  ),
+                  cells: shown.map((column) => {
+                    if ('computed' in column) return { content: column.computed.render(record) };
+                    const { field } = column;
+                    const content = renderCellValue(record, field, lookupOptions, currency);
+                    if (nameColumn?.id !== field.id) return { content, empty: content === '—' };
+                    const primaryValue = String(record?.data?.[field.apiName] ?? '');
+                    return {
+                      content: (
+                        <Link
+                          href={`/sellium/${slug}/${record.id}`}
+                          className={
+                            looksLikeOrderReference(primaryValue)
+                              ? 'font-mono text-xs text-primary hover:underline block truncate'
+                              : 'font-semibold text-primary hover:underline block truncate'
+                          }
+                        >
+                          {content}
+                        </Link>
+                      ),
+                    };
+                  }),
+                };
+              })}
+            />
+            <Pagination
+              apiName={objectKey}
+              prevHref={prevHref}
+              nextHref={nextHref}
+              itemCount={itemCount}
+              pageSize={url.pageSize}
+              mode={paginationMode}
+              currentPage={legacyPage}
+              totalPages={totalPages}
+              total={totalCount}
+            />
+          </>
+        )}
+      </ListChrome>
     </>
   );
 }

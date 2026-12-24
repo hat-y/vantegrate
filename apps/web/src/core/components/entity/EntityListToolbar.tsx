@@ -6,7 +6,7 @@
 // One dense control strip, then the applied-filter chips:
 //
 //   ┌──────────────────────────────────────────────────────────────┐
-//   │ 🔍 Buscar en registros…        [guardado] [⚙ filtros] [≡]    │
+//   │ 🔍 Buscar en registros…                  [⚙ filtros] [≡]    │
 //   │ Estado = Activo ×   Importe > 100 ×   Búsqueda “acme” ×      │
 //   └──────────────────────────────────────────────────────────────┘
 //
@@ -48,8 +48,6 @@ export interface EntityListToolbarProps {
   lookupOptions?: Record<string, Array<{ value: string; label: string }>>;
   /** Render the column-picker trigger (mounted by EntityList). Optional. */
   renderColumnTrigger?: () => React.ReactNode;
-  /** Render the view-preferences indicator (mounted by EntityList). Optional. */
-  renderViewIndicator?: () => React.ReactNode;
 }
 
 export interface ActiveFilterChip {
@@ -63,7 +61,6 @@ export default function EntityListToolbar({
   fields,
   lookupOptions,
   renderColumnTrigger,
-  renderViewIndicator,
 }: EntityListToolbarProps) {
   const keyboard = useKeyboard();
   const [state, setters] = useListViewState(objectKey);
@@ -155,7 +152,6 @@ export default function EntityListToolbar({
           className="flex shrink-0 items-center gap-1.5"
           data-testid="entity-list-toolbar-controls"
         >
-          {renderViewIndicator ? <div className="shrink-0">{renderViewIndicator()}</div> : null}
           <FilterPanelTrigger
             objectKey={objectKey}
             fields={filterable}
