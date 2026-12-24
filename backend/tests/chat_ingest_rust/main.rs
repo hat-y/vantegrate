@@ -11,6 +11,11 @@
 //! per tenant and the bot runner is shared. Every test uses a fresh line id and fresh waIds and
 //! looks only at those.
 
+#[path = "../common/ai_ledger.rs"]
+mod ai_ledger;
+
+#[path = "../common/ai_caps.rs"]
+mod ai_caps;
 mod bot;
 mod statuses;
 mod stub;

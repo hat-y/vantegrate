@@ -10,6 +10,9 @@
 //! Needs `CONTRACT_USERNAME`/`CONTRACT_PASSWORD`. Run with `--test-threads=1`: every test sets
 //! acme's Arconte settings and resets them at its end.
 
+#[path = "../common/ai_caps.rs"]
+mod ai_caps;
+
 #[path = "../common/onboarding.rs"]
 mod onboarding;
 

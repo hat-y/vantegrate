@@ -7,6 +7,12 @@
 //! query filters the tenant) and `CONTRACT_USERNAME`/`CONTRACT_PASSWORD`.
 //! Run with `--test-threads=1`: one test flips globex's `arconte` licence.
 
+#[path = "../common/ai_ledger.rs"]
+mod ai_ledger;
+
+#[path = "../common/ai_caps.rs"]
+mod ai_caps;
+
 #[path = "../common/onboarding.rs"]
 mod onboarding;
 

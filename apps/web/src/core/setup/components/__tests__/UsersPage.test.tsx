@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import React from 'react';
+import type { PersonDetailsPatch } from '@vantegrate/api-types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryTestWrapper } from '@/core/lib/query/testUtils';
@@ -42,18 +43,19 @@ const logout = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock('@/core/auth/useLogout', () => ({ useLogout: () => logout }));
 
 import { gridLines } from './groupDetailScreen';
+import { whenWords } from '@/core/account/when';
 import { UsersPage } from '../UsersPage';
 import { userPageHref } from '../ui/PersonLink';
 
 type Assignment = { userId: string; email: string; displayName: string; grantedAt: string; expirationDate?: string };
 type Fake = {
-  users: { id: string; email: string; displayName: string; isActive: boolean; createdAt: string }[];
+  users: { id: string; email: string; displayName: string; isActive: boolean; createdAt: string; lastLoginAt?: string | null }[];
   setAssignments: Record<string, Assignment[]>;
   groupAssignments: Record<string, Assignment[]>;
   invites: unknown[];
   links: string[];
   calls: { method: string; url: string; body: unknown }[];
-  renames: { id: string; displayName: string }[];
+  renames: ({ id: string } & PersonDetailsPatch)[];
   renameReply: null | { status: number; body: unknown };
   inviteReply: null | { status: number; body: unknown };
   linkReply: null | { status: number; body: unknown };
@@ -189,14 +191,14 @@ beforeEach(() => {
         return json({ id: 'u3', email: body.email, displayName: body.name, permissionSetKeys: [], expiresAt: 'x' }, 201);
       }
       if (url === '/api/setup/users') return json({ users: fake.users });
-      const rename = /^\/api\/setup\/users\/([^/]+)\/display-name$/.exec(url);
-      if (rename && method === 'PUT') {
-        const { displayName } = JSON.parse(String(init!.body)) as { displayName: string };
-        fake.renames.push({ id: rename[1], displayName });
+      const rename = /^\/api\/setup\/users\/([^/]+)\/details$/.exec(url);
+      if (rename && method === 'PATCH') {
+        const details = JSON.parse(String(init!.body)) as PersonDetailsPatch;
+        fake.renames.push({ id: rename[1], ...details });
         if (fake.renameReply) return json(fake.renameReply.body, fake.renameReply.status);
         const target = fake.users.find((u) => u.id === rename[1]);
-        if (target) target.displayName = displayName;
-        return json({ displayName });
+        if (target) Object.assign(target, details);
+        return json({ displayName: target?.displayName ?? '', ...details });
       }
       if (url === '/api/auth/me') {
         return json({ user: { email: fake.meEmail, displayName: 'Yo', permissions: ['setup:manage'], mustChangePassword: false }, modules: [] });
@@ -272,6 +274,37 @@ const ficha = () => screen.getByRole('region', { name: 'Ficha de la persona' });
 const confirmDialog = (name: string) => screen.findByRole('dialog', { name });
 
 describe('Setup › Usuarios: lista', () => {
+  it('says when each person last signed in, and «Nunca entró» without a sign-in', async () => {
+    const at = new Date(Date.now() - 3 * 86_400_000).toISOString();
+    fake.users[0]!.lastLoginAt = at;
+    fake.users[1]!.lastLoginAt = null;
+    renderPage();
+    await screen.findByText('ana@acme.test');
+    const table = screen.getByRole('table');
+    expect(within(within(table).getByText('ana@acme.test').closest('tr')!).getByText(whenWords(at))).toBeTruthy();
+    expect(within(within(table).getByText('baja@acme.test').closest('tr')!).getByText('Nunca entró')).toBeTruthy();
+  });
+
+  it('sorts by last sign-in, never first', async () => {
+    fake.users[0]!.lastLoginAt = new Date(Date.now() - 86_400_000).toISOString();
+    fake.users[1]!.lastLoginAt = null;
+    renderPage();
+    await screen.findByText('ana@acme.test');
+    const names = () => screen.getAllByRole('button', { name: /^Abrir a / }).map((b) => b.textContent);
+    const header = within(screen.getByRole('table')).getByRole('button', { name: /Último ingreso/ });
+    fireEvent.click(header);
+    expect(names()).toEqual(['Baja', 'Ana']);
+    fireEvent.click(header);
+    expect(names()).toEqual(['Ana', 'Baja']);
+  });
+
+  it('says it on the person’s page too', async () => {
+    fake.users[0]!.lastLoginAt = null;
+    await openDetail('u1', 'Ana');
+    const card = ficha();
+    expect(within(card).getByText('Último ingreso').nextSibling?.textContent).toBe('Nunca entró');
+  });
+
   it('shows Nombre, Email, Conjuntos and Estado with sets and groups per person', async () => {
     renderPage();
     await screen.findByText('ana@acme.test');
@@ -279,6 +312,7 @@ describe('Setup › Usuarios: lista', () => {
     expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual([
       'Persona',
       'Conjuntos',
+      'Último ingreso',
       'Estado',
       'Acciones',
     ]);
@@ -505,11 +539,11 @@ describe('Setup › Usuarios: detalle (dos columnas)', () => {
     await waitFor(() => expect(within(card).getByText('1 grupo y 1 conjunto')).toBeTruthy());
     expect(within(card).getAllByRole('term').map((t) => t.textContent)).toEqual([
       'Estado',
+      'Último ingreso',
       'Permisos asignados',
       'Tiene cuenta desde',
     ]);
     expect(within(card).getByText('Diciembre de 2025')).toBeTruthy();
-    expect(card.textContent).not.toMatch(/Último ingreso/);
   });
 
   it('Qué puede hacer sums up the effective permissions and opens the full detail', async () => {
@@ -778,50 +812,62 @@ describe('Setup › Usuarios: detalle (dos columnas)', () => {
   });
 });
 
-describe('Setup › Usuarios: Editar nombre (panel de la ficha)', () => {
-  async function openRename() {
+describe('Setup › Usuarios: Editar datos (panel de la ficha)', () => {
+  async function openEdit() {
     nav.set('usuario=u1');
     renderPage();
     const side = await screen.findByRole('region', { name: 'Ficha de la persona' });
-    fireEvent.click(within(side).getByRole('button', { name: 'Editar nombre de ana@acme.test' }));
-    return await screen.findByRole('dialog', { name: 'Editar nombre' });
+    fireEvent.click(within(side).getByRole('button', { name: 'Editar datos de ana@acme.test' }));
+    return await screen.findByRole('dialog', { name: 'Editar datos' });
   }
+  const type = (dialog: HTMLElement, label: string, value: string) =>
+    fireEvent.change(within(dialog).getByLabelText(label), { target: { value } });
+  const save = (dialog: HTMLElement) => fireEvent.click(within(dialog).getByRole('button', { name: 'Guardar' }));
 
-  it('opens a described dialog with the current name, saves the trimmed name and shows it', async () => {
-    const dialog = await openRename();
+  it('opens a described dialog, saves the three trimmed and shows them in the panel', async () => {
+    const dialog = await openEdit();
     expect(dialog.getAttribute('aria-describedby')).toBeTruthy();
-    const input = within(dialog).getByLabelText('Nombre') as HTMLInputElement;
-    expect(input.value).toBe('Ana');
-    fireEvent.change(input, { target: { value: '  Ana María  ' } });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Guardar nombre' }));
+    // What nobody told is not in the panel, not even empty.
+    expect(within(ficha()).queryByText('Cargo')).toBeNull();
+    expect(within(ficha()).queryByText('Teléfono')).toBeNull();
+    expect((within(dialog).getByLabelText('Nombre') as HTMLInputElement).value).toBe('Ana');
+    type(dialog, 'Nombre', '  Ana María  ');
+    type(dialog, 'Cargo (opcional)', ' Encargada ');
+    type(dialog, 'Teléfono (opcional)', '+54 341 555-0198');
+    save(dialog);
 
-    expect(await screen.findByText('Guardamos el nombre de ana@acme.test: Ana María')).toBeTruthy();
-    expect(fake.renames).toEqual([{ id: 'u1', displayName: 'Ana María' }]);
-    expect(screen.queryByRole('dialog', { name: 'Editar nombre' })).toBeNull();
+    expect(await screen.findByText('Guardamos los datos de Ana María')).toBeTruthy();
+    expect(fake.renames).toEqual([{ id: 'u1', displayName: 'Ana María', jobTitle: 'Encargada', phone: '+54 341 555-0198' }]);
+    expect(screen.queryByRole('dialog', { name: 'Editar datos' })).toBeNull();
     await waitFor(() => expect(within(ficha()).getByText('Ana María')).toBeTruthy());
+    expect(within(ficha()).getByText('Encargada')).toBeTruthy();
+    expect(within(ficha()).getByRole('link', { name: '+54 341 555-0198' }).getAttribute('href')).toBe('tel:+543415550198');
   });
 
-  it('an empty or over-long name is refused in the dialog and never sent', async () => {
-    const dialog = await openRename();
-    for (const bad of ['   ', 'x'.repeat(121), 'a\u0007b']) {
-      fireEvent.change(within(dialog).getByLabelText('Nombre'), { target: { value: bad } });
-      fireEvent.click(within(dialog).getByRole('button', { name: 'Guardar nombre' }));
-      expect(await within(dialog).findByRole('alert')).toBeTruthy();
+  it('refuses bad values in the dialog and never sends them; unchanged closes without sending', async () => {
+    const dialog = await openEdit();
+    for (const [label, bad] of [['Nombre', '   '], ['Nombre', 'x'.repeat(121)], ['Teléfono (opcional)', 'llamame']]) {
+      type(dialog, label, bad);
+      save(dialog);
+      expect(await within(dialog).findAllByRole('alert')).toBeTruthy();
     }
+    expect(screen.getByRole('dialog', { name: 'Editar datos' })).toBeTruthy();
+    type(dialog, 'Nombre', 'Ana');
+    type(dialog, 'Teléfono (opcional)', '');
+    save(dialog);
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Editar datos' })).toBeNull());
     expect(fake.renames).toEqual([]);
-    expect(screen.getByRole('dialog', { name: 'Editar nombre' })).toBeTruthy();
   });
 
-  it('a 404 keeps the dialog open and says the user no longer exists', async () => {
+  it('a 404 keeps the dialog open and says the person no longer exists', async () => {
     fake.renameReply = { status: 404, body: { code: 'USER_NOT_FOUND', message: 'gone' } };
-    const dialog = await openRename();
-    fireEvent.change(within(dialog).getByLabelText('Nombre'), { target: { value: 'Nueva' } });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Guardar nombre' }));
-    expect(await within(dialog).findByText('El usuario ya no existe.')).toBeTruthy();
-    expect(screen.getByRole('dialog', { name: 'Editar nombre' })).toBeTruthy();
+    const dialog = await openEdit();
+    type(dialog, 'Nombre', 'Nueva');
+    save(dialog);
+    expect(await within(dialog).findByText('Esa persona ya no existe.')).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: 'Editar datos' })).toBeTruthy();
   });
 });
-
 
 describe('Setup › Usuarios: administrar a la persona (ficha)', () => {
   const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));

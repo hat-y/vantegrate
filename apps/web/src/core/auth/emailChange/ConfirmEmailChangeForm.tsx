@@ -126,7 +126,7 @@ export function ConfirmEmailChangeForm() {
         <p role="alert" className="mb-6 text-sm text-text-main">
           {message}
           {view.kind === 'dead' && view.reason !== 'inUse'
-            ? ' Pedile a tu administración que te envíe uno nuevo.'
+            ? ' Pedí uno nuevo desde Mi perfil o a tu administración.'
             : ''}
         </p>
         <div className="flex justify-center">
@@ -157,7 +157,7 @@ export function ConfirmEmailChangeForm() {
   return (
     <PasswordLinkCard
       title="Confirmá tu nuevo correo"
-      lead="Tu administración pidió usar este correo para tu cuenta. Hasta que lo confirmes, seguís entrando con el correo de siempre."
+      lead="Se pidió usar este correo para tu cuenta. Hasta que lo confirmes, seguís entrando con el correo de siempre."
     >
       <div className="mb-5 rounded-xl border border-border-subtle bg-surface p-3">
         <b className="block break-all text-sm leading-snug">{view.newEmail}</b>

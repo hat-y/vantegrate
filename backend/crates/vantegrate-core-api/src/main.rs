@@ -100,6 +100,10 @@ async fn serve() -> Result<(), String> {
         state.store.clone(),
         stop_rx.clone(),
     ));
+    let sessions_task = tokio::spawn(vantegrate_core_api::session_retention::schedule(
+        state.store.clone(),
+        stop_rx.clone(),
+    ));
     let email_imap_task = state.config.email_imap_enabled.then(|| {
         tokio::spawn(vantegrate_core_api::email_imap::schedule(
             state.store.clone(),
@@ -124,6 +128,7 @@ async fn serve() -> Result<(), String> {
     .await
     .map_err(|e| e.to_string())?;
     let _ = retention_task.await;
+    let _ = sessions_task.await;
     if let Some(task) = email_imap_task {
         let _ = task.await;
     }

@@ -1,6 +1,8 @@
 import { vi } from 'vitest';
 import {
   VantiosLimitAction,
+  type AiCapDto,
+  type AiUsageDto,
   type VantiosModelCatalogDto,
   type VantiosModelsSettingsDto,
   type VantiosSettingsDto,
@@ -46,6 +48,7 @@ const person = (userId: string, name: string, costMicroUsd: number, tokens: numb
   tokens,
   costMicroUsd,
   costCents: Math.round(costMicroUsd / 10_000),
+  unknownCostUses: 0,
   capReached: false,
 });
 const model = (m: string, calls: number, tokensIn: number, tokensOut: number, costMicroUsd: number) => ({
@@ -55,6 +58,7 @@ const model = (m: string, calls: number, tokensIn: number, tokensOut: number, co
   tokensOut,
   costMicroUsd,
   costCents: Math.round(costMicroUsd / 10_000),
+  unknownCostUses: 0,
 });
 
 /** December 2026, today is Sunday the 13th: US$ 41,20 of a US$ 150,00 budget. */
@@ -108,6 +112,53 @@ export const EMPTY_USAGE: VantiosUsageDto = {
   bySource: [],
 };
 
+type Kind = AiUsageDto['byKind'][number]['kind'];
+export const cap = (capCents: number, onLimit: string, warnAtPercent = 80): AiCapDto => ({
+  capCents,
+  warnAtPercent,
+  onLimit: onLimit as AiCapDto['onLimit'],
+});
+export const kind = (k: string, uses: number, costMicroUsd: number, unknownCostUses = 0) => ({
+  kind: k as Kind,
+  uses,
+  unknownCostUses,
+  costMicroUsd,
+});
+
+/** The company's month: the same days and money as `USAGE`, under a general cap of US$ 150,00. */
+export const AI_COMPANY: AiUsageDto = {
+  monthStart: '2026-12-01',
+  today: '2026-12-13',
+  daysInMonth: 31,
+  costMicroUsd: 41_200_000,
+  uses: 35_200,
+  unknownCostUses: 12,
+  byDay: USAGE.byDay.map(({ day, costMicroUsd }) => ({ day, costMicroUsd })),
+  byKind: [kind('document_reading', 21_000, 24_700_000), kind('customer_assistant', 13_200, 15_600_000)],
+  byApp: [
+    { app: 'arconte', uses: 21_000, unknownCostUses: 0, costMicroUsd: 24_700_000, cap: cap(5000, 'warn') },
+    { app: 'sellium', uses: 13_200, unknownCostUses: 0, costMicroUsd: 15_600_000 },
+    { app: 'vantios', uses: 1_000, unknownCostUses: 12, costMicroUsd: 900_000 },
+  ],
+  cap: cap(15000, 'degrade'),
+  generalCap: cap(15000, 'degrade'),
+  companyCostMicroUsd: 41_200_000,
+  canChange: true,
+};
+
+/** One application's month, under the same general cap and with no cap of its own. */
+export const aiApp = (app: string, over: Partial<AiUsageDto> = {}): AiUsageDto => ({
+  ...AI_COMPANY,
+  app,
+  costMicroUsd: 10_300_000,
+  uses: 374,
+  unknownCostUses: 0,
+  byKind: [kind('document_reading', 343, 9_100_000), kind('vantios', 31, 1_200_000)],
+  byApp: [],
+  cap: undefined,
+  ...over,
+});
+
 const price = (id: string, name: string, input: number, output: number, contextLength?: number) => ({
   id,
   name,
@@ -150,6 +201,14 @@ export type Api = {
   modules: string[];
   /** `GET /apps/{app}/models`. */
   appModelsReply: (app: string) => Response;
+  /** `GET /api/setup/ai-usage`: the company's month and each application's (`?app=`). */
+  ai: AiUsageDto;
+  aiApps: Record<string, AiUsageDto>;
+  /** Status of every `GET /api/setup/ai-usage` when it is not 200. */
+  aiStatus: number;
+  /** Cap writes, in order; `capReply` answers them (a success also changes what the GETs say). */
+  capWrites: { method: string; scope: string; body?: AiCapDto }[];
+  capReply: () => Response | undefined;
   /** Every URL fetched, in order. */
   urls: string[];
 };
@@ -173,13 +232,42 @@ export function stubVantiosApi(): Api {
         tenantStandardModel: MODELS_SETTINGS.standardModel,
         tenantLightModel: MODELS_SETTINGS.lightModel,
       }),
+    ai: AI_COMPANY,
+    aiApps: { arconte: aiApp('arconte'), sellium: aiApp('sellium'), vantios: aiApp('vantios') },
+    aiStatus: 200,
+    capWrites: [],
+    capReply: () => undefined,
     urls: [],
+  };
+  const applyCap = (scope: string, value?: AiCapDto) => {
+    if (scope === 'general') {
+      api.ai = { ...api.ai, cap: value, generalCap: value };
+      for (const app of Object.keys(api.aiApps)) api.aiApps[app] = { ...api.aiApps[app], generalCap: value };
+    } else {
+      api.ai = { ...api.ai, byApp: api.ai.byApp.map((a) => (a.app === scope ? { ...a, cap: value } : a)) };
+      api.aiApps[scope] = { ...api.aiApps[scope], cap: value };
+    }
   };
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       api.urls.push(url);
+      const write = /^\/api\/setup\/ai-usage\/caps\/(\w+)$/.exec(url);
+      if (write) {
+        const method = init?.method ?? 'GET';
+        const body = init?.body ? (JSON.parse(String(init.body)) as AiCapDto) : undefined;
+        api.capWrites.push({ method, scope: write[1], body });
+        const refused = api.capReply();
+        if (refused) return refused;
+        applyCap(write[1], body);
+        return body ? json(body) : new Response(null, { status: 204 });
+      }
+      const usage = /^\/api\/setup\/ai-usage(?:\?app=(\w+))?$/.exec(url);
+      if (usage) {
+        if (api.aiStatus !== 200) return json({ message: 'no', code: 'X' }, api.aiStatus);
+        return json(usage[1] ? api.aiApps[usage[1]] : api.ai);
+      }
       if (url === '/api/setup/vantios/settings' && init?.method === 'PUT') {
         const body = JSON.parse(String(init.body)) as VantiosSettingsDto;
         api.puts.push(body);

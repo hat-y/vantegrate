@@ -52,7 +52,7 @@ export function PasswordStrengthMeter({
           />
         ))}
       </div>
-      <div className="mt-1.5 flex justify-between gap-2 text-[13px]">
+      <div className="mt-2 flex flex-wrap justify-between gap-2 text-sm">
         <span>
           Fortaleza: <span className="font-bold">{empty ? '—' : label}</span>
         </span>
@@ -61,7 +61,7 @@ export function PasswordStrengthMeter({
       <p
         id={hintId}
         aria-live="polite"
-        className={`mt-2 text-[13px] leading-snug ${ok ? 'text-status-success' : 'text-text-muted'}`}
+        className={`mt-2 text-sm ${ok ? 'text-status-success' : 'text-text-muted'}`}
       >
         {strengthAdvice(strength, clientName)}
       </p>

@@ -1,6 +1,8 @@
 //! Axum routers (foundations: config, problem+json, tenancy, health, hardening).
 
 pub mod abuse_limit;
+mod ai_ledger;
+mod ai_usage;
 pub mod app;
 pub mod arconte;
 mod arconte_console;
@@ -30,6 +32,7 @@ pub mod cors;
 pub mod custom_fields;
 pub mod custom_objects;
 pub mod customers_agent;
+pub mod device;
 mod email_console;
 pub mod email_imap;
 pub mod email_intake;
@@ -40,6 +43,7 @@ pub mod groups;
 pub mod hardening;
 pub mod health;
 pub mod login_as;
+pub mod me_account;
 pub mod media;
 pub mod media_image;
 pub mod meta_webhook;
@@ -63,6 +67,7 @@ pub mod records;
 pub mod request_context;
 pub mod roles;
 pub mod sellium_panel;
+pub mod session_retention;
 pub mod settings;
 pub mod sharing;
 pub mod sharing_rules;

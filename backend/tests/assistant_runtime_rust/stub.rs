@@ -1,7 +1,9 @@
 //! Local stand-ins for the two upstreams of the assistant runtime. `run-rust.sh` points the main
 //! server at them (`CHAT_OPENROUTER_URL=http://$OPENROUTER_STUB_ADDR`, `N8N_WEBHOOK_URL=
 //! http://$CHAT_STUB_ADDR/webhook/chat`) and this test process serves both (the suites run one
-//! after the other, so the addresses are free). Each records every request body.
+//! after the other, so the addresses are free). Each records the request bodies of this suite: the
+//! chat suites before it leave bot jobs that are retried later against the same n8n address, and
+//! those are answered but not recorded.
 //!
 //! OpenRouter (`POST /api/v1/chat/completions`), by the user message: `UPSTREAM500` answers 500
 //! with a body that must never reach the client; anything else is 200 `  RESPUESTA-STUB  ` from
@@ -126,7 +128,9 @@ async fn serve(which: Which, mut stream: TcpStream) -> std::io::Result<()> {
         Which::N8n => "/webhook/chat",
     };
     let (status, text) = if path == expected {
-        log(which).lock().unwrap().push(body.clone());
+        if is_ours(which, &body) {
+            log(which).lock().unwrap().push(body.clone());
+        }
         if which == Which::OpenRouter {
             let bearer = head
                 .lines()
@@ -149,6 +153,14 @@ async fn serve(which: Which, mut stream: TcpStream) -> std::io::Result<()> {
     );
     stream.write_all(reply.as_bytes()).await?;
     stream.shutdown().await
+}
+
+/// Every `chat-test-real` session is `arc-test-…`; a conversation of the chat suites never is.
+fn is_ours(which: Which, body: &Value) -> bool {
+    which != Which::N8n
+        || body["sessionId"]
+            .as_str()
+            .is_some_and(|s| s.starts_with("arc-test-"))
 }
 
 fn answer(which: Which, body: &Value) -> (u16, String) {

@@ -80,6 +80,105 @@ export interface AgentCustomerDto {
 	created: boolean;
 }
 
+/** What happens when a cap is reached. */
+export enum AiCapAction {
+	/** Warn and go on. Only for the cap of an application. */
+	Warn = "warn",
+	/** VantiOS goes on with the cheaper model. Only for the general cap. */
+	Degrade = "degrade",
+	/** Stop until next month: VantiOS (general cap) or the AI of the application (its cap). */
+	Pause = "pause",
+}
+
+/**
+ * A monthly cap. No cap is `null` wherever one is optional; a cap of 0 allows nothing.
+ * Also the body of `PUT /api/v1/admin/ai-usage/caps/{scope}`.
+ */
+export interface AiCapDto {
+	capCents: number;
+	/** Percent of the cap at which people who see the spend are warned (1..=100). */
+	warnAtPercent: number;
+	onLimit: AiCapAction;
+}
+
+export interface AiUsageDayDto {
+	/** `YYYY-MM-DD` in Buenos Aires. */
+	day: string;
+	costMicroUsd: number;
+}
+
+/** What the AI was used for. */
+export enum AiUsageKind {
+	/** Questions to VantiOS. */
+	Vantios = "vantios",
+	Voice = "voice",
+	/** Knowledge search. */
+	Search = "search",
+	/** Tests of the VantiOS instructions. */
+	Playground = "playground",
+	/** Arconte reading a document, the control reading included. */
+	DocumentReading = "document_reading",
+	/** Comparing models over a document. */
+	ModelComparison = "model_comparison",
+	/** The assistant that answers customer chats. */
+	CustomerAssistant = "customer_assistant",
+	ChatSummary = "chat_summary",
+	/** Tests of the customer assistant. */
+	AssistantTest = "assistant_test",
+}
+
+export interface AiUsageKindDto {
+	kind: AiUsageKind;
+	uses: number;
+	/** Of those, how many came without a cost: they add nothing to `costMicroUsd`. */
+	unknownCostUses: number;
+	costMicroUsd: number;
+}
+
+export interface AiUsageOfAppDto {
+	/** `arconte`, `sellium` or `vantios` (VantiOS used outside those two). */
+	app: string;
+	uses: number;
+	unknownCostUses: number;
+	costMicroUsd: number;
+	cap?: AiCapDto;
+}
+
+/**
+ * `GET /api/v1/admin/ai-usage` (the company) and `GET /api/v1/admin/ai-usage?app=arconte` (one
+ * application): the Buenos Aires month so far. With `setup:manage` or
+ * `tool.vantios-usage:execute`.
+ */
+export interface AiUsageDto {
+	/** `null` for the whole company. */
+	app?: string;
+	/** First day of the month, `YYYY-MM-DD`. */
+	monthStart: string;
+	/** Today, `YYYY-MM-DD`. */
+	today: string;
+	daysInMonth: number;
+	/** Spent this month by the company or by the application asked for. */
+	costMicroUsd: number;
+	uses: number;
+	unknownCostUses: number;
+	/** Oldest first; days without spend are not listed. */
+	byDay: AiUsageDayDto[];
+	/** Biggest cost first. */
+	byKind: AiUsageKindDto[];
+	/**
+	 * Licensed applications, and any other with spend, biggest cost first; it adds up to the
+	 * total. Empty when one application was asked for.
+	 */
+	byApp: AiUsageOfAppDto[];
+	/** The cap of what was asked for: the general one, or the application's own. */
+	cap?: AiCapDto;
+	/** The general cap and what the whole company spent: it always applies. */
+	generalCap?: AiCapDto;
+	companyCostMicroUsd: number;
+	/** Whether the person may change caps (`setup:manage`). */
+	canChange: boolean;
+}
+
 export interface AssistantIdentity {
 	name: string;
 	role: string;
@@ -557,6 +656,11 @@ export interface AssignableUser {
 	createdAt: string;
 	/** Address of the person's photo (`GET`, signed in), `null` without one. */
 	photoUrl?: string;
+	/** When the person last signed in, `null` when never; a «Ver como» view does not count. */
+	lastLoginAt?: string;
+	/** What the person does in the company; `null` when not told. */
+	jobTitle?: string;
+	phone?: string;
 }
 
 /** One row of `GET /api/v1/permission-sets/:key/assignments` (`email` replaces TS `username`). */
@@ -835,6 +939,18 @@ export interface ChatBlockedListDto {
 	contacts: ChatBlockedContactDto[];
 }
 
+/**
+ * Over the conversations closed in the month that are still closed and in which the customer wrote
+ * since the previous close.
+ */
+export interface ChatClosingDto {
+	timed: number;
+	/** Median from the customer's message to the close. */
+	medianSeconds: number;
+	/** Of `timed`, answered by the assistant and by no person. */
+	withoutPerson: number;
+}
+
 /** The integration line a conversation came through. */
 export interface ChatLineDto {
 	id: string;
@@ -943,6 +1059,14 @@ export interface ChatDisplayNameDto {
 	displayName: string;
 }
 
+/** Over the conversations whose first customer message is in the month. */
+export interface ChatFirstResponseDto {
+	/** Median from that message to the first answer; `null` when none was answered. */
+	medianSeconds?: number;
+	answered: number;
+	unanswered: number;
+}
+
 /** A folder as the admin sees it (T62, ADR-0001 D58): archived ones included. */
 export interface ChatFolderAdminDto {
 	id: string;
@@ -1041,6 +1165,31 @@ export interface ChatMessagePageDto {
 	latestCursor?: string;
 }
 
+/** Conversations in which a customer wrote on one Buenos Aires day. */
+export interface ChatMonthDayDto {
+	/** `YYYY-MM-DD`. */
+	day: string;
+	conversations: number;
+}
+
+export interface ChatMonthChannelDto {
+	/** `Whatsapp`, `Instagram`, `TikTok`, `Web` or `Email`. */
+	channel: string;
+	conversations: number;
+}
+
+/**
+ * Conversations in which a customer wrote in the month; one that writes on two days is in both
+ * days and once in `conversations` and in its channel.
+ */
+export interface ChatMonthActivityDto {
+	conversations: number;
+	/** Days with someone writing, oldest first; the others are not listed. */
+	byDay: ChatMonthDayDto[];
+	/** Biggest first. */
+	byChannel: ChatMonthChannelDto[];
+}
+
 /**
  * A person a conversation can be assigned to (T68, D63): an active user of the tenant holding
  * `tool.chat-console-send:execute` or `tool.chat-console-take-control:execute`.
@@ -1111,6 +1260,11 @@ export interface ChatViewCountsDto {
 	open: number;
 	/** Conversations per Arconte view: only with `scope=arconte` (or a tenant without Sellium chat). */
 	arconte?: ArconteConsoleCounts;
+}
+
+/** Response of `POST /api/v1/me/sessions/close-others`. */
+export interface CloseSessionsResponse {
+	closed: number;
 }
 
 /** Company profile returned by `GET`/`PUT /api/v1/admin/settings/company` and logo mutations. */
@@ -1655,6 +1809,10 @@ export interface MeUser {
 	mustChangePassword: boolean;
 	/** Address of the person's photo (`GET`, signed in), `null` without one. */
 	photoUrl?: string;
+	/** What the person does in the company; `null` when not told, and inside «Ver como». */
+	jobTitle?: string;
+	/** As it was written; `null` when not told, and inside «Ver como». */
+	phone?: string;
 }
 
 /** `GET /api/v1/auth/me` response (S17). */
@@ -1692,6 +1850,23 @@ export interface MutingSet {
 	mutes: string[];
 	createdAt: string;
 	updatedAt: string;
+}
+
+/** One place where the account is open (`GET /api/v1/me/sessions`). */
+export interface MySession {
+	id: string;
+	/** Short label such as «Chrome en Windows», `null` when unknown. */
+	device?: string;
+	address?: string;
+	startedAt: string;
+	lastSeenAt: string;
+	/** The session of the browser that asked (its refresh cookie). */
+	current: boolean;
+}
+
+/** Response of `GET /api/v1/me/sessions`: open sessions, the current one first. */
+export interface MySessionsResponse {
+	sessions: MySession[];
 }
 
 export interface NavTabDto {
@@ -1829,6 +2004,12 @@ export interface OrderPreviewDto {
 	warnings: string[];
 }
 
+/** Body of `POST /api/v1/me/email-change`; the response is [`ChangeEmailResponse`]. */
+export interface OwnEmailChangeRequest {
+	newEmail?: string;
+	password?: string;
+}
+
 /** What a link is for: `invite` creates the first password, `reset` replaces a forgotten one. */
 export enum PasswordLinkPurpose {
 	Invite = "invite",
@@ -1884,6 +2065,25 @@ export interface PermissionSet {
 	 * `managed = true`: its grants cannot be edited here and it cannot be deleted.
 	 */
 	managedByRepo?: boolean;
+}
+
+/** The details of a person as they are stored: response of both `details` routes. */
+export interface PersonDetails {
+	displayName: string;
+	jobTitle?: string;
+	phone?: string;
+}
+
+/**
+ * `PATCH /api/v1/me/details` and `PATCH /api/v1/admin/users/{id}/details` request: name (1..=120
+ * characters), job title (up to 80) and phone (up to 40, 6 to 20 digits). A key that is not sent
+ * does not change, so two people writing different details do not undo each other; `null` or blank
+ * empties the last two.
+ */
+export interface PersonDetailsPatch {
+	displayName?: string;
+	jobTitle?: string | null;
+	phone?: string | null;
 }
 
 /**
@@ -2097,6 +2297,20 @@ export interface SeedReport {
 	objectsAlreadyPresent: string[];
 	categoryRecordsSeeded: number;
 	productRecordsSeeded: number;
+}
+
+/**
+ * `GET /api/v1/sellium/chat-month` (licence `sellium-chat` and the chat read tool): the current
+ * Buenos Aires month. A figure with no case is `null`.
+ */
+export interface SelliumChatMonthDto {
+	/** First day of the month, `YYYY-MM-DD`. */
+	monthStart: string;
+	today: string;
+	daysInMonth: number;
+	activity?: ChatMonthActivityDto;
+	firstResponse?: ChatFirstResponseDto;
+	closing?: ChatClosingDto;
 }
 
 /** `GET /api/v1/sellium/panel` response. */
@@ -2344,6 +2558,22 @@ export interface VantiosAttachmentDto {
 	sizeBytes: number;
 }
 
+/**
+ * What was spent this month in conversations that are still stored, divided by them. The
+ * playground and any spend outside a conversation are not in it.
+ */
+export interface VantiosConversationCostDto {
+	conversations: number;
+	/** Per conversation, rounded. */
+	costMicroUsd: number;
+}
+
+export interface VantiosConversationDayDto {
+	/** `YYYY-MM-DD` in Buenos Aires. */
+	day: string;
+	conversations: number;
+}
+
 /** Totals of one conversation (the strip over the detail). */
 export interface VantiosConversationTotalsDetailDto {
 	tokensIn: number;
@@ -2502,6 +2732,27 @@ export interface VantiosConversationListDto {
 	totals: VantiosConversationTotalsDto;
 	page: number;
 	pageSize: number;
+}
+
+/** Conversations in which someone wrote this Buenos Aires month, whenever they were started. */
+export interface VantiosConversationMonthDto {
+	monthStart: string;
+	today: string;
+	daysInMonth: number;
+	/** Each conversation once, however many days it was used. */
+	conversations: number;
+	/** Of those, with an answer marked bad. */
+	markedDown: number;
+	/** Of those, with a run that failed (not one the person cancelled). */
+	withErrors: number;
+	/** Days with someone writing, oldest first. */
+	byDay: VantiosConversationDayDto[];
+}
+
+/** `GET /api/v1/admin/vantios/conversations/month`. */
+export interface VantiosConversationMonthAnswerDto {
+	/** `null` when nobody wrote this month. */
+	month?: VantiosConversationMonthDto;
 }
 
 /**
@@ -2967,8 +3218,8 @@ export interface VantiosSettingsDto {
 	lightModel: string;
 	standardModel: string;
 	deepModel: string;
-	/** Monthly budget in USD cents. */
-	monthlyBudgetCents: number;
+	/** Monthly budget in USD cents; `null` is no general cap. `PUT` requires the field. */
+	monthlyBudgetCents?: number;
 	/** Percent of the budget at which people with the usage permission are warned (1..=100). */
 	warnAtPercent: number;
 	onLimit: VantiosLimitAction;
@@ -3063,6 +3314,8 @@ export interface VantiosUsageUserDto {
 	tokens: number;
 	costMicroUsd: number;
 	costCents: number;
+	/** Uses without a reported cost: they add nothing to the cost. */
+	unknownCostUses: number;
 	/** The per-person cap in force (cents); `null` when the tenant has none. */
 	capCents?: number;
 	/** Whole percent of the cap spent (may pass 100); `null` without a cap. */
@@ -3087,6 +3340,8 @@ export interface VantiosUsageModelDto {
 	tokensOut: number;
 	costMicroUsd: number;
 	costCents: number;
+	/** Calls without a reported cost: they add nothing to the cost. */
+	unknownCostUses: number;
 }
 
 /** `GET /api/v1/admin/vantios/usage`: the month so far (Buenos Aires month, from the 1st at 00:00 local time), integer money only. */
@@ -3094,10 +3349,11 @@ export interface VantiosUsageDto {
 	monthToDateMicroUsd: number;
 	/** `month_to_date_micro_usd` in cents, rounded to the nearest cent. */
 	monthToDateCents: number;
-	budgetCents: number;
+	/** `null` when there is no general cap. */
+	budgetCents?: number;
 	/**
 	 * Percent of the budget spent (whole number, may pass 100; 100 when the budget is 0 and
-	 * something was spent).
+	 * something was spent; 0 without a budget).
 	 */
 	percent: number;
 	warnAtPercent: number;
@@ -3121,6 +3377,11 @@ export interface VantiosUsageDto {
 	byModel: VantiosUsageModelDto[];
 	/** Spend per app (Arconte, Sellium, «Sin app»), biggest cost first; adds up to the total. */
 	byApp: VantiosUsageAppDto[];
+	/**
+	 * `null` without the grant `tool.vantios-conversations:execute`, or when this month nothing
+	 * was spent in a stored conversation.
+	 */
+	costPerConversation?: VantiosConversationCostDto;
 }
 
 /** `GET`/`PUT /api/v1/ai/prefs`: the caller's own panel preferences. */

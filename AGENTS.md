@@ -11,6 +11,7 @@ Este repositorio aloja **Vantegrate Core**, un monorepo multi-tenant (modelo Bri
 6. **Cero Tests Cosméticos:** nunca escribas unit tests con mocks tautológicos ni pruebes detalles privados de implementación.
 7. **Toda capacidad se otorga con Conjuntos de permisos:** prohibido crear listas de habilitación paralelas (switches por tenant, arrays `enabled_*`, flags en Setup); toda funcionalidad nueva, incluidas las acciones de IA, expone un grant `tool.<clave>:execute` que el admin asigna en Conjuntos de permisos, y las acciones de IA exigen su grant propio **y** la capacidad de la pantalla.
 8. **Credenciales Externas Centralizadas y Cero Secretos en LLMs:** toda API key, token o secreto de servicios externos y de clientes se gestiona únicamente en **Setup → Integraciones → Credenciales externas** (`external_credentials`, cifrada con AES-256-GCM, de solo escritura y gobernada por `tool.external-credentials:execute`). Nunca exponer secretos en texto plano en respuestas, logs ni prompts de LLM; los flujos y agentes solo referencian el identificador de la credencial y el backend inyecta el secreto en memoria. Tampoco exponer rutas internas del repositorio ni jerga de infraestructura en la UI o errores de API.
+9. **Todo gasto de IA se registra con su costo:** cada llamada a un modelo (agente nuevo, flujo de n8n, resumen, voz, prueba) deja una fila en `ai_usage_ledger` con su app, puesta por el servidor, y su costo. Un flujo de n8n que usa IA devuelve siempre `procesamiento` (`modelo`, `tokens_entrada`, `tokens_salida`, `costo_usd`) junto a su respuesta, también cuando falla después de gastar; el backend lo guarda con `ai_ledger.rs`. Un costo que no se informa se guarda como desconocido, nunca como 0, y no cuenta para los topes: un agente sin costo no está terminado. Formato y pasos en `ops/n8n/README.md`.
 
 ## Enrutamiento de Lectura Progresiva (Carga Solo lo que Necesites)
 Antes de modificar código, abre **únicamente** el documento de la capa que vas a tocar:
@@ -20,6 +21,7 @@ Antes de modificar código, abre **únicamente** el documento de la capa que vas
 - **Estructura del monorepo, `CODEOWNERS` o workflows CI:** leer `docs/architecture/02-monorepo-core-custom.md`.
 - **Tablas `meta_*`, JSONB, migraciones SQL, RLS u offline sync:** leer `docs/architecture/03-database-metadata-rls.md`.
 - **OAuth 2.1, Permission Sets, API `/api/v1/`, MCP o Skills de Agentes:** leer `docs/architecture/04-auth-permissions-mcp.md`.
+- **Control de origen, CSP, encabezados, límites de pedidos o `TRUSTED_PROXIES`:** leer `docs/architecture/06-web-security-concepts.md`.
 - **SLOs de latencia, caché, seguridad CI, observabilidad o dónde poner tests:** leer `docs/architecture/05-latency-testing-ops.md`.
 - **Alta de un cliente nuevo, `deploy/tenants/`, `ops/platform/` (Caddy de la VM) o el workflow `provision`:** leer `docs/runbooks/provisioning.md`.
 

@@ -5,6 +5,7 @@
 //! Run: `scripts/contracts/run-rust.sh` (creates the database) or
 //! `RLS_DATABASE_URL=... cargo test -p vantegrate-integration-tests --test rls_isolation -- --ignored`
 
+mod ai_app_caps;
 mod arconte;
 mod assistant_runtime;
 mod audit_order;
@@ -35,6 +36,7 @@ mod sharing;
 mod stored_objects;
 mod system_admin;
 mod tab_in_menu;
+mod user_sessions;
 mod vantios;
 mod vantios_actions;
 mod vantios_app_models;
@@ -676,6 +678,7 @@ async fn migrator_is_not_privileged_but_owns_the_schema() {
     assert_eq!(
         owners.iter().map(|o| o.0.as_str()).collect::<Vec<_>>(),
         [
+            "ai_app_caps",
             "ai_app_models",
             "ai_attachments",
             "ai_message_feedback",
@@ -746,6 +749,7 @@ async fn migrator_is_not_privileged_but_owns_the_schema() {
             "user_permission_set_groups",
             "user_permission_sets",
             "user_photos",
+            "user_sessions",
             "users",
             "vantios_knowledge_chunks",
             "view_preferences"

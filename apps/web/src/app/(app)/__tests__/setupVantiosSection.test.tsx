@@ -72,7 +72,7 @@ describe('setupSectionsFor and VantiOS', () => {
     expect(group?.items.map((i) => [i.ID, i.LABEL])).toEqual([
       ['vantios-resumen', 'Resumen'],
       ['vantios', 'General'],
-      ['vantios-consumo', 'Consumo y topes'],
+      ['vantios-consumo', 'Consumo y tope'],
       ['vantios-instrucciones', 'Instrucciones'],
     ]);
   });
@@ -83,7 +83,7 @@ describe('setupSectionsFor and VantiOS', () => {
       ['vantios-resumen', 'Resumen'],
       ['vantios', 'General'],
       ['vantios-modelo', 'Modelo de IA'],
-      ['vantios-consumo', 'Consumo y topes'],
+      ['vantios-consumo', 'Consumo y tope'],
       ['vantios-instrucciones', 'Instrucciones'],
     ]);
     expect(setupSectionsFor(['vantios']).flatMap((s) => s.groups ?? []).flatMap((g) => g.items.map((i) => i.ID))).not.toContain('vantios-modelo');
@@ -95,7 +95,7 @@ describe('setupSectionsFor and VantiOS', () => {
     expect(withGrant?.items.map((i) => [i.ID, i.LABEL])).toEqual([
       ['vantios-resumen', 'Resumen'],
       ['vantios', 'General'],
-      ['vantios-consumo', 'Consumo y topes'],
+      ['vantios-consumo', 'Consumo y tope'],
       ['vantios-instrucciones', 'Instrucciones'],
       ['vantios-conversaciones', 'Conversaciones'],
     ]);

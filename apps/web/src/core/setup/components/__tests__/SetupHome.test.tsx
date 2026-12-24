@@ -56,6 +56,9 @@ const BASE: Record<string, Reply> = {
   '/api/arconte/insights': {
     body: { received: 48, read: 40, untouched: 30, series: [{ key: '2026-12-01', total: 3 }] },
   },
+  '/api/setup/ai-usage': {
+    body: { costMicroUsd: 0, uses: 0, unknownCostUses: 0, byDay: [], today: '2026-12-02', monthStart: '2026-12-01' },
+  },
   '/api/sellium/panel': { body: { chat: { open: 12, needsHuman: 2 } } },
   '/api/setup/permission-sets': { body: [{ key: 'ventas', label: 'Vendedor' }] },
   '/api/setup/permission-sets/ventas/assignments': { body: { assignments: [{ userId: 'u0' }] } },
@@ -165,6 +168,41 @@ describe('Summary of the company', () => {
     expect(asked).not.toContain('/api/setup/email-mailboxes');
   });
 
+  it('names the active person who never signed in, and counts them when they are several', async () => {
+    const person = (id: string, name: string, over = {}) => ({
+      ...USERS[0], id, displayName: name, isActive: true, lastLoginAt: null, ...over,
+    });
+    const people = [
+      person('n1', 'María Fernández'),
+      person('n2', 'De baja', { isActive: false }),
+      person('n3', 'Ya entró', { lastLoginAt: '2026-12-01T10:00:00Z' }),
+    ];
+    replies['/api/setup/users'] = { body: { users: people } };
+    const { unmount } = mount(<CompanySummary {...account()} />);
+    const one = await within(await box('Para revisar')).findByRole('link', { name: /Persona que nunca entró/ });
+    expect(one.textContent).toContain('María Fernández');
+    expect(one.getAttribute('href')).toContain('n1');
+    unmount();
+
+    replies['/api/setup/users'] = { body: { users: [...people, person('n4', 'Otra')] } };
+    mount(<CompanySummary {...account()} />);
+    const several = await within(await box('Para revisar')).findByRole('link', { name: /Personas que nunca entraron/ });
+    expect(several.textContent).toContain('2');
+    expect(several.getAttribute('href')).toBe('/setup/administracion/users');
+  });
+
+  it.each(['pending', { status: 500 }] as Reply[])('never says that nothing is waiting without knowing the people (%o)', async (people) => {
+    replies['/api/setup/settings/company'] = {
+      body: { ...COMPANY, supportEmail: 'a@b.c', website: 'bravik.example' },
+    };
+    replies['/api/setup/users'] = people;
+    mount(<CompanySummary {...account(['sellium-chat'])} />);
+    const review = await box('Para revisar');
+    await vi.waitFor(() => expect(asked).toContain('/api/setup/chat-folders'));
+    await new Promise((done) => setTimeout(done, 50));
+    expect(within(review).queryByText('No hay nada pendiente.')).toBeNull();
+  });
+
   it('says so briefly when nothing is waiting', async () => {
     replies['/api/setup/settings/company'] = {
       body: { ...COMPANY, supportEmail: 'a@b.c', website: 'bravik.example' },
@@ -254,18 +292,88 @@ describe('Summary of the apps', () => {
     expect(screen.getByText('75 %')).toBeTruthy();
     expect(screen.getAllByRole('img', { name: /Documentos por día/ })).toHaveLength(1);
     expect(screen.queryByText(/primera respuesta|conversaciones este mes|malas/)).toBeNull();
-    expect(screen.queryByRole('region', { name: 'Consumo de todas las apps' })).toBeNull();
     expect(asked).not.toContain('/api/setup/vantios/usage');
   });
 
-  it('shows the spend with VantiOS, and omits it when refused', async () => {
+  const BOTH_READS = ['tool.chat-console-read:execute', 'tool.vantios-conversations:execute'];
+
+  it('shows the month of each app with its figure, when the caller may read it', async () => {
+    replies['/api/sellium/chat-month'] = {
+      body: {
+        monthStart: '2026-12-01',
+        today: '2026-12-02',
+        daysInMonth: 31,
+        activity: { conversations: 218, byDay: [{ day: '2026-12-01', conversations: 218 }], byChannel: [] },
+        firstResponse: { medianSeconds: 250, answered: 218, unanswered: 0 },
+      },
+    };
+    replies['/api/setup/vantios/conversations/month'] = {
+      body: {
+        month: {
+          monthStart: '2026-12-01',
+          today: '2026-12-02',
+          daysInMonth: 31,
+          conversations: 214,
+          markedDown: 0,
+          withErrors: 0,
+          byDay: [{ day: '2026-12-02', conversations: 214 }],
+        },
+      },
+    };
     replies['/api/setup/vantios/usage'] = {
       body: {
-        monthToDateCents: 1900,
-        budgetCents: 5000,
-        percent: 38,
+        monthToDateCents: 0,
+        budgetCents: 0,
+        percent: 0,
+        users: [{ userId: 'u0', tokens: 10, costMicroUsd: 1 }],
+        byDay: [],
+        today: '2026-12-02',
+        monthStart: '2026-12-01',
+      },
+    };
+    replies['/api/setup/vantios/settings'] = { body: { enabled: true } };
+    mount(<AppsSummary {...account(['sellium-chat', 'vantios'], BOTH_READS)} />);
+    expect(await screen.findByText('chats este mes')).toBeTruthy();
+    expect(screen.getByText('218', { selector: 'span' })).toBeTruthy();
+    expect(screen.getByText('4 min').closest('p')?.textContent).toBe('4 min primera respuesta');
+    expect(screen.getByRole('img', { name: /Chats por día/ })).toBeTruthy();
+    expect(await screen.findByText('conversaciones este mes')).toBeTruthy();
+    expect(screen.getByText('214', { selector: 'span' })).toBeTruthy();
+    expect((await screen.findByText('1 de 4')).closest('p')?.textContent).toBe('1 de 4 personas lo usaron');
+    expect(screen.getByRole('img', { name: /Conversaciones por día/ })).toBeTruthy();
+  });
+
+  it('does not ask for chats or conversations the caller may not read', async () => {
+    mount(<AppsSummary {...account(['sellium-chat', 'vantios'])} />);
+    expect(await screen.findByText('chats abiertos')).toBeTruthy();
+    expect(asked).not.toContain('/api/sellium/chat-month');
+    expect(asked).not.toContain('/api/setup/vantios/conversations/month');
+  });
+
+  it('says a failed month and retries it, never a zero', async () => {
+    replies['/api/sellium/chat-month'] = { status: 500 };
+    mount(<AppsSummary {...account(['sellium-chat'], BOTH_READS)} />);
+    expect(await screen.findByRole('button', { name: 'Reintentar' })).toBeTruthy();
+    expect(screen.queryByText('0')).toBeNull();
+    expect(screen.queryByText('chats este mes')).toBeNull();
+  });
+
+  it('shows the company spend of the month, linked to its page, and omits it when refused', async () => {
+    replies['/api/setup/vantios/usage'] = {
+      body: {
         users: [{ userId: 'u0', tokens: 10, costMicroUsd: 1 }],
         byDay: [{ day: '2026-12-01', costMicroUsd: 1, costCents: 1 }],
+        today: '2026-12-02',
+        monthStart: '2026-12-01',
+      },
+    };
+    replies['/api/setup/ai-usage'] = {
+      body: {
+        costMicroUsd: 19_000_000,
+        uses: 4,
+        unknownCostUses: 2,
+        byDay: [{ day: '2026-12-01', costMicroUsd: 1 }],
+        generalCap: { capCents: 5000, warnAtPercent: 80, onLimit: 'degrade' },
         today: '2026-12-02',
         monthStart: '2026-12-01',
       },
@@ -275,16 +383,28 @@ describe('Summary of the apps', () => {
     const spend = await box('Consumo de todas las apps');
     expect(await within(spend).findByText('US$ 19,00 de US$ 50,00')).toBeTruthy();
     expect(within(spend).getByRole('progressbar').getAttribute('aria-valuenow')).toBe('38');
+    expect(within(spend).getByText('2 usos sin costo informado')).toBeTruthy();
+    expect(hrefs(spend)).toEqual(['/setup/aplicaciones/consumo']);
     expect(await screen.findByText('persona lo usó este mes')).toBeTruthy();
     expect(await screen.findByText('1 de 4')).toBeTruthy();
     expect(await within(await box('Cómo están')).findByText('Apagado')).toBeTruthy();
     cleanup();
-    replies['/api/setup/vantios/usage'] = { status: 403 };
+    replies['/api/setup/ai-usage'] = { status: 403 };
     mount(<AppsSummary {...account(['vantios'])} />);
     await within(await box('Cómo están')).findByText('Apagado');
     await vi.waitFor(() =>
       expect(screen.queryByRole('region', { name: 'Consumo de todas las apps' })).toBeNull(),
     );
-    expect(screen.queryByText('persona lo usó este mes')).toBeNull();
+  });
+
+  it('shows the spend without a cap and without VantiOS, with nothing that depends on a cap', async () => {
+    replies['/api/setup/ai-usage'] = {
+      body: { costMicroUsd: 2_500_000, uses: 3, unknownCostUses: 0, byDay: [], today: '2026-12-02', monthStart: '2026-12-01' },
+    };
+    mount(<AppsSummary {...account(['arconte'])} />);
+    const spend = await box('Consumo de todas las apps');
+    expect(await within(spend).findByText('US$ 2,50 este mes')).toBeTruthy();
+    expect(within(spend).queryByRole('progressbar')).toBeNull();
+    expect(spend.textContent).not.toContain('%');
   });
 });

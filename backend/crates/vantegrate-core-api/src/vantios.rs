@@ -13,6 +13,8 @@
 mod actions;
 pub(crate) mod actions_catalog;
 mod admin;
+pub(crate) use admin::recheck_manage;
+pub(crate) use run::seconds_until_next_month;
 mod attachment_files;
 pub mod attachments;
 mod conversations;
@@ -523,20 +525,20 @@ async fn run(
         let record_id = c.record_id.as_deref().and_then(|s| Uuid::parse_str(s).ok());
         resolve_chip(&nav, &c.app, &c.tab, c.component_key.as_deref(), record_id)
     });
-    let app = chip
-        .as_ref()
-        .and_then(|c| VantiosApp::from_slug(&c.app))
-        .unwrap_or(if principal.modules.iter().any(|m| m == ARCONTE) {
-            VantiosApp::Arconte
-        } else {
-            VantiosApp::Sellium
-        });
+    let spend_app = chip.as_ref().and_then(|c| VantiosApp::from_slug(&c.app));
+    let app = spend_app.unwrap_or(if principal.modules.iter().any(|m| m == ARCONTE) {
+        VantiosApp::Arconte
+    } else {
+        VantiosApp::Sellium
+    });
     let app_models = tx
         .ai_app_models(app.slug())
         .await
         .map_err(|e| internal(&e))?;
     let choice = run::choose_app_model(&settings, app_models.as_ref(), spent, user_spent)
         .map_err(|gate| run::gate_error(gate, chrono::Utc::now()))?;
+    // Inside Arconte or Sellium the app's own cap counts too; outside, the one of `vantios`.
+    crate::ai_usage::ensure_open(&mut tx, spend_app.map_or("vantios", |a| a.slug())).await?;
     state.abuse_limiter.vantios(
         VantiosAction::Run,
         principal.tenant.id(),
@@ -550,6 +552,7 @@ async fn run(
         thread_id: thread.id,
         run_id,
         user_id: principal.user.id,
+        app: spend_app,
     };
     // The tenant's own OpenRouter key when it has one, else the platform's (S12).
     let openrouter = crate::external_credentials::openrouter_for(&state, &mut tx).await?;

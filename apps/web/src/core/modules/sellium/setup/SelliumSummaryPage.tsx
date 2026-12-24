@@ -2,12 +2,21 @@
 
 import React from 'react';
 import { Bot, Folder, Sparkles } from 'lucide-react';
-import type { ChatFoldersAdminDto, SelliumPanelDto } from '@vantegrate/api-types';
+import type { ChatFoldersAdminDto, SelliumChatMonthDto, SelliumPanelDto } from '@vantegrate/api-types';
 import { BarList } from '@/core/components/ui/BarList';
-import { HomeBox, HomeFailure, HomeSkeleton } from '@/core/setup/components/home/HomeBox';
+import { DailyChart } from '@/core/components/ui/DailyChart';
+import { monthName } from '@/core/modules/vantios/setup/usageMath';
+import { durationText, monthDays } from '@/core/setup/components/home/figures';
+import { HomeBox, HomeFailure } from '@/core/setup/components/home/HomeBox';
 import { AppMark } from '@/core/setup/components/home/icons';
-import { useSource, type Source } from '@/core/setup/components/home/source';
-import { chatFoldersQuery, meQuery, selliumPanelQuery } from '@/core/setup/queryKeys';
+import { useOnceReady, useSource, type Source } from '@/core/setup/components/home/source';
+import {
+  CHAT_READ_PERMISSION,
+  chatFoldersQuery,
+  meQuery,
+  selliumChatMonthQuery,
+  selliumPanelQuery,
+} from '@/core/setup/queryKeys';
 import {
   SetupBoxRow,
   SetupPageHeader,
@@ -30,37 +39,124 @@ const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 
 interface Figure {
   label: string;
-  value: number;
+  value: string;
   hint?: string;
-  /** Total the value is a part of: draws a bar. */
-  of?: number;
+  /** Percent drawn as a bar. */
+  bar?: number;
 }
 
 /** The figures the panel read brought; what the caller may not read is simply not there. */
 function figuresOf({ chat, ordersToConfirm, customersTotal, productsActive, lowStockProducts }: SelliumPanelDto) {
+  const counts: [label: string, value: number][] = [];
+  if (chat) counts.push(['Esperan a una persona', chat.needsHuman], ['Con el asistente', chat.withAgent]);
+  if (ordersToConfirm != null) counts.push(['Pedidos sin confirmar', ordersToConfirm]);
+  if (customersTotal != null) counts.push(['Clientes', customersTotal]);
+  if (productsActive != null) counts.push(['Productos activos', productsActive]);
+  if (lowStockProducts) counts.push(['Con poco stock', lowStockProducts.count]);
   const stats: Figure[] = chat
-    ? [
-        { label: 'Chats abiertos', value: chat.open, hint: `${nf.format(chat.unread)} sin leer` },
-        { label: 'Esperan a una persona', value: chat.needsHuman },
-        { label: 'Con el asistente', value: chat.withAgent, of: chat.open, hint: `De ${nf.format(chat.open)} abiertos` },
-      ]
-    : [];
-  if (ordersToConfirm != null) stats.push({ label: 'Pedidos sin confirmar', value: ordersToConfirm });
-  const catalog: Figure[] = [];
-  if (customersTotal != null) catalog.push({ label: 'Clientes', value: customersTotal });
-  if (productsActive != null) catalog.push({ label: 'Productos activos', value: productsActive });
-  if (lowStockProducts) catalog.push({ label: 'Con poco stock', value: lowStockProducts.count });
-  return chat ? { stats, facts: catalog } : { stats: [...stats, ...catalog], facts: [] };
+    ? [{ label: 'Chats abiertos', value: nf.format(chat.open), hint: `${nf.format(chat.unread)} sin leer` }]
+    : counts.map(([label, value]) => ({ label, value: nf.format(value) }));
+  return { stats, facts: chat ? counts.map(([label, value]) => [label, nf.format(value)] as const) : [] };
 }
 
-function SelliumPanel({ panel, subtitle }: { panel: Source<SelliumPanelDto>; subtitle: string }) {
-  if (panel.state === 'denied') return null;
-  const figures = panel.data ? figuresOf(panel.data) : null;
-  if (figures && figures.stats.length + figures.facts.length === 0) return null;
+/** The figures of the month that have at least one case, each saying what it is counted over. */
+function monthFigures({ firstResponse, closing }: SelliumChatMonthDto) {
+  const stats: Figure[] = [];
+  if (firstResponse?.medianSeconds != null) {
+    const { answered, unanswered } = firstResponse;
+    const over =
+      answered === 1 ? 'Es 1 chat nuevo con respuesta' : `La mitad esperó menos. Sobre ${nf.format(answered)} chats nuevos con respuesta`;
+    stats.push({
+      label: 'Primera respuesta',
+      value: durationText(firstResponse.medianSeconds),
+      hint: unanswered > 0 ? `${over}; ${nf.format(unanswered)} sin responder.` : `${over}.`,
+    });
+  }
+  if (closing) {
+    const { timed, withoutPerson } = closing;
+    stats.push({
+      label: 'Tiempo hasta cerrar',
+      value: durationText(closing.medianSeconds),
+      hint: `Desde que el cliente escribe hasta el cierre. ${
+        timed === 1 ? 'Es 1 chat.' : `La mitad de ${nf.format(timed)} chats tardó menos.`
+      }`,
+    });
+    const percent = Math.round((withoutPerson * 100) / timed);
+    stats.push({
+      label: 'Cerrados sin que responda una persona',
+      value: withoutPerson > 0 && percent === 0 ? 'menos de 1 %' : `${percent} %`,
+      bar: percent,
+      hint:
+        withoutPerson === 0
+          ? timed === 1
+            ? 'Al único cerrado no lo contestó solo el asistente.'
+            : `A ninguno de los ${nf.format(timed)} cerrados lo contestó solo el asistente.`
+          : `${nf.format(withoutPerson)} de ${nf.format(timed)} ${timed === 1 ? 'cerrado' : 'cerrados'}: ${
+              withoutPerson === 1 ? 'lo' : 'los'
+            } contestó solo el asistente.`,
+    });
+  }
+  return stats;
+}
+
+function MonthChart({ month }: { month: SelliumChatMonthDto }) {
+  const { activity, firstResponse } = month;
+  const name = monthName(month.monthStart);
   return (
-    <SetupPanel id="sellium" title="Sellium" subtitle={subtitle} icon={<AppMark app="sellium" size={36} />}>
+    <div className="mt-5 space-y-3 border-t border-panel-line pt-5">
+      {firstResponse && firstResponse.medianSeconds == null ? (
+        <p className="text-sm">
+          Todavía no hay primera respuesta para medir: {nf.format(firstResponse.unanswered)}{' '}
+          {plural(firstResponse.unanswered, 'chat nuevo', 'chats nuevos')} sin responder.
+        </p>
+      ) : null}
+      {activity ? (
+        <>
+          <h3 className="text-base font-semibold">Chats por día</h3>
+          <DailyChart
+            tone="panel"
+            whole
+            days={monthDays(month, activity.byDay)}
+            today={Number(month.today.slice(8, 10))}
+            title={`Chats por día de ${name}: ${nf.format(activity.conversations)} en el mes`}
+            caption="Chats por día"
+            valueHeader="Chats"
+            formatValue={(n) => nf.format(n)}
+            formatDay={String}
+          />
+          <p className="max-w-[65ch] text-sm text-panel-muted">Cada día cuenta los chats en los que escribió un cliente.</p>
+        </>
+      ) : (
+        <p className="text-sm">Todavía no escribió ningún cliente este mes.</p>
+      )}
+    </div>
+  );
+}
+
+function SelliumPanel({
+  panel,
+  month,
+  waiting,
+  expectsMonth,
+  subtitle,
+}: {
+  panel: Source<SelliumPanelDto>;
+  month: Source<SelliumChatMonthDto>;
+  /** The month is still on its way: the whole panel waits, so nothing moves when it lands. */
+  waiting: boolean;
+  /** The panel will hold the month too: the skeleton leaves room for it. */
+  expectsMonth: boolean;
+  subtitle: string;
+}) {
+  if (panel.state === 'denied') return null;
+  const figures = panel.data && !waiting ? figuresOf(panel.data) : null;
+  if (figures && figures.stats.length + figures.facts.length === 0) return null;
+  const stats = figures ? [...figures.stats, ...(month.data ? monthFigures(month.data) : [])] : [];
+  const name = month.data ? ` · ${monthName(month.data.monthStart)}` : '';
+  return (
+    <SetupPanel id="sellium" title="Sellium" subtitle={`${subtitle}${name}`} icon={<AppMark app="sellium" size={36} />}>
       {panel.state === 'failed' ? (
-        <div className="mt-5 min-h-96 space-y-2 border-t border-panel-line pt-5 @[720px]/workspace:min-h-52">
+        <div className="mt-5 space-y-2 border-t border-panel-line pt-5">
           <p role="alert" className="text-sm">
             No pudimos cargar estos números.
           </p>
@@ -70,31 +166,65 @@ function SelliumPanel({ panel, subtitle }: { panel: Source<SelliumPanelDto>; sub
         </div>
       ) : !figures ? (
         // Keys: reusing the pulsing node for the figures counts as a layout shift.
-        <div key="loading" aria-busy="true" className="mt-5 min-h-96 animate-pulse rounded-lg bg-panel-line @[720px]/workspace:min-h-52">
+        <div
+          key="loading"
+          aria-busy="true"
+          className={`mt-5 animate-pulse rounded-lg bg-panel-line ${
+            expectsMonth ? 'min-h-[58rem] @[720px]/workspace:min-h-[42rem]' : 'min-h-80 @[720px]/workspace:min-h-40'
+          }`}
+        >
           <span className="sr-only">Cargando…</span>
         </div>
       ) : (
         <div key="ready">
           <SetupPanelStats>
-            {figures.stats.map((figure) => (
-              <SetupPanelStat key={figure.label} label={figure.label} value={nf.format(figure.value)} hint={figure.hint}>
-                {figure.of ? (
+            {stats.map((figure) => (
+              <SetupPanelStat key={figure.label} label={figure.label} value={figure.value} hint={figure.hint}>
+                {figure.bar !== undefined ? (
                   <span aria-hidden="true" className="my-1 block h-2 overflow-hidden rounded-full bg-panel-line">
-                    <i
-                      className="block h-full rounded-full bg-panel-accent"
-                      style={{ width: `${Math.min(100, (figure.value / figure.of) * 100)}%` }}
-                    />
+                    <i className="block h-full rounded-full bg-panel-accent" style={{ width: `${Math.min(100, figure.bar)}%` }} />
                   </span>
                 ) : null}
               </SetupPanelStat>
             ))}
           </SetupPanelStats>
-          {figures.facts.length > 0 ? (
-            <SetupPanelFacts facts={figures.facts.map((f) => [f.label, nf.format(f.value)] as const)} />
+          {month.data ? <MonthChart month={month.data} /> : null}
+          {month.state === 'failed' ? (
+            <div className="mt-5 space-y-2 border-t border-panel-line pt-5">
+              <p role="alert" className="text-sm">
+                No pudimos cargar los números del mes.
+              </p>
+              <button type="button" className={setupPanelBtn} disabled={month.busy} onClick={month.retry}>
+                Reintentar
+              </button>
+            </div>
           ) : null}
+          {figures.facts.length > 0 ? <SetupPanelFacts facts={figures.facts} /> : null}
         </div>
       )}
     </SetupPanel>
+  );
+}
+
+const CHANNELS: Record<string, string> = { Whatsapp: 'WhatsApp', Email: 'Correo' };
+
+/** Left out when refused or when nobody wrote; the panel tells a failed read. */
+function ChannelsBox({ channels }: { channels: { channel: string; conversations: number }[] }) {
+  return (
+    <HomeBox id="channels" title="Por dónde escriben este mes">
+        <BoxBars>
+          <BarList
+            label="Chats del mes por canal"
+            layout="above"
+            bars={channels.map((c) => ({
+              key: c.channel,
+              label: CHANNELS[c.channel] ?? c.channel,
+              value: c.conversations,
+              amount: nf.format(c.conversations),
+            }))}
+          />
+        </BoxBars>
+    </HomeBox>
   );
 }
 
@@ -175,7 +305,14 @@ export function SelliumSummaryPage() {
   const models = modules.includes('vantios') && permissions.includes(VANTIOS_MODELS_PERMISSION);
   const panel = useSource(selliumPanelQuery.queryKey, selliumPanelQuery.queryFn);
   const folders = useSource(chatFoldersQuery.queryKey, chatFoldersQuery.queryFn, chat);
+  // What the page already knows it may not read is not asked nor given room.
+  const readsChats = chat && permissions.includes(CHAT_READ_PERMISSION);
+  const month = useSource(selliumChatMonthQuery.queryKey, selliumChatMonthQuery.queryFn, readsChats);
+  const waiting = me.state === 'loading' || month.state === 'loading';
   const active = folders.data?.folders.filter((f) => !f.archivedAt).length;
+  const channels = month.data?.activity?.byChannel;
+  // Under the panel only once it has its final height.
+  const settled = useOnceReady(!waiting && panel.state !== 'loading' && folders.state !== 'loading');
   const subtitle = !me.data
     ? '\u00a0'
     : chat
@@ -191,19 +328,27 @@ export function SelliumSummaryPage() {
         crumbs={[{ label: 'Configuración', href: '/setup' }, { label: 'Sellium' }, { label: 'Resumen de Sellium' }]}
         title="Resumen de Sellium"
       />
-      <SelliumPanel panel={panel} subtitle={subtitle} />
-      {chat || me.state === 'loading' ? (
-        <SetupBoxRow>
-          <OpenChatsBox panel={panel} />
-          <FolderChatsBox folders={folders} />
-        </SetupBoxRow>
+      <SelliumPanel
+        panel={panel}
+        month={month}
+        waiting={waiting}
+        expectsMonth={me.state === 'loading' || readsChats}
+        subtitle={subtitle}
+      />
+      {settled && chat ? (
+        <>
+          {/* Two boxes share the first row, whether or not there are channels to show. */}
+          <SetupBoxRow>
+            {channels ? <ChannelsBox channels={channels} /> : <OpenChatsBox panel={panel} />}
+            <FolderChatsBox folders={folders} />
+          </SetupBoxRow>
+          {channels ? <OpenChatsBox panel={panel} /> : null}
+        </>
       ) : null}
-      {me.state === 'loading' || me.state === 'failed' || hasSettings ? (
+      {settled && (me.state === 'failed' || hasSettings) ? (
         <HomeBox id="settings" title="Ajustes de Sellium">
           {me.state === 'failed' ? (
             <HomeFailure message="No pudimos cargar los ajustes." busy={me.busy} onRetry={me.retry} />
-          ) : me.state === 'loading' ? (
-            <HomeSkeleton />
           ) : (
             <SetupRows>
               {chat ? (

@@ -202,6 +202,9 @@ async fn list(
                 role_key: u.role_key,
                 role_label: u.role_label,
                 created_at: iso(u.created_at),
+                last_login_at: u.last_login_at.map(iso),
+                job_title: u.job_title,
+                phone: u.phone,
             })
             .collect(),
     }))
@@ -427,25 +430,61 @@ async fn change_email(
     let mut fields = crate::validation::Fields::new();
     fields.email(&req.email, "/email");
     fields.finish()?;
-    let new_email = canonical_email(&req.email).ok_or_else(|| {
-        ApiError::validation(vec![FieldError {
-            pointer: "/email".into(),
-            detail: "email must be a valid email address".into(),
-        }])
-    })?;
-    if !vantegrate_core_mailer::is_deliverable_address(&new_email) {
-        return Err(ApiError::validation(vec![FieldError {
-            pointer: "/email".into(),
-            detail: "email must be an address that can receive mail".into(),
-        }]));
-    }
+    let new_email = deliverable_email(&req.email, "/email")?;
     let tenant = &guard.principal.tenant;
+    let tx = crate::permission_sets::begin(&state, tenant).await?;
+    let res = start_email_change(
+        &state,
+        tenant,
+        tx,
+        guard.principal.user.id,
+        user_id,
+        new_email,
+        EmailChangeAsker::Administrator,
+    )
+    .await?;
+    Ok((StatusCode::ACCEPTED, Json(res)).into_response())
+}
+
+/// `raw` as the canonical address a change can be mailed to; 400 on `pointer` otherwise.
+pub(crate) fn deliverable_email(raw: &str, pointer: &str) -> Result<String, ApiError> {
+    let invalid = |detail: &str| {
+        ApiError::validation(vec![FieldError {
+            pointer: pointer.into(),
+            detail: detail.into(),
+        }])
+    };
+    let new_email =
+        canonical_email(raw).ok_or_else(|| invalid("email must be a valid email address"))?;
+    if !vantegrate_core_mailer::is_deliverable_address(&new_email) {
+        return Err(invalid("email must be an address that can receive mail"));
+    }
+    Ok(new_email)
+}
+
+/// Who asks for a change of address: the mails say it, and the refusals point at their field.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum EmailChangeAsker {
+    Administrator,
+    Person,
+}
+
+/// Stores the pending change of `user_id` asked by `actor` (an administrator or the person), mails
+/// the notice and the link, and commits `tx` only when both mails were accepted.
+pub(crate) async fn start_email_change(
+    state: &AppState,
+    tenant: &TenantContext,
+    mut tx: TenantTx,
+    actor: Uuid,
+    user_id: Uuid,
+    new_email: String,
+    asker: EmailChangeAsker,
+) -> Result<ChangeEmailResponse, ApiError> {
     let token = new_link_token();
     let expires_at = Utc::now() + Duration::hours(i64::from(EMAIL_CHANGE_TTL_HOURS));
-    let mut tx = crate::permission_sets::begin(&state, tenant).await?;
     let outcome = tx
         .request_email_change(
-            guard.principal.user.id,
+            actor,
             &NewEmailChange {
                 user_id,
                 new_email: new_email.clone(),
@@ -465,7 +504,10 @@ async fn change_email(
         }
         EmailChangeRequest::Same => {
             return Err(ApiError::validation(vec![FieldError {
-                pointer: "/email".into(),
+                pointer: match asker {
+                    EmailChangeAsker::Administrator => "/email".into(),
+                    EmailChangeAsker::Person => "/newEmail".into(),
+                },
                 detail: "El email tiene que ser distinto del actual".into(),
             }]));
         }
@@ -483,27 +525,45 @@ async fn change_email(
         EMAIL_CHANGE_LINK_PATH,
         &token,
     );
+    let logo = tenant_logo.as_ref();
+    let (confirmation, notice) = match asker {
+        EmailChangeAsker::Administrator => (
+            templates::email_change_confirmation_with_logo(
+                &tenant_name,
+                &display_name,
+                &new_email,
+                &link,
+                EMAIL_CHANGE_TTL_HOURS,
+                logo,
+            ),
+            templates::email_change_notice_with_logo(&tenant_name, &display_name, &new_email, logo),
+        ),
+        EmailChangeAsker::Person => (
+            templates::own_email_change_confirmation_with_logo(
+                &tenant_name,
+                &display_name,
+                &new_email,
+                &link,
+                EMAIL_CHANGE_TTL_HOURS,
+                logo,
+            ),
+            templates::own_email_change_notice_with_logo(
+                &tenant_name,
+                &display_name,
+                &new_email,
+                logo,
+            ),
+        ),
+    };
     let to_new = Mail {
         to: new_email.clone(),
         to_name: display_name.clone(),
-        content: templates::email_change_confirmation_with_logo(
-            &tenant_name,
-            &display_name,
-            &new_email,
-            &link,
-            EMAIL_CHANGE_TTL_HOURS,
-            tenant_logo.as_ref(),
-        ),
+        content: confirmation,
     };
     let to_current = Mail {
         to: current_email,
         to_name: display_name.clone(),
-        content: templates::email_change_notice_with_logo(
-            &tenant_name,
-            &display_name,
-            &new_email,
-            tenant_logo.as_ref(),
-        ),
+        content: notice,
     };
     // The transaction stays open while the mail goes out and is committed only when BOTH were
     // accepted: on any failure it is dropped (rolled back), so the token and the audit row never
@@ -528,14 +588,10 @@ async fn change_email(
         ));
     }
     tx.commit().await.map_err(|e| internal(&e))?;
-    Ok((
-        StatusCode::ACCEPTED,
-        Json(ChangeEmailResponse {
-            new_email,
-            expires_at: iso(expires_at),
-        }),
-    )
-        .into_response())
+    Ok(ChangeEmailResponse {
+        new_email,
+        expires_at: iso(expires_at),
+    })
 }
 
 /// Which of the two mails of an email change failed.

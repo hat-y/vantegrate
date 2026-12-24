@@ -36,7 +36,7 @@ describe('setupNavFor: grouping of the Setup sidebar', () => {
     ]);
 
     const apps = appsSection(sections);
-    expect(apps?.items).toEqual([]);
+    expect(apps?.items.map((i) => [i.LABEL, i.HREF])).toEqual([['Consumo y topes', '/setup/aplicaciones/consumo']]);
     expect(apps?.groups?.map((g) => [g.LABEL, g.items.map((i) => i.LABEL)])).toEqual([
       [
         'Sellium',
@@ -53,10 +53,30 @@ describe('setupNavFor: grouping of the Setup sidebar', () => {
           'Lectura y aprobación',
           'Alertas',
           'Modelo de IA',
+          'Consumo y tope',
         ],
       ],
-      ['VantiOS', ['Resumen', 'General', 'Modelo de IA', 'Consumo y topes', 'Instrucciones']],
+      ['VantiOS', ['Resumen', 'General', 'Modelo de IA', 'Consumo y tope', 'Instrucciones']],
     ]);
+  });
+
+  it('has the company spend for any licence that uses AI, and each app its own', () => {
+    const hrefs = (modules: string[]) =>
+      nav(modules)
+        .flatMap((g) => [...g.items, ...(g.groups ?? []).flatMap((sub) => sub.items)])
+        .map((i) => i.HREF)
+        .filter((href) => href?.includes('consumo'));
+    expect(hrefs(['sellium-chat'])).toEqual(['/setup/aplicaciones/consumo', '/setup/sellium/consumo']);
+    expect(hrefs(['arconte'])).toEqual(['/setup/aplicaciones/consumo', '/setup/arconte/consumo']);
+    expect(hrefs(['vantios'])).toEqual(['/setup/aplicaciones/consumo', '/setup/administracion/vantios-consumo']);
+    // Orders alone use no AI.
+    expect(hrefs(['sellium-orders'])).toEqual([]);
+  });
+
+  it('finds the spend from the Setup search', () => {
+    const found = matchSetupQuickFind(nav(['arconte']), 'gasto').hits.map((h) => [h.area, h.label]);
+    expect(found).toContainEqual(['Aplicaciones', 'Consumo y topes']);
+    expect(found).toContainEqual(['Aplicaciones · Arconte', 'Consumo y tope']);
   });
 
   it('lists every VantiOS page the tenant may see inside Aplicaciones -> VantiOS', () => {
@@ -68,7 +88,7 @@ describe('setupNavFor: grouping of the Setup sidebar', () => {
       'Resumen',
       'General',
       'Modelo de IA',
-      'Consumo y topes',
+      'Consumo y tope',
       'Instrucciones',
       'Conversaciones',
     ]);
@@ -90,12 +110,12 @@ describe('setupNavFor: grouping of the Setup sidebar', () => {
       appsSection(nav(['vantios'], perms))
         ?.groups?.find((g) => g.ID === 'vantios')
         ?.items.map((i) => i.LABEL);
-    expect(items([])).toEqual(['Resumen', 'General', 'Consumo y topes', 'Instrucciones']);
+    expect(items([])).toEqual(['Resumen', 'General', 'Consumo y tope', 'Instrucciones']);
     expect(items([VANTIOS_MODELS_PERMISSION])).toEqual([
       'Resumen',
       'General',
       'Modelo de IA',
-      'Consumo y topes',
+      'Consumo y tope',
       'Instrucciones',
     ]);
   });
@@ -111,6 +131,7 @@ describe('setupNavFor: grouping of the Setup sidebar', () => {
       '/setup/administracion/permission-set-groups',
       '/setup/administracion/empresa',
       '/setup/administracion/navegacion',
+      '/setup/aplicaciones/consumo',
       '/setup/administracion/carpetas',
       '/setup/agentes/general',
       '/setup/arconte/resumen',
@@ -118,6 +139,7 @@ describe('setupNavFor: grouping of the Setup sidebar', () => {
       '/setup/arconte/lectura',
       '/setup/arconte/alertas',
       '/setup/arconte/modelo-ia',
+      '/setup/arconte/consumo',
       '/setup/administracion/vantios-resumen',
       '/setup/administracion/vantios',
       '/setup/administracion/vantios-modelo',
@@ -273,11 +295,14 @@ describe('setupNavFor: what each account can reach does not depend on how the me
       '/setup/administracion/vantios-modelo',
       '/setup/administracion/vantios-resumen',
       '/setup/agentes/general',
+      '/setup/aplicaciones/consumo',
       '/setup/arconte/alertas',
       '/setup/arconte/canales',
+      '/setup/arconte/consumo',
       '/setup/arconte/lectura',
       '/setup/arconte/modelo-ia',
       '/setup/arconte/resumen',
+      '/setup/sellium/consumo',
       '/setup/sellium/modelo-ia',
       '/setup/sellium/resumen',
     ]);
@@ -292,6 +317,8 @@ describe('setupNavFor: what each account can reach does not depend on how the me
       '/setup/administracion/permission-sets',
       '/setup/administracion/users',
       '/setup/agentes/general',
+      '/setup/aplicaciones/consumo',
+      '/setup/sellium/consumo',
       '/setup/sellium/resumen',
     ]);
   });

@@ -117,7 +117,7 @@ Valores:
 | `MIGRATION_DATABASE_URL` | `postgres://vantegrate_migrator:<VANTEGRATE_MIGRATOR_PASSWORD>@postgres:5432/vantegrate` |
 | `JWT_SECRET` | el de 1.1 (compartido con el front) |
 | `BASE_DOMAIN` | dominio base, sin esquema ni puerto (ej. `vantegrate.com`) |
-| `TRUSTED_PROXIES` | IP/CIDR del Caddy en la red `vantegrate_default`. **Obligatorio en producción:** vacío = todos los usuarios comparten el bucket de rate limit del proxy. Obtenerlo con `sudo docker inspect <contenedor-caddy> --format '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}'` o usar la subred de `sudo docker network inspect vantegrate_default` |
+| `TRUSTED_PROXIES` | CIDR de la red `vantegrate_default` (cubre Caddy y la web, y no cambia si se recrean): `sudo docker network inspect vantegrate_default --format '{{range .IPAM.Config}}{{.Subnet}}{{end}}'`. **Obligatorio en producción:** vacío = todos los usuarios comparten el bucket de rate limit del proxy. |
 | `N8N_PROVIDER_TOKEN` | el de 1.1 |
 | `N8N_PROVIDER_HMAC_KEY` | el de 1.1, o vacío para solo bearer |
 | `CHANNEL_SECRETS_KEY` | el de 1.1 |
@@ -333,11 +333,10 @@ TS sigue vivo (no apagarlo hasta pasada la ventana de monitoreo).
      widget (7.4) sigue enviando por `POST /api/chat/send`.
   6. **Resuelto (2026-12-15):** `htglobal.vantegrateos.com` y `usaautopartsexport.vantegrateos.com` están en
      `ops/platform/Caddyfile` junto con el resto de los sitios de la VM.
-  7. **Límite de login por IP:** el BFF de la web llama a la API por la red interna sin reenviar
-     `X-Forwarded-For`, así que los logins que pasan por la web comparten el cupo por IP de la API
-     (`LOGIN_RATE_IP_*`, el peer es el contenedor `web`, que no está en `TRUSTED_PROXIES`). Vigilar 429 de login
-     en el monitoreo (sección 10) y subir `LOGIN_RATE_IP_MAX_ATTEMPTS` si hace falta, hasta que el BFF
-     reenvíe la IP del cliente.
+  7. **Límite de login por IP:** la web le pasa a la API la dirección de la persona (`X-Forwarded-For`), y la
+     API la usa solo si quien llama está en `TRUSTED_PROXIES`. Por eso ahí va la red `vantegrate_default`
+     completa (Caddy **y** la web), no solo la dirección de Caddy: con la web afuera, todos los que entran por
+     la página comparten `LOGIN_RATE_IP_MAX_ATTEMPTS`. Caddy reemplaza lo que mande el visitante.
 
 
 - [ ] **7.1 Rama.** Mergear/desplegar la rama `feat/async-web-chat` de `braviktools-front` (commits

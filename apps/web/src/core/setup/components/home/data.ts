@@ -5,20 +5,32 @@ import type {
   VantiosSettingsDto,
 } from '@vantegrate/api-types';
 import { arconteDocuments } from '@/core/modules/arconte/lib/client';
-import { MODELS_KEY, SETTINGS_KEY, USAGE_KEY, vantiosAdmin } from '@/core/modules/vantios/setup/adminClient';
+import {
+  MODELS_KEY,
+  SETTINGS_KEY,
+  USAGE_KEY,
+  conversationMonthQuery,
+  vantiosAdmin,
+} from '@/core/modules/vantios/setup/adminClient';
+import { COMPANY_USAGE_PAGE, aiUsage, aiUsageKey, hasAiLicence } from '@/core/modules/vantios/setup/aiUsage';
+import { durationText, monthDays } from './figures';
 import { COMPANY_PROFILE_QUERY_KEY, fetchCompanyProfile } from '../../company/client';
 import { EMAIL_MAILBOXES_QUERY_KEY, fetchEmailMailboxes } from '../../emailMailboxes/client';
 import { setupNavFor } from '../../nav';
 import {
   ARCONTE_SETTINGS_KEY,
   arconteInsightsKey,
+  CHAT_READ_PERMISSION,
+  CONVERSATIONS_PERMISSION,
   chatFoldersQuery,
+  selliumChatMonthQuery,
   selliumPanelQuery,
   usersQuery,
 } from '../../queryKeys';
 import { SELLIUM_MODULE_KEYS } from '../../selliumSection';
 import type { SetupSection } from '../../types';
 import { VANTIOS_MODELS_PERMISSION } from '../../vantiosSection';
+import { userPageHref } from '../ui';
 import type { SetupAppId } from './icons';
 import { useSource, type Source } from './source';
 
@@ -35,7 +47,7 @@ export const HREF = {
   users: '/setup/administracion/users',
   folders: '/setup/administracion/carpetas',
   mail: '/setup/administracion/correo',
-  usage: '/setup/administracion/vantios-consumo',
+  usage: COMPANY_USAGE_PAGE,
   apps: '/setup/aplicaciones',
   documents: '/arconte/mesa-de-entrada',
 };
@@ -65,7 +77,10 @@ export function accessOf({ sections, modules, permissions }: HomeProps) {
     orders: modules.includes('sellium-orders'),
     arconte: modules.includes('arconte'),
     vantios: modules.includes('vantios'),
+    ai: hasAiLicence(modules),
     models: modules.includes('vantios') && permissions.includes(VANTIOS_MODELS_PERMISSION),
+    chatRead: modules.includes('sellium-chat') && permissions.includes(CHAT_READ_PERMISSION),
+    conversations: modules.includes('vantios') && permissions.includes(CONVERSATIONS_PERMISSION),
   };
 }
 export type Access = ReturnType<typeof accessOf>;
@@ -73,6 +88,8 @@ export type Access = ReturnType<typeof accessOf>;
 export const useCompany = () => useSource(COMPANY_PROFILE_QUERY_KEY, fetchCompanyProfile);
 export const useUsers = () => useSource(usersQuery.queryKey, usersQuery.queryFn);
 export const useUsage = (access: Access) => useSource(USAGE_KEY, vantiosAdmin.getUsage, access.vantios);
+/** The company's AI spend of the month, the same figures as «Consumo y topes». */
+export const useAiUsage = (access: Access) => useSource(aiUsageKey(), () => aiUsage.get(), access.ai);
 
 export interface Signal {
   key: string;
@@ -122,6 +139,11 @@ export function useReview(access: Access, scope: 'company' | 'apps'): Review {
     fetchEmailMailboxes,
     scope === 'company' && access.pages.has(HREF.mail),
   );
+  const users = useSource(
+    usersQuery.queryKey,
+    usersQuery.queryFn,
+    scope === 'company' && access.pages.has(HREF.users),
+  );
 
   const signals: Signal[] = [];
   const add = (key: string, count: number, one: string, many: string, detail: string, href: string) => {
@@ -156,11 +178,23 @@ export function useReview(access: Access, scope: 'company' | 'apps'): Review {
     HREF.mail,
   );
 
+  const never = (users.data ?? []).filter((u) => u.isActive && u.lastLoginAt === null);
+  add(
+    'never',
+    never.length,
+    'Persona que nunca entró',
+    'Personas que nunca entraron',
+    never.length === 1 ? never[0].displayName : 'Usuarios',
+    never.length === 1 ? userPageHref(never[0].id) : HREF.users,
+  );
+
   const sources: Source<unknown>[] = [company, documents, folders, mail];
   const asked = sources.filter((s) => s.state !== 'denied');
-  const failed = asked.filter((s) => s.state === 'failed');
+  const failed = [...asked, users].filter((s) => s.state === 'failed');
+  // The people hold nothing back once there is something to show, but «nada pendiente» needs them.
+  const loading = asked.some((s) => s.state === 'loading') || (!signals.length && users.state === 'loading');
   return {
-    state: asked.length === 0 ? 'denied' : asked.some((s) => s.state === 'loading') ? 'loading' : 'ok',
+    state: asked.length === 0 ? 'denied' : loading ? 'loading' : 'ok',
     signals,
     failed: failed.length > 0,
     busy: failed.some((s) => s.busy),
@@ -238,6 +272,15 @@ const nf = new Intl.NumberFormat('es-AR');
 const dayOf = (iso: string) => Number(iso.slice(8, 10));
 const shortDay = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 
+/** The days of the month until today, for the bars of a column. */
+const dailyPoints = (
+  month: { monthStart: string; today: string; daysInMonth: number },
+  byDay: ReadonlyArray<{ day: string; conversations: number }>,
+) =>
+  monthDays(month, byDay)
+    .filter((d) => !d.future)
+    .map((d) => ({ day: d.day, value: d.value, label: shortDay(`${month.monthStart.slice(0, 8)}${String(d.day).padStart(2, '0')}`) }));
+
 /** One column per licensed app, only with figures the API returns today. */
 export function useAppFigures(access: Access, usage: ReturnType<typeof useUsage>): AppFigure[] {
   const panel = useSource(selliumPanelQuery.queryKey, selliumPanelQuery.queryFn, access.sellium);
@@ -247,20 +290,79 @@ export function useAppFigures(access: Access, usage: ReturnType<typeof useUsage>
     access.arconte,
   );
   const users = useUsers();
+  const chatMonth = useSource(selliumChatMonthQuery.queryKey, selliumChatMonthQuery.queryFn, access.chatRead);
+  const conversations = useSource(
+    conversationMonthQuery.queryKey,
+    conversationMonthQuery.queryFn,
+    access.conversations,
+  );
+  // VantiOS's own spend per day, as its page shows it (the VantiOS usage is the whole company's).
+  const vantiosSpend = useSource(
+    aiUsageKey('vantios'),
+    () => aiUsage.get('vantios'),
+    access.vantios && !access.conversations,
+  );
   const figures: AppFigure[] = [];
-  const column = <T,>(app: SetupAppId, source: Source<T>, fill: (data: T) => Partial<AppFigure> | null) => {
-    if (source.state === 'denied') return;
-    const filled = source.data !== undefined ? fill(source.data) : {};
+  /** `month` is the app's figures of the month: the column waits for them and tells their failure. */
+  const column = <T,>(
+    app: SetupAppId,
+    source: Source<T>,
+    fill: (data: T) => Partial<AppFigure> | null,
+    month?: { source: Source<unknown>; figures: Partial<AppFigure> | null },
+  ) => {
+    const reads: Source<unknown>[] = month && month.source.state !== 'denied' ? [month.source] : [];
+    if (source.state !== 'denied') reads.push(source);
+    else if (!month?.figures) return;
+    const failed = reads.filter((s) => s.state === 'failed' && (s !== source || !month?.figures));
+    const loading = reads.some((s) => s.state === 'loading');
+    const filled = loading || failed.length > 0 ? {} : (month?.figures ?? (source.data !== undefined ? fill(source.data) : {}));
     if (!filled) return;
     figures.push({
       app,
       name: NAMES[app],
-      state: source.state,
-      busy: source.busy,
-      retry: source.retry,
+      state: loading ? 'loading' : failed.length > 0 ? 'failed' : 'ok',
+      busy: failed.some((s) => s.busy),
+      retry: () => failed.forEach((s) => s.retry()),
       ...filled,
     });
   };
+
+  const chats = chatMonth.data?.activity;
+  const firstAnswer = chatMonth.data?.firstResponse?.medianSeconds;
+  const chatsFigures: Partial<AppFigure> | null =
+    chatMonth.data && chats
+      ? {
+          value: nf.format(chats.conversations),
+          label: plural(chats.conversations, 'chat este mes', 'chats este mes'),
+          daily: {
+            title: 'Chats por día',
+            valueHeader: 'Chats',
+            points: dailyPoints(chatMonth.data, chats.byDay),
+          },
+          note: firstAnswer == null ? undefined : { strong: durationText(firstAnswer), text: 'primera respuesta' },
+        }
+      : null;
+
+  const monthly = conversations.data?.month;
+  // Counted as on the VantiOS summary: active people, and who of them spent this month.
+  const spenders = new Set(usage.data?.users.filter((u) => u.tokens > 0 || u.costMicroUsd > 0).map((u) => u.userId));
+  const active = users.data?.filter((u) => u.isActive);
+  const used = active?.filter((u) => spenders.has(u.id)).length ?? 0;
+  const conversationsFigures: Partial<AppFigure> | null = monthly
+    ? {
+        value: nf.format(monthly.conversations),
+        label: plural(monthly.conversations, 'conversación este mes', 'conversaciones este mes'),
+        daily: {
+          title: 'Conversaciones por día',
+          valueHeader: 'Conversaciones',
+          points: dailyPoints(monthly, monthly.byDay),
+        },
+        note:
+          usage.data && active?.length
+            ? { strong: `${used} de ${active.length}`, text: plural(active.length, 'persona lo usó', 'personas lo usaron') }
+            : undefined,
+      }
+    : null;
 
   column('sellium', panel, ({ chat, ordersToConfirm }) => {
     if (chat) {
@@ -278,7 +380,7 @@ export function useAppFigures(access: Access, usage: ReturnType<typeof useUsage>
       value: nf.format(ordersToConfirm),
       label: plural(ordersToConfirm, 'pedido sin confirmar', 'pedidos sin confirmar'),
     };
-  });
+  }, { source: chatMonth, figures: chatsFigures });
   column('arconte', insights, (data) => ({
     value: nf.format(data.received),
     label: plural(data.received, 'documento en los últimos 30 días', 'documentos en los últimos 30 días'),
@@ -297,10 +399,11 @@ export function useAppFigures(access: Access, usage: ReturnType<typeof useUsage>
   column('vantios', usage, (data) => {
     const used = data.users.filter((u) => u.tokens > 0 || u.costMicroUsd > 0).length;
     const total = users.data?.length;
+    const spendByDay = vantiosSpend.data?.byDay;
     return {
       value: total !== undefined && total >= used ? `${used} de ${total}` : nf.format(used),
       label: plural(used, 'persona lo usó este mes', 'personas lo usaron este mes'),
-      daily: data.byDay.length
+      daily: spendByDay?.length
         ? {
             title: 'Gasto de VantiOS por día',
             valueHeader: 'Gasto',
@@ -308,13 +411,13 @@ export function useAppFigures(access: Access, usage: ReturnType<typeof useUsage>
             points: Array.from({ length: dayOf(data.today) }, (_, i) => ({
               day: i + 1,
               label: shortDay(`${data.today.slice(0, 8)}${String(i + 1).padStart(2, '0')}`),
-              value: data.byDay.find((d) => dayOf(d.day) === i + 1)?.costMicroUsd ?? 0,
+              value: spendByDay.find((d) => dayOf(d.day) === i + 1)?.costMicroUsd ?? 0,
             })),
           }
         : undefined,
       // The bars are money while the number above them is people: say so.
-      note: data.byDay.length ? { strong: 'Gasto', text: 'de cada día en las barras' } : undefined,
+      note: spendByDay?.length ? { strong: 'Gasto', text: 'de cada día en las barras' } : undefined,
     };
-  });
+  }, { source: conversations, figures: conversationsFigures });
   return figures;
 }

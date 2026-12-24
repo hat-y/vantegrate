@@ -107,13 +107,17 @@ export async function backendFetch(
   const url = new URL(`${resolveBackBaseUrl()}${path.startsWith('/') ? path : `/${path}`}`);
   const incoming = await incomingHeaders(source);
   const host = incoming ? resolvePublicHost(incoming) : null;
+  // The limits per address count people, not this server. The API reads it only when this server
+  // is in its TRUSTED_PROXIES, and Caddy has already replaced whatever the client sent.
+  const from = incoming?.get('x-forwarded-for');
+  const headers = from ? { ...init.headers, 'X-Forwarded-For': from } : init.headers;
 
   if (host && host !== url.host) {
-    return requestViaNodeHttp(url, init, host);
+    return requestViaNodeHttp(url, { ...init, headers }, host);
   }
   return fetch(url.toString(), {
     method: init.method,
-    headers: init.headers,
+    headers,
     body: init.body as BodyInit | undefined,
     signal: init.signal,
     cache: 'no-store',

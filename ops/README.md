@@ -46,7 +46,7 @@ The Caddy site block is in `ops/platform/Caddyfile` (see "Platform Caddy"); `ops
 
 Deploy: run `backend-cd` first (the API must be healthy), then `web-cd`. `web-cd` builds `apps/web/Dockerfile` (native build on the runner; only the runtime stage, a prebuilt `sharp` install, is emulated for an arm64 VM), pins the image by digest, writes `WEB_IMAGE` in `vars.env`, copies the compose and runs `up -d --no-deps web` (the API is not recreated), then smoke-tests `https://<host>/api/health` (web), `/readyz` (API) and `/login`. Variables (`/opt/vantegrate-core/vars.env`): `WEB_IMAGE` (written by CD), `JWT_SECRET` (the same value as the API), `BACK_URL` (default `http://core-api:3000`, host-only), optional `SESSION_TTL_SECONDS`, `REFRESH_TTL_SECONDS`, `ASSISTANT_RUNTIME_TENANT_ID`, `ASSISTANT_RUNTIME_BOT_ID`. `TRUST_FORWARDED_HOST` stays unset because Caddy keeps the browser `Host`. Optional repo variables: `WEB_IMAGE_NAME`, `WEB_PUBLIC_HOST`. Rollback: the previous image is in `.previous_web_image` and is restored on failure (first deploy: `web` is stopped).
 
-Known limit: the BFF calls the API without `X-Forwarded-For`, so logins through the web share the API's per-IP login budget (the peer is the `web` container, not a trusted proxy). Watch for login 429s and raise `LOGIN_RATE_IP_MAX_ATTEMPTS` until the BFF forwards the client IP.
+The web passes the person's address to the API (`X-Forwarded-For`), which counts logins by it only when the `web` container is covered by `TRUSTED_PROXIES`; otherwise everyone who signs in through the page shares one budget.
 
 ## Platform Caddy
 
@@ -77,7 +77,7 @@ All names are in `ops/compose/docker-compose.prod.yml`; real values only in `/op
 
 Required: `CORE_API_IMAGE` (written by CD), `POSTGRES_PASSWORD`, `VANTEGRATE_MIGRATOR_PASSWORD`, `VANTEGRATE_APP_PASSWORD`, `DATABASE_URL` (role `vantegrate_app`), `MIGRATION_DATABASE_URL` (role `vantegrate_migrator`), `JWT_SECRET` (>= 32 chars; shared with whatever else verifies the tokens), `BASE_DOMAIN` (bare domain, no scheme/port).
 
-Optional: `TRUSTED_PROXIES` (set it to the Caddy address/CIDR on the edge network, otherwise all users share one rate-limit bucket), `CORS_ALLOWED_ORIGINS` (comma-separated exact origins, e.g. `https://braviktools.vantegrateos.com`, allowed to call the public catalog and web chat from a browser; unset = no CORS, see ADR D69), `N8N_PROVIDER_TOKEN`, `N8N_PROVIDER_HMAC_KEY`, `CHANNEL_SECRETS_KEY` (+ `_KEY_ID`, `_PREVIOUS_KEYS` for rotation), `N8N_WEBHOOK_URL`, `N8N_ARCONTE_WEBHOOK_URL`, `CHAT_OPENROUTER_*`, `META_GRAPH_BASE_URL` (https), `STORAGE_S3_*`, plus the tuning knobs (limits, timeouts, `CHAT_*`, `WEB_CHAT_*`) whose defaults are already in the compose. `SEED_PASSWORD` / `SEED_TENANTS_DIR` belong to `seed-dev` and are never set in production.
+Optional: `TRUSTED_PROXIES` (set it to the CIDR of the edge network, which covers Caddy and the web; otherwise all users share one rate-limit bucket), `CORS_ALLOWED_ORIGINS` (comma-separated exact origins, e.g. `https://braviktools.vantegrateos.com`, allowed to call the public catalog and web chat from a browser; unset = no CORS, see ADR D69), `N8N_PROVIDER_TOKEN`, `N8N_PROVIDER_HMAC_KEY`, `CHANNEL_SECRETS_KEY` (+ `_KEY_ID`, `_PREVIOUS_KEYS` for rotation), `N8N_WEBHOOK_URL`, `N8N_ARCONTE_WEBHOOK_URL`, `CHAT_OPENROUTER_*`, `META_GRAPH_BASE_URL` (https), `STORAGE_S3_*`, plus the tuning knobs (limits, timeouts, `CHAT_*`, `WEB_CHAT_*`) whose defaults are already in the compose. `SEED_PASSWORD` / `SEED_TENANTS_DIR` belong to `seed-dev` and are never set in production.
 
 GitHub secrets (create them in this repository; same names and values as braviktools-back): `OCIR_REGION`, `OCIR_NAMESPACE`, `OCIR_USERNAME`, `OCIR_AUTH_TOKEN`, `VM_HOST`, `VM_USER`, `SSH_PRIVATE_KEY`. Optional variables: `IMAGE_NAME`, `BACKEND_PUBLIC_HOST`. Runtime secrets are not stored in GitHub.
 
@@ -108,6 +108,8 @@ Counters live in the API process: **every budget is per instance** (two instance
 | `VANTIOS_UPLOADS_MAX` | 30 | VantiOS file uploads per tenant and person |
 | `VANTIOS_VOICE_MAX` | 15 | Voice notes transcribed per tenant and person |
 
+Fixed, not configurable: a person may ask for 5 email-change links per hour (request and resend together).
+
 The client address is the socket peer unless it is in `TRUSTED_PROXIES`: without it everything behind Caddy shares one failure budget (signed deliveries still pass, and the email ceiling covers all senders together).
 
 Origin check (no setting): a POST, PUT, PATCH or DELETE without an `Authorization` header, with or without a session (login included), whose `Sec-Fetch-Site`, `Origin` or `Referer` names another origin than the request `Host` gets 403 `FORBIDDEN`; a sibling tenant subdomain is another origin. `/api/chat/send` (the public web chat) and the webhooks are exempt. Caddy must keep the original `Host`.
@@ -115,6 +117,10 @@ Origin check (no setting): a POST, PUT, PATCH or DELETE without an `Authorizatio
 ## Backups
 
 A daily copy of the database on the host and in the bucket (`ops/backup/`, a systemd timer). A rollback of the image does not undo migrations: take a copy first (`sudo systemctl start vantegrate-backup.service`). Installing, testing and restoring: `docs/runbooks/backups.md`.
+
+## User sessions
+
+The API records, per sign-in, a short device label and the client address (IPv6 cut to its /64), and deletes what nobody has used for 90 days (daily job). The address is the real one only when the web server and Caddy are in `TRUSTED_PROXIES`.
 
 ## Rollback
 

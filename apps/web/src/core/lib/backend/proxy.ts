@@ -68,6 +68,17 @@ export interface ProxyOptions {
   search?: string;
   timeoutMs?: number;
   messages?: ProxyErrorMessages;
+  /**
+   * Forward the refresh cookie too: the API tells by it which session is asking. Only for the
+   * routes that need it. When the API's answer drops that cookie (the session closed itself),
+   * the session cookies are cleared here.
+   */
+  withRefresh?: boolean;
+  /**
+   * Whether a 401 is about something other than the session token (a wrong password): the request
+   * is then not replayed with a refreshed session.
+   */
+  refuses401?: (answer: Response) => Promise<boolean>;
 }
 
 const CONDITIONAL_HEADERS = ['if-match', 'if-none-match'] as const;
@@ -90,6 +101,10 @@ export async function proxyToBackend(opts: ProxyOptions): Promise<NextResponse> 
 
   const headers: Record<string, string> = {};
   if (opts.cookieHeader) headers.Cookie = opts.cookieHeader;
+  const refreshValue = source ? readCookie(source, REFRESH_COOKIE_NAME) : undefined;
+  const withRefresh = (cookie: string, value: string) =>
+    opts.withRefresh ? `${cookie}; ${REFRESH_COOKIE_NAME}=${encodeURIComponent(value)}` : cookie;
+  if (opts.withRefresh && refreshValue && headers.Cookie) headers.Cookie = withRefresh(headers.Cookie, refreshValue);
   if (opts.bodyBytes !== undefined) {
     headers['Content-Type'] = opts.bodyContentType ?? 'application/octet-stream';
   } else if (bodyText) {
@@ -113,16 +128,21 @@ export async function proxyToBackend(opts: ProxyOptions): Promise<NextResponse> 
     let raw = await send(headers);
     let rotated: SessionTokens | null = null;
     let refreshRefused = false;
-    const refreshValue = source ? readCookie(source, REFRESH_COOKIE_NAME) : undefined;
-    if (raw.status === 401 && refreshValue) {
+    const notTheToken = async (answer: Response) =>
+      answer.status === 401 && !!(await opts.refuses401?.(answer.clone()));
+    if (!(await notTheToken(raw)) && raw.status === 401 && refreshValue) {
       const outcome = await refreshSession(source, refreshValue);
       if (outcome.ok) {
         rotated = outcome.tokens;
-        raw = await send({ ...headers, Cookie: sessionCookieHeader(outcome.tokens.accessToken) });
+        const cookie = sessionCookieHeader(outcome.tokens.accessToken);
+        raw = await send({ ...headers, Cookie: withRefresh(cookie, outcome.tokens.refreshToken) });
+        await notTheToken(raw);
       } else {
         refreshRefused = outcome.rejected;
       }
     }
+    const dropped =
+      !!opts.withRefresh && raw.headers.getSetCookie().some((c) => c.startsWith(`${REFRESH_COOKIE_NAME}=;`));
     const upstream = await adaptProblemResponse(raw);
 
     const out = new Headers({ 'Cache-Control': 'no-store' });
@@ -155,7 +175,8 @@ export async function proxyToBackend(opts: ProxyOptions): Promise<NextResponse> 
       status: upstream.status,
       headers: out,
     });
-    if (rotated) setSessionCookies(response, rotated);
+    if (dropped) clearSessionCookies(response);
+    else if (rotated) setSessionCookies(response, rotated);
     else if (refreshRefused) clearSessionCookies(response);
     return response;
   } catch (err: unknown) {

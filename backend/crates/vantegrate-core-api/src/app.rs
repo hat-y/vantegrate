@@ -72,7 +72,9 @@ pub fn router(state: AppState) -> Router {
         )
         .nest(
             "/me",
-            crate::profile::routes().merge(crate::user_photos::me_routes()),
+            crate::profile::routes()
+                .merge(crate::user_photos::me_routes())
+                .merge(crate::me_account::routes()),
         )
         .nest("/admin/custom-objects", custom_objects::routes())
         .nest("/objects", objects::routes())
@@ -80,6 +82,7 @@ pub fn router(state: AppState) -> Router {
         .nest("/navigation", crate::navigation::routes())
         .nest("/ai", crate::vantios::routes())
         .nest("/admin/vantios", crate::vantios::admin_routes())
+        .nest("/admin/ai-usage", crate::ai_usage::routes())
         .nest(
             "/admin/external-credentials",
             crate::external_credentials::routes(),

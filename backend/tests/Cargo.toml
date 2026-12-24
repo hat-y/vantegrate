@@ -66,6 +66,13 @@ path = "permission_sets_rust/main.rs"
 name = "users_admin_rust"
 path = "users_admin_rust/main.rs"
 
+# Figures of the Setup summaries (T15): chat figures of the month, VantiOS conversations by day and
+# cost per conversation, over HTTP with owner-role SQL fixtures (TENANCY_BASE_URL +
+# TENANCY_ADMIN_DATABASE_URL). Every test builds its own tenants.
+[[test]]
+name = "summary_figures_rust"
+path = "summary_figures_rust/main.rs"
+
 # "Ver como" (login-as T3, S2-S5): grant-gated view as another person, actor claims, impersonator
 # recorded on writes, exit/refresh, invalidation by sessions/deactivation (TENANCY_BASE_URL +
 # TENANCY_ADMIN_DATABASE_URL + JWT_SECRET). Serial: every test builds its own tenant.
@@ -348,3 +355,9 @@ path = "provision_rust/main.rs"
 [[test]]
 name = "sellium_panel_rust"
 path = "sellium_panel_rust/main.rs"
+
+# AI spend and monthly caps of the company and of each application (T26): permissions, licences,
+# tenant isolation, figures, rejected bodies and audit (TENANCY_BASE_URL).
+[[test]]
+name = "ai_usage_rust"
+path = "ai_usage_rust/main.rs"

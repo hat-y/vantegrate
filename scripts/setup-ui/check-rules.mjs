@@ -11,6 +11,9 @@ export const ROUTES = [
   '/setup',
   '/setup/resumen',
   '/setup/aplicaciones',
+  '/setup/aplicaciones/consumo',
+  '/setup/sellium/consumo',
+  '/setup/arconte/consumo',
   '/setup/sellium/modelo-ia',
   '/setup/arconte/modelo-ia',
   '/setup/administracion/vantios-consumo',
@@ -33,6 +36,7 @@ export const ROUTES = [
   '/setup/administracion/permission-set-groups',
   '/setup/administracion/correo',
   '/setup/administracion/credenciales-externas',
+  '/account',
 ];
 
 const EXAMPLES = 8;

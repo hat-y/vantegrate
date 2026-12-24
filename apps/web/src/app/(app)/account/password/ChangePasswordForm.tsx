@@ -2,6 +2,8 @@
 
 import React, { useId, useMemo, useState } from 'react';
 import { useClientBrand } from '@/core/auth/clientBrand';
+import Modal from '@/core/components/ui/Modal';
+import { setupBtn, setupBtnPrimary } from '@/core/setup/components/ui';
 import { PasswordField } from '@/core/auth/passwordLink/PasswordField';
 import { PasswordStrengthMeter } from '@/core/auth/passwordLink/PasswordStrengthMeter';
 import { estimatePasswordStrength, isPasswordAcceptable } from '@/core/auth/passwordStrength';
@@ -12,12 +14,12 @@ const SUBMIT_CLASS =
 export function ChangePasswordForm({
   forced,
   email,
-  embedded = false,
+  onClose,
 }: {
   forced: boolean;
   email?: string;
-  /** Inside «Mi perfil › Seguridad»: no card of its own and a section-level heading. */
-  embedded?: boolean;
+  /** From «Mi perfil»: the form is a window, closed by this. */
+  onClose?: () => void;
 }) {
   const ids = useId();
   const brand = useClientBrand();
@@ -63,76 +65,95 @@ export function ChangePasswordForm({
     }
   };
 
-  return (
-    <div
-      className={
-        embedded
-          ? undefined
-          : 'mx-auto max-w-md rounded-2xl border border-border-subtle bg-surface p-6 shadow-card sm:p-8'
-      }
-    >
-      {embedded ? (
-        <h3 className="font-display text-base font-semibold text-text-main">Cambiar contraseña</h3>
-      ) : (
-        <h1 className="font-display text-2xl font-semibold tracking-tight text-text-main">
-          Cambiar contraseña
-        </h1>
+  const fields = (
+    <>
+      {error && (
+        <div
+          role="alert"
+          className="rounded-lg border border-status-danger/25 bg-status-danger-soft p-4 text-sm font-medium text-status-danger"
+        >
+          {error}
+        </div>
       )}
+      <PasswordField
+        id={`${ids}-current`}
+        label="Contraseña actual"
+        value={current}
+        onChange={setCurrent}
+        autoComplete="current-password"
+      />
+      <div>
+        <PasswordField
+          id={`${ids}-new`}
+          label="Nueva contraseña"
+          value={next}
+          onChange={setNext}
+          autoComplete="new-password"
+          describedBy={hintId}
+        />
+        <PasswordStrengthMeter strength={strength} clientName={brand?.name} hintId={hintId} />
+        {same ? (
+          <p role="alert" className="mt-2 text-sm font-semibold text-status-danger">
+            La nueva contraseña debe ser distinta de la actual.
+          </p>
+        ) : null}
+      </div>
+      <div>
+        <PasswordField
+          id={`${ids}-confirm`}
+          label="Repetir nueva contraseña"
+          value={confirm}
+          onChange={setConfirm}
+          autoComplete="new-password"
+          invalid={mismatch}
+        />
+        {mismatch ? (
+          <p role="alert" className="mt-1 text-sm font-semibold text-status-danger">
+            La confirmación no coincide con la nueva contraseña.
+          </p>
+        ) : null}
+      </div>
+    </>
+  );
+
+  if (onClose) {
+    return (
+      <Modal
+        open
+        onClose={loading ? () => {} : onClose}
+        title="Cambiar contraseña"
+        description="Se cierran tus otras sesiones."
+        size="sm"
+        mobileSheet
+        footer={
+          <div className="flex items-center justify-end gap-2 max-sm:[&>button]:flex-1">
+            <button type="button" className={setupBtn} onClick={onClose} disabled={loading}>
+              Cancelar
+            </button>
+            <button type="submit" form={`${ids}-form`} className={setupBtnPrimary} disabled={!canSave}>
+              {loading ? 'Guardando…' : 'Cambiar contraseña'}
+            </button>
+          </div>
+        }
+      >
+        <form id={`${ids}-form`} onSubmit={handleSubmit} className="space-y-4 py-1" noValidate>
+          {fields}
+        </form>
+      </Modal>
+    );
+  }
+
+  return (
+    <div className="mx-auto max-w-md rounded-2xl border border-border-subtle bg-surface p-6 shadow-card sm:p-8">
+      <h1 className="font-display text-2xl font-semibold tracking-tight text-text-main">Cambiar contraseña</h1>
       <p className="mt-2 mb-6 text-sm text-text-muted">
         {forced
           ? 'Tu contraseña es temporal. Elegí una nueva para seguir usando Vantegrate.'
           : 'Al cambiarla se cierran tus otras sesiones abiertas.'}
       </p>
-
-      {error && (
-        <div
-          role="alert"
-          className="mb-6 rounded-lg border border-status-danger/25 bg-status-danger-soft p-4 text-sm font-medium text-status-danger"
-        >
-          {error}
-        </div>
-      )}
-
       <form onSubmit={handleSubmit} className="space-y-5" noValidate>
-        <PasswordField
-          id={`${ids}-current`}
-          label="Contraseña actual"
-          value={current}
-          onChange={setCurrent}
-          autoComplete="current-password"
-        />
-        <div>
-          <PasswordField
-            id={`${ids}-new`}
-            label="Nueva contraseña"
-            value={next}
-            onChange={setNext}
-            autoComplete="new-password"
-            describedBy={hintId}
-          />
-          <PasswordStrengthMeter strength={strength} clientName={brand?.name} hintId={hintId} />
-          {same ? (
-            <p role="alert" className="mt-2 text-[13px] font-medium text-status-danger">
-              La nueva contraseña debe ser distinta de la actual.
-            </p>
-          ) : null}
-        </div>
-        <div>
-          <PasswordField
-            id={`${ids}-confirm`}
-            label="Repetir nueva contraseña"
-            value={confirm}
-            onChange={setConfirm}
-            autoComplete="new-password"
-            invalid={mismatch}
-          />
-          {mismatch ? (
-            <p role="alert" className="mt-1 text-[13px] font-medium text-status-danger">
-              La confirmación no coincide con la nueva contraseña.
-            </p>
-          ) : null}
-        </div>
-        <button type="submit" disabled={!canSave} className={embedded ? `${SUBMIT_CLASS} sm:h-9` : SUBMIT_CLASS}>
+        {fields}
+        <button type="submit" disabled={!canSave} className={SUBMIT_CLASS}>
           {loading ? 'Guardando...' : 'Cambiar contraseña'}
         </button>
       </form>

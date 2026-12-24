@@ -177,6 +177,10 @@ pub async fn embed_query(
     // be read means a text-only search, like any other embedding failure.
     let embedder = {
         let mut tx = begin(state, &principal.tenant).await.ok()?;
+        // The spend of a search has no app: the cap of `vantios` stops the call, not the search.
+        if tx.ai_app_stopped("vantios").await.ok()? {
+            return None;
+        }
         let openrouter = crate::external_credentials::openrouter_for(state, &mut tx)
             .await
             .map_err(|e| tracing::warn!(error = %e.detail, "kb.search: provider key unreadable"))
@@ -206,6 +210,7 @@ pub async fn embed_query(
     let entry = AiUsageEntry {
         user_id: Some(principal.user.id),
         run_id: None,
+        app: "vantios".into(),
         source: "embedding".into(),
         model: done.model,
         tokens_in: done
@@ -215,6 +220,7 @@ pub async fn embed_query(
         tokens_out: 0,
         // No reported cost: 0. The row still counts the call; the price is not invented.
         cost_micro_usd: done.cost_micro_usd.unwrap_or(0),
+        cost_known: done.cost_micro_usd.is_some(),
     };
     let recorded = async {
         let mut tx = begin(state, &principal.tenant).await.ok()?;

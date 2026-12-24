@@ -45,6 +45,8 @@ async fn a_conversation_is_summarized_from_its_visible_messages_in_order() {
     .await;
     let before = stored_rows(id).await;
     let calls_before = stub::count();
+    let pool = sql().await;
+    let mark = ai_ledger::mark(&pool).await;
 
     let res = summarize(ACME, &id.to_string(), &admin_token).await;
     res.assert_status(200);
@@ -85,6 +87,15 @@ async fn a_conversation_is_summarized_from_its_visible_messages_in_order() {
 
     // Not persisted: the conversation has the same rows afterwards.
     assert_eq!(stored_rows(id).await, before);
+
+    // The spend is: one row of Sellium, by the person who asked.
+    let spent = ai_ledger::since(&pool, "acme", "chat_summary", mark).await;
+    assert_eq!(spent.len(), 1, "{spent:?}");
+    let (app, user, model, tokens_in, tokens_out, cost, known) = spent[0].clone();
+    assert_eq!(app.as_deref(), Some("sellium"));
+    assert!(user.is_some());
+    assert_eq!(model, "stub/model-echo");
+    assert_eq!((tokens_in, tokens_out, cost, known), (11, 7, 321, true));
 }
 
 #[tokio::test]
@@ -376,4 +387,32 @@ async fn a_summary_with_an_unreadable_own_credential_is_503_and_never_uses_the_p
         .assert_problem(503, "CREDENTIAL_UNREADABLE");
     assert_eq!(stub::count(), before, "OpenRouter saw no call");
     clear(&pool, acme).await;
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn selliums_own_cap_stops_the_summary_and_the_general_one_does_not() {
+    stub::ensure();
+    let admin_token = admin(ACME).await;
+    let id = seed_conversation(ACME).await;
+    seed_messages(ACME, id, &[msg("hola", "channel", Some("Ana"))]).await;
+    let pool = sql().await;
+    ai_caps::general_cap(&pool, "acme", 0, "pause").await;
+    ai_caps::app_cap(&pool, "acme", "sellium", 0, "warn").await;
+    summarize(ACME, &id.to_string(), &admin_token)
+        .await
+        .assert_status(200);
+
+    ai_caps::app_cap(&pool, "acme", "sellium", 0, "pause").await;
+    let (calls, mark) = (stub::count(), ai_ledger::mark(&pool).await);
+    summarize(ACME, &id.to_string(), &admin_token)
+        .await
+        .assert_problem(429, "AI_APP_CAP_REACHED");
+    assert_eq!(stub::count(), calls, "no provider call");
+    assert!(
+        ai_ledger::since(&pool, "acme", "chat_summary", mark)
+            .await
+            .is_empty()
+    );
+    ai_caps::forget(&pool, "acme").await;
 }

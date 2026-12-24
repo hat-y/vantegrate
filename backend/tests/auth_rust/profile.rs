@@ -533,3 +533,172 @@ async fn an_admin_of_one_tenant_cannot_rename_a_user_of_another() {
     assert_eq!(stored_name(&pool, globex, &foreign).await, before);
     assert!(audit_rows(&pool, globex, &foreign).await.is_empty());
 }
+
+fn details_body(name: &str, job_title: Value, phone: Value) -> Value {
+    json!({ "displayName": name, "jobTitle": job_title, "phone": phone })
+}
+
+async fn patch_details(host: &str, t: Option<&str>, of: Option<&str>, body: Value) -> Res {
+    let path = match of {
+        None => "/api/v1/me/details".to_string(),
+        Some(id) => format!("/api/v1/admin/users/{id}/details"),
+    };
+    call(Method::PATCH, host, &path, t, Some(body)).await
+}
+
+async fn listed(host: &str, admin: &str, id: &str) -> Value {
+    let res = call(Method::GET, host, "/api/v1/users", Some(admin), None).await;
+    let users = res.body["users"].as_array().unwrap();
+    users.iter().find(|u| u["id"] == id).unwrap().clone()
+}
+
+async fn detail_audit(pool: &PgPool, tenant: Uuid, target: &str) -> Vec<(Uuid, String, String)> {
+    sqlx::query_as(
+        "SELECT actor_id, before::text, after::text FROM setup_audit_trail \
+         WHERE tenant_id = $1 AND action = 'profile_change' AND section = 'users' \
+           AND target_type = 'user' AND target_key = $2 ORDER BY created_at, id",
+    )
+    .bind(tenant)
+    .bind(target)
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and friends (run-rust.sh)"]
+async fn a_person_and_an_admin_write_the_details_and_the_audit_never_holds_the_phone() {
+    let host = host("acme");
+    let pool = pool().await;
+    let tenant = tenant_id(&pool, "acme").await;
+    let admin_token = admin(&host).await;
+    let (id, token) = new_user(&host, &admin_token, None).await;
+    let fresh = me(&host, &token).await;
+    assert_eq!(
+        (&fresh["user"]["jobTitle"], &fresh["user"]["phone"]),
+        (&Value::Null, &Value::Null)
+    );
+
+    let sent = details_body(" Ana Paz ", json!(" Encargada "), json!(" 341 555-0198 "));
+    let res = patch_details(&host, Some(&token), None, sent.clone()).await;
+    assert_eq!(res.status, 200, "{}", res.body);
+    let stored = details_body("Ana Paz", json!("Encargada"), json!("341 555-0198"));
+    assert_eq!(res.body, stored);
+    for seen in [
+        me(&host, &token).await["user"].clone(),
+        listed(&host, &admin_token, &id).await,
+    ] {
+        for key in ["displayName", "jobTitle", "phone"] {
+            assert_eq!(seen[key], stored[key], "{seen}");
+        }
+    }
+    // The same again writes nothing.
+    assert_eq!(
+        patch_details(&host, Some(&token), None, sent).await.status,
+        200
+    );
+
+    // Only what is sent changes: an old copy of the rest does not come back.
+    let res = patch_details(&host, Some(&admin_token), Some(&id), json!({})).await;
+    assert_eq!((res.status.as_u16(), &res.body), (200, &stored));
+
+    // Another phone, then none: said in the audit without either number.
+    let other = json!({ "phone": "+54 11 4444 5555" });
+    let empty = json!({ "jobTitle": null, "phone": "  " });
+    for body in [other, empty] {
+        let res = patch_details(&host, Some(&admin_token), Some(&id), body).await;
+        assert_eq!(res.status, 200, "{}", res.body);
+    }
+    let now = me(&host, &token).await;
+    assert_eq!(
+        (&now["user"]["jobTitle"], &now["user"]["phone"]),
+        (&Value::Null, &Value::Null)
+    );
+    let admin_id: Uuid =
+        sqlx::query_scalar("SELECT id FROM users WHERE tenant_id = $1 AND email = $2")
+            .bind(tenant)
+            .bind(env("CONTRACT_USERNAME"))
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let rows = detail_audit(&pool, tenant, &id).await;
+    let actors: Vec<Uuid> = rows.iter().map(|r| r.0).collect();
+    assert_eq!(actors, [id.parse().unwrap(), admin_id, admin_id]);
+    let changed = |i: usize| serde_json::from_str::<Value>(&rows[i].2).unwrap();
+    assert_eq!(
+        changed(1),
+        json!({ "displayName": "Ana Paz", "jobTitle": "Encargada", "hasPhone": true, "phoneChanged": true })
+    );
+    assert_eq!(changed(2)["hasPhone"], false);
+    for (_, before, after) in &rows {
+        assert!(
+            !format!("{before}{after}").contains("555"),
+            "{before} {after}"
+        );
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and friends (run-rust.sh)"]
+async fn refused_details_store_and_audit_nothing() {
+    let (acme, globex) = (host("acme"), host("globex"));
+    let pool = pool().await;
+    let tenant = tenant_id(&pool, "acme").await;
+    let admin_token = admin(&acme).await;
+    let (id, token) = new_user(&acme, &admin_token, None).await;
+    let good = || details_body("Otra", json!("Jefa"), json!("341 555-0198"));
+
+    for (body, pointer) in [
+        (details_body("", Value::Null, Value::Null), "/displayName"),
+        (
+            details_body("Ana", json!("x".repeat(81)), Value::Null),
+            "/jobTitle",
+        ),
+        (details_body("Ana", Value::Null, json!("llamame")), "/phone"),
+    ] {
+        for (t, of) in [(&token, None), (&admin_token, Some(id.as_str()))] {
+            let res = patch_details(&acme, Some(t), of, body.clone()).await;
+            assert_eq!(res.status, 400, "{}", res.body);
+            assert_eq!(res.body["errors"][0]["pointer"], pointer, "{}", res.body);
+        }
+    }
+    assert_eq!(patch_details(&acme, None, None, good()).await.status, 401);
+    // Nobody writes another person's details without `setup:manage`, not even their own that way.
+    assert_eq!(
+        patch_details(&acme, Some(&token), Some(&id), good())
+            .await
+            .status,
+        403
+    );
+    let foreign = admin(&globex).await;
+    let res = patch_details(&globex, Some(&foreign), Some(&id), good()).await;
+    assert_eq!(
+        (res.status.as_u16(), &res.body["code"]),
+        (404, &json!("USER_NOT_FOUND"))
+    );
+    let res = patch_details(&acme, Some(&admin_token), Some("nadie"), good()).await;
+    assert_eq!(res.status, 404);
+
+    assert_eq!(stored_name(&pool, tenant, &id).await, "Original Name");
+    assert!(detail_audit(&pool, tenant, &id).await.is_empty());
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and friends (run-rust.sh)"]
+async fn a_deactivated_person_cannot_write_their_details() {
+    let host = host("acme");
+    let pool = pool().await;
+    let tenant = tenant_id(&pool, "acme").await;
+    let admin_token = admin(&host).await;
+    let (id, token) = new_user(&host, &admin_token, None).await;
+    let path = format!("/api/v1/admin/users/{id}/deactivate");
+    let res = call(Method::POST, &host, &path, Some(&admin_token), None).await;
+    assert_eq!(res.status, 200, "{}", res.body);
+    let body = details_body("Otra", json!("Jefa"), json!("341 555-0198"));
+    assert_eq!(
+        patch_details(&host, Some(&token), None, body).await.status,
+        401
+    );
+    assert_eq!(stored_name(&pool, tenant, &id).await, "Original Name");
+    assert!(detail_audit(&pool, tenant, &id).await.is_empty());
+}
