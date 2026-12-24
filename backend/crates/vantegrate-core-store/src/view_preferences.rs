@@ -251,6 +251,7 @@ impl ViewRow {
             version: self.version,
             created_at: crate::custom_objects::iso(self.created_at),
             updated_at: crate::custom_objects::iso(self.updated_at),
+            dropped_filters: None,
         }
     }
 }

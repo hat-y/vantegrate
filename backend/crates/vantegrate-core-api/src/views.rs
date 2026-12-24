@@ -5,7 +5,8 @@
 //! (`VIEW_PREFERENCE_NOT_FOUND`, also another user's view or another object's), `If-Match` 412,
 //! body 422. Field-level security (S28, fail-closed): a write may only name fields the caller can
 //! read (others are `VIEW_FIELD_UNKNOWN`, exactly like missing ones) and every response drops the
-//! columns, sort keys and filter leaves whose field the caller can no longer read.
+//! columns, sort keys and filter leaves whose field the caller can no longer read, and names the
+//! fields of the filter leaves it left out (`droppedFilters`), never their values.
 //! Optimistic concurrency: every view has a `version`, sent as the `ETag`; `If-Match` on PATCH and
 //! DELETE is optional and, when present, must name the current version (412 otherwise).
 
@@ -521,8 +522,25 @@ fn readable(fields: &[RecordField], v: Option<&Value>) -> bool {
         .is_some_and(|name| field(fields, name).is_some())
 }
 
-/// The stored tree without the leaves on fields the caller cannot read; a group left empty goes.
-fn narrow_filters(v: &Value, fields: &[RecordField]) -> Value {
+/// Whether a stored leaf can still be asked; otherwise its field name goes to `dropped`.
+fn applies(leaf: &Value, fields: &[RecordField], dropped: &mut Vec<String>) -> bool {
+    let Some(name) = leaf.get("field").and_then(Value::as_str) else {
+        return false;
+    };
+    let op = leaf
+        .get("operator")
+        .and_then(Value::as_str)
+        .and_then(operator);
+    let applies = field(fields, name).is_some_and(|f| op.is_none_or(|op| supports(f, op)));
+    if !applies && !dropped.iter().any(|d| payload_key(d) == payload_key(name)) {
+        dropped.push(name.to_string());
+    }
+    applies
+}
+
+/// The stored tree without the leaves that no longer apply (above all, on fields the caller
+/// cannot read); a group left empty goes.
+fn narrow_filters(v: &Value, fields: &[RecordField], dropped: &mut Vec<String>) -> Value {
     let (logic, items) = match v {
         Value::Array(items) => (json!("and"), items.as_slice()),
         Value::Object(map) => (
@@ -541,11 +559,11 @@ fn narrow_filters(v: &Value, fields: &[RecordField]) -> Value {
         .iter()
         .filter_map(|c| {
             if c.get("clauses").is_some() {
-                let inner = narrow_filters(c, fields);
+                let inner = narrow_filters(c, fields, dropped);
                 let empty = inner["clauses"].as_array().is_none_or(Vec::is_empty);
                 (!empty).then_some(inner)
             } else {
-                readable(fields, c.get("field")).then(|| c.clone())
+                applies(c, fields, dropped).then(|| c.clone())
             }
         })
         .collect();
@@ -573,12 +591,16 @@ fn dto(row: &ViewRow, object: &ObjectRow, fields: &[RecordField]) -> Result<View
                 .unwrap_or_default(),
         )
     };
-    Ok(row.dto(
+    let mut dropped = Vec::new();
+    let filters = narrow_filters(&filters, fields, &mut dropped);
+    let mut dto = row.dto(
         &object.api_name,
         keep(&columns, |i| Some(i)),
-        narrow_filters(&filters, fields),
+        filters,
         keep(&sort, |i| i.get("field")),
-    ))
+    );
+    dto.dropped_filters = (!dropped.is_empty()).then_some(dropped);
+    Ok(dto)
 }
 
 fn with_etag(status: StatusCode, dto: ViewDto) -> Response {

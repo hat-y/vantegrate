@@ -534,6 +534,8 @@ async fn responses_drop_columns_sort_and_filters_on_fields_the_user_cannot_read(
     // As if B had been readable when the view was saved (a revoked grant): write it directly.
     let stored_filters = json!({ "logic": "or", "clauses": [
         { "field": "B", "operator": "eq", "value": "secret" },
+        // An operator the field no longer takes.
+        { "field": "Qty", "operator": "like", "value": "1" },
         { "logic": "and", "clauses": [{ "field": "B__c", "operator": "null", "value": null }] },
         { "logic": "and", "clauses": [
             { "field": "A", "operator": "eq", "value": "a" },
@@ -566,6 +568,8 @@ async fn responses_drop_columns_sort_and_filters_on_fields_the_user_cannot_read(
     );
     assert_eq!(item["filters"], want_filters);
     assert!(!item.to_string().contains("secret"));
+    // The conditions left out are named, once each, and nothing of what they asked.
+    assert_eq!(item["droppedFilters"], json!(["B", "Qty"]));
 
     // A PATCH of another member keeps the stored entries (they come back with the grant) but the
     // response still hides them.
@@ -811,6 +815,7 @@ async fn a_hand_edited_row_is_narrowed_and_never_leaks() {
     .unwrap();
     let item = listed(&fx, &fx.user).await.remove(0);
     assert_eq!(item["columns"], json!(["Name"]));
+    assert!(item.get("droppedFilters").is_none(), "{item}");
     assert_eq!(item["sort"], json!([]));
     assert_eq!(item["filters"], json!({ "logic": "and", "clauses": [] }));
     assert!(!item.to_string().contains("\"B\""));

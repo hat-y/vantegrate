@@ -28,6 +28,10 @@ pub struct ViewDto {
     pub created_at: String,
     #[serde(rename = "updatedAt")]
     pub updated_at: String,
+    /// The fields of the stored conditions that `filters` leaves out (the field is gone, cannot
+    /// be read or no longer takes the operator); absent when the view applies whole.
+    #[serde(rename = "droppedFilters", skip_serializing_if = "Option::is_none")]
+    pub dropped_filters: Option<Vec<String>>,
 }
 
 /// `{ "items": [...] }` (GET).

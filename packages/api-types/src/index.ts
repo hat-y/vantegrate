@@ -3349,6 +3349,11 @@ export interface ViewDto {
 	version: number;
 	createdAt: string;
 	updatedAt: string;
+	/**
+	 * The fields of the stored conditions that `filters` leaves out (the field is gone, cannot
+	 * be read or no longer takes the operator); absent when the view applies whole.
+	 */
+	droppedFilters?: string[];
 }
 
 /** `{ "items": [...] }` (GET). */
