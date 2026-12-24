@@ -86,6 +86,7 @@ grants = [
     "tool.vantios-orders-deliver:execute", "tool.vantios-users-create:execute",
     "tool.sellium-orders-confirm:execute", "tool.sellium-orders-dispatch:execute",
     "tool.sellium-orders-cancel:execute",
+    "tool.chat-console-summarize:execute",
 ]
 
 [[permission_sets]]
@@ -121,6 +122,7 @@ grants = [
     "tool.vantios-console-assign:execute", "tool.vantios-console-close:execute",
     "tool.vantios-console-reopen:execute", "tool.vantios-console-take-control:execute",
     "tool.vantios-console-return-control:execute",
+    "tool.chat-console-summarize:execute",
 ]
 
 [[users]]

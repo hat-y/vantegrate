@@ -3,6 +3,9 @@
 --   tool.sellium-orders-dispatch  Ship, deliver
 --   tool.sellium-orders-cancel    Cancel
 --
+-- Summarizing a conversation with AI gets `tool.chat-console-summarize` (S20), given to every set
+-- that reads the chat console today and muted where that is muted.
+--
 -- Nobody gains or loses a step: every permission set that edits orders (object action 4) receives
 -- the three (execute, 1024), every muting set that takes that edit away takes the three too, and
 -- «Administrador del sistema» gets them through the rule of 0084.
@@ -31,6 +34,9 @@ CREATE POLICY allow_all ON ready_permission_sets AS PERMISSIVE USING (true) WITH
 CREATE POLICY tenant_isolation ON ready_permission_sets AS RESTRICTIVE
     USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid)
     WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid);
+
+-- The app role reads it (under RLS), so the grant section below can be replayed as that role.
+GRANT SELECT ON ready_permission_sets TO vantegrate_app;
 
 -- Runs inside `app.tenant_id` = p_tenant. Only the owner role calls it (migration, seed).
 CREATE FUNCTION ensure_ready_permission_sets(p_tenant uuid, p_arconte_fields text[])
@@ -137,7 +143,35 @@ BEGIN
               AND (o.actions_mask & 4) = 4)
         ON CONFLICT (muting_permission_set_id, resource_type, resource_key) DO NOTHING;
 
-        PERFORM grant_system_administrator(t, steps, ARRAY[]::text[], true);
+        -- Summarizing a conversation with AI (S20): who reads the console today, muted where
+        -- reading is muted; never the ready read-only sets, which a replay already finds here.
+        INSERT INTO permission_set_grants
+            (id, tenant_id, permission_set_id, resource_type, resource_key, actions_mask)
+        SELECT public.gen_uuid_v7(), s.tenant_id, s.id, 'tool', 'chat-console-summarize', 1024
+        FROM permission_sets s
+        WHERE s.tenant_id = t AND EXISTS (
+            SELECT 1 FROM permission_set_grants o
+            WHERE o.permission_set_id = s.id AND o.tenant_id = s.tenant_id
+              AND o.resource_type = 'tool' AND o.resource_key = 'chat-console-read'
+              AND (o.actions_mask & 1024) = 1024)
+          AND NOT EXISTS (
+            SELECT 1 FROM ready_permission_sets offered
+            WHERE offered.tenant_id = s.tenant_id AND offered.set_key = s."key")
+        ON CONFLICT (permission_set_id, resource_type, resource_key) DO NOTHING;
+
+        INSERT INTO muting_permission_set_grants
+            (id, tenant_id, muting_permission_set_id, resource_type, resource_key, actions_mask)
+        SELECT public.gen_uuid_v7(), m.tenant_id, m.id, 'tool', 'chat-console-summarize', 1024
+        FROM muting_permission_sets m
+        WHERE m.tenant_id = t AND EXISTS (
+            SELECT 1 FROM muting_permission_set_grants o
+            WHERE o.muting_permission_set_id = m.id AND o.tenant_id = m.tenant_id
+              AND o.resource_type = 'tool' AND o.resource_key = 'chat-console-read'
+              AND (o.actions_mask & 1024) = 1024)
+        ON CONFLICT (muting_permission_set_id, resource_type, resource_key) DO NOTHING;
+
+        PERFORM grant_system_administrator(t, steps || 'chat-console-summarize'::text,
+                                           ARRAY[]::text[], true);
     END LOOP;
     PERFORM set_config('app.tenant_id', '', true);
 END $$;

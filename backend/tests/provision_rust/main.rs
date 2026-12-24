@@ -1413,11 +1413,12 @@ async fn editor_grants(slug: &str, token: &str, set: &str) -> Vec<String> {
 }
 
 /// Grants an administrator may take away for good (sellium-records S19).
-const TAKEN_AWAY: [&str; 4] = [
+const TAKEN_AWAY: [&str; 5] = [
     "tool.sellium-orders-confirm:execute",
     "tool.sellium-orders-dispatch:execute",
     "tool.sellium-orders-cancel:execute",
     "tool.sellium-stock-adjust:execute",
+    "tool.chat-console-summarize:execute",
 ];
 
 /// Each set of the tenant but the ready ones holds `tool` exactly when it holds `object` with
@@ -1450,17 +1451,22 @@ async fn a_re_run_never_gives_back_what_an_administrator_took_from_a_set() {
     let admin = format!("admin@{slug}.test");
     let base = tenant_toml(&slug, false, &[(&admin, "system_administrator")]).replace(
         "grants = [\"orders:read\"]\n",
-        "grants = [\"orders:read\", \"orders:edit\", \"products:read\", \"products:edit\"]\n",
+        "grants = [\"orders:read\", \"orders:edit\", \"products:read\", \"products:edit\", \"tool.chat-console-read:execute\"]\n",
     ) + "
 [[permission_sets]]
 key = \"sales_agent\"
 label = \"Sales\"
-grants = [\"orders:read\", \"orders:edit\", \"tool.sellium-orders-cancel:execute\", \"tool.sellium-stock-adjust:execute\"]
+grants = [\"orders:read\", \"orders:edit\", \"tool.sellium-orders-cancel:execute\", \"tool.sellium-stock-adjust:execute\", \"tool.chat-console-read:execute\", \"tool.chat-console-summarize:execute\"]
+
+[[permission_sets]]
+key = \"managers\"
+label = \"Managers\"
+grants = [\"setup:manage\"]
 
 [[permission_sets]]
 key = \"editor_only\"
 label = \"Editor\"
-grants = [\"orders:edit\"]
+grants = [\"orders:edit\", \"tool.chat-console-read:execute\"]
 ";
     let file = scratch.file(&slug, &base);
     let first = provision(&file);
@@ -1472,6 +1478,8 @@ grants = [\"orders:edit\"]
         let tool = format!("sellium-orders-{step}");
         follows(&pool, tenant, &tool, "object", "orders", 4).await;
     }
+    let (read, tool) = ("chat-console-read", "chat-console-summarize");
+    follows(&pool, tenant, tool, "tool", read, 1024).await;
     // `sales_agent` lists the adjustment without editing products: a file may.
     redeem(&slug, &admin).await;
     let (_, session) = login(&slug, &admin, CHOSEN_PASSWORD).await;
@@ -1497,7 +1505,7 @@ grants = [\"orders:edit\"]
 [[permission_sets]]
 key = \"new_hands\"
 label = \"New hands\"
-grants = [\"orders:edit\", \"products:edit\"]
+grants = [\"orders:edit\", \"products:edit\", \"tool.chat-console-read:execute\"]
 ";
     let again = provision(&scratch.file(&slug, &grown));
     assert!(again.ok, "{}", again.stderr);

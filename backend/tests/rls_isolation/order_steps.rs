@@ -259,3 +259,101 @@ async fn migration_0093_gives_the_steps_to_the_system_administrator() {
         assert_eq!(found, held);
     }
 }
+
+/// Summarizing gets its own grant (S20): who could do it, reading the console, still can; the
+/// two ready sets do not.
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
+async fn migration_0093_gives_summarizing_to_who_reads_the_console_and_mutes_it_alike() {
+    let pool = pool(1).await;
+    let acme = tenant_id(&pool, "acme").await;
+    let mut tx = pool.begin().await.unwrap();
+    enter_tenant(&mut tx, acme).await;
+    let reads = insert_set(&mut tx, acme, &[("tool", "chat-console-read", 1024)]).await;
+    let sends = insert_set(&mut tx, acme, &[("tool", "chat-console-send", 1024)]).await;
+    let ready: Vec<Uuid> = sqlx::query_scalar(
+        r#"SELECT id FROM permission_sets
+           WHERE "key" IN ('sellium_read_only', 'arconte_read_only')"#,
+    )
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(ready.len(), 2);
+    let mut mutings = Vec::new();
+    for tool in ["chat-console-read", "chat-console-send"] {
+        let (group, muting) = (Uuid::now_v7(), Uuid::now_v7());
+        sqlx::query(
+            r#"INSERT INTO permission_set_groups (id, tenant_id, "key", label)
+               VALUES ($1, $2, 'g-' || replace($1::text, '-', ''), 'T')"#,
+        )
+        .bind(group)
+        .bind(acme)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::query(
+            r#"INSERT INTO muting_permission_sets
+               (id, tenant_id, permission_set_group_id, "key", label)
+               VALUES ($1, $2, $3, 'm-' || replace($1::text, '-', ''), 'T')"#,
+        )
+        .bind(muting)
+        .bind(acme)
+        .bind(group)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO muting_permission_set_grants (id, tenant_id, muting_permission_set_id, \
+             resource_type, resource_key, actions_mask) VALUES ($1, $2, $3, 'tool', $4, 1024)",
+        )
+        .bind(Uuid::now_v7())
+        .bind(acme)
+        .bind(muting)
+        .bind(tool)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        mutings.push(muting);
+    }
+    for _ in 0..2 {
+        sqlx::raw_sql(backfill()).execute(&mut *tx).await.unwrap();
+        enter_tenant(&mut tx, acme).await;
+        for (table, column, id, held) in [
+            ("permission_set_grants", "permission_set_id", reads, 1i64),
+            ("permission_set_grants", "permission_set_id", sends, 0),
+            ("permission_set_grants", "permission_set_id", ready[0], 0),
+            ("permission_set_grants", "permission_set_id", ready[1], 0),
+            (
+                "muting_permission_set_grants",
+                "muting_permission_set_id",
+                mutings[0],
+                1,
+            ),
+            (
+                "muting_permission_set_grants",
+                "muting_permission_set_id",
+                mutings[1],
+                0,
+            ),
+        ] {
+            let found: i64 = sqlx::query_scalar(&format!(
+                "SELECT count(*) FROM {table} WHERE {column} = $1 AND resource_type = 'tool' \
+                 AND resource_key = 'chat-console-summarize' AND actions_mask = 1024"
+            ))
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+            assert_eq!(found, held, "{table} {id}");
+        }
+    }
+    let admin: i64 = sqlx::query_scalar(
+        r#"SELECT count(*) FROM permission_set_grants g JOIN permission_sets s
+             ON s.id = g.permission_set_id
+           WHERE s."key" = 'system_administrator' AND g.resource_key = 'chat-console-summarize'"#,
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(admin, 1);
+}

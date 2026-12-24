@@ -23,7 +23,7 @@ use vantegrate_core_store::sellium_panel::SalesGroup;
 use vantegrate_core_store::vantios_knowledge::QueryVector;
 use vantegrate_core_types::arconte_documents::{COUNTED_STATUSES, STATUSES};
 use vantegrate_core_types::canonical_email;
-use vantegrate_core_types::chat::TOOL_READ;
+use vantegrate_core_types::chat::{TOOL_READ, TOOL_SUMMARIZE};
 use vantegrate_core_types::custom_objects::{FieldDefinition, SystemFill};
 use vantegrate_core_types::grants::{Action, CapabilitySet, ResourceType, SETUP_KEY};
 use vantegrate_core_types::navigation::NavigationDto;
@@ -1729,6 +1729,8 @@ impl DbTools {
     async fn conversation(&self, args: &Value) -> Result<Found, Failed> {
         self.principal
             .require(ResourceType::Tool, TOOL_READ, Action::Execute)?;
+        self.principal
+            .require(ResourceType::Tool, TOOL_SUMMARIZE, Action::Execute)?;
         let licence = console_licence(&self.principal.modules)
             .ok_or_else(|| Failed::new("No tenés acceso a la consola."))?;
         let id = uuid_arg(args, "conversation_id", None)?;

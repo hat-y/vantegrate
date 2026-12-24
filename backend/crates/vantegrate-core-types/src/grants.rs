@@ -263,6 +263,7 @@ pub fn all_tools() -> Vec<&'static str> {
     out.extend(ORDER_STEP_TOOLS);
     out.extend(SETUP_WRITE_TOOLS);
     out.extend(chat::CONSOLE_TOOLS);
+    out.push(chat::TOOL_SUMMARIZE);
     out.extend(email_mailbox::EMAIL_TOOLS);
     out.extend(external_credentials::CREDENTIAL_TOOLS);
     out.extend(vantios::VANTIOS_TOOLS);

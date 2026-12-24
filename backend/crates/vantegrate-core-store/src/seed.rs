@@ -12,6 +12,7 @@ use serde::Deserialize;
 use sqlx::Row;
 use uuid::Uuid;
 use vantegrate_core_types::canonical_email;
+use vantegrate_core_types::chat::{TOOL_READ, TOOL_SUMMARIZE};
 use vantegrate_core_types::grants::{
     Action, ActionMask, CapabilitySet, Grant, ORDER_STEP_TOOLS, ResourceType, SETUP_WRITE_TOOLS,
     SYSTEM_ADMINISTRATOR_SET, TOOL_SELLIUM_STOCK_ADJUST, parse_permission,
@@ -663,6 +664,16 @@ async fn apply_tenant(
                     tx.upsert_permission_set_grant(id, g).await?;
                 }
             }
+            // A new unmanaged set that manages setup is given the console tools below
+            // (`seed_chat_console_grants`), so it summarizes too, like the migrated ones.
+            let manages_setup = declared
+                .iter()
+                .any(|g| g.resource_type == ResourceType::Setup);
+            if was_managed.is_none() && !s.managed && manages_setup {
+                for g in grants_of(&[format!("tool.{TOOL_SUMMARIZE}:execute")]) {
+                    tx.upsert_permission_set_grant(id, &g).await?;
+                }
+            }
             tx.set_permission_set_managed(id, s.managed).await?;
             if s.key == SYSTEM_ADMINISTRATOR_SET {
                 administrator = Some((s, before, was_managed));
@@ -904,7 +915,8 @@ pub fn with_arconte_field_grants(grants: &[String]) -> Vec<String> {
 /// the field grants of [`with_arconte_field_grants`], `tool.arconte_reprocess:execute` (Releer)
 /// for a set that edits Arconte documents, `tool.arconte_void:execute` for a set that deletes
 /// them (migration 0087), `tool.sellium-stock-adjust:execute` for a set that edits products
-/// (migration 0089), the three order step grants for a set that edits orders (migration 0093), and `tool.arconte-settings:execute` (the Setup surface
+/// (migration 0089), the three order step grants for a set that edits orders (migration 0093), `tool.chat-console-summarize:execute` for a set that reads the console (migration
+/// 0093), and `tool.arconte-settings:execute` (the Setup surface
 /// of the feature switches) for an administrator (`setup:manage`) set that manages Arconte
 /// documents. No `setup:manage` pass is left in the API, so an administrator's Arconte grants are
 /// ordinary, visible and revocable grants of its permission set. Migration 0082's three Setup
@@ -939,6 +951,9 @@ pub fn with_arconte_grants(grants: &[String]) -> Vec<String> {
             add(&format!("tool.{tool}:execute"));
         }
     }
+    if holds(ResourceType::Tool, TOOL_READ, Action::Execute) {
+        add(&format!("tool.{TOOL_SUMMARIZE}:execute"));
+    }
     if manages_documents && holds(ResourceType::Setup, "setup", Action::Manage) {
         add("tool.arconte-settings:execute");
     }
@@ -954,6 +969,7 @@ pub fn with_arconte_grants(grants: &[String]) -> Vec<String> {
 fn kept_as_the_administrator_left_it(grant: &Grant) -> bool {
     grant.resource_type == ResourceType::Tool
         && (grant.resource_key == TOOL_SELLIUM_STOCK_ADJUST
+            || grant.resource_key == TOOL_SUMMARIZE
             || ORDER_STEP_TOOLS.contains(&grant.resource_key.as_str()))
 }
 
@@ -1789,6 +1805,18 @@ mod tests {
         );
         assert!(steps(&["orders:read", "orders:create", "orders:delete"]).is_empty());
         assert!(steps(&["products:edit"]).is_empty());
+    }
+
+    /// Like migration 0093: summarizing follows reading the console.
+    #[test]
+    fn a_set_that_reads_the_console_may_summarize_and_no_other() {
+        let summarizes = |grants: &[&str]| {
+            let grants: Vec<String> = grants.iter().map(|g| g.to_string()).collect();
+            with_arconte_grants(&grants)
+                .contains(&"tool.chat-console-summarize:execute".to_string())
+        };
+        assert!(summarizes(&["tool.chat-console-read:execute"]));
+        assert!(!summarizes(&["tool.chat-console-send:execute"]));
     }
 
     /// Every tool named or gated by the backend that `all_tools()` lacks (or a gate that cannot

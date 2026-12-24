@@ -7,7 +7,7 @@ import { renderWithQuery } from '@/core/lib/query/testUtils';
 import { problem, reply } from './chatApiFixtures';
 
 vi.mock('@/core/auth/useEffectivePermissions', () => ({
-  useEffectivePermissions: () => ({ permissions: new Set(['tool.chat-console-read:execute', 'tool.chat-console-take-control:execute', 'tool.chat-console-return-control:execute']), roleKey: 'admin', loading: false, error: null }),
+  useEffectivePermissions: () => ({ permissions: new Set(['tool.chat-console-read:execute', 'tool.chat-console-summarize:execute', 'tool.chat-console-take-control:execute', 'tool.chat-console-return-control:execute']), roleKey: 'admin', loading: false, error: null }),
 }));
 
 const { default: SummarizeButton } = await import('../SummarizeButton');

@@ -45,8 +45,9 @@ y deja `permission_sets.managed_by_repo = true`. Consecuencias:
   grant del archivo no lo quita en producción; la vista previa lo avisa).
 - **Lo que un administrador quita no vuelve:** a un conjunto sin `managed` que ya existe,
   `provision` no le agrega (ni derivado ni escrito en el archivo) los pasos de un pedido
-  (`tool.sellium-orders-confirm`, `-dispatch`, `-cancel`) ni «Ajustar stock»
-  (`tool.sellium-stock-adjust`). Los reciben los conjuntos que la corrida crea (cliente nuevo, o
+  (`tool.sellium-orders-confirm`, `-dispatch`, `-cancel`), «Ajustar stock»
+  (`tool.sellium-stock-adjust`) ni «Resumir conversaciones con IA»
+  (`tool.chat-console-summarize`). Los reciben los conjuntos que la corrida crea (cliente nuevo, o
   conjunto nuevo en el archivo); para darlos a uno existente se usa Setup, o `managed = true`, que
   sigue imponiendo el archivo. «Administrador del sistema» se sigue completando con todas las
   herramientas.

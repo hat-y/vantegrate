@@ -117,7 +117,9 @@ describe('featureCatalog', () => {
       'transfer',
       'close',
       'dismiss',
+      'summarize',
     ]);
+    expect(chat?.actions.at(-1)?.label).toBe('Resumir conversaciones con IA');
   });
 
   it('maps console actions to real tool.chat-console-* grant keys on Sellium and Arconte tabs', () => {
@@ -135,6 +137,7 @@ describe('featureCatalog', () => {
           'tool.chat-console-transfer:execute',
           'tool.chat-console-close:execute',
           'tool.chat-console-dismiss:execute',
+          'tool.chat-console-summarize:execute',
         ],
       ],
       ['assistant_runtime', [], ['assistant_runtime:read']],

@@ -26,7 +26,7 @@ export default function SummarizeButton({ conversationId }: SummarizeButtonProps
   const error = summarize.isError ? summarizeErrorMessage(summarize.error) : null;
   const pending = summarize.isPending;
 
-  const canSummarize = canUseChatTool(perms, CHAT_TOOL.read);
+  const canSummarize = canUseChatTool(perms, CHAT_TOOL.summarize);
   if (!permsLoading && !canSummarize) return null;
 
   const disabled = pending || permsLoading;

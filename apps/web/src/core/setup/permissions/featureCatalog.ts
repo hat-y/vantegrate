@@ -31,7 +31,7 @@ export type FeatureCapabilityRow = {
 };
 
 /**
- * Front catalog synced with `backend/crates/vantegrate-core-types/src/chat.rs` (`CONSOLE_TOOLS`).
+ * Front catalog synced with `backend/crates/vantegrate-core-types/src/chat.rs` (`CONSOLE_TOOLS` and `TOOL_SUMMARIZE`).
  */
 export const CONSOLE_FEATURE_CATALOG: ReadonlyArray<ConsoleFeatureDef> = [
   {
@@ -47,6 +47,7 @@ export const CONSOLE_FEATURE_CATALOG: ReadonlyArray<ConsoleFeatureDef> = [
       { action: 'transfer', key: 'tool.chat-console-transfer:execute', label: 'Asignar y transferir' },
       { action: 'close', key: 'tool.chat-console-close:execute', label: 'Cerrar y reabrir' },
       { action: 'dismiss', key: 'tool.chat-console-dismiss:execute', label: 'Descartar pedidos' },
+      { action: 'summarize', key: 'tool.chat-console-summarize:execute', label: 'Resumir conversaciones con IA' },
     ],
   },
   {

@@ -101,10 +101,16 @@ describe('HitlControlButton gate', () => {
 describe('SummarizeButton gate', () => {
   const summarize = () => renderWithQuery(<SummarizeButton conversationId="c1" />);
 
-  it('shows Resumir con IA with tool.chat-console-read:execute', async () => {
-    me = meWith(['tool.chat-console-read:execute']);
+  it('shows Resumir con IA with tool.chat-console-summarize:execute', async () => {
+    me = meWith(['tool.chat-console-read:execute', 'tool.chat-console-summarize:execute']);
     summarize();
     await waitFor(() => expect((screen.getByRole('button', { name: 'Resumir con IA' }) as HTMLButtonElement).disabled).toBe(false));
+  });
+
+  it('hides it from who only reads the console', async () => {
+    me = meWith(['tool.chat-console-read:execute']);
+    summarize();
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Resumir con IA' })).toBeNull());
   });
 
   it('hides it with only the legacy chat:read key', async () => {

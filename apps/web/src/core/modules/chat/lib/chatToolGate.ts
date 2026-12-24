@@ -12,6 +12,7 @@ export const CHAT_TOOL = {
   transfer: 'tool.chat-console-transfer:execute',
   close: 'tool.chat-console-close:execute',
   dismiss: 'tool.chat-console-dismiss:execute',
+  summarize: 'tool.chat-console-summarize:execute',
 } as const;
 
 export interface PermissionState {

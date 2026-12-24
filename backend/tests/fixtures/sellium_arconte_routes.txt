@@ -49,8 +49,8 @@ POST   /api/chat/conversations/{id}/assign grant tool.chat-console-transfer
 POST   /api/chat/conversations/{id}/close grant tool.chat-console-close
 POST   /api/chat/conversations/{id}/reopen grant tool.chat-console-close
 POST   /api/chat/conversations/{id}/discard grant tool.chat-console-dismiss
-POST   /api/chat/conversations/{id}/read open tool.chat-console-read moves the read marker
-POST   /api/chat/conversations/{id}/summarize open tool.chat-console-read asks the AI provider for a summary (stores nothing)
+POST   /api/chat/conversations/{id}/read open tool.chat-console-read: how far each person has read, their own mark
+POST   /api/chat/conversations/{id}/summarize grant tool.chat-console-read, tool.chat-console-summarize
 POST   /api/chat/folders/admin grant setup:manage, tool.chat-folders
 PATCH  /api/chat/folders/{id} grant setup:manage, tool.chat-folders
 POST   /api/chat/folder-rules grant setup:manage, tool.chat-folders

@@ -153,6 +153,7 @@ grants = [
     "tool.sellium-stock-adjust:execute",
     "tool.sellium-orders-confirm:execute", "tool.sellium-orders-dispatch:execute",
     "tool.sellium-orders-cancel:execute",
+    "tool.chat-console-summarize:execute",
 ]
 
 [[permission_sets]]
@@ -223,6 +224,7 @@ grants = [
     "tool.sellium-stock-adjust:execute",
     "tool.sellium-orders-confirm:execute", "tool.sellium-orders-dispatch:execute",
     "tool.sellium-orders-cancel:execute",
+    "tool.chat-console-summarize:execute",
 ]
 
 # Restricted Sellium user (the fixture the e2e permission tests use): reads customers and
@@ -258,6 +260,7 @@ grants = [
     "tool.arconte_approve:execute",
     "tool.vantios-arconte-approve:execute",
     "tool.arconte_export:execute",
+    "tool.chat-console-summarize:execute",
 ]
 
 [[users]]
