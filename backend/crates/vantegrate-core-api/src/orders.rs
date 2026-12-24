@@ -9,9 +9,9 @@
 //! (`lock_product_stock`), so two orders sharing products queue instead of deadlocking.
 //! Authorization: a change of the lines is editing the order (`orders:edit`); a change of status
 //! asks the grant of its step ([`step_grant`]) and reaching orders at all, plus
-//! `orders:modify_all` for `rollback`. Record visibility (OWD, owner, hierarchy, shares) in WRITE
-//! mode applies to every action, so an order the caller cannot change is the same 404 as a
-//! missing one.
+//! `orders:modify_all` for `rollback`. Which orders an action reaches is [`order_visibility`]:
+//! dispatching reaches every order the caller sees, every other action the ones it may change;
+//! the rest is the same 404 as a missing one.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -319,7 +319,7 @@ pub(crate) async fn respond(
 }
 
 /// The status actions `principal` may run on this order now: the ones its status allows, that
-/// the person holds, on an order the person may change.
+/// the person holds, on an order they reach for it.
 async fn steps_of(
     tx: &mut TenantTx,
     principal: &Principal,
@@ -327,28 +327,32 @@ async fn steps_of(
     row: &RecordRow,
 ) -> Result<Vec<String>, ApiError> {
     let from = status_of(row);
-    let steps: Vec<String> = OrderAction::STATUS
+    let held = OrderAction::STATUS
         .into_iter()
         .filter(|a| next_status(*a, &from).is_some())
         .filter(|a| require_action(principal, object, *a).is_ok())
-        .filter(|a| require_modify_all(principal, object, *a).is_ok())
-        .map(|a| a.name().to_string())
-        .collect();
-    if steps.is_empty() {
-        return Ok(steps);
+        .filter(|a| require_modify_all(principal, object, *a).is_ok());
+    let mut steps = Vec::new();
+    let mut reached: Vec<(Visibility, bool)> = Vec::new();
+    for action in held {
+        let visibility = order_visibility(principal, object, action);
+        let reaches = match reached.iter().find(|(v, _)| *v == visibility) {
+            Some((_, reaches)) => *reaches,
+            None => {
+                let found = tx
+                    .find_record(object.id, row.id, visibility, false, false)
+                    .await
+                    .map_err(|e| internal(&e))?
+                    .is_some();
+                reached.push((visibility, found));
+                found
+            }
+        };
+        if reaches {
+            steps.push(action.name().to_string());
+        }
     }
-    let visibility = record_visibility_predicate(
-        principal.user.id,
-        &principal.capabilities,
-        object,
-        AccessMode::Write,
-    );
-    let writable = tx
-        .find_record(object.id, row.id, visibility, false, false)
-        .await
-        .map_err(|e| internal(&e))?
-        .is_some();
-    Ok(if writable { steps } else { Vec::new() })
+    Ok(steps)
 }
 
 /// Some product is asked for, over all its lines, beyond what there is.
@@ -726,6 +730,20 @@ pub(crate) const fn step_grant(action: OrderAction) -> Option<&'static str> {
     }
 }
 
+/// Which orders `action` reaches, the only place that says it: shipping and delivering follow
+/// who can see the order (record visibility in READ mode, for who reads orders); every other
+/// action follows who may change it (WRITE mode).
+fn order_visibility(principal: &Principal, object: &ObjectRow, action: OrderAction) -> Visibility {
+    let sees =
+        matches!(action, OrderAction::Ship | OrderAction::Deliver) && may_read(principal, object);
+    let mode = if sees {
+        AccessMode::Read
+    } else {
+        AccessMode::Write
+    };
+    record_visibility_predicate(principal.user.id, &principal.capabilities, object, mode)
+}
+
 /// What the person must hold for `action`, before the order is looked up: the grant of the step
 /// and reaching orders (read, or the edit that was enough before the steps had grants); for the
 /// lines, `orders:edit`.
@@ -907,8 +925,8 @@ pub(crate) async fn action(
 }
 
 /// The order row of an action, locked (`FOR UPDATE`): `orders:modify_all` first for `rollback`,
-/// then the record's write visibility (an order the caller cannot change is the same 404 as a
-/// missing one). The order row lock comes first, for every action.
+/// then [`order_visibility`] (an order the action does not reach is the same 404 as a missing
+/// one). The order row lock comes first, for every action.
 async fn lock_order(
     tx: &mut TenantTx,
     principal: &Principal,
@@ -917,12 +935,7 @@ async fn lock_order(
     action: OrderAction,
 ) -> Result<RecordRow, ApiError> {
     require_modify_all(principal, object, action)?;
-    let visibility = record_visibility_predicate(
-        principal.user.id,
-        &principal.capabilities,
-        object,
-        AccessMode::Write,
-    );
+    let visibility = order_visibility(principal, object, action);
     tx.find_record(object.id, id, visibility, false, true)
         .await
         .map_err(|e| internal(&e))?
@@ -1059,8 +1072,7 @@ pub(crate) struct OrderPreview {
 }
 
 /// The order a proposal is about, checked like the action itself: the active `Order` object,
-/// the grant of the step (`orders:modify_all` too for a rollback) and the record's write
-/// visibility.
+/// the grant of the step (`orders:modify_all` too for a rollback) and [`order_visibility`].
 pub(crate) async fn preview_action(
     tx: &mut TenantTx,
     principal: &Principal,
@@ -1069,12 +1081,7 @@ pub(crate) async fn preview_action(
 ) -> Result<OrderPreview, ApiError> {
     let object = open_order(tx, principal, action).await?;
     require_modify_all(principal, &object, action)?;
-    let visibility = record_visibility_predicate(
-        principal.user.id,
-        &principal.capabilities,
-        &object,
-        AccessMode::Write,
-    );
+    let visibility = order_visibility(principal, &object, action);
     let row = tx
         .find_record(object.id, id, visibility, false, false)
         .await

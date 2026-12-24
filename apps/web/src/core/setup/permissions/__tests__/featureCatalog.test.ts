@@ -9,6 +9,7 @@ import {
   APP_LEVEL_ACTIONS,
   isAppActionGrantKey,
 } from '@/core/setup/permissions/featureCatalog';
+import { PERM_LABEL } from '@/core/setup/components/permission-set-detail/model';
 import { tabMatrixToGrants } from '@/core/setup/permissions/tabCatalog';
 
 describe('featureCatalog', () => {
@@ -177,5 +178,13 @@ describe('featureCatalog', () => {
     expect(sellium.every((a) => a.hint.length > 0 && !a.hint.includes('_'))).toBe(true);
     expect(isAppActionGrantKey('tool.chat-folders:execute')).toBe(true);
     expect(isConsoleFeatureGrantKey('tool.chat-folders:execute')).toBe(false);
+  });
+
+  it('the hints of the order steps name what else to give with the words of the editor', () => {
+    const hint = (key: string) => APP_LEVEL_ACTIONS.find((a) => a.key === key)?.hint;
+    expect(hint('tool.sellium-orders-confirm:execute')).toContain(`«${PERM_LABEL.modify_all}»`);
+    expect(hint('tool.sellium-orders-dispatch:execute')).toContain(
+      `Para despachar todos, dale además «${PERM_LABEL.view_all}»`,
+    );
   });
 });

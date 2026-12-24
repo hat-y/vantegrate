@@ -17,14 +17,13 @@ async fn holding(host: &str, admin_token: &str, grants: &[&str]) -> String {
     user
 }
 
-/// The order becomes the person's own (private visibility: the owner reaches it to write).
-async fn give(order: &str, user: &str) {
-    sqlx::query("UPDATE custom_object_records SET owner_id = $1 WHERE id = $2")
-        .bind(sub(user))
-        .bind(order.parse::<Uuid>().unwrap())
-        .execute(&sql().await)
+/// Write access to one record, given the way a person gives it: by sharing it.
+async fn share(host: &str, admin_token: &str, order: &str, user: &str) {
+    let path = format!("/api/v1/objects/Order/records/{order}/shares");
+    let body = json!({ "userId": sub(user), "accessLevel": "edit" });
+    call(Method::POST, host, &path, Some(admin_token), Some(body))
         .await
-        .unwrap();
+        .assert_status(201);
 }
 
 async fn steps(host: &str, user: &str, order: &str) -> Value {
@@ -118,7 +117,7 @@ async fn each_grant_runs_its_own_steps_and_no_other_without_editing_the_order() 
         let person = holding(&host, &admin_token, &["orders:read", held]).await;
         for action in ALL.into_iter().filter(|a| *a != "rollback") {
             let (order, p) = order_in(&host, &admin_token, path_to(action)).await;
-            give(&order, &person).await;
+            share(&host, &admin_token, &order, &person).await;
             let before = state(&order, &p).await;
             let res = act(&host, &person, &order, action, None).await;
             if grant_of(action) == held {
@@ -144,7 +143,7 @@ async fn the_order_says_which_steps_the_caller_may_run_now() {
         &["orders:read", CONFIRM, DISPATCH, CANCEL],
     )
     .await;
-    give(&order, &all).await;
+    share(&host, &admin_token, &order, &all).await;
     assert_eq!(
         steps(&host, &all, &order).await,
         json!(["confirm", "cancel"])
@@ -179,6 +178,13 @@ async fn the_order_says_which_steps_the_caller_may_run_now() {
     act(&host, &watcher, &order, "confirm", None)
         .await
         .assert_problem(404, "RECORD_NOT_FOUND");
+    act(&host, &admin_token, &order, "confirm", None)
+        .await
+        .assert_status(200);
+    assert_eq!(steps(&host, &watcher, &order).await, json!(["ship"]));
+    act(&host, &watcher, &order, "cancel", None)
+        .await
+        .assert_problem(404, "RECORD_NOT_FOUND");
 }
 
 #[tokio::test]
@@ -188,7 +194,7 @@ async fn a_step_grant_without_reaching_orders_at_all_is_refused() {
     let admin_token = admin(&host).await;
     let (order, p) = order_in(&host, &admin_token, &[]).await;
     let blind = holding(&host, &admin_token, &[CONFIRM]).await;
-    give(&order, &blind).await;
+    share(&host, &admin_token, &order, &blind).await;
     let before = state(&order, &p).await;
     let res = act(&host, &blind, &order, "confirm", None).await;
     res.assert_problem(403, "FORBIDDEN");
@@ -205,10 +211,14 @@ async fn who_dispatches_moves_the_order_but_edits_nothing_of_it() {
     let dispatcher = holding(
         &host,
         &admin_token,
-        &["orders:read", "orders.notes:read", DISPATCH],
+        &[
+            "orders:read",
+            "orders:view_all",
+            "orders.notes:read",
+            DISPATCH,
+        ],
     )
     .await;
-    give(&order, &dispatcher).await;
     let path = format!("/api/v1/objects/Order/records/{order}");
     let patch = json!({ "data": { "notes": "x" } });
     call(Method::PATCH, &host, &path, Some(&dispatcher), Some(patch))
@@ -238,14 +248,14 @@ async fn who_cancels_without_editing_orders_writes_the_reason_if_the_field_allow
     )
     .await;
     let (order, _) = order_in(&host, &admin_token, &[]).await;
-    give(&order, &writer).await;
+    share(&host, &admin_token, &order, &writer).await;
     let res = act(&host, &writer, &order, "cancel", Some(reason.clone())).await;
     res.assert_status(200);
     assert_eq!(res.body["data"]["cancelReason"], "Falta de stock");
 
     let without = holding(&host, &admin_token, &["orders:read", CANCEL]).await;
     let (order, p) = order_in(&host, &admin_token, &[]).await;
-    give(&order, &without).await;
+    share(&host, &admin_token, &order, &without).await;
     let before = state(&order, &p).await;
     act(&host, &without, &order, "cancel", Some(reason))
         .await
@@ -254,4 +264,92 @@ async fn who_cancels_without_editing_orders_writes_the_reason_if_the_field_allow
     act(&host, &without, &order, "cancel", None)
         .await
         .assert_status(200);
+}
+
+/// Who sees every order and holds «Despachar pedidos» ships and delivers any of them: the record
+/// is neither theirs nor shared with them.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn dispatching_follows_who_sees_the_order_and_gives_no_other_write() {
+    let host = acme();
+    let admin_token = admin(&host).await;
+    let dispatcher = holding(
+        &host,
+        &admin_token,
+        &["orders:read", "orders:view_all", DISPATCH],
+    )
+    .await;
+    let (order, p) = order_in(&host, &admin_token, &["confirm"]).await;
+    let (stock, movements, audit, _) = state(&order, &p).await;
+    assert_eq!(steps(&host, &dispatcher, &order).await, json!(["ship"]));
+    for (action, status) in [("ship", "enviado"), ("deliver", "entregado")] {
+        let res = act(&host, &dispatcher, &order, action, None).await;
+        res.assert_status(200);
+        assert_eq!(state(&order, &p).await.3, status, "{action}");
+    }
+    assert_eq!(
+        state(&order, &p).await,
+        (stock, movements, audit + 2, "entregado".to_string())
+    );
+    let by: Option<Uuid> = sqlx::query_scalar(
+        "SELECT actor_id FROM custom_object_record_audit WHERE record_id = $1 \
+         ORDER BY created_at DESC, id DESC LIMIT 1",
+    )
+    .bind(order.parse::<Uuid>().unwrap())
+    .fetch_one(&sql().await)
+    .await
+    .unwrap();
+    assert_eq!(by, Some(sub(&dispatcher)));
+
+    // Confirming and cancelling are refused naming the grant, and change nothing.
+    for (path, action, needed) in [
+        (&[] as &[&str], "confirm", CONFIRM),
+        (&[], "cancel", CANCEL),
+        (&["confirm"], "rollback", CONFIRM),
+    ] {
+        let (order, p) = order_in(&host, &admin_token, path).await;
+        let before = state(&order, &p).await;
+        let res = act(&host, &dispatcher, &order, action, None).await;
+        res.assert_problem(403, "FORBIDDEN");
+        assert_eq!(res.body["detail"], format!("missing capability {needed}"));
+        assert_eq!(state(&order, &p).await, before, "{action}");
+        let at = format!("/api/v1/objects/Order/records/{order}");
+        let patch = json!({ "data": { "notes": "x" } });
+        call(Method::PATCH, &host, &at, Some(&dispatcher), Some(patch))
+            .await
+            .assert_problem(403, "FORBIDDEN");
+    }
+}
+
+/// Without seeing it there is nothing to dispatch; without the grant, seeing all gives nothing.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn an_unseen_order_stays_missing_and_a_seller_without_the_grant_gains_nothing() {
+    let host = acme();
+    let admin_token = admin(&host).await;
+    let (order, p) = order_in(&host, &admin_token, &["confirm"]).await;
+    let before = state(&order, &p).await;
+    let blind = holding(&host, &admin_token, &["orders:read", DISPATCH]).await;
+    for action in ["ship", "deliver"] {
+        act(&host, &blind, &order, action, None)
+            .await
+            .assert_problem(404, "RECORD_NOT_FOUND");
+    }
+    let seller = holding(
+        &host,
+        &admin_token,
+        &[
+            "orders:read",
+            "orders:edit",
+            "orders:view_all",
+            CONFIRM,
+            CANCEL,
+        ],
+    )
+    .await;
+    assert_eq!(steps(&host, &seller, &order).await, json!([]));
+    act(&host, &seller, &order, "ship", None)
+        .await
+        .assert_problem(403, "FORBIDDEN");
+    assert_eq!(state(&order, &p).await, before);
 }

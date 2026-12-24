@@ -776,3 +776,50 @@ async fn a_proposal_that_cannot_work_is_refused_without_storing_anything() {
     assert!(!p.action.is_empty());
     assert_eq!(pending(me).await, 1);
 }
+
+/// «Despachar pedidos» with «Ver los de todos»: VantiOS offers, proposes and ships an order that
+/// is not the person's, and proposes neither confirming nor cancelling one.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn a_dispatcher_who_only_sees_the_orders_ships_and_delivers_them_from_vantios() {
+    let mut grants = strings(&[
+        "orders:read",
+        "orders:view_all",
+        "tool.sellium-orders-dispatch:execute",
+    ]);
+    grants.extend(
+        [
+            "orders.ship",
+            "orders.deliver",
+            "orders.confirm",
+            "orders.cancel",
+        ]
+        .map(grant_of),
+    );
+    let token = user_with(&grants).await;
+    let tools = offered(&token).await;
+    for tool in ["orders.confirm", "orders.cancel"] {
+        assert!(!tools.contains(&tool.to_string()), "{tool}: {tools:?}");
+    }
+    let fx = fixture(&["confirm"]).await;
+    let before = state(&fx).await;
+    for (tool, after) in [("orders.ship", "enviado"), ("orders.deliver", "entregado")] {
+        assert!(tools.contains(&tool.to_string()), "{tool}: {tools:?}");
+        let p = propose(&token, tool, &json!({ "id": fx.id })).await;
+        assert!(!p.action.is_empty(), "{tool}");
+        confirm(&token, &p.action).await.assert_status(200);
+        assert_eq!(state(&fx).await.status, after);
+    }
+    let done = state(&fx).await;
+    assert_eq!(
+        (done.stock, done.ledger, done.audit_rows),
+        (before.stock, before.ledger, before.audit_rows + 2)
+    );
+    let draft = fixture(&[]).await;
+    let untouched = state(&draft).await;
+    for tool in ["orders.confirm", "orders.cancel"] {
+        let p = propose(&token, tool, &json!({ "id": draft.id })).await;
+        assert!(p.action.is_empty(), "{tool}");
+    }
+    assert_eq!(state(&draft).await, untouched);
+}
