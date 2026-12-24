@@ -56,36 +56,36 @@ async function pick(input: HTMLElement, name: string) {
 }
 
 function Editor({ lineError }: { lineError?: { key: string; message: string } }) {
-  const [lines, setLines] = useState<OrderLineDraft[]>([newOrderLineDraft({ key: 'a' })]);
+  const [lines, setLines] = useState<OrderLineDraft[]>([newOrderLineDraft({ key: 'a', productId: lineError ? 'p-ars' : '' })]);
   return <OrderLineItemsEditor lines={lines} onChange={setLines} lineError={lineError} />;
 }
 const lineBox = (index: number) => within(screen.getByTestId(`order-line-row-${index}`));
-const addLine = () => fireEvent.click(screen.getByTestId('order-line-add'));
+// One box adds every product (the approved window): no empty line waits for one.
+const adder = () => screen.getByRole('combobox', { name: 'Agregar un producto' });
 
 describe('creating an order', () => {
   it('shows each price with its currency and blocks the other currency once there is a product', async () => {
     renderWithQuery(<Editor />);
     expect(screen.queryByText(PESOS)).toBeNull();
-    await pick(lineBox(0).getByRole('combobox'), 'Yerba');
-    expect(lineBox(0).getByText('Precio: $ 1.500,00')).toBeTruthy();
+    await pick(adder(), 'Yerba');
+    expect(lineBox(0).getAllByText('$ 1.500,00').length).toBe(2);
 
-    addLine();
-    fireEvent.focus(lineBox(1).getByRole('combobox'));
+    fireEvent.focus(adder());
     expect(blocked('Termo')).toBe(true);
     expect(option('Termo').textContent).toContain('US$ 20,00');
     expect(blocked('Mate')).toBe(false);
     expect(screen.getByText(PESOS)).toBeTruthy();
     fireEvent.mouseDown(option('Termo'));
-    expect((lineBox(1).getByRole('combobox') as HTMLInputElement).value).toBe('');
+    expect(screen.queryByTestId('order-line-row-1')).toBeNull();
   });
 
-  it('the only product can be changed for one of another currency', async () => {
+  it('once its only product is taken out another currency can be chosen', async () => {
     renderWithQuery(<Editor />);
-    await pick(lineBox(0).getByRole('combobox'), 'Yerba');
-    await pick(lineBox(0).getByRole('combobox'), 'Termo');
-    expect(lineBox(0).getByText('Precio: US$ 20,00')).toBeTruthy();
-    addLine();
-    fireEvent.focus(lineBox(1).getByRole('combobox'));
+    await pick(adder(), 'Yerba');
+    fireEvent.click(screen.getByRole('button', { name: 'Sacar Yerba' }));
+    await pick(adder(), 'Termo');
+    expect(lineBox(0).getAllByText('US$ 20,00').length).toBe(2);
+    fireEvent.focus(adder());
     expect(blocked('Yerba')).toBe(true);
     expect(screen.getByText('Este pedido es en dólares. Para vender en pesos, hacé otro pedido.')).toBeTruthy();
   });

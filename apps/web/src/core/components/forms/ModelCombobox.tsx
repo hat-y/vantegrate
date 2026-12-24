@@ -279,11 +279,15 @@ export default function ModelCombobox({
           setWalked(false);
           setHighlight(0);
         }}
-        onFocus={() => {
-          setOpen(true);
+        aria-label={label}
+        aria-invalid={invalid || undefined}
+        onFocus={(e) => {
+          // Where a window starts, the list waits for a press or a letter: it would cover the rest.
+          if (!e.target.hasAttribute('data-autofocus')) setOpen(true);
           // A record that is not in the list, or none, marks nothing: Enter alone must not choose one.
           setHighlight(labelOf ? options.indexOf(value) : 0);
         }}
+        onClick={() => setOpen(true)}
         onBlur={() => {
           if (!labelOf) return;
           if (draftRef.current?.trim() === '' && value) onChange('');
