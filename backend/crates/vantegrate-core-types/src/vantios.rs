@@ -899,6 +899,48 @@ pub struct VantiosUsageDto {
     pub by_model: Vec<VantiosUsageModelDto>,
     /// Spend per app (Arconte, Sellium, «Sin app»), biggest cost first; adds up to the total.
     pub by_app: Vec<VantiosUsageAppDto>,
+    /// `null` without the grant `tool.vantios-conversations:execute`, or when this month nothing
+    /// was spent in a stored conversation.
+    pub cost_per_conversation: Option<VantiosConversationCostDto>,
+}
+
+/// What was spent this month in conversations that are still stored, divided by them. The
+/// playground and any spend outside a conversation are not in it.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosConversationCostDto {
+    pub conversations: u32,
+    /// Per conversation, rounded.
+    #[typeshare(serialized_as = "i32")]
+    pub cost_micro_usd: i64,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosConversationDayDto {
+    /// `YYYY-MM-DD` in Buenos Aires.
+    pub day: String,
+    pub conversations: u32,
+}
+
+/// Conversations in which someone wrote this Buenos Aires month, whenever they were started.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosConversationMonthDto {
+    pub month_start: String,
+    pub today: String,
+    pub days_in_month: u8,
+    /// Each conversation once, however many days it was used.
+    pub conversations: u32,
+    /// Of those, with an answer marked bad.
+    pub marked_down: u32,
+    /// Of those, with a run that failed (not one the person cancelled).
+    pub with_errors: u32,
+    /// Days with someone writing, oldest first.
+    pub by_day: Vec<VantiosConversationDayDto>,
 }
 
 /// `GET /api/v1/ai/threads`: the caller's history, newest first.
@@ -1074,6 +1116,15 @@ pub struct VantiosConversationListDto {
     pub totals: VantiosConversationTotalsDto,
     pub page: u32,
     pub page_size: u32,
+}
+
+/// `GET /api/v1/admin/vantios/conversations/month`.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosConversationMonthAnswerDto {
+    /// `null` when nobody wrote this month.
+    pub month: Option<VantiosConversationMonthDto>,
 }
 
 /// Where the person was when asking.

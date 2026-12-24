@@ -293,6 +293,69 @@ describe('Summary of the apps', () => {
     expect(asked).not.toContain('/api/setup/vantios/usage');
   });
 
+  const BOTH_READS = ['tool.chat-console-read:execute', 'tool.vantios-conversations:execute'];
+
+  it('shows the month of each app with its figure, when the caller may read it', async () => {
+    replies['/api/sellium/chat-month'] = {
+      body: {
+        monthStart: '2026-12-01',
+        today: '2026-12-02',
+        daysInMonth: 31,
+        activity: { conversations: 218, byDay: [{ day: '2026-12-01', conversations: 218 }], byChannel: [] },
+        firstResponse: { medianSeconds: 250, answered: 218, unanswered: 0 },
+      },
+    };
+    replies['/api/setup/vantios/conversations/month'] = {
+      body: {
+        month: {
+          monthStart: '2026-12-01',
+          today: '2026-12-02',
+          daysInMonth: 31,
+          conversations: 214,
+          markedDown: 0,
+          withErrors: 0,
+          byDay: [{ day: '2026-12-02', conversations: 214 }],
+        },
+      },
+    };
+    replies['/api/setup/vantios/usage'] = {
+      body: {
+        monthToDateCents: 0,
+        budgetCents: 0,
+        percent: 0,
+        users: [{ userId: 'u0', tokens: 10, costMicroUsd: 1 }],
+        byDay: [],
+        today: '2026-12-02',
+        monthStart: '2026-12-01',
+      },
+    };
+    replies['/api/setup/vantios/settings'] = { body: { enabled: true } };
+    mount(<AppsSummary {...account(['sellium-chat', 'vantios'], BOTH_READS)} />);
+    expect(await screen.findByText('chats este mes')).toBeTruthy();
+    expect(screen.getByText('218', { selector: 'span' })).toBeTruthy();
+    expect(screen.getByText('4 min').closest('p')?.textContent).toBe('4 min primera respuesta');
+    expect(screen.getByRole('img', { name: /Chats por día/ })).toBeTruthy();
+    expect(await screen.findByText('conversaciones este mes')).toBeTruthy();
+    expect(screen.getByText('214', { selector: 'span' })).toBeTruthy();
+    expect((await screen.findByText('1 de 4')).closest('p')?.textContent).toBe('1 de 4 personas lo usaron');
+    expect(screen.getByRole('img', { name: /Conversaciones por día/ })).toBeTruthy();
+  });
+
+  it('does not ask for chats or conversations the caller may not read', async () => {
+    mount(<AppsSummary {...account(['sellium-chat', 'vantios'])} />);
+    expect(await screen.findByText('chats abiertos')).toBeTruthy();
+    expect(asked).not.toContain('/api/sellium/chat-month');
+    expect(asked).not.toContain('/api/setup/vantios/conversations/month');
+  });
+
+  it('says a failed month and retries it, never a zero', async () => {
+    replies['/api/sellium/chat-month'] = { status: 500 };
+    mount(<AppsSummary {...account(['sellium-chat'], BOTH_READS)} />);
+    expect(await screen.findByRole('button', { name: 'Reintentar' })).toBeTruthy();
+    expect(screen.queryByText('0')).toBeNull();
+    expect(screen.queryByText('chats este mes')).toBeNull();
+  });
+
   it('shows the spend with VantiOS, and omits it when refused', async () => {
     replies['/api/setup/vantios/usage'] = {
       body: {

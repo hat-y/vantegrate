@@ -7,7 +7,7 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { chatKeys } from '@/core/modules/chat/lib/chatConsoleQueries';
 import { invalidateNavigation } from '@/core/navigation/navigationStore';
-import type { ChatFoldersAdminDto, SelliumPanelDto } from '@vantegrate/api-types';
+import type { ChatFoldersAdminDto, SelliumChatMonthDto, SelliumPanelDto } from '@vantegrate/api-types';
 import { NAVIGATION_QUERY_KEY, fetchNavigation } from './components/companyApps/client';
 import {
   fetchObjectCatalog,
@@ -90,6 +90,16 @@ export const selliumPanelQuery = {
   queryKey: SELLIUM_PANEL_KEY,
   queryFn: () => getJson<SelliumPanelDto>('/api/sellium/panel'),
 };
+
+/** The chat figures of the month: its own read, apart from the panel the home asks all the time. */
+export const selliumChatMonthQuery = {
+  queryKey: ['setup', 'sellium-chat-month'] as const,
+  queryFn: () => getJson<SelliumChatMonthDto>('/api/sellium/chat-month'),
+};
+
+/** The grants behind the figures of the month: a page that knows them does not ask what is refused. */
+export const CHAT_READ_PERMISSION = 'tool.chat-console-read:execute';
+export const CONVERSATIONS_PERMISSION = 'tool.vantios-conversations:execute';
 
 /** Everything that says who holds what. */
 const ACCESS_ROOTS: readonly (readonly string[])[] = [

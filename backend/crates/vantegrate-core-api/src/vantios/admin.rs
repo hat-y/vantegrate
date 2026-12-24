@@ -37,18 +37,18 @@ use vantegrate_core_store::TenantTx;
 use vantegrate_core_store::setup_audit::SetupAuditEntry;
 use vantegrate_core_store::vantios::{
     AiAppModels, AiProfile, AiProfileContent, AiSettings, AiUsageByUser,
-    buenos_aires_month_calendar,
+    buenos_aires_month_calendar, next_month_start,
 };
 use vantegrate_core_types::FieldError;
 use vantegrate_core_types::grants::{Action, CapabilitySet, ResourceType, SETUP_KEY};
 use vantegrate_core_types::vantios::{
-    TOOL_MODELS, TOOL_USAGE, VantiosActionDto, VantiosActionPermissionSet, VantiosAppModelsDto,
-    VantiosLimitAction, VantiosModelCatalogDto, VantiosModelSource, VantiosModelsSettingsDto,
-    VantiosProfileContentDto, VantiosProfileDiffDto, VantiosProfileDto, VantiosProfileStatus,
-    VantiosProfileVersionDto, VantiosProfileVersionSummaryDto, VantiosPublishResultDto,
-    VantiosReviewDto, VantiosSettingsDto, VantiosSuggestedQuestion, VantiosTone,
-    VantiosUsageAppDto, VantiosUsageDayDto, VantiosUsageDto, VantiosUsageModelDto,
-    VantiosUsageSourceDto, VantiosUsageUserDto,
+    TOOL_CONVERSATIONS, TOOL_MODELS, TOOL_USAGE, VantiosActionDto, VantiosActionPermissionSet,
+    VantiosAppModelsDto, VantiosConversationCostDto, VantiosLimitAction, VantiosModelCatalogDto,
+    VantiosModelSource, VantiosModelsSettingsDto, VantiosProfileContentDto, VantiosProfileDiffDto,
+    VantiosProfileDto, VantiosProfileStatus, VantiosProfileVersionDto,
+    VantiosProfileVersionSummaryDto, VantiosPublishResultDto, VantiosReviewDto, VantiosSettingsDto,
+    VantiosSuggestedQuestion, VantiosTone, VantiosUsageAppDto, VantiosUsageDayDto, VantiosUsageDto,
+    VantiosUsageModelDto, VantiosUsageSourceDto, VantiosUsageUserDto,
 };
 
 use super::actions_catalog::CATALOG;
@@ -93,6 +93,7 @@ pub fn routes() -> Router<AppState> {
         .route("/versions/{n}/restore", post(restore_version))
         .route("/usage", get(read_usage))
         .route("/conversations", get(super::conversations::list))
+        .route("/conversations/month", get(super::conversations::month))
         .route("/conversations/{id}", get(super::conversations::detail))
         .route(
             "/conversations/{id}/export",
@@ -1179,7 +1180,28 @@ async fn read_usage(
     let by_day = tx.ai_usage_by_day().await.map_err(|e| internal(&e))?;
     let by_model = tx.ai_usage_by_model().await.map_err(|e| internal(&e))?;
     let by_app = tx.ai_usage_by_app().await.map_err(|e| internal(&e))?;
-    let (month_start, today, days_in_month) = buenos_aires_month_calendar(chrono::Utc::now());
+    let now = chrono::Utc::now();
+    let (month_start, today, days_in_month) = buenos_aires_month_calendar(now);
+    // A conversation figure: only for who may also see conversations.
+    let cost_per_conversation = if guard
+        .principal
+        .require(ResourceType::Tool, TOOL_CONVERSATIONS, Action::Execute)
+        .is_ok()
+    {
+        let (conversations, cost) = tx
+            .ai_conversation_spend(
+                vantegrate_core_store::vantios::month_start(now),
+                next_month_start(now),
+            )
+            .await
+            .map_err(|e| internal(&e))?;
+        (conversations > 0).then(|| VantiosConversationCostDto {
+            conversations: u32::try_from(conversations).unwrap_or(u32::MAX),
+            cost_micro_usd: (cost + conversations / 2) / conversations,
+        })
+    } else {
+        None
+    };
     let users: Vec<VantiosUsageUserDto> = everyone
         .into_iter()
         .map(|u| user_usage(u, settings.user_monthly_cap_cents))
@@ -1187,6 +1209,7 @@ async fn read_usage(
     let percent = percent_of(spent, settings.monthly_budget_cents);
     let warn_at = u8::try_from(settings.alert_threshold_pct).unwrap_or(100);
     Ok(Json(VantiosUsageDto {
+        cost_per_conversation,
         month_to_date_micro_usd: spent,
         month_to_date_cents: cents(spent),
         budget_cents: settings.monthly_budget_cents,

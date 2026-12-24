@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { DailyChart } from '../DailyChart';
 
@@ -38,6 +38,18 @@ describe('DailyChart', () => {
     expect(screen.queryByText('Hoy')).toBeNull();
     expect(screen.queryByText('Proyección', { selector: 'li' })).toBeNull();
     expect(document.querySelector('[data-pace]')).toBeNull();
+  });
+
+  it('gives the axis the width of its longest label, only when it needs more', () => {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ width: 300 } as DOMRect);
+    const ticks = () => [...screen.getByRole('img').querySelectorAll('[data-tick]')];
+    render(<DailyChart {...base} days={[{ day: 1, value: 1500, projected: false }]} />);
+    // A digit of the 12px axis text is about 7px; the label ends at its x.
+    for (const tick of ticks()) expect(Number(tick.getAttribute('x'))).toBeGreaterThanOrEqual(tick.textContent!.length * 7);
+    cleanup();
+    render(<DailyChart {...base} />);
+    expect(ticks()[0].getAttribute('x')).toBe('24');
+    vi.restoreAllMocks();
   });
 
   it('draws the pace line with its legend', () => {

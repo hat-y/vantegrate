@@ -31,11 +31,18 @@ async function renderPage(canChooseModels = true) {
       </ToastProvider>
     </QueryTestWrapper>,
   );
-  await screen.findByLabelText('Presupuesto mensual del cliente (USD)');
+  await screen.findByRole('heading', { name: 'Tope del mes' });
 }
 
-const bar = () => screen.queryByRole('region', { name: 'Cambios sin guardar' });
-const budget = () => screen.getByLabelText('Presupuesto mensual del cliente (USD)') as HTMLInputElement;
+const box = () => document.getElementById('caps') as HTMLElement;
+const facts = () => [...box().querySelectorAll('dl > div')].map((d) => [...d.children].map((c) => c.textContent));
+const edit = () => {
+  fireEvent.click(within(box()).getByRole('button', { name: 'Cambiar' }));
+  return screen.getByRole('dialog', { name: 'Tope del mes' });
+};
+const save = () => fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+const budget = () => screen.getByLabelText('Tope por mes') as HTMLInputElement;
+const alertAt = () => screen.getByLabelText('Avisar al llegar a este porcentaje') as HTMLInputElement;
 const kpi = (label: string) => screen.getByText(label).parentElement as HTMLElement;
 
 // December 2026, today Sunday the 13th: US$ 41,20 spent of a US$ 150,00 budget. The pace of the
@@ -68,9 +75,9 @@ describe('Setup > VantiOS > Consumo y topes', () => {
     expect(panel.getAttribute('data-setup-panel')).toBe('navy');
     expect(document.querySelectorAll('[data-setup-panel="navy"]')).toHaveLength(1);
     expect(within(panel).getByText('Gastado al 13 de diciembre')).toBeTruthy();
-    expect(within(panel).getByText('Dentro del presupuesto')).toBeTruthy();
+    expect(within(panel).getByText('Dentro del tope')).toBeTruthy();
 
-    const used = kpi('Presupuesto usado');
+    const used = kpi('Tope usado');
     expect(within(used).getByText('27 %')).toBeTruthy();
     expect(within(used).getByRole('progressbar', { name: 'Consumo del mes' }).getAttribute('aria-valuenow')).toBe('27');
     expect(within(used).getByText('Pasó el 41 % del mes')).toBeTruthy();
@@ -86,7 +93,25 @@ describe('Setup > VantiOS > Consumo y topes', () => {
     const top = kpi('Mayor parte del gasto');
     expect(within(top).getByText('52 %')).toBeTruthy();
     expect(top.textContent).toContain('Julián Benítez · 3 personas lo usaron');
-    expect(screen.getByText('Se renueva el 1 de enero. Aviso al 80 % (US$ 120,00).')).toBeTruthy();
+  });
+
+  it('shows the cost per conversation with how many it is counted over', async () => {
+    api.usage = { ...USAGE, costPerConversation: { conversations: 212, costMicroUsd: 90_000 } };
+    await renderPage();
+    await screen.findByRole('region', { name: 'US$ 41,20 de US$ 150,00' });
+    const card = kpi('Por conversación');
+    expect(within(card).getByText('US$ 0,09')).toBeTruthy();
+    expect(within(card).getByText('Calculado sobre 212 conversaciones guardadas de este mes. No cuenta las pruebas, la voz ni las búsquedas.')).toBeTruthy();
+    expect(screen.queryByText('Mayor parte del gasto')).toBeNull();
+  });
+
+  it('never shows a cost under one cent as zero', async () => {
+    api.usage = { ...USAGE, costPerConversation: { conversations: 1, costMicroUsd: 900 } };
+    await renderPage();
+    await screen.findByRole('region', { name: 'US$ 41,20 de US$ 150,00' });
+    const card = kpi('Por conversación');
+    expect(within(card).getByText('Menos de US$ 0,01')).toBeTruthy();
+    expect(within(card).getByText('Calculado sobre 1 conversación guardada de este mes. No cuenta las pruebas, la voz ni las búsquedas.')).toBeTruthy();
   });
 
   it('keeps every white box marked and the two breakdowns in one equal-height row', async () => {
@@ -95,7 +120,7 @@ describe('Setup > VantiOS > Consumo y topes', () => {
     const byModel = screen.getByRole('heading', { name: 'Por modelo' }).closest('section') as HTMLElement;
     expect(byApp.parentElement?.hasAttribute('data-setup-row')).toBe(true);
     expect(byModel.parentElement).toBe(byApp.parentElement);
-    for (const title of ['Por app', 'Por modelo', 'Consumo por persona', 'Presupuesto', 'Al llegar al tope']) {
+    for (const title of ['Por app', 'Por modelo', 'Consumo por persona', 'Tope del mes']) {
       const section = (await screen.findByRole('heading', { level: 2, name: title })).closest('section') as HTMLElement;
       expect(section.matches('[data-setup-box]') || section.querySelector('[data-setup-box]') !== null).toBe(true);
     }
@@ -105,7 +130,7 @@ describe('Setup > VantiOS > Consumo y topes', () => {
     await renderPage();
     const chart = await screen.findByRole('img', { name: /^Gasto diario de diciembre/ });
     expect(chart.textContent).toContain(
-      'Gasto diario de diciembre: US$ 41,20 hasta el día 13 y US$ 103,18 proyectados a fin de mes, con un ritmo de presupuesto de US$ 4,84 por día.',
+      'Gasto diario de diciembre: US$ 41,20 hasta el día 13 y US$ 103,18 proyectados a fin de mes, con un ritmo del tope de US$ 4,84 por día.',
     );
     expect(screen.getByText('Ritmo del tope: US$ 4,84 por día')).toBeTruthy();
     const table = screen.getByRole('table', { name: 'Gasto por día, diciembre' });
@@ -186,94 +211,127 @@ describe('Setup > VantiOS > Consumo y topes', () => {
     expect(screen.queryByLabelText(/Tope mensual por persona/)).toBeNull();
   });
 
-  it('explains the two policies for reaching the budget and previews how the saved light model answers', async () => {
+  it('says the cap in three facts, with no field on the page', async () => {
     await renderPage();
-    const degrade = screen.getByRole('radio', { name: /Seguir con un modelo más económico/ }) as HTMLInputElement;
-    expect(degrade.checked).toBe(true);
-    expect(await screen.findByText(/menos capacidad \(Google: Gemini 2\.5 Flash Lite\)/)).toBeTruthy();
-    expect((screen.getByRole('radio', { name: /Pausar VantiOS/ }) as HTMLInputElement).checked).toBe(false);
-    expect(screen.getByText(/no gasta nada más hasta el 1 del mes siguiente/)).toBeTruthy();
-    expect(screen.getByText('Con este presupuesto hoy: el cliente está dentro del aviso.')).toBeTruthy();
-    expect(bar()).toBeNull();
+    await within(box()).findByText('Google: Gemini 2.5 Flash Lite');
+    expect(facts()).toEqual([
+      ['Tope', 'US$ 150,00', 'Vuelve a cero el 1 de enero'],
+      ['Aviso', 'Al 80\u00a0%', 'Cuando se gasten US$ 120,00'],
+      ['Al llegar al tope', 'Sigue con un modelo más económico', 'Google: Gemini 2.5 Flash Lite'],
+    ]);
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.queryByRole('radio')).toBeNull();
   });
 
-  it('warns while the budget is crossed, with what happens next, and follows the policy being chosen', async () => {
+  it('says that VantiOS pauses, and until when', async () => {
+    api.settings = { ...SETTINGS, onLimit: 'pause' as typeof SETTINGS.onLimit };
     await renderPage();
+    expect(facts()[2]).toEqual(['Al llegar al tope', 'VantiOS se pausa', 'Vuelve el 1 de enero']);
+  });
+
+  it.each([
+    [4500, 'degrade', 'Va a superar el tope', '91', 'Se usó el 91 % del tope del mes (US$ 41,20 de US$ 45,00). Al llegar al 100 %, VantiOS va a responder con el modelo económico.'],
+    [4000, 'degrade', 'Va a superar el tope', '100', 'Se llegó al tope de US$ 40,00. VantiOS responde con el modelo económico hasta el 1 de enero.'],
+    [4000, 'pause', 'Va a superar el tope', '100', 'Se llegó al tope de US$ 40,00. VantiOS está en pausa para todos hasta el 1 de enero.'],
+  ])('warns on the page with a cap of %i cents and «%s»', async (cents, onLimit, status, bar, notice) => {
+    api.settings = { ...SETTINGS, monthlyBudgetCents: cents, onLimit: onLimit as typeof SETTINGS.onLimit };
+    await renderPage();
+    expect(screen.getByText(notice)).toBeTruthy();
+    expect(screen.getByText(status)).toBeTruthy();
+    expect(screen.getByRole('progressbar', { name: 'Consumo del mes' }).getAttribute('aria-valuenow')).toBe(bar);
+  });
+
+  it('in the window, tells what saving changes today and only then', async () => {
+    await renderPage();
+    const dialog = edit();
+    expect(within(dialog).getByRole('status').textContent).toBe('');
     fireEvent.change(budget(), { target: { value: '45' } });
-    expect(
-      screen.getByText(
-        'Tu equipo usó el 91 % del tope mensual (US$ 41,20 de US$ 45,00). Al llegar al 100 %, VantiOS va a responder con el modelo económico.',
-      ),
-    ).toBeTruthy();
-    expect(screen.getByText('Con este presupuesto hoy: 1 aviso activo.')).toBeTruthy();
-    expect(screen.getByText('Supera el presupuesto')).toBeTruthy();
-    expect(within(kpi('Proyección a fin de mes')).getByText('US$ 58,18 más que el tope')).toBeTruthy();
-
+    expect(within(dialog).getByRole('status').textContent).toBe(
+      'Este mes ya se gastaron US$ 41,20: el aviso aparece apenas guardes.',
+    );
+    expect(within(dialog).getByText('Son US$ 36,00. Lo ven quienes pueden ver el consumo.')).toBeTruthy();
     fireEvent.change(budget(), { target: { value: '40' } });
-    expect(
-      screen.getByText('El cliente llegó al presupuesto de US$ 40,00. VantiOS responde con el modelo económico hasta el 1 de enero.'),
-    ).toBeTruthy();
-    fireEvent.click(screen.getByRole('radio', { name: /Pausar VantiOS/ }));
-    expect(
-      screen.getByText('El cliente llegó al presupuesto de US$ 40,00. VantiOS está en pausa para todos hasta el 1 de enero.'),
-    ).toBeTruthy();
-    expect(screen.getByRole('progressbar', { name: 'Consumo del mes' }).getAttribute('aria-valuenow')).toBe('100');
+    expect(within(dialog).getByRole('status').textContent).toBe(
+      'Este mes ya se gastaron US$ 41,20: con este tope, VantiOS pasa al modelo económico apenas guardes.',
+    );
+    fireEvent.click(within(dialog).getByRole('radio', { name: /Pausar VantiOS/ }));
+    expect(within(dialog).getByRole('status').textContent).toBe(
+      'Este mes ya se gastaron US$ 41,20: con este tope, VantiOS se pausa apenas guardes.',
+    );
+    // The page keeps telling the truth: nothing is saved yet.
+    expect(facts()[0][1]).toBe('US$ 150,00');
   });
 
-  it('stores the budget in whole cents, the alert threshold and the policy; saving keeps the stored per-person cap untouched', async () => {
+  it('stores whole cents, the alert and the policy, keeps the per-person cap, closes and shows the new cap', async () => {
     api.settings = { ...SETTINGS, userMonthlyCapCents: 2500 };
     await renderPage();
+    edit();
     expect(budget().value).toBe('150,00');
-    // With the per-person cap hidden there is nothing to edit it with.
-    expect(screen.queryByLabelText('Tope mensual por persona (opcional)')).toBeNull();
-
+    expect(screen.queryByLabelText(/Tope por persona/)).toBeNull();
     fireEvent.change(budget(), { target: { value: '1.234,5' } });
     fireEvent.blur(budget());
     expect(budget().value).toBe('1.234,50');
-    fireEvent.change(screen.getByLabelText('Avisar al llegar a (%)'), { target: { value: '70' } });
+    fireEvent.change(alertAt(), { target: { value: '70' } });
     fireEvent.click(screen.getByRole('radio', { name: /Pausar VantiOS/ }));
-    expect(bar()).not.toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+    save();
     await screen.findByText('Configuración de VantiOS guardada');
 
-    expect(api.puts).toHaveLength(1);
-    expect(api.puts[0]).toEqual({
-      ...SETTINGS,
-      monthlyBudgetCents: 123450,
-      warnAtPercent: 70,
-      onLimit: 'pause',
-      userMonthlyCapCents: 2500,
-    });
-    expect(Number.isInteger(api.puts[0].monthlyBudgetCents)).toBe(true);
-    expect(bar()).toBeNull();
+    expect(api.puts).toEqual([
+      { ...SETTINGS, monthlyBudgetCents: 123450, warnAtPercent: 70, onLimit: 'pause', userMonthlyCapCents: 2500 },
+    ]);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(facts().map((f) => f[1])).toEqual(['US$ 1.234,50', 'Al 70\u00a0%', 'VantiOS se pausa']);
   });
 
   it('keeps "no cap" as null when nobody ever set one, and never omits the field', async () => {
     await renderPage();
+    edit();
     fireEvent.change(budget(), { target: { value: '200' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+    save();
     await screen.findByText('Configuración de VantiOS guardada');
     expect('userMonthlyCapCents' in api.puts[0]).toBe(true);
     expect(api.puts[0].userMonthlyCapCents).toBeNull();
   });
 
-  it('refuses text that is not an amount and never sends it; a server error shows under the field and keeps the bar', async () => {
+  it('closes without sending when nothing changed, and asks before losing a change', async () => {
     await renderPage();
+    edit();
+    save();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(api.puts).toHaveLength(0);
+
+    edit();
+    fireEvent.change(budget(), { target: { value: '200' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Seguir editando' }));
+    await waitFor(() => expect(budget().value).toBe('200'));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Descartar' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(api.puts).toHaveLength(0);
+    edit();
+    expect(budget().value).toBe('150,00');
+  });
+
+  it('refuses text that is not an amount; a server error shows under its field and the window stays', async () => {
+    await renderPage();
+    edit();
     fireEvent.change(budget(), { target: { value: '12,345' } });
     fireEvent.blur(budget());
     const error = screen.getByText('Ingresá un monto válido, por ejemplo 150,00.');
     expect(budget().getAttribute('aria-describedby')).toContain(error.id);
-    fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+    save();
     await waitFor(() => expect(api.puts).toHaveLength(0));
 
     api.putReply = () =>
       json({ code: 'VALIDATION_ERROR', errors: [{ pointer: '/warnAtPercent', detail: 'El aviso debe estar entre 1 y 100.' }] }, 422);
     fireEvent.change(budget(), { target: { value: '99' } });
-    fireEvent.change(screen.getByLabelText('Avisar al llegar a (%)'), { target: { value: '0' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+    fireEvent.change(alertAt(), { target: { value: '0' } });
+    save();
     const detail = await screen.findByText('El aviso debe estar entre 1 y 100.');
-    expect(screen.getByLabelText('Avisar al llegar a (%)').getAttribute('aria-describedby')).toContain(detail.id);
-    expect(bar()).not.toBeNull();
+    expect(alertAt().getAttribute('aria-describedby')).toContain(detail.id);
+    expect(screen.getByRole('dialog', { name: 'Tope del mes' })).toBeTruthy();
+    expect(facts()[0][1]).toBe('US$ 150,00');
   });
 
   it('shows empty states in a month without usage', async () => {
@@ -284,11 +342,10 @@ describe('Setup > VantiOS > Consumo y topes', () => {
     expect(screen.getByText('Nadie usó VantiOS este mes')).toBeTruthy();
     expect(within(kpi('Proyección a fin de mes')).getByText('—')).toBeTruthy();
     expect(screen.getByText('Sin datos todavía')).toBeTruthy();
-    expect(screen.getByText('Con este presupuesto, nada está afectado todavía.')).toBeTruthy();
     expect(screen.queryByRole('img', { name: /^Gasto diario/ })).toBeNull();
   });
 
-  it('keeps the budget form when the usage cannot be loaded', async () => {
+  it('keeps the cap when the usage cannot be loaded', async () => {
     const base = api.usage;
     vi.stubGlobal(
       'fetch',
@@ -301,8 +358,8 @@ describe('Setup > VantiOS > Consumo y topes', () => {
     );
     await renderPage();
     expect((await screen.findByText('No se pudo cargar el consumo del mes.')).getAttribute('role')).toBe('alert');
-    expect(budget().value).toBe('150,00');
-    expect(screen.queryByText('Presupuesto usado')).toBeNull();
+    expect(facts()[0]).toEqual(['Tope', 'US$ 150,00', 'Vuelve a cero el 1 de cada mes']);
+    expect(screen.queryByText('Tope usado')).toBeNull();
     expect(screen.getByRole('button', { name: 'Reintentar' })).toBeTruthy();
   });
 
@@ -316,7 +373,7 @@ describe('Setup > VantiOS > Consumo y topes', () => {
       </QueryTestWrapper>,
     );
     expect((await screen.findByRole('alert')).textContent).toContain('No tenés permiso para configurar VantiOS');
-    expect(screen.queryByLabelText('Presupuesto mensual del cliente (USD)')).toBeNull();
+    expect(screen.queryByText('Tope del mes')).toBeNull();
   });
 
   it('does not choose models here: no model fields, and nothing asked about them', async () => {

@@ -93,17 +93,18 @@ export function useSettingsEditor(initial: VantiosSettingsDto) {
     setErrors({});
   };
 
-  const save = async () => {
-    if (saving) return;
+  /** Resolves to whether the settings were stored. */
+  const save = async (): Promise<boolean> => {
+    if (saving) return false;
     if (budgetCents === null) {
       setErrors((prev) => ({ ...prev, [BUDGET_POINTER]: BUDGET_ERROR }));
       document.getElementById('budget')?.focus();
-      return;
+      return false;
     }
     if (capParsed === 'invalid') {
       setErrors((prev) => ({ ...prev, [CAP_POINTER]: CAP_ERROR }));
       document.getElementById('userCap')?.focus();
-      return;
+      return false;
     }
     setSaving(true);
     setErrors({});
@@ -118,6 +119,7 @@ export function useSettingsEditor(initial: VantiosSettingsDto) {
       queryClient.setQueryData(SETTINGS_KEY, result);
       void queryClient.invalidateQueries({ queryKey: USAGE_KEY });
       toast({ title: 'Configuración de VantiOS guardada', type: 'success' });
+      return true;
     } catch (err) {
       if (err instanceof AdminApiError && Object.keys(err.fieldErrors).length > 0) {
         setErrors(err.fieldErrors);
@@ -129,6 +131,7 @@ export function useSettingsEditor(initial: VantiosSettingsDto) {
           type: 'error',
         });
       }
+      return false;
     } finally {
       setSaving(false);
     }

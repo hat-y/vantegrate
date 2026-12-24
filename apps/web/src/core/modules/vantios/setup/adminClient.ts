@@ -3,6 +3,7 @@ import type {
   PermissionSet,
   VantiosConversationDetailDto,
   VantiosConversationListDto,
+  VantiosConversationMonthAnswerDto,
   VantiosActionDto,
   VantiosAppModelsDto,
   VantiosModelCatalogDto,
@@ -125,6 +126,8 @@ export const vantiosAdmin = {
   /** Needs the grant `tool.vantios-conversations:execute` (S27). */
   listConversations: (filters: ConversationFilters) =>
     request<VantiosConversationListDto>(`conversations${conversationsQuery(filters)}`),
+  /** This month's conversations, without the list; the same grant. */
+  getConversationMonth: () => request<VantiosConversationMonthAnswerDto>('conversations/month'),
   /** Opening a conversation is audited by the server (who, which thread). */
   getConversation: (id: string) =>
     request<VantiosConversationDetailDto>(`conversations/${encodeURIComponent(id)}`),
@@ -157,6 +160,11 @@ export const SETTINGS_KEY = ['setup', 'vantios', 'settings'] as const;
 export const MODELS_KEY = ['setup', 'vantios', 'models'] as const;
 export const MODELS_SETTINGS_KEY = ['setup', 'vantios', 'models-settings'] as const;
 export const CONVERSATIONS_KEY = ['setup', 'vantios', 'conversations'] as const;
+/** The month's conversations, read once by both summaries. */
+export const conversationMonthQuery = {
+  queryKey: [...CONVERSATIONS_KEY, 'month'] as const,
+  queryFn: () => vantiosAdmin.getConversationMonth(),
+};
 export const ACTIONS_KEY = ['setup', 'vantios', 'actions'] as const;
 export const USAGE_KEY = ['setup', 'vantios', 'usage'] as const;
 export const PROFILE_KEY = ['setup', 'vantios', 'profile'] as const;

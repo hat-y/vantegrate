@@ -236,9 +236,15 @@ test.describe('VantiOS chat', () => {
 
       await page.goto(tenantUrl('bravik', '/setup/administracion/vantios-consumo'));
       await expect(page.getByRole('heading', { level: 1, name: 'Consumo y topes' })).toBeVisible();
-      await expect(page.getByLabel('Presupuesto mensual del cliente (USD)')).toBeVisible();
+      // The cap is read on the page and changed in a window; closing it untouched asks nothing.
+      await page.getByRole('region', { name: 'Tope del mes' }).getByRole('button', { name: 'Cambiar' }).click();
+      const cap = page.getByRole('dialog', { name: 'Tope del mes' });
+      await expect(cap.getByLabel('Tope por mes')).toBeVisible();
+      await expect(cap.getByRole('radio', { name: /Pausar VantiOS/ })).toBeVisible();
       // The per-person cap is hidden in the code (L49).
-      await expect(page.getByLabel(/Tope mensual por persona/)).toHaveCount(0);
+      await expect(cap.getByLabel(/Tope por persona/)).toHaveCount(0);
+      await cap.getByRole('button', { name: 'Cancelar' }).click();
+      await expect(cap).toHaveCount(0);
       // Models have their own page; the administrator holds `tool.vantios-models:execute`.
       await expect(page.getByRole('combobox', { name: 'Para responder' })).toHaveCount(0);
       const read = await bff(page, 'bravik', 'GET', '/api/setup/vantios/models-settings');
@@ -331,7 +337,7 @@ test.describe('VantiOS chat', () => {
       const op = operator.page;
       await op.goto(tenantUrl('bravik', '/setup/administracion/vantios-consumo'));
       await expect(op.getByRole('heading', { level: 1, name: 'Consumo y topes' })).toBeVisible();
-      await expect(op.getByLabel('Presupuesto mensual del cliente (USD)')).toBeVisible();
+      await expect(op.getByRole('region', { name: 'Tope del mes' })).toBeVisible();
       await expect(op.getByRole('link', { name: 'Ver modelo' })).toHaveCount(0);
       await op.goto(tenantUrl('bravik', '/setup/administracion/vantios-modelo'));
       await expect(op.getByRole('heading', { level: 1, name: 'Modelo de IA general' })).toHaveCount(0);

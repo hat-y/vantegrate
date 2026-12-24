@@ -5,13 +5,15 @@ import React, { useEffect, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import type {
+  VantiosConversationCostDto,
   VantiosLimitAction,
   VantiosModelDto,
   VantiosSettingsDto,
 } from '@vantegrate/api-types';
 import { MODELS_KEY, USAGE_KEY, vantiosAdmin } from './adminClient';
+import { formatCount } from './conversationsFormat';
 import { formatUsd } from './money';
-import { EditorForm, SettingsPageFrame, useSettingsEditor } from './settingsEditor';
+import { SettingsPageFrame } from './settingsEditor';
 import { UsageChart } from './UsageChart';
 import {
   MICRO_PER_CENT,
@@ -31,12 +33,26 @@ import {
 } from '@/core/setup/components/ui';
 import { VantiosLogo } from '../VantiosLogo';
 import { AppCard, MODEL_PAGE, PeopleCard, TierCard } from './usageBreakdown';
-import { LimitSections } from './usageLimits';
+import { LimitCard } from './usageLimits';
 
 // The api-types package has no runtime module: enum values are written as their wire strings.
 const PAUSE = 'pause' as VantiosLimitAction;
 
 const usd = (micro: number) => formatUsd(microToCents(micro));
+
+/** What a conversation of this month cost; the server sends it only to who may see conversations. */
+function ConversationCost({ cost }: { cost: VantiosConversationCostDto }) {
+  const { conversations, costMicroUsd } = cost;
+  return (
+    <SetupPanelStat
+      label="Por conversación"
+      value={costMicroUsd > 0 && microToCents(costMicroUsd) === 0 ? 'Menos de US$ 0,01' : usd(costMicroUsd)}
+      hint={`Calculado sobre ${formatCount(conversations)} ${
+        conversations === 1 ? 'conversación guardada' : 'conversaciones guardadas'
+      } de este mes. No cuenta las pruebas, la voz ni las búsquedas.`}
+    />
+  );
+}
 
 /** The budget bar of the navy panel, in gold. */
 function BudgetBar({ percent }: { percent: number }) {
@@ -58,9 +74,7 @@ function BudgetBar({ percent }: { percent: number }) {
   );
 }
 
-function UsageForm({ initial, canChooseModels }: { initial: VantiosSettingsDto; canChooseModels: boolean }) {
-  const editor = useSettingsEditor(initial);
-  const { draft, saved } = editor;
+function UsageView({ settings, canChooseModels }: { settings: VantiosSettingsDto; canChooseModels: boolean }) {
   const usageQuery = useQuery({ queryKey: USAGE_KEY, queryFn: vantiosAdmin.getUsage, retry: false });
   // The catalogue (model names) needs the models grant: without it the ids are shown as they are.
   const models = useQuery({
@@ -72,21 +86,21 @@ function UsageForm({ initial, canChooseModels }: { initial: VantiosSettingsDto; 
   const names = new Map<string, string>((models.data?.models ?? []).map((m: VantiosModelDto) => [m.id, m.name]));
 
   const usage = usageQuery.data;
-  const budgetMicro = draft.monthlyBudgetCents * MICRO_PER_CENT;
+  const budgetMicro = settings.monthlyBudgetCents * MICRO_PER_CENT;
   const spent = usage?.monthToDateMicroUsd ?? 0;
   const projected = usage ? projectedMonthMicro(usage) : 0;
   const pct = sharePercent(spent, budgetMicro);
   const projectedPct = sharePercent(projected, budgetMicro);
-  const warn = draft.warnAtPercent;
+  const warn = settings.warnAtPercent;
   const noBudget = budgetMicro <= 0;
   const reached = usage ? (noBudget ? spent > 0 : pct >= 100) : false;
   const warned = usage ? (noBudget ? spent > 0 : pct >= warn) : false;
   const month = usage?.monthStart ?? '';
   const todayDay = usage ? Number(usage.today.slice(8, 10)) : 0;
   const topUser = usage?.users[0];
-  const lightModelName = names.get(draft.lightModel) ?? draft.lightModel;
+  const lightModelName = names.get(settings.lightModel) ?? settings.lightModel;
   const after =
-    draft.onLimit === PAUSE
+    settings.onLimit === PAUSE
       ? 'VantiOS se pausa hasta el próximo mes.'
       : 'VantiOS va a responder con el modelo económico.';
 
@@ -97,26 +111,21 @@ function UsageForm({ initial, canChooseModels }: { initial: VantiosSettingsDto; 
     spent === 0
       ? 'Sin datos todavía'
       : projectedPct > 100
-        ? 'Supera el presupuesto'
+        ? 'Va a superar el tope'
         : projectedPct >= warn
           ? 'Cerca del tope'
-          : 'Dentro del presupuesto';
-  const renewal = usage
-    ? `Se renueva el 1 de ${nextMonthName(month)}. Aviso al ${warn}\u00a0% (${usd((budgetMicro * warn) / 100)}).`
-    : 'Se renueva cada mes.';
-
-  const effect = !usage
-    ? ''
-    : spent === 0
-      ? 'Con este presupuesto, nada está afectado todavía.'
-      : reached
-        ? 'Con este presupuesto hoy: el límite ya está aplicado.'
-        : warned
-          ? 'Con este presupuesto hoy: 1 aviso activo.'
-          : 'Con este presupuesto hoy: el cliente está dentro del aviso.';
+          : 'Dentro del tope';
+  const limits = (
+    <LimitCard
+      settings={settings}
+      spentCents={usage ? microToCents(spent) : undefined}
+      lightModelName={lightModelName}
+      renewalMonth={usage ? nextMonthName(month) : undefined}
+    />
+  );
 
   return (
-    <EditorForm editor={editor} className="space-y-5">
+    <div className="space-y-5">
       {usage && (reached || warned) ? (
         <p
           role="status"
@@ -127,36 +136,37 @@ function UsageForm({ initial, canChooseModels }: { initial: VantiosSettingsDto; 
           }`}
         >
           {reached
-            ? `El cliente llegó al presupuesto de ${formatUsd(draft.monthlyBudgetCents)}. ${
-                draft.onLimit === PAUSE
+            ? `Se llegó al tope de ${formatUsd(settings.monthlyBudgetCents)}. ${
+                settings.onLimit === PAUSE
                   ? `VantiOS está en pausa para todos hasta el 1 de ${nextMonthName(month)}.`
                   : `VantiOS responde con el modelo económico hasta el 1 de ${nextMonthName(month)}.`
               }`
-            : `Tu equipo usó el ${pct} % del tope mensual (${usd(spent)} de ${formatUsd(draft.monthlyBudgetCents)}). Al llegar al 100 %, ${after}`}
+            : `Se usó el ${pct} % del tope del mes (${usd(spent)} de ${formatUsd(settings.monthlyBudgetCents)}). Al llegar al 100 %, ${after}`}
         </p>
       ) : null}
 
       {usageQuery.isPending ? (
-        // As tall as the screen: the settings below do not move in view when the figures arrive.
+        // As tall as the screen: nothing below moves in view when the figures arrive.
         <div key="loading" aria-busy="true" className="min-h-dvh rounded-xl bg-surface-alt p-5">
           <p className="text-sm text-text-muted">Cargando consumo…</p>
         </div>
       ) : usageQuery.isError ? (
         <LoadFailure message="No se pudo cargar el consumo del mes." onRetry={() => void usageQuery.refetch()} />
       ) : null}
+      {usageQuery.isError && !usage ? limits : null}
 
       {usage ? (
         <>
           <SetupPanel
             id="consumo"
             icon={<VantiosLogo size={36} />}
-            title={`${usd(spent)} de ${formatUsd(draft.monthlyBudgetCents)}`}
+            title={`${usd(spent)} de ${formatUsd(settings.monthlyBudgetCents)}`}
             subtitle={`Gastado al ${todayDay} de ${monthName(month)}`}
             status={status}
           >
             <SetupPanelStats>
               <SetupPanelStat
-                label="Presupuesto usado"
+                label="Tope usado"
                 value={`${pct} %`}
                 hint={`Pasó el ${sharePercent(todayDay, usage.daysInMonth)} % del mes`}
               >
@@ -176,20 +186,24 @@ function UsageForm({ initial, canChooseModels }: { initial: VantiosSettingsDto; 
                 value={noBudget ? '—' : usd(remaining)}
                 hint={!noBudget && daysLeft > 0 ? `Unos ${usd(Math.round(remaining / daysLeft))} por día` : undefined}
               />
-              <SetupPanelStat
-                label="Mayor parte del gasto"
-                value={topUser && spent > 0 ? `${sharePercent(topUser.costMicroUsd, spent)} %` : '—'}
-                hint={
-                  topUser && spent > 0
-                    ? (
-                        <>
-                          <PersonLink id={topUser.userId} name={topUser.name} className="text-inherit" />
-                          {` · ${usage.users.length} ${usage.users.length === 1 ? 'persona lo usó' : 'personas lo usaron'}`}
-                        </>
-                      )
-                    : 'Nadie lo usó todavía'
-                }
-              />
+              {usage.costPerConversation ? (
+                <ConversationCost cost={usage.costPerConversation} />
+              ) : (
+                <SetupPanelStat
+                  label="Mayor parte del gasto"
+                  value={topUser && spent > 0 ? `${sharePercent(topUser.costMicroUsd, spent)} %` : '—'}
+                  hint={
+                    topUser && spent > 0
+                      ? (
+                          <>
+                            <PersonLink id={topUser.userId} name={topUser.name} className="text-inherit" />
+                            {` · ${usage.users.length} ${usage.users.length === 1 ? 'persona lo usó' : 'personas lo usaron'}`}
+                          </>
+                        )
+                      : 'Nadie lo usó todavía'
+                  }
+                />
+              )}
             </SetupPanelStats>
             <div className="mt-5 border-t border-panel-line pt-5">
               <h3 className="mb-3 text-base font-semibold">Gasto por día</h3>
@@ -210,16 +224,15 @@ function UsageForm({ initial, canChooseModels }: { initial: VantiosSettingsDto; 
               )}
             </div>
           </SetupPanel>
+          {limits}
           <SetupBoxRow>
             <AppCard usage={usage} />
-            <TierCard usage={usage} saved={saved} names={names} canChooseModels={canChooseModels} />
+            <TierCard usage={usage} saved={settings} names={names} canChooseModels={canChooseModels} />
           </SetupBoxRow>
           <PeopleCard usage={usage} />
         </>
       ) : null}
-
-      <LimitSections editor={editor} lightModelName={lightModelName} effect={effect} renewal={renewal} />
-    </EditorForm>
+    </div>
   );
 }
 
@@ -250,7 +263,7 @@ export function VantiosUsagePage({ canChooseModels = false }: { canChooseModels?
       title="Consumo y topes"
       description="Cuánto se gasta y hasta dónde."
     >
-      {(settings) => <UsageForm initial={settings} canChooseModels={canChooseModels} />}
+      {(settings) => <UsageView settings={settings} canChooseModels={canChooseModels} />}
     </SettingsPageFrame>
     </>
   );

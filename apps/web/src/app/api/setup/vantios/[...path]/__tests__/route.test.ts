@@ -69,9 +69,11 @@ describe('/api/setup/vantios/conversations (S27, S30)', () => {
     );
     expect(list.status).toBe(200);
     await call('GET', `conversations/${ID}`);
+    await call('GET', 'conversations/month');
     expect(upstream().map((r) => `${r.method} ${r.url}`)).toEqual([
       'GET /api/v1/admin/vantios/conversations?persona=u1&con_error=true&orden=costo&dir=asc&pagina=2',
       `GET /api/v1/admin/vantios/conversations/${ID}`,
+      'GET /api/v1/admin/vantios/conversations/month',
     ]);
     expect(upstream()[0].headers.cookie).toBe(`vantegrate_session=${jar.session}`);
   });

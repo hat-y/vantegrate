@@ -43,7 +43,7 @@ describe('Setup > VantiOS > Modelo de IA general', () => {
     expect(select('Al llegar al tope').value).toBe(MODELS_SETTINGS.lightModel);
     expect(select('Para responder').selectedOptions[0].textContent).toBe('OpenAI: GPT-6 Luna · US$ 0,10 / 0,50 por millón');
     expect(document.body.textContent).not.toContain('openai/gpt-6-luna');
-    expect(screen.getByText(/Solo se usa cuando se llega al presupuesto/).textContent).toContain(
+    expect(screen.getByText(/Solo se usa cuando se llega al tope/).textContent).toContain(
       'Seguir con un modelo más económico',
     );
     expect(saveButton()).toBeNull();
@@ -123,7 +123,7 @@ describe('Setup > VantiOS > Modelo de IA general', () => {
     expect(text).toContain('Gemini 2.5 Pro');
     expect(text).toContain('US$ 891,54');
     expect(text).toContain('+US$ 831,18 por mes');
-    expect(text).toContain('superaría el presupuesto');
+    expect(text).toContain('superaría el tope');
     expect(saveButton()).toBeNull();
   });
 

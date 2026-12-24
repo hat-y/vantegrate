@@ -7,6 +7,8 @@ import { ToastProvider } from '@/core/components/ui/Toast';
 import { VantiosUsagePage } from '../VantiosUsagePage';
 import { stubVantiosApi, type Api } from './fixtures';
 
+vi.mock('next/navigation', () => ({ useRouter: () => ({ replace: vi.fn() }) }));
+
 let api: Api;
 beforeEach(() => {
   api = stubVantiosApi();
@@ -24,7 +26,7 @@ async function renderPage() {
       </ToastProvider>
     </QueryTestWrapper>,
   );
-  return screen.findByLabelText('Presupuesto mensual del cliente (USD)');
+  return screen.findByRole('button', { name: 'Cambiar' });
 }
 
 describe('VantiOS setup failures', () => {
@@ -32,7 +34,8 @@ describe('VantiOS setup failures', () => {
     api.putReply = () => {
       throw new TypeError('Failed to fetch');
     };
-    const budget = (await renderPage()) as HTMLInputElement;
+    fireEvent.click(await renderPage());
+    const budget = screen.getByLabelText('Tope por mes') as HTMLInputElement;
     fireEvent.change(budget, { target: { value: '200' } });
     fireEvent.click(screen.getByRole('button', { name: /Guardar/ }));
     expect(await screen.findByText('No se pudo guardar. Tus cambios siguen acá.')).toBeTruthy();
