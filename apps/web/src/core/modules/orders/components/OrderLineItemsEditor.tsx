@@ -59,7 +59,7 @@ function Stepper({ name, qty, disabled, onChange }: { name: string; qty: number;
   };
   return (
     <span className="inline-flex flex-col gap-1">
-    <span className="inline-flex overflow-hidden rounded-lg border border-border-field">
+    <span className="inline-flex self-start overflow-hidden rounded-lg border border-border-field">
       <button type="button" className={STEP} disabled={disabled || qty <= 1} aria-label={`Quitar uno de ${name}`} onClick={() => set(qty - 1)}>
         −
       </button>
