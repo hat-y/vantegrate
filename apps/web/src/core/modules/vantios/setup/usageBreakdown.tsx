@@ -195,7 +195,7 @@ export function PeopleCard({ usage }: { usage: VantiosUsageDto }) {
     <SetupSection
       id="people"
       title="Consumo por persona"
-      hint="Ordenado por gasto del mes. La parte es el porcentaje del gasto total."
+      hint="Qué parte del gasto total usó cada una. Lo que se hace solo, sin que nadie lo pida, no figura acá."
     >
       {usage.users.length === 0 ? (
         <Empty title="Sin consumo por persona este mes">
