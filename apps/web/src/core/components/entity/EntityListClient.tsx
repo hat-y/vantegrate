@@ -18,6 +18,7 @@ import React from 'react';
 import type { FieldDefinition } from '@/core/types/customObjects';
 import type { ViewPreferenceDTO } from '@/core/types/viewPreferences';
 import EntityListToolbar from './EntityListToolbar';
+import { asListed } from '@/core/lib/registry/computedColumns';
 import ColumnPickerTrigger from './ColumnPickerTrigger';
 import ViewIndicator from './ViewIndicator';
 import { useListViewState } from '@/core/lib/registry/useListViewState';
@@ -66,7 +67,7 @@ export default function EntityListClient({
       lookupOptions={lookupOptions}
       renderColumnTrigger={() => (
         <ColumnPickerTrigger
-          fields={fields}
+          fields={fields.map((f) => asListed(objectKey, f))}
           selectedColumns={selectedColumns}
           onToggle={(apiName) => {
             const next = new Set(selectedColumns);

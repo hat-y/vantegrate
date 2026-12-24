@@ -33,7 +33,7 @@ import SearchInput from '@/core/components/ui/SearchInput';
 import FilterPanelTrigger from './FilterPanelTrigger';
 import { useListViewState } from '@/core/hooks/useListViewState';
 import { displayFieldLabel } from '@/core/lib/registry/entityLabels';
-import { columnLabel, computedFilterFields } from '@/core/lib/registry/computedColumns';
+import { asListed, columnLabel, computedFilterFields } from '@/core/lib/registry/computedColumns';
 import { filterWords } from '@/core/lib/filterWords';
 import {
   clauseToCriterion,
@@ -83,10 +83,13 @@ export default function EntityListToolbar({
 
   const filterable = useMemo(
     () => [
-      ...fields.filter(isFilterableField).sort((a, b) => a.displayOrder - b.displayOrder),
+      ...fields
+        .filter(isFilterableField)
+        .sort((a, b) => a.displayOrder - b.displayOrder)
+        .map((f) => asListed(objectKey, f)),
       ...counted,
     ],
-    [fields, counted],
+    [objectKey, fields, counted],
   );
 
   const chips = useMemo<ActiveFilterChip[]>(() => {

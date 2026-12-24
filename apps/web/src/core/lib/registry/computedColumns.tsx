@@ -104,3 +104,9 @@ export function computedFilterFields(
 export function columnLabel(objectKey: string, apiName: string): string | undefined {
   return isSqlOrderApiName(objectKey) && apiName === 'Name' ? 'Número' : undefined;
 }
+
+/** A field under the name its list gives it, for the panels that offer it. */
+export function asListed(objectKey: string, field: FieldDefinition): FieldDefinition {
+  const label = columnLabel(objectKey, field.apiName);
+  return label ? { ...field, label } : field;
+}

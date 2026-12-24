@@ -272,3 +272,28 @@ describe('S23: the counted columns of the list of orders', () => {
     expect([next.get('sort'), next.get('productId')]).toEqual([null, 'p1']);
   });
 });
+
+describe('«Número»', () => {
+  it('is what the filter panel and the column picker call the name of an order', async () => {
+    await show();
+    fireEvent.click(screen.getByRole('button', { name: 'Filtros' }));
+    const panel = within(screen.getByRole('dialog', { name: 'Filtros' }));
+    fireEvent.click(panel.getByRole('button', { name: 'Agregar condición' }));
+    const fields = within(panel.getByRole('combobox', { name: /Campo de la condición/ }))
+      .getAllByRole('option')
+      .map((o) => o.textContent);
+    expect(fields).toContain('Número');
+    expect(fields).not.toContain('Nombre');
+    fireEvent.click(screen.getByTestId('column-picker-trigger'));
+    expect(screen.queryByText('Nombre')).toBeNull();
+  });
+
+  it('is what the chip of its filter says, and other objects keep «Nombre»', async () => {
+    address.query = 'filter%5BName__like%5D=%25004%25';
+    await show({ 'filter[Name__like]': '%004%' });
+    expect(screen.getByRole('button', { name: 'Quitar Número contiene 004' })).toBeTruthy();
+    cleanup();
+    await show({ 'filter[Name__like]': '%004%' }, 'Product', 'products');
+    expect(screen.getByRole('button', { name: 'Quitar Nombre contiene 004' })).toBeTruthy();
+  });
+});

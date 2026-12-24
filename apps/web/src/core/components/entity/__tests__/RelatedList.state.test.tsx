@@ -86,7 +86,7 @@ describe('the counted columns of a related list', () => {
     fireEvent.click(panel().getByRole('button', { name: 'Agregar condición' }));
     const options = (name: RegExp) =>
       within(panel().getByRole('combobox', { name })).getAllByRole('option').map((o) => o.textContent);
-    expect(options(/Campo de la condición/)).toEqual(['Nombre', 'Estado', 'Fecha', 'Productos', 'Total', 'Cantidad']);
+    expect(options(/Campo de la condición/)).toEqual(['Número', 'Estado', 'Fecha', 'Productos', 'Total', 'Cantidad']);
     for (const [name, operators] of [
       ['createdAt', ['es el', 'es posterior a', 'es esa fecha o posterior', 'es anterior a', 'es esa fecha o anterior', 'está entre']],
       ['total', ['es igual a', 'es mayor que', 'es mayor o igual que', 'es menor que', 'es menor o igual que', 'está entre', 'es alguno de']],

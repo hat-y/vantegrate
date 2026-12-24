@@ -238,7 +238,9 @@ pub(crate) async fn list(
                 kind: field.kind,
                 op: f.op,
                 value: coerce(field.kind, f.op, &f.raw).map_err(list_error)?,
-                counted: None,
+                // An order is named by its number, which its stored name need not hold.
+                counted: (is_order && field.key() == ALWAYS_READABLE)
+                    .then_some(Counted::ShownNumber),
             }
         } else {
             let found = zone.as_ref().and_then(|zone| {

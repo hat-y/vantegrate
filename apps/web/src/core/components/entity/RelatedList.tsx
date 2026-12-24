@@ -17,6 +17,7 @@ import DataTable, {
 import SearchInput from '@/core/components/ui/SearchInput';
 import {
   PRODUCT_QUANTITY_COLUMN,
+  asListed,
   columnLabel,
   computedColumns,
   computedFilterFields,
@@ -271,7 +272,8 @@ export default function RelatedList({ payload, parentRecordId, parentLabel, rend
   const filterFields = [
     ...fields
       .filter((f) => f.apiName !== foreignKey && isFilterableField(f))
-      .sort((a, b) => a.displayOrder - b.displayOrder),
+      .sort((a, b) => a.displayOrder - b.displayOrder)
+      .map((f) => asListed(child, f)),
     ...computedFilterFields(child, fields, byLines),
   ];
   const chips = view.filters.map((clause, index) => {
