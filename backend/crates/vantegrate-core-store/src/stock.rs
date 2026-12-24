@@ -2,7 +2,7 @@
 //! record's `stock` its mirror. Record writes reach the ledger through `before_record_write` /
 //! `after_record_write`, so no path writes one without the other.
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use serde_json::{Map, Value};
 use sqlx::FromRow;
 use uuid::Uuid;
@@ -39,6 +39,82 @@ pub const MOVEMENTS_PAGE_SQL: &str = "\
               WHERE c.tenant_id = $1 AND c.product_id = $2 AND c.id = $3), 'infinity'), \
           COALESCE($3, 'ffffffff-ffff-ffff-ffff-ffffffffffff'::uuid)) \
     ORDER BY m.created_at DESC, m.id DESC LIMIT $4";
+
+/// The columns of the movements of a product a person can order by.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum MovementSort {
+    /// What happened, in the order the screen names it.
+    What,
+    #[default]
+    When,
+    Change,
+    Left,
+}
+
+impl MovementSort {
+    fn key(self, alias: &str) -> String {
+        match self {
+            // «Ajuste», «Ajuste por conteo», «Entró mercadería», «Pedido cancelado», «Pedido
+            // confirmado», «Pedido vuelto a borrador», «Rotura o pérdida», «Stock inicial».
+            Self::What => format!(
+                "array_position(ARRAY['adjust','count','received','cancel','confirm',\
+                 'rollback','lost','seed'], {alias}.reason)"
+            ),
+            Self::When => format!("{alias}.created_at"),
+            Self::Change => format!("{alias}.delta"),
+            Self::Left => format!("{alias}.quantity_after"),
+        }
+    }
+}
+
+/// Which movements of a product and in what order; newest first and all of them by default.
+#[derive(Debug, Clone, Default)]
+pub struct MovementQuery {
+    pub sort: MovementSort,
+    /// Only meaningful with `sort`; the default list is newest first.
+    pub ascending: bool,
+    pub reason: Option<String>,
+    /// Both days included, as they are lived in Argentina.
+    pub from: Option<NaiveDate>,
+    pub to: Option<NaiveDate>,
+}
+
+impl MovementQuery {
+    /// `$1`-`$4` as in [`MOVEMENTS_PAGE_SQL`], `$5` reason, `$6` from, `$7` to.
+    fn sql(&self) -> String {
+        if self.sort == MovementSort::When
+            && !self.ascending
+            && self.reason.is_none()
+            && self.from.is_none()
+            && self.to.is_none()
+        {
+            return MOVEMENTS_PAGE_SQL.to_string();
+        }
+        let (key, cursor_key) = (self.sort.key("m"), self.sort.key("c"));
+        let (after, dir) = if self.ascending {
+            (">", "ASC")
+        } else {
+            ("<", "DESC")
+        };
+        let day = "::date::timestamp AT TIME ZONE 'America/Argentina/Buenos_Aires'";
+        format!(
+            "SELECT m.id, m.reason, m.delta, m.quantity_after, m.note, \
+                    u.display_name AS actor_name, m.order_id, m.created_at \
+             FROM stock_movements m \
+             LEFT JOIN users u ON u.tenant_id = m.tenant_id AND u.id = m.actor_id \
+             WHERE m.tenant_id = $1 AND m.product_id = $2 \
+               AND ($5::text IS NULL OR m.reason = $5) \
+               AND ($6::date IS NULL OR m.created_at >= $6{day}) \
+               AND ($7::date IS NULL OR m.created_at < ($7::date + 1){day}) \
+               AND (NOT EXISTS (SELECT 1 FROM stock_movements c \
+                        WHERE c.tenant_id = $1 AND c.product_id = $2 AND c.id = $3) \
+                    OR ({key}, m.created_at, m.id) {after} \
+                       (SELECT {cursor_key}, c.created_at, c.id FROM stock_movements c \
+                        WHERE c.tenant_id = $1 AND c.product_id = $2 AND c.id = $3)) \
+             ORDER BY {key} {dir}, m.created_at {dir}, m.id {dir} LIMIT $4"
+        )
+    }
+}
 
 #[derive(Debug, Clone, FromRow)]
 pub struct MovementRow {
@@ -201,14 +277,21 @@ impl TenantTx {
         product_id: Uuid,
         after: Option<Uuid>,
         limit: i64,
+        query: &MovementQuery,
     ) -> Result<Vec<MovementRow>, StoreError> {
-        Ok(sqlx::query_as(MOVEMENTS_PAGE_SQL)
+        let sql = query.sql();
+        let mut statement = sqlx::query_as(&sql)
             .bind(self.tenant_id)
             .bind(product_id)
             .bind(after)
-            .bind(limit)
-            .fetch_all(&mut **self)
-            .await?)
+            .bind(limit);
+        if sql != MOVEMENTS_PAGE_SQL {
+            statement = statement
+                .bind(&query.reason)
+                .bind(query.from)
+                .bind(query.to);
+        }
+        Ok(statement.fetch_all(&mut **self).await?)
     }
 
     /// Number of each of `order_ids` that `visibility` reaches, in one query.

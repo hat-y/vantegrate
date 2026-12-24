@@ -400,6 +400,28 @@ pub(crate) async fn add_list_totals(
     Ok(())
 }
 
+/// `productQty`: how many units of `product` each listed order holds, over all its lines.
+pub(crate) async fn add_product_quantities(
+    tx: &mut TenantTx,
+    rows: &mut [RecordDto],
+    product: Uuid,
+) -> Result<(), ApiError> {
+    let ids: Vec<Uuid> = rows.iter().filter_map(|r| parse_id(&r.id)).collect();
+    let found: HashMap<Uuid, i64> = tx
+        .order_product_quantities(&ids, product)
+        .await
+        .map_err(|e| internal(&e))?
+        .into_iter()
+        .collect();
+    for row in rows {
+        let quantity = parse_id(&row.id).and_then(|id| found.get(&id).copied());
+        if let Value::Object(data) = &mut row.data {
+            data.insert(crate::record_list::PRODUCT_QTY.into(), json!(quantity));
+        }
+    }
+    Ok(())
+}
+
 /// The currency and total of an order; neither for one that mixes currencies.
 fn one_total(totals: &[OrderCurrencyTotalDto]) -> (Option<String>, Option<i64>) {
     match totals {

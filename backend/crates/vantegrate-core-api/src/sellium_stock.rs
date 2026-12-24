@@ -12,6 +12,7 @@ use axum::body::Bytes;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
+use chrono::NaiveDate;
 use serde_json::{Map, Value};
 use uuid::Uuid;
 use vantegrate_core_store::TenantTx;
@@ -19,7 +20,7 @@ use vantegrate_core_store::custom_objects::ObjectRow;
 
 use vantegrate_core_store::orders::StockError;
 use vantegrate_core_store::records::{AccessMode, record_visibility_predicate};
-use vantegrate_core_store::stock::Adjustment;
+use vantegrate_core_store::stock::{Adjustment, MovementQuery, MovementSort};
 use vantegrate_core_types::FieldError;
 use vantegrate_core_types::grants::{Action, ResourceType, TOOL_SELLIUM_STOCK_ADJUST};
 use vantegrate_core_types::sellium_stock::{
@@ -35,6 +36,9 @@ use crate::permission_sets::{begin, internal};
 use crate::records::{field_allowed, record_id, record_not_found};
 
 const PRODUCT: &str = "Product";
+const REASONS: [&str; 8] = [
+    "seed", "confirm", "cancel", "rollback", "adjust", "count", "received", "lost",
+];
 const STOCK: &str = "stock";
 const MAX_NOTE_CHARS: usize = 500;
 const PAGE: i64 = 20;
@@ -209,6 +213,42 @@ async fn adjust(
     Ok(Json(StockAdjustmentDto { quantity: left }))
 }
 
+/// `sort` (`what`, `when`, `change`, `left`; `-` descending), `reason`, `from` and `to`.
+fn movement_query(query: &HashMap<String, String>) -> Result<MovementQuery, ApiError> {
+    let mut wanted = MovementQuery::default();
+    if let Some(raw) = query.get("sort") {
+        let (ascending, name) = raw
+            .strip_prefix('-')
+            .map_or((true, raw.as_str()), |n| (false, n));
+        wanted.sort = match name {
+            "what" => MovementSort::What,
+            "when" => MovementSort::When,
+            "change" => MovementSort::Change,
+            "left" => MovementSort::Left,
+            _ => return Err(invalid("sort", "No se puede ordenar por esa columna.")),
+        };
+        wanted.ascending = ascending;
+    }
+    if let Some(reason) = query.get("reason") {
+        if !REASONS.contains(&reason.as_str()) {
+            return Err(invalid("reason", "Ese motivo no existe."));
+        }
+        wanted.reason = Some(reason.clone());
+    }
+    let day = |member: &str| {
+        query
+            .get(member)
+            .map(|raw| {
+                NaiveDate::parse_from_str(raw, "%Y-%m-%d")
+                    .map_err(|_| invalid(member, "La fecha no es válida."))
+            })
+            .transpose()
+    };
+    wanted.from = day("from")?;
+    wanted.to = day("to")?;
+    Ok(wanted)
+}
+
 async fn movements(
     State(state): State<AppState>,
     principal: Principal,
@@ -228,10 +268,11 @@ async fn movements(
         .get("cursor")
         .map(|raw| Uuid::parse_str(raw).map_err(|_| invalid("cursor", "El cursor no es válido.")))
         .transpose()?;
+    let wanted = movement_query(&query)?;
     let mut tx = begin(&state, &principal.tenant).await?;
     product(&mut tx, &principal, id, AccessMode::Read).await?;
     let mut rows = tx
-        .product_movements_page(id, cursor, limit + 1)
+        .product_movements_page(id, cursor, limit + 1, &wanted)
         .await
         .map_err(|e| internal(&e))?;
     let more = rows.len() as i64 > limit;

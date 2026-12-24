@@ -20,7 +20,9 @@ use vantegrate_core_metadata::list::logic;
 use vantegrate_core_metadata::list::{ListError, ListParams, query_pairs};
 use vantegrate_core_metadata::records::{self, RecordField};
 use vantegrate_core_store::TenantTx;
-use vantegrate_core_store::list_records::{self, Leaf, ListQuery, Paging, Search, SortOrder};
+use vantegrate_core_store::list_records::{
+    self, Leaf, ListQuery, Measure, Paging, Search, SortOrder,
+};
 use vantegrate_core_store::records::{AccessMode, record_visibility_predicate};
 use vantegrate_core_types::FieldError;
 use vantegrate_core_types::grants::Action;
@@ -32,6 +34,9 @@ use crate::permission_sets::internal;
 use crate::records::ALWAYS_READABLE;
 use crate::records::{may_read, open, readable_fields, shape};
 use vantegrate_core_types::custom_objects::RecordDto;
+
+/// With `?productId=`, how many units of it each order holds.
+pub(crate) const PRODUCT_QTY: &str = "productQty";
 
 fn list_error(e: ListError) -> ApiError {
     let status = if e.unprocessable {
@@ -156,7 +161,7 @@ pub(crate) async fn list(
     // FLS (S28): a field the caller cannot read is unknown to every part of the query (sort,
     // `fields`, filters, `q`), so it answers with the unknown-field codes and never leaks.
     let fields = readable_fields(&principal, &object, fields);
-    let sortable = sort_fields(&fields);
+    let mut sortable = sort_fields(&fields);
     let product_id = match params.product_id.as_deref() {
         None => None,
         Some(raw) if crate::orders::is_order(&object) => {
@@ -183,6 +188,29 @@ pub(crate) async fn list(
             "lowStock",
             "lowStock is only supported on the Product object",
         )));
+    }
+
+    // What the lines of an order add up to, unless a field of the tenant has that name.
+    let mut measures = Vec::new();
+    if crate::orders::is_order(&object) {
+        let columns = [
+            ("lineCount", Some(Measure::Count)),
+            ("total", Some(Measure::Total)),
+            (PRODUCT_QTY, product_id.map(Measure::Quantity)),
+        ];
+        for (name, measure) in columns {
+            let Some(measure) = measure.filter(|_| !sortable.iter().any(|f| f.name == name)) else {
+                continue;
+            };
+            sortable.push(SortField {
+                name: name.to_string(),
+                kind: FieldKind::Number,
+            });
+            measures.push(SortOrder::Lines {
+                field: name.to_string(),
+                measure,
+            });
+        }
     }
 
     let sort: Vec<SortSpec> = cursor::resolve_sort(&params.sort, &sortable).map_err(list_error)?;
@@ -262,6 +290,7 @@ pub(crate) async fn list(
         }
     };
     let mut orders = sort_orders(&mut tx, &principal, &fields, &sort).await?;
+    orders.extend(measures);
     if crate::orders::is_order(&object) {
         orders.push(SortOrder::Number {
             field: ALWAYS_READABLE.to_string(),
@@ -312,6 +341,9 @@ pub(crate) async fn list(
     crate::media::attach_pictures(&mut tx, &principal, &object, &mut rows).await?;
     if crate::orders::is_order(&object) {
         crate::orders::add_list_totals(&mut tx, &mut rows).await?;
+        if let Some(product) = product_id {
+            crate::orders::add_product_quantities(&mut tx, &mut rows, product).await?;
+        }
     }
     let items: Vec<Value> = rows
         .into_iter()

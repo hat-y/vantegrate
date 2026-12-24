@@ -758,3 +758,71 @@ async fn writing_another_stock_in_the_record_needs_the_adjust_grant() {
         .assert_status(200);
     assert_eq!(one_number(&host, &t, &p).await, 11);
 }
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn movements_are_ordered_by_any_column_and_filtered_by_reason_and_date() {
+    let host = acme();
+    let t = admin(&host).await;
+    let p = product(&host, &t, 10, 100).await;
+    for (reason, quantity) in [("received", 5), ("lost", 2), ("received", 1)] {
+        adjust(
+            &host,
+            &t,
+            &p,
+            json!({ "reason": reason, "quantity": quantity }),
+        )
+        .await
+        .assert_status(200);
+    }
+    // Newest first: (received 1 -> 14), (lost -2 -> 13), (received 5 -> 15), (seed 10 -> 10).
+    let left = |res: &Res| entries(res).iter().map(|e| e.2).collect::<Vec<_>>();
+    for (query, want) in [
+        ("", vec![14, 13, 15, 10]),
+        ("?sort=when", vec![10, 15, 13, 14]),
+        ("?sort=change", vec![13, 14, 15, 10]),
+        ("?sort=-change", vec![10, 15, 14, 13]),
+        ("?sort=left", vec![10, 13, 14, 15]),
+        ("?sort=-left", vec![15, 14, 13, 10]),
+        // «Entró mercadería», «Rotura o pérdida», «Stock inicial»; ties by date.
+        ("?sort=what", vec![15, 14, 13, 10]),
+        ("?sort=-what", vec![10, 13, 14, 15]),
+        ("?reason=received", vec![14, 15]),
+        ("?reason=received&sort=left", vec![14, 15]),
+        ("?from=2000-01-01&to=2999-12-31", vec![14, 13, 15, 10]),
+        ("?from=2999-01-01", vec![]),
+        ("?to=2000-01-01", vec![]),
+    ] {
+        let res = movements(&host, &t, &p, query).await;
+        res.assert_status(200);
+        assert_eq!(left(&res), want, "{query}");
+    }
+    // Pages of a sorted and filtered list: none repeated nor skipped.
+    for (query, want) in [
+        ("sort=left", vec![10, 13, 14, 15]),
+        ("sort=-what", vec![10, 13, 14, 15]),
+    ] {
+        let mut seen = Vec::new();
+        let mut cursor = String::new();
+        loop {
+            let res = movements(&host, &t, &p, &format!("?{query}&limit=3{cursor}")).await;
+            res.assert_status(200);
+            seen.extend(left(&res));
+            match res.body["nextCursor"].as_str() {
+                Some(c) => cursor = format!("&cursor={c}"),
+                None => break,
+            }
+        }
+        assert_eq!(seen, want, "{query}");
+    }
+    for bad in [
+        "sort=note",
+        "reason=gift",
+        "from=yesterday",
+        "to=2026-13-01",
+    ] {
+        movements(&host, &t, &p, &format!("?{bad}"))
+            .await
+            .assert_problem(400, "VALIDATION_ERROR");
+    }
+}

@@ -58,6 +58,17 @@ pub enum SortOrder {
     /// A text field of the Order list: ordered by the order number (by year, then by its number
     /// whatever its digits); an order without one, by the field.
     Number { field: String },
+    /// A column of the Order list that no field stores: what its lines add up to.
+    Lines { field: String, measure: Measure },
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum Measure {
+    Count,
+    /// Empty for an order that mixes currencies: it has no total.
+    Total,
+    /// How many units of this product.
+    Quantity(Uuid),
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -377,6 +388,13 @@ fn sort_expr(
             cast: "uuid",
         },
         SortTarget::Field { name, kind } => {
+            let measured = orders.iter().find_map(|o| match o {
+                SortOrder::Lines { field, measure } if field == name => Some(*measure),
+                _ => None,
+            });
+            if let Some(measure) = measured {
+                return lines_expr(ctx, measure);
+            }
             if matches!(kind, FieldKind::Lookup | FieldKind::Picklist) {
                 return ordered_expr(ctx, name, *kind, orders, joins, chars);
             }
@@ -402,6 +420,28 @@ fn sort_expr(
                 _ => text_expr(&base, chars),
             }
         }
+    }
+}
+
+/// One number per order, read from its lines.
+fn lines_expr(ctx: &mut Ctx, measure: Measure) -> SortExpr {
+    const LINES: &str =
+        "FROM order_items oi WHERE oi.order_id = r.id AND oi.tenant_id = r.tenant_id";
+    let expr = match measure {
+        Measure::Count => format!("(SELECT count(*)::numeric {LINES})"),
+        Measure::Total => format!(
+            "(SELECT CASE WHEN count(DISTINCT oi.currency) <= 1 \
+             THEN COALESCE(sum(oi.qty::numeric * oi.unit_price_cents), 0) END {LINES})"
+        ),
+        Measure::Quantity(product) => {
+            let p = ctx.bind(Bind::Uuid(Some(product)));
+            format!("(SELECT sum(oi.qty)::numeric {LINES} AND oi.product_id = {p})")
+        }
+    };
+    SortExpr {
+        text: format!("{expr}::text"),
+        expr,
+        cast: "numeric",
     }
 }
 
@@ -448,7 +488,7 @@ fn ordered_expr(
     let found = orders.iter().find(|o| match o {
         SortOrder::Options { field, .. } => kind == FieldKind::Picklist && field == name,
         SortOrder::Names { field, .. } => kind == FieldKind::Lookup && field == name,
-        SortOrder::Number { .. } => false,
+        SortOrder::Number { .. } | SortOrder::Lines { .. } => false,
     });
     match found {
         Some(SortOrder::Options { values, .. }) => {
@@ -481,7 +521,7 @@ fn ordered_expr(
             joins.push(join);
             text_expr(&named, chars)
         }
-        None | Some(SortOrder::Number { .. }) => {
+        None | Some(SortOrder::Number { .. } | SortOrder::Lines { .. }) => {
             let cast = if kind == FieldKind::Lookup {
                 "text"
             } else {

@@ -309,6 +309,22 @@ impl TenantTx {
         .await?)
     }
 
+    /// The units of `product` in each of `order_ids`, in one query.
+    pub async fn order_product_quantities(
+        &mut self,
+        order_ids: &[Uuid],
+        product: Uuid,
+    ) -> Result<Vec<(Uuid, i64)>, StoreError> {
+        Ok(sqlx::query_as(
+            "SELECT order_id, sum(qty)::bigint FROM order_items \
+             WHERE order_id = ANY($1) AND product_id = $2 GROUP BY order_id",
+        )
+        .bind(order_ids)
+        .bind(product)
+        .fetch_all(&mut **self)
+        .await?)
+    }
+
     /// Writes a line again with another quantity: same id, position, price and currency. The
     /// caller holds the order's row lock.
     pub async fn set_order_line_qty(
