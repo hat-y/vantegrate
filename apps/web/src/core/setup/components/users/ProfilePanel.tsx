@@ -49,11 +49,17 @@ export function ProfilePanel({
   const facts: [string, React.ReactNode][] = [];
   if (user.jobTitle) facts.push(['Cargo', user.jobTitle]);
   if (user.phone) {
+    // Two numbers in one field have no single number to call.
+    const callable = !user.phone.includes('/');
     facts.push([
       'Teléfono',
-      <a key="phone" href={`tel:${user.phone.replace(/[^\d+]/g, '')}`} className="underline underline-offset-4">
-        {user.phone}
-      </a>,
+      callable ? (
+        <a key="phone" href={`tel:${user.phone.replace(/[^\d+]/g, '')}`} className="underline underline-offset-4">
+          {user.phone}
+        </a>
+      ) : (
+        user.phone
+      ),
     ]);
   }
   facts.push(['Estado', userStateLabel(user)], ['Último ingreso', lastSignInWords(user.lastLoginAt)]);

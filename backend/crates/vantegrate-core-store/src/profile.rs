@@ -3,7 +3,7 @@
 
 use serde_json::json;
 use uuid::Uuid;
-use vantegrate_core_types::auth::PersonDetails;
+use vantegrate_core_types::auth::{PersonDetails, PersonDetailsPatch};
 use vantegrate_core_types::grants::{Action, ActionMask, ResourceType, SETUP_KEY};
 
 use crate::setup_audit::SetupAuditEntry;
@@ -91,15 +91,16 @@ impl TenantTx {
         )
     }
 
-    /// Stores the details of `user_id` and appends one `profile_change` audit row, or neither when
-    /// nothing changes. The audit says that the phone changed and never which one it is: that table
-    /// is never erased. `false` when the user does not exist in this tenant.
-    pub async fn set_person_details(
+    /// Writes what `patch` brings over the stored details of `user_id` and appends one
+    /// `profile_change` audit row, or neither when nothing changes. The audit says that the phone
+    /// changed and never which one it is: that table is never erased. Returns the details as they
+    /// are now, `None` when the user does not exist in this tenant.
+    pub async fn patch_person_details(
         &mut self,
         actor: Uuid,
         user_id: Uuid,
-        next: &PersonDetails,
-    ) -> Result<bool, StoreError> {
+        patch: PersonDetailsPatch,
+    ) -> Result<Option<PersonDetails>, StoreError> {
         let before: Option<(String, Option<String>, Option<String>)> = sqlx::query_as(
             "SELECT display_name, job_title, phone FROM users WHERE id = $1 FOR UPDATE",
         )
@@ -107,15 +108,22 @@ impl TenantTx {
         .fetch_optional(&mut **self)
         .await?;
         let Some((display_name, job_title, phone)) = before else {
-            return Ok(false);
+            return Ok(None);
         };
         let before = PersonDetails {
             display_name,
             job_title,
             phone,
         };
-        if before == *next {
-            return Ok(true);
+        let next = PersonDetails {
+            display_name: patch
+                .display_name
+                .unwrap_or_else(|| before.display_name.clone()),
+            job_title: patch.job_title.unwrap_or_else(|| before.job_title.clone()),
+            phone: patch.phone.unwrap_or_else(|| before.phone.clone()),
+        };
+        if before == next {
+            return Ok(Some(next));
         }
         sqlx::query(
             "UPDATE users SET display_name = $2, job_title = $3, phone = $4, updated_at = now() \
@@ -128,7 +136,7 @@ impl TenantTx {
         .execute(&mut **self)
         .await?;
         let seen = |d: &PersonDetails| json!({ "displayName": d.display_name, "jobTitle": d.job_title, "hasPhone": d.phone.is_some() });
-        let mut after = seen(next);
+        let mut after = seen(&next);
         after["phoneChanged"] = json!(before.phone != next.phone);
         self.insert_setup_audit(&SetupAuditEntry {
             actor,
@@ -140,6 +148,6 @@ impl TenantTx {
             after: Some(&after),
         })
         .await?;
-        Ok(true)
+        Ok(Some(next))
     }
 }

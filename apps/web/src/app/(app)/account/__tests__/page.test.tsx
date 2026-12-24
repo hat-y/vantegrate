@@ -84,6 +84,17 @@ describe('«Mi perfil» page', () => {
     expect(screen.getByText('Sin conjunto de permisos')).toBeTruthy();
   });
 
+  it('inside «Ver como» shows the name and offers nothing to edit of that person', async () => {
+    fetchMe.mockResolvedValue({ ...me(), actingAs: { adminDisplayName: 'Ada', userDisplayName: 'Ana Pérez' } });
+    fetchMock.mockImplementation(async () => new Response('null'));
+    await renderPage();
+    const details = screen.getByRole('region', { name: 'Datos personales' });
+    expect(within(details).getByText('Ana Pérez')).toBeTruthy();
+    expect(within(details).queryByRole('textbox')).toBeNull();
+    expect(within(details).queryByRole('button')).toBeNull();
+    expect(within(details).queryByText(/Cargo|Teléfono/)).toBeNull();
+  });
+
   it('saves the details', async () => {
     fetchMe.mockResolvedValue(me());
     fetchMock.mockImplementation(async (url: string) =>

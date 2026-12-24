@@ -1,5 +1,6 @@
-//! Profile routes. `PUT /api/v1/me/details` and `PUT /api/v1/admin/users/{id}/details`: name, job
-//! title and phone, by the person or by `setup:manage` of their tenant, audited when they change.
+//! Profile routes. `PATCH /api/v1/me/details` and `PATCH /api/v1/admin/users/{id}/details`: name, job
+//! title and phone, by the person (never inside «Ver como») or by `setup:manage` of their tenant,
+//! audited when they change.
 //!
 //! Name only (user-profile S2): `PUT /api/v1/me/display-name` (anybody renames themselves)
 //! and `PUT /api/v1/admin/users/{id}/display-name` (`setup:manage`, same tenant only). The name
@@ -9,16 +10,18 @@ use axum::Json;
 use axum::Router;
 use axum::body::Bytes;
 use axum::extract::{Path, State};
-use axum::routing::put;
-use serde_json::Value;
+use axum::routing::{patch, put};
 use uuid::Uuid;
 use vantegrate_core_store::TenantContext;
-use vantegrate_core_types::auth::{DisplayNameRequest, DisplayNameResponse, PersonDetails};
+use vantegrate_core_types::auth::{
+    DisplayNameRequest, DisplayNameResponse, PersonDetails, PersonDetailsPatch,
+};
 
 use crate::app::AppState;
 use crate::auth::parse_json;
 use crate::capability::{RequireCapability, SessionPrincipal, SetupManage};
 use crate::error::ApiError;
+use crate::me_account::Own;
 use crate::permission_sets::{begin, internal};
 use crate::validation::Fields;
 
@@ -28,13 +31,13 @@ pub const MAX_PROFILE_NAME_CHARS: usize = 120;
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/display-name", put(rename_self))
-        .route("/details", put(write_own))
+        .route("/details", patch(write_own))
 }
 
 pub fn admin_routes() -> Router<AppState> {
     Router::new()
         .route("/{id}/display-name", put(rename_user))
-        .route("/{id}/details", put(write_user))
+        .route("/{id}/details", patch(write_user))
 }
 
 /// The trimmed name, or 400 `VALIDATION_ERROR` at `/displayName`.
@@ -113,61 +116,52 @@ fn is_phone(raw: &str) -> bool {
             .all(|c| c.is_ascii_digit() || matches!(c, ' ' | '+' | '-' | '(' | ')' | '.' | '/'))
 }
 
-fn parse_details(body: &Bytes) -> Result<PersonDetails, ApiError> {
-    let req: PersonDetails = parse_json(body)?;
-    let sent: Value = parse_json(body)?;
-    let kept = |v: &Option<String>| {
-        v.as_deref()
-            .map(str::trim)
-            .filter(|v| !v.is_empty())
-            .map(str::to_string)
+fn parse_details(body: &Bytes) -> Result<PersonDetailsPatch, ApiError> {
+    let sent: PersonDetailsPatch = parse_json(body)?;
+    let kept = |v: Option<String>| v.map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
+    let patch = PersonDetailsPatch {
+        display_name: sent.display_name.map(|n| n.trim().to_string()),
+        job_title: sent.job_title.map(kept),
+        // What is pasted often brings no-break spaces and tabs.
+        phone: sent
+            .phone
+            .map(|p| kept(p.map(|p| p.replace(|c: char| c.is_whitespace(), " ")))),
     };
-    let next = PersonDetails {
-        display_name: req.display_name.trim().to_string(),
-        job_title: kept(&req.job_title),
-        phone: kept(&req.phone),
-    };
-    let name = next.display_name.as_str();
-    let job_title = next.job_title.as_deref().unwrap_or_default();
-    let phone = next.phone.as_deref();
     let mut fields = Fields::new();
-    fields
-        .required(name, "/displayName", "displayName")
-        .max_chars(name, MAX_PROFILE_NAME_CHARS, "/displayName", "displayName")
-        .check(
-            !name.chars().any(char::is_control),
-            "/displayName",
-            "displayName must not contain control characters",
-        )
-        // A client that forgets a key would otherwise erase it without saying so.
-        .check(
-            sent.get("jobTitle").is_some(),
-            "/jobTitle",
-            "jobTitle is required (null leaves it empty)",
-        )
-        .check(
-            sent.get("phone").is_some(),
-            "/phone",
-            "phone is required (null leaves it empty)",
-        )
-        .max_chars(job_title, MAX_JOB_TITLE_CHARS, "/jobTitle", "jobTitle")
-        .check(
-            !job_title.chars().any(char::is_control),
-            "/jobTitle",
-            "jobTitle must not contain control characters",
-        )
-        .check(
-            phone.is_none_or(|p| is_phone(p) && p.chars().count() <= MAX_PHONE_CHARS),
+    if let Some(name) = patch.display_name.as_deref() {
+        fields
+            .required(name, "/displayName", "displayName")
+            .max_chars(name, MAX_PROFILE_NAME_CHARS, "/displayName", "displayName")
+            .check(
+                !name.chars().any(char::is_control),
+                "/displayName",
+                "displayName must not contain control characters",
+            );
+    }
+    if let Some(Some(job_title)) = &patch.job_title {
+        fields
+            .max_chars(job_title, MAX_JOB_TITLE_CHARS, "/jobTitle", "jobTitle")
+            .check(
+                !job_title.chars().any(char::is_control)
+                    && job_title.chars().any(char::is_alphanumeric),
+                "/jobTitle",
+                "jobTitle must have letters or numbers and no control characters",
+            );
+    }
+    if let Some(Some(phone)) = &patch.phone {
+        fields.check(
+            is_phone(phone) && phone.chars().count() <= MAX_PHONE_CHARS,
             "/phone",
             "phone must have 6 to 20 digits, with spaces and + - ( ) . / at most",
         );
+    }
     fields.finish()?;
-    Ok(next)
+    Ok(patch)
 }
 
 async fn write_own(
     State(state): State<AppState>,
-    SessionPrincipal(principal): SessionPrincipal,
+    Own(principal): Own,
     body: Bytes,
 ) -> Result<Json<PersonDetails>, ApiError> {
     let next = parse_details(&body)?;
@@ -192,91 +186,76 @@ async fn store_details(
     tenant: &TenantContext,
     actor: Uuid,
     user_id: Uuid,
-    next: PersonDetails,
+    next: PersonDetailsPatch,
 ) -> Result<Json<PersonDetails>, ApiError> {
     let mut tx = begin(state, tenant).await?;
-    if !tx
-        .set_person_details(actor, user_id, &next)
+    let stored = tx
+        .patch_person_details(actor, user_id, next)
         .await
         .map_err(|e| internal(&e))?
-    {
-        return Err(ApiError::user_not_found());
-    }
+        .ok_or_else(ApiError::user_not_found)?;
     tx.commit().await.map_err(|e| internal(&e))?;
-    Ok(Json(next))
+    Ok(Json(stored))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     fn body(name: &str) -> Bytes {
         Bytes::from(serde_json::json!({ "displayName": name }).to_string())
     }
 
-    fn details(name: &str, job_title: Value, phone: Value) -> Result<PersonDetails, ApiError> {
-        let body =
-            serde_json::json!({ "displayName": name, "jobTitle": job_title, "phone": phone });
+    fn details(body: serde_json::Value) -> Result<PersonDetailsPatch, ApiError> {
         parse_details(&Bytes::from(body.to_string()))
     }
 
     #[test]
-    fn details_are_trimmed_and_blank_is_empty() {
+    fn details_are_trimmed_blank_is_empty_and_what_is_not_sent_stays_out() {
         let d = details(
-            " Ana ",
-            "  Encargada ".into(),
-            " +54 (341) 555-0198 ".into(),
-        )
-        .unwrap();
-        assert_eq!(
-            (
-                d.display_name.as_str(),
-                d.job_title.as_deref(),
-                d.phone.as_deref()
-            ),
-            ("Ana", Some("Encargada"), Some("+54 (341) 555-0198"))
+            json!({ "displayName": " Ana ", "jobTitle": " Encargada ", "phone": " +54\u{a0}(341)\t555-0198 " }),
         );
-        for empty in [Value::Null, "".into(), "   ".into()] {
-            let d = details("Ana", empty.clone(), empty).unwrap();
-            assert_eq!((d.job_title, d.phone), (None, None));
+        let d = d.unwrap();
+        assert_eq!(d.display_name.as_deref(), Some("Ana"));
+        assert_eq!(d.job_title, Some(Some("Encargada".into())));
+        assert_eq!(d.phone, Some(Some("+54 (341) 555-0198".into())));
+        for empty in [json!(null), json!(""), json!("   ")] {
+            let d = details(json!({ "jobTitle": empty, "phone": empty })).unwrap();
+            assert_eq!(
+                (d.display_name, d.job_title, d.phone),
+                (None, Some(None), Some(None))
+            );
         }
+        assert_eq!(details(json!({})).unwrap(), PersonDetailsPatch::default());
     }
 
     #[test]
     fn a_bad_detail_is_refused_at_its_field() {
-        let refused = |r: Result<PersonDetails, ApiError>| {
-            let e = r.unwrap_err();
-            e.errors
-                .iter()
-                .map(|e| e.pointer.clone())
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(
-            refused(details("", Value::Null, Value::Null)),
-            ["/displayName"]
-        );
-        for bad in ["x".repeat(81), "a\u{7}b".to_string()] {
-            assert_eq!(
-                refused(details("Ana", bad.into(), Value::Null)),
-                ["/jobTitle"]
-            );
-        }
-        assert!(details("Ana", "ñ".repeat(80).into(), Value::Null).is_ok());
-        for bad in [
-            "12345",
-            "555-0198 casa",
-            "+".repeat(41).as_str(),
-            "1".repeat(21).as_str(),
-            "javascript:123456",
+        let long = |c: &str, n| json!(c.repeat(n));
+        for (key, bad) in [
+            ("displayName", vec![json!(""), long("x", 121)]),
+            (
+                "jobTitle",
+                vec![long("x", 81), json!("a\u{7}b"), json!("\u{200b}")],
+            ),
+            (
+                "phone",
+                vec![
+                    json!("12345"),
+                    json!("555-0198 casa"),
+                    long("+", 41),
+                    long("1", 21),
+                    json!("javascript:123456"),
+                ],
+            ),
         ] {
-            assert_eq!(
-                refused(details("Ana", Value::Null, bad.into())),
-                ["/phone"],
-                "{bad}"
-            );
+            for value in bad {
+                let e = details(json!({ key: value })).unwrap_err();
+                assert_eq!(e.errors[0].pointer, format!("/{key}"), "{value}");
+            }
         }
-        let missing = Bytes::from(r#"{"displayName":"Ana"}"#);
-        assert_eq!(refused(parse_details(&missing)), ["/jobTitle", "/phone"]);
+        assert!(details(json!({ "jobTitle": "ñ".repeat(80) })).is_ok());
     }
 
     #[test]

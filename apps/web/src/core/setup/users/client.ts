@@ -2,12 +2,12 @@ import type {
   ChangeEmailRequest,
   ChangeEmailResponse,
   PersonDetails,
+  PersonDetailsPatch,
   InvitationStatusResponse,
   InviteUserRequest,
   InviteUserResponse,
   PasswordLinkResponse,
 } from '@vantegrate/api-types';
-import type { DetailsBody } from '@/core/account/details';
 import { parseError } from '../permissions/client';
 import type { Me } from '../queryKeys';
 
@@ -47,9 +47,9 @@ export async function sendPasswordLink(userId: string): Promise<PasswordLinkResp
 }
 
 /** An administrator writes the name, job title and phone of a person (S13). Rejects with `SetupApiError`. */
-export async function saveUserDetails(userId: string, details: DetailsBody): Promise<PersonDetails> {
+export async function saveUserDetails(userId: string, details: PersonDetailsPatch): Promise<PersonDetails> {
   const res = await fetch(`/api/setup/users/${encodeURIComponent(userId)}/details`, {
-    method: 'PUT',
+    method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(details),
   });

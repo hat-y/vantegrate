@@ -529,6 +529,24 @@ async fn writes_during_a_view_record_the_administrator_and_the_persons_own_do_no
     )
     .await
     .assert_status(200);
+    // The phone and job title are the person's: the view neither reads nor writes them.
+    let details = Some(json!({ "jobTitle": "Encargada", "phone": "341 555-0198" }));
+    let path = "/api/v1/me/details";
+    let own = call(
+        Method::PATCH,
+        &fx.host,
+        path,
+        Some(&t.access),
+        details.clone(),
+    )
+    .await;
+    own.assert_status(200);
+    let me = call(Method::GET, &fx.host, "/api/v1/auth/me", Some(&view), None).await;
+    me.assert_status(200);
+    assert!(me.body["user"]["phone"].is_null() && me.body["user"]["jobTitle"].is_null());
+    call(Method::PATCH, &fx.host, path, Some(&view), details)
+        .await
+        .assert_problem(403, "FORBIDDEN");
     // ...and the same kind of writes made by the person themselves.
     let own = call(
         Method::POST,

@@ -14,7 +14,7 @@ vi.mock('next/headers', () => ({
   headers: vi.fn(async () => new Headers({ host: 'acme.localhost:3000' })),
 }));
 
-import { PUT } from '../route';
+import { PATCH } from '../route';
 
 type Stub = Awaited<ReturnType<typeof startStubBackend>>;
 let stub: Stub;
@@ -36,19 +36,19 @@ afterEach(async () => {
 
 const put = (body: unknown) =>
   new Request('http://localhost:3000/api/account/details', {
-    method: 'PUT',
+    method: 'PATCH',
     headers: { host: 'acme.localhost:3000' },
     body: JSON.stringify(body),
   });
 
-describe('PUT /api/account/details', () => {
+describe('PATCH /api/account/details', () => {
   it('forwards the body, the session and the tenant Host to /api/v1/me/details and relays the 200', async () => {
-    const res = await PUT(put({ displayName: ' Ana ' }));
+    const res = await PATCH(put({ displayName: ' Ana ' }));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ displayName: 'Ana' });
     const [call] = stub.requests;
     expect(call.url).toBe('/api/v1/me/details');
-    expect(call.method).toBe('PUT');
+    expect(call.method).toBe('PATCH');
     expect(call.headers.host).toBe('acme.localhost:3000');
     expect(call.headers.cookie).toBe(`vantegrate_session=${SESSION}`);
     expect(JSON.parse(call.body)).toEqual({ displayName: ' Ana ' });
@@ -65,14 +65,14 @@ describe('PUT /api/account/details', () => {
         errors: [{ pointer: '/displayName', detail: 'displayName is required' }],
       }),
     });
-    const res = await PUT(put({ displayName: '' }));
+    const res = await PATCH(put({ displayName: '' }));
     expect(res.status).toBe(400);
     expect(((await res.json()) as { code: string }).code).toBe('VALIDATION_ERROR');
   });
 
   it('without a session nothing reaches the backend', async () => {
     jar.session = undefined;
-    expect((await PUT(put({ displayName: 'Ana' }))).status).toBe(401);
+    expect((await PATCH(put({ displayName: 'Ana' }))).status).toBe(401);
     expect(stub.requests).toHaveLength(0);
   });
 });

@@ -4,9 +4,10 @@ import type {
   MySessionsResponse,
   OwnEmailChangeRequest,
   PersonDetails,
+  PersonDetailsPatch,
 } from '@vantegrate/api-types';
 import { parseError } from '@/core/setup/permissions/client';
-import type { DetailsBody } from './details';
+
 
 export const SESSIONS_KEY = ['account', 'sessions'] as const;
 export const EMAIL_CHANGE_KEY = ['account', 'email-change'] as const;
@@ -54,9 +55,9 @@ export async function cancelEmailChange(): Promise<void> {
 }
 
 /** A person writes their own name, job title and phone. */
-export async function saveOwnDetails(details: DetailsBody): Promise<PersonDetails> {
+export async function saveOwnDetails(details: PersonDetailsPatch): Promise<PersonDetails> {
   const res = await mine('/api/account/details', {
-    method: 'PUT',
+    method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(details),
   });

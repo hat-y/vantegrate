@@ -36,7 +36,7 @@ export function SetupSection({
       }
     >
       <div>
-        <h2 id={`h-${id}`} className="font-display text-base font-semibold text-primary">
+        <h2 id={`h-${id}`} className="font-display text-base font-semibold text-primary [overflow-wrap:anywhere]">
           {title}
         </h2>
         {hint ? <p className="mt-1 max-w-[56ch] text-sm text-text-muted">{hint}</p> : null}

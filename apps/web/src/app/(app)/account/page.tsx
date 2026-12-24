@@ -39,7 +39,14 @@ export default async function AccountPage() {
         />
 
         <SetupSection layout="split" id="datos-personales" title="Datos personales" hint="Tu nombre y tu foto los ven los demás. El cargo y el teléfono, solo quienes administran la empresa.">
-          <DetailsForm initial={detailsDraft(user)} />
+          {actingAsName ? (
+            <div className="space-y-1">
+              <p className="text-base text-text-main [overflow-wrap:anywhere]">{user.displayName}</p>
+              <p className="text-sm text-text-muted">Mientras ves como otra persona, sus datos no se cambian desde acá.</p>
+            </div>
+          ) : (
+            <DetailsForm initial={detailsDraft(user)} />
+          )}
         </SetupSection>
 
         <SetupSection layout="split" id="seguridad" title="Cómo entrás" hint="El correo y la contraseña de tu cuenta.">

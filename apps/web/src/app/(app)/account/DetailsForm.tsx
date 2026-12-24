@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useToast } from '@/core/components/ui/Toast';
 import { saveOwnDetails } from '@/core/account/client';
 import { DetailsFields, focusFirstError } from '@/core/account/DetailsFields';
-import { detailErrors, detailsBody, detailsDraft, sameDetails, type DetailErrors, type DetailsDraft } from '@/core/account/details';
+import { detailErrors, detailsDraft, detailsPatch, sameDetails, type DetailErrors, type DetailsDraft } from '@/core/account/details';
 import { setupBtnPrimary } from '@/core/setup/components/ui';
 
 /** «Datos personales» (S13): name, job title and phone. The name is the one of the user menu. */
@@ -29,7 +29,7 @@ export function DetailsForm({ initial }: { initial: DetailsDraft }) {
     if (Object.keys(wrong).length > 0) return focusFirstError(id, wrong);
     setSaving(true);
     try {
-      const stored = detailsDraft(await saveOwnDetails(detailsBody(draft)));
+      const stored = detailsDraft(await saveOwnDetails(detailsPatch(saved, draft)));
       setSaved(stored);
       setDraft(stored);
       toast({ title: 'Guardamos tus datos', type: 'success' });

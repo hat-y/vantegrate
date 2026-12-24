@@ -538,12 +538,12 @@ fn details_body(name: &str, job_title: Value, phone: Value) -> Value {
     json!({ "displayName": name, "jobTitle": job_title, "phone": phone })
 }
 
-async fn put_details(host: &str, t: Option<&str>, of: Option<&str>, body: Value) -> Res {
+async fn patch_details(host: &str, t: Option<&str>, of: Option<&str>, body: Value) -> Res {
     let path = match of {
         None => "/api/v1/me/details".to_string(),
         Some(id) => format!("/api/v1/admin/users/{id}/details"),
     };
-    call(Method::PUT, host, &path, t, Some(body)).await
+    call(Method::PATCH, host, &path, t, Some(body)).await
 }
 
 async fn listed(host: &str, admin: &str, id: &str) -> Value {
@@ -580,7 +580,7 @@ async fn a_person_and_an_admin_write_the_details_and_the_audit_never_holds_the_p
     );
 
     let sent = details_body(" Ana Paz ", json!(" Encargada "), json!(" 341 555-0198 "));
-    let res = put_details(&host, Some(&token), None, sent.clone()).await;
+    let res = patch_details(&host, Some(&token), None, sent.clone()).await;
     assert_eq!(res.status, 200, "{}", res.body);
     let stored = details_body("Ana Paz", json!("Encargada"), json!("341 555-0198"));
     assert_eq!(res.body, stored);
@@ -594,15 +594,19 @@ async fn a_person_and_an_admin_write_the_details_and_the_audit_never_holds_the_p
     }
     // The same again writes nothing.
     assert_eq!(
-        put_details(&host, Some(&token), None, sent).await.status,
+        patch_details(&host, Some(&token), None, sent).await.status,
         200
     );
 
+    // Only what is sent changes: an old copy of the rest does not come back.
+    let res = patch_details(&host, Some(&admin_token), Some(&id), json!({})).await;
+    assert_eq!((res.status.as_u16(), &res.body), (200, &stored));
+
     // Another phone, then none: said in the audit without either number.
-    let other = details_body("Ana Paz", json!("Encargada"), json!("+54 11 4444 5555"));
-    let empty = details_body("Ana Paz", Value::Null, json!("  "));
+    let other = json!({ "phone": "+54 11 4444 5555" });
+    let empty = json!({ "jobTitle": null, "phone": "  " });
     for body in [other, empty] {
-        let res = put_details(&host, Some(&admin_token), Some(&id), body).await;
+        let res = patch_details(&host, Some(&admin_token), Some(&id), body).await;
         assert_eq!(res.status, 200, "{}", res.body);
     }
     let now = me(&host, &token).await;
@@ -651,31 +655,50 @@ async fn refused_details_store_and_audit_nothing() {
             "/jobTitle",
         ),
         (details_body("Ana", Value::Null, json!("llamame")), "/phone"),
-        (json!({ "displayName": "Ana", "phone": null }), "/jobTitle"),
     ] {
         for (t, of) in [(&token, None), (&admin_token, Some(id.as_str()))] {
-            let res = put_details(&acme, Some(t), of, body.clone()).await;
+            let res = patch_details(&acme, Some(t), of, body.clone()).await;
             assert_eq!(res.status, 400, "{}", res.body);
             assert_eq!(res.body["errors"][0]["pointer"], pointer, "{}", res.body);
         }
     }
-    assert_eq!(put_details(&acme, None, None, good()).await.status, 401);
+    assert_eq!(patch_details(&acme, None, None, good()).await.status, 401);
     // Nobody writes another person's details without `setup:manage`, not even their own that way.
     assert_eq!(
-        put_details(&acme, Some(&token), Some(&id), good())
+        patch_details(&acme, Some(&token), Some(&id), good())
             .await
             .status,
         403
     );
     let foreign = admin(&globex).await;
-    let res = put_details(&globex, Some(&foreign), Some(&id), good()).await;
+    let res = patch_details(&globex, Some(&foreign), Some(&id), good()).await;
     assert_eq!(
         (res.status.as_u16(), &res.body["code"]),
         (404, &json!("USER_NOT_FOUND"))
     );
-    let res = put_details(&acme, Some(&admin_token), Some("nadie"), good()).await;
+    let res = patch_details(&acme, Some(&admin_token), Some("nadie"), good()).await;
     assert_eq!(res.status, 404);
 
+    assert_eq!(stored_name(&pool, tenant, &id).await, "Original Name");
+    assert!(detail_audit(&pool, tenant, &id).await.is_empty());
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and friends (run-rust.sh)"]
+async fn a_deactivated_person_cannot_write_their_details() {
+    let host = host("acme");
+    let pool = pool().await;
+    let tenant = tenant_id(&pool, "acme").await;
+    let admin_token = admin(&host).await;
+    let (id, token) = new_user(&host, &admin_token, None).await;
+    let path = format!("/api/v1/admin/users/{id}/deactivate");
+    let res = call(Method::POST, &host, &path, Some(&admin_token), None).await;
+    assert_eq!(res.status, 200, "{}", res.body);
+    let body = details_body("Otra", json!("Jefa"), json!("341 555-0198"));
+    assert_eq!(
+        patch_details(&host, Some(&token), None, body).await.status,
+        401
+    );
     assert_eq!(stored_name(&pool, tenant, &id).await, "Original Name");
     assert!(detail_audit(&pool, tenant, &id).await.is_empty());
 }

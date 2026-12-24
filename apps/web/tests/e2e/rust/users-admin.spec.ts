@@ -81,7 +81,7 @@ test('an administrator renames, deactivates, reactivates and signs out another p
     await back.context.close();
   } finally {
     await bff(admin, 'bravik', 'POST', `/api/setup/users/${id}/reactivate`);
-    await bff(admin, 'bravik', 'PUT', `/api/setup/users/${id}/details`, { displayName: TARGET.displayName, jobTitle: null, phone: null });
+    await bff(admin, 'bravik', 'PATCH', `/api/setup/users/${id}/details`, { displayName: TARGET.displayName, jobTitle: null, phone: null });
     await adminSession.context.close();
   }
 });

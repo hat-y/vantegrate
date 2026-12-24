@@ -1809,9 +1809,9 @@ export interface MeUser {
 	mustChangePassword: boolean;
 	/** Address of the person's photo (`GET`, signed in), `null` without one. */
 	photoUrl?: string;
-	/** What the person does in the company; `null` when not told. */
+	/** What the person does in the company; `null` when not told, and inside «Ver como». */
 	jobTitle?: string;
-	/** As it was written; `null` when not told. */
+	/** As it was written; `null` when not told, and inside «Ver como». */
 	phone?: string;
 }
 
@@ -2067,16 +2067,23 @@ export interface PermissionSet {
 	managedByRepo?: boolean;
 }
 
-/**
- * `PUT /api/v1/me/details` and `PUT /api/v1/admin/users/{id}/details`, request and response: name
- * (1..=120 characters), job title (up to 80) and phone (up to 40, 6 to 20 digits). The three keys
- * must be present; `null` or blank in the last two leaves them empty. The response is what was
- * stored, trimmed.
- */
+/** The details of a person as they are stored: response of both `details` routes. */
 export interface PersonDetails {
 	displayName: string;
 	jobTitle?: string;
 	phone?: string;
+}
+
+/**
+ * `PATCH /api/v1/me/details` and `PATCH /api/v1/admin/users/{id}/details` request: name (1..=120
+ * characters), job title (up to 80) and phone (up to 40, 6 to 20 digits). A key that is not sent
+ * does not change, so two people writing different details do not undo each other; `null` or blank
+ * empties the last two.
+ */
+export interface PersonDetailsPatch {
+	displayName?: string;
+	jobTitle?: string | null;
+	phone?: string | null;
 }
 
 /**

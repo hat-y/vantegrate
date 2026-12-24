@@ -49,7 +49,7 @@ pub fn routes() -> Router<AppState> {
 }
 
 /// The person acting on their own account.
-struct Own(Principal);
+pub(crate) struct Own(pub(crate) Principal);
 
 impl FromRequestParts<AppState> for Own {
     type Rejection = ApiError;

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React from 'react';
-import type { PersonDetails } from '@vantegrate/api-types';
+import type { PersonDetailsPatch } from '@vantegrate/api-types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryTestWrapper } from '@/core/lib/query/testUtils';
@@ -55,7 +55,7 @@ type Fake = {
   invites: unknown[];
   links: string[];
   calls: { method: string; url: string; body: unknown }[];
-  renames: ({ id: string } & PersonDetails)[];
+  renames: ({ id: string } & PersonDetailsPatch)[];
   renameReply: null | { status: number; body: unknown };
   inviteReply: null | { status: number; body: unknown };
   linkReply: null | { status: number; body: unknown };
@@ -192,13 +192,13 @@ beforeEach(() => {
       }
       if (url === '/api/setup/users') return json({ users: fake.users });
       const rename = /^\/api\/setup\/users\/([^/]+)\/details$/.exec(url);
-      if (rename && method === 'PUT') {
-        const details = JSON.parse(String(init!.body)) as PersonDetails;
+      if (rename && method === 'PATCH') {
+        const details = JSON.parse(String(init!.body)) as PersonDetailsPatch;
         fake.renames.push({ id: rename[1], ...details });
         if (fake.renameReply) return json(fake.renameReply.body, fake.renameReply.status);
         const target = fake.users.find((u) => u.id === rename[1]);
         if (target) Object.assign(target, details);
-        return json(details);
+        return json({ displayName: target?.displayName ?? '', ...details });
       }
       if (url === '/api/auth/me') {
         return json({ user: { email: fake.meEmail, displayName: 'Yo', permissions: ['setup:manage'], mustChangePassword: false }, modules: [] });

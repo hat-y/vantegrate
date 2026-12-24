@@ -142,10 +142,10 @@ describe('POST /api/setup/users/{id}/password-link', () => {
   });
 });
 
-describe('PUT /api/setup/users/{id}/details', () => {
+describe('PATCH /api/setup/users/{id}/details', () => {
   const call = (body: unknown = { displayName: ' Ana ' }) =>
-    details.PUT(
-      new Request('http://localhost:3000/x', { method: 'PUT', body: JSON.stringify(body) }) as never,
+    details.PATCH(
+      new Request('http://localhost:3000/x', { method: 'PATCH', body: JSON.stringify(body) }) as never,
       { params: Promise.resolve({ id: USER_ID }) },
     );
 
@@ -156,7 +156,7 @@ describe('PUT /api/setup/users/{id}/details', () => {
     expect(await res.json()).toEqual({ displayName: 'Ana' });
     const [sent] = upstream();
     expect(sent.url).toBe(`/api/v1/admin/users/${USER_ID}/details`);
-    expect(sent.method).toBe('PUT');
+    expect(sent.method).toBe('PATCH');
     expect(sent.headers.cookie).toBe(`vantegrate_session=${SESSION}`);
     expect(sent.headers.host).toBe('acme.localhost:3000');
     expect(JSON.parse(sent.body)).toEqual({ displayName: ' Ana ' });

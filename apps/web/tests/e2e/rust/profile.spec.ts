@@ -14,7 +14,7 @@ async function restoreOperatorName(admin: Awaited<ReturnType<typeof loginAs>>['p
   const { users } = (await list.json()) as { users: { id: string; email: string }[] };
   const id = users.find((u) => u.email === OPERATOR.email)?.id;
   expect(id).toBeTruthy();
-  const res = await bff(admin, 'bravik', 'PUT', `/api/setup/users/${id}/details`, {
+  const res = await bff(admin, 'bravik', 'PATCH', `/api/setup/users/${id}/details`, {
     displayName: OPERATOR.displayName,
     jobTitle: null,
     phone: null,

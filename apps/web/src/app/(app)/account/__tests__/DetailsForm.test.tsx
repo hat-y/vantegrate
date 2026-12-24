@@ -45,6 +45,15 @@ describe('DetailsForm (nombre, cargo y teléfono)', () => {
     expect(save().disabled).toBe(true);
   });
 
+  it('sends only what changed', async () => {
+    fetchMock.mockResolvedValue(reply(200, { displayName: 'Ana Paz', jobTitle: 'Jefa', phone: '341 555-0198' }));
+    renderForm();
+    type('Cargo (opcional)', 'Jefa');
+    fireEvent.click(save());
+    await screen.findByText('Guardamos tus datos');
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1].body))).toEqual({ jobTitle: 'Jefa' });
+  });
+
   it('sends the three trimmed, null for an emptied one, and refreshes the shell', async () => {
     fetchMock.mockResolvedValue(reply(200, { displayName: 'Ana', jobTitle: 'Encargada', phone: null }));
     renderForm();
@@ -55,7 +64,7 @@ describe('DetailsForm (nombre, cargo y teléfono)', () => {
 
     expect(await screen.findByText('Guardamos tus datos')).toBeTruthy();
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect([url, init.method]).toEqual(['/api/account/details', 'PUT']);
+    expect([url, init.method]).toEqual(['/api/account/details', 'PATCH']);
     expect(JSON.parse(String(init.body))).toEqual({ displayName: 'Ana', jobTitle: 'Encargada', phone: null });
     expect(refresh).toHaveBeenCalledTimes(1);
     expect(field('Cargo (opcional)').value).toBe('Encargada');
@@ -64,7 +73,7 @@ describe('DetailsForm (nombre, cargo y teléfono)', () => {
 
   it.each([
     ['Nombre', ['', '   ', 'x'.repeat(121), 'a\u0007b']],
-    ['Cargo (opcional)', ['x'.repeat(81), 'a\u0007b']],
+    ['Cargo (opcional)', ['x'.repeat(81), 'a\u0007b', '\u200b']],
     ['Teléfono (opcional)', ['12345', '555-0198 casa', '1'.repeat(21)]],
   ])('says under «%s» what is wrong, takes the keyboard there and calls nobody', (label, values) => {
     renderForm();

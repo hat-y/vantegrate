@@ -3,7 +3,7 @@
 import React, { useId, useState } from 'react';
 import type { AssignableUser, PersonDetails } from '@vantegrate/api-types';
 import { DetailsFields, focusFirstError } from '@/core/account/DetailsFields';
-import { detailErrors, detailsBody, detailsDraft, sameDetails, type DetailErrors } from '@/core/account/details';
+import { detailErrors, detailsDraft, detailsPatch, sameDetails, type DetailErrors } from '@/core/account/details';
 import type { SetupApiError } from '../permissions/types';
 import { saveUserDetails } from '../users/client';
 import { WindowActions } from './company/WindowActions';
@@ -38,11 +38,11 @@ export function EditPersonModal({
     if (Object.keys(wrong).length > 0) return focusFirstError(formId, wrong);
     setPending(true);
     try {
-      onSaved(await saveUserDetails(user.id, detailsBody(draft)));
+      onSaved(await saveUserDetails(user.id, detailsPatch(stored, draft)));
     } catch (err) {
       setPending(false);
       setFailure(
-        (err as SetupApiError).status === 404
+        (err as SetupApiError).code === 'USER_NOT_FOUND'
           ? 'Esa persona ya no existe.'
           : 'No se pudieron guardar los datos. Lo que escribiste sigue acá: intentá de nuevo.',
       );

@@ -160,17 +160,29 @@ pub struct MeUser {
     /// Address of the person's photo (`GET`, signed in), `null` without one.
     #[serde(rename = "photoUrl")]
     pub photo_url: Option<String>,
-    /// What the person does in the company; `null` when not told.
+    /// What the person does in the company; `null` when not told, and inside «Ver como».
     #[serde(rename = "jobTitle")]
     pub job_title: Option<String>,
-    /// As it was written; `null` when not told.
+    /// As it was written; `null` when not told, and inside «Ver como».
     pub phone: Option<String>,
 }
 
-/// `PUT /api/v1/me/details` and `PUT /api/v1/admin/users/{id}/details`, request and response: name
-/// (1..=120 characters), job title (up to 80) and phone (up to 40, 6 to 20 digits). The three keys
-/// must be present; `null` or blank in the last two leaves them empty. The response is what was
-/// stored, trimmed.
+/// `PATCH /api/v1/me/details` and `PATCH /api/v1/admin/users/{id}/details` request: name (1..=120
+/// characters), job title (up to 80) and phone (up to 40, 6 to 20 digits). A key that is not sent
+/// does not change, so two people writing different details do not undo each other; `null` or blank
+/// empties the last two.
+#[typeshare]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct PersonDetailsPatch {
+    pub display_name: Option<String>,
+    #[serde(deserialize_with = "crate::groups::present")]
+    pub job_title: Option<Option<String>>,
+    #[serde(deserialize_with = "crate::groups::present")]
+    pub phone: Option<Option<String>>,
+}
+
+/// The details of a person as they are stored: response of both `details` routes.
 #[typeshare]
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
