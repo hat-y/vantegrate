@@ -1421,6 +1421,21 @@ const TAKEN_AWAY: [&str; 5] = [
     "tool.chat-console-summarize:execute",
 ];
 
+/// `(set, grant)` of the «not added» lines of a printed plan.
+fn not_added(stderr: &str) -> Vec<(String, String)> {
+    let mut set = String::new();
+    let mut out = Vec::new();
+    for line in stderr.lines().map(str::trim) {
+        if let Some(rest) = line.strip_prefix("permission set ") {
+            set = rest.split(' ').next().unwrap_or_default().to_string();
+        } else if let Some(rest) = line.strip_prefix("! ") {
+            let grant = rest.split(' ').next().unwrap_or_default();
+            out.push((set.clone(), grant.to_string()));
+        }
+    }
+    out
+}
+
 /// Each set of the tenant but the ready ones holds `tool` exactly when it holds `object` with
 /// `bit`: what migrations 0089 and 0095 give the sets of an existing tenant.
 async fn follows(pool: &sqlx::PgPool, tenant: Uuid, tool: &str, kind: &str, on: &str, bit: i32) {
@@ -1509,6 +1524,20 @@ grants = [\"orders:edit\", \"products:edit\", \"tool.chat-console-read:execute\"
 ";
     let again = provision(&scratch.file(&slug, &grown));
     assert!(again.ok, "{}", again.stderr);
+    // The log says what each existing set did not get back, and nothing of the sets that hold it.
+    let skipped = not_added(&again.stderr);
+    for set in sets {
+        assert!(
+            skipped.contains(&(set.to_string(), TAKEN_AWAY[2].to_string())),
+            "{set}: {}",
+            again.stderr
+        );
+    }
+    assert!(
+        skipped.iter().all(|(set, _)| sets.contains(&set.as_str())),
+        "{}",
+        again.stderr
+    );
     for set in sets {
         let held = editor_grants(&slug, &token, set).await;
         assert!(

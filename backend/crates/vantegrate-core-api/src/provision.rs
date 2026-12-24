@@ -81,6 +81,11 @@ pub fn render_plan(slug: &str, dry_run: bool, plan: &[seed::SetPlan]) -> String 
         for g in &set.removed {
             out.push_str(&format!("    - {g}\n"));
         }
+        for g in &set.skipped {
+            out.push_str(&format!(
+                "    ! {g} not added: the set already exists (give it in Setup, or `managed`)\n"
+            ));
+        }
     }
     out
 }

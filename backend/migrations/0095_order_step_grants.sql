@@ -12,6 +12,10 @@
 --
 -- The second half creates the two ready read-only sets (below).
 --
+-- One thing does widen (sellium-records S19, L36): shipping and delivering follow who sees the
+-- order, so who edits orders and sees all of them may now dispatch the orders of others. Confirming
+-- and cancelling the orders of others stay as before.
+--
 -- INSERT-only for other sets, idempotent and tenant-scoped, one tenant at a time like 0087.
 
 -- Two ready sets that only read (S20), assigned to nobody: «Consulta de Sellium», where the

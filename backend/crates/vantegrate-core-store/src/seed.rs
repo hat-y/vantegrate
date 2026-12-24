@@ -499,6 +499,9 @@ pub struct SetPlan {
     pub managed_changed: bool,
     pub added: Vec<String>,
     pub removed: Vec<String>,
+    /// Grants of the file, listed or derived, that an existing set did not get: what an
+    /// administrator takes from a set stays taken.
+    pub skipped: Vec<String>,
 }
 
 fn grant_strings(grants: Vec<Grant>) -> Vec<String> {
@@ -528,6 +531,7 @@ pub async fn provision_dry_run(
                 managed_changed: false,
                 added: grant_strings(grants_of(&with_arconte_grants(&s.grants))),
                 removed: Vec::new(),
+                skipped: Vec::new(),
             })
             .collect());
     }
@@ -653,9 +657,13 @@ async fn apply_tenant(
             let mut declared = grants_of(&with_arconte_grants(&s.grants));
             // What an administrator takes from a set stays taken: only a new set, or one the
             // repository manages, receives these (the administrator set is completed below).
+            let mut left_out = Vec::new();
             if was_managed.is_some() && !s.managed {
-                declared.retain(|g| !kept_as_the_administrator_left_it(g));
+                (left_out, declared) = declared
+                    .into_iter()
+                    .partition(kept_as_the_administrator_left_it);
             }
+            let left_out = grant_strings(left_out);
             if s.managed {
                 tx.sync_permission_set_grants(id, &declared).await?;
             } else {
@@ -676,9 +684,9 @@ async fn apply_tenant(
             }
             tx.set_permission_set_managed(id, s.managed).await?;
             if s.key == SYSTEM_ADMINISTRATOR_SET {
-                administrator = Some((s, before, was_managed));
+                administrator = Some((s, before, was_managed, left_out));
             } else {
-                plan.extend(record_set_change(&mut tx, s, &before, was_managed).await?);
+                plan.extend(record_set_change(&mut tx, s, &before, was_managed, left_out).await?);
             }
             set_ids.insert(s.key.as_str(), id);
         }
@@ -788,8 +796,8 @@ async fn apply_tenant(
         // navigation entry belongs to (also for tenants seeded before 0019).
         // S19c: the administrator set holds every grant, of everything that exists by now.
         tx.complete_system_administrator().await?;
-        if let Some((set, before, was_managed)) = administrator {
-            plan.extend(record_set_change(&mut tx, set, &before, was_managed).await?);
+        if let Some((set, before, was_managed, left_out)) = administrator {
+            plan.extend(record_set_change(&mut tx, set, &before, was_managed, left_out).await?);
         }
         tx.license_modules(&fixture.licensed_modules()).await?;
         tx.link_core_navigation_modules().await?;
@@ -817,12 +825,14 @@ async fn apply_tenant(
     })
 }
 
-/// The plan entry of one set of the file, with its audit row; `None` when the run left it as it was.
+/// The plan entry of one set of the file, with its audit row when it changed; `None` when the run
+/// left it as it was and left nothing out.
 async fn record_set_change(
     tx: &mut crate::TenantTx,
     set: &PermissionSetFixture,
     before: &[String],
     was_managed: Option<bool>,
+    mut skipped: Vec<String>,
 ) -> Result<Option<SetPlan>, StoreError> {
     let after = tx
         .find_permission_set(&set.key)
@@ -831,7 +841,9 @@ async fn record_set_change(
         .unwrap_or_default();
     let created = was_managed.is_none();
     let managed_changed = was_managed.is_some_and(|m| m != set.managed);
-    if !created && before == after && !managed_changed {
+    skipped.retain(|grant| !after.contains(grant));
+    let changed = created || before != after.as_slice() || managed_changed;
+    if !changed && skipped.is_empty() {
         return Ok(None);
     }
     let (b, a): (BTreeSet<_>, BTreeSet<_>) = (
@@ -842,15 +854,17 @@ async fn record_set_change(
     let after_json = serde_json::json!({
         "grants": after, "managed": set.managed, "note": "provision"
     });
-    tx.insert_system_setup_audit(
-        "update",
-        "permission_sets",
-        "permission_set",
-        &set.key,
-        before_json.as_ref(),
-        Some(&after_json),
-    )
-    .await?;
+    if changed {
+        tx.insert_system_setup_audit(
+            "update",
+            "permission_sets",
+            "permission_set",
+            &set.key,
+            before_json.as_ref(),
+            Some(&after_json),
+        )
+        .await?;
+    }
     Ok(Some(SetPlan {
         key: set.key.clone(),
         created,
@@ -858,6 +872,7 @@ async fn record_set_change(
         managed_changed,
         added: a.difference(&b).cloned().collect(),
         removed: b.difference(&a).cloned().collect(),
+        skipped,
     }))
 }
 

@@ -51,6 +51,8 @@ y deja `permission_sets.managed_by_repo = true`. Consecuencias:
   conjunto nuevo en el archivo); para darlos a uno existente se usa Setup, o `managed = true`, que
   sigue imponiendo el archivo. «Administrador del sistema» se sigue completando con todas las
   herramientas.
+  El plan que imprime la corrida (y la vista previa) lista cada grant que el archivo daba y no se
+  agregó, con `!` bajo su conjunto: `! tool.sellium-orders-cancel:execute not added: …`.
 - Guardia de último admin: si el archivo dejaría al cliente sin un usuario activo con `setup:manage`,
   `provision` aborta ese tenant con un error claro y no escribe nada.
 - `provision` nunca borra un conjunto que salió del archivo.
