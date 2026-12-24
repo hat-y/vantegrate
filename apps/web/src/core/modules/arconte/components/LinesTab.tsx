@@ -24,13 +24,13 @@ const FIELDS: ReadonlyArray<{
   extra?: string;
   wide?: boolean;
 }> = [
-  { field: 'code', header: 'Código', label: 'Código', width: 120, extra: 'font-mono text-[13px]', wide: true },
+  { field: 'code', header: 'Código', label: 'Código', width: 100, extra: 'font-mono text-[13px]', wide: true },
   { field: 'description', header: 'Descripción', label: 'Descripción', wide: true },
-  { field: 'quantity', header: 'Cantidad', label: 'Cantidad', width: 104 },
-  { field: 'unit', header: 'Unidad', label: 'Unidad', width: 100 },
-  { field: 'unitPrice', header: 'Precio unit.', label: 'Precio unitario', width: 140 },
-  { field: 'vatRate', header: 'IVA %', label: 'IVA %', width: 84 },
-  { field: 'amount', header: 'Importe', label: 'Importe', width: 150, wide: true },
+  { field: 'quantity', header: 'Cantidad', label: 'Cantidad', width: 96 },
+  { field: 'unit', header: 'Unidad', label: 'Unidad', width: 96 },
+  { field: 'unitPrice', header: 'Precio unit.', label: 'Precio unitario', width: 128 },
+  { field: 'vatRate', header: 'IVA %', label: 'IVA %', width: 76 },
+  { field: 'amount', header: 'Importe', label: 'Importe', width: 136, wide: true },
 ];
 
 export default function LinesTab({
@@ -130,7 +130,7 @@ export default function LinesTab({
         key: field,
         header,
         width,
-        minWidth: width ?? 240,
+        minWidth: width ?? 168,
         align: NUMERIC.includes(field) ? 'right' : 'left',
         cellClassName: 'py-2',
         cell: (l) => input(l, field, label, extra),
@@ -140,7 +140,7 @@ export default function LinesTab({
       key: 'remove',
       header: 'Quitar',
       headerNode: <span className="sr-only">Quitar</span>,
-      width: 68,
+      width: 60,
       cellClassName: 'py-2',
       cell: remove,
     },

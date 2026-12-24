@@ -54,7 +54,7 @@ const COLUMNS: DataTableColumn<StockMovementDto>[] = [
         <div>{WHAT[m.reason] ?? 'Movimiento'}</div>
         <div className="text-xs text-text-muted break-words">
           {m.orderId && m.orderNumber ? (
-            <Link href={`/sellium/orders/${m.orderId}`} className="text-primary hover:underline">
+            <Link href={`/sellium/orders/${m.orderId}`} className="text-primary hover:underline @max-[639px]:inline-flex @max-[639px]:min-h-11 @max-[639px]:items-center">
               {m.orderNumber}
             </Link>
           ) : null}
@@ -69,7 +69,7 @@ const COLUMNS: DataTableColumn<StockMovementDto>[] = [
   {
     key: 'change',
     header: 'Cambio',
-    width: 100,
+    width: 120,
     sortable: true,
     align: 'right',
     cell: (m) => (
@@ -79,7 +79,7 @@ const COLUMNS: DataTableColumn<StockMovementDto>[] = [
       </span>
     ),
   },
-  { key: 'left', header: 'Quedó', width: 100, sortable: true, align: 'right', cell: (m) => m.quantity },
+  { key: 'left', header: 'Quedó', width: 110, sortable: true, align: 'right', cell: (m) => m.quantity },
 ];
 
 /** `version` changes when the record does, so the list is read again from its newest page. */

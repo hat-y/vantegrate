@@ -42,7 +42,7 @@ function ProductName({ line }: { line: OrderLineDto }) {
       ) : (
         <Link
           href={`/sellium/products/${line.productId}`}
-          className="break-words font-semibold text-primary hover:underline"
+          className="break-words font-semibold text-primary hover:underline @max-[639px]:inline-flex @max-[639px]:min-h-11 @max-[639px]:items-center"
         >
           {line.productName}
         </Link>
@@ -185,11 +185,10 @@ export default function OrderProducts({
           />
         ) : null
       }
+      toolbarNarrowOnly
       toolbar={
         lines.length > 1 ? (
-          <div className="@min-[640px]:hidden">
-            <SortSelect columns={columns.filter((c) => c.sortable)} sort={sort} onChange={setSort} />
-          </div>
+          <SortSelect columns={columns.filter((c) => c.sortable)} sort={sort} onChange={setSort} />
         ) : undefined
       }
     >

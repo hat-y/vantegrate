@@ -15,6 +15,8 @@ export interface RecordSectionProps {
   actions?: ReactNode;
   /** Search, filters and order, in the strip the lists have. */
   toolbar?: ReactNode;
+  /** The strip only holds what a narrow section needs: a wide one has no strip. */
+  toolbarNarrowOnly?: boolean;
   busy?: boolean;
   children: ReactNode;
   testId?: string;
@@ -26,6 +28,7 @@ export default function RecordSection({
   count,
   actions,
   toolbar,
+  toolbarNarrowOnly,
   busy,
   children,
   testId,
@@ -50,7 +53,13 @@ export default function RecordSection({
         {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
       </div>
       {toolbar ? (
-        <div className="relative z-10 border-b border-border-subtle bg-surface-workspace px-4 py-3">{toolbar}</div>
+        <div
+          className={`relative z-10 border-b border-border-subtle bg-surface-workspace px-4 py-3 ${
+            toolbarNarrowOnly ? '@min-[640px]:hidden' : ''
+          }`}
+        >
+          {toolbar}
+        </div>
       ) : null}
       <div aria-busy={busy || undefined} className={busy ? 'opacity-60 motion-safe:transition-opacity' : undefined}>
         {children}

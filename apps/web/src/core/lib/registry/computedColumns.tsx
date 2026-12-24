@@ -44,10 +44,10 @@ const ORDER_COLUMNS: readonly ComputedColumn[] = [
     sort: 'lineCount',
     label: 'Productos',
     align: 'right',
-    width: 110,
+    width: 144,
     render: (record) => (typeof record.data?.lineCount === 'number' ? record.data.lineCount : '—'),
   },
-  { id: 'total', sort: 'total', label: 'Total', align: 'right', width: 170, render: total },
+  { id: 'total', sort: 'total', label: 'Total', align: 'right', width: 148, render: total },
 ];
 
 /** The computed columns of an object's list; they go before the status. */
@@ -61,7 +61,7 @@ export const PRODUCT_QUANTITY_COLUMN: ComputedColumn = {
   sort: 'productQty',
   label: 'Cantidad',
   align: 'right',
-  width: 120,
+  width: 124,
   render: (record) => (typeof record.data?.productQty === 'number' ? record.data.productQty : '—'),
 };
 

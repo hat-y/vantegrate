@@ -79,7 +79,7 @@ export function QuantityInput({ id, value, disabled, label, onCommit }: Quantity
           commit();
         }
       }}
-      className="w-full rounded-md border border-border-subtle bg-surface px-3 py-2 text-sm text-text-main"
+      className="h-11 w-full rounded-md border border-border-subtle bg-surface px-3 text-sm text-text-main sm:h-9"
     />
   );
 }

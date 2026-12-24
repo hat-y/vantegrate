@@ -203,6 +203,7 @@ export default function RelatedList({ payload, parentRecordId, parentLabel, rend
     return (
       <Link
         href={`/sellium/${definition.slug}/${record.id}`}
+        title={name}
         className={`block truncate font-semibold text-primary hover:underline ${LINK_FOCUS}`}
       >
         {name}
@@ -222,8 +223,10 @@ export default function RelatedList({ payload, parentRecordId, parentLabel, rend
       key: field.apiName,
       header: columnLabel(child, field.apiName) ?? displayFieldLabel(field),
       align: layout.align,
-      width: layout.width,
-      minWidth: layout.minWidth === 220 ? 180 : layout.minWidth,
+      // Room for the sort icon beside a header as long as «Stock mínimo».
+      width: layout.width !== 120 ? layout.width : (field.label?.length ?? 0) > 10 ? 160 : 128,
+      // Narrower than in the main list: a related list is read inside a record.
+      minWidth: isName ? 140 : layout.minWidth,
       sortable: true,
       role: layout.role,
       cell: (record: RecordEnvelope) =>
