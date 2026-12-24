@@ -8,6 +8,7 @@ import mail from './states/mail.mjs';
 import permissionSets from './states/permissionSets.mjs';
 import users from './states/users.mjs';
 import account from './states/account.mjs';
+import { withActivity, withChats } from './states/month.mjs';
 
 // Extra states of a screen. The demo database has no VantiOS spend, so without them only the empty
 // screens would be measured. The answers are changed inside the browser: nothing is written.
@@ -29,6 +30,7 @@ function withSpend(usage) {
     ...usage,
     monthToDateMicroUsd: 19 * USD,
     monthToDateCents: 1900,
+    costPerConversation: { conversations: 212, costMicroUsd: 90_000 },
     percent: Math.round((1900 / usage.budgetCents) * 100),
     users,
     topUsers: users,
@@ -57,7 +59,9 @@ const summary = {
   '/chat-folders': (body) => ({ ...body, unfiledCount: 6 }),
   '/documents': (body) => ({ ...body, summary: { ...body.summary, toReview: 5 } }),
   '/insights': (body) => ({ ...body, granularity: 'day', received: 48, read: 40, untouched: 29, series: Array.from({ length: 30 }, (_, i) => ({ key: `2026-12-${String(i + 1).padStart(2, '0')}`, total: (i * 7) % 5 })) }),
-  '/panel': (body) => ({ ...body, chat: { ...body.chat, open: 218, needsHuman: 4 } }),
+  '/panel': (body) => ({ ...body, chat: { ...body.chat, open: 22, needsHuman: 4 } }),
+  '/chat-month': withChats,
+  '/conversations': (body) => withActivity({ ...body, totals: { ...body.totals, conversations: 212, withErrors: 4, markedDown: 4 } }),
 };
 const withPending = [{ name: 'con pendientes', answers: summary }];
 

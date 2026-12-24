@@ -5,11 +5,13 @@ import React, { useEffect, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import type {
+  VantiosConversationCostDto,
   VantiosLimitAction,
   VantiosModelDto,
   VantiosSettingsDto,
 } from '@vantegrate/api-types';
 import { MODELS_KEY, USAGE_KEY, vantiosAdmin } from './adminClient';
+import { formatCount } from './conversationsFormat';
 import { formatUsd } from './money';
 import { EditorForm, SettingsPageFrame, useSettingsEditor } from './settingsEditor';
 import { UsageChart } from './UsageChart';
@@ -37,6 +39,20 @@ import { LimitSections } from './usageLimits';
 const PAUSE = 'pause' as VantiosLimitAction;
 
 const usd = (micro: number) => formatUsd(microToCents(micro));
+
+/** What a conversation of this month cost; the server sends it only to who may see conversations. */
+function ConversationCost({ cost }: { cost: VantiosConversationCostDto }) {
+  const { conversations, costMicroUsd } = cost;
+  return (
+    <SetupPanelStat
+      label="Por conversación"
+      value={costMicroUsd > 0 && microToCents(costMicroUsd) === 0 ? 'Menos de US$ 0,01' : usd(costMicroUsd)}
+      hint={`Lo gastado en ${formatCount(conversations)} ${
+        conversations === 1 ? 'conversación' : 'conversaciones'
+      } de este mes, sin las pruebas.`}
+    />
+  );
+}
 
 /** The budget bar of the navy panel, in gold. */
 function BudgetBar({ percent }: { percent: number }) {
@@ -176,20 +192,24 @@ function UsageForm({ initial, canChooseModels }: { initial: VantiosSettingsDto; 
                 value={noBudget ? '—' : usd(remaining)}
                 hint={!noBudget && daysLeft > 0 ? `Unos ${usd(Math.round(remaining / daysLeft))} por día` : undefined}
               />
-              <SetupPanelStat
-                label="Mayor parte del gasto"
-                value={topUser && spent > 0 ? `${sharePercent(topUser.costMicroUsd, spent)} %` : '—'}
-                hint={
-                  topUser && spent > 0
-                    ? (
-                        <>
-                          <PersonLink id={topUser.userId} name={topUser.name} className="text-inherit" />
-                          {` · ${usage.users.length} ${usage.users.length === 1 ? 'persona lo usó' : 'personas lo usaron'}`}
-                        </>
-                      )
-                    : 'Nadie lo usó todavía'
-                }
-              />
+              {usage.costPerConversation ? (
+                <ConversationCost cost={usage.costPerConversation} />
+              ) : (
+                <SetupPanelStat
+                  label="Mayor parte del gasto"
+                  value={topUser && spent > 0 ? `${sharePercent(topUser.costMicroUsd, spent)} %` : '—'}
+                  hint={
+                    topUser && spent > 0
+                      ? (
+                          <>
+                            <PersonLink id={topUser.userId} name={topUser.name} className="text-inherit" />
+                            {` · ${usage.users.length} ${usage.users.length === 1 ? 'persona lo usó' : 'personas lo usaron'}`}
+                          </>
+                        )
+                      : 'Nadie lo usó todavía'
+                  }
+                />
+              )}
             </SetupPanelStats>
             <div className="mt-5 border-t border-panel-line pt-5">
               <h3 className="mb-3 text-base font-semibold">Gasto por día</h3>

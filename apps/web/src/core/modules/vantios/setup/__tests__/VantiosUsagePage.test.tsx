@@ -89,6 +89,25 @@ describe('Setup > VantiOS > Consumo y topes', () => {
     expect(screen.getByText('Se renueva el 1 de enero. Aviso al 80 % (US$ 120,00).')).toBeTruthy();
   });
 
+  it('shows the cost per conversation with how many it is counted over', async () => {
+    api.usage = { ...USAGE, costPerConversation: { conversations: 212, costMicroUsd: 90_000 } };
+    await renderPage();
+    await screen.findByRole('region', { name: 'US$ 41,20 de US$ 150,00' });
+    const card = kpi('Por conversación');
+    expect(within(card).getByText('US$ 0,09')).toBeTruthy();
+    expect(within(card).getByText('Lo gastado en 212 conversaciones de este mes, sin las pruebas.')).toBeTruthy();
+    expect(screen.queryByText('Mayor parte del gasto')).toBeNull();
+  });
+
+  it('never shows a cost under one cent as zero', async () => {
+    api.usage = { ...USAGE, costPerConversation: { conversations: 1, costMicroUsd: 900 } };
+    await renderPage();
+    await screen.findByRole('region', { name: 'US$ 41,20 de US$ 150,00' });
+    const card = kpi('Por conversación');
+    expect(within(card).getByText('Menos de US$ 0,01')).toBeTruthy();
+    expect(within(card).getByText('Lo gastado en 1 conversación de este mes, sin las pruebas.')).toBeTruthy();
+  });
+
   it('keeps every white box marked and the two breakdowns in one equal-height row', async () => {
     await renderPage();
     const byApp = (await screen.findByRole('heading', { name: 'Por app' })).closest('section') as HTMLElement;

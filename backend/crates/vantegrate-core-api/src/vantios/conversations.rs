@@ -29,18 +29,19 @@ use serde_json::Value;
 use uuid::Uuid;
 use vantegrate_core_store::TenantTx;
 use vantegrate_core_store::setup_audit::SetupAuditEntry;
+use vantegrate_core_store::vantios::{buenos_aires_month_calendar, month_start, next_month_start};
 use vantegrate_core_store::vantios_conversations::{
     ConversationBundle, ConversationQuery, ConversationSort, FeedbackRow,
 };
 use vantegrate_core_types::FieldError;
 use vantegrate_core_types::grants::{Action, ResourceType};
 use vantegrate_core_types::vantios::{
-    TOOL_CONVERSATIONS, VantiosConversationDetailDto, VantiosConversationListDto,
-    VantiosConversationSummaryDto, VantiosConversationTotalsDetailDto,
-    VantiosConversationTotalsDto, VantiosConversationTurnDto, VantiosFeedbackDto,
-    VantiosFeedbackReason, VantiosFeedbackRequest, VantiosPendingStatus, VantiosRating,
-    VantiosToolStatus, VantiosToolTraceDto, VantiosTurnActionDto, VantiosTurnContextDto,
-    VantiosTurnToolCallDto,
+    TOOL_CONVERSATIONS, VantiosConversationDayDto, VantiosConversationDetailDto,
+    VantiosConversationListDto, VantiosConversationMonthDto, VantiosConversationSummaryDto,
+    VantiosConversationTotalsDetailDto, VantiosConversationTotalsDto, VantiosConversationTurnDto,
+    VantiosFeedbackDto, VantiosFeedbackReason, VantiosFeedbackRequest, VantiosPendingStatus,
+    VantiosRating, VantiosToolStatus, VantiosToolTraceDto, VantiosTurnActionDto,
+    VantiosTurnContextDto, VantiosTurnToolCallDto,
 };
 
 use super::VantiosUser;
@@ -265,6 +266,11 @@ pub(super) async fn list(
     Query(query): Query<HashMap<String, String>>,
 ) -> Result<Json<VantiosConversationListDto>, ApiError> {
     let (q, page, page_size) = list_query(&query)?;
+    let mut errors = Vec::new();
+    let by_day = flag(&query, "por_dia", &mut errors);
+    if !errors.is_empty() {
+        return Err(ApiError::validation(errors));
+    }
     let actor = guard.principal.user.id;
     let mut tx = begin(&state, &guard.principal.tenant).await?;
     recheck_grant(&mut tx, actor).await?;
@@ -325,6 +331,11 @@ pub(super) async fn list(
         .await
         .map_err(|e| internal(&e))?;
     }
+    let month = if by_day {
+        month_activity(&mut tx, Utc::now()).await?
+    } else {
+        None
+    };
     tx.commit().await.map_err(|e| internal(&e))?;
     let items = rows
         .into_iter()
@@ -352,6 +363,37 @@ pub(super) async fn list(
         totals,
         page,
         page_size,
+        month,
+    }))
+}
+
+/// Who wrote on each day of the Buenos Aires month of `now`; `None` when nobody did.
+async fn month_activity(
+    tx: &mut TenantTx,
+    now: DateTime<Utc>,
+) -> Result<Option<VantiosConversationMonthDto>, ApiError> {
+    let rows = tx
+        .ai_conversation_activity(month_start(now), next_month_start(now))
+        .await
+        .map_err(|e| internal(&e))?;
+    let mut conversations = 0;
+    let mut by_day = Vec::new();
+    for (day, n) in rows {
+        match day {
+            Some(day) => by_day.push(VantiosConversationDayDto {
+                day,
+                conversations: non_negative_u32(n),
+            }),
+            None => conversations = non_negative_u32(n),
+        }
+    }
+    let (first, today, days_in_month) = buenos_aires_month_calendar(now);
+    Ok((conversations > 0).then_some(VantiosConversationMonthDto {
+        month_start: first,
+        today,
+        days_in_month,
+        conversations,
+        by_day,
     }))
 }
 

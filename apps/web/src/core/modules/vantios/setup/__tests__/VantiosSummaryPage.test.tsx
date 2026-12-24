@@ -67,7 +67,7 @@ describe('Setup > VantiOS > Resumen', () => {
     expect(within(stat('Personas que lo usan')).getByText('Falta Sofía Luna')).toBeTruthy();
     await waitFor(() => expect(within(stat('Conversaciones este mes')).getByText('212')).toBeTruthy());
     expect(within(stat('Marcadas como malas')).getByText('3')).toBeTruthy();
-    expect(within(stat('Marcadas como malas')).getByText('1 % de las conversaciones')).toBeTruthy();
+    expect(within(stat('Marcadas como malas')).getByText('1 de cada 100')).toBeTruthy();
     expect(within(stat('Con error')).getByText('4')).toBeTruthy();
     const list = screen.getByRole('list', { name: 'Parte del uso por persona' });
     expect(within(list).getAllByRole('listitem').map((i) => i.textContent)).toEqual([
@@ -95,6 +95,46 @@ describe('Setup > VantiOS > Resumen', () => {
     expect(settingsRow(/Consumo y topes/).textContent).toContain('US$ 150,00 por mes');
     expect(settingsRow(/Conversaciones/).getAttribute('href')).toBe('/setup/administracion/vantios-conversaciones');
     expect(document.body.textContent).not.toContain('41,20');
+  });
+
+  it('draws the conversations of each day of the month and asks for them once', async () => {
+    replies.conversations = () =>
+      json({
+        items: [],
+        totals: { conversations: 212, withErrors: 1, markedDown: 0, costMicroUsd: 1 },
+        page: 1,
+        pageSize: 1,
+        month: {
+          monthStart: '2026-12-01',
+          today: '2026-12-22',
+          daysInMonth: 31,
+          conversations: 230,
+          byDay: [
+            { day: '2026-12-01', conversations: 9 },
+            { day: '2026-12-22', conversations: 14 },
+          ],
+        },
+      });
+    renderPage();
+    const chart = await screen.findByRole('img', { name: /Conversaciones por día de diciembre: 230 en el mes/ });
+    expect(panel().contains(chart)).toBe(true);
+    const table = within(panel()).getByRole('table', { name: 'Conversaciones por día' });
+    expect(within(table).getAllByRole('row')).toHaveLength(23);
+    expect(within(stat('Marcadas como malas')).getByText('0 de cada 100')).toBeTruthy();
+    expect(within(stat('Con error')).getByText('Menos de 1 de cada 100')).toBeTruthy();
+    expect(urls.filter((u) => u.includes('/conversations'))).toHaveLength(1);
+    expect(urls.find((u) => u.includes('/conversations'))).toContain('por_dia=true');
+  });
+
+  it('shows no figure of a month without conversations, only that there is no data yet', async () => {
+    replies.conversations = () =>
+      json({ items: [], totals: { conversations: 0, withErrors: 0, markedDown: 0, costMicroUsd: 0 }, page: 1, pageSize: 1 });
+    renderPage();
+    await screen.findByText('Todavía no hay conversaciones este mes.');
+    expect(screen.queryByText('Conversaciones este mes')).toBeNull();
+    expect(screen.queryByText('Marcadas como malas')).toBeNull();
+    expect(screen.queryByText('Con error')).toBeNull();
+    expect(screen.queryByRole('img', { name: /Conversaciones por día/ })).toBeNull();
   });
 
   it('leaves out what the account may not read (403)', async () => {

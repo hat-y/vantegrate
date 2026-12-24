@@ -155,6 +155,35 @@ SELECT f.*, \
        (avg(latency_ms) OVER ())::bigint AS t_latency_ms \
 FROM f ";
 
+/// Conversations (those the list shows) in which a person wrote in `[$2, $3)`: one row per day of
+/// the timezone `$4` and one for the whole range (`day` null), each counting a conversation once.
+pub const AI_ACTIVITY_SQL: &str = "\
+WITH d AS ( \
+  SELECT DISTINCT thread_id, (created_at AT TIME ZONE $4)::date AS day \
+  FROM ai_messages \
+  WHERE tenant_id = $1 AND role = 'user' AND created_at >= $2 AND created_at < $3 \
+), j AS ( \
+  SELECT d.thread_id, d.day FROM d \
+  JOIN ai_threads t ON t.tenant_id = $1 AND t.id = d.thread_id \
+  WHERE t.deleted_at IS NULL AND t.title IS NOT NULL \
+) \
+SELECT to_char(day, 'YYYY-MM-DD') AS day, count(DISTINCT thread_id) AS conversations \
+FROM j GROUP BY GROUPING SETS ((day), ()) HAVING count(*) > 0 ORDER BY day";
+
+/// What was spent in `[$2, $3)` in conversations that are still stored, and how many those are.
+/// The playground, and any spend that belongs to no conversation (voice, document reading,
+/// deleted or purged conversations), has no run event of a live thread and is left out.
+pub const AI_CONVERSATION_SPEND_SQL: &str = "\
+SELECT count(DISTINCT t.id) AS conversations, \
+       COALESCE(sum(l.cost_micro_usd), 0)::bigint AS cost_micro_usd \
+FROM ai_usage_ledger l \
+CROSS JOIN LATERAL ( \
+  SELECT e.thread_id FROM ai_run_events e \
+  WHERE e.tenant_id = $1 AND e.run_id = l.run_id LIMIT 1) r \
+JOIN ai_threads t ON t.tenant_id = $1 AND t.id = r.thread_id \
+WHERE l.tenant_id = $1 AND l.created_at >= $2 AND l.created_at < $3 AND l.source <> 'playground' \
+  AND t.deleted_at IS NULL AND t.title IS NOT NULL";
+
 /// A conversation with its owner.
 #[derive(Debug, Clone)]
 pub struct ConversationHead {
@@ -303,6 +332,41 @@ impl TenantTx {
             .bind(q.limit)
             .bind(q.offset)
             .fetch_all(&mut **self)
+            .await?)
+    }
+
+    /// `(day, conversations)` of [`AI_ACTIVITY_SQL`]; empty when nobody wrote.
+    pub async fn ai_conversation_activity(
+        &mut self,
+        from: DateTime<Utc>,
+        to: DateTime<Utc>,
+    ) -> Result<Vec<(Option<String>, i64)>, StoreError> {
+        sqlx::query("SET LOCAL jit = off")
+            .execute(&mut **self)
+            .await?;
+        Ok(sqlx::query_as(AI_ACTIVITY_SQL)
+            .bind(self.tenant_id)
+            .bind(from)
+            .bind(to)
+            .bind(crate::sellium_panel::SALES_TIMEZONE)
+            .fetch_all(&mut **self)
+            .await?)
+    }
+
+    /// `(conversations, cost in micro USD)` of [`AI_CONVERSATION_SPEND_SQL`].
+    pub async fn ai_conversation_spend(
+        &mut self,
+        from: DateTime<Utc>,
+        to: DateTime<Utc>,
+    ) -> Result<(i64, i64), StoreError> {
+        sqlx::query("SET LOCAL jit = off")
+            .execute(&mut **self)
+            .await?;
+        Ok(sqlx::query_as(AI_CONVERSATION_SPEND_SQL)
+            .bind(self.tenant_id)
+            .bind(from)
+            .bind(to)
+            .fetch_one(&mut **self)
             .await?)
     }
 

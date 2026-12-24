@@ -837,6 +837,17 @@ export interface ChatBlockedListDto {
 	contacts: ChatBlockedContactDto[];
 }
 
+/** Over the conversations closed in the month that are still closed. */
+export interface ChatClosingDto {
+	closed: number;
+	/** Of those, the ones in which the customer wrote since the previous close. */
+	timed: number;
+	/** Median over `timed`, from that message to the close; `null` when `timed` is 0. */
+	medianSeconds?: number;
+	/** Of `closed`, answered by the assistant and by no person. */
+	withoutPerson: number;
+}
+
 /** The integration line a conversation came through. */
 export interface ChatLineDto {
 	id: string;
@@ -945,6 +956,14 @@ export interface ChatDisplayNameDto {
 	displayName: string;
 }
 
+/** Over the conversations whose first customer message is in the month. */
+export interface ChatFirstResponseDto {
+	/** Median from that message to the first answer; `null` when none was answered. */
+	medianSeconds?: number;
+	answered: number;
+	unanswered: number;
+}
+
 /** A folder as the admin sees it (T62, ADR-0001 D58): archived ones included. */
 export interface ChatFolderAdminDto {
 	id: string;
@@ -1041,6 +1060,31 @@ export interface ChatMessagePageDto {
 	 * poll for newer messages.
 	 */
 	latestCursor?: string;
+}
+
+/** Conversations in which a customer wrote on one Buenos Aires day. */
+export interface ChatMonthDayDto {
+	/** `YYYY-MM-DD`. */
+	day: string;
+	conversations: number;
+}
+
+export interface ChatMonthChannelDto {
+	/** `Whatsapp`, `Instagram`, `TikTok`, `Web` or `Email`. */
+	channel: string;
+	conversations: number;
+}
+
+/**
+ * Conversations in which a customer wrote in the month; one that writes on two days is in both
+ * days and once in `conversations` and in its channel.
+ */
+export interface ChatMonthActivityDto {
+	conversations: number;
+	/** Days with someone writing, oldest first; the others are not listed. */
+	byDay: ChatMonthDayDto[];
+	/** Biggest first. */
+	byChannel: ChatMonthChannelDto[];
 }
 
 /**
@@ -2129,6 +2173,20 @@ export interface SeedReport {
 	productRecordsSeeded: number;
 }
 
+/**
+ * `GET /api/v1/sellium/chat-month` (licence `sellium-chat` and the chat read tool): the current
+ * Buenos Aires month. A figure with no case is `null`.
+ */
+export interface SelliumChatMonthDto {
+	/** First day of the month, `YYYY-MM-DD`. */
+	monthStart: string;
+	today: string;
+	daysInMonth: number;
+	activity?: ChatMonthActivityDto;
+	firstResponse?: ChatFirstResponseDto;
+	closing?: ChatClosingDto;
+}
+
 /** `GET /api/v1/sellium/panel` response. */
 export interface SelliumPanelDto {
 	/** Chat counts of the caller (needs `sellium-chat` and the chat read tool). */
@@ -2374,6 +2432,22 @@ export interface VantiosAttachmentDto {
 	sizeBytes: number;
 }
 
+/**
+ * What was spent this month in conversations that are still stored, divided by them. The
+ * playground and any spend outside a conversation are not in it.
+ */
+export interface VantiosConversationCostDto {
+	conversations: number;
+	/** Per conversation, rounded. */
+	costMicroUsd: number;
+}
+
+export interface VantiosConversationDayDto {
+	/** `YYYY-MM-DD` in Buenos Aires. */
+	day: string;
+	conversations: number;
+}
+
 /** Totals of one conversation (the strip over the detail). */
 export interface VantiosConversationTotalsDetailDto {
 	tokensIn: number;
@@ -2527,11 +2601,24 @@ export interface VantiosConversationTotalsDto {
 	avgLatencyMs?: number;
 }
 
+/** Conversations in which someone wrote this Buenos Aires month, whenever they were started. */
+export interface VantiosConversationMonthDto {
+	monthStart: string;
+	today: string;
+	daysInMonth: number;
+	/** Each conversation once, however many days it was used. */
+	conversations: number;
+	/** Days with someone writing, oldest first. */
+	byDay: VantiosConversationDayDto[];
+}
+
 export interface VantiosConversationListDto {
 	items: VantiosConversationSummaryDto[];
 	totals: VantiosConversationTotalsDto;
 	page: number;
 	pageSize: number;
+	/** Only with `por_dia=true`, and `null` when nobody wrote this month. */
+	month?: VantiosConversationMonthDto;
 }
 
 /**
@@ -3151,6 +3238,11 @@ export interface VantiosUsageDto {
 	byModel: VantiosUsageModelDto[];
 	/** Spend per app (Arconte, Sellium, «Sin app»), biggest cost first; adds up to the total. */
 	byApp: VantiosUsageAppDto[];
+	/**
+	 * `null` without the grant `tool.vantios-conversations:execute`, or when this month nothing
+	 * was spent in a stored conversation.
+	 */
+	costPerConversation?: VantiosConversationCostDto;
 }
 
 /** `GET`/`PUT /api/v1/ai/prefs`: the caller's own panel preferences. */

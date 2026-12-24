@@ -7,7 +7,7 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { chatKeys } from '@/core/modules/chat/lib/chatConsoleQueries';
 import { invalidateNavigation } from '@/core/navigation/navigationStore';
-import type { ChatFoldersAdminDto, SelliumPanelDto } from '@vantegrate/api-types';
+import type { ChatFoldersAdminDto, SelliumChatMonthDto, SelliumPanelDto } from '@vantegrate/api-types';
 import { NAVIGATION_QUERY_KEY, fetchNavigation } from './components/companyApps/client';
 import {
   fetchObjectCatalog,
@@ -89,6 +89,12 @@ export const chatFoldersQuery = {
 export const selliumPanelQuery = {
   queryKey: SELLIUM_PANEL_KEY,
   queryFn: () => getJson<SelliumPanelDto>('/api/sellium/panel'),
+};
+
+/** The chat figures of the month: its own read, apart from the panel the home asks all the time. */
+export const selliumChatMonthQuery = {
+  queryKey: ['setup', 'sellium-chat-month'] as const,
+  queryFn: () => getJson<SelliumChatMonthDto>('/api/sellium/chat-month'),
 };
 
 /** Everything that says who holds what. */

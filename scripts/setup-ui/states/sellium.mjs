@@ -1,5 +1,7 @@
 // Sellium: the states of its screens besides the plain one (see ../states.mjs). The demo has no
 // chats, no folders and no assistant: these answers only change inside the browser.
+import { withChats } from './month.mjs';
+
 const LONG = 'Proveedores del interior de la provincia de Santa Fe y alrededores';
 const DATE = '2026-01-01T00:00:00.000Z';
 
@@ -43,6 +45,7 @@ const summary = {
     lowStockProducts: { count: 5, items: [] },
   }),
   '/chat-folders': () => ({ folders: FOLDERS, unfiledCount: 6 }),
+  '/chat-month': withChats,
 };
 
 const version = (number, status) => ({

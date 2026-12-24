@@ -10,6 +10,8 @@ export type DailyPoint = {
   projected: boolean;
   /** Shown instead of the day number, for series that cross a month. */
   label?: string;
+  /** A day that has not happened and has no projection: it keeps its place on the axis, empty. */
+  future?: boolean;
 };
 
 /** Width of an element, followed as it resizes. jsdom has no ResizeObserver: the fallback is used there. */
@@ -36,8 +38,8 @@ const nfTick = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 1 });
 
 /** A readable axis step: the smallest of these that fits the tallest bar in at most five lines. */
 const STEPS = [1, 2, 2.5, 5, 10, 20, 50, 100, 200, 500, 1000];
-const niceTop = (max: number) => {
-  const step = STEPS.find((s) => max / s <= 5) ?? 2000;
+const niceTop = (max: number, whole: boolean) => {
+  const step = STEPS.find((s) => max / s <= 5 && (!whole || Number.isInteger(s))) ?? 2000;
   return { step, top: Math.ceil(max / step) * step };
 };
 
@@ -78,6 +80,7 @@ export function DailyChart({
   unitLabel,
   tone = 'surface',
   mini = false,
+  whole = false,
 }: {
   days: DailyPoint[];
   /** Accessible summary of the chart. */
@@ -96,6 +99,8 @@ export function DailyChart({
   tone?: keyof typeof TONES;
   /** Only the bars, for a summary: same title and table, no axis nor legend. */
   mini?: boolean;
+  /** The values count things: the axis never shows half of one. */
+  whole?: boolean;
 }) {
   const titleId = useId();
   const [hostRef, hostWidth] = useWidth(640);
@@ -111,7 +116,7 @@ export function DailyChart({
   const ph = H - T - B;
   const bw = pw / days.length;
   const max = Math.max(Math.max(...days.map((d) => d.value), pace?.value ?? 0) / unit, 0.01) * 1.15;
-  const { step, top } = niceTop(max);
+  const { step, top } = niceTop(max, whole);
   const y = (v: number) => T + ph - (v / top) * ph;
   const ticks: number[] = [];
   for (let v = 0; v <= top + 1e-9; v += step) ticks.push(v);
@@ -129,7 +134,7 @@ export function DailyChart({
         </tr>
       </thead>
       <tbody>
-        {days.map((d) => (
+        {days.filter((d) => !d.future).map((d) => (
           <tr key={keyOf(d)}>
             <td>{keyOf(d)}</td>
             <td>{formatValue(d.value)}</td>
@@ -212,12 +217,14 @@ export function DailyChart({
             const fill = d.day === today ? TODAY : d.projected ? colors.projected : colors.past;
             return (
               <g key={keyOf(d)}>
-                <rect x={x} y={T + ph - h} width={w} height={h} rx={4} className={fill}>
-                  <title>
-                    {formatDay(d.day)}: {formatValue(d.value)}
-                    {d.projected ? ' (proyectado)' : ''}
-                  </title>
-                </rect>
+                {d.future ? null : (
+                  <rect x={x} y={T + ph - h} width={w} height={h} rx={4} className={fill}>
+                    <title>
+                      {formatDay(d.day)}: {formatValue(d.value)}
+                      {d.projected ? ' (proyectado)' : ''}
+                    </title>
+                  </rect>
+                )}
                 {d.day === 1 || (d.day % 5 === 0 && days[i + 1]?.day !== 1) ? (
                   <text x={x + w / 2} y={H - 8} textAnchor="middle" className={`text-xs ${colors.text}`}>
                     {d.day}

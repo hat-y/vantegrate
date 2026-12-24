@@ -21,6 +21,26 @@ const folders = {
   ],
 };
 const BOTH = ['sellium-chat', 'sellium-orders'];
+const CHAT_MONTH = '/api/sellium/chat-month';
+const month = {
+  monthStart: '2026-12-01',
+  today: '2026-12-22',
+  daysInMonth: 31,
+  activity: {
+    conversations: 218,
+    byDay: [
+      { day: '2026-12-01', conversations: 8 },
+      { day: '2026-12-22', conversations: 12 },
+    ],
+    byChannel: [
+      { channel: 'Whatsapp', conversations: 190 },
+      { channel: 'Email', conversations: 28 },
+    ],
+  },
+  firstResponse: { medianSeconds: 250, answered: 215, unanswered: 3 },
+  closing: { closed: 200, timed: 196, medianSeconds: 10_900, withoutPerson: 82 },
+};
+const emptyMonth = { monthStart: '2026-12-01', today: '2026-12-22', daysInMonth: 31 };
 
 function serve(modules: string[], answers: Record<string, Answer> = {}, permissions: string[] = []) {
   const all: Record<string, Answer> = {
@@ -34,6 +54,7 @@ function serve(modules: string[], answers: Record<string, Answer> = {}, permissi
       },
     },
     '/api/setup/chat-folders': { body: folders },
+    [CHAT_MONTH]: { body: emptyMonth },
     ...answers,
   };
   const fetchMock = vi.fn(async (url: RequestInfo | URL) => {
@@ -60,9 +81,9 @@ describe('SelliumSummaryPage', () => {
     const panel = await region('Sellium');
     await waitFor(() => expect(text(panel)).toContain('12Chats abiertos'));
     expect(text(panel)).toContain('Chat, clientes y pedidos');
-    expect(text(panel)).toContain('2Esperan a una persona');
-    expect(text(panel)).toContain('4Con el asistente');
-    expect(text(panel)).toContain('7Pedidos sin confirmar');
+    expect(text(panel)).toContain('Esperan a una persona2');
+    expect(text(panel)).toContain('Con el asistente4');
+    expect(text(panel)).toContain('Pedidos sin confirmar7');
     expect(text(panel)).toContain('Clientes40');
     expect(text(panel)).toContain('Productos activos15');
     expect(text(panel)).toContain('Con poco stock3');
@@ -112,6 +133,68 @@ describe('SelliumSummaryPage', () => {
     expect(screen.queryByRole('region', { name: /Chats/ })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Reintentar' })).toBeNull();
     expect(screen.queryByText('0')).toBeNull();
+  });
+
+  it('shows the figures of the month with what each one is counted over, the chart and the channels', async () => {
+    serve(BOTH, { [CHAT_MONTH]: { body: month } });
+    const panel = await region('Sellium');
+    await waitFor(() => expect(text(panel)).toContain('4 minPrimera respuesta'));
+    expect(text(panel)).toContain('La mitad esperó menos. Sobre 215 chats nuevos con respuesta; 3 sin responder.');
+    expect(text(panel)).toContain('3 hTiempo hasta cerrar');
+    expect(text(panel)).toContain('Desde que el cliente escribe hasta el cierre. La mitad de 196 chats tardó menos.');
+    expect(text(panel)).toContain('41 %Cerrados sin que responda una persona');
+    expect(text(panel)).toContain('82 de 200 cerrados: los contestó solo el asistente.');
+    expect(within(panel).getByRole('img', { name: /Chats por día de diciembre: 218 en el mes/ })).toBeTruthy();
+    const table = within(panel).getByRole('table', { name: 'Chats por día' });
+    // Only the days that happened.
+    expect(within(table).getAllByRole('row')).toHaveLength(23);
+    const channels = await region('Por dónde escriben');
+    expect(within(channels).getAllByRole('listitem').map((i) => i.textContent)).toEqual(['WhatsApp190', 'Correo28']);
+  });
+
+  it('leaves out every figure of a month without cases, and says so in one line', async () => {
+    serve(BOTH, { [CHAT_MONTH]: { body: emptyMonth } });
+    const panel = await region('Sellium');
+    await waitFor(() => expect(text(panel)).toContain('Todavía no escribió ningún cliente este mes.'));
+    expect(text(panel)).not.toMatch(/Primera respuesta|Tiempo hasta cerrar|Cerrados sin|—/);
+    expect(within(panel).queryByRole('img', { name: /Chats por día/ })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Por dónde escriben' })).toBeNull();
+  });
+
+  it('says how many chats are still unanswered when none has a first answer', async () => {
+    serve(BOTH, {
+      [CHAT_MONTH]: { body: { ...month, firstResponse: { answered: 0, unanswered: 1 }, closing: undefined } },
+    });
+    const panel = await region('Sellium');
+    await waitFor(() => expect(text(panel)).toContain('1 chat nuevo sin responder.'));
+    expect(text(panel)).not.toContain('Primera respuesta');
+  });
+
+  it('leaves the month figures out when they are refused', async () => {
+    serve(BOTH, { [CHAT_MONTH]: { status: 403 } });
+    const panel = await region('Sellium');
+    await waitFor(() => expect(text(panel)).toContain('12Chats abiertos'));
+    expect(text(panel)).not.toMatch(/Primera respuesta|este mes|No pudimos/);
+    expect(screen.queryByRole('button', { name: 'Reintentar' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Por dónde escriben' })).toBeNull();
+  });
+
+  it('says a failed read of the month with «Reintentar», and asks again', async () => {
+    const fetchMock = serve(BOTH, { [CHAT_MONTH]: { status: 500 } });
+    const panel = await region('Sellium');
+    await waitFor(() => expect(text(panel)).toContain('No pudimos cargar los números del mes.'));
+    expect(text(panel)).toContain('12Chats abiertos');
+    expect(text(panel)).not.toContain('Primera respuesta');
+    const asked = () => fetchMock.mock.calls.filter(([url]) => String(url) === CHAT_MONTH).length;
+    const before = asked();
+    fireEvent.click(within(panel).getByRole('button', { name: 'Reintentar' }));
+    await waitFor(() => expect(asked()).toBe(before + 1));
+  });
+
+  it('does not read the chat month without the chat licence', async () => {
+    const fetchMock = serve(['sellium-orders']);
+    await waitFor(async () => expect(text(await region('Sellium'))).toContain('40Clientes'));
+    expect(fetchMock.mock.calls.map(([url]) => String(url))).not.toContain(CHAT_MONTH);
   });
 
   it('says a failed read with «Reintentar», never a zero, and asks again', async () => {

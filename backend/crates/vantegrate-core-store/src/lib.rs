@@ -14,6 +14,7 @@ pub mod chat_block;
 pub mod chat_console;
 pub mod chat_folders;
 pub mod chat_ingest;
+pub mod chat_month;
 pub mod chat_outbound;
 pub mod chat_summary;
 pub mod custom_objects;

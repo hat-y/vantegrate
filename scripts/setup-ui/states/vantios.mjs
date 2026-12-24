@@ -1,4 +1,6 @@
 // VantiOS: the states of its screens besides the plain one (see ../states.mjs).
+import { withActivity } from './month.mjs';
+
 const USD = 1_000_000;
 const cost = (usd) => ({ costMicroUsd: usd * USD, costCents: usd * 100 });
 const LONG = 'María Fernanda de los Ángeles Rodríguez Etcheverry';
@@ -142,7 +144,7 @@ export default {
       answers: {
         '/usage': withSpend,
         '/users': () => ({ users: [LONG, 'Juan Pérez', 'Lucía Gómez'].map(sampleUser) }),
-        '/conversations': list,
+        '/conversations': () => withActivity(list()),
         '/profile': (body) => ({ ...body, published: { ...version(7, 'published'), content } }),
       },
     },

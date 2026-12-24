@@ -78,6 +78,8 @@ export interface ConversationFilters {
   dir?: 'asc' | 'desc';
   pagina?: number;
   porPagina?: number;
+  /** Also the conversations of each day of the month. */
+  porDia?: boolean;
 }
 
 export function conversationsQuery(f: ConversationFilters): string {
@@ -96,6 +98,7 @@ export function conversationsQuery(f: ConversationFilters): string {
   set('dir', f.dir);
   set('pagina', f.pagina);
   set('por_pagina', f.porPagina);
+  if (f.porDia) params.set('por_dia', 'true');
   const text = params.toString();
   return text ? `?${text}` : '';
 }
@@ -157,6 +160,11 @@ export const SETTINGS_KEY = ['setup', 'vantios', 'settings'] as const;
 export const MODELS_KEY = ['setup', 'vantios', 'models'] as const;
 export const MODELS_SETTINGS_KEY = ['setup', 'vantios', 'models-settings'] as const;
 export const CONVERSATIONS_KEY = ['setup', 'vantios', 'conversations'] as const;
+/** This month's totals and the conversations of each day, read once by both summaries. */
+export const monthConversationsQuery = (from: string) => ({
+  queryKey: [...CONVERSATIONS_KEY, 'month', from] as const,
+  queryFn: () => vantiosAdmin.listConversations({ desde: from, porPagina: 1, porDia: true }),
+});
 export const ACTIONS_KEY = ['setup', 'vantios', 'actions'] as const;
 export const USAGE_KEY = ['setup', 'vantios', 'usage'] as const;
 export const PROFILE_KEY = ['setup', 'vantios', 'profile'] as const;

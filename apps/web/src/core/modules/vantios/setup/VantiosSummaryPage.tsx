@@ -4,7 +4,9 @@ import React from 'react';
 import Link from 'next/link';
 import { ChevronRight, FileText, Gauge, MessagesSquare, Power, Sparkles } from 'lucide-react';
 import { BarList } from '@/core/components/ui/BarList';
+import { DailyChart } from '@/core/components/ui/DailyChart';
 import { useUsers } from '@/core/setup/components/home/data';
+import { monthDays, outOfHundred } from '@/core/setup/components/home/figures';
 import { HomeFailure, HomeSkeleton } from '@/core/setup/components/home/HomeBox';
 import { useSource, type Source } from '@/core/setup/components/home/source';
 import {
@@ -18,12 +20,12 @@ import {
 } from '@/core/setup/components/ui';
 import { VantiosLogo } from '../VantiosLogo';
 import {
-  CONVERSATIONS_KEY,
   MODELS_KEY,
   MODELS_SETTINGS_KEY,
   PROFILE_KEY,
   SETTINGS_KEY,
   USAGE_KEY,
+  monthConversationsQuery,
   vantiosAdmin,
 } from './adminClient';
 import { buenosAiresDay, formatCount } from './conversationsFormat';
@@ -73,9 +75,8 @@ export function VantiosSummaryPage() {
   const settings = useSource(SETTINGS_KEY, vantiosAdmin.getSettings);
   const usage = useSource(USAGE_KEY, vantiosAdmin.getUsage);
   const people = useUsers();
-  const conversations = useSource([...CONVERSATIONS_KEY, 'month-total', from], () =>
-    vantiosAdmin.listConversations({ desde: from, porPagina: 1 }),
-  );
+  const monthQuery = monthConversationsQuery(from);
+  const conversations = useSource(monthQuery.queryKey, monthQuery.queryFn);
   const modelSettings = useSource(MODELS_SETTINGS_KEY, vantiosAdmin.getModelsSettings);
   const models = useSource(MODELS_KEY, vantiosAdmin.getModels, modelSettings.state === 'ok');
   const profile = useSource(PROFILE_KEY, vantiosAdmin.getProfile);
@@ -86,13 +87,22 @@ export function VantiosSummaryPage() {
   const missing = active?.filter((p) => !usedIds.has(p.id)) ?? [];
   const using = active ? active.length - missing.length : users.length;
   const month = usage.data ? monthName(usage.data.monthStart) : undefined;
+  const byDay = conversations.data?.month;
   const state = settings.data ? (settings.data.enabled ? 'Encendido' : 'Apagado') : undefined;
   const total = usage.data?.monthToDateMicroUsd ?? 0;
 
   const totals = conversations.data?.totals;
   const count = (value: number | undefined) => (value === undefined ? undefined : formatCount(value));
   const ofAll = (value: number | undefined) =>
-    value && totals ? `${sharePercent(value, totals.conversations)} % de las conversaciones` : undefined;
+    value === undefined || !totals?.conversations ? undefined : outOfHundred(value, totals.conversations);
+  const perDay = totals ? Math.round(totals.conversations / Number(buenosAiresDay(new Date()).slice(8, 10))) : 0;
+  const startedHint = !totals
+    ? undefined
+    : perDay > 0
+      ? `Empezadas este mes, unas ${formatCount(perDay)} por día`
+      : 'Empezadas este mes';
+  // A month without conversations has no figure about them.
+  const none = totals?.conversations === 0;
 
   const model = modelSettings.data?.standardModel;
   const published = profile.data?.published?.version;
@@ -159,9 +169,14 @@ export function VantiosSummaryPage() {
                 }
               />
             ) : null}
-            {conversations.state !== 'denied' ? (
+            {conversations.state !== 'denied' && !none ? (
               <>
-                <Figure label="Conversaciones este mes" sources={[conversations]} value={count(totals?.conversations)} />
+                <Figure
+                  label="Conversaciones este mes"
+                  sources={[conversations]}
+                  value={count(totals?.conversations)}
+                  hint={startedHint}
+                />
                 <Figure
                   label="Marcadas como malas"
                   sources={[conversations]}
@@ -178,6 +193,31 @@ export function VantiosSummaryPage() {
             ) : null}
           </SetupPanelStats>
         </div>
+        {conversations.state === 'loading' ? (
+          <div key="loading" aria-busy="true" className="mt-5 min-h-[23rem] animate-pulse rounded-lg bg-panel-line">
+            <span className="sr-only">Cargando…</span>
+          </div>
+        ) : byDay ? (
+          <div key="chart" className="mt-5 space-y-3 border-t border-panel-line pt-5">
+            <h3 className="text-base font-semibold">Conversaciones por día</h3>
+            <DailyChart
+              tone="panel"
+              whole
+              days={monthDays(byDay, byDay.byDay)}
+              today={Number(byDay.today.slice(8, 10))}
+              title={`Conversaciones por día de ${monthName(byDay.monthStart)}: ${formatCount(byDay.conversations)} en el mes`}
+              caption="Conversaciones por día"
+              valueHeader="Conversaciones"
+              formatValue={formatCount}
+              formatDay={String}
+            />
+            <p className="max-w-[55ch] text-sm text-panel-muted">
+              Cada día cuenta las conversaciones en las que alguien escribió, aunque hayan empezado antes.
+            </p>
+          </div>
+        ) : none ? (
+          <p className="mt-5 border-t border-panel-line pt-5 text-sm">Todavía no hay conversaciones este mes.</p>
+        ) : null}
       </SetupPanel>
 
       {usage.state !== 'denied' ? (
