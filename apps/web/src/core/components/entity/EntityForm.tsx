@@ -653,7 +653,8 @@ export function EntityFormInner({
 
   const fieldsBlock = (
     <div className="space-y-4">
-      {state.kind === 'error' ? (
+      {/* A refusal of one field in the window is said there, once. */}
+      {state.kind === 'error' && !ordered.some((f) => f.apiName === state.field) ? (
         <div
           role="alert"
           className="bg-status-danger-soft border border-status-danger/30 text-status-danger px-4 py-2.5 rounded-md text-sm"

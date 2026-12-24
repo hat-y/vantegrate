@@ -407,6 +407,20 @@ describe('saving', () => {
     expect(screen.getAllByRole('alert').length).toBeGreaterThan(0);
   });
 
+  it('says a refusal of one field once, on that field', async () => {
+    const { CustomObjectError } = await import('@/core/types/customObjects');
+    vi.mocked(createRecord).mockRejectedValue(
+      new CustomObjectError(400, 'INVALID_EMAIL', 'Escribí un correo válido.', [{ path: '/data/email', message: 'x' }]),
+    );
+    open();
+    type(/Nombre/, 'Ana');
+    type('Correo', 'mal');
+    await act(async () => fireEvent.click(primary()));
+    await waitFor(() => expect(document.activeElement).toBe(input('Correo')));
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(input('Correo').value).toBe('mal');
+  });
+
   it('does not create two on a double click', async () => {
     let release: (value: unknown) => void = () => {};
     vi.mocked(createRecord).mockReturnValue(new Promise((resolve) => (release = resolve)) as never);
