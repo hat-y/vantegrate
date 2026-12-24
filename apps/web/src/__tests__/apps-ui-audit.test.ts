@@ -4,13 +4,12 @@ import { describe, expect, it } from 'vitest';
 
 const SRC = join(process.cwd(), 'src');
 
-/** Not record lists: the table itself, an editable form, chart data, chat text and the old custom objects panel. */
+/** Not record lists: the table itself, chart data, chat text and the old custom objects panel. */
 const OWN_TABLE = [
   'core/components/ui/DailyChart.tsx',
   'core/components/ui/DataTable.tsx',
   'core/components/ui/ResponsiveTable.tsx',
   'core/components/admin/AdminCustomObjectsPanel.tsx',
-  'core/modules/arconte/components/LinesTab.tsx',
   'core/modules/chat/components/MarkdownText.tsx',
   'core/modules/vantios/VisualReportModal.tsx',
 ];
