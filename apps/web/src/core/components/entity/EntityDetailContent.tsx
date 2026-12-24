@@ -129,12 +129,14 @@ export default function EntityDetailContent({
           // Pedido line qty/product belong on the line-items editor
           // (see useExcludedFields → EntityExtension seam).
           if (excludedFields.has(f.apiName)) return false;
+          // The reason of a cancellation exists only in what is cancelled.
+          if (isWrittenByAction(f) && recordData.status !== 'cancelado') return false;
           if (!fieldAccessFromContext(perms, f.apiName).canRead) return false;
           return true;
         })
         .sort(bySection),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reserved is stable Set
-    [fields, perms, objectKey],
+    [fields, perms, objectKey, recordData.status],
   );
 
   const emptyCount = baseVisible.filter((f) =>

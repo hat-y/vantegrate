@@ -156,8 +156,8 @@ export default function EntityDetailHeader({
             <Picture
               id={record.pictures[0]}
               alt={`Foto principal de ${recordLabel}`}
-              side={48}
-              className="size-12 shrink-0 rounded-lg"
+              side={56}
+              className="size-14 shrink-0 rounded-lg"
               eager
             />
           ) : undefined

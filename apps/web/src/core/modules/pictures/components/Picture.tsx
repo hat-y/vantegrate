@@ -1,6 +1,6 @@
 'use client';
 
-/** A stored picture in a box of its own size, so nothing moves while it loads or if it cannot. */
+/** A stored picture, whole, in a box of its own size: nothing moves while it loads or if it cannot. */
 
 import { useState } from 'react';
 import { pictureUrl } from '../client';
@@ -40,7 +40,7 @@ export default function Picture({
       loading={eager ? undefined : 'lazy'}
       decoding="async"
       onError={() => setFailed(id)}
-      className={`bg-surface-alt object-cover ${className}`}
+      className={`bg-surface-alt object-contain ${className}`}
     />
   );
 }

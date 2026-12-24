@@ -2,7 +2,7 @@
 // sellium-records S16-S18 on screen: the record page and the form follow the schema's sections,
 // money, dates and the cancellation reason read right, and lists do not grow default columns.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { renderWithQuery } from '@/core/lib/query/testUtils';
 import { ToastProvider } from '@/core/components/ui/Toast';
 import type { FieldDefinition, RecordEnvelope } from '@/core/types/customObjects';
@@ -68,6 +68,7 @@ const ORDER_FIELDS = [
 
 const DATA = {
   Name: 'ORD-1',
+  status: 'cancelado',
   notes: 'Tocar timbre',
   paymentStatus: 'Pendiente',
   deliveryDate: '2027-01-15',
@@ -126,6 +127,16 @@ describe('the record page', () => {
     const reason = screen.getByTestId('inline-detail-cancelReason');
     expect(reason.textContent).toContain('Falta de stock');
     expect(within(reason).queryByRole('button')).toBeNull();
+  });
+
+  it.each(['borrador', 'entregado'])('says nothing of a cancellation in an order that is %s', (status) => {
+    detail({ ...DATA, status, cancelReason: null, warehouse: '' });
+    // Its only empty field left is the tenant's own.
+    const toggle = screen.getByTestId('entity-detail-toggle-empty');
+    expect(toggle.textContent).toBe('Mostrar campos vacíos (1)');
+    fireEvent.click(toggle);
+    expect(screen.queryByTestId('inline-detail-cancelReason')).toBeNull();
+    expect(screen.getByTestId('inline-detail-warehouse')).toBeTruthy();
   });
 
   it('writes the day of a delivery as it was chosen, west of Greenwich too', () => {

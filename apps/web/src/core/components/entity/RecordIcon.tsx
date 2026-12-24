@@ -40,7 +40,7 @@ const PATHS: Record<RecordIconName, ReactNode> = {
 export default function RecordIcon({ name }: { name: RecordIconName }) {
   return (
     <svg
-      className="size-8 shrink-0 text-primary"
+      className="size-10 shrink-0 text-primary sm:size-12"
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
