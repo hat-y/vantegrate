@@ -519,7 +519,10 @@ export function EntityFormInner({
   const goTo = (name: string) => {
     const box = formRef.current?.querySelector<HTMLElement>(`[data-form-field="${name}"]`);
     const control = box?.querySelector<HTMLElement>('input:not([type="hidden"]), select, textarea');
-    if (!control) return;
+    if (control) focusControl(control);
+  };
+
+  const focusControl = (control: HTMLElement) => {
     const hidden = control.closest('details');
     if (hidden && !hidden.open) {
       hidden.open = true;
@@ -577,6 +580,12 @@ export function EntityFormInner({
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (sending.current) return;
+    // A widget with something left to solve says it itself.
+    const stuck = event.currentTarget.querySelector<HTMLElement>('[data-problem]');
+    if (stuck) {
+      focusControl(stuck);
+      return;
+    }
     const found = missing();
     setFieldErrors(found);
     const first = Object.keys(found)[0];

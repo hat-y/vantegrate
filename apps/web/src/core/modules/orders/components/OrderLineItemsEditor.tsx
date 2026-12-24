@@ -13,6 +13,7 @@ import { useState } from 'react';
 import { X } from 'lucide-react';
 import DataTable, { type DataTableColumn } from '@/core/components/ui/DataTable';
 import LookupField from '@/core/components/forms/LookupField';
+import { quantityProblem } from '@/core/components/forms/quantity';
 import { useLookupOptions } from '@/core/components/forms/useLookupOptions';
 import type { LookupOption } from '@/core/components/forms/lookupOptions';
 import { currencyBlocked, formatCents, otherCurrencyReason } from '@/core/lib/money';
@@ -49,9 +50,15 @@ const STEP =
 /** − number +; the number may be typed and an emptied one goes back to what it was. */
 function Stepper({ name, qty, disabled, onChange }: { name: string; qty: number; disabled: boolean; onChange: (next: number) => void }) {
   const [draft, setDraft] = useState<string | null>(null);
+  const problem = draft === null ? null : quantityProblem(draft);
+  const set = (next: number) => {
+    setDraft(null);
+    onChange(next);
+  };
   return (
+    <span className="inline-flex flex-col gap-1">
     <span className="inline-flex overflow-hidden rounded-lg border border-border-field">
-      <button type="button" className={STEP} disabled={disabled || qty <= 1} aria-label={`Quitar uno de ${name}`} onClick={() => onChange(qty - 1)}>
+      <button type="button" className={STEP} disabled={disabled || qty <= 1} aria-label={`Quitar uno de ${name}`} onClick={() => set(qty - 1)}>
         −
       </button>
       <input
@@ -60,18 +67,28 @@ function Stepper({ name, qty, disabled, onChange }: { name: string; qty: number;
         aria-label={`Cantidad de ${name}`}
         value={draft ?? String(qty)}
         disabled={disabled}
+        aria-invalid={Boolean(problem) || undefined}
+        data-problem={problem ?? undefined}
         onChange={(e) => {
-          const text = e.target.value.replace(/\D/g, '');
+          const text = e.target.value;
           setDraft(text);
-          if (Number(text) > 0) onChange(Number(text));
+          if (text.trim() && !quantityProblem(text)) onChange(Number(text));
         }}
-        onBlur={() => setDraft(null)}
+        onBlur={() => {
+          if (!problem) setDraft(null);
+        }}
         className="w-12 border-x border-border-subtle! bg-surface text-center tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
         style={{ textAlign: 'center' }}
       />
-      <button type="button" className={STEP} disabled={disabled} aria-label={`Agregar uno de ${name}`} onClick={() => onChange(qty + 1)}>
+      <button type="button" className={STEP} disabled={disabled} aria-label={`Agregar uno de ${name}`} onClick={() => set(qty + 1)}>
         +
       </button>
+    </span>
+    {problem ? (
+      <span role="alert" className="max-w-40 whitespace-normal text-sm text-status-danger">
+        {problem}
+      </span>
+    ) : null}
     </span>
   );
 }

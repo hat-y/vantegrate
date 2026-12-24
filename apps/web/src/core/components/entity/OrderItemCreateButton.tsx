@@ -12,7 +12,7 @@
  * reject with STOCK_INSUFFICIENT if a stale front-end check slips through.
  */
 
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useId, useMemo, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import LookupField from '@/core/components/forms/LookupField';
 import type { LookupOption } from '@/core/components/forms/lookupOptions';
@@ -67,6 +67,7 @@ export default function OrderItemCreateButton({
   lookupOptions,
   currencies = [],
 }: OrderItemCreateButtonProps) {
+  const formId = useId();
   const [refused, setRefused] = useState<string>();
   const [open, setOpen] = useState(false);
   const [productId, setProductId] = useState('');
@@ -100,7 +101,14 @@ export default function OrderItemCreateButton({
     setRefused(undefined);
   }, []);
 
-  async function submit() {
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (submitDisabled) return;
+    const stuck = event.currentTarget.querySelector<HTMLElement>('[data-problem]');
+    if (stuck) {
+      stuck.focus();
+      return;
+    }
     if (!productId.trim()) {
       toast({
         title: 'Elegí un producto',
@@ -205,9 +213,9 @@ export default function OrderItemCreateButton({
               Cancelar
             </button>
             <button
-              type="button"
+              type="submit"
+              form={formId}
               disabled={submitDisabled}
-              onClick={() => void submit()}
               className="min-h-11 sm:min-h-9 px-3 py-2 text-sm font-semibold text-white bg-primary rounded-md hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed"
               data-testid="order-item-create-submit"
               aria-disabled={submitDisabled}
@@ -221,7 +229,7 @@ export default function OrderItemCreateButton({
           </div>
         }
       >
-        <div className="record-form space-y-4">
+        <form id={formId} noValidate onSubmit={(event) => void submit(event)} className="record-form space-y-4">
           <div className="space-y-1.5">
             <label htmlFor="order-item-create-product" className="text-sm font-semibold text-text-main">
               Producto
@@ -258,6 +266,7 @@ export default function OrderItemCreateButton({
               id="order-item-create-qty"
               value={qty}
               disabled={pending}
+              eager
               onCommit={setQty}
             />
             {exceedsStock ? (
@@ -278,7 +287,7 @@ export default function OrderItemCreateButton({
               </p>
             ) : null}
           </div>
-        </div>
+        </form>
       </Modal>
     </>
   );

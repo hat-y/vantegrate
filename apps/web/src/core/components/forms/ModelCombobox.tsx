@@ -94,6 +94,8 @@ interface ModelComboboxProps {
   };
 }
 
+const CHOOSE = 'Elegí una opción de la lista o borrá lo escrito.';
+
 export default function ModelCombobox({
   value,
   options,
@@ -113,16 +115,21 @@ export default function ModelCombobox({
   const [open, setOpen] = useState(false);
   const [highlight, setHighlight] = useState(0);
   const [walked, setWalked] = useState(false);
+  // The person asked to go on with a text that is not a choice.
+  const [refused, setRefused] = useState(false);
   // What the person typed, against the value it was typed over; `null` shows the value. The ref is
   // for blur, which can run before the next render.
   const [draft, setDraftState] = useState<{ over: string; text: string } | null>(null);
   const draftRef = useRef<string | null>(null);
   const setDraft = (next: string | null) => {
     draftRef.current = next;
+    setRefused(false);
     setDraftState(next === null ? null : { over: value, text: next });
     remote?.onType(next);
   };
   const typed = draft && draft.over === value ? draft.text : null;
+  // Of a catalogue only a choice counts: a text left unchosen stays, and whoever saves is stopped.
+  const unchosen = Boolean(labelOf && typed?.trim());
   const text = typed ?? (labelOf ? labelOf(value) : value);
   const wrapRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -241,12 +248,32 @@ export default function ModelCombobox({
     if (e.key === 'Enter') {
       e.preventDefault();
       // Closed, there is nothing to pick: whoever holds the field may use the key (inline edit saves).
-      if (!open) return;
+      if (!open && !unchosen) return;
+      if (labelOf && typed === '' && value) {
+        e.stopPropagation();
+        return commit('');
+      }
+      if (unchosen) {
+        e.stopPropagation();
+        if (remote?.pending && !walked) return;
+        const choosable = visible.filter((item) => !blockedOf?.(item.modelId));
+        // With ⌘ or Ctrl the first of several is nobody's choice unless it was walked to.
+        const highlighted = open && (walked || !(e.metaKey || e.ctrlKey)) ? visible[highlight] : undefined;
+        const pick = highlighted ?? (choosable.length === 1 ? choosable[0] : undefined);
+        if (pick) return commit(pick.modelId);
+        setOpen(true);
+        setRefused(true);
+        return;
+      }
+      // Nothing typed and nothing marked: the key goes on to whoever holds the field.
+      const nothing = labelOf && typed !== null && !walked;
+      const pick = nothing || (remote?.pending && !walked) ? undefined : visible[highlight];
+      if (!pick) {
+        if (labelOf) return setOpen(false);
+        return;
+      }
       e.stopPropagation();
-      if (labelOf && typed === '' && value) return commit('');
-      if (remote?.pending && !walked) return;
-      const pick = visible[highlight];
-      if (pick) commit(pick.modelId);
+      commit(pick.modelId);
       return;
     }
     if (e.key === 'Escape') {
@@ -280,8 +307,10 @@ export default function ModelCombobox({
           setHighlight(0);
         }}
         aria-label={label}
-        aria-invalid={invalid || undefined}
+        aria-invalid={invalid || unchosen || undefined}
+        data-problem={unchosen ? CHOOSE : undefined}
         onFocus={(e) => {
+          if (unchosen) setRefused(true);
           // Where a window starts, the list waits for a press or a letter: it would cover the rest.
           if (!e.target.hasAttribute('data-autofocus')) setOpen(true);
           // A record that is not in the list, or none, marks nothing: Enter alone must not choose one.
@@ -291,12 +320,17 @@ export default function ModelCombobox({
         onBlur={() => {
           if (!labelOf) return;
           if (draftRef.current?.trim() === '' && value) onChange('');
-          setDraft(null);
+          if (!draftRef.current?.trim()) setDraft(null);
           setOpen(false);
         }}
         onKeyDown={onKeyDown}
         className="w-full bg-surface border border-border-subtle rounded-lg px-3 py-2 text-sm focus:ring-1 focus:ring-primary focus:border-primary outline-none text-text-main placeholder:text-text-muted disabled:opacity-50"
       />
+      {unchosen && (refused || !open) ? (
+        <p role="alert" className="mt-1 text-sm text-status-danger">
+          {CHOOSE}
+        </p>
+      ) : null}
       {open && pos && (visible.length > 0 || remote?.note || (search.trim().length > 0 && filtered.length === 0)) ? createPortal(
         <ul
           id={listId}
