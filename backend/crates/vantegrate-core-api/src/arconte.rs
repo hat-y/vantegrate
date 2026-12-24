@@ -322,9 +322,9 @@ fn map_answer(answer: &DocumentAnswer, model: &str, mime: &str, elapsed: Duratio
     let usage = |k: &str| answer.usage.get(k);
     let cost = decimal(usage("cost"), COST_LIMIT);
     let procesamiento = ArconteProcessing {
-        modelo: model_name(answer.model.as_deref())
-            .unwrap_or(model)
-            .to_string(),
+        // The one that was asked for: the provider reports dated variants of it, and the spend by
+        // model would list them as other models.
+        modelo: model.to_string(),
         tipo_archivo: mime.to_string(),
         tokens_entrada: int(usage("prompt_tokens")),
         tokens_salida: int(usage("completion_tokens")),
@@ -849,7 +849,7 @@ mod tests {
         let r = asked.result;
         assert!(r.ok && !r.is_error && r.error.is_none());
         assert_eq!(r.documento, Some(json!({"total": 12.5})));
-        assert_eq!(r.modelo, "m/real", "the model the provider reports wins");
+        assert_eq!(r.modelo, "m/asked", "not the variant the provider reports");
         let p = r.procesamiento;
         assert_eq!(p.tipo_archivo, "application/pdf");
         assert_eq!(

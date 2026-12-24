@@ -293,13 +293,13 @@ async fn an_ok_without_a_documento_and_a_renamed_model_are_handled() {
         r[0]["error"],
         "La respuesta del servicio de lectura no es válida."
     );
-    // service.ts:83: the model the provider reports is the one shown and stored.
+    // The model shown and stored is the chosen one, not the variant the provider reports.
     assert_eq!(
         (r[1]["ok"].as_bool(), r[1]["modelo"].as_str()),
-        (Some(true), Some("reported/model"))
+        (Some(true), Some("rename/x"))
     );
     let rows = rows_of(res.body["runId"].as_str().unwrap()).await;
-    assert_eq!(rows[1].1, "reported/model");
+    assert_eq!(rows[1].1, "rename/x");
 }
 
 #[tokio::test]

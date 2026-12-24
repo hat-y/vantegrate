@@ -5,7 +5,7 @@ import { userMessage } from '@/core/lib/errors/userError';
 import { CustomObjectError } from '@/core/types/customObjects';
 import { isProxyMethod, proxyToBackend } from '@/core/lib/backend/proxy';
 
-// Above the backend's longest n8n call (`N8N_ARCONTE_TIMEOUT_MS`, default 120 s): the fan-out
+// Above the backend's longest call to a model (120 s): the fan-out
 // answers once every model has finished or timed out.
 const TIMEOUT_MS = 150_000;
 const MAX_BODY_BYTES = 16 * 1024 * 1024; // 16 MB
