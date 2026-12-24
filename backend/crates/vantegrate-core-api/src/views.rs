@@ -7,6 +7,8 @@
 //! read (others are `VIEW_FIELD_UNKNOWN`, exactly like missing ones) and every response drops the
 //! columns, sort keys and filter leaves whose field the caller can no longer read, and names the
 //! fields of the filter leaves it left out (`droppedFilters`), never their values.
+//! `savedByPerson` (migration 0096) is set by a write that says `saved_by_person: true`; a view
+//! that has it takes no other write of its content (409 `VIEW_SAVED_BY_PERSON`).
 //! Optimistic concurrency: every view has a `version`, sent as the `ETag`; `If-Match` on PATCH and
 //! DELETE is optional and, when present, must name the current version (412 otherwise).
 
@@ -46,13 +48,14 @@ pub const MAX_VIEWS_PER_OBJECT: i64 = 100;
 const MIN_PAGE_SIZE: i64 = 10;
 const MAX_PAGE_SIZE: i64 = 100;
 const DENSITIES: [&str; 2] = ["comfortable", "compact"];
-const MEMBERS: [&str; 6] = [
+const MEMBERS: [&str; 7] = [
     "columns",
     "filters",
     "sort",
     "density",
     "page_size",
     "is_default",
+    "saved_by_person",
 ];
 
 pub fn routes() -> Router<AppState> {
@@ -460,6 +463,8 @@ struct Body {
     density: Option<String>,
     page_size: Option<i32>,
     is_default: Option<bool>,
+    /// The write is one a person asked for.
+    by_person: bool,
 }
 
 /// Parses a POST (`partial` false) or PATCH (`partial` true: at least one member) body.
@@ -511,6 +516,14 @@ fn parse_body(raw: &[u8], fields: &[RecordField], partial: bool) -> Result<Body,
             None => p.add(VALUE_INVALID, "/is_default", "must be a boolean"),
         }
     }
+    if let Some(v) = map.get("saved_by_person") {
+        // Only ever set: nothing takes the mark away.
+        if v == &Value::Bool(true) {
+            body.by_person = true;
+        } else {
+            p.add(VALUE_INVALID, "/saved_by_person", "must be true");
+        }
+    }
     p.finish()?;
     Ok(body)
 }
@@ -527,11 +540,18 @@ fn applies(leaf: &Value, fields: &[RecordField], dropped: &mut Vec<String>) -> b
     let Some(name) = leaf.get("field").and_then(Value::as_str) else {
         return false;
     };
-    let op = leaf
+    // A row written by hand may miss the operator or the value: there is nothing to ask then.
+    let Some(op) = leaf
         .get("operator")
         .and_then(Value::as_str)
-        .and_then(operator);
-    let applies = field(fields, name).is_some_and(|f| op.is_none_or(|op| supports(f, op)));
+        .and_then(operator)
+    else {
+        return false;
+    };
+    if op != FilterOp::Null && leaf.get("value").is_none_or(Value::is_null) {
+        return false;
+    }
+    let applies = field(fields, name).is_some_and(|f| supports(f, op));
     if !applies && !dropped.iter().any(|d| payload_key(d) == payload_key(name)) {
         dropped.push(name.to_string());
     }
@@ -659,6 +679,7 @@ async fn create(
         density: body.density.as_deref().unwrap_or("comfortable"),
         page_size: body.page_size.unwrap_or(20),
         is_default: body.is_default.unwrap_or(false),
+        is_saved_by_person: body.by_person,
     };
     // The pair lock serializes creators of one (user, object), so the count cannot be raced.
     tx.lock_views(principal.user.id, object.id)
@@ -715,6 +736,18 @@ async fn update(
     let (mut tx, object, fields, row) =
         open_view(&state, &principal, &api_name, &view_id, &headers).await?;
     let body = parse_body(&body, &fields, true)?;
+    let content = body.columns.is_some()
+        || body.filters.is_some()
+        || body.sort.is_some()
+        || body.page_size.is_some();
+    // A page of before, still open, saves by itself: it does not write over a person's choice.
+    if row.is_saved_by_person && content && !body.by_person {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "VIEW_SAVED_BY_PERSON",
+            "Esta vista la guardaste vos. Recargá la página para cambiarla.",
+        ));
+    }
     let (columns, filters, sort) = row.json().ok_or_else(|| {
         ApiError::new(
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -729,6 +762,7 @@ async fn update(
         density: body.density.as_deref().unwrap_or(&row.density),
         page_size: body.page_size.unwrap_or(row.page_size),
         is_default: body.is_default.unwrap_or(row.is_default),
+        is_saved_by_person: row.is_saved_by_person || body.by_person,
     };
     let updated = tx
         .update_view(&row, &values)

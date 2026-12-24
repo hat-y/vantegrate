@@ -122,12 +122,12 @@ describe('«Movimientos de stock»', () => {
           movement({ id: 'm3', reason: 'confirm', change: -5, quantity: 20, orderId: 'o1', orderNumber: 'ORD-2026-005' }),
           movement({ id: 'm2', note: 'Góndola 3' }),
         ],
-        nextCursor: 'm2',
+        nextCursor: 'm2', timeZone: 'America/Argentina/Buenos_Aires',
       })
       .mockResolvedValueOnce({
         kind: 'ok',
         items: [movement({ id: 'm1', reason: 'seed', change: 27, quantity: 27 })],
-        nextCursor: undefined,
+        nextCursor: undefined, timeZone: 'America/Argentina/Buenos_Aires',
       });
     renderWith(<StockMovements recordId="p1" />);
     expect(await screen.findByRole('heading', { name: 'Movimientos de stock' })).toBeTruthy();
@@ -154,7 +154,7 @@ describe('«Movimientos de stock»', () => {
     vi.mocked(stockMovementsAction).mockResolvedValue({
       kind: 'ok',
       items: [movement({ reason: 'confirm' })],
-      nextCursor: undefined,
+      nextCursor: undefined, timeZone: 'America/Argentina/Buenos_Aires',
     });
     renderWith(<StockMovements recordId="p1" />);
     expect(await screen.findByText('Pedido confirmado')).toBeTruthy();
@@ -164,7 +164,7 @@ describe('«Movimientos de stock»', () => {
   it('offers to retry a load that failed and is absent without the field', async () => {
     vi.mocked(stockMovementsAction)
       .mockResolvedValueOnce({ kind: 'error', error: 'No se pudieron cargar los movimientos.' })
-      .mockResolvedValueOnce({ kind: 'ok', items: [], nextCursor: undefined });
+      .mockResolvedValueOnce({ kind: 'ok', items: [], nextCursor: undefined, timeZone: 'America/Argentina/Buenos_Aires' });
     const { unmount } = renderWith(<StockMovements recordId="p1" />);
     expect((await screen.findByRole('alert')).textContent).toContain('No se pudieron cargar los movimientos.');
     fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
@@ -178,7 +178,7 @@ describe('«Movimientos de stock»', () => {
     vi.mocked(stockMovementsAction).mockResolvedValue({
       kind: 'ok',
       items: [movement({ reason: 'confirm' })],
-      nextCursor: 'm1',
+      nextCursor: 'm1', timeZone: 'America/Argentina/Buenos_Aires',
     });
     renderWith(<StockMovements recordId="p1" />);
     const table = await screen.findByRole('table', { name: 'Movimientos de stock' });
@@ -205,10 +205,10 @@ describe('«Movimientos de stock»', () => {
     fireEvent.change(screen.getByLabelText('Desde'), { target: { value: '2026-12-01' } });
     fireEvent.change(screen.getByLabelText('Hasta'), { target: { value: '2026-12-31' } });
     expect(last()).toEqual(['p1', undefined, { sort: 'change', reason: 'received', from: '2026-12-01', to: '2026-12-31' }]);
-    vi.mocked(stockMovementsAction).mockResolvedValue({ kind: 'ok', items: [], nextCursor: undefined });
+    vi.mocked(stockMovementsAction).mockResolvedValue({ kind: 'ok', items: [], nextCursor: undefined, timeZone: 'America/Argentina/Buenos_Aires' });
     fireEvent.change(screen.getByLabelText('Motivo'), { target: { value: 'lost' } });
     expect(await screen.findByText('No encontramos movimientos con esos filtros.')).toBeTruthy();
-    vi.mocked(stockMovementsAction).mockResolvedValue({ kind: 'ok', items: [movement({})], nextCursor: undefined });
+    vi.mocked(stockMovementsAction).mockResolvedValue({ kind: 'ok', items: [movement({})], nextCursor: undefined, timeZone: 'America/Argentina/Buenos_Aires' });
     fireEvent.click(screen.getByRole('button', { name: 'Quitar filtros' }));
     expect(last()).toEqual(['p1', undefined, { sort: 'change' }]);
     expect(await screen.findByRole('table', { name: 'Movimientos de stock' })).toBeTruthy();
@@ -218,9 +218,9 @@ describe('«Movimientos de stock»', () => {
 describe('the focus in «Movimientos de stock»', () => {
   it('goes to the count after the last page, and to the reason after «Quitar filtros»', async () => {
     vi.mocked(stockMovementsAction)
-      .mockResolvedValueOnce({ kind: 'ok', items: [movement({})] as never, nextCursor: 'c' })
-      .mockResolvedValueOnce({ kind: 'ok', items: [movement({ id: 'm2' })] as never, nextCursor: undefined })
-      .mockResolvedValue({ kind: 'ok', items: [movement({})] as never, nextCursor: undefined });
+      .mockResolvedValueOnce({ kind: 'ok', items: [movement({})] as never, nextCursor: 'c', timeZone: 'America/Argentina/Buenos_Aires' })
+      .mockResolvedValueOnce({ kind: 'ok', items: [movement({ id: 'm2' })] as never, nextCursor: undefined, timeZone: 'America/Argentina/Buenos_Aires' })
+      .mockResolvedValue({ kind: 'ok', items: [movement({})] as never, nextCursor: undefined, timeZone: 'America/Argentina/Buenos_Aires' });
     renderWith(<StockMovements recordId="p1" />);
     const more = await screen.findByRole('button', { name: 'Ver anteriores' });
     more.focus();
@@ -231,5 +231,19 @@ describe('the focus in «Movimientos de stock»', () => {
     clear.focus();
     fireEvent.click(clear);
     await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText('Motivo')));
+  });
+});
+
+describe('the times of «Movimientos de stock»', () => {
+  it('are of the tenant zone, the one the days are filtered by', async () => {
+    vi.mocked(stockMovementsAction).mockResolvedValue({
+      kind: 'ok',
+      items: [movement({})] as never,
+      nextCursor: undefined,
+      timeZone: 'Pacific/Auckland',
+    });
+    renderWith(<StockMovements recordId="p1" />);
+    // 12:10 UTC of the 12th is already the 13th there.
+    expect(await screen.findByText(/13\/12\/2026.*01:10/)).toBeTruthy();
   });
 });

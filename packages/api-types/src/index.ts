@@ -2327,6 +2327,8 @@ export interface StockMovementPageDto {
 	items: StockMovementDto[];
 	/** Pass as `cursor` for the older movements; `null` on the last page. */
 	nextCursor?: string;
+	/** The time zone of the tenant, which the days of the filter are lived in. */
+	timeZone: string;
 }
 
 /** `PATCH /apps/{slug}` body: only the members present change (`icon: null` clears it). */
@@ -3345,6 +3347,11 @@ export interface ViewDto {
 	density: string;
 	pageSize: number;
 	isDefault: boolean;
+	/**
+	 * A person saved it. A view without this was written by the screen on its own: only its
+	 * columns count.
+	 */
+	savedByPerson: boolean;
 	/** Changes on every write; the `ETag` is this number in quotes and `If-Match` takes it. */
 	version: number;
 	createdAt: string;
@@ -3375,6 +3382,8 @@ export interface ViewWriteRequest {
 	density?: string;
 	page_size?: number;
 	is_default?: boolean;
+	/** `true` when a person asked for this write; a view they saved only takes such writes. */
+	saved_by_person?: boolean;
 }
 
 /** One message of the public web chat. No internal ids of the console beyond the message id. */

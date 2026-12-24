@@ -323,7 +323,11 @@ async fn movements(
             }
         })
         .collect();
-    Ok(Json(StockMovementPageDto { items, next_cursor }))
+    Ok(Json(StockMovementPageDto {
+        items,
+        next_cursor,
+        time_zone: wanted.zone,
+    }))
 }
 
 /// The numbers of the orders among `ids` the caller could open.

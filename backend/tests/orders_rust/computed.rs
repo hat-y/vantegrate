@@ -296,6 +296,8 @@ async fn the_day_is_the_one_of_the_tenant_zone() {
     let not_here = list(&host, &t, &on("2026-03-10")).await;
     set_zone("America/Argentina/Buenos_Aires").await;
     moved_there.assert_status(200);
+    // The screen writes the times in the zone the days were filtered by.
+    assert_eq!(moved_there.body["timeZone"], "Pacific/Auckland");
     assert_eq!(moved_there.body["items"].as_array().unwrap().len(), 1);
     assert_eq!(moved_not_here.body["items"], json!([]));
     there.assert_status(200);

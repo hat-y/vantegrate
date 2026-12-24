@@ -68,6 +68,7 @@ const view = (over: Partial<ViewPreferenceDTO> = {}): ViewPreferenceDTO => ({
   density: 'comfortable',
   pageSize: 50,
   isDefault: true,
+  savedByPerson: true,
   version: 3,
   createdAt: '',
   updatedAt: '',

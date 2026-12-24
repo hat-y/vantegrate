@@ -21,6 +21,8 @@ pub struct ViewRow {
     pub density: String,
     pub page_size: i32,
     pub is_default: bool,
+    /// A person saved it; otherwise the screen of before wrote it by itself (migration 0096).
+    pub is_saved_by_person: bool,
     pub version: i32,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
@@ -41,7 +43,8 @@ impl ViewRow {
 }
 
 const COLS: &str = "id, user_id, object_id, columns::text AS columns, filters::text AS filters, \
-     sort::text AS sort, density, page_size, is_default, version, created_at, updated_at";
+     sort::text AS sort, density, page_size, is_default, is_saved_by_person, version, created_at, \
+     updated_at";
 
 /// A complete view to store (create) or the full new state of an existing one (update).
 pub struct ViewValues<'a> {
@@ -51,6 +54,7 @@ pub struct ViewValues<'a> {
     pub density: &'a str,
     pub page_size: i32,
     pub is_default: bool,
+    pub is_saved_by_person: bool,
 }
 
 impl TenantTx {
@@ -106,8 +110,9 @@ impl TenantTx {
         }
         Ok(sqlx::query_as(&format!(
             "INSERT INTO view_preferences \
-             (id, tenant_id, user_id, object_id, columns, filters, sort, density, page_size, is_default) \
-             VALUES ($1, $2, $3, $4, $5::text::jsonb, $6::text::jsonb, $7::text::jsonb, $8, $9, $10) \
+             (id, tenant_id, user_id, object_id, columns, filters, sort, density, page_size, is_default, \
+              is_saved_by_person) \
+             VALUES ($1, $2, $3, $4, $5::text::jsonb, $6::text::jsonb, $7::text::jsonb, $8, $9, $10, $11) \
              RETURNING {COLS}"
         ))
         .bind(id)
@@ -120,6 +125,7 @@ impl TenantTx {
         .bind(values.density)
         .bind(values.page_size)
         .bind(values.is_default)
+        .bind(values.is_saved_by_person)
         .fetch_one(&mut **self)
         .await?)
     }
@@ -139,6 +145,7 @@ impl TenantTx {
         Ok(sqlx::query_as(&format!(
             "UPDATE view_preferences SET columns = $2::text::jsonb, filters = $3::text::jsonb, \
              sort = $4::text::jsonb, density = $5, page_size = $6, is_default = $7, \
+             is_saved_by_person = $10, \
              version = version + 1, updated_at = greatest(now(), updated_at) \
              WHERE id = $1 AND user_id = $8 AND object_id = $9 RETURNING {COLS}"
         ))
@@ -151,6 +158,7 @@ impl TenantTx {
         .bind(values.is_default)
         .bind(current.user_id)
         .bind(current.object_id)
+        .bind(values.is_saved_by_person)
         .fetch_one(&mut **self)
         .await?)
     }
@@ -248,6 +256,7 @@ impl ViewRow {
             density: self.density.clone(),
             page_size: self.page_size,
             is_default: self.is_default,
+            saved_by_person: self.is_saved_by_person,
             version: self.version,
             created_at: crate::custom_objects::iso(self.created_at),
             updated_at: crate::custom_objects::iso(self.updated_at),

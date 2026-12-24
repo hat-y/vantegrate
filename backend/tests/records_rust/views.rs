@@ -820,3 +820,119 @@ async fn a_hand_edited_row_is_narrowed_and_never_leaks() {
     assert_eq!(item["filters"], json!({ "logic": "and", "clauses": [] }));
     assert!(!item.to_string().contains("\"B\""));
 }
+
+/// Rows written by the automatic save of before: nobody chose them, so they carry no mark, and
+/// only a write that says a person asked gives it. An old web page still saving by itself can
+/// neither mark a row nor write over one a person saved.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and CONTRACT_* (run-rust.sh)"]
+async fn only_a_person_saving_marks_a_view_and_machine_writes_leave_it() {
+    let fx = fixture().await;
+    let made = post(&fx, &fx.user, json!({})).await;
+    made.res.assert_status(201);
+    assert_eq!(made.res.body["savedByPerson"], false);
+    let id = made.res.body["id"].as_str().unwrap().to_string();
+    // As a row of before the mark: the default, with what a visit left in it.
+    sqlx::query(
+        "UPDATE view_preferences SET is_default = true, columns = '[\"Name\"]', \
+         filters = '{\"logic\":\"and\",\"clauses\":[{\"field\":\"A\",\"operator\":\"eq\",\"value\":\"x\"}]}' \
+         WHERE id = $1",
+    )
+    .bind(id.parse::<Uuid>().unwrap())
+    .execute(&sql().await)
+    .await
+    .unwrap();
+    let old = listed(&fx, &fx.user).await.remove(0);
+    assert_eq!(
+        (&old["savedByPerson"], &old["isDefault"]),
+        (&json!(false), &json!(true))
+    );
+    assert_eq!(old["columns"], json!(["Name"]));
+    assert_eq!(old["filters"]["clauses"][0]["value"], "x");
+
+    // The old page keeps saving, as before, and marks nothing.
+    let machine = json!({ "sort": [{ "field": "A", "direction": "asc" }] });
+    let res = patch_view(&fx, &fx.user, &id, None, machine.clone())
+        .await
+        .res;
+    res.assert_status(200);
+    assert_eq!(res.body["savedByPerson"], false);
+
+    for bad in [json!(false), json!("true"), json!(null)] {
+        patch_view(&fx, &fx.user, &id, None, json!({ "saved_by_person": bad }))
+            .await
+            .res
+            .assert_problem(422, "VIEW_VALUE_INVALID");
+    }
+
+    // A person saves it: the same row is theirs, and still the only default.
+    let mine =
+        json!({ "columns": ["Name", "A"], "filters": [], "sort": [], "saved_by_person": true });
+    let res = patch_view(&fx, &fx.user, &id, None, mine).await.res;
+    res.assert_status(200);
+    assert_eq!(res.body["savedByPerson"], true);
+    let items = listed(&fx, &fx.user).await;
+    assert_eq!(items.len(), 1);
+    let saved = items[0].clone();
+
+    for body in [
+        machine,
+        json!({ "columns": ["Name"] }),
+        json!({ "filters": [{ "field": "A", "operator": "eq", "value": "y" }] }),
+        json!({ "page_size": 50 }),
+    ] {
+        patch_view(&fx, &fx.user, &id, None, body.clone())
+            .await
+            .res
+            .assert_problem(409, "VIEW_SAVED_BY_PERSON");
+        assert_eq!(listed(&fx, &fx.user).await[0], saved, "{body}");
+    }
+    let change = json!({ "page_size": 50, "saved_by_person": true });
+    let res = patch_view(&fx, &fx.user, &id, None, change).await.res;
+    res.assert_status(200);
+    assert_eq!(
+        (&res.body["pageSize"], &res.body["savedByPerson"]),
+        (&json!(50), &json!(true))
+    );
+
+    let res = post(&fx, &fx.user, json!({ "saved_by_person": true }))
+        .await
+        .res;
+    res.assert_status(201);
+    assert_eq!(res.body["savedByPerson"], true);
+}
+
+/// Rows nobody can have written through the API never break an answer, and what cannot be asked
+/// of the list is not in it.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and CONTRACT_* (run-rust.sh)"]
+async fn conditions_without_an_operator_or_a_value_are_left_out() {
+    let fx = fixture().await;
+    let made = post(&fx, &fx.user, json!({})).await;
+    let id: Uuid = made.res.body["id"].as_str().unwrap().parse().unwrap();
+    sqlx::query("UPDATE view_preferences SET filters = $2::text::jsonb WHERE id = $1")
+        .bind(id)
+        .bind(
+            json!({ "logic": "and", "clauses": [
+                1, null,
+                { "field": "A" },
+                { "field": "A", "operator": "zz", "value": "x" },
+                { "field": "A", "operator": "eq" },
+                { "field": "A", "operator": "eq", "value": null },
+                { "field": "A", "operator": "null" },
+                { "field": "A", "operator": "eq", "value": "a" }
+            ] })
+            .to_string(),
+        )
+        .execute(&sql().await)
+        .await
+        .unwrap();
+    let item = listed(&fx, &fx.user).await.remove(0);
+    assert_eq!(
+        item["filters"]["clauses"],
+        json!([
+            { "field": "A", "operator": "null" },
+            { "field": "A", "operator": "eq", "value": "a" }
+        ])
+    );
+}
