@@ -40,6 +40,8 @@ import Link from 'next/link';
 import { ChevronRight } from 'lucide-react';
 import type { FieldDefinition, RecordEnvelope } from '@/core/types/customObjects';
 import { submitEntityAction, type ActionState } from './EntityForm.actions';
+import { CLEARED } from './formCleared';
+import { LOST_SAVE, NEEDS_ADMIN } from './formWords';
 import { defaultValueFor } from '@/core/lib/registry/fieldDefaults';
 import {
   displayFieldLabel,
@@ -129,6 +131,10 @@ export interface EntityFormProps {
   onPendingChange?: (pending: boolean) => void;
   /** Notifies modal chrome when values diverge from initial values (FE-009). */
   onDirtyChange?: (dirty: boolean) => void;
+  /** Whether the last create may have been done, its answer lost. */
+  onLostAnswer?: (lost: boolean) => void;
+  /** In a window: saving with nothing changed, so there is nothing to send. */
+  onUnchanged?: () => void;
 }
 
 // ---------------------------------------------------------------------------
@@ -177,20 +183,20 @@ function buildInitialValues(
   return values;
 }
 
+/** Nothing written, however a widget says it. */
+const isBlank = (value: unknown) => value === '' || value === null || value === undefined;
+
+/** The same value of a field: what a record never had and an emptied box are one. */
+function isSame(a: unknown, b: unknown): boolean {
+  return a === b || (isBlank(a) && isBlank(b)) || JSON.stringify(a) === JSON.stringify(b);
+}
+
 function isDirty(
   current: Record<string, unknown>,
   initial: Record<string, unknown>,
 ): boolean {
   const keys = new Set([...Object.keys(current), ...Object.keys(initial)]);
-  for (const key of keys) {
-    if (current[key] !== initial[key]) {
-      // Treat "" (default text) as the same as undefined for diff purposes.
-      const a = current[key] === '' ? undefined : current[key];
-      const b = initial[key] === '' ? undefined : initial[key];
-      if (a !== b) return true;
-    }
-  }
-  return false;
+  return [...keys].some((key) => !isSame(current[key], initial[key]));
 }
 
 function formValue(value: unknown): string {
@@ -211,11 +217,13 @@ const EMPTY = (value: unknown) => value == null || (typeof value === 'string' &&
 
 const needsChoosing = (field: FieldDefinition) => field.kind === 'picklist' || field.kind === 'lookup';
 
+// By the width of the window, not of the screen: in one of 600 px nothing is narrower than half,
+// or a currency or a province would be cut.
 const SPANS: Readonly<Record<number, string>> = {
-  2: 'sm:col-span-2',
-  3: 'sm:col-span-3',
-  4: 'sm:col-span-4',
-  5: 'sm:col-span-5',
+  2: 'sm:col-span-6 @2xl:col-span-2',
+  3: 'sm:col-span-6 @2xl:col-span-3',
+  4: 'sm:col-span-6 @2xl:col-span-4',
+  5: 'sm:col-span-6 @2xl:col-span-5',
   6: 'sm:col-span-6',
   12: 'sm:col-span-12',
 };
@@ -399,6 +407,8 @@ export function EntityFormInner({
   formId,
   onPendingChange,
   onDirtyChange,
+  onUnchanged,
+  onLostAnswer,
 }: EntityFormProps) {
   const generatedFormId = useId();
   const resolvedFormId = formId ?? generatedFormId;
@@ -427,6 +437,8 @@ export function EntityFormInner({
         return await submitEntityAction(previous, data);
       } catch (err) {
         rethrowNavigation(err);
+        // The browser lost the server action: what it did is unknown.
+        if (data.get('mode') === 'create') return { kind: 'error', error: LOST_SAVE, lost: true };
         return {
           kind: 'error',
           error: userMessage(err, 'No se pudo guardar. Revisá tu conexión e intentá de nuevo.'),
@@ -437,13 +449,13 @@ export function EntityFormInner({
   );
   const pageExtension = recordPageExtension(objectKey);
   // The refusal stays on its line until that line changes product.
-  const [refused, setRefused] = useState<{ key: string; productId: string; message: string }>();
+  const [refused, setRefused] = useState<{ key: string; productId: string; message: string; named?: boolean }>();
   const [seenState, setSeenState] = useState<ActionState>(state);
   if (seenState !== state) {
     setSeenState(state);
     const at = state.kind === 'error' ? state.line : undefined;
     const line = at && orderLines.filter((l) => l.productId.trim())[at.index];
-    setRefused(line ? { key: line.key, productId: line.productId, message: at.message } : undefined);
+    setRefused(line ? { key: line.key, productId: line.productId, message: at.message, named: at.named } : undefined);
   }
   const orderLineError = orderLines.some((l) => l.key === refused?.key && l.productId === refused.productId)
     ? refused
@@ -500,13 +512,24 @@ export function EntityFormInner({
     }
   }, [inModal, state, toasts]);
 
+  const lost = state.kind === 'error' && Boolean(state.lost);
+  useEffect(() => {
+    onLostAnswer?.(lost);
+  }, [lost, onLostAnswer]);
+
+  // Where the person was typing: a refusal of the whole save gives the focus back to it.
+  const lastFocused = useRef<HTMLElement | null>(null);
+
   useEffect(() => {
     sending.current = false;
+    if (state.kind !== 'error' || state.field || state.line || state.issues?.some((i) => i.field)) return;
+    lastFocused.current?.focus();
   }, [state]);
 
   // FE-004: surface a toast in addition to the inline error banner.
   useEffect(() => {
-    if (state.kind !== 'error') return;
+    // A lost answer is not «could not save»: the window says what it is.
+    if (state.kind !== 'error' || state.lost) return;
     const key = `${state.error}|${state.issues?.length ?? 0}`;
     if (lastErrorRef.current === key) return;
     lastErrorRef.current = key;
@@ -519,7 +542,10 @@ export function EntityFormInner({
   const goTo = (name: string) => {
     const box = formRef.current?.querySelector<HTMLElement>(`[data-form-field="${name}"]`);
     const control = box?.querySelector<HTMLElement>('input:not([type="hidden"]), select, textarea');
-    if (!control) return;
+    if (control) focusControl(control);
+  };
+
+  const focusControl = (control: HTMLElement) => {
     const hidden = control.closest('details');
     if (hidden && !hidden.open) {
       hidden.open = true;
@@ -562,6 +588,13 @@ export function EntityFormInner({
   };
   const readable = (field: FieldDefinition) => fieldAccessFromContext(permissions, field.apiName).canRead;
 
+  // What a new record needs and this person cannot write is said before they fill the rest.
+  const blocked =
+    mode === 'create' &&
+    ordered.some(
+      (field) => field.required && (field.defaultValue == null || field.defaultValue === '') && !writable(field),
+    );
+
   /** What the server would refuse as missing is said before asking it. */
   function missing(): Record<string, string> {
     const found: Record<string, string> = {};
@@ -577,6 +610,12 @@ export function EntityFormInner({
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (sending.current) return;
+    // A widget with something left to solve says it itself.
+    const stuck = event.currentTarget.querySelector<HTMLElement>('[data-problem]');
+    if (stuck) {
+      focusControl(stuck);
+      return;
+    }
     const found = missing();
     setFieldErrors(found);
     const first = Object.keys(found)[0];
@@ -584,8 +623,24 @@ export function EntityFormInner({
       setFailed({ field: first });
       return;
     }
-    sending.current = true;
     const data = new FormData(event.currentTarget);
+    // Only what the person changed travels, so what somebody else saved meanwhile is kept. What
+    // was emptied on purpose is said, to be stored as nothing.
+    let said = 0;
+    for (const field of ordered) {
+      if (!data.has(field.apiName)) continue;
+      const now = values[field.apiName];
+      const was = initialValues[field.apiName];
+      const untouched = mode === 'edit' ? isSame(now, was) : isBlank(now) && isBlank(was);
+      if (!untouched && isBlank(now)) data.append(CLEARED, field.apiName);
+      if (untouched) data.delete(field.apiName);
+      else said += 1;
+    }
+    if (mode === 'edit' && said === 0 && inModal) {
+      onUnchanged?.();
+      return;
+    }
+    sending.current = true;
     startTransition(() => formAction(data));
   }
 
@@ -643,7 +698,7 @@ export function EntityFormInner({
     />
   );
   const grid = (list: FieldDefinition[], span: (field: FieldDefinition) => number) => (
-    <div className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-12">
+    <div className="@container grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-12">
       {list.map((field) => renderField(field, span(field)))}
     </div>
   );
@@ -660,6 +715,14 @@ export function EntityFormInner({
           className="bg-status-danger-soft border border-status-danger/30 text-status-danger px-4 py-2.5 rounded-md text-sm"
         >
           {state.error}
+          {state.lost ? (
+            <>
+              {' '}
+              <a href={`/sellium/${slug}`} target="_blank" rel="noreferrer" className="font-semibold underline">
+                Ver la lista
+              </a>
+            </>
+          ) : null}
           {state.issues && state.issues.length > 0 ? (
             <ul className="mt-2 list-disc list-inside text-sm">
               {state.issues.map((issue, index) => (
@@ -668,7 +731,7 @@ export function EntityFormInner({
                     <>
                       <span className="font-medium">
                         {displayFieldLabel(
-                          fields.find((f) => f.apiName === issue.path) ?? {
+                          fields.find((f) => f.apiName === issue.path || f.label === issue.path) ?? {
                             apiName: issue.path,
                             label: issue.path,
                           },
@@ -684,6 +747,12 @@ export function EntityFormInner({
             </ul>
           ) : null}
         </div>
+      ) : null}
+
+      {blocked && state.kind !== 'error' ? (
+        <p role="note" className="rounded-md border border-status-danger/30 bg-status-danger-soft px-4 py-2.5 text-sm text-status-danger">
+          {NEEDS_ADMIN}
+        </p>
       ) : null}
 
       {mode === 'view' ? (
@@ -718,7 +787,7 @@ export function EntityFormInner({
               <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2 rounded-lg text-base font-semibold text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary [&::-webkit-details-marker]:hidden">
                 <ChevronRight className="size-4 shrink-0 group-open:rotate-90" aria-hidden="true" />
                 Más datos
-                <span className="min-w-0 truncate text-sm font-normal text-text-muted group-open:hidden">
+                <span className="min-w-0 text-sm font-normal text-text-muted group-open:hidden sm:truncate">
                   {layout.summary}
                 </span>
               </summary>
@@ -820,6 +889,10 @@ export function EntityFormInner({
       noValidate
       onSubmit={submit}
       onKeyDown={onKeyDown}
+      onFocus={({ currentTarget, target }) => {
+        // A window over this one is a child in React and not on screen.
+        if (currentTarget.contains(target) && target.matches('input, select, textarea')) lastFocused.current = target;
+      }}
       aria-busy={isPending}
       className="record-form text-left"
     >

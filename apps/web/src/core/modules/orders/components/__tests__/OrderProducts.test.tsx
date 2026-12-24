@@ -167,7 +167,7 @@ function show(rec: RecordEnvelope, grants: string[] = GRANTS) {
 }
 
 const products = () => within(screen.getByRole('region', { name: 'Productos' }));
-const qtyOf = (name: string) => screen.getByRole('spinbutton', { name: `Cantidad de ${name}` }) as HTMLInputElement;
+const qtyOf = (name: string) => screen.getByRole('textbox', { name: `Cantidad de ${name}` }) as HTMLInputElement;
 const type = (input: HTMLInputElement, value: string) => {
   fireEvent.focus(input);
   fireEvent.change(input, { target: { value } });
@@ -239,7 +239,7 @@ describe('S7: the products of an order', () => {
     expect(name.className).toContain('break-words');
     expect(name.className).not.toContain('truncate');
     expect(cards[0].textContent).toContain('Hay 0');
-    expect(within(cards[0]).getByRole('spinbutton', { name: `Cantidad de ${LONG}` })).toBeTruthy();
+    expect(within(cards[0]).getByRole('textbox', { name: `Cantidad de ${LONG}` })).toBeTruthy();
     expect(within(cards[0]).getByRole('button', { name: `Quitar ${LONG}` })).toBeTruthy();
   });
 });
@@ -349,14 +349,14 @@ describe('S8: editing in draft', () => {
 
   it.each(['confirmado', 'enviado', 'entregado', 'cancelado'])('is read only in %s', (status) => {
     show(record(status, [line('a'), line('b')]));
-    expect(products().queryByRole('spinbutton')).toBeNull();
+    expect(products().queryByRole('textbox')).toBeNull();
     expect(products().queryByRole('button', { name: /Quitar/ })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Agregar producto a este pedido', hidden: true })).toBeNull();
   });
 
   it('is read only without orders:edit', () => {
     show(record('borrador', [line('a'), line('b')]), GRANTS.filter((g) => g !== 'orders:edit'));
-    expect(products().queryByRole('spinbutton')).toBeNull();
+    expect(products().queryByRole('textbox')).toBeNull();
     expect(products().queryByRole('button', { name: /Quitar/ })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Agregar producto a este pedido', hidden: true })).toBeNull();
   });
@@ -443,7 +443,7 @@ describe('S10: «Cancelar pedido»', () => {
     expect(dialog.textContent).not.toContain('no hay nada para devolver');
     await waitFor(() => expect(dialog.textContent).toContain('Vuelven al stock las 5 unidades descontadas.'));
     fireEvent.click(within(dialog).getByRole('button', { name: 'Volver' }));
-    await waitFor(() => expect(products().queryByRole('spinbutton')).toBeNull());
+    await waitFor(() => expect(products().queryByRole('textbox')).toBeNull());
     expect(refresh).not.toHaveBeenCalled();
   });
 

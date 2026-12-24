@@ -206,7 +206,7 @@ describe('what a create window asks', () => {
       field('note', 'Nota'),
     ];
     open({ fields: own, grants: grantsFor('testobj', own), objectKey: 'testobj__c', label: 'Zona' });
-    expect(screen.getByRole('dialog', { name: 'Nueva zona' })).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: 'Crear zona' })).toBeTruthy();
     expect(upFront()).toEqual(['Name__c', 'zone', 'note']);
     expect(more()).toBeNull();
   });

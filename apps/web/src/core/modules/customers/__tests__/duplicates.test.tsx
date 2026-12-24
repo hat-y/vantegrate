@@ -28,7 +28,7 @@ vi.mock('@/core/lib/customObjectsClient', () => ({
   restoreRecord: (...a: unknown[]) => restoreRecord(...a),
 }));
 vi.mock('@/core/lib/permissions/requireCapability', () => ({
-  requireCapability: async () => ({ grants: ['products:edit', 'customers:edit', 'products.sku:edit', 'customers.email:edit', 'customers.Name:edit'] }),
+  requireCapability: async () => ({ grants: ['products:edit', 'customers:create', 'customers:edit', 'products.sku:edit', 'customers.email:edit', 'customers.Name:edit'] }),
 }));
 
 const twins = vi.mocked(customerTwinsAction);
@@ -84,7 +84,7 @@ function wrap(ui: React.ReactElement, apiName: string) {
         canEdit: true,
         canDelete: false,
         profile: 'user',
-        grants: ['customers:read', 'customers.Name:read', 'customers.Name:edit'],
+        grants: ['customers:read', 'customers:create', 'customers:edit', 'customers.Name:edit'],
       }}
     >
       <ToastProvider>{ui}</ToastProvider>
@@ -157,6 +157,10 @@ describe('saving a customer in the form', () => {
       );
     }
     wrap(<Opened />, 'Customer');
+    // An edit with nothing changed sends nothing.
+    fireEvent.change(document.querySelector('form input:not([type="hidden"])') as HTMLInputElement, {
+      target: { value: 'Lucía G.' },
+    });
     fireEvent.submit(document.querySelector('form') as HTMLFormElement);
     expect(await screen.findByText('Posible duplicado')).toBeTruthy();
     expect(

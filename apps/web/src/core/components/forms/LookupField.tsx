@@ -28,6 +28,8 @@ import { useMemo, useState } from 'react';
 import ModelCombobox from '@/core/components/forms/ModelCombobox';
 import { resolveLookupTarget } from '@/core/lib/registry/lookupTarget';
 import { LOOKUP_FAILED } from '@/core/lib/registry/lookupNames';
+import { searchedBy, searchesServer } from '@/core/lib/registry/lookupSearchWords';
+import { useOptionalPermissions } from '@/core/components/entity/PermissionProvider';
 import { useLookupOptionsQuery, useLookupSearch } from './useLookupOptions';
 import { LOOKUP_PAGE_SIZE, type LookupOption } from './lookupOptions';
 import type { FieldDefinition } from '@/core/types/customObjects';
@@ -86,16 +88,20 @@ export default function LookupField({
   detailOf,
   isBlocked,
   inputId,
-  placeholder = 'Buscar…',
+  placeholder,
   label,
 }: LookupFieldProps) {
   const target = resolveLookupTarget(field);
   const currentId = typeof value === 'string' ? value : '';
-  const { options: resolvedOptions, failed, retry } = useLookupOptionsQuery(target, options);
+  const { options: resolvedOptions, failed, denied, retry } = useLookupOptionsQuery(target, options);
+  const grants = useOptionalPermissions()?.grants;
+  const knownBy = searchedBy(target, grants);
+  const byServer = searchesServer(target);
 
   const capped = resolvedOptions.filter((o) => !o.unresolved).length >= LOOKUP_PAGE_SIZE;
-  const search = useLookupSearch(target, capped);
-  const found = search.result;
+  const search = useLookupSearch(target, capped || byServer);
+  // While the server answers about a whole catalogue, its names are matched here at once.
+  const found = search.pending && !capped ? undefined : search.result;
   const [picked, setPicked] = useState<LookupOption | null>(null);
 
   // Everything goes by id: two records may share a name. A reference without a name (unresolved,
@@ -112,7 +118,7 @@ export default function LookupField({
     };
   }, [resolvedOptions, found, picked]);
 
-  const note = !capped
+  const note = !capped && !found?.more
     ? undefined
     : search.pending
       ? 'Buscando…'
@@ -172,13 +178,17 @@ export default function LookupField({
         allowFreeEntry={false}
         onChange={choose}
         search={
-          capped
-            ? { onType: search.onType, matched: Boolean(found), pending: search.pending, note }
+          capped || byServer
+            ? { onType: search.onType, matched: Boolean(found), pending: search.pending, whole: !capped, note }
             : undefined
         }
-        placeholder={placeholder}
+        placeholder={placeholder ?? (knownBy ? `Buscar por ${knownBy}` : 'Buscar…')}
       />
-      {failed ? (
+      {denied ? (
+        <p role="alert" className="text-sm text-status-danger">
+          {`No tenés permiso para elegir «${label ?? field.label}». Pedíselo a un administrador.`}
+        </p>
+      ) : failed ? (
         <p role="alert" className="text-sm text-status-danger">
           No se pudieron cargar las opciones.{' '}
           <button type="button" onClick={retry} className="font-semibold underline">

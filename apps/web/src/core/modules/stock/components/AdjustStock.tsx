@@ -13,12 +13,12 @@ import {
   type PermissionContextValue,
 } from '@/core/components/entity/PermissionProvider';
 import { rethrowNavigation } from '@/core/components/entity/actionErrors';
-import { userMessage } from '@/core/lib/errors/userError';
+import { quantityProblem } from '@/core/components/forms/quantity';
 import { adjustStockAction, type AdjustStockResult } from '../actions';
+import { LOST_ADJUSTMENT } from '../lostAdjustment';
 
 const ADJUST_GRANT = 'tool.sellium-stock-adjust:execute';
 const MAX_NOTE = 500;
-const MAX_UNITS = 2147483647;
 const REASONS = [
   { value: 'count', label: 'Conté y hay otra cantidad' },
   { value: 'received', label: 'Entró mercadería' },
@@ -32,11 +32,9 @@ const INPUT =
 /** What the adjustment leaves, or why it cannot be saved. */
 function outcome(reason: Reason, typed: string, stock: number) {
   if (typed.trim() === '') return { quantity: null, left: null, problem: null };
+  const refused = quantityProblem(typed, reason === 'count' ? 0 : 1);
+  if (refused) return { quantity: null, left: null, problem: refused };
   const quantity = Number(typed);
-  const least = reason === 'count' ? 0 : 1;
-  if (!Number.isInteger(quantity) || quantity < least || quantity > MAX_UNITS) {
-    return { quantity: null, left: null, problem: 'Escribí unidades enteras, sin signo.' };
-  }
   const left =
     reason === 'count' ? quantity : reason === 'received' ? stock + quantity : stock - quantity;
   if (left < 0) {
@@ -116,13 +114,12 @@ function AdjustDialog({
         result = await adjustStockAction(recordId, { reason, quantity, note: note.trim() || undefined });
       } catch (err) {
         rethrowNavigation(err);
-        result = {
-          kind: 'error',
-          error: userMessage(err, 'No se pudo ajustar el stock. Revisá tu conexión.'),
-        };
+        result = { kind: 'error', error: LOST_ADJUSTMENT, lost: true };
       }
       if (result.kind === 'error') {
         setError(result.error);
+        // What the product says now tells whether it was done.
+        if (result.lost) router.refresh();
         return;
       }
       toast({ type: 'success', title: 'Stock ajustado' });
@@ -177,10 +174,11 @@ function AdjustDialog({
           Cantidad
           <input
             className={INPUT}
-            type="number"
+            type="text"
             inputMode="numeric"
-            min={reason === 'count' ? 0 : 1}
-            step={1}
+            autoComplete="off"
+            aria-invalid={Boolean(problem) || undefined}
+            data-problem={problem ?? undefined}
             value={typed}
             onChange={(e) => setTyped(e.target.value)}
           />

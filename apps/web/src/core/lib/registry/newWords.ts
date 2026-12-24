@@ -1,14 +1,27 @@
-/** «Nuevo pedido», «Nueva categoría»: the adjective agrees with the object's name. */
+/**
+ * «Nuevo pedido», «Nueva categoría»: the adjective agrees with the name of a standard object. The
+ * gender of a name the platform did not give is not known, so its words are right for any.
+ */
 
-const FEMININE = /(a|ción|sión|dad|tad|tud|umbre)$/i;
-const MASCULINE = /^(día|mapa|problema|sistema|programa|idioma|tema)$/i;
+const GENDERS: Readonly<Record<string, 'm' | 'f'>> = {
+  pedido: 'm',
+  producto: 'm',
+  cliente: 'm',
+  documento: 'm',
+  categoría: 'f',
+};
 
-export function isFeminine(singular: string): boolean {
-  const head = singular.trim().split(/\s+/)[0] ?? '';
-  return FEMININE.test(head) && !MASCULINE.test(head);
+const genderOf = (singular: string) => GENDERS[singular.trim().split(/\s+/)[0]?.toLocaleLowerCase('es') ?? ''];
+
+export const isFeminine = (singular: string): boolean => genderOf(singular) === 'f';
+
+export function newOne(singular: string): string {
+  const gender = genderOf(singular);
+  return gender ? `${gender === 'f' ? 'Nueva' : 'Nuevo'} ${singular}` : `Crear ${singular}`;
 }
 
-export const newOne = (singular: string) => `${isFeminine(singular) ? 'Nueva' : 'Nuevo'} ${singular}`;
-
-export const createdOne = (singular: string) =>
-  `${singular.charAt(0).toUpperCase()}${singular.slice(1)} ${isFeminine(singular) ? 'creada' : 'creado'}`;
+export function createdOne(singular: string): string {
+  const gender = genderOf(singular);
+  if (!gender) return `Se creó ${singular}`;
+  return `${singular.charAt(0).toUpperCase()}${singular.slice(1)} ${gender === 'f' ? 'creada' : 'creado'}`;
+}

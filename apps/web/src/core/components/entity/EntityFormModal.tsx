@@ -5,7 +5,7 @@
  * saves, and it does not close over something typed without asking.
  */
 
-import { useCallback, useEffect, useId, useState } from 'react';
+import { useCallback, useId, useRef, useState } from 'react';
 import type { FieldDefinition, RecordEnvelope } from '@/core/types/customObjects';
 import EntityForm from './EntityForm';
 import Modal from '@/core/components/ui/Modal';
@@ -65,6 +65,7 @@ export default function EntityFormModal({
 
   // FE-009: the form says when something was typed, so closing asks first.
   const [hasEdits, setHasEdits] = useState(false);
+  const [lost, setLost] = useState(false);
   // A record that takes pictures stays open after it is created, to add them.
   const [created, setCreated] = useState<{ id: string; values: Record<string, unknown> } | null>(null);
   const grants = useOptionalPermissions()?.grants;
@@ -87,20 +88,8 @@ export default function EntityFormModal({
 
   const excluded = useExcludedFields(objectKey, fields);
   const keyboard = useKeyboard();
-  const asksToLeave = confirmDialog !== null;
-
-  // Saves from anywhere in the window, before the control under the cursor takes the key.
-  useEffect(() => {
-    if (!open || created || asksToLeave) return;
-    const save = (event: KeyboardEvent) => {
-      if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey)) return;
-      event.preventDefault();
-      event.stopPropagation();
-      (document.getElementById(formId) as HTMLFormElement | null)?.requestSubmit();
-    };
-    document.addEventListener('keydown', save, true);
-    return () => document.removeEventListener('keydown', save, true);
-  }, [open, created, asksToLeave, formId]);
+  // Where the person was typing: «Seguir editando» goes back there.
+  const lastField = useRef<HTMLElement | null>(null);
 
   const finish = useCallback(() => {
     setCreated(null);
@@ -109,7 +98,10 @@ export default function EntityFormModal({
 
   const handleClose = useCallback(async () => {
     if (pending) return;
-    if (hasEdits) {
+    // What a field could not take is also something typed.
+    if (hasEdits || document.getElementById(formId)?.querySelector('[data-problem]')) {
+      // The question gives the focus back to what has it when it opens.
+      lastField.current?.focus();
       const ok = await showConfirm({
         title: '¿Salir sin guardar?',
         description: 'Lo que escribiste en esta ventana todavía no se guardó.',
@@ -122,11 +114,13 @@ export default function EntityFormModal({
     }
     setHasEdits(false);
     onClose();
-  }, [pending, hasEdits, showConfirm, onClose]);
+  }, [pending, hasEdits, formId, showConfirm, onClose]);
 
   const singular = singularLabelEs(objectKey, objectLabels);
   const title = mode === 'create' ? newOne(singular) : `Editar ${singular}`;
-  const primaryLabel = mode === 'create' ? `Crear ${singular}` : 'Guardar cambios';
+  // After a lost answer the button says what pressing it risks.
+  const primaryLabel =
+    mode !== 'create' ? 'Guardar cambios' : lost ? 'Crear de todos modos' : `Crear ${singular}`;
   const fieldCount = editLayout(fields.filter((f) => !excluded.has(f.apiName))).reduce(
     (total, group) => total + group.fields.length,
     0,
@@ -210,6 +204,12 @@ export default function EntityFormModal({
       size={size}
       footer={footer}
     >
+      <div
+        onFocus={({ currentTarget, target }) => {
+          // A window over this one is a child in React and not on screen.
+          if (currentTarget.contains(target) && target.matches('input, select, textarea')) lastField.current = target;
+        }}
+      >
       <EntityForm
         objectKey={objectKey}
         slug={slug}
@@ -221,9 +221,12 @@ export default function EntityFormModal({
         onSuccess={handleSuccess}
         onPendingChange={setPending}
         onDirtyChange={setHasEdits}
+        onUnchanged={onClose}
+        onLostAnswer={setLost}
         formId={formId}
         inModal
       />
+      </div>
       {confirmDialog}
     </Modal>
   );

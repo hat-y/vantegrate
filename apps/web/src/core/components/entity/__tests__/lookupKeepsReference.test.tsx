@@ -83,6 +83,7 @@ describe('formulario con una referencia que no se puede ver', () => {
     fireEvent.click(screen.getByTestId('entity-form-submit'));
     await waitFor(() => expect(backend.mock.calls.some((c) => c[2]?.method === 'PATCH')).toBe(true));
     const patch = backend.mock.calls.find((c) => c[2]?.method === 'PATCH')!;
-    expect(JSON.parse(patch[2].body as string).data).toEqual({ Name: 'Beto B', customerId: ID });
+    // Not sent, so the record keeps it: only what changed travels.
+    expect(JSON.parse(patch[2].body as string).data).toEqual({ Name: 'Beto B' });
   });
 });
