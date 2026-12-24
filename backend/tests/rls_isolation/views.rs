@@ -93,7 +93,7 @@ async fn the_app_role_updates_only_the_editable_view_columns() {
         ("is_default", true),
         ("version", true),
         ("updated_at", true),
-        // Migration 0096.
+        // Migration 0098.
         ("is_saved_by_person", true),
         ("id", false),
         ("tenant_id", false),
@@ -130,7 +130,7 @@ async fn each_tenant_sees_and_writes_only_its_own_views() {
     let (g_object, g_user) = ids(&mut gtx).await;
     gtx.commit().await.unwrap();
 
-    // A row is nobody's choice until a person saves it (migration 0096).
+    // A row is nobody's choice until a person saves it (migration 0098).
     let mut tx = tx_as(&pool, a).await;
     let marked: bool =
         sqlx::query_scalar("SELECT is_saved_by_person FROM view_preferences WHERE id = $1")

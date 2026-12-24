@@ -7,7 +7,7 @@
 //! read (others are `VIEW_FIELD_UNKNOWN`, exactly like missing ones) and every response drops the
 //! columns, sort keys and filter leaves whose field the caller can no longer read, and names the
 //! fields of the filter leaves it left out (`droppedFilters`), never their values.
-//! `savedByPerson` (migration 0096) is set by a write that says `saved_by_person: true`; a view
+//! `savedByPerson` (migration 0098) is set by a write that says `saved_by_person: true`; a view
 //! that has it takes no other write of its content (409 `VIEW_SAVED_BY_PERSON`).
 //! Optimistic concurrency: every view has a `version`, sent as the `ETag`; `If-Match` on PATCH and
 //! DELETE is optional and, when present, must name the current version (412 otherwise).

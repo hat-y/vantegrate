@@ -21,7 +21,7 @@ pub struct ViewRow {
     pub density: String,
     pub page_size: i32,
     pub is_default: bool,
-    /// A person saved it; otherwise the screen of before wrote it by itself (migration 0096).
+    /// A person saved it; otherwise the screen of before wrote it by itself (migration 0098).
     pub is_saved_by_person: bool,
     pub version: i32,
     pub created_at: DateTime<Utc>,
