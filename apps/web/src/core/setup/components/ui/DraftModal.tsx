@@ -15,6 +15,7 @@ export function DraftModal({
   description,
   footer,
   children,
+  size = 'sm',
 }: {
   dirty: boolean;
   onClose: () => void;
@@ -22,6 +23,7 @@ export function DraftModal({
   description: string;
   footer: (close: () => void) => React.ReactNode;
   children: React.ReactNode;
+  size?: 'sm' | 'md';
 }) {
   const [asking, setAsking] = useState(false);
   const close = () => (dirty ? setAsking(true) : onClose());
@@ -31,8 +33,8 @@ export function DraftModal({
         open={!asking}
         onClose={close}
         title={title}
-        description={description}
-        size="sm"
+        description={<span className="block max-w-[56ch]">{description}</span>}
+        size={size}
         mobileSheet
         footer={<div className="flex flex-wrap justify-end gap-2 max-sm:[&>*]:flex-1">{footer(close)}</div>}
       >

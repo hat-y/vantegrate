@@ -4,7 +4,7 @@ import { userMessage } from '@/core/lib/errors/userError';
 import React, { useId, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { InviteUserResponse } from '@vantegrate/api-types';
-import Modal from '@/core/components/ui/Modal';
+import { DraftModal } from './ui/DraftModal';
 import { permissionSetsQuery } from '../queryKeys';
 import { fieldErrorFor, type SetupApiError } from '../permissions/types';
 import { inviteUser } from '../users/client';
@@ -77,8 +77,11 @@ export function NewUserModal({ open, onClose, onInvited, onSavedWithoutEmail }: 
     }
   };
 
-  const footer = (
-    <div className="flex items-center justify-end gap-3 [&>button]:max-sm:flex-1">
+  if (!open) return null;
+  const dirty = Boolean(name || email || chosen.length) || !sendNow;
+
+  const footer = () => (
+    <>
       <button
         type="button"
         onClick={onClose}
@@ -96,17 +99,16 @@ export function NewUserModal({ open, onClose, onInvited, onSavedWithoutEmail }: 
       >
         {pending ? (sendNow ? 'Enviando invitación…' : 'Creando usuario…') : 'Crear usuario'}
       </button>
-    </div>
+    </>
   );
 
   return (
-    <Modal
-      open={open}
+    <DraftModal
+      dirty={dirty && !pending}
       onClose={pending ? () => {} : onClose}
       title="Nuevo usuario"
       description="Le mandamos un correo para que cree su contraseña. Vos no la ves."
       size="md"
-      mobileSheet
       footer={footer}
     >
       <form id={formId} onSubmit={submit} className="space-y-4 py-1">
@@ -194,6 +196,6 @@ export function NewUserModal({ open, onClose, onInvited, onSavedWithoutEmail }: 
           onChange={() => setSendNow((now) => !now)}
         />
       </form>
-    </Modal>
+    </DraftModal>
   );
 }

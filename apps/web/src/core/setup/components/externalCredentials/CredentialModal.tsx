@@ -2,7 +2,7 @@
 
 import React, { useId, useState } from 'react';
 import type { ExternalCredentialDto, ExternalCredentialRequest } from '@vantegrate/api-types';
-import Modal from '@/core/components/ui/Modal';
+import { DraftModal } from '../ui/DraftModal';
 import {
   credentialErrorMessage,
   saveExternalCredential,
@@ -70,6 +70,9 @@ export function CredentialModal({
   const [pending, setPending] = useState(false);
 
   const isOpenRouter = service === 'openrouter';
+  const typed = [service, label, identifier, authType, headerName, username, baseUrl, secret];
+  const [initial] = useState(() => JSON.stringify(typed));
+  const dirty = JSON.stringify(typed) !== initial;
 
   const handleServiceChange = (next: 'openrouter' | 'custom') => {
     setService(next);
@@ -177,8 +180,8 @@ export function CredentialModal({
 
   const secretLabel = isOpenRouter ? 'Clave de OpenRouter' : authType === 'basic' ? 'Contraseña' : 'Clave secreta';
 
-  const footer = (
-    <div className="flex gap-2 sm:justify-end">
+  const footer = () => (
+    <>
       <button type="button" className={`${setupBtn} max-sm:flex-1`} onClick={onClose} disabled={pending}>
         Cancelar
       </button>
@@ -197,12 +200,12 @@ export function CredentialModal({
             ? 'Validar y guardar'
             : 'Guardar credencial'}
       </button>
-    </div>
+    </>
   );
 
   return (
-    <Modal
-      open
+    <DraftModal
+      dirty={dirty && !pending}
       onClose={pending ? () => {} : onClose}
       title={isEditing ? `Editar «${editing.label}»` : 'Nueva credencial'}
       description={
@@ -210,8 +213,6 @@ export function CredentialModal({
           ? 'Para guardar cualquier cambio hay que escribir la clave otra vez.'
           : 'Se guarda cifrada y nadie puede volver a verla.'
       }
-      size="sm"
-      mobileSheet
       footer={footer}
     >
       <form id={formId} onSubmit={submit} className="space-y-4 py-1" noValidate>
@@ -400,6 +401,6 @@ export function CredentialModal({
           </div>
         </details>
       </form>
-    </Modal>
+    </DraftModal>
   );
 }
