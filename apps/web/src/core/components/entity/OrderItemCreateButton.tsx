@@ -146,6 +146,12 @@ export default function OrderItemCreateButton({
           router.refresh();
           return;
         }
+        // It belongs to the product chosen: said by name, under it.
+        if (body.code === 'PRODUCT_NOT_FOUND' && selected) {
+          setRefused(`${selected.label} ya no existe.`);
+          setPending(false);
+          return;
+        }
         throw new SafeError(
           (body.code ? errorCopyForCode(body.code) : undefined) ??
             errorText({

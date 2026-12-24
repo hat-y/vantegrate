@@ -99,7 +99,7 @@ export interface OrderLineItemsEditorProps {
   lookupOptions?: LookupOption[];
   disabled?: boolean;
   /** What is wrong with one line; with no line of that key, with the products as a whole. */
-  lineError?: { key: string; message: string };
+  lineError?: { key: string; message: string; named?: boolean };
 }
 
 export default function OrderLineItemsEditor({
@@ -158,7 +158,7 @@ export default function OrderLineItemsEditor({
         ) : null}
         {lineError?.key === line.key ? (
           <span role="alert" className="block text-sm text-status-danger">
-            {lineError.message}
+            {lineError.named ? `${nameOf(line)} ${lineError.message}` : lineError.message}
           </span>
         ) : null}
       </div>

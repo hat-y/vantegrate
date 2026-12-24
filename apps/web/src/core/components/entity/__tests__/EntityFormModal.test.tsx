@@ -162,7 +162,7 @@ describe('EntityFormModal', () => {
     );
 
     const title = screen.getByTestId('modal-title');
-    expect(title.textContent).toBe('Nuevo order');
+    expect(title.textContent).toBe('Crear order');
   });
 
   it('(b1) prefers Spanish schema labels over apiName', () => {

@@ -14,7 +14,7 @@ import { answerLost, userMessage } from '@/core/lib/errors/userError';
 import { rethrowNavigation } from './actionErrors';
 import { permissionFailure } from './permissionFailure';
 import { CLEARED } from './formCleared';
-import { LOST_SAVE } from './lostAnswer';
+import { LOST_SAVE, NEEDS_ADMIN } from './formWords';
 import { valueFromFormData } from '@/core/lib/registry/forms/formDataCoercion';
 import type {
   FieldDefinition,
@@ -41,7 +41,12 @@ export type ActionState =
       /** The field a refusal without issues is about. */
       field?: string;
       /** A refusal of one order line, by its position among the lines sent. */
-      line?: { index: number; message: string };
+      line?: {
+        index: number;
+        message: string;
+        /** The message goes after the name of the line's product. */
+        named?: boolean;
+      };
     };
 
 type SubmitMode = 'edit' | 'create';
@@ -68,7 +73,9 @@ function displayIssue(
   if (!issue.path) return { path: '', message: copy };
 
   const apiName = fieldOf(issue.path) ?? issue.path;
-  const label = fields.find((field) => field.apiName === apiName)?.label ?? issue.path;
+  const label = fields.find((field) => field.apiName === apiName)?.label;
+  // What has no label is nothing a person knows: its path is never said.
+  if (!label) return { path: '', message: copy.slice(issue.path.length + 2) };
   return {
     path: label,
     message: copy.slice(label.length + 2),
@@ -76,7 +83,26 @@ function displayIssue(
   };
 }
 
-function errorState(error: unknown, fields?: FieldDefinition[]): ActionState {
+/** A refusal of one line of a new order: `items/{i}/productId` or `qty`, with its reason. */
+function lineRefusal(error: CustomObjectError): ActionState | undefined {
+  const issues = Array.isArray(error.issues) ? (error.issues as ValidationIssue[]) : [];
+  const at = /^(\d+)\/(productId|qty)$/.exec(issues[0]?.path ?? '');
+  if (!at) return undefined;
+  const why =
+    error.code === 'PRODUCT_NOT_FOUND'
+      ? { message: 'ya no existe. Sacalo del pedido.', named: true }
+      : at[2] === 'qty'
+        ? { message: 'La cantidad es demasiado grande.' }
+        : { message: humanizeErrorCode(error.code) };
+  return { kind: 'error', error: 'Revisá los productos marcados.', line: { index: Number(at[1]), ...why } };
+}
+
+function errorState(error: unknown, fields?: FieldDefinition[], sent?: ReadonlySet<string>): ActionState {
+  if (error instanceof CustomObjectError && error.code === 'FIELD_PERMISSION' && sent) {
+    const issues = Array.isArray(error.issues) ? (error.issues as ValidationIssue[]) : [];
+    // Refused over a field nobody wrote: the record needs it and this person cannot give it.
+    if (issues.some((issue) => !sent.has(fieldOf(issue.path) ?? ''))) return { kind: 'error', error: NEEDS_ADMIN };
+  }
   if (error instanceof CustomObjectError && error.code === 'ORDER_CURRENCY_MISMATCH') {
     // The pointer is `/items/{i}/productId`: it belongs to a line, not to a field of the order.
     const issues = Array.isArray(error.issues) ? (error.issues as ValidationIssue[]) : [];
@@ -84,6 +110,8 @@ function errorState(error: unknown, fields?: FieldDefinition[]): ActionState {
     const message = humanizeErrorCode(error.code);
     return { kind: 'error', error: message, ...(Number.isNaN(index) ? {} : { line: { index, message } }) };
   }
+  const line = error instanceof CustomObjectError ? lineRefusal(error) : undefined;
+  if (line) return line;
   if (error instanceof CustomObjectError && SAYS_WHY.has(error.code)) {
     const issues = Array.isArray(error.issues) ? (error.issues as ValidationIssue[]) : [];
     const field = fieldOf(issues[0]?.path);
@@ -272,10 +300,11 @@ export async function submitEntityAction(
     const fls = fieldCapabilitiesFromGrants(objectKey, key, grants);
     const allowed = mode === 'create' ? fls.canCreate : fls.canEdit;
     if (!allowed) {
+      if (!written.includes(key)) return { kind: 'error', error: NEEDS_ADMIN };
       return {
         kind: 'error',
         error: humanizeErrorCode('FIELD_PERMISSION'),
-        issues: [{ path: key, message: 'No tenés permiso para editar este campo.' }],
+        issues: [{ path: labelByApiName.get(key) ?? key, message: 'No tenés permiso para editar este campo.' }],
       };
     }
   }
@@ -284,6 +313,12 @@ export async function submitEntityAction(
   // response so we can land the user on the NEW record page (with
   // ?fresh=1) instead of dropping them back on the list. Edit mode
   // already has the id from the form, so it does not need the response.
+
+  // An order is of a client: without that field in the window, this person cannot give one.
+  const sentByForm = [...formData.keys()].some((key) => key.startsWith('kind-'));
+  if (mode === 'create' && objectKey === ORDER_OBJECT_API_NAME && sentByForm && !formData.has('kind-customerId')) {
+    return { kind: 'error', error: NEEDS_ADMIN };
+  }
 
   let createdRecordId: string | null = null;
   try {
@@ -306,7 +341,7 @@ export async function submitEntityAction(
   } catch (error: unknown) {
     rethrowNavigation(error);
     if (mode === 'create' && answerLost(error)) return { kind: 'error', error: LOST_SAVE, lost: true };
-    return errorState(error, issueFields);
+    return errorState(error, issueFields, mode === 'create' ? new Set(Object.keys(data)) : undefined);
   }
 
   if (mode === 'create' && !createdRecordId) {

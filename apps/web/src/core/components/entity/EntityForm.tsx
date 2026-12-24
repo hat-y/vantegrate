@@ -41,7 +41,7 @@ import { ChevronRight } from 'lucide-react';
 import type { FieldDefinition, RecordEnvelope } from '@/core/types/customObjects';
 import { submitEntityAction, type ActionState } from './EntityForm.actions';
 import { CLEARED } from './formCleared';
-import { LOST_SAVE } from './lostAnswer';
+import { LOST_SAVE, NEEDS_ADMIN } from './formWords';
 import { defaultValueFor } from '@/core/lib/registry/fieldDefaults';
 import {
   displayFieldLabel,
@@ -447,13 +447,13 @@ export function EntityFormInner({
   );
   const pageExtension = recordPageExtension(objectKey);
   // The refusal stays on its line until that line changes product.
-  const [refused, setRefused] = useState<{ key: string; productId: string; message: string }>();
+  const [refused, setRefused] = useState<{ key: string; productId: string; message: string; named?: boolean }>();
   const [seenState, setSeenState] = useState<ActionState>(state);
   if (seenState !== state) {
     setSeenState(state);
     const at = state.kind === 'error' ? state.line : undefined;
     const line = at && orderLines.filter((l) => l.productId.trim())[at.index];
-    setRefused(line ? { key: line.key, productId: line.productId, message: at.message } : undefined);
+    setRefused(line ? { key: line.key, productId: line.productId, message: at.message, named: at.named } : undefined);
   }
   const orderLineError = orderLines.some((l) => l.key === refused?.key && l.productId === refused.productId)
     ? refused
@@ -585,6 +585,13 @@ export function EntityFormInner({
     return mode === 'create' ? access.canCreate : access.canEdit && !isTypedOnlyOnCreate(field);
   };
   const readable = (field: FieldDefinition) => fieldAccessFromContext(permissions, field.apiName).canRead;
+
+  // What a new record needs and this person cannot write is said before they fill the rest.
+  const blocked =
+    mode === 'create' &&
+    ordered.some(
+      (field) => field.required && (field.defaultValue == null || field.defaultValue === '') && !writable(field),
+    );
 
   /** What the server would refuse as missing is said before asking it. */
   function missing(): Record<string, string> {
@@ -722,7 +729,7 @@ export function EntityFormInner({
                     <>
                       <span className="font-medium">
                         {displayFieldLabel(
-                          fields.find((f) => f.apiName === issue.path) ?? {
+                          fields.find((f) => f.apiName === issue.path || f.label === issue.path) ?? {
                             apiName: issue.path,
                             label: issue.path,
                           },
@@ -738,6 +745,12 @@ export function EntityFormInner({
             </ul>
           ) : null}
         </div>
+      ) : null}
+
+      {blocked && state.kind !== 'error' ? (
+        <p role="note" className="rounded-md border border-status-danger/30 bg-status-danger-soft px-4 py-2.5 text-sm text-status-danger">
+          {NEEDS_ADMIN}
+        </p>
       ) : null}
 
       {mode === 'view' ? (

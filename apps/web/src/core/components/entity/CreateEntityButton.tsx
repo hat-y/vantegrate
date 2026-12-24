@@ -23,7 +23,7 @@ import { usePermissions } from './PermissionProvider';
 import type { ObjectLabelInfo } from '@/core/lib/registry/entityLabels';
 import { singularLabelEs } from '@/core/lib/registry/entityLabels';
 import { useToast } from '@/core/components/ui/Toast';
-import { createdOne, newOne } from '@/core/lib/registry/newWords';
+import { createdOne } from '@/core/lib/registry/newWords';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -97,7 +97,7 @@ export default function CreateEntityButton({
         {triggerLabel}
       </button>
       <EntityFormModal
-        description={`Cargá ${newOne(singularLabelEs(objectKey, objectLabels))}.`}
+        description="Completá los datos y guardá."
         open={isOpen}
         onClose={close}
         mode="create"
