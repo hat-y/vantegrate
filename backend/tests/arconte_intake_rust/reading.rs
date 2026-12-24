@@ -181,6 +181,10 @@ async fn provider_failures_end_in_error_with_a_spanish_message() {
             "fail/prose",
             "El servicio de lectura no pudo procesar el documento.",
         ),
+        (
+            "fail/cut",
+            "El documento tiene demasiado contenido y la lectura quedó cortada. Dividilo en partes, probá con otro modelo o cargalo a mano.",
+        ),
         ("fail/401", PLATFORM_ACCOUNT),
         ("fail/403", PLATFORM_NOT_ALLOWED),
         ("fail/402", PLATFORM_ACCOUNT),
@@ -208,7 +212,10 @@ async fn provider_failures_end_in_error_with_a_spanish_message() {
         let app = Some("arconte".to_string());
         (app, None, model.to_string(), 100, 50, 1000, true)
     };
-    assert_eq!(spent, [used("fail/nodoc"), used("fail/prose")]);
+    assert_eq!(
+        spent,
+        [used("fail/nodoc"), used("fail/prose"), used("fail/cut")]
+    );
     reset_settings().await;
 }
 

@@ -689,7 +689,7 @@ async fn read_once(
         spent.push(ai_ledger::ARCONTE_READ.processing(&asked.result.procesamiento));
     }
     let Some(documento) = asked.result.documento else {
-        let cause = asked.result.error.filter(|_| asked.provider_failed);
+        let cause = asked.result.error.filter(|_| asked.explained);
         return Err(
             cause.unwrap_or_else(|| "El servicio de lectura no pudo procesar el documento.".into())
         );

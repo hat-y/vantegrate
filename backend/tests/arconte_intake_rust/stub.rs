@@ -275,6 +275,13 @@ async fn answer(body: &Value) -> (u16, String) {
             json!({"error": {"message": PROVIDER_TEXT}}).to_string(),
         ),
         "fail/garbage" => (200, "this is not json".to_string()),
+        "fail/cut" => (
+            200,
+            json!({"model": model, "choices": [{"finish_reason": "length",
+                "message": {"content": "{\"tipoDocumento\":\"Factura\",\"lineas\":[{"}}],
+                "usage": {"prompt_tokens": 100, "completion_tokens": 50, "cost": 0.001}})
+            .to_string(),
+        ),
         "fail/prose" => completion("No pude leer el documento.", model),
         "fail/nodoc" => ok(json!({"total": 1}), model),
         m if m.starts_with("slow/") => {

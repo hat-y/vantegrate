@@ -79,6 +79,8 @@ pub struct DocumentAnswer {
     /// The `usage` object as received (`Null` when absent).
     pub usage: Value,
     pub error: Option<ProviderFailure>,
+    /// The answer reached the token limit: what came is incomplete.
+    pub cut_short: bool,
 }
 
 /// An `error` member in the body. Its text is never kept.
@@ -130,6 +132,7 @@ fn parse_document(raw: &[u8]) -> Result<DocumentAnswer, OutboundError> {
         model: root["model"].as_str().map(str::to_string),
         usage: root["usage"].clone(),
         error,
+        cut_short: choice["finish_reason"] == "length",
     })
 }
 

@@ -216,6 +216,7 @@ fn decimal(v: Option<&Value>, limit: f64) -> Option<String> {
 const NOT_READ: &str = "El servicio de lectura no pudo procesar el documento.";
 const BAD_ANSWER: &str = "La respuesta del servicio de lectura no es válida.";
 const NOT_PROCESSED: &str = "No se pudo procesar el documento con este modelo.";
+const CUT_SHORT: &str = "El documento tiene demasiado contenido y la lectura quedó cortada. Dividilo en partes, probá con otro modelo o cargalo a mano.";
 const NOT_CONFIGURED: &str = "La lectura de documentos no está configurada.";
 const TOO_SLOW: &str =
     "La lectura tardó demasiado en responder. Probá volver a procesar el documento.";
@@ -282,8 +283,8 @@ pub(crate) struct Asked {
     pub result: ArconteResult,
     /// A model worked on it, so it goes to the ledger.
     pub billed: bool,
-    /// `result.error` names a failure of the call or the account, not of this document.
-    pub provider_failed: bool,
+    /// `result.error` says what happened, more than that the document could not be processed.
+    pub explained: bool,
 }
 
 pub(crate) async fn ask(payer: &Payer, request: &DocumentRequest<'_>, timeout: Duration) -> Asked {
@@ -296,7 +297,7 @@ pub(crate) async fn ask(payer: &Payer, request: &DocumentRequest<'_>, timeout: D
             Asked {
                 result: failure(request.model, mime, call_message(&e, payer.own)),
                 billed: false,
-                provider_failed: !matches!(e, OutboundError::Malformed { .. }),
+                explained: !matches!(e, OutboundError::Malformed { .. }),
             }
         }
     }
@@ -352,10 +353,10 @@ fn map_answer(
         || !content.is_empty()
         || procesamiento.costo_usd.is_some()
         || procesamiento.tokens_entrada.is_some();
-    let asked = |result, provider_failed| Asked {
+    let asked = |result, explained| Asked {
         result,
         billed,
-        provider_failed,
+        explained,
     };
     if let Some(error) = answer.error {
         tracing::warn!(event = "arconte.read.provider", code = ?error.status, model);
@@ -366,8 +367,17 @@ fn map_answer(
     }
     // The parse error is not logged: it can quote the document.
     let Ok(documento) = serde_json::from_str::<Value>(content) else {
-        tracing::warn!(event = "arconte.read.not_json", model);
-        return asked(error_result(procesamiento, NOT_READ), false);
+        tracing::warn!(
+            event = "arconte.read.not_json",
+            model,
+            cut_short = answer.cut_short
+        );
+        let message = if answer.cut_short {
+            CUT_SHORT
+        } else {
+            NOT_READ
+        };
+        return asked(error_result(procesamiento, message), answer.cut_short);
     };
     // `\u0000` is how serde_json prints a NUL: jsonb cannot store it.
     if !documento.is_object() || documento.to_string().contains("\\u0000") {
@@ -850,6 +860,7 @@ mod tests {
             error: error.map(|status| vantegrate_core_outbound::ProviderFailure {
                 status: Some(status),
             }),
+            cut_short: false,
         };
         map_answer(
             &answer,
@@ -884,7 +895,7 @@ mod tests {
         for content in ["no pude", "[1]", "{\"a\": \"x\\u0000y\"}"] {
             let asked = answered_with(Some(content), Value::Null, None);
             assert!(
-                asked.billed && !asked.result.ok && !asked.provider_failed,
+                asked.billed && !asked.result.ok && !asked.explained,
                 "{content}"
             );
             assert!(asked.result.documento.is_none());
@@ -894,7 +905,7 @@ mod tests {
         assert_eq!(asked.result.error.as_deref(), Some(NOT_READ));
         assert!(!answered_with(None, Value::Null, Some(402)).billed);
         let asked = answered_with(Some(""), json!({"prompt_tokens": 5}), Some(402));
-        assert!(asked.billed && asked.provider_failed);
+        assert!(asked.billed && asked.explained);
         assert_eq!(asked.result.error.as_deref(), Some(NO_CREDIT));
     }
 
