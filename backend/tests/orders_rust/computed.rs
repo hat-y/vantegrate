@@ -277,12 +277,27 @@ async fn the_day_is_the_one_of_the_tenant_zone() {
     let p = product(&host, &t, 5, 100).await;
     let order = draft(&host, &t, &[(&p, 1)]).await.id();
     created_at(&order, "2026-03-10T12:00:00Z").await;
+    // The movements of the product are filtered by the same day.
+    sqlx::query(
+        "UPDATE stock_movements SET created_at = '2026-03-10T12:00:00Z' WHERE product_id = $1",
+    )
+    .bind(p.parse::<Uuid>().unwrap())
+    .execute(&sql().await)
+    .await
+    .unwrap();
+    let moved =
+        |day: &str| format!("/api/v1/sellium/products/{p}/stock-movements?from={day}&to={day}");
     // Thirteen hours ahead of Greenwich in March: already the 11th there.
     set_zone("Pacific/Auckland").await;
+    let moved_there = call(Method::GET, &host, &moved("2026-03-11"), Some(&t), None).await;
+    let moved_not_here = call(Method::GET, &host, &moved("2026-03-10"), Some(&t), None).await;
     let on = |day: &str| format!("productId={p}&legacy=offset&filter[createdAt]={day}");
     let there = list(&host, &t, &on("2026-03-11")).await;
     let not_here = list(&host, &t, &on("2026-03-10")).await;
     set_zone("America/Argentina/Buenos_Aires").await;
+    moved_there.assert_status(200);
+    assert_eq!(moved_there.body["items"].as_array().unwrap().len(), 1);
+    assert_eq!(moved_not_here.body["items"], json!([]));
     there.assert_status(200);
     assert_eq!(ids(&there), [order]);
     assert_eq!(there.body["items"][0]["data"]["createdDay"], "2026-03-11");

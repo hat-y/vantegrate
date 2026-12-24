@@ -820,6 +820,14 @@ async fn movements_are_ordered_by_any_column_and_filtered_by_reason_and_date() {
         "reason=gift",
         "from=yesterday",
         "to=2026-13-01",
+        "from=2026-1-5",
+        "to=%2B262142-12-31",
+        "from=-4714-01-01",
+        "from=2026-03-10T10:00:00Z",
+        "reason=lost&reason=received",
+        "sort=left&sort=when",
+        "limit=1&limit=2",
+        "from=2026-01-01&from=2026-01-02",
     ] {
         movements(&host, &t, &p, &format!("?{bad}"))
             .await

@@ -74,13 +74,15 @@ pub struct MovementQuery {
     /// Only meaningful with `sort`; the default list is newest first.
     pub ascending: bool,
     pub reason: Option<String>,
-    /// Both days included, as they are lived in Argentina.
+    /// Both days included, as they are lived in `zone`.
     pub from: Option<NaiveDate>,
     pub to: Option<NaiveDate>,
+    /// The time zone of the tenant.
+    pub zone: String,
 }
 
 impl MovementQuery {
-    /// `$1`-`$4` as in [`MOVEMENTS_PAGE_SQL`], `$5` reason, `$6` from, `$7` to.
+    /// `$1`-`$4` as in [`MOVEMENTS_PAGE_SQL`], `$5` reason, `$6` from, `$7` to, `$8` zone.
     fn sql(&self) -> String {
         if self.sort == MovementSort::When
             && !self.ascending
@@ -96,7 +98,7 @@ impl MovementQuery {
         } else {
             ("<", "DESC")
         };
-        let day = "::date::timestamp AT TIME ZONE 'America/Argentina/Buenos_Aires'";
+        let day = "::date::timestamp AT TIME ZONE $8";
         format!(
             "SELECT m.id, m.reason, m.delta, m.quantity_after, m.note, \
                     u.display_name AS actor_name, m.order_id, m.created_at \
@@ -289,7 +291,8 @@ impl TenantTx {
             statement = statement
                 .bind(&query.reason)
                 .bind(query.from)
-                .bind(query.to);
+                .bind(query.to)
+                .bind(&query.zone);
         }
         Ok(statement.fetch_all(&mut **self).await?)
     }
