@@ -35,6 +35,8 @@ export interface SearchInputProps {
   debounceMs?: number;
   /** Optional test id for the search input element. */
   testId?: string;
+  /** What «/» takes it for: the search of the list (default) or of a section of the page. */
+  scope?: 'list' | 'section';
 }
 
 export default function SearchInput({
@@ -45,6 +47,7 @@ export default function SearchInput({
   ariaLabel = 'Buscar',
   debounceMs = 250,
   testId,
+  scope = 'list',
 }: SearchInputProps) {
   // What the user is typing. It is tagged with the `value` prop it was typed
   // against, so when the parent pushes a new value (e.g. router replace ->
@@ -106,6 +109,7 @@ export default function SearchInput({
         placeholder={placeholder}
         aria-label={ariaLabel}
         data-testid={testId}
+        data-search={scope}
         className="h-11 sm:h-9 w-full pl-9 pr-8 text-sm bg-surface text-text-main rounded-md border border-border-subtle focus:outline-none focus:ring-2 focus:ring-primary/40 placeholder:text-text-subtle"
       />
       {text && (

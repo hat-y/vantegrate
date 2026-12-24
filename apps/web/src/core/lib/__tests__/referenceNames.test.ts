@@ -86,6 +86,8 @@ describe('hydrateLookupFieldOptions', () => {
 });
 
 describe('related lists', () => {
+  const named = (list: Awaited<ReturnType<typeof loadRelatedListsForRecord>>[number], id: string) =>
+    list.lookupOptions!.ownerRef!.find((o) => o.value === id);
   const contacts = Array.from({ length: 20 }, (_, i) => record(`k${i}`, { Name: `K${i}`, customerId: 'x', ownerRef: `u${i % 10}` }));
   const schema = (p: string, fields: FieldDefinition[]) => json({ object: obj(p), fields: { items: fields } });
   const base = (url: URL, owners: unknown[]): Response | null => {
@@ -104,7 +106,7 @@ describe('related lists', () => {
     route = (url) => base(url, owners) ?? json({}, 404);
     const [contactsList] = await loadRelatedListsForRecord('Customer', 'x');
     expect(oneByOne()).toEqual([]);
-    expect(contactsList!.lookupLabels!.ownerRef!.u7).toBe('Dueño 7');
+    expect(named(contactsList!, 'u7')).toEqual({ value: 'u7', label: 'Dueño 7' });
   });
 
   it('reads the names outside the page a few at a time and says why one is missing', async () => {
@@ -117,11 +119,11 @@ describe('related lists', () => {
     const [contactsList] = await loadRelatedListsForRecord('Customer', 'x');
     expect(oneByOne()).toHaveLength(10);
     expect(maxInFlight).toBeLessThanOrEqual(6);
-    expect(contactsList!.lookupLabels!.ownerRef!.u9).toBe('Dueño u9');
-    expect(contactsList!.lookupIssues!.ownerRef!.u1).toBe('No tenés permiso para verlo');
+    expect(named(contactsList!, 'u9')?.label).toBe('Dueño u9');
+    expect(named(contactsList!, 'u1')).toEqual({ value: 'u1', label: 'No tenés permiso para verlo', unresolved: true });
   });
 
-  it('asks for the other lists of an order without waiting for its lines', async () => {
+  it('an order has no list of its own lines', async () => {
     let release!: () => void;
     const held = new Promise<void>((resolve) => (release = resolve));
     route = async (url) => {
@@ -138,6 +140,6 @@ describe('related lists', () => {
     const loading = loadRelatedListsForRecord('Order', 'o1');
     await vi.waitFor(() => expect(requests.some((u) => u.pathname.endsWith('/Shipment/records'))).toBe(true));
     release();
-    expect((await loading).length).toBe(2);
+    expect((await loading).length).toBe(1);
   });
 });

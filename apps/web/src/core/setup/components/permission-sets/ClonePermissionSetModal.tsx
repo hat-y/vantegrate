@@ -2,7 +2,7 @@
 
 import { userMessage } from '@/core/lib/errors/userError';
 import React, { useRef, useState } from 'react';
-import Modal from '@/core/components/ui/Modal';
+import { DraftModal } from '../ui/DraftModal';
 import { useToast } from '@/core/components/ui/Toast';
 import { createPermissionSet } from '../../permissions/client';
 import type { PermissionSetDto, SetupApiError } from '../../permissions/types';
@@ -42,6 +42,8 @@ function CloneForm({ source, onClose, onCreated }: ClonePermissionSetModalProps)
   const [duplicate, setDuplicate] = useState(false);
   const [pending, setPending] = useState(false);
   const busy = useRef(false);
+  const [initial] = useState(() => JSON.stringify([name, apiName, description]));
+  const dirty = JSON.stringify([name, apiName, description]) !== initial;
 
   const nameError = !name.trim() ? 'Escribí un nombre para el conjunto.' : undefined;
   const apiRuleError = apiName && !API_NAME_RULE.test(apiName) ? API_NAME_MESSAGE : undefined;
@@ -100,19 +102,17 @@ function CloneForm({ source, onClose, onCreated }: ClonePermissionSetModalProps)
   };
 
   return (
-    <Modal
-      open
+    <DraftModal
+      dirty={dirty}
       onClose={onClose}
-      size="sm"
-      mobileSheet
       title={isNew ? 'Nuevo conjunto' : `Clonar «${source.label}»`}
       description={
         isNew
           ? 'Un conjunto nuevo, sin permisos ni personas.'
           : 'Se crea un conjunto nuevo con los mismos permisos. El original no cambia.'
       }
-      footer={
-        <div className="flex justify-end gap-2">
+      footer={() => (
+        <>
           <button type="button" onClick={onClose} className={setupBtn}>
             Cancelar
           </button>
@@ -124,8 +124,8 @@ function CloneForm({ source, onClose, onCreated }: ClonePermissionSetModalProps)
           >
             {isNew ? 'Crear conjunto' : 'Clonar'}
           </button>
-        </div>
-      }
+        </>
+      )}
     >
       <form
         className="space-y-4 py-1"
@@ -202,6 +202,6 @@ function CloneForm({ source, onClose, onCreated }: ClonePermissionSetModalProps)
           )}
         </div>
       </form>
-    </Modal>
+    </DraftModal>
   );
 }

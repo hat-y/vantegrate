@@ -2,6 +2,9 @@
 //! AND the user's `tool.vantios:execute`, checked before any data is read. `/me` lists the four
 //! VantiOS tool grants for the administrator.
 
+#[path = "sellium.rs"]
+mod sellium;
+
 use super::*;
 
 const AI: &str = "/api/v1/ai";
@@ -239,10 +242,12 @@ const READ_GROUPS: [(&str, &[&str]); 4] = [
 
 /// What the screens allow (Arconte documents, the chat console, orders), so only the read grant
 /// decides.
-const SCREEN: [&str; 4] = [
+const SUMMARIZE: &str = "tool.chat-console-summarize:execute";
+const SCREEN: [&str; 5] = [
     "app.arconte:visible",
     "arconte_documents:read",
     "tool.chat-console-read:execute",
+    SUMMARIZE,
     "orders:read",
 ];
 
@@ -369,4 +374,40 @@ async fn the_apps_line_lists_only_the_apps_the_person_can_see() {
 
     let none = system_of(vec![USE.to_string()]).await;
     assert!(!none.contains("Apps que esta persona puede usar"), "{none}");
+}
+
+/// Summarizing has its own grant in VantiOS too (sellium-records S20): reading the console lists
+/// the conversations but brings none to summarize.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn a_conversation_is_summarized_in_vantios_only_with_the_summarize_grant() {
+    use super::stats::{ask, offered, tool_event};
+    let mut grants: Vec<String> = SCREEN
+        .iter()
+        .filter(|g| **g != SUMMARIZE)
+        .map(|g| (*g).to_string())
+        .collect();
+    grants.extend([USE, "tool.vantios-console-read:execute"].map(String::from));
+    let token = user_with_exact(&grants).await;
+    let tools = offered(&token).await;
+    assert!(
+        tools.iter().any(|t| t == "console.list_threads"),
+        "{tools:?}"
+    );
+    assert!(
+        !tools.iter().any(|t| t == "console.summarize_thread"),
+        "{tools:?}"
+    );
+    let asked = ask(&token, "console.summarize_thread", json!({})).await;
+    assert_eq!(
+        tool_event(&asked, "TOOL_CALL_RESULT").data["status"],
+        "error"
+    );
+    assert!(asked.result.is_none(), "{}", asked.raw);
+    grants.push(SUMMARIZE.to_string());
+    let tools = offered(&user_with_exact(&grants).await).await;
+    assert!(
+        tools.iter().any(|t| t == "console.summarize_thread"),
+        "{tools:?}"
+    );
 }

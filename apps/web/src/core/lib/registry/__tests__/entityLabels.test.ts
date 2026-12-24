@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   displayFieldLabel,
-  displayFieldLabelForApiName,
-  displayFieldHint,
   pluralLabelEs,
   singularLabelEs,
   englishSingularLabel,
@@ -12,61 +10,16 @@ import {
 describe('entityLabels', () => {
   // --- field-level helpers ---
 
-  it('maps built-in English field apiNames to Spanish labels', () => {
-    expect(displayFieldLabel({ apiName: 'Name', label: 'Name' })).toBe('Nombre');
-    expect(displayFieldLabel({ apiName: 'customerId', label: 'Customer' })).toBe(
-      'Cliente',
-    );
-    expect(displayFieldLabel({ apiName: 'priceCents', label: 'Price Cents' })).toBe(
-      'Precio',
-    );
-    expect(displayFieldLabel({ apiName: 'priceCents', label: 'Precio' })).toBe(
-      'Precio',
-    );
+  it('translates the auto label of a retired order field', () => {
+    expect(displayFieldLabel({ apiName: 'productId', label: 'Product' })).toBe('Producto');
+    expect(displayFieldLabel({ apiName: 'qty', label: 'qty' })).toBe('Cantidad');
   });
 
-  it('falls back to the schema label when no override exists', () => {
-    expect(displayFieldLabel({ apiName: 'customThing__c', label: 'Mi campo' })).toBe(
-      'Mi campo',
-    );
-  });
-
-  it('keeps localized schema labels even when an apiName override exists', () => {
-    expect(displayFieldLabel({ apiName: 'Name', label: 'Campo A' })).toBe('Campo A');
-  });
-
-  it('force-clarifies catalog taxonomy labels over seed Spanish', () => {
-    expect(
-      displayFieldLabel({ apiName: 'familyId', label: 'Familia' }),
-    ).toBe('Categoría');
-    expect(
-      displayFieldLabel({ apiName: 'subcategory', label: 'Subcategoría' }),
-    ).toBe('Tipo');
-    expect(
-      displayFieldLabel({
-        apiName: 'shortDescription',
-        label: 'Descripción corta',
-      }),
-    ).toBe('Resumen');
-    expect(
-      displayFieldLabel({
-        apiName: 'longDescription',
-        label: 'Descripción larga',
-      }),
-    ).toBe('Detalle');
-  });
-
-  it('exposes catalog field hints for form helpers', () => {
-    expect(displayFieldHint('familyId')).toMatch(/catálogo/i);
-    expect(displayFieldHint('subcategory')).toMatch(/opcional/i);
-    expect(displayFieldHint('shortDescription')).toMatch(/listados/i);
-    expect(displayFieldHint('longDescription')).toMatch(/ficha/i);
-    expect(displayFieldHint('Name')).toBeNull();
-  });
-
-  it('resolves validation paths by apiName', () => {
-    expect(displayFieldLabelForApiName('Name')).toBe('Nombre');
-    expect(displayFieldLabelForApiName('unknownField')).toBe('unknownField');
+  it('keeps the schema label of every other field, renamed standard ones included', () => {
+    expect(displayFieldLabel({ apiName: 'familyId', label: 'Familia' })).toBe('Familia');
+    expect(displayFieldLabel({ apiName: 'priceCents', label: 'Precio' })).toBe('Precio');
+    expect(displayFieldLabel({ apiName: 'customThing__c', label: 'Mi campo' })).toBe('Mi campo');
+    expect(displayFieldLabel({ apiName: 'qty', label: 'Unidades' })).toBe('Unidades');
   });
 
   // --- object-level helpers (metadata-driven) ---

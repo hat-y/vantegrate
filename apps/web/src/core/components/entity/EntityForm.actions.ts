@@ -10,16 +10,24 @@ import { CustomObjectError } from '@/core/types/customObjects';
 import { requireCapability } from '@/core/lib/permissions/requireCapability';
 import { fieldCapabilitiesFromGrants } from '@/core/lib/permissions/fieldCapabilitiesFromGrants';
 import { humanizeErrorCode, humanizeIssue } from '@/core/lib/errors/errorCopy';
-import { userMessage } from '@/core/lib/errors/userError';
+import { answerLost, userMessage } from '@/core/lib/errors/userError';
 import { rethrowNavigation } from './actionErrors';
 import { permissionFailure } from './permissionFailure';
+import { CLEARED } from './formCleared';
+import { LOST_SAVE, NEEDS_ADMIN } from './formWords';
 import { valueFromFormData } from '@/core/lib/registry/forms/formDataCoercion';
 import type {
   FieldDefinition,
   FieldKind,
 } from '@/core/types/customObjects';
 
-export type ValidationIssue = { path: string; message: string };
+export type ValidationIssue = {
+  /** The label of the field once it is shown to a person. */
+  path: string;
+  message: string;
+  /** Its api name, to take the person to it. */
+  field?: string;
+};
 
 export type ActionState =
   | { kind: 'idle' }
@@ -28,15 +36,34 @@ export type ActionState =
       kind: 'error';
       error: string;
       issues?: ValidationIssue[];
+      /** A create whose answer was lost: it may exist. */
+      lost?: boolean;
+      /** The field a refusal without issues is about. */
+      field?: string;
       /** A refusal of one order line, by its position among the lines sent. */
-      line?: { index: number; message: string };
+      line?: {
+        index: number;
+        message: string;
+        /** The message goes after the name of the line's product. */
+        named?: boolean;
+      };
     };
 
 type SubmitMode = 'edit' | 'create';
 
+/** Refusals whose server message names what is wrong. */
+const SAYS_WHY: ReadonlySet<string> = new Set([
+  'DUPLICATE_SKU',
+  'INVALID_EMAIL',
+  'STOCK_ADJUST_REQUIRED',
+]);
+
 const ORDER_OBJECT_API_NAME = 'Order';
 const ORDER_LINES_KEY = 'items';
-const SUBMIT_METADATA = new Set(['objectKey', 'slug', 'recordId', 'mode', 'redirect']);
+const SUBMIT_METADATA = new Set(['objectKey', 'slug', 'recordId', 'mode', 'redirect', CLEARED]);
+
+/** `email`, `data.email` and `/data/email` all name the field `email`. */
+const fieldOf = (pointer: string | undefined) => pointer?.split(/[./]/).filter(Boolean).pop();
 
 function displayIssue(
   issue: ValidationIssue,
@@ -45,21 +72,50 @@ function displayIssue(
   const copy = humanizeIssue(issue, fields);
   if (!issue.path) return { path: '', message: copy };
 
-  const apiName = issue.path.split('.').pop() ?? issue.path;
-  const label = fields.find((field) => field.apiName === apiName)?.label ?? issue.path;
+  const apiName = fieldOf(issue.path) ?? issue.path;
+  const label = fields.find((field) => field.apiName === apiName)?.label;
+  // What has no label is nothing a person knows: its path is never said.
+  if (!label) return { path: '', message: copy.slice(issue.path.length + 2) };
   return {
     path: label,
     message: copy.slice(label.length + 2),
+    field: apiName,
   };
 }
 
-function errorState(error: unknown, fields?: FieldDefinition[]): ActionState {
+/** A refusal of one line of a new order: `items/{i}/productId` or `qty`, with its reason. */
+function lineRefusal(error: CustomObjectError): ActionState | undefined {
+  const issues = Array.isArray(error.issues) ? (error.issues as ValidationIssue[]) : [];
+  const at = /^(\d+)\/(productId|qty)$/.exec(issues[0]?.path ?? '');
+  if (!at) return undefined;
+  const why =
+    error.code === 'PRODUCT_NOT_FOUND'
+      ? { message: 'ya no existe. Sacalo del pedido.', named: true }
+      : at[2] === 'qty'
+        ? { message: 'La cantidad es demasiado grande.' }
+        : { message: humanizeErrorCode(error.code) };
+  return { kind: 'error', error: 'Revisá los productos marcados.', line: { index: Number(at[1]), ...why } };
+}
+
+function errorState(error: unknown, fields?: FieldDefinition[], sent?: ReadonlySet<string>): ActionState {
+  if (error instanceof CustomObjectError && error.code === 'FIELD_PERMISSION' && sent) {
+    const issues = Array.isArray(error.issues) ? (error.issues as ValidationIssue[]) : [];
+    // Refused over a field nobody wrote: the record needs it and this person cannot give it.
+    if (issues.some((issue) => !sent.has(fieldOf(issue.path) ?? ''))) return { kind: 'error', error: NEEDS_ADMIN };
+  }
   if (error instanceof CustomObjectError && error.code === 'ORDER_CURRENCY_MISMATCH') {
     // The pointer is `/items/{i}/productId`: it belongs to a line, not to a field of the order.
     const issues = Array.isArray(error.issues) ? (error.issues as ValidationIssue[]) : [];
     const index = Number.parseInt(issues[0]?.path ?? '', 10);
     const message = humanizeErrorCode(error.code);
     return { kind: 'error', error: message, ...(Number.isNaN(index) ? {} : { line: { index, message } }) };
+  }
+  const line = error instanceof CustomObjectError ? lineRefusal(error) : undefined;
+  if (line) return line;
+  if (error instanceof CustomObjectError && SAYS_WHY.has(error.code)) {
+    const issues = Array.isArray(error.issues) ? (error.issues as ValidationIssue[]) : [];
+    const field = fieldOf(issues[0]?.path);
+    return { kind: 'error', error: userMessage(error, humanizeErrorCode(error.code)), ...(field ? { field } : {}) };
   }
   if (error instanceof CustomObjectError) {
     const rawIssues = Array.isArray(error.issues)
@@ -194,8 +250,14 @@ export async function submitEntityAction(
   for (const [key, value] of formData.entries()) {
     if (SUBMIT_METADATA.has(key)) continue;
     if (key.startsWith('kind-') || key.startsWith('label-')) continue;
-    data[key] = valueFromFormData(value, kindByApiName.get(key));
+    const kind = kindByApiName.get(key);
+    // A new record says nothing of an empty number: the server's default applies, if it has one.
+    if (mode === 'create' && kind === 'number' && typeof value === 'string' && !value.trim()) continue;
+    data[key] = valueFromFormData(value, kind);
   }
+
+  // Emptied on purpose: nothing is stored, not an empty text nor the default again.
+  for (const name of formData.getAll(CLEARED)) data[String(name)] = null;
 
   let grants: readonly string[] = [];
   try {
@@ -238,10 +300,11 @@ export async function submitEntityAction(
     const fls = fieldCapabilitiesFromGrants(objectKey, key, grants);
     const allowed = mode === 'create' ? fls.canCreate : fls.canEdit;
     if (!allowed) {
+      if (!written.includes(key)) return { kind: 'error', error: NEEDS_ADMIN };
       return {
         kind: 'error',
         error: humanizeErrorCode('FIELD_PERMISSION'),
-        issues: [{ path: key, message: 'No tenés permiso para editar este campo.' }],
+        issues: [{ path: labelByApiName.get(key) ?? key, message: 'No tenés permiso para editar este campo.' }],
       };
     }
   }
@@ -250,6 +313,12 @@ export async function submitEntityAction(
   // response so we can land the user on the NEW record page (with
   // ?fresh=1) instead of dropping them back on the list. Edit mode
   // already has the id from the form, so it does not need the response.
+
+  // An order is of a client: without that field in the window, this person cannot give one.
+  const sentByForm = [...formData.keys()].some((key) => key.startsWith('kind-'));
+  if (mode === 'create' && objectKey === ORDER_OBJECT_API_NAME && sentByForm && !formData.has('kind-customerId')) {
+    return { kind: 'error', error: NEEDS_ADMIN };
+  }
 
   let createdRecordId: string | null = null;
   try {
@@ -271,13 +340,15 @@ export async function submitEntityAction(
     }
   } catch (error: unknown) {
     rethrowNavigation(error);
-    return errorState(error, issueFields);
+    if (mode === 'create' && answerLost(error)) return { kind: 'error', error: LOST_SAVE, lost: true };
+    return errorState(error, issueFields, mode === 'create' ? new Set(Object.keys(data)) : undefined);
   }
 
   if (mode === 'create' && !createdRecordId) {
     return {
       kind: 'error',
-      error: 'El registro fue creado pero la respuesta no incluyó un id.',
+      error: LOST_SAVE,
+      lost: true,
     };
   }
 

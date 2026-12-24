@@ -12,11 +12,13 @@ use serde::Deserialize;
 use sqlx::Row;
 use uuid::Uuid;
 use vantegrate_core_types::canonical_email;
+use vantegrate_core_types::chat::{TOOL_READ, TOOL_SUMMARIZE};
 use vantegrate_core_types::grants::{
-    Action, ActionMask, CapabilitySet, Grant, ResourceType, SETUP_WRITE_TOOLS,
-    SYSTEM_ADMINISTRATOR_SET, parse_permission,
+    Action, ActionMask, CapabilitySet, Grant, ORDER_STEP_TOOLS, ResourceType, SETUP_WRITE_TOOLS,
+    SYSTEM_ADMINISTRATOR_SET, TOOL_SELLIUM_STOCK_ADJUST, parse_permission,
 };
 use vantegrate_core_types::modules::{MODULE_KEYS, is_module_key};
+use vantegrate_core_types::vantios::TOOL_ORDERS_WRITE;
 
 use crate::custom_objects::SeedOutcome;
 use crate::tenant::TenantContext;
@@ -498,6 +500,9 @@ pub struct SetPlan {
     pub managed_changed: bool,
     pub added: Vec<String>,
     pub removed: Vec<String>,
+    /// Grants of the file, listed or derived, that an existing set did not get: what an
+    /// administrator takes from a set stays taken.
+    pub skipped: Vec<String>,
 }
 
 fn grant_strings(grants: Vec<Grant>) -> Vec<String> {
@@ -527,6 +532,7 @@ pub async fn provision_dry_run(
                 managed_changed: false,
                 added: grant_strings(grants_of(&with_arconte_grants(&s.grants))),
                 removed: Vec::new(),
+                skipped: Vec::new(),
             })
             .collect());
     }
@@ -649,7 +655,16 @@ async fn apply_tenant(
             let id = tx
                 .upsert_permission_set(&s.key, &s.label, &s.description)
                 .await?;
-            let declared = grants_of(&with_arconte_grants(&s.grants));
+            let mut declared = grants_of(&with_arconte_grants(&s.grants));
+            // What an administrator takes from a set stays taken: only a new set, or one the
+            // repository manages, receives these (the administrator set is completed below).
+            let mut left_out = Vec::new();
+            if was_managed.is_some() && !s.managed {
+                (left_out, declared) = declared
+                    .into_iter()
+                    .partition(kept_as_the_administrator_left_it);
+            }
+            let left_out = grant_strings(left_out);
             if s.managed {
                 tx.sync_permission_set_grants(id, &declared).await?;
             } else {
@@ -658,11 +673,21 @@ async fn apply_tenant(
                     tx.upsert_permission_set_grant(id, g).await?;
                 }
             }
+            // A new unmanaged set that manages setup is given the console tools below
+            // (`seed_chat_console_grants`), so it summarizes too, like the migrated ones.
+            let manages_setup = declared
+                .iter()
+                .any(|g| g.resource_type == ResourceType::Setup);
+            if was_managed.is_none() && !s.managed && manages_setup {
+                for g in grants_of(&[format!("tool.{TOOL_SUMMARIZE}:execute")]) {
+                    tx.upsert_permission_set_grant(id, &g).await?;
+                }
+            }
             tx.set_permission_set_managed(id, s.managed).await?;
             if s.key == SYSTEM_ADMINISTRATOR_SET {
-                administrator = Some((s, before, was_managed));
+                administrator = Some((s, before, was_managed, left_out));
             } else {
-                plan.extend(record_set_change(&mut tx, s, &before, was_managed).await?);
+                plan.extend(record_set_change(&mut tx, s, &before, was_managed, left_out).await?);
             }
             set_ids.insert(s.key.as_str(), id);
         }
@@ -772,11 +797,13 @@ async fn apply_tenant(
         // navigation entry belongs to (also for tenants seeded before 0019).
         // S19c: the administrator set holds every grant, of everything that exists by now.
         tx.complete_system_administrator().await?;
-        if let Some((set, before, was_managed)) = administrator {
-            plan.extend(record_set_change(&mut tx, set, &before, was_managed).await?);
+        if let Some((set, before, was_managed, left_out)) = administrator {
+            plan.extend(record_set_change(&mut tx, set, &before, was_managed, left_out).await?);
         }
         tx.license_modules(&fixture.licensed_modules()).await?;
         tx.link_core_navigation_modules().await?;
+        // S20: after the objects, the navigation and the licences they are made from.
+        tx.offer_ready_permission_sets().await?;
         // VantiOS: the initial client profile, only for a tenant that has none (never overwrites).
         if let Some(profile) = &fixture.vantios_profile {
             tx.seed_ai_profile_if_absent(profile).await?;
@@ -799,12 +826,14 @@ async fn apply_tenant(
     })
 }
 
-/// The plan entry of one set of the file, with its audit row; `None` when the run left it as it was.
+/// The plan entry of one set of the file, with its audit row when it changed; `None` when the run
+/// left it as it was and left nothing out.
 async fn record_set_change(
     tx: &mut crate::TenantTx,
     set: &PermissionSetFixture,
     before: &[String],
     was_managed: Option<bool>,
+    mut skipped: Vec<String>,
 ) -> Result<Option<SetPlan>, StoreError> {
     let after = tx
         .find_permission_set(&set.key)
@@ -813,7 +842,9 @@ async fn record_set_change(
         .unwrap_or_default();
     let created = was_managed.is_none();
     let managed_changed = was_managed.is_some_and(|m| m != set.managed);
-    if !created && before == after && !managed_changed {
+    skipped.retain(|grant| !after.contains(grant));
+    let changed = created || before != after.as_slice() || managed_changed;
+    if !changed && skipped.is_empty() {
         return Ok(None);
     }
     let (b, a): (BTreeSet<_>, BTreeSet<_>) = (
@@ -824,15 +855,17 @@ async fn record_set_change(
     let after_json = serde_json::json!({
         "grants": after, "managed": set.managed, "note": "provision"
     });
-    tx.insert_system_setup_audit(
-        "update",
-        "permission_sets",
-        "permission_set",
-        &set.key,
-        before_json.as_ref(),
-        Some(&after_json),
-    )
-    .await?;
+    if changed {
+        tx.insert_system_setup_audit(
+            "update",
+            "permission_sets",
+            "permission_set",
+            &set.key,
+            before_json.as_ref(),
+            Some(&after_json),
+        )
+        .await?;
+    }
     Ok(Some(SetPlan {
         key: set.key.clone(),
         created,
@@ -840,6 +873,7 @@ async fn record_set_change(
         managed_changed,
         added: a.difference(&b).cloned().collect(),
         removed: b.difference(&a).cloned().collect(),
+        skipped,
     }))
 }
 
@@ -895,7 +929,10 @@ pub fn with_arconte_field_grants(grants: &[String]) -> Vec<String> {
 
 /// Everything migration 0080 gave the sets that existed, for the sets a tenant file declares:
 /// the field grants of [`with_arconte_field_grants`], `tool.arconte_reprocess:execute` (Releer)
-/// for a set that edits Arconte documents, and `tool.arconte-settings:execute` (the Setup surface
+/// for a set that edits Arconte documents, `tool.arconte_void:execute` for a set that deletes
+/// them (migration 0087), `tool.sellium-stock-adjust:execute` for a set that edits products
+/// (migration 0089), the three order step grants for a set that edits orders (migration 0095), `tool.chat-console-summarize:execute` for a set that reads the console (migration
+/// 0095), and `tool.arconte-settings:execute` (the Setup surface
 /// of the feature switches) for an administrator (`setup:manage`) set that manages Arconte
 /// documents. No `setup:manage` pass is left in the API, so an administrator's Arconte grants are
 /// ordinary, visible and revocable grants of its permission set. Migration 0082's three Setup
@@ -919,6 +956,20 @@ pub fn with_arconte_grants(grants: &[String]) -> Vec<String> {
     if holds(ResourceType::Object, "arconte_documents", Action::Edit) {
         add("tool.arconte_reprocess:execute");
     }
+    if holds(ResourceType::Object, "arconte_documents", Action::Delete) {
+        add("tool.arconte_void:execute");
+    }
+    if holds(ResourceType::Object, "products", Action::Edit) {
+        add("tool.sellium-stock-adjust:execute");
+    }
+    if holds(ResourceType::Object, "orders", Action::Edit) {
+        for tool in ORDER_STEP_TOOLS {
+            add(&format!("tool.{tool}:execute"));
+        }
+    }
+    if holds(ResourceType::Tool, TOOL_READ, Action::Execute) {
+        add(&format!("tool.{TOOL_SUMMARIZE}:execute"));
+    }
     if manages_documents && holds(ResourceType::Setup, "setup", Action::Manage) {
         add("tool.arconte-settings:execute");
     }
@@ -928,6 +979,15 @@ pub fn with_arconte_grants(grants: &[String]) -> Vec<String> {
         }
     }
     out
+}
+
+/// The grants a re-run never adds to an unmanaged set that exists, listed or derived.
+fn kept_as_the_administrator_left_it(grant: &Grant) -> bool {
+    grant.resource_type == ResourceType::Tool
+        && (grant.resource_key == TOOL_SELLIUM_STOCK_ADJUST
+            || grant.resource_key == TOOL_SUMMARIZE
+            || grant.resource_key == TOOL_ORDERS_WRITE
+            || ORDER_STEP_TOOLS.contains(&grant.resource_key.as_str()))
 }
 
 /// Grants of a fixture list, merged per resource (`orders:read` + `orders:edit` = one row).
@@ -1557,6 +1617,95 @@ mod tests {
         assert!(checked >= 11, "checked {checked} object screens");
     }
 
+    /// The rule migration 0092 gives the sets that exist, so a tenant made from a file ends like
+    /// one that was already there: the new standard fields go to who has every earlier field of
+    /// the object, and the cost only to who edits products and has the price.
+    #[test]
+    fn tenant_files_grant_the_standard_fields_the_way_the_migration_does() {
+        const NEW: [&str; 17] = [
+            "deliveryDate",
+            "deliveryMethod",
+            "deliveryAddress",
+            "paymentMethod",
+            "paymentStatus",
+            "origin",
+            "cancelReason",
+            "customerType",
+            "vatCondition",
+            "city",
+            "province",
+            "postalCode",
+            "costCents",
+            "vatRate",
+            "unit",
+            "brand",
+            "barcode",
+        ];
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let mut files = Vec::new();
+        for slug in ["acme", "globex", "bravik"] {
+            files.push(root.join(format!("tenants/{slug}/tenant.toml")));
+        }
+        for e in std::fs::read_dir(root.join("deploy/tenants")).unwrap() {
+            files.push(e.unwrap().path());
+        }
+        let (mut wrong, mut full) = (Vec::new(), 0);
+        for file in files {
+            let text = std::fs::read_to_string(&file).unwrap();
+            let f: TenantFixture = toml::from_str(&text).unwrap();
+            for set in &f.permission_sets {
+                let has = |g: String| set.grants.contains(&g);
+                for object in vantegrate_core_metadata::builtin::builtin_objects() {
+                    let resource = object.permission_resource;
+                    let names = object.fields.iter().map(|f| f.api_name);
+                    let (new, old): (Vec<_>, Vec<_>) = names.partition(|n| NEW.contains(n));
+                    for action in ["read", "edit"] {
+                        let field = |n: &str| has(format!("{resource}.{n}:{action}"));
+                        let covers =
+                            old.iter().all(|n| field(n)) && (action == "read" || field("Name"));
+                        for name in &new {
+                            let want = if *name == "costCents" {
+                                has("products:edit".into()) && field("priceCents")
+                            } else {
+                                covers
+                            };
+                            full += usize::from(want);
+                            if field(name) != want {
+                                wrong.push(format!(
+                                    "{} {}: {resource}.{name}:{action} should be {want}",
+                                    file.display(),
+                                    set.key
+                                ));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+        assert!(full >= 100, "checked {full} grants");
+    }
+
+    #[test]
+    fn a_set_that_deletes_arconte_documents_also_voids_them() {
+        let voids = |grants: &[&str]| {
+            with_arconte_grants(&grants.iter().map(|g| g.to_string()).collect::<Vec<_>>())
+                .iter()
+                .filter(|g| *g == "tool.arconte_void:execute")
+                .count()
+        };
+        assert_eq!(voids(&["arconte_documents:delete"]), 1);
+        assert_eq!(
+            voids(&["arconte_documents:delete", "tool.arconte_void:execute"]),
+            1
+        );
+        assert_eq!(
+            voids(&["arconte_documents:read", "arconte_documents:edit"]),
+            0
+        );
+        assert_eq!(voids(&["orders:delete", "setup:manage"]), 0);
+    }
+
     #[test]
     fn object_grants_on_arconte_documents_expand_to_every_field_unless_the_file_lists_its_own() {
         let strings = |v: &[&str]| v.iter().map(ToString::to_string).collect::<Vec<_>>();
@@ -1614,6 +1763,9 @@ mod tests {
         ("api/src/vantios.rs", "key", 1),
         // The catalogue's action grants (pinned to `VANTIOS_ACTION_TOOLS` by its test).
         ("api/src/vantios/actions_catalog.rs", "self.grant", 1),
+        // What `step_grant` returns: the three TOOL_SELLIUM_ORDERS_ constants.
+        ("api/src/orders.rs", "grant", 1),
+        ("api/src/vantios/actions_catalog.rs", "grant", 1),
         // The parser of `tool.<name>:execute`.
         ("types/src/grants.rs", "r", 1),
     ];
@@ -1648,6 +1800,40 @@ mod tests {
                 (false, &text[..end])
             }
         }
+    }
+
+    /// Like migration 0095: the step grants of an order follow the edit of orders.
+    #[test]
+    fn a_set_that_edits_orders_gets_the_three_step_grants_and_a_reader_none() {
+        let steps = |grants: &[&str]| {
+            let grants: Vec<String> = grants.iter().map(|g| g.to_string()).collect();
+            with_arconte_grants(&grants)
+                .into_iter()
+                .filter(|g| g.starts_with("tool.sellium-orders-"))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            steps(&["orders:read", "orders:edit"]),
+            [
+                "tool.sellium-orders-confirm:execute",
+                "tool.sellium-orders-dispatch:execute",
+                "tool.sellium-orders-cancel:execute",
+            ]
+        );
+        assert!(steps(&["orders:read", "orders:create", "orders:delete"]).is_empty());
+        assert!(steps(&["products:edit"]).is_empty());
+    }
+
+    /// Like migration 0095: summarizing follows reading the console.
+    #[test]
+    fn a_set_that_reads_the_console_may_summarize_and_no_other() {
+        let summarizes = |grants: &[&str]| {
+            let grants: Vec<String> = grants.iter().map(|g| g.to_string()).collect();
+            with_arconte_grants(&grants)
+                .contains(&"tool.chat-console-summarize:execute".to_string())
+        };
+        assert!(summarizes(&["tool.chat-console-read:execute"]));
+        assert!(!summarizes(&["tool.chat-console-send:execute"]));
     }
 
     /// Every tool named or gated by the backend that `all_tools()` lacks (or a gate that cannot

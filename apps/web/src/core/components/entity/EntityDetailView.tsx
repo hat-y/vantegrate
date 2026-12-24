@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useState, useTransition } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import type { FieldDefinition, RecordEnvelope } from '@/core/types/customObjects';
 import type { RelatedListPayload } from '@/core/lib/registry/relatedLists.types';
@@ -7,6 +7,7 @@ import type { ObjectLabelInfo } from '@/core/lib/registry/entityLabels';
 import EntityDetailLayout from './EntityDetailLayout';
 import EntityFormModal from './EntityFormModal';
 import { usePermissions } from './PermissionProvider';
+import { RecordChangeContext } from './RecordChange';
 
 export interface EntityDetailViewProps {
   objectKey: string;
@@ -32,14 +33,15 @@ export default function EntityDetailView({
   onSaved,
 }: EntityDetailViewProps) {
   const [isEditOpen, setIsEditOpen] = useState(false);
-  // Optimistic field edits, tagged with the `record` they apply to: a new
+  // Optimistic field edits and server answers, tagged with the `record` they apply to: a new
   // record (after router.refresh) discards them without an effect.
   const [override, setOverride] = useState<{
     source: typeof record;
     data: Record<string, unknown>;
+    updatedAt?: string;
   } | null>(null);
-  const recordData =
-    override && override.source === record ? override.data : (record?.data ?? {});
+  const current = override && override.source === record ? override : null;
+  const recordData = current?.data ?? record?.data ?? {};
   const router = useRouter();
   const { canEdit } = usePermissions();
   const [, startTransition] = useTransition();
@@ -70,13 +72,35 @@ export default function EntityDetailView({
     [router, record],
   );
 
+  const queue = useRef<Promise<void>>(Promise.resolve());
+  const [writes, setWrites] = useState(0);
+  const enqueue = useCallback((task: () => Promise<void>) => {
+    setWrites((n) => n + 1);
+    queue.current = queue.current.then(task).finally(() => setWrites((n) => n - 1));
+  }, []);
+  // An answer may arrive after the page was loaded again: it applies to the record shown then.
+  const shown = useRef(record);
+  useLayoutEffect(() => {
+    shown.current = record;
+  }, [record]);
+  const apply = useCallback(
+    (next: RecordEnvelope) =>
+      setOverride({ source: shown.current, data: next.data, updatedAt: next.updatedAt }),
+    [],
+  );
+  const change = useMemo(() => ({ apply, enqueue, saving: writes > 0 }), [apply, enqueue, writes]);
+
   const displayRecord =
     record == null
       ? null
-      : ({ ...record, data: recordData } as RecordEnvelope);
+      : ({
+          ...record,
+          data: recordData,
+          updatedAt: current?.updatedAt ?? record.updatedAt,
+        } as RecordEnvelope);
 
   return (
-    <>
+    <RecordChangeContext.Provider value={change}>
       <EntityDetailLayout
         objectKey={objectKey}
         slug={slug}
@@ -92,7 +116,7 @@ export default function EntityDetailView({
         objectLabels={objectLabels}
       />
       <EntityFormModal
-        description="Editá los campos del registro y guardá los cambios."
+        description="Cambiá lo que haga falta y guardá."
         open={isEditOpen}
         onClose={closeEdit}
         mode="edit"
@@ -100,10 +124,11 @@ export default function EntityDetailView({
         slug={slug}
         recordId={recordId}
         fields={fields}
-        record={record}
+        record={displayRecord}
         lookupOptions={lookupOptions}
+        objectLabels={objectLabels}
         onSuccess={handleSuccess}
       />
-    </>
+    </RecordChangeContext.Provider>
   );
 }

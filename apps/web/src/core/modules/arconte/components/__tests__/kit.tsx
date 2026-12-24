@@ -84,6 +84,7 @@ export function listOf(
     approved: 0,
     exported: 0,
     error: 0,
+    voided: 0,
   };
   const bySource: Record<string, number> = { upload: 0, whatsapp: 0, email: 0 };
   let alerts = 0;

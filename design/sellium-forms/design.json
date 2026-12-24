@@ -1,0 +1,49 @@
+{
+  "title": "Sellium · Formularios cortos",
+  "brief": "Crear y editar pedidos, productos y clientes sin ventanas largas (S25, S26)",
+  "feature": "odd/tasks/sellium-records.md",
+  "artboards": [
+    {
+      "file": "01-nuevo-pedido-laptop.html",
+      "title": "Nuevo pedido · laptop",
+      "tradeoff": "Cliente y productos a la vista; entrega y pago en «Más datos»",
+      "width": 1280,
+      "height": 720
+    },
+    {
+      "file": "02-nuevo-pedido-celular.html",
+      "title": "Nuevo pedido · celular",
+      "tradeoff": "Cliente y productos a la vista; entrega y pago en «Más datos»",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "03-editar-producto-laptop.html",
+      "title": "Editar producto · laptop",
+      "tradeoff": "Todo a la vista por secciones, con un desplazamiento corto",
+      "width": 1280,
+      "height": 720
+    },
+    {
+      "file": "04-editar-producto-celular.html",
+      "title": "Editar producto · celular",
+      "tradeoff": "Todo a la vista por secciones, con un desplazamiento corto",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "05-nuevo-cliente-laptop.html",
+      "title": "Nuevo cliente · laptop",
+      "tradeoff": "Cuatro datos para empezar; lo demás en «Más datos»",
+      "width": 1280,
+      "height": 720
+    },
+    {
+      "file": "06-nuevo-cliente-celular.html",
+      "title": "Nuevo cliente · celular",
+      "tradeoff": "Cuatro datos para empezar; lo demás en «Más datos»",
+      "width": 390,
+      "height": 844
+    }
+  ]
+}

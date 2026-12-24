@@ -169,6 +169,7 @@ export function useVantiosChat(getContext: () => VantiosRunContext | null) {
               tool: d.tool,
               title: d.title,
               summary: d.summary,
+              card: d.card,
               state: { kind: 'pending' },
             },
           }));
@@ -348,7 +349,13 @@ export function useVantiosChat(getContext: () => VantiosRunContext | null) {
         } else if (res.status === 404) {
           set({ kind: 'gone', message: 'Esta acción ya no está disponible.' });
         } else if (res.status === 409) {
-          set({ kind: 'gone', message: 'Esta acción ya se resolvió o venció.' });
+          // Changed data: the server says what changed; the other conflicts are a decided action.
+          const problem = (await res.json().catch(() => null)) as {
+            code?: string;
+            detail?: string;
+          } | null;
+          const stale = problem?.code === 'AI_ACTION_STALE' ? problem.detail : undefined;
+          set({ kind: 'gone', message: stale ?? 'Esta acción ya se resolvió o venció.' });
         } else {
           set({ kind: 'failed', message: 'No se pudo completar la acción. Probá de nuevo.' });
         }

@@ -1,5 +1,5 @@
 //! Product media (T45, migration 0031, ADR-0001 D62): `product_media` forces RLS with the policy
-//! pair, stays inside its tenant, lets the app role SELECT, INSERT and UPDATE(deleted_at) only,
+//! pair, stays inside its tenant, lets the app role SELECT, INSERT and UPDATE(position, deleted_at) only,
 //! binds every image to a Product record of the SAME tenant (composite FKs: a Customer record, a
 //! record of another tenant or a stored object of another module/tenant is refused by the
 //! database) and enforces the value CHECKs; the store functions allocate the positions and keep
@@ -120,7 +120,7 @@ async fn product_media_forces_rls_with_the_policy_pair_and_minimal_grants() {
     for (privilege, expected) in [
         ("SELECT", true),
         ("INSERT", true),
-        ("UPDATE", false), // table level: only the deleted_at column below
+        ("UPDATE", false), // table level: only the two columns below
         ("DELETE", false),
         ("TRUNCATE", false),
     ] {
@@ -148,7 +148,8 @@ async fn product_media_forces_rls_with_the_policy_pair_and_minimal_grants() {
         .fetch_one(&pool)
         .await
         .unwrap();
-        assert_eq!(has, column == "deleted_at", "UPDATE({column})");
+        let allowed = ["position", "deleted_at"].contains(&column.as_str());
+        assert_eq!(has, allowed, "UPDATE({column})");
     }
 }
 
@@ -387,7 +388,7 @@ async fn value_checks_refuse_bad_types_sizes_dimensions_alt_text_and_repeated_po
 
 #[tokio::test]
 #[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
-async fn the_app_role_can_only_soft_delete_never_delete_or_edit_other_columns() {
+async fn the_app_role_can_only_move_and_soft_delete_never_delete_or_edit_other_columns() {
     let pool = pool(1).await;
     let acme: Fx = fixture(&pool, "acme").await;
     let mut tx = tx_as(&pool, acme.tenant).await;
@@ -398,7 +399,6 @@ async fn the_app_role_can_only_soft_delete_never_delete_or_edit_other_columns() 
     tx.commit().await.unwrap();
     for sql in [
         "DELETE FROM product_media WHERE id = $1",
-        "UPDATE product_media SET position = 5 WHERE id = $1",
         "UPDATE product_media SET content_type = 'image/gif' WHERE id = $1",
         "UPDATE product_media SET size_bytes = 9 WHERE id = $1",
         "UPDATE product_media SET alt_text = 'x' WHERE id = $1",

@@ -69,7 +69,8 @@ use vantegrate_core_types::chat::{
     ChatOperatorDto, ChatOperatorsDto, ChatRatingDto, ChatRatingStatsDto, ChatReadDto,
     ChatReplyWindowDto, ChatViewCountsDto, INTERVENTION_WINDOW_HOURS, MAX_COMMENT_CHARS,
     MAX_DISPLAY_NAME_CHARS, MAX_GROUP_CHARS, MAX_MESSAGE_CHARS, REPLY_WINDOW_HOURS, TOOL_CLOSE,
-    TOOL_DISMISS, TOOL_READ, TOOL_RETURN_CONTROL, TOOL_SEND, TOOL_TAKE_CONTROL, TOOL_TRANSFER,
+    TOOL_DISMISS, TOOL_READ, TOOL_RETURN_CONTROL, TOOL_SEND, TOOL_SUMMARIZE, TOOL_TAKE_CONTROL,
+    TOOL_TRANSFER,
 };
 use vantegrate_core_types::grants::{Action, ResourceType};
 use vantegrate_core_types::users::user_photo_url;
@@ -96,6 +97,10 @@ macro_rules! console_tool {
 console_tool!(
     /// `tool.chat-console-read:execute` (TS `chat:read`).
     ChatRead = TOOL_READ
+);
+console_tool!(
+    /// `tool.chat-console-summarize:execute`: ask the AI provider for a summary.
+    ChatSummarize = TOOL_SUMMARIZE
 );
 console_tool!(
     /// `tool.chat-console-send:execute`.

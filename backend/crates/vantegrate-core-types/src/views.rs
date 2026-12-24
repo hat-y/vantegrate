@@ -22,12 +22,20 @@ pub struct ViewDto {
     pub page_size: i32,
     #[serde(rename = "isDefault")]
     pub is_default: bool,
+    /// A person saved it. A view without this was written by the screen on its own: only its
+    /// columns count.
+    #[serde(rename = "savedByPerson")]
+    pub saved_by_person: bool,
     /// Changes on every write; the `ETag` is this number in quotes and `If-Match` takes it.
     pub version: i32,
     #[serde(rename = "createdAt")]
     pub created_at: String,
     #[serde(rename = "updatedAt")]
     pub updated_at: String,
+    /// The fields of the stored conditions that `filters` leaves out (the field is gone, cannot
+    /// be read or no longer takes the operator); absent when the view applies whole.
+    #[serde(rename = "droppedFilters", skip_serializing_if = "Option::is_none")]
+    pub dropped_filters: Option<Vec<String>>,
 }
 
 /// `{ "items": [...] }` (GET).
@@ -51,4 +59,6 @@ pub struct ViewWriteRequest {
     pub density: Option<String>,
     pub page_size: Option<i32>,
     pub is_default: Option<bool>,
+    /// `true` when a person asked for this write; a view they saved only takes such writes.
+    pub saved_by_person: Option<bool>,
 }

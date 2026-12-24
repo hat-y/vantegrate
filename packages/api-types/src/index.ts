@@ -307,6 +307,20 @@ export interface ArconteDocumentLine {
 	amount?: string;
 }
 
+/** The other live document a duplicate looks like. A field the reader may not see is absent. */
+export interface ArconteDuplicate {
+	id: string;
+	code: string;
+	status: string;
+	supplierName?: string;
+	documentType?: string;
+	letter?: string;
+	pointOfSale?: string;
+	documentNumber?: string;
+	totalAmount?: string;
+	currency?: string;
+}
+
 /** A document. `lines` is only present in the detail (`GET /documents/{id}` and the actions). */
 export interface ArconteDocument {
 	id: string;
@@ -357,6 +371,17 @@ export interface ArconteDocument {
 	approvedAt?: string;
 	approvedBy?: string;
 	exportedAt?: string;
+	/** Who voided the document, when and why; only for status `voided`. */
+	voidedAt?: string;
+	voidedBy?: string;
+	/** Display name of `voidedBy`; only in the detail and the actions. */
+	voidedByName?: string;
+	voidReason?: string;
+	/**
+	 * `true` for a document in `processing` past the server's limit (its reading did not finish
+	 * and it can be read again); absent otherwise.
+	 */
+	processingStuck?: boolean;
 	createdBy?: string;
 	createdAt: string;
 	updatedAt: string;
@@ -368,6 +393,8 @@ export interface ArconteDocument {
 	/** Subject of that mail; only for source `email`. */
 	emailSubject?: string;
 	lines?: ArconteDocumentLine[];
+	/** Who the `DUPLICATE` error is about; only in the detail and the actions. */
+	duplicateOf?: ArconteDuplicate;
 }
 
 /** `GET /api/v1/arconte/conversations/{id}/documents`: the documents of the conversation, oldest first. */
@@ -1382,6 +1409,22 @@ export interface CurrencySettingDto {
 }
 
 /**
+ * Another live customer the caller can read. `matches` lists what they share: `email`, `phone`,
+ * `identificacion`; `values` is what that customer stores for each, in the same order.
+ */
+export interface CustomerTwinDto {
+	id: string;
+	name?: string;
+	matches: string[];
+	values: string[];
+}
+
+/** `GET /api/v1/sellium/customers/{id}/twins`. */
+export interface CustomerTwinsDto {
+	items: CustomerTwinDto[];
+}
+
+/**
  * `PUT /api/v1/me/display-name` and `PUT /api/v1/admin/users/{id}/display-name` request (user-profile
  * S2): trimmed, 1..=120 characters, no control characters.
  */
@@ -1571,6 +1614,27 @@ export interface ExternalCredentialsDto {
 	credentials: ExternalCredentialDto[];
 }
 
+/** The part of a record a field belongs to; readers list sections by `order`. */
+export interface FieldSection {
+	key: string;
+	label: string;
+	order: number;
+}
+
+/** When a person does not type a field. */
+export enum SystemFill {
+	/** Never typed: the system moves it (the status of an order, by its steps). */
+	Always = "always",
+	/** Typed on a new record, later changed by its own action (stock). */
+	AfterCreate = "afterCreate",
+	/** Made by the system when nobody writes it (the slug, from the name). */
+	WhenEmpty = "whenEmpty",
+	/** Filled by uploading files; its value is never shown. */
+	Files = "files",
+	/** Never typed: asked by an action and written by it (the reason of a cancellation). */
+	ByAction = "byAction",
+}
+
 export interface FieldDefinition {
 	id: string;
 	objectId: string;
@@ -1592,6 +1656,20 @@ export interface FieldDefinition {
 	 * admin routes, which are not field-level secured.
 	 */
 	editable?: boolean;
+	section?: FieldSection;
+	/** Spanish hint of what the field is for. */
+	help?: string;
+	/** The system fills it, at the moments said here; separate from who may edit it. */
+	systemFilled?: SystemFill;
+	/** A create form asks for it up front: required or commonly filled. */
+	askOnCreate?: boolean;
+	/**
+	 * Place among the fields of a form's section, or among those asked up front, when it is not
+	 * the display order.
+	 */
+	formOrder?: number;
+	/** Columns of 12 the field takes in a form; absent = what its kind and size say. */
+	formSpan?: number;
 }
 
 /** One validation failure inside `Problem::errors`. */
@@ -1941,6 +2019,13 @@ export interface OrderLineDto {
 	lineTotalCents: number;
 	/** What the line was sold in (frozen like its price). */
 	currency: string;
+	/** The product's `Name`; absent when the caller cannot read that product. */
+	productName?: string;
+	productSku?: string;
+	/** Only `true`: the product is in the recycle bin. */
+	productDeleted?: boolean;
+	/** What there is of the product now; absent without read on its stock field. */
+	available?: number;
 }
 
 /**
@@ -1970,6 +2055,13 @@ export interface OrderDto {
 	totals: OrderCurrencyTotalDto[];
 	/** Sum of the line totals, in cents; `null` for a mixed order (read `totals`). */
 	totalCents?: number;
+	/** Only `true`: a draft asks for more of some product than there is. */
+	stockShort?: boolean;
+	/**
+	 * The status actions the caller may run on this order now (`confirm`, `ship`, `deliver`,
+	 * `cancel`, `rollback`); absent when there are none.
+	 */
+	steps?: string[];
 }
 
 /** A line to add: an element of `items` on create and the body of the `add-item` action. */
@@ -2145,6 +2237,11 @@ export interface RecordDto {
 	deletedAt?: string;
 	ownerId?: string;
 	lastModifiedBy?: string;
+	/**
+	 * Only for a Product, to who may see its pictures: the ids of the live ones, the main one
+	 * first.
+	 */
+	pictures?: string[];
 }
 
 /**
@@ -2330,6 +2427,12 @@ export interface SelliumPanelDto {
 	productsActive?: number;
 }
 
+/** Body of the `set-qty` action: the new quantity of a line of a draft; its price stays. */
+export interface SetOrderItemQtyRequest {
+	itemId: string;
+	qty: number;
+}
+
 /**
  * `PUT /api/v1/roles/:key/parent` body. `parentKey` must be present; `null` makes a root (like
  * the TS Zod `z.string().nullable()`).
@@ -2369,6 +2472,47 @@ export interface ShareList {
 /** `{ "share": ... }` (POST). */
 export interface ShareResponse {
 	share: ShareDto;
+}
+
+export interface StockAdjustmentDto {
+	/** The stock left. */
+	quantity: number;
+}
+
+/**
+ * `POST /api/v1/sellium/products/{id}/stock-adjustments`. `reason` is `count` (the number there
+ * is), `received` (units that came in) or `lost` (broken or lost).
+ */
+export interface StockAdjustmentRequest {
+	reason: string;
+	quantity: number;
+	note?: string;
+}
+
+/**
+ * One movement. `reason` is `seed`, `confirm`, `cancel`, `rollback`, `adjust`, `count`,
+ * `received` or `lost`. `orderId` and `orderNumber` are `null` for an order the caller cannot
+ * read.
+ */
+export interface StockMovementDto {
+	id: string;
+	reason: string;
+	change: number;
+	quantity: number;
+	note?: string;
+	actorName?: string;
+	orderId?: string;
+	orderNumber?: string;
+	createdAt: string;
+}
+
+/** `GET /api/v1/sellium/products/{id}/stock-movements`, newest first. */
+export interface StockMovementPageDto {
+	items: StockMovementDto[];
+	/** Pass as `cursor` for the older movements; `null` on the last page. */
+	nextCursor?: string;
+	/** The time zone of the tenant, which the days of the filter are lived in. */
+	timeZone: string;
 }
 
 /** `PATCH /apps/{slug}` body: only the members present change (`icon: null` clears it). */
@@ -2556,6 +2700,41 @@ export interface VantiosAttachmentDto {
 	kind: string;
 	contentType: string;
 	sizeBytes: number;
+}
+
+/** One product of a card of an order. */
+export interface VantiosCardLineDto {
+	/** `added`, `changed` or `removed`; absent when the line is simply part of a new order. */
+	change?: string;
+	name: string;
+	quantity: number;
+	/** The quantity before a `changed` line. */
+	was?: number;
+	/** Amounts as a person reads them; absent for who may not read prices. */
+	unitPrice?: string;
+	subtotal?: string;
+}
+
+/** One name and value of a card; `before` only where something is changed. */
+export interface VantiosCardFieldDto {
+	name: string;
+	before?: string;
+	value: string;
+}
+
+/**
+ * A proposal in parts, to be read at a glance. The `summary` text says the same for who only
+ * reads text.
+ */
+export interface VantiosCardDto {
+	/** What kind of record it is about. */
+	subject?: string;
+	client?: string;
+	lines?: VantiosCardLineDto[];
+	totalBefore?: string;
+	total?: string;
+	notices?: string[];
+	fields?: VantiosCardFieldDto[];
 }
 
 /**
@@ -2974,6 +3153,7 @@ export interface VantiosPendingActionDto {
 	summary: string;
 	status: VantiosPendingStatus;
 	expiresAt: string;
+	card?: VantiosCardDto;
 }
 
 /** Body of `POST /api/v1/admin/vantios/playground` ("Probar borrador"). */
@@ -3434,10 +3614,20 @@ export interface ViewDto {
 	density: string;
 	pageSize: number;
 	isDefault: boolean;
+	/**
+	 * A person saved it. A view without this was written by the screen on its own: only its
+	 * columns count.
+	 */
+	savedByPerson: boolean;
 	/** Changes on every write; the `ETag` is this number in quotes and `If-Match` takes it. */
 	version: number;
 	createdAt: string;
 	updatedAt: string;
+	/**
+	 * The fields of the stored conditions that `filters` leaves out (the field is gone, cannot
+	 * be read or no longer takes the operator); absent when the view applies whole.
+	 */
+	droppedFilters?: string[];
 }
 
 /** `{ "items": [...] }` (GET). */
@@ -3459,6 +3649,8 @@ export interface ViewWriteRequest {
 	density?: string;
 	page_size?: number;
 	is_default?: boolean;
+	/** `true` when a person asked for this write; a view they saved only takes such writes. */
+	saved_by_person?: boolean;
 }
 
 /** One message of the public web chat. No internal ids of the console beyond the message id. */
@@ -3529,6 +3721,7 @@ export type VantiosEvent =
 	tool: string;
 	title: string;
 	summary: string;
+	card?: VantiosCardDto;
 }}
 	| { event: "VISUAL_REPORT", data: {
 	report: VantiosVisualReportDto;

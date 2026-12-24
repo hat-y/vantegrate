@@ -37,6 +37,7 @@ async fn creates_a_numbered_draft_owned_by_the_agent_user_with_the_price_snapsho
     let number = res.body["data"]["orderNumber"].as_str().unwrap();
     let year = chrono::Utc::now().format("%Y").to_string();
     assert!(number.starts_with(&format!("ORD-{year}-")), "{number}");
+    assert_eq!(res.body["data"]["Name"], number, "named by its number");
     let items = res.body["items"].as_array().unwrap();
     assert_eq!(items.len(), 2);
     assert_eq!(items[0]["productId"], p1);
@@ -57,7 +58,7 @@ async fn creates_a_numbered_draft_owned_by_the_agent_user_with_the_price_snapsho
         (after.stock_rows, after.movements),
         (before.stock_rows, before.movements)
     );
-    assert_eq!(stock_of(&p1).await, None, "a draft reserves no stock");
+    assert_eq!(stock_of(&p1).await, Some(10), "a draft reserves no stock");
     // The record API reads the same order back, and the T57 actions work on it.
     let id = res.body["id"].as_str().unwrap();
     let read = get(&host, &t, &format!("/api/v1/objects/Order/records/{id}")).await;
@@ -305,4 +306,64 @@ async fn the_bot_cannot_mix_currencies_in_one_order() {
         (after.orders, after.lines, after.counters),
         (before.orders, before.lines, before.counters)
     );
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, N8N_PROVIDER_TOKEN, N8N_PROVIDER_HMAC_KEY"]
+async fn a_draft_born_in_a_chat_is_pending_of_payment_and_takes_its_channel() {
+    let host = acme();
+    let t = admin(&host).await;
+    let agent = user_with(
+        &host,
+        &t,
+        &[
+            AGENT_GRANTS,
+            &[
+                "customers:create",
+                "customers.Name:edit",
+                "customers.phone:edit",
+            ],
+        ]
+        .concat(),
+    )
+    .await;
+    let p = product(&host, &t, 50, 100).await;
+    let chat_client = |channel: &'static str| {
+        let (host, agent) = (host.clone(), agent.clone());
+        async move {
+            let phone = base("54911");
+            let body = json!({ "channel": channel, "displayName": "Chat", "phone": phone });
+            let res = n8n(&host, "/api/customers/from-agent", &body, Some(&agent)).await;
+            res.assert_status(201);
+            res.body["id"].as_str().unwrap().to_string()
+        }
+    };
+    let order = |customer: String, channel: Option<&'static str>| {
+        let mut req = body(&customer, &[(&p, 1)]);
+        if let Some(channel) = channel {
+            req["channel"] = json!(channel);
+        }
+        let (host, agent) = (host.clone(), agent.clone());
+        async move {
+            let res = n8n(&host, FROM_AGENT, &req, Some(&agent)).await;
+            res.assert_status(201);
+            assert_eq!(
+                res.body["data"]["paymentStatus"], "Pendiente",
+                "{}",
+                res.body
+            );
+            res.body["data"]["origin"].clone()
+        }
+    };
+    // The channel of the conversation the order comes from, else the one the client wrote from.
+    let insta = chat_client("instagram").await;
+    assert_eq!(order(insta.clone(), None).await, "Instagram");
+    assert_eq!(order(insta.clone(), Some("Whatsapp")).await, "WhatsApp");
+    // A blank channel says nothing: the client's counts.
+    assert_eq!(order(insta.clone(), Some("")).await, "Instagram");
+    assert_eq!(order(insta.clone(), Some("   ")).await, "Instagram");
+    assert_eq!(order(chat_client("web").await, None).await, "Web");
+    // A channel with no origin of its own, or a client with none, leaves it empty.
+    assert!(order(chat_client("TikTok").await, None).await.is_null());
+    assert!(order(customer(&host, &t).await, None).await.is_null());
 }

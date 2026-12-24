@@ -25,13 +25,14 @@ import { ChevronDown, Plus, X } from 'lucide-react';
 import type { LookupOption } from '@/core/components/forms/lookupOptions';
 import type { FieldDefinition } from '@/core/types/customObjects';
 import { displayFieldLabel } from '@/core/lib/registry/entityLabels';
+import { picklistOptionsFromField } from '@/core/lib/registry/picklistLabels';
 import {
   type FilterCriterion,
   type PanelOperator,
   defaultOperatorForKind,
   isCriterionComplete,
   operatorArity,
-  operatorsForKind,
+  operatorsForField,
 } from '@/core/lib/filterOperators';
 import {
   type FilterLogicMode,
@@ -136,13 +137,7 @@ function fieldByApiName(
 
 /** Picklist `config.options` normalized to `{ value, label }`. */
 function picklistOptions(field: FieldDefinition): Array<{ value: string; label: string }> {
-  const cfg = field.config as
-    | { options?: Array<string | { value: string; label: string }> }
-    | null;
-  const raw = cfg && Array.isArray(cfg.options) ? cfg.options : [];
-  return raw.map((o) =>
-    typeof o === 'string' ? { value: o, label: o } : { value: String(o.value), label: o.label },
-  );
+  return field.config ? picklistOptionsFromField(field) : [];
 }
 
 /**
@@ -208,6 +203,7 @@ function ValueInput({
       <div className="flex items-center gap-1.5">
         <input
           type={inputType}
+          step="any"
           value={from}
           onChange={(e) => onChange(`${e.target.value},${to}`)}
           aria-label={`${label} desde`}
@@ -216,6 +212,7 @@ function ValueInput({
         <span className="shrink-0 text-xs text-text-muted">y</span>
         <input
           type={inputType}
+          step="any"
           value={to}
           onChange={(e) => onChange(`${from},${e.target.value}`)}
           aria-label={`${label} hasta`}
@@ -280,6 +277,7 @@ function ValueInput({
   return (
     <input
       type={inputType}
+      step={inputType === 'number' ? 'any' : undefined}
       value={value}
       onChange={(e) => onChange(e.target.value)}
       placeholder={
@@ -368,9 +366,12 @@ export default function FilterPanel({
     const width = Math.min(PANEL_MAX_WIDTH, window.innerWidth - VIEWPORT_EDGE * 2);
     const preferred = align === 'start' ? rect.left : rect.right - width;
     const left = Math.max(VIEWPORT_EDGE, Math.min(preferred, window.innerWidth - width - VIEWPORT_EDGE));
-    const top = rect.bottom + PANEL_GAP;
-    const maxHeight = Math.max(240, window.innerHeight - top - VIEWPORT_EDGE);
-    setPosition({ top, left, width, maxHeight: Math.min(PANEL_MAX_HEIGHT, maxHeight), placed: true });
+    const below = rect.bottom + PANEL_GAP;
+    const room = window.innerHeight - below - VIEWPORT_EDGE;
+    // Too low to open downwards: it takes the height it needs from the bottom of the screen.
+    const maxHeight = Math.min(PANEL_MAX_HEIGHT, room >= 240 ? room : window.innerHeight - VIEWPORT_EDGE * 2);
+    const top = room >= 240 ? below : window.innerHeight - VIEWPORT_EDGE - maxHeight;
+    setPosition({ top, left, width, maxHeight, placed: true });
   };
 
   useLayoutEffect(() => {
@@ -494,7 +495,7 @@ export default function FilterPanel({
             {criteria.map((criterion, index) => {
               const field = fieldByApiName(fields, criterion.field);
               if (!field) return null;
-              const operators = operatorsForKind(field.kind);
+              const operators = operatorsForField(field);
               const label = displayFieldLabel(field);
               return (
                 <li
@@ -555,6 +556,9 @@ export default function FilterPanel({
                         onChange={(next) => updateCriterion(criterion.id, { value: next })}
                         lookupOptions={valueOptionsFor(field, criterion.operator, lookupOptions?.[field.apiName])}
                       />
+                      {field.help && (field.config as { counted?: boolean } | null)?.counted ? (
+                        <p className="text-xs text-text-muted">{field.help}</p>
+                      ) : null}
                     </div>
                     <button
                       type="button"

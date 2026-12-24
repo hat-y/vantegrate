@@ -54,8 +54,26 @@ impl SortTarget {
                 FieldKind::Number => SortType::Number,
                 FieldKind::Date => SortType::Timestamp,
                 FieldKind::Boolean => SortType::Boolean,
+                // Ordered by the rank of the option, not by its value.
+                FieldKind::Picklist => SortType::Number,
                 _ => SortType::Text,
             },
+        }
+    }
+
+    /// The name of the sort inside a cursor. Lookups and picklists say what their values are: a
+    /// cursor that stored the id or the option itself does not fit them.
+    fn cursor_key(&self) -> String {
+        match self {
+            Self::Field {
+                name,
+                kind: FieldKind::Lookup,
+            } => format!("{name}:name"),
+            Self::Field {
+                name,
+                kind: FieldKind::Picklist,
+            } => format!("{name}:rank"),
+            other => other.name().to_string(),
         }
     }
 
@@ -76,19 +94,14 @@ pub struct SortSpec {
 pub struct SortField {
     pub name: String,
     pub kind: FieldKind,
-    pub is_indexed: bool,
 }
 
 /// `sort=-created_at,Rating` to specs. Built-ins: `created_at`/`createdAt`, `updated_at`/
 /// `updatedAt`, `id`; a custom field by payload or stored name (`__c` stripped). Unknown name:
-/// 400 `INVALID_SORT_KEY`. In cursor mode a custom field must be indexed (422
-/// `CURSOR_UNSTABLE_SORT`; the legacy offset mode sorts by any field, as TS). `id` desc is
-/// appended as the tiebreaker unless the last sort is already `id`.
-pub fn resolve_sort(
-    raw: &[String],
-    fields: &[SortField],
-    cursor_mode: bool,
-) -> Result<Vec<SortSpec>, ListError> {
+/// 400 `INVALID_SORT_KEY`. Every field sorts in both paging modes, indexed or not (D31): `id`
+/// desc is appended as the tiebreaker unless the last sort is already `id`, which makes keyset
+/// pages stable.
+pub fn resolve_sort(raw: &[String], fields: &[SortField]) -> Result<Vec<SortSpec>, ListError> {
     let mut specs = Vec::new();
     for item in raw {
         let (desc, name) = item
@@ -114,20 +127,6 @@ pub fn resolve_sort(
         };
         specs.push(SortSpec { target, desc });
     }
-    if cursor_mode {
-        for spec in &specs {
-            if let SortTarget::Field { name, .. } = &spec.target
-                && !fields.iter().any(|f| &f.name == name && f.is_indexed)
-            {
-                return Err(ListError::unprocessable(
-                    "CURSOR_UNSTABLE_SORT",
-                    format!(
-                        "Field \"{name}\" is not indexed and cannot be used as a cursor sort key"
-                    ),
-                ));
-            }
-        }
-    }
     if specs.last().is_none_or(|s| s.target != SortTarget::Id) {
         specs.push(SortSpec {
             target: SortTarget::Id,
@@ -152,7 +151,7 @@ fn malformed() -> ListError {
 pub fn encode(sort: &[SortSpec], values: &[Option<String>]) -> String {
     let sort: Vec<Value> = sort
         .iter()
-        .map(|s| json!({ "field": s.target.name(), "dir": if s.desc { "desc" } else { "asc" } }))
+        .map(|s| json!({ "field": s.target.cursor_key(), "dir": if s.desc { "desc" } else { "asc" } }))
         .collect();
     let cursor = json!({ "v": 1, "kind": "records", "sort": sort, "values": values });
     URL_SAFE_NO_PAD.encode(cursor.to_string())
@@ -201,12 +200,22 @@ pub fn decode(raw: &str) -> Result<Cursor, ListError> {
 impl Cursor {
     /// Was it issued for this sort? (A different sort is `INVALID_QUERY`, as TS.)
     pub fn matches(&self, sort: &[SortSpec]) -> bool {
+        self.names(sort, SortTarget::cursor_key)
+    }
+
+    /// Issued for this sort when a lookup or a picklist stored the id or the option itself: those
+    /// values no longer fit, so the cursor is `INVALID_CURSOR`.
+    pub fn outdated(&self, sort: &[SortSpec]) -> bool {
+        !self.matches(sort) && self.names(sort, |t| t.name().to_string())
+    }
+
+    fn names(&self, sort: &[SortSpec], name_of: impl Fn(&SortTarget) -> String) -> bool {
         self.sort.len() == sort.len()
             && self
                 .sort
                 .iter()
                 .zip(sort)
-                .all(|((name, desc), s)| name == s.target.name() && *desc == s.desc)
+                .all(|((name, desc), s)| *name == name_of(&s.target) && *desc == s.desc)
     }
 }
 

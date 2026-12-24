@@ -307,7 +307,9 @@ async fn the_first_run_creates_everything_and_invites_each_new_user_by_email() {
     let by_table = |t: &str| counts[TABLES.iter().position(|x| *x == t).unwrap()];
     assert_eq!(by_table("users"), 2);
     assert_eq!(by_table("roles"), 2);
-    assert_eq!(by_table("permission_sets"), 2);
+    // The two of the file plus the ready «Consulta de Sellium» (sellium-records S20), held by
+    // nobody; this tenant has no arconte licence.
+    assert_eq!(by_table("permission_sets"), 3);
     assert_eq!(by_table("tenant_modules"), 2);
     assert_eq!(by_table("user_permission_sets"), 2);
     assert!(by_table("meta_apps") > 0, "core navigation seeded");
@@ -1400,4 +1402,183 @@ async fn a_new_tenant_gives_every_grant_to_the_administrator_set_and_a_second_ru
         before
     );
     assert_eq!(audit(&pool, tenant).await.len(), rows);
+}
+
+/// The grants of one set as `resource:action` strings read from the editor's API.
+async fn editor_grants(slug: &str, token: &str, set: &str) -> Vec<String> {
+    let path = format!("/api/v1/permission-sets/{set}");
+    let (status, body) = http(slug, reqwest::Method::GET, &path, Some(token), None).await;
+    assert_eq!(status, 200, "{body}");
+    serde_json::from_value(body["grants"].clone()).unwrap()
+}
+
+/// Grants an administrator may take away for good (sellium-records S19).
+const TAKEN_AWAY: [&str; 5] = [
+    "tool.sellium-orders-confirm:execute",
+    "tool.sellium-orders-dispatch:execute",
+    "tool.sellium-orders-cancel:execute",
+    "tool.sellium-stock-adjust:execute",
+    "tool.chat-console-summarize:execute",
+];
+
+/// Creating an order through VantiOS (S28): only a file that names it gives it.
+const ORDERS_WRITE: &str = "tool.vantios-orders-write:execute";
+
+/// The sets of the tenant that hold `tool`.
+async fn holders(pool: &sqlx::PgPool, tenant: Uuid, tool: &str) -> Vec<String> {
+    sqlx::query_scalar(
+        "SELECT s.key FROM permission_sets s JOIN permission_set_grants g \
+         ON g.permission_set_id = s.id WHERE s.tenant_id = $1 AND g.resource_type = 'tool' \
+         AND g.resource_key = $2 ORDER BY s.key",
+    )
+    .bind(tenant)
+    .bind(tool)
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}
+
+/// `(set, grant)` of the «not added» lines of a printed plan.
+fn not_added(stderr: &str) -> Vec<(String, String)> {
+    let mut set = String::new();
+    let mut out = Vec::new();
+    for line in stderr.lines().map(str::trim) {
+        if let Some(rest) = line.strip_prefix("permission set ") {
+            set = rest.split(' ').next().unwrap_or_default().to_string();
+        } else if let Some(rest) = line.strip_prefix("! ") {
+            let grant = rest.split(' ').next().unwrap_or_default();
+            out.push((set.clone(), grant.to_string()));
+        }
+    }
+    out
+}
+
+/// Each set of the tenant but the ready ones holds `tool` exactly when it holds `object` with
+/// `bit`: what migrations 0089 and 0095 give the sets of an existing tenant.
+async fn follows(pool: &sqlx::PgPool, tenant: Uuid, tool: &str, kind: &str, on: &str, bit: i32) {
+    let wrong: Vec<(String,)> = sqlx::query_as(
+        "SELECT s.key FROM permission_sets s WHERE s.tenant_id = $1 \
+           AND s.key NOT IN ('sellium_read_only', 'arconte_read_only') \
+           AND EXISTS (SELECT 1 FROM permission_set_grants g WHERE g.permission_set_id = s.id \
+                 AND g.resource_type = $2 AND g.resource_key = $3 AND (g.actions_mask & $4) = $4) \
+           <> EXISTS (SELECT 1 FROM permission_set_grants t WHERE t.permission_set_id = s.id \
+                 AND t.resource_type = 'tool' AND t.resource_key = $5)",
+    )
+    .bind(tenant)
+    .bind(kind)
+    .bind(on)
+    .bind(bit)
+    .bind(tool)
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    assert!(wrong.is_empty(), "{tool} against {on}: {wrong:?}");
+}
+
+#[tokio::test]
+#[ignore = "requires PROVISION_BIN and friends (run-rust.sh)"]
+async fn a_re_run_never_gives_back_what_an_administrator_took_from_a_set() {
+    let scratch = Scratch::new();
+    let slug = new_slug();
+    let admin = format!("admin@{slug}.test");
+    let base = tenant_toml(&slug, false, &[(&admin, "system_administrator")]).replace(
+        "grants = [\"orders:read\"]\n",
+        "grants = [\"orders:read\", \"orders:edit\", \"products:read\", \"products:edit\", \"tool.chat-console-read:execute\"]\n",
+    ) + "
+[[permission_sets]]
+key = \"sales_agent\"
+label = \"Sales\"
+grants = [\"orders:read\", \"orders:edit\", \"tool.sellium-orders-cancel:execute\", \"tool.sellium-stock-adjust:execute\", \"tool.chat-console-read:execute\", \"tool.chat-console-summarize:execute\", \"tool.vantios-orders-write:execute\"]
+
+[[permission_sets]]
+key = \"managers\"
+label = \"Managers\"
+grants = [\"setup:manage\"]
+
+[[permission_sets]]
+key = \"editor_only\"
+label = \"Editor\"
+grants = [\"orders:edit\", \"tool.chat-console-read:execute\"]
+";
+    let file = scratch.file(&slug, &base);
+    let first = provision(&file);
+    assert!(first.ok, "{}", first.stderr);
+    let pool = sql().await;
+    let tenant = tenant_id(&pool, &slug).await.unwrap();
+    // A new tenant holds what a migrated one does.
+    for step in ["confirm", "dispatch", "cancel"] {
+        let tool = format!("sellium-orders-{step}");
+        follows(&pool, tenant, &tool, "object", "orders", 4).await;
+    }
+    // Nobody holds it by editing or creating orders: the administrator set, and the file's set.
+    assert_eq!(
+        holders(&pool, tenant, "vantios-orders-write").await,
+        ["sales_agent", "system_administrator"]
+    );
+    let (read, tool) = ("chat-console-read", "chat-console-summarize");
+    follows(&pool, tenant, tool, "tool", read, 1024).await;
+    // `sales_agent` lists the adjustment without editing products: a file may.
+    redeem(&slug, &admin).await;
+    let (_, session) = login(&slug, &admin, CHOSEN_PASSWORD).await;
+    let token = session["accessToken"].as_str().unwrap().to_string();
+    let sets = ["operator", "sales_agent", "editor_only"];
+    for set in sets {
+        let held = editor_grants(&slug, &token, set).await;
+        assert!(held.contains(&TAKEN_AWAY[2].to_string()), "{set}: {held:?}");
+        let kept: Vec<String> = held
+            .into_iter()
+            .filter(|g| !TAKEN_AWAY.contains(&g.as_str()) && g != ORDERS_WRITE)
+            .collect();
+        let path = format!("/api/v1/permission-sets/{set}");
+        let body = json!({ "grants": kept });
+        let (status, body) =
+            http(&slug, reqwest::Method::PUT, &path, Some(&token), Some(body)).await;
+        assert_eq!(status, 200, "{body}");
+    }
+
+    // The same file again, with a set it did not have before.
+    let grown = base
+        + "
+[[permission_sets]]
+key = \"new_hands\"
+label = \"New hands\"
+grants = [\"orders:edit\", \"products:edit\", \"tool.chat-console-read:execute\"]
+";
+    let again = provision(&scratch.file(&slug, &grown));
+    assert!(again.ok, "{}", again.stderr);
+    // The log says what each existing set did not get back, and nothing of the sets that hold it.
+    let skipped = not_added(&again.stderr);
+    for set in sets {
+        assert!(
+            skipped.contains(&(set.to_string(), TAKEN_AWAY[2].to_string())),
+            "{set}: {}",
+            again.stderr
+        );
+    }
+    assert!(
+        skipped.iter().all(|(set, _)| sets.contains(&set.as_str())),
+        "{}",
+        again.stderr
+    );
+    for set in sets {
+        let held = editor_grants(&slug, &token, set).await;
+        assert!(
+            !held.iter().any(|g| TAKEN_AWAY.contains(&g.as_str())),
+            "{set}: {held:?}"
+        );
+    }
+    assert!(skipped.contains(&("sales_agent".to_string(), ORDERS_WRITE.to_string())));
+    assert_eq!(
+        holders(&pool, tenant, "vantios-orders-write").await,
+        ["system_administrator"]
+    );
+    let fresh = editor_grants(&slug, &token, "new_hands").await;
+    let admins = editor_grants(&slug, &token, "system_administrator").await;
+    for tool in TAKEN_AWAY {
+        assert!(fresh.contains(&tool.to_string()), "{tool}: {fresh:?}");
+        assert!(admins.contains(&tool.to_string()), "{tool}: {admins:?}");
+    }
+    let before = snapshot(&pool, tenant).await;
+    assert!(provision(&scratch.file(&slug, &grown)).ok);
+    assert_eq!(snapshot(&pool, tenant).await, before, "a third run");
 }

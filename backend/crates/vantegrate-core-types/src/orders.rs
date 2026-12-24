@@ -22,6 +22,29 @@ pub struct OrderLineDto {
     pub line_total_cents: i64,
     /// What the line was sold in (frozen like its price).
     pub currency: String,
+    /// The product's `Name`; absent when the caller cannot read that product.
+    #[serde(
+        rename = "productName",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub product_name: Option<String>,
+    #[serde(
+        rename = "productSku",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub product_sku: Option<String>,
+    /// Only `true`: the product is in the recycle bin.
+    #[serde(
+        rename = "productDeleted",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub product_deleted: Option<bool>,
+    /// What there is of the product now; absent without read on its stock field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub available: Option<i32>,
 }
 
 /// The sum of the lines of one currency.
@@ -65,6 +88,17 @@ pub struct OrderDto {
     #[serde(rename = "totalCents")]
     #[typeshare(serialized_as = "Option<i32>")]
     pub total_cents: Option<i64>,
+    /// Only `true`: a draft asks for more of some product than there is.
+    #[serde(
+        rename = "stockShort",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub stock_short: Option<bool>,
+    /// The status actions the caller may run on this order now (`confirm`, `ship`, `deliver`,
+    /// `cancel`, `rollback`); absent when there are none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<String>,
 }
 
 /// A line to add: an element of `items` on create and the body of the `add-item` action.
@@ -73,6 +107,15 @@ pub struct OrderDto {
 pub struct OrderItemInput {
     #[serde(rename = "productId")]
     pub product_id: String,
+    pub qty: i32,
+}
+
+/// Body of the `set-qty` action: the new quantity of a line of a draft; its price stays.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SetOrderItemQtyRequest {
+    #[serde(rename = "itemId")]
+    pub item_id: String,
     pub qty: i32,
 }
 

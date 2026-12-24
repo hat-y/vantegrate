@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { pluralLabelEs } from '@/core/lib/registry/entityLabels';
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
@@ -54,6 +55,7 @@ const fieldsOf = (specs: Spec[]) =>
     version: 1,
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
+    ...(apiName === 'imageKeys' ? { systemFilled: 'files' } : {}),
   }));
 
 const max = (maxLength: number) => ({ maxLength });
@@ -122,14 +124,16 @@ async function renderList(
   items: unknown[],
   searchParams: Record<string, string> = {},
   envelope: Record<string, unknown> = { total: items.length, page: 1, pageSize: 20 },
+  objectKey = 'Thing',
+  extraGrants: string[] = [],
 ) {
   const fields = fieldsOf(specs);
   listFields.mockResolvedValue(fields);
   listRecords.mockResolvedValue({ items, ...envelope });
   search = new URLSearchParams(searchParams).toString();
   const jsx = await EntityList({
-    grants: readGrants('Thing', fields.map((f) => f.apiName)),
-    objectKey: 'Thing',
+    grants: [...readGrants(objectKey, fields.map((f) => f.apiName)), ...extraGrants],
+    objectKey,
     slug: 'things',
     searchParams: Promise.resolve(searchParams),
   });
@@ -170,9 +174,14 @@ afterEach(async () => {
 });
 
 describe('nothing to list', () => {
-  it('invites to create the first one only when there is none', async () => {
-    await renderList(CUSTOMER, []);
-    expect(screen.getByTestId('entity-list-empty').textContent).toContain('Creá el primero');
+  it.each([
+    ['creates and sees all', ['customers:create', 'customers:view_all'], 'Todavía no hay {}', 'Creá el primero con + Nuevo.'],
+    ['creates, sees some', ['customers:create'], 'No hay {} que puedas ver', 'Creá uno con + Nuevo.'],
+    ['reads all', ['customers:view_all'], 'Todavía no hay {}', ''],
+    ['reads some', [], 'No hay {} que puedas ver', ''],
+  ])('says it by what the person may do and see: %s', async (_name, grants, title, invite) => {
+    await renderList(CUSTOMER, [], {}, { total: 0, page: 1, pageSize: 20 }, 'Customer', grants);
+    expect(screen.getByTestId('entity-list-empty').textContent).toBe(title.replace('{}', pluralLabelEs('Customer').toLowerCase()) + invite);
     expect(screen.queryByRole('link', { name: 'Quitar búsqueda y filtros' })).toBeNull();
   });
 
@@ -255,5 +264,25 @@ describe('table behaviour kept', () => {
     expect(screen.getByTestId('entity-list-bulk-bar').textContent).toContain('1 seleccionado');
     fireEvent.click(screen.getByRole('button', { name: 'Quitar selección' }));
     expect(screen.queryByTestId('entity-list-bulk-bar')).toBeNull();
+  });
+});
+
+describe('the pictures of the products in the list', () => {
+  const rows = [
+    { ...product, pictures: ['a', 'b'] },
+    { ...record('p2', { Name: 'Lija' }), pictures: [] as string[] },
+  ];
+
+  it('shows none: they are seen inside the record', async () => {
+    await renderList(PRODUCT, rows, {}, { total: 2, page: 1, pageSize: 20 }, 'Product');
+    expect(screen.getAllByText('Taladro').length).toBeGreaterThan(0);
+    expect(document.querySelector('img')).toBeNull();
+    expect(screen.queryByTestId('picture-empty')).toBeNull();
+  });
+
+  it('never has a column of picture keys, even when a saved view or the address asks for it', async () => {
+    await renderList(PRODUCT, rows, { fields: 'sku,imageKeys' }, { total: 2, page: 1, pageSize: 20 }, 'Product');
+    expect(screen.queryByText('Imágenes')).toBeNull();
+    expect(screen.getAllByText('SKU').length).toBeGreaterThan(0);
   });
 });

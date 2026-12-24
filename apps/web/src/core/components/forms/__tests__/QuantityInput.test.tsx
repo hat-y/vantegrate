@@ -56,20 +56,18 @@ describe('QuantityInput', () => {
     expect(onCommit).toHaveBeenCalledWith(4);
   });
 
-  it('coerces negatives and NaN to 0 on commit', () => {
+  it('never converts what is not a whole number: nothing is committed and it stays as typed', () => {
     const onCommit = vi.fn();
-    const { rerender } = render(<QuantityInput id="qty" value={1} onCommit={onCommit} />);
+    render(<QuantityInput id="qty" value={1} onCommit={onCommit} />);
     const input = screen.getByTestId('quantity-input-qty') as HTMLInputElement;
 
-    fireEvent.change(input, { target: { value: '-5' } });
-    fireEvent.blur(input);
-    expect(onCommit).toHaveBeenLastCalledWith(0);
-
-    onCommit.mockClear();
-    rerender(<QuantityInput id="qty" value={0} onCommit={onCommit} />);
-    fireEvent.change(input, { target: { value: 'abc' } });
-    fireEvent.blur(input);
-    expect(onCommit).toHaveBeenLastCalledWith(0);
+    for (const typed of ['-5', 'abc']) {
+      fireEvent.change(input, { target: { value: typed } });
+      fireEvent.blur(input);
+      expect(input.value).toBe(typed);
+      expect(screen.getByRole('alert').textContent).toBe('La cantidad va en unidades enteras.');
+    }
+    expect(onCommit).not.toHaveBeenCalled();
   });
 
   it('mirrors external value changes when the parent diverges (reset, validation)', () => {

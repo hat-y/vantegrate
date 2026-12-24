@@ -2,7 +2,7 @@
 
 import React, { useId, useState } from 'react';
 import type { EmailMailboxDto } from '@vantegrate/api-types';
-import Modal from '@/core/components/ui/Modal';
+import { DraftModal } from '../ui/DraftModal';
 import {
   EmailMailboxApiError,
   createEmailMailbox,
@@ -38,6 +38,8 @@ export function CreateMailboxModal({
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [pending, setPending] = useState(false);
 
+  const dirty = Boolean(name || key || ownAddress) || purpose !== PURPOSES[0].value;
+
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (pending) return;
@@ -72,15 +74,13 @@ export function CreateMailboxModal({
   };
 
   return (
-    <Modal
-      open
+    <DraftModal
+      dirty={dirty && !pending}
       onClose={pending ? () => {} : onClose}
       title="Nueva casilla"
       description="Tiene su propia dirección para que reenvíes tus correos."
-      size="sm"
-      mobileSheet
-      footer={
-        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-end">
+      footer={() => (
+        <>
           <button type="button" className={setupBtn} onClick={onClose} disabled={pending}>
             Cancelar
           </button>
@@ -93,8 +93,8 @@ export function CreateMailboxModal({
           >
             {pending ? 'Creando…' : 'Crear casilla'}
           </button>
-        </div>
-      }
+        </>
+      )}
     >
       <form id={formId} onSubmit={submit} noValidate className="space-y-4 py-1">
         {error ? (
@@ -185,6 +185,6 @@ export function CreateMailboxModal({
           )}
         </SetupField>
       </form>
-    </Modal>
+    </DraftModal>
   );
 }

@@ -82,6 +82,8 @@ pub struct ListParams {
     pub filter_logic: Option<String>,
     /// Raw `productId` (Order list only, validated by the caller).
     pub product_id: Option<String>,
+    /// `lowStock=true` (Product list only, checked by the caller): at or under the minimum.
+    pub low_stock: bool,
 }
 
 /// Percent-decodes one query component (`+` is a space). `None` when the bytes are not UTF-8.
@@ -204,6 +206,17 @@ impl ListParams {
                 ));
             }
         };
+        let low_stock = match single(pairs, "lowStock")? {
+            None | Some("false" | "0") => false,
+            Some("true" | "1") => true,
+            Some(_) => {
+                return Err(ListError::param(
+                    "VALIDATION_ERROR",
+                    "lowStock",
+                    "lowStock must be true or false",
+                ));
+            }
+        };
         let q = match single(pairs, "q")? {
             None => None,
             Some(raw) => {
@@ -269,6 +282,7 @@ impl ListParams {
             filters,
             filter_logic: filter_logic.map(str::to_string),
             product_id: single(pairs, "productId")?.map(str::to_string),
+            low_stock,
         })
     }
 }

@@ -7,7 +7,12 @@ use super::*;
 use base64::Engine;
 
 /// The names of the pages, in order, following `nextCursor` until it is null.
-async fn walk(fx: &Fx, token: &str, extra: &[(&str, &str)], limit: usize) -> Vec<String> {
+pub(crate) async fn walk(
+    fx: &Fx,
+    token: &str,
+    extra: &[(&str, &str)],
+    limit: usize,
+) -> Vec<String> {
     let limit = limit.to_string();
     let mut out = Vec::new();
     let mut cursor: Option<String> = None;
@@ -30,7 +35,7 @@ async fn walk(fx: &Fx, token: &str, extra: &[(&str, &str)], limit: usize) -> Vec
     panic!("the cursor never ended");
 }
 
-fn forged(sort: Value, values: Value) -> String {
+pub(crate) fn forged(sort: Value, values: Value) -> String {
     let doc = json!({ "v": 1, "kind": "records", "sort": sort, "values": values });
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(doc.to_string())
 }
@@ -146,10 +151,10 @@ async fn sorts_by_builtins_and_indexed_fields_with_nulls_last_across_pages() {
 #[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
 async fn sort_keys_are_checked_against_the_definitions() {
     let fx = fixture().await;
-    // Not indexed: unstable as a cursor key, fine for the legacy offset mode.
+    // No field needs an index to be sorted by, in either paging mode.
     for sort in ["Tx", "-Pick", "Name", "Flag"] {
         let res = fx.list(&fx.actor, &qs(&[("sort", sort)])).await;
-        res.assert_problem(422, "CURSOR_UNSTABLE_SORT");
+        assert_eq!(names(&res).len(), 5, "cursor {sort}");
         let legacy = fx
             .list(&fx.actor, &qs(&[("sort", sort), ("legacy", "offset")]))
             .await;

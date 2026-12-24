@@ -352,7 +352,7 @@ describe('the rest of the page', () => {
   it('previews a PDF in a frame and an image inline, with zoom', async () => {
     const pdf = await open({ doc: fixedDoc() });
     expect(pdf.calls.length).toBeGreaterThan(0);
-    const frame = screen.getByTitle('Documento original ARC-000147') as HTMLIFrameElement;
+    const frame = (await screen.findByTitle('Documento original ARC-000147')) as HTMLIFrameElement;
     expect(frame.getAttribute('src')).toBe('/api/arconte/documents/doc-1/file');
     expect(screen.getByRole('link', { name: 'Abrir archivo' }).getAttribute('href')).toBe('/api/arconte/documents/doc-1/file');
     fireEvent.click(screen.getByRole('button', { name: 'Acercar vista previa' }));
@@ -363,7 +363,7 @@ describe('the rest of the page', () => {
     cleanup();
 
     await open({ doc: fixedDoc({ contentType: 'image/png', fileName: 'foto.png' }) });
-    const img = screen.getByAltText('Vista previa de foto.png') as HTMLImageElement;
+    const img = (await screen.findByAltText('Vista previa de foto.png')) as HTMLImageElement;
     expect(img.getAttribute('src')).toBe('/api/arconte/documents/doc-1/file');
   });
 

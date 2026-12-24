@@ -10,6 +10,7 @@
 
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
+use vantegrate_core_metadata::records::payload_key;
 use vantegrate_core_store::TenantTx;
 use vantegrate_core_store::chat::ChatConversation;
 use vantegrate_core_store::records::{AccessMode, record_visibility_predicate};
@@ -17,9 +18,10 @@ use vantegrate_core_store::vantios::AiPendingAction;
 use vantegrate_core_types::arconte_documents::EXPORT_FORMATS;
 use vantegrate_core_types::canonical_email;
 use vantegrate_core_types::chat::MAX_GROUP_CHARS;
+use vantegrate_core_types::custom_objects::FieldDefinition;
 use vantegrate_core_types::grants::{Action, ResourceType};
 use vantegrate_core_types::navigation::NavigationDto;
-use vantegrate_core_types::vantios::VantiosToolStatus;
+use vantegrate_core_types::vantios::{VantiosCardDto, VantiosCardFieldDto, VantiosToolStatus};
 
 use super::actions::{WriteDone, format_money, write_allowed};
 use super::actions_catalog;
@@ -28,6 +30,7 @@ use super::tools::{
     uuid_arg,
 };
 use super::turn::{ConfirmRequest, ToolOutput};
+use super::{described, model_values};
 use crate::arconte_documents::{
     Expected, export_in_tx, field_allowed, parse_patch, patch_in_tx, preview_patch,
     reprocess_in_tx, reprocessable, require_all_fields_readable,
@@ -40,9 +43,9 @@ use crate::custom_objects::{load_by_api_name, object_not_found};
 use crate::error::ApiError;
 use crate::modules::console_licence;
 use crate::onboarding::create_user_in_tx;
+use crate::order_rules::{CANCEL_REASON, check_reason};
 use crate::orders::{
-    ORDER_NUMBER, OrderAction, next_status, preview_action, readable_customer_name,
-    transition_in_tx,
+    ORDER_NUMBER, OrderAction, next_status, preview_action, readable_name, transition_in_tx,
 };
 use crate::permission_sets::{begin, existing_key, internal};
 use crate::records::{
@@ -68,10 +71,11 @@ pub const CANCEL_ORDER: &str = "orders.cancel";
 pub const ROLLBACK_ORDER: &str = "orders.rollback";
 pub const SHIP_ORDER: &str = "orders.ship";
 pub const DELIVER_ORDER: &str = "orders.deliver";
+pub const WRITE_ORDER: &str = "orders.write";
 pub const CREATE_USER: &str = "users.create";
 
 /// Every write tool VantiOS can propose today, in the order the catalogue offers them.
-pub(super) const WRITE_KEYS: [&str; 19] = [
+pub(super) const WRITE_KEYS: [&str; 20] = [
     APPROVE_DOC,
     REPROCESS_DOC,
     EXPORT_DOCS,
@@ -90,6 +94,7 @@ pub(super) const WRITE_KEYS: [&str; 19] = [
     ROLLBACK_ORDER,
     SHIP_ORDER,
     DELIVER_ORDER,
+    WRITE_ORDER,
     CREATE_USER,
 ];
 
@@ -122,6 +127,7 @@ pub fn label(tool: &str) -> Option<&'static str> {
         SHIP_ORDER => "Preparando el envío del pedido...",
         DELIVER_ORDER => "Preparando la entrega del pedido...",
         CREATE_USER => "Preparando la creación del usuario...",
+        WRITE_ORDER => "Preparando el pedido...",
         _ => return None,
     })
 }
@@ -139,8 +145,11 @@ pub(super) fn definition(tool: &str) -> Option<(&'static str, Value)> {
             order,
         ),
         CANCEL_ORDER => (
-            "Propone cancelar un pedido de Sellium en borrador o confirmado (devuelve su stock). No lo cancela: la persona tiene que confirmarlo en pantalla.",
-            order,
+            "Propone cancelar un pedido de Sellium en borrador o confirmado (devuelve su stock). Preguntá el motivo antes. No lo cancela: la persona tiene que confirmarlo en pantalla.",
+            json!({"type": "object", "properties": {
+                "id": {"type": "string", "description": "UUID del pedido de Sellium."},
+                "reason": {"type": "string", "description": "Motivo de cancelación, una de las opciones del campo cancelReason."},
+            }, "required": ["id"]}),
         ),
         ROLLBACK_ORDER => (
             "Propone volver a borrador un pedido confirmado de Sellium (libera su stock). No lo cambia: la persona tiene que confirmarlo en pantalla.",
@@ -203,19 +212,36 @@ pub(super) fn definition(tool: &str) -> Option<(&'static str, Value)> {
             }, "required": ["conversation_id"]}),
         ),
         CREATE_RECORD => (
-            "Propone crear un registro en un objeto (excepto pedidos). Validá los campos con meta.describe_object antes de llamarla. No lo crea: la persona tiene que confirmarlo en pantalla.",
+            "Propone crear un registro (los pedidos van con orders.write). Antes mirá meta.describe_object y pedile a la persona lo que falte; si no sabés cuál registro quiso decir, preguntá. No lo crea: la persona tiene que confirmarlo en pantalla.",
             json!({"type": "object", "properties": {
                 "object": object,
-                "data": {"type": "object", "description": "Campos a cargar por su apiName (incluí Name si el objeto lo pide)."},
+                "data": {"type": "object", "description": "Campos a cargar por su apiName (incluí Name si el objeto lo pide). En un campo que apunta a otro registro podés poner su nombre."},
             }, "required": ["object", "data"]}),
         ),
         UPDATE_RECORD => (
-            "Propone editar campos editables de un registro existente (excepto pedidos). No lo guarda: la persona tiene que confirmarlo en pantalla.",
+            "Propone editar campos de un registro existente (los productos de un pedido van con orders.write). No lo guarda: la persona tiene que confirmarlo en pantalla.",
             json!({"type": "object", "properties": {
                 "object": object,
                 "id": {"type": "string", "description": "UUID del registro."},
-                "data": {"type": "object", "description": "Campos a modificar por su apiName."},
+                "data": {"type": "object", "description": "Campos a modificar por su apiName. En un campo que apunta a otro registro podés poner su nombre."},
             }, "required": ["object", "id", "data"]}),
+        ),
+        WRITE_ORDER => (
+            "Propone crear un pedido de Sellium (con `data` e `items`) o cambiar los productos de un borrador (con `id` y `lines`). Pedí lo que falte; si no sabés cuál cliente o producto es, preguntá. No guarda nada: la persona tiene que confirmarlo en pantalla.",
+            json!({"type": "object", "properties": {
+                "data": {"type": "object", "description": "Al crear: campos del pedido por su apiName; customerId es el nombre o id del cliente tal como lo dijo la persona."},
+                "items": {"type": "array", "maxItems": 50, "description": "Al crear: sus productos.", "items": {"type": "object", "properties": {
+                    "product": {"type": "string", "description": "Nombre, SKU o id del producto tal como lo dijo la persona; nunca inventes un id."},
+                    "quantity": {"type": "integer", "minimum": 1},
+                }, "required": ["product", "quantity"]}},
+                "id": {"type": "string", "description": "Al cambiar: número o id del pedido."},
+                "lines": {"type": "array", "maxItems": 20, "description": "Al cambiar un borrador.", "items": {"type": "object", "properties": {
+                    "op": {"type": "string", "enum": ["add", "set", "remove"]},
+                    "product": {"type": "string", "description": "Nombre, SKU o id del producto."},
+                    "line": {"type": "string", "description": "Id del renglón (records.get), si el producto está en varios."},
+                    "quantity": {"type": "integer", "minimum": 1},
+                }, "required": ["op"]}},
+            }}),
         ),
         DELETE_RECORD => (
             "Propone borrar un registro (borrado lógico, se puede restaurar). No lo borra: la persona tiene que confirmarlo en pantalla.",
@@ -245,14 +271,16 @@ pub(super) fn definition(tool: &str) -> Option<(&'static str, Value)> {
 }
 
 /// What a proposal stores and shows.
-struct Draft {
-    payload: Value,
-    title: String,
-    summary: String,
+pub(super) struct Draft {
+    pub payload: Value,
+    pub title: String,
+    pub summary: String,
+    /// The same in parts, for the proposals that have them.
+    pub card: Option<VantiosCardDto>,
 }
 
 /// The summary column holds 2000 characters.
-const MAX_SUMMARY_CHARS: usize = 1900;
+pub(super) const MAX_SUMMARY_CHARS: usize = 1900;
 
 /// Why a document edit cannot be proposed, in words the model can act on: the fields that failed
 /// validation or lack the person's `:edit` (their names, never values).
@@ -382,9 +410,26 @@ impl DbTools {
     ) -> Result<ToolOutput, Failed> {
         let spec =
             actions_catalog::find(tool).ok_or_else(|| Failed::new("Esa herramienta no existe."))?;
-        let mut tx = begin(&self.state, &self.principal.tenant).await?;
         write_allowed(&self.principal, tool)?;
+        // An order with its products has its own action and grant.
+        let creating = tool == CREATE_RECORD && self.is_order(args);
+        let changing_lines =
+            tool == UPDATE_RECORD && self.is_order(args) && args.get("lines").is_some();
+        if creating || changing_lines {
+            return Err(Failed::new(&order_door(&self.principal)));
+        }
+        // It manages its own transactions: its preview is never committed.
+        let order = match tool {
+            WRITE_ORDER if args.get("lines").is_some() => Some(self.draft_order_lines(args).await?),
+            WRITE_ORDER => Some(self.draft_order_create(args).await?),
+            _ => None,
+        };
+        let args = &self.with_lookups(tool, args).await?;
+        let mut tx = begin(&self.state, &self.principal.tenant).await?;
         let draft = match tool {
+            _ if order.is_some() => {
+                order.ok_or_else(|| Failed::new("No pude preparar la acción."))?
+            }
             APPROVE_DOC => self.draft_approval(&mut tx, args).await?,
             REPROCESS_DOC => self.draft_reprocess(&mut tx, args).await?,
             EXPORT_DOCS => self.draft_export(&mut tx, args).await?,
@@ -405,6 +450,14 @@ impl DbTools {
             _ => return Err(Failed::new("Esa herramienta no existe.")),
         };
         let expires_at = chrono::Utc::now() + chrono::Duration::minutes(PENDING_TTL_MINUTES);
+        let mut draft = draft;
+        // An order step stores only the id, the status seen and the reason: never names or
+        // amounts, so its card travels with the run and is not kept.
+        if let Some(card) = &draft.card
+            && tool != CANCEL_ORDER
+        {
+            draft.payload["card"] = json!(card);
+        }
         let pending_action_id = tx
             .insert_ai_pending_action(
                 self.thread_id,
@@ -437,10 +490,61 @@ impl DbTools {
                 tool: tool.to_string(),
                 title: draft.title,
                 summary: draft.summary,
+                card: draft.card.map(Box::new),
             })),
             visual_report: None,
             activate_tools: Vec::new(),
         })
+    }
+
+    /// The arguments of a create or edit with every looked-up record named by the person resolved
+    /// to one they can see.
+    async fn with_lookups(&self, tool: &str, args: &Value) -> Result<Value, Failed> {
+        let mut args = args.clone();
+        if !matches!(tool, CREATE_RECORD | UPDATE_RECORD) {
+            return Ok(args);
+        }
+        let (Ok(api_name), Some(data)) = (
+            self.object_name(&args),
+            args.get("data").and_then(Value::as_object),
+        ) else {
+            return Ok(args);
+        };
+        let data = data.clone();
+        let mut tx = begin(&self.state, &self.principal.tenant).await?;
+        let object = load_by_api_name(&mut tx, &api_name).await?;
+        let fields = described::fields_of(&mut tx, &self.principal, &object).await?;
+        drop(tx);
+        for (key, value) in data {
+            let target = fields
+                .iter()
+                .find(|f| payload_key(&f.api_name) == key)
+                .and_then(|f| Some((f, f.config.get("objectApiName").and_then(Value::as_str)?)));
+            let said = value
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty() && Uuid::parse_str(s).is_err());
+            let (Some((field, target)), Some(said)) = (target, said) else {
+                continue;
+            };
+            // Searching is reading: it asks the read grant of the records tools.
+            let id = self
+                .find_one(
+                    target,
+                    said,
+                    &format!("registro de «{}»", field.label),
+                    &format!("registros de «{}»", field.label),
+                    true,
+                )
+                .await?;
+            args["data"][&key] = json!(id);
+        }
+        Ok(args)
+    }
+
+    fn is_order(&self, args: &Value) -> bool {
+        self.object_name(args)
+            .is_ok_and(|name| name == crate::orders::ORDER)
     }
 
     async fn draft_approval(&self, tx: &mut TenantTx, args: &Value) -> Result<Draft, Failed> {
@@ -453,6 +557,7 @@ impl DbTools {
         crate::arconte_documents::approvable(&doc)
             .map_err(|_| Failed::new("Ese documento no se puede aprobar ahora."))?;
         Ok(Draft {
+            card: None,
             payload: json!({"id": doc.id.to_string()}),
             title: format!("Aprobar {}", doc.code),
             summary: document_summary(&self.principal, &doc),
@@ -469,6 +574,7 @@ impl DbTools {
         reprocessable(&doc)
             .map_err(|_| Failed::new("Ese documento no se puede reprocesar ahora."))?;
         Ok(Draft {
+            card: None,
             payload: json!({"id": doc.id.to_string()}),
             title: format!("Reprocesar {}", doc.code),
             summary: document_summary(&self.principal, &doc),
@@ -514,6 +620,7 @@ impl DbTools {
                 + "…";
         }
         Ok(Draft {
+            card: None,
             payload: json!({
                 "id": id.to_string(),
                 "body": Value::Object(body),
@@ -593,13 +700,16 @@ impl DbTools {
         };
         let mut summary = sums
             .iter()
-            .map(|(currency, _, total)| format_money(currency.as_deref(), total))
+            .map(|(currency, _, total)| {
+                format_money(Some(currency.as_deref().unwrap_or_default()), total)
+            })
             .collect::<Vec<_>>()
             .join(" + ");
         if let Some(f) = &format {
             summary.push_str(&format!(" · {}", f.to_uppercase()));
         }
         Ok(Draft {
+            card: None,
             payload: json!({
                 "ids": found.iter().map(ToString::to_string).collect::<Vec<_>>(),
                 "format": format,
@@ -653,6 +763,7 @@ impl DbTools {
             payload.insert("group".into(), json!(group));
         }
         Ok(Draft {
+            card: None,
             payload: Value::Object(payload),
             title: format!("Asignar la conversación con {}", contact(&conv)),
             summary,
@@ -675,6 +786,7 @@ impl DbTools {
             }));
         }
         Ok(Draft {
+            card: None,
             payload: json!({"conversation_id": conv.id.to_string()}),
             title: format!(
                 "{} la conversación con {}",
@@ -707,6 +819,7 @@ impl DbTools {
                 ));
             }
             return Ok(Draft {
+                card: None,
                 payload: json!({"conversation_id": conv.id.to_string()}),
                 title: format!("Tomar el control de la conversación con {}", contact(&conv)),
                 summary: "El bot deja de responder y la conversación queda asignada a vos.".into(),
@@ -722,6 +835,7 @@ impl DbTools {
             .and_then(Value::as_bool)
             .unwrap_or(false);
         Ok(Draft {
+            card: None,
             payload: json!({"conversation_id": conv.id.to_string(), "unassign": unassign}),
             title: format!("Devolver al bot la conversación con {}", contact(&conv)),
             summary: if unassign {
@@ -778,6 +892,7 @@ impl DbTools {
             |n| format!("el registro «{n}»"),
         );
         Ok(Draft {
+            card: None,
             payload: json!({"object": object.api_name, "id": row.id.to_string()}),
             title: format!("{} {what}", if deleting { "Borrar" } else { "Restaurar" }),
             summary: if deleting {
@@ -791,8 +906,14 @@ impl DbTools {
     async fn draft_create_record(&self, tx: &mut TenantTx, args: &Value) -> Result<Draft, Failed> {
         let api_name = self.object_name(args)?;
         let input = data_object(args)?;
-        let (object, normalized) =
-            preview_create_in_tx(tx, &self.principal, &api_name, input).await?;
+        let object = load_by_api_name(tx, &api_name).await?;
+        let fields = described::fields_of(tx, &self.principal, &object).await?;
+        let input = model_values::stored(&fields, input).map_err(|m| Failed::new(&m))?;
+        let (object, normalized) = preview_create_in_tx(tx, &self.principal, &api_name, &input)
+            .await
+            .map_err(|e| {
+                described::explain(&self.principal, &object, &fields, Action::Create, e)
+            })?;
         let name = normalized
             .get(crate::records::ALWAYS_READABLE)
             .and_then(Value::as_str)
@@ -802,16 +923,38 @@ impl DbTools {
             || format!("Crear registro en {}", object.label),
             |n| format!("Crear {} «{}»", object.label, clip_name(n)),
         );
-        let keys: Vec<&str> = normalized.keys().take(5).map(String::as_str).collect();
-        let summary = if keys.is_empty() {
-            object.label.clone()
-        } else {
-            format!("{} · Campos: {}", object.label, keys.join(", "))
+        let currency = tx
+            .default_currency()
+            .await
+            .map_err(|e| ApiError::internal(&e))?;
+        let currency = model_values::currency_of(&normalized, &currency);
+        let mut lines = vec![object.label.clone()];
+        let mut parts = VantiosCardDto {
+            subject: Some(object.label.clone()),
+            ..Default::default()
         };
+        for field in &fields {
+            let Some(value) = normalized.get(payload_key(&field.api_name)) else {
+                continue;
+            };
+            if let Some(said) =
+                card_value(tx, &self.principal, &fields, field, value, currency).await?
+            {
+                lines.push(format!("{}: {said}", field.label));
+                parts.fields.push(VantiosCardFieldDto {
+                    name: field.label.clone(),
+                    before: None,
+                    value: said,
+                });
+            }
+        }
         Ok(Draft {
-            payload: json!({"object": object.api_name, "data": normalized}),
+            card: Some(parts),
+            // What the person said, not the defaults the server adds: the confirmation checks
+            // the person's field grants on exactly this.
+            payload: json!({"object": object.api_name, "data": input}),
             title,
-            summary,
+            summary: card(lines),
         })
     }
 
@@ -819,13 +962,20 @@ impl DbTools {
         let api_name = self.object_name(args)?;
         let id = uuid_arg(args, "id", self.chip.as_ref().and_then(|c| c.record_id))?;
         let input = data_object(args)?;
-        let (object, row, _after, changed) =
-            preview_update_in_tx(tx, &self.principal, &api_name, id, input).await?;
+        let object = load_by_api_name(tx, &api_name).await?;
+        let fields = described::fields_of(tx, &self.principal, &object).await?;
+        let input = model_values::stored(&fields, input).map_err(|m| Failed::new(&m))?;
+        let (object, row, after, changed) =
+            preview_update_in_tx(tx, &self.principal, &api_name, id, &input)
+                .await
+                .map_err(|e| {
+                    described::explain(&self.principal, &object, &fields, Action::Edit, e)
+                })?;
         if changed.is_empty() {
             return Err(Failed::new("No hay cambios para aplicar en ese registro."));
         }
-        let name = row
-            .data()
+        let before = row.data();
+        let name = before
             .get(crate::records::ALWAYS_READABLE)
             .and_then(Value::as_str)
             .map(str::trim)
@@ -835,10 +985,40 @@ impl DbTools {
             || format!("Editar registro de {}", object.label),
             |n| format!("Editar «{n}»"),
         );
+        let default_currency = tx
+            .default_currency()
+            .await
+            .map_err(|e| ApiError::internal(&e))?;
+        let mut lines = vec![object.label.clone()];
+        let mut parts = VantiosCardDto {
+            subject: Some(object.label.clone()),
+            ..Default::default()
+        };
+        for field in &fields {
+            let key = payload_key(&field.api_name);
+            if !changed.iter().any(|c| c == key) {
+                continue;
+            }
+            let mut said = Vec::new();
+            for data in [&before, &after] {
+                let currency = model_values::currency_of(data, &default_currency);
+                let value = data.get(key).unwrap_or(&Value::Null);
+                let value =
+                    card_value(tx, &self.principal, &fields, field, value, currency).await?;
+                said.push(value.unwrap_or_else(|| "—".to_string()));
+            }
+            lines.push(format!("{}: {} → {}", field.label, said[0], said[1]));
+            parts.fields.push(VantiosCardFieldDto {
+                name: field.label.clone(),
+                before: Some(said[0].clone()),
+                value: said[1].clone(),
+            });
+        }
         Ok(Draft {
+            card: Some(parts),
             payload: json!({"object": object.api_name, "id": row.id.to_string(), "data": input}),
             title,
-            summary: format!("{} · Campos: {}", object.label, changed.join(", ")),
+            summary: card(lines),
         })
     }
 
@@ -935,6 +1115,7 @@ impl DbTools {
             details.push(plural(keys.len(), "conjunto", "conjuntos"));
         }
         Ok(Draft {
+            card: None,
             payload: json!({
                 "email": clean_email,
                 "name": clean_name,
@@ -945,6 +1126,40 @@ impl DbTools {
             summary: details.join(" · "),
         })
     }
+}
+
+/// Longest value a card shows of one field.
+const MAX_CARD_VALUE_CHARS: usize = 200;
+
+/// One value of a card: as a person reads it, a looked-up record by its name.
+pub(super) async fn card_value(
+    tx: &mut TenantTx,
+    principal: &Principal,
+    fields: &[FieldDefinition],
+    field: &FieldDefinition,
+    value: &Value,
+    currency: &str,
+) -> Result<Option<String>, ApiError> {
+    let target = field.config.get("objectApiName").and_then(Value::as_str);
+    let said = match (target, value.as_str().and_then(|s| Uuid::parse_str(s).ok())) {
+        (Some(target), Some(id)) => Some(
+            readable_name(tx, principal, target, id)
+                .await?
+                .unwrap_or_else(|| "un registro que no podés ver".to_string()),
+        ),
+        _ => model_values::shown(fields, field, value, Some(currency)),
+    };
+    Ok(said.map(|s| model_values::one_line(&s, MAX_CARD_VALUE_CHARS)))
+}
+
+/// The lines of a card, within what a proposal stores.
+fn card(lines: Vec<String>) -> String {
+    let text = lines.join("\n");
+    if text.chars().count() <= MAX_SUMMARY_CHARS {
+        return text;
+    }
+    let cut: String = text.chars().take(MAX_SUMMARY_CHARS - 1).collect();
+    format!("{cut}…")
 }
 
 fn data_object(args: &Value) -> Result<&Map<String, Value>, Failed> {
@@ -1015,7 +1230,7 @@ impl DbTools {
             return Err(Failed::new("El pedido no tiene productos."));
         }
         let customer = match order.customer_id {
-            Some(c) => readable_customer_name(tx, &self.principal, c)
+            Some(c) => readable_name(tx, &self.principal, "Customer", c)
                 .await?
                 .map(|n| clip_name(&n)),
             None => None,
@@ -1045,21 +1260,108 @@ impl DbTools {
             OrderAction::Ship => "Marcar como enviado",
             _ => "Marcar como entregado",
         };
-        let summary = [customer, Some(amounts)]
+        let reason = match args.get("reason").and_then(Value::as_str) {
+            Some(said) if action == OrderAction::Cancel && !said.trim().is_empty() => {
+                Some(self.cancel_reason(tx, said).await?)
+            }
+            _ => None,
+        };
+        let parts = (action == OrderAction::Cancel).then(|| VantiosCardDto {
+            client: customer.clone(),
+            total: Some(amounts.clone()),
+            notices: vec![stock_return(&order.status, order.units)],
+            fields: reason
+                .iter()
+                .map(|(_, label)| VantiosCardFieldDto {
+                    name: "Motivo".into(),
+                    before: None,
+                    value: label.clone(),
+                })
+                .collect(),
+            ..Default::default()
+        });
+        let why = reason.as_ref().map(|(_, label)| format!("Motivo: {label}"));
+        let summary = [customer, Some(amounts), why]
             .into_iter()
             .flatten()
             .collect::<Vec<_>>()
             .join(" · ");
+        let mut payload = json!({"id": id.to_string(), "from": order.status});
+        if let Some((reason, _)) = reason {
+            payload["reason"] = json!(reason);
+        }
         Ok(Draft {
-            // Only the id and the status the person is shown: the confirmation refuses an order
-            // that moved on since.
-            payload: json!({"id": id.to_string(), "from": order.status}),
+            card: parts,
+            // Only the id, the status the person is shown and the reason said: the confirmation
+            // refuses an order that moved on since.
+            payload,
             title: format!(
                 "{verb} el pedido {}",
                 order.number.as_deref().unwrap_or("sin número")
             ),
             summary,
         })
+    }
+}
+
+impl DbTools {
+    /// The stored option and its label of a cancellation reason as the person said it.
+    async fn cancel_reason(
+        &self,
+        tx: &mut TenantTx,
+        said: &str,
+    ) -> Result<(String, String), Failed> {
+        let object = load_by_api_name(tx, crate::orders::ORDER).await?;
+        let fields = described::fields_of(tx, &self.principal, &object).await?;
+        let field = fields
+            .iter()
+            .find(|f| f.is_standard && payload_key(&f.api_name) == CANCEL_REASON)
+            .ok_or_else(|| {
+                Failed::new(
+                    "No se puede cargar el motivo: falta el permiso «Editar» del motivo de cancelación (Conjuntos de permisos).",
+                )
+            })?;
+        let value = model_values::option_value(field, said).ok_or_else(|| {
+            Failed::new(&format!(
+                "El motivo tiene que ser uno de: {}.",
+                model_values::option_labels(field).join(", ")
+            ))
+        })?;
+        let records = tx
+            .record_fields(object.id)
+            .await
+            .map_err(|e| ApiError::internal(&e))?;
+        check_reason(&self.principal, &object, &records, &json!(value))
+            .map_err(|e| described::explain(&self.principal, &object, &fields, Action::Edit, e))?;
+        let label = model_values::shown(&fields, field, &json!(value), None)
+            .unwrap_or_else(|| value.clone());
+        Ok((value, label))
+    }
+}
+
+/// What cancelling does with the stock, in the words of the window: only a confirmed order has
+/// taken it.
+fn stock_return(status: &str, units: i64) -> String {
+    match units {
+        _ if status != "confirmado" => {
+            "Todavía no descontó stock, así que no hay nada para devolver.".into()
+        }
+        1 => "Vuelve al stock la unidad descontada.".into(),
+        n => format!("Vuelven al stock las {n} unidades descontadas."),
+    }
+}
+
+/// Where an order with its products is created or changed, or the permission that is missing.
+pub(super) fn order_door(principal: &Principal) -> String {
+    match actions_catalog::find(WRITE_ORDER) {
+        Some(spec) if spec.grant_held_by_caps(&principal.capabilities) => {
+            "Los pedidos se crean, y sus productos se cambian, con orders.write.".into()
+        }
+        Some(spec) => format!(
+            "No se puede proponer: falta «{}» de VantiOS (Conjuntos de permisos).",
+            spec.label
+        ),
+        None => "Esa herramienta no existe.".into(),
     }
 }
 
@@ -1072,13 +1374,10 @@ fn document_summary(
     let may = |field: &str| field_allowed(principal, field, Action::Read);
     [
         doc.supplier_name.clone().filter(|_| may("supplierName")),
-        doc.total_amount
-            .as_deref()
-            .filter(|_| may("totalAmount"))
-            .map(|t| {
-                let currency = doc.currency.as_deref().filter(|_| may("currency"));
-                format_money(currency, t)
-            }),
+        super::tools::document_total(principal, doc).map(|t| {
+            let currency = may("currency").then(|| doc.currency.as_deref().unwrap_or_default());
+            format_money(currency, &t)
+        }),
     ]
     .into_iter()
     .flatten()
@@ -1213,7 +1512,8 @@ pub(super) async fn execute(
                 .and_then(Value::as_str)
                 .ok_or_else(invalid_payload)?;
             let action = order_action(&action.tool_name).ok_or_else(invalid_payload)?;
-            let row = transition_in_tx(tx, principal, id, action, from, &origin).await?;
+            let reason = payload.get("reason").cloned();
+            let row = transition_in_tx(tx, principal, id, action, from, reason, &origin).await?;
             let number = row
                 .data()
                 .get(ORDER_NUMBER)
@@ -1278,6 +1578,22 @@ pub(super) async fn execute(
                 || format!("Registro de {} actualizado.", obj.label),
                 |n| format!("Registro «{n}» actualizado."),
             )
+        }
+        WRITE_ORDER => {
+            let changing = payload.get("changes").is_some();
+            let (object, id, number) = if changing {
+                super::order_proposals::change(tx, principal, payload, &origin).await?
+            } else {
+                super::order_proposals::create(tx, principal, payload, &origin).await?
+            };
+            let nav = navigation_for(tx, principal).await?;
+            link = record_url_for(&nav, &object.api_name, id)
+                .map(|url| (format!("Abrir {}", object.label), url));
+            if changing {
+                format!("Productos del pedido {number} actualizados.")
+            } else {
+                format!("Pedido {number} creado.")
+            }
         }
         DELETE_RECORD | RESTORE_RECORD => {
             let id = payload_uuid(payload, "id")?;

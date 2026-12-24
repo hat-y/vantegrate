@@ -177,12 +177,14 @@ async fn unknown_malformed_and_foreign_ids_are_404_and_never_reach_the_provider(
 
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
-async fn authentication_then_the_read_tool_are_required() {
+async fn authentication_then_the_read_and_the_summarize_tools_are_required() {
     stub::ensure();
     let id = seed_conversation(ACME).await.to_string();
     let no_tools = user_with(ACME, &[]).await;
     let send_only = user_with(ACME, &[SEND]).await;
     let reader = user_with(ACME, &[READ]).await;
+    let summarize_only = user_with(ACME, &[SUMMARIZE]).await;
+    let both = user_with(ACME, &[READ, SUMMARIZE]).await;
     let calls_before = stub::count();
 
     let path = format!("/api/chat/conversations/{id}/summarize");
@@ -192,19 +194,25 @@ async fn authentication_then_the_read_tool_are_required() {
     call(Method::POST, ACME, &path, Some("not.a.token"), None)
         .await
         .assert_problem(401, "UNAUTHORIZED");
-    for token in [&no_tools, &send_only] {
+    for token in [&no_tools, &send_only, &summarize_only] {
         summarize(ACME, &id, token)
             .await
             .assert_problem(403, "FORBIDDEN");
     }
+    // Reading is not enough: a summary is paid (sellium-records S20).
+    let refused = summarize(ACME, &id, &reader).await;
+    refused.assert_problem(403, "FORBIDDEN");
+    assert_eq!(
+        refused.body["detail"],
+        format!("missing capability {SUMMARIZE}")
+    );
     assert_eq!(
         stub::count(),
         calls_before,
         "a refused call never reaches the provider"
     );
 
-    // The read tool alone is enough (TS `chat:read`).
-    summarize(ACME, &id, &reader).await.assert_status(200);
+    summarize(ACME, &id, &both).await.assert_status(200);
     assert_eq!(stub::count(), calls_before + 1);
 }
 

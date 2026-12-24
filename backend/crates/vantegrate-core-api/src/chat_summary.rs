@@ -23,8 +23,8 @@ use vantegrate_core_types::chat::{ChatSummaryDto, ChatSummaryUsageDto};
 use crate::ai_ledger::{self, Spend};
 use crate::app::AppState;
 use crate::capability::RequireCapability;
-use crate::chat_console::ChatRead;
 use crate::chat_console::ensure_in_scope;
+use crate::chat_console::{ChatRead, ChatSummarize};
 use crate::error::{ApiError, code};
 use crate::modules::ConsoleLicence;
 use crate::permission_sets::{begin, internal};
@@ -97,6 +97,7 @@ async fn summarize(
     State(state): State<AppState>,
     licence: ConsoleLicence,
     guard: RequireCapability<ChatRead>,
+    _summarize: RequireCapability<ChatSummarize>,
     Path(raw_id): Path<String>,
 ) -> Result<Json<ChatSummaryDto>, ApiError> {
     let not_found = || {

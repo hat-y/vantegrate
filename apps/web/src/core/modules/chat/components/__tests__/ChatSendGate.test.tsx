@@ -99,12 +99,12 @@ describe('ConversationRating gate', () => {
     ['an empty permission set', meWith([])],
     ['a /me error status', { status: 500, body: { error: 'x' } } as Reply],
     ['/me unreadable', 'network-error' as const],
-  ])('keeps the stars disabled with %s', async (_name, answer) => {
+  ])('offers no stars with %s', async (_name, answer) => {
     me = answer;
     rating();
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
-    await new Promise((r) => setTimeout(r, 30));
-    expect(star().disabled).toBe(true);
+    await waitFor(() => expect(screen.getByText('Sin calificación')).toBeTruthy());
+    expect(screen.queryByRole('button')).toBeNull();
   });
 
   it('stays disabled while /me is loading', () => {

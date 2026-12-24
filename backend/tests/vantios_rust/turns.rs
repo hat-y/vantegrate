@@ -917,6 +917,9 @@ async fn setup_manage_without_the_action_grants_is_offered_no_action() {
         "orders:read",
         "orders:edit",
         "orders:modify_all",
+        "tool.sellium-orders-confirm:execute",
+        "tool.sellium-orders-dispatch:execute",
+        "tool.sellium-orders-cancel:execute",
         "arconte_documents:read",
         "arconte_documents:edit",
         "tool.arconte_approve:execute",
@@ -961,4 +964,162 @@ async fn setup_manage_without_the_action_grants_is_offered_no_action() {
     with.push("tool.vantios-records-create:execute".into());
     let tools = offered(user_with(&with).await).await;
     assert!(tools.iter().any(|t| t == "records.create"), "{tools:?}");
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn describe_object_tells_the_model_what_each_field_is_for_this_person() {
+    stub::ensure();
+    reset_settings().await;
+    forget_spent().await;
+    let token = user_with(
+        &[
+            "products:read",
+            "products.stock:edit",
+            "products.familyId:read",
+            "products.status:read",
+        ]
+        .map(String::from),
+    )
+    .await;
+    let base_url = env("TENANCY_BASE_URL");
+    let thread = new_thread(&base_url, ACME, &token, None).await;
+    let before = stub::count();
+    let text = "[[S:tool|meta.describe_object|{\"object\":\"Product\"}]] qué campos tiene";
+    let mut res = post_run(&base_url, ACME, &token, &thread, text, None).await;
+    let events = read_events(&mut res, |_| false).await;
+    assert_eq!(events[1].data["status"], "ok", "{}", events[1].data);
+    let seen = stub::since(before)[1].tool_results().remove(0);
+    let json = &seen[seen.find('{').unwrap()..=seen.rfind('}').unwrap()];
+    let described: Value = serde_json::from_str(json).unwrap_or_else(|e| panic!("{e}: {seen}"));
+    let fields = described["campos"].as_array().unwrap();
+    let names: Vec<_> = fields
+        .iter()
+        .map(|f| f["campo"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["Name", "familyId", "status", "stock"]);
+    assert_eq!(
+        fields[0],
+        json!({"campo": "Name", "tipo": "Text", "etiqueta": "Nombre", "obligatorio": true,
+            "editable": false, "seccion": "General", "se_pide_al_crear": true})
+    );
+    assert_eq!(
+        fields[1],
+        json!({"campo": "familyId", "tipo": "Lookup", "etiqueta": "Categoría",
+            "obligatorio": false, "editable": false, "seccion": "General",
+            "se_pide_al_crear": true, "ayuda": "Grupo del catálogo (ej. Inalámbricas)."})
+    );
+    assert_eq!(
+        fields[2],
+        json!({"campo": "status", "tipo": "Picklist", "etiqueta": "Estado",
+            "obligatorio": false, "editable": false, "valor_por_defecto": "activo",
+            "opciones": ["activo", "inactivo"], "seccion": "General"})
+    );
+    assert_eq!(
+        fields[3],
+        json!({"campo": "stock", "tipo": "Number", "etiqueta": "Stock", "obligatorio": false,
+            "editable": true, "valor_por_defecto": 0, "seccion": "Stock y presentación",
+            "se_pide_al_crear": true, "lo_completa_el_sistema": "solo al crear"})
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn describe_object_says_the_tenant_currency_and_that_an_order_needs_a_customer() {
+    stub::ensure();
+    reset_settings().await;
+    forget_spent().await;
+    let token = user_with(
+        &[
+            "products:read",
+            "products.currency:read",
+            "orders:read",
+            "orders.customerId:read",
+        ]
+        .map(String::from),
+    )
+    .await;
+    let base_url = env("TENANCY_BASE_URL");
+    let pool = sql().await;
+    let tenant = tenant_id(&pool).await;
+    let set = "INSERT INTO tenant_settings (tenant_id, default_currency) VALUES ($1, $2) \
+               ON CONFLICT (tenant_id) DO UPDATE SET default_currency = $2";
+    let before: Option<String> =
+        sqlx::query_scalar("SELECT default_currency FROM tenant_settings WHERE tenant_id = $1")
+            .bind(tenant)
+            .fetch_optional(&pool)
+            .await
+            .unwrap();
+    sqlx::query(set)
+        .bind(tenant)
+        .bind("USD")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let thread = new_thread(&base_url, ACME, &token, None).await;
+    let mut seen = Vec::new();
+    for object in ["Product", "Order"] {
+        let count = stub::count();
+        let text =
+            format!("[[S:tool|meta.describe_object|{{\"object\":\"{object}\"}}]] qué campos tiene");
+        let mut res = post_run(&base_url, ACME, &token, &thread, &text, None).await;
+        read_events(&mut res, |_| false).await;
+        let result = stub::since(count)[1].tool_results().pop().unwrap();
+        let json = &result[result.find('{').unwrap()..=result.rfind('}').unwrap()];
+        seen.push(serde_json::from_str::<Value>(json).unwrap());
+    }
+    sqlx::query(set)
+        .bind(tenant)
+        .bind(before.unwrap_or_else(|| "ARS".into()))
+        .execute(&pool)
+        .await
+        .unwrap();
+    let field = |i: usize, name: &str| {
+        seen[i]["campos"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["campo"] == name)
+            .cloned()
+            .unwrap_or_else(|| panic!("{name}: {}", seen[i]))
+    };
+    assert_eq!(field(0, "currency")["valor_por_defecto"], "USD");
+    assert_eq!(field(1, "customerId")["obligatorio"], true);
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn the_record_tools_say_the_cost_of_a_product_only_to_who_may_read_it() {
+    stub::ensure();
+    reset_settings().await;
+    forget_spent().await;
+    let base_url = env("TENANCY_BASE_URL");
+    let cost = 918_273_645_i64;
+    let sku = base("VCOST-");
+    let path = "/api/v1/objects/Product/records";
+    let body = json!({ "data": { "Name": base("Prod "), "sku": sku, "costCents": cost } });
+    let admin_token = admin().await;
+    let made = call(Method::POST, ACME, path, Some(&admin_token), Some(body)).await;
+    made.assert_status(201);
+    let id = made.body["id"].as_str().unwrap().to_string();
+    let common = ["products:read", "products:view_all", "products.sku:read"];
+    for (extra, sees) in [(None, false), (Some("products.costCents:read"), true)] {
+        let grants: Vec<String> = common.iter().chain(&extra).map(|g| g.to_string()).collect();
+        let token = user_with(&grants).await;
+        let thread = new_thread(&base_url, ACME, &token, None).await;
+        for text in [
+            format!(
+                "[[S:tool|records.list|{{\"object\":\"Product\",\"search\":\"{sku}\"}}]] listá"
+            ),
+            format!("[[S:tool|records.get|{{\"object\":\"Product\",\"id\":\"{id}\"}}]] abrí"),
+        ] {
+            let count = stub::count();
+            let mut res = post_run(&base_url, ACME, &token, &thread, &text, None).await;
+            read_events(&mut res, |_| false).await;
+            let result = stub::since(count)[1].tool_results().pop().unwrap();
+            assert!(result.contains(&sku), "{result}");
+            assert_eq!(result.contains("$ 9.182.736,45"), sees, "{result}");
+            assert!(!result.contains(&cost.to_string()), "{result}");
+        }
+    }
 }

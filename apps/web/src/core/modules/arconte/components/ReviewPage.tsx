@@ -15,8 +15,10 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useUrlPatch } from '../lib/urlState';
-import { Check, RefreshCw, Save, Trash2 } from 'lucide-react';
+import { Ban, Check, RefreshCw, Save, Trash2 } from 'lucide-react';
 import StatusPath from '@/core/components/ui/StatusPath';
+import RecordHeader from '@/core/components/entity/RecordHeader';
+import { DOCUMENT_LAYOUT } from '@/core/lib/registry/recordLayouts';
 import { ConfirmDialog } from '@/core/components/ui/ConfirmDialog';
 import { useToast } from '@/core/components/ui/Toast';
 import { userMessage } from '@/core/lib/errors/userError';
@@ -24,12 +26,18 @@ import { ArconteRequestError, arconteDocuments } from '../lib/client';
 import { useArconteFieldAccess, type ArconteFieldAccess } from '../lib/fieldAccess';
 import {
   DEFAULT_THRESHOLD,
+  REREAD_HINT,
+  REREAD_OFF,
   STATUS_LABEL,
-  confidenceOf,
+  STUCK_COPY,
+  canBeReread,
+  isReading,
+  isStuck,
   severityOf,
   type ArconteDocument,
 } from '../lib/contract';
-import { formatMoney, formatSeconds, isoToDmy, parseAmount } from '../lib/format';
+import { formatBusinessDate, formatMoney, formatSeconds, parseAmount } from '../lib/format';
+import { documentKeys } from './documentKeys';
 import {
   changedFields,
   invalidAmounts,
@@ -52,6 +60,7 @@ import LinesTab from './LinesTab';
 import OriginalPreview from './OriginalPreview';
 import PermissionsUnavailable from './PermissionsUnavailable';
 import ToResolvePanel from './ToResolvePanel';
+import VoidDialog from './VoidDialog';
 import { Btn, Card, Pulse } from './ui';
 
 const POLL_MS = 3000;
@@ -63,13 +72,17 @@ const PATH_OPTIONS = [
   { value: 'approved', label: STATUS_LABEL.approved },
   { value: 'exported', label: STATUS_LABEL.exported },
 ];
-const REREAD_HINT =
-  'Releer reemplaza todos los campos: necesitás el permiso de Releer y de edición sobre todos.';
-const REREAD_OFF = 'Releer está desactivado para tu organización.';
 const EDITABLE = new Set(['review', 'validated', 'error']);
 
 function messageOf(err: unknown): string {
   return userMessage(err, 'Ocurrió un error. Intentá de nuevo.');
+}
+
+/** What the person can do about a failed reading, if anything. */
+function readAgainHint({ offersReread, editAny }: ArconteFieldAccess): string {
+  if (offersReread && editAny) return ' Podés releerlo o completar los datos a mano.';
+  if (offersReread) return ' Podés releerlo.';
+  return editAny ? ' Podés completar los datos a mano.' : '';
 }
 
 /** The fields a 403 `FIELD_PERMISSION` refused (`errors[].pointer` = `/<apiName>`), by their label. */
@@ -97,7 +110,7 @@ export default function ReviewPage({ id }: { id: string }) {
       }
       return out;
     },
-    refetchInterval: (q) => (q.state.data?.status === 'processing' ? POLL_MS : false),
+    refetchInterval: (q) => (q.state.data && isReading(q.state.data) ? POLL_MS : false),
   });
   const settings = useQuery({
     queryKey: ['arconte', 'settings'],
@@ -189,11 +202,17 @@ function ReviewBody({
 
   const [draft, setDraft] = useState<Draft>({});
   const [linesDraft, setLinesDraft] = useState<LineDraft[] | null>(null);
-  const [busy, setBusy] = useState<null | 'save' | 'approve' | 'reread' | 'delete'>(null);
+  const [busy, setBusy] = useState<null | 'save' | 'approve' | 'reread' | 'delete' | 'void'>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [voiding, setVoiding] = useState(false);
 
   const status = doc.status;
   const reading = status === 'processing';
+  const stuck = isStuck(doc);
+  const voided = status === 'voided';
+  // An exported or voided document is kept as it is: no delete, no re-read.
+  const kept = status === 'exported' || voided;
+  const approvedOrLater = status === 'approved' || kept;
   const locked = !EDITABLE.has(status);
   const savedLines = linesFromDoc(doc);
   const lines = linesDraft ?? savedLines;
@@ -203,7 +222,7 @@ function ReviewBody({
   const checks = doc.validation ?? [];
   const errorCount = checks.filter((c) => severityOf(c) === 'ERROR').length;
   const low = lowConfidenceFields(doc, draft, threshold);
-  const currency = textOf(doc, draft, 'currency') || 'ARS';
+  const currency = textOf(doc, draft, 'currency');
 
   // Messages under the fields: the last validation (without the fields edited since) plus the
   // live reconciliation of the amounts.
@@ -222,13 +241,29 @@ function ReviewBody({
     };
   }
 
+  // The saved VAT check already says what the live hint under the field would.
+  const vatExplained =
+    checks.some((c) => c.code === 'VAT' && severityOf(c) === 'ERROR') &&
+    !changed.includes('vatAmount') &&
+    !linesChanged(savedLines, linesDraft);
+
   // ── Approve gate ────────────────────────────────────────────────────
   let whyBlocked = '';
-  if (status === 'approved' || status === 'exported' || reading) whyBlocked = '';
+  if (approvedOrLater || reading) whyBlocked = '';
   else if (dirty) whyBlocked = 'Guardá los cambios para aprobar';
   else if (errorCount > 0) whyBlocked = errorCount === 1 ? 'Hay 1 error por resolver' : `Hay ${errorCount} errores por resolver`;
   else if (status === 'error') whyBlocked = 'Releé el documento para poder aprobarlo';
-  const showApprove = status !== 'approved' && status !== 'exported';
+  // Each action is offered to who holds its grant; the state of the document says whether it runs.
+  const showApprove = !approvedOrLater && access.canApprove;
+  const showSave = !voided && access.editAny;
+  const showReread = !kept && access.offersReread;
+  const showDelete = !kept && access.canDelete;
+  const showVoid = status === 'exported' && access.canVoid;
+  const hasActions = showApprove || showSave || showReread || showDelete || showVoid;
+  if (!showApprove) whyBlocked = '';
+  else if (status === 'error' && !access.offersReread && whyBlocked.startsWith('Releé')) {
+    whyBlocked = 'No se puede aprobar sin una lectura correcta';
+  }
   const canApprove = showApprove && !reading && !whyBlocked && busy === null;
   const canSave = dirty && !invalid && !locked && !reading && busy === null;
 
@@ -311,6 +346,15 @@ function ReviewBody({
     router.push(LIST_HREF);
   }
 
+  async function voidDocument(reason: string) {
+    const next = await run('void', () => arconteDocuments.voidDocument(doc.id, reason));
+    if (!next) return;
+    setVoiding(false);
+    store(next);
+    toast({ title: 'Documento anulado', description: `${doc.code} ya no suma en los totales.`, type: 'success' });
+    void refreshLists();
+  }
+
   function focusField(key: string) {
     const el = document.getElementById(`f-${key}`);
     if (!el) return;
@@ -328,69 +372,78 @@ function ReviewBody({
     } else focusField(key);
   }
 
-  const confidence = confidenceOf(doc);
-
   return (
     <div className="space-y-4">
       <div className="space-y-3">
-        <nav aria-label="Migas de pan" className="text-sm leading-5 text-text-muted">
-          <Link href={LIST_HREF} className="font-medium hover:text-primary hover:underline">
-            Documentos
-          </Link>
-          <span aria-hidden="true"> / </span>
-          <span aria-current="page" className="text-text-main">
-            {doc.code}
-          </span>
-        </nav>
-
-        <header className="@container overflow-hidden rounded-xl border border-border-subtle bg-surface shadow-card">
-          <div className="flex flex-col gap-3 bg-surface-workspace/40 px-5 pb-4 pt-5 @min-[720px]:flex-row @min-[720px]:items-start @min-[720px]:justify-between @min-[720px]:gap-4">
-            <div className="min-w-0">
-              <h1 className="font-display break-words text-2xl font-bold leading-8 tracking-tight">{doc.code}</h1>
-              <p className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-xs leading-4 text-text-muted">
-                {doc.fileName ? <span className="min-w-0 break-all font-mono">{doc.fileName}</span> : null}
-                {confidence !== null ? (
-                  <span>
-                    Confianza promedio <b className="font-semibold text-text-main">{confidence}%</b>
-                  </span>
-                ) : null}
-                {doc.processingMs ? (
-                  <span>
-                    leído en <b className="font-semibold text-text-main">{formatSeconds(doc.processingMs)}</b>
-                  </span>
-                ) : null}
-                {doc.approvedAt ? (
-                  <span>
-                    <b className="font-semibold text-text-main">Aprobado el {isoToDmy(doc.approvedAt)}</b>
-                  </span>
-                ) : null}
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2 @max-[639px]:grid @max-[639px]:grid-cols-2 @min-[720px]:flex-none @min-[720px]:justify-end">
-              <Btn
-                className="@max-[639px]:order-4"
-                disabled={reading || busy !== null || rereadOff || !access.canReread}
-                title={rereadOff ? REREAD_OFF : access.canReread ? undefined : REREAD_HINT}
-                onClick={() => void reread()}
-              >
-                <RefreshCw className="size-4" aria-hidden="true" />
-                Releer
-              </Btn>
-              <Btn
-                className={[
-                  '@max-[639px]:order-1 @max-[639px]:!px-2',
-                  showApprove ? '' : '@max-[639px]:col-span-2',
-                ].join(' ')}
-                disabled={!canSave}
-                onClick={() => void save()}
-              >
-                <Save className="size-4 @max-[639px]:hidden" aria-hidden="true" />
-                Guardar cambios
-              </Btn>
-              <Btn className="@max-[639px]:order-5" variant="danger" disabled={reading || busy !== null} onClick={() => setConfirmDelete(true)}>
-                <Trash2 className="size-4" aria-hidden="true" />
-                Eliminar
-              </Btn>
+        <RecordHeader
+          list={{ href: LIST_HREF, label: 'Documentos' }}
+          icon={DOCUMENT_LAYOUT.icon}
+          typeLabel={DOCUMENT_LAYOUT.typeLabel}
+          name={doc.code}
+          details={
+            <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs leading-4 text-text-muted">
+              {doc.fileName ? <span className="min-w-0 break-all font-mono">{doc.fileName}</span> : null}
+              {doc.processingMs ? (
+                <span>
+                  leído en <b className="font-semibold text-text-main">{formatSeconds(doc.processingMs)}</b>
+                </span>
+              ) : null}
+              {doc.approvedAt ? (
+                <span>
+                  <b className="font-semibold text-text-main">Aprobado el {formatBusinessDate(doc.approvedAt)}</b>
+                </span>
+              ) : null}
+            </p>
+          }
+          actions={
+            !hasActions ? undefined : (
+            <div className="flex flex-wrap items-center gap-2 @max-[639px]:grid @max-[639px]:w-full @max-[639px]:grid-cols-2 @min-[640px]:max-w-xl @min-[640px]:justify-end">
+              {showReread ? (
+                <Btn
+                  className="@max-[639px]:order-4"
+                  disabled={!canBeReread(doc) || busy !== null || rereadOff || !access.canReread}
+                  title={rereadOff ? REREAD_OFF : access.canReread ? undefined : REREAD_HINT}
+                  onClick={() => void reread()}
+                >
+                  <RefreshCw className="size-4" aria-hidden="true" />
+                  Releer
+                </Btn>
+              ) : null}
+              {showSave ? (
+                <Btn
+                  className={[
+                    '@max-[639px]:order-1 @max-[639px]:!px-2',
+                    showApprove ? '' : '@max-[639px]:col-span-2',
+                  ].join(' ')}
+                  disabled={!canSave}
+                  onClick={() => void save()}
+                >
+                  <Save className="size-4 @max-[639px]:hidden" aria-hidden="true" />
+                  Guardar cambios
+                </Btn>
+              ) : null}
+              {showDelete ? (
+                <Btn
+                  className="@max-[639px]:order-5"
+                  variant="danger"
+                  disabled={(reading && !stuck) || busy !== null}
+                  onClick={() => setConfirmDelete(true)}
+                >
+                  <Trash2 className="size-4" aria-hidden="true" />
+                  Eliminar
+                </Btn>
+              ) : null}
+              {showVoid ? (
+                <Btn
+                  className="@max-[639px]:order-4 @max-[639px]:col-span-2"
+                  variant="danger"
+                  disabled={busy !== null}
+                  onClick={() => setVoiding(true)}
+                >
+                  <Ban className="size-4" aria-hidden="true" />
+                  Anular documento
+                </Btn>
+              ) : null}
               {showApprove ? (
                 <Btn
                   variant="primary"
@@ -409,20 +462,48 @@ function ReviewBody({
                 role="status"
                 hidden={!whyBlocked}
                 className={[
-                  'w-0 min-w-full text-xs font-medium leading-4 @max-[639px]:order-3 @max-[639px]:col-span-2 @max-[639px]:w-auto @max-[639px]:text-right @min-[720px]:text-right',
+                  'w-0 min-w-full text-xs font-medium leading-4 @max-[639px]:order-3 @max-[639px]:col-span-2 @max-[639px]:w-auto @max-[639px]:text-right @min-[640px]:text-right',
                   dirty ? 'text-status-warning' : 'text-status-danger',
                 ].join(' ')}
               >
                 {whyBlocked}
               </p>
             </div>
-          </div>
-          <div className="px-5 pb-4">
-            <StatusPath options={PATH_OPTIONS} value={reading ? 'processing' : status} />
-          </div>
-        </header>
+            )
+          }
+          keys={documentKeys(doc, access)}
+          path={
+            <StatusPath
+              options={voided ? [...PATH_OPTIONS, { value: 'voided', label: STATUS_LABEL.voided }] : PATH_OPTIONS}
+              value={status}
+            />
+          }
+        />
 
-        {reading ? (
+        {EDITABLE.has(status) && !access.editAny ? (
+          <p className="text-sm text-text-muted">
+            Solo lectura: no tenés permiso para cambiar los datos de este documento.
+          </p>
+        ) : null}
+        {voided ? (
+          <div className="rounded-xl border border-border-strong bg-surface-alt px-4 py-3 text-sm">
+            <p className="font-semibold">
+              {['Anulado', doc.voidedByName ? `por ${doc.voidedByName}` : '', doc.voidedAt ? `el ${formatBusinessDate(doc.voidedAt)}` : '']
+                .filter(Boolean)
+                .join(' ')}
+            </p>
+            <p className="break-words text-text-muted">Motivo: {doc.voidReason}</p>
+          </div>
+        ) : null}
+        {stuck ? (
+          <div
+            role="status"
+            className="rounded-xl border border-status-warning/30 bg-status-warning-soft px-4 py-3 font-medium text-status-warning"
+          >
+            {STUCK_COPY}
+          </div>
+        ) : null}
+        {reading && !stuck ? (
           <div
             role="status"
             className="flex items-center gap-3 rounded-xl border border-status-info/30 bg-status-info-soft px-4 py-3 font-medium text-status-info"
@@ -437,8 +518,8 @@ function ReviewBody({
             className="rounded-xl border border-status-danger/30 bg-status-danger-soft px-4 py-3 text-sm font-medium text-status-danger"
           >
             Arconte no pudo leer este documento
-            {doc.errorMessage ? `: ${userMessage(doc.errorMessage, 'no se pudo leer el archivo.')}` : '.'} Podés releerlo o
-            completar los datos a mano.
+            {doc.errorMessage ? `: ${userMessage(doc.errorMessage, 'no se pudo leer el archivo.')}` : '.'}
+            {readAgainHint(access)}
           </div>
         ) : null}
       </div>
@@ -488,7 +569,7 @@ function ReviewBody({
       <div role="tabpanel" id="arconte-panel-details" aria-labelledby="arconte-tab-details" hidden={tab !== 'details'}>
         <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,10fr)_minmax(0,11fr)]">
           <div className="flex min-w-0 flex-col gap-4">
-            {reading ? null : (
+            {reading || voided ? null : (
               <ToResolvePanel
                 doc={doc}
                 checks={checks}
@@ -497,6 +578,7 @@ function ReviewBody({
                 canSave={canSave}
                 saving={busy === 'save'}
                 readOnly={locked && status !== 'error'}
+                canReread={access.offersReread}
                 canRead={access.canRead}
                 onGo={goField}
                 onLines={() => setTab('lines')}
@@ -514,11 +596,12 @@ function ReviewBody({
                 doc={doc}
                 draft={draft}
                 threshold={threshold}
-                locked={locked || reading}
+                locked={locked || reading || !access.editAny}
                 access={access}
                 messages={messages}
                 low={new Set<string>(low)}
                 lines={lines}
+                vatExplained={vatExplained}
                 onText={(key: FieldKey, text: string) => setDraft((d) => ({ ...d, [key]: text }))}
               />
             </Card>
@@ -536,11 +619,18 @@ function ReviewBody({
           lines={lines}
           currency={currency}
           locked={locked || reading || !access.canEdit('lines')}
+          readOnly={!access.canEdit('lines')}
           noAccess={!access.canRead('lines')}
           onChange={setLinesDraft}
         />
       </div>
 
+      <VoidDialog
+        open={voiding}
+        busy={busy === 'void'}
+        onClose={() => setVoiding(false)}
+        onConfirm={(reason) => void voidDocument(reason)}
+      />
       <ConfirmDialog
         description="Esta acción no se puede deshacer."
         open={confirmDelete}

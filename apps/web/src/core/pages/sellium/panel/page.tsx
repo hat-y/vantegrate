@@ -54,6 +54,7 @@ async function fetchPanel(): Promise<SelliumPanelDto> {
 }
 
 const CHAT = '/sellium/chat-console';
+const LOW_STOCK = '/sellium/products?lowStock=1';
 
 const SECTION_TITLE = 'font-display text-xl font-semibold text-text-main';
 const CARD_LINK =
@@ -274,7 +275,7 @@ function PanelBody({ panel }: { panel: SelliumPanelDto }) {
                 label="Pedidos por confirmar"
                 value={fmt(ordersToConfirm)}
                 quiet={ordersToConfirm === 0}
-                href="/sellium/orders"
+                href="/sellium/orders?filter[status]=borrador"
                 hint="Pendientes de revisión"
                 action="Ver pedidos"
                 tone="warn"
@@ -286,7 +287,7 @@ function PanelBody({ panel }: { panel: SelliumPanelDto }) {
                 label="Productos con stock bajo"
                 value={fmt(lowStockProducts.count)}
                 quiet={lowStockProducts.count === 0}
-                href="/sellium/products"
+                href={LOW_STOCK}
                 hint="Debajo del mínimo"
                 action="Ver catálogo"
                 tone="bad"
@@ -358,10 +359,7 @@ function PanelBody({ panel }: { panel: SelliumPanelDto }) {
                   <h2 className={SECTION_TITLE}>Productos con stock bajo</h2>
                   <p className="text-xs text-text-muted">Primeros 5 artículos debajo del mínimo</p>
                 </div>
-                <Link
-                  href="/sellium/products"
-                  className={CARD_LINK}
-                >
+                <Link href={LOW_STOCK} className={CARD_LINK}>
                   Ver todos
                   <ArrowRight className="h-3 w-3" aria-hidden="true" />
                 </Link>

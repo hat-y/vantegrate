@@ -122,22 +122,32 @@ describe('Setup > VantiOS > Conversaciones: the table (artboard 05, state 1)', (
     await waitFor(() => expect(lastList().get('q')).toBe('arconte.insights'));
   });
 
-  it('sorts by a column: its natural direction first, then the other', async () => {
+  it('sorts by a column: ascending, then descending, then the default order again', async () => {
     renderPage();
     await screen.findByText('Ventas de la semana por vendedor');
     const header = (name: string) => within(table()).getByRole('columnheader', { name: new RegExp(name) });
+    const click = (name: string) => fireEvent.click(within(header(name)).getByRole('button'));
+    const order = () => [lastList().get('orden'), lastList().get('dir')];
     expect(header('Cuándo').getAttribute('aria-sort')).toBe('descending');
-    fireEvent.click(within(header('Costo')).getByRole('button'));
-    await waitFor(() => expect(lastList().get('orden')).toBe('costo'));
-    expect(lastList().get('dir')).toBe('desc');
-    expect(header('Costo').getAttribute('aria-sort')).toBe('descending');
-    fireEvent.click(within(header('Costo')).getByRole('button'));
-    await waitFor(() => expect(lastList().get('dir')).toBe('asc'));
+    click('Costo');
+    await waitFor(() => expect(order()).toEqual(['costo', 'asc']));
     expect(header('Costo').getAttribute('aria-sort')).toBe('ascending');
     expect(header('Cuándo').getAttribute('aria-sort')).toBe('none');
-    fireEvent.click(within(header('Persona')).getByRole('button'));
-    await waitFor(() => expect(lastList().get('orden')).toBe('persona'));
-    expect(lastList().get('dir')).toBe('asc');
+    click('Costo');
+    await waitFor(() => expect(order()).toEqual(['costo', 'desc']));
+    expect(header('Costo').getAttribute('aria-sort')).toBe('descending');
+    click('Costo');
+    await waitFor(() => expect(order()).toEqual(['fecha', 'desc']));
+    expect(header('Costo').getAttribute('aria-sort')).toBe('none');
+    click('Persona');
+    await waitFor(() => expect(order()).toEqual(['persona', 'asc']));
+    // The default order is the date descending, so its header goes on to ascending.
+    click('Cuándo');
+    await waitFor(() => expect(order()).toEqual(['fecha', 'asc']));
+    click('Cuándo');
+    await waitFor(() => expect(order()).toEqual(['fecha', 'desc']));
+    click('Cuándo');
+    await waitFor(() => expect(order()).toEqual(['fecha', 'asc']));
   });
 
   it('pages through the matches', async () => {

@@ -45,12 +45,14 @@ interface Call {
 let calls: Call[];
 let streams: Live[]; // answers to run / resume requests, in order
 let actionStatus = 200;
+let actionBody: object = {};
 let threadList: { status: number; body?: unknown };
 
 function installFetch() {
   calls = [];
   streams = [];
   actionStatus = 200;
+  actionBody = {};
   threadList = { status: 404 };
   vi.stubGlobal(
     'fetch',
@@ -81,7 +83,7 @@ function installFetch() {
         });
       }
       if (/\/api\/ai\/actions\/[^/]+\/(confirm|reject)$/.test(url)) {
-        return new Response('{}', { status: actionStatus });
+        return new Response(JSON.stringify(actionBody), { status: actionStatus });
       }
       return new Response('{}', { status: 404 });
     }),
@@ -416,6 +418,63 @@ describe('VantiosChat confirmation card', () => {
     return screen.findByRole('region', { name: 'Confirmar acción' });
   }
 
+  it('shows a proposal in parts instead of its text', async () => {
+    render(<VantiosChat username="Lucía" />);
+    await openPanel();
+    const live = queueStream();
+    await ask('Cargá el pedido');
+    live.push(
+      frame(1, 'ACTION_CONFIRM_REQUIRED', {
+        pending_action_id: 'act-2',
+        tool: 'orders.write',
+        title: 'Cambiar los productos del pedido ORD-1',
+        summary: 'texto para quien solo lee texto',
+        card: {
+          client: 'Lucía Gómez',
+          lines: [
+            { name: 'Taladro', quantity: 2, unitPrice: '$ 10,00', subtotal: '$ 20,00' },
+            { change: 'changed', name: 'Mecha', quantity: 3, was: 1 },
+            { change: 'removed', name: 'Lima', quantity: 1 },
+          ],
+          totalBefore: '$ 5,00',
+          total: '$ 20,00',
+          notices: ['Falta stock de Taladro: hay 1 y se piden 2.'],
+          fields: [
+            { name: 'Forma de pago', value: 'Efectivo' },
+            { name: 'Precio', before: '$ 1,00', value: '$ 2,00' },
+          ],
+        },
+      }),
+    );
+    live.push(frame(2, 'RUN_FINISHED', { message_id: 'm', model: 'x', latency_ms: 1 }));
+    live.close();
+    const card = await screen.findByRole('region', { name: 'Confirmar acción' });
+    expect(within(card).queryByText('texto para quien solo lee texto')).toBeNull();
+    expect(within(card).getByText('Lucía Gómez')).toBeTruthy();
+    const lines = within(within(card).getByRole('list', { name: 'Productos' })).getAllByRole(
+      'listitem',
+    );
+    expect(lines.map((li) => li.textContent?.replaceAll('\u00a0', ' '))).toEqual([
+      '2 × Taladro$ 10,00 c/u$ 20,00',
+      'Cambia3 × Mechaantes 1',
+      'Se quita1 × Lima',
+    ]);
+    const note = within(card).getByRole('note');
+    expect(note.textContent).toBe('Falta stock de Taladro: hay 1 y se piden 2.');
+    expect(note.querySelector('svg')).toBeTruthy();
+    const terms = within(card).getAllByRole('term').map((t) => t.textContent);
+    expect(terms).toEqual(['Cliente', 'Total', 'Forma de pago', 'Precio']);
+    const values = within(card)
+      .getAllByRole('definition')
+      .map((d) => d.textContent?.replaceAll('\u00a0', ' '));
+    expect(values).toEqual(['Lucía Gómez', 'antes $ 5,00$ 20,00', 'Efectivo', '$ 1,00 → $ 2,00']);
+  });
+
+  it('keeps an amount on one line with its currency sign', async () => {
+    const card = await withConfirmation();
+    expect(card.textContent).toContain('$\u00a0412.500,00');
+  });
+
   it('Aprobar calls the confirm endpoint and records who approved', async () => {
     const card = await withConfirmation();
     expect(within(card).getByText('Aprobar DOC-2026-104')).toBeTruthy();
@@ -442,6 +501,16 @@ describe('VantiosChat confirmation card', () => {
     const card = await withConfirmation();
     fireEvent.click(within(card).getByRole('button', { name: 'Aprobar' }));
     await within(card).findByText(message);
+    expect(within(card).queryByRole('button', { name: 'Aprobar' })).toBeNull();
+  });
+
+  it('says what changed when the data of a proposal is no longer the same', async () => {
+    const detail = 'Cambió el precio de Taladro desde que armé la propuesta. No creé el pedido: pedímelo de nuevo.';
+    actionStatus = 409;
+    actionBody = { code: 'AI_ACTION_STALE', detail };
+    const card = await withConfirmation();
+    fireEvent.click(within(card).getByRole('button', { name: 'Aprobar' }));
+    await within(card).findByText(detail);
     expect(within(card).queryByRole('button', { name: 'Aprobar' })).toBeNull();
   });
 

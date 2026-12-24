@@ -1,15 +1,15 @@
 //! Who may use the media routes: session (401), `media` licence (403 `MODULE_NOT_LICENSED`, before
 //! any capability), the Product capability (403 `FORBIDDEN`: `read` to list/serve, `edit` to
-//! upload/delete), record visibility (404) and tenant isolation. Every refusal leaves the stored
+//! upload/choose the main one/delete), record visibility (404) and tenant isolation. Every refusal leaves the stored
 //! data unchanged.
 
 use super::*;
 
 const MODULE: &str = "media";
 
-/// The four routes with real ids; returns (status, code) of each call made with `token` (`None` =
-/// no session) in the order upload, list, serve, delete. Delete goes last on purpose.
-async fn four_calls(
+/// The five routes with real ids; returns (status, code) of each call made with `token` (`None` =
+/// no session) in the order upload, list, serve, main, delete. Delete goes last on purpose.
+async fn five_calls(
     host: &str,
     token: Option<&str>,
     product: &str,
@@ -32,8 +32,10 @@ async fn four_calls(
     let listed = request(&base, Method::GET, host, &path, token, None, None).await;
     let media_path = format!("/api/core/media/{media}");
     let served = request(&base, Method::GET, host, &media_path, token, None, None).await;
+    let main_path = format!("{media_path}/main");
+    let chosen = request(&base, Method::POST, host, &main_path, token, None, None).await;
     let removed = request(&base, Method::DELETE, host, &media_path, token, None, None).await;
-    [upload, listed, served, removed]
+    [upload, listed, served, chosen, removed]
         .iter()
         .map(|r| {
             (
@@ -54,7 +56,7 @@ async fn without_a_session_every_route_is_401() {
         .await
         .id();
     let rows = media_rows(&p).await;
-    for (status, code) in four_calls(&host, None, &p, &m).await {
+    for (status, code) in five_calls(&host, None, &p, &m).await {
         assert_eq!((status, code.as_str()), (401, "UNAUTHORIZED"));
     }
     assert_eq!(media_rows(&p).await, rows);
@@ -92,11 +94,11 @@ async fn a_tenant_without_the_media_licence_gets_403_before_anything_else_and_no
         let (host, t, p, m) = (h, tk, pp, mm);
         // The administrator holds every capability, so only the licence can be the reason; a
         // product id that does not exist answers the same 403 (the licence is checked first).
-        for (status, code) in four_calls(&host, Some(&t), &p, &m).await {
+        for (status, code) in five_calls(&host, Some(&t), &p, &m).await {
             assert_eq!((status, code.as_str()), (403, "MODULE_NOT_LICENSED"));
         }
         let ghost = Uuid::now_v7().to_string();
-        for (status, code) in four_calls(&host, Some(&t), &ghost, &ghost).await {
+        for (status, code) in five_calls(&host, Some(&t), &ghost, &ghost).await {
             assert_eq!((status, code.as_str()), (403, "MODULE_NOT_LICENSED"));
         }
         // Acme still has the licence.
@@ -144,9 +146,9 @@ async fn the_product_capability_decides_read_versus_edit_and_record_visibility_a
         bucket_objects(tenant).await,
     );
 
-    // No grants at all: 403 naming the missing capability, on all four routes.
+    // No grants at all: 403 naming the missing capability, on all five routes.
     let nobody = new_user(&host, &t).await;
-    let calls = four_calls(&host, Some(&nobody), &p, &m).await;
+    let calls = five_calls(&host, Some(&nobody), &p, &m).await;
     for (status, code) in &calls {
         assert_eq!((*status, code.as_str()), (403, "FORBIDDEN"));
     }
@@ -174,6 +176,7 @@ async fn the_product_capability_decides_read_versus_edit_and_record_visibility_a
     for res in [
         upload(&host, &reader, &p, "image/png", &bytes).await,
         remove(&host, &reader, &m).await,
+        make_main(&host, &reader, &m).await,
     ] {
         res.assert_problem(403, "FORBIDDEN");
         assert!(
@@ -208,6 +211,9 @@ async fn the_product_capability_decides_read_versus_edit_and_record_visibility_a
         .await
         .assert_problem(404, "RECORD_NOT_FOUND");
     remove(&host, &editor, &m)
+        .await
+        .assert_problem(404, "MEDIA_NOT_FOUND");
+    make_main(&host, &editor, &m)
         .await
         .assert_problem(404, "MEDIA_NOT_FOUND");
     assert_eq!(

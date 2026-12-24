@@ -7,6 +7,7 @@
 
 mod ai_app_caps;
 mod arconte;
+mod arconte_void;
 mod assistant_runtime;
 mod audit_order;
 mod channel_integrations;
@@ -22,17 +23,20 @@ mod jobs;
 mod login_as;
 mod modules;
 mod navigation;
+mod order_steps;
 mod orders;
 mod orders_store;
 mod password_tokens;
 mod permission_sets_managed;
 mod product_media;
+mod ready_sets;
 mod records;
 mod session_generation;
 mod settings;
 mod setup_audit;
 mod setup_grants;
 mod sharing;
+mod standard_fields;
 mod stored_objects;
 mod system_admin;
 mod tab_in_menu;
@@ -734,6 +738,7 @@ async fn migrator_is_not_privileged_but_owns_the_schema() {
             "product_media",
             "product_stock",
             "profiles",
+            "ready_permission_sets",
             "record_shares",
             "refresh_tokens",
             "role_ancestors",
@@ -1079,9 +1084,9 @@ async fn the_seeded_effective_capabilities_of_the_fixture_users_are_what_adr_000
                     ["setup", "categories", "customers", "orders", "products"].contains(&resource)
                 })
                 .count(),
-            1 + 4 * 6 + 2 * 28,
+            1 + 4 * 6 + 2 * 45,
             "setup:manage + 6 actions on 4 builtin objects (T23: categories included) + field \
-             read and edit on the 28 builtin fields (4 Name + 24 explicit, T10d1 fail-closed FLS)"
+             read and edit on the 45 builtin fields (4 Name + 41 explicit, T10d1 fail-closed FLS)"
         );
         let agent_caps = tx
             .effective_capabilities(agent.id)

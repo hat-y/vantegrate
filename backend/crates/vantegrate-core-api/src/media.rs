@@ -6,8 +6,9 @@
 //!
 //! Order of answers on every route: no/invalid session 401, `media` licence 403
 //! `MODULE_NOT_LICENSED`, the capability on the Product object 403 (`read` to list and serve,
-//! `edit` to upload and delete: media belongs to the product, the TS `media:*` keys are not
-//! ported), then 404 for a product or image the caller cannot see (the same record visibility as
+//! `edit` to upload, choose the main one and delete: media belongs to the product, the TS
+//! `media:*` keys are not ported; a change also asks `edit` on the `imageKeys` field, the pictures
+//! field of the product), then 404 for a product or image the caller cannot see (the same record visibility as
 //! the records API, WRITE mode for upload and delete; another tenant's id is a 404 through RLS).
 //!
 //! Upload keeps no object that has no row (the T37 orphan advisory): the key is generated before
@@ -22,13 +23,16 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use serde_json::Value;
+use std::collections::HashMap;
 use uuid::Uuid;
 use vantegrate_core_storage::{ObjectKey, ObjectStore, Scope, Storage, StorageError, UploadPolicy};
+use vantegrate_core_store::custom_objects::ObjectRow;
 use vantegrate_core_store::product_media::{NewProductMedia, ProductMediaRow};
 use vantegrate_core_store::records::{AccessMode, record_visibility_predicate};
 use vantegrate_core_store::stored_objects::NewStoredObject;
 use vantegrate_core_store::{TenantContext, TenantTx};
 use vantegrate_core_types::FieldError;
+use vantegrate_core_types::custom_objects::RecordDto;
 use vantegrate_core_types::grants::Action;
 use vantegrate_core_types::media::{
     MEDIA_ALT_TEXT_MAX_CHARS, MEDIA_CONTENT_TYPES, MEDIA_MAX_BYTES, MEDIA_UPLOAD_BODY_LIMIT,
@@ -41,12 +45,13 @@ use crate::capability::Principal;
 use crate::custom_objects::not_found;
 use crate::error::ApiError;
 use crate::media_image::{Sniffed, sniff};
-use crate::modules::{Media, RequireModule};
+use crate::modules::{Media, RequireModule, require_module};
 use crate::multipart;
 use crate::permission_sets::internal;
-use crate::records::{open, record_id, record_not_found};
+use crate::records::{field_allowed, open, record_id, record_not_found};
 
 const PRODUCT: &str = "Product";
+const PICTURES_FIELD: &str = "imageKeys";
 /// Browser cache of a served image: private (the route needs a session), like TS' 300 s.
 const SERVE_CACHE_CONTROL: &str = "private, max-age=300";
 
@@ -60,6 +65,7 @@ pub fn routes() -> Router<AppState> {
             post(upload).get(list),
         )
         .route("/api/core/media/{id}", get(serve).delete(remove))
+        .route("/api/core/media/{id}/main", post(make_main))
 }
 
 /// `POST /api/admin/products/{id}/media`, the request `hardening` gives the upload body limit.
@@ -71,6 +77,10 @@ pub fn is_upload_path(path: &str) -> bool {
 
 fn media_not_found() -> ApiError {
     not_found("MEDIA_NOT_FOUND", "No se encontró el archivo")
+}
+
+fn media_gone() -> ApiError {
+    ApiError::new(StatusCode::GONE, "MEDIA_GONE", "Media has been deleted")
 }
 
 fn media_id(raw: &str) -> Result<Uuid, ApiError> {
@@ -98,6 +108,54 @@ fn dto(row: &ProductMediaRow) -> ProductMediaDto {
     }
 }
 
+fn require_pictures_edit(principal: &Principal, object: &ObjectRow) -> Result<(), ApiError> {
+    if field_allowed(
+        &principal.capabilities,
+        object,
+        PICTURES_FIELD,
+        Action::Edit,
+    ) {
+        return Ok(());
+    }
+    Err(ApiError::forbidden(format!(
+        "missing capability {}.{PICTURES_FIELD}:edit",
+        object.permission_resource
+    )))
+}
+
+/// Puts `pictures` on the records of a Product read: to who has the `media` licence and reads the
+/// pictures field, in one query for the whole page.
+pub(crate) async fn attach_pictures(
+    tx: &mut TenantTx,
+    principal: &Principal,
+    object: &ObjectRow,
+    records: &mut [RecordDto],
+) -> Result<(), ApiError> {
+    if !(object.is_system
+        && object.api_name == PRODUCT
+        && require_module(&principal.modules, modules::MEDIA).is_ok()
+        && field_allowed(
+            &principal.capabilities,
+            object,
+            PICTURES_FIELD,
+            Action::Read,
+        ))
+    {
+        return Ok(());
+    }
+    let ids: Vec<Uuid> = records.iter().filter_map(|r| r.id.parse().ok()).collect();
+    let mut of: HashMap<String, Vec<String>> = HashMap::new();
+    for row in tx.product_media_for(&ids).await.map_err(|e| internal(&e))? {
+        of.entry(row.product_id.to_string())
+            .or_default()
+            .push(row.id.to_string());
+    }
+    for record in records {
+        record.pictures = Some(of.remove(&record.id).unwrap_or_default());
+    }
+    Ok(())
+}
+
 /// Opens the Product object (capability `action`) and checks that the caller sees the product
 /// record in `mode`; `lock` takes the record row lock. 404 `RECORD_NOT_FOUND` otherwise.
 async fn product_tx(
@@ -107,8 +165,11 @@ async fn product_tx(
     action: Action,
     mode: AccessMode,
     lock: bool,
-) -> Result<(TenantTx, vantegrate_core_store::custom_objects::ObjectRow), ApiError> {
+) -> Result<(TenantTx, ObjectRow), ApiError> {
     let (mut tx, object) = open(state, principal, PRODUCT, action).await?;
+    if action == Action::Edit {
+        require_pictures_edit(principal, &object)?;
+    }
     let visibility =
         record_visibility_predicate(principal.user.id, &principal.capabilities, &object, mode);
     tx.find_record(object.id, product, visibility, false, lock)
@@ -374,7 +435,8 @@ async fn list(
 }
 
 /// The image of `id` whose product the caller can see in `mode`; unknown, foreign and
-/// invisible-product images answer alike (404 `MEDIA_NOT_FOUND`).
+/// invisible-product images answer alike (404 `MEDIA_NOT_FOUND`). With `lock` it is read again once
+/// the product is locked, so a removal that was in course is seen.
 async fn visible_media(
     state: &AppState,
     principal: &Principal,
@@ -384,7 +446,10 @@ async fn visible_media(
     lock: bool,
 ) -> Result<(TenantTx, ProductMediaRow), ApiError> {
     let (mut tx, object) = open(state, principal, PRODUCT, action).await?;
-    let row = tx
+    if action == Action::Edit {
+        require_pictures_edit(principal, &object)?;
+    }
+    let mut row = tx
         .find_product_media(id)
         .await
         .map_err(|e| internal(&e))?
@@ -395,6 +460,13 @@ async fn visible_media(
         .await
         .map_err(|e| internal(&e))?
         .ok_or_else(media_not_found)?;
+    if lock {
+        row = tx
+            .find_product_media(id)
+            .await
+            .map_err(|e| internal(&e))?
+            .ok_or_else(media_not_found)?;
+    }
     Ok((tx, row))
 }
 
@@ -420,11 +492,7 @@ async fn serve(
     .await?;
     drop(tx);
     if row.deleted_at.is_some() {
-        return Err(ApiError::new(
-            StatusCode::GONE,
-            "MEDIA_GONE",
-            "Media has been deleted",
-        ));
+        return Err(media_gone());
     }
     let scope = scope(&principal.tenant)?;
     let key = ObjectKey::parse(&row.object_key)?;
@@ -476,6 +544,35 @@ async fn remove(
         let scope = scope(&principal.tenant)?;
         delete_quietly(&state.storage, &scope, &key, "image deleted").await;
     }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// `POST /api/core/media/{id}/main`: 204. The image becomes the first of its product, the one the
+/// record header and the catalog show; the others keep their order. 410 `MEDIA_GONE`
+/// for a deleted one.
+async fn make_main(
+    State(state): State<AppState>,
+    guard: RequireModule<Media>,
+    Path(raw_id): Path<String>,
+) -> Result<StatusCode, ApiError> {
+    let principal = guard.principal;
+    let id = media_id(&raw_id)?;
+    let (mut tx, row) = visible_media(
+        &state,
+        &principal,
+        id,
+        Action::Edit,
+        AccessMode::Write,
+        true,
+    )
+    .await?;
+    if row.deleted_at.is_some() {
+        return Err(media_gone());
+    }
+    tx.make_product_media_main(row.product_id, id)
+        .await
+        .map_err(|e| internal(&e))?;
+    tx.commit().await.map_err(|e| internal(&e))?;
     Ok(StatusCode::NO_CONTENT)
 }
 

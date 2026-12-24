@@ -12,6 +12,7 @@ import type { FieldDefinition, RecordEnvelope } from '@/core/types/customObjects
 import EntityFormModal from './EntityFormModal';
 import { usePermissions } from './PermissionProvider';
 import { singularLabelEs } from '@/core/lib/registry/entityLabels';
+import { newOne } from '@/core/lib/registry/newWords';
 
 export interface RelatedListCreateButtonProps {
   childObjectApiName: string;
@@ -87,10 +88,7 @@ export default function RelatedListCreateButton({
   );
 
   const singular = singularLabelEs(childObjectApiName, objectLabels);
-  // Title case for the button («Nuevo Pedido»), sentence case for aria.
-  const singularTitle =
-    singular.charAt(0).toUpperCase() + singular.slice(1);
-  const triggerLabel = `Nuevo ${singularTitle}`;
+  const triggerLabel = newOne(singular.toLocaleLowerCase('es'));
 
   const onSuccess = useCallback(() => {
     router.refresh();
@@ -114,7 +112,7 @@ export default function RelatedListCreateButton({
         {triggerLabel}
       </button>
       <EntityFormModal
-        description="Asociá un nuevo registro a este padre."
+        description="Queda vinculado al registro desde el que se crea."
         open={open}
         onClose={() => setOpen(false)}
         mode="create"

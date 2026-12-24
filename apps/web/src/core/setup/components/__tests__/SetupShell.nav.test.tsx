@@ -144,6 +144,8 @@ describe('Setup sidebar', () => {
 
   it('focuses the search with the / shortcut', async () => {
     mount([]);
+    // The shortcut is the app's: it lives with the general search of the top bar.
+    render(<GlobalSearch />);
     fireEvent.keyDown(document.body, { key: '/' });
     await vi.waitFor(() =>
       expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Buscar en Configuración' })),

@@ -53,6 +53,8 @@ interface FormProps {
   /** Fields read below the threshold (and not corrected). */
   low: ReadonlySet<string>;
   lines: LineDraft[];
+  /** A VAT check of the last validation already explains the mismatch with the lines. */
+  vatExplained: boolean;
   onText: (key: FieldKey, text: string) => void;
 }
 
@@ -237,7 +239,8 @@ const SECTION = 'border-t border-border-subtle py-[18px] first:border-t-0 first:
 function AmountRow({ k, props, first, total }: { k: FieldKey; props: FormProps; first?: boolean; total?: boolean }) {
   const { doc, draft, low, messages } = props;
   const message = messages[k];
-  const prefix = (textOf(doc, draft, 'currency') || 'ARS').toUpperCase() === 'USD' ? 'US$' : '$';
+  const currency = textOf(doc, draft, 'currency').toUpperCase();
+  const prefix = !currency ? '' : currency === 'USD' ? 'US$' : '$';
   const R = reconciliationOf(doc, draft);
   const extra =
     k === 'totalAmount' && R.bad && R.difference !== null && !props.locked && props.access.canEdit('totalAmount') && AMOUNTS.every((a) => props.access.canRead(a)) ? (
@@ -278,7 +281,7 @@ function Reconciliation({ props }: { props: FormProps }) {
   // With an amount hidden the sum cannot be computed: say nothing instead of a false difference.
   const visible = AMOUNTS.every((a) => props.access.canRead(a));
   const R = visible ? reconciliationOf(doc, draft) : { ...reconciliationOf(doc, draft), applies: false, difference: null };
-  const cur = textOf(doc, draft, 'currency') || 'ARS';
+  const cur = textOf(doc, draft, 'currency');
   const rates = vatByRate(lines);
   const vat = parseAmount(textOf(doc, draft, 'vatAmount'));
   const ratesSum = rates.reduce((a, [, v]) => a + v, 0);
@@ -295,7 +298,7 @@ function Reconciliation({ props }: { props: FormProps }) {
               <span className="pr-[13px] text-right tabular-nums">{formatNumber(value, 2, 2)}</span>
             </div>
           ))
-        ) : (
+        ) : props.vatExplained ? null : (
           <div className="px-3 pb-1 text-xs leading-4 text-status-warning">
             <span className="pl-3">
               Los renglones suman {formatMoney(ratesSum, cur)} de IVA y no coinciden con el IVA leído.
@@ -405,20 +408,27 @@ export default function ExtractedForm(props: FormProps) {
         <SectionTitle
           id="sec-amounts"
           aside={
-            <div className="flex items-center gap-2">
-              <label htmlFor="f-currency" className="text-xs font-medium text-text-muted">
-                Moneda
-              </label>
-              <input
-                id="f-currency"
-                type="text"
-                value={props.access.canRead('currency') ? textOf(doc, draft, 'currency') : NO_ACCESS}
-                disabled={locked || !props.access.canEdit('currency')}
-                title={!props.access.canRead('currency') ? NO_ACCESS_HINT : undefined}
-                maxLength={props.access.canRead('currency') ? 3 : undefined}
-                onChange={(ev) => onText('currency', ev.target.value.toUpperCase())}
-                className={`h-11 sm:h-9 w-[76px] rounded-lg border border-border-strong bg-surface px-2 text-center text-[13px] disabled:bg-surface-alt ${FOCUS}`}
-              />
+            <div className="flex scroll-mt-40 flex-col items-end rounded-lg" data-field="currency">
+              <div className="flex items-center gap-2">
+                <label htmlFor="f-currency" className="text-xs font-medium text-text-muted">
+                  Moneda
+                </label>
+                <input
+                  id="f-currency"
+                  type="text"
+                  value={props.access.canRead('currency') ? textOf(doc, draft, 'currency') : NO_ACCESS}
+                  disabled={locked || !props.access.canEdit('currency')}
+                  title={!props.access.canRead('currency') ? NO_ACCESS_HINT : undefined}
+                  maxLength={props.access.canRead('currency') ? 3 : undefined}
+                  aria-invalid={props.messages.currency?.level === 'error' || undefined}
+                  aria-describedby="m-currency"
+                  onChange={(ev) => onText('currency', ev.target.value.toUpperCase())}
+                  className={`h-11 sm:h-9 w-[76px] rounded-lg border px-2 text-center text-[13px] disabled:bg-surface-alt ${
+                    props.messages.currency?.level === 'error' ? inputTone(false, true) : 'border-border-strong bg-surface'
+                  } ${FOCUS}`}
+                />
+              </div>
+              <Msg k="currency" message={props.messages.currency} />
             </div>
           }
         >

@@ -27,11 +27,8 @@ export interface RelatedListDefinition {
   foreignKeyFieldLabel: string;
   /** Hide create + row edit/delete (SQL-backed children such as Order). */
   readOnly?: boolean;
-  /**
-   * Pedido ↔ Producto line items (`order_items`). Not reverse-lookup discovery;
-   * injected when the parent is Order.
-   */
-  kind?: 'order-items';
+  /** The orders with a line of a product: no field of the order points at it. */
+  kind?: 'by-lines';
 }
 
 /**

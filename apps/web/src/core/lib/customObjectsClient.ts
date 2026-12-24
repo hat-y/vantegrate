@@ -23,6 +23,7 @@ import {
 } from '@/core/lib/registry/sqlOrders';
 import {
   buildSqlOrderCreateBody,
+  orderName,
   sqlOrderStatusTransitionPath,
   type SqlOrder,
 } from '@/core/lib/registry/sqlOrderHelpers';
@@ -163,6 +164,10 @@ function buildListQuery(input: {
   sort?: string[];
   /** Recycle Bin: the soft-deleted rows (always the offset envelope, D66). */
   deleted?: boolean;
+  /** Product list only: the ones at or under their minimum. */
+  lowStock?: boolean;
+  /** Order list only: the orders with a line of this product. */
+  productId?: string;
 }): string {
   const qs = new URLSearchParams();
   // Mode dispatch (PR2b D3 / PR3a D1):
@@ -199,6 +204,8 @@ function buildListQuery(input: {
   if (input.sort && input.sort.length > 0) qs.set('sort', input.sort.join(','));
   if (input.q && input.q.trim().length > 0) qs.set('q', input.q.trim());
   if (input.deleted === true) qs.set('deleted', 'true');
+  if (input.lowStock === true) qs.set('lowStock', 'true');
+  if (input.productId) qs.set('productId', input.productId);
   return qs.toString();
 }
 
@@ -220,18 +227,20 @@ export async function listRecords<T = Record<string, unknown>>(input: {
   sort?: string[];
   /** Recycle Bin (D66): list the soft-deleted rows; needs the `delete` capability. */
   deleted?: boolean;
+  lowStock?: boolean;
+  productId?: string;
 }): Promise<RecordListEnvelope<T>> {
   // Orders list as plain records on the generic route (lines come with GET / actions).
   const qs = buildListQuery(input);
   const path = `/objects/${input.apiName}/records${qs ? `?${qs}` : ''}`;
   const listed = toListEnvelope(await customObjectsFetch<RecordListEnvelope<T>>(path));
   if (!isSqlOrderApiName(input.apiName)) return listed;
-  // The builtin Order has no Name field: the readable orderNumber is the display column.
+  // The readable order number is the display column, whatever `Name` the order stores.
   return {
     ...listed,
     items: listed.items.map((row) => ({
       ...row,
-      data: { Name: (row.data as Record<string, unknown>).orderNumber ?? '', ...row.data },
+      data: { ...row.data, Name: orderName(row.data as Record<string, unknown>) },
     })),
   };
 }

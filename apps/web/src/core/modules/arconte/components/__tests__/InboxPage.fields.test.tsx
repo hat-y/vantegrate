@@ -24,6 +24,7 @@ async function open(...grants: string[]) {
   renderWithProviders(<InboxPage />);
   await screen.findByTestId('arconte-row-ARC-000002');
 }
+const EXPORT = 'tool.arconte_export:execute';
 const exportar = () => screen.getByRole('button', { name: /Exportar aprobados/ }) as HTMLButtonElement;
 
 beforeEach(() => resetNav());
@@ -34,22 +35,23 @@ afterEach(() => {
 
 describe('Exportar gate', () => {
   it('is disabled with the reason when one field is not readable', async () => {
-    await open('arconte_documents:read', ...read(ARCONTE_FIELD_KEYS.filter((k) => k !== 'cae')));
+    await open('arconte_documents:read', EXPORT, ...read(ARCONTE_FIELD_KEYS.filter((k) => k !== 'cae')));
     await waitFor(() => expect(exportar().getAttribute('title')).toBe('Exportar escribe todos los campos: necesitás permiso de lectura sobre todos.'));
     expect(exportar().disabled).toBe(true);
   });
 
   it('is enabled with :read on all fields, or with :edit (which implies read)', async () => {
-    await open('arconte_documents:read', ...read(ARCONTE_FIELD_KEYS));
+    await open('arconte_documents:read', EXPORT, ...read(ARCONTE_FIELD_KEYS));
     await waitFor(() => expect(exportar().disabled).toBe(false));
     cleanup();
-    await open('arconte_documents:read', ...ARCONTE_FIELD_KEYS.map((k) => `arconte_documents.${k}:edit`));
+    await open('arconte_documents:read', EXPORT, ...ARCONTE_FIELD_KEYS.map((k) => `arconte_documents.${k}:edit`));
     await waitFor(() => expect(exportar().disabled).toBe(false));
   });
 
-  it('is disabled for setup:manage alone and enabled for an administrator with its grants', async () => {
+  it('is not offered to setup:manage alone and is enabled for an administrator with its grants', async () => {
     await open('setup:manage');
-    await waitFor(() => expect(exportar().disabled).toBe(true));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByRole('button', { name: /^Exportar/ })).toBeNull();
     cleanup();
     await open(...ADMIN_GRANTS);
     await waitFor(() => expect(exportar().disabled).toBe(false));

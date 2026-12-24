@@ -59,6 +59,7 @@ export function SetupSearchInput({
         <input
           id={id}
           type="text"
+          data-search="section"
           value={value}
           onChange={(ev) => onChange(ev.target.value)}
           onKeyDown={(ev) => {

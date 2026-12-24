@@ -16,6 +16,7 @@ import {
   CircleCheck,
   Mail,
   MessageCircle,
+  RefreshCw,
   TriangleAlert,
   Upload,
 } from "lucide-react";
@@ -29,6 +30,9 @@ import {
   DOCUMENT_TYPE_LABEL,
   SOURCE_LABEL,
   STATUS_LABEL,
+  STUCK_COPY,
+  isReading,
+  isStuck,
   STATUS_TONE,
   alertIsWarning,
   confidenceOf,
@@ -36,11 +40,11 @@ import {
   type ArconteDocument,
   type DocumentSource,
 } from "../lib/contract";
-import { formatMoney, isoToDmy } from "../lib/format";
+import { formatDocumentTotal, isoToDmy } from "../lib/format";
 import { useArconteFieldAccess } from "../lib/fieldAccess";
 import NoAccess from "./NoAccess";
 import { userMessage } from "@/core/lib/errors/userError";
-import { Pulse } from "./ui";
+import { Btn, Pulse } from "./ui";
 
 export type ColumnKey = "num" | "fecha" | "conf";
 
@@ -175,6 +179,36 @@ function AlertCell({ doc }: { doc: ArconteDocument }) {
   );
 }
 
+/** «Releer» from a row whose reading did not finish. */
+export interface RowReread {
+  offered: boolean;
+  disabled: boolean;
+  title?: string;
+  run: (doc: ArconteDocument) => void;
+}
+
+function StuckNotice({ doc, reread }: { doc: ArconteDocument; reread: RowReread }) {
+  return (
+    <div className="flex flex-col items-start gap-1">
+      <span className="whitespace-normal text-xs font-medium leading-4 text-status-warning">{STUCK_COPY}</span>
+      {reread.offered ? (
+        <Btn
+          size="sm"
+          disabled={reread.disabled}
+          title={reread.title}
+          onClick={(ev) => {
+            ev.stopPropagation();
+            reread.run(doc);
+          }}
+        >
+          <RefreshCw className="size-4" aria-hidden="true" />
+          Releer
+        </Btn>
+      ) : null}
+    </div>
+  );
+}
+
 export default function DocumentsTable({
   docs,
   hidden,
@@ -185,6 +219,8 @@ export default function DocumentsTable({
   onSortChange,
   onToggle,
   onToggleAll,
+  reread,
+  exporting,
 }: {
   docs: ArconteDocument[];
   hidden: ReadonlySet<ColumnKey>;
@@ -195,6 +231,9 @@ export default function DocumentsTable({
   onSortChange?: (next: DataTableSort | null) => void;
   onToggle: (id: string, on: boolean) => void;
   onToggleAll: (on: boolean) => void;
+  reread: RowReread;
+  /** Rows are ticked only to export them. */
+  exporting: boolean;
 }) {
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -338,8 +377,8 @@ export default function DocumentsTable({
         noAccess("totalAmount") ? (
           <NoAccess unknown={unknown} />
         ) : doc.totalAmount ? (
-          <b className="font-semibold">
-            {formatMoney(doc.totalAmount, doc.currency)}
+          <b className="whitespace-normal font-semibold">
+            {formatDocumentTotal(doc, noAccess("currency"))}
           </b>
         ) : (
           <span className="text-text-muted">—</span>
@@ -371,9 +410,10 @@ export default function DocumentsTable({
                 status={STATUS_TONE[status] ?? "neutral"}
                 className="gap-1.5"
               >
-                {status === "processing" ? <Pulse /> : null}
+                {isReading(doc) ? <Pulse /> : null}
                 {STATUS_LABEL[status] ?? doc.status}
               </StatusBadge>
+              {isStuck(doc) ? <StuckNotice doc={doc} reread={reread} /> : null}
               {status === "error" && doc.errorMessage ? (
                 <span
                   className="block truncate text-xs leading-4 text-status-danger"
@@ -402,7 +442,7 @@ export default function DocumentsTable({
     );
 
     return cols;
-  }, [hidden, noAccess, threshold]);
+  }, [hidden, noAccess, reread, threshold]);
 
   return (
     <DataTable
@@ -422,15 +462,18 @@ export default function DocumentsTable({
             ? "bg-primary-soft/55"
             : ""
       }
-      selection={{
-        selectedIds: selected,
-        onToggleRow: onToggle,
-        onToggleAll,
-        isRowSelectable: isExportable,
-        selectAllLabel:
-          "Seleccionar todos los documentos que se pueden exportar",
-        selectRowLabel: (d) => `Seleccionar ${d.code} para exportar`,
-      }}
+      selection={
+        exporting
+          ? {
+              selectedIds: selected,
+              onToggleRow: onToggle,
+              onToggleAll,
+              isRowSelectable: isExportable,
+              selectAllLabel: "Seleccionar todos los documentos que se pueden exportar",
+              selectRowLabel: (d) => `Seleccionar ${d.code} para exportar`,
+            }
+          : undefined
+      }
       onRowMouseEnter={(doc) => {
         void queryClient.prefetchQuery({
           queryKey: ["arconte", "document", doc.id],
@@ -474,7 +517,7 @@ export default function DocumentsTable({
                 status={STATUS_TONE[status] ?? "neutral"}
                 className="shrink-0 gap-1.5"
               >
-                {status === "processing" ? <Pulse /> : null}
+                {isReading(doc) ? <Pulse /> : null}
                 {STATUS_LABEL[status] ?? doc.status}
               </StatusBadge>
             </div>
@@ -518,12 +561,14 @@ export default function DocumentsTable({
                 {noAccess("totalAmount") ? (
                   <NoAccess unknown={unknown} />
                 ) : doc.totalAmount ? (
-                  formatMoney(doc.totalAmount, doc.currency)
+                  formatDocumentTotal(doc, noAccess("currency"))
                 ) : (
                   "—"
                 )}
               </span>
             </div>
+
+            {isStuck(doc) ? <StuckNotice doc={doc} reread={reread} /> : null}
 
             {status === "error" && doc.errorMessage ? (
               <p className="truncate text-xs text-status-danger">

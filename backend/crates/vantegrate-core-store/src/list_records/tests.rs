@@ -23,6 +23,7 @@ fn leaf(field: &str, kind: FieldKind, op: FilterOp, raw: &str) -> Leaf {
         kind,
         op,
         value,
+        counted: None,
     }
 }
 
@@ -53,10 +54,12 @@ fn build_with(
         tree: &tree,
         search,
         sort,
+        orders: &[],
         after,
         paging,
         total: false,
         product_id: None,
+        low_stock: false,
         deleted: false,
     })
 }
@@ -419,6 +422,7 @@ fn product_filter_is_an_exists_bound_in_both_statements() {
         tree: &tree,
         search: None,
         sort: &sort,
+        orders: &[],
         after: None,
         paging: Paging::Offset {
             limit: 5,
@@ -426,6 +430,7 @@ fn product_filter_is_an_exists_bound_in_both_statements() {
         },
         total: false,
         product_id: Some(Uuid::from_u128(7)),
+        low_stock: false,
         deleted: false,
     };
     let built = build(&q).unwrap();
@@ -451,6 +456,7 @@ fn recycle_bin_lists_only_deleted_rows_newest_deletion_first() {
         tree: &tree,
         search: None,
         sort: &sort,
+        orders: &[],
         after: None,
         paging: Paging::Offset {
             limit: 5,
@@ -458,6 +464,7 @@ fn recycle_bin_lists_only_deleted_rows_newest_deletion_first() {
         },
         total: false,
         product_id: None,
+        low_stock: false,
         deleted: true,
     };
     let built = build(&q).unwrap();
@@ -472,4 +479,41 @@ fn recycle_bin_lists_only_deleted_rows_newest_deletion_first() {
             .sql
             .contains("ORDER BY r.deleted_at DESC, r.id DESC")
     );
+}
+
+#[test]
+fn counted_filters_bind_every_value_and_read_the_lines_of_their_own_order() {
+    let measured = |op, raw: &str, measure| {
+        let mut leaf = leaf("total", FieldKind::Number, op, raw);
+        leaf.counted = Some(Counted::Lines(measure));
+        leaf
+    };
+    let mut day = leaf(
+        "createdAt",
+        FieldKind::Date,
+        FilterOp::Between,
+        "2026-01-01,2026-02-01",
+    );
+    day.counted = Some(Counted::Day(HOSTILE[0].to_string()));
+    let leaves = [
+        measured(FilterOp::Gt, "100", Measure::Total),
+        measured(FilterOp::In, "1,3", Measure::Count),
+        measured(FilterOp::Between, "1,3", Measure::Quantity(Uuid::nil())),
+        day,
+    ];
+    let paging = Paging::Offset {
+        limit: 20,
+        offset: 0,
+    };
+    let built = build_with(&leaves, None, &default_sort(), None, paging).unwrap();
+    for statement in [&built.page, built.count.as_ref().unwrap()] {
+        println!("{}\n{:?}", statement.sql, statement.binds);
+        assert_placeholders(statement);
+        assert!(!statement.sql.contains("DROP TABLE"));
+        let lines = statement.sql.matches("FROM order_items oi").count();
+        let correlated = statement
+            .sql
+            .matches("oi.order_id = r.id AND oi.tenant_id = r.tenant_id");
+        assert_eq!((lines, correlated.count()), (3, 3));
+    }
 }

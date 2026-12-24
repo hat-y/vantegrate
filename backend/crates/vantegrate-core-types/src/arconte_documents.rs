@@ -7,7 +7,6 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use typeshare::typeshare;
 
-/// Statuses (lowercase keys): `processing`, `review`, `validated`, `approved`, `exported`, `error`.
 /// The field-level-security keys of an Arconte document (`arconte_documents.<key>:read|edit`): the
 /// 20 editable fields of the documents API plus `lines`. The API pins its `FIELDS` against this.
 pub const FIELD_KEYS: [&str; 21] = [
@@ -34,7 +33,19 @@ pub const FIELD_KEYS: [&str; 21] = [
     "lines",
 ];
 
-pub const STATUSES: [&str; 6] = [
+/// Statuses (lowercase keys): `processing`, `review`, `validated`, `approved`, `exported`, `error`,
+/// `voided`.
+pub const STATUSES: [&str; 7] = [
+    "processing",
+    "review",
+    "validated",
+    "approved",
+    "exported",
+    "error",
+    "voided",
+];
+/// The statuses a figure can count: a `voided` document is in no total.
+pub const COUNTED_STATUSES: [&str; 6] = [
     "processing",
     "review",
     "validated",
@@ -123,6 +134,30 @@ pub struct ArconteDocumentLine {
     pub amount: Option<String>,
 }
 
+/// The other live document a duplicate looks like. A field the reader may not see is absent.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArconteDuplicate {
+    pub id: String,
+    pub code: String,
+    pub status: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub supplier_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub document_type: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub letter: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub point_of_sale: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub document_number: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub total_amount: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub currency: Option<String>,
+}
+
 /// A document. `lines` is only present in the detail (`GET /documents/{id}` and the actions).
 #[typeshare]
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -177,6 +212,20 @@ pub struct ArconteDocument {
     pub approved_at: Option<String>,
     pub approved_by: Option<String>,
     pub exported_at: Option<String>,
+    /// Who voided the document, when and why; only for status `voided`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub voided_at: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub voided_by: Option<String>,
+    /// Display name of `voidedBy`; only in the detail and the actions.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub voided_by_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub void_reason: Option<String>,
+    /// `true` for a document in `processing` past the server's limit (its reading did not finish
+    /// and it can be read again); absent otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub processing_stuck: Option<bool>,
     pub created_by: Option<String>,
     pub created_at: String,
     pub updated_at: String,
@@ -189,6 +238,9 @@ pub struct ArconteDocument {
     pub email_subject: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lines: Option<Vec<ArconteDocumentLine>>,
+    /// Who the `DUPLICATE` error is about; only in the detail and the actions.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub duplicate_of: Option<ArconteDuplicate>,
 }
 
 /// Counts for the filter bar: per status, per source, and with alerts (each ignores its own filter).

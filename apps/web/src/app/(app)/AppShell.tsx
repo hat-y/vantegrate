@@ -165,7 +165,8 @@ export default function AppShell({
           pathname?.startsWith('/setup') ? 'hidden' : 'hidden md:flex',
         ].join(' ')}
       >
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center gap-3">
+        {/* A flex item with automatic margins is as wide as its tabs ask: it has to be told the bar. */}
+        <div className="mx-auto flex h-16 w-full min-w-0 max-w-7xl items-center gap-3 px-4 sm:px-6 lg:px-8">
           <div
             data-testid="active-app-badge-slot"
             className="flex-shrink-0 flex items-center"

@@ -28,3 +28,12 @@ export function capabilitiesFromGrants(
 
   return caps;
 }
+
+/**
+ * Whether no record of the object is out of this person's sight. Without it an empty list may only
+ * be a list of records they were not given, so it cannot be said that there are none.
+ */
+export function seesEveryRecord(apiName: string, grants: readonly string[]): boolean {
+  const resource = permissionResourceFromApiName(apiName);
+  return grants.includes(`${resource}:view_all`) || grants.includes(`${resource}:modify_all`);
+}

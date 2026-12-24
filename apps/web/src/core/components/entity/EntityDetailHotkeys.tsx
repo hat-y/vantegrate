@@ -1,7 +1,7 @@
 'use client';
 
 // ---------------------------------------------------------------------------
-// EntityDetailHotkeys — e opens primary Editar when permitted.
+// EntityDetailHotkeys — E, with Shift or without it, opens primary Editar when permitted.
 // ---------------------------------------------------------------------------
 
 import { useEffect } from 'react';
@@ -16,7 +16,7 @@ function isTypingTarget(el: EventTarget | null): boolean {
 export default function EntityDetailHotkeys(): null {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (isTypingTarget(e.target)) return;
       if (e.key !== 'e' && e.key !== 'E') return;
       e.preventDefault();

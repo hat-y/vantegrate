@@ -77,6 +77,7 @@ async fn a_reading_stores_its_validations_and_alerts_and_validates_a_clean_docum
             "BUYER_TAX_ID",
             "TOTALS",
             "LINES",
+            "VAT",
             "CAE",
             "DUPLICATE",
             "CONFIDENCE",

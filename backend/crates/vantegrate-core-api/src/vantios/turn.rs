@@ -78,6 +78,8 @@ pub struct ToolOutput {
 /// What `ACTION_CONFIRM_REQUIRED` carries.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConfirmRequest {
+    /// The proposal in parts, when it has them.
+    pub card: Option<Box<vantegrate_core_types::vantios::VantiosCardDto>>,
     pub pending_action_id: String,
     pub tool: String,
     pub title: String,
@@ -86,6 +88,12 @@ pub struct ConfirmRequest {
 
 pub trait ToolExecutor: Send {
     fn execute(&mut self, tool: &str, args: &Value) -> impl Future<Output = ToolOutput> + Send;
+
+    /// What to tell the model about a tool it asked for without being offered it, when there is
+    /// more to say than that it cannot use it.
+    fn refusal(&self, _tool: &str) -> Option<String> {
+        None
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -707,7 +715,7 @@ where
         ToolOutput {
             status: VantiosToolStatus::Error,
             summary: "Esa herramienta no está disponible para tu usuario.".to_string(),
-            content: "La herramienta pedida no existe o el usuario no tiene permiso para usarla. No se ejecutó.".to_string(),
+            content: tools.refusal(&tool).unwrap_or_else(|| "La herramienta pedida no existe o el usuario no tiene permiso para usarla. No se ejecutó.".to_string()),
             sources: Vec::new(),
             confirm: None,
             visual_report: None,
@@ -787,6 +795,7 @@ where
                 tool: confirm.tool,
                 title: confirm.title,
                 summary: confirm.summary,
+                card: confirm.card,
             })
             .await;
         if !(result_sent && ask_sent) {
@@ -1229,6 +1238,7 @@ mod tests {
                     tool: "arconte.approve_doc".into(),
                     title: "Aprobar DOC-1".into(),
                     summary: "Norte · $ 1,00".into(),
+                    card: None,
                 })),
                 visual_report: None,
                 activate_tools: Vec::new(),

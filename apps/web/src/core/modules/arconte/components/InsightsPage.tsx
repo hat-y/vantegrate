@@ -25,7 +25,7 @@ import MetricCard, { type MetricTone } from '@/core/components/ui/MetricCard';
 import PageHeader from '@/core/components/ui/PageHeader';
 import { arconteDocuments } from '../lib/client';
 import type { ArconteInsights } from '../lib/contract';
-import { formatMoney, formatNumber } from '../lib/format';
+import { NO_CURRENCY, formatMoney, formatNumber } from '../lib/format';
 import { BarList, type BarItem } from '@/core/components/ui/BarList';
 import { StatusDonut, VolumeChart, sourceLabel } from './InsightsCharts';
 import { readInsightDays, useUrlPatch } from '../lib/urlState';
@@ -57,7 +57,11 @@ function kpisOf(d: ArconteInsights, amountHidden: boolean): Kpi[] {
   const int = (n: number) => formatNumber(n, 0, 0);
   const share = d.read > 0 ? `${Math.round((d.untouched / d.read) * 100)}%` : '—';
   const mainTotal = d.totals[0]?.total ?? 0;
-  const otherCurrencies = d.totals.length > 1;
+  const otherCurrencies = d.totals.some((t) => t.key !== d.amountCurrency && t.key !== NO_CURRENCY);
+  const apart = d.amountCurrency === NO_CURRENCY ? undefined : d.totals.find((t) => t.key === NO_CURRENCY);
+  const apartHint = apart
+    ? ` · ${NO_CURRENCY}: ${formatNumber(apart.amount)} en ${int(apart.total)} ${apart.total === 1 ? 'documento' : 'documentos'}`
+    : '';
   return [
     {
       id: 'received',
@@ -119,9 +123,9 @@ function kpisOf(d: ArconteInsights, amountHidden: boolean): Kpi[] {
       id: 'amount',
       noAccess: amountHidden,
       label: 'Monto procesado',
-      value: d.amountCurrency ? formatMoney(Number(d.amountProcessed), d.amountCurrency).replace(/,\d\d$/, '') : '—',
+      value: d.amountCurrency ? formatMoney(Number(d.amountProcessed), d.amountCurrency).replace(/,\d\d(?= ·|$)/, '') : '—',
       hint: d.amountCurrency
-        ? `En ${int(mainTotal)} documentos aprobados o exportados${otherCurrencies ? ' (más otras monedas)' : ''}`
+        ? `En ${int(mainTotal)} documentos aprobados o exportados${otherCurrencies ? ' (más otras monedas)' : ''}${apartHint}`
         : 'Todavía no hay documentos aprobados',
       icon: Banknote,
       tone: 'ok',
@@ -301,7 +305,8 @@ export default function InsightsPage() {
                   Proveedores con mayor monto
                 </h2>
                 <p className="mt-0.5 text-xs text-text-muted">
-                  Documentos aprobados y exportados{data.amountCurrency ? `, en ${data.amountCurrency}` : ''}
+                  Documentos aprobados y exportados
+                  {data.amountCurrency ? `, ${data.amountCurrency === NO_CURRENCY ? 'sin moneda' : `en ${data.amountCurrency}`}` : ''}
                 </p>
               </header>
               {suppliersHidden ? (

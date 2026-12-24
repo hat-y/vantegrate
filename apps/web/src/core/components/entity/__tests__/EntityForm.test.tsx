@@ -435,7 +435,7 @@ describe('submitEntityAction', () => {
     expect(result).toEqual({
       kind: 'error',
       error: 'Revisá los datos ingresados.',
-      issues: [{ path: 'Total', message: 'debe ser un número' }],
+      issues: [{ path: 'Total', message: 'debe ser un número', field: 'total' }],
     });
   });
 
@@ -750,7 +750,7 @@ describe('EntityForm view-mode Editar link', () => {
       id: 'f-1',
       objectId: 'obj-1',
       apiName: 'Name',
-      label: 'Name',
+      label: 'Nombre',
       kind: 'text',
       required: false,
       isUnique: false,
@@ -1016,7 +1016,7 @@ describe('submitEntityAction — kind-{apiName} hidden inputs', () => {
     expect(result).toEqual({
       kind: 'error',
       error: 'Revisá los datos ingresados.',
-      issues: [{ path: 'Cantidad', message: 'debe ser un número' }],
+      issues: [{ path: 'Cantidad', message: 'debe ser un número', field: 'qty' }],
     });
     expect(createRecord).toHaveBeenCalledWith({
       apiName: 'TestObj',
@@ -1068,7 +1068,7 @@ describe('EntityForm — toast + scroll-to-error wiring (FE-003/FE-004/FE-008)',
       'utf-8',
     );
     expect(source).toMatch(/formRef/);
-    expect(source).toMatch(/data-field-apiname/);
+    expect(source).toMatch(/data-form-field/);
     expect(source).toMatch(/scrollIntoView/);
   });
 });

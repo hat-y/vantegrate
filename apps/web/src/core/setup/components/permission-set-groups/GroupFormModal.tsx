@@ -2,7 +2,7 @@
 
 import { userMessage } from '@/core/lib/errors/userError';
 import React, { useRef, useState } from 'react';
-import Modal from '@/core/components/ui/Modal';
+import { DraftModal } from '../ui/DraftModal';
 import { useToast } from '@/core/components/ui/Toast';
 import { createPermissionSetGroup } from '../../permissions/client';
 import { fieldErrorFor } from '../../permissions/types';
@@ -58,6 +58,8 @@ export function GroupFormModal({ source, takenKeys, onClose, onCreated }: GroupF
   const busy = useRef(false);
   const setKeys = source?.componentSets.map((c) => c.key) ?? [];
   const invalid = !name.trim() || !apiName;
+  const [initial] = useState(() => JSON.stringify([name, apiName, description, app]));
+  const dirty = JSON.stringify([name, apiName, description, app]) !== initial;
 
   const submit = async () => {
     if (busy.current || invalid) return;
@@ -90,27 +92,25 @@ export function GroupFormModal({ source, takenKeys, onClose, onCreated }: GroupF
   };
 
   return (
-    <Modal
-      open
+    <DraftModal
+      dirty={dirty && !pending}
       onClose={pending ? () => {} : onClose}
-      size="sm"
       title={source ? `Clonar «${source.label}»` : 'Nuevo grupo'}
       description={
         source
           ? `Se copia con sus conjuntos (${setKeys.length}). No se copian las personas ni las excepciones.`
           : 'Los conjuntos y las excepciones los agregás después.'
       }
-      mobileSheet
-      footer={
-        <div className="flex justify-end gap-2">
+      footer={() => (
+        <>
           <button type="button" onClick={onClose} disabled={pending} className={setupBtn}>
             Cancelar
           </button>
           <button type="button" onClick={() => void submit()} disabled={invalid || pending} className={setupBtnPrimary}>
             {pending ? 'Creando…' : source ? 'Clonar' : 'Crear grupo'}
           </button>
-        </div>
-      }
+        </>
+      )}
     >
       <form
         className="space-y-4 py-1"
@@ -173,6 +173,6 @@ export function GroupFormModal({ source, takenKeys, onClose, onCreated }: GroupF
           </div>
         </details>
       </form>
-    </Modal>
+    </DraftModal>
   );
 }

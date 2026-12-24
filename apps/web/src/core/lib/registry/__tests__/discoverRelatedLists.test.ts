@@ -353,7 +353,7 @@ describe('promoteLookupLikeFields', () => {
 });
 
 describe('pickRelatedListColumns', () => {
-  it('prefers Name and status and caps columns', () => {
+  it('takes the default columns of the object’s own list: no notes', () => {
     const columns = pickRelatedListColumns([
       field({ apiName: 'qty', kind: 'number', label: 'Cantidad', displayOrder: 3 }),
       field({ apiName: 'Name', kind: 'text', label: 'Nombre', displayOrder: 0 }),
@@ -371,13 +371,12 @@ describe('pickRelatedListColumns', () => {
     expect(columns.map((c) => c.apiName)).toEqual([
       'Name',
       'status',
-      'notes',
       'qty',
       'customerId',
     ]);
   });
 
-  it('puts scalar columns before leftover lookups so empty FKs do not crowd the grid', () => {
+  it('keeps the references among the columns', () => {
     const columns = pickRelatedListColumns([
       field({
         apiName: 'productId',
@@ -393,7 +392,6 @@ describe('pickRelatedListColumns', () => {
     expect(columns.map((c) => c.apiName)).toEqual([
       'Name',
       'status',
-      'notes',
       'productId',
     ]);
   });
@@ -405,6 +403,6 @@ describe('pickRelatedListColumns', () => {
       field({ apiName: 'items', kind: 'array', label: 'Ítems', displayOrder: 2 }),
       field({ apiName: 'notes', kind: 'text', label: 'Notas', displayOrder: 3 }),
     ]);
-    expect(columns.map((c) => c.apiName)).toEqual(['Name', 'status', 'notes']);
+    expect(columns.map((c) => c.apiName)).toEqual(['Name', 'status']);
   });
 });

@@ -29,6 +29,7 @@ import EntityDetailHeader from '../EntityDetailHeader';
 import EntityDetailContent from '../EntityDetailContent';
 import EntityDetailSidebar from '../EntityDetailSidebar';
 import EntityDetailLayout from '../EntityDetailLayout';
+import GlobalSearch from '@/core/components/ui/GlobalSearch';
 import { withPermissions } from './permissionTestUtils';
 
 // ---------------------------------------------------------------------------
@@ -109,7 +110,7 @@ describe('EntityDetailHeader', () => {
       ),
     );
 
-    expect(screen.getByText('Borrador')).toBeTruthy();
+    expect(screen.getByRole('list', { name: 'Estado' }).textContent).toContain('Borrador');
   });
 
   it('renders the actions menu when a record is present and calls onEdit from Editar', async () => {
@@ -198,7 +199,7 @@ describe('EntityDetailContent', () => {
       makeField({ id: 'f-name', apiName: 'Name', label: 'Name', displayOrder: 1 }),
       makeField({ id: 'f-customer', apiName: 'customerId', label: 'Customer', kind: 'lookup', displayOrder: 2 }),
       makeField({ id: 'f-qty', apiName: 'qty', label: 'Qty', kind: 'number', displayOrder: 3 }),
-      makeField({ id: 'f-notes', apiName: 'notes', label: 'Notes', kind: 'text', displayOrder: 4 }),
+      makeField({ id: 'f-notes', apiName: 'notes', label: 'Notas', kind: 'text', displayOrder: 4 }),
     ];
     const record = makeRecord({
       data: {
@@ -348,6 +349,32 @@ describe('EntityDetailLayout', () => {
     document.body.innerHTML = '';
   });
 
+  it('«/» on a record page opens «Buscar pantalla» ready to type', async () => {
+    const record = makeRecord({ data: { Name: 'ACME' } });
+    render(
+      withPermissions(
+        <>
+          <GlobalSearch />
+          <EntityDetailLayout
+            objectKey="Order"
+            slug="orders"
+            recordId="rec-1"
+            record={record}
+            fields={[makeField({ apiName: 'Name', label: 'Name' })]}
+            recordData={record.data}
+            onFieldSaved={vi.fn()}
+            canEdit
+            onEditClick={vi.fn()}
+          />
+        </>,
+      ),
+    );
+    fireEvent.keyDown(document.body, { key: '/' });
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('searchbox', { name: 'Buscar pantalla' })),
+    );
+  });
+
   it('composes header, content, and sidebar in the documented order', () => {
     const onEdit = vi.fn();
     const fields = [makeField({ apiName: 'Name', label: 'Name' })];
@@ -378,21 +405,8 @@ describe('EntityDetailLayout', () => {
     expect(onEdit).toHaveBeenCalledOnce();
   });
 
-  it('names the products of an order and never shows their identifier', () => {
-    const lines = [
-      { productId: '01a29c48-9ffb-75ff-83d4-000000000001', qty: 2 },
-      { productId: '01a29c48-9ffb-75ff-83d4-000000000002', qty: 1 },
-    ];
-    const payload = {
-      definition: { key: 'Order:items', kind: 'order-items', label: 'Productos', singularLabel: 'Producto', slug: 'products', childObjectApiName: 'Product', foreignKeyFieldApiName: 'orderId' },
-      columns: [
-        { apiName: 'Name', label: 'Producto', kind: 'text' },
-        { apiName: 'unitPriceCents', label: 'Precio', kind: 'number' },
-      ],
-      fields: [],
-      items: [makeRecord({ id: 'l1', data: { Name: 'Taladro', productId: lines[0].productId, unitPriceCents: 18999900 } })],
-      total: 1,
-    };
+  it('does not repeat the products of an order in «Relacionados»', () => {
+    const lines = [{ productId: '01a29c48-9ffb-75ff-83d4-000000000001', productName: 'Taladro', qty: 2 }];
     const record = makeRecord({ data: { Name: 'Pedido 1', items: lines } });
     render(
       withPermissions(
@@ -405,17 +419,14 @@ describe('EntityDetailLayout', () => {
           recordData={record.data}
           onFieldSaved={vi.fn()}
           canEdit
-          relatedLists={[payload as never]}
         />,
       ),
     );
     fireEvent.click(screen.getByTestId('entity-tab-related'));
-    const links = screen.getByTestId('related-outbound-links');
-    expect(links.textContent).toContain('Taladro');
-    expect(links.textContent).toContain('No se pudo cargar el nombre');
-    expect(within(links).getAllByRole('link')).toHaveLength(1);
-    expect(links.textContent).not.toContain('01a29c48');
-    expect(screen.getByRole('table', { name: 'Productos' }).textContent).toContain('189.999,00');
+    const panel = screen.getByTestId('entity-panel-related');
+    expect(panel.textContent).not.toContain('Taladro');
+    expect(panel.textContent).not.toContain('01a29c48');
+    expect(panel.textContent).toContain('No hay registros relacionados para mostrar.');
   });
 
   it('shows empty lookup relationships on Relacionados, not Detalles', () => {
@@ -423,7 +434,7 @@ describe('EntityDetailLayout', () => {
       makeField({
         id: 'f-family',
         apiName: 'familyId',
-        label: 'Familia',
+        label: 'Categoría',
         kind: 'lookup',
         config: { objectApiName: 'Category' },
       }),

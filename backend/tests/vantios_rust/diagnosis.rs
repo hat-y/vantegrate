@@ -1075,3 +1075,30 @@ async fn a_malformed_latency_in_one_payload_does_not_break_the_list() {
     list.assert_status(200);
     assert_eq!(ids(&list), [thread.as_str()], "{}", list.body);
 }
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn titles_are_ordered_as_spanish_text() {
+    let reader = viewer().await;
+    let author = user_with(&[]).await;
+    let tag = Uuid::now_v7().simple().to_string()[20..].to_string();
+    let mut threads = Vec::new();
+    for title in ["Zorro", "árbol", "banana"] {
+        let (thread, _) = converse(&author, &format!("orden {tag}")).await;
+        sqlx::query("UPDATE ai_threads SET title = $2 WHERE id = $1")
+            .bind(Uuid::parse_str(&thread).unwrap())
+            .bind(title)
+            .execute(&sql().await)
+            .await
+            .unwrap();
+        threads.push(thread);
+    }
+    let [zorro, arbol, banana] = [0, 1, 2].map(|i| threads[i].as_str());
+    for (dir, expected) in [
+        ("asc", [arbol, banana, zorro]),
+        ("desc", [zorro, banana, arbol]),
+    ] {
+        let res = get(&reader, &format!("{ADMIN}?q={tag}&orden=titulo&dir={dir}")).await;
+        assert_eq!(ids(&res), expected, "{dir}");
+    }
+}

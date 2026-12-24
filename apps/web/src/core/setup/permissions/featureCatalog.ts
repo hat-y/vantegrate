@@ -31,7 +31,7 @@ export type FeatureCapabilityRow = {
 };
 
 /**
- * Front catalog synced with `backend/crates/vantegrate-core-types/src/chat.rs` (`CONSOLE_TOOLS`).
+ * Front catalog synced with `backend/crates/vantegrate-core-types/src/chat.rs` (`CONSOLE_TOOLS` and `TOOL_SUMMARIZE`).
  */
 export const CONSOLE_FEATURE_CATALOG: ReadonlyArray<ConsoleFeatureDef> = [
   {
@@ -47,6 +47,7 @@ export const CONSOLE_FEATURE_CATALOG: ReadonlyArray<ConsoleFeatureDef> = [
       { action: 'transfer', key: 'tool.chat-console-transfer:execute', label: 'Asignar y transferir' },
       { action: 'close', key: 'tool.chat-console-close:execute', label: 'Cerrar y reabrir' },
       { action: 'dismiss', key: 'tool.chat-console-dismiss:execute', label: 'Descartar pedidos' },
+      { action: 'summarize', key: 'tool.chat-console-summarize:execute', label: 'Resumir conversaciones con IA' },
     ],
   },
   {
@@ -142,11 +143,51 @@ export const APP_LEVEL_ACTIONS: ReadonlyArray<AppActionDef> = [
   },
   {
     appName: 'arconte',
+    key: 'tool.arconte_void:execute',
+    label: 'Anular documentos',
+    hint: 'Anula un documento exportado: queda guardado y deja de sumar. No se puede deshacer.',
+    sensitive: true,
+    dependsOn: [ARCONTE_READ],
+  },
+  {
+    appName: 'arconte',
     key: ARCONTE_SETTINGS_GRANT,
     label: 'Configurar Arconte',
     hint: 'Activa y desactiva las funciones de Arconte y cambia sus umbrales en Setup.',
     sensitive: true,
     dependsOn: [ARCONTE_READ],
+  },
+  {
+    appName: 'sellium',
+    key: 'tool.sellium-orders-confirm:execute',
+    label: 'Confirmar pedidos',
+    hint: 'Confirma un pedido y descuenta su stock. Volver a borrador pide además «Modificar los de todos» en Pedidos.',
+    sensitive: false,
+    dependsOn: [],
+  },
+  {
+    appName: 'sellium',
+    key: 'tool.sellium-orders-dispatch:execute',
+    label: 'Despachar pedidos',
+    hint: 'Envía y entrega los pedidos que la persona ve, sin poder editarlos. Para despachar todos, dale además «Ver los de todos» en Pedidos.',
+    sensitive: false,
+    dependsOn: [],
+  },
+  {
+    appName: 'sellium',
+    key: 'tool.sellium-orders-cancel:execute',
+    label: 'Cancelar pedidos',
+    hint: 'Cancela un pedido y devuelve su stock. No se puede deshacer.',
+    sensitive: true,
+    dependsOn: [],
+  },
+  {
+    appName: 'sellium',
+    key: 'tool.sellium-stock-adjust:execute',
+    label: 'Ajustar stock',
+    hint: 'Suma, resta o corrige las unidades de un producto, con su motivo o editando su stock. Pide poder editar productos.',
+    sensitive: false,
+    dependsOn: [],
   },
   {
     appName: 'sellium',

@@ -36,6 +36,7 @@ pub(crate) const ACME: &str = "acme.localhost";
 pub(crate) const GLOBEX: &str = "globex.localhost";
 pub(crate) const READ: &str = "tool.chat-console-read:execute";
 pub(crate) const SEND: &str = "tool.chat-console-send:execute";
+pub(crate) const SUMMARIZE: &str = "tool.chat-console-summarize:execute";
 
 fn env(name: &str) -> String {
     std::env::var(name).unwrap_or_else(|_| panic!("{name} is required"))

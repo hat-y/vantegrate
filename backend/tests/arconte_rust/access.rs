@@ -148,3 +148,26 @@ async fn the_fixture_administrator_holds_the_app_grant_through_the_seed() {
     let agent = login.body["accessToken"].as_str().unwrap().to_string();
     runs(&agent, "").await.assert_problem(403, "FORBIDDEN");
 }
+
+/// A reading is paid and stored: it asks what uploading a document asks (sellium-records S20).
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn starting_a_reading_needs_the_edit_of_documents_like_an_upload() {
+    let viewer = user_with(ACME, &["app.arconte:visible", "arconte_documents:read"]).await;
+    for body in [process_body(&["ok/a"]), json!({})] {
+        let res = post_process(&viewer, body).await;
+        res.assert_problem(403, "FORBIDDEN");
+        assert_eq!(
+            res.body["detail"],
+            "missing capability arconte_documents:edit"
+        );
+    }
+    let n: i64 = sqlx::query_scalar("SELECT count(*) FROM arconte_runs WHERE created_by = $1")
+        .bind(sub(&viewer))
+        .fetch_one(&sql().await)
+        .await
+        .unwrap();
+    assert_eq!(n, 0);
+    // Reading the history stays with seeing the app.
+    runs(&viewer, "").await.assert_status(200);
+}

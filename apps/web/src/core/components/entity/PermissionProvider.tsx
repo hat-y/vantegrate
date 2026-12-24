@@ -53,6 +53,11 @@ export function usePermissions(): PermissionContextValue {
   return value;
 }
 
+/** The permissions of the surrounding screen; null outside a PermissionProvider. */
+export function useOptionalPermissions(): PermissionContextValue | null {
+  return useContext(PermissionContext);
+}
+
 export function fieldAccessFromContext(
   perms: PermissionContextValue | null | undefined,
   fieldApiName: string,

@@ -1096,7 +1096,7 @@ const AGENT: &str = "agent@example.test";
 
 /// Capabilities of the `sales_agent` set minus the muted `orders:delete` (tenants/*/tenant.toml),
 /// plus the menu grants the seed gives the readers of an object when it creates its tabs (S17).
-const AGENT_PERMISSIONS: [&str; 12] = [
+const AGENT_PERMISSIONS: [&str; 15] = [
     "app.sellium:visible",
     "customers.phone:edit",
     "customers.phone:read",
@@ -1109,6 +1109,10 @@ const AGENT_PERMISSIONS: [&str; 12] = [
     "tab.sellium.customers:visible",
     "tab.sellium.orders:visible",
     "tab.sellium.products:visible",
+    // The seed gives a set that edits orders the three step grants (migration 0095).
+    "tool.sellium-orders-cancel:execute",
+    "tool.sellium-orders-confirm:execute",
+    "tool.sellium-orders-dispatch:execute",
 ];
 
 async fn token_for(host: &str, email: &str) -> String {
@@ -1147,9 +1151,9 @@ async fn me_reports_the_role_node_and_the_effective_capabilities_per_user() {
                     ["setup", "categories", "customers", "orders", "products"].contains(&resource)
                 })
                 .count(),
-            1 + 4 * 6 + 2 * 28,
+            1 + 4 * 6 + 2 * 45,
             "setup:manage + every action on 4 builtin objects (T23: categories included) + \
-             field read and edit on the 28 builtin fields (T10d1 fail-closed FLS)"
+             field read and edit on the 45 builtin fields (T10d1 fail-closed FLS)"
         );
         let mut sorted = perms.clone();
         sorted.sort();

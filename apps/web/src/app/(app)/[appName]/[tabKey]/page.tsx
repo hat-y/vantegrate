@@ -14,9 +14,10 @@ interface PageProps {
     appName: string;
     tabKey: string;
   }>;
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
 }
 
-export default async function DynamicPage({ params }: PageProps) {
+export default async function DynamicPage({ params, searchParams }: PageProps) {
   const { appName, tabKey } = await params;
 
   const cookieStore = await cookies();
@@ -61,7 +62,7 @@ export default async function DynamicPage({ params }: PageProps) {
   // Dynamic-tab branch (REQ-DYN-006): tab-dynamic-* dispatches to
   // EntityScreen via bindEntityScreen, bypassing the component registry.
   if (tab.ID.startsWith('tab-dynamic-')) {
-    return resolveDynamicTab({ appName, tabKey, tab });
+    return resolveDynamicTab({ appName, tabKey, tab, searchParams });
   }
 
   const PageComponent = getRegisteredComponent(

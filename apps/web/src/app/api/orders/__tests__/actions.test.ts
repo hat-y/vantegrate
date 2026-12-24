@@ -1,7 +1,7 @@
 // @vitest-environment node
 //
-// /api/orders/:id/actions/:action BFF: session first, capability (orders:edit, rollback also
-// orders:modify_all), exact Rust path and body, Spanish messages for the problem codes. A real
+// /api/orders/:id/actions/:action BFF: session first, orders:edit for the lines (the status steps
+// are the server's to decide), exact Rust path and body, Spanish messages for the problem codes. A real
 // local HTTP server plays the Rust backend with typeshare-shaped payloads.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -69,6 +69,12 @@ afterEach(async () => {
 });
 
 describe('POST /api/orders/:id/actions/:action', () => {
+  it('forwards the cancellation reason to the cancel action only', async () => {
+    await actionPost(req({ cancelReason: 'Otro' }), ctx('cancel'));
+    await actionPost(req({ cancelReason: 'Otro' }), ctx('confirm'));
+    expect(stub.requests.map((r) => r.body)).toEqual([JSON.stringify({ cancelReason: 'Otro' }), '']);
+  });
+
   it.each(['confirm', 'ship', 'deliver', 'cancel', 'rollback'])(
     '%s hits the exact Rust path with no body, cookie and public host',
     async (action) => {
@@ -120,27 +126,27 @@ describe('POST /api/orders/:id/actions/:action', () => {
     expect(stub.requests).toHaveLength(0);
   });
 
-  it('answers 403 without orders:edit (modify_all alone is not enough)', async () => {
+  it.each(['confirm', 'ship', 'deliver', 'cancel', 'rollback'])(
+    '%s is for the server to decide: editing orders is not what allows it',
+    async (action) => {
+      grantsFor.mockResolvedValue(['orders:read']);
+      const res = await actionPost(req(), ctx(action));
+      expect(res.status).toBe(200);
+      expect(stub.requests).toHaveLength(1);
+    },
+  );
+
+  it.each(['add-item', 'remove-item', 'set-qty'])('%s needs orders:edit', async (action) => {
     grantsFor.mockResolvedValue(['orders:read', 'orders:modify_all']);
-    const res = await actionPost(req(), ctx('confirm'));
+    const res = await actionPost(req({}), ctx(action));
     expect(res.status).toBe(403);
     expect(await res.json()).toMatchObject({ code: 'FORBIDDEN' });
     expect(stub.requests).toHaveLength(0);
   });
 
-  it('rollback needs orders:modify_all, other actions only orders:edit', async () => {
-    grantsFor.mockResolvedValue(['orders:edit']);
-    const denied = await actionPost(req(), ctx('rollback'));
-    expect(denied.status).toBe(403);
-    expect(stub.requests).toHaveLength(0);
-    const allowed = await actionPost(req(), ctx('cancel'));
-    expect(allowed.status).toBe(200);
-    expect(stub.requests).toHaveLength(1);
-  });
-
   it('fails closed (503) when the permissions cannot be loaded', async () => {
     grantsFor.mockRejectedValue(Object.assign(new Error('boom'), { status: 502 }));
-    const res = await actionPost(req(), ctx('confirm'));
+    const res = await actionPost(req({}), ctx('add-item'));
     expect(res.status).toBe(503);
     expect(stub.requests).toHaveLength(0);
   });
