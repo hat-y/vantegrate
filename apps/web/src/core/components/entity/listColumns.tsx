@@ -1,5 +1,6 @@
 /** How a list of records writes its columns: the main list of an object and its related lists. */
 
+import { looksLikeOrderReference } from '@/core/lib/registry/looksLikeOrderReference';
 import type { ReactNode } from 'react';
 import StatusBadge from '@/core/components/ui/StatusBadge';
 import { statusVariant } from '@/core/components/ui/statusVariant';
@@ -10,6 +11,9 @@ import { lineQtyByLookupId, scalarCellValue } from '@/core/lib/registry/relatedL
 import type { FieldDefinition, RecordEnvelope } from '@/core/types/customObjects';
 import type { EntityListColumn } from './EntityListBulkTable';
 import FieldView from './FieldView';
+
+/** A number of an order is an identifier (DESIGN.md: monospace); any other name is emphasised. */
+export const nameType = (name: string) => (looksLikeOrderReference(name) ? 'font-mono text-xs' : 'font-semibold');
 
 export function isNameField(field: FieldDefinition): boolean {
   return field.apiName === 'Name' || field.apiName === 'name';

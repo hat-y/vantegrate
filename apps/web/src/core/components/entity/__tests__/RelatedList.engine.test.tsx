@@ -78,7 +78,7 @@ describe('a related list', () => {
     expect(row.textContent).toContain('22/12/2026');
     expect(row.textContent).toContain('$ 5,00');
     expect(screen.getByRole('link', { name: 'Ver todos los Pedidos' }).getAttribute('href')).toBe(
-      '/sellium/orders?productId=p1&from=related',
+      '/sellium/orders?productId=p1&sort=-createdAt&from=related',
     );
     expect(screen.getByRole('region', { name: 'Pedidos' }).textContent).toContain('(23)');
     expect(screen.queryByText(/Nuevo pedido/i)).toBeNull();
@@ -113,7 +113,10 @@ describe('a related list', () => {
     vi.mocked(relatedPageAction).mockResolvedValueOnce(page([order('11')], 23));
     render(<RelatedList payload={payload()} parentRecordId="p1" />);
     expect(screen.getByText('Mostrando 1–10 de 23')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Anterior' })).toHaveProperty('disabled', true);
+    // Said disabled and doing nothing, yet focusable: the focus is not lost on the first page.
+    expect(screen.getByRole('button', { name: 'Anterior' }).getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: 'Anterior' }));
+    expect(relatedPageAction).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Siguiente' }));
     expect(asked()?.query).toMatchObject({ page: 2 });
     expect(await screen.findByRole('link', { name: 'ORD-11' })).toBeTruthy();

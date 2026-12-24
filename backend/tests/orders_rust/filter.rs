@@ -43,8 +43,8 @@ async fn product_filter_returns_exactly_the_orders_with_the_product() {
     for r in after.body["items"].as_array().unwrap() {
         assert!(r.get("items").is_none() && r["data"].get("orderNumber").is_some());
     }
-    // ANDed with another filter: only `b` has this name.
-    let name = get_order(&host, &t, &b).await.body["data"]["Name"]
+    // ANDed with another filter: only `b` is shown with this number.
+    let name = get_order(&host, &t, &b).await.body["data"]["orderNumber"]
         .as_str()
         .unwrap()
         .to_string();

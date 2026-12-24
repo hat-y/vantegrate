@@ -70,7 +70,9 @@ const calls = () =>
     body: (c[2] as { body?: string }).body,
   }));
 
-beforeEach(() => backendFetch.mockReset());
+beforeEach(() => {
+  backendFetch.mockReset();
+});
 
 describe('admin client hits /api/v1/admin/custom-objects', () => {
   it('lists every object, active and inactive, across pages', async () => {

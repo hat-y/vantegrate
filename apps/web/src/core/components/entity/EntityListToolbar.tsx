@@ -6,7 +6,7 @@
 // One dense control strip, then the applied-filter chips:
 //
 //   ┌──────────────────────────────────────────────────────────────┐
-//   │ 🔍 Buscar en registros…        [guardado] [⚙ filtros] [≡]    │
+//   │ 🔍 Buscar en registros…                  [⚙ filtros] [≡]    │
 //   │ Estado = Activo ×   Importe > 100 ×   Búsqueda “acme” ×      │
 //   └──────────────────────────────────────────────────────────────┘
 //
@@ -29,17 +29,20 @@ import { useSearchParams } from 'next/navigation';
 import { X } from 'lucide-react';
 import type { FieldDefinition } from '@/core/types/customObjects';
 import { useKeyboard } from '@/core/lib/shortcuts';
+import { chipAt, useKeptFocus } from '@/core/hooks/useKeptFocus';
 import SearchInput from '@/core/components/ui/SearchInput';
 import FilterPanelTrigger from './FilterPanelTrigger';
 import { useListViewState } from '@/core/hooks/useListViewState';
 import { displayFieldLabel } from '@/core/lib/registry/entityLabels';
-import { columnLabel, computedFilterFields } from '@/core/lib/registry/computedColumns';
-import { filterWords } from '@/core/lib/filterWords';
-import {
-  clauseToCriterion,
-  isFilterableField,
-  operatorChipLabel,
-} from '@/core/lib/filterOperators';
+import { asListed, columnLabel, computedFilterFields } from '@/core/lib/registry/computedColumns';
+import { conditionText } from '@/core/lib/filterConditions';
+import { isFilterableField } from '@/core/lib/filterOperators';
+
+/** What the order chip calls what every record has and no field describes. */
+const SYSTEM_COLUMNS: Record<string, string> = {
+  createdAt: 'Fecha de creación',
+  updatedAt: 'Última modificación',
+};
 
 export interface EntityListToolbarProps {
   objectKey: string;
@@ -48,8 +51,6 @@ export interface EntityListToolbarProps {
   lookupOptions?: Record<string, Array<{ value: string; label: string }>>;
   /** Render the column-picker trigger (mounted by EntityList). Optional. */
   renderColumnTrigger?: () => React.ReactNode;
-  /** Render the view-preferences indicator (mounted by EntityList). Optional. */
-  renderViewIndicator?: () => React.ReactNode;
 }
 
 export interface ActiveFilterChip {
@@ -63,7 +64,6 @@ export default function EntityListToolbar({
   fields,
   lookupOptions,
   renderColumnTrigger,
-  renderViewIndicator,
 }: EntityListToolbarProps) {
   const keyboard = useKeyboard();
   const [state, setters] = useListViewState(objectKey);
@@ -83,24 +83,22 @@ export default function EntityListToolbar({
 
   const filterable = useMemo(
     () => [
-      ...fields.filter(isFilterableField).sort((a, b) => a.displayOrder - b.displayOrder),
+      ...fields
+        .filter(isFilterableField)
+        .sort((a, b) => a.displayOrder - b.displayOrder)
+        .map((f) => asListed(objectKey, f)),
       ...counted,
     ],
-    [fields, counted],
+    [objectKey, fields, counted],
   );
 
   const chips = useMemo<ActiveFilterChip[]>(() => {
     const items: ActiveFilterChip[] = [];
-    state.filters.forEach((clause, index) => {
-      const field = filterable.find((f) => f.apiName === clause.field) ?? fields.find((f) => f.apiName === clause.field);
-      const criterion = clauseToCriterion(clause, index);
-      const kind = field?.kind ?? 'text';
-      const fieldLabel = field ? displayFieldLabel(field) : clause.field;
-      const opLabel = operatorChipLabel(kind, criterion.operator);
-      const valueLabel = filterWords(field, criterion.operator, criterion.value, lookupOptions?.[clause.field]);
+    state.filters.forEach((clause) => {
+      const field = filterable.find((f) => f.apiName === clause.field);
       items.push({
-        key: `filter-${clause.field}-${clause.operator}-${index}`,
-        label: valueLabel ? `${fieldLabel} ${opLabel} ${valueLabel}` : `${fieldLabel} ${opLabel}`,
+        key: `filter-${clause.field}-${clause.operator}`,
+        label: conditionText(field, clause, lookupOptions?.[clause.field]),
         onRemove: () =>
           setFilters(
             state.filters.filter(
@@ -119,7 +117,9 @@ export default function EntityListToolbar({
     if (fromRecord) {
       for (const key of state.sort) {
         const field = filterable.find((f) => f.apiName === key.field);
-        const label = columnLabel(objectKey, key.field) ?? (field ? displayFieldLabel(field) : key.field);
+        const label =
+          columnLabel(objectKey, key.field) ??
+          (field ? displayFieldLabel(field) : (SYSTEM_COLUMNS[key.field] ?? 'una columna'));
         items.push({
           key: `sort-${key.field}`,
           label: `Orden: ${label}, ${key.direction === 'asc' ? 'ascendente' : 'descendente'}`,
@@ -128,10 +128,13 @@ export default function EntityListToolbar({
       }
     }
     return items;
-  }, [state.filters, state.q, state.sort, fromRecord, objectKey, fields, filterable, lookupOptions, setFilters, setQ, setSort]);
+  }, [state.filters, state.q, state.sort, fromRecord, objectKey, filterable, lookupOptions, setFilters, setQ, setSort]);
+
+  const [root, keepFocus] = useKeptFocus<HTMLDivElement>();
 
   return (
     <div
+      ref={root}
       data-testid="entity-list-toolbar"
       className="flex flex-col gap-2 sm:flex-1 sm:min-w-0"
     >
@@ -152,7 +155,6 @@ export default function EntityListToolbar({
           className="flex shrink-0 items-center gap-1.5"
           data-testid="entity-list-toolbar-controls"
         >
-          {renderViewIndicator ? <div className="shrink-0">{renderViewIndicator()}</div> : null}
           <FilterPanelTrigger
             objectKey={objectKey}
             fields={filterable}
@@ -167,11 +169,15 @@ export default function EntityListToolbar({
           className="flex flex-wrap items-center gap-2 border-t border-border-subtle pt-2"
           data-testid="entity-list-active-filters"
         >
-          {chips.map((chip) => (
+          {chips.map((chip, index) => (
             <button
               key={chip.key}
               type="button"
-              onClick={chip.onRemove}
+              data-chip
+              onClick={(event) => {
+                keepFocus(event.currentTarget, chipAt(index, '[data-testid="filter-panel-trigger"]'));
+                chip.onRemove();
+              }}
               className="inline-flex min-h-11 sm:min-h-7 max-w-full items-center gap-1 rounded-md border border-border-subtle bg-surface px-2.5 py-1 text-xs font-medium text-text-main transition-colors hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
               aria-label={`Quitar ${chip.label}`}
             >
@@ -181,7 +187,10 @@ export default function EntityListToolbar({
           ))}
           <button
             type="button"
-            onClick={clearAllUrl}
+            onClick={(event) => {
+              keepFocus(event.currentTarget, (strip) => strip.querySelector('[data-search="list"]'));
+              clearAllUrl();
+            }}
             data-testid="entity-list-clear-filters"
             className="min-h-11 sm:min-h-7 rounded px-1 text-xs font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
           >

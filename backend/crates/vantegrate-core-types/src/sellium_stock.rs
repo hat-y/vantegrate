@@ -50,4 +50,7 @@ pub struct StockMovementPageDto {
     /// Pass as `cursor` for the older movements; `null` on the last page.
     #[serde(rename = "nextCursor")]
     pub next_cursor: Option<String>,
+    /// The time zone of the tenant, which the days of the filter are lived in.
+    #[serde(rename = "timeZone")]
+    pub time_zone: String,
 }

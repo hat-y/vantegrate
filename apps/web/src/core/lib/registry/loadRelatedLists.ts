@@ -23,6 +23,9 @@ import { loadOrderProductOptions } from './orderProductOptions';
 import { isNeverShown } from './recordLockedFields';
 import type { RelatedListColumn, RelatedListPayload } from './relatedLists.types';
 import { isDenied, readRelatedPage, relatedLookupOptions } from './relatedPage';
+import { objectHasRecordPage } from './recordPages';
+import { resolveCustomNavigation } from '@/core/navigation/serverNavigation';
+import { getTabSlug } from '@/core/navigation/types';
 import { isSqlOrderApiName } from './sqlOrderHelpers';
 
 export {
@@ -107,6 +110,25 @@ function ordersByLines(order: ObjectDefinition): RelatedListDefinition {
   };
 }
 
+/**
+ * The list of an object: its own screen for the ones with record pages; any other object is listed
+ * only by a tab of the person's navigation, when an administrator gave it one.
+ */
+async function listHrefOf(definition: RelatedListDefinition): Promise<string | null> {
+  if (objectHasRecordPage(normalizeObjectApiName(definition.childObjectApiName))) {
+    return `/sellium/${definition.slug}`;
+  }
+  const apps = await navigationCached().catch(() => []);
+  const child = normalizeObjectApiName(definition.childObjectApiName);
+  for (const app of apps) {
+    const tab = app.tabs.find((t) => t.OBJECT_API_NAME && normalizeObjectApiName(t.OBJECT_API_NAME) === child);
+    if (tab) return `/${app.NAME}/${tab.SLUG ?? getTabSlug(tab.COMPONENT_KEY)}`;
+  }
+  return null;
+}
+
+const navigationCached = cache(() => resolveCustomNavigation('user'));
+
 /** `null` when the person may not see the list: not even how many there are. */
 async function loadList(
   definition: RelatedListDefinition,
@@ -129,7 +151,7 @@ async function loadList(
     columns = [{ apiName: 'Name', label, kind: 'text' }, ...columns];
   }
 
-  const base = { definition, columns, fields };
+  const base = { definition, columns, fields, listHref: await listHrefOf(definition) };
   try {
     const page = await readRelatedPage({
       childApiName: child,

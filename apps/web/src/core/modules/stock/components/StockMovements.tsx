@@ -2,7 +2,7 @@
 
 /** «Movimientos de stock» of a product: newest first, by pages. */
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import DataTable, { type DataTableColumn, type DataTableSort } from '@/core/components/ui/DataTable';
 import RecordSection, {
@@ -15,6 +15,7 @@ import RecordSection, {
 import { useFieldAccess } from '@/core/components/entity/PermissionProvider';
 import { sortOfMember } from '@/core/lib/localSort';
 import { usePageState } from '@/core/lib/pageState';
+import { useKeptFocus } from '@/core/hooks/useKeptFocus';
 import { rethrowNavigation } from '@/core/components/entity/actionErrors';
 import { userMessage } from '@/core/lib/errors/userError';
 import type { StockMovementDto } from '@vantegrate/api-types';
@@ -33,17 +34,27 @@ const WHAT: Readonly<Record<string, string>> = {
   lost: 'Rotura o pérdida',
 };
 
-const WHEN = new Intl.DateTimeFormat('es-AR', {
-  timeZone: 'America/Argentina/Buenos_Aires',
-  day: '2-digit',
-  month: '2-digit',
-  year: 'numeric',
-  hour: '2-digit',
-  minute: '2-digit',
-  hour12: false,
-});
+/** The platform's, until the tenant's is known or when the browser does not have it. */
+const PLATFORM_ZONE = 'America/Argentina/Buenos_Aires';
 
-const COLUMNS: DataTableColumn<StockMovementDto>[] = [
+/** Times in the zone the days of the filter are lived in. */
+function timesIn(timeZone: string): Intl.DateTimeFormat {
+  try {
+    return new Intl.DateTimeFormat('es-AR', {
+      timeZone,
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    });
+  } catch {
+    return timesIn(PLATFORM_ZONE);
+  }
+}
+
+const columnsIn = (when: Intl.DateTimeFormat): DataTableColumn<StockMovementDto>[] => [
   {
     key: 'what',
     header: 'Qué pasó',
@@ -67,7 +78,7 @@ const COLUMNS: DataTableColumn<StockMovementDto>[] = [
       </div>
     ),
   },
-  { key: 'when', header: 'Fecha', width: 160, sortable: true, cell: (m) => WHEN.format(new Date(m.createdAt)) },
+  { key: 'when', header: 'Fecha', width: 160, sortable: true, cell: (m) => when.format(new Date(m.createdAt)) },
   {
     key: 'change',
     header: 'Cambio',
@@ -132,6 +143,8 @@ async function load(
 function Movements({ recordId }: { recordId: string }) {
   const [items, setItems] = useState<StockMovementDto[] | null>(null);
   const [cursor, setCursor] = useState<string | null>(null);
+  const [zone, setZone] = useState(PLATFORM_ZONE);
+  const columns = useMemo(() => columnsIn(timesIn(zone)), [zone]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // Its order and filters are the address's, so coming back finds them.
@@ -139,6 +152,7 @@ function Movements({ recordId }: { recordId: string }) {
   const { sort, filters } = viewOf(kept);
   // An answer to an order or filter that was left behind says nothing.
   const asked = useRef(0);
+  const [section, keepFocus] = useKeptFocus<HTMLDivElement>();
 
   const read = useCallback(
     (from: string | undefined, query: MovementsQuery) => {
@@ -151,6 +165,7 @@ function Movements({ recordId }: { recordId: string }) {
           return;
         }
         setError(null);
+        setZone(result.timeZone ?? PLATFORM_ZONE);
         setItems((current) => (from ? [...(current ?? []), ...result.items] : result.items));
         setCursor(result.nextCursor ?? null);
       });
@@ -190,6 +205,7 @@ function Movements({ recordId }: { recordId: string }) {
   );
 
   return (
+    <div ref={section}>
     <RecordSection
       title={TITLE}
       testId="stock-movements"
@@ -214,18 +230,25 @@ function Movements({ recordId }: { recordId: string }) {
           {day('from', 'Desde')}
           {day('to', 'Hasta')}
           {filtered ? (
-            <button type="button" className={SECTION_BUTTON} onClick={() => show(sort, NO_FILTERS)}>
+            <button
+              type="button"
+              className={SECTION_BUTTON}
+              onClick={(event) => {
+                keepFocus(event.currentTarget, (root) => root.querySelector('select'));
+                show(sort, NO_FILTERS);
+              }}
+            >
               Quitar filtros
             </button>
           ) : null}
-          <SortSelect columns={COLUMNS} sort={sort} onChange={(next) => show(next, filters)} />
+          <SortSelect columns={columns} sort={sort} onChange={(next) => show(next, filters)} />
         </div>
       }
     >
       {items && items.length > 0 ? (
         <DataTable
           rows={items}
-          columns={COLUMNS}
+          columns={columns}
           rowKey={(m) => m.id}
           ariaLabel={TITLE}
           sort={sort}
@@ -233,11 +256,11 @@ function Movements({ recordId }: { recordId: string }) {
           renderMobileCard={(m) => (
             <div className="space-y-1 text-sm">
               <div className="flex items-start justify-between gap-3">
-                {COLUMNS[0].cell(m)}
-                <span className="shrink-0 font-semibold tabular-nums">{COLUMNS[2].cell(m)}</span>
+                {columns[0].cell(m)}
+                <span className="shrink-0 font-semibold tabular-nums">{columns[2].cell(m)}</span>
               </div>
               <div className="flex justify-between gap-3 text-text-muted">
-                <span className="tabular-nums">{COLUMNS[1].cell(m)}</span>
+                <span className="tabular-nums">{columns[1].cell(m)}</span>
                 <span className="tabular-nums">{`Quedó ${m.quantity}`}</span>
               </div>
             </div>
@@ -260,16 +283,26 @@ function Movements({ recordId }: { recordId: string }) {
       ) : null}
       {items && items.length > 0 ? (
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle bg-surface-alt/40 px-4 py-2.5 text-xs text-text-muted">
-          <span>
+          <span tabIndex={-1} data-count>
             {items.length} {items.length === 1 ? 'movimiento' : 'movimientos'}
           </span>
           {cursor && !error ? (
-            <button type="button" className={SECTION_BUTTON} disabled={busy} onClick={() => more(cursor)}>
+            <button
+              type="button"
+              className={SECTION_BUTTON}
+              aria-disabled={busy}
+              onClick={(event) => {
+                if (busy) return;
+                keepFocus(event.currentTarget, (root) => root.querySelector('[data-count]'));
+                more(cursor);
+              }}
+            >
               {newestFirst ? 'Ver anteriores' : 'Ver más'}
             </button>
           ) : null}
         </div>
       ) : null}
     </RecordSection>
+    </div>
   );
 }

@@ -7,7 +7,7 @@
 // `density` a string). The filter/sort shapes and UI state are web code.
 //
 // REQ-FE-VIEW-001 (on-mount GET), REQ-FE-VIEW-002 (PATCH with If-Match),
-// REQ-FE-VIEW-003 (POST auto-create).
+// REQ-FE-VIEW-003 (POST when the person first saves).
 // ---------------------------------------------------------------------------
 
 import type { ViewDto, ViewWriteRequest } from '@vantegrate/api-types';
@@ -134,6 +134,7 @@ export interface CreateViewPreferenceInput {
   filters: ViewFilterTreeNode;
   sort: SortKeyDTO[];
   density?: ViewDensity;
+  saved_by_person?: boolean;
 }
 
 /** Body of `PATCH /api/v1/objects/:apiName/views/:id`; same constraint as the create input. */
@@ -142,6 +143,7 @@ export interface PatchViewPreferenceInput {
   filters?: ViewFilterTreeNode;
   sort?: SortKeyDTO[];
   density?: ViewDensity;
+  saved_by_person?: boolean;
 }
 
 // Compile-time proof that both inputs are valid Rust `ViewWriteRequest` bodies.
@@ -151,6 +153,3 @@ export type PatchViewWire = AssertViewWrite<PatchViewPreferenceInput>;
 
 /** Closed union for the indicator status (REQ-FE-VIEW-004). */
 export type ViewSaveStatus = 'idle' | 'saving' | 'saved' | 'error';
-
-/** Banner variants for sticky error states (REQ-FE-VIEW-005). */
-export type ViewBanner = 'forbidden';

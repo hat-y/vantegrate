@@ -15,6 +15,8 @@ export interface ResolveDynamicTabArgs {
   appName: string;
   tabKey: string;
   tab: NavTab;
+  /** The query of the page: the list filters, orders and pages by it. */
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
 }
 
 /**
@@ -27,5 +29,5 @@ export function resolveDynamicTab(
 ): React.ReactElement {
   const objectKey = args.tab.ID.replace(/^tab-dynamic-/, '');
   const Screen = bindEntityScreen(objectKey, args.tabKey);
-  return React.createElement(Screen);
+  return React.createElement(Screen, { searchParams: args.searchParams });
 }

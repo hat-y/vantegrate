@@ -37,9 +37,11 @@ pub struct Leaf {
     pub counted: Option<Counted>,
 }
 
-/// What a filter on a column the list counts reads.
+/// What a filter on a column the list counts, or shows its own way, reads.
 #[derive(Debug, Clone)]
 pub enum Counted {
+    /// The number an order is shown with: its number, else the name it stores.
+    ShownNumber,
     /// The day the record was created, as it is lived in this time zone.
     Day(String),
     /// What its lines add up to.
@@ -307,6 +309,7 @@ fn lines_filter_sql(ctx: &mut Ctx, measure: Measure, op: FilterOp, value: &Filte
 
 fn leaf_sql(ctx: &mut Ctx, leaf: &Leaf) -> String {
     match &leaf.counted {
+        Some(Counted::ShownNumber) => return shown_number_sql(ctx, leaf.op, &leaf.value),
         Some(Counted::Day(zone)) => return day_sql(ctx, zone, leaf.op, &leaf.value),
         Some(Counted::Lines(measure)) => {
             return lines_filter_sql(ctx, *measure, leaf.op, &leaf.value);
@@ -350,6 +353,30 @@ fn leaf_sql(ctx: &mut Ctx, leaf: &Leaf) -> String {
         }
         // The metadata crate pairs every operator with its value shape; anything else matches
         // nothing rather than guessing.
+        _ => "FALSE".to_string(),
+    }
+}
+
+/// The text operators over what the list of orders shows as «Número».
+fn shown_number_sql(ctx: &mut Ctx, op: FilterOp, value: &FilterValue) -> String {
+    const SHOWN: &str = "COALESCE(NULLIF(btrim(r.data ->> 'orderNumber'), ''), \
+                         NULLIF(btrim(r.data ->> 'Name'), ''))";
+    match (op, value) {
+        (FilterOp::Eq, FilterValue::One(o)) => {
+            format!("({SHOWN} = {})", ctx.bind(Bind::Text(operand_text(o))))
+        }
+        (FilterOp::In, FilterValue::Many(values)) => {
+            let any = ctx.bind(Bind::TextList(values.iter().map(operand_text).collect()));
+            format!("({SHOWN} = ANY({any}))")
+        }
+        (FilterOp::Like, FilterValue::Pattern(p)) => {
+            let p = ctx.bind(Bind::Text(safe_like(p)));
+            format!("({SHOWN} ILIKE {p} ESCAPE '\\')")
+        }
+        (FilterOp::Null, FilterValue::IsNull(is_null)) => {
+            let not = if *is_null { "" } else { "NOT " };
+            format!("({SHOWN} IS {not}NULL)")
+        }
         _ => "FALSE".to_string(),
     }
 }

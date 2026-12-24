@@ -86,7 +86,7 @@ describe('the counted columns of a related list', () => {
     fireEvent.click(panel().getByRole('button', { name: 'Agregar condición' }));
     const options = (name: RegExp) =>
       within(panel().getByRole('combobox', { name })).getAllByRole('option').map((o) => o.textContent);
-    expect(options(/Campo de la condición/)).toEqual(['Nombre', 'Estado', 'Fecha', 'Productos', 'Total', 'Cantidad']);
+    expect(options(/Campo de la condición/)).toEqual(['Número', 'Estado', 'Fecha', 'Productos', 'Total', 'Cantidad']);
     for (const [name, operators] of [
       ['createdAt', ['es el', 'es posterior a', 'es esa fecha o posterior', 'es anterior a', 'es esa fecha o anterior', 'está entre']],
       ['total', ['es igual a', 'es mayor que', 'es mayor o igual que', 'es menor que', 'es menor o igual que', 'está entre', 'es alguno de']],
@@ -122,7 +122,7 @@ describe('«Ver todos»', () => {
   it('carries the relation, the search, the filters and the order in use', async () => {
     render(<RelatedList payload={payload} parentRecordId="p1" />);
     const link = () => new URL(screen.getByRole('link', { name: 'Ver todos los Pedidos' }).getAttribute('href')!, 'http://x');
-    expect([...link().searchParams]).toEqual([['productId', 'p1'], ['from', 'related']]);
+    expect([...link().searchParams]).toEqual([['productId', 'p1'], ['sort', '-createdAt'], ['from', 'related']]);
     add('lineCount', '__gte', '2');
     fireEvent.click(within(screen.getByRole('columnheader', { name: 'Total' })).getByRole('button'));
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'ORD' } });

@@ -277,14 +277,126 @@ async fn the_day_is_the_one_of_the_tenant_zone() {
     let p = product(&host, &t, 5, 100).await;
     let order = draft(&host, &t, &[(&p, 1)]).await.id();
     created_at(&order, "2026-03-10T12:00:00Z").await;
+    // The movements of the product are filtered by the same day.
+    sqlx::query(
+        "UPDATE stock_movements SET created_at = '2026-03-10T12:00:00Z' WHERE product_id = $1",
+    )
+    .bind(p.parse::<Uuid>().unwrap())
+    .execute(&sql().await)
+    .await
+    .unwrap();
+    let moved =
+        |day: &str| format!("/api/v1/sellium/products/{p}/stock-movements?from={day}&to={day}");
     // Thirteen hours ahead of Greenwich in March: already the 11th there.
     set_zone("Pacific/Auckland").await;
+    let moved_there = call(Method::GET, &host, &moved("2026-03-11"), Some(&t), None).await;
+    let moved_not_here = call(Method::GET, &host, &moved("2026-03-10"), Some(&t), None).await;
     let on = |day: &str| format!("productId={p}&legacy=offset&filter[createdAt]={day}");
     let there = list(&host, &t, &on("2026-03-11")).await;
     let not_here = list(&host, &t, &on("2026-03-10")).await;
     set_zone("America/Argentina/Buenos_Aires").await;
+    moved_there.assert_status(200);
+    // The screen writes the times in the zone the days were filtered by.
+    assert_eq!(moved_there.body["timeZone"], "Pacific/Auckland");
+    assert_eq!(moved_there.body["items"].as_array().unwrap().len(), 1);
+    assert_eq!(moved_not_here.body["items"], json!([]));
     there.assert_status(200);
     assert_eq!(ids(&there), [order]);
     assert_eq!(there.body["items"][0]["data"]["createdDay"], "2026-03-11");
     assert!(ids(&not_here).is_empty());
+}
+
+/// «Número» is filtered by what the list shows: the number, else the stored name.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn the_number_column_filters_what_it_shows() {
+    let host = acme();
+    let t = admin(&host).await;
+    let p = product(&host, &t, 500, 100).await;
+    let numbered = draft(&host, &t, &[(&p, 1)]).await;
+    let number = numbered.number();
+    let numbered = numbered.id();
+    let old = draft(&host, &t, &[(&p, 1)]).await.id();
+    let pool = sql().await;
+    // One order stores a name that says nothing of its number; another, from before numbers,
+    // has only its name.
+    for (id, data) in [
+        (&numbered, json!({ "Name": "Encargo de Lucía" })),
+        (&old, json!({ "Name": "Pedido viejo", "orderNumber": "" })),
+    ] {
+        sqlx::query("UPDATE custom_object_records SET data = data || $2 WHERE id = $1")
+            .bind(id.parse::<Uuid>().unwrap())
+            .bind(data)
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+    let tail = &number[number.len() - 3..];
+    let shown = |filter: String| {
+        let (host, t, p) = (host.clone(), t.clone(), p.clone());
+        async move {
+            let q = format!("productId={p}&legacy=offset&sort=createdAt&{filter}");
+            let res = list(&host, &t, &q).await;
+            res.assert_status(200);
+            assert_eq!(res.body["total"], ids(&res).len(), "{q}");
+            ids(&res)
+        }
+    };
+    let both = vec![numbered.clone(), old.clone()];
+    for (filter, want) in [
+        (format!("filter[Name]={number}"), vec![numbered.clone()]),
+        (
+            format!("filter[Name__like]=%25{tail}"),
+            vec![numbered.clone()],
+        ),
+        (
+            format!("filter[Name__in]={number},Pedido%20viejo"),
+            both.clone(),
+        ),
+        ("filter[Name__like]=%25viejo%25".into(), vec![old.clone()]),
+        // What the list does not show does not find it.
+        ("filter[Name__like]=%25Luc%25".into(), vec![]),
+        ("filter[Name__null]=false".into(), both.clone()),
+        ("filter[Name__null]=true".into(), vec![]),
+    ] {
+        assert_eq!(shown(filter.clone()).await, want, "{filter}");
+    }
+    // Searching and ordering are as they were.
+    let found = list(&host, &t, &format!("productId={p}&q={number}")).await;
+    assert_eq!(ids(&found), std::slice::from_ref(&numbered));
+    let ordered = list(&host, &t, &format!("productId={p}&legacy=offset&sort=Name")).await;
+    assert_eq!(ids(&ordered), both);
+}
+
+/// The total of a list filtered by a counted column counts only what the person reaches.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn the_total_of_a_counted_filter_counts_only_what_the_person_reaches() {
+    let host = acme();
+    let t = admin(&host).await;
+    let p = product(&host, &t, 500, 100).await;
+    let seller = new_user(&host, &t).await;
+    grant_on(&host, &t, &seller, "orders", &["read", "create"]).await;
+    grant_on(&host, &t, &seller, "customers", &["read", "create"]).await;
+    grant_on(&host, &t, &seller, "products", &["read"]).await;
+    let theirs = draft(&host, &t, &[(&p, 2)]).await.id();
+    let own = draft(&host, &seller, &[(&p, 2)]).await.id();
+    for (token, want) in [
+        (&seller, vec![own.clone()]),
+        (&t, vec![theirs, own.clone()]),
+    ] {
+        for filter in [
+            "filter[total]=200",
+            "filter[lineCount]=1",
+            "filter[productQty]=2",
+        ] {
+            let q = format!("productId={p}&{filter}&legacy=offset&pageSize=1&sort=createdAt");
+            let res = list(&host, token, &q).await;
+            res.assert_status(200);
+            assert_eq!(res.body["total"], want.len(), "{q}");
+            let cursor = format!("productId={p}&{filter}&total=true&limit=1");
+            let res = list(&host, token, &cursor).await;
+            assert_eq!(res.body["total"], want.len(), "{cursor}");
+        }
+    }
 }

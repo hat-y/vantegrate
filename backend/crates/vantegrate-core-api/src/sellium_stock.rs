@@ -9,12 +9,15 @@ use std::collections::HashMap;
 use axum::Json;
 use axum::Router;
 use axum::body::Bytes;
-use axum::extract::{Path, Query, State};
+use axum::extract::{Path, RawQuery, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use chrono::NaiveDate;
 use serde_json::{Map, Value};
 use uuid::Uuid;
+use vantegrate_core_metadata::field_types::FieldKind;
+use vantegrate_core_metadata::list::filters::FilterOp;
+use vantegrate_core_metadata::list::query_pairs;
 use vantegrate_core_store::TenantTx;
 use vantegrate_core_store::custom_objects::ObjectRow;
 
@@ -31,6 +34,7 @@ use crate::app::AppState;
 use crate::capability::Principal;
 use crate::custom_objects::{load_by_api_name, object_not_found};
 use crate::error::ApiError;
+use crate::order_columns;
 use crate::orders::ORDER;
 use crate::permission_sets::{begin, internal};
 use crate::records::{field_allowed, record_id, record_not_found};
@@ -213,6 +217,18 @@ async fn adjust(
     Ok(Json(StockAdjustmentDto { quantity: left }))
 }
 
+/// The parameters of a query that takes each of them once, as the record lists do.
+fn scalar_query(raw: &str) -> Result<HashMap<String, String>, ApiError> {
+    let pairs = query_pairs(raw).map_err(|_| invalid("query", "La consulta no es válida."))?;
+    let mut query = HashMap::new();
+    for (name, value) in pairs {
+        if query.insert(name.clone(), value).is_some() {
+            return Err(invalid(&name, "Cada dato se indica una sola vez."));
+        }
+    }
+    Ok(query)
+}
+
 /// `sort` (`what`, `when`, `change`, `left`; `-` descending), `reason`, `from` and `to`.
 fn movement_query(query: &HashMap<String, String>) -> Result<MovementQuery, ApiError> {
     let mut wanted = MovementQuery::default();
@@ -235,12 +251,16 @@ fn movement_query(query: &HashMap<String, String>) -> Result<MovementQuery, ApiE
         }
         wanted.reason = Some(reason.clone());
     }
+    // The dates of the record filters: `YYYY-MM-DD`, of a year the database holds.
     let day = |member: &str| {
         query
             .get(member)
             .map(|raw| {
-                NaiveDate::parse_from_str(raw, "%Y-%m-%d")
-                    .map_err(|_| invalid(member, "La fecha no es válida."))
+                order_columns::value(member, FieldKind::Date, FilterOp::Eq, raw)
+                    .ok()
+                    .filter(|_| raw.len() == 10 && !raw.starts_with("0000"))
+                    .and_then(|_| NaiveDate::parse_from_str(raw, "%Y-%m-%d").ok())
+                    .ok_or_else(|| invalid(member, "La fecha no es válida."))
             })
             .transpose()
     };
@@ -253,9 +273,10 @@ async fn movements(
     State(state): State<AppState>,
     principal: Principal,
     Path(raw_id): Path<String>,
-    Query(query): Query<HashMap<String, String>>,
+    RawQuery(raw): RawQuery,
 ) -> Result<Json<StockMovementPageDto>, ApiError> {
     let id = record_id(&raw_id)?;
+    let query = scalar_query(raw.as_deref().unwrap_or(""))?;
     let limit = match query.get("limit") {
         None => PAGE,
         Some(raw) => raw
@@ -268,9 +289,10 @@ async fn movements(
         .get("cursor")
         .map(|raw| Uuid::parse_str(raw).map_err(|_| invalid("cursor", "El cursor no es válido.")))
         .transpose()?;
-    let wanted = movement_query(&query)?;
+    let mut wanted = movement_query(&query)?;
     let mut tx = begin(&state, &principal.tenant).await?;
     product(&mut tx, &principal, id, AccessMode::Read).await?;
+    wanted.zone = tx.timezone().await.map_err(|e| internal(&e))?;
     let mut rows = tx
         .product_movements_page(id, cursor, limit + 1, &wanted)
         .await
@@ -301,7 +323,11 @@ async fn movements(
             }
         })
         .collect();
-    Ok(Json(StockMovementPageDto { items, next_cursor }))
+    Ok(Json(StockMovementPageDto {
+        items,
+        next_cursor,
+        time_zone: wanted.zone,
+    }))
 }
 
 /// The numbers of the orders among `ids` the caller could open.
