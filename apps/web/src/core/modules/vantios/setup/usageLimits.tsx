@@ -62,7 +62,7 @@ function capFacts({ scope, cap, generalCap, monthStart, hasVantios, lightModelNa
       ['Aviso', `Al ${generalCap.warnAtPercent}\u00a0% del general`, `Cuando se gasten ${formatUsd(alertCents(generalCap))}`],
       scope === 'vantios'
         ? ['Al llegar al tope', 'Lo que diga el general', 'El general frena o abarata VantiOS']
-        : ['Al llegar al tope', `${AI_APP_NAMES[scope]} sigue`, 'El general solo cambia VantiOS'],
+        : ['Al llegar al tope', `${AI_APP_NAMES[scope]} sigue`, `El tope general no frena a ${AI_APP_NAMES[scope]}`],
     ];
   }
   if (!cap) {
@@ -91,7 +91,7 @@ function capFacts({ scope, cap, generalCap, monthStart, hasVantios, lightModelNa
     atLimit =
       cap.onLimit === PAUSE
         ? ['Al llegar al tope', 'VantiOS se pausa', `Vuelve ${renewal}. ${OTHERS_GO_ON}`]
-        : ['Al llegar al tope', 'VantiOS sigue con un modelo más económico', `${lightModelName}. ${OTHERS_GO_ON}`];
+        : ['Al llegar al tope', 'VantiOS sigue con un modelo más económico', lightModelName ? `${lightModelName}. ${OTHERS_GO_ON}` : OTHERS_GO_ON];
   } else {
     atLimit = ['Al llegar al tope', PAUSED[scope], `Vuelve ${renewal}`];
   }
@@ -99,7 +99,7 @@ function capFacts({ scope, cap, generalCap, monthStart, hasVantios, lightModelNa
 }
 
 /** The general cap only stops or cheapens VantiOS (T26). */
-const OTHERS_GO_ON = 'La lectura de facturas y el asistente de los chats siguen';
+const OTHERS_GO_ON = 'Las demás aplicaciones siguen';
 
 /** A cap as up to three facts; the fields to change it are in a window. */
 export function CapBox({ context, canChange }: { context: CapContext; canChange: boolean }) {
@@ -223,7 +223,7 @@ export function CapModal({ context, onClose }: { context: CapContext; onClose: (
     general: null,
     arconte: { label: 'Frenar la lectura automática', hint: 'Las facturas siguen entrando y se cargan a mano' },
     sellium: { label: 'Frenar el asistente', hint: 'Deja de contestar y pide una persona' },
-    vantios: { label: 'Pausar VantiOS', hint: 'Cuando lo usan fuera de Arconte y Sellium' },
+    vantios: { label: 'Pausar VantiOS', hint: 'Fuera de las demás aplicaciones, y la voz en todas' },
   }[scope];
   const also = {
     general: `Solo cambia VantiOS. ${OTHERS_GO_ON}.`,

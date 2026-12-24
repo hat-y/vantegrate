@@ -137,9 +137,43 @@ describe('Setup > Aplicaciones > Consumo y topes', () => {
     for (const row of [model, person]) expect(row.textContent).not.toMatch(/US\$|unknown|0 %/);
   });
 
+  it('on a phone, tells a person without a cost, one with part of it and one with all of it apart', async () => {
+    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} unobserve() {} });
+    const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(340);
+    const someone = USAGE.users[0];
+    api.usage = {
+      ...USAGE,
+      users: [
+        { ...someone, unknownCostUses: 5 },
+        USAGE.users[1],
+        { ...someone, userId: 'u9', name: 'Sofía Paz', costMicroUsd: 0, costCents: 0, unknownCostUses: 1 },
+      ],
+    };
+    await renderPage();
+    const people = (await screen.findByRole('heading', { name: 'Consumo por persona' })).closest('section') as HTMLElement;
+    await waitFor(() => expect(within(people).queryByRole('table')).toBeNull());
+    const card = (name: string) => within(people).getByText(name).closest('li, [role=listitem]')?.textContent;
+    expect(card('Sofía Paz')).toContain('Sin costo informado');
+    expect(card('Sofía Paz')).toContain('1 uso sin costo informado');
+    expect(card('Sofía Paz')).not.toMatch(/US\$|%/);
+    expect(card('Julián Benítez')).toContain('US$ 21,60');
+    expect(card('Julián Benítez')).toContain('5 usos sin costo informado');
+    expect(card('Camila Ferreyra')).not.toContain('sin costo');
+    width.mockRestore();
+  });
+
+  it('writes no name when the cheaper model cannot be read', async () => {
+    const base = globalThis.fetch;
+    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) =>
+      String(input).includes('/vantios/settings') ? Promise.resolve(json({}, 500)) : base(input, init),
+    );
+    await renderPage();
+    expect(facts()[2]).toEqual(['Al llegar al tope', 'VantiOS sigue con un modelo más económico', 'Las demás aplicaciones siguen']);
+  });
+
   it('says in the window that the general cap only changes VantiOS', async () => {
     await renderPage();
-    expect(within(open()).getByText('Solo cambia VantiOS. La lectura de facturas y el asistente de los chats siguen.')).toBeTruthy();
+    expect(within(open()).getByText('Solo cambia VantiOS. Las demás aplicaciones siguen.')).toBeTruthy();
   });
 
   it('has no button and no link for an application the company no longer has', async () => {
@@ -180,7 +214,7 @@ describe('Setup > Aplicaciones > Consumo y topes', () => {
     expect(facts()).toEqual([
       ['Tope', 'US$ 150,00', 'Vuelve a cero el 1 de enero'],
       ['Aviso', 'Al 80\u00a0%', 'Cuando se gasten US$ 120,00'],
-      ['Al llegar al tope', 'VantiOS sigue con un modelo más económico', 'Google: Gemini 2.5 Flash Lite. La lectura de facturas y el asistente de los chats siguen'],
+      ['Al llegar al tope', 'VantiOS sigue con un modelo más económico', 'Google: Gemini 2.5 Flash Lite. Las demás aplicaciones siguen'],
     ]);
     expect(screen.queryByRole('textbox')).toBeNull();
     expect(screen.queryByRole('radio')).toBeNull();
@@ -189,7 +223,7 @@ describe('Setup > Aplicaciones > Consumo y topes', () => {
   it('says that VantiOS pauses, and until when', async () => {
     api.ai = { ...AI_COMPANY, cap: cap(15000, 'pause'), generalCap: cap(15000, 'pause') };
     await renderPage();
-    expect(facts()[2]).toEqual(['Al llegar al tope', 'VantiOS se pausa', 'Vuelve el 1 de enero. La lectura de facturas y el asistente de los chats siguen']);
+    expect(facts()[2]).toEqual(['Al llegar al tope', 'VantiOS se pausa', 'Vuelve el 1 de enero. Las demás aplicaciones siguen']);
   });
 
   it('without VantiOS the general cap only warns, and nothing about VantiOS is asked', async () => {

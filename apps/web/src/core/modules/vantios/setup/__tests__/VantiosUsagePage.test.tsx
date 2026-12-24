@@ -73,7 +73,7 @@ describe('Setup > an application > Consumo y tope', () => {
     expect(facts()).toEqual([
       ['Tope', 'Solo el general', 'US$ 150,00 por mes para toda la empresa'],
       ['Aviso', 'Al 80\u00a0% del general', 'Cuando se gasten US$ 120,00'],
-      ['Al llegar al tope', 'Sellium sigue', 'El general solo cambia VantiOS'],
+      ['Al llegar al tope', 'Sellium sigue', 'El tope general no frena a Sellium'],
     ]);
     const rows = within(screen.getByRole('list', { name: 'En qué gasta Sellium' })).getAllByRole('listitem');
     expect(rows[0].textContent).toContain('Sin costo informado');

@@ -52,6 +52,8 @@ const NO_COST = 'Sin costo informado';
 /** Nobody told what it cost: it is not free. */
 const noCost = (u: { costMicroUsd: number; unknownCostUses: number }) => u.costMicroUsd === 0 && u.unknownCostUses > 0;
 
+const personCost = (u: VantiosUsageDto['users'][number]) => (noCost(u) ? NO_COST : formatUsd(u.costCents));
+
 function modelRows(usage: VantiosUsageDto, saved: VantiosModelsSettingsDto): Row[] {
   return usage.byModel.map((m) => {
     const tiers = tiersUsing(saved, m.model);
@@ -96,7 +98,14 @@ const personColumns = (total: number): DataTableColumn<VantiosUsageDto['users'][
     width: 170,
     align: 'right',
     cellClassName: 'font-semibold tabular-nums',
-    cell: (u) => (noCost(u) ? NO_COST : formatUsd(u.costCents)),
+    cell: (u) => (
+      <>
+        {personCost(u)}
+        {u.unknownCostUses > 0 && !noCost(u) ? (
+          <span className="block text-xs font-normal text-text-muted">{unknownUses(u.unknownCostUses)}</span>
+        ) : null}
+      </>
+    ),
   },
   {
     key: 'share',
@@ -204,10 +213,11 @@ export function PeopleCard({ usage }: { usage: VantiosUsageDto }) {
               <SetupRowCard
                 title={<PersonLink id={u.userId} name={u.name} />}
                 lines={[
-                  `${sharePercent(u.costMicroUsd, total)} % del gasto`,
+                  noCost(u) ? null : `${sharePercent(u.costMicroUsd, total)} % del gasto`,
+                  u.unknownCostUses > 0 ? unknownUses(u.unknownCostUses) : null,
                   VANTIOS_USER_CAP_UI_ENABLED ? <CapState key="cap" user={u} /> : null,
                 ]}
-                aside={<b className="tabular-nums">{formatUsd(u.costCents)}</b>}
+                aside={<b className="tabular-nums">{personCost(u)}</b>}
               />
             )}
           />

@@ -159,7 +159,7 @@ function AppRow({
           ) : (
             <b className="text-text-main">{name}</b>
           )}
-          {app === 'vantios' ? <p className="text-xs text-text-muted">Fuera de Arconte y Sellium</p> : null}
+          {app === 'vantios' ? <p className="text-xs text-text-muted">Fuera de las demás aplicaciones, y la voz</p> : null}
         </div>
       </div>
       <div className="min-w-0">

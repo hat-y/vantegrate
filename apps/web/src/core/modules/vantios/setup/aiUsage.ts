@@ -116,10 +116,10 @@ export function capStops(scope: AiScope, onLimit: AiCapAction, hasVantios: boole
     };
   }
   return {
-    now: 'VantiOS está en pausa fuera de Arconte y Sellium',
+    now: 'VantiOS está en pausa fuera de las demás aplicaciones, y la voz en todas',
     tail: '',
-    later: 'VantiOS se pausa fuera de Arconte y Sellium',
-    save: 'VantiOS se pausa fuera de Arconte y Sellium',
+    later: 'VantiOS se pausa fuera de las demás aplicaciones, y la voz en todas',
+    save: 'VantiOS se pausa fuera de las demás aplicaciones, y la voz en todas',
   };
 }
 
