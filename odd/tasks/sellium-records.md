@@ -18,7 +18,7 @@ Order of the work, one worker at a time (they share files), each with tests seen
 2. Done (T7): standard fields, migration `0092`; also T12, shortcuts by system.
 3. Done (T8): a grant per step of an order and the read-only sets, migration `0095`.
 4. Done (T6): tables, related lists and header.
-5. **T9 (S25-S26), forms.** Show the user a mockup first (he asked for mockups before building at the start): new order, edit product, new client, laptop and phone, in `design/`. Measure with `mod.cjs`: today 1022 px of form in 504.
+5. Done (T9): forms. In course (T13, branch `feat/sellium-lists`): saved views and what the verification of the lists found; merge it here.
 6. **T10b (S28), VantiOS** with the new fields, steps and an order with its products. Nothing new is turned on.
 7. **T11**, independent verification of S14-S28, the six contract shards, walk of the demo, new demo for the user.
 8. **Publishing**, only when he says so. Before: bring `main`; run on production, read only, `scripts/ops/stock-differences.sql` and `scripts/ops/duplicates.sql` and give him both lists; human review of migrations 0087-0092 and 0095 and grants; a quiet hour for 0090 (it locks the records while it runs); try the reading of real invoices, because its instructions changed. He was offered one PR or two (Arconte with the header first, then Sellium).
@@ -88,7 +88,7 @@ Standard objects for every door («en un futuro incluso vanti va apoder crear es
 - [x] T6 (S21-S24) Tables, related lists and header. Risk: item 3. Commit: 71d0598c..2b25b13f, fad6a6dc..ecb1245c.
 - [x] T7 (S16-S18) Standard fields, migration `0092`. Risk: items 1, 2. Commit: 10ddecbc, f34a9fed, 89a7ad7f, baf7d9cf, 620c737a, 6a23dbe0..b5facf6e.
 - [x] T8 (S19-S20) Grants of the order steps and read-only sets, migration `0095`. Risk: item 2. Commit: 3967794b..79969322, 3270a6c5..7ea5f914, 36cc56f4.
-- [ ] T9 (S25, S25b, S26, S29) Forms, mockup in `design/sellium-forms/` approved by the user (L39); the shortcut at the foot of each window comes from `core/lib/shortcuts.ts`, with a test for Mac, Windows, Linux and phone. Risk: item 3. Commit:
+- [x] T9 (S25, S25b, S26, S29) Forms as `design/sellium-forms/`. Risk: items 2, 3. Commit: c02cb0fc..d6641620, a6c682fe. In verification.
 - [x] T12 (S29) Shortcuts by system. Risk: none. Commit: 342e2728. To walk in a browser with T6.
 - [x] T10a (S27) One description of each object. Risk: items 2, 3. Commit: f7e8522b, 36980121, b40f2953, 6b457c75.
 - [ ] T13 (S23, S23b) What the verification of the lists found, and saved views. Branch `feat/sellium-lists`, to be merged here. Risk: item 3. Commit:
@@ -144,3 +144,5 @@ Standard objects for every door («en un futuro incluso vanti va apoder crear es
 - L46 T6 complete: filters and order over the counted columns in related lists and in the main list, state in the URL (one prefix per list), money typed in pesos in the filters. Six shards, 796 unit, 4978 web tests exit 0; the page with a filter takes 57 ms with 10,000 orders. In verification, with a doubt of the implementer: the main list may not apply the filters and order that a saved view stores.
 - L47 Verification of T6: S21, S22, S24 met, no leak. S23 not yet: «Número» is filtered by the stored name and not by the number shown; a page past the end sends hundreds of requests; a related list that fails keeps the first rows under a filter that does not apply, with internal words. Low: a date out of range answers 500 in the stock movements, repeated parameters are accepted there, the day is always Buenos Aires, the focus is lost on the last page.
 - L48 Older than this branch, in production today: the main list applies only the columns of a saved view, not its filters nor its order, and one click on a header rewrites the default view to the column of the name without filters. Taken in (T13), because the user asked that filters and order work.
+- L49 T9 built; compared with the mockup in the screenshots: same structure. At 1280x720 new order 434 of 434, product 417, client 393; edit product 698 in 532. Core, records, chat, vantios_a and vantios_c shards, 796 unit and 5016 web tests exit 0. The client of an order says only «Buscar…» and the money has no thousands separator while it is edited.
+- L50 T13: today there is one saved view per person and list, without name nor sharing; S23b is built on that one. Several views with a name, or shared, are later work to offer.
