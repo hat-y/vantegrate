@@ -31,7 +31,12 @@ export function DetailsForm({ initial }: { initial: DetailsDraft }) {
     try {
       const stored = detailsDraft(await saveOwnDetails(detailsPatch(saved, draft)));
       setSaved(stored);
-      setDraft(stored);
+      // What was typed while it was being saved stays, to be saved next.
+      setDraft((now) => ({
+        displayName: now.displayName === draft.displayName ? stored.displayName : now.displayName,
+        jobTitle: now.jobTitle === draft.jobTitle ? stored.jobTitle : now.jobTitle,
+        phone: now.phone === draft.phone ? stored.phone : now.phone,
+      }));
       toast({ title: 'Guardamos tus datos', type: 'success' });
       // The (app) layout reads /me on the server: refresh it so the user menu shows the new name.
       router.refresh();

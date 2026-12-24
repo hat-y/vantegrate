@@ -89,6 +89,19 @@ describe('DetailsForm (nombre, cargo y teléfono)', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it('keeps what is typed while it saves, still to be saved', async () => {
+    let answer: (r: Response) => void = () => {};
+    fetchMock.mockReturnValue(new Promise<Response>((resolve) => (answer = resolve)));
+    renderForm();
+    type('Cargo (opcional)', 'Jefa');
+    fireEvent.click(save());
+    type('Cargo (opcional)', 'Jefa de depósito');
+    answer(reply(200, { displayName: 'Ana Paz', jobTitle: 'Jefa', phone: '341 555-0198' }));
+    await screen.findByText('Guardamos tus datos');
+    expect(field('Cargo (opcional)').value).toBe('Jefa de depósito');
+    expect(save().disabled).toBe(false);
+  });
+
   it('a server failure says so, keeps what was typed and does not refresh', async () => {
     fetchMock.mockResolvedValue(reply(500, { message: 'boom' }));
     renderForm();
