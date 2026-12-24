@@ -43,6 +43,7 @@ use crate::custom_objects::{load_by_api_name, object_not_found};
 use crate::error::ApiError;
 use crate::modules::console_licence;
 use crate::onboarding::create_user_in_tx;
+use crate::order_rules::{CANCEL_REASON, check_reason};
 use crate::orders::{
     ORDER_NUMBER, OrderAction, next_status, preview_action, readable_name, transition_in_tx,
 };
@@ -141,8 +142,11 @@ pub(super) fn definition(tool: &str) -> Option<(&'static str, Value)> {
             order,
         ),
         CANCEL_ORDER => (
-            "Propone cancelar un pedido de Sellium en borrador o confirmado (devuelve su stock). No lo cancela: la persona tiene que confirmarlo en pantalla.",
-            order,
+            "Propone cancelar un pedido de Sellium en borrador o confirmado (devuelve su stock). Preguntá el motivo antes. No lo cancela: la persona tiene que confirmarlo en pantalla.",
+            json!({"type": "object", "properties": {
+                "id": {"type": "string", "description": "UUID del pedido de Sellium."},
+                "reason": {"type": "string", "description": "Motivo de cancelación, una de las opciones del campo cancelReason."},
+            }, "required": ["id"]}),
         ),
         ROLLBACK_ORDER => (
             "Propone volver a borrador un pedido confirmado de Sellium (libera su stock). No lo cambia: la persona tiene que confirmarlo en pantalla.",
@@ -1158,21 +1162,67 @@ impl DbTools {
             OrderAction::Ship => "Marcar como enviado",
             _ => "Marcar como entregado",
         };
-        let summary = [customer, Some(amounts)]
+        let reason = match args.get("reason").and_then(Value::as_str) {
+            Some(said) if action == OrderAction::Cancel && !said.trim().is_empty() => {
+                Some(self.cancel_reason(tx, said).await?)
+            }
+            _ => None,
+        };
+        let why = reason.as_ref().map(|(_, label)| format!("Motivo: {label}"));
+        let summary = [customer, Some(amounts), why]
             .into_iter()
             .flatten()
             .collect::<Vec<_>>()
             .join(" · ");
+        let mut payload = json!({"id": id.to_string(), "from": order.status});
+        if let Some((reason, _)) = reason {
+            payload["reason"] = json!(reason);
+        }
         Ok(Draft {
-            // Only the id and the status the person is shown: the confirmation refuses an order
-            // that moved on since.
-            payload: json!({"id": id.to_string(), "from": order.status}),
+            // Only the id, the status the person is shown and the reason said: the confirmation
+            // refuses an order that moved on since.
+            payload,
             title: format!(
                 "{verb} el pedido {}",
                 order.number.as_deref().unwrap_or("sin número")
             ),
             summary,
         })
+    }
+}
+
+impl DbTools {
+    /// The stored option and its label of a cancellation reason as the person said it.
+    async fn cancel_reason(
+        &self,
+        tx: &mut TenantTx,
+        said: &str,
+    ) -> Result<(String, String), Failed> {
+        let object = load_by_api_name(tx, crate::orders::ORDER).await?;
+        let fields = described::fields_of(tx, &self.principal, &object).await?;
+        let field = fields
+            .iter()
+            .find(|f| f.is_standard && payload_key(&f.api_name) == CANCEL_REASON)
+            .ok_or_else(|| {
+                Failed::new(
+                    "No se puede cargar el motivo: falta el permiso «Editar» del motivo de cancelación (Conjuntos de permisos).",
+                )
+            })?;
+        let value = model_values::option_value(field, said).ok_or_else(|| {
+            Failed::new(&format!(
+                "El motivo tiene que ser uno de: {}.",
+                model_values::option_labels(field).join(", ")
+            ))
+        })?;
+        let records = tx
+            .record_fields(object.id)
+            .await
+            .map_err(|e| ApiError::internal(&e))?;
+        check_reason(&self.principal, &object, &records, &json!(value))
+            .map_err(|e| described::explain(&self.principal, &object, &fields, Action::Edit, e))?;
+        let label = model_values::shown(&fields, field, &json!(value), None)
+            .unwrap_or_else(|| value.clone());
+        Ok((value, label))
     }
 }
 

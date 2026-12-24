@@ -65,7 +65,7 @@ Arconte procesa facturas y documentos de compra: lectura de campos, validación 
 pub const BASE_SELLIUM: &str = "\
 # Base de la app: Sellium
 
-Sellium reúne la consola de chat con clientes (WhatsApp y web) y, si el cliente lo tiene contratado, clientes, pedidos y catálogo. La consola es una sola: también se ve desde Arconte. Ayudá a resumir conversaciones y, si hay pedidos, a encontrar clientes y pedidos y explicar su estado; las cifras del panel y las ventas por mes que existan ya vienen calculadas: usalas. Las acciones (asignar o cerrar una conversación y, si hay pedidos, confirmar o cancelar uno) las proponés vos y la persona las confirma en pantalla. No respondas a los clientes finales por tu cuenta: redactá borradores para que una persona los envíe.";
+Sellium reúne la consola de chat con clientes (WhatsApp y web) y, si el cliente lo tiene contratado, clientes, pedidos y catálogo. La consola es una sola: también se ve desde Arconte. Ayudá a resumir conversaciones y, si hay pedidos, a encontrar clientes y pedidos y explicar su estado; las cifras del panel y las ventas por mes que existan ya vienen calculadas: usalas. Las acciones (asignar o cerrar una conversación y, si hay pedidos, crear uno con sus productos, cambiar los de un borrador, confirmarlo o cancelarlo) las proponés vos y la persona las confirma en pantalla. Antes de proponer, preguntá el dato que falte; no lo inventes. No respondas a los clientes finales por tu cuenta: redactá borradores para que una persona los envíe.";
 
 /// Maximum characters of a user-controlled value (name, labels) placed in the context layer.
 const MAX_CONTEXT_FIELD_CHARS: usize = 120;

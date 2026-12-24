@@ -3,8 +3,6 @@
 //! people say them, and what is said instead of proposing something that would fail. Every case
 //! goes through the chat turn with the stand-in model and the confirmation route.
 
-#![allow(dead_code)]
-
 use super::super::writes::confirm;
 use super::super::*;
 
@@ -430,6 +428,40 @@ async fn the_lines_of_a_draft_change_through_the_same_door_as_the_screen() {
     let t = turn(&token, "records.update", args).await;
     assert!(t.action.is_none());
     assert!(t.told.contains("en borrador"), "{}", t.told);
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn a_cancellation_carries_its_reason_said_by_its_label() {
+    let who = base("Ema ");
+    let client = customer(&who, json!({})).await;
+    let id = product(&base("Clavo "), 100, 5).await;
+    let body = json!({"data": {"customerId": client}, "items": [{"productId": id, "qty": 1}]});
+    let order = id_of(&make("Order", body).await);
+    let token = user_with(&seller(&[
+        "orders:modify_all",
+        "tool.sellium-orders-cancel:execute",
+        "tool.vantios-orders-cancel:execute",
+    ]))
+    .await;
+
+    let wrong = json!({"id": order, "reason": "porque sí"});
+    let t = turn(&token, "orders.cancel", wrong).await;
+    assert!(t.action.is_none());
+    assert!(t.told.contains("Falta de stock"), "{}", t.told);
+
+    let args = json!({"id": order, "reason": "falta de stock"});
+    let t = turn(&token, "orders.cancel", args).await;
+    let action = t.action.unwrap_or_else(|| panic!("{}", t.told));
+    assert!(
+        t.summary.ends_with(" · Motivo: Falta de stock"),
+        "{}",
+        t.summary
+    );
+    confirm(&token, &action).await.assert_status(200);
+    let data = read("Order", &order).await["data"].clone();
+    assert_eq!(data["status"], "cancelado");
+    assert_eq!(data["cancelReason"], "Falta de stock");
 }
 
 #[tokio::test]
