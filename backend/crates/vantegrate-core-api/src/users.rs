@@ -203,6 +203,8 @@ async fn list(
                 role_label: u.role_label,
                 created_at: iso(u.created_at),
                 last_login_at: u.last_login_at.map(iso),
+                job_title: u.job_title,
+                phone: u.phone,
             })
             .collect(),
     }))

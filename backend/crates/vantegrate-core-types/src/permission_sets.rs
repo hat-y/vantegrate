@@ -150,6 +150,10 @@ pub struct AssignableUser {
     /// When the person last signed in, `null` when never; a «Ver como» view does not count.
     #[serde(rename = "lastLoginAt")]
     pub last_login_at: Option<String>,
+    /// What the person does in the company; `null` when not told.
+    #[serde(rename = "jobTitle")]
+    pub job_title: Option<String>,
+    pub phone: Option<String>,
 }
 
 /// `GET /api/v1/users` response.

@@ -658,6 +658,9 @@ export interface AssignableUser {
 	photoUrl?: string;
 	/** When the person last signed in, `null` when never; a «Ver como» view does not count. */
 	lastLoginAt?: string;
+	/** What the person does in the company; `null` when not told. */
+	jobTitle?: string;
+	phone?: string;
 }
 
 /** One row of `GET /api/v1/permission-sets/:key/assignments` (`email` replaces TS `username`). */
@@ -1806,6 +1809,10 @@ export interface MeUser {
 	mustChangePassword: boolean;
 	/** Address of the person's photo (`GET`, signed in), `null` without one. */
 	photoUrl?: string;
+	/** What the person does in the company; `null` when not told, and inside «Ver como». */
+	jobTitle?: string;
+	/** As it was written; `null` when not told, and inside «Ver como». */
+	phone?: string;
 }
 
 /** `GET /api/v1/auth/me` response (S17). */
@@ -2058,6 +2065,25 @@ export interface PermissionSet {
 	 * `managed = true`: its grants cannot be edited here and it cannot be deleted.
 	 */
 	managedByRepo?: boolean;
+}
+
+/** The details of a person as they are stored: response of both `details` routes. */
+export interface PersonDetails {
+	displayName: string;
+	jobTitle?: string;
+	phone?: string;
+}
+
+/**
+ * `PATCH /api/v1/me/details` and `PATCH /api/v1/admin/users/{id}/details` request: name (1..=120
+ * characters), job title (up to 80) and phone (up to 40, 6 to 20 digits). A key that is not sent
+ * does not change, so two people writing different details do not undo each other; `null` or blank
+ * empties the last two.
+ */
+export interface PersonDetailsPatch {
+	displayName?: string;
+	jobTitle?: string | null;
+	phone?: string | null;
 }
 
 /**
