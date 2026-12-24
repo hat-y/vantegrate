@@ -44,6 +44,8 @@ export interface RelatedListPayload {
   total: number | null;
   /** When set, the list failed to load (distinct from an empty result). */
   loadError?: string;
+  /** Where «Ver todos» goes; null when the child has no list the person can open. */
+  listHref?: string | null;
   /** Names of the references of the rows and choices of the forms, per field. */
   lookupOptions?: Record<string, LookupOption[]>;
 }

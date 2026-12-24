@@ -79,3 +79,15 @@ describe('a related list that cannot answer', () => {
     await waitFor(() => expect(relatedPageAction).toHaveBeenCalledTimes(2));
   });
 });
+
+describe('«Ver todos»', () => {
+  it('goes to the list the child has, and is not offered without one', () => {
+    window.history.replaceState(null, '', '/sellium/categories/c1');
+    const view = render(<RelatedList payload={{ ...payload, listHref: '/campo/visitas' }} parentRecordId="c1" />);
+    expect(screen.getByTestId('related-list-view-all').getAttribute('href')).toBe(
+      '/campo/visitas?filter%5BcategoryId%5D=c1&from=related',
+    );
+    view.rerender(<RelatedList payload={{ ...payload, listHref: null }} parentRecordId="c1" />);
+    expect(screen.queryByTestId('related-list-view-all')).toBeNull();
+  });
+});

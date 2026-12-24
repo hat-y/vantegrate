@@ -329,7 +329,8 @@ export default function RelatedList({ payload, parentRecordId, parentLabel, rend
   for (const clause of view.filters) carried.append(filterParamKey(clause.field, clause.operator), String(clause.value));
   if (view.sort) carried.set('sort', sortKeyOf(view.sort));
   carried.set('from', 'related');
-  const viewAll = `/sellium/${definition.slug}?${carried}`;
+  const list = payload.listHref === undefined ? `/sellium/${definition.slug}` : payload.listHref;
+  const viewAll = list === null ? null : `${list}?${carried}`;
 
   const toolbar = searchable ? (
     <div ref={toolbarRoot} className="flex flex-col gap-2">
@@ -403,14 +404,16 @@ export default function RelatedList({ payload, parentRecordId, parentLabel, rend
               compact
             />
           )}
-          <Link
-            href={viewAll}
-            className={`inline-flex min-h-11 items-center px-2 text-sm font-semibold text-primary hover:underline sm:min-h-9 ${LINK_FOCUS}`}
-            data-testid="related-list-view-all"
-            aria-label={`Ver todos los ${definition.label}`}
-          >
-            Ver todos
-          </Link>
+          {viewAll ? (
+            <Link
+              href={viewAll}
+              className={`inline-flex min-h-11 items-center px-2 text-sm font-semibold text-primary hover:underline sm:min-h-9 ${LINK_FOCUS}`}
+              data-testid="related-list-view-all"
+              aria-label={`Ver todos los ${definition.label}`}
+            >
+              Ver todos
+            </Link>
+          ) : null}
         </>
       }
     >
