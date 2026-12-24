@@ -276,7 +276,7 @@ mod tests {
         );
         assert_eq!(
             serde_json::to_value(me).unwrap(),
-            json!({"user":{"email":"a@x.test","role_key":null,"displayName":"A","permissionSetLabel":"Operador","permissions":[],"mustChangePassword":false,"photoUrl":null},"modules":["arconte"],"defaultAppSlug":"sellium"})
+            json!({"user":{"email":"a@x.test","role_key":null,"displayName":"A","permissionSetLabel":"Operador","permissions":[],"mustChangePassword":false,"photoUrl":null,"jobTitle":null,"phone":null},"modules":["arconte"],"defaultAppSlug":"sellium"})
         );
         assert_eq!(
             serde_json::to_value(LogoutResponse { ok: true }).unwrap(),
