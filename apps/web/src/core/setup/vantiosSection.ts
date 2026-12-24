@@ -49,7 +49,7 @@ export const VANTIOS_SETUP_GROUP: SetupGroup = {
       ID: 'vantios-consumo',
       LABEL: 'Consumo y topes',
       DESCRIPTION:
-        'Mirá cuánto gasta el equipo con VantiOS, quién lo usa, fijá el presupuesto mensual, el aviso y qué pasa al llegar al tope.',
+        'Mirá cuánto gasta el equipo con VantiOS, quién lo usa, fijá el tope del mes, el aviso y qué pasa al llegar al tope.',
     },
     {
       ID: 'vantios-instrucciones',

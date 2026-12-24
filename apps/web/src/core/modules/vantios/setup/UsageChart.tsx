@@ -39,7 +39,7 @@ export function UsageChart({
       formatDay={(day) => `${day} de ${monthName}`}
       title={`Gasto diario de ${monthName}: ${usd(spentMicro)} hasta el día ${todayDay} y ${usd(
         projectedMicro,
-      )} proyectados a fin de mes, con un ritmo de presupuesto de ${usd(paceMicro)} por día.`}
+      )} proyectados a fin de mes, con un ritmo del tope de ${usd(paceMicro)} por día.`}
       caption={`Gasto por día, ${monthName}`}
       valueHeader="Gasto"
     />

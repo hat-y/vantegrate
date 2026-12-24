@@ -32,7 +32,7 @@ const PICKERS = [
     key: 'light',
     field: 'lightModel',
     label: 'Al llegar al tope',
-    hint: 'Más barato, para no dejar de responder. Solo se usa cuando se llega al presupuesto y en «Al llegar al tope» está elegido «Seguir con un modelo más económico»; con «Pausar VantiOS» no responde nadie.',
+    hint: 'Más barato, para no dejar de responder. Solo se usa cuando se llega al tope y en «Al llegar al tope» está elegido «Seguir con un modelo más económico»; con «Pausar VantiOS» no responde nadie.',
   },
 ] as const;
 
@@ -155,7 +155,7 @@ function CostComparison({ principal, usage }: { principal: string; usage: Vantio
           <div role="status" aria-live="polite">
             {result ? <p className="text-sm text-text-main">{result}</p> : null}
             {overBudget ? (
-              <p className="mt-1 text-sm font-semibold text-status-danger">Con este modelo el mes superaría el presupuesto.</p>
+              <p className="mt-1 text-sm font-semibold text-status-danger">Con este modelo el mes superaría el tope.</p>
             ) : null}
           </div>
         </div>
