@@ -168,30 +168,6 @@ export function TierCard({
   );
 }
 
-export function AppCard({ usage }: { usage: VantiosUsageDto }) {
-  const total = usage.monthToDateMicroUsd;
-  return (
-    <SetupSection id="app" title="Por app" hint="«Sin app» reúne lo que no sale de una conversación, como la voz.">
-      {usage.byApp.length === 0 ? (
-        <Empty title="Sin consumo por app este mes">Acá se reparte el gasto entre Arconte y Sellium.</Empty>
-      ) : (
-        <BarList
-          layout="above"
-          label="Gasto del mes por app"
-          max={total}
-          bars={usage.byApp.map((a) => ({
-            key: a.app ?? 'none',
-            label: a.label,
-            value: a.costMicroUsd,
-            detail: `${sharePercent(a.costMicroUsd, total)} % · ${nf0.format(a.uses)} usos`,
-            amount: usd(a.costMicroUsd),
-          }))}
-        />
-      )}
-    </SetupSection>
-  );
-}
-
 export function PeopleCard({ usage }: { usage: VantiosUsageDto }) {
   const total = usage.monthToDateMicroUsd;
   return (
@@ -201,7 +177,7 @@ export function PeopleCard({ usage }: { usage: VantiosUsageDto }) {
       hint="Ordenado por gasto del mes. La parte es el porcentaje del gasto total."
     >
       {usage.users.length === 0 ? (
-        <Empty title="Nadie usó VantiOS este mes">
+        <Empty title="Sin consumo por persona este mes">
           Acá vas a ver cuánto consumió cada persona y qué parte del gasto es suya.
         </Empty>
       ) : (

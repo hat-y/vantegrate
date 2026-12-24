@@ -1,5 +1,13 @@
 import type { VantiosUsageDto, VantiosUsageModelDto } from '@vantegrate/api-types';
 
+/** The days of a month that had spend, whoever asked for them. */
+export type MonthDays = {
+  monthStart: string;
+  today: string;
+  daysInMonth: number;
+  byDay: ReadonlyArray<{ day: string; costMicroUsd: number }>;
+};
+
 /**
  * Pure math of the Setup usage screens. Money is integer micro-USD end to end (AGENTS.md rule 4):
  * prices are micro-USD per 1M tokens, so tokens × price / 1_000_000 is micro-USD, done in BigInt.
@@ -55,7 +63,7 @@ const PACE_WINDOW_DAYS = 14;
  * Every day of the month: the real spend up to today and, after it, the projection at the pace of
  * the last two weeks (weekdays and weekends averaged apart; zero days count).
  */
-export function monthSeries(usage: VantiosUsageDto): DayPoint[] {
+export function monthSeries(usage: MonthDays): DayPoint[] {
   const total = usage.daysInMonth;
   const today = Math.min(Math.max(dayNumber(usage.today), 1), total);
   const real = new Map(usage.byDay.map((d) => [dayNumber(d.day), d.costMicroUsd]));
@@ -76,7 +84,7 @@ export function monthSeries(usage: VantiosUsageDto): DayPoint[] {
 }
 
 /** Spend of the whole month if the pace holds: what was spent plus the projected days. */
-export const projectedMonthMicro = (usage: VantiosUsageDto) =>
+export const projectedMonthMicro = (usage: MonthDays & { monthToDateMicroUsd: number }) =>
   usage.monthToDateMicroUsd + monthSeries(usage).reduce((sum, d) => sum + (d.projected ? d.micro : 0), 0);
 
 /** Cost of `tokensIn`/`tokensOut` at the model's prices (micro-USD per 1M tokens), in micro-USD. */

@@ -6,6 +6,7 @@ import type { VantiosSettingsDto, VantiosSuggestedQuestion } from '@vantegrate/a
 import { useConfirm } from '@/core/components/ui/ConfirmDialog';
 import { SetupColumns, SetupSection } from '@/core/setup/components/ui';
 import { VantiosLogo } from '../VantiosLogo';
+import { VANTIOS_USER_CAP_UI_ENABLED } from './flags';
 import { EditorForm, SettingsPageFrame, useSettingsEditor } from './settingsEditor';
 import { Field, Section, SwitchRow, btn, inputClass } from './ui';
 
@@ -74,6 +75,30 @@ function GeneralForm({ initial }: { initial: VantiosSettingsDto }) {
           onChange={(next) => void toggleEnabled(next)}
         />
       </Section>
+
+ {VANTIOS_USER_CAP_UI_ENABLED ? (
+        <Section id="tope-persona" title="Tope por persona">
+          <Field
+            id="userCap"
+            label="Tope por persona (opcional)"
+            hint="En US$ por mes. Al llegar, se frena solo esa persona. Vacío: sin tope por persona."
+            error={errors['/userMonthlyCapCents']}
+          >
+            {(aria) => (
+              <input
+                {...aria}
+                type="text"
+                inputMode="decimal"
+                placeholder="Sin tope"
+                className={`${inputClass} max-w-48 tabular-nums`}
+                value={editor.capInput}
+                onChange={(e) => editor.onCapChange(e.target.value)}
+                onBlur={editor.onCapBlur}
+              />
+            )}
+          </Field>
+        </Section>
+      ) : null}
 
       <Section id="presentacion" title="Presentación" description="Cómo saluda a tu equipo.">
         <Field

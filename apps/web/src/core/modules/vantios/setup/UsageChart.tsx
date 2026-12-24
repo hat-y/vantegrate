@@ -20,8 +20,8 @@ export function UsageChart({
   projectedMicro,
 }: {
   days: DayPoint[];
-  /** Budget divided by the days of the month: the line bars are read against. */
-  paceMicro: number;
+  /** The cap divided by the days of the month: the line bars are read against. Absent without a cap. */
+  paceMicro?: number;
   todayDay: number;
   monthName: string;
   spentMicro: number;
@@ -32,14 +32,14 @@ export function UsageChart({
       tone="panel"
       days={days.map((d) => ({ day: d.day, value: d.micro, projected: d.projected }))}
       today={todayDay}
-      pace={{ value: paceMicro, label: `Ritmo del tope: ${usd(paceMicro)} por día` }}
+      pace={paceMicro === undefined ? undefined : { value: paceMicro, label: `Ritmo del tope: ${usd(paceMicro)} por día` }}
       unit={1_000_000}
       unitLabel="US$"
       formatValue={usd}
       formatDay={(day) => `${day} de ${monthName}`}
       title={`Gasto diario de ${monthName}: ${usd(spentMicro)} hasta el día ${todayDay} y ${usd(
         projectedMicro,
-      )} proyectados a fin de mes, con un ritmo del tope de ${usd(paceMicro)} por día.`}
+      )} proyectados a fin de mes${paceMicro === undefined ? '' : `, con un ritmo del tope de ${usd(paceMicro)} por día`}.`}
       caption={`Gasto por día, ${monthName}`}
       valueHeader="Gasto"
     />
