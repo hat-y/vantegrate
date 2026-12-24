@@ -28,7 +28,7 @@ export function ProfilePanel({
   assigned,
   pendingEmail,
   busy,
-  onRename,
+  onEdit,
   onChangeEmail,
   onLoginAs,
   onChangePhoto,
@@ -39,7 +39,7 @@ export function ProfilePanel({
   /** An email change was requested in this visit and is waiting for the new address to confirm it. */
   pendingEmail: string | null;
   busy: boolean;
-  onRename: () => void;
+  onEdit: () => void;
   onChangeEmail: () => void;
   /** Present only when «Ver como» may be offered for this person. */
   onLoginAs?: () => void;
@@ -50,6 +50,15 @@ export function ProfilePanel({
     ['Estado', userStateLabel(user)],
     ['Último ingreso', lastSignInWords(user.lastLoginAt)],
   ];
+  if (user.jobTitle) facts.unshift(['Cargo', user.jobTitle]);
+  if (user.phone) {
+    facts.push([
+      'Teléfono',
+      <a key="phone" href={`tel:${user.phone.replace(/[^\d+]/g, '')}`} className="underline underline-offset-4">
+        {user.phone}
+      </a>,
+    ]);
+  }
   if (assigned) facts.push(['Permisos asignados', assigned]);
   facts.push(['Tiene cuenta desde', since(user.createdAt)]);
 
@@ -62,8 +71,8 @@ export function ProfilePanel({
             <SetupPageHeader crumbs={[]} title={user.displayName} description={user.email} />
           </div>
           <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:gap-3">
-            <button type="button" className={setupPanelBtn} aria-label={`Editar nombre de ${user.email}`} onClick={onRename}>
-              Editar nombre
+            <button type="button" className={setupPanelBtn} aria-label={`Editar datos de ${user.email}`} onClick={onEdit}>
+              Editar datos
             </button>
             {onChangePhoto ? (
               <button type="button" className={setupPanelBtn} aria-label={`Cambiar foto de ${user.displayName}`} onClick={onChangePhoto}>

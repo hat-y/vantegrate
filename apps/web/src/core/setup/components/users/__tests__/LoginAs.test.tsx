@@ -70,7 +70,7 @@ function renderDetail(user = ana) {
 const button = () => screen.queryByRole('button', { name: /^Ver como/ });
 /** The grant arrives with /me: wait until the button decision settled by waiting for an always-present control. */
 async function settled() {
-  await screen.findByRole('button', { name: /Editar nombre/ });
+  await screen.findByRole('button', { name: /Editar datos/ });
   await waitFor(() => expect((globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls.some((c) => c[0] === '/api/auth/me')).toBe(true));
   await new Promise((r) => setTimeout(r, 30));
 }

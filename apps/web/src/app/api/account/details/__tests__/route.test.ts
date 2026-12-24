@@ -35,19 +35,19 @@ afterEach(async () => {
 });
 
 const put = (body: unknown) =>
-  new Request('http://localhost:3000/api/account/display-name', {
+  new Request('http://localhost:3000/api/account/details', {
     method: 'PUT',
     headers: { host: 'acme.localhost:3000' },
     body: JSON.stringify(body),
   });
 
-describe('PUT /api/account/display-name', () => {
-  it('forwards the body, the session and the tenant Host to /api/v1/me/display-name and relays the 200', async () => {
+describe('PUT /api/account/details', () => {
+  it('forwards the body, the session and the tenant Host to /api/v1/me/details and relays the 200', async () => {
     const res = await PUT(put({ displayName: ' Ana ' }));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ displayName: 'Ana' });
     const [call] = stub.requests;
-    expect(call.url).toBe('/api/v1/me/display-name');
+    expect(call.url).toBe('/api/v1/me/details');
     expect(call.method).toBe('PUT');
     expect(call.headers.host).toBe('acme.localhost:3000');
     expect(call.headers.cookie).toBe(`vantegrate_session=${SESSION}`);

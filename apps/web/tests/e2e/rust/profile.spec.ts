@@ -14,8 +14,10 @@ async function restoreOperatorName(admin: Awaited<ReturnType<typeof loginAs>>['p
   const { users } = (await list.json()) as { users: { id: string; email: string }[] };
   const id = users.find((u) => u.email === OPERATOR.email)?.id;
   expect(id).toBeTruthy();
-  const res = await bff(admin, 'bravik', 'PUT', `/api/setup/users/${id}/display-name`, {
+  const res = await bff(admin, 'bravik', 'PUT', `/api/setup/users/${id}/details`, {
     displayName: OPERATOR.displayName,
+    jobTitle: null,
+    phone: null,
   });
   expect(res.status()).toBe(200);
 }
@@ -49,12 +51,16 @@ test('a person renames themselves and sees the new name and their permission set
       page.getByRole('region', { name: 'Tu cuenta' }).getByText(permissionSetLabel as string, { exact: true }),
     ).toBeVisible();
     await page.getByLabel('Nombre', { exact: true }).fill(newName);
-    await page.getByRole('button', { name: 'Guardar nombre' }).click();
-    await expect(page.getByText('Guardamos tu nombre')).toBeVisible();
+    await page.getByLabel('Cargo (opcional)').fill('Operadora de depósito');
+    await page.getByLabel('Teléfono (opcional)').fill('+54 341 555-0198');
+    await page.getByRole('region', { name: 'Datos personales' }).getByRole('button', { name: 'Guardar' }).click();
+    await expect(page.getByText('Guardamos tus datos')).toBeVisible();
 
     await expect(accountMenuButton(page)).toHaveAccessibleName(`Cuenta de ${newName}, ${permissionSetLabel}`);
     await page.reload();
     await expect(accountMenuButton(page)).toHaveAccessibleName(`Cuenta de ${newName}, ${permissionSetLabel}`);
+    await expect(page.getByLabel('Cargo (opcional)')).toHaveValue('Operadora de depósito');
+    await expect(page.getByLabel('Teléfono (opcional)')).toHaveValue('+54 341 555-0198');
   } finally {
     await restoreOperatorName(adminSession.page);
     await context.close();
@@ -70,16 +76,16 @@ test('an administrator renames a user from Setup › Usuarios and the user sees 
   const newName = unique('Renombrado');
   try {
     await admin.goto(tenantUrl('bravik', '/setup/administracion/users'));
-    // The redesigned Setup opens the person's detail first; «Editar nombre» lives in its profile panel.
+    // The redesigned Setup opens the person's detail first; «Editar datos» lives in its profile panel.
     await admin
       .locator('tr', { hasText: OPERATOR.email })
       .getByRole('button', { name: /^Abrir a / })
       .click();
-    await admin.getByRole('button', { name: `Editar nombre de ${OPERATOR.email}` }).click();
-    const dialog = admin.getByRole('dialog', { name: 'Editar nombre' });
+    await admin.getByRole('button', { name: `Editar datos de ${OPERATOR.email}` }).click();
+    const dialog = admin.getByRole('dialog', { name: 'Editar datos' });
     await dialog.getByLabel('Nombre').fill(newName);
-    await dialog.getByRole('button', { name: 'Guardar nombre' }).click();
-    await expect(admin.getByText(`Guardamos el nombre de ${OPERATOR.email}: ${newName}`)).toBeVisible();
+    await dialog.getByRole('button', { name: 'Guardar' }).click();
+    await expect(admin.getByText(`Guardamos los datos de ${newName}`)).toBeVisible();
     // The detail shows the name in its header and in the profile panel.
     await expect(admin.getByText(newName, { exact: true }).first()).toBeVisible();
 

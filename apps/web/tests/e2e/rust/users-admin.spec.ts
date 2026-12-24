@@ -49,10 +49,10 @@ test('an administrator renames, deactivates, reactivates and signs out another p
     await expect(side.getByText('Próximamente')).toHaveCount(0);
 
     // S1: rename, the header follows.
-    await side.getByRole('button', { name: `Editar nombre de ${TARGET.email}` }).click();
-    const rename = admin.getByRole('dialog', { name: 'Editar nombre' });
+    await side.getByRole('button', { name: `Editar datos de ${TARGET.email}` }).click();
+    const rename = admin.getByRole('dialog', { name: 'Editar datos' });
     await rename.getByLabel('Nombre').fill(newName);
-    await rename.getByRole('button', { name: 'Guardar nombre' }).click();
+    await rename.getByRole('button', { name: 'Guardar' }).click();
     await expect(admin.getByRole('heading', { level: 1, name: newName })).toBeVisible();
 
     // S5: close their sessions. The person's open session stops working at once.
@@ -81,7 +81,7 @@ test('an administrator renames, deactivates, reactivates and signs out another p
     await back.context.close();
   } finally {
     await bff(admin, 'bravik', 'POST', `/api/setup/users/${id}/reactivate`);
-    await bff(admin, 'bravik', 'PUT', `/api/setup/users/${id}/display-name`, { displayName: TARGET.displayName });
+    await bff(admin, 'bravik', 'PUT', `/api/setup/users/${id}/details`, { displayName: TARGET.displayName, jobTitle: null, phone: null });
     await adminSession.context.close();
   }
 });

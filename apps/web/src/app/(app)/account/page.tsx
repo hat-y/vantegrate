@@ -1,9 +1,10 @@
 import type { ChangeEmailResponse } from '@vantegrate/api-types';
+import { detailsDraft } from '@/core/account/details';
 import { fetchMe } from '@/core/auth/me';
 import { backServerFetch } from '@/core/lib/backServerFetch';
 import PageHeader from '@/core/components/ui/PageHeader';
 import { SetupSection } from '@/core/setup/components/ui';
-import { DisplayNameForm } from './DisplayNameForm';
+import { DetailsForm } from './DetailsForm';
 import { ProfilePhoto } from './ProfilePhoto';
 import { SessionsBox } from './SessionsBox';
 import { SignInRows } from './SignInRows';
@@ -37,8 +38,8 @@ export default async function AccountPage() {
           actingAsName={actingAsName}
         />
 
-        <SetupSection layout="split" id="datos-personales" title="Datos personales" hint="Tu nombre y tu foto los ven los demás.">
-          <DisplayNameForm initialName={user.displayName} />
+        <SetupSection layout="split" id="datos-personales" title="Datos personales" hint="Tu nombre y tu foto los ven los demás. El cargo y el teléfono, solo quienes administran la empresa.">
+          <DetailsForm initial={detailsDraft(user)} />
         </SetupSection>
 
         <SetupSection layout="split" id="seguridad" title="Cómo entrás" hint="El correo y la contraseña de tu cuenta.">

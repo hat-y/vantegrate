@@ -21,7 +21,7 @@ vi.mock('next/headers', () => ({
 
 import * as users from '../users/route';
 import * as passwordLink from '../users/[id]/password-link/route';
-import * as displayName from '../users/[id]/display-name/route';
+import * as details from '../users/[id]/details/route';
 
 type Stub = Awaited<ReturnType<typeof startStubBackend>>;
 let stub: Stub;
@@ -142,9 +142,9 @@ describe('POST /api/setup/users/{id}/password-link', () => {
   });
 });
 
-describe('PUT /api/setup/users/{id}/display-name', () => {
+describe('PUT /api/setup/users/{id}/details', () => {
   const call = (body: unknown = { displayName: ' Ana ' }) =>
-    displayName.PUT(
+    details.PUT(
       new Request('http://localhost:3000/x', { method: 'PUT', body: JSON.stringify(body) }) as never,
       { params: Promise.resolve({ id: USER_ID }) },
     );
@@ -155,7 +155,7 @@ describe('PUT /api/setup/users/{id}/display-name', () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ displayName: 'Ana' });
     const [sent] = upstream();
-    expect(sent.url).toBe(`/api/v1/admin/users/${USER_ID}/display-name`);
+    expect(sent.url).toBe(`/api/v1/admin/users/${USER_ID}/details`);
     expect(sent.method).toBe('PUT');
     expect(sent.headers.cookie).toBe(`vantegrate_session=${SESSION}`);
     expect(sent.headers.host).toBe('acme.localhost:3000');

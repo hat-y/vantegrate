@@ -658,6 +658,9 @@ export interface AssignableUser {
 	photoUrl?: string;
 	/** When the person last signed in, `null` when never; a «Ver como» view does not count. */
 	lastLoginAt?: string;
+	/** What the person does in the company; `null` when not told. */
+	jobTitle?: string;
+	phone?: string;
 }
 
 /** One row of `GET /api/v1/permission-sets/:key/assignments` (`email` replaces TS `username`). */
@@ -1806,6 +1809,10 @@ export interface MeUser {
 	mustChangePassword: boolean;
 	/** Address of the person's photo (`GET`, signed in), `null` without one. */
 	photoUrl?: string;
+	/** What the person does in the company; `null` when not told. */
+	jobTitle?: string;
+	/** As it was written; `null` when not told. */
+	phone?: string;
 }
 
 /** `GET /api/v1/auth/me` response (S17). */
@@ -2058,6 +2065,18 @@ export interface PermissionSet {
 	 * `managed = true`: its grants cannot be edited here and it cannot be deleted.
 	 */
 	managedByRepo?: boolean;
+}
+
+/**
+ * `PUT /api/v1/me/details` and `PUT /api/v1/admin/users/{id}/details`, request and response: name
+ * (1..=120 characters), job title (up to 80) and phone (up to 40, 6 to 20 digits). The three keys
+ * must be present; `null` or blank in the last two leaves them empty. The response is what was
+ * stored, trimmed.
+ */
+export interface PersonDetails {
+	displayName: string;
+	jobTitle?: string;
+	phone?: string;
 }
 
 /**

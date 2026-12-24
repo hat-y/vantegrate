@@ -1,13 +1,13 @@
 import type {
   ChangeEmailRequest,
   ChangeEmailResponse,
-  DisplayNameRequest,
-  DisplayNameResponse,
+  PersonDetails,
   InvitationStatusResponse,
   InviteUserRequest,
   InviteUserResponse,
   PasswordLinkResponse,
 } from '@vantegrate/api-types';
+import type { DetailsBody } from '@/core/account/details';
 import { parseError } from '../permissions/client';
 import type { Me } from '../queryKeys';
 
@@ -46,15 +46,15 @@ export async function sendPasswordLink(userId: string): Promise<PasswordLinkResp
   return (await res.json()) as PasswordLinkResponse;
 }
 
-/** An administrator renames a user (user-profile S2). Rejects with `SetupApiError`. */
-export async function renameUser(userId: string, displayName: string): Promise<DisplayNameResponse> {
-  const res = await fetch(`/api/setup/users/${encodeURIComponent(userId)}/display-name`, {
+/** An administrator writes the name, job title and phone of a person (S13). Rejects with `SetupApiError`. */
+export async function saveUserDetails(userId: string, details: DetailsBody): Promise<PersonDetails> {
+  const res = await fetch(`/api/setup/users/${encodeURIComponent(userId)}/details`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ displayName } satisfies DisplayNameRequest),
+    body: JSON.stringify(details),
   });
   if (!res.ok) throw await parseError(res);
-  return (await res.json()) as DisplayNameResponse;
+  return (await res.json()) as PersonDetails;
 }
 
 async function adminPost<T>(userId: string, action: string, body?: unknown): Promise<T> {
