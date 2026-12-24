@@ -10,8 +10,8 @@ DIR="${BACKUP_DIR:-/var/backups/vantegrate}"
 CONTAINER="${BACKUP_CONTAINER:-vantegrate-core-postgres-1}"
 KEEP_DAYS="${BACKUP_KEEP_DAYS:-14}"
 
-# Read as data: the file is never executed.
-var() { sed -n "s/^$1=//p" "$VARS" | tail -n 1; }
+# Read as data: the file is never executed. Docker Compose drops the quotes around a value, so this does too.
+var() { sed -n "s/^$1=//p" "$VARS" | tail -n 1 | sed -E "s/^'(.*)'\$/\1/; s/^\"(.*)\"\$/\1/"; }
 # A value inside a quoted string of a curl config, so no secret is ever an argument (visible in `ps`).
 quoted() { printf '%s' "$1" | sed 's/[\\"]/\\&/g'; }
 
