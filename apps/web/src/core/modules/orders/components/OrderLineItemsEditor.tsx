@@ -241,7 +241,7 @@ export default function OrderLineItemsEditor({
               field={PRODUCT_LOOKUP_FIELD}
               value=""
               label="Agregar un producto"
-              placeholder={`Agregar un producto por ${searchedBy('Product', grants)}`}
+              placeholder={`Buscar por ${searchedBy('Product', grants)}`}
               options={lookupOptions}
               error={wholeError}
               detailOf={(o) => (o.priceCents === undefined ? undefined : formatCents(o.priceCents, o.currency))}

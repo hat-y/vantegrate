@@ -217,11 +217,13 @@ const EMPTY = (value: unknown) => value == null || (typeof value === 'string' &&
 
 const needsChoosing = (field: FieldDefinition) => field.kind === 'picklist' || field.kind === 'lookup';
 
+// By the width of the window, not of the screen: in one of 600 px nothing is narrower than half,
+// or a currency or a province would be cut.
 const SPANS: Readonly<Record<number, string>> = {
-  2: 'sm:col-span-2',
-  3: 'sm:col-span-3',
-  4: 'sm:col-span-4',
-  5: 'sm:col-span-5',
+  2: 'sm:col-span-6 @2xl:col-span-2',
+  3: 'sm:col-span-6 @2xl:col-span-3',
+  4: 'sm:col-span-6 @2xl:col-span-4',
+  5: 'sm:col-span-6 @2xl:col-span-5',
   6: 'sm:col-span-6',
   12: 'sm:col-span-12',
 };
@@ -696,7 +698,7 @@ export function EntityFormInner({
     />
   );
   const grid = (list: FieldDefinition[], span: (field: FieldDefinition) => number) => (
-    <div className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-12">
+    <div className="@container grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-12">
       {list.map((field) => renderField(field, span(field)))}
     </div>
   );
@@ -785,7 +787,7 @@ export function EntityFormInner({
               <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2 rounded-lg text-base font-semibold text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary [&::-webkit-details-marker]:hidden">
                 <ChevronRight className="size-4 shrink-0 group-open:rotate-90" aria-hidden="true" />
                 Más datos
-                <span className="min-w-0 truncate text-sm font-normal text-text-muted group-open:hidden">
+                <span className="min-w-0 text-sm font-normal text-text-muted group-open:hidden sm:truncate">
                   {layout.summary}
                 </span>
               </summary>
