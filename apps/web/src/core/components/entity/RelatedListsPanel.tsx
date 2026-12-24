@@ -46,7 +46,7 @@ function OutboundLinksCard({ links }: { links: OutboundLookupLink[] }) {
             {link.href ? (
               <Link
                 href={link.href}
-                className={`inline-flex items-center gap-1 min-w-0 font-semibold text-sm text-primary hover:underline ${LINK_FOCUS}`}
+                className={`inline-flex min-h-11 sm:min-h-6 items-center gap-1 min-w-0 font-semibold text-sm text-primary hover:underline ${LINK_FOCUS}`}
               >
                 <span className="truncate">{link.recordLabel}</span>
                 <ArrowUpRight
