@@ -9,7 +9,8 @@ use axum::http::StatusCode;
 use serde_json::json;
 use support::{API_KEY, Reply, closed_port_url, openrouter_env, outbound, serve, serve_chunked};
 use vantegrate_core_outbound::{
-    ChatCompletionRequest, ChatMessage, ChatRole, OutboundConfig, OutboundError, Target, reply_text,
+    ChatCompletionRequest, ChatMessage, ChatRole, DocumentRequest, OutboundConfig, OutboundError,
+    ProviderFailure, Target, reply_text,
 };
 
 const OK_BODY: &str = r#"{"model":"openai/gpt-4o-mini-2024","choices":[{"message":{"role":"assistant","content":"  Resumen listo.  "}}],"usage":{"prompt_tokens":12,"completion_tokens":"5"}}"#;
@@ -632,6 +633,138 @@ fn the_arconte_webhook_path_never_shows_in_debug_output() {
     .unwrap();
     let shown = format!("{c:?}");
     assert!(!shown.contains("arconte-secret"), "{shown}");
+}
+
+// ───────────────────────────── Documents (T28a) ─────────────────────────────
+
+const DOCUMENT_BODY: &str = r#"{"model":"google/real","choices":[{"message":{"content":"```json\n{}\n```"}}],"usage":{"prompt_tokens":100,"completion_tokens":50,"cost":0.001}}"#;
+
+fn document(base64: &'static str, declared_mime: &'static str) -> DocumentRequest<'static> {
+    DocumentRequest {
+        model: "google/asked",
+        prompt: "leé esto",
+        base64,
+        declared_mime,
+    }
+}
+
+async fn sent_for(base64: &'static str, declared_mime: &'static str) -> serde_json::Value {
+    let stub = serve(Reply::Json(StatusCode::OK, DOCUMENT_BODY)).await;
+    let o = outbound(&openrouter_env(&stub.url, &[]));
+    o.openrouter()
+        .unwrap()
+        .read_document(&document(base64, declared_mime), Duration::from_secs(5))
+        .await
+        .unwrap();
+    let seen = stub.last();
+    assert_eq!(seen.path, "/api/v1/chat/completions");
+    assert_eq!(seen.headers["authorization"], format!("Bearer {API_KEY}"));
+    serde_json::from_slice(&seen.body).unwrap()
+}
+
+fn expected(part: serde_json::Value) -> serde_json::Value {
+    json!({
+        "model": "google/asked",
+        "temperature": 0,
+        "max_tokens": 4000,
+        "reasoning": {"effort": "low"},
+        "response_format": {"type": "json_object"},
+        "usage": {"include": true},
+        "messages": [{"role": "user", "content": [{"type": "text", "text": "leé esto"}, part]}]
+    })
+}
+
+#[tokio::test]
+async fn a_pdf_is_sent_as_a_file_with_the_native_parser_whatever_its_declared_type() {
+    let mut want = expected(json!({"type": "file", "file": {
+        "filename": "documento.pdf", "file_data": "data:application/pdf;base64,JVBERi0x"}}));
+    want["plugins"] = json!([{"id": "file-parser", "pdf": {"engine": "native"}}]);
+    assert_eq!(sent_for("  JVBERi0x\n", "image/png").await, want);
+}
+
+#[tokio::test]
+async fn an_image_is_sent_as_an_image_of_the_type_its_first_bytes_say() {
+    for (base64, declared, mime) in [
+        ("/9j/4AAQ", "application/pdf", "image/jpeg"),
+        ("iVBORw0K", "application/pdf", "image/png"),
+        ("UklGRiQA", "text/plain", "image/webp"),
+        ("R0lGODlh", "image/gif", "image/gif"),
+        ("R0lGODlh", "", "image/jpeg"),
+    ] {
+        let url = format!("data:{mime};base64,{base64}");
+        let want = expected(json!({"type": "image_url", "image_url": {"url": url}}));
+        assert_eq!(sent_for(base64, declared).await, want, "{declared}");
+    }
+}
+
+#[tokio::test]
+async fn a_document_answer_carries_the_content_the_model_and_the_usage() {
+    let stub = serve(Reply::Json(StatusCode::OK, DOCUMENT_BODY)).await;
+    let o = outbound(&openrouter_env(&stub.url, &[]));
+    let got = o
+        .openrouter()
+        .unwrap()
+        .read_document(&document("JVBERi0x", ""), Duration::from_secs(5))
+        .await
+        .unwrap();
+    assert_eq!(got.content.as_deref(), Some("```json\n{}\n```"));
+    assert_eq!(got.model.as_deref(), Some("google/real"));
+    assert_eq!(got.usage["prompt_tokens"], 100);
+    assert_eq!(got.usage["cost"], 0.001);
+    assert_eq!(got.error, None);
+}
+
+#[tokio::test]
+async fn an_error_in_the_body_of_a_document_answer_is_reported_with_its_code_only() {
+    for (body, code) in [
+        (r#"{"error":{"code":402,"message":"SECRET"}}"#, Some(402)),
+        (
+            r#"{"error":{"message":"SECRET"},"usage":{"prompt_tokens":5}}"#,
+            None,
+        ),
+        (
+            r#"{"choices":[{"error":{"code":429},"message":{"content":""}}]}"#,
+            Some(429),
+        ),
+    ] {
+        let stub = serve(Reply::Json(StatusCode::OK, body)).await;
+        let o = outbound(&openrouter_env(&stub.url, &[]));
+        let got = o
+            .openrouter()
+            .unwrap()
+            .read_document(&document("JVBERi0x", ""), Duration::from_secs(5))
+            .await
+            .unwrap();
+        assert_eq!(got.error, Some(ProviderFailure { status: code }), "{body}");
+    }
+}
+
+#[tokio::test]
+async fn a_document_call_fails_with_the_status_and_a_body_that_is_not_json() {
+    let o = |url: &str| outbound(&openrouter_env(url, &[]));
+    let stub = serve(Reply::Json(StatusCode::PAYMENT_REQUIRED, "{}")).await;
+    let ask = document("JVBERi0x", "");
+    let e = o(&stub.url)
+        .openrouter()
+        .unwrap()
+        .read_document(&ask, Duration::from_secs(5))
+        .await
+        .err();
+    assert_eq!(
+        e,
+        Some(OutboundError::Status {
+            target: Target::OpenRouter,
+            status: 402
+        })
+    );
+    let stub = serve(Reply::Json(StatusCode::OK, "not json")).await;
+    let e = o(&stub.url)
+        .openrouter()
+        .unwrap()
+        .read_document(&ask, Duration::from_secs(5))
+        .await
+        .err();
+    assert!(matches!(e, Some(OutboundError::Malformed { .. })), "{e:?}");
 }
 
 const EMBEDDING_BODY: &str = r#"{"data":[{"index":0,"embedding":[0.5,-0.25,1]}],"usage":{"prompt_tokens":6,"cost":0.0000012}}"#;

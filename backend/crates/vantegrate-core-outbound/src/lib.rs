@@ -49,7 +49,8 @@ pub use meta::{
 };
 pub use n8n::{N8nClient, N8nResponse, reply_text};
 pub use openrouter::{
-    ChatCompletion, ChatCompletionRequest, ChatMessage, ChatRole, OpenRouterClient,
+    ChatCompletion, ChatCompletionRequest, ChatMessage, ChatRole, DocumentAnswer, DocumentRequest,
+    OpenRouterClient, ProviderFailure, document_mime,
 };
 pub use transcription::{
     OpenRouterTranscriber, TRANSCRIPTION_TIMEOUT, TranscribeFuture, Transcription,
