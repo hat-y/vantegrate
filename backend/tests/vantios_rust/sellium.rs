@@ -744,6 +744,86 @@ async fn a_new_object_and_new_fields_work_with_no_code() {
     confirm(&token, &action).await.assert_status(200);
 }
 
+async fn raw(path: &str, token: &str) -> String {
+    let res = reqwest::Client::new()
+        .get(format!("{}{path}", env("TENANCY_BASE_URL")))
+        .header("host", ACME)
+        .bearer_auth(token)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(res.status(), 200);
+    res.text().await.unwrap()
+}
+
+/// What the conversation review shows follows the reviewer's own field permissions.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn a_reviewer_never_reads_in_a_proposal_a_field_they_may_not_read() {
+    let name = base("Cofre ");
+    let owner_grants: Vec<String> = [
+        "products:read",
+        "products:create",
+        "products:view_all",
+        CREATE,
+    ]
+    .into_iter()
+    .map(String::from)
+    .chain(
+        [
+            "Name",
+            "priceCents",
+            "costCents",
+            "stock",
+            "currency",
+            "status",
+        ]
+        .map(|f| format!("products.{f}:edit")),
+    )
+    .collect();
+    let owner = user_with(&owner_grants).await;
+    let args = json!({"object": "Product",
+                      "data": {"Name": name, "price": "1.500", "cost": "987,65"}});
+    let t = turn(&owner, "records.create", args).await;
+    let action = t.action.unwrap_or_else(|| panic!("{}", t.told));
+    confirm(&owner, &action).await.assert_status(200);
+
+    let path = format!("/api/v1/admin/vantios/conversations/{}", t.thread);
+    for (extra, sees) in [(None, false), (Some("products.costCents:read"), true)] {
+        let grants: Vec<String> = [
+            "tool.vantios-conversations:execute",
+            "products:read",
+            "products.priceCents:read",
+            "products.stock:read",
+            "products.currency:read",
+            "products.status:read",
+        ]
+        .into_iter()
+        .chain(extra)
+        .map(String::from)
+        .collect();
+        let token = user_with(&grants).await;
+        let detail = call(Method::GET, ACME, &path, Some(&token), None).await;
+        detail.assert_status(200);
+        let export = raw(&format!("{path}/export"), &token).await;
+        // What the person typed stays; everything VantiOS kept or said from it follows the
+        // reviewer's grants.
+        let mut turn = detail.body["turns"][0].clone();
+        turn["question"] = json!("");
+        let export: String = export.lines().filter(|l| !l.contains("hacelo")).collect();
+        for shown in [turn.to_string(), export] {
+            // The answer of the stand-in says nothing: the values are in the proposal.
+            assert_eq!(shown.contains("987,65"), sees, "{shown}");
+            // Nor as the stored cents.
+            assert!(sees || !shown.contains("98765"), "{shown}");
+            assert_eq!(shown.contains("Oculto:"), !sees, "{shown}");
+        }
+        let turn = &detail.body["turns"][0];
+        assert_eq!(turn["toolCalls"][0]["tool"], "records.create");
+        assert_eq!(turn["pendingAction"]["status"], "confirmed");
+    }
+}
+
 /// A field an administrator adds to a standard object, required or not, works with no code.
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]

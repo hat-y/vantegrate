@@ -44,6 +44,7 @@ use vantegrate_core_types::vantios::{
 };
 
 use super::VantiosUser;
+use super::redact::{HIDDEN, Reader};
 use super::turn::{CANCELLED_MARKER, INTERRUPTED_MARKER};
 use crate::app::AppState;
 use crate::auth::parse_json;
@@ -409,7 +410,12 @@ async fn open_audited(
         .map_err(|e| internal(&e))?
         .ok_or_else(ApiError::not_found)?;
     let settings = tx.ai_settings().await.map_err(|e| internal(&e))?;
-    let detail = assemble(&bundle, settings.retention_days);
+    let mut detail = assemble(&bundle, settings.retention_days);
+    // The reviewer's own grants decide what of each proposal and result they see.
+    let reader = Reader::load(&mut tx, &guard.principal).await?;
+    for turn in &mut detail.turns {
+        hide(&reader, turn);
+    }
     let tenant_name = tx.tenant_name().await.map_err(|e| internal(&e))?;
     let latest_profile = detail
         .turns
@@ -447,6 +453,42 @@ async fn open_audited(
         tenant_name,
         profile_published_at,
     })
+}
+
+/// Replaces what the reader may not see of a turn: the calls that name it, their proposal and the
+/// answer that may repeat it.
+fn hide(reader: &Reader, turn: &mut VantiosConversationTurnDto) {
+    let mut hidden = false;
+    for call in &mut turn.tool_calls {
+        let action = turn
+            .pending_action
+            .as_mut()
+            .filter(|a| call.pending_action_id.as_ref() == Some(&a.id));
+        let mut pieces = vec![call.summary.clone()];
+        pieces.extend(call.arguments.as_ref().map(Value::to_string));
+        pieces.extend(call.result.clone());
+        if let Some(a) = &action {
+            pieces.extend([a.summary.clone(), a.payload.to_string()]);
+        }
+        let pieces: Vec<&str> = pieces.iter().map(String::as_str).collect();
+        if !reader.hides(&call.tool, &pieces) {
+            continue;
+        }
+        hidden = true;
+        call.summary = HIDDEN.into();
+        call.arguments = call
+            .arguments
+            .as_ref()
+            .map(|_| Value::String(HIDDEN.into()));
+        call.result = call.result.as_ref().map(|_| HIDDEN.into());
+        if let Some(a) = action {
+            a.summary = HIDDEN.into();
+            a.payload = serde_json::json!({"hidden": true});
+        }
+    }
+    if hidden {
+        turn.answer = turn.answer.as_ref().map(|_| HIDDEN.into());
+    }
 }
 
 /// `GET /conversations/:id`. Audited as `read`.

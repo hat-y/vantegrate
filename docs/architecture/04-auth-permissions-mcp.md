@@ -75,6 +75,7 @@ Quién puede hacer qué se decide **solo** en Conjuntos de permisos (Setup > Con
 - **Cancelar con motivo:** `orders.cancel` acepta `reason` (la opción por su etiqueta), la muestra en la tarjeta y la guarda con las mismas reglas que la pantalla (editar el campo `cancelReason`); como en la API, no es obligatoria.
 - **Otros campos que apuntan a un registro** (la categoría de un producto, un campo de un administrador): en `records.create` / `records.update` se puede decir el nombre; se resuelve con la misma búsqueda (pide `tool.vantios-records-read`) y si varios coinciden se pregunta.
 - **Tarjeta en partes:** la propuesta viaja además como `card` (`VantiosCardDto`: cliente, productos, total, avisos, campos con antes y después); `summary` sigue diciendo lo mismo en texto.
+- **Lo guardado se lee con los permisos de quien lee:** en la revisión de conversaciones (detalle y exportación) y en las propuestas pendientes, una llamada que nombra un campo que el lector no puede leer (el costo, por ejemplo) se oculta entera, con su tarjeta, sus argumentos, su resultado y la respuesta del turno. No se borra nada, así que vale para filas anteriores. El lector sigue viendo la pregunta que escribió la persona, qué herramienta se usó, la decisión, los tiempos y el consumo (`vantios/redact.rs`).
 
 ## 3. Versionado de API, Compatibilidad y Errores
 - **Contrato primario `/api/v1/` (OpenAPI 3.1):** generado desde Zod (prototipo) o `utoipa` (Rust).

@@ -23,6 +23,7 @@ use vantegrate_core_types::vantios::{
 
 use super::VantiosUser;
 use super::actions_catalog;
+use super::redact::{HIDDEN, Reader};
 use super::tools::{APPROVE_DOC, require_arconte};
 use super::write_tools::{
     self, ASSIGN_THREAD, CANCEL_ORDER, CLOSE_THREAD, CONFIRM_ORDER, CREATE_RECORD, CREATE_USER,
@@ -248,19 +249,24 @@ pub(super) async fn list_pending(
         .list_open_ai_pending_actions(guard.principal.user.id)
         .await
         .map_err(|e| internal(&e))?;
+    // Judged by what the person may read now, not when it was proposed.
+    let reader = Reader::load(&mut tx, &guard.principal).await?;
     Ok(Json(
         actions
             .into_iter()
             .map(|a| {
+                let stored = a.payload.to_string();
+                let hidden = reader.hides(&a.tool_name, &[&a.summary, &stored]);
                 let card = a
                     .payload
                     .get("card")
+                    .filter(|_| !hidden)
                     .and_then(|c| serde_json::from_value(c.clone()).ok());
                 VantiosPendingActionDto {
                     id: a.id.to_string(),
                     tool: a.tool_name,
                     title: a.title,
-                    summary: a.summary,
+                    summary: if hidden { HIDDEN.into() } else { a.summary },
                     status: VantiosPendingStatus::Pending,
                     expires_at: a.expires_at.to_rfc3339(),
                     card,
