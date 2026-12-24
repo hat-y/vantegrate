@@ -402,7 +402,7 @@ async fn both_tests_count_as_a_spend_of_sellium_and_a_refused_one_does_not() {
     let id = publish_new(ACME, &token, &bot, "Publicada", "P {{assistant.name}}.").await;
     let pool = sql().await;
     let mark = ai_ledger::mark(&pool).await;
-    let message = json!({ "message": "hola" });
+    let message = json!({ "message": "hola", "session": {} });
     run(&token, &id, "chat-test", json!({}))
         .await
         .assert_problem(400, "VALIDATION_ERROR");

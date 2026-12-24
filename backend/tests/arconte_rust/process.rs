@@ -156,12 +156,21 @@ async fn one_model_failing_is_its_own_error_result_not_a_failed_run() {
     assert_eq!(r.len(), 4);
     assert_eq!(r[0]["ok"], true);
     let spent = ai_ledger::since(&pool, "acme", "arconte_test", mark).await;
-    assert_eq!(spent.len(), 1, "only the call that used a model: {spent:?}");
+    assert_eq!(
+        spent.len(),
+        2,
+        "only the calls that used a model: {spent:?}"
+    );
     assert_eq!(
         (spent[0].0.as_deref(), spent[0].1),
         (Some("arconte"), Some(sub(&t)))
     );
     assert_eq!((spent[0].5, spent[0].6), (1200, true));
+    // `ok: false` that says it used tokens is a use too, of unknown cost.
+    assert_eq!(
+        (spent[1].2.as_str(), spent[1].3, spent[1].5, spent[1].6),
+        ("fail/okfalse", 5, 0, false)
+    );
     for (i, message) in [
         (1, "No se pudo conectar con el servicio de lectura."),
         (2, "El servicio de lectura no pudo procesar el documento."),

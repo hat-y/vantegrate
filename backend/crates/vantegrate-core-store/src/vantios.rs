@@ -1495,7 +1495,7 @@ impl TenantTx {
              LEFT JOIN ai_run_contexts c ON c.run_id = l.run_id AND c.tenant_id = l.tenant_id \
              LEFT JOIN ai_threads t ON t.id = c.thread_id AND t.tenant_id = c.tenant_id \
              WHERE l.created_at >= $1 \
-             GROUP BY app ORDER BY SUM(l.cost_micro_usd) DESC, app NULLS LAST",
+             GROUP BY 1 ORDER BY SUM(l.cost_micro_usd) DESC, 1 NULLS LAST",
         )
         .bind(month_start(Utc::now()))
         .fetch_all(&mut **self)
