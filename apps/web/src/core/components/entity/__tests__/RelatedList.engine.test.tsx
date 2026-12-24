@@ -14,6 +14,7 @@ vi.mock('../RelatedList.actions', () => ({ relatedPageAction: vi.fn() }));
 vi.mock('../FilterLookup.actions', () => ({ loadFilterLookupOptions: vi.fn(async () => ({})) }));
 
 beforeEach(() => void vi.mocked(relatedPageAction).mockReset());
+afterEach(() => window.history.replaceState(null, '', '/'));
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
@@ -77,10 +78,10 @@ describe('a related list', () => {
     expect(row.textContent).toContain('22/12/2026');
     expect(row.textContent).toContain('$ 5,00');
     expect(screen.getByRole('link', { name: 'Ver todos los Pedidos' }).getAttribute('href')).toBe(
-      '/sellium/orders?productId=p1',
+      '/sellium/orders?productId=p1&from=related',
     );
     expect(screen.getByRole('region', { name: 'Pedidos' }).textContent).toContain('(23)');
-    expect(screen.queryByText(/Nuevo Pedido/)).toBeNull();
+    expect(screen.queryByText(/Nuevo pedido/i)).toBeNull();
   });
 
   it('orders by every column in the server: ascending, descending, none', async () => {

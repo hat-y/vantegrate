@@ -50,6 +50,7 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 
+afterEach(() => window.history.replaceState(null, '', '/'));
 afterEach(cleanup);
 
 describe('«Ajustar stock»', () => {

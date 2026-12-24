@@ -87,10 +87,7 @@ export default function RelatedListCreateButton({
   );
 
   const singular = singularLabelEs(childObjectApiName, objectLabels);
-  // Title case for the button («Nuevo Pedido»), sentence case for aria.
-  const singularTitle =
-    singular.charAt(0).toUpperCase() + singular.slice(1);
-  const triggerLabel = `Nuevo ${singularTitle}`;
+  const triggerLabel = `Nuevo ${singular.toLocaleLowerCase('es')}`;
 
   const onSuccess = useCallback(() => {
     router.refresh();

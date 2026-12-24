@@ -13,6 +13,8 @@ import RecordSection, {
   TableLoading,
 } from '@/core/components/entity/RecordSection';
 import { useFieldAccess } from '@/core/components/entity/PermissionProvider';
+import { sortOfMember } from '@/core/lib/localSort';
+import { usePageState } from '@/core/lib/pageState';
 import { rethrowNavigation } from '@/core/components/entity/actionErrors';
 import { userMessage } from '@/core/lib/errors/userError';
 import type { StockMovementDto } from '@vantegrate/api-types';
@@ -102,6 +104,16 @@ function queryOf(sort: DataTableSort | null, filters: Filters): MovementsQuery {
   return query;
 }
 
+function viewOf(members: string): { sort: DataTableSort | null; filters: Filters } {
+  const found = new URLSearchParams(members);
+  const filters: Filters = {};
+  for (const name of ['reason', 'from', 'to'] as const) {
+    const value = found.get(name);
+    if (value) filters[name] = value;
+  }
+  return { sort: sortOfMember(found.get('sort')), filters };
+}
+
 async function load(
   recordId: string,
   cursor: string | undefined,
@@ -122,8 +134,9 @@ function Movements({ recordId }: { recordId: string }) {
   const [cursor, setCursor] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [sort, setSort] = useState<DataTableSort | null>(null);
-  const [filters, setFilters] = useState<Filters>(NO_FILTERS);
+  // Its order and filters are the address's, so coming back finds them.
+  const [kept, keep] = usePageState('mv.');
+  const { sort, filters } = viewOf(kept);
   // An answer to an order or filter that was left behind says nothing.
   const asked = useRef(0);
 
@@ -146,15 +159,16 @@ function Movements({ recordId }: { recordId: string }) {
   );
 
   useEffect(() => {
-    void read(undefined, {});
-  }, [read]);
+    const view = viewOf(kept);
+    void read(undefined, queryOf(view.sort, view.filters));
+  }, [read, kept]);
 
   const show = (nextSort: DataTableSort | null, nextFilters: Filters) => {
-    setSort(nextSort);
-    setFilters(nextFilters);
+    const members = new URLSearchParams(Object.entries(queryOf(nextSort, nextFilters)));
+    if (members.toString() === kept) return;
     setCursor(null);
     setBusy(true);
-    void read(undefined, queryOf(nextSort, nextFilters));
+    keep(members);
   };
   const more = (from?: string) => {
     setBusy(true);

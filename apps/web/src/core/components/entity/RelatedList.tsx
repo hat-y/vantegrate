@@ -5,7 +5,7 @@
  * search, filters, order and pages, all answered by the server. Each list keeps its own state.
  */
 
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { X } from 'lucide-react';
@@ -15,7 +15,15 @@ import DataTable, {
   type DataTableSort,
 } from '@/core/components/ui/DataTable';
 import SearchInput from '@/core/components/ui/SearchInput';
-import { PRODUCT_QUANTITY_COLUMN, columnLabel, computedColumns } from '@/core/lib/registry/computedColumns';
+import {
+  PRODUCT_QUANTITY_COLUMN,
+  columnLabel,
+  computedColumns,
+  computedFilterFields,
+} from '@/core/lib/registry/computedColumns';
+import { filterParamKey, parseFilters, parsePage, parseSort } from '@/core/hooks/useListViewState';
+import { filterWords } from '@/core/lib/filterWords';
+import { usePageState } from '@/core/lib/pageState';
 import {
   RELATED_LIST_PAGE_SIZE,
   type RelatedListColumn,
@@ -31,7 +39,6 @@ import { displayFieldLabel } from '@/core/lib/registry/entityLabels';
 import {
   clauseToCriterion,
   clauseToListFilterEntry,
-  criterionValueLabel,
   isFilterableField,
   operatorChipLabel,
 } from '@/core/lib/filterOperators';
@@ -71,6 +78,30 @@ interface View {
 
 const FIRST: View = { q: '', filters: [], sort: null, page: 1, cursors: [] };
 
+const sortKeyOf = (sort: DataTableSort) => (sort.direction === 'desc' ? `-${sort.key}` : sort.key);
+
+/** A view as the address of the record keeps it. */
+function membersOf(view: View): URLSearchParams {
+  const members = new URLSearchParams();
+  if (view.q) members.set('q', view.q);
+  for (const clause of view.filters) members.append(filterParamKey(clause.field, clause.operator), String(clause.value));
+  if (view.sort) members.set('sort', sortKeyOf(view.sort));
+  if (view.page > 1) members.set('page', String(view.page));
+  if (view.q && view.page > 1) members.set('cursors', view.cursors.map((c) => c ?? '').join(','));
+  return members;
+}
+
+function viewOf(members: URLSearchParams): View {
+  const [sort] = parseSort(members.get('sort'));
+  return {
+    q: members.get('q') ?? '',
+    filters: parseFilters(members),
+    sort: sort ? { key: sort.field, direction: sort.direction } : null,
+    page: parsePage(members.get('page')),
+    cursors: (members.get('cursors') ?? '').split(',').map((c) => c || undefined),
+  };
+}
+
 /** The list as the record page brought it. */
 const isFirst = (view: View) => !view.q && view.filters.length === 0 && !view.sort && view.page === 1;
 
@@ -78,7 +109,7 @@ function queryOf(view: View): RelatedListQuery {
   const query: RelatedListQuery = { page: view.page };
   if (view.q) query.q = view.q;
   if (view.q && view.page > 1) query.cursor = view.cursors[view.page - 1];
-  if (view.sort) query.sort = view.sort.direction === 'desc' ? `-${view.sort.key}` : view.sort.key;
+  if (view.sort) query.sort = sortKeyOf(view.sort);
   if (view.filters.length > 0) {
     query.filter = Object.fromEntries(
       view.filters.flatMap((clause) => {
@@ -109,73 +140,53 @@ type Loaded = Extract<RelatedPageResult, { kind: 'ok' }>;
 export default function RelatedList({ payload, parentRecordId, parentLabel, renderRowActions }: RelatedListProps) {
   const { definition, fields } = payload;
   const router = useRouter();
-  const [view, setView] = useState<View>(FIRST);
+  // The list as the person has it is in the address of the record, so coming back finds it.
+  const [kept, keep] = usePageState(`r.${definition.key.replace(/:/g, '.')}.`);
+  const view = viewOf(new URLSearchParams(kept));
   const [loaded, setLoaded] = useState<Loaded | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  // Only the answer to the last question counts.
-  const asked = useRef(0);
+  const [answered, setAnswered] = useState<{ of: string; result: RelatedPageResult } | null>(null);
+  const [attempt, setAttempt] = useState(0);
   // The search box starts over when the search is taken away from outside it.
   const [searchKey, setSearchKey] = useState(0);
+  // A record page loaded again (a row edited or deleted) asks the same question again.
+  const [seen, setSeen] = useState({ payload, version: 0 });
+  if (seen.payload !== payload) setSeen({ payload, version: seen.version + 1 });
+  const asking = `${kept}#${seen.version}#${attempt}`;
 
   const child = definition.childObjectApiName;
   const foreignKey = definition.foreignKeyFieldApiName;
 
-  const read = async (next: View) => {
-    const mine = ++asked.current;
-    setBusy(true);
-    let result: RelatedPageResult;
-    try {
-      result = await relatedPageAction({ childApiName: child, foreignKey, parentId: parentRecordId, query: queryOf(next) });
-    } catch (err) {
-      rethrowNavigation(err);
-      result = { kind: 'error', error: userMessage(err, 'No se pudieron cargar estos registros.') };
-    }
-    if (mine !== asked.current) return;
-    setBusy(false);
-    if (result.kind === 'error') {
-      setError(result.error);
-      return;
-    }
-    // The last row of a page went away: the one before is now the last.
-    if (result.items.length === 0 && next.page > 1) {
-      const back = { ...next, page: next.page - 1 };
-      setView(back);
-      void read(back);
-      return;
-    }
-    setError(null);
-    setLoaded(result);
-    if (result.nextCursor) {
-      const cursor = result.nextCursor;
-      setView((current) => {
-        const cursors = [...current.cursors];
-        cursors[next.page] = cursor;
-        return { ...current, cursors };
-      });
-    }
-  };
+  const show = (next: View) => keep(membersOf(next));
 
-  const show = (next: View) => {
-    setView(next);
-    setError(null);
-    if (isFirst(next)) {
-      asked.current += 1;
-      setBusy(false);
-      setLoaded(null);
-      return;
-    }
-    void read(next);
-  };
-
-  // The record page was loaded again (a row edited or deleted): the same question, asked again.
-  const source = useRef(payload);
   useEffect(() => {
-    if (source.current === payload) return;
-    source.current = payload;
-    if (!isFirst(view)) void read(view);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new payload asks again
-  }, [payload]);
+    const asked = viewOf(new URLSearchParams(kept));
+    if (isFirst(asked)) return;
+    // Only the answer to the last question counts.
+    let live = true;
+    const input = { childApiName: child, foreignKey, parentId: parentRecordId, query: queryOf(asked) };
+    relatedPageAction(input)
+      .catch((err: unknown): RelatedPageResult => {
+        rethrowNavigation(err);
+        return { kind: 'error', error: userMessage(err, 'No se pudieron cargar estos registros.') };
+      })
+      .then((result) => {
+        if (!live) return;
+        // The last row of a page went away: the one before is now the last.
+        if (result.kind === 'ok' && result.items.length === 0 && asked.page > 1) {
+          keep(membersOf({ ...asked, page: asked.page - 1 }));
+          return;
+        }
+        setAnswered({ of: asking, result });
+        if (result.kind === 'ok') setLoaded(result);
+      });
+    return () => {
+      live = false;
+    };
+  }, [asking, kept, keep, child, foreignKey, parentRecordId]);
+
+  const settled = answered?.of === asking ? answered.result : null;
+  const busy = !isFirst(view) && !settled;
+  const error = !isFirst(view) && settled?.kind === 'error' ? settled.error : null;
 
   const current = isFirst(view) ? null : loaded;
   const items = current?.items ?? payload.items;
@@ -257,23 +268,31 @@ export default function RelatedList({ payload, parentRecordId, parentLabel, rend
       : []),
   ];
 
-  const filterFields = fields
-    .filter((f) => f.apiName !== foreignKey && isFilterableField(f))
-    .sort((a, b) => a.displayOrder - b.displayOrder);
+  const filterFields = [
+    ...fields
+      .filter((f) => f.apiName !== foreignKey && isFilterableField(f))
+      .sort((a, b) => a.displayOrder - b.displayOrder),
+    ...computedFilterFields(child, fields, byLines),
+  ];
   const chips = view.filters.map((clause, index) => {
-    const field = fields.find((f) => f.apiName === clause.field);
+    const field = filterFields.find((f) => f.apiName === clause.field);
     const criterion = clauseToCriterion(clause, index);
-    const kind = field?.kind ?? 'text';
     const label = field ? displayFieldLabel(field) : clause.field;
-    const value = criterionValueLabel(kind, criterion.operator, criterion.value);
-    const named = lookupOptions[clause.field]?.find((o) => o.value === value)?.label ?? value;
-    const operator = operatorChipLabel(kind, criterion.operator);
-    return named ? `${label} ${operator} ${named}` : `${label} ${operator}`;
+    const value = filterWords(field, criterion.operator, criterion.value, lookupOptions[clause.field]);
+    const operator = operatorChipLabel(field?.kind ?? 'text', criterion.operator);
+    return value ? `${label} ${operator} ${value}` : `${label} ${operator}`;
   });
 
   const pageCount = total == null ? null : Math.max(1, Math.ceil(total / RELATED_LIST_PAGE_SIZE));
   const first = (view.page - 1) * RELATED_LIST_PAGE_SIZE;
-  const hasNext = view.q ? Boolean(view.cursors[view.page]) : pageCount !== null && view.page < pageCount;
+  // A search pages by cursor: the answer on screen says whether there is more.
+  const nextCursor = settled?.kind === 'ok' ? (settled.nextCursor ?? undefined) : undefined;
+  const hasNext = view.q ? Boolean(nextCursor) : pageCount !== null && view.page < pageCount;
+  const turnTo = (page: number) => {
+    const cursors = [...view.cursors];
+    if (page > view.page) cursors[view.page] = nextCursor;
+    show({ ...view, page, cursors });
+  };
   const paged = !failed && items.length > 0 && (view.page > 1 || (total ?? items.length) > items.length);
   // Nothing to look through: an empty list has no search of its own.
   const searchable = !failed && (filtered || (payload.total ?? payload.items.length) > 0);
@@ -284,9 +303,13 @@ export default function RelatedList({ payload, parentRecordId, parentLabel, rend
     show({ ...FIRST, sort: view.sort });
   };
 
-  const viewAll = byLines
-    ? `/sellium/${definition.slug}?productId=${parentRecordId}`
-    : `/sellium/${definition.slug}?${new URLSearchParams([[`filter[${foreignKey}]`, parentRecordId]])}`;
+  // «Ver todos» takes what is in use, each thing there to be read and taken away.
+  const carried = new URLSearchParams([[byLines ? 'productId' : `filter[${foreignKey}]`, parentRecordId]]);
+  if (view.q) carried.set('q', view.q);
+  for (const clause of view.filters) carried.append(filterParamKey(clause.field, clause.operator), String(clause.value));
+  if (view.sort) carried.set('sort', sortKeyOf(view.sort));
+  carried.set('from', 'related');
+  const viewAll = `/sellium/${definition.slug}?${carried}`;
 
   const toolbar = searchable ? (
     <div className="flex flex-col gap-2">
@@ -385,7 +408,7 @@ export default function RelatedList({ payload, parentRecordId, parentLabel, rend
       {error ? (
         <div role="alert" className="flex flex-wrap items-center gap-3 border-b border-border-subtle px-4 py-3 text-sm text-status-danger">
           {error}
-          <button type="button" className={SECTION_BUTTON} onClick={() => void read(view)}>
+          <button type="button" className={SECTION_BUTTON} onClick={() => setAttempt((n) => n + 1)}>
             Reintentar
           </button>
         </div>
@@ -451,7 +474,7 @@ export default function RelatedList({ payload, parentRecordId, parentLabel, rend
               className={`${PAGER_BUTTON} h-11 sm:h-9`}
               aria-disabled={view.page <= 1 || busy}
               disabled={view.page <= 1}
-              onClick={() => (busy ? undefined : show({ ...view, page: view.page - 1 }))}
+              onClick={() => (busy ? undefined : turnTo(view.page - 1))}
             >
               Anterior
             </button>
@@ -460,7 +483,7 @@ export default function RelatedList({ payload, parentRecordId, parentLabel, rend
               className={`${PAGER_BUTTON} h-11 sm:h-9`}
               aria-disabled={!hasNext || busy}
               disabled={!hasNext && !busy}
-              onClick={() => (busy || !hasNext ? undefined : show({ ...view, page: view.page + 1 }))}
+              onClick={() => (busy || !hasNext ? undefined : turnTo(view.page + 1))}
             >
               Siguiente
             </button>

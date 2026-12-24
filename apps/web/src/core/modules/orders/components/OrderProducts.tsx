@@ -8,9 +8,9 @@
 import { useRef, useState } from 'react';
 import Link from 'next/link';
 import type { OrderCurrencyTotalDto, OrderDto, OrderLineDto } from '@vantegrate/api-types';
-import DataTable, { type DataTableColumn, type DataTableSort } from '@/core/components/ui/DataTable';
+import DataTable, { type DataTableColumn } from '@/core/components/ui/DataTable';
 import RecordSection, { SectionMessage, SortSelect } from '@/core/components/entity/RecordSection';
-import { sortRows, type SortValue } from '@/core/lib/localSort';
+import { sortRows, useKeptSort, type SortValue } from '@/core/lib/localSort';
 import { QuantityInput } from '@/core/components/forms/QuantityInput';
 import type { LookupOption } from '@/core/components/forms/lookupOptions';
 import OrderItemCreateButton from '@/core/components/entity/OrderItemCreateButton';
@@ -64,7 +64,7 @@ export default function OrderProducts({
   const { grants } = usePermissions();
   const change = useRecordChange();
   const [error, setError] = useState<string | null>(null);
-  const [sort, setSort] = useState<DataTableSort | null>(null);
+  const [sort, setSort] = useKeptSort('lines.');
   // A refused quantity goes back to the stored one: the field is mounted again.
   const [refusals, setRefusals] = useState(0);
   const asked = useRef<Record<string, number>>({});

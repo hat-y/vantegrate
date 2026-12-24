@@ -15,6 +15,7 @@ import { objectHasRecordPage } from '@/core/lib/registry/recordPages';
 import type { LookupOption } from '@/core/components/forms/lookupOptions';
 import { RESERVED_RECORD_KEYS } from '@/core/types/customObjects';
 import EntityDetailTabs from '@/core/components/entity/EntityDetailTabs';
+import useKeptScroll from '@/core/lib/useKeptScroll';
 import EntityDetailHeader from './EntityDetailHeader';
 import EntityDetailContent from './EntityDetailContent';
 import EntityDetailSidebar from './EntityDetailSidebar';
@@ -107,6 +108,7 @@ export default function EntityDetailLayout({
     lookupLabels,
   );
 
+  useKeptScroll();
   const extension = recordPageExtension(objectKey);
   const leads = Boolean(extension && recordPageLeads(extension));
   const own =

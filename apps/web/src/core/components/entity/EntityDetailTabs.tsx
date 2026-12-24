@@ -4,7 +4,8 @@
 // EntityDetailTabs.tsx — Detalles | Relacionados tab chrome (Salesforce-like).
 // ---------------------------------------------------------------------------
 
-import { useId, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useId, type KeyboardEvent, type ReactNode } from 'react';
+import { usePageState } from '@/core/lib/pageState';
 import RelatedListsPanel from './RelatedListsPanel';
 import type {
   OutboundLookupLink,
@@ -44,7 +45,9 @@ export default function EntityDetailTabs({
   outboundLinks = [],
   renderRelatedRowActions,
 }: EntityDetailTabsProps) {
-  const [tab, setTab] = useState<EntityDetailTabId>('details');
+  const [kept, keep] = usePageState('tab');
+  const tab: EntityDetailTabId = new URLSearchParams(kept).get('') === 'related' ? 'related' : 'details';
+  const setTab = (next: EntityDetailTabId) => keep(new URLSearchParams(next === 'related' ? [['', next]] : []));
   const uid = useId();
   const relatedCount = relatedLists.reduce((sum, list) => {
     if (list.total != null) return sum + list.total;
