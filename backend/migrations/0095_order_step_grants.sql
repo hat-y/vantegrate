@@ -16,6 +16,9 @@
 -- order, so who edits orders and sees all of them may now dispatch the orders of others. Confirming
 -- and cancelling the orders of others stay as before.
 --
+-- `tool.vantios-orders-write` (S28: create an order with its products and change them through
+-- VantiOS) goes to «Administrador del sistema» alone: VantiOS could not do it before.
+--
 -- INSERT-only for other sets, idempotent and tenant-scoped, one tenant at a time like 0087.
 
 -- Two ready sets that only read (S20), assigned to nobody: «Consulta de Sellium», where the
@@ -174,8 +177,11 @@ BEGIN
               AND (o.actions_mask & 1024) = 1024)
         ON CONFLICT (muting_permission_set_id, resource_type, resource_key) DO NOTHING;
 
-        PERFORM grant_system_administrator(t, steps || 'chat-console-summarize'::text,
-                                           ARRAY[]::text[], true);
+        -- Creating an order and changing its products through VantiOS is new (S28): nobody
+        -- holds it but «Administrador del sistema».
+        PERFORM grant_system_administrator(
+            t, steps || ARRAY['chat-console-summarize', 'vantios-orders-write'],
+            ARRAY[]::text[], true);
     END LOOP;
     PERFORM set_config('app.tenant_id', '', true);
 END $$;

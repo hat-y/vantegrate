@@ -16,12 +16,13 @@ use vantegrate_core_store::orders::OrderLineProduct;
 use vantegrate_core_store::records::{AccessMode, record_visibility_predicate};
 use vantegrate_core_types::custom_objects::FieldDefinition;
 use vantegrate_core_types::grants::Action;
+use vantegrate_core_types::vantios::{VantiosCardDto, VantiosCardFieldDto, VantiosCardLineDto};
 
 use super::described;
 use super::model_values::{self, money};
 use super::tools::uuid_arg;
 use super::tools::{DbTools, Failed, encode_query_component};
-use super::write_tools::{CREATE_RECORD, Draft, MAX_SUMMARY_CHARS, UPDATE_RECORD, card_value};
+use super::write_tools::{Draft, MAX_SUMMARY_CHARS, WRITE_ORDER, card_value};
 use crate::capability::Principal;
 use crate::custom_objects::{load_by_api_name, object_not_found};
 use crate::error::ApiError;
@@ -64,12 +65,13 @@ pub(super) struct OrderArgs {
 
 impl DbTools {
     /// The record a person named, or its id: only one the person may read, never a guess.
-    async fn find_one(
+    pub(super) async fn find_one(
         &self,
         api_name: &str,
         said: &str,
         one: &str,
         many: &str,
+        needs_read_grant: bool,
     ) -> Result<Uuid, Failed> {
         let (mut tx, object) =
             crate::records::open(&self.state, &self.principal, api_name, Action::Read).await?;
@@ -89,7 +91,7 @@ impl DbTools {
             return found.map(|r| r.id).ok_or_else(not_found);
         }
         drop(tx);
-        if !crate::vantios::catalog(&self.principal).contains(&"records.list") {
+        if needs_read_grant && !crate::vantios::catalog(&self.principal).contains(&"records.list") {
             return Err(Failed::new(
                 "Para buscar por nombre falta «Consultar registros» de VantiOS (Conjuntos de permisos).",
             ));
@@ -167,7 +169,7 @@ impl DbTools {
             )));
         };
         let customer = self
-            .find_one(CUSTOMER, &customer, "cliente", "clientes")
+            .find_one(CUSTOMER, &customer, "cliente", "clientes", false)
             .await?;
         data.insert(CUSTOMER_FIELD.into(), json!(customer));
         let mut items = Vec::new();
@@ -187,7 +189,7 @@ impl DbTools {
             .ok_or_else(|| Failed::new("Cada renglón lleva `product` y `quantity`."))?;
         let qty = quantity_of(line)?;
         let product = self
-            .find_one(PRODUCT, product, "producto", "productos")
+            .find_one(PRODUCT, product, "producto", "productos", false)
             .await?;
         Ok((product, qty))
     }
@@ -198,7 +200,7 @@ impl DbTools {
         let mut tx = begin(&self.state, &principal.tenant).await?;
         let object = load_order(&mut tx).await?;
         if let Some(missing) =
-            described::missing_for(principal, &object, CREATE_RECORD, Action::Create)
+            described::missing_for(principal, &object, WRITE_ORDER, Action::Create)
         {
             return Err(Failed::new(&format!("No se puede proponer: {missing}")));
         }
@@ -218,8 +220,11 @@ impl DbTools {
             .map_err(|e| described::explain(principal, &object, &fields, Action::Create, e))?;
         let written = row.data();
         let lines = lines_of(&mut tx, principal, row.id).await?;
-        let mut card = order_card(&mut tx, principal, &written, &lines).await?;
-        card.extend(field_lines(&mut tx, principal, &fields, &data, &written).await?);
+        let (mut card, mut parts) = order_card(&mut tx, principal, &written, &lines).await?;
+        for field in field_lines(&mut tx, principal, &fields, &data, &written).await? {
+            card.push(format!("{}: {}", field.name, field.value));
+            parts.fields.push(field);
+        }
         let summary = card.join("\n");
         if summary.chars().count() > MAX_SUMMARY_CHARS {
             return Err(Failed::new(
@@ -233,6 +238,7 @@ impl DbTools {
             payload: json!({"object": ORDER, "data": data, "items": items, "seen": seen}),
             title: "Crear un pedido".into(),
             summary,
+            card: Some(parts),
         })
     }
 }
@@ -347,13 +353,15 @@ fn shortages(lines: &[Line]) -> Vec<String> {
         .collect()
 }
 
+/// The text of a new order and the same in parts.
 async fn order_card(
     tx: &mut TenantTx,
     principal: &Principal,
     written: &Map<String, Value>,
     lines: &[Line],
-) -> Result<Vec<String>, ApiError> {
+) -> Result<(Vec<String>, VantiosCardDto), ApiError> {
     let mut card = Vec::new();
+    let mut parts = VantiosCardDto::default();
     let customer = written
         .get(CUSTOMER_FIELD)
         .and_then(Value::as_str)
@@ -361,20 +369,38 @@ async fn order_card(
     if let Some(customer) = customer
         && let Some(name) = readable_name(tx, principal, CUSTOMER, customer).await?
     {
-        card.push(format!("Cliente: {}", model_values::one_line(&name, 80)));
+        let name = model_values::one_line(&name, 80);
+        card.push(format!("Cliente: {name}"));
+        parts.client = Some(name);
     }
     for line in lines {
-        let qty = i64::from(line.row.line.qty);
-        let amounts = priced(line, qty)
-            .map(|(unit, sub)| format!(" · {unit} c/u · {sub}"))
-            .unwrap_or_default();
-        card.push(format!("{qty} × {}{amounts}", line.name));
+        let part = card_line(line, None, line.row.line.qty);
+        let amounts = match (&part.unit_price, &part.subtotal) {
+            (Some(unit), Some(sub)) => format!(" · {unit} c/u · {sub}"),
+            _ => String::new(),
+        };
+        card.push(format!("{} × {}{amounts}", part.quantity, part.name));
+        parts.lines.push(part);
     }
-    card.extend(shortages(lines));
+    parts.notices = shortages(lines);
+    card.extend(parts.notices.clone());
     if let Some(total) = total(lines) {
         card.push(format!("Total: {total}"));
+        parts.total = Some(total);
     }
-    Ok(card)
+    Ok((card, parts))
+}
+
+fn card_line(line: &Line, change: Option<&str>, qty: i32) -> VantiosCardLineDto {
+    let (unit_price, subtotal) = priced(line, i64::from(qty)).unzip();
+    VantiosCardLineDto {
+        change: change.map(str::to_string),
+        name: line.name.clone(),
+        quantity: u32::try_from(qty).unwrap_or_default(),
+        was: None,
+        unit_price,
+        subtotal,
+    }
 }
 
 /// The fields that will be written, in the words of the record, the ones the person may read.
@@ -384,7 +410,7 @@ async fn field_lines(
     fields: &[FieldDefinition],
     given: &Map<String, Value>,
     written: &Map<String, Value>,
-) -> Result<Vec<String>, ApiError> {
+) -> Result<Vec<VantiosCardFieldDto>, ApiError> {
     let mut out = Vec::new();
     for field in fields {
         let key = payload_key(&field.api_name);
@@ -397,7 +423,11 @@ async fn field_lines(
             continue;
         };
         if let Some(said) = card_value(tx, principal, fields, field, value, "ARS").await? {
-            out.push(format!("{}: {said}", field.label));
+            out.push(VantiosCardFieldDto {
+                name: field.label.clone(),
+                before: None,
+                value: said,
+            });
         }
     }
     Ok(out)
@@ -568,7 +598,18 @@ impl DbTools {
     /// in a transaction that is never committed.
     pub(super) async fn draft_order_lines(&self, args: &Value) -> Result<Draft, Failed> {
         let principal = &self.principal;
-        let id = uuid_arg(args, "id", self.chip.as_ref().and_then(|c| c.record_id))?;
+        let said = args
+            .get("id")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty() && Uuid::parse_str(s).is_err());
+        let id = match said {
+            Some(number) => {
+                self.find_one(ORDER, number, "pedido", "pedidos", false)
+                    .await?
+            }
+            None => uuid_arg(args, "id", self.chip.as_ref().and_then(|c| c.record_id))?,
+        };
         let wanted = args
             .get("lines")
             .and_then(Value::as_array)
@@ -585,8 +626,7 @@ impl DbTools {
         }
         let mut tx = begin(&self.state, &principal.tenant).await?;
         let object = load_order(&mut tx).await?;
-        if let Some(missing) =
-            described::missing_for(principal, &object, UPDATE_RECORD, Action::Edit)
+        if let Some(missing) = described::missing_for(principal, &object, WRITE_ORDER, Action::Edit)
         {
             return Err(Failed::new(&format!("No se puede proponer: {missing}")));
         }
@@ -606,6 +646,7 @@ impl DbTools {
 
         let (mut added, mut set, mut removed) = (Vec::new(), Vec::new(), Vec::new());
         let mut said = [Vec::new(), Vec::new(), Vec::new()];
+        let mut parts: [Vec<VantiosCardLineDto>; 3] = Default::default();
         for line in wanted {
             match line.get("op").and_then(Value::as_str) {
                 Some("add") => {
@@ -620,11 +661,17 @@ impl DbTools {
                         "Cambiar {}: de {} a {qty}",
                         found.name, found.row.line.qty
                     ));
+                    let to = i32::try_from(qty).unwrap_or_default();
+                    parts[1].push(VantiosCardLineDto {
+                        was: u32::try_from(found.row.line.qty).ok(),
+                        ..card_line(found, Some("changed"), to)
+                    });
                 }
                 Some("remove") => {
                     let found = line_named(&current, line)?;
                     removed.push(json!({"op": "remove", "itemId": found.row.line.id}));
                     said[2].push(format!("Quitar {}", found.name));
+                    parts[2].push(card_line(found, Some("removed"), found.row.line.qty));
                 }
                 _ => return Err(Failed::new("Cada cambio es `add`, `set` o `remove`.")),
             }
@@ -650,11 +697,18 @@ impl DbTools {
                 .map(|(unit, _)| format!(" · {unit} c/u"))
                 .unwrap_or_default();
             said[0].push(format!("Agregar {qty} × {}{unit}", line.name));
+            parts[0].push(card_line(line, Some("added"), line.row.line.qty));
         }
         let mut card: Vec<String> = said.concat();
-        card.extend(shortages(&after));
+        let mut parts = VantiosCardDto {
+            lines: parts.concat(),
+            notices: shortages(&after),
+            ..Default::default()
+        };
+        card.extend(parts.notices.clone());
         if let (Some(old), Some(new)) = (total(&before), total(&after)) {
             card.push(format!("Total: {old} → {new}"));
+            (parts.total_before, parts.total) = (Some(old), Some(new));
         }
         let summary = card.join("\n");
         if summary.chars().count() > MAX_SUMMARY_CHARS {
@@ -676,6 +730,7 @@ impl DbTools {
             }),
             title: format!("Cambiar los productos del pedido {number}"),
             summary,
+            card: Some(parts),
         })
     }
 }

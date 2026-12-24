@@ -28,6 +28,7 @@ use super::write_tools::{
     self, ASSIGN_THREAD, CANCEL_ORDER, CLOSE_THREAD, CONFIRM_ORDER, CREATE_RECORD, CREATE_USER,
     DELETE_RECORD, DELIVER_ORDER, EDIT_FIELDS, EXPORT_DOCS, REOPEN_THREAD, REPROCESS_DOC,
     RESTORE_RECORD, RETURN_CONTROL, ROLLBACK_ORDER, SHIP_ORDER, TAKE_CONTROL, UPDATE_RECORD,
+    WRITE_ORDER,
 };
 use crate::app::AppState;
 use crate::arconte_documents::{Cap, approve_in_tx};
@@ -100,9 +101,8 @@ pub(super) fn write_allowed(principal: &Principal, tool: &str) -> Result<(), Api
         // The order action route: the grant of the step, and `orders:modify_all` too for a
         // rollback (the catalogue says so as data). No licence beyond `vantios`, like the REST
         // route.
-        CONFIRM_ORDER | CANCEL_ORDER | ROLLBACK_ORDER | SHIP_ORDER | DELIVER_ORDER => {
-            require_catalogue_capability(principal, entry)
-        }
+        CONFIRM_ORDER | CANCEL_ORDER | ROLLBACK_ORDER | SHIP_ORDER | DELIVER_ORDER
+        | WRITE_ORDER => require_catalogue_capability(principal, entry),
         _ => Err(ApiError::conflict(
             UNKNOWN_ACTION,
             "Esta acción ya no se puede ejecutar.",
@@ -251,13 +251,20 @@ pub(super) async fn list_pending(
     Ok(Json(
         actions
             .into_iter()
-            .map(|a| VantiosPendingActionDto {
-                id: a.id.to_string(),
-                tool: a.tool_name,
-                title: a.title,
-                summary: a.summary,
-                status: VantiosPendingStatus::Pending,
-                expires_at: a.expires_at.to_rfc3339(),
+            .map(|a| {
+                let card = a
+                    .payload
+                    .get("card")
+                    .and_then(|c| serde_json::from_value(c.clone()).ok());
+                VantiosPendingActionDto {
+                    id: a.id.to_string(),
+                    tool: a.tool_name,
+                    title: a.title,
+                    summary: a.summary,
+                    status: VantiosPendingStatus::Pending,
+                    expires_at: a.expires_at.to_rfc3339(),
+                    card,
+                }
             })
             .collect(),
     ))

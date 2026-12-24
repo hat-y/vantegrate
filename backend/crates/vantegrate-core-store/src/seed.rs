@@ -18,6 +18,7 @@ use vantegrate_core_types::grants::{
     SYSTEM_ADMINISTRATOR_SET, TOOL_SELLIUM_STOCK_ADJUST, parse_permission,
 };
 use vantegrate_core_types::modules::{MODULE_KEYS, is_module_key};
+use vantegrate_core_types::vantios::TOOL_ORDERS_WRITE;
 
 use crate::custom_objects::SeedOutcome;
 use crate::tenant::TenantContext;
@@ -985,6 +986,7 @@ fn kept_as_the_administrator_left_it(grant: &Grant) -> bool {
     grant.resource_type == ResourceType::Tool
         && (grant.resource_key == TOOL_SELLIUM_STOCK_ADJUST
             || grant.resource_key == TOOL_SUMMARIZE
+            || grant.resource_key == TOOL_ORDERS_WRITE
             || ORDER_STEP_TOOLS.contains(&grant.resource_key.as_str()))
 }
 

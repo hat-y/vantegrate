@@ -2516,6 +2516,41 @@ export interface VantiosAttachmentDto {
 	sizeBytes: number;
 }
 
+/** One product of a card of an order. */
+export interface VantiosCardLineDto {
+	/** `added`, `changed` or `removed`; absent when the line is simply part of a new order. */
+	change?: string;
+	name: string;
+	quantity: number;
+	/** The quantity before a `changed` line. */
+	was?: number;
+	/** Amounts as a person reads them; absent for who may not read prices. */
+	unitPrice?: string;
+	subtotal?: string;
+}
+
+/** One name and value of a card; `before` only where something is changed. */
+export interface VantiosCardFieldDto {
+	name: string;
+	before?: string;
+	value: string;
+}
+
+/**
+ * A proposal in parts, to be read at a glance. The `summary` text says the same for who only
+ * reads text.
+ */
+export interface VantiosCardDto {
+	/** What kind of record it is about. */
+	subject?: string;
+	client?: string;
+	lines?: VantiosCardLineDto[];
+	totalBefore?: string;
+	total?: string;
+	notices?: string[];
+	fields?: VantiosCardFieldDto[];
+}
+
 /** Totals of one conversation (the strip over the detail). */
 export interface VantiosConversationTotalsDetailDto {
 	tokensIn: number;
@@ -2895,6 +2930,7 @@ export interface VantiosPendingActionDto {
 	summary: string;
 	status: VantiosPendingStatus;
 	expiresAt: string;
+	card?: VantiosCardDto;
 }
 
 /** Body of `POST /api/v1/admin/vantios/playground` ("Probar borrador"). */
@@ -3440,6 +3476,7 @@ export type VantiosEvent =
 	tool: string;
 	title: string;
 	summary: string;
+	card?: VantiosCardDto;
 }}
 	| { event: "VISUAL_REPORT", data: {
 	report: VantiosVisualReportDto;

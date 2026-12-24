@@ -182,6 +182,17 @@ pub(super) fn object_description(
             .map_or_else(|| "Sí".to_string(), |m| format!("No: {m}"));
         actions.insert(name.to_string(), Value::String(said));
     }
+    if orders::is_order(object) {
+        // Creating an order and changing its products are their own action.
+        for (name, action) in [
+            ("crear", Action::Create),
+            ("cambiar_productos", Action::Edit),
+        ] {
+            let said = missing_for(principal, object, "orders.write", action)
+                .map_or_else(|| "Sí".to_string(), |m| format!("No: {m}"));
+            actions.insert(name.to_string(), Value::String(said));
+        }
+    }
     let mut out = json!({
         "objeto": object.api_name,
         "campos": described,
@@ -189,7 +200,7 @@ pub(super) fn object_description(
     });
     if orders::is_order(object) {
         out["productos"] = json!(
-            "Un pedido se crea con sus productos y la cantidad de cada uno (`items`). En borrador se pueden agregar, cambiar y quitar (`lines`)."
+            "Con orders.write un pedido se crea con sus productos y la cantidad de cada uno (`items`), y en borrador se pueden agregar, cambiar y quitar (`lines`)."
         );
         out["pasos"] = steps(principal);
     }

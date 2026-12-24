@@ -260,6 +260,37 @@ async fn migration_0095_gives_the_steps_to_the_system_administrator() {
     }
 }
 
+/// Creating an order through VantiOS is new (S28): the upgrade gives it to «Administrador del
+/// sistema» and to nobody who creates or edits orders.
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
+async fn migration_0095_gives_orders_through_vantios_to_the_system_administrator_alone() {
+    let pool = pool(1).await;
+    let acme = tenant_id(&pool, "acme").await;
+    let mut tx = pool.begin().await.unwrap();
+    enter_tenant(&mut tx, acme).await;
+    let holders = "SELECT s.key FROM permission_sets s JOIN permission_set_grants g \
+         ON g.permission_set_id = s.id WHERE g.resource_type = 'tool' \
+         AND g.resource_key = 'vantios-orders-write' AND s.tenant_id = $1";
+    sqlx::query(
+        "DELETE FROM permission_set_grants WHERE resource_key = 'vantios-orders-write' \
+         AND tenant_id = $1",
+    )
+    .bind(acme)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    insert_set(&mut tx, acme, &[]).await;
+    sqlx::raw_sql(backfill()).execute(&mut *tx).await.unwrap();
+    enter_tenant(&mut tx, acme).await;
+    let found: Vec<String> = sqlx::query_scalar(holders)
+        .bind(acme)
+        .fetch_all(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(found, ["system_administrator"]);
+}
+
 /// Summarizing gets its own grant (S20): who could do it, reading the console, still can; the
 /// two ready sets do not.
 #[tokio::test]

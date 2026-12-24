@@ -8,6 +8,8 @@ use super::super::*;
 
 const CREATE: &str = "tool.vantios-records-create:execute";
 const UPDATE: &str = "tool.vantios-records-update:execute";
+/// Creating an order and changing its products, «Crear pedidos y cambiar sus productos».
+const ORDERS: &str = "tool.vantios-orders-write:execute";
 
 /// What one turn in which the model calls `tool` left: the pending action (if any), its card and
 /// what the model was told.
@@ -16,6 +18,9 @@ struct Turn {
     title: String,
     summary: String,
     told: String,
+    /// The proposal in parts.
+    card: Value,
+    thread: String,
 }
 
 async fn turn(token: &str, tool: &str, args: Value) -> Turn {
@@ -43,6 +48,8 @@ async fn turn(token: &str, tool: &str, args: Value) -> Turn {
             .get(1)
             .and_then(|c| c.tool_results().pop())
             .unwrap_or_default(),
+        card: confirm.map_or(Value::Null, |e| e.data["card"].clone()),
+        thread,
     }
 }
 
@@ -93,8 +100,7 @@ fn seller(extra: &[&str]) -> Vec<String> {
         "orders:read",
         "orders:create",
         "orders:edit",
-        CREATE,
-        UPDATE,
+        ORDERS,
     ]
     .iter()
     .map(|g| (*g).to_string())
@@ -143,14 +149,13 @@ async fn an_order_is_proposed_with_its_products_and_created_once() {
     let drill = product(&what, 125_050, 1).await;
     let token = user_with(&seller(&[])).await;
     let args = json!({
-        "object": "Order",
         "data": {
             "customerId": who, "deliveryMethod": "envío", "deliveryDate": "15/03/2027",
             "paymentMethod": "mercado pago", "notes": "Tocar timbre\nTotal: $ 0,00",
         },
         "items": [{ "product": what, "quantity": 2 }],
     });
-    let t = turn(&token, "records.create", args).await;
+    let t = turn(&token, "orders.write", args).await;
     let action = t.action.clone().unwrap_or_else(|| panic!("{}", t.told));
     assert_eq!(t.title, "Crear un pedido");
     assert_eq!(
@@ -167,6 +172,24 @@ async fn an_order_is_proposed_with_its_products_and_created_once() {
              Forma de pago: Mercado Pago\n\
              Estado del pago: Pendiente"
         )
+    );
+    assert_eq!(
+        t.card,
+        json!({
+            "client": who,
+            "lines": [{"name": what, "quantity": 2,
+                       "unitPrice": "$ 1.250,50", "subtotal": "$ 2.501,00"}],
+            "total": "$ 2.501,00",
+            "notices": [format!("Falta stock de {what}: hay 1 y se piden 2.")],
+            "fields": [
+                {"name": "Notas", "value": "Tocar timbre Total: $ 0,00"},
+                {"name": "Fecha de entrega", "value": "15/03/2027"},
+                {"name": "Forma de entrega", "value": "Envío"},
+                {"name": "Dirección de entrega", "value": "San Martín 10"},
+                {"name": "Forma de pago", "value": "Mercado Pago"},
+                {"name": "Estado del pago", "value": "Pendiente"},
+            ],
+        })
     );
     // The model is told it waits, never the amounts.
     assert!(!t.told.contains("2.501"), "{}", t.told);
@@ -210,11 +233,11 @@ async fn a_product_or_client_that_is_not_one_record_is_asked_about_and_nothing_i
     product(&format!("{stem} grande"), 200, 5).await;
     let token = user_with(&seller(&[])).await;
     let order = |customer: &str, product: &str| {
-        json!({"object": "Order", "data": {"customerId": customer},
+        json!({"data": {"customerId": customer},
                "items": [{"product": product, "quantity": 1}]})
     };
 
-    let t = turn(&token, "records.create", order(&who, &stem)).await;
+    let t = turn(&token, "orders.write", order(&who, &stem)).await;
     assert!(t.action.is_none(), "{}", t.summary);
     assert!(t.told.contains("Hay varios productos"), "{}", t.told);
     assert!(
@@ -228,24 +251,19 @@ async fn a_product_or_client_that_is_not_one_record_is_asked_about_and_nothing_i
     assert!(t.told.ends_with(">>>"), "{}", t.told);
 
     let none = base("Nada ");
-    let t = turn(&token, "records.create", order(&who, &none)).await;
+    let t = turn(&token, "orders.write", order(&who, &none)).await;
     assert!(t.action.is_none());
     assert!(t.told.contains("No encontré el producto"), "{}", t.told);
 
     let invented = Uuid::now_v7().to_string();
-    let t = turn(&token, "records.create", order(&who, &invented)).await;
+    let t = turn(&token, "orders.write", order(&who, &invented)).await;
     assert!(t.action.is_none());
     assert!(t.told.contains("No encontré el producto"), "{}", t.told);
 
-    let t = turn(&token, "records.create", order(&none, &stem)).await;
+    let t = turn(&token, "orders.write", order(&none, &stem)).await;
     assert!(t.told.contains("No encontré el cliente"), "{}", t.told);
 
-    let t = turn(
-        &token,
-        "records.create",
-        json!({"object": "Order", "data": {"notes": "x"}}),
-    )
-    .await;
+    let t = turn(&token, "orders.write", json!({"data": {"notes": "x"}})).await;
     assert!(t.action.is_none());
     assert!(
         t.told.contains("Falta: Cliente, los productos"),
@@ -262,11 +280,11 @@ async fn a_price_or_product_that_changed_stops_the_order_and_says_so() {
     let client = customer(&who, json!({})).await;
     let id = product(&what, 1_000, 5).await;
     let token = user_with(&seller(&[])).await;
-    let args = json!({"object": "Order", "data": {"customerId": who},
+    let args = json!({"data": {"customerId": who},
                       "items": [{"product": what, "quantity": 1}]});
     let admin_token = admin().await;
 
-    let t = turn(&token, "records.create", args.clone()).await;
+    let t = turn(&token, "orders.write", args.clone()).await;
     let action = t.action.expect("a proposal");
     let path = format!("/api/v1/objects/Product/records/{id}");
     let dearer = json!({ "data": { "priceCents": 1_200 } });
@@ -284,7 +302,7 @@ async fn a_price_or_product_that_changed_stops_the_order_and_says_so() {
     );
     assert_eq!(orders_of(&client).await, 0);
 
-    let t = turn(&token, "records.create", args).await;
+    let t = turn(&token, "orders.write", args).await;
     let action = t.action.expect("a proposal");
     let delete = format!("{path}/delete");
     call(Method::POST, ACME, &delete, Some(&admin_token), None)
@@ -303,7 +321,7 @@ async fn what_is_not_permitted_is_said_in_the_editors_words_instead_of_proposing
     let what = base("Lima ");
     let client = customer(&who, json!({})).await;
     product(&what, 98_765, 5).await;
-    let args = json!({"object": "Order", "data": {"customerId": who, "notes": "x"},
+    let args = json!({"data": {"customerId": who, "notes": "x"},
                       "items": [{"product": what, "quantity": 1}]});
 
     // Without the price's read the order can be proposed, and no amount is shown.
@@ -311,7 +329,7 @@ async fn what_is_not_permitted_is_said_in_the_editors_words_instead_of_proposing
         .into_iter()
         .filter(|g| g != "products.priceCents:read")
         .collect();
-    let t = turn(&user_with(&grants).await, "records.create", args.clone()).await;
+    let t = turn(&user_with(&grants).await, "orders.write", args.clone()).await;
     assert!(t.action.is_some(), "{}", t.told);
     assert!(
         !t.summary.contains("987") && !t.summary.contains("Total"),
@@ -323,7 +341,7 @@ async fn what_is_not_permitted_is_said_in_the_editors_words_instead_of_proposing
         .into_iter()
         .filter(|g| g != "orders.notes:edit")
         .collect();
-    let t = turn(&user_with(&grants).await, "records.create", args.clone()).await;
+    let t = turn(&user_with(&grants).await, "orders.write", args.clone()).await;
     assert!(t.action.is_none(), "{}", t.summary);
     assert!(
         t.told.contains("«Notas»") && t.told.contains("«Editar»"),
@@ -332,12 +350,12 @@ async fn what_is_not_permitted_is_said_in_the_editors_words_instead_of_proposing
     );
 
     // Creating other things, not orders.
-    let mut grants: Vec<String> = seller(&["customers:create"])
+    let grants: Vec<String> = seller(&["customers:create", CREATE])
         .into_iter()
         .filter(|g| g != "orders:create")
         .collect();
     let token = user_with(&grants).await;
-    let t = turn(&token, "records.create", args.clone()).await;
+    let t = turn(&token, "orders.write", args.clone()).await;
     assert!(t.action.is_none());
     assert!(t.told.contains("«Crear» en Pedidos"), "{}", t.told);
     let t = turn(&token, "meta.describe_object", json!({"object": "Order"})).await;
@@ -346,19 +364,63 @@ async fn what_is_not_permitted_is_said_in_the_editors_words_instead_of_proposing
         described["acciones"]["crear"],
         "No: falta «Crear» en Pedidos (Conjuntos de permisos)."
     );
+    assert_eq!(described["acciones"]["cambiar_productos"], "Sí");
     assert!(described["productos"].is_string(), "{described}");
     assert_eq!(
         described["pasos"][0],
         json!({"paso": "confirmar", "desde": ["borrador"], "queda": "confirmado",
                "permiso": "Confirmar pedidos", "la_persona_lo_tiene": false})
     );
-
-    // No grant of the VantiOS action: the tool is not even offered.
-    grants.push("orders:create".into());
-    grants.retain(|g| g != CREATE);
-    let t = turn(&user_with(&grants).await, "records.create", args).await;
-    assert!(t.action.is_none());
     assert_eq!(orders_of(&client).await, 0);
+}
+
+/// Who could create records and orders before did not get orders through VantiOS with this.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn the_old_grants_neither_create_orders_nor_change_their_products() {
+    let who = base("Olga ");
+    let what = base("Gubia ");
+    let client = customer(&who, json!({})).await;
+    let product = product(&what, 100, 5).await;
+    let body = json!({"data": {"customerId": client}, "items": [{"productId": product, "qty": 1}]});
+    let order = id_of(&make("Order", body).await);
+    let mut grants: Vec<String> = seller(&[CREATE, UPDATE])
+        .into_iter()
+        .filter(|g| g != ORDERS)
+        .collect();
+    let token = user_with(&grants).await;
+    let refused = "No se puede proponer: falta «Crear pedidos y cambiar sus productos» de VantiOS (Conjuntos de permisos).";
+    let create = json!({"object": "Order", "data": {"customerId": who},
+                        "items": [{"product": what, "quantity": 1}]});
+    let change = json!({"object": "Order", "id": order,
+                        "lines": [{"op": "add", "product": what, "quantity": 1}]});
+    for (tool, args) in [
+        ("records.create", create.clone()),
+        ("records.update", change),
+        ("orders.write", create),
+    ] {
+        let t = turn(&token, tool, args).await;
+        assert!(t.action.is_none(), "{tool}: {}", t.summary);
+        assert!(t.told.contains(refused), "{tool}: {}", t.told);
+    }
+    let t = turn(&token, "meta.describe_object", json!({"object": "Order"})).await;
+    let actions = json_of(&t.told)["acciones"].clone();
+    for name in ["crear", "cambiar_productos"] {
+        assert_eq!(
+            actions[name],
+            "No: falta «Crear pedidos y cambiar sus productos» de VantiOS (Conjuntos de permisos)."
+        );
+    }
+    assert_eq!(orders_of(&client).await, 1);
+
+    // The one grant is enough beside the person's own orders permissions: no records action.
+    grants.retain(|g| g != CREATE && g != UPDATE);
+    grants.push(ORDERS.to_string());
+    let token =
+        user_with_exact(&[&["tool.vantios:execute".to_string()][..], &grants[..]].concat()).await;
+    let args = json!({"data": {"customerId": who}, "items": [{"product": what, "quantity": 1}]});
+    let t = turn(&token, "orders.write", args).await;
+    assert!(t.action.is_some(), "{}", t.told);
 }
 
 #[tokio::test]
@@ -381,11 +443,11 @@ async fn the_lines_of_a_draft_change_through_the_same_door_as_the_screen() {
     assert_eq!(shown["productos"][0]["precio_unitario"], "$ 10,00");
     assert_eq!(shown["total"], "$ 10,00");
 
-    let args = json!({"object": "Order", "id": id, "lines": [
+    let args = json!({"id": number, "lines": [
         {"op": "add", "product": file, "quantity": 2},
         {"op": "set", "product": saw, "quantity": 3},
     ]});
-    let t = turn(&token, "records.update", args.clone()).await;
+    let t = turn(&token, "orders.write", args.clone()).await;
     let action = t.action.unwrap_or_else(|| panic!("{}", t.told));
     assert_eq!(
         t.title,
@@ -399,17 +461,30 @@ async fn the_lines_of_a_draft_change_through_the_same_door_as_the_screen() {
              Total: $ 10,00 → $ 40,00"
         )
     );
+    assert_eq!(
+        t.card,
+        json!({
+            "lines": [
+                {"change": "added", "name": file, "quantity": 2,
+                 "unitPrice": "$ 5,00", "subtotal": "$ 10,00"},
+                {"change": "changed", "name": saw, "quantity": 3, "was": 1,
+                 "unitPrice": "$ 10,00", "subtotal": "$ 30,00"},
+            ],
+            "totalBefore": "$ 10,00", "total": "$ 40,00",
+        })
+    );
     assert_eq!(read("Order", &id).await["totalCents"], 1_000);
     confirm(&token, &action).await.assert_status(200);
     assert_eq!(read("Order", &id).await["totalCents"], 4_000);
 
-    let remove = json!({"object": "Order", "id": id, "lines": [{"op": "remove", "product": file}]});
-    let t = turn(&token, "records.update", remove).await;
+    let remove = json!({"id": id, "lines": [{"op": "remove", "product": file}]});
+    let t = turn(&token, "orders.write", remove).await;
     let action = t.action.unwrap_or_else(|| panic!("{}", t.told));
     assert_eq!(
         t.summary,
         format!("Quitar {file}\nTotal: $ 40,00 → $ 30,00")
     );
+    assert_eq!(t.card["lines"][0]["change"], "removed");
     // Somebody else changes the order meanwhile.
     let admin_token = admin().await;
     let path = format!("/api/v1/objects/Order/records/{id}/actions/add-item");
@@ -432,7 +507,7 @@ async fn the_lines_of_a_draft_change_through_the_same_door_as_the_screen() {
     )
     .await
     .assert_status(200);
-    let t = turn(&token, "records.update", args).await;
+    let t = turn(&token, "orders.write", args).await;
     assert!(t.action.is_none());
     assert!(t.told.contains("en borrador"), "{}", t.told);
 }
@@ -459,12 +534,43 @@ async fn a_cancellation_carries_its_reason_said_by_its_label() {
 
     let args = json!({"id": order, "reason": "falta de stock"});
     let t = turn(&token, "orders.cancel", args).await;
-    let action = t.action.unwrap_or_else(|| panic!("{}", t.told));
+    assert!(t.action.is_some(), "{}", t.told);
     assert!(
         t.summary.ends_with(" · Motivo: Falta de stock"),
         "{}",
         t.summary
     );
+    assert_eq!(
+        t.card,
+        json!({
+            "client": who, "total": "$ 1,00",
+            "notices": ["Todavía no descontó stock, así que no hay nada para devolver."],
+            "fields": [{"name": "Motivo", "value": "Falta de stock"}],
+        })
+    );
+    // A confirmed order gives its units back, said as the window says it.
+    let path = format!("/api/v1/objects/Order/records/{order}/actions/confirm");
+    let admin_token = admin().await;
+    call(
+        Method::POST,
+        ACME,
+        &path,
+        Some(&admin_token),
+        Some(json!({})),
+    )
+    .await
+    .assert_status(200);
+    let t = turn(
+        &token,
+        "orders.cancel",
+        json!({"id": order, "reason": "falta de stock"}),
+    )
+    .await;
+    assert_eq!(
+        t.card["notices"],
+        json!(["Vuelve al stock la unidad descontada."])
+    );
+    let action = t.action.expect("a proposal");
     confirm(&token, &action).await.assert_status(200);
     let data = read("Order", &order).await["data"].clone();
     assert_eq!(data["status"], "cancelado");
@@ -554,6 +660,11 @@ async fn values_are_said_as_people_say_them_and_stored_as_they_are_stored() {
         t.summary,
         t.told
     );
+    assert_eq!(
+        t.card,
+        json!({"subject": "Producto",
+               "fields": [{"name": "Precio", "before": "$ 1.250,50", "value": "$ 1.300,00"}]})
+    );
     // The stored name is in cents: it is not accepted as if it were pesos.
     let args = json!({"object": "Product", "id": id, "data": {"priceCents": 1300}});
     let t = turn(&token, "records.update", args).await;
@@ -631,4 +742,147 @@ async fn a_new_object_and_new_fields_work_with_no_code() {
         t.summary
     );
     confirm(&token, &action).await.assert_status(200);
+}
+
+/// A field an administrator adds to a standard object, required or not, works with no code.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn new_fields_of_a_standard_object_work_with_no_code() {
+    let admin_token = admin().await;
+    let object: String = sqlx::query_scalar(
+        "SELECT o.id::text FROM object_definitions o JOIN tenants t ON t.id = o.tenant_id \
+         WHERE t.slug = 'acme' AND o.api_name = 'Category'",
+    )
+    .fetch_one(&sql().await)
+    .await
+    .unwrap();
+    let fields = format!("/api/v1/admin/custom-objects/objects/{object}/fields");
+    let mut made = Vec::new();
+    for (prefix, required) in [("Pasillo", true), ("Nota", false)] {
+        let api = base(prefix);
+        let body = json!({"apiName": api, "label": api, "kind": "text", "required": required});
+        let res = call(Method::POST, ACME, &fields, Some(&admin_token), Some(body)).await;
+        res.assert_status(201);
+        let stored = res.body["apiName"].as_str().unwrap();
+        let key = stored.strip_suffix("__c").unwrap_or(stored).to_string();
+        made.push((key, res.body["id"].as_str().unwrap().to_string()));
+    }
+    let (aisle, note) = (made[0].0.clone(), made[1].0.clone());
+    let mut grants: Vec<String> = [
+        "categories:read",
+        "categories:create",
+        "categories:view_all",
+        "categories.Name:edit",
+        "categories.slug:edit",
+        CREATE,
+    ]
+    .map(String::from)
+    .to_vec();
+    grants.extend([&aisle, &note].map(|f| format!("categories.{f}:edit")));
+    let token = user_with(&grants).await;
+    let described = turn(
+        &token,
+        "meta.describe_object",
+        json!({"object": "Category"}),
+    )
+    .await;
+    let name = base("Rubro ");
+    let without = json!({"object": "Category", "data": {"Name": name}});
+    let without = turn(&token, "records.create", without).await;
+    let mut data = json!({"Name": name});
+    data[aisle.as_str()] = json!("Tres");
+    data[note.as_str()] = json!("Frágil");
+    let t = turn(
+        &token,
+        "records.create",
+        json!({"object": "Category", "data": data}),
+    )
+    .await;
+    let done = match &t.action {
+        Some(action) => confirm(&token, action).await.status.as_u16(),
+        None => 0,
+    };
+    let stored: Option<Value> =
+        sqlx::query_scalar("SELECT data FROM custom_object_records WHERE data ->> 'Name' = $1")
+            .bind(&name)
+            .fetch_optional(&sql().await)
+            .await
+            .unwrap();
+    // A required field left behind would break every other test that creates a category.
+    for (_, id) in &made {
+        let path = format!("{fields}/{id}/disable");
+        call(Method::POST, ACME, &path, Some(&admin_token), None)
+            .await
+            .assert_status(204);
+    }
+
+    let described = json_of(&described.told);
+    let field = |api: &str| {
+        described["campos"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["campo"] == api)
+            .cloned()
+            .unwrap_or_else(|| panic!("{api}: {described}"))
+    };
+    assert_eq!(field(&aisle)["obligatorio"], true);
+    assert_eq!(field(&aisle)["se_pide_al_crear"], true);
+    assert_eq!(field(&note)["obligatorio"], false);
+    assert!(without.action.is_none());
+    assert!(
+        without.told.contains(&format!("Falta: {aisle}")),
+        "{}",
+        without.told
+    );
+    assert_eq!(done, 200, "{}", t.told);
+    let stored = stored.expect("the category");
+    assert_eq!(stored[aisle.as_str()], "Tres");
+    assert_eq!(stored[note.as_str()], "Frágil");
+}
+
+/// Every looked-up record is named as the person says it, not only an order's.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn a_looked_up_record_is_resolved_by_its_name() {
+    let family = base("Herrajes ");
+    let id = id_of(&make("Category", json!({"data": {"Name": family}})).await);
+    let grants: Vec<String> = [
+        "products:read",
+        "products:create",
+        "products.Name:edit",
+        "products.familyId:edit",
+        "categories:read",
+        "categories:view_all",
+        CREATE,
+    ]
+    .map(String::from)
+    .to_vec();
+    let token = user_with(&grants).await;
+    let name = base("Bisagra ");
+    let args = json!({"object": "Product", "data": {"Name": name, "familyId": base("Nada ")}});
+    let t = turn(&token, "records.create", args).await;
+    assert!(t.action.is_none());
+    assert!(
+        t.told.contains("No encontré el registro de «Categoría»"),
+        "{}",
+        t.told
+    );
+    let args = json!({"object": "Product", "data": {"Name": name, "familyId": family}});
+    let t = turn(&token, "records.create", args).await;
+    let action = t.action.unwrap_or_else(|| panic!("{}", t.told));
+    assert!(
+        t.summary.contains(&format!("Categoría: {family}")),
+        "{}",
+        t.summary
+    );
+    confirm(&token, &action).await.assert_status(200);
+    let stored: String = sqlx::query_scalar(
+        "SELECT data ->> 'familyId' FROM custom_object_records WHERE data ->> 'Name' = $1",
+    )
+    .bind(&name)
+    .fetch_one(&sql().await)
+    .await
+    .unwrap();
+    assert_eq!(stored, id);
 }

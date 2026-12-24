@@ -1421,6 +1421,23 @@ const TAKEN_AWAY: [&str; 5] = [
     "tool.chat-console-summarize:execute",
 ];
 
+/// Creating an order through VantiOS (S28): only a file that names it gives it.
+const ORDERS_WRITE: &str = "tool.vantios-orders-write:execute";
+
+/// The sets of the tenant that hold `tool`.
+async fn holders(pool: &sqlx::PgPool, tenant: Uuid, tool: &str) -> Vec<String> {
+    sqlx::query_scalar(
+        "SELECT s.key FROM permission_sets s JOIN permission_set_grants g \
+         ON g.permission_set_id = s.id WHERE s.tenant_id = $1 AND g.resource_type = 'tool' \
+         AND g.resource_key = $2 ORDER BY s.key",
+    )
+    .bind(tenant)
+    .bind(tool)
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}
+
 /// `(set, grant)` of the «not added» lines of a printed plan.
 fn not_added(stderr: &str) -> Vec<(String, String)> {
     let mut set = String::new();
@@ -1471,7 +1488,7 @@ async fn a_re_run_never_gives_back_what_an_administrator_took_from_a_set() {
 [[permission_sets]]
 key = \"sales_agent\"
 label = \"Sales\"
-grants = [\"orders:read\", \"orders:edit\", \"tool.sellium-orders-cancel:execute\", \"tool.sellium-stock-adjust:execute\", \"tool.chat-console-read:execute\", \"tool.chat-console-summarize:execute\"]
+grants = [\"orders:read\", \"orders:edit\", \"tool.sellium-orders-cancel:execute\", \"tool.sellium-stock-adjust:execute\", \"tool.chat-console-read:execute\", \"tool.chat-console-summarize:execute\", \"tool.vantios-orders-write:execute\"]
 
 [[permission_sets]]
 key = \"managers\"
@@ -1493,6 +1510,11 @@ grants = [\"orders:edit\", \"tool.chat-console-read:execute\"]
         let tool = format!("sellium-orders-{step}");
         follows(&pool, tenant, &tool, "object", "orders", 4).await;
     }
+    // Nobody holds it by editing or creating orders: the administrator set, and the file's set.
+    assert_eq!(
+        holders(&pool, tenant, "vantios-orders-write").await,
+        ["sales_agent", "system_administrator"]
+    );
     let (read, tool) = ("chat-console-read", "chat-console-summarize");
     follows(&pool, tenant, tool, "tool", read, 1024).await;
     // `sales_agent` lists the adjustment without editing products: a file may.
@@ -1505,7 +1527,7 @@ grants = [\"orders:edit\", \"tool.chat-console-read:execute\"]
         assert!(held.contains(&TAKEN_AWAY[2].to_string()), "{set}: {held:?}");
         let kept: Vec<String> = held
             .into_iter()
-            .filter(|g| !TAKEN_AWAY.contains(&g.as_str()))
+            .filter(|g| !TAKEN_AWAY.contains(&g.as_str()) && g != ORDERS_WRITE)
             .collect();
         let path = format!("/api/v1/permission-sets/{set}");
         let body = json!({ "grants": kept });
@@ -1545,6 +1567,11 @@ grants = [\"orders:edit\", \"products:edit\", \"tool.chat-console-read:execute\"
             "{set}: {held:?}"
         );
     }
+    assert!(skipped.contains(&("sales_agent".to_string(), ORDERS_WRITE.to_string())));
+    assert_eq!(
+        holders(&pool, tenant, "vantios-orders-write").await,
+        ["system_administrator"]
+    );
     let fresh = editor_grants(&slug, &token, "new_hands").await;
     let admins = editor_grants(&slug, &token, "system_administrator").await;
     for tool in TAKEN_AWAY {

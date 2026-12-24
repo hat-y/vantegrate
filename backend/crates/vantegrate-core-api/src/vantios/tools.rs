@@ -279,6 +279,12 @@ pub struct DbTools {
 }
 
 impl ToolExecutor for DbTools {
+    /// Names the permission the order action is missing, before anything is proposed.
+    fn refusal(&self, tool: &str) -> Option<String> {
+        (tool == super::write_tools::WRITE_ORDER)
+            .then(|| super::write_tools::order_door(&self.principal))
+    }
+
     async fn execute(&mut self, tool: &str, args: &Value) -> ToolOutput {
         if tool == ENABLE_TOOLS {
             return match self.enable_toolset(args) {

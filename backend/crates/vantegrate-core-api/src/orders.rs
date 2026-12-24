@@ -1174,6 +1174,8 @@ pub(crate) struct OrderPreview {
     /// `data.currency` when the order carries one: what an order without lines is shown in.
     pub currency: Option<String>,
     pub lines: usize,
+    /// Units asked over all the lines.
+    pub units: i64,
     /// One total per currency of the lines.
     pub totals: Vec<OrderCurrencyTotalDto>,
 }
@@ -1212,6 +1214,7 @@ pub(crate) async fn preview_action(
         customer_id: text("customerId").and_then(|c| Uuid::parse_str(&c).ok()),
         currency: text("currency").map(|c| c.to_uppercase()),
         lines: lines.len(),
+        units: lines.iter().map(|l| i64::from(l.qty)).sum(),
         totals: currency_totals(&lines),
     })
 }
