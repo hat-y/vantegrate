@@ -95,7 +95,8 @@ Standard objects for every door («en un futuro incluso vanti va apoder crear es
 - [x] T13 (S23, S23b) What the verification of the lists found, and saved views. Branch `feat/sellium-lists`, to be merged here. Risk: item 3. Commit:
 - [x] T14 (S25, S25b, S25c, S26) What the verification of the forms found. Branch `feat/sellium-forms`, to be merged here. Risk: item 3. Commit:
 - [x] T10b (S28) VantiOS. Risk: items 2, 3. Commit: 1ad50c08..12172575, 2aa9c97d, e076fd73, 6f51f1e2, 625aec9a.
-- [ ] T11 Independent verification, contracts, demo.
+- [x] T11 Independent verification, contracts, rehearsal and demo on 3d29ab4e: GO to show, GO to publish with the conditions of L59.
+- [ ] T15 (S20, S26) The screens offer only what the person may do: Arconte and empty lists. Branch `feat/sellium-final`, to be merged here. Risk: none. Commit:
 
 ## Log
 - L1 (user, verbatim) «Okey me gusta, se ve linda, entonces asi se ven los demas objetos verdad? aunque ahora realmente esto es solo arconte no? Ahora vamos por sellium? Y como quedo lo del setup para poder configurar Arconte?»
@@ -156,3 +157,6 @@ Standard objects for every door («en un futuro incluso vanti va apoder crear es
 - L56 For the user: `POST /api/customers/from-agent` skips the shared validation. Least risky way to close it: run the validation only writing to the log for some weeks, then enforce it.
 - L57 `feat/sellium-lists`, `feat/sellium-forms` and `main` 62416735 are merged here; `main` had taken 0096 and 0097, so the mark of the saved views is 0098. On the result: clippy, fmt, typeshare, 803 unit, six shards (core 628, records 340, chat 190, vantios_a 118, vantios_b 211, vantios_c 31), lint, typecheck and 5182 web tests exit 0. The inventory of routes caught the caps of AI spend of `main`, which ask `setup:manage`: listed. The new web needs the new API to save a view: deploy the backend first.
 - L58 (user, verbatim) «Okey avisame cuadno terminen las pruebas, luego decime que debo probar instruccion por instruccion»
+- L59 Final verification of 3d29ab4e: GO to show it; GO to publish after the human review of the migrations and the lists of production. Rehearsal over `main` 62416735: 2.3 s, twelve people lose nothing, equal to a database from scratch; with 200,000 records 0090 stops reads and writes 1.65 s. Order of deploy: backend, then web at once, never the web first (the new web over the old API shows orders without products nor total); `provision` after. The web of before saves a cost of 0 while a tab stays open: ask people to reload and review `data->>'costCents' = '0'` afterwards. Not run by anybody: real model, real n8n, the lists over the data of production.
+- L60 To correct (T15): «Consulta de Arconte» sees «Aprobar», «Eliminar», «Subir documentos» and «Exportar aprobados», which the server refuses; an empty list says «Creá el primero con + Nuevo» to who has no such button; Escape over «Nuevo conjunto» with something typed, seen once.
+- L61 The user has the guide of ten steps on the demo (127.0.0.1:4100, data of `seed3.py`, `seed_demo.py`, `people.py`). VantiOS answers simulated there.
