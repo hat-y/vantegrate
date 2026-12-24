@@ -208,7 +208,7 @@ test.describe('VantiOS chat', () => {
         'Resumen',
         'General',
         'Modelo de IA',
-        'Consumo y topes',
+        'Consumo y tope',
         'Instrucciones',
         'Conversaciones',
       ]);
@@ -235,15 +235,23 @@ test.describe('VantiOS chat', () => {
       await expect(name).toHaveValue(original);
 
       await page.goto(tenantUrl('bravik', '/setup/administracion/vantios-consumo'));
+      await expect(page.getByRole('heading', { level: 1, name: 'Consumo y tope de VantiOS' })).toBeVisible();
+      await expect(page.getByRole('region', { name: 'Tope de VantiOS' })).toBeVisible();
+      // The general cap is read on the company page and changed in a window; closing it untouched asks nothing.
+      await page.goto(tenantUrl('bravik', '/setup/aplicaciones/consumo'));
       await expect(page.getByRole('heading', { level: 1, name: 'Consumo y topes' })).toBeVisible();
-      // The cap is read on the page and changed in a window; closing it untouched asks nothing.
-      await page.getByRole('region', { name: 'Tope del mes' }).getByRole('button', { name: 'Cambiar' }).click();
-      const cap = page.getByRole('dialog', { name: 'Tope del mes' });
+      await page.getByRole('region', { name: 'Tope general' }).getByRole('button', { name: /^(Cambiar|Poner tope)$/ }).click();
+      const cap = page.getByRole('dialog', { name: 'Tope general' });
+      await expect(cap.getByRole('radio', { name: /^Sin tope/ })).toBeVisible();
+      await cap.getByRole('radio', { name: /^Con tope/ }).check();
       await expect(cap.getByLabel('Tope por mes')).toBeVisible();
       await expect(cap.getByRole('radio', { name: /Pausar VantiOS/ })).toBeVisible();
       // The per-person cap is hidden in the code (L49).
       await expect(cap.getByLabel(/Tope por persona/)).toHaveCount(0);
       await cap.getByRole('button', { name: 'Cancelar' }).click();
+      // Choosing «Con tope» on a company without one is a change: it asks before closing.
+      const discard = page.getByRole('button', { name: 'Descartar' });
+      if (await discard.isVisible()) await discard.click();
       await expect(cap).toHaveCount(0);
       // Models have their own page; the administrator holds `tool.vantios-models:execute`.
       await expect(page.getByRole('combobox', { name: 'Para responder' })).toHaveCount(0);
@@ -335,9 +343,9 @@ test.describe('VantiOS chat', () => {
 
       // Consumo y topes opens for them, without the way to the models, and their API is a 403.
       const op = operator.page;
-      await op.goto(tenantUrl('bravik', '/setup/administracion/vantios-consumo'));
+      await op.goto(tenantUrl('bravik', '/setup/aplicaciones/consumo'));
       await expect(op.getByRole('heading', { level: 1, name: 'Consumo y topes' })).toBeVisible();
-      await expect(op.getByRole('region', { name: 'Tope del mes' })).toBeVisible();
+      await expect(op.getByRole('region', { name: 'Tope general' })).toBeVisible();
       await expect(op.getByRole('link', { name: 'Ver modelo' })).toHaveCount(0);
       await op.goto(tenantUrl('bravik', '/setup/administracion/vantios-modelo'));
       await expect(op.getByRole('heading', { level: 1, name: 'Modelo de IA general' })).toHaveCount(0);
@@ -382,7 +390,7 @@ test.describe('VantiOS chat', () => {
     const { context, page } = await loginIn(browser, USERS.bravikAdmin, true);
     try {
       for (const [slug, heading] of [
-        ['vantios-consumo', 'Consumo y topes'],
+        ['vantios-consumo', 'Consumo y tope de VantiOS'],
         ['vantios-modelo', 'Modelo de IA general'],
         ['vantios', 'VantiOS en general'],
       ] as const) {
@@ -395,6 +403,13 @@ test.describe('VantiOS chat', () => {
         expect(overflow, `${slug} overflows horizontally`).toBeLessThanOrEqual(0);
         await shot(page, info, `setup-mobile-${slug}`);
       }
+      await page.goto(tenantUrl('bravik', '/setup/aplicaciones/consumo'));
+      await expect(page.getByRole('heading', { level: 1, name: 'Consumo y topes' })).toBeVisible();
+      await page.waitForLoadState('networkidle');
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth),
+        'the company spend overflows horizontally',
+      ).toBeLessThanOrEqual(0);
     } finally {
       await context.close();
     }
