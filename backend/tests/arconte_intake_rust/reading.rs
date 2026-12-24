@@ -163,6 +163,8 @@ async fn n8n_failures_end_in_error_with_a_spanish_message() {
             "La lectura no devolvió los datos del comprobante.",
         ),
     ];
+    let pool = sql().await;
+    let mark = ai_ledger::mark(&pool).await;
     for (model, message) in cases {
         // The wait per call is the tenant's `timeoutSec` (10 s at least): `slow/*` takes 12 s.
         configure(&[model], "ctrl/agree", json!({"timeoutSec": 10})).await;
@@ -173,6 +175,10 @@ async fn n8n_failures_end_in_error_with_a_spanish_message() {
         assert_eq!(doc["lines"], json!([]), "{model}");
         assert_eq!(doc["model"], Value::Null, "{model}");
     }
+    // Only the flow that answered and used a model is a spend, even if its answer was useless.
+    let spent = ai_ledger::since(&pool, "acme", "arconte_read", mark).await;
+    let models: Vec<&str> = spent.iter().map(|s| s.2.as_str()).collect();
+    assert_eq!(models, ["fail/nodoc"], "{spent:?}");
     reset_settings().await;
 }
 
@@ -272,6 +278,8 @@ async fn reprocess_reads_the_file_again() {
 async fn a_low_confidence_reading_is_read_again_with_the_control_model() {
     stub::ensure();
     configure(&["read/low"], "ctrl/agree", json!({})).await;
+    let pool = sql().await;
+    let mark = ai_ledger::mark(&pool).await;
     let number = fresh_number();
     let (t, id, bytes) = upload_one(&format!("{} number={number}", token("reread-"))).await;
     let doc = wait_read(ACME, &t, &id).await;
@@ -289,6 +297,16 @@ async fn a_low_confidence_reading_is_read_again_with_the_control_model() {
         "{note}"
     );
     assert!(!sent[0]["prompt"].as_str().unwrap().contains("leído antes"));
+
+    // Both readings are billed, so both are in the ledger as Arconte's, by nobody in particular.
+    let row = |model: &str| {
+        let app = Some("arconte".to_string());
+        (app, None, model.to_string(), 100, 50, 1000, true)
+    };
+    assert_eq!(
+        ai_ledger::since(&pool, "acme", "arconte_read", mark).await,
+        [row("read/low"), row("ctrl/agree")]
+    );
 
     // The first reading stays the document's value; the confidence moves per field.
     assert_eq!(doc["model"], "read/low");

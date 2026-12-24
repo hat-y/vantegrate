@@ -206,6 +206,7 @@ pub async fn embed_query(
     let entry = AiUsageEntry {
         user_id: Some(principal.user.id),
         run_id: None,
+        app: None,
         source: "embedding".into(),
         model: done.model,
         tokens_in: done
@@ -215,6 +216,7 @@ pub async fn embed_query(
         tokens_out: 0,
         // No reported cost: 0. The row still counts the call; the price is not invented.
         cost_micro_usd: done.cost_micro_usd.unwrap_or(0),
+        cost_known: done.cost_micro_usd.is_some(),
     };
     let recorded = async {
         let mut tx = begin(state, &principal.tenant).await.ok()?;

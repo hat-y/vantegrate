@@ -301,13 +301,17 @@ fn pending_from_row(
 pub struct AiUsageEntry {
     pub user_id: Option<Uuid>,
     pub run_id: Option<Uuid>,
-    /// `chat_web`, `chat_desktop`, `chat_mobile`, `event_batch`, `ocr` or `voice`.
+    /// Slug of the application the spend belongs to; `None` is VantiOS outside an application.
+    pub app: Option<String>,
+    /// One of the values of `ai_usage_ledger_source_check` (0096).
     pub source: String,
     pub model: String,
     pub tokens_in: i32,
     pub tokens_cached: i32,
     pub tokens_out: i32,
     pub cost_micro_usd: i64,
+    /// `false` when nobody reported a cost: the row counts the use and its cost is 0.
+    pub cost_known: bool,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AiThread {
@@ -1139,8 +1143,8 @@ impl TenantTx {
         let id = new_id();
         sqlx::query(
             "INSERT INTO ai_usage_ledger (id, tenant_id, user_id, run_id, source, model, \
-                 tokens_in, tokens_cached, tokens_out, cost_micro_usd) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+                 tokens_in, tokens_cached, tokens_out, cost_micro_usd, app, cost_known) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
         )
         .bind(id)
         .bind(self.tenant_id)
@@ -1152,6 +1156,8 @@ impl TenantTx {
         .bind(e.tokens_cached)
         .bind(e.tokens_out)
         .bind(e.cost_micro_usd)
+        .bind(&e.app)
+        .bind(e.cost_known)
         .execute(&mut **self)
         .await?;
         Ok(id)
@@ -1479,11 +1485,11 @@ impl TenantTx {
     }
 
     /// This month's (Buenos Aires) uses (ledger rows) and cost per app, biggest cost first. The app
-    /// of a row is its run's app (the run context's label, else the thread's slug), lower-cased;
-    /// rows with no run (voice, knowledge search) or an unknown run are `None`.
+    /// of a row is the one it was stored with (0096); a row without it takes its run's app (the run
+    /// context's label, else the thread's slug), lower-cased. The rest (voice, search) is `None`.
     pub async fn ai_usage_by_app(&mut self) -> Result<Vec<AiUsageByApp>, StoreError> {
         let rows: Vec<(Option<String>, i64, i64)> = sqlx::query_as(
-            "SELECT lower(btrim(COALESCE(NULLIF(btrim(c.app_label), ''), t.app_slug))) AS app, \
+            "SELECT COALESCE(l.app, lower(btrim(COALESCE(NULLIF(btrim(c.app_label), ''), t.app_slug)))) AS app, \
                     COUNT(*)::bigint, SUM(l.cost_micro_usd)::bigint \
              FROM ai_usage_ledger l \
              LEFT JOIN ai_run_contexts c ON c.run_id = l.run_id AND c.tenant_id = l.tenant_id \

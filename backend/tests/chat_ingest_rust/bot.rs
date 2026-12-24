@@ -610,3 +610,27 @@ async fn the_needs_human_tool_without_the_provider_credential_is_401_and_changes
         }
     }
 }
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn every_answer_of_the_bot_is_a_spend_of_sellium_with_the_cost_only_if_it_says_it() {
+    let line = new_line(ACME).await;
+    let pool = sql().await;
+    let mark = ai_ledger::mark(&pool).await;
+    let model = format!("USAGE-{}", wa_id());
+    let told = first_message(ACME, &line, &wa_id(), &model).await;
+    wait_for_bot_message(told.id).await;
+    let silent = first_message(ACME, &line, &wa_id(), "hola").await;
+    wait_for_bot_message(silent.id).await;
+
+    let spent = ai_ledger::since(&pool, "acme", "chat_bot", mark).await;
+    let app = || Some("sellium".to_string());
+    let reported = (app(), None, model, 900, 40, 1230, true);
+    assert_eq!(
+        spent.iter().filter(|s| **s == reported).count(),
+        1,
+        "{spent:?}"
+    );
+    let untold = (app(), None, "unknown".to_string(), 0, 0, 0, false);
+    assert!(spent.contains(&untold), "{spent:?}");
+}

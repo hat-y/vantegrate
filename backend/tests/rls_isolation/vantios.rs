@@ -111,6 +111,8 @@ fn usage(user: Option<Uuid>, micro: i64) -> AiUsageEntry {
     AiUsageEntry {
         user_id: user,
         run_id: Some(Uuid::now_v7()),
+        app: None,
+        cost_known: true,
         source: "chat_web".into(),
         model: "google/gemini-2.5-flash".into(),
         tokens_in: 1200,

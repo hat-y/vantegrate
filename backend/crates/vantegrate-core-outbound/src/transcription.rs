@@ -118,7 +118,7 @@ fn parse(raw: &[u8], model: &str) -> Result<Transcription, LlmError> {
 
 /// USD as a decimal number to micro-USD, rounded UP to a whole one like every cost of the ledger.
 /// `0.000123` is 123, not 124: the float noise of the multiplication is not a fraction of a cent.
-pub(crate) fn usd_to_micro(usd: f64) -> i64 {
+pub fn usd_to_micro(usd: f64) -> i64 {
     let micro = usd * 1_000_000.0;
     let nearest = micro.round();
     if (micro - nearest).abs() < 1e-6 {

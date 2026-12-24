@@ -211,6 +211,8 @@ pub struct DbRunStore {
     pub thread_id: Uuid,
     pub run_id: Uuid,
     pub user_id: Uuid,
+    /// The application the person was in, as the server resolved it.
+    pub app: Option<VantiosApp>,
 }
 
 fn token_column(tokens: u64) -> i32 {
@@ -259,12 +261,14 @@ impl DbRunStore {
             tx.insert_ai_usage(&AiUsageEntry {
                 user_id: Some(self.user_id),
                 run_id: Some(self.run_id),
+                app: self.app.map(|a| a.slug().to_string()),
                 source: "chat_web".into(),
                 model: call.model.clone(),
                 tokens_in: token_column(call.tokens_in),
                 tokens_cached: token_column(call.tokens_cached),
                 tokens_out: token_column(call.tokens_out),
                 cost_micro_usd: call.cost_micro_usd,
+                cost_known: true,
             })
             .await
             .map_err(|e| ApiError::internal(&e))?;

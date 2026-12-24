@@ -49,6 +49,7 @@ use vantegrate_core_store::{TenantContext, TenantTx};
 use vantegrate_core_types::FieldError;
 use vantegrate_core_types::assistant_runtime::*;
 
+use crate::ai_ledger::{self, Spend};
 use crate::app::AppState;
 use crate::assistant_prompt::{
     Mode, Unresolved, apply_guardrails, default_template, js_len, render, unknown_placeholders,
@@ -789,6 +790,8 @@ async fn chat_test(
         max_tokens: None,
     };
     let done = openrouter.client()?.complete(&request).await?;
+    let spend = Spend::assistant_test(guard.principal.user.id).completion(&done);
+    ai_ledger::record(&state.store, &guard.principal.tenant, &[spend]).await;
     Ok(Json(AssistantChatTestDto {
         messages: transcript(&prompt, &req.message, &done.content),
         response_text: done.content,
@@ -846,6 +849,8 @@ async fn chat_test_real(
         .post(&request)
         .await
         .map_err(chat_flow_error)?;
+    let spend = Spend::assistant_test(guard.principal.user.id).flow(answer.body.as_ref());
+    ai_ledger::record(&state.store, &guard.principal.tenant, &[spend]).await;
     let text = answer.body.as_ref().map(reply_text).unwrap_or_default();
     if text.is_empty() {
         return Err(chat_flow_error(OutboundError::Malformed {

@@ -397,6 +397,7 @@ async fn record_usage(state: &AppState, principal: &Principal, t: &Transcription
     let entry = AiUsageEntry {
         user_id: Some(principal.user.id),
         run_id: None,
+        app: None,
         source: "voice".into(),
         model: t.model.clone(),
         tokens_in: token_column(t.input_tokens),
@@ -404,6 +405,7 @@ async fn record_usage(state: &AppState, principal: &Principal, t: &Transcription
         tokens_out: token_column(t.output_tokens),
         // No reported cost: 0. The row still counts the call; the price is not invented.
         cost_micro_usd: t.cost_micro_usd.unwrap_or(0),
+        cost_known: t.cost_micro_usd.is_some(),
     };
     let result = async {
         let mut tx = begin(state, &principal.tenant).await?;

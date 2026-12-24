@@ -152,12 +152,14 @@ impl PlaygroundStore {
             tx.insert_ai_usage(&AiUsageEntry {
                 user_id: Some(self.user_id),
                 run_id: Some(self.run_id),
+                app: None,
                 source: "playground".into(),
                 model: call.model.clone(),
                 tokens_in: i32::try_from(call.tokens_in).unwrap_or(i32::MAX),
                 tokens_cached: i32::try_from(call.tokens_cached).unwrap_or(i32::MAX),
                 tokens_out: i32::try_from(call.tokens_out).unwrap_or(i32::MAX),
                 cost_micro_usd: call.cost_micro_usd,
+                cost_known: true,
             })
             .await
             .map_err(|_| StoreFailed)?;

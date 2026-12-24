@@ -50,12 +50,16 @@ use vantegrate_core_jobs::{JobContext, JobError, JobRunner};
 use vantegrate_core_outbound::{N8nClient, Outbound};
 use vantegrate_core_storage::{ObjectKey, ObjectStore, Scope, Storage};
 use vantegrate_core_store::Store;
-use vantegrate_core_store::arconte_documents::{ArconteLineRow, ArconteSettingsRow, PatchValue};
+use vantegrate_core_store::arconte_documents::{
+    ArconteFileRow, ArconteLineRow, ArconteSettingsRow, PatchValue,
+};
 use vantegrate_core_store::jobs::NewJob;
+use vantegrate_core_store::vantios::AiUsageEntry;
 use vantegrate_core_store::{TenantContext, TenantTx};
 use vantegrate_core_types::modules;
 
-use crate::arconte::map_n8n;
+use crate::ai_ledger;
+use crate::arconte::{answered, map_n8n};
 use crate::arconte_documents::{default_settings, feature_on, unique_key_of};
 use crate::error::ApiError;
 use crate::error::outbound_detail;
@@ -670,6 +674,7 @@ async fn read_once(
     model: &str,
     note: Option<&str>,
     timeout: Option<Duration>,
+    spent: &mut Vec<AiUsageEntry>,
 ) -> Result<Reading, String> {
     let prompt = format!("{PROMPT}{}", note.unwrap_or_default());
     let payload = json!({ "base64": base64, "mime": mime, "model": model, "prompt": prompt });
@@ -682,6 +687,9 @@ async fn read_once(
         outbound_detail(&e).to_string()
     })?;
     let result = map_n8n(answer.body.as_ref(), model, mime);
+    if answered(&result) {
+        spent.push(ai_ledger::ARCONTE_READ.processing(&result.procesamiento));
+    }
     let Some(documento) = result.documento.filter(|_| result.ok) else {
         tracing::warn!(event = "arconte.read.n8n", error = ?result.error, model);
         return Err("El servicio de lectura no pudo procesar el documento.".to_string());
@@ -702,13 +710,13 @@ async fn read_document(
     outbound: &Outbound,
     storage: &Storage,
     tenant: &TenantContext,
-    storage_key: Option<&str>,
-    content_type: Option<&str>,
+    file: &ArconteFileRow,
     settings: &ArconteSettingsRow,
     timeout: Option<Duration>,
+    spent: &mut Vec<AiUsageEntry>,
 ) -> Result<Done, String> {
     const FILE_LOST: &str = "No se pudo recuperar el archivo subido. Probá volver a subirlo.";
-    let key = storage_key.ok_or(FILE_LOST)?;
+    let key = file.storage_key.as_deref().ok_or(FILE_LOST)?;
     let scope = Scope::new(tenant.id(), modules::ARCONTE).map_err(|_| FILE_LOST)?;
     let key = ObjectKey::parse(key).map_err(|_| FILE_LOST)?;
     let object = storage.get(&scope, &key).await.map_err(|e| {
@@ -721,8 +729,9 @@ async fn read_document(
     let client = outbound
         .arconte()
         .map_err(|e| outbound_detail(&e).to_string())?;
-    let mime = content_type
-        .map(str::to_string)
+    let mime = file
+        .content_type
+        .clone()
         .or(object.content_type)
         .unwrap_or_else(|| "application/octet-stream".to_string());
     let b64 = base64::engine::general_purpose::STANDARD.encode(&object.bytes);
@@ -734,13 +743,13 @@ async fn read_document(
     let threshold = settings.confidence_threshold;
 
     let started = Instant::now();
-    let first = read_once(client, &b64, &mime, &model, None, timeout).await?;
+    let first = read_once(client, &b64, &mime, &model, None, timeout, spent).await?;
     let mut confidence = first.confidence();
     let mut validation = json!([]);
     if feature_on(&settings.features, "Reread") && Reading::overall(&confidence) < threshold {
         let note = reread_note(&first, threshold);
         let control = settings.control_model.as_str();
-        match read_once(client, &b64, &mime, control, Some(&note), timeout).await {
+        match read_once(client, &b64, &mime, control, Some(&note), timeout, spent).await {
             Ok(second) => {
                 let r = reconcile(
                     &first,
@@ -844,16 +853,12 @@ async fn process(
         return Ok(()); // deleted, or already read by another job
     };
 
+    let mut spent = Vec::new();
     let outcome = read_document(
-        outbound,
-        storage,
-        tenant,
-        file.storage_key.as_deref(),
-        file.content_type.as_deref(),
-        &settings,
-        timeout,
+        outbound, storage, tenant, &file, &settings, timeout, &mut spent,
     )
     .await;
+    ai_ledger::record(store, tenant, &spent).await;
     let mut tx = store.begin_tenant(tenant).await?;
     match outcome {
         Ok(done) => {

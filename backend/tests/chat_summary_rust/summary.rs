@@ -45,6 +45,8 @@ async fn a_conversation_is_summarized_from_its_visible_messages_in_order() {
     .await;
     let before = stored_rows(id).await;
     let calls_before = stub::count();
+    let pool = sql().await;
+    let mark = ai_ledger::mark(&pool).await;
 
     let res = summarize(ACME, &id.to_string(), &admin_token).await;
     res.assert_status(200);
@@ -85,6 +87,15 @@ async fn a_conversation_is_summarized_from_its_visible_messages_in_order() {
 
     // Not persisted: the conversation has the same rows afterwards.
     assert_eq!(stored_rows(id).await, before);
+
+    // The spend is: one row of Sellium, by the person who asked.
+    let spent = ai_ledger::since(&pool, "acme", "chat_summary", mark).await;
+    assert_eq!(spent.len(), 1, "{spent:?}");
+    let (app, user, model, tokens_in, tokens_out, cost, known) = spent[0].clone();
+    assert_eq!(app.as_deref(), Some("sellium"));
+    assert!(user.is_some());
+    assert_eq!(model, "stub/model-echo");
+    assert_eq!((tokens_in, tokens_out, cost, known), (11, 7, 321, true));
 }
 
 #[tokio::test]

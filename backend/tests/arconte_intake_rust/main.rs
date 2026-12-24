@@ -5,6 +5,9 @@
 //! Needs `CONTRACT_USERNAME`/`CONTRACT_PASSWORD` (the fixture admin holds `setup:manage`). Run with
 //! `--test-threads=1`: every test sets acme's reading models and resets them at its end.
 
+#[path = "../common/ai_ledger.rs"]
+mod ai_ledger;
+
 #[path = "../common/onboarding.rs"]
 mod onboarding;
 

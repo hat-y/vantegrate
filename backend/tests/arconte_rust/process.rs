@@ -147,12 +147,21 @@ async fn one_model_failing_is_its_own_error_result_not_a_failed_run() {
     stub::ensure();
     let t = arconte_user().await;
     let models = ["ok/a", "fail/http500", "fail/okfalse", "fail/garbage"];
+    let pool = sql().await;
+    let mark = ai_ledger::mark(&pool).await;
     let res = post_process(&t, process_body(&models)).await;
     res.assert_status(200);
     assert_eq!(res.body["ok"], true);
     let r = res.body["results"].as_array().unwrap();
     assert_eq!(r.len(), 4);
     assert_eq!(r[0]["ok"], true);
+    let spent = ai_ledger::since(&pool, "acme", "arconte_test", mark).await;
+    assert_eq!(spent.len(), 1, "only the call that used a model: {spent:?}");
+    assert_eq!(
+        (spent[0].0.as_deref(), spent[0].1),
+        (Some("arconte"), Some(sub(&t)))
+    );
+    assert_eq!((spent[0].5, spent[0].6), (1200, true));
     for (i, message) in [
         (1, "No se pudo conectar con el servicio de lectura."),
         (2, "El servicio de lectura no pudo procesar el documento."),

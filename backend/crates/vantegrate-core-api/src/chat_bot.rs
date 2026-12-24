@@ -21,6 +21,7 @@ use vantegrate_core_store::chat::{ChatConversation, MessageSource, NewMessage};
 use vantegrate_core_store::jobs::{DebounceMode, DebouncedItem};
 use vantegrate_core_types::chat::MAX_MESSAGE_CHARS;
 
+use crate::ai_ledger;
 use crate::app::AppState;
 use crate::error::ApiError;
 use crate::permission_sets::internal;
@@ -233,6 +234,8 @@ async fn handle(ctx: JobContext, outbound: Outbound) -> Result<(), JobError> {
     let request = bot_request(tenant.slug(), &environment, &conversation, &items);
     let client = outbound.n8n().map_err(|e| fail("n8n", e))?;
     let answer = client.post(&request).await.map_err(|e| fail("n8n", e))?;
+    let spend = ai_ledger::CHAT_BOT.flow(answer.body.as_ref());
+    ai_ledger::record(&store, &tenant, &[spend]).await;
     let reply = parse_bot_reply(answer.body.as_ref());
     if reply.texts.is_empty() && reply.needs_human.is_none() {
         return Ok(());
