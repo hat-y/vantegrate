@@ -25,7 +25,8 @@ FROM j GROUP BY GROUPING SETS ((day), (channel), ()) ORDER BY day, conversations
 
 /// Conversations whose first customer message is in the month: how many were answered (by the
 /// assistant, Arconte's automatic reply or a person), how many were not, and the median of the
-/// seconds from that message to the first answer.
+/// seconds from that message to the first answer. A message whose delivery was given up is not an
+/// answer, and mail is left out: the console only receives it.
 pub const CHAT_FIRST_RESPONSE_SQL: &str = "\
 WITH active AS ( \
   SELECT DISTINCT conversation_id FROM console_messages \
@@ -35,6 +36,7 @@ WITH active AS ( \
   FROM active a \
   JOIN console_conversations c \
     ON c.tenant_id = $1 AND c.id = a.conversation_id AND c.deleted_at IS NULL \
+   AND c.channel <> 'Email' \
   CROSS JOIN LATERAL ( \
     SELECT m.sent_date FROM console_messages m \
     WHERE m.tenant_id = $1 AND m.conversation_id = c.id AND m.is_inbound AND m.deleted_at IS NULL \
@@ -47,6 +49,8 @@ WITH active AS ( \
     SELECT m.sent_date FROM console_messages m \
     WHERE m.tenant_id = $1 AND m.conversation_id = s.id AND NOT m.is_inbound \
       AND m.deleted_at IS NULL AND m.source IN ('bot', 'human', 'arconte') AND m.sent_date >= s.asked \
+      AND NOT EXISTS (SELECT 1 FROM chat_outbound_messages o \
+                      WHERE o.message_id = m.id AND o.tenant_id = $1 AND o.status = 'dead') \
     ORDER BY m.sent_date, m.id LIMIT 1) r ON true \
 ) \
 SELECT count(secs) AS answered, count(*) - count(secs) AS unanswered, \
@@ -55,11 +59,13 @@ FROM x";
 
 /// Conversations closed in the month and still closed. The customer's time counts from their first
 /// message after the previous close (the last close before the last reopening), or from their first
-/// message ever. `without_person`: the assistant answered in that stretch and no person did.
+/// message ever. `without_person`: the assistant answered in that stretch, it arrived, and no person
+/// wrote. Mail is left out, as above.
 pub const CHAT_CLOSING_SQL: &str = "\
 WITH closed AS ( \
   SELECT id, closed_at FROM console_conversations \
   WHERE tenant_id = $1 AND is_closed AND deleted_at IS NULL AND closed_at >= $2 AND closed_at < $3 \
+    AND channel <> 'Email' \
 ), x AS ( \
   SELECT c.closed_at, q.asked, r.human, r.assistant \
   FROM closed c \
@@ -77,7 +83,9 @@ WITH closed AS ( \
     ORDER BY m.sent_date, m.id LIMIT 1) q ON true \
   LEFT JOIN LATERAL ( \
     SELECT bool_or(m.source = 'human') AS human, \
-           bool_or(m.source IN ('bot', 'arconte')) AS assistant \
+           bool_or(m.source IN ('bot', 'arconte') AND NOT EXISTS ( \
+             SELECT 1 FROM chat_outbound_messages o \
+             WHERE o.message_id = m.id AND o.tenant_id = $1 AND o.status = 'dead')) AS assistant \
     FROM console_messages m \
     WHERE m.tenant_id = $1 AND m.conversation_id = c.id AND NOT m.is_inbound \
       AND m.deleted_at IS NULL AND m.sent_date >= q.asked AND m.sent_date <= c.closed_at) r ON true \

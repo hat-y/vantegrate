@@ -245,6 +245,64 @@ async fn the_first_answer_is_a_median_of_the_chats_that_started_this_month() {
     assert_eq!(body["firstResponse"]["answered"], 4, "{body}");
 }
 
+/// How the delivery of an outbound message ended.
+async fn delivery(t: &Tenant, conversation: Uuid, message: Uuid, status: &str) {
+    sqlx::query(
+        "INSERT INTO chat_outbound_messages (id, tenant_id, conversation_id, message_id, channel, \
+         status) VALUES ($1, $2, $3, $4, 'Whatsapp', $5)",
+    )
+    .bind(Uuid::now_v7())
+    .bind(t.id)
+    .bind(conversation)
+    .bind(message)
+    .bind(status)
+    .execute(&t.pool)
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+#[ignore]
+async fn what_never_reached_the_customer_is_not_an_answer() {
+    let (t, token) = chat_tenant().await;
+    let asked = noon(2);
+    // The first try was given up; a later one arrived.
+    let retried = conversation(&t, "Whatsapp", asked).await;
+    customer(&t, retried, asked).await;
+    let lost = message(&t, retried, "bot", asked + secs(10)).await;
+    delivery(&t, retried, lost, "dead").await;
+    let arrived = message(&t, retried, "human", asked + secs(300)).await;
+    delivery(&t, retried, arrived, "sent").await;
+    // Nothing arrived, and it was closed: neither answered nor the assistant's.
+    let never = conversation(&t, "Whatsapp", asked).await;
+    customer(&t, never, asked).await;
+    let lost = message(&t, never, "bot", asked + secs(10)).await;
+    delivery(&t, never, lost, "dead").await;
+    close(&t, never, asked + secs(600)).await;
+    let body = month(&t, &token).await;
+    assert_eq!(
+        body["firstResponse"],
+        json!({ "medianSeconds": 300, "answered": 1, "unanswered": 1 }),
+        "{body}"
+    );
+    assert_eq!(body["closing"]["closed"], 1, "{body}");
+    assert_eq!(body["closing"]["withoutPerson"], 0, "{body}");
+}
+
+/// The console only receives mail: it counts as a chat, never as one nobody answered.
+#[tokio::test]
+#[ignore]
+async fn mail_is_a_channel_but_has_no_answer_nor_closing_figures() {
+    let (t, token) = chat_tenant().await;
+    let mail = conversation(&t, "Email", noon(2)).await;
+    customer(&t, mail, noon(2)).await;
+    close(&t, mail, noon(3)).await;
+    let body = month(&t, &token).await;
+    assert_eq!(body["activity"]["conversations"], 1, "{body}");
+    assert_eq!(body["firstResponse"], Value::Null, "{body}");
+    assert_eq!(body["closing"], Value::Null, "{body}");
+}
+
 #[tokio::test]
 #[ignore]
 async fn closing_counts_from_when_the_customer_wrote_and_who_answered_since() {
