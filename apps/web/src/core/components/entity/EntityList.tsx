@@ -45,14 +45,13 @@ import {
   isCursorUnstableSort,
   isInvalidSortKey,
 } from '@/core/types/customObjects';
-import StatusBadge from '@/core/components/ui/StatusBadge';
 import PageHeader from '@/core/components/ui/PageHeader';
 import CreateEntityButton from './CreateEntityButton';
 import EntityListRowActions from './EntityListRowActions';
-import FieldView from './FieldView';
 import Pagination from './Pagination';
 import EntityListClient from './EntityListClient';
-import EntityListBulkTable, { type EntityListColumn } from './EntityListBulkTable';
+import EntityListBulkTable from './EntityListBulkTable';
+import { columnLayout, isNameField, renderCellValue, withComputed } from './listColumns';
 import EntityListHotkeys from './EntityListHotkeys';
 import {
   displayFieldLabel,
@@ -60,26 +59,16 @@ import {
   type ObjectLabelInfo,
 } from '@/core/lib/registry/entityLabels';
 import { resolveObjectLabelInfo } from '@/core/lib/registry/objectLabels';
-import { statusVariant } from '@/core/components/ui/statusVariant';
-import {
-  labelForPicklistValue,
-  listLabelForPicklistValue,
-} from '@/core/lib/registry/picklistLabels';
-import {
-  isMoneyCents,
-  defaultListFields,
-  fieldBaseName,
-} from '@/core/lib/registry/defaultListColumns';
+import { defaultListFields, fieldBaseName } from '@/core/lib/registry/defaultListColumns';
 import { listViewPreferences } from '@/core/lib/viewPreferencesClient';
 import { looksLikeOrderReference } from '@/core/lib/registry/looksLikeOrderReference';
 import { clauseToListFilterEntry } from '@/core/lib/filterOperators';
 import { fromViewFilters } from '@/core/lib/filterLogic';
 import { fieldCapabilitiesFromGrants } from '@/core/lib/permissions/fieldCapabilitiesFromGrants';
-import { scalarCellValue, lineQtyByLookupId } from '@/core/lib/registry/relatedListValues';
 import SortFeedback from './SortFeedback';
 import { isNeverShown } from '@/core/lib/registry/recordLockedFields';
 import RecycleBin from './RecycleBin';
-import { columnLabel, computedColumns, type ComputedColumn } from '@/core/lib/registry/computedColumns';
+import { columnLabel } from '@/core/lib/registry/computedColumns';
 
 export interface EntityListProps {
   objectKey: string;
@@ -225,10 +214,6 @@ function sortedFields(fields: FieldDefinition[]): FieldDefinition[] {
   return [...fields].sort((a, b) => a.displayOrder - b.displayOrder);
 }
 
-function isNameField(field: FieldDefinition): boolean {
-  return field.apiName === 'Name' || field.apiName === 'name';
-}
-
 /**
  * Columns actually drawn in the table. An empty `requested` list means
  * "no explicit projection" → the primary default set. An explicit list
@@ -257,87 +242,6 @@ function resolveVisibleColumns(
     seen.add(field.apiName);
   }
   return out.length > 0 ? out : defaultListFields(allFields);
-}
-
-function renderCellValue(
-  record: RecordEnvelope,
-  field: FieldDefinition,
-  lookupOptions: Record<string, Array<{ value: string; label: string }>> | undefined,
-  /** Code written before an amount; empty when the currency has its own column. */
-  currency: string,
-): ReactNode {
-  const value = scalarCellValue(record, field.apiName, field.kind);
-  if (value == null || value === '') return '—';
-  if (field.kind === 'lookup' || lookupOptions?.[field.apiName] != null) {
-    return (
-      <div className="truncate [&>span]:max-w-full [&>span]:flex-nowrap">
-        <FieldView
-          field={field}
-          value={value}
-          lookupOptions={lookupOptions}
-          lookupQty={lineQtyByLookupId(record, field.apiName)}
-        />
-      </div>
-    );
-  }
-  if (field.kind === 'number') {
-    return (
-      <>
-        {currency && isMoneyCents(field) ? `${currency} ` : null}
-        <FieldView field={field} value={value} />
-      </>
-    );
-  }
-  if (field.apiName === 'status' || field.apiName === 'Status') {
-    const status = String(value);
-    return (
-      <StatusBadge status={statusVariant(status)}>
-        {labelForPicklistValue(field, value)}
-      </StatusBadge>
-    );
-  }
-  if (typeof value === 'boolean') return value ? 'Sí' : 'No';
-  const text =
-    field.kind === 'picklist' ? listLabelForPicklistValue(field, value) : String(value);
-  return (
-    <span className="block truncate" title={text}>
-      {text}
-    </span>
-  );
-}
-
-function columnLayout(
-  field: FieldDefinition,
-  isName: boolean,
-): Pick<EntityListColumn, 'align' | 'width' | 'minWidth' | 'role'> {
-  if (isName) return { role: 'name', minWidth: 220 };
-  if (fieldBaseName(field.apiName) === 'status') return { role: 'status', width: 130 };
-  if (field.kind === 'number') {
-    return { align: 'right', width: isMoneyCents(field) ? 170 : 120 };
-  }
-  if (field.kind === 'picklist' || field.kind === 'boolean' || field.kind === 'date') {
-    return { width: 130 };
-  }
-  const maxLength = (field.config as { maxLength?: number } | null)?.maxLength;
-  if (field.kind === 'text' && /e-?mail|correo/i.test(field.apiName)) return { width: 260 };
-  // Codes and phones keep a fixed width so names get the room.
-  if (field.kind === 'text' && maxLength && maxLength <= 60) return { width: 160 };
-  return { minWidth: 150 };
-}
-
-type ListColumn = { field: FieldDefinition } | { computed: ComputedColumn };
-
-/** The field columns with the object's computed ones; with any of those, the status goes last. */
-function withComputed(objectKey: string, fields: FieldDefinition[]): ListColumn[] {
-  const computed = computedColumns(objectKey);
-  const plain = fields.map((field): ListColumn => ({ field }));
-  if (computed.length === 0) return plain;
-  const isStatus = (c: ListColumn) => 'field' in c && fieldBaseName(c.field.apiName) === 'status';
-  return [
-    ...plain.filter((c) => !isStatus(c)),
-    ...computed.map((c): ListColumn => ({ computed: c })),
-    ...plain.filter(isStatus),
-  ];
 }
 
 function ListChrome({
