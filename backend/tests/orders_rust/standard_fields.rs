@@ -275,3 +275,61 @@ async fn a_draft_delivery_follows_its_new_client_unless_somebody_wrote_the_addre
     let res = get_order(&host, &t, &id).await;
     assert!(address(&res).is_null(), "{}", res.body);
 }
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn an_address_does_not_stay_behind_when_the_client_changes_without_a_delivery() {
+    let host = acme();
+    let t = admin(&host).await;
+    let (ana, beto) = (
+        client(&host, &t, "Córdoba 123").await,
+        client(&host, &t, "Salta 9").await,
+    );
+    let address = |res: &Res| res.body["data"]["deliveryAddress"].clone();
+    let res = order_with(&host, &t, &t, &ana, json!({ "deliveryMethod": "Envío" })).await;
+    let id = res.id();
+    patch(&host, &t, &id, json!({ "deliveryMethod": "Retiro" }))
+        .await
+        .assert_status(200);
+    let res = patch(&host, &t, &id, json!({ "customerId": beto })).await;
+    assert!(address(&res).is_null(), "{}", res.body);
+    let res = patch(&host, &t, &id, json!({ "deliveryMethod": "Envío" })).await;
+    assert_eq!(address(&res), "Salta 9");
+
+    // Written by hand, it stays through the same steps.
+    let res = order_with(&host, &t, &t, &ana, json!({ "deliveryMethod": "Envío" })).await;
+    let id = res.id();
+    for data in [
+        json!({ "deliveryAddress": "Depósito" }),
+        json!({ "deliveryMethod": "Retiro" }),
+        json!({ "customerId": beto }),
+        json!({ "deliveryMethod": "Envío" }),
+    ] {
+        let res = patch(&host, &t, &id, data).await;
+        res.assert_status(200);
+        assert_eq!(address(&res), "Depósito");
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn a_draft_left_without_address_takes_the_one_of_its_next_client() {
+    let host = acme();
+    let t = admin(&host).await;
+    let nobody = customer(&host, &t).await;
+    let ana = client(&host, &t, "Córdoba 123").await;
+    let address = |res: &Res| res.body["data"]["deliveryAddress"].clone();
+    let res = order_with(&host, &t, &t, &nobody, json!({ "deliveryMethod": "Envío" })).await;
+    res.assert_status(201);
+    assert!(address(&res).is_null(), "{}", res.body);
+    let id = res.id();
+    let res = patch(&host, &t, &id, json!({ "customerId": ana })).await;
+    res.assert_status(200);
+    assert_eq!(address(&res), "Córdoba 123");
+
+    // An address the caller writes with the change is theirs.
+    let res = order_with(&host, &t, &t, &nobody, json!({ "deliveryMethod": "Envío" })).await;
+    let data = json!({ "customerId": ana, "deliveryAddress": "Salta 9" });
+    let res = patch(&host, &t, &res.id(), data).await;
+    assert_eq!(address(&res), "Salta 9");
+}

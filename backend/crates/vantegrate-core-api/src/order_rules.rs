@@ -83,9 +83,9 @@ fn origin_of(channel: &str) -> Option<&'static str> {
     })
 }
 
-/// A change that turns the order into a delivery takes the client's address too, and a draft
-/// delivery whose client changes leaves the previous client's address for the new one's. Returns
-/// the name of the field changed, if any.
+/// A change that turns the order into a delivery takes the client's address too. A draft whose
+/// client changes leaves the previous client's address behind, whatever its delivery method, and a
+/// delivery without one takes the new client's. Returns the name of the field changed, if any.
 pub(crate) async fn on_update(
     tx: &mut TenantTx,
     principal: &Principal,
@@ -98,14 +98,20 @@ pub(crate) async fn on_update(
     if left_behind {
         after.remove(ADDRESS);
     }
-    if left_behind || before.get(METHOD) != after.get(METHOD) {
+    let new_client = is_draft(after) && before.get(CLIENT) != after.get(CLIENT);
+    if new_client || before.get(METHOD) != after.get(METHOD) {
         delivery_address(tx, principal, fields, after).await?;
     }
     Ok((after.get(ADDRESS) != was.as_ref()).then(|| ADDRESS.to_string()))
 }
 
-/// The draft delivery changes client and still says, exactly, the previous client's address: the
-/// system put it there, or somebody copied it. That record is read as the system, to compare only.
+fn is_draft(data: &Map<String, Value>) -> bool {
+    data.get("status").and_then(Value::as_str) == Some("borrador")
+}
+
+/// The draft changes client and its address, untouched by this write, is exactly the previous
+/// client's: the system put it there, or somebody copied it. That record is read as the system, to
+/// compare only.
 async fn follows_the_client(
     tx: &mut TenantTx,
     fields: &[RecordField],
@@ -114,9 +120,9 @@ async fn follows_the_client(
 ) -> Result<bool, ApiError> {
     if standard(fields, ADDRESS).is_none()
         || standard(fields, METHOD).is_none()
-        || after.get(METHOD).and_then(Value::as_str) != Some(DELIVERY)
-        || after.get("status").and_then(Value::as_str) != Some("borrador")
+        || !is_draft(after)
         || before.get(CLIENT) == after.get(CLIENT)
+        || before.get(ADDRESS) != after.get(ADDRESS)
         || blank(after.get(ADDRESS))
     {
         return Ok(false);
