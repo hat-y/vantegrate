@@ -181,10 +181,10 @@ async fn provider_failures_end_in_error_with_a_spanish_message() {
             "fail/prose",
             "El servicio de lectura no pudo procesar el documento.",
         ),
-        ("fail/401", KEY_REFUSED),
-        ("fail/403", KEY_REFUSED),
-        ("fail/402", NO_CREDIT),
-        ("fail/429", TOO_MANY),
+        ("fail/401", PLATFORM_ACCOUNT),
+        ("fail/403", PLATFORM_NOT_ALLOWED),
+        ("fail/402", PLATFORM_ACCOUNT),
+        ("fail/429", PLATFORM_TOO_MANY),
         (
             "fail/503",
             "No se pudo conectar con el servicio de lectura. Probá volver a procesar el documento.",
@@ -212,11 +212,11 @@ async fn provider_failures_end_in_error_with_a_spanish_message() {
     reset_settings().await;
 }
 
-const KEY_REFUSED: &str =
-    "OpenRouter rechazó la clave. Un administrador tiene que revisarla en Credenciales externas.";
-const NO_CREDIT: &str =
-    "La cuenta de OpenRouter no tiene saldo. Cargá crédito y volvé a procesar el documento.";
-const TOO_MANY: &str = "La cuenta de OpenRouter recibió demasiados pedidos. Esperá unos minutos y volvé a procesar el documento.";
+/// No company of these cases has its own key: the account that fails is the platform's.
+const PLATFORM_ACCOUNT: &str = "La lectura no está disponible por un problema con la cuenta de Vantegrate. Avisanos, o pedile a un administrador que cargue la clave de OpenRouter de tu empresa en Credenciales externas.";
+const PLATFORM_NOT_ALLOWED: &str =
+    "OpenRouter no permitió esta lectura. Probá con otro modelo o avisale a Vantegrate.";
+const PLATFORM_TOO_MANY: &str = "El servicio de lectura recibió demasiados pedidos. Esperá unos minutos y volvé a procesar el documento.";
 
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]

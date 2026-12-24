@@ -495,16 +495,30 @@ pub async fn openrouter_for<'a>(
     Ok(TenantOpenRouter { state, key })
 }
 
+/// A completion client and whose account it spends: what to do about a failure depends on it.
+#[derive(Clone)]
+pub(crate) struct Payer {
+    pub client: OpenRouterClient,
+    /// The company's own credential; `false` is the platform's account.
+    pub own: bool,
+}
+
 /// [`openrouter_for`]'s completion client for code that has no `AppState` (background jobs).
 pub(crate) async fn openrouter_client_for(
     outbound: &Outbound,
     keys: Option<&SecretKeys>,
     tx: &mut TenantTx,
-) -> Result<OpenRouterClient, ApiError> {
-    match tenant_key(keys, tx).await? {
-        Some(key) => Ok(outbound.openrouter_with_key(&key)?),
-        None => Ok(outbound.openrouter()?.clone()),
-    }
+) -> Result<Payer, ApiError> {
+    Ok(match tenant_key(keys, tx).await? {
+        Some(key) => Payer {
+            client: outbound.openrouter_with_key(&key)?,
+            own: true,
+        },
+        None => Payer {
+            client: outbound.openrouter()?.clone(),
+            own: false,
+        },
+    })
 }
 
 impl TenantOpenRouter<'_> {
@@ -531,6 +545,13 @@ impl TenantOpenRouter<'_> {
             Some(k) => self.state.outbound.embedder_with_key(k).ok(),
             None => self.state.outbound.embedder().ok().cloned(),
         }
+    }
+
+    pub(crate) fn payer(&self) -> Result<Payer, OutboundError> {
+        Ok(Payer {
+            client: self.client()?,
+            own: self.is_own_key(),
+        })
     }
 
     pub fn client(&self) -> Result<OpenRouterClient, OutboundError> {

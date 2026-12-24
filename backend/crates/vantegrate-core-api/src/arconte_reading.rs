@@ -42,7 +42,7 @@ use chrono::NaiveDate;
 use serde_json::{Value, json};
 use uuid::Uuid;
 use vantegrate_core_jobs::{JobContext, JobError, JobRunner};
-use vantegrate_core_outbound::{DocumentRequest, OpenRouterClient, Outbound};
+use vantegrate_core_outbound::{DocumentRequest, Outbound};
 use vantegrate_core_storage::{ObjectKey, ObjectStore, Scope, Storage};
 use vantegrate_core_store::Store;
 use vantegrate_core_store::arconte_documents::{
@@ -58,7 +58,7 @@ use crate::ai_ledger;
 use crate::arconte::ask;
 use crate::arconte_documents::{default_settings, feature_on, unique_key_of};
 use crate::error::ApiError;
-use crate::external_credentials::{CREDENTIAL_UNREADABLE, openrouter_client_for};
+use crate::external_credentials::{CREDENTIAL_UNREADABLE, Payer, openrouter_client_for};
 use crate::permission_sets::internal;
 
 pub const QUEUE: &str = "arconte.read";
@@ -664,7 +664,7 @@ fn reread_validation(outcome: Option<&Reconciled>) -> Value {
 
 /// What every call about one document shares.
 struct Source<'a> {
-    client: &'a OpenRouterClient,
+    payer: &'a Payer,
     base64: String,
     mime: String,
     timeout: Duration,
@@ -684,7 +684,7 @@ async fn read_once(
         base64: &source.base64,
         declared_mime: &source.mime,
     };
-    let asked = ask(source.client, &request, source.timeout).await;
+    let asked = ask(source.payer, &request, source.timeout).await;
     if asked.billed {
         spent.push(ai_ledger::ARCONTE_READ.processing(&asked.result.procesamiento));
     }
@@ -707,7 +707,7 @@ pub(crate) struct Done {
 }
 
 async fn read_document(
-    client: Result<OpenRouterClient, String>,
+    payer: Result<Payer, String>,
     storage: &Storage,
     tenant: &TenantContext,
     file: &ArconteFileRow,
@@ -725,14 +725,14 @@ async fn read_document(
     if object.bytes.is_empty() {
         return Err("El archivo está vacío.".to_string());
     }
-    let client = client?;
+    let payer = payer?;
     let mime = file
         .content_type
         .clone()
         .or(object.content_type)
         .unwrap_or_else(|| "application/octet-stream".to_string());
     let source = Source {
-        client: &client,
+        payer: &payer,
         base64: base64::engine::general_purpose::STANDARD.encode(&object.bytes),
         mime,
         timeout: Duration::from_secs(u64::try_from(settings.timeout_sec).unwrap_or(0).max(1)),
@@ -872,8 +872,8 @@ async fn process(
         tx.commit().await?;
         return Ok(());
     }
-    let client = match openrouter_client_for(outbound, keys, &mut tx).await {
-        Ok(client) => Ok(client),
+    let payer = match openrouter_client_for(outbound, keys, &mut tx).await {
+        Ok(payer) => Ok(payer),
         // Only a person can fix it, and the platform's account must not pay instead.
         Err(e) if e.code == CREDENTIAL_UNREADABLE => Err(e.detail),
         Err(e) => return Err(JobError(e.detail)),
@@ -881,7 +881,7 @@ async fn process(
     drop(tx);
 
     let mut spent = Vec::new();
-    let outcome = read_document(client, storage, tenant, &file, &settings, &mut spent).await;
+    let outcome = read_document(payer, storage, tenant, &file, &settings, &mut spent).await;
     ai_ledger::record(store, tenant, &spent).await;
     let mut tx = store.begin_tenant(tenant).await?;
     match outcome {

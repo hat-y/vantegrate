@@ -547,17 +547,18 @@ async fn every_provider_failure_says_which_one_it_is_without_the_providers_text(
     let t = arconte_user().await;
     let unavailable =
         "No se pudo conectar con el servicio de lectura. Probá volver a procesar el documento.";
-    let refused = "OpenRouter rechazó la clave. Un administrador tiene que revisarla en Credenciales externas.";
+    // The company has no key of its own: the account that fails is the platform's.
+    let account = "La lectura no está disponible por un problema con la cuenta de Vantegrate. Avisanos, o pedile a un administrador que cargue la clave de OpenRouter de tu empresa en Credenciales externas.";
     let cases = [
         ["fail/401", "fail/403", "fail/402", "fail/429"],
         ["fail/500", "fail/503", "fail/400", "fail/prose"],
     ];
     let messages = [
         [
-            refused,
-            refused,
-            "La cuenta de OpenRouter no tiene saldo. Cargá crédito y volvé a procesar el documento.",
-            "La cuenta de OpenRouter recibió demasiados pedidos. Esperá unos minutos y volvé a procesar el documento.",
+            account,
+            "OpenRouter no permitió esta lectura. Probá con otro modelo o avisale a Vantegrate.",
+            account,
+            "El servicio de lectura recibió demasiados pedidos. Esperá unos minutos y volvé a procesar el documento.",
         ],
         [
             unavailable,

@@ -19,7 +19,7 @@ use serde_json::Value;
 use tokio::task::JoinSet;
 use uuid::Uuid;
 use vantegrate_core_outbound::{
-    DocumentAnswer, DocumentRequest, OpenRouterClient, Outbound, OutboundError, document_mime,
+    DocumentAnswer, DocumentRequest, Outbound, OutboundError, document_mime,
 };
 use vantegrate_core_store::arconte::{
     ArconteResultRow, ArconteRunRow, NewArconteResult, NewArconteRun,
@@ -39,6 +39,7 @@ use crate::app::AppState;
 use crate::auth::parse_json;
 use crate::capability::Principal;
 use crate::error::{ApiError, code};
+use crate::external_credentials::Payer;
 use crate::modules::{Arconte, RequireModule};
 use crate::permission_sets::{begin, internal};
 use axum::http::StatusCode;
@@ -224,7 +225,13 @@ const KEY_REFUSED: &str =
     "OpenRouter rechazó la clave. Un administrador tiene que revisarla en Credenciales externas.";
 const NO_CREDIT: &str =
     "La cuenta de OpenRouter no tiene saldo. Cargá crédito y volvé a procesar el documento.";
+const NOT_ALLOWED: &str = "OpenRouter no permitió esta lectura. Probá con otro modelo o pedile a un administrador que revise la clave en Credenciales externas.";
 const TOO_MANY: &str = "La cuenta de OpenRouter recibió demasiados pedidos. Esperá unos minutos y volvé a procesar el documento.";
+/// The account that failed is Vantegrate's: the company cannot fix it, but it can use its own.
+const PLATFORM_ACCOUNT: &str = "La lectura no está disponible por un problema con la cuenta de Vantegrate. Avisanos, o pedile a un administrador que cargue la clave de OpenRouter de tu empresa en Credenciales externas.";
+const PLATFORM_NOT_ALLOWED: &str =
+    "OpenRouter no permitió esta lectura. Probá con otro modelo o avisale a Vantegrate.";
+const PLATFORM_TOO_MANY: &str = "El servicio de lectura recibió demasiados pedidos. Esperá unos minutos y volvé a procesar el documento.";
 
 /// The prompt of `/process` when the person wrote neither a prompt nor a schema hint.
 const DEFAULT_PROMPT: &str = r#"Sos un extractor de datos de comprobantes fiscales argentinos (facturas A/B/C/E/M, tickets, notas de crédito/débito, presupuestos). Mirá el documento y respondé SOLO con un objeto JSON válido, sin markdown, sin explicaciones, con EXACTAMENTE esta forma:
@@ -244,22 +251,27 @@ pub(crate) fn reading_available(outbound: &Outbound) -> Result<(), ApiError> {
 }
 
 /// What the person is told when OpenRouter answers with this status. Its own text is never shown.
-fn status_message(status: u16) -> &'static str {
-    match status {
-        401 | 403 => KEY_REFUSED,
-        402 => NO_CREDIT,
-        408 => TOO_SLOW,
-        429 => TOO_MANY,
-        500.. => UNAVAILABLE,
+fn status_message(status: u16, own: bool) -> &'static str {
+    match (status, own) {
+        (401, true) => KEY_REFUSED,
+        (402, true) => NO_CREDIT,
+        (401 | 402, false) => PLATFORM_ACCOUNT,
+        // Also how OpenRouter answers when it moderates the content.
+        (403, true) => NOT_ALLOWED,
+        (403, false) => PLATFORM_NOT_ALLOWED,
+        (429, true) => TOO_MANY,
+        (429, false) => PLATFORM_TOO_MANY,
+        (408, _) => TOO_SLOW,
+        (500.., _) => UNAVAILABLE,
         _ => NOT_READ,
     }
 }
 
-fn call_message(e: &OutboundError) -> &'static str {
+fn call_message(e: &OutboundError, own: bool) -> &'static str {
     match e {
         OutboundError::NotConfigured(_) => NOT_CONFIGURED,
         OutboundError::Timeout(_) => TOO_SLOW,
-        OutboundError::Status { status, .. } => status_message(*status),
+        OutboundError::Status { status, .. } => status_message(*status, own),
         OutboundError::Unreachable(_) | OutboundError::ResponseTooLarge { .. } => UNAVAILABLE,
         OutboundError::Malformed { .. } => BAD_ANSWER,
     }
@@ -274,19 +286,15 @@ pub(crate) struct Asked {
     pub provider_failed: bool,
 }
 
-pub(crate) async fn ask(
-    client: &OpenRouterClient,
-    request: &DocumentRequest<'_>,
-    timeout: Duration,
-) -> Asked {
+pub(crate) async fn ask(payer: &Payer, request: &DocumentRequest<'_>, timeout: Duration) -> Asked {
     let mime = document_mime(request.base64, request.declared_mime);
     let started = Instant::now();
-    match client.read_document(request, timeout).await {
-        Ok(answer) => map_answer(&answer, request.model, mime, started.elapsed()),
+    match payer.client.read_document(request, timeout).await {
+        Ok(answer) => map_answer(&answer, request.model, mime, started.elapsed(), payer.own),
         Err(e) => {
             tracing::warn!(event = "arconte.read.provider", error = %e, model = request.model);
             Asked {
-                result: failure(request.model, mime, call_message(&e)),
+                result: failure(request.model, mime, call_message(&e, payer.own)),
                 billed: false,
                 provider_failed: !matches!(e, OutboundError::Malformed { .. }),
             }
@@ -318,7 +326,13 @@ fn per_thousand(cost: &str) -> Option<String> {
     ))
 }
 
-fn map_answer(answer: &DocumentAnswer, model: &str, mime: &str, elapsed: Duration) -> Asked {
+fn map_answer(
+    answer: &DocumentAnswer,
+    model: &str,
+    mime: &str,
+    elapsed: Duration,
+    own: bool,
+) -> Asked {
     let usage = |k: &str| answer.usage.get(k);
     let cost = decimal(usage("cost"), COST_LIMIT);
     let procesamiento = ArconteProcessing {
@@ -333,7 +347,9 @@ fn map_answer(answer: &DocumentAnswer, model: &str, mime: &str, elapsed: Duratio
         latencia_ms: i32::try_from(elapsed.as_millis()).ok(),
     };
     let content = answer.content.as_deref().map(unfenced).unwrap_or_default();
-    let billed = !content.is_empty()
+    // An answer without an error was worked on, even an empty one that tells no usage.
+    let billed = answer.error.is_none()
+        || !content.is_empty()
         || procesamiento.costo_usd.is_some()
         || procesamiento.tokens_entrada.is_some();
     let asked = |result, provider_failed| Asked {
@@ -343,7 +359,9 @@ fn map_answer(answer: &DocumentAnswer, model: &str, mime: &str, elapsed: Duratio
     };
     if let Some(error) = answer.error {
         tracing::warn!(event = "arconte.read.provider", code = ?error.status, model);
-        let message = error.status.map_or(NOT_READ, status_message);
+        let message = error
+            .status
+            .map_or(NOT_READ, |status| status_message(status, own));
         return asked(error_result(procesamiento, message), error.status.is_some());
     }
     // The parse error is not logged: it can quote the document.
@@ -490,9 +508,9 @@ async fn process(
     reading_available(&state.outbound)?;
     let mut tx = begin(&state, &principal.tenant).await?;
     crate::ai_usage::ensure_open(&mut tx, "arconte").await?;
-    let client = crate::external_credentials::openrouter_for(&state, &mut tx)
+    let payer = crate::external_credentials::openrouter_for(&state, &mut tx)
         .await?
-        .client()?;
+        .payer()?;
     let seconds = tx
         .find_arconte_settings()
         .await
@@ -509,7 +527,7 @@ async fn process(
     let run_ts = Utc::now();
     let mut tasks = JoinSet::new();
     for (position, model) in input.models.iter().enumerate() {
-        let (client, sent, base64) = (client.clone(), sent.clone(), base64.clone());
+        let (payer, sent, base64) = (payer.clone(), sent.clone(), base64.clone());
         let (model, mime) = (model.clone(), input.mime.clone());
         tasks.spawn(async move {
             let request = DocumentRequest {
@@ -518,7 +536,7 @@ async fn process(
                 base64: &base64,
                 declared_mime: &mime,
             };
-            (position, ask(&client, &request, timeout).await)
+            (position, ask(&payer, &request, timeout).await)
         });
     }
     let spend = Spend::arconte_test(principal.user.id);
@@ -838,6 +856,7 @@ mod tests {
             "m/asked",
             "application/pdf",
             Duration::from_millis(850),
+            true,
         )
     }
 
@@ -861,7 +880,7 @@ mod tests {
     }
 
     #[test]
-    fn a_useless_answer_is_billed_and_an_empty_one_without_usage_is_not() {
+    fn a_useless_or_empty_answer_is_billed_and_a_refusal_without_usage_is_not() {
         for content in ["no pude", "[1]", "{\"a\": \"x\\u0000y\"}"] {
             let asked = answered_with(Some(content), Value::Null, None);
             assert!(
@@ -871,8 +890,9 @@ mod tests {
             assert!(asked.result.documento.is_none());
         }
         let asked = answered_with(None, Value::Null, None);
-        assert!(!asked.billed);
+        assert!(asked.billed && asked.result.procesamiento.costo_usd.is_none());
         assert_eq!(asked.result.error.as_deref(), Some(NOT_READ));
+        assert!(!answered_with(None, Value::Null, Some(402)).billed);
         let asked = answered_with(Some(""), json!({"prompt_tokens": 5}), Some(402));
         assert!(asked.billed && asked.provider_failed);
         assert_eq!(asked.result.error.as_deref(), Some(NO_CREDIT));

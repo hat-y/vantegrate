@@ -172,3 +172,28 @@ async fn no_key_document_or_provider_text_reaches_the_server_log() {
         assert!(!log.contains(secret), "{secret} is in the server log");
     }
 }
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn a_failure_of_the_companys_own_account_says_what_its_administrator_can_do() {
+    stub::ensure();
+    store_own_key().await;
+    let mut said = Vec::new();
+    for model in ["fail/401", "fail/402", "fail/403", "fail/429"] {
+        configure(&[model], "ctrl/agree", json!({})).await;
+        let (doc, _) = read_as(ACME, "own-fails-").await;
+        assert_eq!(doc["status"], "error", "{model}: {doc}");
+        said.push(doc["errorMessage"].as_str().unwrap().to_string());
+    }
+    forget_own_key().await;
+    reset_settings().await;
+    assert_eq!(
+        said,
+        [
+            "OpenRouter rechazó la clave. Un administrador tiene que revisarla en Credenciales externas.",
+            "La cuenta de OpenRouter no tiene saldo. Cargá crédito y volvé a procesar el documento.",
+            "OpenRouter no permitió esta lectura. Probá con otro modelo o pedile a un administrador que revise la clave en Credenciales externas.",
+            "La cuenta de OpenRouter recibió demasiados pedidos. Esperá unos minutos y volvé a procesar el documento.",
+        ]
+    );
+}

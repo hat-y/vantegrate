@@ -32,6 +32,8 @@ N8N_PROVIDER_TOKEN=
 N8N_PROVIDER_HMAC_KEY=
 CHANNEL_SECRETS_KEY=
 N8N_WEBHOOK_URL=
+# Only for going back to an API version before T28 (Arconte read through n8n then).
+N8N_ARCONTE_WEBHOOK_URL=
 CHAT_OPENROUTER_URL=
 CHAT_OPENROUTER_KEY=
 # Optional: embedding model of the VantiOS knowledge search (default openai/text-embedding-3-small).
