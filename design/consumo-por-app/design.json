@@ -1,0 +1,42 @@
+{
+  "title": "Consumo y tope de cada aplicación",
+  "brief": "Una página por app con su gasto y un tope propio opcional, bajo el general",
+  "feature": "odd/tasks/setup-vantegrate-look.md",
+  "artboards": [
+    {
+      "file": "01-arconte-con-tope-escritorio.html",
+      "title": "Arconte · con tope propio · escritorio",
+      "tradeoff": "Su gasto, en qué se va y su tope",
+      "width": 1440,
+      "height": 1169
+    },
+    {
+      "file": "02-sellium-sin-tope-escritorio.html",
+      "title": "Sellium · sin tope propio · escritorio",
+      "tradeoff": "Como arranca toda app: vale solo el general",
+      "width": 1440,
+      "height": 1221
+    },
+    {
+      "file": "03-cambiar-tope-escritorio.html",
+      "title": "Cambiar el tope de una app · escritorio",
+      "tradeoff": "El general o uno propio, igual que en Modelo de IA",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "04-vantios-total-escritorio.html",
+      "title": "VantiOS · el total y cada app · escritorio",
+      "tradeoff": "Todo junto, con el tope general",
+      "width": 1440,
+      "height": 1261
+    },
+    {
+      "file": "05-arconte-con-tope-celular.html",
+      "title": "Arconte · con tope propio · celular",
+      "tradeoff": "La misma página en el teléfono",
+      "width": 390,
+      "height": 1641
+    }
+  ]
+}
