@@ -169,6 +169,7 @@ export function useVantiosChat(getContext: () => VantiosRunContext | null) {
               tool: d.tool,
               title: d.title,
               summary: d.summary,
+              card: d.card,
               state: { kind: 'pending' },
             },
           }));

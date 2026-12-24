@@ -1,3 +1,4 @@
+import type { VantiosCardDto } from '@vantegrate/api-types';
 import type { VantiosThreadDto, VantiosVisualReportDto } from '@vantegrate/api-types';
 
 export type StepStatus = 'running' | 'ok' | 'error' | 'stopped';
@@ -26,6 +27,8 @@ export interface PendingConfirm {
   tool: string;
   title: string;
   summary: string;
+  /** The proposal in parts; `summary` says the same for proposals without them. */
+  card?: VantiosCardDto;
   state: ConfirmState;
 }
 

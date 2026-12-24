@@ -1034,7 +1034,8 @@
 /* ---- confirmation card ---- */
 .vantios-confirm {
   margin: 4px 0 8px;
-  overflow: hidden;
+  /* `clip`, not `hidden`: the buttons stick to the bottom of the conversation. */
+  overflow: clip;
   border: 1px solid var(--color-vantios-fab-border);
   border-radius: var(--radius-xl-token);
   background: var(--color-surface);
@@ -1074,8 +1075,118 @@
   color: var(--color-text-muted);
 }
 .vantios-confirm-row {
+  position: sticky;
+  bottom: 0;
   display: flex;
   gap: 8px;
+  margin: 0 -12px -12px;
+  padding: 8px 12px 12px;
+  background: var(--color-surface);
+  /* Covers the padding of the conversation under the stuck row; the card clips it at its end. */
+  box-shadow: 0 24px 0 var(--color-surface);
+}
+
+/* A proposal in parts: 16/24 for what is read, 14/20 for what goes with it. */
+.vantios-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 8px 0 12px;
+  font-size: 16px;
+  line-height: 24px;
+  overflow-wrap: anywhere;
+}
+.vantios-card dl,
+.vantios-card dd,
+.vantios-card ul,
+.vantios-card p {
+  margin: 0;
+  padding: 0;
+}
+.vantios-card small,
+.vantios-card dt,
+.vantios-card-subject,
+.vantios-card-change,
+.vantios-card-notice {
+  font-size: 14px;
+  line-height: 20px;
+}
+.vantios-card small,
+.vantios-card dt,
+.vantios-card-subject,
+.vantios-card-before {
+  color: var(--color-text-muted);
+}
+.vantios-card small {
+  display: block;
+  font-variant-numeric: tabular-nums;
+}
+.vantios-card-lines {
+  list-style: none;
+  border-top: 1px solid var(--color-border-subtle);
+}
+.vantios-card-lines li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+.vantios-card-change {
+  display: block;
+  font-weight: 600;
+}
+.vantios-card-lines li[data-change='removed'] .vantios-card-product,
+.vantios-card-lines li[data-change='removed'] .vantios-card-amount {
+  text-decoration: line-through;
+}
+.vantios-card-amount {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.vantios-card-total {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.vantios-card .vantios-card-total dt {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 24px;
+  color: var(--color-text-main);
+}
+.vantios-card-total dd {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.vantios-card-total strong {
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 28px;
+}
+.vantios-card-notice {
+  display: flex;
+  gap: 8px;
+  border-radius: var(--radius-lg-token);
+  background: var(--color-status-warning-soft);
+  color: var(--color-status-warning);
+}
+.vantios-card p.vantios-card-notice {
+  padding: 8px 12px;
+}
+.vantios-card-notice svg {
+  flex: none;
+  margin-top: 2px;
+}
+.vantios-card-fields div {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: 12px;
+  padding: 4px 0;
+}
+.vantios-card-fields dt {
+  padding-top: 2px;
 }
 .vantios-btn {
   display: inline-flex;
