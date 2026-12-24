@@ -651,6 +651,15 @@ pub(crate) async fn create_order(
         .await
         .map_err(|e| internal(&e))?;
     data.insert(ORDER_NUMBER.into(), json!(number.to_string()));
+    // Every door: an order nobody named is named with its number (S26).
+    let name = crate::records::ALWAYS_READABLE;
+    let unnamed = data
+        .get(name)
+        .and_then(Value::as_str)
+        .is_none_or(|given| given.trim().is_empty());
+    if unnamed {
+        data.insert(name.into(), json!(number.to_string()));
+    }
     tx.update_record_data(row.id, &data, user)
         .await
         .map_err(|e| internal(&e))

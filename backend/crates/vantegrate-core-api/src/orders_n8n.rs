@@ -285,14 +285,8 @@ async fn from_agent(
         written.push("notes");
     }
     require_create(&mut tx, &principal, &object, &written).await?;
-    let (customer_name, customer_channel) = customer(&mut tx, input.customer_id).await?;
-    // `Name` is required on every record; an agent draft is named after its customer.
+    let customer_channel = customer(&mut tx, input.customer_id).await?;
     let mut data = Map::new();
-    let name: String = format!("Pedido {customer_name}")
-        .chars()
-        .take(120)
-        .collect();
-    data.insert("Name".into(), json!(name.trim()));
     data.insert("customerId".into(), json!(input.customer_id.to_string()));
     if let Some(notes) = &input.notes {
         data.insert("notes".into(), json!(notes));
@@ -334,7 +328,7 @@ async fn from_agent(
 async fn customer(
     tx: &mut vantegrate_core_store::TenantTx,
     id: Uuid,
-) -> Result<(String, Option<String>), ApiError> {
+) -> Result<Option<String>, ApiError> {
     use vantegrate_core_store::records::Visibility;
     let object = tx
         .find_object_by_api_name("Customer")
@@ -357,7 +351,7 @@ async fn customer(
     })?;
     let data = row.data();
     let text = |key: &str| data.get(key).and_then(Value::as_str).map(str::to_string);
-    Ok((text("Name").unwrap_or_default(), text("channel")))
+    Ok(text("channel"))
 }
 
 // ── POST /preview ──────────────────────────────────────────────────────────────────────────────

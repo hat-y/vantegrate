@@ -106,6 +106,8 @@ impl FieldRow {
             help: None,
             system_filled: None,
             ask_on_create: None,
+            form_order: None,
+            form_span: None,
         }
     }
 }

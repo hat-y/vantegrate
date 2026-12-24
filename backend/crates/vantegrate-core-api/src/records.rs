@@ -181,6 +181,22 @@ fn create_keys(fields: &[RecordField], given: Vec<String>) -> Vec<String> {
     keys
 }
 
+/// What the server writes when a create leaves a standard field empty (S26): the number of an
+/// order as its name, the slug of a category from its name. The field stops being required, so
+/// nobody is asked for it, neither as a value nor as a grant. Returns its name.
+fn server_written(object: &ObjectRow, fields: &mut [RecordField]) -> Option<&'static str> {
+    let written = match object.api_name.as_str() {
+        "Order" if object.is_system => ALWAYS_READABLE,
+        "Category" if object.is_system => SLUG,
+        _ => return None,
+    };
+    let at = fields
+        .iter()
+        .position(|f| f.is_standard && f.api_name == written)?;
+    fields[at].required = false;
+    Some(written)
+}
+
 /// The create gate of a record written on behalf of a user outside a session (the n8n agent
 /// routes, S8): the same `create` capability on the object and the same field-level `edit` check
 /// a record create runs, over `written` (the payload keys the route writes; names that are not
@@ -202,6 +218,7 @@ pub(crate) async fn require_create(
         .await
         .map_err(|e| internal(&e))?;
     apply_tenant_currency(tx, object, &mut fields).await?;
+    server_written(object, &mut fields);
     let given: Vec<String> = written
         .iter()
         .filter(|name| field_by_key(&fields, name).is_some())
@@ -212,6 +229,8 @@ pub(crate) async fn require_create(
 
 /// The payload key of the builtin Product currency field.
 const PRODUCT: &str = "Product";
+const SLUG: &str = "slug";
+const SLUG_CHARS: usize = 80;
 pub(crate) const CURRENCY_KEY: &str = "currency";
 
 /// T59 (S34): the builtin Product's `currency` default is the tenant default currency, so a create
@@ -489,9 +508,17 @@ pub(crate) async fn preview_create_in_tx(
         .await
         .map_err(|e| internal(&e))?;
     apply_tenant_currency(tx, &object, &mut fields).await?;
+    let written = server_written(&object, &mut fields);
     let given = records::given_keys(&fields, input).map_err(record_error)?;
     check_writable(principal, &object, create_keys(&fields, given).into_iter())?;
-    let data = records::prepare_create(&fields, input).map_err(record_error)?;
+    let mut data = records::prepare_create(&fields, input).map_err(record_error)?;
+    let empty = |v: &Value| v.as_str().is_some_and(|s| s.trim().is_empty());
+    if written == Some(SLUG) && data.get(SLUG).is_none_or(empty) {
+        let name = data.get(ALWAYS_READABLE).and_then(Value::as_str);
+        let mut slug = crate::catalog::slugify(name.unwrap_or_default());
+        slug.truncate(SLUG_CHARS);
+        data.insert(SLUG.into(), Value::String(slug));
+    }
     let keys: Vec<String> = data.keys().cloned().collect();
     check_lookups(tx, principal, &fields, &data, &keys).await?;
     check_unique(tx, &object, &fields, &data, &keys, None).await?;
@@ -660,6 +687,7 @@ async fn create(
             .map_err(|e| internal(&e))?;
         orders::reject_read_only(&fields, &input)?;
         apply_tenant_currency(&mut tx, &object, &mut fields).await?;
+        server_written(&object, &mut fields);
         let given = records::given_keys(&fields, &input).map_err(record_error)?;
         check_writable(&principal, &object, create_keys(&fields, given).into_iter())?;
         let data = records::prepare_create(&fields, &input).map_err(record_error)?;

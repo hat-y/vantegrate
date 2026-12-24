@@ -78,7 +78,7 @@ async fn the_schema_of_a_standard_object_says_what_each_field_is() {
     );
     assert_eq!(
         said(named(&product, "imageKeys")),
-        ("Imágenes", Some("presentacion"), false, Some("files"), None)
+        ("Imágenes", Some("stock"), false, Some("files"), None)
     );
     // A section says its name and its place among the others.
     let section = |f: &str| named(&product, f)["section"].clone();
@@ -86,7 +86,7 @@ async fn the_schema_of_a_standard_object_says_what_each_field_is() {
     let order_of = |f: &str| section(f)["order"].as_i64().unwrap();
     assert!(order_of("Name") < order_of("priceCents"));
     assert!(order_of("priceCents") < order_of("stock"));
-    assert!(order_of("stock") < order_of("imageKeys"));
+    assert_eq!(order_of("stock"), order_of("imageKeys"));
 
     let order = schema(&host, &t, "Order").await;
     assert_eq!(
@@ -100,16 +100,17 @@ async fn the_schema_of_a_standard_object_says_what_each_field_is() {
     let customer = schema(&host, &t, "Customer").await;
     assert_eq!(
         said(named(&customer, "email")),
-        ("Email", Some("contacto"), true, None, None)
+        ("Correo", Some("contacto"), true, None, None)
     );
     assert_eq!(
         named(&customer, "direccion")["section"]["label"],
         "Dirección"
     );
     let category = schema(&host, &t, "Category").await;
+    // The server makes it from the name (S26).
     assert_eq!(
         said(named(&category, "slug")),
-        ("Slug", Some("general"), true, None, None)
+        ("Slug", Some("general"), false, Some("whenEmpty"), None)
     );
 }
 
@@ -384,7 +385,7 @@ async fn a_new_tenant_has_the_standard_fields_of_orders_clients_and_products() {
             "Entrega",
             &["Retiro", "Envío"],
             None,
-            true,
+            false,
             None,
         ),
     );
@@ -413,7 +414,15 @@ async fn a_new_tenant_has_the_standard_fields_of_orders_clients_and_products() {
     is(
         &order,
         "paymentMethod",
-        ("Forma de pago", "picklist", "Pago", &ways, None, true, None),
+        (
+            "Forma de pago",
+            "picklist",
+            "Pago",
+            &ways,
+            None,
+            false,
+            None,
+        ),
     );
     is(
         &order,
@@ -472,7 +481,7 @@ async fn a_new_tenant_has_the_standard_fields_of_orders_clients_and_products() {
             "Datos fiscales",
             &["Persona", "Empresa"],
             None,
-            false,
+            true,
             None,
         ),
     );
@@ -546,7 +555,7 @@ async fn a_new_tenant_has_the_standard_fields_of_orders_clients_and_products() {
         (
             "Unidad de medida",
             "picklist",
-            "Presentación",
+            "Stock y presentación",
             &units,
             None,
             false,
@@ -556,7 +565,7 @@ async fn a_new_tenant_has_the_standard_fields_of_orders_clients_and_products() {
     is(
         &product,
         "brand",
-        ("Marca", "text", "Presentación", &[], None, false, None),
+        ("Marca", "text", "General", &[], None, false, None),
     );
     is(
         &product,
@@ -564,7 +573,7 @@ async fn a_new_tenant_has_the_standard_fields_of_orders_clients_and_products() {
         (
             "Código de barras",
             "text",
-            "Presentación",
+            "Stock y presentación",
             &[],
             None,
             false,
@@ -628,4 +637,109 @@ async fn a_field_of_the_tenant_is_not_filled_by_the_rules_of_orders() {
     let body = Some(json!({ "cancelReason": "Otro" }));
     let res = call(Method::POST, &fx.host, &path, Some(&fx.token), body).await;
     res.assert_problem(400, "VALIDATION_ERROR");
+}
+
+/// `(askOnCreate, formOrder, formSpan)`.
+fn laid(f: &Value) -> (Option<bool>, Option<i64>, Option<i64>) {
+    (
+        f["askOnCreate"].as_bool(),
+        f["formOrder"].as_i64(),
+        f["formSpan"].as_i64(),
+    )
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn the_schema_says_how_a_form_lays_a_standard_record() {
+    let fx = seeded().await;
+    let order = schema(&fx.host, &fx.token, "Order").await;
+    // The system names an order with its number and moves its state: no window asks for them.
+    for field in ["Name", "status"] {
+        let f = named(&order, field);
+        assert_eq!(f["systemFilled"], "always", "{f}");
+        assert_eq!(f["askOnCreate"], false, "{f}");
+    }
+    assert_eq!(named(&order, "Name")["required"], false);
+    assert_eq!(
+        laid(named(&order, "deliveryMethod")),
+        (None, Some(4), Some(6))
+    );
+    assert_eq!(
+        laid(named(&order, "deliveryDate")),
+        (None, Some(5), Some(6))
+    );
+    assert_eq!(laid(named(&order, "paymentMethod")).0, None);
+    assert_eq!(
+        laid(named(&order, "customerId")),
+        (Some(true), None, Some(12))
+    );
+
+    let customer = schema(&fx.host, &fx.token, "Customer").await;
+    assert_eq!(
+        laid(named(&customer, "customerType")),
+        (Some(true), Some(-1), Some(12))
+    );
+    assert_eq!(
+        laid(named(&customer, "phone")),
+        (Some(true), Some(1), Some(6))
+    );
+    assert_eq!(
+        laid(named(&customer, "email")),
+        (Some(true), Some(2), Some(6))
+    );
+    assert_eq!(named(&customer, "email")["label"], "Correo");
+    assert_eq!(named(&customer, "direccion")["label"], "Calle y número");
+    assert_eq!(named(&customer, "status")["askOnCreate"], false);
+    for (field, span) in [("city", 5), ("province", 4), ("postalCode", 3)] {
+        assert_eq!(named(&customer, field)["formSpan"], span, "{field}");
+    }
+
+    let product = schema(&fx.host, &fx.token, "Product").await;
+    let slug = named(&product, "slug");
+    assert_eq!(slug["systemFilled"], "whenEmpty");
+    assert_eq!(slug["askOnCreate"], false);
+    assert_eq!(named(&product, "status")["askOnCreate"], false);
+    assert_eq!(
+        laid(named(&product, "priceCents")),
+        (Some(true), Some(1), Some(3))
+    );
+    assert_eq!(named(&product, "brand")["section"]["key"], "general");
+    for field in ["stock", "unit", "shortDescription"] {
+        let section = &named(&product, field)["section"];
+        assert_eq!(section["label"], "Stock y presentación", "{field}");
+    }
+    let category = schema(&fx.host, &fx.token, "Category").await;
+    let slug = named(&category, "slug");
+    assert_eq!(slug["required"], false);
+    assert_eq!(slug["systemFilled"], "whenEmpty");
+    assert_eq!(slug["askOnCreate"], false);
+}
+
+/// S26: nobody writes the slug of a category; an existing one stays.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn a_category_without_slug_gets_one_from_its_name() {
+    let fx = seeded().await;
+    let path = "/api/v1/objects/Category/records";
+    let post = |data: Value| {
+        call(
+            Method::POST,
+            &fx.host,
+            path,
+            Some(&fx.token),
+            Some(json!({ "data": data })),
+        )
+    };
+    let made = post(json!({ "Name": "Herramientas Eléctricas" })).await;
+    made.assert_status(201);
+    assert_eq!(made.body["data"]["slug"], "herramientas-electricas");
+    let given = post(json!({ "Name": "Otra", "slug": "propia" })).await;
+    assert_eq!(given.assert_status(201).body["data"]["slug"], "propia");
+    let patch = format!("{path}/{}", made.body["id"].as_str().unwrap());
+    let body = Some(json!({ "data": { "Name": "Cambiada" } }));
+    let res = call(Method::PATCH, &fx.host, &patch, Some(&fx.token), body).await;
+    assert_eq!(
+        res.assert_status(200).body["data"]["slug"],
+        "herramientas-electricas"
+    );
 }

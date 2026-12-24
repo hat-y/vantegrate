@@ -1516,6 +1516,13 @@ export interface FieldDefinition {
 	systemFilled?: SystemFill;
 	/** A create form asks for it up front: required or commonly filled. */
 	askOnCreate?: boolean;
+	/**
+	 * Place among the fields of a form's section, or among those asked up front, when it is not
+	 * the display order.
+	 */
+	formOrder?: number;
+	/** Columns of 12 the field takes in a form; absent = what its kind and size say. */
+	formSpan?: number;
 }
 
 /** One validation failure inside `Problem::errors`. */

@@ -87,6 +87,13 @@ pub struct FieldDefinition {
         skip_serializing_if = "Option::is_none"
     )]
     pub ask_on_create: Option<bool>,
+    /// Place among the fields of a form's section, or among those asked up front, when it is not
+    /// the display order.
+    #[serde(rename = "formOrder", default, skip_serializing_if = "Option::is_none")]
+    pub form_order: Option<i32>,
+    /// Columns of 12 the field takes in a form; absent = what its kind and size say.
+    #[serde(rename = "formSpan", default, skip_serializing_if = "Option::is_none")]
+    pub form_span: Option<u8>,
 }
 
 /// The part of a record a field belongs to; readers list sections by `order`.

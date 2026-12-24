@@ -22,8 +22,7 @@ const CONTACT: Section = ("contacto", "Contacto", 10);
 const TAX: Section = ("datos_fiscales", "Datos fiscales", 20);
 const ADDRESS: Section = ("direccion", "Dirección", 30);
 const PRICE: Section = ("precio_costo", "Precio y costo", 40);
-const STOCK: Section = ("stock", "Stock", 50);
-const PRESENTATION: Section = ("presentacion", "Presentación", 60);
+const STOCK: Section = ("stock", "Stock y presentación", 50);
 const DELIVERY: Section = ("entrega", "Entrega", 70);
 const PAYMENT: Section = ("pago", "Pago", 80);
 
@@ -40,7 +39,12 @@ pub struct BuiltinField {
     section: Section,
     help: Option<&'static str>,
     system_filled: Option<SystemFill>,
-    ask_on_create: bool,
+    /// `Some(false)` = no create window asks it; `None` = not up front.
+    ask_on_create: Option<bool>,
+    form_order: Option<i32>,
+    form_span: Option<u8>,
+    /// The server writes it when a create leaves it empty, although the stored field requires it.
+    server_writes: bool,
     /// A create needs it although the stored field does not say so: the object's own rule.
     needed: bool,
     /// Labels it was shipped with before, still stored in older tenants.
@@ -68,8 +72,36 @@ impl BuiltinField {
 
     fn asked(self) -> Self {
         Self {
-            ask_on_create: true,
+            ask_on_create: Some(true),
             ..self
+        }
+    }
+
+    fn not_asked(self) -> Self {
+        Self {
+            ask_on_create: Some(false),
+            ..self
+        }
+    }
+
+    fn span(self, columns: u8) -> Self {
+        Self {
+            form_span: Some(columns),
+            ..self
+        }
+    }
+
+    fn at(self, form_order: i32) -> Self {
+        Self {
+            form_order: Some(form_order),
+            ..self
+        }
+    }
+
+    fn written_by_the_server(self) -> Self {
+        Self {
+            server_writes: true,
+            ..self.filled(SystemFill::WhenEmpty).not_asked()
         }
     }
 
@@ -117,7 +149,10 @@ fn field(
         section: GENERAL,
         help: None,
         system_filled: None,
-        ask_on_create: false,
+        ask_on_create: None,
+        form_order: None,
+        form_span: None,
+        server_writes: false,
         needed: false,
         former_labels: &[],
     }
@@ -177,6 +212,8 @@ fn status(order: i32) -> BuiltinField {
         options,
         order,
     )
+    .not_asked()
+    .span(3)
 }
 
 fn lookup(api: &'static str, label: &'static str, target: &str, order: i32) -> BuiltinField {
@@ -200,7 +237,7 @@ pub fn builtin_objects() -> Vec<BuiltinObject> {
         .collect();
     let category_slug = BuiltinField {
         required: true,
-        ..text("slug", "Slug", 80, 1).asked()
+        ..text("slug", "Slug", 80, 1).written_by_the_server()
     };
     let category = BuiltinObject {
         api_name: "Category",
@@ -210,7 +247,7 @@ pub fn builtin_objects() -> Vec<BuiltinObject> {
         permission_resource: "categories",
         fields: vec![
             category_slug,
-            text("description", "Descripción", 500, 2),
+            text("description", "Descripción", 500, 2).span(12),
             field(
                 "displayOrder",
                 "Orden",
@@ -218,7 +255,8 @@ pub fn builtin_objects() -> Vec<BuiltinObject> {
                 json!(0),
                 json!({ "min": 0 }),
                 3,
-            ),
+            )
+            .span(3),
         ],
     };
     let customer = BuiltinObject {
@@ -228,13 +266,31 @@ pub fn builtin_objects() -> Vec<BuiltinObject> {
         description: "Persona o empresa cliente del sistema",
         permission_resource: "customers",
         fields: vec![
-            text("email", "Email", 120, 1).in_section(CONTACT).asked(),
-            text("phone", "Teléfono", 40, 2).in_section(CONTACT).asked(),
-            text("identificacion", "Identificación", 40, 3).in_section(TAX),
-            text("direccion", "Dirección", 200, 4).in_section(ADDRESS),
+            text("email", "Correo", 120, 1)
+                .formerly(&["Email"])
+                .in_section(CONTACT)
+                .asked()
+                .at(2)
+                .span(6),
+            text("phone", "Teléfono", 40, 2)
+                .in_section(CONTACT)
+                .asked()
+                .at(1)
+                .span(6),
+            text("identificacion", "Identificación", 40, 3)
+                .in_section(TAX)
+                .span(6),
+            text("direccion", "Calle y número", 200, 4)
+                .formerly(&["Dirección"])
+                .in_section(ADDRESS)
+                .span(12),
             status(5),
-            text("notas", "Notas", 1000, 6),
-            picklist("customerType", "Tipo", &["Persona", "Empresa"], 7).in_section(TAX),
+            text("notas", "Notas", 1000, 6).span(12),
+            picklist("customerType", "Tipo", &["Persona", "Empresa"], 7)
+                .in_section(TAX)
+                .asked()
+                .at(-1)
+                .span(12),
             picklist(
                 "vatCondition",
                 "Condición frente al IVA",
@@ -246,10 +302,15 @@ pub fn builtin_objects() -> Vec<BuiltinObject> {
                 ],
                 8,
             )
-            .in_section(TAX),
-            text("city", "Localidad", 80, 9).in_section(ADDRESS),
-            picklist("province", "Provincia", &PROVINCES, 10).in_section(ADDRESS),
-            text("postalCode", "Código postal", 12, 11).in_section(ADDRESS),
+            .in_section(TAX)
+            .span(6),
+            text("city", "Localidad", 80, 9).in_section(ADDRESS).span(5),
+            picklist("province", "Provincia", &PROVINCES, 10)
+                .in_section(ADDRESS)
+                .span(4),
+            text("postalCode", "Código postal", 12, 11)
+                .in_section(ADDRESS)
+                .span(3),
         ],
     };
     let product = BuiltinObject {
@@ -259,25 +320,33 @@ pub fn builtin_objects() -> Vec<BuiltinObject> {
         description: "Producto del catálogo",
         permission_resource: "products",
         fields: vec![
-            text("sku", "SKU", 60, 1),
+            text("sku", "SKU", 60, 1).span(3),
             // The catalog makes it from the name while nobody writes one.
-            text("slug", "Slug", 80, 2).filled(SystemFill::WhenEmpty),
+            text("slug", "Slug", 80, 2)
+                .filled(SystemFill::WhenEmpty)
+                .not_asked(),
             lookup("familyId", "Categoría", "Category", 3)
                 .formerly(&["Familia"])
                 .help("Grupo del catálogo (ej. Inalámbricas).")
-                .asked(),
+                .asked()
+                .span(4),
             text("subcategory", "Tipo", 60, 4)
                 .formerly(&["Subcategoría"])
-                .help("Opcional. Afina dentro de la categoría (ej. Taladros)."),
+                .help("Opcional. Afina dentro de la categoría (ej. Taladros).")
+                .span(4),
             text("shortDescription", "Resumen", 200, 5)
                 .formerly(&["Descripción corta"])
                 .help("Una línea para listados y búsqueda.")
-                .in_section(PRESENTATION),
+                .in_section(STOCK)
+                .at(14)
+                .span(12),
             text("longDescription", "Detalle", 2000, 6)
                 .formerly(&["Descripción larga"])
                 .help("Texto completo de la ficha del producto.")
-                .in_section(PRESENTATION),
-            status(7),
+                .in_section(STOCK)
+                .at(15)
+                .span(12),
+            status(7).at(2),
             field(
                 "priceCents",
                 "Precio",
@@ -287,7 +356,9 @@ pub fn builtin_objects() -> Vec<BuiltinObject> {
                 8,
             )
             .in_section(PRICE)
-            .asked(),
+            .asked()
+            .at(1)
+            .span(3),
             field(
                 "currency",
                 "Moneda",
@@ -296,7 +367,9 @@ pub fn builtin_objects() -> Vec<BuiltinObject> {
                 json!({ "options": currency_options }),
                 9,
             )
-            .in_section(PRICE),
+            .in_section(PRICE)
+            .at(3)
+            .span(3),
             field(
                 "stock",
                 "Stock",
@@ -307,7 +380,8 @@ pub fn builtin_objects() -> Vec<BuiltinObject> {
             )
             .in_section(STOCK)
             .filled(SystemFill::AfterCreate)
-            .asked(),
+            .asked()
+            .span(3),
             // Stock mínimo (ui-espanol-inicio S11): low stock = available stock <= this value;
             // 0 = no minimum (the product is never reported as low stock).
             field(
@@ -318,9 +392,10 @@ pub fn builtin_objects() -> Vec<BuiltinObject> {
                 json!({ "min": 0, "integer": true }),
                 11,
             )
-            .in_section(STOCK),
+            .in_section(STOCK)
+            .span(3),
             text("imageKeys", "Imágenes", 2000, 12)
-                .in_section(PRESENTATION)
+                .in_section(STOCK)
                 .filled(SystemFill::Files),
             // In cents and in the product's currency, like the price.
             field(
@@ -332,6 +407,8 @@ pub fn builtin_objects() -> Vec<BuiltinObject> {
                 13,
             )
             .in_section(PRICE)
+            .at(2)
+            .span(3)
             .help("Lo que te cuesta, en la moneda del producto."),
             // A comma separates values in the filters, so that one is only the label's.
             field(
@@ -347,16 +424,23 @@ pub fn builtin_objects() -> Vec<BuiltinObject> {
                 ] }),
                 14,
             )
-            .in_section(PRICE),
+            .in_section(PRICE)
+            .at(4)
+            .span(3),
             picklist(
                 "unit",
                 "Unidad de medida",
                 &["Unidad", "Kilogramo", "Metro", "Litro", "Caja", "Pack"],
                 15,
             )
-            .in_section(PRESENTATION),
-            text("brand", "Marca", 80, 16).in_section(PRESENTATION),
-            text("barcode", "Código de barras", 60, 17).in_section(PRESENTATION),
+            .in_section(STOCK)
+            .at(12)
+            .span(3),
+            text("brand", "Marca", 80, 16).at(5).span(4),
+            text("barcode", "Código de barras", 60, 17)
+                .in_section(STOCK)
+                .at(13)
+                .span(3),
         ],
     };
     let order_status = [
@@ -375,7 +459,8 @@ pub fn builtin_objects() -> Vec<BuiltinObject> {
         fields: vec![
             lookup("customerId", "Cliente", "Customer", 1)
                 .asked()
-                .needed(),
+                .needed()
+                .span(12),
             field(
                 "status",
                 "Estado",
@@ -384,8 +469,9 @@ pub fn builtin_objects() -> Vec<BuiltinObject> {
                 json!({ "options": order_status }),
                 2,
             )
-            .filled(SystemFill::Always),
-            text("notes", "Notas", 1000, 3),
+            .filled(SystemFill::Always)
+            .not_asked(),
+            text("notes", "Notas", 1000, 3).at(10).span(12),
             field(
                 "deliveryDate",
                 "Fecha de entrega",
@@ -394,7 +480,9 @@ pub fn builtin_objects() -> Vec<BuiltinObject> {
                 json!({}),
                 4,
             )
-            .in_section(DELIVERY),
+            .in_section(DELIVERY)
+            .at(5)
+            .span(6),
             picklist(
                 "deliveryMethod",
                 "Forma de entrega",
@@ -402,10 +490,12 @@ pub fn builtin_objects() -> Vec<BuiltinObject> {
                 5,
             )
             .in_section(DELIVERY)
-            .asked(),
+            .at(4)
+            .span(6),
             text("deliveryAddress", "Dirección de entrega", 200, 6)
                 .in_section(DELIVERY)
                 .filled(SystemFill::WhenEmpty)
+                .span(12)
                 .help("En un envío, si queda vacía se usa la del cliente."),
             picklist(
                 "paymentMethod",
@@ -422,7 +512,7 @@ pub fn builtin_objects() -> Vec<BuiltinObject> {
                 7,
             )
             .in_section(PAYMENT)
-            .asked(),
+            .span(6),
             field(
                 "paymentStatus",
                 "Estado del pago",
@@ -431,7 +521,8 @@ pub fn builtin_objects() -> Vec<BuiltinObject> {
                 json!({ "options": ["Pendiente", "Parcial", "Pagado"] }),
                 8,
             )
-            .in_section(PAYMENT),
+            .in_section(PAYMENT)
+            .span(6),
             picklist(
                 "origin",
                 "Origen",
@@ -445,7 +536,8 @@ pub fn builtin_objects() -> Vec<BuiltinObject> {
                     "Otro",
                 ],
                 9,
-            ),
+            )
+            .span(6),
             picklist(
                 "cancelReason",
                 "Motivo de cancelación",
@@ -468,6 +560,20 @@ pub fn builtin_objects() -> Vec<BuiltinObject> {
 fn name_field() -> BuiltinField {
     let name = field("Name", "Nombre", FieldKind::Text, Value::Null, json!({}), 0);
     name.asked()
+}
+
+/// The `Name` of a system object: an order is named with its number (S26), the rest by a person.
+fn name_field_of(object_api_name: &str) -> BuiltinField {
+    let name = name_field();
+    match object_api_name {
+        "Order" => BuiltinField {
+            server_writes: true,
+            ..name.filled(SystemFill::Always).not_asked()
+        },
+        "Customer" => name.span(12),
+        "Category" => name.span(12),
+        _ => name.span(6),
+    }
 }
 
 /// The label of the `Name` of an object the tenant made, unless somebody changed it.
@@ -494,7 +600,7 @@ pub fn present(object_api_name: &str, stored: &mut FieldDefinition) {
     let Some(spec) = object
         .fields
         .into_iter()
-        .chain([name_field()])
+        .chain([name_field_of(object_api_name)])
         .find(|f| f.api_name == stored.api_name && f.kind.as_str() == stored.kind)
     else {
         return;
@@ -510,8 +616,10 @@ pub fn present(object_api_name: &str, stored: &mut FieldDefinition) {
     });
     stored.help = spec.help.map(str::to_string);
     stored.system_filled = spec.system_filled;
-    stored.ask_on_create = spec.ask_on_create.then_some(true);
-    stored.required |= spec.needed;
+    stored.ask_on_create = spec.ask_on_create;
+    stored.form_order = spec.form_order;
+    stored.form_span = spec.form_span;
+    stored.required = (stored.required && !spec.server_writes) || spec.needed;
 }
 
 /// A label nobody chose: the api name, its words (`priceCents` -> `Price Cents`, and for a

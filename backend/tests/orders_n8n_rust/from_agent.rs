@@ -37,6 +37,7 @@ async fn creates_a_numbered_draft_owned_by_the_agent_user_with_the_price_snapsho
     let number = res.body["data"]["orderNumber"].as_str().unwrap();
     let year = chrono::Utc::now().format("%Y").to_string();
     assert!(number.starts_with(&format!("ORD-{year}-")), "{number}");
+    assert_eq!(res.body["data"]["Name"], number, "named by its number");
     let items = res.body["items"].as_array().unwrap();
     assert_eq!(items.len(), 2);
     assert_eq!(items[0]["productId"], p1);
