@@ -13,6 +13,7 @@ import { humanizeErrorCode, humanizeIssue } from '@/core/lib/errors/errorCopy';
 import { userMessage } from '@/core/lib/errors/userError';
 import { rethrowNavigation } from './actionErrors';
 import { permissionFailure } from './permissionFailure';
+import { CLEARED } from './formCleared';
 import { valueFromFormData } from '@/core/lib/registry/forms/formDataCoercion';
 import type {
   FieldDefinition,
@@ -51,7 +52,7 @@ const SAYS_WHY: ReadonlySet<string> = new Set([
 
 const ORDER_OBJECT_API_NAME = 'Order';
 const ORDER_LINES_KEY = 'items';
-const SUBMIT_METADATA = new Set(['objectKey', 'slug', 'recordId', 'mode', 'redirect']);
+const SUBMIT_METADATA = new Set(['objectKey', 'slug', 'recordId', 'mode', 'redirect', CLEARED]);
 
 /** `email`, `data.email` and `/data/email` all name the field `email`. */
 const fieldOf = (pointer: string | undefined) => pointer?.split(/[./]/).filter(Boolean).pop();
@@ -223,6 +224,9 @@ export async function submitEntityAction(
     if (mode === 'create' && kind === 'number' && typeof value === 'string' && !value.trim()) continue;
     data[key] = valueFromFormData(value, kind);
   }
+
+  // Emptied on purpose: nothing is stored, not an empty text nor the default again.
+  for (const name of formData.getAll(CLEARED)) data[String(name)] = null;
 
   let grants: readonly string[] = [];
   try {

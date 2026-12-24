@@ -23,6 +23,8 @@ export type InlinePatchResult =
 function coerceInlineValue(value: unknown, kind?: FieldKind): unknown {
   // An emptied number input hands over nothing: that clears the field.
   if (value === undefined && kind === 'number') return null;
+  // An emptied box clears the field, as the window does.
+  if (value === '') return null;
   if (typeof value === 'string') {
     return valueFromFormData(value, kind);
   }

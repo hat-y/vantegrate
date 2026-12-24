@@ -40,6 +40,7 @@ import Link from 'next/link';
 import { ChevronRight } from 'lucide-react';
 import type { FieldDefinition, RecordEnvelope } from '@/core/types/customObjects';
 import { submitEntityAction, type ActionState } from './EntityForm.actions';
+import { CLEARED } from './formCleared';
 import { defaultValueFor } from '@/core/lib/registry/fieldDefaults';
 import {
   displayFieldLabel,
@@ -129,6 +130,8 @@ export interface EntityFormProps {
   onPendingChange?: (pending: boolean) => void;
   /** Notifies modal chrome when values diverge from initial values (FE-009). */
   onDirtyChange?: (dirty: boolean) => void;
+  /** In a window: saving with nothing changed, so there is nothing to send. */
+  onUnchanged?: () => void;
 }
 
 // ---------------------------------------------------------------------------
@@ -177,20 +180,20 @@ function buildInitialValues(
   return values;
 }
 
+/** Nothing written, however a widget says it. */
+const isBlank = (value: unknown) => value === '' || value === null || value === undefined;
+
+/** The same value of a field: what a record never had and an emptied box are one. */
+function isSame(a: unknown, b: unknown): boolean {
+  return a === b || (isBlank(a) && isBlank(b)) || JSON.stringify(a) === JSON.stringify(b);
+}
+
 function isDirty(
   current: Record<string, unknown>,
   initial: Record<string, unknown>,
 ): boolean {
   const keys = new Set([...Object.keys(current), ...Object.keys(initial)]);
-  for (const key of keys) {
-    if (current[key] !== initial[key]) {
-      // Treat "" (default text) as the same as undefined for diff purposes.
-      const a = current[key] === '' ? undefined : current[key];
-      const b = initial[key] === '' ? undefined : initial[key];
-      if (a !== b) return true;
-    }
-  }
-  return false;
+  return [...keys].some((key) => !isSame(current[key], initial[key]));
 }
 
 function formValue(value: unknown): string {
@@ -399,6 +402,7 @@ export function EntityFormInner({
   formId,
   onPendingChange,
   onDirtyChange,
+  onUnchanged,
 }: EntityFormProps) {
   const generatedFormId = useId();
   const resolvedFormId = formId ?? generatedFormId;
@@ -593,8 +597,24 @@ export function EntityFormInner({
       setFailed({ field: first });
       return;
     }
-    sending.current = true;
     const data = new FormData(event.currentTarget);
+    // Only what the person changed travels, so what somebody else saved meanwhile is kept. What
+    // was emptied on purpose is said, to be stored as nothing.
+    let said = 0;
+    for (const field of ordered) {
+      if (!data.has(field.apiName)) continue;
+      const now = values[field.apiName];
+      const was = initialValues[field.apiName];
+      const untouched = mode === 'edit' ? isSame(now, was) : isBlank(now) && isBlank(was);
+      if (!untouched && isBlank(now)) data.append(CLEARED, field.apiName);
+      if (untouched) data.delete(field.apiName);
+      else said += 1;
+    }
+    if (mode === 'edit' && said === 0 && inModal) {
+      onUnchanged?.();
+      return;
+    }
+    sending.current = true;
     startTransition(() => formAction(data));
   }
 

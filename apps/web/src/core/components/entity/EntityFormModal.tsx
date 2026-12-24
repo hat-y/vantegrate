@@ -218,6 +218,7 @@ export default function EntityFormModal({
         onSuccess={handleSuccess}
         onPendingChange={setPending}
         onDirtyChange={setHasEdits}
+        onUnchanged={onClose}
         formId={formId}
         inModal
       />
