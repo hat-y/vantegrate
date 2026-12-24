@@ -1,0 +1,26 @@
+[package]
+name = "vantegrate-core-qr"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+# Pure Rust and without `unsafe` of its own. Its authors warn that a hostile PDF can still hang it or
+# exhaust the memory: see `limit_this_process`.
+hayro = "0.10"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+rxing = { version = "0.9", default-features = false, features = ["decoders", "encoding_rs", "multi_barcode_readers", "qrcode"] }
+rlimit = "0.12"
+thiserror.workspace = true
+
+[features]
+# `test_util`: documents with QR codes, for the tests of this crate and of the integration suites.
+test-util = ["rxing/encoders"]
+
+[dev-dependencies]
+vantegrate-core-qr = { path = ".", features = ["test-util"] }
+
+[lints]
+workspace = true

@@ -15,7 +15,8 @@ pub(crate) const DOC_COLS: &str = "id, code, status, source, source_reference, f
     currency, net_amount::text AS net_amount, non_taxed_amount::text AS non_taxed_amount, \
     vat_amount::text AS vat_amount, perceptions_amount::text AS perceptions_amount, \
     total_amount::text AS total_amount, cae, cae_due_date, confidence::text AS confidence, \
-    field_confidence::text AS field_confidence, corrected_fields, human_touched, qr_status, notes, \
+    field_confidence::text AS field_confidence, corrected_fields, human_touched, qr_status, \
+    fiscal_codes::text AS fiscal_codes, notes, \
     alert_count, validation::text AS validation, alerts::text AS alerts, error_message, \
     processing_ms, model, approved_at, approved_by, exported_at, voided_at, voided_by, void_reason, created_by, created_at, updated_at, \
     conversation_id";
@@ -59,6 +60,8 @@ pub struct ArconteDocumentRow {
     pub corrected_fields: Vec<String>,
     pub human_touched: bool,
     pub qr_status: Option<String>,
+    /// The fiscal codes of the file (jsonb text); never served.
+    pub fiscal_codes: Option<String>,
     pub notes: Option<String>,
     pub alert_count: i32,
     /// jsonb as text.
@@ -984,6 +987,26 @@ impl TenantTx {
         .await?)
     }
 
+    /// What the search for the fiscal codes of the file gave (`codes` is jsonb text); it replaces
+    /// what an earlier reading left.
+    pub async fn save_arconte_fiscal_codes(
+        &mut self,
+        id: Uuid,
+        status: Option<&str>,
+        codes: Option<&str>,
+    ) -> Result<(), StoreError> {
+        sqlx::query(
+            "UPDATE arconte_documents SET qr_status = $2, fiscal_codes = $3::text::jsonb \
+             WHERE id = $1 AND deleted_at IS NULL",
+        )
+        .bind(id)
+        .bind(status)
+        .bind(codes)
+        .execute(&mut **self)
+        .await?;
+        Ok(())
+    }
+
     /// The oldest other live document (not `error`, `processing` or `voided`) with this duplicate
     /// key.
     pub async fn find_arconte_twin(
@@ -1059,12 +1082,13 @@ impl TenantTx {
         validation: &str,
         alerts: &str,
         alert_count: i32,
+        qr_status: Option<&str>,
     ) -> Result<bool, StoreError> {
         Ok(sqlx::query(
             "UPDATE arconte_documents SET \
                status = CASE WHEN status IN ('review', 'validated') THEN $2 ELSE status END, \
                validation = $3::text::jsonb, alerts = $4::text::jsonb, alert_count = $5, \
-               updated_at = clock_timestamp() \
+               qr_status = COALESCE($6, qr_status), updated_at = clock_timestamp() \
              WHERE id = $1 AND deleted_at IS NULL AND status IN ('review', 'validated', 'error')",
         )
         .bind(id)
@@ -1072,6 +1096,7 @@ impl TenantTx {
         .bind(validation)
         .bind(alerts)
         .bind(alert_count)
+        .bind(qr_status)
         .execute(&mut **self)
         .await?
         .rows_affected()

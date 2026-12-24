@@ -64,6 +64,7 @@ use crate::arconte::ask;
 use crate::arconte_documents::{default_settings, feature_on, line_dto, unique_key_of};
 use crate::error::ApiError;
 use crate::external_credentials::{CREDENTIAL_UNREADABLE, Payer, openrouter_client_for};
+use crate::fiscal_code::{self, Found};
 use crate::permission_sets::internal;
 
 pub const QUEUE: &str = "arconte.read";
@@ -764,6 +765,8 @@ pub(crate) struct Done {
     pub lines: Vec<ArconteLineRow>,
     /// The readings to keep, in the order they were made.
     pub readings: Vec<NewArconteReading>,
+    /// `None`: the comparison is off.
+    pub fiscal_code: Option<Found>,
 }
 
 async fn read_document(
@@ -805,7 +808,15 @@ async fn read_document(
     let threshold = settings.confidence_threshold;
 
     let started = Instant::now();
-    let (first, answer) = read_once(&source, &model, None, spent).await?;
+    // The fiscal code is looked for meanwhile; whatever it gives, the reading goes on.
+    let code = async {
+        match feature_on(&settings.features, "FiscalCode") {
+            true => Some(fiscal_code::find(&object.bytes, &source.mime).await),
+            false => None,
+        }
+    };
+    let (first, fiscal_code) = tokio::join!(read_once(&source, &model, None, spent), code);
+    let (first, answer) = first?;
     let keep = |reading: &Reading, answer: &Value, kind, model: &str| {
         kept(reading, answer, kind, model).map_err(|e| {
             tracing::error!(event = "arconte.read.keep", error = %e);
@@ -841,6 +852,7 @@ async fn read_document(
         validation: validation.to_string(),
         lines: first.lines,
         readings,
+        fiscal_code,
     })
 }
 
@@ -970,6 +982,10 @@ async fn process(
                 for reading in &done.readings {
                     tx.insert_arconte_reading(id, reading).await?;
                 }
+                let found = done.fiscal_code.as_ref();
+                let codes = found.and_then(Found::stored);
+                tx.save_arconte_fiscal_codes(id, found.map(Found::status), codes.as_deref())
+                    .await?;
                 crate::arconte_validation::assess(&mut tx, id, &settings).await?;
                 crate::arconte_whatsapp::reply_after_reading(&mut tx, id).await?;
             }

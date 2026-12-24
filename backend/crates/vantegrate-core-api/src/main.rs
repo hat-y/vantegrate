@@ -7,6 +7,7 @@ use std::time::Instant;
 use vantegrate_core_api::abuse_limit::AbuseLimiter;
 use vantegrate_core_api::app::{AppState, router};
 use vantegrate_core_api::config::{AdminConfig, Config};
+use vantegrate_core_api::fiscal_code::{READ_QR, read_qr_command};
 use vantegrate_core_api::web_chat_limit::WebChatLimiter;
 use vantegrate_core_api::{background, shutdown, telemetry};
 use vantegrate_core_auth::{ForgotLimiter, LoginLimiter};
@@ -24,6 +25,8 @@ async fn main() -> ExitCode {
         "migrate" => migrate().await,
         "seed-dev" => seed_dev().await,
         "provision" => provision(&args[1..]).await,
+        // Run by the server itself, one per file.
+        READ_QR => read_qr_command(&args[1..]),
         other => Err(format!(
             "unknown command '{other}' (expected serve | migrate | seed-dev | provision)"
         )),
