@@ -89,6 +89,8 @@ interface ModelComboboxProps {
     matched: boolean;
     /** The list may still be the previous text's: Enter chooses only what was walked to. */
     pending: boolean;
+    /** `options` are the whole catalogue meanwhile: what matches here can be chosen at once. */
+    whole?: boolean;
     /** What the list says under its options. */
     note?: string;
   };
@@ -204,6 +206,9 @@ export default function ModelCombobox({
     return items;
   }, [filtered, value, options, search, allowFreeEntry]);
 
+  // Still the previous text's list, or nothing to show yet: Enter chooses only what was walked to.
+  const waiting = Boolean(remote?.pending && !(remote.whole && filtered.length > 0));
+
   function commit(next: string) {
     if (next && blockedOf?.(next)) return;
     onChange(next);
@@ -235,7 +240,7 @@ export default function ModelCombobox({
       e.preventDefault();
       if (!open) return openAtValue();
       setWalked(true);
-      setHighlight((h) => (visible.length === 0 ? 0 : remote?.pending && !walked ? 0 : (h + 1) % visible.length));
+      setHighlight((h) => (visible.length === 0 ? 0 : waiting && !walked ? 0 : (h + 1) % visible.length));
       return;
     }
     if (e.key === 'ArrowUp') {
@@ -255,7 +260,7 @@ export default function ModelCombobox({
       }
       if (unchosen) {
         e.stopPropagation();
-        if (remote?.pending && !walked) return;
+        if (waiting && !walked) return;
         const choosable = visible.filter((item) => !blockedOf?.(item.modelId));
         // With ⌘ or Ctrl the first of several is nobody's choice unless it was walked to.
         const highlighted = open && (walked || !(e.metaKey || e.ctrlKey)) ? visible[highlight] : undefined;
@@ -267,7 +272,7 @@ export default function ModelCombobox({
       }
       // Nothing typed and nothing marked: the key goes on to whoever holds the field.
       const nothing = labelOf && typed !== null && !walked;
-      const pick = nothing || (remote?.pending && !walked) ? undefined : visible[highlight];
+      const pick = nothing || (waiting && !walked) ? undefined : visible[highlight];
       if (!pick) {
         if (labelOf) return setOpen(false);
         return;
@@ -351,7 +356,7 @@ export default function ModelCombobox({
         >
           {visible.map((item, idx) => {
             const selected = item.modelId === value;
-            const highlighted = idx === highlight && !(remote?.pending && !walked);
+            const highlighted = idx === highlight && !(waiting && !walked);
             return (
               <li
                 key={`${item.modelId}-${item.isFree ? 'free' : 'opt'}`}
@@ -396,7 +401,7 @@ export default function ModelCombobox({
               </li>
             );
           })}
-          {filtered.length === 0 && search.trim().length > 0 && !remote?.pending ? (
+          {filtered.length === 0 && search.trim().length > 0 && !waiting ? (
             <li className="px-3 py-2 text-text-muted text-xs italic">
               {allowFreeEntry
                 ? <>Sin coincidencias — Enter para usar &quot;{search}&quot; literal.</>

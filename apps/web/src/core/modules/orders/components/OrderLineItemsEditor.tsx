@@ -14,6 +14,8 @@ import { X } from 'lucide-react';
 import DataTable, { type DataTableColumn } from '@/core/components/ui/DataTable';
 import LookupField from '@/core/components/forms/LookupField';
 import { quantityProblem } from '@/core/components/forms/quantity';
+import { useOptionalPermissions } from '@/core/components/entity/PermissionProvider';
+import { searchedBy } from '@/core/lib/registry/lookupSearchWords';
 import { useLookupOptions } from '@/core/components/forms/useLookupOptions';
 import type { LookupOption } from '@/core/components/forms/lookupOptions';
 import { currencyBlocked, formatCents, otherCurrencyReason } from '@/core/lib/money';
@@ -111,6 +113,7 @@ export default function OrderLineItemsEditor({
 }: OrderLineItemsEditorProps) {
   // A product found by searching is not in `lookupOptions`: its facts come with the pick.
   const [picked, setPicked] = useState<Record<string, LookupOption>>({});
+  const grants = useOptionalPermissions()?.grants;
   const loaded = useLookupOptions('Product', lookupOptions);
   const known = (productId: string) => picked[productId] ?? loaded.find((o) => o.value === productId);
   const chosen = lines.filter((line) => line.productId.trim());
@@ -238,7 +241,7 @@ export default function OrderLineItemsEditor({
               field={PRODUCT_LOOKUP_FIELD}
               value=""
               label="Agregar un producto"
-              placeholder="Agregar un producto por nombre o SKU"
+              placeholder={`Agregar un producto por ${searchedBy('Product', grants)}`}
               options={lookupOptions}
               error={wholeError}
               detailOf={(o) => (o.priceCents === undefined ? undefined : formatCents(o.priceCents, o.currency))}

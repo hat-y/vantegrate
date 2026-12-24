@@ -176,7 +176,7 @@ describe('FieldWidget', () => {
     const field = makeField({ kind: 'number', apiName: 'priceCents', label: 'Precio' });
     const onChange = vi.fn();
     render(<FieldWidget field={field} value={129950} onChange={onChange} />);
-    const input = screen.getByDisplayValue('1299.50') as HTMLInputElement;
+    const input = screen.getByDisplayValue('1.299,50') as HTMLInputElement;
     expect(input.type).toBe('text');
     fireEvent.change(input, { target: { value: '10' } });
     expect(onChange).toHaveBeenLastCalledWith(1000);

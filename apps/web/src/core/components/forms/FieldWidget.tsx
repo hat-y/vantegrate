@@ -17,6 +17,7 @@ import type { FieldDefinition } from '@/core/types/customObjects';
 import { isMoneyCents } from '@/core/lib/registry/defaultListColumns';
 import {
   coerceMoneyDraftToCents,
+  formatGroupedFromCents,
   formatMajorFromCents,
   isMoneyDraft,
   parseMoneyDraftToCents,
@@ -146,11 +147,12 @@ function MoneyCentsField({
         ? Number(value)
         : NaN;
   const [draft, setDraft] = useState<string | null>(null);
+  // Read with its thousands; typed without them.
   const display =
     draft !== null
       ? draft
       : Number.isFinite(cents)
-        ? formatMajorFromCents(cents)
+        ? formatGroupedFromCents(cents)
         : '';
 
   const commitDraft = (raw: string, { coerce }: { coerce: boolean }) => {
@@ -369,8 +371,11 @@ function BooleanField({ field, value, onChange, error, disabled, inputId }: Fiel
 }
 
 function PicklistField({ field, value, onChange, error, disabled, inputId }: FieldWidgetProps) {
-  // As the record says them.
-  const options = picklistOptionsFromField(field);
+  // As the record says them. One retired since it was stored is shown to who has it, to no other.
+  const current = picklistOptionsFromField(field);
+  const [stored] = useState(() => (typeof value === 'string' ? value : ''));
+  const options =
+    stored && !current.some((o) => o.value === stored) ? [...current, { value: stored, label: stored }] : current;
   return (
     <div className="w-full space-y-1 text-left" data-field-apiname={field.apiName}>
       <select
