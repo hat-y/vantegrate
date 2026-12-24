@@ -1108,7 +1108,7 @@ const AGENT_PERMISSIONS: [&str; 15] = [
     "tab.sellium.customers:visible",
     "tab.sellium.orders:visible",
     "tab.sellium.products:visible",
-    // The seed gives a set that edits orders the three step grants (migration 0093).
+    // The seed gives a set that edits orders the three step grants (migration 0095).
     "tool.sellium-orders-cancel:execute",
     "tool.sellium-orders-confirm:execute",
     "tool.sellium-orders-dispatch:execute",

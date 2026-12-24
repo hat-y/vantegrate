@@ -234,7 +234,7 @@ pub const TOOL_SELLIUM_STOCK_ADJUST: &str = "sellium-stock-adjust";
 pub const TOOL_SELLIUM_ORDERS_CONFIRM: &str = "sellium-orders-confirm";
 pub const TOOL_SELLIUM_ORDERS_DISPATCH: &str = "sellium-orders-dispatch";
 pub const TOOL_SELLIUM_ORDERS_CANCEL: &str = "sellium-orders-cancel";
-/// The three step grants, the ones migration 0093 gives to who edits orders.
+/// The three step grants, the ones migration 0095 gives to who edits orders.
 pub const ORDER_STEP_TOOLS: [&str; 3] = [
     TOOL_SELLIUM_ORDERS_CONFIRM,
     TOOL_SELLIUM_ORDERS_DISPATCH,

@@ -1,4 +1,4 @@
-//! Migration 0093 on people who already move orders (sellium-records S19): the three step grants
+//! Migration 0095 on people who already move orders (sellium-records S19): the three step grants
 //! go wherever editing orders goes, and are muted wherever it is muted, so each person may run
 //! afterwards exactly what they could before.
 
@@ -17,11 +17,11 @@ const EDIT: i32 = 4;
 const DELETE: i32 = 8;
 
 fn backfill() -> &'static str {
-    include_str!("../../migrations/0093_order_step_grants.sql")
+    include_str!("../../migrations/0095_order_step_grants.sql")
         .split("-- @backfill\n")
         .nth(1)
         .and_then(|sql| sql.split("-- @ready-backfill\n").next())
-        .expect("markers in migration 0093")
+        .expect("markers in migration 0095")
 }
 
 async fn run(tx: &mut TenantTx, sql: &str, ids: &[Uuid], mask: Option<i32>) {
@@ -145,7 +145,7 @@ async fn steps_of(tx: &mut TenantTx, user: Uuid) -> [bool; 3] {
 
 #[tokio::test]
 #[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
-async fn migration_0093_lets_each_person_run_the_steps_they_could_run_before() {
+async fn migration_0095_lets_each_person_run_the_steps_they_could_run_before() {
     let store = Store::connect(&url(), 2).await.unwrap();
     let acme = store
         .find_active_tenant("acme")
@@ -223,7 +223,7 @@ async fn migration_0093_lets_each_person_run_the_steps_they_could_run_before() {
 /// «Administrador del sistema» receives them through the rule of 0084, edit or no edit.
 #[tokio::test]
 #[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
-async fn migration_0093_gives_the_steps_to_the_system_administrator() {
+async fn migration_0095_gives_the_steps_to_the_system_administrator() {
     let pool = pool(1).await;
     let acme = tenant_id(&pool, "acme").await;
     let mut tx = pool.begin().await.unwrap();
@@ -264,7 +264,7 @@ async fn migration_0093_gives_the_steps_to_the_system_administrator() {
 /// two ready sets do not.
 #[tokio::test]
 #[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
-async fn migration_0093_gives_summarizing_to_who_reads_the_console_and_mutes_it_alike() {
+async fn migration_0095_gives_summarizing_to_who_reads_the_console_and_mutes_it_alike() {
     let pool = pool(1).await;
     let acme = tenant_id(&pool, "acme").await;
     let mut tx = pool.begin().await.unwrap();

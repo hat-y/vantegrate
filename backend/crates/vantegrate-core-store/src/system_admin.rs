@@ -11,7 +11,7 @@ use vantegrate_core_types::grants::all_tools;
 use crate::{StoreError, TenantTx};
 
 impl TenantTx {
-    /// Offers the tenant the ready read-only sets it was never offered (migration 0093): assigned
+    /// Offers the tenant the ready read-only sets it was never offered (migration 0095): assigned
     /// to nobody, and never again once deleted. Needs the owner role (the seed, `provision`).
     pub async fn offer_ready_permission_sets(&mut self) -> Result<(), StoreError> {
         sqlx::query("SELECT ensure_ready_permission_sets($1, $2)")

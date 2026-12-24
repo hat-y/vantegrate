@@ -915,8 +915,8 @@ pub fn with_arconte_field_grants(grants: &[String]) -> Vec<String> {
 /// the field grants of [`with_arconte_field_grants`], `tool.arconte_reprocess:execute` (Releer)
 /// for a set that edits Arconte documents, `tool.arconte_void:execute` for a set that deletes
 /// them (migration 0087), `tool.sellium-stock-adjust:execute` for a set that edits products
-/// (migration 0089), the three order step grants for a set that edits orders (migration 0093), `tool.chat-console-summarize:execute` for a set that reads the console (migration
-/// 0093), and `tool.arconte-settings:execute` (the Setup surface
+/// (migration 0089), the three order step grants for a set that edits orders (migration 0095), `tool.chat-console-summarize:execute` for a set that reads the console (migration
+/// 0095), and `tool.arconte-settings:execute` (the Setup surface
 /// of the feature switches) for an administrator (`setup:manage`) set that manages Arconte
 /// documents. No `setup:manage` pass is left in the API, so an administrator's Arconte grants are
 /// ordinary, visible and revocable grants of its permission set. Migration 0082's three Setup
@@ -1785,7 +1785,7 @@ mod tests {
         }
     }
 
-    /// Like migration 0093: the step grants of an order follow the edit of orders.
+    /// Like migration 0095: the step grants of an order follow the edit of orders.
     #[test]
     fn a_set_that_edits_orders_gets_the_three_step_grants_and_a_reader_none() {
         let steps = |grants: &[&str]| {
@@ -1807,7 +1807,7 @@ mod tests {
         assert!(steps(&["products:edit"]).is_empty());
     }
 
-    /// Like migration 0093: summarizing follows reading the console.
+    /// Like migration 0095: summarizing follows reading the console.
     #[test]
     fn a_set_that_reads_the_console_may_summarize_and_no_other() {
         let summarizes = |grants: &[&str]| {

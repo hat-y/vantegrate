@@ -1422,7 +1422,7 @@ const TAKEN_AWAY: [&str; 5] = [
 ];
 
 /// Each set of the tenant but the ready ones holds `tool` exactly when it holds `object` with
-/// `bit`: what migrations 0089 and 0093 give the sets of an existing tenant.
+/// `bit`: what migrations 0089 and 0095 give the sets of an existing tenant.
 async fn follows(pool: &sqlx::PgPool, tenant: Uuid, tool: &str, kind: &str, on: &str, bit: i32) {
     let wrong: Vec<(String,)> = sqlx::query_as(
         "SELECT s.key FROM permission_sets s WHERE s.tenant_id = $1 \

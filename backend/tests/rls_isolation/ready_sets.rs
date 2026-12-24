@@ -1,4 +1,4 @@
-//! The ready read-only sets of migration 0093 (sellium-records S20), as the owner role that runs
+//! The ready read-only sets of migration 0095 (sellium-records S20), as the owner role that runs
 //! the migration and the seed: what they hold, that a deleted one stays deleted, that a set with
 //! that name is left alone and that Arconte's arrives with its licence.
 
@@ -169,11 +169,11 @@ async fn a_ready_set_is_offered_once_respects_a_namesake_and_waits_for_the_licen
 /// The migration spells Arconte's fields itself: they are the ones the code knows.
 #[tokio::test]
 #[ignore = "requires RLS_MIGRATOR_DATABASE_URL (migrated + seeded)"]
-async fn the_ready_backfill_of_migration_0093_reads_every_field_of_arconte_and_no_other() {
-    let backfill = include_str!("../../migrations/0093_order_step_grants.sql")
+async fn the_ready_backfill_of_migration_0095_reads_every_field_of_arconte_and_no_other() {
+    let backfill = include_str!("../../migrations/0095_order_step_grants.sql")
         .split("-- @ready-backfill\n")
         .nth(1)
-        .expect("marker in migration 0093");
+        .expect("marker in migration 0095");
     let pool = migrator().await;
     let acme = tenant_id(&pool, "acme").await;
     let mut tx = pool.begin().await.unwrap();
