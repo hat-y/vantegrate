@@ -296,3 +296,36 @@ describe('what the view cannot apply', () => {
     expect(refresh).toHaveBeenCalled();
   });
 });
+
+describe('a filter the server refuses', () => {
+  const refuse = (code: string) =>
+    listRecords.mockRejectedValue(Object.assign(new Error('Unknown filter key: priceCents'), { code, statusCode: 422 }));
+
+  it('is told as such, in words, with the way to take the condition away', async () => {
+    listViewPreferences.mockResolvedValue([]);
+    refuse('INVALID_FILTER_KEY');
+    await show('filter%5BpriceCents__gt%5D=10&filter%5Bstatus%5D=borrador&sort=Name');
+    const alert = screen.getByRole('alert');
+    expect(alert.textContent).toContain('No se pudo aplicar el filtro');
+    expect(alert.textContent).toContain('Una condición usa un campo que no existe o que no podés ver.');
+    expect(document.body.textContent).not.toMatch(/priceCents|INVALID|__gt/);
+    expect(screen.getByRole('button', { name: 'Quitar Condición sobre un campo que no existe o no podés ver' })).toBeTruthy();
+    const href = screen.getByRole('link', { name: 'Quitar la condición' }).getAttribute('href')!;
+    expect([...new URLSearchParams(href.slice(1))]).toEqual([['sort', 'Name'], ['filter[status]', 'borrador']]);
+    expect(screen.queryByRole('button', { name: 'Reintentar' })).toBeNull();
+    expect(screen.queryByTestId('entity-list-empty')).toBeNull();
+  });
+
+  it('from the saved view too, and taking it away keeps the view out', async () => {
+    refuse('INVALID_FILTER_VALUE');
+    await show();
+    expect(screen.getByRole('alert').textContent).toContain('Revisá la comparación y el valor');
+    const href = screen.getByRole('link', { name: 'Quitar los filtros' }).getAttribute('href')!;
+    expect(new URLSearchParams(href.slice(1)).get('filters')).toBe('none');
+  });
+
+  it('any other failure is still not a list', async () => {
+    listRecords.mockRejectedValue(Object.assign(new Error('boom'), { code: 'INTERNAL_ERROR' }));
+    await expect(show()).rejects.toThrow('boom');
+  });
+});

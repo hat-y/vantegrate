@@ -57,14 +57,22 @@ import { defaultListFields, fieldBaseName } from '@/core/lib/registry/defaultLis
 import { listViewPreferences } from '@/core/lib/viewPreferencesClient';
 import { looksLikeOrderReference } from '@/core/lib/registry/looksLikeOrderReference';
 import { fromViewFilters } from '@/core/lib/filterLogic';
-import { effectiveParams, speaksOfFilters } from '@/core/lib/listView';
+import { addressOf, effectiveParams, speaksOfFilters } from '@/core/lib/listView';
+import { conditionsAtFault, isFilterError } from '@/core/lib/filterConditions';
+import { filterParamKey, parseFilters } from '@/core/lib/listParams';
+import { SECTION_BUTTON, SectionMessage } from './RecordSection';
 import { SavedViewProvider } from '@/core/hooks/useSavedView';
 import type { ViewPreferenceDTO } from '@/core/types/viewPreferences';
 import { fieldCapabilitiesFromGrants } from '@/core/lib/permissions/fieldCapabilitiesFromGrants';
 import SortFeedback from './SortFeedback';
 import { isNeverShown } from '@/core/lib/registry/recordLockedFields';
 import RecycleBin from './RecycleBin';
-import { PRODUCT_QUANTITY_COLUMN, columnLabel, computedColumns } from '@/core/lib/registry/computedColumns';
+import {
+  PRODUCT_QUANTITY_COLUMN,
+  columnLabel,
+  computedColumns,
+  computedFilterFields,
+} from '@/core/lib/registry/computedColumns';
 import { recordName } from '@/core/lib/registry/lookupNames';
 import { isSqlOrderApiName } from '@/core/lib/registry/sqlOrderHelpers';
 
@@ -495,7 +503,7 @@ export default async function EntityList({
   // the failure to the user.
   // The rejection travels as a value next to the list result (no mutation of
   // an outer variable from inside the `.catch` callbacks).
-  type ListOutcome<R> = { result: R; rejected: boolean };
+  type ListOutcome<R> = { result: R; rejected: boolean; badFilter?: boolean };
 
   const list = (url: ParsedUrlState) => {
     // The implicit default `-createdAt` counts as a user-visible request.
@@ -515,6 +523,14 @@ export default async function EntityList({
       ...ofProduct,
     }).then((value) => ({ result: value, rejected: false }) as ListOutcome<typeof value>)
     .catch(async (err: unknown) => {
+      // Said as such, with the way out: retrying cannot make a wrong condition right.
+      if (isFilterError(err)) {
+        return {
+          result: { items: [] as never[], page: 1, pageSize: url.pageSize, total: 0 },
+          rejected: false,
+          badFilter: true,
+        };
+      }
       // Fallback when the backend rejects the sort key. Other errors
       // propagate so the error boundary can handle them. The fallback
       // strips the sort keys so the table still renders and we surface
@@ -584,7 +600,7 @@ export default async function EntityList({
         ),
       ];
 
-  const { result, rejected: sortRejected } = listed;
+  const { result, rejected: sortRejected, badFilter } = listed;
 
   const readableFields = fields.filter(
     (f) => !isNeverShown(f) && fieldCapabilitiesFromGrants(objectKey, f.apiName, grants).canRead,
@@ -645,6 +661,21 @@ export default async function EntityList({
     productName,
   };
 
+  // The address without the conditions at fault.
+  let refused: { detail: string; action: string; href: string } | null = null;
+  if (badFilter) {
+    const shown = effectiveParams(address, view);
+    const { kept, action, detail } = conditionsAtFault(parseFilters(shown), [
+      ...readableFields,
+      ...computedFilterFields(objectKey, readableFields, Boolean(ofProduct.productId)),
+    ]);
+    for (const key of [...shown.keys()]) {
+      if (key.startsWith('filter[') || ['filterLogic', 'cursor', 'page'].includes(key)) shown.delete(key);
+    }
+    for (const c of kept) shown.append(filterParamKey(c.field, c.operator), String(c.value));
+    refused = { detail, action, href: `?${addressOf(shown, view)}` };
+  }
+
   const nameColumn = columns.find(isNameField) ?? columns[0];
   const shown = withComputed(objectKey, columns, [
     ...(ofProduct.productId ? [PRODUCT_QUANTITY_COLUMN] : []),
@@ -696,7 +727,19 @@ export default async function EntityList({
     <>
       {sortBanner}
       <ListChrome {...chrome}>
-        {empty ? (
+        {refused ? (
+          <SectionMessage
+            alert
+            testId="entity-list-bad-filter"
+            title="No se pudo aplicar el filtro"
+            detail={refused.detail}
+            action={
+              <Link href={refused.href} className={SECTION_BUTTON}>
+                {refused.action}
+              </Link>
+            }
+          />
+        ) : empty ? (
           <EmptyState
             objectKey={objectKey}
             objectLabels={objectLabels}

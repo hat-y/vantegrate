@@ -34,12 +34,8 @@ import FilterPanelTrigger from './FilterPanelTrigger';
 import { useListViewState } from '@/core/hooks/useListViewState';
 import { displayFieldLabel } from '@/core/lib/registry/entityLabels';
 import { asListed, columnLabel, computedFilterFields } from '@/core/lib/registry/computedColumns';
-import { filterWords } from '@/core/lib/filterWords';
-import {
-  clauseToCriterion,
-  isFilterableField,
-  operatorChipLabel,
-} from '@/core/lib/filterOperators';
+import { conditionText } from '@/core/lib/filterConditions';
+import { isFilterableField } from '@/core/lib/filterOperators';
 
 export interface EntityListToolbarProps {
   objectKey: string;
@@ -92,15 +88,10 @@ export default function EntityListToolbar({
   const chips = useMemo<ActiveFilterChip[]>(() => {
     const items: ActiveFilterChip[] = [];
     state.filters.forEach((clause, index) => {
-      const field = filterable.find((f) => f.apiName === clause.field) ?? fields.find((f) => f.apiName === clause.field);
-      const criterion = clauseToCriterion(clause, index);
-      const kind = field?.kind ?? 'text';
-      const fieldLabel = field ? displayFieldLabel(field) : clause.field;
-      const opLabel = operatorChipLabel(kind, criterion.operator);
-      const valueLabel = filterWords(field, criterion.operator, criterion.value, lookupOptions?.[clause.field]);
+      const field = filterable.find((f) => f.apiName === clause.field);
       items.push({
         key: `filter-${clause.field}-${clause.operator}-${index}`,
-        label: valueLabel ? `${fieldLabel} ${opLabel} ${valueLabel}` : `${fieldLabel} ${opLabel}`,
+        label: conditionText(field, clause, lookupOptions?.[clause.field]),
         onRemove: () =>
           setFilters(
             state.filters.filter(

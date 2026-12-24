@@ -23,7 +23,7 @@ import {
   computedFilterFields,
 } from '@/core/lib/registry/computedColumns';
 import { filterParamKey, parseFilters, parsePage, parseSort } from '@/core/hooks/useListViewState';
-import { filterWords } from '@/core/lib/filterWords';
+import { conditionText, conditionsAtFault } from '@/core/lib/filterConditions';
 import { usePageState } from '@/core/lib/pageState';
 import {
   RELATED_LIST_PAGE_SIZE,
@@ -37,16 +37,11 @@ import { LOOKUP_NAMELESS } from '@/core/lib/registry/lookupNames';
 import { fieldBaseName } from '@/core/lib/registry/defaultListColumns';
 import { relatedNameCell } from '@/core/lib/registry/relatedListValues';
 import { displayFieldLabel } from '@/core/lib/registry/entityLabels';
-import {
-  clauseToCriterion,
-  clauseToListFilterEntry,
-  isFilterableField,
-  operatorChipLabel,
-} from '@/core/lib/filterOperators';
+import { clauseToListFilterEntry, isFilterableField } from '@/core/lib/filterOperators';
 import type { FilterClauseDTO } from '@/core/types/viewPreferences';
 import { userMessage } from '@/core/lib/errors/userError';
 import type { FieldDefinition, RecordEnvelope } from '@/core/types/customObjects';
-import RecordSection, { SECTION_BUTTON, SectionMessage, SortSelect } from './RecordSection';
+import RecordSection, { SECTION_BUTTON, SectionMessage, SortSelect, TableLoading } from './RecordSection';
 import ListRowCard from './ListRowCard';
 import { columnLayout, isNameField, renderCellValue, withComputed } from './listColumns';
 import { FilterPanelButton } from './FilterPanelTrigger';
@@ -187,11 +182,17 @@ export default function RelatedList({ payload, parentRecordId, parentLabel, rend
 
   const settled = answered?.of === asking ? answered.result : null;
   const busy = !isFirst(view) && !settled;
-  const error = !isFirst(view) && settled?.kind === 'error' ? settled.error : null;
+  const failure = !isFirst(view) && settled?.kind === 'error' ? settled : null;
 
-  const current = isFirst(view) ? null : loaded;
-  const items = current?.items ?? payload.items;
-  const total = current ? current.total : payload.total;
+  // While an answer is on its way the rows on screen stay, marked busy. Coming back to a list as
+  // it was left there are none to keep, and a refused question shows none: never the first rows
+  // under a filter or order that was not applied.
+  const [cameBack] = useState(() => !isFirst(view));
+  const current = isFirst(view) || failure ? null : loaded;
+  const waiting = busy && !current && cameBack;
+  const none = Boolean(failure) || waiting;
+  const items = none ? [] : (current?.items ?? payload.items);
+  const total = none ? null : current ? current.total : payload.total;
   const lookupOptions = { ...payload.lookupOptions, ...current?.lookupOptions };
   const filtered = Boolean(view.q) || view.filters.length > 0;
   const failed = payload.loadError;
@@ -276,14 +277,10 @@ export default function RelatedList({ payload, parentRecordId, parentLabel, rend
       .map((f) => asListed(child, f)),
     ...computedFilterFields(child, fields, byLines),
   ];
-  const chips = view.filters.map((clause, index) => {
-    const field = filterFields.find((f) => f.apiName === clause.field);
-    const criterion = clauseToCriterion(clause, index);
-    const label = field ? displayFieldLabel(field) : clause.field;
-    const value = filterWords(field, criterion.operator, criterion.value, lookupOptions[clause.field]);
-    const operator = operatorChipLabel(field?.kind ?? 'text', criterion.operator);
-    return value ? `${label} ${operator} ${value}` : `${label} ${operator}`;
-  });
+  const chips = view.filters.map((clause) =>
+    conditionText(filterFields.find((f) => f.apiName === clause.field), clause, lookupOptions[clause.field]),
+  );
+  const fault = failure?.refused === 'filter' ? conditionsAtFault(view.filters, filterFields) : null;
 
   const pageCount = total == null ? null : Math.max(1, Math.ceil(total / RELATED_LIST_PAGE_SIZE));
   const first = (view.page - 1) * RELATED_LIST_PAGE_SIZE;
@@ -295,7 +292,7 @@ export default function RelatedList({ payload, parentRecordId, parentLabel, rend
     if (page > view.page) cursors[view.page] = nextCursor;
     show({ ...view, page, cursors });
   };
-  const paged = !failed && items.length > 0 && (view.page > 1 || (total ?? items.length) > items.length);
+  const paged = !failed && !none && items.length > 0 && (view.page > 1 || (total ?? items.length) > items.length);
   // Nothing to look through: an empty list has no search of its own.
   const searchable = !failed && (filtered || (payload.total ?? payload.items.length) > 0);
   const sortable = cells.filter((c) => c.sortable);
@@ -363,7 +360,7 @@ export default function RelatedList({ payload, parentRecordId, parentLabel, rend
   return (
     <RecordSection
       title={definition.label}
-      count={failed ? '—' : (total ?? items.length)}
+      count={failed || none ? '—' : (total ?? items.length)}
       listKey={definition.key}
       testId="related-list"
       busy={busy}
@@ -407,15 +404,31 @@ export default function RelatedList({ payload, parentRecordId, parentLabel, rend
           }
         />
       ) : null}
-      {error ? (
-        <div role="alert" className="flex flex-wrap items-center gap-3 border-b border-border-subtle px-4 py-3 text-sm text-status-danger">
-          {error}
-          <button type="button" className={SECTION_BUTTON} onClick={() => setAttempt((n) => n + 1)}>
-            Reintentar
-          </button>
-        </div>
+      {failure ? (
+        <SectionMessage
+          alert
+          testId="related-list-refused"
+          title={failure.error}
+          detail={fault?.detail}
+          action={
+            failure.refused === 'access' ? undefined : (
+              <button
+                type="button"
+                className={SECTION_BUTTON}
+                onClick={() => {
+                  if (fault) show({ ...view, filters: fault.kept, page: 1, cursors: [] });
+                  else if (failure.refused === 'sort') show({ ...view, sort: null, page: 1, cursors: [] });
+                  else setAttempt((n) => n + 1);
+                }}
+              >
+                {fault?.action ?? (failure.refused === 'sort' ? 'Quitar el orden' : 'Reintentar')}
+              </button>
+            )
+          }
+        />
       ) : null}
-      {failed ? null : items.length === 0 ? (
+      {waiting ? <TableLoading label="Cargando…" /> : null}
+      {failed || none ? null : items.length === 0 ? (
         filtered ? (
           <SectionMessage
             title="No encontramos resultados"

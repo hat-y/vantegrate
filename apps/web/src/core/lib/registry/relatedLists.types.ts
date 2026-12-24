@@ -67,4 +67,9 @@ export interface RelatedPage {
 
 export type RelatedPageResult =
   | ({ kind: 'ok'; lookupOptions: Record<string, LookupOption[]> } & RelatedPage)
-  | { kind: 'error'; error: string };
+  | {
+      kind: 'error';
+      error: string;
+      /** What was asked is what is wrong: asking again cannot work. */
+      refused?: 'filter' | 'sort' | 'access';
+    };
