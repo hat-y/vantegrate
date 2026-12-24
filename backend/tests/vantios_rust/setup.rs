@@ -728,7 +728,7 @@ async fn a_settings_change_is_stored_in_cents_audited_once_and_a_repeat_writes_n
 
 // ---- Actions are permissions (T18, S13) -----------------------------------------------------------
 
-const ALL_ACTIONS: [&str; 19] = [
+const ALL_ACTIONS: [&str; 20] = [
     "arconte.approve_doc",
     "arconte.reprocess_doc",
     "arconte.export_docs",
@@ -747,6 +747,7 @@ const ALL_ACTIONS: [&str; 19] = [
     "orders.rollback",
     "orders.ship",
     "orders.deliver",
+    "orders.write",
     "users.create",
 ];
 

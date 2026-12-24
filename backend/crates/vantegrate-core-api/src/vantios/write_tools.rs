@@ -451,7 +451,11 @@ impl DbTools {
         };
         let expires_at = chrono::Utc::now() + chrono::Duration::minutes(PENDING_TTL_MINUTES);
         let mut draft = draft;
-        if let Some(card) = &draft.card {
+        // An order step stores only the id, the status seen and the reason: never names or
+        // amounts, so its card travels with the run and is not kept.
+        if let Some(card) = &draft.card
+            && tool != CANCEL_ORDER
+        {
             draft.payload["card"] = json!(card);
         }
         let pending_action_id = tx
