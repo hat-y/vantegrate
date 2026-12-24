@@ -185,7 +185,7 @@ pub(super) fn require_manage(caps: &CapabilitySet) -> Result<(), ApiError> {
 /// Asks the database again, inside the transaction that is about to write, whether the actor
 /// still holds `setup:manage` (R1-001): the extractor's answer is from before the transaction
 /// began, and a revocation in between must not let the write through.
-async fn recheck_manage(tx: &mut TenantTx, actor: Uuid) -> Result<(), ApiError> {
+pub(crate) async fn recheck_manage(tx: &mut TenantTx, actor: Uuid) -> Result<(), ApiError> {
     let caps = tx
         .effective_capabilities(actor)
         .await
@@ -321,7 +321,7 @@ fn validate_settings(
             "El tope mensual por persona no puede ser negativo.",
         ));
     }
-    if dto.monthly_budget_cents < 0 {
+    if dto.monthly_budget_cents.is_some_and(|c| c < 0) {
         errors.push(field_error(
             "/monthlyBudgetCents",
             "El cupo mensual no puede ser negativo.",
@@ -682,18 +682,28 @@ async fn read_settings(
     Ok(Json(settings_dto(&settings)))
 }
 
-/// `userMonthlyCapCents` must be present (explicit `null` is "no cap"): a client that omits it
+/// Both caps of the body must be present (explicit `null` is "no cap"): a client that omits one
 /// would otherwise clear the saved cap without saying so.
-fn require_cap_field(body: &[u8]) -> Result<(), ApiError> {
-    let present =
-        serde_json::from_slice::<Value>(body).is_ok_and(|v| v.get("userMonthlyCapCents").is_some());
-    if present {
+fn require_cap_fields(body: &[u8]) -> Result<(), ApiError> {
+    let sent = serde_json::from_slice::<Value>(body).unwrap_or(Value::Null);
+    let missing: Vec<FieldError> = [
+        (
+            "monthlyBudgetCents",
+            "Indicá el tope mensual, o null para no poner tope.",
+        ),
+        (
+            "userMonthlyCapCents",
+            "Indicá el tope mensual por persona, o null para no poner tope.",
+        ),
+    ]
+    .into_iter()
+    .filter(|(field, _)| sent.get(field).is_none())
+    .map(|(field, detail)| field_error(format!("/{field}"), detail))
+    .collect();
+    if missing.is_empty() {
         return Ok(());
     }
-    Err(ApiError::validation(vec![field_error(
-        "/userMonthlyCapCents",
-        "Indicá el tope mensual por persona, o null para no poner tope.",
-    )]))
+    Err(ApiError::validation(missing))
 }
 
 async fn write_settings(
@@ -702,7 +712,7 @@ async fn write_settings(
     body: Bytes,
 ) -> Result<Json<VantiosSettingsDto>, ApiError> {
     let dto: VantiosSettingsDto = parse_json(&body)?;
-    require_cap_field(&body)?;
+    require_cap_fields(&body)?;
     let actor = guard.principal.user.id;
     let mut tx = begin(&state, &guard.principal.tenant).await?;
     recheck_manage(&mut tx, actor).await?;
@@ -1147,6 +1157,7 @@ fn user_usage(u: AiUsageByUser, cap_cents: Option<i64>) -> VantiosUsageUserDto {
         tokens: u.tokens,
         cost_micro_usd: u.cost_micro_usd,
         cost_cents: cents(u.cost_micro_usd),
+        unknown_cost_uses: u32::try_from(u.unknown_cost_uses).unwrap_or(u32::MAX),
         cap_cents: cap_cents.and_then(|c| i32::try_from(c).ok()),
         cap_percent: cap_cents.map(|c| percent_of(u.cost_micro_usd, c)),
         cap_reached: cap_cents
@@ -1161,6 +1172,7 @@ fn app_usage_label(app: Option<&str>) -> String {
         None => "Sin app".into(),
         Some("arconte") => "Arconte".into(),
         Some("sellium") => "Sellium".into(),
+        Some("vantios") => "VantiOS".into(),
         Some(other) => other.into(),
     }
 }
@@ -1206,16 +1218,17 @@ async fn read_usage(
         .into_iter()
         .map(|u| user_usage(u, settings.user_monthly_cap_cents))
         .collect();
-    let percent = percent_of(spent, settings.monthly_budget_cents);
+    let budget = settings.monthly_budget_cents;
+    let percent = budget.map_or(0, |b| percent_of(spent, b));
     let warn_at = u8::try_from(settings.alert_threshold_pct).unwrap_or(100);
     Ok(Json(VantiosUsageDto {
         cost_per_conversation,
         month_to_date_micro_usd: spent,
         month_to_date_cents: cents(spent),
-        budget_cents: settings.monthly_budget_cents,
+        budget_cents: budget,
         percent,
         warn_at_percent: warn_at,
-        over_warning: percent >= u32::from(warn_at),
+        over_warning: budget.is_some() && percent >= u32::from(warn_at),
         top_users: users.iter().take(TOP_USERS).cloned().collect(),
         user_cap_cents: settings
             .user_monthly_cap_cents
@@ -1250,6 +1263,7 @@ async fn read_usage(
                 tokens_out: m.tokens_out,
                 cost_micro_usd: m.cost_micro_usd,
                 cost_cents: cents(m.cost_micro_usd),
+                unknown_cost_uses: u32::try_from(m.unknown_cost_uses).unwrap_or(u32::MAX),
             })
             .collect(),
         by_app: by_app
@@ -1302,7 +1316,7 @@ mod tests {
     fn each_settings_limit_names_its_field_in_spanish() {
         let mut dto = settings();
         dto.display_name = "  ".into();
-        dto.monthly_budget_cents = -1;
+        dto.monthly_budget_cents = Some(-1);
         dto.warn_at_percent = 0;
         dto.retention_days = 45;
         dto.max_attachment_mb = 101;
@@ -1480,11 +1494,18 @@ mod tests {
     }
 
     #[test]
-    fn the_cap_field_must_be_sent_even_when_it_is_null() {
-        let err = require_cap_field(br#"{"enabled":true}"#).unwrap_err();
+    fn both_cap_fields_must_be_sent_even_when_they_are_null() {
+        let err = require_cap_fields(br#"{"enabled":true}"#).unwrap_err();
+        assert_eq!(
+            pointers(&err),
+            ["/monthlyBudgetCents", "/userMonthlyCapCents"]
+        );
+        let err = require_cap_fields(br#"{"monthlyBudgetCents":null}"#).unwrap_err();
         assert_eq!(pointers(&err), ["/userMonthlyCapCents"]);
-        assert!(require_cap_field(br#"{"userMonthlyCapCents":null}"#).is_ok());
-        assert!(require_cap_field(br#"{"userMonthlyCapCents":0}"#).is_ok());
+        for cents in ["null", "0"] {
+            let body = format!(r#"{{"monthlyBudgetCents":{cents},"userMonthlyCapCents":{cents}}}"#);
+            assert!(require_cap_fields(body.as_bytes()).is_ok());
+        }
     }
 
     #[test]
@@ -1514,6 +1535,7 @@ mod tests {
             name: "Ana".into(),
             tokens: 10,
             cost_micro_usd: cost,
+            unknown_cost_uses: 0,
         };
         let none = user_usage(user(9_999_999), None);
         assert_eq!(

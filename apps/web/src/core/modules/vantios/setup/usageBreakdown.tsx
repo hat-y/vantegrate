@@ -7,6 +7,7 @@ import { BarList } from '@/core/components/ui/BarList';
 import DataTable, { type DataTableColumn } from '@/core/components/ui/DataTable';
 import { PersonLink, SetupRowCard, SetupSection } from '@/core/setup/components/ui';
 import { VANTIOS_USER_CAP_UI_ENABLED } from './flags';
+import { unknownUses } from './aiUsage';
 import { formatUsd } from './money';
 import { tiersUsing } from './tiers';
 import { microToCents, sharePercent } from './usageMath';
@@ -43,6 +44,14 @@ function Bar({ percent, label }: { percent: number; label: string }) {
 }
 
 type Row = { model: string; label: string; usage: VantiosUsageDto['byModel'][number] };
+
+/** What the server stores when a flow did not say its model. */
+const UNKNOWN_MODEL = 'unknown';
+const NO_COST = 'Sin costo informado';
+/** Nobody told what it cost: it is not free. */
+const noCost = (u: { costMicroUsd: number; unknownCostUses: number }) => u.costMicroUsd === 0 && u.unknownCostUses > 0;
+
+const personCost = (u: VantiosUsageDto['users'][number]) => (noCost(u) ? NO_COST : formatUsd(u.costCents));
 
 /** One ledger row per model, with the role(s) it has in the saved settings. */
 function modelRows(usage: VantiosUsageDto, saved: VantiosModelsSettingsDto): Row[] {
@@ -89,13 +98,21 @@ const personColumns = (total: number): DataTableColumn<VantiosUsageDto['users'][
     width: 170,
     align: 'right',
     cellClassName: 'font-semibold tabular-nums',
-    cell: (u) => formatUsd(u.costCents),
+    cell: (u) => (
+      <>
+        {personCost(u)}
+        {u.unknownCostUses > 0 && !noCost(u) ? (
+          <span className="block text-xs font-normal text-text-muted">{unknownUses(u.unknownCostUses)}</span>
+        ) : null}
+      </>
+    ),
   },
   {
     key: 'share',
     header: 'Parte del gasto',
     minWidth: 170,
     cell: (u) => {
+      if (noCost(u)) return <span className="text-text-muted">{unknownUses(u.unknownCostUses)}</span>;
       const share = sharePercent(u.costMicroUsd, total);
       return (
         <span className="flex items-center gap-2">
@@ -156,35 +173,15 @@ export function TierCard({
           max={total}
           bars={rows.map((r) => ({
             key: r.model,
-            label: names.get(r.model) ?? r.model,
+            label: r.model === UNKNOWN_MODEL ? 'Modelo sin informar' : (names.get(r.model) ?? r.model),
             value: r.usage.costMicroUsd,
-            detail: `${r.label} · ${sharePercent(r.usage.costMicroUsd, total)} %`,
-            amount: usd(r.usage.costMicroUsd),
-            note: `${nf0.format(r.usage.calls)} llamadas · tokens: ${nf1.format(r.usage.tokensIn / 1e6)} M de entrada, ${nf1.format(r.usage.tokensOut / 1e6)} M de salida`,
-          }))}
-        />
-      )}
-    </SetupSection>
-  );
-}
-
-export function AppCard({ usage }: { usage: VantiosUsageDto }) {
-  const total = usage.monthToDateMicroUsd;
-  return (
-    <SetupSection id="app" title="Por app" hint="«Sin app» reúne lo que no sale de una conversación, como la voz.">
-      {usage.byApp.length === 0 ? (
-        <Empty title="Sin consumo por app este mes">Acá se reparte el gasto entre Arconte y Sellium.</Empty>
-      ) : (
-        <BarList
-          layout="above"
-          label="Gasto del mes por app"
-          max={total}
-          bars={usage.byApp.map((a) => ({
-            key: a.app ?? 'none',
-            label: a.label,
-            value: a.costMicroUsd,
-            detail: `${sharePercent(a.costMicroUsd, total)} % · ${nf0.format(a.uses)} usos`,
-            amount: usd(a.costMicroUsd),
+            detail: noCost(r.usage)
+              ? r.model === UNKNOWN_MODEL ? undefined : r.label
+              : `${r.label} · ${sharePercent(r.usage.costMicroUsd, total)} %`,
+            amount: noCost(r.usage) ? NO_COST : usd(r.usage.costMicroUsd),
+            note: `${nf0.format(r.usage.calls)} llamadas · tokens: ${nf1.format(r.usage.tokensIn / 1e6)} M de entrada, ${nf1.format(r.usage.tokensOut / 1e6)} M de salida${
+              r.usage.unknownCostUses > 0 && !noCost(r.usage) ? ` · ${unknownUses(r.usage.unknownCostUses)}` : ''
+            }`,
           }))}
         />
       )}
@@ -198,10 +195,10 @@ export function PeopleCard({ usage }: { usage: VantiosUsageDto }) {
     <SetupSection
       id="people"
       title="Consumo por persona"
-      hint="Ordenado por gasto del mes. La parte es el porcentaje del gasto total."
+      hint="Qué parte del gasto total usó cada una. Lo que se hace solo, sin que nadie lo pida, no figura acá."
     >
       {usage.users.length === 0 ? (
-        <Empty title="Nadie usó VantiOS este mes">
+        <Empty title="Sin consumo por persona este mes">
           Acá vas a ver cuánto consumió cada persona y qué parte del gasto es suya.
         </Empty>
       ) : (
@@ -216,10 +213,11 @@ export function PeopleCard({ usage }: { usage: VantiosUsageDto }) {
               <SetupRowCard
                 title={<PersonLink id={u.userId} name={u.name} />}
                 lines={[
-                  `${sharePercent(u.costMicroUsd, total)} % del gasto`,
+                  noCost(u) ? null : `${sharePercent(u.costMicroUsd, total)} % del gasto`,
+                  u.unknownCostUses > 0 ? unknownUses(u.unknownCostUses) : null,
                   VANTIOS_USER_CAP_UI_ENABLED ? <CapState key="cap" user={u} /> : null,
                 ]}
-                aside={<b className="tabular-nums">{formatUsd(u.costCents)}</b>}
+                aside={<b className="tabular-nums">{personCost(u)}</b>}
               />
             )}
           />

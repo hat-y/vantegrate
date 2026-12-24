@@ -8,6 +8,7 @@ use serde_json::Value;
 use crate::config::OpenRouterConfig;
 use crate::error::{OutboundError, Target};
 use crate::http::Transport;
+use crate::transcription::usd_to_micro;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -39,6 +40,8 @@ pub struct ChatCompletion {
     pub prompt_tokens: Option<f64>,
     pub completion_tokens: Option<f64>,
     pub model: Option<String>,
+    /// `None` when the provider reports no cost.
+    pub cost_micro_usd: Option<i64>,
 }
 
 #[derive(Clone)]
@@ -143,6 +146,7 @@ fn parse_completion(raw: &[u8]) -> Result<ChatCompletion, OutboundError> {
             .get("model")
             .and_then(Value::as_str)
             .map(str::to_string),
+        cost_micro_usd: number("cost").filter(|c| *c >= 0.0).map(usd_to_micro),
     })
 }
 

@@ -1,6 +1,8 @@
 //! Axum routers (foundations: config, problem+json, tenancy, health, hardening).
 
 pub mod abuse_limit;
+mod ai_ledger;
+mod ai_usage;
 pub mod app;
 pub mod arconte;
 mod arconte_console;

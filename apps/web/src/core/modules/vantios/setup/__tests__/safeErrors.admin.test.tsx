@@ -5,20 +5,21 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { QueryTestWrapper } from '@/core/lib/query/testUtils';
 import { ToastProvider } from '@/core/components/ui/Toast';
 import { VantiosUsagePage } from '../VantiosUsagePage';
-import { stubVantiosApi, type Api } from './fixtures';
+import { cap, stubVantiosApi, type Api } from './fixtures';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ replace: vi.fn() }) }));
 
 let api: Api;
 beforeEach(() => {
   api = stubVantiosApi();
+  api.aiApps.vantios = { ...api.aiApps.vantios, cap: cap(15000, 'warn') };
 });
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
 
-async function renderPage() {
+function mount() {
   render(
     <QueryTestWrapper>
       <ToastProvider>
@@ -26,12 +27,15 @@ async function renderPage() {
       </ToastProvider>
     </QueryTestWrapper>,
   );
+}
+async function renderPage() {
+  mount();
   return screen.findByRole('button', { name: 'Cambiar' });
 }
 
 describe('VantiOS setup failures', () => {
   it('keeps the changes and shows no browser text when saving loses the network', async () => {
-    api.putReply = () => {
+    api.capReply = () => {
       throw new TypeError('Failed to fetch');
     };
     fireEvent.click(await renderPage());
@@ -47,9 +51,9 @@ describe('VantiOS setup failures', () => {
     const original = globalThis.fetch;
     let fail = true;
     vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) =>
-      fail && String(input).endsWith('/usage') ? Promise.reject(new TypeError('x')) : original(input, init),
+      fail && String(input).includes('/ai-usage') ? Promise.reject(new TypeError('x')) : original(input, init),
     );
-    await renderPage();
+    mount();
     expect(await screen.findByText('No se pudo cargar el consumo del mes.')).toBeTruthy();
     fail = false;
     fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));

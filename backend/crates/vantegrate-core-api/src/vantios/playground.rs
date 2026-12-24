@@ -152,12 +152,14 @@ impl PlaygroundStore {
             tx.insert_ai_usage(&AiUsageEntry {
                 user_id: Some(self.user_id),
                 run_id: Some(self.run_id),
+                app: "vantios".into(),
                 source: "playground".into(),
                 model: call.model.clone(),
                 tokens_in: i32::try_from(call.tokens_in).unwrap_or(i32::MAX),
                 tokens_cached: i32::try_from(call.tokens_cached).unwrap_or(i32::MAX),
                 tokens_out: i32::try_from(call.tokens_out).unwrap_or(i32::MAX),
                 cost_micro_usd: call.cost_micro_usd,
+                cost_known: true,
             })
             .await
             .map_err(|_| StoreFailed)?;
@@ -264,6 +266,8 @@ pub(super) async fn run(
             .clone(),
         Err(gate) => return Err(run::gate_error(gate, chrono::Utc::now())),
     };
+    // Its spend has no app, so it is the cap of `vantios` it obeys.
+    crate::ai_usage::ensure_open(&mut tx, "vantios").await?;
     let draft = tx.draft_ai_profile().await.map_err(|e| internal(&e))?;
     let (profile, profile_source) = match draft {
         Some(d) => (Some(d), "draft"),

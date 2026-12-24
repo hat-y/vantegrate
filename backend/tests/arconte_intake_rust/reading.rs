@@ -163,6 +163,8 @@ async fn n8n_failures_end_in_error_with_a_spanish_message() {
             "La lectura no devolvió los datos del comprobante.",
         ),
     ];
+    let pool = sql().await;
+    let mark = ai_ledger::mark(&pool).await;
     for (model, message) in cases {
         // The wait per call is the tenant's `timeoutSec` (10 s at least): `slow/*` takes 12 s.
         configure(&[model], "ctrl/agree", json!({"timeoutSec": 10})).await;
@@ -173,6 +175,10 @@ async fn n8n_failures_end_in_error_with_a_spanish_message() {
         assert_eq!(doc["lines"], json!([]), "{model}");
         assert_eq!(doc["model"], Value::Null, "{model}");
     }
+    // Only the flow that answered and used a model is a spend, even if its answer was useless.
+    let spent = ai_ledger::since(&pool, "acme", "arconte_read", mark).await;
+    let models: Vec<&str> = spent.iter().map(|s| s.2.as_str()).collect();
+    assert_eq!(models, ["fail/nodoc"], "{spent:?}");
     reset_settings().await;
 }
 
@@ -272,6 +278,8 @@ async fn reprocess_reads_the_file_again() {
 async fn a_low_confidence_reading_is_read_again_with_the_control_model() {
     stub::ensure();
     configure(&["read/low"], "ctrl/agree", json!({})).await;
+    let pool = sql().await;
+    let mark = ai_ledger::mark(&pool).await;
     let number = fresh_number();
     let (t, id, bytes) = upload_one(&format!("{} number={number}", token("reread-"))).await;
     let doc = wait_read(ACME, &t, &id).await;
@@ -289,6 +297,16 @@ async fn a_low_confidence_reading_is_read_again_with_the_control_model() {
         "{note}"
     );
     assert!(!sent[0]["prompt"].as_str().unwrap().contains("leído antes"));
+
+    // Both readings are billed, so both are in the ledger as Arconte's, by nobody in particular.
+    let row = |model: &str| {
+        let app = Some("arconte".to_string());
+        (app, None, model.to_string(), 100, 50, 1000, true)
+    };
+    assert_eq!(
+        ai_ledger::since(&pool, "acme", "arconte_read", mark).await,
+        [row("read/low"), row("ctrl/agree")]
+    );
 
     // The first reading stays the document's value; the confidence moves per field.
     assert_eq!(doc["model"], "read/low");
@@ -353,5 +371,97 @@ async fn a_failed_control_reading_keeps_the_first_one() {
         check["message"],
         "La relectura no se pudo completar: se conserva la primera lectura."
     );
+    reset_settings().await;
+}
+
+const CAP_MESSAGE: &str = "Arconte llegó a su tope mensual de IA y no leyó este documento. Cargalo a mano o tocá Releer cuando se amplíe el tope o empiece el mes.";
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and ARCONTE_STUB_ADDR"]
+async fn arcontes_own_cap_stops_the_reading_and_the_document_is_not_lost() {
+    stub::ensure();
+    configure(&["read/good"], "ctrl/agree", json!({})).await;
+    let pool = sql().await;
+    ai_caps::app_cap(&pool, "acme", "arconte", 0, "pause").await;
+    let mark = ai_ledger::mark(&pool).await;
+    let (cuit, number) = (valid_cuit(), fresh_number());
+    let marker = format!("{} cuit={cuit} number={number}", token("capped-"));
+    let (t, id, bytes) = upload_one(&marker).await;
+    let doc = wait_read(ACME, &t, &id).await;
+    assert_eq!(doc["status"], "error", "{doc}");
+    assert_eq!(doc["errorMessage"], CAP_MESSAGE);
+    assert!(stub::requests_for(&bytes).is_empty(), "nothing was sent");
+    assert!(
+        ai_ledger::since(&pool, "acme", "arconte_read", mark)
+            .await
+            .is_empty()
+    );
+    // A person can enter it by hand...
+    let edited = raw(
+        Method::PATCH,
+        ACME,
+        &doc_path(&id),
+        Some(&t),
+        Some(json!({ "supplierName": "Cargado a mano" })),
+    )
+    .await
+    .ok(200);
+    assert_eq!(edited["supplierName"], "Cargado a mano");
+    // ...or read it again once the cap allows it.
+    ai_caps::forget(&pool, "acme").await;
+    raw(
+        Method::POST,
+        ACME,
+        &format!("{}/reprocess", doc_path(&id)),
+        Some(&t),
+        None,
+    )
+    .await
+    .ok(200);
+    let doc = wait_read(ACME, &t, &id).await;
+    assert_eq!(doc["status"], "validated", "{doc}");
+    assert_eq!(stub::requests_for(&bytes).len(), 1);
+
+    // Reading a good document again while capped is refused: it keeps its state and its data.
+    ai_caps::app_cap(&pool, "acme", "arconte", 0, "pause").await;
+    let refused = raw(
+        Method::POST,
+        ACME,
+        &format!("{}/reprocess", doc_path(&id)),
+        Some(&t),
+        None,
+    )
+    .await
+    .ok(429);
+    assert_eq!(refused["code"], "AI_APP_CAP_REACHED");
+    let kept = raw(Method::GET, ACME, &doc_path(&id), Some(&t), None)
+        .await
+        .ok(200);
+    assert_eq!(kept["status"], "validated");
+    assert_eq!(kept["supplierName"], doc["supplierName"]);
+    ai_caps::forget(&pool, "acme").await;
+    reset_settings().await;
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and ARCONTE_STUB_ADDR"]
+async fn neither_the_general_cap_nor_a_warning_cap_stops_the_reading() {
+    stub::ensure();
+    configure(&["read/good"], "ctrl/agree", json!({})).await;
+    let pool = sql().await;
+    ai_caps::general_cap(&pool, "acme", 0, "pause").await;
+    ai_caps::app_cap(&pool, "acme", "arconte", 0, "warn").await;
+    ai_caps::app_cap(&pool, "acme", "sellium", 0, "pause").await;
+    let marker = format!(
+        "{} cuit={} number={}",
+        token("uncapped-"),
+        valid_cuit(),
+        fresh_number()
+    );
+    let (t, id, bytes) = upload_one(&marker).await;
+    let doc = wait_read(ACME, &t, &id).await;
+    assert_eq!(doc["status"], "validated", "{doc}");
+    assert_eq!(stub::requests_for(&bytes).len(), 1);
+    ai_caps::forget(&pool, "acme").await;
     reset_settings().await;
 }

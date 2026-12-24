@@ -56,6 +56,9 @@ const BASE: Record<string, Reply> = {
   '/api/arconte/insights': {
     body: { received: 48, read: 40, untouched: 30, series: [{ key: '2026-12-01', total: 3 }] },
   },
+  '/api/setup/ai-usage': {
+    body: { costMicroUsd: 0, uses: 0, unknownCostUses: 0, byDay: [], today: '2026-12-02', monthStart: '2026-12-01' },
+  },
   '/api/sellium/panel': { body: { chat: { open: 12, needsHuman: 2 } } },
   '/api/setup/permission-sets': { body: [{ key: 'ventas', label: 'Vendedor' }] },
   '/api/setup/permission-sets/ventas/assignments': { body: { assignments: [{ userId: 'u0' }] } },
@@ -289,7 +292,6 @@ describe('Summary of the apps', () => {
     expect(screen.getByText('75 %')).toBeTruthy();
     expect(screen.getAllByRole('img', { name: /Documentos por día/ })).toHaveLength(1);
     expect(screen.queryByText(/primera respuesta|conversaciones este mes|malas/)).toBeNull();
-    expect(screen.queryByRole('region', { name: 'Consumo de todas las apps' })).toBeNull();
     expect(asked).not.toContain('/api/setup/vantios/usage');
   });
 
@@ -356,14 +358,22 @@ describe('Summary of the apps', () => {
     expect(screen.queryByText('chats este mes')).toBeNull();
   });
 
-  it('shows the spend with VantiOS, and omits it when refused', async () => {
+  it('shows the company spend of the month, linked to its page, and omits it when refused', async () => {
     replies['/api/setup/vantios/usage'] = {
       body: {
-        monthToDateCents: 1900,
-        budgetCents: 5000,
-        percent: 38,
         users: [{ userId: 'u0', tokens: 10, costMicroUsd: 1 }],
         byDay: [{ day: '2026-12-01', costMicroUsd: 1, costCents: 1 }],
+        today: '2026-12-02',
+        monthStart: '2026-12-01',
+      },
+    };
+    replies['/api/setup/ai-usage'] = {
+      body: {
+        costMicroUsd: 19_000_000,
+        uses: 4,
+        unknownCostUses: 2,
+        byDay: [{ day: '2026-12-01', costMicroUsd: 1 }],
+        generalCap: { capCents: 5000, warnAtPercent: 80, onLimit: 'degrade' },
         today: '2026-12-02',
         monthStart: '2026-12-01',
       },
@@ -373,16 +383,28 @@ describe('Summary of the apps', () => {
     const spend = await box('Consumo de todas las apps');
     expect(await within(spend).findByText('US$ 19,00 de US$ 50,00')).toBeTruthy();
     expect(within(spend).getByRole('progressbar').getAttribute('aria-valuenow')).toBe('38');
+    expect(within(spend).getByText('2 usos sin costo informado')).toBeTruthy();
+    expect(hrefs(spend)).toEqual(['/setup/aplicaciones/consumo']);
     expect(await screen.findByText('persona lo usó este mes')).toBeTruthy();
     expect(await screen.findByText('1 de 4')).toBeTruthy();
     expect(await within(await box('Cómo están')).findByText('Apagado')).toBeTruthy();
     cleanup();
-    replies['/api/setup/vantios/usage'] = { status: 403 };
+    replies['/api/setup/ai-usage'] = { status: 403 };
     mount(<AppsSummary {...account(['vantios'])} />);
     await within(await box('Cómo están')).findByText('Apagado');
     await vi.waitFor(() =>
       expect(screen.queryByRole('region', { name: 'Consumo de todas las apps' })).toBeNull(),
     );
-    expect(screen.queryByText('persona lo usó este mes')).toBeNull();
+  });
+
+  it('shows the spend without a cap and without VantiOS, with nothing that depends on a cap', async () => {
+    replies['/api/setup/ai-usage'] = {
+      body: { costMicroUsd: 2_500_000, uses: 3, unknownCostUses: 0, byDay: [], today: '2026-12-02', monthStart: '2026-12-01' },
+    };
+    mount(<AppsSummary {...account(['arconte'])} />);
+    const spend = await box('Consumo de todas las apps');
+    expect(await within(spend).findByText('US$ 2,50 este mes')).toBeTruthy();
+    expect(within(spend).queryByRole('progressbar')).toBeNull();
+    expect(spend.textContent).not.toContain('%');
   });
 });

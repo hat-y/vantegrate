@@ -68,6 +68,7 @@ describe('setupSectionsFor', () => {
       'canales',
       'lectura',
       'alertas',
+      'consumo',
     ]);
     expect(licensed.map((s) => s.ID)).toEqual(expect.arrayContaining(['administracion', 'agentes']));
   });
@@ -88,6 +89,15 @@ describe('/setup with the Arconte licence', () => {
     await expect(
       SetupSectionPage({ params: Promise.resolve({ section: 'arconte' }) }),
     ).rejects.toThrow('NOT_FOUND');
+  });
+
+  it('opens the spend of Arconte and of the company on their own pages', async () => {
+    await start(['arconte']);
+    expect(((await item('arconte', 'consumo')) as React.ReactElement).props).toEqual({ app: 'arconte' });
+    expect(((await item('aplicaciones', 'consumo')) as React.ReactElement).props).toMatchObject({
+      modules: ['arconte'],
+      canChooseModels: false,
+    });
   });
 
   it('opens each item as the settings page of its view, editable', async () => {

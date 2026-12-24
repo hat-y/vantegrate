@@ -108,9 +108,16 @@ const send = (method: string, body?: unknown): RequestInit => ({
 
 export const vantiosAdmin = {
   getSettings: () => request<VantiosSettingsDto>('settings'),
-  /** The server requires `userMonthlyCapCents`; `null` is "no cap" (an absent key would be refused). */
+  /** The server requires `userMonthlyCapCents` and `monthlyBudgetCents`; `null` is "no cap" (an absent key would be refused). */
   putSettings: (dto: VantiosSettingsDto) =>
-    request<VantiosSettingsDto>('settings', send('PUT', { ...dto, userMonthlyCapCents: dto.userMonthlyCapCents ?? null })),
+    request<VantiosSettingsDto>(
+      'settings',
+      send('PUT', {
+        ...dto,
+        monthlyBudgetCents: dto.monthlyBudgetCents ?? null,
+        userMonthlyCapCents: dto.userMonthlyCapCents ?? null,
+      }),
+    ),
   getModels: () => request<VantiosModelCatalogDto>('models'),
   /** Needs the grant `tool.vantios-models:execute` (S26). */
   getModelsSettings: () => request<VantiosModelsSettingsDto>('models-settings'),

@@ -178,6 +178,8 @@ async fn the_purge_deletes_expired_and_graced_threads_with_their_children_and_ke
         .insert_ai_usage(&AiUsageEntry {
             user_id: Some(admin),
             run_id: Some(Uuid::now_v7()),
+            app: "vantios".into(),
+            cost_known: true,
             source: "chat_web".into(),
             model: "google/gemini-2.5-flash".into(),
             tokens_in: 1,

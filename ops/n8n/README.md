@@ -1,4 +1,44 @@
-# n8n: correo entrante → Arconte
+# Flujos de n8n
+
+## Regla: todo flujo que usa IA informa lo que gastó
+
+Vale para cualquier agente o flujo, nuevo o existente (regla 9 de `AGENTS.md`). La respuesta del webhook lleva
+`procesamiento` al lado de lo que ya devuelve:
+
+```json
+{
+  "output": "…",
+  "procesamiento": {
+    "modelo": "openai/gpt-6-luna",
+    "tokens_entrada": 900,
+    "tokens_salida": 40,
+    "costo_usd": 0.00123
+  }
+}
+```
+
+- **Valores reales** de esa ejecución: OpenRouter los devuelve en `model`, `usage.prompt_tokens`,
+  `usage.completion_tokens` y `usage.cost`. Si el flujo llama a varios modelos, se suman los tokens y el costo, y
+  `modelo` es el que respondió.
+- **Si no se sabe el costo, se omite `costo_usd`.** Nunca se manda 0 ni un estimado: 0 significa gratis.
+- **También si el flujo falla después de gastar**, con `"ok": false` y su `procesamiento`.
+- **La credencial de OpenRouter es la del cliente**, nunca una compartida: el tope general es el de su cuenta.
+- La app y la persona las pone el backend; el flujo no las manda.
+
+Sin esto los usos figuran como «sin costo informado» y **no cuentan para los topes** de Configuración → Aplicaciones →
+Consumo y topes.
+
+**Al sumar un agente o flujo nuevo:** (1) el flujo devuelve `procesamiento`; (2) quien lo llama desde el backend guarda la
+fila con `ai_ledger::record` y un `source` propio, agregado al CHECK de `ai_usage_ledger` y a `AiUsageKind`; (3) respeta el
+tope de su app (`ai_usage::ensure_open` o `stopped`); (4) una prueba de contrato comprueba las tres cosas; (5) se hace una
+ejecución real y se mira que aparezca con su costo en Consumo y topes.
+
+| Flujo | Informa su costo |
+| --- | --- |
+| Lectura de facturas y documentos (Arconte) | Sí |
+| Asistente que contesta los chats (Sellium) | **Todavía no** |
+
+## Correo entrante → Arconte
 
 Workflow **«Vantegrate · Correo entrante → Arconte»** (`inbound-email-arconte.json`). Lee la casilla global
 `vantegratedemo@gmail.com` por IMAP y entrega cada mail crudo, firmado, a
@@ -10,7 +50,7 @@ Nodos: **Correo entrante (IMAP)** (INBOX, no leídos, formato «resolved», marc
 (Code: destinatarios del sobre, reconstrucción RFC 822, base64 y HMAC) → **Entregar a Vantegrate** (HTTP, 3 intentos con 5 s, timeout 60 s) →
 error → **Fallo de entrega** (Stop and Error, dispara el error workflow «Error Handler - Alerta por mail»).
 
-## Esquema de firma (el de `ProviderGateConfig`)
+### Esquema de firma (el de `ProviderGateConfig`)
 
 - `Authorization: Bearer <N8N_PROVIDER_TOKEN>`.
 - Cuerpo JSON `{"recipients":[...],"rawMessage":"<base64 RFC 822>"}`, enviado byte a byte como se firmó.
@@ -18,7 +58,7 @@ error → **Fallo de entrega** (Stop and Error, dispara el error workflow «Erro
   con `hex = HMAC-SHA256(clave, cuerpo)`; la clave es `N8N_PROVIDER_HMAC_KEY` decodificada de hex a bytes.
 - Destinatarios: `Delivered-To` / `X-Original-To` / `X-Forwarded-To` y, si faltan, `To` / `Cc` (nunca el remitente).
 
-## Configuración en n8n (una vez, en la UI; nunca se commitean secretos)
+### Configuración en n8n (una vez, en la UI; nunca se commitean secretos)
 
 1. Importar `inbound-email-arconte.json` (Workflows → Import from file). Queda **inactivo**.
 2. Crear la credencial **IMAP** «Gmail vantegratedemo (IMAP)»: usuario `vantegratedemo@gmail.com`, contraseña de
@@ -35,7 +75,7 @@ error → **Fallo de entrega** (Stop and Error, dispara el error workflow «Erro
 URL del backend: `https://bravik.my.vantegrateos.com/api/v1/webhooks/inbound-email`. La ruta no resuelve cliente
 por Host (lo hace por destinatario), así que sirve cualquier host de cliente que Caddy enrute a `/api/v1/*`.
 
-## Activación
+### Activación
 
 Activar **solo después** de desplegar el PR #111 y de fijar `EMAIL_INBOUND_ADDRESS=vantegratedemo@gmail.com` en
 producción (secret `EMAIL_INBOUND_ADDRESS` del entorno `production` + workflow `configure-env`). Antes, el
@@ -44,7 +84,7 @@ backend responde 404 y el correo queda marcado como leído.
 Probar: enviar un mail con adjunto a `vantegratedemo+<cliente>.<casilla>@gmail.com` (alias que muestra Setup →
 Integraciones → Correo) y revisar la ejecución en n8n (HTTP 202) y la mesa de entrada de Arconte.
 
-## Lectura IMAP desde el backend (casilla propia del cliente)
+### Lectura IMAP desde el backend (casilla propia del cliente)
 
 Una casilla con dirección propia puede leerse directo desde el backend, sin n8n ni reenvío
 (`odd/tasks/email-imap-reader.md`): Setup → Integraciones → Correo → casilla → «Lectura (IMAP)», con una
@@ -53,7 +93,7 @@ cada ~2 minutos, solo lee (`EXAMINE` + `BODY.PEEK[]`, nunca marca, mueve ni borr
 entrega por la misma entrada (`email_intake::ingest`). Arranca desde los correos que lleguen después de
 conectarla. Este workflow de n8n sigue sirviendo a la casilla global y a los alias por reenvío.
 
-## Límites conocidos
+### Límites conocidos
 
 - «Marcar como leído» ocurre al leer: si la entrega falla tras los reintentos, el correo no se reprocesa solo;
   el error workflow avisa y se reenvía a mano (marcarlo como no leído en Gmail).

@@ -28,6 +28,7 @@ use vantegrate_core_types::arconte::{
     ArconteProcessing, ArconteResult, MAX_MODEL_CHARS, MAX_MODELS,
 };
 
+use crate::ai_ledger::{self, Spend};
 use crate::app::AppState;
 use crate::auth::parse_json;
 use crate::capability::Principal;
@@ -209,24 +210,22 @@ const NOT_READ: &str = "El servicio de lectura no pudo procesar el documento.";
 const BAD_ANSWER: &str = "La respuesta del servicio de lectura no es válida.";
 const NOT_PROCESSED: &str = "No se pudo procesar el documento con este modelo.";
 
-/// `arconte.service.ts:75-97` (`mapN8nResponse`). Differences: an answer with no JSON body is an
-/// error result (TS `resp.json()` threw), `ok: true` without an object `documento`/`factura` is
-/// one too (TS passed it through), and numbers that do not fit their column are dropped.
-pub(crate) fn map_n8n(body: Option<&Value>, model: &str, mime: &str) -> ArconteResult {
-    let Some(data) = body else {
-        return failure(model, mime, BAD_ANSWER);
+/// What the flow says it used (`procesamiento`), with the values that do not fit dropped.
+pub(crate) fn processing_of(body: Option<&Value>, model: &str, mime: &str) -> ArconteProcessing {
+    let data = match body {
+        Some(Value::Array(items)) => items.iter().find(|i| i.is_object()),
+        other => other,
     };
     let proc = data
-        .get("procesamiento")
+        .and_then(|d| d.get("procesamiento"))
         .and_then(Value::as_object)
         .map(|o| Value::Object(o.clone()));
     let p = |k: &str| proc.as_ref().and_then(|o| o.get(k));
     let reported = p("modelo")
         .and_then(Value::as_str)
         .filter(|m| !m.is_empty() && m.chars().count() <= MAX_MODEL_CHARS && !m.contains('\0'));
-    let modelo = reported.unwrap_or(model).to_string();
-    let procesamiento = ArconteProcessing {
-        modelo: modelo.clone(),
+    ArconteProcessing {
+        modelo: reported.unwrap_or(model).to_string(),
         tipo_archivo: p("tipo_archivo")
             .and_then(Value::as_str)
             .unwrap_or(mime)
@@ -236,7 +235,24 @@ pub(crate) fn map_n8n(body: Option<&Value>, model: &str, mime: &str) -> ArconteR
         costo_usd: decimal(p("costo_usd"), COST_LIMIT),
         costo_por_1000_docs_usd: decimal(p("costo_por_1000_docs_usd"), f64::INFINITY),
         latencia_ms: int(p("latencia_ms")),
+    }
+}
+
+/// A result the provider worked for: it was read, or it says what it used. A call that never got an
+/// answer spent nothing we know of.
+pub(crate) fn answered(r: &ArconteResult) -> bool {
+    r.ok || r.procesamiento.costo_usd.is_some() || r.procesamiento.tokens_entrada.is_some()
+}
+
+/// `arconte.service.ts:75-97` (`mapN8nResponse`). Differences: an answer with no JSON body is an
+/// error result (TS `resp.json()` threw), `ok: true` without an object `documento`/`factura` is
+/// one too (TS passed it through), and numbers that do not fit their column are dropped.
+pub(crate) fn map_n8n(body: Option<&Value>, model: &str, mime: &str) -> ArconteResult {
+    let Some(data) = body else {
+        return failure(model, mime, BAD_ANSWER);
     };
+    let procesamiento = processing_of(Some(data), model, mime);
+    let modelo = procesamiento.modelo.clone();
     if data.get("ok") != Some(&Value::Bool(true)) {
         let cause = data.get("error").and_then(Value::as_str);
         tracing::warn!(event = "arconte.n8n.failed", error = ?cause, model);
@@ -356,6 +372,9 @@ async fn process(
     // service.ts:105-113: no webhook configured = 503 (TS code ARCONTE_BACKEND_NOT_CONFIGURED,
     // here the shared UPSTREAM_NOT_CONFIGURED of every outbound client, D42/D45).
     let client = state.outbound.arconte()?.clone();
+    let mut tx = begin(&state, &principal.tenant).await?;
+    crate::ai_usage::ensure_open(&mut tx, "arconte").await?;
+    drop(tx);
 
     let prompt = resolve_prompt(input.prompt.as_deref(), input.schema_hint.as_deref());
     let run_ts = Utc::now();
@@ -417,6 +436,13 @@ async fn process(
             })
             .collect(),
     };
+    let spend = Spend::arconte_test(principal.user.id);
+    let spent: Vec<_> = results
+        .iter()
+        .filter(|r| answered(r))
+        .map(|r| spend.processing(&r.procesamiento))
+        .collect();
+    ai_ledger::record(&state.store, &principal.tenant, &spent).await;
     let mut tx = begin(&state, &principal.tenant).await?;
     tx.insert_arconte_run(&run)
         .await

@@ -14,6 +14,7 @@ import {
   USAGE_KEY,
   vantiosAdmin,
 } from './adminClient';
+import { aiUsage, aiUsageKey } from './aiUsage';
 import { formatUsd } from './money';
 import { ModelPicker, modelOption, type CatalogState } from './ModelPicker';
 import {
@@ -99,6 +100,9 @@ function CostComparison({ principal, usage }: { principal: string; usage: Vantio
   const [open, setOpen] = useState(false);
   const [other, setOther] = useState('');
   const models = useQuery({ queryKey: MODELS_KEY, queryFn: vantiosAdmin.getModels, retry: false });
+  // The general cap, to say whether the month would pass it; without one there is nothing to pass.
+  const spend = useQuery({ queryKey: aiUsageKey(), queryFn: () => aiUsage.get(), retry: false, enabled: open });
+  const cap = spend.data?.generalCap;
   const catalog = models.data?.models ?? [];
   const candidate = catalog.find((m) => m.id === other);
 
@@ -118,7 +122,7 @@ function CostComparison({ principal, usage }: { principal: string; usage: Vantio
         projected,
       );
       const delta = month - baseMonth;
-      overBudget = delta > 0 && projected + delta > usage.budgetCents * MICRO_PER_CENT;
+      overBudget = delta > 0 && !!cap && projected + delta > cap.capCents * MICRO_PER_CENT;
       const change =
         Math.abs(delta) < MICRO_PER_CENT / 2
           ? 'sin diferencia'

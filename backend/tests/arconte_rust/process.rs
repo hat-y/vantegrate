@@ -147,12 +147,30 @@ async fn one_model_failing_is_its_own_error_result_not_a_failed_run() {
     stub::ensure();
     let t = arconte_user().await;
     let models = ["ok/a", "fail/http500", "fail/okfalse", "fail/garbage"];
+    let pool = sql().await;
+    let mark = ai_ledger::mark(&pool).await;
     let res = post_process(&t, process_body(&models)).await;
     res.assert_status(200);
     assert_eq!(res.body["ok"], true);
     let r = res.body["results"].as_array().unwrap();
     assert_eq!(r.len(), 4);
     assert_eq!(r[0]["ok"], true);
+    let spent = ai_ledger::since(&pool, "acme", "arconte_test", mark).await;
+    assert_eq!(
+        spent.len(),
+        2,
+        "only the calls that used a model: {spent:?}"
+    );
+    assert_eq!(
+        (spent[0].0.as_deref(), spent[0].1),
+        (Some("arconte"), Some(sub(&t)))
+    );
+    assert_eq!((spent[0].5, spent[0].6), (1200, true));
+    // `ok: false` that says it used tokens is a use too, of unknown cost.
+    assert_eq!(
+        (spent[1].2.as_str(), spent[1].3, spent[1].5, spent[1].6),
+        ("fail/okfalse", 5, 0, false)
+    );
     for (i, message) in [
         (1, "No se pudo conectar con el servicio de lectura."),
         (2, "El servicio de lectura no pudo procesar el documento."),
@@ -505,4 +523,40 @@ async fn without_the_webhook_a_valid_run_is_503_upstream_not_configured_and_vali
 
 fn rand_octet() -> u8 {
     (Uuid::now_v7().as_bytes()[15] % 250) + 1
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, ARCONTE_STUB_ADDR and TENANCY_ADMIN_DATABASE_URL"]
+async fn arcontes_own_cap_stops_the_comparison_and_the_general_one_does_not() {
+    stub::ensure();
+    let t = arconte_user().await;
+    let pool = sql().await;
+    ai_caps::general_cap(&pool, "acme", 0, "pause").await;
+    ai_caps::app_cap(&pool, "acme", "arconte", 0, "warn").await;
+    post_process(&t, process_body(&["ok/a"]))
+        .await
+        .assert_status(200);
+
+    ai_caps::app_cap(&pool, "acme", "arconte", 0, "pause").await;
+    let mark = ai_ledger::mark(&pool).await;
+    let stored = || async {
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM arconte_runs")
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+    };
+    let before = stored().await;
+    let res = post_process(&t, process_body(&["ok/a"])).await;
+    res.assert_problem(429, "AI_APP_CAP_REACHED");
+    assert_eq!(
+        res.body["detail"],
+        "Se llegó al tope mensual de IA de Arconte. Vuelve a estar disponible el mes próximo o cuando un administrador amplíe el tope de la aplicación."
+    );
+    assert_eq!(stored().await, before, "no run is stored");
+    assert!(
+        ai_ledger::since(&pool, "acme", "arconte_test", mark)
+            .await
+            .is_empty()
+    );
+    ai_caps::forget(&pool, "acme").await;
 }

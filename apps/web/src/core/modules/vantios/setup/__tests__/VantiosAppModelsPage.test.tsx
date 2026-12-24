@@ -8,7 +8,7 @@ import { ToastProvider } from '@/core/components/ui/Toast';
 import { ARCONTE_SETUP_SECTION } from '@/core/setup/arconteSection';
 import { VANTIOS_APP_MODELS_ITEM } from '@/core/setup/vantiosSection';
 import { VantiosAppModelsPage } from '../VantiosAppModelsPage';
-import { EMPTY_USAGE, MODELS, USAGE, json } from './fixtures';
+import { MODELS, aiApp, json } from './fixtures';
 
 const INHERITED: VantiosAppModelsDto = {
   app: 'arconte',
@@ -36,7 +36,7 @@ beforeEach(() => {
   state = INHERITED;
   calls = [];
   getReply = () => json(state);
-  usageReply = () => json(USAGE);
+  usageReply = () => json(aiApp('arconte'));
   putReply = (body) => json({ ...OWN, standardModel: body.standardModel, lightModel: body.lightModel });
   vi.stubGlobal(
     'fetch',
@@ -45,7 +45,7 @@ beforeEach(() => {
       const method = init?.method ?? 'GET';
       calls.push({ method, url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
       if (url === '/api/setup/vantios/models') return json(MODELS);
-      if (url === '/api/setup/vantios/usage') return usageReply();
+      if (url === '/api/setup/ai-usage?app=arconte') return usageReply();
       if (url === '/api/setup/vantios/apps/arconte/models') {
         if (method === 'PUT') return putReply(JSON.parse(String(init?.body)));
         if (method === 'DELETE') return json(INHERITED);
@@ -143,21 +143,26 @@ describe('Setup > Arconte > Modelo de IA', () => {
     expect(writes()).toHaveLength(0);
   });
 
-  it('shows what the app spent this month, with the way to Consumo y topes', async () => {
+  it('shows what the app spent this month, with the way to its own page', async () => {
     await renderPage();
     const list = await screen.findByRole('list', { name: 'Gasto del mes de Arconte' });
-    expect(list.textContent).toBe('Arconte21.000 usosUS$ 24,70');
+    expect(list.textContent).toBe('Arconte374 usosUS$ 10,30');
     expect(screen.getByText('En diciembre, del total de US$ 41,20.')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Ver consumo' }).getAttribute('href')).toBe(
-      '/setup/administracion/vantios-consumo',
-    );
+    expect(screen.getByRole('link', { name: 'Ver consumo' }).getAttribute('href')).toBe('/setup/arconte/consumo');
     expect(document.querySelectorAll('[data-setup-box]')).toHaveLength(2);
   });
 
   it('says so when the app spent nothing this month', async () => {
-    usageReply = () => json(EMPTY_USAGE);
+    usageReply = () => json(aiApp('arconte', { costMicroUsd: 0, uses: 0 }));
     await renderPage();
     await screen.findByText('Arconte todavía no tiene consumo este mes.');
+  });
+
+  it('never shows uses without a reported cost as free', async () => {
+    usageReply = () => json(aiApp('arconte', { costMicroUsd: 0, uses: 12, unknownCostUses: 12 }));
+    await renderPage();
+    const list = await screen.findByRole('list', { name: 'Gasto del mes de Arconte' });
+    expect(list.textContent).toBe('Arconte12 usosSin costo informado12 usos sin costo informado');
   });
 
   it('leaves the spend out without permission, and offers a retry on other failures', async () => {
@@ -170,7 +175,7 @@ describe('Setup > Arconte > Modelo de IA', () => {
     usageReply = () => json({ message: 'boom' }, 500);
     await renderPage();
     await screen.findByText('No se pudo cargar el gasto de Arconte.');
-    usageReply = () => json(USAGE);
+    usageReply = () => json(aiApp('arconte'));
     fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
     await screen.findByRole('list', { name: 'Gasto del mes de Arconte' });
   });

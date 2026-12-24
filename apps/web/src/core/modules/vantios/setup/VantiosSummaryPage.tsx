@@ -30,7 +30,7 @@ import {
   vantiosAdmin,
 } from './adminClient';
 import { formatCount } from './conversationsFormat';
-import { formatUsd } from './money';
+import { aiUsage, aiUsageKey, allUnknown, costText } from './aiUsage';
 import { monthName, sharePercent } from './usageMath';
 
 const BASE = '/setup/administracion';
@@ -70,7 +70,7 @@ function Figure({
   );
 }
 
-/** Setup → VantiOS → Resumen: is it used and does it answer well. What it costs belongs to Consumo y topes. */
+/** Setup → VantiOS → Resumen: is it used and does it answer well. What it costs belongs to Consumo y tope. */
 export function VantiosSummaryPage() {
   const settings = useSource(SETTINGS_KEY, vantiosAdmin.getSettings);
   const usage = useSource(USAGE_KEY, vantiosAdmin.getUsage);
@@ -87,6 +87,7 @@ export function VantiosSummaryPage() {
   const modelSettings = useSource(MODELS_SETTINGS_KEY, vantiosAdmin.getModelsSettings);
   const models = useSource(MODELS_KEY, vantiosAdmin.getModels, modelSettings.state === 'ok');
   const profile = useSource(PROFILE_KEY, vantiosAdmin.getProfile);
+  const spend = useSource(aiUsageKey('vantios'), () => aiUsage.get('vantios'));
 
   const users = usage.data?.users.filter((u) => u.tokens > 0 || u.costMicroUsd > 0) ?? [];
   const usedIds = new Set(users.map((u) => u.userId));
@@ -132,10 +133,10 @@ export function VantiosSummaryPage() {
     },
     {
       href: `${BASE}/vantios-consumo`,
-      label: 'Consumo y topes',
+      label: 'Consumo y tope',
       icon: Gauge,
-      source: settings,
-      value: settings.data ? `${formatUsd(settings.data.monthlyBudgetCents)} por mes` : undefined,
+      source: spend,
+      value: spend.data ? (allUnknown(spend.data) ? costText(spend.data) : `${costText(spend.data)} este mes`) : undefined,
     },
     {
       href: `${BASE}/vantios-instrucciones`,

@@ -49,6 +49,7 @@ use vantegrate_core_store::{TenantContext, TenantTx};
 use vantegrate_core_types::FieldError;
 use vantegrate_core_types::assistant_runtime::*;
 
+use crate::ai_ledger::{self, Spend};
 use crate::app::AppState;
 use crate::assistant_prompt::{
     Mode, Unresolved, apply_guardrails, default_template, js_len, render, unknown_placeholders,
@@ -768,6 +769,7 @@ async fn chat_test(
         let mut tx = begin(&state, &guard.principal.tenant).await?;
         let row = load(&mut tx, id).await?;
         let prompt = render_row(&row, &session, Mode::Preview)?.0;
+        crate::ai_usage::ensure_open(&mut tx, "sellium").await?;
         // The tenant's own OpenRouter credential when it has one, else the platform's (S12).
         let openrouter = crate::external_credentials::openrouter_for(&state, &mut tx).await?;
         (prompt, openrouter)
@@ -789,6 +791,8 @@ async fn chat_test(
         max_tokens: None,
     };
     let done = openrouter.client()?.complete(&request).await?;
+    let spend = Spend::assistant_test(guard.principal.user.id).completion(&done);
+    ai_ledger::record(&state.store, &guard.principal.tenant, &[spend]).await;
     Ok(Json(AssistantChatTestDto {
         messages: transcript(&prompt, &req.message, &done.content),
         response_text: done.content,
@@ -826,6 +830,7 @@ async fn chat_test_real(
                 )
             })?;
         let prompt = render_row(&published, &session, Mode::Prod)?.0;
+        crate::ai_usage::ensure_open(&mut tx, "sellium").await?;
         (
             prompt,
             tx.bot_environment().await.map_err(|e| internal(&e))?,
@@ -846,6 +851,8 @@ async fn chat_test_real(
         .post(&request)
         .await
         .map_err(chat_flow_error)?;
+    let spend = Spend::assistant_test(guard.principal.user.id).flow(answer.body.as_ref());
+    ai_ledger::record(&state.store, &guard.principal.tenant, &[spend]).await;
     let text = answer.body.as_ref().map(reply_text).unwrap_or_default();
     if text.is_empty() {
         return Err(chat_flow_error(OutboundError::Malformed {

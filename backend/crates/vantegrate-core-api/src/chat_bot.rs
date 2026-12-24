@@ -16,11 +16,12 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 use vantegrate_core_jobs::{JobContext, JobError, JobRunner};
 use vantegrate_core_outbound::{Outbound, reply_text};
-use vantegrate_core_store::TenantTx;
 use vantegrate_core_store::chat::{ChatConversation, MessageSource, NewMessage};
 use vantegrate_core_store::jobs::{DebounceMode, DebouncedItem};
+use vantegrate_core_store::{Store, TenantContext, TenantTx};
 use vantegrate_core_types::chat::MAX_MESSAGE_CHARS;
 
+use crate::ai_ledger;
 use crate::app::AppState;
 use crate::error::ApiError;
 use crate::permission_sets::internal;
@@ -205,6 +206,33 @@ fn fail(what: &str, e: impl std::fmt::Display) -> JobError {
     JobError(format!("{what}: {e}"))
 }
 
+const CAPPED_REASON: &str = "Se llegó al tope mensual de IA de Sellium: el asistente no contesta hasta el mes próximo o hasta que un administrador amplíe el tope.";
+
+/// Sellium's cap stopped the bot: a person takes the chat. Once, because a chat that waits for a
+/// person no longer reaches this job; the row lock keeps a concurrent takeover from being flagged.
+async fn hand_over_capped(
+    store: &Store,
+    tenant: &TenantContext,
+    conversation_id: Uuid,
+) -> Result<(), JobError> {
+    let mut tx = store.begin_tenant(tenant).await?;
+    let Some(fresh) = tx.lock_chat_conversation(conversation_id).await? else {
+        return Ok(());
+    };
+    if human_has_it(&fresh)
+        || tx
+            .chat_contact_is_blocked(&fresh.channel, &fresh.session_key)
+            .await?
+    {
+        return Ok(());
+    }
+    flag_needs_human(&mut tx, conversation_id, CAPPED_REASON)
+        .await
+        .map_err(|e| fail("needs-human", e.detail))?;
+    tx.commit().await?;
+    Ok(())
+}
+
 async fn handle(ctx: JobContext, outbound: Outbound) -> Result<(), JobError> {
     let JobContext { store, tenant, job } = ctx;
     let Some(conversation_id) = job
@@ -224,15 +252,21 @@ async fn handle(ctx: JobContext, outbound: Outbound) -> Result<(), JobError> {
     let mut tx = store.begin_tenant(&tenant).await?;
     let conversation = tx.find_chat_conversation(conversation_id).await?;
     let environment = tx.bot_environment().await?;
+    let capped = crate::ai_usage::stopped(&mut tx, "sellium").await?;
     drop(tx); // never hold a transaction across the n8n call
     let Some(conversation) = conversation.filter(|c| !human_has_it(c)) else {
         tracing::info!(event = "chat.bot.skipped", tenant = %tenant.slug(), conversation = %conversation_id);
         return Ok(());
     };
+    if capped {
+        return hand_over_capped(&store, &tenant, conversation_id).await;
+    }
 
     let request = bot_request(tenant.slug(), &environment, &conversation, &items);
     let client = outbound.n8n().map_err(|e| fail("n8n", e))?;
     let answer = client.post(&request).await.map_err(|e| fail("n8n", e))?;
+    let spend = ai_ledger::CHAT_BOT.flow(answer.body.as_ref());
+    ai_ledger::record(&store, &tenant, &[spend]).await;
     let reply = parse_bot_reply(answer.body.as_ref());
     if reply.texts.is_empty() && reply.needs_human.is_none() {
         return Ok(());

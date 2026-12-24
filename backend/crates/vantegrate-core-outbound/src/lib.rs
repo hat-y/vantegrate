@@ -53,7 +53,7 @@ pub use openrouter::{
 };
 pub use transcription::{
     OpenRouterTranscriber, TRANSCRIPTION_TIMEOUT, TranscribeFuture, Transcription,
-    TranscriptionProvider, TranscriptionRequest,
+    TranscriptionProvider, TranscriptionRequest, usd_to_micro,
 };
 
 /// Both clients, built once from the configuration. A missing section is "not configured": the

@@ -10,6 +10,8 @@ use chrono::{DateTime, Datelike, Duration, TimeZone, Utc};
 use serde_json::Value;
 use uuid::Uuid;
 
+use crate::ai_usage::{LEDGER, ROW_APP};
+
 use vantegrate_core_types::grants::{Action, ActionMask};
 use vantegrate_core_types::vantios::VANTIOS_TOOLS;
 
@@ -62,7 +64,8 @@ pub struct AiSettings {
     pub light_model: String,
     pub standard_model: String,
     pub deep_model: String,
-    pub monthly_budget_cents: i64,
+    /// `None`: no general cap.
+    pub monthly_budget_cents: Option<i64>,
     pub alert_threshold_pct: i32,
     /// `degrade` or `pause`.
     pub cap_policy: String,
@@ -88,7 +91,7 @@ impl Default for AiSettings {
             // Platform default (S14, S18): the migration 0051 column default says the same.
             standard_model: "openai/gpt-6-luna".into(),
             deep_model: "google/gemini-2.5-pro".into(),
-            monthly_budget_cents: 5000,
+            monthly_budget_cents: Some(5000),
             alert_threshold_pct: 80,
             cap_policy: "degrade".into(),
             retention_days: 90,
@@ -119,7 +122,7 @@ struct AiSettingsRow {
     light_model: String,
     standard_model: String,
     deep_model: String,
-    monthly_budget_cents: i64,
+    monthly_budget_cents: Option<i64>,
     alert_threshold_pct: i32,
     cap_policy: String,
     retention_days: i32,
@@ -301,13 +304,17 @@ fn pending_from_row(
 pub struct AiUsageEntry {
     pub user_id: Option<Uuid>,
     pub run_id: Option<Uuid>,
-    /// `chat_web`, `chat_desktop`, `chat_mobile`, `event_batch`, `ocr` or `voice`.
+    /// Slug of the application the spend belongs to; `vantios` is VantiOS outside an application.
+    pub app: String,
+    /// One of the values of `ai_usage_ledger_source_check` (0096).
     pub source: String,
     pub model: String,
     pub tokens_in: i32,
     pub tokens_cached: i32,
     pub tokens_out: i32,
     pub cost_micro_usd: i64,
+    /// `false` when nobody reported a cost: the row counts the use and its cost is 0.
+    pub cost_known: bool,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AiThread {
@@ -1139,8 +1146,8 @@ impl TenantTx {
         let id = new_id();
         sqlx::query(
             "INSERT INTO ai_usage_ledger (id, tenant_id, user_id, run_id, source, model, \
-                 tokens_in, tokens_cached, tokens_out, cost_micro_usd) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+                 tokens_in, tokens_cached, tokens_out, cost_micro_usd, spend_app, cost_known) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
         )
         .bind(id)
         .bind(self.tenant_id)
@@ -1152,6 +1159,8 @@ impl TenantTx {
         .bind(e.tokens_cached)
         .bind(e.tokens_out)
         .bind(e.cost_micro_usd)
+        .bind(&e.app)
+        .bind(e.cost_known)
         .execute(&mut **self)
         .await?;
         Ok(id)
@@ -1216,6 +1225,7 @@ pub struct AiUsageByUser {
     pub name: String,
     pub tokens: i64,
     pub cost_micro_usd: i64,
+    pub unknown_cost_uses: i64,
 }
 
 /// What one Buenos Aires day spent (`day` is `YYYY-MM-DD`).
@@ -1241,6 +1251,7 @@ pub struct AiUsageByModel {
     pub tokens_in: i64,
     pub tokens_out: i64,
     pub cost_micro_usd: i64,
+    pub unknown_cost_uses: i64,
 }
 
 /// Where `now` falls in its Buenos Aires month: the first day, today and the length, as
@@ -1407,9 +1418,10 @@ impl TenantTx {
 
     /// The five users who spent the most this month (Buenos Aires), by cost then tokens.
     pub async fn ai_usage_top_users(&mut self, n: i64) -> Result<Vec<AiUsageByUser>, StoreError> {
-        let rows: Vec<(Uuid, String, i64, i64)> = sqlx::query_as(
+        let rows: Vec<(Uuid, String, i64, i64, i64)> = sqlx::query_as(
             "SELECT l.user_id, COALESCE(NULLIF(btrim(u.display_name), ''), u.email), \
-                    SUM(l.tokens_in + l.tokens_out)::bigint, SUM(l.cost_micro_usd)::bigint \
+                    SUM(l.tokens_in + l.tokens_out)::bigint, SUM(l.cost_micro_usd)::bigint, \
+                    COUNT(*) FILTER (WHERE NOT l.cost_known)::bigint \
              FROM ai_usage_ledger l \
              JOIN users u ON u.id = l.user_id AND u.tenant_id = l.tenant_id \
              WHERE l.created_at >= $2 \
@@ -1423,12 +1435,15 @@ impl TenantTx {
         .await?;
         Ok(rows
             .into_iter()
-            .map(|(user_id, name, tokens, cost_micro_usd)| AiUsageByUser {
-                user_id,
-                name,
-                tokens,
-                cost_micro_usd,
-            })
+            .map(
+                |(user_id, name, tokens, cost_micro_usd, unknown_cost_uses)| AiUsageByUser {
+                    user_id,
+                    name,
+                    tokens,
+                    cost_micro_usd,
+                    unknown_cost_uses,
+                },
+            )
             .collect())
     }
 
@@ -1479,21 +1494,17 @@ impl TenantTx {
     }
 
     /// This month's (Buenos Aires) uses (ledger rows) and cost per app, biggest cost first. The app
-    /// of a row is its run's app (the run context's label, else the thread's slug), lower-cased;
-    /// rows with no run (voice, knowledge search) or an unknown run are `None`.
+    /// of a row is [`ai_usage::ROW_APP`](crate::ai_usage). The rest (voice, search) is `None`.
     pub async fn ai_usage_by_app(&mut self) -> Result<Vec<AiUsageByApp>, StoreError> {
-        let rows: Vec<(Option<String>, i64, i64)> = sqlx::query_as(
-            "SELECT lower(btrim(COALESCE(NULLIF(btrim(c.app_label), ''), t.app_slug))) AS app, \
-                    COUNT(*)::bigint, SUM(l.cost_micro_usd)::bigint \
-             FROM ai_usage_ledger l \
-             LEFT JOIN ai_run_contexts c ON c.run_id = l.run_id AND c.tenant_id = l.tenant_id \
-             LEFT JOIN ai_threads t ON t.id = c.thread_id AND t.tenant_id = c.tenant_id \
-             WHERE l.created_at >= $1 \
-             GROUP BY app ORDER BY SUM(l.cost_micro_usd) DESC, app NULLS LAST",
-        )
-        .bind(month_start(Utc::now()))
-        .fetch_all(&mut **self)
-        .await?;
+        let sql = format!(
+            "SELECT {ROW_APP} AS app, COUNT(*)::bigint, SUM(l.cost_micro_usd)::bigint \
+             FROM {LEDGER} WHERE l.created_at >= $1 \
+             GROUP BY 1 ORDER BY SUM(l.cost_micro_usd) DESC, 1 NULLS LAST"
+        );
+        let rows: Vec<(Option<String>, i64, i64)> = sqlx::query_as(&sql)
+            .bind(month_start(Utc::now()))
+            .fetch_all(&mut **self)
+            .await?;
         Ok(rows
             .into_iter()
             .map(|(app, uses, cost_micro_usd)| AiUsageByApp {
@@ -1506,9 +1517,9 @@ impl TenantTx {
 
     /// This month's (Buenos Aires) calls, tokens and cost per model, biggest cost first.
     pub async fn ai_usage_by_model(&mut self) -> Result<Vec<AiUsageByModel>, StoreError> {
-        let rows: Vec<(String, i64, i64, i64, i64)> = sqlx::query_as(
+        let rows: Vec<(String, i64, i64, i64, i64, i64)> = sqlx::query_as(
             "SELECT model, COUNT(*)::bigint, SUM(tokens_in)::bigint, SUM(tokens_out)::bigint, \
-                    SUM(cost_micro_usd)::bigint \
+                    SUM(cost_micro_usd)::bigint, COUNT(*) FILTER (WHERE NOT cost_known)::bigint \
              FROM ai_usage_ledger WHERE created_at >= $1 \
              GROUP BY model ORDER BY SUM(cost_micro_usd) DESC, model",
         )
@@ -1518,12 +1529,15 @@ impl TenantTx {
         Ok(rows
             .into_iter()
             .map(
-                |(model, calls, tokens_in, tokens_out, cost_micro_usd)| AiUsageByModel {
-                    model,
-                    calls,
-                    tokens_in,
-                    tokens_out,
-                    cost_micro_usd,
+                |(model, calls, tokens_in, tokens_out, cost_micro_usd, unknown_cost_uses)| {
+                    AiUsageByModel {
+                        model,
+                        calls,
+                        tokens_in,
+                        tokens_out,
+                        cost_micro_usd,
+                        unknown_cost_uses,
+                    }
                 },
             )
             .collect())
