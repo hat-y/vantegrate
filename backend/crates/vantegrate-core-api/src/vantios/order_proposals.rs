@@ -19,27 +19,41 @@ use vantegrate_core_types::grants::Action;
 
 use super::described;
 use super::model_values::{self, money};
+use super::tools::uuid_arg;
 use super::tools::{DbTools, Failed, encode_query_component};
-use super::write_tools::{CREATE_RECORD, Draft, MAX_SUMMARY_CHARS, card_value};
+use super::write_tools::{CREATE_RECORD, Draft, MAX_SUMMARY_CHARS, UPDATE_RECORD, card_value};
 use crate::capability::Principal;
 use crate::custom_objects::{load_by_api_name, object_not_found};
 use crate::error::ApiError;
-use crate::orders::{ORDER, ORDER_NUMBER, readable_name};
+use crate::orders::{
+    LineChange, NewLine, ORDER, ORDER_NUMBER, change_lines_in_tx, readable_name, status_of,
+};
 use crate::permission_sets::{begin, internal};
 use crate::records::{ALWAYS_READABLE, create_order_in_tx, field_allowed};
 
-pub(super) const STALE: &str = "AI_ACTION_STALE";
+const STALE: &str = "AI_ACTION_STALE";
 const CUSTOMER: &str = "Customer";
 const PRODUCT: &str = "Product";
 const CUSTOMER_FIELD: &str = "customerId";
+/// Changes of lines one proposal takes.
+const MAX_CHANGES: usize = 20;
 /// Matches offered when a name fits several records.
 const CHOICES: usize = 20;
 
-pub(super) fn stale(what: &str) -> ApiError {
+fn stale_with(what: &str, undone: &str) -> ApiError {
     ApiError::conflict(
         STALE,
-        format!("{what} desde que armé la propuesta. No creé el pedido: pedímelo de nuevo."),
+        format!("{what} desde que armé la propuesta. {undone}: pedímelo de nuevo."),
     )
+}
+
+/// A create that would no longer write what the person was shown.
+fn stale(what: &str) -> ApiError {
+    stale_with(what, "No creé el pedido")
+}
+
+fn stale_lines(what: &str) -> ApiError {
+    stale_with(what, "No cambié nada")
 }
 
 /// The arguments of a create of an order with every client and product resolved to one record.
@@ -50,7 +64,7 @@ pub(super) struct OrderArgs {
 
 impl DbTools {
     /// The record a person named, or its id: only one the person may read, never a guess.
-    pub(super) async fn find_one(
+    async fn find_one(
         &self,
         api_name: &str,
         said: &str,
@@ -165,7 +179,7 @@ impl DbTools {
     }
 
     /// `{product, quantity}` of the model, resolved.
-    pub(super) async fn named_line(&self, line: &Value) -> Result<(Uuid, i64), Failed> {
+    async fn named_line(&self, line: &Value) -> Result<(Uuid, i64), Failed> {
         let product = line
             .get("product")
             .and_then(Value::as_str)
@@ -223,7 +237,7 @@ impl DbTools {
     }
 }
 
-pub(super) fn quantity_of(line: &Value) -> Result<i64, Failed> {
+fn quantity_of(line: &Value) -> Result<i64, Failed> {
     line.get("quantity")
         .and_then(Value::as_i64)
         .filter(|q| *q > 0 && i32::try_from(*q).is_ok())
@@ -239,14 +253,14 @@ async fn load_order(tx: &mut TenantTx) -> Result<ObjectRow, ApiError> {
 }
 
 /// The lines of an order with what of each product the person may know.
-pub(super) struct Line {
-    pub row: OrderLineProduct,
-    pub name: String,
+struct Line {
+    row: OrderLineProduct,
+    name: String,
     price: bool,
     stock: bool,
 }
 
-pub(super) async fn lines_of(
+async fn lines_of(
     tx: &mut TenantTx,
     principal: &Principal,
     order: Uuid,
@@ -285,7 +299,7 @@ pub(super) async fn lines_of(
 }
 
 /// `$ 1.250,50 c/u · $ 2.501,00`, when the person may read prices.
-pub(super) fn priced(line: &Line, qty: i64) -> Option<(String, String)> {
+fn priced(line: &Line, qty: i64) -> Option<(String, String)> {
     line.price.then(|| {
         let unit = line.row.line.unit_price_cents;
         let currency = Some(line.row.line.currency.as_str());
@@ -297,7 +311,7 @@ pub(super) fn priced(line: &Line, qty: i64) -> Option<(String, String)> {
 }
 
 /// The total of the lines, one amount per currency; `None` without the read of prices.
-pub(super) fn total(lines: &[Line]) -> Option<String> {
+fn total(lines: &[Line]) -> Option<String> {
     if !lines.iter().all(|l| l.price) {
         return None;
     }
@@ -310,6 +324,27 @@ pub(super) fn total(lines: &[Line]) -> Option<String> {
     }
     let amounts: Vec<String> = sums.iter().map(|(c, v)| money(Some(c), *v)).collect();
     Some(amounts.join(" + "))
+}
+
+/// One notice per product asked beyond its stock, for who may read it.
+fn shortages(lines: &[Line]) -> Vec<String> {
+    let mut asked: BTreeMap<Uuid, i64> = BTreeMap::new();
+    for l in lines {
+        *asked.entry(l.row.line.product_id).or_default() += i64::from(l.row.line.qty);
+    }
+    lines
+        .iter()
+        .filter(|l| l.stock)
+        .filter_map(|l| {
+            let wanted = asked.remove(&l.row.line.product_id)?;
+            (wanted > i64::from(l.row.available)).then(|| {
+                format!(
+                    "Falta stock de {}: hay {} y se piden {wanted}.",
+                    l.name, l.row.available
+                )
+            })
+        })
+        .collect()
 }
 
 async fn order_card(
@@ -328,26 +363,14 @@ async fn order_card(
     {
         card.push(format!("Cliente: {}", model_values::one_line(&name, 80)));
     }
-    let mut asked: BTreeMap<Uuid, i64> = BTreeMap::new();
     for line in lines {
         let qty = i64::from(line.row.line.qty);
-        *asked.entry(line.row.line.product_id).or_default() += qty;
         let amounts = priced(line, qty)
             .map(|(unit, sub)| format!(" · {unit} c/u · {sub}"))
             .unwrap_or_default();
         card.push(format!("{qty} × {}{amounts}", line.name));
     }
-    for line in lines.iter().filter(|l| l.stock) {
-        let Some(wanted) = asked.remove(&line.row.line.product_id) else {
-            continue;
-        };
-        if wanted > i64::from(line.row.available) {
-            card.push(format!(
-                "Falta stock de {}: hay {} y se piden {wanted}.",
-                line.name, line.row.available
-            ));
-        }
-    }
+    card.extend(shortages(lines));
     if let Some(total) = total(lines) {
         card.push(format!("Total: {total}"));
     }
@@ -460,4 +483,243 @@ pub(super) async fn create(
         .and_then(Value::as_str)
         .map_or_else(|| "sin número".to_string(), str::to_string);
     Ok((object, row.id, number))
+}
+
+/// The id of each line, what it asks and at what price: what a change of a draft starts from.
+fn line_state(lines: &[Line]) -> Value {
+    lines
+        .iter()
+        .map(|l| {
+            let line = &l.row.line;
+            json!([line.id, line.product_id, line.qty, line.unit_price_cents])
+        })
+        .collect()
+}
+
+/// The line of the order a person named: by its id, or by its product's id, name or SKU.
+fn line_named<'a>(lines: &'a [Line], said: &Value) -> Result<&'a Line, Failed> {
+    let text = |key: &str| said.get(key).and_then(Value::as_str).map(str::trim);
+    if let Some(id) = text("line") {
+        return lines
+            .iter()
+            .find(|l| l.row.line.id.to_string() == id)
+            .ok_or_else(|| Failed::new("Ese renglón no está en el pedido."));
+    }
+    let product = text("product")
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| Failed::new("Indicá el producto o el renglón."))?
+        .to_lowercase();
+    let is = |l: &&Line, exact: bool| {
+        let name = l.row.name.as_deref().filter(|_| l.row.visible);
+        let sku = l.row.sku.as_deref().filter(|_| l.row.visible);
+        l.row.line.product_id.to_string() == product
+            || [name, sku].into_iter().flatten().any(|v| {
+                let v = v.to_lowercase();
+                v == product || (!exact && v.contains(&product))
+            })
+    };
+    let mut found: Vec<&Line> = lines.iter().filter(|l| is(l, true)).collect();
+    if found.is_empty() {
+        found = lines.iter().filter(|l| is(l, false)).collect();
+    }
+    match found.as_slice() {
+        [one] => Ok(one),
+        [] => Err(Failed::new("Ese producto no está en el pedido.")),
+        _ => {
+            let choices: Vec<Value> = found
+                .iter()
+                .map(|l| json!({"line": l.row.line.id, "producto": l.name, "cantidad": l.row.line.qty}))
+                .collect();
+            Err(Failed::with_data(
+                "Hay más de un renglón que coincide: preguntale a la persona cuál. Van abajo.",
+                Value::Array(choices).to_string(),
+            ))
+        }
+    }
+}
+
+fn changes_of(stored: &Value) -> Option<Vec<LineChange>> {
+    stored
+        .as_array()?
+        .iter()
+        .map(|c| {
+            let id = |key: &str| c.get(key)?.as_str().and_then(|s| Uuid::parse_str(s).ok());
+            let qty = || i32::try_from(c.get("qty")?.as_i64()?).ok();
+            Some(match c.get("op")?.as_str()? {
+                "add" => LineChange::Add(NewLine {
+                    product_id: id("productId")?,
+                    qty: qty()?,
+                }),
+                "set" => LineChange::Set {
+                    item: id("itemId")?,
+                    qty: qty()?,
+                },
+                "remove" => LineChange::Remove {
+                    item: id("itemId")?,
+                },
+                _ => return None,
+            })
+        })
+        .collect()
+}
+
+impl DbTools {
+    /// The proposal of a change of the lines of a draft, through the same actions as the screen,
+    /// in a transaction that is never committed.
+    pub(super) async fn draft_order_lines(&self, args: &Value) -> Result<Draft, Failed> {
+        let principal = &self.principal;
+        let id = uuid_arg(args, "id", self.chip.as_ref().and_then(|c| c.record_id))?;
+        let wanted = args
+            .get("lines")
+            .and_then(Value::as_array)
+            .filter(|l| !l.is_empty() && l.len() <= MAX_CHANGES)
+            .ok_or_else(|| Failed::new("Indicá los cambios de productos en `lines`."))?;
+        if args
+            .get("data")
+            .and_then(Value::as_object)
+            .is_some_and(|d| !d.is_empty())
+        {
+            return Err(Failed::new(
+                "Proponé los productos y los demás datos del pedido por separado.",
+            ));
+        }
+        let mut tx = begin(&self.state, &principal.tenant).await?;
+        let object = load_order(&mut tx).await?;
+        if let Some(missing) =
+            described::missing_for(principal, &object, UPDATE_RECORD, Action::Edit)
+        {
+            return Err(Failed::new(&format!("No se puede proponer: {missing}")));
+        }
+        let fields = described::fields_of(&mut tx, principal, &object).await?;
+        let explain = |e| described::explain(principal, &object, &fields, Action::Edit, e);
+        // Reaches the order as the change itself would.
+        let (_, row) = change_lines_in_tx(&mut tx, principal, id, &[], None)
+            .await
+            .map_err(explain)?;
+        if status_of(&row) != "borrador" {
+            return Err(Failed::new(
+                "Los productos de un pedido se cambian solo cuando está en borrador.",
+            ));
+        }
+        let current = lines_of(&mut tx, principal, id).await?;
+        drop(tx);
+
+        let (mut added, mut set, mut removed) = (Vec::new(), Vec::new(), Vec::new());
+        let mut said = [Vec::new(), Vec::new(), Vec::new()];
+        for line in wanted {
+            match line.get("op").and_then(Value::as_str) {
+                Some("add") => {
+                    let (product, qty) = self.named_line(line).await?;
+                    added.push(json!({"op": "add", "productId": product, "qty": qty}));
+                }
+                Some("set") => {
+                    let found = line_named(&current, line)?;
+                    let qty = quantity_of(line)?;
+                    set.push(json!({"op": "set", "itemId": found.row.line.id, "qty": qty}));
+                    said[1].push(format!(
+                        "Cambiar {}: de {} a {qty}",
+                        found.name, found.row.line.qty
+                    ));
+                }
+                Some("remove") => {
+                    let found = line_named(&current, line)?;
+                    removed.push(json!({"op": "remove", "itemId": found.row.line.id}));
+                    said[2].push(format!("Quitar {}", found.name));
+                }
+                _ => return Err(Failed::new("Cada cambio es `add`, `set` o `remove`.")),
+            }
+        }
+        // Additions first: replacing the only product keeps one line at every step.
+        let added_count = added.len();
+        let changes = Value::Array([added, set, removed].concat());
+        let parsed =
+            changes_of(&changes).ok_or_else(|| Failed::new("No pude preparar el cambio."))?;
+
+        let mut tx = begin(&self.state, &principal.tenant).await?;
+        let before = lines_of(&mut tx, principal, id).await?;
+        let (_, row) = change_lines_in_tx(&mut tx, principal, id, &parsed, None)
+            .await
+            .map_err(explain)?;
+        let after = lines_of(&mut tx, principal, id).await?;
+        drop(tx);
+
+        let is_new = |l: &&Line| before.iter().all(|b| b.row.line.id != l.row.line.id);
+        for line in after.iter().filter(is_new).take(added_count) {
+            let qty = i64::from(line.row.line.qty);
+            let unit = priced(line, qty)
+                .map(|(unit, _)| format!(" · {unit} c/u"))
+                .unwrap_or_default();
+            said[0].push(format!("Agregar {qty} × {}{unit}", line.name));
+        }
+        let mut card: Vec<String> = said.concat();
+        card.extend(shortages(&after));
+        if let (Some(old), Some(new)) = (total(&before), total(&after)) {
+            card.push(format!("Total: {old} → {new}"));
+        }
+        let summary = card.join("\n");
+        if summary.chars().count() > MAX_SUMMARY_CHARS {
+            return Err(Failed::new(
+                "Son demasiados cambios para revisarlos acá: hacelos desde la pantalla del pedido.",
+            ));
+        }
+        let number = row
+            .data()
+            .get(ORDER_NUMBER)
+            .and_then(Value::as_str)
+            .map_or_else(|| "sin número".to_string(), str::to_string);
+        Ok(Draft {
+            payload: json!({
+                "object": ORDER,
+                "id": id,
+                "changes": changes,
+                "seen": {"before": line_state(&before), "after": line_snapshot(&after)},
+            }),
+            title: format!("Cambiar los productos del pedido {number}"),
+            summary,
+        })
+    }
+}
+
+/// The confirmed change of lines, inside the confirming transaction.
+pub(super) async fn change(
+    tx: &mut TenantTx,
+    principal: &Principal,
+    payload: &Value,
+    origin: &Value,
+) -> Result<(ObjectRow, Uuid, String), ApiError> {
+    let invalid = super::write_tools::invalid_payload;
+    let id = payload
+        .get("id")
+        .and_then(Value::as_str)
+        .and_then(|s| Uuid::parse_str(s).ok())
+        .ok_or_else(invalid)?;
+    let changes = payload
+        .get("changes")
+        .and_then(changes_of)
+        .ok_or_else(invalid)?;
+    let seen = payload.get("seen").ok_or_else(invalid)?;
+    // Locks the order before comparing.
+    change_lines_in_tx(tx, principal, id, &[], None).await?;
+    let before = lines_of(tx, principal, id).await?;
+    if seen.get("before") != Some(&line_state(&before)) {
+        return Err(stale_lines("Cambiaron los productos del pedido"));
+    }
+    let (object, row) = change_lines_in_tx(tx, principal, id, &changes, Some(origin))
+        .await
+        .map_err(|e| match e.code {
+            "PRODUCT_NOT_FOUND" => stale_lines("Uno de los productos dejó de estar disponible"),
+            "INVALID_STATE_TRANSITION" => stale_lines("El pedido dejó de estar en borrador"),
+            "STOCK_INSUFFICIENT" => stale_lines("Cambió el stock"),
+            _ => e,
+        })?;
+    let after = lines_of(tx, principal, id).await?;
+    if seen.get("after") != Some(&line_snapshot(&after)) {
+        return Err(stale_lines("Cambió un precio"));
+    }
+    let number = row
+        .data()
+        .get(ORDER_NUMBER)
+        .and_then(Value::as_str)
+        .map_or_else(|| "sin número".to_string(), str::to_string);
+    Ok((object, id, number))
 }

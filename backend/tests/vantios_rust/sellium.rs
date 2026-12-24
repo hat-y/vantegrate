@@ -358,6 +358,82 @@ async fn what_is_not_permitted_is_said_in_the_editors_words_instead_of_proposing
 
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn the_lines_of_a_draft_change_through_the_same_door_as_the_screen() {
+    let who = base("Raúl ");
+    let (saw, file) = (base("Serrucho "), base("Escofina "));
+    let client = customer(&who, json!({})).await;
+    let saw_id = product(&saw, 1_000, 10).await;
+    let file_id = product(&file, 500, 10).await;
+    let body = json!({"data": {"customerId": client}, "items": [{"productId": saw_id, "qty": 1}]});
+    let order = make("Order", body).await;
+    let id = id_of(&order);
+    let number = order["data"]["orderNumber"].as_str().unwrap().to_string();
+    let token = user_with(&seller(&["orders:modify_all"])).await;
+
+    let t = turn(&token, "records.get", json!({"object": "Order", "id": id})).await;
+    let shown = json_of(&t.told);
+    assert_eq!(shown["productos"][0]["producto"], json!(saw));
+    assert_eq!(shown["productos"][0]["precio_unitario"], "$ 10,00");
+    assert_eq!(shown["total"], "$ 10,00");
+
+    let args = json!({"object": "Order", "id": id, "lines": [
+        {"op": "add", "product": file, "quantity": 2},
+        {"op": "set", "product": saw, "quantity": 3},
+    ]});
+    let t = turn(&token, "records.update", args.clone()).await;
+    let action = t.action.unwrap_or_else(|| panic!("{}", t.told));
+    assert_eq!(
+        t.title,
+        format!("Cambiar los productos del pedido {number}")
+    );
+    assert_eq!(
+        t.summary,
+        format!(
+            "Agregar 2 × {file} · $ 5,00 c/u\n\
+             Cambiar {saw}: de 1 a 3\n\
+             Total: $ 10,00 → $ 40,00"
+        )
+    );
+    assert_eq!(read("Order", &id).await["totalCents"], 1_000);
+    confirm(&token, &action).await.assert_status(200);
+    assert_eq!(read("Order", &id).await["totalCents"], 4_000);
+
+    let remove = json!({"object": "Order", "id": id, "lines": [{"op": "remove", "product": file}]});
+    let t = turn(&token, "records.update", remove).await;
+    let action = t.action.unwrap_or_else(|| panic!("{}", t.told));
+    assert_eq!(
+        t.summary,
+        format!("Quitar {file}\nTotal: $ 40,00 → $ 30,00")
+    );
+    // Somebody else changes the order meanwhile.
+    let admin_token = admin().await;
+    let path = format!("/api/v1/objects/Order/records/{id}/actions/add-item");
+    let other = json!({"productId": file_id, "qty": 1});
+    call(Method::POST, ACME, &path, Some(&admin_token), Some(other))
+        .await
+        .assert_status(200);
+    let refused = confirm(&token, &action).await;
+    refused.assert_status(409);
+    assert_eq!(refused.body["code"], "AI_ACTION_STALE");
+    assert_eq!(read("Order", &id).await["totalCents"], 4_500);
+
+    let path = format!("/api/v1/objects/Order/records/{id}/actions/confirm");
+    call(
+        Method::POST,
+        ACME,
+        &path,
+        Some(&admin_token),
+        Some(json!({})),
+    )
+    .await
+    .assert_status(200);
+    let t = turn(&token, "records.update", args).await;
+    assert!(t.action.is_none());
+    assert!(t.told.contains("en borrador"), "{}", t.told);
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
 async fn values_are_said_as_people_say_them_and_stored_as_they_are_stored() {
     let name = base("Mecha ");
     let grants: Vec<String> = [

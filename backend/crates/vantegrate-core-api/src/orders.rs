@@ -977,6 +977,59 @@ pub(crate) async fn action(
     Ok(res)
 }
 
+/// One change of the lines of a draft.
+pub(crate) enum LineChange {
+    Add(NewLine),
+    Set { item: Uuid, qty: i32 },
+    Remove { item: Uuid },
+}
+
+/// The changes of the lines of one draft inside the caller's transaction, each one the same as
+/// its REST action (`orders:edit`, the order reached to change it, draft only, stock checked on
+/// add, one line at least). With an `origin` a `setup_audit_trail` row is written too.
+pub(crate) async fn change_lines_in_tx(
+    tx: &mut TenantTx,
+    principal: &Principal,
+    id: Uuid,
+    changes: &[LineChange],
+    origin: Option<&Value>,
+) -> Result<(ObjectRow, RecordRow), ApiError> {
+    let action = OrderAction::AddItem;
+    let object = open_order(tx, principal, action).await?;
+    let mut row = lock_order(tx, principal, &object, id, action).await?;
+    let user = principal.user.id;
+    for change in changes {
+        let from = status_of(&row);
+        row = match change {
+            LineChange::Add(line) => add_item(tx, &object, &row, &from, line, user).await?,
+            LineChange::Set { item, qty } => {
+                set_qty(tx, &object, &row, &from, *item, *qty, user).await?
+            }
+            LineChange::Remove { item } => {
+                remove_item(tx, &object, &row, &from, *item, user).await?
+            }
+        };
+    }
+    if let Some(origin) = origin {
+        let mut after = json!({ "object": object.api_name, "changes": changes.len() });
+        if let (Value::Object(extra), Some(members)) = (origin, after.as_object_mut()) {
+            members.extend(extra.clone());
+        }
+        tx.insert_setup_audit(&vantegrate_core_store::setup_audit::SetupAuditEntry {
+            actor: user,
+            action: "edit_order_items",
+            section: "orders",
+            target_type: "record",
+            target_key: &id.to_string(),
+            before: None,
+            after: Some(&after),
+        })
+        .await
+        .map_err(|e| internal(&e))?;
+    }
+    Ok((object, row))
+}
+
 /// The order row of an action, locked (`FOR UPDATE`): `orders:modify_all` first for `rollback`,
 /// then [`order_visibility`] (an order the action does not reach is the same 404 as a missing
 /// one). The order row lock comes first, for every action.

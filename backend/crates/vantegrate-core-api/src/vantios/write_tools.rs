@@ -216,12 +216,18 @@ pub(super) fn definition(tool: &str) -> Option<(&'static str, Value)> {
             }, "required": ["object", "data"]}),
         ),
         UPDATE_RECORD => (
-            "Propone editar campos editables de un registro existente (excepto pedidos). No lo guarda: la persona tiene que confirmarlo en pantalla.",
+            "Propone editar un registro existente: campos en `data`, o en un pedido en borrador sus productos en `lines` (una cosa por vez). No lo guarda: la persona tiene que confirmarlo en pantalla.",
             json!({"type": "object", "properties": {
                 "object": object,
                 "id": {"type": "string", "description": "UUID del registro."},
                 "data": {"type": "object", "description": "Campos a modificar por su apiName."},
-            }, "required": ["object", "id", "data"]}),
+                "lines": {"type": "array", "maxItems": 20, "description": "Solo pedidos en borrador.", "items": {"type": "object", "properties": {
+                    "op": {"type": "string", "enum": ["add", "set", "remove"]},
+                    "product": {"type": "string", "description": "Nombre, SKU o id del producto."},
+                    "line": {"type": "string", "description": "Id del renglón (records.get), si el producto está en varios."},
+                    "quantity": {"type": "integer", "minimum": 1},
+                }, "required": ["op"]}},
+            }, "required": ["object", "id"]}),
         ),
         DELETE_RECORD => (
             "Propone borrar un registro (borrado lógico, se puede restaurar). No lo borra: la persona tiene que confirmarlo en pantalla.",
@@ -392,6 +398,9 @@ impl DbTools {
         // An order manages its own transactions: its preview is never committed.
         let order = match tool {
             CREATE_RECORD if self.is_order(args) => Some(self.draft_order_create(args).await?),
+            UPDATE_RECORD if self.is_order(args) && args.get("lines").is_some() => {
+                Some(self.draft_order_lines(args).await?)
+            }
             _ => None,
         };
         let mut tx = begin(&self.state, &self.principal.tenant).await?;
@@ -1361,6 +1370,14 @@ pub(super) async fn execute(
                 || format!("Registro de {} creado.", obj.label),
                 |n| format!("Registro «{n}» creado."),
             )
+        }
+        UPDATE_RECORD if payload.get("changes").is_some() => {
+            let (object, id, number) =
+                super::order_proposals::change(tx, principal, payload, &origin).await?;
+            let nav = navigation_for(tx, principal).await?;
+            link = record_url_for(&nav, &object.api_name, id)
+                .map(|url| (format!("Abrir {}", object.label), url));
+            format!("Productos del pedido {number} actualizados.")
         }
         UPDATE_RECORD => {
             let id = payload_uuid(payload, "id")?;
