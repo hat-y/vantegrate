@@ -17,7 +17,7 @@ Order of the work, one worker at a time (they share files), each with tests seen
 1. Done (T10a): the schema answer is the one description; screens and VantiOS read it.
 2. Done (T7): standard fields, migration `0092`; also T12, shortcuts by system.
 3. Done (T8): a grant per step of an order and the read-only sets, migration `0095`.
-4. **T6 (S21-S24), tables, related lists and header.** Related lists reuse the engine of the main lists (`list_records`), never sort only the rows shown.
+4. Done (T6): tables, related lists and header.
 5. **T9 (S25-S26), forms.** Show the user a mockup first (he asked for mockups before building at the start): new order, edit product, new client, laptop and phone, in `design/`. Measure with `mod.cjs`: today 1022 px of form in 504.
 6. **T10b (S28), VantiOS** with the new fields, steps and an order with its products. Nothing new is turned on.
 7. **T11**, independent verification of S14-S28, the six contract shards, walk of the demo, new demo for the user.
@@ -84,7 +84,7 @@ Standard objects for every door («en un futuro incluso vanti va apoder crear es
 - [x] T4 Independent verification, contracts, demo.
 
 - [x] T5 (S14-S15) Pictures and twins, migration `0091`. Risk: item 1 (files), item 2 (grant). Commit: 1fda0763, 09f73763, fa84c51c and «keep the order of the pictures».
-- [ ] T6 (S21-S24) Tables, related lists and header. Risk: item 3. Commit:
+- [x] T6 (S21-S24) Tables, related lists and header. Risk: item 3. Commit: 71d0598c..2b25b13f, fad6a6dc..ecb1245c.
 - [x] T7 (S16-S18) Standard fields, migration `0092`. Risk: items 1, 2. Commit: 10ddecbc, f34a9fed, 89a7ad7f, baf7d9cf, 620c737a, 6a23dbe0..b5facf6e.
 - [x] T8 (S19-S20) Grants of the order steps and read-only sets, migration `0095`. Risk: item 2. Commit: 3967794b..79969322, 3270a6c5..7ea5f914, 36cc56f4.
 - [ ] T9 (S25, S25b, S26, S29) Forms, mockup in `design/sellium-forms/` approved by the user (L39); the shortcut at the foot of each window comes from `core/lib/shortcuts.ts`, with a test for Mac, Windows, Linux and phone. Risk: item 3. Commit:
@@ -139,3 +139,4 @@ Standard objects for every door («en un futuro incluso vanti va apoder crear es
 - L43 Rehearsal of the upgrade on a database made by `main` 1a02b1ea with data (commit 84e755d4): GO. The seven migrations apply in order after 0093, 0.73 s (1.75 s with 200,000 records, 0090 takes 1.5 and stops writes meanwhile), the second run applies nothing, the result equals a database made from scratch, and eleven people keep what they could do. Second verification of S19 and S20: met.
 - L44 Day of publishing: (1) as `postgres`, read only, `stock-differences.sql`, `duplicates.sql` and `new-field-readers.sql` (a role under RLS gets an empty answer), lists to the user; (2) human review of the migrations, backup, quiet hour, no long transaction open; (3) merge; `provision` may run before the deploy; (4) `backend-cd`, then `web-cd` at once; (5) `_sqlx_migrations` has 87-92 and 95, `stock_mirror` in the audit equals the list of 1. Fix forward: with the previous API a repeated SKU answers 500, a write of stock does not reach the ledger and the step grants are ignored. Not rehearsed: old web with new API, a live turn of VantiOS, real n8n, production data. Rehearse again with T6-T10b and any new migration.
 - L45 T6 first round (71d0598c..2b25b13f): S21, S22 and S24 seen in the screenshots at 1280 and 390. Not enough for S23: date, products, total and quantity can be sorted and not filtered, the main list of orders does not sort them, and the state is lost on leaving the page. Sent back, with small things: the value of a filter in lower case («confirmado»), «Nuevo Pedido», 48 px too many at 1024 in the bar above an Arconte document.
+- L46 T6 complete: filters and order over the counted columns in related lists and in the main list, state in the URL (one prefix per list), money typed in pesos in the filters. Six shards, 796 unit, 4978 web tests exit 0; the page with a filter takes 57 ms with 10,000 orders. In verification, with a doubt of the implementer: the main list may not apply the filters and order that a saved view stores.
