@@ -10,10 +10,11 @@ import { CustomObjectError } from '@/core/types/customObjects';
 import { requireCapability } from '@/core/lib/permissions/requireCapability';
 import { fieldCapabilitiesFromGrants } from '@/core/lib/permissions/fieldCapabilitiesFromGrants';
 import { humanizeErrorCode, humanizeIssue } from '@/core/lib/errors/errorCopy';
-import { userMessage } from '@/core/lib/errors/userError';
+import { answerLost, userMessage } from '@/core/lib/errors/userError';
 import { rethrowNavigation } from './actionErrors';
 import { permissionFailure } from './permissionFailure';
 import { CLEARED } from './formCleared';
+import { LOST_SAVE } from './lostAnswer';
 import { valueFromFormData } from '@/core/lib/registry/forms/formDataCoercion';
 import type {
   FieldDefinition,
@@ -35,6 +36,8 @@ export type ActionState =
       kind: 'error';
       error: string;
       issues?: ValidationIssue[];
+      /** A create whose answer was lost: it may exist. */
+      lost?: boolean;
       /** The field a refusal without issues is about. */
       field?: string;
       /** A refusal of one order line, by its position among the lines sent. */
@@ -302,13 +305,15 @@ export async function submitEntityAction(
     }
   } catch (error: unknown) {
     rethrowNavigation(error);
+    if (mode === 'create' && answerLost(error)) return { kind: 'error', error: LOST_SAVE, lost: true };
     return errorState(error, issueFields);
   }
 
   if (mode === 'create' && !createdRecordId) {
     return {
       kind: 'error',
-      error: 'El registro fue creado pero la respuesta no incluyó un id.',
+      error: LOST_SAVE,
+      lost: true,
     };
   }
 

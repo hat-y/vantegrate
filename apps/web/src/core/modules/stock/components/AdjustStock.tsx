@@ -14,8 +14,8 @@ import {
 } from '@/core/components/entity/PermissionProvider';
 import { rethrowNavigation } from '@/core/components/entity/actionErrors';
 import { quantityProblem } from '@/core/components/forms/quantity';
-import { userMessage } from '@/core/lib/errors/userError';
 import { adjustStockAction, type AdjustStockResult } from '../actions';
+import { LOST_ADJUSTMENT } from '../lostAdjustment';
 
 const ADJUST_GRANT = 'tool.sellium-stock-adjust:execute';
 const MAX_NOTE = 500;
@@ -114,13 +114,12 @@ function AdjustDialog({
         result = await adjustStockAction(recordId, { reason, quantity, note: note.trim() || undefined });
       } catch (err) {
         rethrowNavigation(err);
-        result = {
-          kind: 'error',
-          error: userMessage(err, 'No se pudo ajustar el stock. Revisá tu conexión.'),
-        };
+        result = { kind: 'error', error: LOST_ADJUSTMENT, lost: true };
       }
       if (result.kind === 'error') {
         setError(result.error);
+        // What the product says now tells whether it was done.
+        if (result.lost) router.refresh();
         return;
       }
       toast({ type: 'success', title: 'Stock ajustado' });

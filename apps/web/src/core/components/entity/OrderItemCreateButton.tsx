@@ -22,7 +22,7 @@ import Modal from '@/core/components/ui/Modal';
 import { useToast } from '@/core/components/ui/Toast';
 import type { FieldDefinition } from '@/core/types/customObjects';
 import { errorCopyForCode } from '@/core/lib/errors/errorCopy';
-import { SafeError, errorText, userMessage } from '@/core/lib/errors/userError';
+import { SafeError, answerLost, errorText, userMessage } from '@/core/lib/errors/userError';
 import { usePermissions } from './PermissionProvider';
 import { useRecordChange } from './RecordChange';
 import { sqlOrderToEnvelope, type SqlOrder } from '@/core/lib/registry/sqlOrderHelpers';
@@ -69,6 +69,8 @@ export default function OrderItemCreateButton({
 }: OrderItemCreateButtonProps) {
   const formId = useId();
   const [refused, setRefused] = useState<string>();
+  // The line may have been added and its answer lost.
+  const [lost, setLost] = useState(false);
   const [open, setOpen] = useState(false);
   const [productId, setProductId] = useState('');
   const [qty, setQty] = useState(1);
@@ -99,6 +101,7 @@ export default function OrderItemCreateButton({
     setQty(1);
     setPending(false);
     setRefused(undefined);
+    setLost(false);
   }, []);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -118,6 +121,8 @@ export default function OrderItemCreateButton({
     }
     setPending(true);
     setRefused(undefined);
+    setLost(false);
+    let answered: number | undefined;
     try {
       const res = await fetch(
         `/api/orders/${encodeURIComponent(orderId)}/actions/add-item`,
@@ -127,6 +132,7 @@ export default function OrderItemCreateButton({
           body: JSON.stringify({ productId: productId.trim(), qty }),
         },
       );
+      answered = res.status;
       if (!res.ok) {
         const body = (await res.json().catch(() => ({}))) as {
           code?: string;
@@ -159,6 +165,13 @@ export default function OrderItemCreateButton({
       if (change && added) change.apply(sqlOrderToEnvelope(added));
       else router.refresh();
     } catch (err) {
+      // No answer at all, a failure of the server or a body that never arrived: look before adding again.
+      if (answered === undefined || answered < 400 || answerLost({ status: answered })) {
+        setLost(true);
+        setPending(false);
+        router.refresh();
+        return;
+      }
       toast({
         title: 'No se pudo agregar',
         description: userMessage(err, ADD_FAILED),
@@ -224,12 +237,19 @@ export default function OrderItemCreateButton({
                 ? 'Agregando…'
                 : exceedsStock
                   ? 'Cantidad supera el stock disponible'
-                  : 'Agregar'}
+                  : lost
+                    ? 'Agregar de todos modos'
+                    : 'Agregar'}
             </button>
           </div>
         }
       >
         <form id={formId} noValidate onSubmit={(event) => void submit(event)} className="record-form space-y-4">
+          {lost ? (
+            <p role="alert" className="text-sm text-status-danger">
+              No se sabe si se agregó: no llegó la respuesta. Mirá los productos del pedido antes de intentar de nuevo.
+            </p>
+          ) : null}
           <div className="space-y-1.5">
             <label htmlFor="order-item-create-product" className="text-sm font-semibold text-text-main">
               Producto

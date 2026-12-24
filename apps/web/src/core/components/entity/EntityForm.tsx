@@ -41,6 +41,7 @@ import { ChevronRight } from 'lucide-react';
 import type { FieldDefinition, RecordEnvelope } from '@/core/types/customObjects';
 import { submitEntityAction, type ActionState } from './EntityForm.actions';
 import { CLEARED } from './formCleared';
+import { LOST_SAVE } from './lostAnswer';
 import { defaultValueFor } from '@/core/lib/registry/fieldDefaults';
 import {
   displayFieldLabel,
@@ -130,6 +131,8 @@ export interface EntityFormProps {
   onPendingChange?: (pending: boolean) => void;
   /** Notifies modal chrome when values diverge from initial values (FE-009). */
   onDirtyChange?: (dirty: boolean) => void;
+  /** Whether the last create may have been done, its answer lost. */
+  onLostAnswer?: (lost: boolean) => void;
   /** In a window: saving with nothing changed, so there is nothing to send. */
   onUnchanged?: () => void;
 }
@@ -403,6 +406,7 @@ export function EntityFormInner({
   onPendingChange,
   onDirtyChange,
   onUnchanged,
+  onLostAnswer,
 }: EntityFormProps) {
   const generatedFormId = useId();
   const resolvedFormId = formId ?? generatedFormId;
@@ -431,6 +435,8 @@ export function EntityFormInner({
         return await submitEntityAction(previous, data);
       } catch (err) {
         rethrowNavigation(err);
+        // The browser lost the server action: what it did is unknown.
+        if (data.get('mode') === 'create') return { kind: 'error', error: LOST_SAVE, lost: true };
         return {
           kind: 'error',
           error: userMessage(err, 'No se pudo guardar. Revisá tu conexión e intentá de nuevo.'),
@@ -504,13 +510,24 @@ export function EntityFormInner({
     }
   }, [inModal, state, toasts]);
 
+  const lost = state.kind === 'error' && Boolean(state.lost);
+  useEffect(() => {
+    onLostAnswer?.(lost);
+  }, [lost, onLostAnswer]);
+
+  // Where the person was typing: a refusal of the whole save gives the focus back to it.
+  const lastFocused = useRef<HTMLElement | null>(null);
+
   useEffect(() => {
     sending.current = false;
+    if (state.kind !== 'error' || state.field || state.line || state.issues?.some((i) => i.field)) return;
+    lastFocused.current?.focus();
   }, [state]);
 
   // FE-004: surface a toast in addition to the inline error banner.
   useEffect(() => {
-    if (state.kind !== 'error') return;
+    // A lost answer is not «could not save»: the window says what it is.
+    if (state.kind !== 'error' || state.lost) return;
     const key = `${state.error}|${state.issues?.length ?? 0}`;
     if (lastErrorRef.current === key) return;
     lastErrorRef.current = key;
@@ -689,6 +706,14 @@ export function EntityFormInner({
           className="bg-status-danger-soft border border-status-danger/30 text-status-danger px-4 py-2.5 rounded-md text-sm"
         >
           {state.error}
+          {state.lost ? (
+            <>
+              {' '}
+              <a href={`/sellium/${slug}`} target="_blank" rel="noreferrer" className="font-semibold underline">
+                Ver la lista
+              </a>
+            </>
+          ) : null}
           {state.issues && state.issues.length > 0 ? (
             <ul className="mt-2 list-disc list-inside text-sm">
               {state.issues.map((issue, index) => (
@@ -849,6 +874,10 @@ export function EntityFormInner({
       noValidate
       onSubmit={submit}
       onKeyDown={onKeyDown}
+      onFocus={({ currentTarget, target }) => {
+        // A window over this one is a child in React and not on screen.
+        if (currentTarget.contains(target) && target.matches('input, select, textarea')) lastFocused.current = target;
+      }}
       aria-busy={isPending}
       className="record-form text-left"
     >

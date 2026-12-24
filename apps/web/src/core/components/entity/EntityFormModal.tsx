@@ -65,6 +65,7 @@ export default function EntityFormModal({
 
   // FE-009: the form says when something was typed, so closing asks first.
   const [hasEdits, setHasEdits] = useState(false);
+  const [lost, setLost] = useState(false);
   // A record that takes pictures stays open after it is created, to add them.
   const [created, setCreated] = useState<{ id: string; values: Record<string, unknown> } | null>(null);
   const grants = useOptionalPermissions()?.grants;
@@ -117,7 +118,9 @@ export default function EntityFormModal({
 
   const singular = singularLabelEs(objectKey, objectLabels);
   const title = mode === 'create' ? newOne(singular) : `Editar ${singular}`;
-  const primaryLabel = mode === 'create' ? `Crear ${singular}` : 'Guardar cambios';
+  // After a lost answer the button says what pressing it risks.
+  const primaryLabel =
+    mode !== 'create' ? 'Guardar cambios' : lost ? 'Crear de todos modos' : `Crear ${singular}`;
   const fieldCount = editLayout(fields.filter((f) => !excluded.has(f.apiName))).reduce(
     (total, group) => total + group.fields.length,
     0,
@@ -219,6 +222,7 @@ export default function EntityFormModal({
         onPendingChange={setPending}
         onDirtyChange={setHasEdits}
         onUnchanged={onClose}
+        onLostAnswer={setLost}
         formId={formId}
         inModal
       />

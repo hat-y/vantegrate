@@ -2,13 +2,17 @@
 
 import { backServerFetch } from '@/core/lib/backServerFetch';
 import { actionFailure } from '@/core/components/entity/actionErrors';
+import { LOST_ADJUSTMENT } from './lostAdjustment';
+import { answerLost } from '@/core/lib/errors/userError';
 import type {
   StockAdjustmentDto,
   StockAdjustmentRequest,
   StockMovementPageDto,
 } from '@vantegrate/api-types';
 
-export type AdjustStockResult = { kind: 'ok'; quantity: number } | { kind: 'error'; error: string };
+export type AdjustStockResult =
+  | { kind: 'ok'; quantity: number }
+  | { kind: 'error'; error: string; lost?: boolean };
 export type StockMovementsResult =
   | ({ kind: 'ok' } & StockMovementPageDto)
   | { kind: 'error'; error: string };
@@ -26,7 +30,9 @@ export async function adjustStockAction(
     });
     return { kind: 'ok', quantity: done.quantity };
   } catch (err) {
-    return { kind: 'error', ...actionFailure(err, 'No se pudo ajustar el stock. Intentá de nuevo.') };
+    const failure = actionFailure(err, 'No se pudo ajustar el stock. Intentá de nuevo.');
+    // «Entró mercadería» sent twice adds twice.
+    return { kind: 'error', ...failure, ...(answerLost(err) ? { error: LOST_ADJUSTMENT, lost: true } : {}) };
   }
 }
 
