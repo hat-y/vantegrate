@@ -46,11 +46,8 @@ export function ProfilePanel({
   /** Present only when the viewer may change other people's photos. */
   onChangePhoto?: () => void;
 }) {
-  const facts: [string, React.ReactNode][] = [
-    ['Estado', userStateLabel(user)],
-    ['Último ingreso', lastSignInWords(user.lastLoginAt)],
-  ];
-  if (user.jobTitle) facts.unshift(['Cargo', user.jobTitle]);
+  const facts: [string, React.ReactNode][] = [];
+  if (user.jobTitle) facts.push(['Cargo', user.jobTitle]);
   if (user.phone) {
     facts.push([
       'Teléfono',
@@ -59,6 +56,7 @@ export function ProfilePanel({
       </a>,
     ]);
   }
+  facts.push(['Estado', userStateLabel(user)], ['Último ingreso', lastSignInWords(user.lastLoginAt)]);
   if (assigned) facts.push(['Permisos asignados', assigned]);
   facts.push(['Tiene cuenta desde', since(user.createdAt)]);
 
