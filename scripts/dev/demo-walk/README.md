@@ -15,6 +15,7 @@ Fictitious data and a browser walk for Sellium and Arconte, used while building 
    grep -o 'vantios_demo_[0-9_]*' /tmp/apps-audit-demo.log | head -1 > db
    python3 seed3.py      # clients, categories, products, orders
    python3 seed_demo.py  # Arconte documents, one per case; run again to restore them
+   python3 people.py    # a person who only dispatches and one who only reads, same password
    python3 dups.py       # a twin client; a repeated SKU and a bad e-mail are refused
    node sellium.cjs && node live.cjs   # Sellium and Arconte walks; screenshots in live/
    ```
