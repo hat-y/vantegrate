@@ -21,6 +21,7 @@ import {
 import { PermissionSetGroupsPage } from '@/core/setup/components/PermissionSetGroupsPage';
 import { ChatFoldersPage } from '@/core/setup/components/ChatFoldersPage';
 import { CompanySettingsPage } from '@/core/setup/components/CompanySettingsPage';
+import { AppAiUsagePage, CompanyAiUsagePage } from '@/core/modules/vantios/setup/AiUsagePages';
 import { VantiosSettingsPage } from '@/core/modules/vantios/setup/VantiosSettingsPage';
 import { VantiosAppModelsPage } from '@/core/modules/vantios/setup/VantiosAppModelsPage';
 import { VantiosSummaryPage } from '@/core/modules/vantios/setup/VantiosSummaryPage';
@@ -119,6 +120,22 @@ export default async function SetupItemPage({
     return (
       <VantiosAppModelsPage app={knownSection.ID} section={knownSection} item={knownItem} />
     );
+  }
+
+  if (knownSection.ID === 'aplicaciones' && knownItem.ID === 'consumo') {
+    return (
+      <CompanyAiUsagePage
+        modules={me.kind === 'ok' ? me.modules : []}
+        canChooseModels={canChooseVantiosModels(me)}
+      />
+    );
+  }
+
+  if (
+    (knownSection.ID === 'arconte' || knownSection.ID === 'sellium') &&
+    knownItem.ID === 'consumo'
+  ) {
+    return <AppAiUsagePage app={knownSection.ID} />;
   }
 
   if (knownSection.ID === 'sellium' && knownItem.ID === 'resumen') {

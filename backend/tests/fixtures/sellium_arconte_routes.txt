@@ -82,6 +82,8 @@ PUT    /api/v1/arconte/settings grant tool.arconte-settings
 # Setup of Sellium and Arconte
 PUT    /api/v1/admin/settings/currency grant setup:manage
 PUT    /api/v1/admin/settings/bot-environment grant setup:manage, tool.bot-environment
+PUT    /api/v1/admin/ai-usage/caps/{scope} grant setup:manage
+DELETE /api/v1/admin/ai-usage/caps/{scope} grant setup:manage
 PUT    /api/v1/admin/settings/company grant setup:manage
 POST   /api/v1/admin/settings/company/logo grant setup:manage
 DELETE /api/v1/admin/settings/company/logo grant setup:manage

@@ -2289,6 +2289,8 @@ pub(crate) async fn reprocess_in_tx(
     require_field_edit(principal, all_fields())?;
     let actor = principal.user.id;
     reprocessable(&row)?;
+    // Refused here and not by the job: the document would lose its state without being read.
+    crate::ai_usage::ensure_open(tx, "arconte").await?;
     if !tx
         .reprocess_arconte_document(id)
         .await

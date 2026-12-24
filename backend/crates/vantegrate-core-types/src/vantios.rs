@@ -460,9 +460,10 @@ pub struct VantiosSettingsDto {
     pub light_model: String,
     pub standard_model: String,
     pub deep_model: String,
-    /// Monthly budget in USD cents.
-    #[typeshare(serialized_as = "i32")]
-    pub monthly_budget_cents: i64,
+    /// Monthly budget in USD cents; `null` is no general cap. `PUT` requires the field.
+    #[serde(default)]
+    #[typeshare(serialized_as = "Option<i32>")]
+    pub monthly_budget_cents: Option<i64>,
     /// Percent of the budget at which people with the usage permission are warned (1..=100).
     pub warn_at_percent: u8,
     pub on_limit: VantiosLimitAction,
@@ -855,6 +856,8 @@ pub struct VantiosUsageUserDto {
     pub cost_micro_usd: i64,
     #[typeshare(serialized_as = "i32")]
     pub cost_cents: i64,
+    /// Uses without a reported cost: they add nothing to the cost.
+    pub unknown_cost_uses: u32,
     /// The per-person cap in force (cents); `null` when the tenant has none.
     pub cap_cents: Option<i32>,
     /// Whole percent of the cap spent (may pass 100); `null` without a cap.
@@ -906,6 +909,8 @@ pub struct VantiosUsageModelDto {
     pub cost_micro_usd: i64,
     #[typeshare(serialized_as = "i32")]
     pub cost_cents: i64,
+    /// Calls without a reported cost: they add nothing to the cost.
+    pub unknown_cost_uses: u32,
 }
 
 /// What one app spent this month: the cost and the number of uses (ledger rows) it caused.
@@ -934,10 +939,11 @@ pub struct VantiosUsageDto {
     /// `month_to_date_micro_usd` in cents, rounded to the nearest cent.
     #[typeshare(serialized_as = "i32")]
     pub month_to_date_cents: i64,
-    #[typeshare(serialized_as = "i32")]
-    pub budget_cents: i64,
+    /// `null` when there is no general cap.
+    #[typeshare(serialized_as = "Option<i32>")]
+    pub budget_cents: Option<i64>,
     /// Percent of the budget spent (whole number, may pass 100; 100 when the budget is 0 and
-    /// something was spent).
+    /// something was spent; 0 without a budget).
     pub percent: u32,
     pub warn_at_percent: u8,
     pub over_warning: bool,
@@ -960,6 +966,48 @@ pub struct VantiosUsageDto {
     pub by_model: Vec<VantiosUsageModelDto>,
     /// Spend per app (Arconte, Sellium, «Sin app»), biggest cost first; adds up to the total.
     pub by_app: Vec<VantiosUsageAppDto>,
+    /// `null` without the grant `tool.vantios-conversations:execute`, or when this month nothing
+    /// was spent in a stored conversation.
+    pub cost_per_conversation: Option<VantiosConversationCostDto>,
+}
+
+/// What was spent this month in conversations that are still stored, divided by them. The
+/// playground and any spend outside a conversation are not in it.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosConversationCostDto {
+    pub conversations: u32,
+    /// Per conversation, rounded.
+    #[typeshare(serialized_as = "i32")]
+    pub cost_micro_usd: i64,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosConversationDayDto {
+    /// `YYYY-MM-DD` in Buenos Aires.
+    pub day: String,
+    pub conversations: u32,
+}
+
+/// Conversations in which someone wrote this Buenos Aires month, whenever they were started.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosConversationMonthDto {
+    pub month_start: String,
+    pub today: String,
+    pub days_in_month: u8,
+    /// Each conversation once, however many days it was used.
+    pub conversations: u32,
+    /// Of those, with an answer marked bad.
+    pub marked_down: u32,
+    /// Of those, with a run that failed (not one the person cancelled).
+    pub with_errors: u32,
+    /// Days with someone writing, oldest first.
+    pub by_day: Vec<VantiosConversationDayDto>,
 }
 
 /// `GET /api/v1/ai/threads`: the caller's history, newest first.
@@ -1135,6 +1183,15 @@ pub struct VantiosConversationListDto {
     pub totals: VantiosConversationTotalsDto,
     pub page: u32,
     pub page_size: u32,
+}
+
+/// `GET /api/v1/admin/vantios/conversations/month`.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosConversationMonthAnswerDto {
+    /// `null` when nobody wrote this month.
+    pub month: Option<VantiosConversationMonthDto>,
 }
 
 /// Where the person was when asking.
@@ -1658,7 +1715,7 @@ mod tests {
             "allowUserHistoryDelete":true,"redactPii":true
         }))
         .unwrap();
-        assert_eq!(settings.monthly_budget_cents, 15000);
+        assert_eq!(settings.monthly_budget_cents, Some(15000));
         assert!(
             serde_json::from_value::<VantiosSettingsDto>(json!({"monthlyBudgetCents": 150.5}))
                 .is_err()

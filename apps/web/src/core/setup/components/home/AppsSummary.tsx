@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { DailyChart } from '@/core/components/ui/DailyChart';
+import { allUnknown, capState, costText, unknownUses } from '@/core/modules/vantios/setup/aiUsage';
 import { formatUsd } from '@/core/modules/vantios/setup/money';
 import { microToCents } from '@/core/modules/vantios/setup/usageMath';
 import { SetupBoxRow, SetupPageHeader, SetupPanelColumns } from '../ui';
@@ -12,6 +13,7 @@ import {
   useAppFigures,
   useAppStates,
   useReview,
+  useAiUsage,
   useUsage,
   type Access,
   type AppFigure,
@@ -82,10 +84,12 @@ function FigureColumn({ figure }: { figure: AppFigure }) {
   );
 }
 
-function SpendBox({ access, usage }: { access: Access; usage: ReturnType<typeof useUsage> }) {
+/** The company's month, as «Consumo y topes» tells it: without a cap there is no bar nor percent. */
+function SpendBox({ access, usage }: { access: Access; usage: ReturnType<typeof useAiUsage> }) {
   if (usage.state === 'denied') return null;
   const data = usage.data;
-  const percent = data ? Math.min(100, data.percent) : 0;
+  const cap = data?.generalCap;
+  const percent = data && cap && !allUnknown(data) ? capState(data.costMicroUsd, cap).percent : null;
   return (
     <HomeBox
       id="spend"
@@ -99,27 +103,36 @@ function SpendBox({ access, usage }: { access: Access; usage: ReturnType<typeof 
         <div aria-busy="true" className="h-6 animate-pulse rounded-lg bg-surface-alt">
           <span className="sr-only">Cargando…</span>
         </div>
-      ) : data.budgetCents > 0 ? (
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-          <p className="font-semibold tabular-nums text-text-main">
-            {formatUsd(data.monthToDateCents)} de {formatUsd(data.budgetCents)}
-          </p>
-          <div
-            role="progressbar"
-            aria-label="Consumo del mes"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={percent}
-            className="h-2 min-w-40 flex-1 overflow-hidden rounded-full bg-primary-soft"
-          >
-            <i className="block h-full rounded-full bg-primary" style={{ width: `${percent}%` }} />
-          </div>
-          <p className="text-sm tabular-nums text-text-muted">{data.percent} % usado</p>
-        </div>
       ) : (
-        <p className="font-semibold tabular-nums text-text-main">
-          {formatUsd(data.monthToDateCents)} este mes
-        </p>
+        <>
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+            <p className="font-semibold tabular-nums text-text-main">
+              {cap && !allUnknown(data)
+                ? `${costText(data)} de ${formatUsd(cap.capCents)}`
+                : allUnknown(data)
+                  ? costText(data)
+                  : `${costText(data)} este mes`}
+            </p>
+            {percent !== null ? (
+              <>
+                <div
+                  role="progressbar"
+                  aria-label="Consumo del mes"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={Math.min(100, percent)}
+                  className="h-2 min-w-40 flex-1 overflow-hidden rounded-full bg-primary-soft"
+                >
+                  <i className="block h-full rounded-full bg-primary" style={{ width: `${Math.min(100, percent)}%` }} />
+                </div>
+                <p className="text-sm tabular-nums text-text-muted">{percent} % usado</p>
+              </>
+            ) : null}
+          </div>
+          {data.unknownCostUses > 0 ? (
+            <p className="text-sm text-text-muted">{unknownUses(data.unknownCostUses)}</p>
+          ) : null}
+        </>
       )}
     </HomeBox>
   );
@@ -129,6 +142,7 @@ function SpendBox({ access, usage }: { access: Access; usage: ReturnType<typeof 
 export function AppsSummary(props: HomeProps) {
   const access = accessOf(props);
   const usage = useUsage(access);
+  const spend = useAiUsage(access);
   const figures = useAppFigures(access, usage);
   const review = useReview(access, 'apps');
   const states = useAppStates(access);
@@ -149,7 +163,7 @@ export function AppsSummary(props: HomeProps) {
         <ReviewBox review={review} />
         <AppStatesBox states={states} title="Cómo están" />
       </SetupBoxRow>
-      <SpendBox access={access} usage={usage} />
+      <SpendBox access={access} usage={spend} />
     </div>
   );
 }

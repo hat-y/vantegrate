@@ -33,8 +33,8 @@ SHARD_NAMES=(core records chat vantios_a vantios_b vantios_c)
 SHARD_core=(rls_isolation rbac_engine job_queue tenant_resolution http_hardening api_contracts auth_rust
   onboarding_rust roles_rust permission_sets_rust users_admin_rust account_rust login_as_rust groups_rust muting_rust custom_objects_rust
   navigation_admin_rust settings_rust integrations_rust modules_rust)
-SHARD_records=(records_rust orders_rust sellium_panel_rust orders_n8n_rust catalog_rust cors_rust
-  product_media_rust auth_limits object_storage provision_rust)
+SHARD_records=(records_rust orders_rust sellium_panel_rust summary_figures_rust orders_n8n_rust catalog_rust cors_rust
+  product_media_rust auth_limits object_storage provision_rust ai_usage_rust)
 SHARD_chat=(chat_console_rust chat_folders_rust chat_ingest_rust chat_summary_rust assistant_runtime_rust
   chat_web_rust chat_dispatch_rust)
 # vantios_a was the bottleneck (~16 min on CI: base 160 s, writes 191, confirm 144, orders+stats 172,
@@ -698,6 +698,20 @@ echo "[rust] sellium_panel_rust (Sellium Panel summary: licence, per-section cap
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
   perl -e 'alarm 300; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test sellium_panel_rust -- --ignored --test-threads=1
+fi
+
+if step summary_figures_rust; then
+echo "[rust] summary_figures_rust (Setup summaries: chats of the month by day and channel, first answer, time to close, closed without a person, VantiOS conversations by day and cost per conversation, each permission and licence, plans read through indexes)"
+TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
+CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
+  perl -e 'alarm 300; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test summary_figures_rust -- --ignored --test-threads=1
+fi
+
+if step ai_usage_rust; then
+echo "[rust] ai_usage_rust (AI spend and monthly caps: licences and grants, scopes, null cap is not 0, rejected bodies change nothing, audit once, company and apps add up with unknown costs, tenant isolation)"
+TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
+CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
+  perl -e 'alarm 300; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test ai_usage_rust -- --ignored --test-threads=1
 fi
 
 if step orders_n8n_rust; then

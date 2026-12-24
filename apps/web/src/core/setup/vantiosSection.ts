@@ -18,7 +18,7 @@ export const VANTIOS_CONVERSATIONS_PERMISSION = 'tool.vantios-conversations:exec
 type SetupGroup = NonNullable<SetupSection['groups']>[number];
 
 /**
- * Setup → Administración → VantiOS: General, Modelo de IA (behind the models grant, S26), Consumo y topes, Instrucciones (S20) and Conversaciones (only with the conversations grant, S27).
+ * Setup → Administración → VantiOS: General, Modelo de IA (behind the models grant, S26), Consumo y tope, Instrucciones (S20) and Conversaciones (only with the conversations grant, S27).
  * The items are views of `/api/v1/admin/vantios/*` (see `core/modules/vantios/setup`). Shown only to tenants that hold the VantiOS licence
  * (see `./sections.ts`); the whole Setup area already requires `setup:manage`.
  */
@@ -47,9 +47,9 @@ export const VANTIOS_SETUP_GROUP: SetupGroup = {
     },
     {
       ID: 'vantios-consumo',
-      LABEL: 'Consumo y topes',
-      DESCRIPTION:
-        'Mirá cuánto gasta el equipo con VantiOS, quién lo usa, fijá el presupuesto mensual, el aviso y qué pasa al llegar al tope.',
+      LABEL: 'Consumo y tope',
+      DESCRIPTION: 'Cuánto gasta VantiOS, en qué, y su tope del mes.',
+      KEYWORDS: 'vantios gasto costo tope presupuesto consumo límite',
     },
     {
       ID: 'vantios-instrucciones',

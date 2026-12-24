@@ -151,7 +151,7 @@ async fn answer(call: &Call) -> (u16, String) {
     let reply = json!({
         "model": "stub/model-echo",
         "choices": [{ "message": { "role": "assistant", "content": "  RESUMEN-STUB  " } }],
-        "usage": { "prompt_tokens": 11, "completion_tokens": 7 },
+        "usage": { "prompt_tokens": 11, "completion_tokens": 7, "cost": 0.000321 },
     });
     (200, reply.to_string())
 }

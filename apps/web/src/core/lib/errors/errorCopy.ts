@@ -100,6 +100,8 @@ const ERROR_CODE_COPY: Record<string, string> = {
   TAB_NOT_FOUND: 'No se encontró la pestaña.',
   INVALID_OBJECT: 'El objeto elegido no existe o está inactivo.',
   INVALID_ORDER: 'El orden enviado está desactualizado. Recargá e intentá de nuevo.',
+  AI_APP_CAP_REACHED:
+    'Se llegó al tope de inteligencia artificial de esta aplicación. Vuelve a funcionar el mes que viene.',
   RATE_LIMITED: 'Hiciste demasiados intentos. Esperá un momento e intentá de nuevo.',
   ARCONTE_DOCUMENT_NOT_FOUND: 'No se encontró el documento.',
   ARCONTE_INVALID_STATE: 'El estado del documento no permite esa acción.',

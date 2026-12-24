@@ -610,3 +610,87 @@ async fn the_needs_human_tool_without_the_provider_credential_is_401_and_changes
         }
     }
 }
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn every_answer_of_the_bot_is_a_spend_of_sellium_with_the_cost_only_if_it_says_it() {
+    let line = new_line(ACME).await;
+    let pool = sql().await;
+    let mark = ai_ledger::mark(&pool).await;
+    let model = format!("USAGE-{}", wa_id());
+    let told = first_message(ACME, &line, &wa_id(), &model).await;
+    wait_for_bot_message(told.id).await;
+    let silent = first_message(ACME, &line, &wa_id(), "hola").await;
+    wait_for_bot_message(silent.id).await;
+
+    let spent = ai_ledger::since(&pool, "acme", "chat_bot", mark).await;
+    let app = || Some("sellium".to_string());
+    let reported = (app(), None, model, 900, 40, 1230, true);
+    assert_eq!(
+        spent.iter().filter(|s| **s == reported).count(),
+        1,
+        "{spent:?}"
+    );
+    let untold = (app(), None, "unknown".to_string(), 0, 0, 0, false);
+    assert!(spent.contains(&untold), "{spent:?}");
+}
+
+const CAP_REASON: &str = "Se llegó al tope mensual de IA de Sellium: el asistente no contesta hasta el mes próximo o hasta que un administrador amplíe el tope.";
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and CHAT_STUB_ADDR"]
+async fn selliums_own_cap_hands_the_chat_to_a_person_once_without_calling_the_bot() {
+    let line = new_line(ACME).await;
+    let pool = sql().await;
+    ai_caps::app_cap(&pool, "acme", "sellium", 0, "pause").await;
+    let mark = ai_ledger::mark(&pool).await;
+    let wa = wa_id();
+    let conv = first_message(ACME, &line, &wa, "hola").await;
+    wait_until("the chat needs a person", 30, || async {
+        conversation(ACME, &wa).await.unwrap().needs_human
+    })
+    .await;
+    deliver(ACME, &inbound(&line, &wa, &wamid(), "sigo acá", "Ana"))
+        .await
+        .assert_status(200);
+    wait_until("the second message", 30, || async {
+        messages(conv.id).await.iter().any(|m| m.0 == "sigo acá")
+    })
+    .await;
+    let notes: Vec<String> = messages(conv.id)
+        .await
+        .into_iter()
+        .filter(|m| !m.1)
+        .map(|m| m.0)
+        .collect();
+    assert_eq!(
+        notes,
+        [format!(
+            "En este momento se requirió intervención humana. Motivo: {CAP_REASON}"
+        )]
+    );
+    assert!(bot_jobs(conv.id).await.iter().all(|j| j.0 != "pending"));
+    assert!(stub::calls_for(&conv.id.to_string()).is_empty());
+    assert!(
+        ai_ledger::since(&pool, "acme", "chat_bot", mark)
+            .await
+            .is_empty()
+    );
+    ai_caps::forget(&pool, "acme").await;
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and CHAT_STUB_ADDR"]
+async fn neither_the_general_cap_nor_a_warning_cap_silences_the_bot() {
+    let line = new_line(ACME).await;
+    let pool = sql().await;
+    ai_caps::general_cap(&pool, "acme", 0, "pause").await;
+    ai_caps::app_cap(&pool, "acme", "sellium", 0, "warn").await;
+    ai_caps::app_cap(&pool, "acme", "arconte", 0, "pause").await;
+    let wa = wa_id();
+    let conv = first_message(ACME, &line, &wa, "hola").await;
+    wait_for_bot_message(conv.id).await;
+    assert!(!conversation(ACME, &wa).await.unwrap().needs_human);
+    assert_eq!(stub::calls_for(&conv.id.to_string()).len(), 1);
+    ai_caps::forget(&pool, "acme").await;
+}

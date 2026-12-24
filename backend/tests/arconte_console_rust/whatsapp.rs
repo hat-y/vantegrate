@@ -298,3 +298,36 @@ async fn a_file_that_cannot_be_used_creates_no_document_and_is_answered() {
     assert_eq!(documents_of(conversation).await, 0);
     reset_settings().await;
 }
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, ARCONTE_STUB_ADDR and META_STUB_ADDR"]
+async fn a_whatsapp_document_stopped_by_arcontes_cap_is_kept_and_handed_to_a_person() {
+    configure(json!({"WhatsAppIntake": true, "WhatsAppReply": true})).await;
+    let pool = sql().await;
+    ai_caps::app_cap(&pool, "acme", "arconte", 0, "pause").await;
+    let line = new_line().await;
+    let (from, wamid, media) = (wa_id(), unique("wamid."), unique("media."));
+    let file = pdf(&unique("wa-cap-"));
+    media_stub::register(&media, "application/pdf", file.clone());
+    deliver(
+        &line,
+        &from,
+        document_message(&from, &wamid, &media, "application/pdf", "FA-0004-2.pdf"),
+    )
+    .await
+    .ok(200);
+    let conversation = conversation_id(&from).await;
+    let (id, ..) = wait_document(conversation).await;
+    let t = admin(ACME).await;
+    let doc = wait_read(&t, &id.to_string()).await;
+    assert_eq!(doc["status"], "error", "{doc}");
+    assert!(stub::requests_for(&file).is_empty());
+    let answered = wait_replies(conversation, 1).await;
+    assert_eq!(
+        answered[0].0,
+        "No pudimos leer tu documento. Un integrante del equipo lo va a revisar."
+    );
+    assert_eq!(answered.len(), 1);
+    ai_caps::forget(&pool, "acme").await;
+    reset_settings().await;
+}

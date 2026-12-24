@@ -8,6 +8,7 @@ import mail from './states/mail.mjs';
 import permissionSets from './states/permissionSets.mjs';
 import users from './states/users.mjs';
 import account from './states/account.mjs';
+import { withActivity, withChats } from './states/month.mjs';
 
 // Extra states of a screen. The demo database has no VantiOS spend, so without them only the empty
 // screens would be measured. The answers are changed inside the browser: nothing is written.
@@ -29,6 +30,7 @@ function withSpend(usage) {
     ...usage,
     monthToDateMicroUsd: 19 * USD,
     monthToDateCents: 1900,
+    costPerConversation: { conversations: 212, costMicroUsd: 90_000 },
     percent: Math.round((1900 / usage.budgetCents) * 100),
     users,
     topUsers: users,
@@ -45,19 +47,53 @@ function withSpend(usage) {
   };
 }
 
-const answers = { '/usage': withSpend };
+/** A month near its caps, with every kind of spend and some uses whose cost nobody reported. */
+function withCaps(body) {
+  const cap = (capCents, onLimit) => ({ capCents, warnAtPercent: 80, onLimit });
+  const spend = (kind, uses, usd, unknownCostUses = 0) => ({ kind, uses, unknownCostUses, costMicroUsd: Math.round(usd * 1e6) });
+  const app = body.app;
+  const day = Number(body.today.slice(8));
+  return {
+    ...body,
+    costMicroUsd: app ? 17_400_000 : 41_300_000,
+    companyCostMicroUsd: 41_300_000,
+    uses: 640,
+    unknownCostUses: 12,
+    byDay: Array.from({ length: day }, (_, i) => ({ day: `${body.today.slice(0, 8)}${String(i + 1).padStart(2, '0')}`, costMicroUsd: Math.round(((app ? 17.4 : 41.3) * 1e6) / day) })),
+    byKind: [spend('document_reading', 412, 9.1), spend('customer_assistant', 180, 6.2, 12), spend('chat_summary', 48, 2.1)],
+    byApp: app
+      ? []
+      : [
+          { app: 'arconte', uses: 412, unknownCostUses: 0, costMicroUsd: 21_000_000, cap: cap(2500, 'pause') },
+          { app: 'sellium', uses: 180, unknownCostUses: 12, costMicroUsd: 14_300_000, cap: null },
+          { app: 'vantios', uses: 48, unknownCostUses: 0, costMicroUsd: 6_000_000, cap: null },
+        ],
+    cap: app ? cap(2000, 'warn') : cap(5000, 'degrade'),
+    generalCap: cap(5000, 'degrade'),
+    canChange: true,
+  };
+}
+
+const answers = { '/usage': withSpend, '/ai-usage': withCaps };
+const nearCaps = [
+  { name: 'cerca del tope', answers },
+  { name: 'cambiar el tope', answers, act: (page) => page.locator('#caps').getByRole('button').first().click() },
+];
 
 const person = (displayName, i) => ({ id: `sample-${i}`, email: `persona${i}@bravik.example.test`, displayName, isActive: true, createdAt: '2026-01-01T00:00:00Z' });
 
 /** Something waiting in every box of the summaries, with long texts. */
 const summary = {
   '/usage': withSpend,
+  '/ai-usage': withCaps,
   '/company': ({ legalName, taxId, supportEmail, website, ...company }) => ({ ...company, legalName: 'Distribuidora de Alimentos del Litoral S.R.L.', taxId: '30-71234567-1' }),
   '/users': (body) => ({ users: [...body.users, person('María Fernanda Rodríguez Etcheverry', 1), person('Juan Pérez', 2)] }),
   '/chat-folders': (body) => ({ ...body, unfiledCount: 6 }),
   '/documents': (body) => ({ ...body, summary: { ...body.summary, toReview: 5 } }),
   '/insights': (body) => ({ ...body, granularity: 'day', received: 48, read: 40, untouched: 29, series: Array.from({ length: 30 }, (_, i) => ({ key: `2026-12-${String(i + 1).padStart(2, '0')}`, total: (i * 7) % 5 })) }),
-  '/panel': (body) => ({ ...body, chat: { ...body.chat, open: 218, needsHuman: 4 } }),
+  '/panel': (body) => ({ ...body, chat: { ...body.chat, open: 22, needsHuman: 4 } }),
+  '/chat-month': withChats,
+  '/conversations/month': withActivity,
 };
 const withPending = [{ name: 'con pendientes', answers: summary }];
 
@@ -71,7 +107,10 @@ export const STATES = {
   '/setup/aplicaciones': withPending,
   '/setup/sellium/modelo-ia': [{ name: 'modelo propio, con gasto', answers, act: own }],
   '/setup/arconte/modelo-ia': [{ name: 'modelo propio, con gasto', answers, act: own }],
-  '/setup/administracion/vantios-consumo': [{ name: 'con gasto', answers }],
+  '/setup/administracion/vantios-consumo': nearCaps,
+  '/setup/aplicaciones/consumo': nearCaps,
+  '/setup/sellium/consumo': nearCaps,
+  '/setup/arconte/consumo': nearCaps,
   ...users,
   ...account,
   ...company,

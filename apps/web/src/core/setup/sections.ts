@@ -4,6 +4,23 @@ import { ARCONTE_MODULE_KEY, ARCONTE_SETUP_SECTION } from './arconteSection';
 import { SELLIUM_MODULE_KEYS, SELLIUM_SETUP_SECTION } from './selliumSection';
 import { VANTIOS_MODULE_KEY, VANTIOS_SETUP_GROUP } from './vantiosSection';
 
+/** Any licence that spends in AI: the company total and its general cap. */
+const AI_MODULE_KEYS = [VANTIOS_MODULE_KEY, ARCONTE_MODULE_KEY, 'sellium-chat'];
+
+/** The pages of «Aplicaciones» that belong to no app. */
+const APPS_SECTION: SetupSection = {
+  ID: 'aplicaciones',
+  LABEL: 'Aplicaciones',
+  items: [
+    {
+      ID: 'consumo',
+      LABEL: 'Consumo y topes',
+      DESCRIPTION: 'Cuánto gasta la empresa en inteligencia artificial, el tope general y el de cada app.',
+      KEYWORDS: 'gasto costo tope presupuesto consumo ia openrouter límite persona',
+    },
+  ],
+};
+
 /**
  * The Setup sections a tenant sees: the platform registry plus the sections of the modules the
  * tenant is licensed for (`modules` of `GET /api/v1/auth/me`). The Setup area itself is already
@@ -23,6 +40,7 @@ export function setupSectionsFor(
     ...platform,
     ...(modules.some((m) => (SELLIUM_MODULE_KEYS as readonly string[]).includes(m)) ? [SELLIUM_SETUP_SECTION] : []),
     ...(modules.includes(ARCONTE_MODULE_KEY) ? [ARCONTE_SETUP_SECTION] : []),
+    ...(modules.some((m) => AI_MODULE_KEYS.includes(m)) ? [APPS_SECTION] : []),
   ];
   // A section left with nothing to show (Sellium without the models grant) is not listed.
   return all

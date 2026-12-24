@@ -7,6 +7,7 @@
 //! - contains `SLOW`: waits 2.5 s, then the echo reply;
 //! - contains `FAIL500`: answers HTTP 500;
 //! - contains `SILENT`: answers `{}` (nothing to say);
+//! - contains `USAGE`: the echo reply with the `procesamiento` of a flow that reports its cost;
 //! - anything else: `{"output": "echo: <userMsg>"}`.
 
 use std::net::TcpListener as StdListener;
@@ -128,6 +129,14 @@ async fn answer(body: &Value) -> (u16, String) {
             "output": "Te paso con una persona",
             "needsHuman": true,
             "needsHumanReason": "el cliente pidió un asesor",
+        });
+        return (200, reply.to_string());
+    }
+    if msg.contains("USAGE") {
+        let reply = json!({
+            "output": format!("echo: {msg}"),
+            "procesamiento": {"modelo": msg, "tokens_entrada": 900, "tokens_salida": 40,
+                              "costo_usd": 0.00123},
         });
         return (200, reply.to_string());
     }

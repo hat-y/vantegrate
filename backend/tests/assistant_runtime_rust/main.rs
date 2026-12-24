@@ -9,6 +9,12 @@
 //! `--test-threads=1`: one test flips globex's `assistant-runtime` licence and the stubs' logs are
 //! read by position. Every bot key is unique to its test (the tenants are shared).
 
+#[path = "../common/ai_ledger.rs"]
+mod ai_ledger;
+
+#[path = "../common/ai_caps.rs"]
+mod ai_caps;
+
 #[path = "../common/onboarding.rs"]
 mod onboarding;
 

@@ -8,6 +8,12 @@
 //! `sellium-chat` licence and the stub's call log is read by position. Every conversation is
 //! unique to its test.
 
+#[path = "../common/ai_ledger.rs"]
+mod ai_ledger;
+
+#[path = "../common/ai_caps.rs"]
+mod ai_caps;
+
 #[path = "../common/onboarding.rs"]
 mod onboarding;
 

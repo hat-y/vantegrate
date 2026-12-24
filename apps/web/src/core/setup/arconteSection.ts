@@ -38,5 +38,11 @@ export const ARCONTE_SETUP_SECTION: SetupSection = {
         'Comparan cada documento con el historial de su proveedor y avisan de vencimientos. Nunca frenan un documento.',
     },
     VANTIOS_APP_MODELS_ITEM,
+    {
+      ID: 'consumo',
+      LABEL: 'Consumo y tope',
+      DESCRIPTION: 'Cuánto gasta Arconte en inteligencia artificial, en qué, y su tope del mes.',
+      KEYWORDS: 'arconte gasto costo tope presupuesto consumo ia límite',
+    },
   ],
 };

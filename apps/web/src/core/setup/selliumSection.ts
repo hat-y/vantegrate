@@ -19,5 +19,12 @@ export const SELLIUM_SETUP_SECTION: SetupSection = {
       KEYWORDS: 'sellium estadísticas números chat',
     },
     VANTIOS_APP_MODELS_ITEM,
+    {
+      ID: 'consumo',
+      LABEL: 'Consumo y tope',
+      DESCRIPTION: 'Cuánto gasta Sellium en inteligencia artificial, en qué, y su tope del mes.',
+      KEYWORDS: 'sellium gasto costo tope presupuesto consumo ia límite',
+      REQUIRES_MODULE: 'sellium-chat',
+    },
   ],
 };

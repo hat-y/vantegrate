@@ -29,13 +29,15 @@ use serde_json::Value;
 use uuid::Uuid;
 use vantegrate_core_store::TenantTx;
 use vantegrate_core_store::setup_audit::SetupAuditEntry;
+use vantegrate_core_store::vantios::{buenos_aires_month_calendar, month_start, next_month_start};
 use vantegrate_core_store::vantios_conversations::{
     ConversationBundle, ConversationQuery, ConversationSort, FeedbackRow,
 };
 use vantegrate_core_types::FieldError;
 use vantegrate_core_types::grants::{Action, ResourceType};
 use vantegrate_core_types::vantios::{
-    TOOL_CONVERSATIONS, VantiosConversationDetailDto, VantiosConversationListDto,
+    TOOL_CONVERSATIONS, VantiosConversationDayDto, VantiosConversationDetailDto,
+    VantiosConversationListDto, VantiosConversationMonthAnswerDto, VantiosConversationMonthDto,
     VantiosConversationSummaryDto, VantiosConversationTotalsDetailDto,
     VantiosConversationTotalsDto, VantiosConversationTurnDto, VantiosFeedbackDto,
     VantiosFeedbackReason, VantiosFeedbackRequest, VantiosPendingStatus, VantiosRating,
@@ -353,6 +355,53 @@ pub(super) async fn list(
         totals,
         page,
         page_size,
+    }))
+}
+
+/// `GET /conversations/month`: the figures of this month, without reading the list.
+pub(super) async fn month(
+    State(state): State<AppState>,
+    guard: VantiosConversationsAdmin,
+) -> Result<Json<VantiosConversationMonthAnswerDto>, ApiError> {
+    let mut tx = begin(&state, &guard.principal.tenant).await?;
+    recheck_grant(&mut tx, guard.principal.user.id).await?;
+    let month = month_activity(&mut tx, Utc::now()).await?;
+    Ok(Json(VantiosConversationMonthAnswerDto { month }))
+}
+
+/// Who wrote on each day of the Buenos Aires month of `now`; `None` when nobody did.
+async fn month_activity(
+    tx: &mut TenantTx,
+    now: DateTime<Utc>,
+) -> Result<Option<VantiosConversationMonthDto>, ApiError> {
+    let rows = tx
+        .ai_conversation_activity(month_start(now), next_month_start(now))
+        .await
+        .map_err(|e| internal(&e))?;
+    let (mut conversations, mut marked_down, mut with_errors) = (0, 0, 0);
+    let mut by_day = Vec::new();
+    for row in rows {
+        match row.day {
+            Some(day) => by_day.push(VantiosConversationDayDto {
+                day,
+                conversations: non_negative_u32(row.conversations),
+            }),
+            None => {
+                conversations = non_negative_u32(row.conversations);
+                marked_down = non_negative_u32(row.marked_down);
+                with_errors = non_negative_u32(row.with_errors);
+            }
+        }
+    }
+    let (first, today, days_in_month) = buenos_aires_month_calendar(now);
+    Ok((conversations > 0).then_some(VantiosConversationMonthDto {
+        month_start: first,
+        today,
+        days_in_month,
+        conversations,
+        marked_down,
+        with_errors,
+        by_day,
     }))
 }
 

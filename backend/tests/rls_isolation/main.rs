@@ -5,6 +5,7 @@
 //! Run: `scripts/contracts/run-rust.sh` (creates the database) or
 //! `RLS_DATABASE_URL=... cargo test -p vantegrate-integration-tests --test rls_isolation -- --ignored`
 
+mod ai_app_caps;
 mod arconte;
 mod arconte_void;
 mod assistant_runtime;
@@ -681,6 +682,7 @@ async fn migrator_is_not_privileged_but_owns_the_schema() {
     assert_eq!(
         owners.iter().map(|o| o.0.as_str()).collect::<Vec<_>>(),
         [
+            "ai_app_caps",
             "ai_app_models",
             "ai_attachments",
             "ai_message_feedback",

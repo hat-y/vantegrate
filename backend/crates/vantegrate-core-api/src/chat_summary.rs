@@ -20,6 +20,7 @@ use vantegrate_core_outbound::{ChatCompletionRequest, ChatMessage, ChatRole};
 use vantegrate_core_store::chat_summary::SummaryMessage;
 use vantegrate_core_types::chat::{ChatSummaryDto, ChatSummaryUsageDto};
 
+use crate::ai_ledger::{self, Spend};
 use crate::app::AppState;
 use crate::capability::RequireCapability;
 use crate::chat_console::ensure_in_scope;
@@ -114,6 +115,7 @@ async fn summarize(
             .await
             .map_err(|e| internal(&e))?
             .ok_or_else(not_found)?;
+        crate::ai_usage::ensure_open(&mut tx, "sellium").await?;
         let messages = tx
             .list_chat_summary_messages(id, MAX_SUMMARY_MESSAGES)
             .await
@@ -140,6 +142,8 @@ async fn summarize(
         max_tokens: Some(MAX_TOKENS),
     };
     let done = openrouter.client()?.complete(&request).await?;
+    let spend = Spend::chat_summary(guard.principal.user.id).completion(&done);
+    ai_ledger::record(&state.store, &guard.principal.tenant, &[spend]).await;
     Ok(Json(ChatSummaryDto {
         summary: done.content,
         model: done.model,

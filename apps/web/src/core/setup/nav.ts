@@ -89,12 +89,13 @@ const APP_NAV: NavGroupSpec[] = [
         keywords: 'bot prompt chat',
       },
       { ref: 'sellium/modelo-ia' },
+      { ref: 'sellium/consumo' },
     ],
   },
   {
     ID: 'arconte',
     LABEL: 'Arconte',
-    entries: ['resumen', 'canales', 'lectura', 'alertas', 'modelo-ia'].map((id) => ({
+    entries: ['resumen', 'canales', 'lectura', 'alertas', 'modelo-ia', 'consumo'].map((id) => ({
       ref: `arconte/${id}`,
     })),
   },
@@ -156,11 +157,12 @@ export function setupNavFor(sections: readonly SetupSection[]): SetupSection[] {
     const items = resolveGroupItems(app.entries, leaves);
     if (items.length > 0) appGroups.push({ ID: app.ID, LABEL: app.LABEL, items });
   }
-  if (appGroups.length > 0) {
+  const appPages = resolveGroupItems([{ ref: 'aplicaciones/consumo' }], leaves);
+  if (appGroups.length > 0 || appPages.length > 0) {
     out.push({
       ID: 'aplicaciones',
       LABEL: 'Aplicaciones',
-      items: [],
+      items: appPages,
       groups: appGroups,
     });
   }

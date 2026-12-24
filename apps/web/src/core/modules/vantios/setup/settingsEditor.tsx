@@ -10,8 +10,6 @@ import { AdminApiError, SETTINGS_KEY, USAGE_KEY, vantiosAdmin } from './adminCli
 import { formatCents, parseCents } from './money';
 import { btnPrimary } from './ui';
 
-export const BUDGET_ERROR = 'Ingresá un monto válido, por ejemplo 150,00.';
-export const BUDGET_POINTER = '/monthlyBudgetCents';
 export const CAP_ERROR = 'Ingresá un monto válido, por ejemplo 25,00, o dejalo vacío para no poner tope.';
 export const CAP_POINTER = '/userMonthlyCapCents';
 /** The API stores the cap as a 32-bit number of cents. */
@@ -39,21 +37,20 @@ export type SettingsEditor = ReturnType<typeof useSettingsEditor>;
  * the field errors and the save. Every page of the group edits a part of the same settings and
  * saves the whole object, so a page never drops what another page set. The stored per-person cap
  * rides along untouched in the draft: the PUT requires it (L45) and a page that does not show
- * the cap input must not clear it.
+ * the cap input must not clear it. The company cap (`monthlyBudgetCents`) rides along the same way:
+ * it is changed in its own window (see `usageLimits`).
  */
 export function useSettingsEditor(initial: VantiosSettingsDto) {
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const [saved, setSaved] = useState(() => normalize(initial));
   const [draft, setDraft] = useState(() => normalize(initial));
-  const [budgetText, setBudgetText] = useState(formatCents(initial.monthlyBudgetCents));
   const [capInput, setCapInput] = useState(() => capText(normalize(initial).userMonthlyCapCents));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
 
-  const budgetCents = parseCents(budgetText);
   const capParsed = parseCap(capInput);
-  const dirty = !same(draft, saved) || budgetCents === null || capParsed === 'invalid';
+  const dirty = !same(draft, saved) || capParsed === 'invalid';
 
   const clearErrors = (matches: (pointer: string) => boolean) =>
     setErrors((prev) => Object.fromEntries(Object.entries(prev).filter(([pointer]) => !matches(pointer))));
@@ -62,17 +59,6 @@ export function useSettingsEditor(initial: VantiosSettingsDto) {
     setDraft((d) => ({ ...d, ...patch }));
     const touched = Object.keys(patch).map(pointerOf);
     clearErrors((pointer) => touched.some((t) => pointer === t || pointer.startsWith(`${t}/`)));
-  };
-
-  const onBudgetChange = (text: string) => {
-    setBudgetText(text);
-    clearErrors((pointer) => pointer === BUDGET_POINTER);
-    const cents = parseCents(text);
-    if (cents !== null) setDraft((d) => ({ ...d, monthlyBudgetCents: cents }));
-  };
-  const onBudgetBlur = () => {
-    if (budgetCents === null) setErrors((prev) => ({ ...prev, [BUDGET_POINTER]: BUDGET_ERROR }));
-    else setBudgetText(formatCents(budgetCents));
   };
 
   const onCapChange = (text: string) => {
@@ -88,36 +74,31 @@ export function useSettingsEditor(initial: VantiosSettingsDto) {
 
   const discard = () => {
     setDraft(saved);
-    setBudgetText(formatCents(saved.monthlyBudgetCents));
     setCapInput(capText(saved.userMonthlyCapCents));
     setErrors({});
   };
 
-  const save = async () => {
-    if (saving) return;
-    if (budgetCents === null) {
-      setErrors((prev) => ({ ...prev, [BUDGET_POINTER]: BUDGET_ERROR }));
-      document.getElementById('budget')?.focus();
-      return;
-    }
+  /** Resolves to whether the settings were stored. */
+  const save = async (): Promise<boolean> => {
+    if (saving) return false;
     if (capParsed === 'invalid') {
       setErrors((prev) => ({ ...prev, [CAP_POINTER]: CAP_ERROR }));
       document.getElementById('userCap')?.focus();
-      return;
+      return false;
     }
     setSaving(true);
     setErrors({});
     try {
       const result = normalize(
-        await vantiosAdmin.putSettings({ ...draft, monthlyBudgetCents: budgetCents, userMonthlyCapCents: capParsed }),
+        await vantiosAdmin.putSettings({ ...draft, userMonthlyCapCents: capParsed }),
       );
       setSaved(result);
       setDraft(result);
-      setBudgetText(formatCents(result.monthlyBudgetCents));
       setCapInput(capText(result.userMonthlyCapCents));
       queryClient.setQueryData(SETTINGS_KEY, result);
       void queryClient.invalidateQueries({ queryKey: USAGE_KEY });
       toast({ title: 'Configuración de VantiOS guardada', type: 'success' });
+      return true;
     } catch (err) {
       if (err instanceof AdminApiError && Object.keys(err.fieldErrors).length > 0) {
         setErrors(err.fieldErrors);
@@ -129,6 +110,7 @@ export function useSettingsEditor(initial: VantiosSettingsDto) {
           type: 'error',
         });
       }
+      return false;
     } finally {
       setSaving(false);
     }
@@ -141,10 +123,6 @@ export function useSettingsEditor(initial: VantiosSettingsDto) {
     saving,
     dirty,
     update,
-    budgetText,
-    budgetCents,
-    onBudgetChange,
-    onBudgetBlur,
     capInput,
     onCapChange,
     onCapBlur,

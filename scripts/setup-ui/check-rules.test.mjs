@@ -181,7 +181,7 @@ const cli = (env, args = []) =>
   });
 
 describe('command line', () => {
-  const route = '/setup/administracion/vantios-consumo';
+  const route = '/setup/aplicaciones';
   // Small text that is only drawn once there is spend.
   const SPEND = `<script>fetch('/api/usage').then((r) => r.json()).then((u) => {
     if (u.monthToDateMicroUsd) document.querySelector('main').insertAdjacentHTML('beforeend', '<p style="font-size:13px">Gasto</p>');
@@ -220,7 +220,7 @@ describe('command line', () => {
   for (const [title, body, expected, line] of [
     ['exits 0 when every rule holds, without writing', GOOD, 0, 'Todas las reglas se cumplen'],
     ['exits 1 and names the rule, the size and the element', add('<p style="font-size:13px">Chico</p>'), 1, `390 ${route}: 13px <p> «Chico»`],
-    ['measures the screen with sample data too', GOOD + SPEND, 1, `390 ${route} (con gasto): 13px <p> «Gasto»`],
+    ['measures the screen with sample data too', GOOD + SPEND, 1, `390 ${route} (con pendientes): 13px <p> «Gasto»`],
   ]) {
     test(title, async () => {
       const { server, writes, url } = await fakeApp(body);

@@ -11,13 +11,18 @@ use axum::Json;
 use axum::Router;
 use axum::extract::State;
 use axum::routing::get;
+use chrono::Utc;
 use vantegrate_core_store::TenantTx;
 use vantegrate_core_store::custom_objects::ObjectRow;
 use vantegrate_core_store::records::{AccessMode, record_visibility_predicate};
+use vantegrate_core_store::vantios::{buenos_aires_month_calendar, month_start, next_month_start};
 use vantegrate_core_types::chat::{ChatViewCountsDto, TOOL_READ};
 use vantegrate_core_types::grants::{Action, ResourceType};
 use vantegrate_core_types::modules::{SELLIUM_CHAT, SELLIUM_ORDERS};
-use vantegrate_core_types::sellium_panel::{LowStockDto, LowStockItemDto, SelliumPanelDto};
+use vantegrate_core_types::sellium_panel::{
+    ChatClosingDto, ChatFirstResponseDto, ChatMonthActivityDto, ChatMonthChannelDto,
+    ChatMonthDayDto, LowStockDto, LowStockItemDto, SelliumChatMonthDto, SelliumPanelDto,
+};
 
 use crate::app::AppState;
 use crate::capability::Principal;
@@ -28,7 +33,77 @@ use crate::permission_sets::{begin, internal};
 const LOW_STOCK_ITEMS: i64 = 5;
 
 pub fn routes() -> Router<AppState> {
-    Router::new().route("/panel", get(panel))
+    Router::new()
+        .route("/panel", get(panel))
+        .route("/chat-month", get(chat_month))
+}
+
+/// The chat figures of the current Buenos Aires month (T15): the chat licence, then the chat read
+/// tool, the same that open the conversations they are counted from.
+async fn chat_month(
+    State(state): State<AppState>,
+    principal: Principal,
+) -> Result<Json<SelliumChatMonthDto>, ApiError> {
+    if !licensed(&principal, SELLIUM_CHAT) {
+        return Err(ApiError::module_not_licensed(SELLIUM_CHAT));
+    }
+    principal.require(ResourceType::Tool, TOOL_READ, Action::Execute)?;
+    let now = Utc::now();
+    let (from, to) = (month_start(now), next_month_start(now));
+    let (month_start, today, days_in_month) = buenos_aires_month_calendar(now);
+    let mut tx = begin(&state, &principal.tenant).await?;
+    let rows = tx
+        .chat_month_activity(from, to)
+        .await
+        .map_err(|e| internal(&e))?;
+    let first = tx
+        .chat_month_first_response(from, to)
+        .await
+        .map_err(|e| internal(&e))?;
+    let closing = tx
+        .chat_month_closing(from, to)
+        .await
+        .map_err(|e| internal(&e))?;
+    let mut activity = ChatMonthActivityDto {
+        conversations: 0,
+        by_day: Vec::new(),
+        by_channel: Vec::new(),
+    };
+    for row in rows {
+        let conversations = count(row.conversations);
+        match (row.day, row.channel) {
+            (Some(day), _) => activity.by_day.push(ChatMonthDayDto { day, conversations }),
+            (None, Some(channel)) => activity.by_channel.push(ChatMonthChannelDto {
+                channel,
+                conversations,
+            }),
+            (None, None) => activity.conversations = conversations,
+        }
+    }
+    Ok(Json(SelliumChatMonthDto {
+        month_start,
+        today,
+        days_in_month,
+        activity: (activity.conversations > 0).then_some(activity),
+        first_response: (first.answered + first.unanswered > 0).then(|| ChatFirstResponseDto {
+            median_seconds: first.median_seconds.map(seconds),
+            answered: count(first.answered),
+            unanswered: count(first.unanswered),
+        }),
+        closing: closing.median_seconds.map(|median| ChatClosingDto {
+            timed: count(closing.timed),
+            median_seconds: seconds(median),
+            without_person: count(closing.without_person),
+        }),
+    }))
+}
+
+fn count(n: i64) -> u32 {
+    u32::try_from(n.max(0)).unwrap_or(u32::MAX)
+}
+
+fn seconds(n: i64) -> u32 {
+    count(n)
 }
 
 fn licensed(principal: &Principal, module: &str) -> bool {
