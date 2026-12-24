@@ -4,6 +4,13 @@
   "feature": "odd/tasks/setup-vantegrate-look.md",
   "artboards": [
     {
+      "file": "06-aplicaciones-consumo-y-topes-escritorio.html",
+      "title": "Aplicaciones · Consumo y topes · escritorio",
+      "tradeoff": "El tope general y el de cada app en un solo lugar",
+      "width": 1440,
+      "height": 1316
+    },
+    {
       "file": "01-arconte-con-tope-escritorio.html",
       "title": "Arconte · con tope propio · escritorio",
       "tradeoff": "Su gasto, en qué se va y su tope",
@@ -23,13 +30,6 @@
       "tradeoff": "El general o uno propio, igual que en Modelo de IA",
       "width": 1440,
       "height": 900
-    },
-    {
-      "file": "04-vantios-total-escritorio.html",
-      "title": "VantiOS · el total y cada app · escritorio",
-      "tradeoff": "Todo junto, con el tope general",
-      "width": 1440,
-      "height": 1261
     },
     {
       "file": "05-arconte-con-tope-celular.html",
