@@ -116,12 +116,14 @@ export default function Modal({
       const last = focusables[focusables.length - 1];
       const active = document.activeElement as HTMLElement | null;
 
+      // Focus may be outside: a control that was disabled while saving drops it on the page.
+      const outside = !panelRef.current.contains(active);
       if (event.shiftKey) {
-        if (active === first || !panelRef.current.contains(active)) {
+        if (active === first || outside) {
           event.preventDefault();
           last.focus();
         }
-      } else if (active === last) {
+      } else if (active === last || outside) {
         event.preventDefault();
         first.focus();
       }
@@ -134,6 +136,24 @@ export default function Modal({
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [open, handleKeyDown]);
+
+  // ⌘ or Ctrl+Enter is the submit button of the window on top, before the control under the
+  // cursor takes the key. A field with something left to solve answers it itself.
+  useEffect(() => {
+    if (!open) return;
+    const save = (event: KeyboardEvent) => {
+      if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey)) return;
+      if (openDialogs.at(-1) !== titleId) return;
+      if ((event.target as Element).hasAttribute?.('data-problem')) return;
+      const submit = panelRef.current?.querySelector<HTMLButtonElement>('button[type="submit"]');
+      if (!submit) return;
+      event.preventDefault();
+      event.stopPropagation();
+      submit.click();
+    };
+    document.addEventListener('keydown', save, true);
+    return () => document.removeEventListener('keydown', save, true);
+  }, [open, titleId]);
 
   useEffect(() => {
     if (!open) return;
@@ -175,7 +195,20 @@ export default function Modal({
       aria-modal="true"
       aria-labelledby={titleId}
       aria-describedby={hasDescription ? descriptionId : undefined}
-      onClick={onClose}
+      // React carries events out of a portal to whoever rendered it, a form or a row behind:
+      // what happens in a window stays in it. Escape, Tab and modifier keys still reach the
+      // listeners of the document.
+      onClick={(event) => {
+        event.stopPropagation();
+        onClose();
+      }}
+      onKeyDown={(event) => {
+        const { key, metaKey, ctrlKey } = event;
+        if (key === 'Enter' || (key !== 'Escape' && key !== 'Tab' && !metaKey && !ctrlKey)) {
+          event.stopPropagation();
+        }
+      }}
+      onSubmit={(event) => event.stopPropagation()}
       data-testid="modal-shell-root"
       data-mobile-sheet={mobileSheet ? 'true' : undefined}
     >
