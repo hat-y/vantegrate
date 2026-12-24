@@ -82,10 +82,12 @@ describe('the inbox', () => {
     expect(within(row).queryByRole('button', { name: 'Releer' })).toBeNull();
   });
 
-  it('keeps «Releer» closed for a person without its grant', async () => {
+  it('does not offer «Releer» to a person without its grant', async () => {
     inbox({ docs: [stuck()] }, ADMIN_GRANTS.filter((g) => g !== 'tool.arconte_reprocess:execute'));
     const row = await screen.findByTestId('arconte-row-ARC-000147');
-    expect((within(row).getByRole('button', { name: 'Releer' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(within(row).getByText(SAYS)).toBeTruthy();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(within(row).queryByRole('button', { name: 'Releer' })).toBeNull();
   });
 
   it('stops polling when every processing document is stuck', async () => {

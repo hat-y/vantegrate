@@ -171,7 +171,7 @@ export default function MessageComposer({
 
   return (
     <div className="flex shrink-0 flex-col gap-1.5 border-t border-border-subtle bg-surface px-3 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))]">
-      {takeBlockedByWindow && !replyWindowClosed && (
+      {takeBlockedByWindow && !replyWindowClosed && showSendControls && (
         <div
           className="rounded-lg border border-border-subtle bg-surface-alt px-3 py-2 text-xs text-text-muted"
           role="status"

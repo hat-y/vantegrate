@@ -43,6 +43,7 @@ export function NewRuleWindow({
       title="Agregar regla"
       description="Necesita al menos un criterio. Si movés una conversación a mano, se queda ahí hasta que otra regla vuelva a coincidir."
       submit="Crear regla"
+      dirty={JSON.stringify(form) !== JSON.stringify(EMPTY)}
       pending={pending}
       onClose={onClose}
       onSubmit={() => onCreate(form)}

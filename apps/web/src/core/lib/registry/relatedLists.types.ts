@@ -42,6 +42,8 @@ export interface RelatedListPayload {
   /** The first page, newest first. */
   items: RecordEnvelope[];
   total: number | null;
+  /** The person sees every record of the child: only then can an empty list say there are none. */
+  seesAll?: boolean;
   /** When set, the list failed to load (distinct from an empty result). */
   loadError?: string;
   /** Where «Ver todos» goes; null when the child has no list the person can open. */

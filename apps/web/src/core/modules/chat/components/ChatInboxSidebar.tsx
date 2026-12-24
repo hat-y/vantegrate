@@ -63,6 +63,7 @@ import {
 } from '@/core/modules/chat/components/chatConsoleModel';
 import type { FilterCriterion } from '@/core/lib/filterOperators';
 import { useEffectivePermissions } from '@/core/auth/useEffectivePermissions';
+import { CHAT_TOOL } from '@/core/modules/chat/lib/chatToolGate';
 import { CHAT_FOLDERS_GRANT } from '@/core/setup/permissions/featureCatalog';
 import {
   type FolderFilter,
@@ -192,6 +193,8 @@ export default function ChatInboxSidebar({
   const canManageFolders =
     mounted &&
     !permsLoading && permissions.has('setup:manage') && permissions.has(CHAT_FOLDERS_GRANT);
+  // Filing a conversation into a folder asks the grant to send.
+  const canMove = mounted && !permsLoading && permissions.has(CHAT_TOOL.send);
   const [refreshing, setRefreshing] = useState(false);
   const [conversations, setConversations] = useState(initialConversations);
   const [prevInitial, setPrevInitial] = useState(initialConversations);
@@ -1255,7 +1258,7 @@ export default function ChatInboxSidebar({
                       }
                     : undefined
                 }
-                draggable
+                draggable={canMove}
                 onDragStart={(e) => {
                   e.dataTransfer.setData(CONV_DND, c.id);
                   e.dataTransfer.effectAllowed = 'move';

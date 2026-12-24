@@ -63,6 +63,7 @@ import { SECTION_BUTTON, SectionMessage } from './RecordSection';
 import { SavedViewProvider } from '@/core/hooks/useSavedView';
 import type { ViewPreferenceDTO } from '@/core/types/viewPreferences';
 import { fieldCapabilitiesFromGrants } from '@/core/lib/permissions/fieldCapabilitiesFromGrants';
+import { capabilitiesFromGrants, seesEveryRecord } from '@/core/lib/permissions/capabilitiesFromGrants';
 import SortFeedback from './SortFeedback';
 import { isNeverShown } from '@/core/lib/registry/recordLockedFields';
 import RecycleBin from './RecycleBin';
@@ -369,7 +370,9 @@ function EmptyState({
   objectLabels,
   filtered,
   clearHref,
+  grants,
 }: {
+  grants: readonly string[];
   objectKey: string;
   objectLabels?: ObjectLabelInfo;
   /** A search or a filter is on: the object may well have records. */
@@ -377,6 +380,12 @@ function EmptyState({
   /** The address without them; null when there is nothing a link would take away. */
   clearHref: string | null;
 }) {
+  const things = pluralLabelEs(objectKey, objectLabels).toLowerCase();
+  const seesAll = seesEveryRecord(objectKey, grants);
+  const invite = capabilitiesFromGrants(objectKey, grants).has('create')
+    ? `Creá ${seesAll ? 'el primero' : 'uno'} con + Nuevo.`
+    : null;
+  const detail = filtered ? 'Probá con otra búsqueda o cambiá los filtros.' : invite;
   return (
     <div
       data-testid="entity-list-empty"
@@ -385,11 +394,11 @@ function EmptyState({
       <p className="text-lg text-text-muted">
         {filtered
           ? 'No encontramos resultados'
-          : `Todavía no hay ${pluralLabelEs(objectKey, objectLabels).toLowerCase()}`}
+          : seesAll
+            ? `Todavía no hay ${things}`
+            : `No hay ${things} que puedas ver`}
       </p>
-      <p className="mt-1 text-sm text-text-subtle">
-        {filtered ? 'Probá con otra búsqueda o cambiá los filtros.' : 'Creá el primero con + Nuevo.'}
-      </p>
+      {detail ? <p className="mt-1 text-sm text-text-subtle">{detail}</p> : null}
       {clearHref ? (
         <Link
           href={clearHref}
@@ -774,6 +783,7 @@ export default async function EntityList({
           />
         ) : empty ? (
           <EmptyState
+            grants={grants}
             objectKey={objectKey}
             objectLabels={objectLabels}
             filtered={Boolean(productName) || url.lowStock || Boolean(url.activeSearch) || Object.keys(url.listFilter).length > 0}

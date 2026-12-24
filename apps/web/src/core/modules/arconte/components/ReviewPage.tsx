@@ -78,6 +78,13 @@ function messageOf(err: unknown): string {
   return userMessage(err, 'Ocurrió un error. Intentá de nuevo.');
 }
 
+/** What the person can do about a failed reading, if anything. */
+function readAgainHint({ offersReread, editAny }: ArconteFieldAccess): string {
+  if (offersReread && editAny) return ' Podés releerlo o completar los datos a mano.';
+  if (offersReread) return ' Podés releerlo.';
+  return editAny ? ' Podés completar los datos a mano.' : '';
+}
+
 /** The fields a 403 `FIELD_PERMISSION` refused (`errors[].pointer` = `/<apiName>`), by their label. */
 function refusedFields(err: ArconteRequestError): string {
   const labels = err.fields.map((f) => f.pointer.replace(/^\//, '')).map((k) => (k === 'lines' ? 'Renglones' : labelOf(k)));
@@ -246,7 +253,17 @@ function ReviewBody({
   else if (dirty) whyBlocked = 'Guardá los cambios para aprobar';
   else if (errorCount > 0) whyBlocked = errorCount === 1 ? 'Hay 1 error por resolver' : `Hay ${errorCount} errores por resolver`;
   else if (status === 'error') whyBlocked = 'Releé el documento para poder aprobarlo';
-  const showApprove = !approvedOrLater;
+  // Each action is offered to who holds its grant; the state of the document says whether it runs.
+  const showApprove = !approvedOrLater && access.canApprove;
+  const showSave = !voided && access.editAny;
+  const showReread = !kept && access.offersReread;
+  const showDelete = !kept && access.canDelete;
+  const showVoid = status === 'exported' && access.canVoid;
+  const hasActions = showApprove || showSave || showReread || showDelete || showVoid;
+  if (!showApprove) whyBlocked = '';
+  else if (status === 'error' && !access.offersReread && whyBlocked.startsWith('Releé')) {
+    whyBlocked = 'No se puede aprobar sin una lectura correcta';
+  }
   const canApprove = showApprove && !reading && !whyBlocked && busy === null;
   const canSave = dirty && !invalid && !locked && !reading && busy === null;
 
@@ -379,8 +396,9 @@ function ReviewBody({
             </p>
           }
           actions={
+            !hasActions ? undefined : (
             <div className="flex flex-wrap items-center gap-2 @max-[639px]:grid @max-[639px]:w-full @max-[639px]:grid-cols-2 @min-[640px]:max-w-xl @min-[640px]:justify-end">
-              {kept ? null : (
+              {showReread ? (
                 <Btn
                   className="@max-[639px]:order-4"
                   disabled={!canBeReread(doc) || busy !== null || rereadOff || !access.canReread}
@@ -390,8 +408,8 @@ function ReviewBody({
                   <RefreshCw className="size-4" aria-hidden="true" />
                   Releer
                 </Btn>
-              )}
-              {voided ? null : (
+              ) : null}
+              {showSave ? (
                 <Btn
                   className={[
                     '@max-[639px]:order-1 @max-[639px]:!px-2',
@@ -403,8 +421,8 @@ function ReviewBody({
                   <Save className="size-4 @max-[639px]:hidden" aria-hidden="true" />
                   Guardar cambios
                 </Btn>
-              )}
-              {kept ? null : (
+              ) : null}
+              {showDelete ? (
                 <Btn
                   className="@max-[639px]:order-5"
                   variant="danger"
@@ -414,8 +432,8 @@ function ReviewBody({
                   <Trash2 className="size-4" aria-hidden="true" />
                   Eliminar
                 </Btn>
-              )}
-              {status === 'exported' && access.canVoid ? (
+              ) : null}
+              {showVoid ? (
                 <Btn
                   className="@max-[639px]:order-4 @max-[639px]:col-span-2"
                   variant="danger"
@@ -451,6 +469,7 @@ function ReviewBody({
                 {whyBlocked}
               </p>
             </div>
+            )
           }
           keys={documentKeys(doc, access)}
           path={
@@ -461,6 +480,11 @@ function ReviewBody({
           }
         />
 
+        {EDITABLE.has(status) && !access.editAny ? (
+          <p className="text-sm text-text-muted">
+            Solo lectura: no tenés permiso para cambiar los datos de este documento.
+          </p>
+        ) : null}
         {voided ? (
           <div className="rounded-xl border border-border-strong bg-surface-alt px-4 py-3 text-sm">
             <p className="font-semibold">
@@ -494,8 +518,8 @@ function ReviewBody({
             className="rounded-xl border border-status-danger/30 bg-status-danger-soft px-4 py-3 text-sm font-medium text-status-danger"
           >
             Arconte no pudo leer este documento
-            {doc.errorMessage ? `: ${userMessage(doc.errorMessage, 'no se pudo leer el archivo.')}` : '.'} Podés releerlo o
-            completar los datos a mano.
+            {doc.errorMessage ? `: ${userMessage(doc.errorMessage, 'no se pudo leer el archivo.')}` : '.'}
+            {readAgainHint(access)}
           </div>
         ) : null}
       </div>
@@ -554,6 +578,7 @@ function ReviewBody({
                 canSave={canSave}
                 saving={busy === 'save'}
                 readOnly={locked && status !== 'error'}
+                canReread={access.offersReread}
                 canRead={access.canRead}
                 onGo={goField}
                 onLines={() => setTab('lines')}
@@ -571,7 +596,7 @@ function ReviewBody({
                 doc={doc}
                 draft={draft}
                 threshold={threshold}
-                locked={locked || reading}
+                locked={locked || reading || !access.editAny}
                 access={access}
                 messages={messages}
                 low={new Set<string>(low)}
@@ -594,6 +619,7 @@ function ReviewBody({
           lines={lines}
           currency={currency}
           locked={locked || reading || !access.canEdit('lines')}
+          readOnly={!access.canEdit('lines')}
           noAccess={!access.canRead('lines')}
           onChange={setLinesDraft}
         />

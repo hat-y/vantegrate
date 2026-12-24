@@ -202,6 +202,7 @@ export default function ToResolvePanel({
   canSave,
   saving,
   readOnly,
+  canReread,
   canRead,
   onGo,
   onLines,
@@ -215,6 +216,7 @@ export default function ToResolvePanel({
   saving: boolean;
   /** Approved or exported: nothing is pending. */
   readOnly: boolean;
+  canReread: boolean;
   /** A field the person cannot read is never pointed at (its value is hidden, not missing). */
   canRead: (field: string) => boolean;
   onGo: (field: string) => void;
@@ -300,7 +302,7 @@ export default function ToResolvePanel({
           <TriangleAlert className="size-5 shrink-0" aria-hidden="true" />
           <div className="flex min-w-0 flex-col">
             <b className="font-display text-sm font-bold leading-5">Todavía no se puede aprobar</b>
-            <span className="text-xs leading-4">Arconte no pudo leer el documento: releelo para poder aprobarlo.</span>
+            <span className="text-xs leading-4">{canReread ? 'Arconte no pudo leer el documento: releelo para poder aprobarlo.' : 'Arconte no pudo leer el documento.'}</span>
           </div>
         </div>
       ) : null}

@@ -20,16 +20,15 @@ export interface SummarizeButtonProps {
 
 export default function SummarizeButton({ conversationId }: SummarizeButtonProps) {
   const perms = useEffectivePermissions();
-  const permsLoading = perms.loading;
   const summarize = useSummarizeMutation(conversationId);
   const result = summarize.data ?? null;
   const error = summarize.isError ? summarizeErrorMessage(summarize.error) : null;
   const pending = summarize.isPending;
 
   const canSummarize = canUseChatTool(perms, CHAT_TOOL.summarize);
-  if (!permsLoading && !canSummarize) return null;
+  if (!canSummarize) return null;
 
-  const disabled = pending || permsLoading;
+  const disabled = pending;
 
   function trigger() {
     if (disabled) return;

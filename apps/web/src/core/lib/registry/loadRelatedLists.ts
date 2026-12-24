@@ -7,7 +7,7 @@
 
 import { cache } from 'react';
 import { backServerFetch } from '@/core/lib/backServerFetch';
-import { capabilitiesFromGrants } from '@/core/lib/permissions/capabilitiesFromGrants';
+import { capabilitiesFromGrants, seesEveryRecord } from '@/core/lib/permissions/capabilitiesFromGrants';
 import { fieldCapabilitiesFromGrants } from '@/core/lib/permissions/fieldCapabilitiesFromGrants';
 import type { FieldDefinition, ObjectDefinition } from '@/core/types/customObjects';
 import { RESERVED_RECORD_KEYS, collectObjectPages } from '@/core/types/customObjects';
@@ -151,7 +151,8 @@ async function loadList(
     columns = [{ apiName: 'Name', label, kind: 'text' }, ...columns];
   }
 
-  const base = { definition, columns, fields, listHref: await listHrefOf(definition) };
+  const seesAll = Boolean(grants) && seesEveryRecord(child, grants as readonly string[]);
+  const base = { definition, columns, fields, seesAll, listHref: await listHrefOf(definition) };
   try {
     const page = await readRelatedPage({
       childApiName: child,

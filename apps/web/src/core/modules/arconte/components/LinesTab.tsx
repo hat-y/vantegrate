@@ -38,6 +38,7 @@ export default function LinesTab({
   currency,
   locked,
   noAccess = false,
+  readOnly = false,
   onChange,
 }: {
   lines: LineDraft[];
@@ -45,6 +46,8 @@ export default function LinesTab({
   locked: boolean;
   /** No `:read` on «Renglones»: the backend sent none, so there is nothing to show. */
   noAccess?: boolean;
+  /** No grant to change «Renglones»: nothing to add or take out is offered. */
+  readOnly?: boolean;
   onChange: (next: LineDraft[]) => void;
 }) {
   const total = formatMoney(sumLines(lines), currency) || formatMoney(0, currency);
@@ -118,7 +121,7 @@ export default function LinesTab({
       <X className="size-3" aria-hidden="true" />
     </Btn>
   );
-  const columns: DataTableColumn<Row>[] = [
+  const allColumns: DataTableColumn<Row>[] = [
     {
       key: 'at',
       header: 'Renglón',
@@ -145,6 +148,7 @@ export default function LinesTab({
       cell: remove,
     },
   ];
+  const columns = readOnly ? allColumns.filter((c) => c.key !== 'remove') : allColumns;
   const rows: Row[] = lines.map((l, i) => ({ ...l, at: i + 1 }));
 
   return (
@@ -152,10 +156,12 @@ export default function LinesTab({
       title={TITLE}
       count={lines.length}
       actions={
-        <Btn disabled={locked} onClick={add}>
-          <Plus className="size-4" aria-hidden="true" />
-          Agregar renglón
-        </Btn>
+        readOnly ? undefined : (
+          <Btn disabled={locked} onClick={add}>
+            <Plus className="size-4" aria-hidden="true" />
+            Agregar renglón
+          </Btn>
+        )
       }
     >
       {lines.length === 0 ? (
@@ -170,7 +176,7 @@ export default function LinesTab({
           renderMobileCard={(l) => (
             <div className="grid grid-cols-2 items-end gap-2">
               <span className="text-xs tabular-nums text-text-muted">Renglón {l.at}</span>
-              <span className="justify-self-end">{remove(l)}</span>
+              <span className="justify-self-end">{readOnly ? null : remove(l)}</span>
               {FIELDS.map(({ field, label, extra, wide }) => (
                 <div key={field} className={wide ? 'col-span-2' : undefined}>
                   <span aria-hidden="true" className="mb-1 block text-xs font-semibold text-text-muted">
@@ -184,9 +190,11 @@ export default function LinesTab({
         />
       )}
       <div className="flex flex-wrap items-center gap-3 border-t border-border-subtle bg-surface-alt/40 px-4 py-2.5">
-        <span className="text-xs leading-4 text-text-muted">
-          Cantidad × precio unitario completa el importe; podés corregirlo a mano.
-        </span>
+        {readOnly ? null : (
+          <span className="text-xs leading-4 text-text-muted">
+            Cantidad × precio unitario completa el importe; podés corregirlo a mano.
+          </span>
+        )}
         <span className="ml-auto text-sm font-semibold tabular-nums">Suma: {total}</span>
       </div>
     </RecordSection>
