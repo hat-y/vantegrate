@@ -17,8 +17,8 @@ const ask = async (status: number, code: string) => {
 
 describe('relatedPageAction', () => {
   it('tells apart what retrying cannot fix', async () => {
-    expect(await ask(422, 'INVALID_FILTER_VALUE')).toEqual({ kind: 'error', error: 'No se pudo aplicar el filtro.', refused: 'filter' });
-    expect(await ask(400, 'INVALID_SORT_KEY')).toEqual({ kind: 'error', error: 'No se pudo ordenar por esa columna.', refused: 'sort' });
+    expect(await ask(422, 'INVALID_FILTER_VALUE')).toEqual({ kind: 'error', error: 'No se pudo aplicar el filtro', refused: 'filter' });
+    expect(await ask(400, 'INVALID_SORT_KEY')).toEqual({ kind: 'error', error: 'No se pudo ordenar por esa columna', refused: 'sort' });
     expect(await ask(403, 'FORBIDDEN')).toMatchObject({ refused: 'access' });
     const passing = await ask(503, 'NOT_READY');
     expect(passing).not.toHaveProperty('refused');

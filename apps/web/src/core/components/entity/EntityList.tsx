@@ -252,6 +252,7 @@ function ListChrome({
   defaultColumns,
   view,
   viewsFailed,
+  refusedFilter = false,
   droppedConditions,
   objectLabels,
   lookupOptions,
@@ -268,6 +269,8 @@ function ListChrome({
   defaultColumns: string[];
   view: ViewPreferenceDTO | null;
   viewsFailed: boolean;
+  /** The filters on screen were refused: there is nothing to save. */
+  refusedFilter?: boolean;
   /** The fields of the conditions of the view that were not applied, as a person names them. */
   droppedConditions: string[];
   objectLabels?: ObjectLabelInfo;
@@ -341,6 +344,7 @@ function ListChrome({
               fields={ordered}
               defaultColumns={defaultColumns}
               viewsFailed={viewsFailed}
+              refusedFilter={refusedFilter}
               lookupOptions={lookupOptions}
             />
           </Suspense>
@@ -653,6 +657,7 @@ export default async function EntityList({
     defaultColumns,
     view,
     viewsFailed: saved.failed,
+    refusedFilter: badFilter,
     droppedConditions,
     objectLabels,
     lookupOptions,

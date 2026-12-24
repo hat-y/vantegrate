@@ -28,6 +28,8 @@ export interface EntityListClientProps {
   defaultColumns: string[];
   /** The saved view could not be read: nothing is offered that would write over it. */
   viewsFailed?: boolean;
+  /** The filters on screen were refused: there is nothing to save. */
+  refusedFilter?: boolean;
 }
 
 export default function EntityListClient({
@@ -36,6 +38,7 @@ export default function EntityListClient({
   lookupOptions,
   defaultColumns,
   viewsFailed = false,
+  refusedFilter = false,
 }: EntityListClientProps): React.ReactElement {
   const router = useRouter();
   const pathname = usePathname();
@@ -48,7 +51,7 @@ export default function EntityListClient({
   const shown = useMemo(() => effectiveParams(params, view), [params, view]);
   const differences = viewDifferences(shown, view, defaultColumns);
   // A list opened from a record or a card is a look at it, not how the person wants this list.
-  const differs = !viewsFailed && !isLinkedVisit(params) && Object.values(differences).some(Boolean);
+  const differs = !viewsFailed && !refusedFilter && !isLinkedVisit(params) && Object.values(differences).some(Boolean);
 
   const selectedColumns = state.columns.length > 0 ? state.columns : defaultColumns;
 

@@ -322,6 +322,9 @@ describe('a filter the server refuses', () => {
     expect(screen.getByRole('alert').textContent).toContain('Revisá la comparación y el valor');
     const href = screen.getByRole('link', { name: 'Quitar los filtros' }).getAttribute('href')!;
     expect(new URLSearchParams(href.slice(1)).get('filters')).toBe('none');
+    // Nothing offers to save a filter that does not work.
+    await show('filter%5Bstatus%5D=otro');
+    expect(notice()).toBeNull();
   });
 
   it('any other failure is still not a list', async () => {

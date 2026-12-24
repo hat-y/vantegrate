@@ -50,7 +50,7 @@ describe('a related list that cannot answer', () => {
   });
 
   it('a wrong condition: said in words, taken away by its button, and no «Reintentar»', async () => {
-    vi.mocked(relatedPageAction).mockResolvedValue({ kind: 'error', error: 'No se pudo aplicar el filtro.', refused: 'filter' });
+    vi.mocked(relatedPageAction).mockResolvedValue({ kind: 'error', error: 'No se pudo aplicar el filtro', refused: 'filter' });
     open('r.Product.categoryId.filter%5BpriceCents__gt%5D=3&r.Product.categoryId.filter%5Bstock__gt%5D=1');
     await waitFor(() => expect(section().getByRole('alert')).toBeTruthy());
     expect(section().queryByText('Silla')).toBeNull();
@@ -62,7 +62,7 @@ describe('a related list that cannot answer', () => {
   });
 
   it('an order it cannot follow: it is taken away', async () => {
-    vi.mocked(relatedPageAction).mockResolvedValue({ kind: 'error', error: 'No se pudo ordenar por esa columna.', refused: 'sort' });
+    vi.mocked(relatedPageAction).mockResolvedValue({ kind: 'error', error: 'No se pudo ordenar por esa columna', refused: 'sort' });
     open('r.Product.categoryId.sort=nope');
     await waitFor(() => expect(section().getByRole('button', { name: 'Quitar el orden' })).toBeTruthy());
     expect(section().queryByText('Silla')).toBeNull();
