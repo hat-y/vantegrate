@@ -23,6 +23,7 @@ fn leaf(field: &str, kind: FieldKind, op: FilterOp, raw: &str) -> Leaf {
         kind,
         op,
         value,
+        counted: None,
     }
 }
 

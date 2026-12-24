@@ -8,6 +8,7 @@
 mod onboarding;
 
 mod access;
+mod computed;
 mod create;
 mod currency;
 mod detail;

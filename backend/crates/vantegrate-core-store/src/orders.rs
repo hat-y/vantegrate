@@ -325,6 +325,22 @@ impl TenantTx {
         .await?)
     }
 
+    /// The day each of `record_ids` was created, as it is lived in `zone` (`YYYY-MM-DD`).
+    pub async fn record_days(
+        &mut self,
+        record_ids: &[Uuid],
+        zone: &str,
+    ) -> Result<Vec<(Uuid, String)>, StoreError> {
+        Ok(sqlx::query_as(
+            "SELECT id, to_char(created_at AT TIME ZONE $2, 'YYYY-MM-DD') \
+             FROM custom_object_records WHERE id = ANY($1)",
+        )
+        .bind(record_ids)
+        .bind(zone)
+        .fetch_all(&mut **self)
+        .await?)
+    }
+
     /// Writes a line again with another quantity: same id, position, price and currency. The
     /// caller holds the order's row lock.
     pub async fn set_order_line_qty(

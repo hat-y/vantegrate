@@ -33,6 +33,17 @@ pub struct Leaf {
     pub kind: FieldKind,
     pub op: FilterOp,
     pub value: FilterValue,
+    /// Set for a column no field stores; `field` then only names it.
+    pub counted: Option<Counted>,
+}
+
+/// What a filter on a column the list counts reads.
+#[derive(Debug, Clone)]
+pub enum Counted {
+    /// The day the record was created, as it is lived in this time zone.
+    Day(String),
+    /// What its lines add up to.
+    Lines(Measure),
 }
 
 /// `q`: the text and the payload names of the text fields it searches.
@@ -239,7 +250,69 @@ fn escape_like(q: &str) -> String {
         .replace('_', "\\_")
 }
 
+/// Whole days of a time zone as instants, so the creation index can serve them.
+fn day_sql(ctx: &mut Ctx, zone: &str, op: FilterOp, value: &FilterValue) -> String {
+    let zone = ctx.bind(Bind::Text(zone.to_string()));
+    // The first instant of the day `plus` days after the one given.
+    let mut start = |o: &Operand, plus: u8| {
+        let day = ctx.bind(Bind::Text(operand_text(o)));
+        format!("(({day}::date + {plus})::timestamp AT TIME ZONE {zone})")
+    };
+    match (op, value) {
+        (FilterOp::Eq, FilterValue::One(o)) => format!(
+            "(r.created_at >= {} AND r.created_at < {})",
+            start(o, 0),
+            start(o, 1)
+        ),
+        (FilterOp::Gt, FilterValue::One(o)) => format!("(r.created_at >= {})", start(o, 1)),
+        (FilterOp::Gte, FilterValue::One(o)) => format!("(r.created_at >= {})", start(o, 0)),
+        (FilterOp::Lt, FilterValue::One(o)) => format!("(r.created_at < {})", start(o, 0)),
+        (FilterOp::Lte, FilterValue::One(o)) => format!("(r.created_at < {})", start(o, 1)),
+        (FilterOp::Between, FilterValue::Range(low, high)) => format!(
+            "(r.created_at >= {} AND r.created_at < {})",
+            start(low, 0),
+            start(high, 1)
+        ),
+        _ => "FALSE".to_string(),
+    }
+}
+
+fn lines_filter_sql(ctx: &mut Ctx, measure: Measure, op: FilterOp, value: &FilterValue) -> String {
+    let lhs = lines_expr(ctx, measure).expr;
+    let number =
+        |ctx: &mut Ctx, o: &Operand| format!("{}::numeric", ctx.bind(Bind::Text(operand_text(o))));
+    match (op, value) {
+        (FilterOp::In, FilterValue::Many(values)) => {
+            let any = ctx.bind(Bind::TextList(values.iter().map(operand_text).collect()));
+            format!("({lhs} = ANY({any}::numeric[]))")
+        }
+        (FilterOp::Between, FilterValue::Range(low, high)) => {
+            let (low, high) = (number(ctx, low), number(ctx, high));
+            format!("({lhs} BETWEEN {low} AND {high})")
+        }
+        (op, FilterValue::One(o)) => {
+            let op = match op {
+                FilterOp::Eq => "=",
+                FilterOp::Gt => ">",
+                FilterOp::Gte => ">=",
+                FilterOp::Lt => "<",
+                FilterOp::Lte => "<=",
+                _ => return "FALSE".to_string(),
+            };
+            format!("({lhs} {op} {})", number(ctx, o))
+        }
+        _ => "FALSE".to_string(),
+    }
+}
+
 fn leaf_sql(ctx: &mut Ctx, leaf: &Leaf) -> String {
+    match &leaf.counted {
+        Some(Counted::Day(zone)) => return day_sql(ctx, zone, leaf.op, &leaf.value),
+        Some(Counted::Lines(measure)) => {
+            return lines_filter_sql(ctx, *measure, leaf.op, &leaf.value);
+        }
+        None => {}
+    }
     let field = leaf.field.as_str();
     let cast = cast_of(leaf.kind);
     let typed = |ctx: &mut Ctx, o: &Operand| {

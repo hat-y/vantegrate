@@ -400,6 +400,28 @@ pub(crate) async fn add_list_totals(
     Ok(())
 }
 
+/// `createdDay`: the day of each listed order in the tenant's zone, the one its filters use.
+pub(crate) async fn add_created_days(
+    tx: &mut TenantTx,
+    rows: &mut [RecordDto],
+    zone: &str,
+) -> Result<(), ApiError> {
+    let ids: Vec<Uuid> = rows.iter().filter_map(|r| parse_id(&r.id)).collect();
+    let mut days: HashMap<Uuid, String> = tx
+        .record_days(&ids, zone)
+        .await
+        .map_err(|e| internal(&e))?
+        .into_iter()
+        .collect();
+    for row in rows {
+        let day = parse_id(&row.id).and_then(|id| days.remove(&id));
+        if let Value::Object(data) = &mut row.data {
+            data.insert("createdDay".into(), json!(day));
+        }
+    }
+    Ok(())
+}
+
 /// `productQty`: how many units of `product` each listed order holds, over all its lines.
 pub(crate) async fn add_product_quantities(
     tx: &mut TenantTx,
@@ -416,7 +438,7 @@ pub(crate) async fn add_product_quantities(
     for row in rows {
         let quantity = parse_id(&row.id).and_then(|id| found.get(&id).copied());
         if let Value::Object(data) = &mut row.data {
-            data.insert(crate::record_list::PRODUCT_QTY.into(), json!(quantity));
+            data.insert(crate::order_columns::PRODUCT_QTY.into(), json!(quantity));
         }
     }
     Ok(())

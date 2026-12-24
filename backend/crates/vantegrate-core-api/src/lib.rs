@@ -53,6 +53,7 @@ pub mod navigation;
 pub mod navigation_admin;
 pub mod objects;
 pub mod onboarding;
+mod order_columns;
 mod order_rules;
 pub mod orders;
 pub mod orders_n8n;

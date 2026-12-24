@@ -21,7 +21,7 @@ use vantegrate_core_metadata::list::{ListError, ListParams, query_pairs};
 use vantegrate_core_metadata::records::{self, RecordField};
 use vantegrate_core_store::TenantTx;
 use vantegrate_core_store::list_records::{
-    self, Leaf, ListQuery, Measure, Paging, Search, SortOrder,
+    self, Counted, Leaf, ListQuery, Measure, Paging, Search, SortOrder,
 };
 use vantegrate_core_store::records::{AccessMode, record_visibility_predicate};
 use vantegrate_core_types::FieldError;
@@ -30,13 +30,21 @@ use vantegrate_core_types::grants::Action;
 use crate::app::AppState;
 use crate::capability::Principal;
 use crate::error::ApiError;
+use crate::order_columns::{self, CREATED_AT, LINE_COUNT, PRODUCT_QTY, TOTAL};
 use crate::permission_sets::internal;
 use crate::records::ALWAYS_READABLE;
 use crate::records::{may_read, open, readable_fields, shape};
 use vantegrate_core_types::custom_objects::RecordDto;
 
-/// With `?productId=`, how many units of it each order holds.
-pub(crate) const PRODUCT_QTY: &str = "productQty";
+/// The counted column `name` of an order, when it adds up its lines.
+fn measure_of(name: &str, product: Option<Uuid>) -> Option<Measure> {
+    match name {
+        LINE_COUNT => Some(Measure::Count),
+        TOTAL => Some(Measure::Total),
+        PRODUCT_QTY => product.map(Measure::Quantity),
+        _ => None,
+    }
+}
 
 fn list_error(e: ListError) -> ApiError {
     let status = if e.unprocessable {
@@ -193,12 +201,9 @@ pub(crate) async fn list(
     // What the lines of an order add up to, unless a field of the tenant has that name.
     let mut measures = Vec::new();
     if crate::orders::is_order(&object) {
-        let columns = [
-            ("lineCount", Some(Measure::Count)),
-            ("total", Some(Measure::Total)),
-            (PRODUCT_QTY, product_id.map(Measure::Quantity)),
-        ];
-        for (name, measure) in columns {
+        let columns = [LINE_COUNT, TOTAL, PRODUCT_QTY];
+        for name in columns {
+            let measure = measure_of(name, product_id);
             let Some(measure) = measure.filter(|_| !sortable.iter().any(|f| f.name == name)) else {
                 continue;
             };
@@ -217,21 +222,49 @@ pub(crate) async fn list(
     let projection = records::projection(&fields, params.fields.as_deref())
         .map_err(|e| ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, e.code, e.message))?;
 
+    let is_order = crate::orders::is_order(&object);
+    // The days of the tenant: of the filter by date and of the date each order says.
+    let zone = if is_order {
+        Some(tx.timezone().await.map_err(|e| internal(&e))?)
+    } else {
+        None
+    };
     let mut leaves = Vec::new();
     for f in &params.filters {
-        let Some(field) = fields.iter().find(|d| d.key() == f.field) else {
-            return Err(list_error(ListError::unprocessable(
-                "INVALID_FILTER_KEY",
-                format!("Unknown filter key: {}", f.field),
-            )));
+        // A field of the tenant goes before a counted column with its name.
+        let leaf = if let Some(field) = fields.iter().find(|d| d.key() == f.field) {
+            Leaf {
+                field: field.key().to_string(),
+                kind: field.kind,
+                op: f.op,
+                value: coerce(field.kind, f.op, &f.raw).map_err(list_error)?,
+                counted: None,
+            }
+        } else {
+            let found = zone.as_ref().and_then(|zone| {
+                let kind = order_columns::kind_of(&f.field)?;
+                let counted = if f.field == CREATED_AT {
+                    Counted::Day(zone.clone())
+                } else {
+                    Counted::Lines(measure_of(&f.field, product_id)?)
+                };
+                Some((kind, counted))
+            });
+            let Some((kind, counted)) = found else {
+                return Err(list_error(ListError::unprocessable(
+                    "INVALID_FILTER_KEY",
+                    format!("Unknown filter key: {}", f.field),
+                )));
+            };
+            Leaf {
+                field: f.field.clone(),
+                kind,
+                op: f.op,
+                value: order_columns::value(&f.field, kind, f.op, &f.raw).map_err(list_error)?,
+                counted: Some(counted),
+            }
         };
-        let value = coerce(field.kind, f.op, &f.raw).map_err(list_error)?;
-        leaves.push(Leaf {
-            field: field.key().to_string(),
-            kind: field.kind,
-            op: f.op,
-            value,
-        });
+        leaves.push(leaf);
     }
     let tree = logic::tree(params.filter_logic.as_deref(), leaves.len()).map_err(list_error)?;
 
@@ -341,6 +374,9 @@ pub(crate) async fn list(
     crate::media::attach_pictures(&mut tx, &principal, &object, &mut rows).await?;
     if crate::orders::is_order(&object) {
         crate::orders::add_list_totals(&mut tx, &mut rows).await?;
+        if let Some(zone) = &zone {
+            crate::orders::add_created_days(&mut tx, &mut rows, zone).await?;
+        }
         if let Some(product) = product_id {
             crate::orders::add_product_quantities(&mut tx, &mut rows, product).await?;
         }

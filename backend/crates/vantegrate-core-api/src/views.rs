@@ -31,6 +31,7 @@ use crate::app::AppState;
 use crate::capability::Principal;
 use crate::custom_objects::{load_by_api_name, not_found, object_body, object_not_found, parse_id};
 use crate::error::ApiError;
+use crate::order_columns;
 use crate::permission_sets::{begin, internal};
 use crate::records::readable_fields;
 
@@ -87,8 +88,25 @@ async fn open(
         .record_fields(object.id)
         .await
         .map_err(|e| internal(&e))?;
-    let readable = readable_fields(principal, &object, fields);
+    let mut readable = readable_fields(principal, &object, fields);
+    add_counted(&object, &mut readable);
     Ok((tx, object, readable))
+}
+
+/// A view of orders may also sort and filter by what their list counts.
+fn add_counted(object: &ObjectRow, fields: &mut Vec<RecordField>) {
+    if crate::orders::is_order(object) {
+        fields.extend(order_columns::view_fields(fields));
+    }
+}
+
+/// Whether a saved filter may ask `op` of `field`.
+fn supports(field: &RecordField, op: FilterOp) -> bool {
+    if field.config.is_null() && order_columns::kind_of(field.key()).is_some() {
+        order_columns::allows(field.kind, op)
+    } else {
+        op.allowed_for(field.kind)
+    }
 }
 
 /// The ETag of a view version (a strong validator).
@@ -319,7 +337,7 @@ fn leaf(p: &mut Problems, v: &Value, pointer: &str, fields: &[RecordField]) -> V
                 &field_pointer,
                 format!("unknown field \"{name}\""),
             ),
-            (Some(f), Some(op)) if !op.allowed_for(f.kind) => p.add(
+            (Some(f), Some(op)) if !supports(f, op) => p.add(
                 OPERATOR_UNSUPPORTED,
                 &op_pointer,
                 format!(
