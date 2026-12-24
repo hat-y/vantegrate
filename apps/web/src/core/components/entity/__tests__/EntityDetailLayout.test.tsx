@@ -405,21 +405,8 @@ describe('EntityDetailLayout', () => {
     expect(onEdit).toHaveBeenCalledOnce();
   });
 
-  it('names the products of an order and never shows their identifier', () => {
-    const lines = [
-      { productId: '01a29c48-9ffb-75ff-83d4-000000000001', qty: 2 },
-      { productId: '01a29c48-9ffb-75ff-83d4-000000000002', qty: 1 },
-    ];
-    const payload = {
-      definition: { key: 'Order:items', kind: 'order-items', label: 'Productos', singularLabel: 'Producto', slug: 'products', childObjectApiName: 'Product', foreignKeyFieldApiName: 'orderId' },
-      columns: [
-        { apiName: 'Name', label: 'Producto', kind: 'text' },
-        { apiName: 'unitPriceCents', label: 'Precio', kind: 'number' },
-      ],
-      fields: [],
-      items: [makeRecord({ id: 'l1', data: { Name: 'Taladro', productId: lines[0].productId, unitPriceCents: 18999900 } })],
-      total: 1,
-    };
+  it('does not repeat the products of an order in «Relacionados»', () => {
+    const lines = [{ productId: '01a29c48-9ffb-75ff-83d4-000000000001', productName: 'Taladro', qty: 2 }];
     const record = makeRecord({ data: { Name: 'Pedido 1', items: lines } });
     render(
       withPermissions(
@@ -432,17 +419,14 @@ describe('EntityDetailLayout', () => {
           recordData={record.data}
           onFieldSaved={vi.fn()}
           canEdit
-          relatedLists={[payload as never]}
         />,
       ),
     );
     fireEvent.click(screen.getByTestId('entity-tab-related'));
-    const links = screen.getByTestId('related-outbound-links');
-    expect(links.textContent).toContain('Taladro');
-    expect(links.textContent).toContain('No se pudo cargar el nombre');
-    expect(within(links).getAllByRole('link')).toHaveLength(1);
-    expect(links.textContent).not.toContain('01a29c48');
-    expect(screen.getByRole('table', { name: 'Productos' }).textContent).toContain('189.999,00');
+    const panel = screen.getByTestId('entity-panel-related');
+    expect(panel.textContent).not.toContain('Taladro');
+    expect(panel.textContent).not.toContain('01a29c48');
+    expect(panel.textContent).toContain('No hay registros relacionados para mostrar.');
   });
 
   it('shows empty lookup relationships on Relacionados, not Detalles', () => {

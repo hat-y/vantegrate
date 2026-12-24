@@ -41,7 +41,6 @@ import {
   PRODUCT_KEY,
   type EntityExtensionObjectKey,
 } from '@/core/lib/registry/entityExtensionKeys';
-import type { RelatedListPayload } from '@/core/lib/registry/relatedLists.types';
 import OrderProducts from '@/core/modules/orders/components/OrderProducts'; // arch-guard-exempt: module path
 import OrderShortage from '@/core/modules/orders/components/OrderShortage'; // arch-guard-exempt: module path
 import TwinNotice from '@/core/modules/customers/components/TwinNotice'; // arch-guard-exempt: module path
@@ -79,7 +78,6 @@ export interface EntityExtensionProps {
   lookupOptions?: Record<string, Array<{ value: string; label: string }>>;
   disabled?: boolean;
   orderLineError?: { key: string; message: string };
-  relatedLists?: RelatedListPayload[];
 }
 
 export default function EntityExtension(props: EntityExtensionProps) {
@@ -98,10 +96,7 @@ export default function EntityExtension(props: EntityExtensionProps) {
           <OrderProducts
             orderId={rest.recordId}
             data={rest.recordData ?? {}}
-            lookupOptions={
-              rest.relatedLists?.find((list) => list.definition.kind === 'order-items')
-                ?.lookupOptions?.productId
-            }
+            lookupOptions={rest.lookupOptions?.productId}
           />
         );
       }

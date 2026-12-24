@@ -166,6 +166,8 @@ function buildListQuery(input: {
   deleted?: boolean;
   /** Product list only: the ones at or under their minimum. */
   lowStock?: boolean;
+  /** Order list only: the orders with a line of this product. */
+  productId?: string;
 }): string {
   const qs = new URLSearchParams();
   // Mode dispatch (PR2b D3 / PR3a D1):
@@ -203,6 +205,7 @@ function buildListQuery(input: {
   if (input.q && input.q.trim().length > 0) qs.set('q', input.q.trim());
   if (input.deleted === true) qs.set('deleted', 'true');
   if (input.lowStock === true) qs.set('lowStock', 'true');
+  if (input.productId) qs.set('productId', input.productId);
   return qs.toString();
 }
 
@@ -225,6 +228,7 @@ export async function listRecords<T = Record<string, unknown>>(input: {
   /** Recycle Bin (D66): list the soft-deleted rows; needs the `delete` capability. */
   deleted?: boolean;
   lowStock?: boolean;
+  productId?: string;
 }): Promise<RecordListEnvelope<T>> {
   // Orders list as plain records on the generic route (lines come with GET / actions).
   const qs = buildListQuery(input);

@@ -1,6 +1,5 @@
 import type { FieldKind } from '@/core/types/customObjects';
 import type { RecordEnvelope } from '@/core/types/customObjects';
-import type { RelatedListColumn } from './relatedLists.types';
 import { recordDisplayLabel } from './recordDisplayLabel';
 
 /** Record-shaped bags from list pages may omit `data`. */
@@ -191,29 +190,6 @@ export function lineQtyByLookupId(
 export function formatLookupQtyLabel(label: string, qty?: number): string {
   if (qty == null || qty <= 0) return label;
   return `${label} ×${qty}`;
-}
-
-function isStickyRelatedColumn(apiName: string): boolean {
-  return apiName.toLowerCase() === 'name';
-}
-
-/**
- * Drop related-list columns that are empty on every row (e.g. Pedido.productId
- * after lines moved to items[]). Keep Name so the grid still has a primary
- * cell even when the payload used `name`/`nombre`. If everything would vanish,
- * leave the original columns.
- */
-export function pruneEmptyRelatedColumns(
-  columns: ReadonlyArray<RelatedListColumn>,
-  items: ReadonlyArray<RecordDataCarrier>,
-): RelatedListColumn[] {
-  if (items.length === 0) return [...columns];
-  const kept = columns.filter(
-    (col) =>
-      isStickyRelatedColumn(col.apiName) ||
-      items.some((item) => recordFieldHasValue(item, col.apiName)),
-  );
-  return kept.length > 0 ? kept : [...columns];
 }
 
 /** Display value for a Name column: field, then any label-ish key, then id. */

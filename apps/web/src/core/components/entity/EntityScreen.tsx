@@ -16,6 +16,7 @@ import {
   listFields,
 } from '@/core/lib/customObjectsClient';
 import { loadRelatedListsForRecord } from '@/core/lib/registry/loadRelatedLists';
+import { loadLineChoices } from '@/core/lib/registry/orderProductOptions';
 import type { RelatedListPayload } from '@/core/lib/registry/relatedLists.types';
 import { resolveObjectLabelInfo } from '@/core/lib/registry/objectLabels';
 import type { ObjectLabelInfo } from '@/core/lib/registry/entityLabels';
@@ -113,15 +114,19 @@ async function EntityScreenBody({
       const optionsLoad = Promise.all([fieldsLoad, recordLoad]).then(([loaded, found]) =>
         hydrateLookupFieldOptions(loaded, found ? [found] : []),
       );
-      [fields, record, relatedLists, objectLabels, lookupOptions] = await Promise.all([
+      const choicesLoad = loadLineChoices(objectKey, recordId);
+      let lineChoices: Awaited<typeof choicesLoad>;
+      [fields, record, relatedLists, objectLabels, lookupOptions, lineChoices] = await Promise.all([
         fieldsLoad,
         recordLoad,
         recordId
-          ? loadRelatedListsForRecord(objectKey, recordId)
+          ? loadRelatedListsForRecord(objectKey, recordId, permissions.grants)
           : Promise.resolve([] as RelatedListPayload[]),
         resolveObjectLabelInfo(objectKey),
         optionsLoad,
+        choicesLoad,
       ]);
+      if (lineChoices) lookupOptions = { ...lookupOptions, productId: lineChoices };
     } catch (err) {
       // Refused by the server (a 404 is already «no encontrado»).
       if (err instanceof CustomObjectError && err.statusCode === 403) {

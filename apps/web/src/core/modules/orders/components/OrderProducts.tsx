@@ -8,11 +8,13 @@
 import { useRef, useState } from 'react';
 import Link from 'next/link';
 import type { OrderCurrencyTotalDto, OrderDto, OrderLineDto } from '@vantegrate/api-types';
-import DataTable, { type DataTableColumn } from '@/core/components/ui/DataTable';
+import DataTable, { type DataTableColumn, type DataTableSort } from '@/core/components/ui/DataTable';
+import RecordSection, { SectionMessage, SortSelect } from '@/core/components/entity/RecordSection';
+import { sortRows, type SortValue } from '@/core/lib/localSort';
 import { QuantityInput } from '@/core/components/forms/QuantityInput';
 import type { LookupOption } from '@/core/components/forms/lookupOptions';
 import OrderItemCreateButton from '@/core/components/entity/OrderItemCreateButton';
-import { OrderTotals } from '@/core/components/entity/RelatedList';
+import OrderTotals from '@/core/components/entity/OrderTotals';
 import { usePermissions } from '@/core/components/entity/PermissionProvider';
 import { useRecordChange } from '@/core/components/entity/RecordChange';
 import { sqlOrderToEnvelope } from '@/core/lib/registry/sqlOrderHelpers';
@@ -62,6 +64,7 @@ export default function OrderProducts({
   const { grants } = usePermissions();
   const change = useRecordChange();
   const [error, setError] = useState<string | null>(null);
+  const [sort, setSort] = useState<DataTableSort | null>(null);
   // A refused quantity goes back to the stored one: the field is mounted again.
   const [refusals, setRefusals] = useState(0);
   const asked = useRef<Record<string, number>>({});
@@ -148,48 +151,64 @@ export default function OrderProducts({
   // Without read on the stock the server says nothing about it, and there is no column.
   const showsStock = lines.some((l) => l.available !== undefined);
 
+  const values: Record<string, (l: OrderLineDto) => SortValue> = {
+    product: (l) => l.productName,
+    price: (l) => l.unitPriceCents,
+    qty: (l) => l.qty,
+    available: (l) => l.available,
+    subtotal: (l) => l.qty * l.unitPriceCents,
+  };
   const columns: DataTableColumn<OrderLineDto>[] = [
-    { key: 'product', header: 'Producto', minWidth: 200, rowHeader: true, cell: (l) => <ProductName line={l} /> },
-    { key: 'price', header: 'Precio', width: 120, align: 'right', cell: price },
-    { key: 'qty', header: 'Cantidad', width: 110, align: 'right', cell: quantity },
+    { key: 'product', header: 'Producto', minWidth: 200, rowHeader: true, sortable: true, cell: (l) => <ProductName line={l} /> },
+    { key: 'price', header: 'Precio', width: 120, align: 'right', sortable: true, cell: price },
+    { key: 'qty', header: 'Cantidad', width: 120, align: 'right', sortable: true, cell: quantity },
     ...(showsStock
-      ? [{ key: 'available', header: 'Hay', width: 80, align: 'right' as const, cell: (l: OrderLineDto) => l.available ?? '—' }]
+      ? [{ key: 'available', header: 'Hay', width: 80, align: 'right' as const, sortable: true, cell: (l: OrderLineDto) => l.available ?? '—' }]
       : []),
-    { key: 'subtotal', header: 'Subtotal', width: 130, align: 'right', cell: subtotal },
+    { key: 'subtotal', header: 'Subtotal', width: 130, align: 'right', sortable: true, cell: subtotal },
     ...(removable
       ? [{ key: 'remove', header: 'Acciones', headerNode: <span className="sr-only">Acciones</span>, width: 90, align: 'right' as const, cell: remove }]
       : []),
   ];
 
   return (
-    <section aria-labelledby="order-products-title" className="space-y-3 border-b border-border-subtle p-5 md:p-6">
-      <div className="flex items-center justify-between gap-3">
-        <h3 id="order-products-title" className="font-display text-sm font-bold tracking-tight text-text-main">
-          {TITLE}
-        </h3>
-        {editable ? (
+    <RecordSection
+      title={TITLE}
+      count={lines.length}
+      actions={
+        editable ? (
           <OrderItemCreateButton
             orderId={orderId}
             compact
             lookupOptions={lookupOptions}
             currencies={totals.map((t) => t.currency)}
           />
-        ) : null}
-      </div>
+        ) : null
+      }
+      toolbar={
+        lines.length > 1 ? (
+          <div className="@min-[640px]:hidden">
+            <SortSelect columns={columns.filter((c) => c.sortable)} sort={sort} onChange={setSort} />
+          </div>
+        ) : undefined
+      }
+    >
       {error ? (
-        <p role="alert" className="text-sm text-status-danger">
+        <p role="alert" className="border-b border-border-subtle px-4 py-2 text-sm text-status-danger">
           {error}
         </p>
       ) : null}
       {lines.length === 0 ? (
-        <p className="text-sm text-text-muted">Este pedido no tiene productos.</p>
+        <SectionMessage title="Este pedido no tiene productos." />
       ) : (
         <>
           <DataTable
-            rows={lines}
+            rows={sortRows(lines, sort, values)}
             columns={columns}
             rowKey={(l) => l.id}
             ariaLabel={TITLE}
+            sort={sort}
+            onSortChange={setSort}
             renderMobileCard={(line) => (
               <div className="space-y-2 text-sm">
                 <ProductName line={line} />
@@ -210,12 +229,12 @@ export default function OrderProducts({
           />
           {totals.length > 0 ? <OrderTotals totals={totals} /> : null}
           {editable && lines.length === 1 ? (
-            <p className="text-sm text-text-muted">
+            <p className="border-t border-border-subtle px-4 py-3 text-sm text-text-muted">
               Un pedido lleva al menos un producto: para quitar este, agregá otro primero o cancelá el pedido.
             </p>
           ) : null}
         </>
       )}
-    </section>
+    </RecordSection>
   );
 }

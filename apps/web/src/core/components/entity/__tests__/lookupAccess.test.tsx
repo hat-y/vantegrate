@@ -144,20 +144,16 @@ describe('listas relacionadas', () => {
       return problem(403);
     };
     const [list] = await loadRelatedListsForRecord('Customer', 'cu1');
-    expect(list?.lookupLabels?.productId ?? {}).toEqual({});
-    expect(list?.lookupIssues?.productId).toEqual({ [ID]: DENIED });
+    expect(list?.lookupOptions?.productId).toEqual([{ value: ID, label: DENIED, unresolved: true }]);
   });
 
-  it('una línea de pedido cuyo producto no se puede ver lo dice', async () => {
+  it('una lista que la persona no puede leer no aparece, ni cuántos tiene', async () => {
     routes = (p) => {
-      if (p === '/api/v1/objects') return page([object('Order'), object('Product')]);
-      if (p.endsWith('/schema')) return problem(403);
-      if (p === '/api/v1/objects/Order/records/o1') {
-        return { body: { ...envelope('o1', {}), items: [{ id: 'l1', productId: ID, qty: 2 }] } };
-      }
+      if (p === '/api/v1/objects') return page([object('Customer'), object('Contact')]);
+      if (p === '/api/v1/objects/Customer/schema') return schema([]);
+      if (p === '/api/v1/objects/Contact/schema') return schema([field('Name', 'text'), field('customerId', 'lookup', 'Customer')]);
       return problem(403);
     };
-    const [lines] = await loadRelatedListsForRecord('Order', 'o1');
-    expect(lines?.items[0]?.data).toMatchObject({ Name: DENIED, unresolved: true });
+    expect(await loadRelatedListsForRecord('Customer', 'cu1')).toEqual([]);
   });
 });

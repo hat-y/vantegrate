@@ -8,7 +8,6 @@ import EntityDetailLayout from './EntityDetailLayout';
 import EntityFormModal from './EntityFormModal';
 import { usePermissions } from './PermissionProvider';
 import { RecordChangeContext } from './RecordChange';
-import { withOrderLines } from '@/core/lib/registry/orderLineList';
 
 export interface EntityDetailViewProps {
   objectKey: string;
@@ -113,7 +112,7 @@ export default function EntityDetailView({
         canEdit={canEdit}
         onEditClick={canEdit ? openEdit : undefined}
         lookupOptions={lookupOptions}
-        relatedLists={withOrderLines(relatedLists, recordData)}
+        relatedLists={relatedLists}
         objectLabels={objectLabels}
       />
       <EntityFormModal

@@ -7,7 +7,6 @@ import { renderWithQuery } from '@/core/lib/query/testUtils';
 import EntityDetailView from '@/core/components/entity/EntityDetailView';
 import { PermissionProvider } from '@/core/components/entity/PermissionProvider';
 import { ToastProvider } from '@/core/components/ui/Toast';
-import type { RelatedListPayload } from '@/core/lib/registry/relatedLists.types';
 import type { FieldDefinition, RecordEnvelope } from '@/core/types/customObjects';
 
 const refresh = vi.fn();
@@ -139,27 +138,6 @@ const FIELDS = [
   field('notes', 'Notas', 'text', { maxLength: 1000 }),
 ];
 
-/** The list of the lines that «Relacionados» gets from the server, with the products to choose. */
-const RELATED = [
-  {
-    definition: {
-      key: 'Order:items',
-      childObjectApiName: 'Product',
-      label: 'Productos',
-      singularLabel: 'Producto',
-      slug: 'products',
-      foreignKeyFieldApiName: 'orderId',
-      foreignKeyFieldLabel: 'Pedido',
-      kind: 'order-items',
-    },
-    columns: [{ apiName: 'Name', label: 'Producto', kind: 'text' }],
-    fields: [],
-    items: [],
-    total: 0,
-    lookupOptions: { productId: [{ value: 'p-c', label: 'Producto c', stock: 20 }] },
-  },
-] as unknown as RelatedListPayload[];
-
 function show(rec: RecordEnvelope, grants: string[] = GRANTS) {
   return renderWithQuery(
     <PermissionProvider
@@ -180,7 +158,7 @@ function show(rec: RecordEnvelope, grants: string[] = GRANTS) {
           recordId="o1"
           record={rec}
           fields={FIELDS}
-          relatedLists={RELATED}
+          lookupOptions={{ productId: [{ value: 'p-c', label: 'Producto c', stock: 20 } as never] }}
         />
       </ToastProvider>
     </PermissionProvider>,
@@ -364,8 +342,8 @@ describe('S8: editing in draft', () => {
     fireEvent.click(dialog.getByRole('button', { name: 'Agregar' }));
     await waitFor(() => expect(products().getByRole('link', { name: 'Producto c' })).toBeTruthy());
     expect(refresh).not.toHaveBeenCalled();
-    // «Relacionados» follows.
-    expect(screen.getByRole('tab', { name: /Relacionados/ }).textContent).toContain('2');
+    // The products are not repeated in «Relacionados».
+    expect(screen.getByRole('tab', { name: /Relacionados/ }).textContent).not.toMatch(/\d/);
   });
 
   it.each(['confirmado', 'enviado', 'entregado', 'cancelado'])('is read only in %s', (status) => {
@@ -497,5 +475,51 @@ describe('S10: «Cancelar pedido»', () => {
   it.each(['enviado', 'entregado', 'cancelado'])('is not offered in %s', (status) => {
     show(record(status, [line('a')]), [...GRANTS, 'orders:modify_all']);
     expect(screen.queryByRole('button', { name: 'Cancelar pedido' })).toBeNull();
+  });
+});
+
+describe('S21/S23: the products as a table of their own', () => {
+  const names = () =>
+    products()
+      .getAllByRole('row')
+      .slice(1)
+      .map((row) => within(row).getByRole('link').textContent);
+  const lines = [
+    line('a', { productName: 'Ñandú', qty: 10, unitPriceCents: 500 }),
+    line('b', { productName: 'ábaco', qty: 2, unitPriceCents: 9000 }),
+    line('c', { productName: 'Nudo', qty: 3, unitPriceCents: 100 }),
+  ];
+
+  it('is its own card with title and count, outside the card of the fields', () => {
+    show(record('borrador', lines));
+    const section = screen.getByRole('region', { name: 'Productos' });
+    expect(section.hasAttribute('data-record-section')).toBe(true);
+    expect(section.textContent).toContain('(3)');
+    expect(section.parentElement?.closest('.rounded-xl')).toBeNull();
+    expect(screen.getByTestId('entity-detail-content').contains(section)).toBe(false);
+  });
+
+  it.each([
+    ['Producto', ['ábaco', 'Nudo', 'Ñandú'], ['Ñandú', 'Nudo', 'ábaco']],
+    ['Cantidad', ['ábaco', 'Nudo', 'Ñandú'], ['Ñandú', 'Nudo', 'ábaco']],
+    ['Subtotal', ['Nudo', 'Ñandú', 'ábaco'], ['ábaco', 'Ñandú', 'Nudo']],
+  ])('orders by «%s»: ascending, descending and back to the order of the order', (head, up, down) => {
+    show(record('confirmado', lines));
+    const header = () => products().getByRole('columnheader', { name: head });
+    const press = () => {
+      const button = within(header()).getByRole('button');
+      button.focus();
+      fireEvent.click(button);
+      expect(document.activeElement).toBe(button);
+    };
+    press();
+    expect(names()).toEqual(up);
+    expect(header().getAttribute('aria-sort')).toBe('ascending');
+    press();
+    expect(names()).toEqual(down);
+    expect(header().getAttribute('aria-sort')).toBe('descending');
+    press();
+    expect(names()).toEqual(['Ñandú', 'ábaco', 'Nudo']);
+    expect(header().getAttribute('aria-sort')).toBe('none');
   });
 });

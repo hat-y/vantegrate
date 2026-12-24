@@ -91,14 +91,7 @@ export default function RelatedListsPanel({
           className="rounded-xl border border-border-subtle bg-surface shadow-card px-5 py-10 text-center"
           data-testid="related-lists-empty"
         >
-          <p className="font-display text-sm font-bold text-text-main tracking-tight">
-            Sin listas relacionadas
-          </p>
-          <p className="mt-2 text-sm text-text-muted max-w-sm mx-auto leading-relaxed">
-            {hasOutbound
-              ? 'Ningún otro objeto apunta hacia este registro todavía. Los vínculos que salen de acá están arriba.'
-              : 'Ningún otro objeto apunta hacia este registro todavía. Cuando exista un vínculo entrante, esa lista aparecerá acá.'}
-          </p>
+          <p className="text-sm text-text-muted">No hay registros relacionados para mostrar.</p>
         </div>
       </div>
     );

@@ -35,7 +35,7 @@ describe('RelatedList', () => {
   it('shows its records in the default table, linked, with their actions', () => {
     render(<RelatedList payload={payload} parentRecordId="c1" renderRowActions={(r) => <button>Acciones de {r.id}</button>} />);
     const table = screen.getByRole('table', { name: 'Pedidos' });
-    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Nombre', 'Estado', 'Acciones']);
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Número', 'Fecha', 'Productos', 'Total', 'Estado', 'Acciones']);
     expect(within(table).getByRole('link', { name: 'Pedido 1' }).getAttribute('href')).toBe('/sellium/orders/o1');
     expect(within(table).getByRole('button', { name: 'Acciones de o1' })).toBeTruthy();
   });

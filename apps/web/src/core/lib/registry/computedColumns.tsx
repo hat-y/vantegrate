@@ -8,6 +8,8 @@ import { isSqlOrderApiName } from './sqlOrderHelpers';
 export interface ComputedColumn {
   id: string;
   label: string;
+  /** The sort key the server orders it by. */
+  sort?: string;
   align?: 'right';
   width: number;
   render: (record: RecordEnvelope) => ReactNode;
@@ -29,6 +31,7 @@ function total(record: RecordEnvelope): string {
 const ORDER_COLUMNS: readonly ComputedColumn[] = [
   {
     id: 'createdAt',
+    sort: 'createdAt',
     label: 'Fecha',
     width: 120,
     render: (record) => {
@@ -38,18 +41,29 @@ const ORDER_COLUMNS: readonly ComputedColumn[] = [
   },
   {
     id: 'lines',
+    sort: 'lineCount',
     label: 'Productos',
     align: 'right',
     width: 110,
     render: (record) => (typeof record.data?.lineCount === 'number' ? record.data.lineCount : '—'),
   },
-  { id: 'total', label: 'Total', align: 'right', width: 170, render: total },
+  { id: 'total', sort: 'total', label: 'Total', align: 'right', width: 170, render: total },
 ];
 
 /** The computed columns of an object's list; they go before the status. */
 export function computedColumns(objectKey: string): readonly ComputedColumn[] {
   return isSqlOrderApiName(objectKey) ? ORDER_COLUMNS : [];
 }
+
+/** In the orders of one product: how many units of it each order holds. */
+export const PRODUCT_QUANTITY_COLUMN: ComputedColumn = {
+  id: 'productQty',
+  sort: 'productQty',
+  label: 'Cantidad',
+  align: 'right',
+  width: 120,
+  render: (record) => (typeof record.data?.productQty === 'number' ? record.data.productQty : '—'),
+};
 
 /** What a list calls a column whose field label says something else for this object. */
 export function columnLabel(objectKey: string, apiName: string): string | undefined {

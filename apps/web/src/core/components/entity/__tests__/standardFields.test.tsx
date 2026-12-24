@@ -8,7 +8,7 @@ import { ToastProvider } from '@/core/components/ui/Toast';
 import type { FieldDefinition, RecordEnvelope } from '@/core/types/customObjects';
 import { defaultListFields, isMoneyCents } from '@/core/lib/registry/defaultListColumns';
 import { standardKeyFields } from '@/core/lib/registry/recordLayouts';
-import { pickRelatedListColumns } from '@/core/lib/registry/loadRelatedLists';
+import RelatedList from '../RelatedList';
 import EntityDetailContent from '../EntityDetailContent';
 import { EntityFormInner } from '../EntityForm';
 import { PermissionProvider } from '../PermissionProvider';
@@ -184,9 +184,24 @@ describe('a `costCents` the tenant made', () => {
   });
 
   it('stays a number in a related list, unlike the platform one', () => {
-    const [platform] = pickRelatedListColumns([field('costCents', 'Costo', 'number', { section: GENERAL })]);
-    const [tenant] = pickRelatedListColumns([own[0]]);
-    expect([isMoneyCents(platform), isMoneyCents(tenant)]).toEqual([true, false]);
+    const shown = (fields: FieldDefinition[]) => {
+      const list = {
+        definition: { key: 'k', childObjectApiName: 'Item__c', label: 'Ítems', singularLabel: 'Ítem', slug: 'items', foreignKeyFieldApiName: 'parentId', foreignKeyFieldLabel: 'P' },
+        columns: [
+          { apiName: 'Name', label: 'Nombre', kind: 'text' as const },
+          { apiName: 'costCents', label: 'Costo', kind: 'number' as const },
+        ],
+        fields,
+        items: [{ id: 'i1', data: { costCents: 125050, currency: 'USD' }, createdAt: '', updatedAt: '' }],
+        total: 1,
+      };
+      provide(<RelatedList payload={list as never} parentRecordId="p1" />, grantsFor('orders', own));
+      const text = screen.getByRole('table', { name: 'Ítems' }).textContent ?? '';
+      cleanup();
+      return text;
+    };
+    expect(shown([field('costCents', 'Costo', 'number', { section: GENERAL })])).toContain('1.250,50');
+    expect(shown(own)).toContain('125.050');
   });
 
   it('does not hide the currency column as money of the platform would', () => {

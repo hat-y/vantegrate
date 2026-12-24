@@ -15,7 +15,11 @@ import type { RecordEnvelope } from '@/core/types/customObjects';
 export type EntityDetailTabId = 'details' | 'related';
 
 export interface EntityDetailTabsProps {
+  /** The fields of the record, in their card. */
   details: ReactNode;
+  /** Tables of the record, each in its own card, above and under the fields. */
+  lead?: ReactNode;
+  after?: ReactNode;
   sidebar?: ReactNode;
   parentRecordId: string;
   parentLabel?: string;
@@ -31,6 +35,8 @@ const TAB_ORDER: EntityDetailTabId[] = ['details', 'related'];
 
 export default function EntityDetailTabs({
   details,
+  lead,
+  after,
   sidebar,
   parentRecordId,
   parentLabel,
@@ -111,9 +117,14 @@ export default function EntityDetailTabs({
         hidden={tab !== 'details'}
         data-testid="entity-panel-details"
       >
-        <div className="grid grid-cols-1 lg:grid-cols-[1fr_280px] gap-5">
-          <div className="rounded-xl border border-border-subtle bg-surface overflow-hidden">
-            {details}
+        {/* The side column waits for a screen wide enough to leave the tables their width. */}
+        <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_280px] gap-5">
+          <div className="min-w-0 space-y-5">
+            {lead}
+            <div className="rounded-xl border border-border-subtle bg-surface overflow-hidden">
+              {details}
+            </div>
+            {after}
           </div>
           {sidebar ? (
             <div className="rounded-xl border border-border-subtle bg-surface overflow-hidden h-fit">

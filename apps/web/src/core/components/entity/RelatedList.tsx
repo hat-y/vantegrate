@@ -1,312 +1,245 @@
-// arch-guard-exempt-file: pre-existing per-object URL fragment `/sellium/products/${id}` for the Pedido → Productos related list; PR5a does not own this debt.
 'use client';
 
-// ---------------------------------------------------------------------------
-// RelatedList.tsx — generic Salesforce-style related list table (core).
-//
-// One child relationship → one compact table. Metadata-driven columns; no
-// per-object branching. "Ver todos" deep-links to the child list filtered by
-// the parent foreign key. Row actions (edit/delete) are injected by the
-// custom layer so core stays free of EntityFormModal.
-// ---------------------------------------------------------------------------
+/**
+ * One list of the records that point at this one: the columns of the child's own list, with its
+ * search, filters, order and pages, all answered by the server. Each list keeps its own state.
+ */
 
-import type { ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowUpRight } from 'lucide-react';
-import type { RecordEnvelope } from '@/core/types/customObjects';
-import type {
-  RelatedListColumn,
-  RelatedListPayload,
-} from '@/core/lib/registry/relatedLists.types';
-import { RELATED_LIST_PAGE_SIZE } from '@/core/lib/registry/relatedLists.types';
-import DataTable, { type DataTableColumn } from '@/core/components/ui/DataTable';
-import { isMoneyCents } from '@/core/lib/registry/defaultListColumns';
-import { formatMoneyCents } from './FieldView';
-import { currencyWord, formatCents } from '@/core/lib/money';
-import { LOOKUP_FAILED, LOOKUP_NAMELESS } from '@/core/lib/registry/lookupNames';
-import { RECORD_PAGE_SLUGS, objectHasRecordPage } from '@/core/lib/registry/recordPages';
-import StatusBadge from '@/core/components/ui/StatusBadge';
-import { statusVariant } from '@/core/components/ui/statusVariant';
-import { humanizePicklistValue } from '@/core/lib/registry/picklistLabels';
-import { resolveLookupTarget } from '@/core/lib/registry/lookupTarget';
-import { resolveEntitySlug } from '@/core/lib/registry/discoverRelatedLists';
+import { X } from 'lucide-react';
+import DataTable, {
+  PAGER_BUTTON,
+  type DataTableColumn,
+  type DataTableSort,
+} from '@/core/components/ui/DataTable';
+import SearchInput from '@/core/components/ui/SearchInput';
+import { PRODUCT_QUANTITY_COLUMN, columnLabel, computedColumns } from '@/core/lib/registry/computedColumns';
 import {
-  asLookupIds,
-  formatLookupQtyLabel,
-  lineQtyByLookupId,
-  readRecordField,
-  relatedNameCell,
-  scalarCellValue,
-} from '@/core/lib/registry/relatedListValues';
+  RELATED_LIST_PAGE_SIZE,
+  type RelatedListColumn,
+  type RelatedListPayload,
+  type RelatedListQuery,
+  type RelatedPageResult,
+} from '@/core/lib/registry/relatedLists.types';
+import { RECORD_PAGE_SLUGS } from '@/core/lib/registry/recordPages';
+import { LOOKUP_NAMELESS } from '@/core/lib/registry/lookupNames';
+import { fieldBaseName } from '@/core/lib/registry/defaultListColumns';
+import { relatedNameCell } from '@/core/lib/registry/relatedListValues';
+import { displayFieldLabel } from '@/core/lib/registry/entityLabels';
+import {
+  clauseToCriterion,
+  clauseToListFilterEntry,
+  criterionValueLabel,
+  isFilterableField,
+  operatorChipLabel,
+} from '@/core/lib/filterOperators';
+import type { FilterClauseDTO } from '@/core/types/viewPreferences';
+import { userMessage } from '@/core/lib/errors/userError';
+import type { FieldDefinition, RecordEnvelope } from '@/core/types/customObjects';
+import RecordSection, { SECTION_BUTTON, SectionMessage, SortSelect } from './RecordSection';
+import ListRowCard from './ListRowCard';
+import { columnLayout, isNameField, renderCellValue, withComputed } from './listColumns';
+import { FilterPanelButton } from './FilterPanelTrigger';
 import RelatedListCreateButton from './RelatedListCreateButton';
-import OrderItemCreateButton from './OrderItemCreateButton';
-
-/** The total of an order; an old one that mixes currencies has one per currency, never a sum. */
-export function OrderTotals({ totals }: { totals: NonNullable<RelatedListPayload['totals']> }) {
-  const mixed = totals.length > 1;
-  return (
-    <div role="group" aria-label="Total del pedido" className="border-t border-border-subtle px-5 py-3 text-sm">
-      <dl className="space-y-1">
-        {totals.map((t) => (
-          <div key={t.currency} className="flex justify-end gap-3">
-            <dt className="text-text-muted">{mixed ? `Total en ${currencyWord(t.currency)}` : 'Total'}</dt>
-            <dd className="min-w-32 text-right font-bold tabular-nums text-text-main">
-              {formatCents(t.totalCents, t.currency)}
-            </dd>
-          </div>
-        ))}
-      </dl>
-      {mixed ? (
-        <p className="mt-1 text-right text-text-muted">
-          Este pedido mezcla monedas: cada total va por separado y no se suman.
-        </p>
-      ) : null}
-    </div>
-  );
-}
+import { relatedPageAction } from './RelatedList.actions';
+import { rethrowNavigation } from './actionErrors';
 
 export interface RelatedListProps {
   payload: RelatedListPayload;
   parentRecordId: string;
   /** Display label of the parent record for lookup prefills. */
   parentLabel?: string;
-  /** Optional Salesforce-style overflow actions per row (edit / delete). */
+  /** Optional overflow actions per row (edit / delete). */
   renderRowActions?: (record: RecordEnvelope) => ReactNode;
 }
 
 const LINK_FOCUS =
   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:rounded-sm';
 
-function isNameColumn(apiName: string): boolean {
-  return apiName === 'Name' || apiName === 'name';
+const CARD_FIELDS = 5;
+
+interface View {
+  q: string;
+  filters: FilterClauseDTO[];
+  sort: DataTableSort | null;
+  page: number;
+  /** The cursor of each page of a search, by page number minus one. */
+  cursors: Array<string | undefined>;
 }
 
-function isStatusColumn(col: RelatedListColumn): boolean {
+const FIRST: View = { q: '', filters: [], sort: null, page: 1, cursors: [] };
+
+/** The list as the record page brought it. */
+const isFirst = (view: View) => !view.q && view.filters.length === 0 && !view.sort && view.page === 1;
+
+function queryOf(view: View): RelatedListQuery {
+  const query: RelatedListQuery = { page: view.page };
+  if (view.q) query.q = view.q;
+  if (view.q && view.page > 1) query.cursor = view.cursors[view.page - 1];
+  if (view.sort) query.sort = view.sort.direction === 'desc' ? `-${view.sort.key}` : view.sort.key;
+  if (view.filters.length > 0) {
+    query.filter = Object.fromEntries(
+      view.filters.flatMap((clause) => {
+        const entry = clauseToListFilterEntry(clause);
+        return entry ? [[entry.key, entry.value]] : [];
+      }),
+    );
+  }
+  return query;
+}
+
+/** A column the schema does not describe still has a header and a cell. */
+function fieldOf(column: RelatedListColumn, fields: FieldDefinition[]): FieldDefinition {
   return (
-    col.apiName === 'status' ||
-    col.apiName === 'Status' ||
-    (col.kind === 'picklist' && col.apiName.toLowerCase() === 'status')
+    fields.find((f) => f.apiName === column.apiName) ??
+    ({
+      id: column.apiName,
+      apiName: column.apiName,
+      label: column.label,
+      kind: column.kind,
+      config: column.options ? { options: column.options } : {},
+    } as FieldDefinition)
   );
 }
 
-function cellLabel(
-  record: RecordEnvelope,
-  col: RelatedListColumn,
-  lookupLabels?: Record<string, Record<string, string>>,
-  lookupIssues?: Record<string, Record<string, string>>,
-): string {
-  if (isNameColumn(col.apiName)) {
-    const name = relatedNameCell(record, col.apiName);
-    return name === record.id ? LOOKUP_NAMELESS : name;
-  }
-  const raw = scalarCellValue(record, col.apiName, col.kind);
-  if (raw == null || raw === '') return '—';
-  if (isMoneyCents(col)) {
-    // A line of an order says what it was sold in.
-    const currency = record.data?.currency;
-    return typeof currency === 'string' && Number.isInteger(Number(raw))
-      ? formatCents(Number(raw), currency)
-      : formatMoneyCents(raw);
-  }
-  if (typeof raw === 'boolean') return raw ? 'Sí' : 'No';
-  if (col.kind === 'lookup' || lookupLabels?.[col.apiName] != null) {
-    const ids = asLookupIds(raw);
-    if (ids.length === 0) return '—';
-    const qtyById = lineQtyByLookupId(record, col.apiName);
-    return ids
-      .map((id) =>
-        formatLookupQtyLabel(
-          lookupLabels?.[col.apiName]?.[id] ?? lookupIssues?.[col.apiName]?.[id] ?? LOOKUP_FAILED,
-          qtyById[id],
-        ),
-      )
-      .join(', ');
-  }
-  if (typeof raw === 'object') return JSON.stringify(raw);
-  const text = String(raw);
-  if (col.options && col.options.length > 0) {
-    return (
-      col.options.find((o) => o.value === text)?.label ??
-      humanizePicklistValue(text)
-    );
-  }
-  if (isStatusColumn(col) || col.kind === 'picklist') {
-    return humanizePicklistValue(text);
-  }
-  return text;
-}
+type Loaded = Extract<RelatedPageResult, { kind: 'ok' }>;
 
-function RelatedCell({
-  record,
-  col,
-  columns,
-  slug,
-  fields,
-  lookupLabels,
-  lookupIssues,
-}: {
-  record: RecordEnvelope;
-  col: RelatedListColumn;
-  columns: RelatedListColumn[];
-  slug: string;
-  fields: RelatedListPayload['fields'];
-  lookupLabels?: Record<string, Record<string, string>>;
-  lookupIssues?: Record<string, Record<string, string>>;
-}) {
-  const content = cellLabel(record, col, lookupLabels, lookupIssues);
-  const primary =
-    isNameColumn(col.apiName) || columns[0]?.apiName === col.apiName;
+export default function RelatedList({ payload, parentRecordId, parentLabel, renderRowActions }: RelatedListProps) {
+  const { definition, fields } = payload;
+  const router = useRouter();
+  const [view, setView] = useState<View>(FIRST);
+  const [loaded, setLoaded] = useState<Loaded | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  // Only the answer to the last question counts.
+  const asked = useRef(0);
+  // The search box starts over when the search is taken away from outside it.
+  const [searchKey, setSearchKey] = useState(0);
 
-  if (isStatusColumn(col) && content !== '—') {
-    const raw = String(readRecordField(record, col.apiName) ?? '');
-    return (
-      <StatusBadge status={statusVariant(raw)}>{content}</StatusBadge>
-    );
-  }
+  const child = definition.childObjectApiName;
+  const foreignKey = definition.foreignKeyFieldApiName;
 
-  if (col.kind === 'lookup' && content !== '—') {
-    const ids = asLookupIds(scalarCellValue(record, col.apiName, 'lookup'));
-    const field = fields.find((f) => f.apiName === col.apiName);
-    const target = field ? resolveLookupTarget(field) : null;
-    if (target && ids.length > 0) {
-      const targetSlug = resolveEntitySlug({ apiName: target });
-      const shown = ids.slice(0, 3);
-      const extra = ids.length - shown.length;
-      const qtyById = lineQtyByLookupId(record, col.apiName);
-      return (
-        <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
-          {shown.map((id) => {
-            const name = lookupLabels?.[col.apiName]?.[id];
-            const label = formatLookupQtyLabel(
-              name ?? lookupIssues?.[col.apiName]?.[id] ?? LOOKUP_FAILED,
-              qtyById[id],
-            );
-            if (!name || !objectHasRecordPage(target)) {
-              return (
-                <span key={id} className={name ? 'text-text-main' : 'text-text-muted'}>
-                  {label}
-                </span>
-              );
-            }
-            return (
-              <Link
-                key={id}
-                href={`/sellium/${targetSlug}/${id}`}
-                className={`inline-flex items-center gap-1 max-w-[12rem] font-semibold text-primary hover:underline ${LINK_FOCUS}`}
-                title={`Abrir ${label}`}
-              >
-                <span className="truncate">{label}</span>
-                <ArrowUpRight className="size-3.5 shrink-0" aria-hidden strokeWidth={2.25} />
-              </Link>
-            );
-          })}
-          {extra > 0 ? (
-            <span className="text-xs text-text-muted">+{extra}</span>
-          ) : null}
-        </span>
-      );
+  const read = async (next: View) => {
+    const mine = ++asked.current;
+    setBusy(true);
+    let result: RelatedPageResult;
+    try {
+      result = await relatedPageAction({ childApiName: child, foreignKey, parentId: parentRecordId, query: queryOf(next) });
+    } catch (err) {
+      rethrowNavigation(err);
+      result = { kind: 'error', error: userMessage(err, 'No se pudieron cargar estos registros.') };
     }
-  }
+    if (mine !== asked.current) return;
+    setBusy(false);
+    if (result.kind === 'error') {
+      setError(result.error);
+      return;
+    }
+    // The last row of a page went away: the one before is now the last.
+    if (result.items.length === 0 && next.page > 1) {
+      const back = { ...next, page: next.page - 1 };
+      setView(back);
+      void read(back);
+      return;
+    }
+    setError(null);
+    setLoaded(result);
+    if (result.nextCursor) {
+      const cursor = result.nextCursor;
+      setView((current) => {
+        const cursors = [...current.cursors];
+        cursors[next.page] = cursor;
+        return { ...current, cursors };
+      });
+    }
+  };
 
-  // An order line whose product has no name is not a link.
-  if (primary && record.data?.unresolved) {
-    return <span className="block max-w-[18rem] truncate text-text-muted">{content}</span>;
-  }
+  const show = (next: View) => {
+    setView(next);
+    setError(null);
+    if (isFirst(next)) {
+      asked.current += 1;
+      setBusy(false);
+      setLoaded(null);
+      return;
+    }
+    void read(next);
+  };
 
-  // A custom object has no record page: its row is named, not linked.
-  if (primary && !Object.values(RECORD_PAGE_SLUGS).includes(slug)) {
-    return <span className="block max-w-[18rem] truncate">{content}</span>;
-  }
+  // The record page was loaded again (a row edited or deleted): the same question, asked again.
+  const source = useRef(payload);
+  useEffect(() => {
+    if (source.current === payload) return;
+    source.current = payload;
+    if (!isFirst(view)) void read(view);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new payload asks again
+  }, [payload]);
 
-  if (primary) {
-    const productIdRaw = readRecordField(record, 'productId');
-    const productId = typeof productIdRaw === 'string' ? productIdRaw : '';
-    const href =
-      slug === 'products' && productId
-        ? `/sellium/products/${productId}`
-        : `/sellium/${slug}/${record.id}`;
+  const current = isFirst(view) ? null : loaded;
+  const items = current?.items ?? payload.items;
+  const total = current ? current.total : payload.total;
+  const lookupOptions = { ...payload.lookupOptions, ...current?.lookupOptions };
+  const filtered = Boolean(view.q) || view.filters.length > 0;
+  const failed = payload.loadError;
+
+  const byLines = definition.kind === 'by-lines';
+  const readOnly = definition.readOnly === true || byLines;
+  const showActions = !readOnly && typeof renderRowActions === 'function';
+
+  const columnFields = payload.columns.map((column) => fieldOf(column, fields));
+  const computed = [...(byLines ? [PRODUCT_QUANTITY_COLUMN] : []), ...computedColumns(child)];
+  const shown = withComputed(child, columnFields, computed);
+  const nameColumn = columnFields.find(isNameField) ?? columnFields[0];
+  const hasRecordPage = Object.values(RECORD_PAGE_SLUGS).includes(definition.slug);
+  const currencyColumn = columnFields.some((f) => fieldBaseName(f.apiName) === 'currency');
+
+  const nameCell = (record: RecordEnvelope, field: FieldDefinition) => {
+    const found = relatedNameCell(record, field.apiName);
+    const name = found === record.id ? LOOKUP_NAMELESS : found;
+    // A custom object has no record page: its row is named, not linked.
+    if (!hasRecordPage) return <span className="block truncate">{name}</span>;
     return (
       <Link
-        href={href}
-        className={`font-semibold text-primary hover:underline block max-w-[18rem] truncate ${LINK_FOCUS}`}
+        href={`/sellium/${definition.slug}/${record.id}`}
+        className={`block truncate font-semibold text-primary hover:underline ${LINK_FOCUS}`}
       >
-        {content}
+        {name}
       </Link>
     );
-  }
+  };
 
-  return <span className="block max-w-[14rem] truncate">{content}</span>;
-}
+  const cells = shown.map((column) => {
+    if ('computed' in column) {
+      const { id, sort, label, align, width, render } = column.computed;
+      return { key: sort ?? id, header: label, align, width, sortable: Boolean(sort), cell: render };
+    }
+    const { field } = column;
+    const isName = field.apiName === nameColumn?.apiName;
+    const layout = columnLayout(field, isName);
+    return {
+      key: field.apiName,
+      header: columnLabel(child, field.apiName) ?? displayFieldLabel(field),
+      align: layout.align,
+      width: layout.width,
+      minWidth: layout.minWidth === 220 ? 180 : layout.minWidth,
+      sortable: true,
+      role: layout.role,
+      cell: (record: RecordEnvelope) =>
+        isName
+          ? nameCell(record, field)
+          : renderCellValue(
+              record,
+              field,
+              lookupOptions,
+              currencyColumn ? '' : String(record.data?.currency ?? ''),
+            ),
+    };
+  });
 
-function RelatedListError({ message }: { message: string }) {
-  const router = useRouter();
-  return (
-    <div
-      className="px-5 py-10 text-center space-y-3"
-      data-testid="related-list-error"
-      role="alert"
-    >
-      <p className="text-sm text-status-danger">{message}</p>
-      <button
-        type="button"
-        className={`inline-flex items-center min-h-11 sm:min-h-9 px-3 rounded-md text-xs font-semibold text-primary bg-primary-soft/60 hover:bg-primary-soft ${LINK_FOCUS}`}
-        data-testid="related-list-retry"
-        onClick={() => router.refresh()}
-      >
-        Reintentar
-      </button>
-    </div>
-  );
-}
-
-export default function RelatedList({
-  payload,
-  parentRecordId,
-  parentLabel,
-  renderRowActions,
-}: RelatedListProps) {
-  const { definition, columns, items, total, fields, lookupLabels, lookupIssues, loadError } =
-    payload;
-  const viewAllParams = new URLSearchParams();
-  viewAllParams.set(
-    `filter[${definition.foreignKeyFieldApiName}]`,
-    parentRecordId,
-  );
-  const viewAllHref = `/sellium/${definition.slug}?${viewAllParams.toString()}`;
-  const countLabel = loadError
-    ? '—'
-    : total != null
-      ? String(total)
-      : items.length >= RELATED_LIST_PAGE_SIZE
-        ? `${items.length}+`
-        : String(items.length);
-  const readOnly = definition.readOnly === true;
-  const isOrderItems = definition.kind === 'order-items';
-  const showActions = !readOnly && !isOrderItems && typeof renderRowActions === 'function';
-  const truncated =
-    items.length > 0 &&
-    ((total != null && total > items.length) ||
-      items.length >= RELATED_LIST_PAGE_SIZE);
   const tableColumns: DataTableColumn<RecordEnvelope>[] = [
-    ...columns.map((col, index): DataTableColumn<RecordEnvelope> => ({
-      key: col.apiName,
-      header: col.label,
-      align: col.kind === 'number' ? 'right' : 'left',
-      width: isStatusColumn(col) ? 130 : undefined,
-      minWidth: index === 0 ? 180 : 130,
-      cell: (record) => (
-        <RelatedCell
-          record={record}
-          col={col}
-          columns={columns}
-          slug={definition.slug}
-          fields={fields}
-          lookupLabels={lookupLabels}
-          lookupIssues={lookupIssues}
-        />
-      ),
-    })),
+    ...cells,
     ...(showActions
       ? [
           {
@@ -320,122 +253,217 @@ export default function RelatedList({
         ]
       : []),
   ];
-  const titleId = `related-list-title-${definition.key.replace(/:/g, '-')}`;
 
-  const createButton = isOrderItems ? (
-    readOnly ? null : <OrderItemCreateButton
-      orderId={parentRecordId}
-      compact
-      lookupOptions={payload.lookupOptions?.productId}
-      currencies={payload.totals?.map((t) => t.currency)}
-    />
-  ) : (
-    <RelatedListCreateButton
-      childObjectApiName={definition.childObjectApiName}
-      childSlug={definition.slug}
-      childLabel={definition.label}
-      childSingularLabel={definition.singularLabel}
-      fields={fields}
-      foreignKeyFieldApiName={definition.foreignKeyFieldApiName}
-      parentRecordId={parentRecordId}
-      parentLabel={parentLabel}
-      lookupOptions={payload.lookupOptions}
-      compact
-    />
-  );
+  const filterFields = fields
+    .filter((f) => f.apiName !== foreignKey && isFilterableField(f))
+    .sort((a, b) => a.displayOrder - b.displayOrder);
+  const chips = view.filters.map((clause, index) => {
+    const field = fields.find((f) => f.apiName === clause.field);
+    const criterion = clauseToCriterion(clause, index);
+    const kind = field?.kind ?? 'text';
+    const label = field ? displayFieldLabel(field) : clause.field;
+    const value = criterionValueLabel(kind, criterion.operator, criterion.value);
+    const named = lookupOptions[clause.field]?.find((o) => o.value === value)?.label ?? value;
+    const operator = operatorChipLabel(kind, criterion.operator);
+    return named ? `${label} ${operator} ${named}` : `${label} ${operator}`;
+  });
+
+  const pageCount = total == null ? null : Math.max(1, Math.ceil(total / RELATED_LIST_PAGE_SIZE));
+  const first = (view.page - 1) * RELATED_LIST_PAGE_SIZE;
+  const hasNext = view.q ? Boolean(view.cursors[view.page]) : pageCount !== null && view.page < pageCount;
+  const paged = !failed && items.length > 0 && (view.page > 1 || (total ?? items.length) > items.length);
+  // Nothing to look through: an empty list has no search of its own.
+  const searchable = !failed && (filtered || (payload.total ?? payload.items.length) > 0);
+  const sortable = cells.filter((c) => c.sortable);
+
+  const clear = () => {
+    setSearchKey((n) => n + 1);
+    show({ ...FIRST, sort: view.sort });
+  };
+
+  const viewAll = byLines
+    ? `/sellium/${definition.slug}?productId=${parentRecordId}`
+    : `/sellium/${definition.slug}?${new URLSearchParams([[`filter[${foreignKey}]`, parentRecordId]])}`;
+
+  const toolbar = searchable ? (
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-col gap-2 @min-[640px]:flex-row @min-[640px]:items-center @min-[640px]:gap-3">
+        <div className="min-w-0 flex-1">
+          <SearchInput
+            key={searchKey}
+            scope="section"
+            value={view.q}
+            onChange={() => {}}
+            onDebouncedChange={(q) => {
+              if (q.trim() !== view.q) show({ ...view, q: q.trim(), page: 1, cursors: [] });
+            }}
+            ariaLabel={`Buscar en ${definition.label}`}
+            placeholder="Buscar en registros…"
+          />
+        </div>
+        <FilterPanelButton
+          fields={filterFields}
+          lookupOptions={lookupOptions}
+          objectKey={child}
+          filters={view.filters}
+          onApply={(filters) => show({ ...view, filters, page: 1, cursors: [] })}
+          allowFilterLogic={false}
+        />
+      </div>
+      <SortSelect columns={sortable} sort={view.sort} onChange={(sort) => show({ ...view, sort, page: 1, cursors: [] })} />
+      {chips.length > 0 ? (
+        <div className="flex flex-wrap items-center gap-2 border-t border-border-subtle pt-2">
+          {chips.map((chip, index) => (
+            <button
+              key={chip}
+              type="button"
+              aria-label={`Quitar ${chip}`}
+              onClick={() =>
+                show({ ...view, filters: view.filters.filter((_, i) => i !== index), page: 1, cursors: [] })
+              }
+              className={`inline-flex min-h-11 max-w-full items-center gap-1 rounded-md border border-border-subtle bg-surface px-2.5 py-1 text-xs font-medium text-text-main hover:border-primary/40 sm:min-h-7 ${LINK_FOCUS}`}
+            >
+              <span className="truncate">{chip}</span>
+              <X className="size-3 shrink-0 text-text-muted" aria-hidden="true" />
+            </button>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  ) : undefined;
 
   return (
-    <section
-      className="rounded-xl border border-border-subtle bg-surface overflow-hidden"
-      data-testid="related-list"
-      data-related-list-key={definition.key}
-      aria-labelledby={titleId}
-    >
-      <div className="flex items-center justify-between gap-3 border-b border-border-subtle bg-surface-workspace/50 px-5 py-3">
-        <h3
-          id={titleId}
-          className="font-display text-sm font-bold text-text-main tracking-tight min-w-0 inline-flex items-baseline gap-2"
-        >
-          <span className="truncate">{definition.label}</span>
-          <span className="text-text-muted font-semibold tabular-nums font-sans shrink-0">
-            ({countLabel})
-          </span>
-        </h3>
-        <div className="flex items-center gap-2 shrink-0">
-          {createButton}
-          {isOrderItems ? null : (
-            <Link
-              href={viewAllHref}
-              className={`inline-flex items-center min-h-11 sm:min-h-9 px-2 -mr-1 rounded-md text-xs font-semibold text-primary hover:bg-primary-soft/70 hover:underline ${LINK_FOCUS}`}
-              data-testid="related-list-view-all"
-              aria-label={`Ver todos los ${definition.label}`}
-            >
-              Ver todos
-            </Link>
-          )}
-        </div>
-      </div>
-
-      {loadError ? (
-        <RelatedListError message={loadError} />
-      ) : items.length === 0 ? (
-        <div
-          className="px-5 py-10 text-center space-y-3"
-          data-testid="related-list-empty"
-        >
-          <p className="text-sm text-text-muted">
-            Todavía no hay {definition.label.toLocaleLowerCase('es')} vinculados
-            a este registro.
-          </p>
-          <p className="text-xs text-text-muted">
-            {isOrderItems && readOnly ? null : isOrderItems ? (
-              <>
-                Sumá el primero con{' '}
-                <span className="font-semibold text-text-main">
-                  Agregar producto
-                </span>{' '}
-                arriba.
-              </>
-            ) : (
-              <>
-                Creá el primero con{' '}
-                <span className="font-semibold text-text-main">
-                  Nuevo {definition.singularLabel}
-                </span>{' '}
-                arriba.
-              </>
-            )}
-          </p>
-        </div>
-      ) : (
+    <RecordSection
+      title={definition.label}
+      count={failed ? '—' : (total ?? items.length)}
+      listKey={definition.key}
+      testId="related-list"
+      busy={busy}
+      toolbar={toolbar}
+      actions={
         <>
-          <DataTable
-            rows={items}
-            columns={tableColumns}
-            rowKey={(record) => record.id}
-            ariaLabel={definition.label}
-          />
-          {isOrderItems && payload.totals?.length ? <OrderTotals totals={payload.totals} /> : null}
-          {truncated ? (
-            <div
-              className="flex flex-wrap items-center justify-between gap-2 border-t border-border-subtle bg-surface-alt/40 px-5 py-2.5"
-              data-testid="related-list-truncated"
-            >
-              <p className="text-xs text-text-muted">
-                {total != null
-                  ? `Mostrando ${items.length} de ${total}`
-                  : `Mostrando los primeros ${items.length}`}
-              </p>
-              <Link
-                href={viewAllHref}
-                className={`text-xs font-semibold text-primary hover:underline ${LINK_FOCUS}`}
-              >
-                Ver todos
-              </Link>
-            </div>
-          ) : null}
+          {byLines ? null : (
+            <RelatedListCreateButton
+              childObjectApiName={child}
+              childSlug={definition.slug}
+              childLabel={definition.label}
+              childSingularLabel={definition.singularLabel}
+              fields={fields}
+              foreignKeyFieldApiName={foreignKey}
+              parentRecordId={parentRecordId}
+              parentLabel={parentLabel}
+              lookupOptions={payload.lookupOptions}
+              compact
+            />
+          )}
+          <Link
+            href={viewAll}
+            className={`inline-flex min-h-11 items-center px-2 text-sm font-semibold text-primary hover:underline sm:min-h-9 ${LINK_FOCUS}`}
+            data-testid="related-list-view-all"
+            aria-label={`Ver todos los ${definition.label}`}
+          >
+            Ver todos
+          </Link>
         </>
+      }
+    >
+      {failed ? (
+        <SectionMessage
+          alert
+          testId="related-list-error"
+          title={failed}
+          action={
+            <button type="button" className={SECTION_BUTTON} data-testid="related-list-retry" onClick={() => router.refresh()}>
+              Reintentar
+            </button>
+          }
+        />
+      ) : null}
+      {error ? (
+        <div role="alert" className="flex flex-wrap items-center gap-3 border-b border-border-subtle px-4 py-3 text-sm text-status-danger">
+          {error}
+          <button type="button" className={SECTION_BUTTON} onClick={() => void read(view)}>
+            Reintentar
+          </button>
+        </div>
+      ) : null}
+      {failed ? null : items.length === 0 ? (
+        filtered ? (
+          <SectionMessage
+            title="No encontramos resultados"
+            detail="Probá con otra búsqueda o cambiá los filtros."
+            action={
+              <button type="button" className={SECTION_BUTTON} onClick={clear}>
+                Quitar búsqueda y filtros
+              </button>
+            }
+          />
+        ) : (
+          <SectionMessage
+            testId="related-list-empty"
+            title={
+              byLines
+                ? 'Este producto todavía no está en ningún pedido.'
+                : `Todavía no hay ${definition.label.toLocaleLowerCase('es')} vinculados a este registro.`
+            }
+          />
+        )
+      ) : (
+        <DataTable
+          rows={items}
+          columns={tableColumns}
+          rowKey={(record) => record.id}
+          ariaLabel={definition.label}
+          sort={view.sort}
+          onSortChange={(sort) => show({ ...view, sort, page: 1, cursors: [] })}
+          renderMobileCard={(record) => (
+            <ListRowCard
+              name={cells.find((c) => c.key === nameColumn?.apiName)?.cell(record)}
+              status={((status) => (status ? { content: status.cell(record) } : undefined))(
+                cells.find((c) => 'role' in c && c.role === 'status'),
+              )}
+              actions={showActions ? renderRowActions(record) : null}
+              fields={cells
+                .filter((c) => c.key !== nameColumn?.apiName && !('role' in c && c.role === 'status'))
+                .map((c) => ({ key: c.key, label: c.header, content: c.cell(record) }))
+                .filter((f) => f.content !== '—')
+                .slice(0, CARD_FIELDS)}
+            />
+          )}
+        />
       )}
-    </section>
+      {paged ? (
+        <nav
+          aria-label={`Páginas de ${definition.label}`}
+          className="flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle bg-surface-alt/40 px-4 py-2.5 text-xs text-text-muted"
+        >
+          <span className="tabular-nums">
+            {total == null
+              ? `Página ${view.page}`
+              : `Mostrando ${first + 1}–${Math.min(total, first + RELATED_LIST_PAGE_SIZE)} de ${total}`}
+          </span>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              className={`${PAGER_BUTTON} h-11 sm:h-9`}
+              aria-disabled={view.page <= 1 || busy}
+              disabled={view.page <= 1}
+              onClick={() => (busy ? undefined : show({ ...view, page: view.page - 1 }))}
+            >
+              Anterior
+            </button>
+            <button
+              type="button"
+              className={`${PAGER_BUTTON} h-11 sm:h-9`}
+              aria-disabled={!hasNext || busy}
+              disabled={!hasNext && !busy}
+              onClick={() => (busy || !hasNext ? undefined : show({ ...view, page: view.page + 1 }))}
+            >
+              Siguiente
+            </button>
+          </div>
+        </nav>
+      ) : null}
+    </RecordSection>
   );
 }
