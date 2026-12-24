@@ -170,6 +170,12 @@ describe('a related list', () => {
     const other = within(screen.getByRole('region', { name: 'Otros' }));
     expect(other.getByRole('link', { name: 'ORD-1' })).toBeTruthy();
     expect(other.queryByRole('button', { name: /Quitar Estado/ })).toBeNull();
+    // The other list is related by the client: that one it does not offer.
+    fireEvent.click(other.getByRole('button', { name: 'Filtros' }));
+    const again = within(screen.getByRole('dialog', { name: 'Filtros' }));
+    fireEvent.click(again.getByRole('button', { name: 'Agregar condición' }));
+    const offered = within(again.getByRole('combobox', { name: /Campo de la condición/ })).getAllByRole('option');
+    expect(offered.map((o) => o.textContent)).not.toContain('Cliente');
   });
 
   it('says what failed, keeps what it showed and tries again', async () => {
