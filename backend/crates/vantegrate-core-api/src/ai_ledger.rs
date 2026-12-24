@@ -67,7 +67,7 @@ impl Spend {
         AiUsageEntry {
             user_id: self.user_id,
             run_id: None,
-            app: Some(self.app.to_string()),
+            app: self.app.to_string(),
             source: self.source.to_string(),
             model,
             tokens_in: tokens_in.unwrap_or(0),
@@ -138,10 +138,7 @@ mod tests {
         let body = json!([{ "output": "Hola", "procesamiento": {
             "modelo": "m/real", "tokens_entrada": 900, "tokens_salida": 40, "costo_usd": 0.00123 } }]);
         let e = CHAT_BOT.flow(Some(&body));
-        assert_eq!(
-            (e.app.as_deref(), e.source.as_str()),
-            (Some("sellium"), "chat_bot")
-        );
+        assert_eq!((e.app.as_str(), e.source.as_str()), ("sellium", "chat_bot"));
         assert_eq!(
             (e.model.as_str(), e.tokens_in, e.tokens_out),
             ("m/real", 900, 40)

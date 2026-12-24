@@ -262,7 +262,7 @@ impl DbRunStore {
             tx.insert_ai_usage(&AiUsageEntry {
                 user_id: Some(self.user_id),
                 run_id: Some(self.run_id),
-                app: self.app.map(|a| a.slug().to_string()),
+                app: self.app.map_or("vantios", |a| a.slug()).into(),
                 source: "chat_web".into(),
                 model: call.model.clone(),
                 tokens_in: token_column(call.tokens_in),

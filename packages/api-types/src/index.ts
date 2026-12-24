@@ -3288,6 +3288,8 @@ export interface VantiosUsageUserDto {
 	tokens: number;
 	costMicroUsd: number;
 	costCents: number;
+	/** Uses without a reported cost: they add nothing to the cost. */
+	unknownCostUses: number;
 	/** The per-person cap in force (cents); `null` when the tenant has none. */
 	capCents?: number;
 	/** Whole percent of the cap spent (may pass 100); `null` without a cap. */
@@ -3312,6 +3314,8 @@ export interface VantiosUsageModelDto {
 	tokensOut: number;
 	costMicroUsd: number;
 	costCents: number;
+	/** Calls without a reported cost: they add nothing to the cost. */
+	unknownCostUses: number;
 }
 
 /** `GET /api/v1/admin/vantios/usage`: the month so far (Buenos Aires month, from the 1st at 00:00 local time), integer money only. */

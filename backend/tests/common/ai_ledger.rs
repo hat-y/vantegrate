@@ -21,7 +21,7 @@ pub(crate) async fn since(
     mark: chrono::DateTime<chrono::Utc>,
 ) -> Vec<Spent> {
     sqlx::query_as(
-        "SELECT l.app, l.user_id, l.model, l.tokens_in, l.tokens_out, l.cost_micro_usd, l.cost_known \
+        "SELECT l.spend_app, l.user_id, l.model, l.tokens_in, l.tokens_out, l.cost_micro_usd, l.cost_known \
          FROM ai_usage_ledger l JOIN tenants t ON t.id = l.tenant_id \
          WHERE t.slug = $1 AND l.source = $2 AND l.created_at > $3 ORDER BY l.created_at, l.id",
     )

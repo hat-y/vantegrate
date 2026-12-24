@@ -12,7 +12,7 @@ use crate::{StoreError, TenantTx};
 /// The app of a ledger row: the one it was stored with (0096), else its run's (the run context's
 /// label, else the thread's slug), lower-cased. The only definition; goes with [`LEDGER`].
 pub(crate) const ROW_APP: &str =
-    "COALESCE(l.app, lower(btrim(COALESCE(NULLIF(btrim(c.app_label), ''), t.app_slug))))";
+    "COALESCE(l.spend_app, lower(btrim(COALESCE(NULLIF(btrim(c.app_label), ''), t.app_slug))))";
 pub(crate) const LEDGER: &str = "ai_usage_ledger l \
      LEFT JOIN ai_run_contexts c ON c.run_id = l.run_id AND c.tenant_id = l.tenant_id \
      LEFT JOIN ai_threads t ON t.id = c.thread_id AND t.tenant_id = c.tenant_id";

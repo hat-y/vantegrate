@@ -304,8 +304,8 @@ fn pending_from_row(
 pub struct AiUsageEntry {
     pub user_id: Option<Uuid>,
     pub run_id: Option<Uuid>,
-    /// Slug of the application the spend belongs to; `None` is VantiOS outside an application.
-    pub app: Option<String>,
+    /// Slug of the application the spend belongs to; `vantios` is VantiOS outside an application.
+    pub app: String,
     /// One of the values of `ai_usage_ledger_source_check` (0096).
     pub source: String,
     pub model: String,
@@ -1146,7 +1146,7 @@ impl TenantTx {
         let id = new_id();
         sqlx::query(
             "INSERT INTO ai_usage_ledger (id, tenant_id, user_id, run_id, source, model, \
-                 tokens_in, tokens_cached, tokens_out, cost_micro_usd, app, cost_known) \
+                 tokens_in, tokens_cached, tokens_out, cost_micro_usd, spend_app, cost_known) \
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
         )
         .bind(id)
@@ -1225,6 +1225,7 @@ pub struct AiUsageByUser {
     pub name: String,
     pub tokens: i64,
     pub cost_micro_usd: i64,
+    pub unknown_cost_uses: i64,
 }
 
 /// What one Buenos Aires day spent (`day` is `YYYY-MM-DD`).
@@ -1250,6 +1251,7 @@ pub struct AiUsageByModel {
     pub tokens_in: i64,
     pub tokens_out: i64,
     pub cost_micro_usd: i64,
+    pub unknown_cost_uses: i64,
 }
 
 /// Where `now` falls in its Buenos Aires month: the first day, today and the length, as
@@ -1416,9 +1418,10 @@ impl TenantTx {
 
     /// The five users who spent the most this month (Buenos Aires), by cost then tokens.
     pub async fn ai_usage_top_users(&mut self, n: i64) -> Result<Vec<AiUsageByUser>, StoreError> {
-        let rows: Vec<(Uuid, String, i64, i64)> = sqlx::query_as(
+        let rows: Vec<(Uuid, String, i64, i64, i64)> = sqlx::query_as(
             "SELECT l.user_id, COALESCE(NULLIF(btrim(u.display_name), ''), u.email), \
-                    SUM(l.tokens_in + l.tokens_out)::bigint, SUM(l.cost_micro_usd)::bigint \
+                    SUM(l.tokens_in + l.tokens_out)::bigint, SUM(l.cost_micro_usd)::bigint, \
+                    COUNT(*) FILTER (WHERE NOT l.cost_known)::bigint \
              FROM ai_usage_ledger l \
              JOIN users u ON u.id = l.user_id AND u.tenant_id = l.tenant_id \
              WHERE l.created_at >= $2 \
@@ -1432,12 +1435,15 @@ impl TenantTx {
         .await?;
         Ok(rows
             .into_iter()
-            .map(|(user_id, name, tokens, cost_micro_usd)| AiUsageByUser {
-                user_id,
-                name,
-                tokens,
-                cost_micro_usd,
-            })
+            .map(
+                |(user_id, name, tokens, cost_micro_usd, unknown_cost_uses)| AiUsageByUser {
+                    user_id,
+                    name,
+                    tokens,
+                    cost_micro_usd,
+                    unknown_cost_uses,
+                },
+            )
             .collect())
     }
 
@@ -1511,9 +1517,9 @@ impl TenantTx {
 
     /// This month's (Buenos Aires) calls, tokens and cost per model, biggest cost first.
     pub async fn ai_usage_by_model(&mut self) -> Result<Vec<AiUsageByModel>, StoreError> {
-        let rows: Vec<(String, i64, i64, i64, i64)> = sqlx::query_as(
+        let rows: Vec<(String, i64, i64, i64, i64, i64)> = sqlx::query_as(
             "SELECT model, COUNT(*)::bigint, SUM(tokens_in)::bigint, SUM(tokens_out)::bigint, \
-                    SUM(cost_micro_usd)::bigint \
+                    SUM(cost_micro_usd)::bigint, COUNT(*) FILTER (WHERE NOT cost_known)::bigint \
              FROM ai_usage_ledger WHERE created_at >= $1 \
              GROUP BY model ORDER BY SUM(cost_micro_usd) DESC, model",
         )
@@ -1523,12 +1529,15 @@ impl TenantTx {
         Ok(rows
             .into_iter()
             .map(
-                |(model, calls, tokens_in, tokens_out, cost_micro_usd)| AiUsageByModel {
-                    model,
-                    calls,
-                    tokens_in,
-                    tokens_out,
-                    cost_micro_usd,
+                |(model, calls, tokens_in, tokens_out, cost_micro_usd, unknown_cost_uses)| {
+                    AiUsageByModel {
+                        model,
+                        calls,
+                        tokens_in,
+                        tokens_out,
+                        cost_micro_usd,
+                        unknown_cost_uses,
+                    }
                 },
             )
             .collect())

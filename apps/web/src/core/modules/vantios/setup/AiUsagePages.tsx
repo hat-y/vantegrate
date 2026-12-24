@@ -181,7 +181,7 @@ function AppRow({
         ) : (
           <>
             <p className="text-text-main">Sin tope propio</p>
-            {data.generalCap ? <p className="text-text-muted">Vale solo el general</p> : null}
+            {data.generalCap ? <p className="text-text-muted">Suma para el general</p> : null}
           </>
         )}
       </div>
@@ -240,7 +240,7 @@ function CompanyView({
         <SetupSection
           id="apps"
           title="Cada aplicación"
-          hint={data.generalCap ? 'El tope propio es opcional. El general vale siempre para todas juntas.' : 'El tope de cada una es opcional.'}
+          hint={data.generalCap ? 'El tope propio es opcional. Lo que gasta cada una también suma para el general.' : 'El tope de cada una es opcional.'}
         >
           <ul aria-label="Gasto y tope de cada aplicación" className="divide-y divide-border-subtle">
             {data.byApp.map((row) => (

@@ -243,7 +243,7 @@ impl Tenant {
         at: DateTime<Utc>,
     ) {
         sqlx::query(
-            "INSERT INTO ai_usage_ledger (id, tenant_id, app, source, model, cost_micro_usd, \
+            "INSERT INTO ai_usage_ledger (id, tenant_id, spend_app, source, model, cost_micro_usd, \
              cost_known, created_at) VALUES ($1, $2, $3, $4, 'test/model', $5, $6, $7)",
         )
         .bind(Uuid::now_v7())

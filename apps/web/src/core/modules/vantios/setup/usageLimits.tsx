@@ -58,9 +58,11 @@ function capFacts({ scope, cap, generalCap, monthStart, hasVantios, lightModelNa
   const renewal = `el 1 de ${nextMonthName(monthStart)}`;
   if (scope !== 'general' && !cap && generalCap) {
     return [
-      ['Tope', 'Solo el general', `${formatUsd(generalCap.capCents)} entre todas las apps`],
+      ['Tope', 'Solo el general', `${formatUsd(generalCap.capCents)} por mes para toda la empresa`],
       ['Aviso', `Al ${generalCap.warnAtPercent}\u00a0% del general`, `Cuando se gasten ${formatUsd(alertCents(generalCap))}`],
-      ['Al llegar al tope', 'Lo que diga el general', `Se puede poner uno propio para ${AI_APP_NAMES[scope]}`],
+      scope === 'vantios'
+        ? ['Al llegar al tope', 'Lo que diga el general', 'El general frena o abarata VantiOS']
+        : ['Al llegar al tope', `${AI_APP_NAMES[scope]} sigue`, 'El general solo cambia VantiOS'],
     ];
   }
   if (!cap) {
@@ -83,18 +85,21 @@ function capFacts({ scope, cap, generalCap, monthStart, hasVantios, lightModelNa
     atLimit = [
       'Al llegar al tope',
       'Avisa y sigue',
-      scope !== 'general' && generalCap ? `El general, de ${formatUsd(generalCap.capCents)}, vale siempre` : 'No se corta nada',
+      'No se corta nada',
     ];
   } else if (scope === 'general') {
     atLimit =
       cap.onLimit === PAUSE
-        ? ['Al llegar al tope', 'VantiOS se pausa', `Vuelve ${renewal}`]
-        : ['Al llegar al tope', 'Sigue con un modelo más económico', lightModelName];
+        ? ['Al llegar al tope', 'VantiOS se pausa', `Vuelve ${renewal}. ${OTHERS_GO_ON}`]
+        : ['Al llegar al tope', 'VantiOS sigue con un modelo más económico', `${lightModelName}. ${OTHERS_GO_ON}`];
   } else {
     atLimit = ['Al llegar al tope', PAUSED[scope], `Vuelve ${renewal}`];
   }
   return [amount, warning, atLimit];
 }
+
+/** The general cap only stops or cheapens VantiOS (T26). */
+const OTHERS_GO_ON = 'La lectura de facturas y el asistente de los chats siguen';
 
 /** A cap as up to three facts; the fields to change it are in a window. */
 export function CapBox({ context, canChange }: { context: CapContext; canChange: boolean }) {
@@ -212,13 +217,19 @@ export function CapModal({ context, onClose }: { context: CapContext; onClose: (
     scope === 'general'
       ? 'Lo que se puede gastar por mes en inteligencia artificial entre todas las apps.'
       : generalCap
-        ? `El tope general de ${formatUsd(generalCap.capCents)} vale siempre.`
+        ? `Lo que se puede gastar por mes en ${name}. También suma para el tope general, de ${formatUsd(generalCap.capCents)}.`
         : `Lo que se puede gastar por mes en ${name}.`;
   const stopChoice = {
     general: null,
     arconte: { label: 'Frenar la lectura automática', hint: 'Las facturas siguen entrando y se cargan a mano' },
     sellium: { label: 'Frenar el asistente', hint: 'Deja de contestar y pide una persona' },
     vantios: { label: 'Pausar VantiOS', hint: 'Cuando lo usan fuera de Arconte y Sellium' },
+  }[scope];
+  const also = {
+    general: `Solo cambia VantiOS. ${OTHERS_GO_ON}.`,
+    arconte: onLimit === PAUSE ? 'Tampoco funcionan la comparación de modelos ni VantiOS dentro de Arconte.' : null,
+    sellium: onLimit === PAUSE ? 'Tampoco funcionan los resúmenes, las pruebas del asistente ni VantiOS dentro de Sellium.' : null,
+    vantios: null,
   }[scope];
   const action = (value: AiCapAction, label: string, hint?: string) => (
     <SetupRadio
@@ -329,11 +340,7 @@ export function CapModal({ context, onClose }: { context: CapContext; onClose: (
                     </>
                   )}
                 </div>
-                {onLimit === PAUSE && (scope === 'arconte' || scope === 'sellium') ? (
-                  <p className="mt-2 text-sm text-text-muted">
-                    Tampoco funcionan los resúmenes, las pruebas ni VantiOS dentro de {name}.
-                  </p>
-                ) : null}
+                {also ? <p className="mt-2 text-sm text-text-muted">{also}</p> : null}
                 {errors['/onLimit'] ? (
                   <p id={`${formId}-onLimit`} role="alert" className="mt-2 text-sm font-medium text-status-danger">
                     {errors['/onLimit']}

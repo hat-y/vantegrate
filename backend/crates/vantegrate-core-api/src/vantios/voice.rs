@@ -398,7 +398,7 @@ async fn record_usage(state: &AppState, principal: &Principal, t: &Transcription
     let entry = AiUsageEntry {
         user_id: Some(principal.user.id),
         run_id: None,
-        app: None,
+        app: "vantios".into(),
         source: "voice".into(),
         model: t.model.clone(),
         tokens_in: token_column(t.input_tokens),

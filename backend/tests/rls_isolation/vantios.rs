@@ -111,7 +111,7 @@ fn usage(user: Option<Uuid>, micro: i64) -> AiUsageEntry {
     AiUsageEntry {
         user_id: user,
         run_id: Some(Uuid::now_v7()),
-        app: None,
+        app: "vantios".into(),
         cost_known: true,
         source: "chat_web".into(),
         model: "google/gemini-2.5-flash".into(),

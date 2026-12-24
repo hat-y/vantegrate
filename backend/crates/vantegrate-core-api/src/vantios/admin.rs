@@ -1157,6 +1157,7 @@ fn user_usage(u: AiUsageByUser, cap_cents: Option<i64>) -> VantiosUsageUserDto {
         tokens: u.tokens,
         cost_micro_usd: u.cost_micro_usd,
         cost_cents: cents(u.cost_micro_usd),
+        unknown_cost_uses: u32::try_from(u.unknown_cost_uses).unwrap_or(u32::MAX),
         cap_cents: cap_cents.and_then(|c| i32::try_from(c).ok()),
         cap_percent: cap_cents.map(|c| percent_of(u.cost_micro_usd, c)),
         cap_reached: cap_cents
@@ -1171,6 +1172,7 @@ fn app_usage_label(app: Option<&str>) -> String {
         None => "Sin app".into(),
         Some("arconte") => "Arconte".into(),
         Some("sellium") => "Sellium".into(),
+        Some("vantios") => "VantiOS".into(),
         Some(other) => other.into(),
     }
 }
@@ -1261,6 +1263,7 @@ async fn read_usage(
                 tokens_out: m.tokens_out,
                 cost_micro_usd: m.cost_micro_usd,
                 cost_cents: cents(m.cost_micro_usd),
+                unknown_cost_uses: u32::try_from(m.unknown_cost_uses).unwrap_or(u32::MAX),
             })
             .collect(),
         by_app: by_app
@@ -1532,6 +1535,7 @@ mod tests {
             name: "Ana".into(),
             tokens: 10,
             cost_micro_usd: cost,
+            unknown_cost_uses: 0,
         };
         let none = user_usage(user(9_999_999), None);
         assert_eq!(

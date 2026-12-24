@@ -65,7 +65,7 @@ async fn an_apps_cap_stops_the_turns_of_that_app_only_once_it_is_reached() {
         .unwrap();
     ai_caps::app_cap(&pool, "acme", "arconte", 1, "pause").await;
     sqlx::query(
-        "INSERT INTO ai_usage_ledger (id, tenant_id, app, source, model, cost_micro_usd) \
+        "INSERT INTO ai_usage_ledger (id, tenant_id, spend_app, source, model, cost_micro_usd) \
          VALUES ($1, $2, 'arconte', 'arconte_read', 'test/spent', 9999)",
     )
     .bind(Uuid::now_v7())
@@ -76,7 +76,7 @@ async fn an_apps_cap_stops_the_turns_of_that_app_only_once_it_is_reached() {
     let (status, body) = plain(&token, &thread, Some("arconte")).await;
     assert_eq!(status, 200, "{body}");
 
-    sqlx::query("UPDATE ai_usage_ledger SET cost_micro_usd = 10000 WHERE app = 'arconte' AND model = 'test/spent' AND tenant_id = $1")
+    sqlx::query("UPDATE ai_usage_ledger SET cost_micro_usd = 10000 WHERE spend_app = 'arconte' AND model = 'test/spent' AND tenant_id = $1")
         .bind(tenant_id(&pool).await)
         .execute(&pool)
         .await
@@ -188,5 +188,36 @@ async fn without_the_general_cap_vantios_goes_on_whatever_was_spent() {
     spend(1_000_000_000).await;
     let (status, body) = plain(&token, &thread, None).await;
     assert_eq!(status, 200, "{body}");
+    done().await;
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn a_turn_outside_the_apps_counts_for_vantios_even_in_a_thread_that_began_in_arconte() {
+    let (token, thread) = fresh().await;
+    let pool = sql().await;
+    sqlx::query("DELETE FROM ai_usage_ledger WHERE tenant_id = $1")
+        .bind(tenant_id(&pool).await)
+        .execute(&pool)
+        .await
+        .unwrap();
+    for app in [Some("arconte"), None] {
+        let (status, body) = plain(&token, &thread, app).await;
+        assert_eq!(status, 200, "{app:?}: {body}");
+    }
+    for app in ["arconte", "vantios"] {
+        let path = format!("/api/v1/admin/ai-usage?app={app}");
+        let page: Value = reqwest::Client::new()
+            .get(format!("{}{path}", env("TENANCY_BASE_URL")))
+            .header("host", ACME)
+            .bearer_auth(&token)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(page["uses"], 1, "{app}: {page}");
+    }
     done().await;
 }

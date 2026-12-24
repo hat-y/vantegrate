@@ -795,6 +795,8 @@ pub struct VantiosUsageUserDto {
     pub cost_micro_usd: i64,
     #[typeshare(serialized_as = "i32")]
     pub cost_cents: i64,
+    /// Uses without a reported cost: they add nothing to the cost.
+    pub unknown_cost_uses: u32,
     /// The per-person cap in force (cents); `null` when the tenant has none.
     pub cap_cents: Option<i32>,
     /// Whole percent of the cap spent (may pass 100); `null` without a cap.
@@ -846,6 +848,8 @@ pub struct VantiosUsageModelDto {
     pub cost_micro_usd: i64,
     #[typeshare(serialized_as = "i32")]
     pub cost_cents: i64,
+    /// Calls without a reported cost: they add nothing to the cost.
+    pub unknown_cost_uses: u32,
 }
 
 /// What one app spent this month: the cost and the number of uses (ledger rows) it caused.

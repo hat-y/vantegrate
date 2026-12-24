@@ -7,6 +7,7 @@ import { BarList } from '@/core/components/ui/BarList';
 import DataTable, { type DataTableColumn } from '@/core/components/ui/DataTable';
 import { PersonLink, SetupRowCard, SetupSection } from '@/core/setup/components/ui';
 import { VANTIOS_USER_CAP_UI_ENABLED } from './flags';
+import { unknownUses } from './aiUsage';
 import { formatUsd } from './money';
 import { tiersUsing } from './tiers';
 import { microToCents, sharePercent } from './usageMath';
@@ -45,6 +46,12 @@ function Bar({ percent, label }: { percent: number; label: string }) {
 type Row = { model: string; label: string; usage: VantiosUsageDto['byModel'][number] };
 
 /** One ledger row per model, with the role(s) it has in the saved settings. */
+/** What the server stores when a flow did not say its model. */
+const UNKNOWN_MODEL = 'unknown';
+const NO_COST = 'Sin costo informado';
+/** Nobody told what it cost: it is not free. */
+const noCost = (u: { costMicroUsd: number; unknownCostUses: number }) => u.costMicroUsd === 0 && u.unknownCostUses > 0;
+
 function modelRows(usage: VantiosUsageDto, saved: VantiosModelsSettingsDto): Row[] {
   return usage.byModel.map((m) => {
     const tiers = tiersUsing(saved, m.model);
@@ -89,13 +96,14 @@ const personColumns = (total: number): DataTableColumn<VantiosUsageDto['users'][
     width: 170,
     align: 'right',
     cellClassName: 'font-semibold tabular-nums',
-    cell: (u) => formatUsd(u.costCents),
+    cell: (u) => (noCost(u) ? NO_COST : formatUsd(u.costCents)),
   },
   {
     key: 'share',
     header: 'Parte del gasto',
     minWidth: 170,
     cell: (u) => {
+      if (noCost(u)) return <span className="text-text-muted">{unknownUses(u.unknownCostUses)}</span>;
       const share = sharePercent(u.costMicroUsd, total);
       return (
         <span className="flex items-center gap-2">
@@ -156,11 +164,15 @@ export function TierCard({
           max={total}
           bars={rows.map((r) => ({
             key: r.model,
-            label: names.get(r.model) ?? r.model,
+            label: r.model === UNKNOWN_MODEL ? 'Modelo sin informar' : (names.get(r.model) ?? r.model),
             value: r.usage.costMicroUsd,
-            detail: `${r.label} · ${sharePercent(r.usage.costMicroUsd, total)} %`,
-            amount: usd(r.usage.costMicroUsd),
-            note: `${nf0.format(r.usage.calls)} llamadas · tokens: ${nf1.format(r.usage.tokensIn / 1e6)} M de entrada, ${nf1.format(r.usage.tokensOut / 1e6)} M de salida`,
+            detail: noCost(r.usage)
+              ? r.model === UNKNOWN_MODEL ? undefined : r.label
+              : `${r.label} · ${sharePercent(r.usage.costMicroUsd, total)} %`,
+            amount: noCost(r.usage) ? NO_COST : usd(r.usage.costMicroUsd),
+            note: `${nf0.format(r.usage.calls)} llamadas · tokens: ${nf1.format(r.usage.tokensIn / 1e6)} M de entrada, ${nf1.format(r.usage.tokensOut / 1e6)} M de salida${
+              r.usage.unknownCostUses > 0 && !noCost(r.usage) ? ` · ${unknownUses(r.usage.unknownCostUses)}` : ''
+            }`,
           }))}
         />
       )}

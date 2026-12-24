@@ -156,3 +156,21 @@ async fn licensed_applications_are_listed_without_spend_and_others_only_with_it(
         [row("arconte", 0, 0, 0), row("sellium", 1, 1, 0)]
     );
 }
+
+/// While a deploy or a rollback lasts, the previous API version runs on the migrated database. Its
+/// spend by app groups by an output column called `app`, which a ledger column of that name hides.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn the_spend_by_app_of_the_previous_version_still_runs() {
+    sqlx::query(
+        "SELECT lower(btrim(COALESCE(NULLIF(btrim(c.app_label), ''), t.app_slug))) AS app, \
+                COUNT(*)::bigint, SUM(l.cost_micro_usd)::bigint \
+         FROM ai_usage_ledger l \
+         LEFT JOIN ai_run_contexts c ON c.run_id = l.run_id AND c.tenant_id = l.tenant_id \
+         LEFT JOIN ai_threads t ON t.id = c.thread_id AND t.tenant_id = c.tenant_id \
+         GROUP BY app ORDER BY SUM(l.cost_micro_usd) DESC, app NULLS LAST",
+    )
+    .fetch_all(&Tenant::new(&ALL_MODULES).await.pool)
+    .await
+    .unwrap();
+}

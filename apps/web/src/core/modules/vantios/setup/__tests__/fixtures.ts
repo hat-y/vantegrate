@@ -48,6 +48,7 @@ const person = (userId: string, name: string, costMicroUsd: number, tokens: numb
   tokens,
   costMicroUsd,
   costCents: Math.round(costMicroUsd / 10_000),
+  unknownCostUses: 0,
   capReached: false,
 });
 const model = (m: string, calls: number, tokensIn: number, tokensOut: number, costMicroUsd: number) => ({
@@ -57,6 +58,7 @@ const model = (m: string, calls: number, tokensIn: number, tokensOut: number, co
   tokensOut,
   costMicroUsd,
   costCents: Math.round(costMicroUsd / 10_000),
+  unknownCostUses: 0,
 });
 
 /** December 2026, today is Sunday the 13th: US$ 41,20 of a US$ 150,00 budget. */

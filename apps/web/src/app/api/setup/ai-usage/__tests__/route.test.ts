@@ -79,7 +79,9 @@ describe('/api/setup/ai-usage', () => {
     expect((await call('PUT', '')).status).toBe(405);
     expect((await call('PUT', '/caps/otro')).status).toBe(404);
     expect((await call('GET', '/settings')).status).toBe(404);
-    expect((await call('GET', '?app=otra&x=1')).status).toBe(200);
+    // Never the company's figures in answer to an application nobody knows.
+    expect((await call('GET', '?app=otra')).status).toBe(404);
+    expect((await call('GET', '?x=1')).status).toBe(200);
     expect(upstream().map((r) => r.url)).toEqual(['/api/v1/admin/ai-usage']);
   });
 

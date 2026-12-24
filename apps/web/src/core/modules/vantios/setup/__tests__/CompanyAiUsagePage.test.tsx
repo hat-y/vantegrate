@@ -6,7 +6,7 @@ import { QueryTestWrapper } from '@/core/lib/query/testUtils';
 import { ToastProvider } from '@/core/components/ui/Toast';
 import { CompanyAiUsagePage } from '../AiUsagePages';
 import { VANTIOS_USER_CAP_UI_ENABLED } from '../flags';
-import { AI_COMPANY, EMPTY_USAGE, SETTINGS, cap, json, stubVantiosApi, type Api } from './fixtures';
+import { AI_COMPANY, EMPTY_USAGE, USAGE, SETTINGS, cap, json, stubVantiosApi, type Api } from './fixtures';
 
 let api: Api;
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }) }));
@@ -112,7 +112,7 @@ describe('Setup > Aplicaciones > Consumo y topes', () => {
     expect(within(arconte).getByRole('button', { name: 'Cambiar el tope de Arconte' })).toBeTruthy();
     const sellium = appRow('Sellium');
     expect(sellium.textContent).toContain('Sin tope propio');
-    expect(sellium.textContent).toContain('Vale solo el general');
+    expect(sellium.textContent).toContain('Suma para el general');
     expect(within(sellium).getByRole('link', { name: 'Sellium' }).getAttribute('href')).toBe('/setup/sellium/consumo');
     expect(within(sellium).getByRole('button', { name: 'Poner tope a Sellium' })).toBeTruthy();
     const vantios = appRow('VantiOS');
@@ -120,6 +120,26 @@ describe('Setup > Aplicaciones > Consumo y topes', () => {
     expect(within(vantios).getByRole('link', { name: 'VantiOS' }).getAttribute('href')).toBe(
       '/setup/administracion/vantios-consumo',
     );
+  });
+
+  it('never shows as free a model or a person whose uses came without a cost', async () => {
+    const nothing = { costMicroUsd: 0, costCents: 0, unknownCostUses: 24 };
+    api.usage = {
+      ...USAGE,
+      byModel: [...USAGE.byModel, { ...USAGE.byModel[0], ...nothing, model: 'unknown', calls: 24, tokensIn: 0, tokensOut: 0 }],
+      users: [...USAGE.users, { ...USAGE.users[0], ...nothing, userId: 'u9', name: 'Sofía Paz' }],
+    };
+    await renderPage();
+    const model = (await screen.findByText('Modelo sin informar')).closest('li') as HTMLElement;
+    expect(model.textContent).toContain('Sin costo informado');
+    const person = (await screen.findByText('Sofía Paz')).closest('tr') as HTMLElement;
+    expect(person.textContent).toContain('24 usos sin costo informado');
+    for (const row of [model, person]) expect(row.textContent).not.toMatch(/US\$|unknown|0 %/);
+  });
+
+  it('says in the window that the general cap only changes VantiOS', async () => {
+    await renderPage();
+    expect(within(open()).getByText('Solo cambia VantiOS. La lectura de facturas y el asistente de los chats siguen.')).toBeTruthy();
   });
 
   it('has no button and no link for an application the company no longer has', async () => {
@@ -156,11 +176,11 @@ describe('Setup > Aplicaciones > Consumo y topes', () => {
 
   it('says the general cap in three facts', async () => {
     await renderPage();
-    await within(box()).findByText('Google: Gemini 2.5 Flash Lite');
+    await within(box()).findByText(/^Google: Gemini 2\.5 Flash Lite\./);
     expect(facts()).toEqual([
       ['Tope', 'US$ 150,00', 'Vuelve a cero el 1 de enero'],
       ['Aviso', 'Al 80\u00a0%', 'Cuando se gasten US$ 120,00'],
-      ['Al llegar al tope', 'Sigue con un modelo más económico', 'Google: Gemini 2.5 Flash Lite'],
+      ['Al llegar al tope', 'VantiOS sigue con un modelo más económico', 'Google: Gemini 2.5 Flash Lite. La lectura de facturas y el asistente de los chats siguen'],
     ]);
     expect(screen.queryByRole('textbox')).toBeNull();
     expect(screen.queryByRole('radio')).toBeNull();
@@ -169,7 +189,7 @@ describe('Setup > Aplicaciones > Consumo y topes', () => {
   it('says that VantiOS pauses, and until when', async () => {
     api.ai = { ...AI_COMPANY, cap: cap(15000, 'pause'), generalCap: cap(15000, 'pause') };
     await renderPage();
-    expect(facts()[2]).toEqual(['Al llegar al tope', 'VantiOS se pausa', 'Vuelve el 1 de enero']);
+    expect(facts()[2]).toEqual(['Al llegar al tope', 'VantiOS se pausa', 'Vuelve el 1 de enero. La lectura de facturas y el asistente de los chats siguen']);
   });
 
   it('without VantiOS the general cap only warns, and nothing about VantiOS is asked', async () => {

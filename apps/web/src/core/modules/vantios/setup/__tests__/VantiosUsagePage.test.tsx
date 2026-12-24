@@ -48,7 +48,7 @@ describe('Setup > an application > Consumo y tope', () => {
     expect(facts()).toEqual([
       ['Tope', 'US$ 20,00', 'Propio de Arconte. Vuelve a cero el 1 de enero'],
       ['Aviso', 'Al 80\u00a0%', 'Cuando se gasten US$ 16,00'],
-      ['Al llegar al tope', 'Avisa y sigue', 'El general, de US$ 150,00, vale siempre'],
+      ['Al llegar al tope', 'Avisa y sigue', 'No se corta nada'],
     ]);
     const rows = within(screen.getByRole('list', { name: 'En qué gasta Arconte' })).getAllByRole('listitem');
     expect(rows.map((r) => r.textContent)).toEqual([
@@ -71,9 +71,9 @@ describe('Setup > an application > Consumo y tope', () => {
     expect(within(kpi('Del gasto de la empresa')).getByText('US$ 41,20 entre todas las apps')).toBeTruthy();
     expect(within(kpi('Quedan del general')).getByText('US$ 108,80')).toBeTruthy();
     expect(facts()).toEqual([
-      ['Tope', 'Solo el general', 'US$ 150,00 entre todas las apps'],
+      ['Tope', 'Solo el general', 'US$ 150,00 por mes para toda la empresa'],
       ['Aviso', 'Al 80\u00a0% del general', 'Cuando se gasten US$ 120,00'],
-      ['Al llegar al tope', 'Lo que diga el general', 'Se puede poner uno propio para Sellium'],
+      ['Al llegar al tope', 'Sellium sigue', 'El general solo cambia VantiOS'],
     ]);
     const rows = within(screen.getByRole('list', { name: 'En qué gasta Sellium' })).getAllByRole('listitem');
     expect(rows[0].textContent).toContain('Sin costo informado');

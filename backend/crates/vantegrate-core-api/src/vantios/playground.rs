@@ -152,7 +152,7 @@ impl PlaygroundStore {
             tx.insert_ai_usage(&AiUsageEntry {
                 user_id: Some(self.user_id),
                 run_id: Some(self.run_id),
-                app: None,
+                app: "vantios".into(),
                 source: "playground".into(),
                 model: call.model.clone(),
                 tokens_in: i32::try_from(call.tokens_in).unwrap_or(i32::MAX),

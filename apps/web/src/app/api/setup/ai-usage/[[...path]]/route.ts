@@ -25,16 +25,17 @@ async function relay(req: NextRequest, ctx: Ctx): Promise<NextResponse> {
   if (!known.methods.includes(req.method)) {
     return NextResponse.json({ error: 'Método no permitido.' }, { status: 405 });
   }
+  const app = tail === '' ? new URL(req.url).searchParams.get('app') : null;
+  if (app !== null && !APPS.includes(app)) return NextResponse.json({ error: 'No encontrado.' }, { status: 404 });
   const auth = await authorizeSetupAdmin();
   if (!auth.ok) return auth.response;
 
-  const app = tail === '' ? new URL(req.url).searchParams.get('app') : null;
   return proxyToBack({
     cookieHeader: auth.cookieHeader,
     path: tail ? `${UPSTREAM}/${tail}` : UPSTREAM,
     method: req.method,
     bodyText: req.method === 'PUT' ? await req.text() : undefined,
-    search: app && APPS.includes(app) ? `?app=${app}` : '',
+    search: app ? `?app=${app}` : '',
   });
 }
 

@@ -210,7 +210,7 @@ pub async fn embed_query(
     let entry = AiUsageEntry {
         user_id: Some(principal.user.id),
         run_id: None,
-        app: None,
+        app: "vantios".into(),
         source: "embedding".into(),
         model: done.model,
         tokens_in: done
