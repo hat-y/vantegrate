@@ -80,6 +80,105 @@ export interface AgentCustomerDto {
 	created: boolean;
 }
 
+/** What happens when a cap is reached. */
+export enum AiCapAction {
+	/** Warn and go on. Only for the cap of an application. */
+	Warn = "warn",
+	/** VantiOS goes on with the cheaper model. Only for the general cap. */
+	Degrade = "degrade",
+	/** Stop until next month: VantiOS (general cap) or the AI of the application (its cap). */
+	Pause = "pause",
+}
+
+/**
+ * A monthly cap. No cap is `null` wherever one is optional; a cap of 0 allows nothing.
+ * Also the body of `PUT /api/v1/admin/ai-usage/caps/{scope}`.
+ */
+export interface AiCapDto {
+	capCents: number;
+	/** Percent of the cap at which people who see the spend are warned (1..=100). */
+	warnAtPercent: number;
+	onLimit: AiCapAction;
+}
+
+export interface AiUsageDayDto {
+	/** `YYYY-MM-DD` in Buenos Aires. */
+	day: string;
+	costMicroUsd: number;
+}
+
+/** What the AI was used for. */
+export enum AiUsageKind {
+	/** Questions to VantiOS. */
+	Vantios = "vantios",
+	Voice = "voice",
+	/** Knowledge search. */
+	Search = "search",
+	/** Tests of the VantiOS instructions. */
+	Playground = "playground",
+	/** Arconte reading a document, the control reading included. */
+	DocumentReading = "document_reading",
+	/** Comparing models over a document. */
+	ModelComparison = "model_comparison",
+	/** The assistant that answers customer chats. */
+	CustomerAssistant = "customer_assistant",
+	ChatSummary = "chat_summary",
+	/** Tests of the customer assistant. */
+	AssistantTest = "assistant_test",
+}
+
+export interface AiUsageKindDto {
+	kind: AiUsageKind;
+	uses: number;
+	/** Of those, how many came without a cost: they add nothing to `costMicroUsd`. */
+	unknownCostUses: number;
+	costMicroUsd: number;
+}
+
+export interface AiUsageOfAppDto {
+	/** `arconte`, `sellium` or `vantios` (VantiOS used outside those two). */
+	app: string;
+	uses: number;
+	unknownCostUses: number;
+	costMicroUsd: number;
+	cap?: AiCapDto;
+}
+
+/**
+ * `GET /api/v1/admin/ai-usage` (the company) and `GET /api/v1/admin/ai-usage?app=arconte` (one
+ * application): the Buenos Aires month so far. With `setup:manage` or
+ * `tool.vantios-usage:execute`.
+ */
+export interface AiUsageDto {
+	/** `null` for the whole company. */
+	app?: string;
+	/** First day of the month, `YYYY-MM-DD`. */
+	monthStart: string;
+	/** Today, `YYYY-MM-DD`. */
+	today: string;
+	daysInMonth: number;
+	/** Spent this month by the company or by the application asked for. */
+	costMicroUsd: number;
+	uses: number;
+	unknownCostUses: number;
+	/** Oldest first; days without spend are not listed. */
+	byDay: AiUsageDayDto[];
+	/** Biggest cost first. */
+	byKind: AiUsageKindDto[];
+	/**
+	 * Licensed applications, and any other with spend, biggest cost first; it adds up to the
+	 * total. Empty when one application was asked for.
+	 */
+	byApp: AiUsageOfAppDto[];
+	/** The cap of what was asked for: the general one, or the application's own. */
+	cap?: AiCapDto;
+	/** The general cap and what the whole company spent: it always applies. */
+	generalCap?: AiCapDto;
+	companyCostMicroUsd: number;
+	/** Whether the person may change caps (`setup:manage`). */
+	canChange: boolean;
+}
+
 export interface AssistantIdentity {
 	name: string;
 	role: string;
