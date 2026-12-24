@@ -70,7 +70,7 @@ describe('fields locked by the person\'s grants', () => {
     await open(makeDoc(), 'setup:manage');
     expect(document.querySelectorAll('input[value="Sin acceso"]').length).toBeGreaterThan(10);
     expect(document.querySelectorAll('input:not([disabled]), select:not([disabled])')).toHaveLength(0);
-    expect(releer().disabled).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Releer' })).toBeNull();
   });
 
   it('an administrator opens everything with the grants of its set', async () => {
@@ -109,7 +109,7 @@ describe('fields locked by the person\'s grants', () => {
     await open(doc, OBJECT_EDIT, ...edit('supplierName'), ...read('lines'));
     fireEvent.click(screen.getByRole('tab', { name: /Renglones/ }));
     expect((screen.getByLabelText('Descripción, renglón 1') as HTMLInputElement).disabled).toBe(true);
-    expect((screen.getByRole('button', { name: 'Agregar renglón' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Agregar renglón' })).toBeNull();
     cleanup();
 
     await open(makeDoc({ lines: null as never }), OBJECT_EDIT, ...edit('supplierName'));
@@ -121,15 +121,14 @@ describe('fields locked by the person\'s grants', () => {
 
 describe('Releer', () => {
   it('is disabled with the reason unless the person edits every field and holds Releer', async () => {
-    await open(makeDoc(), OBJECT_EDIT, ...edit(...ARCONTE_FIELD_KEYS.filter((k) => k !== 'cae')));
+    await open(makeDoc(), OBJECT_EDIT, REREAD, ...edit(...ARCONTE_FIELD_KEYS.filter((k) => k !== 'cae')));
     expect(releer().disabled).toBe(true);
     expect(releer().getAttribute('title')).toBe('Releer reemplaza todos los campos: necesitás el permiso de Releer y de edición sobre todos.');
   });
 
-  it('stays disabled with :edit on all 21 fields but without the Releer grant', async () => {
+  it('is not offered with :edit on all 21 fields but without the Releer grant', async () => {
     await open(makeDoc(), OBJECT_EDIT, ...ALL_EDIT);
-    expect(releer().disabled).toBe(true);
-    expect(releer().getAttribute('title')).toBe('Releer reemplaza todos los campos: necesitás el permiso de Releer y de edición sobre todos.');
+    expect(screen.queryByRole('button', { name: 'Releer' })).toBeNull();
   });
 
   it('is disabled with the reason when the organization switched it off, whatever the grants', async () => {

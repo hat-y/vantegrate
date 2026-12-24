@@ -32,6 +32,7 @@ function panel(duplicateOf?: ArconteDocument['duplicateOf']) {
       canSave={false}
       saving={false}
       readOnly={false}
+      canReread
       canRead={() => true}
       onGo={vi.fn()}
       onLines={vi.fn()}

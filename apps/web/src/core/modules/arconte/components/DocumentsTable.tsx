@@ -181,6 +181,7 @@ function AlertCell({ doc }: { doc: ArconteDocument }) {
 
 /** «Releer» from a row whose reading did not finish. */
 export interface RowReread {
+  offered: boolean;
   disabled: boolean;
   title?: string;
   run: (doc: ArconteDocument) => void;
@@ -190,18 +191,20 @@ function StuckNotice({ doc, reread }: { doc: ArconteDocument; reread: RowReread 
   return (
     <div className="flex flex-col items-start gap-1">
       <span className="whitespace-normal text-xs font-medium leading-4 text-status-warning">{STUCK_COPY}</span>
-      <Btn
-        size="sm"
-        disabled={reread.disabled}
-        title={reread.title}
-        onClick={(ev) => {
-          ev.stopPropagation();
-          reread.run(doc);
-        }}
-      >
-        <RefreshCw className="size-4" aria-hidden="true" />
-        Releer
-      </Btn>
+      {reread.offered ? (
+        <Btn
+          size="sm"
+          disabled={reread.disabled}
+          title={reread.title}
+          onClick={(ev) => {
+            ev.stopPropagation();
+            reread.run(doc);
+          }}
+        >
+          <RefreshCw className="size-4" aria-hidden="true" />
+          Releer
+        </Btn>
+      ) : null}
     </div>
   );
 }
@@ -217,6 +220,7 @@ export default function DocumentsTable({
   onToggle,
   onToggleAll,
   reread,
+  exporting,
 }: {
   docs: ArconteDocument[];
   hidden: ReadonlySet<ColumnKey>;
@@ -228,6 +232,8 @@ export default function DocumentsTable({
   onToggle: (id: string, on: boolean) => void;
   onToggleAll: (on: boolean) => void;
   reread: RowReread;
+  /** Rows are ticked only to export them. */
+  exporting: boolean;
 }) {
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -456,15 +462,18 @@ export default function DocumentsTable({
             ? "bg-primary-soft/55"
             : ""
       }
-      selection={{
-        selectedIds: selected,
-        onToggleRow: onToggle,
-        onToggleAll,
-        isRowSelectable: isExportable,
-        selectAllLabel:
-          "Seleccionar todos los documentos que se pueden exportar",
-        selectRowLabel: (d) => `Seleccionar ${d.code} para exportar`,
-      }}
+      selection={
+        exporting
+          ? {
+              selectedIds: selected,
+              onToggleRow: onToggle,
+              onToggleAll,
+              isRowSelectable: isExportable,
+              selectAllLabel: "Seleccionar todos los documentos que se pueden exportar",
+              selectRowLabel: (d) => `Seleccionar ${d.code} para exportar`,
+            }
+          : undefined
+      }
       onRowMouseEnter={(doc) => {
         void queryClient.prefetchQuery({
           queryKey: ["arconte", "document", doc.id],

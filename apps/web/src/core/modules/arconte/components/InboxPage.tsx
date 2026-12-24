@@ -414,11 +414,12 @@ export default function InboxPage() {
   const { mutate: runReread, isPending: rereadRunning } = reprocess;
   const reread = useMemo<RowReread>(
     () => ({
+      offered: access.offersReread,
       disabled: rereadRunning || rereadOff || !access.canReread,
       title: rereadOff ? REREAD_OFF : access.canReread ? undefined : REREAD_HINT,
       run: runReread,
     }),
-    [access.canReread, rereadOff, rereadRunning, runReread],
+    [access.canReread, access.offersReread, rereadOff, rereadRunning, runReread],
   );
 
   // ── Export ──────────────────────────────────────────────────────────
@@ -511,135 +512,145 @@ export default function InboxPage() {
       <PageHeader
         title="Mesa de entrada"
         actions={
+          access.canExport || access.canUpload ? (
           <div className="flex flex-wrap items-center gap-2 max-sm:w-full max-sm:flex-col max-sm:items-stretch">
-            <div ref={menuRef} className="relative">
-              <Btn
-                aria-haspopup="menu"
-                aria-expanded={menuOpen}
-                disabled={unknown || exportCount === 0 || exporting || !access.readAll}
-                title={
-                  unavailable
-                    ? 'No se pudieron cargar tus permisos.'
-                    : access.readAll
-                    ? 'Exporta los documentos que tildaste, o todos los aprobados si no tildaste ninguno, y los marca como exportados'
-                    : 'Exportar escribe todos los campos: necesitás permiso de lectura sobre todos.'
-                }
-                className="max-sm:w-full"
-                onClick={() => setMenuOpen((o) => !o)}
-              >
-                <Download className="size-4 shrink-0" aria-hidden="true" />
-                <span className="truncate">
-                  {selected.size
-                    ? `Exportar seleccionados (${selected.size})`
-                    : `Exportar aprobados (${unknown ? '—' : readyToExport})`}
-                </span>
-                <ChevronDown className="size-4 shrink-0" aria-hidden="true" />
-              </Btn>
-              {menuOpen ? (
-                <ul
-                  ref={menuTrap}
-                  role="menu"
-                  aria-label="Formato de exportación"
-                  className="absolute right-0 top-12 sm:top-11 z-40 m-0 min-w-[300px] max-w-[calc(100vw-2rem)] list-none rounded-xl border border-border-subtle bg-surface p-1 shadow-modal"
+            {access.canExport ? (
+              <div ref={menuRef} className="relative">
+                <Btn
+                  aria-haspopup="menu"
+                  aria-expanded={menuOpen}
+                  disabled={unknown || exportCount === 0 || exporting || !access.readAll}
+                  title={
+                    unavailable
+                      ? 'No se pudieron cargar tus permisos.'
+                      : access.readAll
+                      ? 'Exporta los documentos que tildaste, o todos los aprobados si no tildaste ninguno, y los marca como exportados'
+                      : 'Exportar escribe todos los campos: necesitás permiso de lectura sobre todos.'
+                  }
+                  className="max-sm:w-full"
+                  onClick={() => setMenuOpen((o) => !o)}
                 >
-                  <li
-                    role="presentation"
-                    className="mb-1 border-b border-border-subtle p-2 text-xs leading-4 text-text-muted"
-                  >
+                  <Download className="size-4 shrink-0" aria-hidden="true" />
+                  <span className="truncate">
                     {selected.size
-                      ? `Se exportan los ${selected.size} documentos tildados.`
-                      : `Se exportan los ${readyToExport} documentos aprobados.`}
-                  </li>
-                  {EXPORT_FORMATS.map((f, i) => (
-                    <li role="none" key={f.key}>
-                      <button
-                        role="menuitem"
-                        type="button"
-                        autoFocus={i === 0}
-                        className={`flex min-h-11 w-full items-center gap-2 rounded-md sm:min-h-9 px-2 py-1.5 text-left text-sm hover:bg-surface-alt ${FOCUS}`}
-                        onClick={() => void runExport(f)}
-                      >
-                        {f.label}
-                        <small className="ml-auto text-xs text-text-muted">{f.ext}</small>
-                      </button>
+                      ? `Exportar seleccionados (${selected.size})`
+                      : `Exportar aprobados (${unknown ? '—' : readyToExport})`}
+                  </span>
+                  <ChevronDown className="size-4 shrink-0" aria-hidden="true" />
+                </Btn>
+                {menuOpen ? (
+                  <ul
+                    ref={menuTrap}
+                    role="menu"
+                    aria-label="Formato de exportación"
+                    className="absolute right-0 top-12 sm:top-11 z-40 m-0 min-w-[300px] max-w-[calc(100vw-2rem)] list-none rounded-xl border border-border-subtle bg-surface p-1 shadow-modal"
+                  >
+                    <li
+                      role="presentation"
+                      className="mb-1 border-b border-border-subtle p-2 text-xs leading-4 text-text-muted"
+                    >
+                      {selected.size
+                        ? `Se exportan los ${selected.size} documentos tildados.`
+                        : `Se exportan los ${readyToExport} documentos aprobados.`}
                     </li>
-                  ))}
-                </ul>
-              ) : null}
-            </div>
-            <Btn
-              variant="primary"
-              className="max-sm:order-first max-sm:w-full"
-              onClick={() => fileInput.current?.click()}
-            >
-              + Subir documentos
-            </Btn>
+                    {EXPORT_FORMATS.map((f, i) => (
+                      <li role="none" key={f.key}>
+                        <button
+                          role="menuitem"
+                          type="button"
+                          autoFocus={i === 0}
+                          className={`flex min-h-11 w-full items-center gap-2 rounded-md sm:min-h-9 px-2 py-1.5 text-left text-sm hover:bg-surface-alt ${FOCUS}`}
+                          onClick={() => void runExport(f)}
+                        >
+                          {f.label}
+                          <small className="ml-auto text-xs text-text-muted">{f.ext}</small>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+              </div>
+            ) : null}
+            {access.canUpload ? (
+              <Btn
+                variant="primary"
+                className="max-sm:order-first max-sm:w-full"
+                onClick={() => fileInput.current?.click()}
+              >
+                + Subir documentos
+              </Btn>
+            ) : null}
           </div>
+          ) : undefined
         }
       />
 
-      {/* Full-width dropzone on desktop/laptop/tablet; hidden on narrow mobile where "+ Subir documentos" is primary */}
-      <section
-        aria-label="Ingreso de documentos"
-        className="@max-[639px]/workspace:hidden"
-      >
-        <div
-          data-testid="arconte-dropzone"
-          data-over={dragging}
-          onDragEnter={(ev) => {
-            ev.preventDefault();
-            setDragging(true);
-          }}
-          onDragOver={(ev) => {
-            ev.preventDefault();
-            setDragging(true);
-          }}
-          onDragLeave={(ev) => {
-            ev.preventDefault();
-            setDragging(false);
-          }}
-          onDrop={(ev) => {
-            ev.preventDefault();
-            setDragging(false);
-            pickFiles(ev.dataTransfer?.files ?? null);
-          }}
-          className={[
-            'flex min-w-0 items-center gap-3 rounded-xl border-2 border-dashed px-4 py-3 transition-colors',
-            dragging
-              ? 'border-solid border-primary bg-primary-soft'
-              : 'border-border-strong bg-surface',
-          ].join(' ')}
-        >
-          <span
-            aria-hidden="true"
-            className="grid size-9 flex-none place-items-center rounded-full bg-primary-soft text-primary"
+      {access.canUpload ? (
+        <>
+          {/* Full-width dropzone on desktop/laptop/tablet; hidden on narrow mobile where "+ Subir documentos" is primary */}
+          <section
+            aria-label="Ingreso de documentos"
+            className="@max-[639px]/workspace:hidden"
           >
-            <Upload className="size-[18px]" />
-          </span>
-          <div className="min-w-0 flex-1">
-            <h2 className="font-display text-base font-bold leading-[22px] tracking-tight">
-              Soltá los documentos acá
-            </h2>
-            <p className="text-[13px] leading-[18px] text-text-muted">
-              PDF, JPG, PNG o WEBP · hasta 4 MB por archivo
-            </p>
-          </div>
-        </div>
-      </section>
+            <div
+              data-testid="arconte-dropzone"
+              data-over={dragging}
+              onDragEnter={(ev) => {
+                ev.preventDefault();
+                setDragging(true);
+              }}
+              onDragOver={(ev) => {
+                ev.preventDefault();
+                setDragging(true);
+              }}
+              onDragLeave={(ev) => {
+                ev.preventDefault();
+                setDragging(false);
+              }}
+              onDrop={(ev) => {
+                ev.preventDefault();
+                setDragging(false);
+                pickFiles(ev.dataTransfer?.files ?? null);
+              }}
+              className={[
+                'flex min-w-0 items-center gap-3 rounded-xl border-2 border-dashed px-4 py-3 transition-colors',
+                dragging
+                  ? 'border-solid border-primary bg-primary-soft'
+                  : 'border-border-strong bg-surface',
+              ].join(' ')}
+            >
+              <span
+                aria-hidden="true"
+                className="grid size-9 flex-none place-items-center rounded-full bg-primary-soft text-primary"
+              >
+                <Upload className="size-[18px]" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <h2 className="font-display text-base font-bold leading-[22px] tracking-tight">
+                  Soltá los documentos acá
+                </h2>
+                <p className="text-[13px] leading-[18px] text-text-muted">
+                  PDF, JPG, PNG o WEBP · hasta 4 MB por archivo
+                </p>
+              </div>
+            </div>
+          </section>
 
-      <input
-        ref={fileInput}
-        type="file"
-        multiple
-        accept=".pdf,.png,.jpg,.jpeg,.webp"
-        className="sr-only"
-        tabIndex={-1}
-        aria-label="Elegir documentos"
-        onChange={(ev) => {
-          pickFiles(ev.target.files);
-          ev.target.value = '';
-        }}
-      />
+          <input
+            ref={fileInput}
+            type="file"
+            multiple
+            accept=".pdf,.png,.jpg,.jpeg,.webp"
+            className="sr-only"
+            tabIndex={-1}
+            aria-label="Elegir documentos"
+            onChange={(ev) => {
+              pickFiles(ev.target.files);
+              ev.target.value = '';
+            }}
+          />
+        </>
+      ) : null}
 
       {unavailable ? <PermissionsUnavailable /> : null}
 
@@ -933,6 +944,7 @@ export default function InboxPage() {
           <>
             <DocumentsTable
               docs={visible}
+              exporting={access.canExport}
               hidden={hiddenCols}
               selected={selected}
               fresh={fresh}
@@ -981,8 +993,10 @@ export default function InboxPage() {
             <p className="mb-4 mt-1 text-sm">
               Filtros activos: {FILTER_NAME[filter]}
               {origin ? ` · origen ${SOURCE_LABEL[origin]}` : ''}
-              {query ? ` · búsqueda «${query}»` : ''} · {periodLabel}. Ampliá la búsqueda o subí un
-              documento para ver Arconte en acción.
+              {query ? ` · búsqueda «${query}»` : ''} · {periodLabel}.{' '}
+              {access.canUpload
+                ? 'Ampliá la búsqueda o subí un documento para ver Arconte en acción.'
+                : 'Ampliá la búsqueda.'}
             </p>
             <div className="flex flex-wrap justify-center gap-2">
               {filter !== 'all' || hasExtraFilters ? (
