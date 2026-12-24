@@ -215,7 +215,10 @@ function ConfirmCard({
       </header>
       <div className="vantios-confirm-body">
         <h3>{confirm.title}</h3>
-        <p className="vantios-confirm-summary">{confirm.summary}</p>
+        <p className="vantios-confirm-summary">
+          {/* An amount never wraps between its sign and its figure. */}
+          {confirm.summary.replace(/\$ (?=-?\d)/g, '$\u00a0')}
+        </p>
         {state.kind === 'confirmed' ? (
           <p className="vantios-done vantios-done-y" role="status">
             <span className="vantios-ok" aria-hidden="true">

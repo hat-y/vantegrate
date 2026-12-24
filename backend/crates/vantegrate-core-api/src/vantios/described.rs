@@ -87,7 +87,7 @@ fn action_word(action: Action) -> &'static str {
         Action::Create => "Crear",
         Action::Edit => "Editar",
         Action::Delete => "Eliminar",
-        _ => "Ver",
+        _ => "Leer",
     }
 }
 

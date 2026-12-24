@@ -418,6 +418,11 @@ describe('VantiosChat confirmation card', () => {
     return screen.findByRole('region', { name: 'Confirmar acción' });
   }
 
+  it('keeps an amount on one line with its currency sign', async () => {
+    const card = await withConfirmation();
+    expect(card.textContent).toContain('$\u00a0412.500,00');
+  });
+
   it('Aprobar calls the confirm endpoint and records who approved', async () => {
     const card = await withConfirmation();
     expect(within(card).getByText('Aprobar DOC-2026-104')).toBeTruthy();
