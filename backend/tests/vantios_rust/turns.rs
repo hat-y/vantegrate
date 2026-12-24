@@ -596,7 +596,15 @@ async fn a_client_that_hangs_up_leaves_the_partial_answer_marked_cancelled() {
         1,
         "the call that was cut is still charged"
     );
-    let all = replay(&thread, &run, &token, None).await;
+    // The events are stored right after the message: seeing one does not mean the others are there.
+    let mut all = Vec::new();
+    for _ in 0..50 {
+        all = replay(&thread, &run, &token, None).await;
+        if all.last().is_some_and(|e| e.event == "RUN_ERROR") {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
     assert_eq!(all[0].event, "TEXT_MESSAGE_DELTA");
     let last = all.last().unwrap();
     assert_eq!(last.event, "RUN_ERROR");

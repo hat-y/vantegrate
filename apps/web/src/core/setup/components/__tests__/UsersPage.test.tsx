@@ -42,12 +42,13 @@ const logout = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock('@/core/auth/useLogout', () => ({ useLogout: () => logout }));
 
 import { gridLines } from './groupDetailScreen';
+import { whenWords } from '@/core/account/when';
 import { UsersPage } from '../UsersPage';
 import { userPageHref } from '../ui/PersonLink';
 
 type Assignment = { userId: string; email: string; displayName: string; grantedAt: string; expirationDate?: string };
 type Fake = {
-  users: { id: string; email: string; displayName: string; isActive: boolean; createdAt: string }[];
+  users: { id: string; email: string; displayName: string; isActive: boolean; createdAt: string; lastLoginAt?: string | null }[];
   setAssignments: Record<string, Assignment[]>;
   groupAssignments: Record<string, Assignment[]>;
   invites: unknown[];
@@ -272,6 +273,37 @@ const ficha = () => screen.getByRole('region', { name: 'Ficha de la persona' });
 const confirmDialog = (name: string) => screen.findByRole('dialog', { name });
 
 describe('Setup › Usuarios: lista', () => {
+  it('says when each person last signed in, and «Nunca entró» without a sign-in', async () => {
+    const at = new Date(Date.now() - 3 * 86_400_000).toISOString();
+    fake.users[0]!.lastLoginAt = at;
+    fake.users[1]!.lastLoginAt = null;
+    renderPage();
+    await screen.findByText('ana@acme.test');
+    const table = screen.getByRole('table');
+    expect(within(within(table).getByText('ana@acme.test').closest('tr')!).getByText(whenWords(at))).toBeTruthy();
+    expect(within(within(table).getByText('baja@acme.test').closest('tr')!).getByText('Nunca entró')).toBeTruthy();
+  });
+
+  it('sorts by last sign-in, never first', async () => {
+    fake.users[0]!.lastLoginAt = new Date(Date.now() - 86_400_000).toISOString();
+    fake.users[1]!.lastLoginAt = null;
+    renderPage();
+    await screen.findByText('ana@acme.test');
+    const names = () => screen.getAllByRole('button', { name: /^Abrir a / }).map((b) => b.textContent);
+    const header = within(screen.getByRole('table')).getByRole('button', { name: /Último ingreso/ });
+    fireEvent.click(header);
+    expect(names()).toEqual(['Baja', 'Ana']);
+    fireEvent.click(header);
+    expect(names()).toEqual(['Ana', 'Baja']);
+  });
+
+  it('says it on the person’s page too', async () => {
+    fake.users[0]!.lastLoginAt = null;
+    await openDetail('u1', 'Ana');
+    const card = ficha();
+    expect(within(card).getByText('Último ingreso').nextSibling?.textContent).toBe('Nunca entró');
+  });
+
   it('shows Nombre, Email, Conjuntos and Estado with sets and groups per person', async () => {
     renderPage();
     await screen.findByText('ana@acme.test');
@@ -279,6 +311,7 @@ describe('Setup › Usuarios: lista', () => {
     expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual([
       'Persona',
       'Conjuntos',
+      'Último ingreso',
       'Estado',
       'Acciones',
     ]);
@@ -505,11 +538,11 @@ describe('Setup › Usuarios: detalle (dos columnas)', () => {
     await waitFor(() => expect(within(card).getByText('1 grupo y 1 conjunto')).toBeTruthy());
     expect(within(card).getAllByRole('term').map((t) => t.textContent)).toEqual([
       'Estado',
+      'Último ingreso',
       'Permisos asignados',
       'Tiene cuenta desde',
     ]);
     expect(within(card).getByText('Diciembre de 2025')).toBeTruthy();
-    expect(card.textContent).not.toMatch(/Último ingreso/);
   });
 
   it('Qué puede hacer sums up the effective permissions and opens the full detail', async () => {

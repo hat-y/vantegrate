@@ -9,12 +9,8 @@ import {
   DISPLAY_NAME_MAX,
   validDisplayName,
 } from '@/core/account/displayName';
+import { SetupField, setupBtnPrimary, setupInput } from '@/core/setup/components/ui';
 import type { SetupApiError } from '@/core/setup/permissions/types';
-
-const SUBMIT_CLASS =
-  'inline-flex h-11 w-full sm:h-9 items-center justify-center rounded-lg border border-primary bg-primary text-[15px] font-semibold text-surface transition-colors hover:bg-primary-strong disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2';
-const INPUT_CLASS =
-  'w-full min-h-11 px-3 py-2.5 sm:min-h-9 bg-surface border border-border-subtle rounded-lg text-sm text-text-main placeholder:text-text-placeholder focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary';
 
 /** Editable name inside «Datos personales» (user-profile S2/S3); it is the name shown in the user menu. */
 export function DisplayNameForm({ initialName }: { initialName: string }) {
@@ -67,33 +63,27 @@ export function DisplayNameForm({ initialName }: { initialName: string }) {
           {error}
         </div>
       ) : null}
-      <div>
-        <label
-          htmlFor={`${id}-name`}
-          className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-text-muted"
-        >
-          Nombre
-        </label>
-        <input
-          id={`${id}-name`}
-          type="text"
-          autoComplete="name"
-          value={name}
-          maxLength={DISPLAY_NAME_MAX * 2}
-          aria-describedby={`${id}-hint`}
-          onChange={(e) => {
-            setName(e.target.value);
-            setError(null);
-          }}
-          className={INPUT_CLASS}
-        />
-        <p id={`${id}-hint`} className="mt-1.5 text-sm text-text-muted">
-          Es el nombre que ves arriba a la derecha y que ven los demás.
-        </p>
+      <SetupField id={`${id}-name`} label="Nombre">
+        {(aria) => (
+          <input
+            {...aria}
+            type="text"
+            autoComplete="name"
+            value={name}
+            maxLength={DISPLAY_NAME_MAX * 2}
+            onChange={(e) => {
+              setName(e.target.value);
+              setError(null);
+            }}
+            className={setupInput}
+          />
+        )}
+      </SetupField>
+      <div className="-mx-4 flex justify-end border-t border-border-subtle px-4 pt-4 sm:-mx-5 sm:px-5">
+        <button type="submit" aria-label="Guardar nombre" disabled={!canSave} className={`${setupBtnPrimary} max-sm:w-full`}>
+          {loading ? 'Guardando…' : 'Guardar'}
+        </button>
       </div>
-      <button type="submit" disabled={!canSave} className={SUBMIT_CLASS}>
-        {loading ? 'Guardando...' : 'Guardar nombre'}
-      </button>
     </form>
   );
 }

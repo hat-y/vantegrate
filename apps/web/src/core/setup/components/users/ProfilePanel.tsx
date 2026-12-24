@@ -3,6 +3,7 @@
 import React from 'react';
 import type { AssignableUser } from '@vantegrate/api-types';
 import { Avatar } from '@/core/components/ui/Avatar';
+import { lastSignInWords } from '@/core/account/when';
 import { userStateLabel } from '../../users/access';
 import { SetupPageHeader, SetupPanelColumns, SetupPanelFacts, setupPanelBtn, setupPanelBtnMain } from '../ui';
 
@@ -45,7 +46,10 @@ export function ProfilePanel({
   /** Present only when the viewer may change other people's photos. */
   onChangePhoto?: () => void;
 }) {
-  const facts: [string, React.ReactNode][] = [['Estado', userStateLabel(user)]];
+  const facts: [string, React.ReactNode][] = [
+    ['Estado', userStateLabel(user)],
+    ['Último ingreso', lastSignInWords(user.lastLoginAt)],
+  ];
   if (assigned) facts.push(['Permisos asignados', assigned]);
   facts.push(['Tiene cuenta desde', since(user.createdAt)]);
 

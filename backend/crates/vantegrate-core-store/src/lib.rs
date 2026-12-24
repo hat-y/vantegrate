@@ -46,6 +46,7 @@ mod system_admin;
 pub mod tenant;
 pub mod user_admin;
 pub mod user_photos;
+pub mod user_sessions;
 pub mod vantios;
 pub mod vantios_attachments;
 pub mod vantios_conversations;

@@ -7,6 +7,7 @@ import DataTable, { type DataTableColumn } from '@/core/components/ui/DataTable'
 import { Avatar } from '@/core/components/ui/Avatar';
 import { useUrlParams, useUrlSort, writeUrl } from '../../useUrlState';
 import StatusBadge from '@/core/components/ui/StatusBadge';
+import { lastSignInWords } from '@/core/account/when';
 import { NO_ACCESS, userStateLabel, type UserAccess } from '../../users/access';
 import {
   SetupFilter,
@@ -23,7 +24,7 @@ const MAX_CHIPS = 3;
 type StateFilter = 'all' | 'active' | 'inactive';
 /** The words of `?estado=`. */
 const STATE_WORDS: Record<string, StateFilter> = { activos: 'active', inactivos: 'inactive' };
-const SORT_WORDS = { persona: 'name', estado: 'state' } as const;
+const SORT_WORDS = { persona: 'name', estado: 'state', ingreso: 'lastLogin' } as const;
 
 function matches(user: AssignableUser, query: string): boolean {
   const q = query.trim().toLowerCase();
@@ -78,7 +79,9 @@ export function UsersList({
         matches(u, query) && (state === 'all' || (state === 'active') === u.isActive) && holds(access, u.id, heldFilter),
     );
     if (!sortKey) return found;
-    const text = (u: AssignableUser) => (sortKey === 'state' ? userStateLabel(u) : u.displayName);
+    // An instant in ISO UTC sorts as text; who never signed in is the oldest.
+    const text = (u: AssignableUser) =>
+      sortKey === 'lastLogin' ? (u.lastLoginAt ?? '') : sortKey === 'state' ? userStateLabel(u) : u.displayName;
     const sign = sortDirection === 'asc' ? 1 : -1;
     return found.sort((a, b) => sign * text(a).localeCompare(text(b), 'es', { sensitivity: 'base' }));
   }, [users, query, state, heldFilter, access, sortKey, sortDirection]);
@@ -148,6 +151,14 @@ export function UsersList({
       minWidth: 200,
       cellClassName: '!whitespace-normal text-text-muted',
       cell: held,
+    },
+    {
+      key: 'lastLogin',
+      header: 'Último ingreso',
+      width: 168,
+      sortable: true,
+      cellClassName: 'text-text-muted',
+      cell: (user) => lastSignInWords(user.lastLoginAt),
     },
     { key: 'state', header: 'Estado', width: 130, sortable: true, cell: status },
     {
@@ -238,7 +249,7 @@ export function UsersList({
           <SetupRowCard
             leading={avatar(user)}
             title={name(user)}
-            lines={[address(user), held(user)]}
+            lines={[address(user), held(user), `Último ingreso: ${lastSignInWords(user.lastLoginAt)}`]}
             aside={status(user)}
           />
         )}

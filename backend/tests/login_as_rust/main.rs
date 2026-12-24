@@ -842,6 +842,7 @@ async fn ordinary_tokens_have_no_actor_and_a_forged_actor_claim_is_refused() {
         exp: unix_now() + 600,
         nbf: None,
         sg: Some(0),
+        sid: None,
         act,
         las,
     };

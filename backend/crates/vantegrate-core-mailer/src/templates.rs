@@ -359,14 +359,80 @@ pub fn email_change_confirmation_with_logo(
     valid_hours: u32,
     tenant_logo: Option<&TenantLogo>,
 ) -> MailContent {
+    confirmation_mail(
+        false,
+        tenant_name,
+        display_name,
+        new_email,
+        link,
+        valid_hours,
+        tenant_logo,
+    )
+}
+
+/// The same link mail when the person asked from their own account.
+pub fn own_email_change_confirmation_with_logo(
+    tenant_name: &str,
+    display_name: &str,
+    new_email: &str,
+    link: &str,
+    valid_hours: u32,
+    tenant_logo: Option<&TenantLogo>,
+) -> MailContent {
+    confirmation_mail(
+        true,
+        tenant_name,
+        display_name,
+        new_email,
+        link,
+        valid_hours,
+        tenant_logo,
+    )
+}
+
+fn confirmation_mail(
+    by_self: bool,
+    tenant_name: &str,
+    display_name: &str,
+    new_email: &str,
+    link: &str,
+    valid_hours: u32,
+    tenant_logo: Option<&TenantLogo>,
+) -> MailContent {
     let validity = hours(valid_hours);
     let safe_tenant = escape(tenant_name);
     let safe_user = escape(display_name);
     let safe_new_email = escape(new_email);
+    let asked = if by_self {
+        format!(
+            "Pediste desde tu cuenta de {tenant_name} en Vantegrate actualizar tu correo a \
+             {new_email}."
+        )
+    } else {
+        format!(
+            "El equipo administrador de {tenant_name} pidió actualizar el correo de tu cuenta en \
+             Vantegrate a {new_email}."
+        )
+    };
+    let strong =
+        |value: &str| format!("<strong style=\"color:#0B1058;font-weight:600;\">{value}</strong>");
+    let asked_html = if by_self {
+        format!(
+            "Pediste desde tu cuenta de {} en Vantegrate actualizar tu correo a {}.",
+            strong(&safe_tenant),
+            strong(&safe_new_email)
+        )
+    } else {
+        format!(
+            "El equipo administrador de {} pidió actualizar el correo de tu cuenta en Vantegrate \
+             a {}.",
+            strong(&safe_tenant),
+            strong(&safe_new_email)
+        )
+    };
     let text = format!(
         "Hola {display_name},\n\n\
-         El equipo administrador de {tenant_name} pidió actualizar el correo de tu cuenta en \
-         Vantegrate a {new_email}. Para confirmar que esta dirección es tuya, abrí este enlace:\n\n\
+         {asked} Para confirmar que esta dirección es tuya, abrí este enlace:\n\n\
          Confirmar mi nuevo correo: {link}\n\n\
          Este enlace vence en {validity} y solo se puede usar una vez. Hasta que lo confirmes, \
          seguís entrando con tu correo de siempre; después vas a ingresar con este.\n\n\
@@ -374,12 +440,7 @@ pub fn email_change_confirmation_with_logo(
     );
     let paragraphs = [
         format!("Hola {safe_user},"),
-        format!(
-            "El equipo administrador de <strong style=\"color:#0B1058;font-weight:600;\">{safe_tenant}</strong> \
-             pidió actualizar el correo de tu cuenta en Vantegrate a \
-             <strong style=\"color:#0B1058;font-weight:600;\">{safe_new_email}</strong>. \
-             Para confirmar que esta dirección es tuya, hacé clic acá:"
-        ),
+        format!("{asked_html} Para confirmar que esta dirección es tuya, hacé clic acá:"),
     ];
     let detail_html = format!(
         "<div style=\"font-size:13px;line-height:1.55;color:#475569;\">Este enlace vence en \
@@ -416,33 +477,87 @@ pub fn email_change_notice_with_logo(
     new_email: &str,
     tenant_logo: Option<&TenantLogo>,
 ) -> MailContent {
+    notice_mail(false, tenant_name, display_name, new_email, tenant_logo)
+}
+
+/// The notice when the person asked from their own account: it says how to stop it.
+pub fn own_email_change_notice_with_logo(
+    tenant_name: &str,
+    display_name: &str,
+    new_email: &str,
+    tenant_logo: Option<&TenantLogo>,
+) -> MailContent {
+    notice_mail(true, tenant_name, display_name, new_email, tenant_logo)
+}
+
+fn notice_mail(
+    by_self: bool,
+    tenant_name: &str,
+    display_name: &str,
+    new_email: &str,
+    tenant_logo: Option<&TenantLogo>,
+) -> MailContent {
     let safe_tenant = escape(tenant_name);
     let safe_user = escape(display_name);
     let safe_new_email = escape(new_email);
+    let tenant_html =
+        format!("<strong style=\"color:#0B1058;font-weight:600;\">{safe_tenant}</strong>");
+    let asked = if by_self {
+        format!(
+            "desde tu cuenta de {tenant_name} en Vantegrate se pidió cambiar tu correo por \
+             {new_email}."
+        )
+    } else {
+        format!(
+            "una persona administradora de {tenant_name} solicitó cambiar el correo de tu cuenta \
+             en Vantegrate por {new_email}."
+        )
+    };
+    let asked_html = if by_self {
+        format!("desde tu cuenta de {tenant_html} en Vantegrate se pidió cambiar tu correo.")
+    } else {
+        format!(
+            "una persona administradora de {tenant_html} solicitó cambiar el correo de tu cuenta \
+             en Vantegrate."
+        )
+    };
+    let advice = |tenant: &str| {
+        if by_self {
+            format!(
+                "Si no fuiste vos, cambiá tu contraseña ahora: eso también cancela el cambio. Y \
+                 avisale al equipo administrador de {tenant}."
+            )
+        } else {
+            format!(
+                "Si no esperabas este cambio o tenés alguna duda, avisale al equipo administrador \
+                 de {tenant}."
+            )
+        }
+    };
+    let reassurance = if by_self {
+        "El"
+    } else {
+        "Quedate tranquilo: el"
+    };
     let text = format!(
         "Hola {display_name},\n\n\
-         Te escribimos para contarte que una persona administradora de {tenant_name} solicitó \
-         cambiar el correo de tu cuenta en Vantegrate por {new_email}. Quedate tranquilo: el \
-         cambio recién se aplica si se confirma desde la nueva dirección; mientras tanto seguís \
-         entrando como siempre.\n\n\
-         Si no esperabas este cambio o tenés alguna duda, avisale al equipo administrador de {tenant_name}.\n"
+         Te escribimos para contarte que {asked} {reassurance} cambio recién se aplica si se \
+         confirma desde la nueva dirección; mientras tanto seguís entrando como siempre.\n\n\
+         {}\n",
+        advice(tenant_name)
     );
     let paragraphs = [
         format!("Hola {safe_user},"),
         format!(
-            "Te escribimos para contarte que una persona administradora de \
-             <strong style=\"color:#0B1058;font-weight:600;\">{safe_tenant}</strong> solicitó cambiar el \
-             correo de tu cuenta en Vantegrate. Quedate tranquilo: el cambio recién se aplica si se confirma \
-             desde la nueva dirección; mientras tanto seguís entrando como siempre."
+            "Te escribimos para contarte que {asked_html} {reassurance} cambio recién se aplica \
+             si se confirma desde la nueva dirección; mientras tanto seguís entrando como siempre."
         ),
     ];
     let detail_html = format!(
         "<div style=\"font-size:12px;line-height:1.4;color:#64748B;margin:0 0 4px 0;\">Nuevo correo solicitado</div>\
          <div style=\"font-size:14px;line-height:1.4;font-weight:600;color:#0B1058;\">{safe_new_email}</div>"
     );
-    let footer_html = format!(
-        "Si no esperabas este cambio o tenés alguna duda, avisale al equipo administrador de {safe_tenant}."
-    );
+    let footer_html = advice(&safe_tenant);
     let (html, inline_images) = render_email(EmailLayout {
         tenant_name,
         tenant_logo,

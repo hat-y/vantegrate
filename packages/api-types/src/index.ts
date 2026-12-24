@@ -584,6 +584,8 @@ export interface AssignableUser {
 	createdAt: string;
 	/** Address of the person's photo (`GET`, signed in), `null` without one. */
 	photoUrl?: string;
+	/** When the person last signed in, `null` when never; a «Ver como» view does not count. */
+	lastLoginAt?: string;
 }
 
 /** One row of `GET /api/v1/permission-sets/:key/assignments` (`email` replaces TS `username`). */
@@ -1138,6 +1140,11 @@ export interface ChatViewCountsDto {
 	open: number;
 	/** Conversations per Arconte view: only with `scope=arconte` (or a tenant without Sellium chat). */
 	arconte?: ArconteConsoleCounts;
+}
+
+/** Response of `POST /api/v1/me/sessions/close-others`. */
+export interface CloseSessionsResponse {
+	closed: number;
 }
 
 /** Company profile returned by `GET`/`PUT /api/v1/admin/settings/company` and logo mutations. */
@@ -1765,6 +1772,23 @@ export interface MutingSet {
 	updatedAt: string;
 }
 
+/** One place where the account is open (`GET /api/v1/me/sessions`). */
+export interface MySession {
+	id: string;
+	/** Short label such as «Chrome en Windows», `null` when unknown. */
+	device?: string;
+	address?: string;
+	startedAt: string;
+	lastSeenAt: string;
+	/** The session of the browser that asked (its refresh cookie). */
+	current: boolean;
+}
+
+/** Response of `GET /api/v1/me/sessions`: open sessions, the current one first. */
+export interface MySessionsResponse {
+	sessions: MySession[];
+}
+
 export interface NavTabDto {
 	slug: string;
 	label: string;
@@ -1912,6 +1936,12 @@ export interface OrderPreviewDto {
 	subtotalDisplay: string;
 	allItemsOk: boolean;
 	warnings: string[];
+}
+
+/** Body of `POST /api/v1/me/email-change`; the response is [`ChangeEmailResponse`]. */
+export interface OwnEmailChangeRequest {
+	newEmail?: string;
+	password?: string;
 }
 
 /** What a link is for: `invite` creates the first password, `reset` replaces a forgotten one. */

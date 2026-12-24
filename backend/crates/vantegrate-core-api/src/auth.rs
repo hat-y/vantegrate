@@ -11,7 +11,7 @@ use axum::Json;
 use axum::Router;
 use axum::body::Bytes;
 use axum::extract::{ConnectInfo, Extension, FromRef, FromRequestParts, State};
-use axum::http::header::{AUTHORIZATION, COOKIE, SET_COOKIE};
+use axum::http::header::{AUTHORIZATION, COOKIE, SET_COOKIE, USER_AGENT};
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode};
 use axum::response::{AppendHeaders, IntoResponse, Response};
@@ -26,6 +26,7 @@ use vantegrate_core_auth::{
 };
 use vantegrate_core_store::auth::{NewRefreshToken, RotateOutcome};
 use vantegrate_core_store::setup_audit::SetupAuditEntry;
+use vantegrate_core_store::user_sessions::SessionSeen;
 use vantegrate_core_store::{StoreError, TenantContext};
 use vantegrate_core_types::auth::{
     ActingAs, ChangePasswordRequest, ChangePasswordResponse, LoginRequest, LoginResponse,
@@ -38,6 +39,7 @@ use vantegrate_core_types::{FieldError, canonical_email};
 use crate::app::AppState;
 use crate::capability::{RequireCapability, SessionPrincipal, SetupManage};
 use crate::client_ip::{TrustedProxies, bucket, client_ip};
+use crate::device::device_label;
 use crate::error::{ApiError, code};
 use crate::validation::{
     Fields, MAX_DISPLAY_NAME_CHARS, MAX_EMAIL_LEN, MAX_PASSWORD_LEN, MIN_NEW_PASSWORD_LEN,
@@ -77,7 +79,7 @@ fn set_cookie(name: &str, value: &str, max_age_secs: u64) -> Result<HeaderValue,
     .map_err(|e| ApiError::internal(&e))
 }
 
-type CookiePair = AppendHeaders<[(HeaderName, HeaderValue); 2]>;
+pub(crate) type CookiePair = AppendHeaders<[(HeaderName, HeaderValue); 2]>;
 
 /// Both auth cookies with the freshly issued values.
 fn session_cookies(access_token: &str, refresh_token: &str) -> Result<CookiePair, ApiError> {
@@ -94,7 +96,7 @@ fn session_cookies(access_token: &str, refresh_token: &str) -> Result<CookiePair
 }
 
 /// Both auth cookies emptied and expired.
-fn cleared_cookies() -> Result<CookiePair, ApiError> {
+pub(crate) fn cleared_cookies() -> Result<CookiePair, ApiError> {
     Ok(AppendHeaders([
         (SET_COOKIE, set_cookie(SESSION_COOKIE, "", 0)?),
         (SET_COOKIE, set_cookie(REFRESH_COOKIE, "", 0)?),
@@ -117,6 +119,7 @@ pub(crate) fn access_token(
     tenant: &TenantContext,
     now: u64,
     session_generation: i64,
+    session: Option<Uuid>,
     acting: Option<(Uuid, Uuid)>,
 ) -> String {
     jwt::sign(
@@ -129,11 +132,25 @@ pub(crate) fn access_token(
             exp: now + ACCESS_TTL_SECS,
             nbf: None,
             sg: Some(u64::try_from(session_generation).unwrap_or(0)),
+            sid: session.map(|s| s.to_string()),
             act: acting.map(|(admin, _)| admin.to_string()),
             las: acting.map(|(_, session)| session.to_string()),
         },
         state.config.jwt_secret.expose(),
     )
+}
+
+/// What a sign-in or renewal records of its session. The raw `User-Agent` goes no further.
+fn session_seen(headers: &HeaderMap, ip: IpAddr, user_id: Uuid, family_id: Uuid) -> SessionSeen {
+    SessionSeen {
+        family_id,
+        user_id,
+        device: headers
+            .get(USER_AGENT)
+            .and_then(|v| v.to_str().ok())
+            .and_then(device_label),
+        address: ip.to_string(),
+    }
 }
 
 fn refresh_expiry(now: u64) -> Result<DateTime<Utc>, ApiError> {
@@ -268,6 +285,7 @@ async fn login(
     State(state): State<AppState>,
     Extension(tenant): Extension<TenantContext>,
     ClientIp(ip): ClientIp,
+    headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response, ApiError> {
     // Every attempt spends the per-IP budget, before any work is done (S18).
@@ -304,7 +322,16 @@ async fn login(
     limiter.record_success(&tenant_key, &email);
 
     let now = unix_now();
-    let access_token = access_token(&state, user.id, &tenant, now, user.session_generation, None);
+    let family_id = vantegrate_core_store::new_id();
+    let access_token = access_token(
+        &state,
+        user.id,
+        &tenant,
+        now,
+        user.session_generation,
+        Some(family_id),
+        None,
+    );
     let refresh_token = new_refresh_token();
     let expires_at = refresh_expiry(now)?;
     let mut tx = state
@@ -314,13 +341,17 @@ async fn login(
         .map_err(|e| internal(&e))?;
     tx.insert_refresh_token(&NewRefreshToken {
         user_id: user.id,
-        family_id: vantegrate_core_store::new_id(),
+        family_id,
         token_hash: hash_refresh_token(&refresh_token),
         expires_at,
         session_generation: user.session_generation,
     })
     .await
     .map_err(|e| internal(&e))?;
+    tx.record_session(&session_seen(&headers, ip, user.id, family_id))
+        .await
+        .map_err(|e| internal(&e))?;
+    tx.record_sign_in(user.id).await.map_err(|e| internal(&e))?;
     tx.commit().await.map_err(|e| internal(&e))?;
 
     let cookies = session_cookies(&access_token, &refresh_token)?;
@@ -377,6 +408,9 @@ async fn refresh(
         .begin_tenant(&tenant)
         .await
         .map_err(|e| internal(&e))?;
+    tx.fill_missing_sign_in(&hash_refresh_token(&presented))
+        .await
+        .map_err(|e| internal(&e))?;
     let outcome = tx
         .rotate_refresh_token(
             &hash_refresh_token(&presented),
@@ -385,8 +419,8 @@ async fn refresh(
         )
         .await
         .map_err(|e| internal(&e))?;
-    let user_id = match outcome {
-        RotateOutcome::Rotated { user_id } => user_id,
+    let (user_id, family_id) = match outcome {
+        RotateOutcome::Rotated { user_id, family_id } => (user_id, family_id),
         RotateOutcome::Reused => {
             tx.commit().await.map_err(|e| internal(&e))?;
             return Err(denied());
@@ -402,9 +436,25 @@ async fn refresh(
         .map_err(|e| internal(&e))?
         .filter(|u| u.is_active)
         .ok_or_else(denied)?;
+    // Closed while this renewal was running: dropping `tx` rolls the rotation back.
+    if !tx
+        .record_session(&session_seen(&headers, ip, user.id, family_id))
+        .await
+        .map_err(|e| internal(&e))?
+    {
+        return Err(denied());
+    }
     tx.commit().await.map_err(|e| internal(&e))?;
 
-    let access = access_token(&state, user.id, &tenant, now, user.session_generation, None);
+    let access = access_token(
+        &state,
+        user.id,
+        &tenant,
+        now,
+        user.session_generation,
+        Some(family_id),
+        None,
+    );
     let cookies = session_cookies(&access, &next_token)?;
     let body = RefreshResponse {
         access_token: access,
@@ -472,11 +522,14 @@ async fn logout_all(State(state): State<AppState>, auth: AuthUser) -> Result<Res
         .begin_tenant(&auth.tenant)
         .await
         .map_err(|e| internal(&e))?;
+    tx.lock_user_sessions(auth.user_id)
+        .await
+        .map_err(|e| internal(&e))?;
     if active_user(&mut tx, &auth).await?.must_change_password {
         return Err(ApiError::password_change_required());
     }
     let revoked = tx
-        .revoke_all_refresh_tokens_of_user(auth.user_id)
+        .revoke_all_refresh_tokens_of_user(auth.user_id, auth.session_id)
         .await
         .map_err(|e| internal(&e))?;
     tx.commit().await.map_err(|e| internal(&e))?;
@@ -574,6 +627,32 @@ async fn register(
     Ok((StatusCode::CREATED, Json(body)).into_response())
 }
 
+/// The logged-in person's password again, under one reserved failure slot of the email+tenant
+/// (the login bucket): 429 when spent, 401 when wrong; a success clears the slots.
+pub(crate) async fn check_current_password(
+    state: &AppState,
+    principal: &crate::capability::Principal,
+    password: String,
+) -> Result<(), ApiError> {
+    let tenant_key = principal.tenant.id().to_string();
+    let email = &principal.user.email;
+    let current_hash = principal.user.password_hash.clone();
+    with_reserved_slot(&state.limiter, &tenant_key, email, || async move {
+        let verified =
+            tokio::task::spawn_blocking(move || verify_password(&password, &current_hash))
+                .await
+                .map_err(|e| ApiError::internal(&e))?;
+        if verified {
+            Ok(())
+        } else {
+            Err(ApiError::unauthorized("Invalid credentials"))
+        }
+    })
+    .await?;
+    state.limiter.record_success(&tenant_key, email);
+    Ok(())
+}
+
 /// `POST /api/v1/auth/password` (S29): the logged-in user replaces their own password; it is also
 /// the way out of a provisioned one-time password (`mustChangePassword`).
 ///
@@ -589,6 +668,7 @@ async fn register(
 async fn change_password(
     State(state): State<AppState>,
     SessionPrincipal(principal): SessionPrincipal,
+    auth: AuthUser,
     ClientIp(ip): ClientIp,
     headers: HeaderMap,
     body: Bytes,
@@ -641,25 +721,9 @@ async fn change_password(
         principal.tenant.slug(),
     )?;
 
+    check_current_password(&state, &principal, req.current_password).await?;
     let tenant = principal.tenant.clone();
-    let tenant_key = tenant.id().to_string();
-    let email = principal.user.email.clone();
     let user_id = principal.user.id;
-    let current_hash = principal.user.password_hash.clone();
-    let current = req.current_password;
-    with_reserved_slot(&state.limiter, &tenant_key, &email, || async move {
-        let verified =
-            tokio::task::spawn_blocking(move || verify_password(&current, &current_hash))
-                .await
-                .map_err(|e| ApiError::internal(&e))?;
-        if verified {
-            Ok(())
-        } else {
-            Err(ApiError::unauthorized("Invalid credentials"))
-        }
-    })
-    .await?;
-    state.limiter.record_success(&tenant_key, &email);
 
     let new_password = req.new_password;
     let new_hash = tokio::task::spawn_blocking(move || hash_password(&new_password))
@@ -671,6 +735,11 @@ async fn change_password(
         .begin_tenant(&tenant)
         .await
         .map_err(|e| internal(&e))?;
+    tx.lock_user_sessions(user_id)
+        .await
+        .map_err(|e| internal(&e))?;
+    // Closed by another session while this one waited: nothing changes.
+    active_user(&mut tx, &auth).await?;
     let keep_family = match cookie_value(&headers, REFRESH_COOKIE) {
         Some(token) => tx
             .live_family_of_token(user_id, &hash_refresh_token(&token))
@@ -679,7 +748,7 @@ async fn change_password(
         None => None,
     };
     let revoked = tx
-        .change_own_password(user_id, &new_hash, keep_family)
+        .change_own_password(user_id, &new_hash, keep_family, auth.session_id)
         .await
         .map_err(|e| internal(&e))?;
     let after = serde_json::json!({"revokedSessions": revoked});
@@ -704,26 +773,27 @@ async fn change_password(
 
 /// The authenticated user's row; 401 when it does not exist (or is inactive) in this tenant,
 /// e.g. a token whose `sub` belongs to another tenant.
-async fn active_user(
+pub(crate) async fn active_user(
     tx: &mut vantegrate_core_store::TenantTx,
     auth: &AuthUser,
 ) -> Result<vantegrate_core_store::auth::AuthUser, ApiError> {
-    let user = tx
-        .find_user_by_id(auth.user_id)
+    let found = tx
+        .find_session_user(auth.user_id, auth.session_id)
         .await
         .map_err(|e| internal(&e))?
-        .filter(|u| u.is_active)
+        .filter(|s| s.user.is_active)
         .ok_or_else(|| ApiError::unauthorized("User not found"))?;
-    ensure_session_valid(auth, &user)?;
-    Ok(user)
+    ensure_session_valid(auth, &found)?;
+    Ok(found.user)
 }
 
-/// 401 when the access token of this request was issued before the user's sessions were closed.
+/// 401 when the session of this request's token was ended, or the token was issued before the
+/// user's sessions were closed.
 pub(crate) fn ensure_session_valid(
     auth: &AuthUser,
-    user: &vantegrate_core_store::auth::AuthUser,
+    found: &vantegrate_core_store::auth::SessionUser,
 ) -> Result<(), ApiError> {
-    if session_revoked(auth.generation, user.session_generation) {
+    if found.session_ended || session_revoked(auth.generation, found.user.session_generation) {
         return Err(ApiError::unauthorized(UNAUTHENTICATED));
     }
     Ok(())
@@ -810,6 +880,8 @@ pub struct AuthUser {
     /// The token's `sg` claim (0 when absent): compared with the user's `session_generation`
     /// where the user is loaded (`load_principal`, `logout-all`).
     pub generation: u64,
+    /// The token's `sid` claim: the session it belongs to, when it says.
+    pub session_id: Option<Uuid>,
     /// The token's `act` + `las` claims: a "Ver como" token (login-as L4). Only a pointer: the
     /// principal validates it against the database on every request.
     pub acting: Option<ActingClaim>,
@@ -866,6 +938,10 @@ impl FromRequestParts<AppState> for AuthUser {
             user_id,
             tenant,
             generation: claims.sg.unwrap_or(0),
+            session_id: claims
+                .sid
+                .map(|s| s.parse().map_err(|_| deny()))
+                .transpose()?,
             acting,
         })
     }

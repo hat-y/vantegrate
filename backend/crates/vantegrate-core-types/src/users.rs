@@ -66,6 +66,46 @@ pub struct ChangeEmailResponse {
     pub expires_at: String,
 }
 
+/// One place where the account is open (`GET /api/v1/me/sessions`).
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MySession {
+    pub id: String,
+    /// Short label such as «Chrome en Windows», `null` when unknown.
+    pub device: Option<String>,
+    pub address: Option<String>,
+    #[serde(rename = "startedAt")]
+    pub started_at: String,
+    #[serde(rename = "lastSeenAt")]
+    pub last_seen_at: String,
+    /// The session of the browser that asked (its refresh cookie).
+    pub current: bool,
+}
+
+/// Response of `GET /api/v1/me/sessions`: open sessions, the current one first.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MySessionsResponse {
+    pub sessions: Vec<MySession>,
+}
+
+/// Response of `POST /api/v1/me/sessions/close-others`.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CloseSessionsResponse {
+    pub closed: u32,
+}
+
+/// Body of `POST /api/v1/me/email-change`; the response is [`ChangeEmailResponse`].
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OwnEmailChangeRequest {
+    #[serde(rename = "newEmail", default)]
+    pub new_email: String,
+    #[serde(default)]
+    pub password: String,
+}
+
 /// What the holder of an email-change link sees (`GET /api/v1/auth/email-change/token/{token}`).
 #[typeshare]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

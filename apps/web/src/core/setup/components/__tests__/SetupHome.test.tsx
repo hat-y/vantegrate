@@ -165,6 +165,41 @@ describe('Summary of the company', () => {
     expect(asked).not.toContain('/api/setup/email-mailboxes');
   });
 
+  it('names the active person who never signed in, and counts them when they are several', async () => {
+    const person = (id: string, name: string, over = {}) => ({
+      ...USERS[0], id, displayName: name, isActive: true, lastLoginAt: null, ...over,
+    });
+    const people = [
+      person('n1', 'María Fernández'),
+      person('n2', 'De baja', { isActive: false }),
+      person('n3', 'Ya entró', { lastLoginAt: '2026-12-01T10:00:00Z' }),
+    ];
+    replies['/api/setup/users'] = { body: { users: people } };
+    const { unmount } = mount(<CompanySummary {...account()} />);
+    const one = await within(await box('Para revisar')).findByRole('link', { name: /Persona que nunca entró/ });
+    expect(one.textContent).toContain('María Fernández');
+    expect(one.getAttribute('href')).toContain('n1');
+    unmount();
+
+    replies['/api/setup/users'] = { body: { users: [...people, person('n4', 'Otra')] } };
+    mount(<CompanySummary {...account()} />);
+    const several = await within(await box('Para revisar')).findByRole('link', { name: /Personas que nunca entraron/ });
+    expect(several.textContent).toContain('2');
+    expect(several.getAttribute('href')).toBe('/setup/administracion/users');
+  });
+
+  it.each(['pending', { status: 500 }] as Reply[])('never says that nothing is waiting without knowing the people (%o)', async (people) => {
+    replies['/api/setup/settings/company'] = {
+      body: { ...COMPANY, supportEmail: 'a@b.c', website: 'bravik.example' },
+    };
+    replies['/api/setup/users'] = people;
+    mount(<CompanySummary {...account(['sellium-chat'])} />);
+    const review = await box('Para revisar');
+    await vi.waitFor(() => expect(asked).toContain('/api/setup/chat-folders'));
+    await new Promise((done) => setTimeout(done, 50));
+    expect(within(review).queryByText('No hay nada pendiente.')).toBeNull();
+  });
+
   it('says so briefly when nothing is waiting', async () => {
     replies['/api/setup/settings/company'] = {
       body: { ...COMPANY, supportEmail: 'a@b.c', website: 'bravik.example' },

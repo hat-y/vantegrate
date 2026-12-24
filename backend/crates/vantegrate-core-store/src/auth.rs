@@ -25,6 +25,14 @@ pub struct AuthUser {
     pub session_generation: i64,
 }
 
+/// The user of a request together with whether the session of its token was ended.
+#[derive(Debug, Clone, FromRow)]
+pub struct SessionUser {
+    #[sqlx(flatten)]
+    pub user: AuthUser,
+    pub session_ended: bool,
+}
+
 /// A refresh token to persist: only the hash of the opaque token is stored.
 #[derive(Debug, Clone)]
 pub struct NewRefreshToken {
@@ -51,7 +59,7 @@ pub struct NewUser {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RotateOutcome {
     /// The token was live: it is now revoked and chained to a new token of the same family.
-    Rotated { user_id: Uuid },
+    Rotated { user_id: Uuid, family_id: Uuid },
     /// No such token in this tenant (RLS hides other tenants' rows).
     Unknown,
     /// Past `expires_at`; nothing was changed.
@@ -109,6 +117,26 @@ impl TenantTx {
         .await?)
     }
 
+    /// [`Self::find_user_by_id`] that also answers, in the same query, whether the session
+    /// `session` (the token's `sid`) was ended.
+    pub async fn find_session_user(
+        &mut self,
+        id: Uuid,
+        session: Option<Uuid>,
+    ) -> Result<Option<SessionUser>, StoreError> {
+        Ok(sqlx::query_as(
+            "SELECT id, email, password_hash, display_name, is_active, must_change_password, \
+                    session_generation, \
+                    EXISTS (SELECT 1 FROM user_sessions s \
+                            WHERE s.family_id = $2 AND s.ended_at IS NOT NULL) AS session_ended \
+             FROM users WHERE id = $1",
+        )
+        .bind(id)
+        .bind(session)
+        .fetch_optional(&mut **self)
+        .await?)
+    }
+
     pub async fn insert_refresh_token(
         &mut self,
         token: &NewRefreshToken,
@@ -150,7 +178,7 @@ impl TenantTx {
     /// semantics). Returns the number of rows revoked; `0` for an unknown hash (or one that
     /// belongs to another tenant, which RLS hides) and for an already revoked family.
     pub async fn revoke_family_of_token(&mut self, token_hash: &str) -> Result<u64, StoreError> {
-        Ok(sqlx::query(
+        let revoked = sqlx::query(
             "UPDATE refresh_tokens SET revoked_at = now() \
              WHERE revoked_at IS NULL AND family_id IN \
                (SELECT family_id FROM refresh_tokens WHERE token_hash = $1)",
@@ -158,7 +186,16 @@ impl TenantTx {
         .bind(token_hash)
         .execute(&mut **self)
         .await?
-        .rows_affected())
+        .rows_affected();
+        sqlx::query(
+            "UPDATE user_sessions SET ended_at = now() \
+             WHERE ended_at IS NULL AND family_id IN \
+               (SELECT family_id FROM refresh_tokens WHERE token_hash = $1)",
+        )
+        .bind(token_hash)
+        .execute(&mut **self)
+        .await?;
+        Ok(revoked)
     }
 
     /// Consumes `presented_hash` and stores `next` (same user, same family) in its place; see
@@ -192,6 +229,17 @@ impl TenantTx {
             .bind(old.family_id)
             .execute(&mut **self)
             .await?;
+            // Only a rotated token presented again ends the session. One revoked by a logout or
+            // a password change already ended what it had to (logout-all spares the caller's).
+            if old.replaced {
+                sqlx::query(
+                    "UPDATE user_sessions SET ended_at = now() \
+                     WHERE family_id = $1 AND ended_at IS NULL",
+                )
+                .bind(old.family_id)
+                .execute(&mut **self)
+                .await?;
+            }
             return Ok(RotateOutcome::Reused);
         }
         if old.expired {
@@ -216,6 +264,7 @@ impl TenantTx {
             .await?;
         Ok(RotateOutcome::Rotated {
             user_id: old.user_id,
+            family_id: old.family_id,
         })
     }
 
@@ -224,25 +273,32 @@ impl TenantTx {
     /// "close sessions" / "deactivate".
     pub async fn close_all_sessions_of_user(&mut self, user_id: Uuid) -> Result<u64, StoreError> {
         self.invalidate_access_tokens(user_id).await?;
-        self.revoke_all_refresh_tokens_of_user(user_id).await
+        // Whoever asked for it may be who the sessions are being closed against.
+        self.retire_email_change_tokens(user_id).await?;
+        self.revoke_all_refresh_tokens_of_user(user_id, None).await
     }
 
     /// Revokes every live refresh token of the user (TS `logout-all`). Returns how many rows
     /// were revoked. The access tokens already issued keep working until they expire (the shared
     /// auth contract, `api_contracts/auth.rs`, calls logout-all twice with one access token);
-    /// [`Self::close_all_sessions_of_user`] also ends them.
+    /// [`Self::close_all_sessions_of_user`] also ends them. Every session is ended except
+    /// `caller`, the one of the access token that asked, so that token keeps working.
     pub async fn revoke_all_refresh_tokens_of_user(
         &mut self,
         user_id: Uuid,
+        caller: Option<Uuid>,
     ) -> Result<u64, StoreError> {
-        Ok(sqlx::query(
+        let revoked = sqlx::query(
             "UPDATE refresh_tokens SET revoked_at = now() \
              WHERE user_id = $1 AND revoked_at IS NULL",
         )
         .bind(user_id)
         .execute(&mut **self)
         .await?
-        .rows_affected())
+        .rows_affected();
+        self.end_sessions_of_user(user_id, caller.as_slice())
+            .await?;
+        Ok(revoked)
     }
 
     /// Adds one to the user's `session_generation`, atomically (a row-level increment, so two
@@ -295,7 +351,7 @@ impl TenantTx {
         keep_family: Option<Uuid>,
     ) -> Result<u64, StoreError> {
         self.invalidate_access_tokens(user_id).await?;
-        self.change_own_password(user_id, password_hash, keep_family)
+        self.change_own_password(user_id, password_hash, keep_family, None)
             .await
     }
 
@@ -308,6 +364,7 @@ impl TenantTx {
         user_id: Uuid,
         password_hash: &str,
         keep_family: Option<Uuid>,
+        caller: Option<Uuid>,
     ) -> Result<u64, StoreError> {
         sqlx::query(
             "UPDATE users SET password_hash = $2, must_change_password = FALSE, \
@@ -317,7 +374,10 @@ impl TenantTx {
         .bind(password_hash)
         .execute(&mut **self)
         .await?;
-        Ok(sqlx::query(
+        // A change of address asked with the old password must not survive it: its link would
+        // hand the account, and then «forgot password», to whoever asked.
+        self.retire_email_change_tokens(user_id).await?;
+        let revoked = sqlx::query(
             "UPDATE refresh_tokens SET revoked_at = now() \
              WHERE user_id = $1 AND revoked_at IS NULL \
                AND ($2::uuid IS NULL OR family_id <> $2)",
@@ -326,7 +386,10 @@ impl TenantTx {
         .bind(keep_family)
         .execute(&mut **self)
         .await?
-        .rows_affected())
+        .rows_affected();
+        let spared: Vec<Uuid> = [keep_family, caller].into_iter().flatten().collect();
+        self.end_sessions_of_user(user_id, &spared).await?;
+        Ok(revoked)
     }
 
     /// The family of a live (not revoked, not rotated, not expired) refresh token of `user_id`.

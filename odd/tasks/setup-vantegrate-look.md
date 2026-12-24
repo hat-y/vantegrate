@@ -5,15 +5,15 @@ Rama `feat/setup-vantegrate-look` (sale de `main` 59e5d2ac, solo tiene diseño y
 
 ## Retomar acá (2026-12-23)
 
-Todo está junto en `feat/security-practices`, que incluye las demás ramas. Se trabaja en la copia `/private/tmp/vantegrate-frontend`; la demo del usuario corre desde `/private/tmp/vantegrate-base` y no incluye T21. El PR sale de esta rama.
+**Publicado en producción:** toda la parte A, la foto (T14) y la seguridad (T21), en los PR #136, #138 y #139. El usuario entró y confirmó que funciona.
 
-Hecho y verificado de forma independiente: T1 a T11, T14 (foto), T19, T20, T22, T23 y T24. `check.sh` en 0, 84 pruebas de navegador en verde, contratos en verde.
-
-1. **Lo que diga el usuario después de probar** la demo nueva.
-2. **T21, seguridad:** hecha en `feat/security-practices`, que contiene todo lo anterior: el PR sale de esa rama. Después de desplegar: cargar `TRUSTED_PROXIES`, activar los avisos de seguridad de Dependabot en GitHub y confirmar que llegan los avisos `csp-violation` por HTTPS antes de pasar la CSP a bloqueo. Quedan aparte: Node 20 en la imagen de la web (sin soporte; el CI usa 24), botón de reintento cuando VantiOS responde 429, y n8n marca leído el correo antes de entregarlo.
-3. **Publicar:** un solo PR contra `main` (L28), con su autorización. Antes: comparar los números de migración (`0083` a `0086`) con `main`, y la revisión de Gentle AI por partes, porque entera supera su límite. Revisión humana obligatoria: migraciones, permisos y dinero.
-4. **T12:** falta la prueba con 5 personas.
-5. Después, el resto de la parte B: T13, T14b, T15 a T18.
+1. **En curso: T13**, rama `feat/account-sessions`, copia `/private/tmp/vantegrate-sessions`. Ver L41 y L42.
+2. **Node 24** en la imagen de la web: rama `build/web-node-24`, autorizada para publicar.
+3. **Copia diaria de la base:** lista y probada en `feat/db-backups` (`docs/runbooks/backups.md`), sin activar porque el usuario dijo que todavía no.
+4. **CSP:** revisar los avisos `csp-violation` hacia el 2026-12-30 y pasarla a bloqueo si no hay ninguno. El registro se borra con cada despliegue de la web.
+5. **Revisión humana** de permisos, dinero y fotos: pendiente.
+6. **T12:** falta la prueba con 5 personas.
+7. Después: T14b, T15, T16. T17 espera D2 y T18 espera D3.
 
 ## Cómo arrancar en otra sesión
 
@@ -155,3 +155,15 @@ Las redirecciones van en `core/setup/redirects.ts`. Al juntar pantallas, cada pa
 - L38 (evidencia, 2026-12-23): revisión de Gentle AI de T21 en tres partes (backend, web, CI y dependencias), las tres aprobadas. En el backend pidió una corrección: con una avalancha de firmas falsas, los mensajes válidos de Meta esperaban en una fila de a dos; se quitó la fila (a437a6c8). Quedan como mejoras sin bloquear: pruebas HTTP del 429 de los webhooks, qué webhook y qué límite en el log, contar los avisos de CSP descartados y rechazar fechas imposibles en las excepciones de vulnerabilidades.
 - L39 (usuario, 2026-12-23): "Dale hace el PR". Confirmó subirlo con el repositorio público y buscar claves antes: ninguna en los commits.
 - L40 (evidencia, 2026-12-23): 84 de 84 pruebas de navegador con la versión final. Revisión de Gentle AI del backend anterior a T21, en tres partes: permisos y menú, aprobada; monedas y pedidos, aprobada; fotos, sin aprobar. En fotos encontró que una imagen armada a propósito ocupaba al servidor, corregido en d0e54c1b y dado por resuelto; los otros dos hallazgos (código sin conectar) salen de cómo se partió la revisión: las conexiones están en `lib.rs` y `app.rs`. Queda para la revisión humana.
+- L41 (usuario, 2026-12-23): "Si funciona todo", después de entrar a producción. "Dale hacelo": publicar Node 24 y seguir con T13, guardando la dirección de conexión 90 días (era la recomendación).
+- L42 (usuario, 2026-12-23): "cuando llegues a 95% de contexto vas a dejar de hacer las tareas y decirme que lo tiene que hacer otra sesion". Al llegar: dejar el estado escrito acá y avisar.
+- L43 (diseño de T13, 2026-12-23):
+  - **Datos.** Migración `0093` (0087 a 0092 están tomadas por ramas de Arconte y Sellium). Tabla `user_sessions`, una fila por familia de `refresh_tokens`: `family_id` (PK), `tenant_id`, `user_id`, `device` (etiqueta como «Chrome en Windows», nunca el User-Agent entero), `address` (IP), `started_at`, `last_seen_at`, `ended_at`. Va aparte de `refresh_tokens` para que la API anterior siga funcionando y la rotación no tenga que copiar nada. `users.last_login_at`, que se completa con el inicio de la familia más nueva de cada persona; sin familias queda vacío («Nunca entró»).
+  - **90 días.** Un job borra las filas de `user_sessions` con `last_seen_at` de más de 90 días. `users.last_login_at` no se borra: es una fecha, sin dirección.
+  - **Se escribe** al ingresar y en cada renovación. Una sesión abierta desde antes crea su fila en la próxima renovación.
+  - **Cerrar es inmediato.** El token de acceso lleva `sid` (la familia) y la comprobación que ya se hace por pedido mira también `ended_at`. Un token sin `sid` (API anterior, «Ver como») sigue como hoy. No se sube `session_generation`: cerraría también la sesión actual.
+  - **Rutas** (`/api/v1/me`): `GET sessions`, `DELETE sessions/{id}`, `POST sessions/close-others`; `GET`, `POST` y `DELETE email-change`, `POST email-change/resend`. Todo prohibido dentro de «Ver como».
+  - **Correo propio:** pide la contraseña con el mismo límite que cambiar la contraseña; reutiliza `request_email_change`, los correos y la confirmación que ya existen. Confirmar cierra todas las sesiones, como hoy; la pantalla lo avisa antes.
+  - **No se muestra el lugar:** deducir la ciudad pide un servicio externo. Se muestran dispositivo, dirección y última actividad.
+- L44 (evidencia, 2026-12-23): T13 construida en `feat/account-sessions` (d7986f7e, f694b6c8, 91f55e1f, f4f6f942, b238afdd). 1325 contratos en verde antes de las correcciones. Verificador, primera vuelta: un cambio de correo pendiente sobrevivía al cambio de contraseña (quien la supiera se quedaba con la cuenta), los correos decían que lo pidió un administrador y dos «cerrar las demás» a la vez cerraban todo; corregido, y la segunda vuelta no encontró bloqueos. Decisión: cambiar o restablecer la contraseña, cerrar sesiones desde Usuarios o desactivar cancela también un cambio de correo que pidió un administrador. Cerrar uno mismo las otras sesiones no lo cancela.
+- L45 (evidencia, 2026-12-23): Gentle AI aprobó T13 en tres partes (datos, API y web); 87 de 87 pruebas de navegador. Mejoras que no bloquean: los intentos de cambio de correo que fallan gastan el cupo de 5 por hora, y el correo se manda con la fila de la persona bloqueada (ya era así en el cambio que pide un administrador). Falta: verlo el usuario, PR, una copia de la base antes de desplegar, y desplegar **primero el backend** y después la web.

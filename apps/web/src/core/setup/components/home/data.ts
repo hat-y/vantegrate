@@ -19,6 +19,7 @@ import {
 import { SELLIUM_MODULE_KEYS } from '../../selliumSection';
 import type { SetupSection } from '../../types';
 import { VANTIOS_MODELS_PERMISSION } from '../../vantiosSection';
+import { userPageHref } from '../ui';
 import type { SetupAppId } from './icons';
 import { useSource, type Source } from './source';
 
@@ -122,6 +123,11 @@ export function useReview(access: Access, scope: 'company' | 'apps'): Review {
     fetchEmailMailboxes,
     scope === 'company' && access.pages.has(HREF.mail),
   );
+  const users = useSource(
+    usersQuery.queryKey,
+    usersQuery.queryFn,
+    scope === 'company' && access.pages.has(HREF.users),
+  );
 
   const signals: Signal[] = [];
   const add = (key: string, count: number, one: string, many: string, detail: string, href: string) => {
@@ -156,11 +162,23 @@ export function useReview(access: Access, scope: 'company' | 'apps'): Review {
     HREF.mail,
   );
 
+  const never = (users.data ?? []).filter((u) => u.isActive && u.lastLoginAt === null);
+  add(
+    'never',
+    never.length,
+    'Persona que nunca entró',
+    'Personas que nunca entraron',
+    never.length === 1 ? never[0].displayName : 'Usuarios',
+    never.length === 1 ? userPageHref(never[0].id) : HREF.users,
+  );
+
   const sources: Source<unknown>[] = [company, documents, folders, mail];
   const asked = sources.filter((s) => s.state !== 'denied');
-  const failed = asked.filter((s) => s.state === 'failed');
+  const failed = [...asked, users].filter((s) => s.state === 'failed');
+  // The people hold nothing back once there is something to show, but «nada pendiente» needs them.
+  const loading = asked.some((s) => s.state === 'loading') || (!signals.length && users.state === 'loading');
   return {
-    state: asked.length === 0 ? 'denied' : asked.some((s) => s.state === 'loading') ? 'loading' : 'ok',
+    state: asked.length === 0 ? 'denied' : loading ? 'loading' : 'ok',
     signals,
     failed: failed.length > 0,
     busy: failed.some((s) => s.busy),
