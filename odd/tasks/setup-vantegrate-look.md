@@ -7,7 +7,7 @@ Rama `feat/setup-vantegrate-look` (sale de `main` 59e5d2ac, solo tiene diseño y
 
 **Publicado en producción:** la parte A, la foto (T14), la seguridad (T21), Node 24 y las sesiones (T13), en los PR #136 y #138 a #141.
 
-1. **Sigue:** T14b (cargo y teléfono), T15 (números que faltan) o T16 (credenciales, segunda parte); lo elige el usuario. T17 espera D2 y T18 espera D3.
+1. **En curso: T15** (números que faltan), rama `feat/summary-figures`, copia `/private/tmp/vantegrate-frontend`. Después: T14b y T16. T17 espera D2 y T18 espera D3.
 2. **Copia diaria de la base:** lista y probada en `feat/db-backups` (`docs/runbooks/backups.md`), sin activar porque el usuario dijo que todavía no. Hay copias a mano en `/var/backups/vantegrate` del servidor.
 3. **CSP:** revisar los avisos `csp-violation` hacia el 2026-12-30 y pasarla a bloqueo si no hay ninguno. El registro se borra con cada despliegue de la web: mirarlo antes de desplegar (hasta ahora, ninguno).
 4. **Revisión humana** de permisos, dinero, fotos y sesiones: pendiente.
@@ -166,3 +166,4 @@ Las redirecciones van en `core/setup/redirects.ts`. Al juntar pantallas, cada pa
 - L44 (evidencia, 2026-12-23): T13 construida en `feat/account-sessions` (d7986f7e, f694b6c8, 91f55e1f, f4f6f942, b238afdd). 1325 contratos en verde antes de las correcciones. Verificador, primera vuelta: un cambio de correo pendiente sobrevivía al cambio de contraseña (quien la supiera se quedaba con la cuenta), los correos decían que lo pidió un administrador y dos «cerrar las demás» a la vez cerraban todo; corregido, y la segunda vuelta no encontró bloqueos. Decisión: cambiar o restablecer la contraseña, cerrar sesiones desde Usuarios o desactivar cancela también un cambio de correo que pidió un administrador. Cerrar uno mismo las otras sesiones no lo cancela.
 - L45 (evidencia, 2026-12-23): Gentle AI aprobó T13 en tres partes (datos, API y web); 87 de 87 pruebas de navegador. Mejoras que no bloquean: los intentos de cambio de correo que fallan gastan el cupo de 5 por hora, y el correo se manda con la fila de la persona bloqueada (ya era así en el cambio que pide un administrador). Falta: verlo el usuario, PR, una copia de la base antes de desplegar, y desplegar **primero el backend** y después la web.
 - L46 (usuario, 2026-12-23): "DAle publicalo", después de ver la demo. PR #141 en producción el 2026-12-24: copia de la base restaurada y migración ensayada sobre ella antes; backend y después web. 1331 contratos y 87 pruebas de navegador en verde.
+- L47 (usuario, 2026-12-23): "Si cerralas y empeza con lo de los numeros que faltan en los resumenes". Autoriza T15, rama `feat/summary-figures`.
