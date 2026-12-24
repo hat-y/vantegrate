@@ -26,7 +26,7 @@ pub struct ArconteProcessRequest {
     pub mime: String,
     /// 1..4 model ids, one extraction each.
     pub models: Vec<String>,
-    /// Optional full prompt; blank = the n8n workflow's own default.
+    /// Optional full prompt; blank = the default extraction prompt.
     pub prompt: Option<String>,
     /// Optional description of the expected `documento` shape (used when `prompt` is blank).
     #[serde(rename = "schemaHint")]
@@ -130,7 +130,7 @@ pub struct ArconteRunDetail {
     pub run_id: String,
     #[serde(rename = "runTs")]
     pub run_ts: String,
-    /// The prompt sent; `""` when the workflow default was used (TS stored `prompt ?? ''`).
+    /// The prompt sent; `""` when the default prompt was used (TS stored `prompt ?? ''`).
     pub prompt: String,
     #[serde(rename = "schemaHint")]
     pub schema_hint: Option<String>,

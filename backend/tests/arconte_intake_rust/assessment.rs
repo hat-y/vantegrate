@@ -59,7 +59,7 @@ async fn read_one(cuit: &str, number: &str, extra: &str) -> (String, String, Val
 }
 
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and ARCONTE_STUB_ADDR"]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
 async fn a_reading_stores_its_validations_and_alerts_and_validates_a_clean_document() {
     stub::ensure();
     configure(&["read/good"], "ctrl/agree", json!({})).await;
@@ -116,7 +116,7 @@ async fn a_reading_stores_its_validations_and_alerts_and_validates_a_clean_docum
 }
 
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and ARCONTE_STUB_ADDR"]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
 async fn a_total_that_does_not_add_up_blocks_the_approval_until_the_edit_fixes_it() {
     stub::ensure();
     configure(&["read/badtotal"], "ctrl/agree", json!({})).await;
@@ -158,7 +158,7 @@ async fn a_total_that_does_not_add_up_blocks_the_approval_until_the_edit_fixes_i
 }
 
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and ARCONTE_STUB_ADDR"]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
 async fn every_edit_recomputes_the_checks_the_alerts_and_the_status() {
     stub::ensure();
     configure(&["read/good"], "ctrl/agree", json!({})).await;
@@ -244,7 +244,7 @@ async fn every_edit_recomputes_the_checks_the_alerts_and_the_status() {
 }
 
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and ARCONTE_STUB_ADDR"]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
 async fn a_second_document_with_the_same_key_is_a_duplicate_error() {
     stub::ensure();
     configure(&["read/good"], "ctrl/agree", json!({})).await;
@@ -324,7 +324,7 @@ async fn seed_history(cuit: &str, issued: &str, total: &str) -> Uuid {
 }
 
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and ARCONTE_STUB_ADDR"]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
 async fn alerts_compare_the_document_with_the_history_of_its_supplier() {
     stub::ensure();
     configure(
@@ -392,7 +392,7 @@ async fn alerts_compare_the_document_with_the_history_of_its_supplier() {
 }
 
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and ARCONTE_STUB_ADDR"]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
 async fn a_job_that_runs_out_of_attempts_leaves_the_document_in_error_not_processing() {
     stub::ensure();
     configure(&["read/good"], "ctrl/agree", json!({})).await;

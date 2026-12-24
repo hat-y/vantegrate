@@ -8,7 +8,7 @@
 //! 2 minutes: AGENTS.md lesson 11, the tests never race it: they wait for a session that started on
 //! the state they set and for the queue to be idle) and installs one trigger that makes a delivery
 //! fail. Needs `CONTRACT_USERNAME`/`CONTRACT_PASSWORD`, `EMAIL_INBOUND_ADDRESS` and
-//! `ARCONTE_STUB_ADDR` (the stand-in n8n that reads the documents). Run with `--test-threads=1`.
+//! `OPENROUTER_STUB_ADDR` (the stand-in OpenRouter that reads the documents). Run with `--test-threads=1`.
 
 #[path = "../common/onboarding.rs"]
 mod onboarding;
@@ -208,7 +208,7 @@ pub(crate) async fn sql() -> PgPool {
 
 // ---- setup ----------------------------------------------------------------------------------
 
-/// Arconte reading on the stand-in n8n with `EmailIntake` on, and no mailbox left in `host`.
+/// Arconte reading on the stand-in OpenRouter with `EmailIntake` on, and no mailbox left in `host`.
 pub(crate) async fn setup(host: &str) -> String {
     stub::ensure();
     let t = admin(host).await;

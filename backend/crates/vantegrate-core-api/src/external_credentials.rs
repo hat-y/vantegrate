@@ -21,13 +21,14 @@ use serde_json::Value;
 use uuid::Uuid;
 use vantegrate_core_outbound::{
     KeyCheck, MIN_API_KEY_LEN, OpenRouterClient, OpenRouterEmbedder, OpenRouterProvider,
-    OpenRouterTranscriber, OutboundError, Secret,
+    OpenRouterTranscriber, Outbound, OutboundError, Secret,
 };
 use vantegrate_core_store::TenantTx;
 use vantegrate_core_store::channel_integrations::CredentialsError;
 use vantegrate_core_store::external_credentials::{
     ExternalCredentialInput, ExternalCredentialStatus,
 };
+use vantegrate_core_store::secrets::SecretKeys;
 use vantegrate_core_types::FieldError;
 use vantegrate_core_types::external_credentials::{
     AUTH_TYPE_BASIC, AUTH_TYPE_BEARER, AUTH_TYPE_HEADER, ExternalCredentialDto,
@@ -490,8 +491,20 @@ pub async fn openrouter_for<'a>(
     state: &'a AppState,
     tx: &mut TenantTx,
 ) -> Result<TenantOpenRouter<'a>, ApiError> {
-    let key = tenant_key(state, tx).await?;
+    let key = tenant_key(state.config.channel_keys.as_deref(), tx).await?;
     Ok(TenantOpenRouter { state, key })
+}
+
+/// [`openrouter_for`]'s completion client for code that has no `AppState` (background jobs).
+pub(crate) async fn openrouter_client_for(
+    outbound: &Outbound,
+    keys: Option<&SecretKeys>,
+    tx: &mut TenantTx,
+) -> Result<OpenRouterClient, ApiError> {
+    match tenant_key(keys, tx).await? {
+        Some(key) => Ok(outbound.openrouter_with_key(&key)?),
+        None => Ok(outbound.openrouter()?.clone()),
+    }
 }
 
 impl TenantOpenRouter<'_> {
@@ -528,8 +541,11 @@ impl TenantOpenRouter<'_> {
     }
 }
 
-async fn tenant_key(state: &AppState, tx: &mut TenantTx) -> Result<Option<Secret>, ApiError> {
-    let Some(keys) = state.config.channel_keys.as_deref() else {
+async fn tenant_key(
+    keys: Option<&SecretKeys>,
+    tx: &mut TenantTx,
+) -> Result<Option<Secret>, ApiError> {
+    let Some(keys) = keys else {
         let stored = tx
             .external_credential_statuses()
             .await

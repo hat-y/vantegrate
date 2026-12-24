@@ -28,7 +28,7 @@ fn reasons(body: &Value) -> Vec<(String, i64)> {
 /// A4 (S3, S4, S9): a signed mail to the own address creates one Arconte document of source `email`
 /// in `processing`, with the attachment's bytes, and enqueues its reading.
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, ARCONTE_STUB_ADDR, N8N_PROVIDER_*, EMAIL_INBOUND_ADDRESS"]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, OPENROUTER_STUB_ADDR, N8N_PROVIDER_*, EMAIL_INBOUND_ADDRESS"]
 async fn a4_a_signed_mail_to_the_own_address_creates_a_processing_email_document_with_its_reading_queued()
  {
     // `slow/*` keeps the reading running for 12 s: the document is still `processing` below.
@@ -88,7 +88,7 @@ async fn a4_a_signed_mail_to_the_own_address_creates_a_processing_email_document
 /// A5 (S2): the alias of the global inbox picks the tenant; the From header never does; an unknown
 /// recipient is ignored and creates nothing anywhere.
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, ARCONTE_STUB_ADDR, N8N_PROVIDER_*, EMAIL_INBOUND_ADDRESS"]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, OPENROUTER_STUB_ADDR, N8N_PROVIDER_*, EMAIL_INBOUND_ADDRESS"]
 async fn a5_the_alias_of_the_global_inbox_picks_the_tenant_and_the_sender_never_does() {
     let (_t, acme_mb) = setup_acme("read/good").await;
     let globex_own = register_own_address(GLOBEX).await.own;
@@ -146,7 +146,7 @@ async fn a5_the_alias_of_the_global_inbox_picks_the_tenant_and_the_sender_never_
 
 /// A6 (S3): a refused signature is 401 PROVIDER_UNAUTHORIZED (RFC 9457) and changes nothing.
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, ARCONTE_STUB_ADDR, N8N_PROVIDER_*, EMAIL_INBOUND_ADDRESS"]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, OPENROUTER_STUB_ADDR, N8N_PROVIDER_*, EMAIL_INBOUND_ADDRESS"]
 async fn a6_an_invalid_signature_is_401_and_creates_nothing() {
     let (_t, mb) = setup_acme("read/good").await;
     let own = mb.own;
@@ -211,7 +211,7 @@ async fn a6_an_invalid_signature_is_401_and_creates_nothing() {
 /// A7 (S4): `EmailIntake` is off by default and honoured when off; an unlicensed `arconte` module
 /// ignores the mail too. Nothing is created and no reading is queued.
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, ARCONTE_STUB_ADDR, N8N_PROVIDER_*, EMAIL_INBOUND_ADDRESS"]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, OPENROUTER_STUB_ADDR, N8N_PROVIDER_*, EMAIL_INBOUND_ADDRESS"]
 async fn a7_with_email_intake_or_the_arconte_module_off_the_mail_is_ignored_and_nothing_is_created()
 {
     let _licence = licence_guard::LicenceGuard::new("globex", "arconte");
@@ -278,7 +278,7 @@ async fn a7_with_email_intake_or_the_arconte_module_off_the_mail_is_ignored_and_
 /// A8 (S4): the same mail twice is one document per attachment (idempotent per message-id and
 /// attachment index); the same file under another message-id is a new document.
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, ARCONTE_STUB_ADDR, N8N_PROVIDER_*, EMAIL_INBOUND_ADDRESS"]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, OPENROUTER_STUB_ADDR, N8N_PROVIDER_*, EMAIL_INBOUND_ADDRESS"]
 async fn a8_the_same_mail_twice_creates_one_document_per_attachment() {
     let (t, mb) = setup_acme("read/good").await;
     let own = mb.own;
@@ -333,7 +333,7 @@ async fn a8_the_same_mail_twice_creates_one_document_per_attachment() {
 /// A9 (S4, S8): unsupported and oversized attachments are discarded with their reason while the
 /// valid one is kept; a mail without any valid attachment creates nothing.
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, ARCONTE_STUB_ADDR, N8N_PROVIDER_*, EMAIL_INBOUND_ADDRESS"]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, OPENROUTER_STUB_ADDR, N8N_PROVIDER_*, EMAIL_INBOUND_ADDRESS"]
 async fn a9_unsupported_and_oversized_attachments_are_discarded_and_a_mail_without_valid_ones_creates_nothing()
  {
     let (t, mb) = setup_acme("read/good").await;
@@ -409,7 +409,7 @@ async fn a9_unsupported_and_oversized_attachments_are_discarded_and_a_mail_witho
 /// A10 (S1, S2): tenant isolation. A mail to globex's address lands in globex only; each tenant
 /// sees only its own mailbox and documents; another tenant's document is a 404.
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, ARCONTE_STUB_ADDR, N8N_PROVIDER_*, EMAIL_INBOUND_ADDRESS"]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, OPENROUTER_STUB_ADDR, N8N_PROVIDER_*, EMAIL_INBOUND_ADDRESS"]
 async fn a10_a_mail_lands_only_in_the_tenant_of_its_recipient_and_each_tenant_sees_only_its_own() {
     let _licence = licence_guard::LicenceGuard::new("globex", "arconte");
     let (acme_t, acme_mb) = setup_acme("read/good").await;
@@ -500,7 +500,7 @@ async fn a10_a_mail_lands_only_in_the_tenant_of_its_recipient_and_each_tenant_se
 /// A11 (S4): the existing reading runs on the emailed file (simulated LLM) and the document
 /// leaves `processing` with its fields, source `email`, listed in the inbox filtered by source.
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, ARCONTE_STUB_ADDR, N8N_PROVIDER_*, EMAIL_INBOUND_ADDRESS"]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, OPENROUTER_STUB_ADDR, N8N_PROVIDER_*, EMAIL_INBOUND_ADDRESS"]
 async fn a11_the_emailed_attachment_is_read_by_the_existing_reading_and_shows_in_the_inbox() {
     let (t, mb) = setup_acme("read/good").await;
     let own = mb.own;
@@ -550,7 +550,7 @@ async fn a11_the_emailed_attachment_is_read_by_the_existing_reading_and_shows_in
 /// A12 (S8): limits are per tenant and bounded by the platform ceilings; over-ceiling values are
 /// refused without changing the stored ones; the attachment limit applies to the next mail.
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, ARCONTE_STUB_ADDR, N8N_PROVIDER_*, EMAIL_INBOUND_ADDRESS"]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, OPENROUTER_STUB_ADDR, N8N_PROVIDER_*, EMAIL_INBOUND_ADDRESS"]
 async fn a12_the_limits_are_set_per_tenant_below_the_platform_ceilings_and_apply_to_the_next_mail()
 {
     let (t, mb) = setup_acme("read/good").await;

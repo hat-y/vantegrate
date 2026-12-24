@@ -4,6 +4,9 @@
 //! first) and then the app grant `app.arconte:visible` without `app.arconte:hidden`, the same rule
 //! that lists the Arconte app in `/navigation` (TS only required an authenticated user).
 
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
 use axum::Json;
 use axum::Router;
 use axum::body::Bytes;
@@ -12,9 +15,12 @@ use axum::extract::{FromRequestParts, Path, RawQuery, State};
 use axum::http::request::Parts;
 use axum::routing::{get, post};
 use chrono::{DateTime, SecondsFormat, Utc};
-use serde_json::{Value, json};
+use serde_json::Value;
 use tokio::task::JoinSet;
 use uuid::Uuid;
+use vantegrate_core_outbound::{
+    DocumentAnswer, DocumentRequest, OpenRouterClient, Outbound, OutboundError, document_mime,
+};
 use vantegrate_core_store::arconte::{
     ArconteResultRow, ArconteRunRow, NewArconteResult, NewArconteRun,
 };
@@ -32,7 +38,7 @@ use crate::ai_ledger::{self, Spend};
 use crate::app::AppState;
 use crate::auth::parse_json;
 use crate::capability::Principal;
-use crate::error::{ApiError, code, outbound_detail};
+use crate::error::{ApiError, code};
 use crate::modules::{Arconte, RequireModule};
 use crate::permission_sets::{begin, internal};
 use axum::http::StatusCode;
@@ -134,7 +140,7 @@ pub(crate) fn parse_process(body: &Value) -> Result<ProcessInput, ApiError> {
 }
 
 /// `arconte.service.ts:40-50`: an explicit prompt wins, else a template around the schema hint,
-/// else `None` (the n8n workflow then uses its own default prompt).
+/// else `None` ([`DEFAULT_PROMPT`] is sent and the run stores no prompt).
 pub(crate) fn resolve_prompt(prompt: Option<&str>, schema_hint: Option<&str>) -> Option<String> {
     if let Some(p) = prompt.map(str::trim).filter(|p| !p.is_empty()) {
         return Some(p.to_string());
@@ -209,6 +215,162 @@ fn decimal(v: Option<&Value>, limit: f64) -> Option<String> {
 const NOT_READ: &str = "El servicio de lectura no pudo procesar el documento.";
 const BAD_ANSWER: &str = "La respuesta del servicio de lectura no es válida.";
 const NOT_PROCESSED: &str = "No se pudo procesar el documento con este modelo.";
+const NOT_CONFIGURED: &str = "La lectura de documentos no está configurada.";
+const TOO_SLOW: &str =
+    "La lectura tardó demasiado en responder. Probá volver a procesar el documento.";
+const UNAVAILABLE: &str =
+    "No se pudo conectar con el servicio de lectura. Probá volver a procesar el documento.";
+const KEY_REFUSED: &str =
+    "OpenRouter rechazó la clave. Un administrador tiene que revisarla en Credenciales externas.";
+const NO_CREDIT: &str =
+    "La cuenta de OpenRouter no tiene saldo. Cargá crédito y volvé a procesar el documento.";
+const TOO_MANY: &str = "La cuenta de OpenRouter recibió demasiados pedidos. Esperá unos minutos y volvé a procesar el documento.";
+
+/// The prompt of `/process` when the person wrote neither a prompt nor a schema hint.
+const DEFAULT_PROMPT: &str = r#"Sos un extractor de datos de comprobantes fiscales argentinos (facturas A/B/C/E/M, tickets, notas de crédito/débito, presupuestos). Mirá el documento y respondé SOLO con un objeto JSON válido, sin markdown, sin explicaciones, con EXACTAMENTE esta forma:
+{"tipo_comprobante":"FACTURA_A|FACTURA_B|FACTURA_C|FACTURA_E|FACTURA_M|NOTA_CREDITO|NOTA_DEBITO|TICKET|PRESUPUESTO|OTRO","numero":"0003-00012345","fecha_emision":"YYYY-MM-DD","emisor":{"razon_social":"","cuit":"","condicion_iva":"","domicilio":""},"receptor":{"razon_social":"","cuit_o_dni":"","condicion_iva":""},"items":[{"descripcion":"","cantidad":0,"unidad":"","precio_unitario":0,"subtotal":0}],"totales":{"neto_gravado":0,"iva":0,"percepciones":0,"exento":0,"total":0,"moneda":"ARS"},"cae":{"numero":"","vencimiento":"YYYY-MM-DD"},"confianza":0.0,"observaciones":""}
+Reglas: transcribí TODOS los items sin omitir filas. Los montos van como números, sin separador de miles y con punto decimal. Las fechas en formato YYYY-MM-DD. Todo dato que NO figure en el documento va como null — PROHIBIDO inventar o completar por deducción. confianza es tu confianza global de 0 a 1. En observaciones anotá en 1 oración cualquier cosa rara (ilegible, cortada, manuscrita, no parece un comprobante)."#;
+
+/// The longest reading `/process` waits for, whatever the company's `timeoutSec`: the web proxy gives
+/// up on the whole request at 150 s.
+const MAX_PROCESS_TIMEOUT: Duration = Duration::from_secs(120);
+
+/// Whether this server can read documents at all (whose account pays is decided per company).
+pub(crate) fn reading_available(outbound: &Outbound) -> Result<(), ApiError> {
+    outbound
+        .openrouter()
+        .map(|_| ())
+        .map_err(|e| ApiError::new(StatusCode::SERVICE_UNAVAILABLE, e.code(), NOT_CONFIGURED))
+}
+
+/// What the person is told when OpenRouter answers with this status. Its own text is never shown.
+fn status_message(status: u16) -> &'static str {
+    match status {
+        401 | 403 => KEY_REFUSED,
+        402 => NO_CREDIT,
+        408 => TOO_SLOW,
+        429 => TOO_MANY,
+        500.. => UNAVAILABLE,
+        _ => NOT_READ,
+    }
+}
+
+fn call_message(e: &OutboundError) -> &'static str {
+    match e {
+        OutboundError::NotConfigured(_) => NOT_CONFIGURED,
+        OutboundError::Timeout(_) => TOO_SLOW,
+        OutboundError::Status { status, .. } => status_message(*status),
+        OutboundError::Unreachable(_) | OutboundError::ResponseTooLarge { .. } => UNAVAILABLE,
+        OutboundError::Malformed { .. } => BAD_ANSWER,
+    }
+}
+
+/// One document read by one model.
+pub(crate) struct Asked {
+    pub result: ArconteResult,
+    /// A model worked on it, so it goes to the ledger.
+    pub billed: bool,
+    /// `result.error` names a failure of the call or the account, not of this document.
+    pub provider_failed: bool,
+}
+
+pub(crate) async fn ask(
+    client: &OpenRouterClient,
+    request: &DocumentRequest<'_>,
+    timeout: Duration,
+) -> Asked {
+    let mime = document_mime(request.base64, request.declared_mime);
+    let started = Instant::now();
+    match client.read_document(request, timeout).await {
+        Ok(answer) => map_answer(&answer, request.model, mime, started.elapsed()),
+        Err(e) => {
+            tracing::warn!(event = "arconte.read.provider", error = %e, model = request.model);
+            Asked {
+                result: failure(request.model, mime, call_message(&e)),
+                billed: false,
+                provider_failed: !matches!(e, OutboundError::Malformed { .. }),
+            }
+        }
+    }
+}
+
+/// Some models wrap the JSON in a ``` or ```json fence.
+fn unfenced(content: &str) -> &str {
+    let text = content.trim();
+    let Some(inner) = text.strip_prefix("```") else {
+        return text;
+    };
+    let inner = match inner.get(..4) {
+        Some(word) if word.eq_ignore_ascii_case("json") => &inner[4..],
+        _ => inner,
+    };
+    inner.strip_suffix("```").unwrap_or(inner).trim()
+}
+
+/// Cost per thousand documents of a cost written with 8 fractional digits, without floats.
+fn per_thousand(cost: &str) -> Option<String> {
+    let units: u128 = cost.replace('.', "").parse().ok()?;
+    let total = units.checked_mul(1000)?;
+    Some(format!(
+        "{}.{:08}",
+        total / 100_000_000,
+        total % 100_000_000
+    ))
+}
+
+fn map_answer(answer: &DocumentAnswer, model: &str, mime: &str, elapsed: Duration) -> Asked {
+    let usage = |k: &str| answer.usage.get(k);
+    let cost = decimal(usage("cost"), COST_LIMIT);
+    let procesamiento = ArconteProcessing {
+        modelo: model_name(answer.model.as_deref())
+            .unwrap_or(model)
+            .to_string(),
+        tipo_archivo: mime.to_string(),
+        tokens_entrada: int(usage("prompt_tokens")),
+        tokens_salida: int(usage("completion_tokens")),
+        costo_por_1000_docs_usd: cost.as_deref().and_then(per_thousand),
+        costo_usd: cost,
+        latencia_ms: i32::try_from(elapsed.as_millis()).ok(),
+    };
+    let content = answer.content.as_deref().map(unfenced).unwrap_or_default();
+    let billed = !content.is_empty()
+        || procesamiento.costo_usd.is_some()
+        || procesamiento.tokens_entrada.is_some();
+    let asked = |result, provider_failed| Asked {
+        result,
+        billed,
+        provider_failed,
+    };
+    if let Some(error) = answer.error {
+        tracing::warn!(event = "arconte.read.provider", code = ?error.status, model);
+        let message = error.status.map_or(NOT_READ, status_message);
+        return asked(error_result(procesamiento, message), error.status.is_some());
+    }
+    // The parse error is not logged: it can quote the document.
+    let Ok(documento) = serde_json::from_str::<Value>(content) else {
+        tracing::warn!(event = "arconte.read.not_json", model);
+        return asked(error_result(procesamiento, NOT_READ), false);
+    };
+    // `\u0000` is how serde_json prints a NUL: jsonb cannot store it.
+    if !documento.is_object() || documento.to_string().contains("\\u0000") {
+        tracing::warn!(event = "arconte.read.no_documento", model);
+        return asked(error_result(procesamiento, BAD_ANSWER), false);
+    }
+    let result = ArconteResult {
+        ok: true,
+        modelo: procesamiento.modelo.clone(),
+        documento: Some(documento),
+        error: None,
+        is_error: false,
+        procesamiento,
+    };
+    asked(result, false)
+}
+
+/// A model name that fits its column.
+fn model_name(name: Option<&str>) -> Option<&str> {
+    name.filter(|m| !m.is_empty() && m.chars().count() <= MAX_MODEL_CHARS && !m.contains('\0'))
+}
 
 /// What the flow says it used (`procesamiento`), with the values that do not fit dropped.
 pub(crate) fn processing_of(body: Option<&Value>, model: &str, mime: &str) -> ArconteProcessing {
@@ -221,9 +383,7 @@ pub(crate) fn processing_of(body: Option<&Value>, model: &str, mime: &str) -> Ar
         .and_then(Value::as_object)
         .map(|o| Value::Object(o.clone()));
     let p = |k: &str| proc.as_ref().and_then(|o| o.get(k));
-    let reported = p("modelo")
-        .and_then(Value::as_str)
-        .filter(|m| !m.is_empty() && m.chars().count() <= MAX_MODEL_CHARS && !m.contains('\0'));
+    let reported = model_name(p("modelo").and_then(Value::as_str));
     ArconteProcessing {
         modelo: reported.unwrap_or(model).to_string(),
         tipo_archivo: p("tipo_archivo")
@@ -235,48 +395,6 @@ pub(crate) fn processing_of(body: Option<&Value>, model: &str, mime: &str) -> Ar
         costo_usd: decimal(p("costo_usd"), COST_LIMIT),
         costo_por_1000_docs_usd: decimal(p("costo_por_1000_docs_usd"), f64::INFINITY),
         latencia_ms: int(p("latencia_ms")),
-    }
-}
-
-/// A result the provider worked for: it was read, or it says what it used. A call that never got an
-/// answer spent nothing we know of.
-pub(crate) fn answered(r: &ArconteResult) -> bool {
-    r.ok || r.procesamiento.costo_usd.is_some() || r.procesamiento.tokens_entrada.is_some()
-}
-
-/// `arconte.service.ts:75-97` (`mapN8nResponse`). Differences: an answer with no JSON body is an
-/// error result (TS `resp.json()` threw), `ok: true` without an object `documento`/`factura` is
-/// one too (TS passed it through), and numbers that do not fit their column are dropped.
-pub(crate) fn map_n8n(body: Option<&Value>, model: &str, mime: &str) -> ArconteResult {
-    let Some(data) = body else {
-        return failure(model, mime, BAD_ANSWER);
-    };
-    let procesamiento = processing_of(Some(data), model, mime);
-    let modelo = procesamiento.modelo.clone();
-    if data.get("ok") != Some(&Value::Bool(true)) {
-        let cause = data.get("error").and_then(Value::as_str);
-        tracing::warn!(event = "arconte.n8n.failed", error = ?cause, model);
-        return error_result(procesamiento, NOT_READ);
-    }
-    let documento = first_present(data.get("documento"), data.get("factura"))
-        .filter(|d| d.is_object())
-        .cloned();
-    let Some(documento) = documento else {
-        tracing::warn!(event = "arconte.n8n.no_documento", model);
-        return error_result(procesamiento, BAD_ANSWER);
-    };
-    // `\u0000` is how serde_json prints a NUL: jsonb cannot store it.
-    if documento.to_string().contains("\\u0000") {
-        tracing::warn!(event = "arconte.n8n.nul_documento", model);
-        return error_result(procesamiento, BAD_ANSWER);
-    }
-    ArconteResult {
-        ok: true,
-        modelo,
-        documento: Some(documento),
-        error: None,
-        is_error: false,
-        procesamiento,
     }
 }
 
@@ -358,9 +476,9 @@ pub(crate) fn iso(at: DateTime<Utc>) -> String {
     at.to_rfc3339_opts(SecondsFormat::Millis, true)
 }
 
-/// `POST /process` (`arconte.routes.ts:45-72`, `arconte.service.ts:101-175`): validate, then fan
-/// out to the n8n workflow once per model, concurrently; one model failing is its own error
-/// result, never a failed run; then persist the run and answer 200 `{ok, runId, results}`.
+/// `POST /process` (`arconte.routes.ts:45-72`, `arconte.service.ts:101-175`): validate, then ask
+/// OpenRouter once per model, concurrently; one model failing is its own error result, never a
+/// failed run; then persist the run and answer 200 `{ok, runId, results}`.
 async fn process(
     State(state): State<AppState>,
     ArconteAccess(principal): ArconteAccess,
@@ -369,39 +487,51 @@ async fn process(
     let body: Value = parse_json(&body)?;
     let input = parse_process(&body)?;
     drop(body);
-    // service.ts:105-113: no webhook configured = 503 (TS code ARCONTE_BACKEND_NOT_CONFIGURED,
-    // here the shared UPSTREAM_NOT_CONFIGURED of every outbound client, D42/D45).
-    let client = state.outbound.arconte()?.clone();
+    reading_available(&state.outbound)?;
     let mut tx = begin(&state, &principal.tenant).await?;
     crate::ai_usage::ensure_open(&mut tx, "arconte").await?;
+    let client = crate::external_credentials::openrouter_for(&state, &mut tx)
+        .await?
+        .client()?;
+    let seconds = tx
+        .find_arconte_settings()
+        .await
+        .map_err(|e| internal(&e))?
+        .unwrap_or_else(crate::arconte_documents::default_settings)
+        .timeout_sec;
     drop(tx);
+    let timeout =
+        Duration::from_secs(u64::try_from(seconds).unwrap_or(0).max(1)).min(MAX_PROCESS_TIMEOUT);
 
     let prompt = resolve_prompt(input.prompt.as_deref(), input.schema_hint.as_deref());
+    let sent: Arc<str> = prompt.as_deref().unwrap_or(DEFAULT_PROMPT).into();
+    let base64: Arc<str> = input.base64.into();
     let run_ts = Utc::now();
     let mut tasks = JoinSet::new();
     for (position, model) in input.models.iter().enumerate() {
-        let client = client.clone();
+        let (client, sent, base64) = (client.clone(), sent.clone(), base64.clone());
         let (model, mime) = (model.clone(), input.mime.clone());
-        // service.ts:123-128: { base64, mime, model, prompt? }.
-        let mut payload = json!({ "base64": input.base64, "mime": mime, "model": model });
-        if let Some(p) = &prompt {
-            payload["prompt"] = Value::String(p.clone());
-        }
         tasks.spawn(async move {
-            let result = match client.post(&payload).await {
-                Ok(answer) => map_n8n(answer.body.as_ref(), &model, &mime),
-                Err(e) => {
-                    tracing::warn!(event = "arconte.process.n8n", error = %e, model);
-                    failure(&model, &mime, outbound_detail(&e))
-                }
+            let request = DocumentRequest {
+                model: &model,
+                prompt: &sent,
+                base64: &base64,
+                declared_mime: &mime,
             };
-            (position, result)
+            (position, ask(&client, &request, timeout).await)
         });
     }
+    let spend = Spend::arconte_test(principal.user.id);
+    let mut spent = Vec::new();
     let mut results: Vec<Option<ArconteResult>> = vec![None; input.models.len()];
     while let Some(done) = tasks.join_next().await {
         match done {
-            Ok((position, result)) => results[position] = Some(result),
+            Ok((position, asked)) => {
+                if asked.billed {
+                    spent.push((position, spend.processing(&asked.result.procesamiento)));
+                }
+                results[position] = Some(asked.result);
+            }
             Err(e) => tracing::error!(error = %e, "arconte model task failed"),
         }
     }
@@ -436,12 +566,9 @@ async fn process(
             })
             .collect(),
     };
-    let spend = Spend::arconte_test(principal.user.id);
-    let spent: Vec<_> = results
-        .iter()
-        .filter(|r| answered(r))
-        .map(|r| spend.processing(&r.procesamiento))
-        .collect();
+    // In request order, whatever order the models answered in.
+    spent.sort_by_key(|(position, _)| *position);
+    let spent: Vec<_> = spent.into_iter().map(|(_, entry)| entry).collect();
     ai_ledger::record(&state.store, &principal.tenant, &spent).await;
     let mut tx = begin(&state, &principal.tenant).await?;
     tx.insert_arconte_run(&run)
@@ -697,29 +824,34 @@ mod tests {
         assert_eq!(p.costo_por_1000_docs_usd, None);
     }
 
-    #[test]
-    fn an_ok_answer_maps_the_documento_and_the_metrics() {
-        let r = map_n8n(
-            Some(&json!({
-                "ok": true,
-                "documento": {"total": 12.5},
-                "procesamiento": {
-                    "modelo": "m/real", "tipo_archivo": "pdf", "tokens_entrada": 100,
-                    "tokens_salida": 20, "costo_usd": 0.0012, "costo_por_1000_docs_usd": 1.2,
-                    "latencia_ms": 850
-                }
-            })),
+    fn answered_with(content: Option<&str>, usage: Value, error: Option<u16>) -> Asked {
+        let answer = DocumentAnswer {
+            content: content.map(str::to_string),
+            model: Some("m/real".into()),
+            usage,
+            error: error.map(|status| vantegrate_core_outbound::ProviderFailure {
+                status: Some(status),
+            }),
+        };
+        map_answer(
+            &answer,
             "m/asked",
             "application/pdf",
-        );
+            Duration::from_millis(850),
+        )
+    }
+
+    #[test]
+    fn an_answer_maps_the_documento_and_the_usage_without_floats() {
+        let usage = json!({"prompt_tokens": 100, "completion_tokens": 20, "cost": 0.0012});
+        let asked = answered_with(Some("```JSON\n{\"total\": 12.5}\n```"), usage, None);
+        assert!(asked.billed);
+        let r = asked.result;
         assert!(r.ok && !r.is_error && r.error.is_none());
         assert_eq!(r.documento, Some(json!({"total": 12.5})));
-        assert_eq!(
-            r.modelo, "m/real",
-            "the model n8n reports wins (service.ts:83)"
-        );
+        assert_eq!(r.modelo, "m/real", "the model the provider reports wins");
         let p = r.procesamiento;
-        assert_eq!(p.tipo_archivo, "pdf");
+        assert_eq!(p.tipo_archivo, "application/pdf");
         assert_eq!(
             (p.tokens_entrada, p.tokens_salida, p.latencia_ms),
             (Some(100), Some(20), Some(850))
@@ -729,101 +861,33 @@ mod tests {
     }
 
     #[test]
-    fn factura_is_the_legacy_name_of_the_documento() {
-        let r = map_n8n(
-            Some(&json!({"ok": true, "factura": {"n": 1}})),
-            "m/x",
-            "image/png",
-        );
-        assert_eq!(r.documento, Some(json!({"n": 1})));
-        assert_eq!(r.modelo, "m/x");
-        assert_eq!(
-            r.procesamiento.tipo_archivo, "image/png",
-            "defaults to the request mime"
-        );
-        let both = json!({"ok": true, "documento": {"a": 1}, "factura": {"b": 2}});
-        assert_eq!(
-            map_n8n(Some(&both), "m", "t").documento,
-            Some(json!({"a": 1}))
-        );
-    }
-
-    #[test]
-    fn ok_false_keeps_the_metrics_not_the_workflow_text_and_anything_else_is_an_error_result() {
-        let r = map_n8n(
-            Some(
-                &json!({"ok": false, "error": "rate limited", "procesamiento": {"latencia_ms": 12}}),
-            ),
-            "m/x",
-            "t",
-        );
-        assert!(!r.ok && r.is_error && r.documento.is_none());
-        assert_eq!(r.error.as_deref(), Some(NOT_READ));
-        assert_eq!(r.procesamiento.latencia_ms, Some(12));
-        // service.ts:85: no message -> the default one; `ok` must be exactly true.
-        for body in [
-            json!({"ok": false}),
-            json!({"ok": "yes", "documento": {}}),
-            json!([1]),
-            json!({}),
-        ] {
-            let r = map_n8n(Some(&body), "m/x", "t");
-            assert!(!r.ok, "{body}");
-            assert_eq!(r.error.as_deref(), Some(NOT_READ), "{body}");
+    fn a_useless_answer_is_billed_and_an_empty_one_without_usage_is_not() {
+        for content in ["no pude", "[1]", "{\"a\": \"x\\u0000y\"}"] {
+            let asked = answered_with(Some(content), Value::Null, None);
+            assert!(
+                asked.billed && !asked.result.ok && !asked.provider_failed,
+                "{content}"
+            );
+            assert!(asked.result.documento.is_none());
         }
-        // ok=true without an object documento (TS passed null/garbage through): an error result.
-        for body in [
-            json!({"ok": true}),
-            json!({"ok": true, "documento": "text"}),
-            json!({"ok": true, "documento": [1]}),
-        ] {
-            let r = map_n8n(Some(&body), "m/x", "t");
-            assert!(!r.ok && r.documento.is_none(), "{body}");
-            assert_eq!(r.error.as_deref(), Some(BAD_ANSWER));
-        }
-        // An empty or non-JSON answer (TS: resp.json() threw).
-        let r = map_n8n(None, "m/x", "t");
-        assert_eq!(r.error.as_deref(), Some(BAD_ANSWER));
+        let asked = answered_with(None, Value::Null, None);
+        assert!(!asked.billed);
+        assert_eq!(asked.result.error.as_deref(), Some(NOT_READ));
+        let asked = answered_with(Some(""), json!({"prompt_tokens": 5}), Some(402));
+        assert!(asked.billed && asked.provider_failed);
+        assert_eq!(asked.result.error.as_deref(), Some(NO_CREDIT));
     }
 
     #[test]
     fn metrics_that_do_not_fit_the_columns_are_dropped_not_a_500() {
-        let r = map_n8n(
-            Some(&json!({"ok": true, "documento": {}, "procesamiento": {
-                "tokens_entrada": -1, "tokens_salida": 2.5, "latencia_ms": 3000000000u64,
-                "costo_usd": 10000, "costo_por_1000_docs_usd": -3, "modelo": ""
-            }})),
-            "m/x",
-            "t",
-        );
-        let p = r.procesamiento;
-        assert_eq!(
-            (p.tokens_entrada, p.tokens_salida, p.latencia_ms),
-            (None, None, None)
-        );
+        let usage = json!({"prompt_tokens": -1, "completion_tokens": 2.5, "cost": 10000});
+        let p = answered_with(Some("{}"), usage, None).result.procesamiento;
+        assert_eq!((p.tokens_entrada, p.tokens_salida), (None, None));
         assert_eq!((p.costo_usd, p.costo_por_1000_docs_usd), (None, None));
-        assert_eq!(p.modelo, "m/x");
-        // Numeric strings and whole floats are accepted, like TS String(costUsd).
-        let r = map_n8n(
-            Some(&json!({"ok": true, "documento": {}, "procesamiento": {
-                "costo_usd": "0.5", "tokens_entrada": 7.0
-            }})),
-            "m/x",
-            "t",
-        );
-        assert_eq!(r.procesamiento.costo_usd.as_deref(), Some("0.50000000"));
-        assert_eq!(r.procesamiento.tokens_entrada, Some(7));
     }
 
     #[test]
-    fn a_documento_with_nul_characters_is_an_error_result() {
-        let r = map_n8n(
-            Some(&json!({"ok": true, "documento": {"a": "x\u{0}y"}})),
-            "m",
-            "t",
-        );
-        assert!(!r.ok);
-        assert_eq!(r.error.as_deref(), Some(BAD_ANSWER));
+    fn a_failure_keeps_its_message_without_nul_characters() {
         let r = failure("m", "t", "bad\u{0}news");
         assert_eq!(r.error.as_deref(), Some("badnews"));
     }

@@ -32,7 +32,7 @@ async fn runs_of(user: Uuid) -> i64 {
 }
 
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, ARCONTE_STUB_ADDR and TENANCY_ADMIN_DATABASE_URL"]
+#[ignore = "requires TENANCY_BASE_URL, OPENROUTER_STUB_ADDR and TENANCY_ADMIN_DATABASE_URL"]
 async fn n_models_fan_out_and_the_run_with_its_results_is_persisted() {
     stub::ensure();
     let t = arconte_user().await;
@@ -58,11 +58,12 @@ async fn n_models_fan_out_and_the_run_with_its_results_is_persisted() {
         assert_eq!(r["documento"]["model"], model);
         let p = &r["procesamiento"];
         assert_eq!(p["modelo"], model);
-        assert_eq!(p["tipo_archivo"], "pdf");
+        assert_eq!(p["tipo_archivo"], "application/pdf");
         assert_eq!(
-            (&p["tokens_entrada"], &p["tokens_salida"], &p["latencia_ms"]),
-            (&json!(120), &json!(30), &json!(850))
+            (&p["tokens_entrada"], &p["tokens_salida"]),
+            (&json!(120), &json!(30))
         );
+        assert!(p["latencia_ms"].as_i64().is_some_and(|ms| ms >= 0), "{p}");
         assert_eq!(
             p["costo_usd"], "0.00120000",
             "costs are decimal strings, never floats"
@@ -116,7 +117,7 @@ async fn n_models_fan_out_and_the_run_with_its_results_is_persisted() {
 }
 
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, ARCONTE_STUB_ADDR and TENANCY_ADMIN_DATABASE_URL"]
+#[ignore = "requires TENANCY_BASE_URL, OPENROUTER_STUB_ADDR and TENANCY_ADMIN_DATABASE_URL"]
 async fn the_models_run_concurrently_not_one_after_another() {
     stub::ensure();
     let t = arconte_user().await;
@@ -142,11 +143,11 @@ async fn the_models_run_concurrently_not_one_after_another() {
 }
 
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, ARCONTE_STUB_ADDR and TENANCY_ADMIN_DATABASE_URL"]
+#[ignore = "requires TENANCY_BASE_URL, OPENROUTER_STUB_ADDR and TENANCY_ADMIN_DATABASE_URL"]
 async fn one_model_failing_is_its_own_error_result_not_a_failed_run() {
     stub::ensure();
     let t = arconte_user().await;
-    let models = ["ok/a", "fail/http500", "fail/okfalse", "fail/garbage"];
+    let models = ["ok/a", "fail/500", "fail/okfalse", "fail/garbage"];
     let pool = sql().await;
     let mark = ai_ledger::mark(&pool).await;
     let res = post_process(&t, process_body(&models)).await;
@@ -190,8 +191,8 @@ async fn one_model_failing_is_its_own_error_result_not_a_failed_run() {
         );
         assert!(r[i]["error"].as_str().unwrap().len() <= 1000);
     }
-    // An n8n `ok: false` keeps the metrics it reported (service.ts:87-95); a transport failure has none.
-    assert_eq!(r[2]["procesamiento"]["latencia_ms"], 7);
+    // An answer with an `error` keeps the metrics it reported; a failed call has none.
+    assert!(r[2]["procesamiento"]["latencia_ms"].as_i64().is_some());
     assert_eq!(r[2]["procesamiento"]["tokens_entrada"], 5);
     assert_eq!(r[1]["procesamiento"]["latencia_ms"], Value::Null);
     assert_eq!(r[1]["procesamiento"]["costo_usd"], Value::Null);
@@ -236,16 +237,34 @@ async fn one_model_failing_is_its_own_error_result_not_a_failed_run() {
 }
 
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, ARCONTE_STUB_ADDR and TENANCY_ADMIN_DATABASE_URL"]
+#[ignore = "requires TENANCY_BASE_URL, OPENROUTER_STUB_ADDR and TENANCY_ADMIN_DATABASE_URL"]
 async fn an_upstream_timeout_is_a_per_model_error_and_the_run_still_answers_200() {
     stub::ensure();
     let t = arconte_user().await;
+    let admin_token = admin(ACME).await;
+    let settings = format!("{API}/settings");
+    call(
+        Method::PUT,
+        ACME,
+        &settings,
+        Some(&admin_token),
+        Some(json!({ "timeoutSec": 10 })),
+    )
+    .await
+    .assert_status(200);
     let started = Instant::now();
     let res = post_process(&t, process_body(&["slow/x", "ok/a"])).await;
     res.assert_status(200);
+    let elapsed = started.elapsed().as_secs();
+    sqlx::query(
+        "DELETE FROM arconte_settings WHERE tenant_id = (SELECT id FROM tenants WHERE slug = 'acme')",
+    )
+    .execute(&sql().await)
+    .await
+    .unwrap();
     assert!(
-        started.elapsed().as_secs() < 4,
-        "answered at the 1.5 s timeout, not after the 4 s stub"
+        elapsed < 12,
+        "answered at the company's 10 s timeout, not after the 12 s stub: {elapsed}"
     );
     let r = res.body["results"].as_array().unwrap();
     assert_eq!(r[0]["ok"], false);
@@ -262,7 +281,7 @@ async fn an_upstream_timeout_is_a_per_model_error_and_the_run_still_answers_200(
 }
 
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, ARCONTE_STUB_ADDR and TENANCY_ADMIN_DATABASE_URL"]
+#[ignore = "requires TENANCY_BASE_URL, OPENROUTER_STUB_ADDR and TENANCY_ADMIN_DATABASE_URL"]
 async fn an_ok_without_a_documento_and_a_renamed_model_are_handled() {
     stub::ensure();
     let t = arconte_user().await;
@@ -274,7 +293,7 @@ async fn an_ok_without_a_documento_and_a_renamed_model_are_handled() {
         r[0]["error"],
         "La respuesta del servicio de lectura no es válida."
     );
-    // service.ts:83: the model n8n reports is the one shown and stored.
+    // service.ts:83: the model the provider reports is the one shown and stored.
     assert_eq!(
         (r[1]["ok"].as_bool(), r[1]["modelo"].as_str()),
         (Some(true), Some("reported/model"))
@@ -284,8 +303,8 @@ async fn an_ok_without_a_documento_and_a_renamed_model_are_handled() {
 }
 
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, ARCONTE_STUB_ADDR and TENANCY_ADMIN_DATABASE_URL"]
-async fn the_prompt_is_forwarded_trimmed_or_built_from_the_schema_hint_or_left_out() {
+#[ignore = "requires TENANCY_BASE_URL, OPENROUTER_STUB_ADDR and TENANCY_ADMIN_DATABASE_URL"]
+async fn the_prompt_is_forwarded_trimmed_or_built_from_the_schema_hint_or_the_default_one() {
     stub::ensure();
     let t = arconte_user().await;
     let doc = |res: &Res| res.body["results"][0]["documento"].clone();
@@ -297,7 +316,6 @@ async fn the_prompt_is_forwarded_trimmed_or_built_from_the_schema_hint_or_left_o
     res.assert_status(200);
     let d = doc(&res);
     assert_eq!(d["prompt"], "extrae todo");
-    assert_eq!(d["keys"], json!(["base64", "mime", "model", "prompt"]));
     assert_eq!(
         (&d["mime"], &d["base64Len"]),
         (&json!("application/pdf"), &json!(8))
@@ -331,9 +349,10 @@ async fn the_prompt_is_forwarded_trimmed_or_built_from_the_schema_hint_or_left_o
 
     let res = post_process(&t, process_body(&["echo/x"])).await;
     let d = doc(&res);
-    assert_eq!(
-        (&d["hasPrompt"], &d["keys"]),
-        (&json!(false), &json!(["base64", "mime", "model"]))
+    let sent = d["prompt"].as_str().unwrap();
+    assert!(
+        sent.starts_with("Sos un extractor de datos de comprobantes fiscales argentinos"),
+        "{sent}"
     );
     let (prompt,): (String,) =
         sqlx::query_as("SELECT prompt FROM arconte_runs WHERE id = $1::text::uuid")
@@ -345,7 +364,7 @@ async fn the_prompt_is_forwarded_trimmed_or_built_from_the_schema_hint_or_left_o
 }
 
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, ARCONTE_STUB_ADDR and TENANCY_ADMIN_DATABASE_URL"]
+#[ignore = "requires TENANCY_BASE_URL, OPENROUTER_STUB_ADDR and TENANCY_ADMIN_DATABASE_URL"]
 async fn the_legacy_file_wrapper_of_the_bff_is_accepted() {
     stub::ensure();
     let t = arconte_user().await;
@@ -363,7 +382,7 @@ async fn the_legacy_file_wrapper_of_the_bff_is_accepted() {
 }
 
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, ARCONTE_STUB_ADDR and TENANCY_ADMIN_DATABASE_URL"]
+#[ignore = "requires TENANCY_BASE_URL, OPENROUTER_STUB_ADDR and TENANCY_ADMIN_DATABASE_URL"]
 async fn invalid_bodies_are_400_validation_errors_and_nothing_is_stored() {
     stub::ensure();
     let t = arconte_user().await;
@@ -442,7 +461,7 @@ async fn invalid_bodies_are_400_validation_errors_and_nothing_is_stored() {
 }
 
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, ARCONTE_STUB_ADDR and TENANCY_ADMIN_DATABASE_URL"]
+#[ignore = "requires TENANCY_BASE_URL, OPENROUTER_STUB_ADDR and TENANCY_ADMIN_DATABASE_URL"]
 async fn the_document_may_be_up_to_16_mib_far_above_the_global_1_mib_limit() {
     stub::ensure();
     let t = arconte_user().await;
@@ -475,7 +494,7 @@ async fn the_document_may_be_up_to_16_mib_far_above_the_global_1_mib_limit() {
 
 #[tokio::test]
 #[ignore = "requires ARCONTE_UNCONFIGURED_BASE_URL, TENANCY_ADMIN_DATABASE_URL and CONTRACT_*"]
-async fn without_the_webhook_a_valid_run_is_503_upstream_not_configured_and_validation_comes_first()
+async fn without_openrouter_a_valid_run_is_503_upstream_not_configured_and_validation_comes_first()
 {
     let base = env("ARCONTE_UNCONFIGURED_BASE_URL");
     let ip = format!("10.39.{}.{}", rand_octet(), rand_octet());
@@ -521,12 +540,109 @@ async fn without_the_webhook_a_valid_run_is_503_upstream_not_configured_and_vali
     list.assert_status(200);
 }
 
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, OPENROUTER_STUB_ADDR and TENANCY_ADMIN_DATABASE_URL"]
+async fn every_provider_failure_says_which_one_it_is_without_the_providers_text() {
+    stub::ensure();
+    let t = arconte_user().await;
+    let unavailable =
+        "No se pudo conectar con el servicio de lectura. Probá volver a procesar el documento.";
+    let refused = "OpenRouter rechazó la clave. Un administrador tiene que revisarla en Credenciales externas.";
+    let cases = [
+        ["fail/401", "fail/403", "fail/402", "fail/429"],
+        ["fail/500", "fail/503", "fail/400", "fail/prose"],
+    ];
+    let messages = [
+        [
+            refused,
+            refused,
+            "La cuenta de OpenRouter no tiene saldo. Cargá crédito y volvé a procesar el documento.",
+            "La cuenta de OpenRouter recibió demasiados pedidos. Esperá unos minutos y volvé a procesar el documento.",
+        ],
+        [
+            unavailable,
+            unavailable,
+            "El servicio de lectura no pudo procesar el documento.",
+            "El servicio de lectura no pudo procesar el documento.",
+        ],
+    ];
+    for (models, expected) in cases.iter().zip(messages) {
+        let pool = sql().await;
+        let mark = ai_ledger::mark(&pool).await;
+        let res = post_process(&t, process_body(models)).await;
+        res.assert_status(200);
+        let r = res.body["results"].as_array().unwrap();
+        for (i, message) in expected.iter().enumerate() {
+            assert_eq!(r[i]["ok"], false, "{}", r[i]);
+            assert_eq!(r[i]["error"], *message, "{}", models[i]);
+        }
+        assert!(!res.body.to_string().contains("SECRET-PROVIDER-TEXT"));
+        // A useless answer is still a spend; a refused call is not.
+        let spent = ai_ledger::since(&pool, "acme", "arconte_test", mark).await;
+        let used: Vec<(&str, i32, i64, bool)> = spent
+            .iter()
+            .map(|s| (s.2.as_str(), s.3, s.5, s.6))
+            .collect();
+        if models.contains(&"fail/prose") {
+            assert_eq!(used, [("fail/prose", 120, 1200, true)]);
+        } else {
+            assert!(used.is_empty(), "{used:?}");
+        }
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, OPENROUTER_STUB_ADDR and TENANCY_ADMIN_DATABASE_URL"]
+async fn an_answer_is_read_with_and_without_a_code_fence() {
+    stub::ensure();
+    let t = arconte_user().await;
+    let res = post_process(&t, process_body(&["fence/json", "fence/plain", "ok/a"])).await;
+    res.assert_status(200);
+    let r = res.body["results"].as_array().unwrap();
+    for result in r {
+        assert_eq!(result["ok"], true, "{result}");
+        assert_eq!(result["documento"]["total"], 100, "{result}");
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, OPENROUTER_STUB_ADDR and OLD_WEBHOOK_ADDR"]
+async fn a_picture_declared_as_a_pdf_is_sent_as_the_picture_it_is() {
+    stub::ensure();
+    let t = arconte_user().await;
+    let model = format!("echo/{}", base("png-"));
+    let mut body = process_body(&[&model]);
+    body["base64"] = json!("iVBORw0KGgo=");
+    body["prompt"] = json!("leé");
+    post_process(&t, body).await.assert_status(200);
+    assert_eq!(
+        stub::bodies_for(&model),
+        [json!({
+            "model": model,
+            "temperature": 0,
+            "max_tokens": 4000,
+            "reasoning": {"effort": "low"},
+            "response_format": {"type": "json_object"},
+            "usage": {"include": true},
+            "messages": [{"role": "user", "content": [
+                {"type": "text", "text": "leé"},
+                {"type": "image_url", "image_url": {"url": "data:image/png;base64,iVBORw0KGgo="}}
+            ]}]
+        })]
+    );
+    assert_eq!(
+        stub::old_webhook_hits(),
+        0,
+        "the retired webhook is never called"
+    );
+}
+
 fn rand_octet() -> u8 {
     (Uuid::now_v7().as_bytes()[15] % 250) + 1
 }
 
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, ARCONTE_STUB_ADDR and TENANCY_ADMIN_DATABASE_URL"]
+#[ignore = "requires TENANCY_BASE_URL, OPENROUTER_STUB_ADDR and TENANCY_ADMIN_DATABASE_URL"]
 async fn arcontes_own_cap_stops_the_comparison_and_the_general_one_does_not() {
     stub::ensure();
     let t = arconte_user().await;

@@ -12,7 +12,7 @@ fn png_of(len: usize) -> Vec<u8> {
 }
 
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and ARCONTE_STUB_ADDR"]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
 async fn each_file_is_accepted_or_rejected_on_its_own_with_a_spanish_reason() {
     stub::ensure();
     // A model that takes longer than the server's timeout keeps the documents in `processing`
@@ -162,7 +162,7 @@ async fn each_file_is_accepted_or_rejected_on_its_own_with_a_spanish_reason() {
 }
 
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and ARCONTE_STUB_ADDR"]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
 async fn a_bad_request_is_a_400_and_a_listing_is_unchanged() {
     stub::ensure();
     let t = admin(ACME).await;
@@ -196,7 +196,7 @@ async fn a_bad_request_is_a_400_and_a_listing_is_unchanged() {
 }
 
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and ARCONTE_STUB_ADDR"]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
 async fn uploading_needs_the_edit_capability() {
     stub::ensure();
     configure(&["slow/hold"], "ctrl/agree", json!({})).await;
@@ -237,7 +237,7 @@ async fn uploading_needs_the_edit_capability() {
 }
 
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and ARCONTE_STUB_ADDR"]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
 async fn an_upload_belongs_to_its_tenant_only() {
     stub::ensure();
     configure(&["slow/hold"], "ctrl/agree", json!({})).await;
@@ -288,7 +288,7 @@ async fn post_reprocess_is_404(host: &str, token: &str, id: &str) {
 }
 
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and ARCONTE_STUB_ADDR"]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
 async fn the_stored_original_is_served_with_the_read_gate_and_per_tenant() {
     stub::ensure();
     configure(&["slow/hold"], "ctrl/agree", json!({})).await;

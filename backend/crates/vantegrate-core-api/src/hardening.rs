@@ -44,8 +44,7 @@ where
 
 /// `POST /api/v1/arconte/process` (T39, ADR-0001 D45): the one route that legitimately exceeds the
 /// global limits. TS gave it a route-scoped 16 MiB body (`arconte.routes.ts:51`) and no deadline;
-/// here it gets that body size and a deadline above the longest allowed n8n call
-/// (`N8N_ARCONTE_TIMEOUT_MS` <= 300 s).
+/// here it gets that body size and a deadline above the longest reading it waits for (120 s).
 pub const ARCONTE_PROCESS_PATH: &str = "/api/v1/arconte/process";
 const ARCONTE_PROCESS_DEADLINE: Duration = Duration::from_secs(330);
 

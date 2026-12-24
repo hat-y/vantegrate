@@ -10,7 +10,7 @@ async fn make_run(t: &str, models: &[&str]) -> String {
 }
 
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, ARCONTE_STUB_ADDR and TENANCY_ADMIN_DATABASE_URL"]
+#[ignore = "requires TENANCY_BASE_URL, OPENROUTER_STUB_ADDR and TENANCY_ADMIN_DATABASE_URL"]
 async fn the_list_is_newest_first_capped_by_limit_and_has_the_ts_shape() {
     stub::ensure();
     let t = arconte_user().await;
@@ -81,7 +81,7 @@ async fn the_list_is_newest_first_capped_by_limit_and_has_the_ts_shape() {
 }
 
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, ARCONTE_STUB_ADDR and TENANCY_ADMIN_DATABASE_URL"]
+#[ignore = "requires TENANCY_BASE_URL, OPENROUTER_STUB_ADDR and TENANCY_ADMIN_DATABASE_URL"]
 async fn the_default_page_is_10_runs() {
     stub::ensure();
     let t = arconte_user().await;
@@ -102,7 +102,7 @@ async fn the_default_page_is_10_runs() {
 }
 
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, ARCONTE_STUB_ADDR and TENANCY_ADMIN_DATABASE_URL"]
+#[ignore = "requires TENANCY_BASE_URL, OPENROUTER_STUB_ADDR and TENANCY_ADMIN_DATABASE_URL"]
 async fn the_detail_has_the_run_and_its_results_in_request_order() {
     stub::ensure();
     let t = arconte_user().await;
@@ -142,8 +142,13 @@ async fn the_detail_has_the_run_and_its_results_in_request_order() {
             &rs[0]["promptTokens"],
             &rs[0]["completionTokens"]
         ),
-        (&json!(850), &json!(120), &json!(30))
+        (
+            &res.body["results"][0]["procesamiento"]["latencia_ms"],
+            &json!(120),
+            &json!(30)
+        )
     );
+    assert!(rs[0]["latencyMs"].is_i64(), "{}", rs[0]);
     assert_eq!(rs[0]["costUsd"], "0.00120000");
     assert_eq!(
         (&rs[0]["isError"], &rs[0]["error"]),
@@ -153,13 +158,17 @@ async fn the_detail_has_the_run_and_its_results_in_request_order() {
         (&rs[1]["response"], &rs[1]["isError"], &rs[1]["costUsd"]),
         (&Value::Null, &json!(true), &Value::Null)
     );
-    assert_eq!(rs[1]["latencyMs"], 7);
+    assert_eq!(
+        rs[1]["latencyMs"],
+        res.body["results"][1]["procesamiento"]["latencia_ms"]
+    );
+    assert!(rs[1]["latencyMs"].is_i64(), "{}", rs[1]);
     assert!(Uuid::parse_str(rs[0]["resultId"].as_str().unwrap()).is_ok());
     assert!(rs[0]["createdAt"].as_str().unwrap().ends_with('Z'));
 }
 
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, ARCONTE_STUB_ADDR and TENANCY_ADMIN_DATABASE_URL"]
+#[ignore = "requires TENANCY_BASE_URL, OPENROUTER_STUB_ADDR and TENANCY_ADMIN_DATABASE_URL"]
 async fn another_user_another_tenant_and_a_bad_id_all_get_the_same_404() {
     stub::ensure();
     let t = arconte_user().await;

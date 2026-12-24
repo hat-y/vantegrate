@@ -131,7 +131,7 @@ path = "object_storage/main.rs"
 name = "job_queue"
 path = "job_queue/main.rs"
 
-# Arconte (T39, ADR-0001 D45): `/api/v1/arconte` with a local n8n stand-in (ARCONTE_STUB_ADDR), a
+# Arconte (T39, ADR-0001 D45): `/api/v1/arconte` with a local OpenRouter stand-in (OPENROUTER_STUB_ADDR), a
 # server without the webhook (ARCONTE_UNCONFIGURED_BASE_URL), licence/capability order, validation,
 # per-model failures and timeout, history and tenant isolation (TENANCY_BASE_URL +
 # TENANCY_ADMIN_DATABASE_URL). Serial: one test flips globex's `arconte` licence.
@@ -149,15 +149,15 @@ name = "arconte_documents_rust"
 path = "arconte_documents_rust/main.rs"
 
 # Arconte intake and reading (T7 of arconte-os): `POST /api/v1/arconte/documents/upload` (per-file
-# limits, capability, tenant isolation, real MinIO), the `arconte.read` job against a stand-in n8n
-# served by the test process (ARCONTE_STUB_ADDR), mapping, failures, reprocess and the control
+# limits, capability, tenant isolation, real MinIO), the `arconte.read` job against a stand-in OpenRouter
+# served by the test process (OPENROUTER_STUB_ADDR), mapping, failures, reprocess and the control
 # re-reading (TENANCY_BASE_URL + TENANCY_ADMIN_DATABASE_URL). Serial: tests set acme's settings.
 [[test]]
 name = "arconte_intake_rust"
 path = "arconte_intake_rust/main.rs"
 
 # Arconte console (T11): WhatsApp intake (signed Meta webhook, media download from a stand-in Meta at
-# META_STUB_ADDR, linked document, reading by the stand-in n8n at ARCONTE_STUB_ADDR, automatic
+# META_STUB_ADDR, linked document, reading by the stand-in OpenRouter at OPENROUTER_STUB_ADDR, automatic
 # reply in the outbox) and /api/v1/arconte/conversations (filters, counts, gates, isolation).
 # Serial: tests set acme's Arconte settings.
 [[test]]
@@ -165,7 +165,7 @@ name = "arconte_console_rust"
 path = "arconte_console_rust/main.rs"
 
 # Email intake (odd/tasks/email-intake.md, T3, A1-A12): `/api/v1/admin/email-mailbox` and the signed
-# `POST /api/v1/webhooks/inbound-email` into Arconte, against the stand-in n8n at ARCONTE_STUB_ADDR
+# `POST /api/v1/webhooks/inbound-email` into Arconte, against the stand-in n8n at OPENROUTER_STUB_ADDR
 # (TENANCY_BASE_URL + TENANCY_ADMIN_DATABASE_URL + N8N_PROVIDER_* + EMAIL_INBOUND_ADDRESS). Serial:
 # tests set acme's and globex's Arconte settings and mailbox.
 [[test]]
@@ -175,7 +175,7 @@ path = "email_intake_rust/main.rs"
 # Direct IMAP reading of a client's mailbox (email-imap-reader T1, S3-S6): the admin API, the reader
 # against a stand-in IMAP server over TLS served by the test (IMAP_TEST_TLS_DIR, a throwaway CA the
 # server trusts through EMAIL_IMAP_CA_FILE), the cursor, the read-only guarantee and the password
-# never exposed (TENANCY_BASE_URL + TENANCY_ADMIN_DATABASE_URL + ARCONTE_STUB_ADDR +
+# never exposed (TENANCY_BASE_URL + TENANCY_ADMIN_DATABASE_URL + OPENROUTER_STUB_ADDR +
 # CONTRACT_USERNAME/PASSWORD). Serial: the tests share acme's mailboxes and Arconte settings.
 [[test]]
 name = "email_imap_rust"

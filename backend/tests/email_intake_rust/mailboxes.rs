@@ -53,7 +53,7 @@ async fn setup(model: &str, intake: bool) -> String {
 /// alias, limits and list; a repeated key or an address already taken (by this tenant or another)
 /// is refused and stores nothing; deleting one leaves the other working.
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, ARCONTE_STUB_ADDR, N8N_PROVIDER_*, EMAIL_INBOUND_ADDRESS"]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, OPENROUTER_STUB_ADDR, N8N_PROVIDER_*, EMAIL_INBOUND_ADDRESS"]
 async fn a13_two_mailboxes_of_a_tenant_receive_separately_with_their_own_limits_and_lists() {
     let t = setup("read/good", true).await;
     reset_mailbox(GLOBEX).await;
@@ -206,7 +206,7 @@ async fn a13_two_mailboxes_of_a_tenant_receive_separately_with_their_own_limits_
 /// S4/S1: the mailbox's recent mail shows every mail received with its result: created (with the
 /// attachments discarded), ignored with its reason; never the body; grant-gated and tenant-isolated.
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, ARCONTE_STUB_ADDR, N8N_PROVIDER_*, EMAIL_INBOUND_ADDRESS"]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, OPENROUTER_STUB_ADDR, N8N_PROVIDER_*, EMAIL_INBOUND_ADDRESS"]
 async fn the_mailbox_lists_each_received_mail_with_its_result_and_only_to_its_tenant() {
     let t = setup("read/good", true).await;
     let mb = register_mailbox(ACME, KEY).await;
@@ -348,7 +348,7 @@ async fn the_mailbox_lists_each_received_mail_with_its_result_and_only_to_its_te
 /// S10: a Gmail/Outlook forwarding-confirmation mail to an alias creates no document, whatever
 /// `EmailIntake` says, and shows in that mailbox's list with its code.
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, ARCONTE_STUB_ADDR, N8N_PROVIDER_*, EMAIL_INBOUND_ADDRESS"]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, OPENROUTER_STUB_ADDR, N8N_PROVIDER_*, EMAIL_INBOUND_ADDRESS"]
 async fn a_forwarding_confirmation_mail_creates_no_document_and_shows_its_code() {
     let t = setup("read/good", false).await;
     let mb = register_mailbox(ACME, KEY).await;
@@ -427,7 +427,7 @@ async fn a_forwarding_confirmation_mail_creates_no_document_and_shows_its_code()
 /// S11: a mail to an alias nobody owns creates nothing in any tenant and shows in no tenant's
 /// list (the platform's log is its only trace; it never holds bodies or codes).
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, ARCONTE_STUB_ADDR, N8N_PROVIDER_*, EMAIL_INBOUND_ADDRESS"]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, OPENROUTER_STUB_ADDR, N8N_PROVIDER_*, EMAIL_INBOUND_ADDRESS"]
 async fn a_mail_to_an_unknown_alias_creates_nothing_and_no_tenant_sees_it() {
     let t = setup("read/good", true).await;
     let globex_t = admin(GLOBEX).await;

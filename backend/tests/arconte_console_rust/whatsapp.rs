@@ -79,7 +79,7 @@ async fn wait_read(token: &str, id: &str) -> Value {
 }
 
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, ARCONTE_STUB_ADDR and META_STUB_ADDR"]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, OPENROUTER_STUB_ADDR and META_STUB_ADDR"]
 async fn a_pdf_on_whatsapp_becomes_a_linked_document_that_is_read_and_answered_once() {
     configure(json!({"WhatsAppIntake": true, "WhatsAppReply": true})).await;
     let line = new_line().await;
@@ -214,7 +214,7 @@ async fn a_pdf_on_whatsapp_becomes_a_linked_document_that_is_read_and_answered_o
 }
 
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, ARCONTE_STUB_ADDR and META_STUB_ADDR"]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, OPENROUTER_STUB_ADDR and META_STUB_ADDR"]
 async fn without_the_feature_the_message_is_stored_and_nothing_else_happens() {
     reset_settings().await; // WhatsAppIntake and WhatsAppReply are off by default
     let line = new_line().await;
@@ -245,7 +245,7 @@ async fn without_the_feature_the_message_is_stored_and_nothing_else_happens() {
 }
 
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, ARCONTE_STUB_ADDR and META_STUB_ADDR"]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, OPENROUTER_STUB_ADDR and META_STUB_ADDR"]
 async fn messages_that_are_not_readable_documents_are_ignored() {
     configure(json!({"WhatsAppIntake": true, "WhatsAppReply": true})).await;
     let line = new_line().await;
@@ -273,7 +273,7 @@ async fn messages_that_are_not_readable_documents_are_ignored() {
 }
 
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, ARCONTE_STUB_ADDR and META_STUB_ADDR"]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, OPENROUTER_STUB_ADDR and META_STUB_ADDR"]
 async fn a_file_that_cannot_be_used_creates_no_document_and_is_answered() {
     configure(json!({"WhatsAppIntake": true, "WhatsAppReply": true})).await;
     let line = new_line().await;
@@ -300,7 +300,7 @@ async fn a_file_that_cannot_be_used_creates_no_document_and_is_answered() {
 }
 
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, ARCONTE_STUB_ADDR and META_STUB_ADDR"]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, OPENROUTER_STUB_ADDR and META_STUB_ADDR"]
 async fn a_whatsapp_document_stopped_by_arcontes_cap_is_kept_and_handed_to_a_person() {
     configure(json!({"WhatsAppIntake": true, "WhatsAppReply": true})).await;
     let pool = sql().await;

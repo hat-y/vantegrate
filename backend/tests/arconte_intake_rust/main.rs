@@ -1,7 +1,8 @@
 //! Arconte intake and reading (T7 of arconte-os): `POST /api/v1/arconte/documents/upload`, the
 //! `arconte.read` job and reprocess, over HTTP against the running server (`TENANCY_BASE_URL`,
-//! tenants `acme` and `globex`; real MinIO behind it) with a stand-in n8n workflow served by this
-//! test process (`ARCONTE_STUB_ADDR`, see `stub.rs`) and superuser SQL (`TENANCY_ADMIN_DATABASE_URL`).
+//! tenants `acme` and `globex`; real MinIO behind it) with a stand-in OpenRouter served by this test
+//! process (`OPENROUTER_STUB_ADDR` and `OLD_WEBHOOK_ADDR`, see `stub.rs`), superuser SQL
+//! (`TENANCY_ADMIN_DATABASE_URL`) and the main server's log (`SERVER_LOG`).
 //! Needs `CONTRACT_USERNAME`/`CONTRACT_PASSWORD` (the fixture admin holds `setup:manage`). Run with
 //! `--test-threads=1`: every test sets acme's reading models and resets them at its end.
 
@@ -15,6 +16,7 @@ mod ai_caps;
 mod onboarding;
 
 mod assessment;
+mod credentials;
 mod reading;
 mod stub;
 mod upload;
@@ -28,6 +30,8 @@ use uuid::Uuid;
 pub(crate) const ACME: &str = "acme.localhost";
 pub(crate) const GLOBEX: &str = "globex.localhost";
 pub(crate) const API: &str = "/api/v1/arconte";
+/// The platform's OpenRouter key `run-rust.sh` gives the server (`OPENROUTER_KEY_FAKE`).
+pub(crate) const PLATFORM_KEY: &str = "openrouter-key-for-rust-tests-0123";
 
 pub(crate) fn env(name: &str) -> String {
     std::env::var(name).unwrap_or_else(|_| panic!("{name} is required"))
@@ -264,7 +268,7 @@ pub(crate) async fn upload(host: &str, token: &str, files: &[(&str, &[u8])]) -> 
     .await
 }
 
-/// A PDF-looking file whose bytes are unique (`marker`), so the stand-in n8n log can tell which
+/// A PDF-looking file whose bytes are unique (`marker`), so the stand-in log can tell which
 /// request belongs to which document.
 pub(crate) fn pdf(marker: &str) -> Vec<u8> {
     format!("%PDF-1.4\n% {marker}\n%%EOF\n").into_bytes()

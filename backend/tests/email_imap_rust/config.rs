@@ -45,7 +45,7 @@ async fn audit_rows(tenant: &str, key: &str) -> Vec<(String, Value, Value)> {
 /// defaults; the answer, the list and the audit row carry the credential KEY and never the password;
 /// invalid input is refused with its pointer and stores nothing.
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, IMAP_TEST_TLS_DIR, ARCONTE_STUB_ADDR"]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, IMAP_TEST_TLS_DIR, OPENROUTER_STUB_ADDR"]
 async fn the_admin_configures_the_reading_and_reads_its_status_without_any_secret() {
     let t = setup(ACME).await;
     let fake = FakeImap::start(IMAP_USER, IMAP_PASS).await;
@@ -202,7 +202,7 @@ async fn the_admin_configures_the_reading_and_reads_its_status_without_any_secre
 /// S6: without `tool.email-mailbox:execute` both routes answer 403 and nothing is stored or
 /// connected to; with it (and no `setup:manage`) they work.
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, IMAP_TEST_TLS_DIR, ARCONTE_STUB_ADDR"]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, IMAP_TEST_TLS_DIR, OPENROUTER_STUB_ADDR"]
 async fn the_grant_gates_the_configuration_and_the_test_and_a_refusal_stores_nothing() {
     let t = setup(ACME).await;
     let fake = FakeImap::start(IMAP_USER, IMAP_PASS).await;
@@ -253,7 +253,7 @@ async fn the_grant_gates_the_configuration_and_the_test_and_a_refusal_stores_not
 /// answers `{ok: true}`; a wrong password, a plaintext server and a missing configuration are
 /// refused with generic messages that carry neither the password nor the server's text.
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, IMAP_TEST_TLS_DIR, ARCONTE_STUB_ADDR"]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, IMAP_TEST_TLS_DIR, OPENROUTER_STUB_ADDR"]
 async fn probar_conexion_reads_only_and_fails_with_generic_messages() {
     let t = setup(ACME).await;
     let fake = FakeImap::start(IMAP_USER, IMAP_PASS).await;
@@ -330,7 +330,7 @@ async fn probar_conexion_reads_only_and_fails_with_generic_messages() {
 /// stored, nothing connected to), cannot point its own mailbox at acme's credential, and its list does
 /// not carry acme's reading.
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, IMAP_TEST_TLS_DIR, ARCONTE_STUB_ADDR"]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, IMAP_TEST_TLS_DIR, OPENROUTER_STUB_ADDR"]
 async fn another_tenant_can_neither_configure_test_nor_borrow_the_credential() {
     let t = setup(ACME).await;
     reset_mailboxes(GLOBEX).await;
@@ -385,7 +385,7 @@ async fn another_tenant_can_neither_configure_test_nor_borrow_the_credential() {
 /// stored); a name that resolves to one (`localhost`) is stored but "probar conexión" fails with a
 /// fixed generic message that names no address, and no connection reaches the server at all.
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, LIMITS_BASE_URL, TENANCY_ADMIN_DATABASE_URL, IMAP_TEST_TLS_DIR, ARCONTE_STUB_ADDR"]
+#[ignore = "requires TENANCY_BASE_URL, LIMITS_BASE_URL, TENANCY_ADMIN_DATABASE_URL, IMAP_TEST_TLS_DIR, OPENROUTER_STUB_ADDR"]
 async fn internal_hosts_are_refused_before_any_connection() {
     const LIMITS: &str = "LIMITS_BASE_URL";
     setup(ACME).await;

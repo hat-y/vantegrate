@@ -279,7 +279,7 @@ async fn deliver(
         return Ok(Delivery::ignored(REASON_NO_VALID_ATTACHMENTS, discarded));
     }
     // Nothing would read the files otherwise: let the transport retry later.
-    state.outbound.arconte()?;
+    crate::arconte::reading_available(&state.outbound)?;
     if !state.storage.is_configured() {
         return Err(vantegrate_core_storage::StorageError::NotConfigured.into());
     }

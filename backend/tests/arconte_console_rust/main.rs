@@ -2,7 +2,7 @@
 //! (`TENANCY_BASE_URL`, tenants `acme` and `globex`): the WhatsApp intake (a signed Meta webhook
 //! carrying a document, the media download from a stand-in graph.facebook.com served by this
 //! process at `META_STUB_ADDR`, the document and its link to the conversation, the reading by the
-//! stand-in n8n of `arconte_intake_rust` at `ARCONTE_STUB_ADDR`, the automatic reply queued in the
+//! stand-in OpenRouter of `arconte_intake_rust` at `OPENROUTER_STUB_ADDR`, the automatic reply queued in the
 //! outbox) and the Arconte mode of the chat console (`/api/chat/*` with `scope=arconte`, or a
 //! tenant licensed for Arconte without Sellium chat: filters, counts, pagination, gates, reply, take
 //! and return control, assign, folders, tenant isolation). Superuser SQL (`TENANCY_ADMIN_DATABASE_URL`) builds fixtures and reads the

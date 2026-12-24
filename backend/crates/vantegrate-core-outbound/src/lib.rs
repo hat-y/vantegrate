@@ -24,9 +24,9 @@ mod transcription;
 
 pub use catalog::{CATALOG_TTL, CatalogModel, CatalogSnapshot, ModelCatalog, RETRY_AFTER_FAILURE};
 pub use config::{
-    DEFAULT_ARCONTE_TIMEOUT, DEFAULT_CALL_TIMEOUT, DEFAULT_CONNECT_TIMEOUT,
-    DEFAULT_EMBEDDING_MODEL, DEFAULT_MAX_RESPONSE_BYTES, DEFAULT_MODEL, MIN_API_KEY_LEN, N8nConfig,
-    OpenRouterConfig, OutboundConfig, OutboundConfigError, Secret,
+    DEFAULT_CALL_TIMEOUT, DEFAULT_CONNECT_TIMEOUT, DEFAULT_EMBEDDING_MODEL,
+    DEFAULT_MAX_RESPONSE_BYTES, DEFAULT_MODEL, MIN_API_KEY_LEN, N8nConfig, OpenRouterConfig,
+    OutboundConfig, OutboundConfigError, Secret,
 };
 pub use embeddings::{
     EMBEDDING_BATCH, EMBEDDING_TIMEOUT, EmbedFuture, EmbeddingProvider, EmbeddingRequest,
@@ -67,7 +67,6 @@ pub struct Outbound {
     embedder: Option<OpenRouterEmbedder>,
     catalog: ModelCatalog,
     n8n: Option<N8nClient>,
-    arconte: Option<N8nClient>,
     meta: MetaCloudClient,
     /// What a tenant's own key is combined with (URL, models, timeout): the platform's OpenRouter
     /// configuration. Kept so a client can be rebuilt around another key (S12).
@@ -107,10 +106,6 @@ impl Outbound {
             catalog: ModelCatalog::new(transport.clone(), config.openrouter.clone()),
             n8n: config
                 .n8n
-                .clone()
-                .map(|c| N8nClient::new(transport.clone(), c)),
-            arconte: config
-                .arconte
                 .clone()
                 .map(|c| N8nClient::new(transport.clone(), c)),
             meta: MetaCloudClient::new(
@@ -222,13 +217,6 @@ impl Outbound {
     /// configured).
     pub fn model_catalog(&self) -> &ModelCatalog {
         &self.catalog
-    }
-
-    /// The Arconte extraction webhook (`N8N_ARCONTE_WEBHOOK_URL`), distinct from the chat one.
-    pub fn arconte(&self) -> Result<&N8nClient, OutboundError> {
-        self.arconte
-            .as_ref()
-            .ok_or(OutboundError::NotConfigured(Target::N8n))
     }
 
     /// The WhatsApp Cloud API client (always present: the credentials are per tenant, T69).

@@ -121,7 +121,7 @@ pub fn register(
         tracing::info!("arconte WhatsApp intake is off (needs the channel master key)");
         return runner;
     };
-    if outbound.arconte().is_err() || !storage.is_configured() {
+    if outbound.openrouter().is_err() || !storage.is_configured() {
         return runner;
     }
     runner.register(MEDIA_QUEUE, move |ctx| {

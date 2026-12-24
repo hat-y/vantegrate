@@ -91,11 +91,11 @@ echo "[rust] shard: $SHARD"
 
 PORT="${CONTRACT_PORT:-3918}"
 LIMITS_PORT=$((PORT + 1)) # second server with the default login rate limits (auth_limits)
-ARCONTE_STUB_PORT=$((PORT + 2)) # the arconte_rust test process serves a stand-in n8n workflow here
+OLD_WEBHOOK_PORT=$((PORT + 2)) # the retired Arconte webhook: the arconte suites count calls to it
 CHAT_STUB_PORT=$((PORT + 3)) # the chat_ingest_rust test process serves a stand-in n8n chat bot here
 DISPATCH_PORT=$((PORT + 4)) # third server, started only around chat_dispatch_rust: the one with the dispatcher on
 META_STUB_PORT=$((PORT + 5)) # the chat_dispatch_rust test process serves a stand-in for graph.facebook.com here
-OPENROUTER_STUB_PORT=$((PORT + 6)) # the chat_summary_rust test process serves a stand-in OpenRouter here
+OPENROUTER_STUB_PORT=$((PORT + 6)) # each suite that needs a stand-in OpenRouter serves it here
 SMTP_SINK_PORT=$((PORT + 7)) # the smtp_sink example (the mailer crate's SMTP simulator): all test mail ends here
 HOST=127.0.0.1
 # shellcheck source=lib-db.sh
@@ -247,8 +247,8 @@ SMTP_SERVER_ENV=(SMTP_HOST="$HOST" SMTP_PORT="$SMTP_SINK_PORT" SMTP_SECURITY=non
 start_server() {
   local name="$1" port="$2" log="$LOG_DIR/$1.log"; shift 2
   echo "[rust] starting $name server on $HOST:$port as $APP_ROLE"
-  # The Arconte webhook is set ONLY for the main server (never inherited from the caller's shell):
-  # the limits server stays without it, which arconte_rust uses for 503 UPSTREAM_NOT_CONFIGURED.
+  # OpenRouter is set ONLY for the main server (never inherited from the caller's shell): the limits
+  # server stays without it, which arconte_rust uses for 503 UPSTREAM_NOT_CONFIGURED.
   env -u N8N_ARCONTE_WEBHOOK_URL -u N8N_ARCONTE_TIMEOUT_MS -u N8N_PROVIDER_TOKEN -u N8N_PROVIDER_HMAC_KEY \
     -u CHAT_OPENROUTER_URL -u CHAT_OPENROUTER_KEY -u CHAT_OPENROUTER_MODEL -u CHAT_OPENROUTER_TIMEOUT_MS \
     -u COMPARATOR_OPENROUTER_URL -u COMPARATOR_OPENROUTER_KEY -u COMPARATOR_OPENROUTER_MODEL -u COMPARATOR_TIMEOUT_MS \
@@ -288,14 +288,14 @@ start_server() {
 
 # Main server: the contract and auth suites log in dozens of times from one address, so the
 # login limits are effectively off; the contract user is the fixture admin (`setup:manage`, D16).
-# N8N_ARCONTE_*: the Arconte webhook is the stand-in n8n of arconte_rust (a 1.5 s timeout keeps its
-# upstream-timeout case fast). N8N_PROVIDER_*: the provider gate of orders_n8n_rust (token >= 16
+# N8N_ARCONTE_*: the retired Arconte webhook, left configured as in production: the server must
+# ignore it (the arconte suites listen on that port and count the calls). N8N_PROVIDER_*: the provider gate of orders_n8n_rust (token >= 16
 # bytes, hex HMAC key; fixed dev-only values, the tests sign with the same ones).
 # REFRESH_RATE_IP_MAX_ATTEMPTS: every suite refreshes from 127.0.0.1 and shares one per-minute budget
 # (30 by default); the refresh limit itself is tested on the limits server (auth_limits).
 start_server main "$PORT" LOGIN_RATE_IP_MAX_ATTEMPTS=1000000 LOGIN_RATE_EMAIL_MAX_FAILURES=1000000 \
   REFRESH_RATE_IP_MAX_ATTEMPTS=1000000 \
-  N8N_ARCONTE_WEBHOOK_URL="http://$HOST:$ARCONTE_STUB_PORT/webhook/arconte" N8N_ARCONTE_TIMEOUT_MS=1500 \
+  N8N_ARCONTE_WEBHOOK_URL="http://$HOST:$OLD_WEBHOOK_PORT/webhook/arconte" N8N_ARCONTE_TIMEOUT_MS=1500 \
   N8N_PROVIDER_TOKEN="$N8N_PROVIDER_TOKEN" N8N_PROVIDER_HMAC_KEY="$N8N_PROVIDER_HMAC_KEY" \
   CORS_ALLOWED_ORIGINS="$CORS_TEST_ORIGIN" EMAIL_INBOUND_ADDRESS="$EMAIL_INBOUND_ADDRESS_FAKE" \
   EMAIL_IMAP_CA_FILE="$IMAP_TLS_DIR/ca.pem" EMAIL_IMAP_ALLOW_PRIVATE_HOSTS=true \
@@ -636,9 +636,10 @@ DISPATCH_PID=""
 
 fi
 if step arconte_rust; then
-echo "[rust] arconte_rust (Arconte: licence then app grant, fan-out with a stand-in n8n, per-model failures and timeout, 503 without the webhook, 16 MiB body, history, tenant isolation)"
+echo "[rust] arconte_rust (Arconte: licence then app grant, fan-out to a stand-in OpenRouter, per-model failures and timeout, 503 without OpenRouter, 16 MiB body, history, tenant isolation)"
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
-ARCONTE_STUB_ADDR="$HOST:$ARCONTE_STUB_PORT" ARCONTE_UNCONFIGURED_BASE_URL="http://$HOST:$LIMITS_PORT" \
+OPENROUTER_STUB_ADDR="$HOST:$OPENROUTER_STUB_PORT" OLD_WEBHOOK_ADDR="$HOST:$OLD_WEBHOOK_PORT" \
+ARCONTE_UNCONFIGURED_BASE_URL="http://$HOST:$LIMITS_PORT" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
   perl -e 'alarm 300; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test arconte_rust -- --ignored --test-threads=1
 fi
@@ -651,9 +652,9 @@ CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
 fi
 
 if step arconte_intake_rust; then
-echo "[rust] arconte_intake_rust (Arconte upload intake + reading job: per-file limits, capability, tenant isolation, n8n mapping, failures, reprocess, control re-reading)"
+echo "[rust] arconte_intake_rust (Arconte upload intake + reading job: per-file limits, capability, tenant isolation, direct reading with each company's key, failures, reprocess, control re-reading)"
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
-ARCONTE_STUB_ADDR="$HOST:$ARCONTE_STUB_PORT" \
+OPENROUTER_STUB_ADDR="$HOST:$OPENROUTER_STUB_PORT" OLD_WEBHOOK_ADDR="$HOST:$OLD_WEBHOOK_PORT" SERVER_LOG="$SERVER_LOG" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
   perl -e 'alarm 600; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test arconte_intake_rust -- --ignored --test-threads=1
 fi
@@ -661,15 +662,15 @@ fi
 if step arconte_console_rust; then
 echo "[rust] arconte_console_rust (Arconte console: WhatsApp document intake with a stand-in Meta media download, linked document, reading, automatic reply in the outbox, chat console in Arconte mode: scope=arconte filters/views/counts/pagination, Arconte-only tenant acting only on conversations with documents, Sellium-only unchanged, gates, tenant isolation)"
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
-ARCONTE_STUB_ADDR="$HOST:$ARCONTE_STUB_PORT" META_STUB_ADDR="$HOST:$META_STUB_PORT" \
+OPENROUTER_STUB_ADDR="$HOST:$OPENROUTER_STUB_PORT" META_STUB_ADDR="$HOST:$META_STUB_PORT" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
   perl -e 'alarm 600; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test arconte_console_rust -- --ignored --test-threads=1
 fi
 
 if step email_intake_rust; then
-echo "[rust] email_intake_rust (email intake: Setup mailbox + grant, signed n8n webhook, own address and alias of the global inbox, EmailIntake off by default, idempotent per message-id, discarded attachments, per-tenant limits under platform ceilings, tenant isolation, reading with the stand-in n8n)"
+echo "[rust] email_intake_rust (email intake: Setup mailbox + grant, signed n8n webhook, own address and alias of the global inbox, EmailIntake off by default, idempotent per message-id, discarded attachments, per-tenant limits under platform ceilings, tenant isolation, reading with the stand-in OpenRouter)"
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
-ARCONTE_STUB_ADDR="$HOST:$ARCONTE_STUB_PORT" \
+OPENROUTER_STUB_ADDR="$HOST:$OPENROUTER_STUB_PORT" \
 N8N_PROVIDER_TOKEN="$N8N_PROVIDER_TOKEN" N8N_PROVIDER_HMAC_KEY="$N8N_PROVIDER_HMAC_KEY" \
 EMAIL_INBOUND_ADDRESS="$EMAIL_INBOUND_ADDRESS_FAKE" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
@@ -680,7 +681,7 @@ if step email_imap_rust; then
 echo "[rust] email_imap_rust (direct IMAP reading: stand-in IMAP server over TLS, new mail ingested, UIDs not re-read, mailbox never modified (read-only commands only), UIDVALIDITY reset, failing delivery keeps the cursor, credential never exposed, grant, tenant isolation, scheduled poll)"
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 LIMITS_BASE_URL="http://$HOST:$LIMITS_PORT" \
-ARCONTE_STUB_ADDR="$HOST:$ARCONTE_STUB_PORT" \
+OPENROUTER_STUB_ADDR="$HOST:$OPENROUTER_STUB_PORT" \
 EMAIL_INBOUND_ADDRESS="$EMAIL_INBOUND_ADDRESS_FAKE" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
   perl -e 'alarm 600; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test email_imap_rust -- --ignored --test-threads=1

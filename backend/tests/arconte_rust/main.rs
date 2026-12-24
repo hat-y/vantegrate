@@ -1,7 +1,7 @@
 //! Arconte (T39, S2, S29, S31, ADR-0001 D45): `/api/v1/arconte` over HTTP against the running server
-//! (`TENANCY_BASE_URL`, tenants `acme` and `globex`) with a local stand-in for the n8n workflow
-//! (`ARCONTE_STUB_ADDR`, see `stub.rs`; the server's `N8N_ARCONTE_WEBHOOK_URL` and a 1.5 s
-//! `N8N_ARCONTE_TIMEOUT_MS` are set by `run-rust.sh`), a second server WITHOUT the webhook
+//! (`TENANCY_BASE_URL`, tenants `acme` and `globex`) with a local stand-in for OpenRouter
+//! (`OPENROUTER_STUB_ADDR`, see `stub.rs`; `run-rust.sh` also configures the retired webhook at
+//! `OLD_WEBHOOK_ADDR`), a second server WITHOUT OpenRouter
 //! (`ARCONTE_UNCONFIGURED_BASE_URL`, the rate-limit server: logins there pick their client IP
 //! through `X-Forwarded-For`), superuser SQL (`TENANCY_ADMIN_DATABASE_URL`, bypasses RLS: every
 //! query filters the tenant) and `CONTRACT_USERNAME`/`CONTRACT_PASSWORD`.

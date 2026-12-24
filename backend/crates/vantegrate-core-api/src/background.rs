@@ -20,8 +20,9 @@ pub fn runner(
     let runner = JobRunner::new(store, RunnerConfig::default());
     // Chat bot (T63): one n8n call per debounced burst of inbound messages.
     let runner = crate::chat_bot::register(runner, outbound.clone());
-    // Arconte reading (T7 of arconte-os): one n8n call per uploaded or reprocessed document.
-    let runner = crate::arconte_reading::register(runner, outbound.clone(), storage.clone());
+    // Arconte reading (T7 of arconte-os): one OpenRouter call per uploaded or reprocessed document.
+    let runner =
+        crate::arconte_reading::register(runner, outbound.clone(), storage.clone(), keys.clone());
     // Sessions unused for 90 days (setup-vantegrate-look T13).
     let runner = crate::session_retention::register(runner);
     // Arconte WhatsApp intake (T11): downloads the media of an inbound message into a document.
