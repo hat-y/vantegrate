@@ -5,6 +5,8 @@ Requires=docker.service
 
 [Service]
 Type=oneshot
+# Optional settings of this host, such as BACKUP_ALERT_TO.
+EnvironmentFile=-/etc/default/vantegrate-backup
 ExecStart=/opt/vantegrate-core/backup/vantegrate-backup.sh
 TimeoutStartSec=30min
 Nice=10

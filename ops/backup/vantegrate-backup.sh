@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Daily copy of the production database: one file per run on this host (14 days) and one per day of
 # the month in the S3 bucket (31 copies, each overwritten a month later, so nothing is deleted there).
-# Any failure exits non-zero and mails the SMTP account itself. Restoring: docs/runbooks/backups.md.
+# Any failure exits non-zero and mails BACKUP_ALERT_TO, or the SMTP account itself without it. Restoring: docs/runbooks/backups.md.
 set -euo pipefail
 umask 077
 
@@ -16,18 +16,19 @@ var() { sed -n "s/^$1=//p" "$VARS" | tail -n 1 | sed -E "s/^'(.*)'\$/\1/; s/^\"(
 quoted() { printf '%s' "$1" | sed 's/[\\"]/\\&/g'; }
 
 finish() {
-  local status=$? user from
+  local status=$? user from to
   [[ $status -ne 0 ]] || return 0
   set +e
   rm -f "${file:-}.part"
   echo "backup FAILED (exit $status)" >&2
   user="$(var SMTP_USERNAME)"
   if [[ -n "$user" ]]; then
+    to="${BACKUP_ALERT_TO:-$user}"
     from="$(var SMTP_FROM | sed 's/.*<\(.*\)>.*/\1/')"
     printf 'From: %s\nTo: %s\nSubject: Falló la copia de la base de Vantegrate\nContent-Type: text/plain; charset=utf-8\n\nLa copia diaria falló en %s. Ver: journalctl -u vantegrate-backup\n' \
-      "${from:-$user}" "$user" "$(hostname)" |
+      "${from:-$user}" "$to" "$(hostname)" |
       curl -sS --max-time 30 --ssl-reqd --url "smtp://$(host="$(var SMTP_HOST)"; echo "${host:-smtp.gmail.com}"):587" \
-        --mail-from "${from:-$user}" --mail-rcpt "$user" --upload-file - \
+        --mail-from "${from:-$user}" --mail-rcpt "$to" --upload-file - \
         --config <(printf 'user = "%s:%s"\n' "$(quoted "$user")" "$(quoted "$(var SMTP_PASSWORD)")") ||
       echo "the failure mail could not be sent either" >&2
   fi

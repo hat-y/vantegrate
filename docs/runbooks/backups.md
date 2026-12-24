@@ -7,7 +7,7 @@ Una copia por día, a las 03:30 de Buenos Aires, con `ops/backup/vantegrate-back
 | Servidor, `/var/backups/vantegrate` (solo root) | 14 días | `vantegrate-<fecha UTC>.dump` |
 | Bucket de S3, `backups/db/` | Una por día del mes, se pisa al mes siguiente | `day-<día UTC>.dump` |
 
-Si algo falla, no borra ninguna copia vieja y manda un correo a la propia cuenta de `SMTP_USERNAME`. Si el servidor entero está caído, no hay aviso.
+Si algo falla, no borra ninguna copia vieja y manda un correo a `BACKUP_ALERT_TO`, o a la propia cuenta de `SMTP_USERNAME` si no está. Si el servidor entero está caído, no hay aviso.
 
 **La copia no incluye** los archivos subidos (ya viven en el bucket) ni las claves de `vars.env`. Sin `CHANNEL_SECRETS_KEY`, las credenciales guardadas en la base no se pueden descifrar: `vars.env` se guarda aparte, en el gestor de claves.
 
@@ -25,6 +25,12 @@ sudo systemctl start vantegrate-backup.service     # una corrida de prueba
 sudo journalctl -u vantegrate-backup -n 20 --no-pager
 sudo systemctl enable --now vantegrate-backup.timer
 systemctl list-timers vantegrate-backup.timer
+```
+
+Para elegir a quién le avisa (vale desde la próxima corrida, sin reiniciar nada):
+
+```sh
+echo 'BACKUP_ALERT_TO=persona@empresa.com' | sudo tee /etc/default/vantegrate-backup
 ```
 
 Para apagarla: `sudo systemctl disable --now vantegrate-backup.timer`.
