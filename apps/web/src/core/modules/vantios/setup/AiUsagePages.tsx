@@ -24,6 +24,7 @@ import {
   AI_APP_LICENCES,
   AI_APP_NAMES,
   AI_APP_PAGES,
+  COMPANY_USAGE_PAGE,
   aiUsage,
   aiUsageKey,
   allUnknown,
@@ -383,13 +384,12 @@ function AppView({ data, app, cost }: { data: AiUsageDto; app: AiApp; cost?: Van
       />
       <CapBox context={context} canChange={data.canChange} />
       <Kinds data={data} app={app} />
-      <p className="text-sm text-text-muted">
-        El total de la empresa y el tope general están en{' '}
-        <Link href="/setup/aplicaciones/consumo" className="font-semibold text-primary underline underline-offset-4">
-          Consumo y topes
-        </Link>
-        .
-      </p>
+      <Link
+        href={COMPANY_USAGE_PAGE}
+        className="inline-flex min-h-11 items-center text-sm font-semibold text-primary underline underline-offset-4 sm:min-h-6"
+      >
+        Ver el total de la empresa y el tope general
+      </Link>
     </>
   );
 }
