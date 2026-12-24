@@ -44,7 +44,7 @@ import { SetupBoxRow, SetupRowMenu, SetupSection, setupBtn } from '../ui';
 import { AbilitiesSection } from '../abilities/AbilitiesSection';
 import { canDoNothing } from '../abilities/model';
 import { AssignModal, type AssignKind, type AssignOption } from './AssignModal';
-import { RenameUserModal } from '../RenameUserModal';
+import { EditPersonModal } from '../EditPersonModal';
 import { ChangeEmailModal } from './ChangeEmailModal';
 import { ProfilePanel, firstName } from './ProfilePanel';
 import { SignInBox, StateBox } from './AccessBoxes';
@@ -120,7 +120,7 @@ export function UserDetail({
   const { showConfirm, dialog } = useConfirm();
   const [busy, setBusy] = useState<string | null>(null);
   const [assigning, setAssigning] = useState(false);
-  const [renaming, setRenaming] = useState(false);
+  const [editing, setEditing] = useState(false);
   const [changingEmail, setChangingEmail] = useState(false);
   const [changingPhoto, setChangingPhoto] = useState(false);
   const [showDetail, setShowDetail] = useState(false);
@@ -448,7 +448,7 @@ export function UserDetail({
         assigned={accessFailed ? null : access ? assignedWords(held.groups.length, held.sets.length) : '…'}
         pendingEmail={pendingEmail}
         busy={actionBusy}
-        onRename={() => setRenaming(true)}
+        onEdit={() => setEditing(true)}
         onChangeEmail={() => setChangingEmail(true)}
         onLoginAs={canLoginAs ? () => void loginAs() : undefined}
         onChangePhoto={canChangePhoto ? () => setChangingPhoto(true) : undefined}
@@ -516,14 +516,14 @@ export function UserDetail({
           onClose={() => setAssigning(false)}
         />
       ) : null}
-      {renaming ? (
-        <RenameUserModal
+      {editing ? (
+        <EditPersonModal
           user={user}
-          onClose={() => setRenaming(false)}
-          onRenamed={(renamed, displayName) => {
-            setRenaming(false);
+          onClose={() => setEditing(false)}
+          onSaved={(details) => {
+            setEditing(false);
             onChanged();
-            toast({ title: `Guardamos el nombre de ${renamed.email}: ${displayName}`, type: 'success' });
+            toast({ title: `Guardamos los datos de ${details.displayName}`, type: 'success' });
           }}
         />
       ) : null}

@@ -813,6 +813,14 @@ async fn me(
         .await
         .map_err(|e| internal(&e))?
         .map(|v| user_photo_url(&principal.user.id.to_string(), &v));
+    // Whoever views as somebody may not administer the company: these two are not theirs to read.
+    let (job_title, phone) = if principal.acting_admin.is_some() {
+        (None, None)
+    } else {
+        tx.job_title_and_phone(principal.user.id)
+            .await
+            .map_err(|e| internal(&e))?
+    };
     // Last on purpose: a failed statement aborts the transaction, and the label is cosmetic.
     let permission_set_label = match tx.main_permission_set_label(principal.user.id).await {
         Ok(label) => label,
@@ -830,6 +838,8 @@ async fn me(
             permissions: principal.capabilities.permissions(),
             must_change_password: principal.user.must_change_password,
             photo_url,
+            job_title,
+            phone,
         },
         modules: principal.modules.to_vec(),
         default_app_slug,

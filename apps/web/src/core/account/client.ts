@@ -1,23 +1,13 @@
 import type {
   ChangeEmailResponse,
   CloseSessionsResponse,
-  DisplayNameRequest,
-  DisplayNameResponse,
   MySessionsResponse,
   OwnEmailChangeRequest,
+  PersonDetails,
+  PersonDetailsPatch,
 } from '@vantegrate/api-types';
 import { parseError } from '@/core/setup/permissions/client';
 
-/** A person renames themselves (user-profile S2). Rejects with `SetupApiError` (`message` is Spanish when the backend refuses the name). */
-export async function renameSelf(displayName: string): Promise<DisplayNameResponse> {
-  const res = await fetch('/api/account/display-name', {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ displayName } satisfies DisplayNameRequest),
-  });
-  if (!res.ok) throw await parseError(res);
-  return (await res.json()) as DisplayNameResponse;
-}
 
 export const SESSIONS_KEY = ['account', 'sessions'] as const;
 export const EMAIL_CHANGE_KEY = ['account', 'email-change'] as const;
@@ -62,4 +52,14 @@ export async function resendEmailChange(): Promise<ChangeEmailResponse> {
 
 export async function cancelEmailChange(): Promise<void> {
   await mine('/api/account/email-change', { method: 'DELETE' });
+}
+
+/** A person writes their own name, job title and phone. */
+export async function saveOwnDetails(details: PersonDetailsPatch): Promise<PersonDetails> {
+  const res = await mine('/api/account/details', {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(details),
+  });
+  return (await res.json()) as PersonDetails;
 }

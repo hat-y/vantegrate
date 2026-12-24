@@ -70,7 +70,7 @@ describe('«Mi perfil» page', () => {
     expect(within(access).queryByRole('textbox')).toBeNull();
     const head = screen.getByRole('region', { name: 'Tu cuenta' });
     expect(within(head).getByText('Operador')).toBeTruthy();
-    expect(within(screen.getByRole('region', { name: 'Datos personales' })).getAllByRole('textbox')).toHaveLength(1);
+    expect(within(screen.getByRole('region', { name: 'Datos personales' })).getAllByRole('textbox')).toHaveLength(3);
     expect(screen.queryByText('Rol')).toBeNull();
   });
 
@@ -84,11 +84,22 @@ describe('«Mi perfil» page', () => {
     expect(screen.getByText('Sin conjunto de permisos')).toBeTruthy();
   });
 
-  it('saves the new name', async () => {
+  it('inside «Ver como» shows the name and offers nothing to edit of that person', async () => {
+    fetchMe.mockResolvedValue({ ...me(), actingAs: { adminDisplayName: 'Ada', userDisplayName: 'Ana Pérez' } });
+    fetchMock.mockImplementation(async () => new Response('null'));
+    await renderPage();
+    const details = screen.getByRole('region', { name: 'Datos personales' });
+    expect(within(details).getByText('Ana Pérez')).toBeTruthy();
+    expect(within(details).queryByRole('textbox')).toBeNull();
+    expect(within(details).queryByRole('button')).toBeNull();
+    expect(within(details).queryByText(/Cargo|Teléfono/)).toBeNull();
+  });
+
+  it('saves the details', async () => {
     fetchMe.mockResolvedValue(me());
     fetchMock.mockImplementation(async (url: string) =>
       new Response(JSON.stringify(
-        url === '/api/account/display-name' ? { displayName: 'Ana María' } : url === '/api/account/sessions' ? { sessions: [] } : null,
+        url === '/api/account/details' ? { displayName: 'Ana María', jobTitle: null, phone: null } : url === '/api/account/sessions' ? { sessions: [] } : null,
       ), {
         status: 200,
         headers: { 'content-type': 'application/json' },
@@ -98,10 +109,10 @@ describe('«Mi perfil» page', () => {
     const field = screen.getByLabelText('Nombre') as HTMLInputElement;
     expect(field.value).toBe('Ana Pérez');
     fireEvent.change(field, { target: { value: 'Ana María' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Guardar nombre' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
     await waitFor(() => expect(refresh).toHaveBeenCalled());
-    expect(fetchMock.mock.calls.filter(([url]) => url === '/api/account/display-name')).toHaveLength(1);
-    expect(screen.getByText('Guardamos tu nombre')).toBeTruthy();
+    expect(fetchMock.mock.calls.filter(([url]) => url === '/api/account/details')).toHaveLength(1);
+    expect(screen.getByText('Guardamos tus datos')).toBeTruthy();
   });
 
   it('keeps the #seguridad anchor on «Cómo entrás», where the password is changed', async () => {

@@ -1,8 +1,8 @@
 import type {
   ChangeEmailRequest,
   ChangeEmailResponse,
-  DisplayNameRequest,
-  DisplayNameResponse,
+  PersonDetails,
+  PersonDetailsPatch,
   InvitationStatusResponse,
   InviteUserRequest,
   InviteUserResponse,
@@ -46,15 +46,15 @@ export async function sendPasswordLink(userId: string): Promise<PasswordLinkResp
   return (await res.json()) as PasswordLinkResponse;
 }
 
-/** An administrator renames a user (user-profile S2). Rejects with `SetupApiError`. */
-export async function renameUser(userId: string, displayName: string): Promise<DisplayNameResponse> {
-  const res = await fetch(`/api/setup/users/${encodeURIComponent(userId)}/display-name`, {
-    method: 'PUT',
+/** An administrator writes the name, job title and phone of a person (S13). Rejects with `SetupApiError`. */
+export async function saveUserDetails(userId: string, details: PersonDetailsPatch): Promise<PersonDetails> {
+  const res = await fetch(`/api/setup/users/${encodeURIComponent(userId)}/details`, {
+    method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ displayName } satisfies DisplayNameRequest),
+    body: JSON.stringify(details),
   });
   if (!res.ok) throw await parseError(res);
-  return (await res.json()) as DisplayNameResponse;
+  return (await res.json()) as PersonDetails;
 }
 
 async function adminPost<T>(userId: string, action: string, body?: unknown): Promise<T> {

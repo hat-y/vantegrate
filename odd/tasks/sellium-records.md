@@ -96,7 +96,7 @@ Standard objects for every door («en un futuro incluso vanti va apoder crear es
 - [x] T14 (S25, S25b, S25c, S26) What the verification of the forms found. Branch `feat/sellium-forms`, to be merged here. Risk: item 3. Commit:
 - [x] T10b (S28) VantiOS. Risk: items 2, 3. Commit: 1ad50c08..12172575, 2aa9c97d, e076fd73, 6f51f1e2, 625aec9a.
 - [x] T11 Independent verification, contracts, rehearsal and demo on 3d29ab4e: GO to show, GO to publish with the conditions of L59.
-- [ ] T15 (S20, S26) The screens offer only what the person may do: Arconte and empty lists. Branch `feat/sellium-final`, to be merged here. Risk: none. Commit:
+- [x] T15 (S20, S26) The screens offer only what the person may do: Arconte and empty lists. Risk: none. Commit: f51c1c9b..949dd4f5.
 
 ## Log
 - L1 (user, verbatim) «Okey me gusta, se ve linda, entonces asi se ven los demas objetos verdad? aunque ahora realmente esto es solo arconte no? Ahora vamos por sellium? Y como quedo lo del setup para poder configurar Arconte?»
@@ -161,3 +161,5 @@ Standard objects for every door («en un futuro incluso vanti va apoder crear es
 - L60 To correct (T15): «Consulta de Arconte» sees «Aprobar», «Eliminar», «Subir documentos» and «Exportar aprobados», which the server refuses; an empty list says «Creá el primero con + Nuevo» to who has no such button; Escape over «Nuevo conjunto» with something typed, seen once.
 - L61 The user has the guide of ten steps on the demo (127.0.0.1:4100, data of `seed3.py`, `seed_demo.py`, `people.py`). VantiOS answers simulated there.
 - L62 T15 built on `feat/sellium-final` (f51c1c9b..94056174 and the box to answer of the chat, covered by the bottom bar of the phone also in production today). To merge here when the user finishes his walk of the demo, which is served from this worktree. Then: browser walk of the chat at 390, all gates on the merge, his findings, publishing when he says so.
+- L63 T15 and `main` with its migration 0101 are merged. typeshare, fmt, clippy, 805 unit, six shards (core 631, records 340, chat 190, vantios_a 118, vantios_b 211, vantios_c 31), lint, typecheck and 5246 web tests exit 0.
+- L64 The user authorized reading production («Sí, solo lectura») and gave the access. `scripts/ops/before-publishing.sh` on 2026-12-24, read only: the three lists are empty, and not for lack of access (role over RLS). Production has 101 as its last migration, no live record of Sellium (2 products in the bin), 8 documents of Arconte, 3 active people and no saved view. So the migrations touch almost no data and no quiet hour is needed; the backup stays.
