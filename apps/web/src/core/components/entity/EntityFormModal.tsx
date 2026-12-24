@@ -139,6 +139,8 @@ export default function EntityFormModal({
   if (open && created && extension) {
     return (
       <Modal
+        // Another window: it takes the focus of its own.
+        key="pictures"
         description="Ya quedó creado. Agregale fotos ahora o más tarde desde su ficha."
         open
         onClose={finish}
@@ -168,7 +170,7 @@ export default function EntityFormModal({
   const footer = (
     <div className="flex items-center justify-end gap-3" data-testid="entity-form-actions">
       {shortcut ? (
-        <p className="mr-auto text-xs text-text-muted" data-testid="form-shortcut">
+        <p className="mr-auto text-xs text-text-muted max-sm:hidden" data-testid="form-shortcut">
           <kbd className="rounded-md border border-border-strong bg-surface px-1.5 font-semibold">{shortcut}</kbd>{' '}
           guarda
         </p>
@@ -178,7 +180,7 @@ export default function EntityFormModal({
         onClick={handleClose}
         disabled={pending}
         data-testid="entity-form-cancel"
-        className="min-h-11 rounded-lg px-5 text-base font-semibold text-text-main hover:bg-surface disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary max-sm:flex-1"
+        className="min-h-11 whitespace-nowrap rounded-lg px-5 text-base font-semibold text-text-main max-sm:px-3 hover:bg-surface disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary max-sm:flex-1"
       >
         Cancelar
       </button>
@@ -188,7 +190,7 @@ export default function EntityFormModal({
         disabled={pending}
         aria-busy={pending}
         data-testid="entity-form-submit"
-        className="min-h-11 rounded-lg bg-primary px-5 text-base font-semibold text-white hover:bg-primary/90 hover:scale-[1.015] active:scale-[0.985] transition-transform disabled:opacity-50 disabled:hover:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 max-sm:flex-1"
+        className="min-h-11 whitespace-nowrap rounded-lg bg-primary px-5 max-sm:px-3 text-base font-semibold text-white hover:bg-primary/90 hover:scale-[1.015] active:scale-[0.985] transition-transform disabled:opacity-50 disabled:hover:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 max-sm:flex-1"
       >
         {pending ? 'Guardando…' : primaryLabel}
       </button>

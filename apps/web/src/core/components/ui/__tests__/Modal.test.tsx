@@ -18,7 +18,7 @@
 
 import React, { useState } from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, cleanup, screen, fireEvent } from '@testing-library/react';
+import { render, cleanup, screen, fireEvent, waitFor } from '@testing-library/react';
 import Modal from '@/core/components/ui/Modal';
 
 interface HarnessProps {
@@ -374,5 +374,20 @@ describe('Modal mobileSheet', () => {
     expect(screen.getByTestId('modal-shell-footer').textContent).toBe('Guardar');
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Modal focus', () => {
+  it('takes the focus even when its body has nothing to focus yet', async () => {
+    const outside = document.createElement('button');
+    document.body.appendChild(outside);
+    outside.focus();
+    render(
+      <Modal open onClose={() => {}} title="T" description="D">
+        <p>Cargando…</p>
+      </Modal>,
+    );
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId('modal-shell-close')));
+    outside.remove();
   });
 });

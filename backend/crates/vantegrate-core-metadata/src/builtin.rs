@@ -369,7 +369,7 @@ pub fn builtin_objects() -> Vec<BuiltinObject> {
             )
             .in_section(PRICE)
             .at(3)
-            .span(3),
+            .span(4),
             field(
                 "stock",
                 "Stock",
@@ -426,7 +426,7 @@ pub fn builtin_objects() -> Vec<BuiltinObject> {
             )
             .in_section(PRICE)
             .at(4)
-            .span(3),
+            .span(2),
             picklist(
                 "unit",
                 "Unidad de medida",

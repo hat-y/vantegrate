@@ -151,7 +151,8 @@ export default function Modal({
       ) as HTMLElement | null;
       const root = bodyRegion ?? panel;
       const first = root.querySelector<HTMLElement>('[data-autofocus]');
-      (first ?? root.querySelector<HTMLElement>(FOCUSABLE))?.focus();
+      // With nothing to focus yet in the body, the dialog still takes the focus (its close button).
+      (first ?? root.querySelector<HTMLElement>(FOCUSABLE) ?? panel.querySelector<HTMLElement>(FOCUSABLE))?.focus();
     });
 
     return () => {

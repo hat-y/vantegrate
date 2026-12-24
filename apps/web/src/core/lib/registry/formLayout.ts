@@ -38,7 +38,11 @@ const mustBeTyped = (field: FieldDefinition) =>
 function groups(fields: FieldDefinition[], general: 'first' | 'last'): FormGroup[] {
   const found: FormGroup[] = [];
   const sorted = [...fields].sort(
-    (a, b) => sectionOf(a).order - sectionOf(b).order || inOrder(a, b) || bySection(a, b),
+    (a, b) =>
+      sectionOf(a).order - sectionOf(b).order ||
+      Number(isName(b)) - Number(isName(a)) ||
+      inOrder(a, b) ||
+      bySection(a, b),
   );
   for (const field of sorted) {
     const section = sectionOf(field);
@@ -83,7 +87,12 @@ export function createLayout(fields: FieldDefinition[], seeded: ReadonlySet<stri
   // What is asked goes in the order it is asked; without that, by section as in the record.
   const top = offered
     .filter(up)
-    .sort(asks ? inOrder : (a, b) => sectionOf(a).order - sectionOf(b).order || inOrder(a, b));
+    .sort(
+      asks
+        ? inOrder
+        : (a, b) =>
+            sectionOf(a).order - sectionOf(b).order || Number(isName(b)) - Number(isName(a)) || inOrder(a, b),
+    );
   const more = groups(
     offered.filter((f) => !up(f)),
     'last',

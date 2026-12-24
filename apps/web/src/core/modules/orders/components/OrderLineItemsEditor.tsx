@@ -100,7 +100,11 @@ export default function OrderLineItemsEditor({
   const currencyOf = (line: OrderLineDraft) => line.currency ?? known(line.productId)?.currency;
   const priceOf = (line: OrderLineDraft) => line.priceCents ?? known(line.productId)?.priceCents;
   const currencies = [...new Set(chosen.flatMap((line) => currencyOf(line) ?? []))];
-  const reason = chosen.length > 0 ? otherCurrencyReason(currencies) : undefined;
+  // Said only when there is something of another currency to be told about.
+  const reason =
+    chosen.length > 0 && loaded.some((o) => o.currency && !currencies.includes(o.currency))
+      ? otherCurrencyReason(currencies)
+      : undefined;
   // A total is said only when every price is known and they are of one currency.
   const total =
     chosen.length > 0 && currencies.length <= 1 && chosen.every((line) => priceOf(line) !== undefined)
@@ -170,7 +174,7 @@ export default function OrderLineItemsEditor({
       align: 'right',
       cell: (line) => <span className="text-base tabular-nums">{money(priceOf(line), line)}</span>,
     },
-    { key: 'qty', header: 'Cantidad', width: 144, cell: quantity },
+    { key: 'qty', header: 'Cantidad', width: 160, cell: quantity },
     {
       key: 'subtotal',
       header: 'Subtotal',
@@ -188,7 +192,7 @@ export default function OrderLineItemsEditor({
     <div className="space-y-1" data-testid="order-line-items-editor">
       <h3 className="font-display text-base font-semibold text-primary">Productos</h3>
       {reason ? <p className="max-w-[56ch] text-sm text-text-muted">{reason}</p> : null}
-      <div className="rounded-xl border border-border-subtle">
+      <div className="overflow-hidden rounded-xl border border-border-subtle">
         {chosen.length > 0 ? (
           <DataTable
             rows={chosen}

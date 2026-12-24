@@ -185,7 +185,6 @@ function MoneyCentsField({
           }
         }}
         disabled={disabled}
-        placeholder="0"
         aria-invalid={!!error}
         aria-describedby={error ? `field-error-${field.apiName}` : undefined}
         className="w-full bg-surface border border-border-subtle rounded-lg px-3 py-2 text-sm text-left text-text-main placeholder:text-text-muted focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary disabled:opacity-50"

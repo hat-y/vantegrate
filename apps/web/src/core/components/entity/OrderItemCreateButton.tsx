@@ -190,6 +190,7 @@ export default function OrderItemCreateButton({
         }}
         title="Agregar producto"
         size="sm"
+        mobileSheet
         footer={
           <div className="flex justify-end gap-2">
             <button
@@ -199,7 +200,7 @@ export default function OrderItemCreateButton({
                 setOpen(false);
                 reset();
               }}
-              className="px-3 py-2 text-sm font-medium rounded-md hover:bg-surface-alt"
+              className="min-h-11 px-3 py-2 text-sm font-medium rounded-md hover:bg-surface-alt sm:min-h-9"
             >
               Cancelar
             </button>
@@ -207,7 +208,7 @@ export default function OrderItemCreateButton({
               type="button"
               disabled={submitDisabled}
               onClick={() => void submit()}
-              className="px-3 py-2 text-sm font-semibold text-white bg-primary rounded-md hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed"
+              className="min-h-11 sm:min-h-9 px-3 py-2 text-sm font-semibold text-white bg-primary rounded-md hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed"
               data-testid="order-item-create-submit"
               aria-disabled={submitDisabled}
             >
@@ -220,10 +221,13 @@ export default function OrderItemCreateButton({
           </div>
         }
       >
-        <div className="space-y-4">
+        <div className="record-form space-y-4">
           <div className="space-y-1.5">
-            <span className="text-sm font-medium text-text-main">Producto</span>
+            <label htmlFor="order-item-create-product" className="text-sm font-semibold text-text-main">
+              Producto
+            </label>
             <LookupField
+              inputId="order-item-create-product"
               field={PRODUCT_LOOKUP_FIELD}
               value={productId}
               options={lookupOptions}

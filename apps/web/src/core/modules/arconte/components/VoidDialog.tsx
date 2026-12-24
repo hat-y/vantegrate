@@ -25,6 +25,8 @@ export default function VoidDialog({
       open={open}
       onClose={onClose}
       title="Anular documento"
+      size="sm"
+      mobileSheet
       description="Queda guardado, pero deja de sumar en los totales. En tu sistema contable tenés que anularlo aparte."
       footer={
         <div className="flex justify-end gap-2">
@@ -35,7 +37,7 @@ export default function VoidDialog({
         </div>
       }
     >
-      <label className="block text-sm font-semibold">
+      <label className="record-form block text-sm font-semibold">
         Motivo
         <textarea
           value={reason}

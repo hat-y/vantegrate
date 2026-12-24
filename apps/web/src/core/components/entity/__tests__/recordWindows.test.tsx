@@ -211,6 +211,22 @@ describe('what a create window asks', () => {
     expect(more()).toBeNull();
   });
 
+  it('starts with the name, whatever place the stored order gives it', () => {
+    const own = [field('zone', 'Zona', { displayOrder: 0 }), field('Name__c', 'Nombre', { required: true, displayOrder: 0 })];
+    open({ fields: own, grants: grantsFor('testobj', own), objectKey: 'testobj__c', label: 'Equipo' });
+    expect(upFront()).toEqual(['Name__c', 'zone']);
+  });
+
+  it('writes a long text on two lines, where Enter stays', () => {
+    const own = [field('Name__c', 'Nombre', { required: true }), field('memo', 'Memo', { config: { maxLength: 1000 } })];
+    open({ fields: own, grants: grantsFor('testobj', own), objectKey: 'testobj__c', label: 'Equipo' });
+    const memo = screen.getByLabelText('Memo');
+    expect(memo.tagName).toBe('TEXTAREA');
+    memo.focus();
+    expect(fireEvent.keyDown(memo, { key: 'Enter' })).toBe(true);
+    expect(document.activeElement).toBe(memo);
+  });
+
   it('keeps only the required ones up front when there are many', () => {
     const own = [
       field('Name__c', 'Nombre', { required: true }),

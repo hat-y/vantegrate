@@ -136,6 +136,7 @@ function AdjustDialog({
       open
       onClose={onClose}
       size="sm"
+      mobileSheet
       title="Ajustar stock"
       description="Queda registrado con tu nombre."
       footer={
@@ -156,7 +157,7 @@ function AdjustDialog({
     >
       <form
         id={formId}
-        className="space-y-3 text-sm"
+        className="record-form space-y-3 text-sm"
         onSubmit={(event) => {
           event.preventDefault();
           save();

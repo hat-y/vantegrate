@@ -201,11 +201,18 @@ function formValue(value: unknown): string {
   return String(value);
 }
 
+/** Room for a paragraph: written on two lines, where Enter starts another. */
+function isLongText(field: FieldDefinition): boolean {
+  const max = (field.config as { maxLength?: unknown } | null)?.maxLength;
+  return field.kind === 'text' && typeof max === 'number' && max >= 500;
+}
+
 const EMPTY = (value: unknown) => value == null || (typeof value === 'string' && !value.trim());
 
 const needsChoosing = (field: FieldDefinition) => field.kind === 'picklist' || field.kind === 'lookup';
 
 const SPANS: Readonly<Record<number, string>> = {
+  2: 'sm:col-span-2',
   3: 'sm:col-span-3',
   4: 'sm:col-span-4',
   5: 'sm:col-span-5',
@@ -280,7 +287,25 @@ function EntityFormField({
   const sign =
     fieldMode !== 'view' && isMoneyCents(field) ? (CURRENCY_SIGNS[currency ?? ''] ?? currency) : undefined;
   // The other widgets draw their own message under themselves.
-  const control = eitherOr ? (
+  const control = fieldMode !== 'view' && isLongText(field) ? (
+    <>
+      <textarea
+        id={id}
+        rows={2}
+        maxLength={(field.config as { maxLength?: number }).maxLength}
+        value={String(value ?? '')}
+        onChange={(event) => onChange(event.target.value)}
+        aria-invalid={Boolean(error)}
+        aria-describedby={error ? `field-error-${field.apiName}` : undefined}
+        className="block w-full resize-y rounded-lg border bg-surface px-3 py-2 text-text-main focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+      />
+      {error ? (
+        <p id={`field-error-${field.apiName}`} role="alert" className="text-sm text-status-danger">
+          {error}
+        </p>
+      ) : null}
+    </>
+  ) : eitherOr ? (
     <div role="radiogroup" aria-label={label} className="flex rounded-lg bg-surface-alt p-1">
       {picklistOptionsFromField(field).map((option) => (
         <label
@@ -606,7 +631,8 @@ export function EntityFormInner({
       currency={currency}
       error={fieldErrors[field.apiName]}
       autoFocus={field.apiName === firstField}
-      quietHelp={!EMPTY(initialValues[field.apiName])}
+      // A record being edited is already understood; a new one says what each empty field is for.
+      quietHelp={mode === 'edit' || !EMPTY(initialValues[field.apiName])}
       extra={
         mode === 'edit' && isTypedOnlyOnCreate(field) && pageExtension && recordId ? (
           <EntityExtension objectKey={pageExtension} context="field" recordId={recordId} recordData={record?.data} />

@@ -169,7 +169,7 @@ function CancelDialog({
         </p>
       )}
       {cancellable && reasonField?.editable ? (
-        <div className="mt-4 space-y-1.5">
+        <div className="record-form mt-4 space-y-1.5">
           <label
             htmlFor={`field-${reasonField.apiName}`}
             className="block text-sm font-semibold text-text-main"

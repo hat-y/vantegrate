@@ -193,7 +193,8 @@ describe('FieldWidget', () => {
     const field = makeField({ kind: 'number', apiName: 'priceCents', label: 'Precio' });
     const onChange = vi.fn();
     render(<FieldWidget field={field} value={undefined} onChange={onChange} />);
-    const input = screen.getByPlaceholderText('0') as HTMLInputElement;
+    // An empty amount shows nothing: a «0» in it read as a value.
+    const input = screen.getByRole('textbox') as HTMLInputElement;
     fireEvent.change(input, { target: { value: '10,50' } });
     expect(onChange).toHaveBeenLastCalledWith(1050);
     expect(input.value).toBe('10,50');
