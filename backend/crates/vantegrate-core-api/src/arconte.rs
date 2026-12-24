@@ -29,6 +29,7 @@ use vantegrate_core_types::arconte::{
 };
 
 use crate::app::AppState;
+use crate::arconte_documents::{Cap, require};
 use crate::auth::parse_json;
 use crate::capability::Principal;
 use crate::error::{ApiError, code, outbound_detail};
@@ -350,6 +351,8 @@ async fn process(
     ArconteAccess(principal): ArconteAccess,
     body: Bytes,
 ) -> Result<Json<ArconteProcessResponse>, ApiError> {
+    // A reading is paid and stored: what uploading a document asks (S20).
+    require(&principal, Cap::Edit)?;
     let body: Value = parse_json(&body)?;
     let input = parse_process(&body)?;
     drop(body);

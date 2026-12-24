@@ -69,7 +69,7 @@ POST   /api/assistant-runtime-configs/{id}/chat-test grant setup:manage
 POST   /api/assistant-runtime-configs/{id}/chat-test-real grant setup:manage
 
 # Arconte
-POST   /api/v1/arconte/process open app.arconte:visible and the licence: runs the pilot's reading and stores the run
+POST   /api/v1/arconte/process grant arconte_documents:edit, like an upload
 POST   /api/v1/arconte/documents/upload grant arconte_documents:edit
 PATCH  /api/v1/arconte/documents/{id} grant arconte_documents:edit, field edit
 DELETE /api/v1/arconte/documents/{id} grant arconte_documents:delete
