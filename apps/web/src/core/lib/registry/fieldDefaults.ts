@@ -33,7 +33,8 @@ export function defaultValueFor(field: FieldDefinition): unknown {
       case 'text':
         return '';
       case 'number':
-        return 0;
+        // Nothing is typed for the person: it starts empty and is asked.
+        return null;
       case 'date':
         return null;
       case 'boolean':

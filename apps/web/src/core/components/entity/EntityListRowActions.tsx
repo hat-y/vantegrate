@@ -13,6 +13,7 @@ import { useRouter } from 'next/navigation';
 import type { FieldDefinition, RecordEnvelope } from '@/core/types/customObjects';
 import EntityActionsMenu from './EntityActionsMenu';
 import EntityFormModal from './EntityFormModal';
+import type { ObjectLabelInfo } from '@/core/lib/registry/entityLabels';
 
 export interface EntityListRowActionsProps {
   objectKey: string;
@@ -20,6 +21,7 @@ export interface EntityListRowActionsProps {
   fields: FieldDefinition[];
   record: RecordEnvelope;
   lookupOptions?: Record<string, Array<{ value: string; label: string }>>;
+  objectLabels?: ObjectLabelInfo;
 }
 
 export default function EntityListRowActions({
@@ -28,6 +30,7 @@ export default function EntityListRowActions({
   fields,
   record,
   lookupOptions,
+  objectLabels,
 }: EntityListRowActionsProps) {
   const [editOpen, setEditOpen] = useState(false);
   const router = useRouter();
@@ -47,7 +50,7 @@ export default function EntityListRowActions({
         onEdit={openEdit}
       />
       <EntityFormModal
-        description="Editá los campos del registro y guardá los cambios."
+        description="Cambiá lo que haga falta y guardá."
         open={editOpen}
         onClose={closeEdit}
         mode="edit"
@@ -57,6 +60,7 @@ export default function EntityListRowActions({
         fields={fields}
         record={record}
         lookupOptions={lookupOptions}
+        objectLabels={objectLabels}
         onSuccess={handleSuccess}
       />
     </>

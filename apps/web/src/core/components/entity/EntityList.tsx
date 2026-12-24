@@ -842,6 +842,7 @@ export default async function EntityList({
                   fields={fields}
                   record={record}
                   lookupOptions={lookupOptions}
+                  objectLabels={objectLabels}
                 />
               ),
               cells: shown.map((column) => {

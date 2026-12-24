@@ -159,6 +159,7 @@ export default function EntityDetailLayout({
             fields={payload.fields}
             record={relatedRecord}
             lookupOptions={payload.lookupOptions}
+            objectLabels={{ label: payload.definition.singularLabel, pluralLabel: payload.definition.label }}
           />
         )}
         lead={leads ? own : null}

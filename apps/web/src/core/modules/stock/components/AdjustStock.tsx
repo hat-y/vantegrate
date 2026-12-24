@@ -53,7 +53,16 @@ export function mayAdjustStock(permissions: PermissionContextValue | null): bool
   );
 }
 
-export default function AdjustStock({ recordId, stock }: { recordId: string; stock: number }) {
+export default function AdjustStock({
+  recordId,
+  stock,
+  link = false,
+}: {
+  recordId: string;
+  stock: number;
+  /** Beside the number in the edit window, instead of a button of the header. */
+  link?: boolean;
+}) {
   const permissions = usePermissions();
   const [open, setOpen] = useState(false);
   if (!mayAdjustStock(permissions)) return null;
@@ -61,8 +70,12 @@ export default function AdjustStock({ recordId, stock }: { recordId: string; sto
     <>
       <button
         type="button"
-        className={recordActionClass('primary')}
-        data-variant="primary"
+        className={
+          link
+            ? 'min-h-11 rounded text-base font-semibold text-primary underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:min-h-9'
+            : recordActionClass('primary')
+        }
+        data-variant={link ? 'link' : 'primary'}
         onClick={() => setOpen(true)}
         data-testid="adjust-stock"
       >

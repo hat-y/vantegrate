@@ -189,7 +189,7 @@ describe('a refused write says why', () => {
     ['INVALID_EMAIL', 'Escribí un correo válido, como nombre@dominio.com.', '/data/email', 'Customer', 'email'],
   ])('%s in the form, in the inline edit', async (code, detail, pointer, objectKey, field) => {
     patchRecord.mockRejectedValue(refusal(code, detail, pointer));
-    expect(await submitEntityAction({ kind: 'idle' }, form(objectKey, field))).toEqual({ kind: 'error', error: detail });
+    expect(await submitEntityAction({ kind: 'idle' }, form(objectKey, field))).toEqual({ kind: 'error', error: detail, field });
     const inline = await inlinePatchRecordAction({ apiName: objectKey, recordId: 'r', fieldApiName: field, value: 'v' });
     expect(inline).toMatchObject({ kind: 'error', message: detail });
   });

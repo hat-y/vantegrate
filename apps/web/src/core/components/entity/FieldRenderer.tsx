@@ -106,6 +106,7 @@ export default function FieldRenderer({
           onPick={onPick}
           error={error}
           options={lookupOptions?.[field.apiName] ?? []}
+          inputId={`field-${field.apiName}`}
         />
       );
     }

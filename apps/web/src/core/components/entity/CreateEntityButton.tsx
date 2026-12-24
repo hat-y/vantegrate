@@ -23,6 +23,7 @@ import { usePermissions } from './PermissionProvider';
 import type { ObjectLabelInfo } from '@/core/lib/registry/entityLabels';
 import { singularLabelEs } from '@/core/lib/registry/entityLabels';
 import { useToast } from '@/core/components/ui/Toast';
+import { createdOne, newOne } from '@/core/lib/registry/newWords';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -78,10 +79,7 @@ export default function CreateEntityButton({
       onCreated?.(recordId);
       router.refresh();
       const singular = singularLabelEs(objectKey, objectLabels);
-      toast({
-        type: 'success',
-        title: `${singular.charAt(0).toUpperCase() + singular.slice(1)} creado`,
-      });
+      toast({ type: 'success', title: createdOne(singular) });
     },
     [onCreated, router, toast, objectKey, objectLabels],
   );
@@ -99,7 +97,7 @@ export default function CreateEntityButton({
         {triggerLabel}
       </button>
       <EntityFormModal
-        description={`Creá un ${singularLabelEs(objectKey, objectLabels)} nuevo en la lista activa.`}
+        description={`Cargá ${newOne(singularLabelEs(objectKey, objectLabels))}.`}
         open={isOpen}
         onClose={close}
         mode="create"

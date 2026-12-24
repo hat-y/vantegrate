@@ -56,13 +56,14 @@ export interface EntityExtensionProps {
   /**
    * Where this extension is mounted:
    * - `'form'`   — inside `<EntityForm>` (line-items editor, pictures).
+   * - `'field'`  — beside a value the form shows but does not type (stock).
    * - `'created'` — in the create modal, once the record exists.
    * - `'header'` — among the actions of the record header.
    * - `'notice'` — between the record header and its tabs.
    * - `'lead'`   — above the fields of the Details tab.
    * - `'detail'` — under the fields of the Details tab (default).
    */
-  context?: 'form' | 'created' | 'header' | 'notice' | 'lead' | 'detail';
+  context?: 'form' | 'field' | 'created' | 'header' | 'notice' | 'lead' | 'detail';
   /** The record of a record page (`header` and `detail`). */
   recordId?: string;
   recordData?: Record<string, unknown>;
@@ -128,6 +129,9 @@ export default function EntityExtension(props: EntityExtensionProps) {
             onUnavailable={rest.onUnavailable}
           />
         );
+      }
+      if (rest.recordId && context === 'field') {
+        return <AdjustStock recordId={rest.recordId} stock={Number(rest.recordData?.stock) || 0} link />;
       }
       if (!rest.recordId || (context !== 'header' && context !== 'detail')) return <>{children}</>;
       return (

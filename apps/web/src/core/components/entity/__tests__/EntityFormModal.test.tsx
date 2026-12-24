@@ -162,7 +162,7 @@ describe('EntityFormModal', () => {
     );
 
     const title = screen.getByTestId('modal-title');
-    expect(title.textContent).toBe('Crear Order');
+    expect(title.textContent).toBe('Nuevo order');
   });
 
   it('(b1) prefers Spanish schema labels over apiName', () => {
@@ -179,7 +179,7 @@ describe('EntityFormModal', () => {
       />,
     );
 
-    expect(screen.getByTestId('modal-title').textContent).toBe('Crear Pedido');
+    expect(screen.getByTestId('modal-title').textContent).toBe('Nuevo pedido');
   });
 
   it('(b2) renders metadata-driven title in edit mode', () => {
@@ -197,7 +197,7 @@ describe('EntityFormModal', () => {
     );
 
     const title = screen.getByTestId('modal-title');
-    expect(title.textContent).toBe('Editar Order');
+    expect(title.textContent).toBe('Editar order');
   });
 
   it('(c) create: onSuccess fires with the new id, onClose follows', async () => {
@@ -384,7 +384,7 @@ describe('EntityFormModal — FE-009 unsaved-changes guard', () => {
     );
     expect(source).toMatch(/useConfirm/);
     expect(source).toMatch(/showConfirm/);
-    expect(source).toMatch(/Descartar cambios|Descartar los cambios/);
+    expect(source).toMatch(/Salir sin guardar/);
     expect(source).toMatch(/destructive:\s*true/);
   });
 

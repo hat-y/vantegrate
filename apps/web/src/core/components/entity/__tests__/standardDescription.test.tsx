@@ -86,7 +86,9 @@ describe('the description of a field', () => {
     expect(sent('reserved')).toBeNull();
     expect(sent('photos')).toBeNull();
     expect(screen.queryByText('Fotos')).toBeNull();
-    for (const typed of ['state', 'stock', 'imageKeys']) expect(sent(typed)).not.toBeNull();
+    // A value the system moves is in no window (S26): the server refuses to have it written.
+    expect(sent('state')).toBeNull();
+    for (const typed of ['stock', 'imageKeys']) expect(sent(typed)).not.toBeNull();
     expect(screen.getByLabelText('Depósito')).toBeTruthy();
   });
 

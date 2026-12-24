@@ -1,16 +1,11 @@
 'use client';
 
-// ---------------------------------------------------------------------------
-// EntityFormModal.tsx — modal wrapper around EntityForm.
-//
-// Bolder pass on the footer: action pair reads as a confident CTA peak using
-// the system's own vocabulary (shadow-modal, navy, lucide Plus). One
-// authored motion: hover scale-up + active scale-down on submit.
-// Everything outside the footer is untouched.
-// ---------------------------------------------------------------------------
+/**
+ * The window that creates or edits a record: its title and buttons stay in sight, ⌘ or Ctrl+Enter
+ * saves, and it does not close over something typed without asking.
+ */
 
-import { useCallback, useId, useMemo, useState } from 'react';
-import { Check, Plus } from 'lucide-react';
+import { useCallback, useEffect, useId, useState } from 'react';
 import type { FieldDefinition, RecordEnvelope } from '@/core/types/customObjects';
 import EntityForm from './EntityForm';
 import Modal from '@/core/components/ui/Modal';
@@ -25,6 +20,10 @@ import {
 } from '@/core/lib/registry/entityLabels';
 import { useConfirm } from '@/core/components/ui/ConfirmDialog';
 import { useSavedNotice } from '@/core/lib/registry/useSavedNotice';
+import { useKeyboard, withMod } from '@/core/lib/shortcuts';
+import { isFeminine, newOne } from '@/core/lib/registry/newWords';
+import { editLayout } from '@/core/lib/registry/formLayout';
+import { useExcludedFields } from '@/core/lib/registry/useExcludedFields';
 
 export interface EntityFormModalProps {
   open: boolean;
@@ -39,16 +38,12 @@ export interface EntityFormModalProps {
   lookupOptions?: Record<string, Array<{ value: string; label: string }>>;
   /** Schema labels so titles stay Spanish («Crear pedido»), not apiName. */
   objectLabels?: ObjectLabelInfo;
-  size?: 'sm' | 'md' | 'lg' | 'xl';
-  /** Optional description forwarded to the underlying Modal (FE-002). */
+  /** Read aloud with the title; the window shows none of its own. */
   description?: string;
-  /**
-    * Called whenever the form's values diverge from its initial values. Used
-    * by the modal to decide whether to ask for confirmation on close
-    * (FE-009). Defaults to a no-op.
-    */
-  onDirtyChange?: (dirty: boolean) => void;
 }
+
+/** An edit window with more than this many fields uses the wide size. */
+const NARROW_EDIT = 6;
 
 export default function EntityFormModal({
   open,
@@ -62,19 +57,13 @@ export default function EntityFormModal({
   onSuccess,
   lookupOptions,
   objectLabels,
-  size = 'lg',
   description,
-  onDirtyChange: _onDirtyChange,
 }: EntityFormModalProps) {
   const formId = useId();
   const [pending, setPending] = useState(false);
   const { showConfirm, dialog: confirmDialog } = useConfirm();
 
-  // FE-009 — track current values vs initial values so we can ask the user
-  // before discarding edits. The form pushes the latest values through
-  // `onDirtyChange` (a sibling prop), and the modal keeps its own state of
-  // the "current" snapshot. For edit/create flows we treat any non-empty
-  // current-values record as a dirty signal.
+  // FE-009: the form says when something was typed, so closing asks first.
   const [hasEdits, setHasEdits] = useState(false);
   // A record that takes pictures stays open after it is created, to add them.
   const [created, setCreated] = useState<{ id: string; values: Record<string, unknown> } | null>(null);
@@ -96,6 +85,23 @@ export default function EntityFormModal({
     [onClose, onSuccess, notify, mode, objectKey, grants],
   );
 
+  const excluded = useExcludedFields(objectKey, fields);
+  const keyboard = useKeyboard();
+  const asksToLeave = confirmDialog !== null;
+
+  // Saves from anywhere in the window, before the control under the cursor takes the key.
+  useEffect(() => {
+    if (!open || created || asksToLeave) return;
+    const save = (event: KeyboardEvent) => {
+      if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      (document.getElementById(formId) as HTMLFormElement | null)?.requestSubmit();
+    };
+    document.addEventListener('keydown', save, true);
+    return () => document.removeEventListener('keydown', save, true);
+  }, [open, created, asksToLeave, formId]);
+
   const finish = useCallback(() => {
     setCreated(null);
     onClose();
@@ -103,25 +109,32 @@ export default function EntityFormModal({
 
   const handleClose = useCallback(async () => {
     if (pending) return;
-    if (hasEdits && mode === 'edit') {
+    if (hasEdits) {
       const ok = await showConfirm({
-        title: 'Descartar cambios',
-        message: '¿Descartar los cambios sin guardar?',
-        confirmLabel: 'Descartar',
+        title: '¿Salir sin guardar?',
+        description: 'Lo que escribiste en esta ventana todavía no se guardó.',
+        message: 'Lo que escribiste se pierde.',
+        confirmLabel: 'Salir sin guardar',
         cancelLabel: 'Seguir editando',
         destructive: true,
       });
       if (!ok) return;
     }
+    setHasEdits(false);
     onClose();
-  }, [pending, hasEdits, mode, showConfirm, onClose]);
+  }, [pending, hasEdits, showConfirm, onClose]);
 
-  const singularRaw = singularLabelEs(objectKey, objectLabels);
-  const singular =
-    singularRaw.charAt(0).toUpperCase() + singularRaw.slice(1);
-  const verb = mode === 'create' ? 'Crear' : 'Editar';
-  const title = `${verb} ${singular}`;
+  const singular = singularLabelEs(objectKey, objectLabels);
+  const title = mode === 'create' ? newOne(singular) : `Editar ${singular}`;
   const primaryLabel = mode === 'create' ? `Crear ${singular}` : 'Guardar cambios';
+  const fieldCount = editLayout(fields.filter((f) => !excluded.has(f.apiName))).reduce(
+    (total, group) => total + group.fields.length,
+    0,
+  );
+  const size =
+    mode === 'edit'
+      ? fieldCount > NARROW_EDIT ? 'edit' : 'form'
+      : excluded.has('productId') ? 'lines' : 'form';
 
   if (open && created && extension) {
     return (
@@ -129,8 +142,9 @@ export default function EntityFormModal({
         description="Ya quedó creado. Agregale fotos ahora o más tarde desde su ficha."
         open
         onClose={finish}
-        title={`Fotos del ${singularRaw}`}
-        size={size}
+        title={`Fotos ${isFeminine(singular) ? 'de la' : 'del'} ${singular}`}
+        size="form"
+        mobileSheet
         footer={
           <div className="flex justify-end">
             <button type="button" onClick={finish} className={recordActionClass('primary')}>
@@ -139,30 +153,32 @@ export default function EntityFormModal({
           </div>
         }
       >
-        <div className="-mx-5">
-          <EntityExtension
-            objectKey={extension}
-            context="created"
-            recordId={created.id}
-            recordData={created.values}
-            onUnavailable={finish}
-          />
-        </div>
+        <EntityExtension
+          objectKey={extension}
+          context="created"
+          recordId={created.id}
+          recordData={created.values}
+          onUnavailable={finish}
+        />
       </Modal>
     );
   }
 
+  const shortcut = withMod(keyboard, 'Enter');
   const footer = (
-    <div
-      className="flex items-center justify-end gap-3"
-      data-testid="entity-form-actions"
-    >
+    <div className="flex items-center justify-end gap-3" data-testid="entity-form-actions">
+      {shortcut ? (
+        <p className="mr-auto text-xs text-text-muted" data-testid="form-shortcut">
+          <kbd className="rounded-md border border-border-strong bg-surface px-1.5 font-semibold">{shortcut}</kbd>{' '}
+          guarda
+        </p>
+      ) : null}
       <button
         type="button"
         onClick={handleClose}
         disabled={pending}
         data-testid="entity-form-cancel"
-        className="px-5 py-3 text-base font-semibold text-text-muted hover:text-text-main hover:bg-surface rounded-md transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+        className="min-h-11 rounded-lg px-5 text-base font-semibold text-text-main hover:bg-surface disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary max-sm:flex-1"
       >
         Cancelar
       </button>
@@ -172,28 +188,20 @@ export default function EntityFormModal({
         disabled={pending}
         aria-busy={pending}
         data-testid="entity-form-submit"
-        className="inline-flex items-center gap-2 px-6 py-3 bg-primary text-white rounded-md text-base font-semibold shadow-modal hover:bg-primary/90 hover:scale-[1.015] active:scale-[0.985] transition-all duration-150 ease-out disabled:opacity-50 disabled:hover:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2"
+        className="min-h-11 rounded-lg bg-primary px-5 text-base font-semibold text-white hover:bg-primary/90 hover:scale-[1.015] active:scale-[0.985] transition-transform disabled:opacity-50 disabled:hover:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 max-sm:flex-1"
       >
-        {pending ? (
-          <>
-            <Check className="size-5" aria-hidden="true" />
-            Guardando…
-          </>
-        ) : mode === 'create' ? (
-          <>
-            <Plus className="size-5" aria-hidden="true" />
-            {primaryLabel}
-          </>
-        ) : (
-          primaryLabel
-        )}
+        {pending ? 'Guardando…' : primaryLabel}
       </button>
     </div>
   );
 
   return (
     <Modal
-      description={description ?? `Modificá los campos del ${singular} y guardá los cambios.`}
+      description={
+        description ?? (mode === 'create' ? 'Completá los datos y guardá.' : 'Cambiá lo que haga falta y guardá.')
+      }
+      hideDescription
+      mobileSheet
       open={open}
       onClose={handleClose}
       title={title}
@@ -214,7 +222,7 @@ export default function EntityFormModal({
         formId={formId}
         inModal
       />
-          {confirmDialog}
+      {confirmDialog}
     </Modal>
   );
 }

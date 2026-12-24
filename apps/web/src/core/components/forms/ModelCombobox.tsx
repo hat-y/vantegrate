@@ -60,6 +60,9 @@ interface ModelComboboxProps {
   allowFreeEntry?: boolean;
   /** Optional id used by aria-controls; auto-generated when omitted. */
   id?: string;
+  /** The accessible name when there is no <label>. */
+  label?: string;
+  invalid?: boolean;
   /**
    * Optional trailing control rendered at the end of each option row
    * (e.g. an "Agregar a jueces" button on the candidates dropdown).
@@ -99,6 +102,8 @@ export default function ModelCombobox({
   disabled = false,
   allowFreeEntry = true,
   id,
+  label,
+  invalid,
   renderOptionExtra,
   labelOf,
   detailOf,

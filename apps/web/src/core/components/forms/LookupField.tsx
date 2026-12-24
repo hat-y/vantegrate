@@ -49,6 +49,11 @@ export interface LookupFieldProps {
   detailOf?: (option: LookupOption) => string | undefined;
   /** Options that are shown but cannot be chosen; the caller says why. */
   isBlocked?: (option: LookupOption) => boolean;
+  /** Matches an external <label htmlFor>. */
+  inputId?: string;
+  placeholder?: string;
+  /** The accessible name when there is no <label>. */
+  label?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -80,6 +85,9 @@ export default function LookupField({
   onPick,
   detailOf,
   isBlocked,
+  inputId,
+  placeholder = 'Buscar…',
+  label,
 }: LookupFieldProps) {
   const target = resolveLookupTarget(field);
   const currentId = typeof value === 'string' ? value : '';
@@ -141,7 +149,7 @@ export default function LookupField({
           <p
             id={`field-error-${field.apiName}`}
             role="alert"
-            className="text-xs text-status-danger"
+            className="text-sm text-status-danger"
           >
             {error}
           </p>
@@ -158,6 +166,9 @@ export default function LookupField({
         labelOf={labelOf}
         detailOf={detailOf ? (id) => { const o = byId.get(id); return o && detailOf(o); } : undefined}
         blockedOf={isBlocked ? (id) => { const o = byId.get(id); return o !== undefined && isBlocked(o); } : undefined}
+        id={inputId}
+        label={label}
+        invalid={Boolean(error)}
         allowFreeEntry={false}
         onChange={choose}
         search={
@@ -165,10 +176,10 @@ export default function LookupField({
             ? { onType: search.onType, matched: Boolean(found), pending: search.pending, note }
             : undefined
         }
-        placeholder="Buscar…"
+        placeholder={placeholder}
       />
       {failed ? (
-        <p role="alert" className="text-xs text-status-danger">
+        <p role="alert" className="text-sm text-status-danger">
           No se pudieron cargar las opciones.{' '}
           <button type="button" onClick={retry} className="font-semibold underline">
             Reintentar
@@ -179,7 +190,7 @@ export default function LookupField({
         <p
           id={`field-error-${field.apiName}`}
           role="alert"
-          className="text-xs text-status-danger"
+          className="text-sm text-status-danger"
         >
           {error}
         </p>

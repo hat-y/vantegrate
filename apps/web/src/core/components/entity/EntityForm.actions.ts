@@ -19,7 +19,13 @@ import type {
   FieldKind,
 } from '@/core/types/customObjects';
 
-export type ValidationIssue = { path: string; message: string };
+export type ValidationIssue = {
+  /** The label of the field once it is shown to a person. */
+  path: string;
+  message: string;
+  /** Its api name, to take the person to it. */
+  field?: string;
+};
 
 export type ActionState =
   | { kind: 'idle' }
@@ -28,6 +34,8 @@ export type ActionState =
       kind: 'error';
       error: string;
       issues?: ValidationIssue[];
+      /** The field a refusal without issues is about. */
+      field?: string;
       /** A refusal of one order line, by its position among the lines sent. */
       line?: { index: number; message: string };
     };
@@ -45,6 +53,9 @@ const ORDER_OBJECT_API_NAME = 'Order';
 const ORDER_LINES_KEY = 'items';
 const SUBMIT_METADATA = new Set(['objectKey', 'slug', 'recordId', 'mode', 'redirect']);
 
+/** `email`, `data.email` and `/data/email` all name the field `email`. */
+const fieldOf = (pointer: string | undefined) => pointer?.split(/[./]/).filter(Boolean).pop();
+
 function displayIssue(
   issue: ValidationIssue,
   fields: FieldDefinition[],
@@ -52,11 +63,12 @@ function displayIssue(
   const copy = humanizeIssue(issue, fields);
   if (!issue.path) return { path: '', message: copy };
 
-  const apiName = issue.path.split('.').pop() ?? issue.path;
+  const apiName = fieldOf(issue.path) ?? issue.path;
   const label = fields.find((field) => field.apiName === apiName)?.label ?? issue.path;
   return {
     path: label,
     message: copy.slice(label.length + 2),
+    field: apiName,
   };
 }
 
@@ -69,7 +81,9 @@ function errorState(error: unknown, fields?: FieldDefinition[]): ActionState {
     return { kind: 'error', error: message, ...(Number.isNaN(index) ? {} : { line: { index, message } }) };
   }
   if (error instanceof CustomObjectError && SAYS_WHY.has(error.code)) {
-    return { kind: 'error', error: userMessage(error, humanizeErrorCode(error.code)) };
+    const issues = Array.isArray(error.issues) ? (error.issues as ValidationIssue[]) : [];
+    const field = fieldOf(issues[0]?.path);
+    return { kind: 'error', error: userMessage(error, humanizeErrorCode(error.code)), ...(field ? { field } : {}) };
   }
   if (error instanceof CustomObjectError) {
     const rawIssues = Array.isArray(error.issues)

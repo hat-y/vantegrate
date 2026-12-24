@@ -53,7 +53,7 @@ describe('the cancel question', () => {
     const { dialog, confirm } = await ask(REASON);
     const select = within(dialog).getByLabelText('Motivo de cancelación (opcional)');
     expect([...select.querySelectorAll('option')].map((o) => o.textContent)).toEqual([
-      '—',
+      'Elegir',
       'Falta de stock',
       'Otro',
     ]);

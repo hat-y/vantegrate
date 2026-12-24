@@ -116,7 +116,7 @@ export default function EntityDetailView({
         objectLabels={objectLabels}
       />
       <EntityFormModal
-        description="Editá los campos del registro y guardá los cambios."
+        description="Cambiá lo que haga falta y guardá."
         open={isEditOpen}
         onClose={closeEdit}
         mode="edit"
@@ -126,6 +126,7 @@ export default function EntityDetailView({
         fields={fields}
         record={displayRecord}
         lookupOptions={lookupOptions}
+        objectLabels={objectLabels}
         onSuccess={handleSuccess}
       />
     </RecordChangeContext.Provider>
