@@ -167,6 +167,7 @@ export default function ChatThreadHeader(props: ChatThreadHeaderProps) {
   });
   const file = useFileMutation(props.conversationId, () => props.onChanged?.());
 
+  // Renaming and filing into a folder ask the grant to send.
   const canRename = canUseChatTool(perms, CHAT_TOOL.send);
   const canClose = canUseChatTool(perms, CHAT_TOOL.close);
   const canDismiss = canUseChatTool(perms, CHAT_TOOL.dismiss);
@@ -433,7 +434,7 @@ export default function ChatThreadHeader(props: ChatThreadHeaderProps) {
             onDiscard={canDismiss && props.needsHumanIntervention ? () => run('discard') : undefined}
             recordHref={href}
             folderId={props.folderId ?? null}
-            onFile={fileInto}
+            onFile={canRename ? fileInto : undefined}
             busy={action.isPending || file.isPending}
           />
         </div>

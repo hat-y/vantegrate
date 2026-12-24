@@ -25,6 +25,8 @@ import { Clock } from 'lucide-react';
 import { replyWindowView, useMinuteClock } from '@/core/modules/chat/lib/chatReplyWindow';
 import type { Message } from '@/core/modules/chat/lib/chatClient';
 import ChatThread from './ChatThread';
+import { useEffectivePermissions } from '@/core/auth/useEffectivePermissions';
+import { CHAT_TOOL, canUseChatTool } from '@/core/modules/chat/lib/chatToolGate';
 import ChatThreadHeader from './ChatThreadHeader';
 import MessageComposer from './MessageComposer';
 import { EMAIL_READ_ONLY_COPY, isEmailChannel } from '@/core/modules/chat/lib/emailMessage';
@@ -178,6 +180,8 @@ export default function ChatConversationBody({
 
   const clock = useMinuteClock(replyWindow != null);
   const windowView = replyWindowView(replyWindow, clock);
+  // How long there is to answer is said only to who may answer.
+  const canSend = canUseChatTool(useEffectivePermissions(), CHAT_TOOL.send);
 
   async function refreshThread() {
     await Promise.all([
@@ -223,7 +227,7 @@ export default function ChatConversationBody({
           onRefresh={refreshThread}
         />
 
-        {windowView ? (
+        {windowView && canSend ? (
           <div
             data-testid="reply-window-strip"
             role="status"
