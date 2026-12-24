@@ -21,7 +21,7 @@ Order of the work, one worker at a time (they share files), each with tests seen
 5. **T9 (S25-S26), forms.** Show the user a mockup first (he asked for mockups before building at the start): new order, edit product, new client, laptop and phone, in `design/`. Measure with `mod.cjs`: today 1022 px of form in 504.
 6. **T10b (S28), VantiOS** with the new fields, steps and an order with its products. Nothing new is turned on.
 7. **T11**, independent verification of S14-S28, the six contract shards, walk of the demo, new demo for the user.
-8. **Publishing**, only when he says so. Before: bring `main`; run on production, read only, `scripts/ops/stock-differences.sql` and `scripts/ops/duplicates.sql` and give him both lists; human review of migrations 0087-0093 and grants; a quiet hour for 0090 (it locks the records while it runs); try the reading of real invoices, because its instructions changed. He was offered one PR or two (Arconte with the header first, then Sellium).
+8. **Publishing**, only when he says so. Before: bring `main`; run on production, read only, `scripts/ops/stock-differences.sql` and `scripts/ops/duplicates.sql` and give him both lists; human review of migrations 0087-0092 and 0095 and grants; a quiet hour for 0090 (it locks the records while it runs); try the reading of real invoices, because its instructions changed. He was offered one PR or two (Arconte with the header first, then Sellium).
 
 After this, not started: the chat console asks for less when idle (P7); orders from n8n without duplicates on a retry and a direct mailbox instead of the relay (P8); choosing the layout of a record in Setup; a record page for custom objects; discounts and VAT in the total of an order. Open question for him: link the lines of an invoice to Sellium products (kept apart by default).
 
@@ -86,7 +86,7 @@ Standard objects for every door («en un futuro incluso vanti va apoder crear es
 - [x] T5 (S14-S15) Pictures and twins, migration `0091`. Risk: item 1 (files), item 2 (grant). Commit: 1fda0763, 09f73763, fa84c51c and «keep the order of the pictures».
 - [ ] T6 (S21-S24) Tables, related lists and header. Risk: item 3. Commit:
 - [x] T7 (S16-S18) Standard fields, migration `0092`. Risk: items 1, 2. Commit: 10ddecbc, f34a9fed, 89a7ad7f, baf7d9cf, 620c737a, 6a23dbe0..b5facf6e.
-- [ ] T8 (S19-S20) Grants of the order steps and read-only sets, migration `0093`. Risk: item 2. Commit:
+- [ ] T8 (S19-S20) Grants of the order steps and read-only sets, migration `0095`. Risk: item 2. Commit: 3967794b..79969322, 3270a6c5..7ea5f914. In second verification.
 - [ ] T9 (S25, S25b, S26, S29) Forms, mockup in `design/sellium-forms/` approved by the user (L39); the shortcut at the foot of each window comes from `core/lib/shortcuts.ts`, with a test for Mac, Windows, Linux and phone. Risk: item 3. Commit:
 - [x] T12 (S29) Shortcuts by system. Risk: none. Commit: 342e2728. To walk in a browser with T6.
 - [x] T10a (S27) One description of each object. Risk: items 2, 3. Commit: f7e8522b, 36980121, b40f2953, 6b457c75.
@@ -134,3 +134,4 @@ Standard objects for every door («en un futuro incluso vanti va apoder crear es
 - L38 The mockup did not follow the reading rules of DESIGN.md (typed text at 14 px, edge of the fields at 2.6 of contrast, phone and e-mail side by side): corrected. Measured at 1280x720: new order 442 of 442, new client 409 of 409, edit product 720 in 534. No test with people was made.
 - L39 (user, verbatim, approves the mockup of the forms) «Okey me gusta, acordate lo de los atajos de teclado que aparecen abajo que no sean solo para mac por favor»
 - L40 Checked on `origin/main` 1a02b1ea: `0093_user_sessions.sql` (PR #141) took the number, and the Setup session says it is in production and that it will use 0094. Ours becomes `0095_order_step_grants.sql` (file, `include_str!`, names of tests, comments, docs) as soon as T8 is free, and `main` is merged here (one conflict, `core-api/src/lib.rs`). 0087-0092 stay free, but they will be applied after a higher number: rehearse it on a database migrated by `main`, with its data, before publishing.
+- L41 T8 corrected (3270a6c5, 201b3e3a, 49229269, 7ea048e0, 3f0676f2, 7ea5f914); 0093 is 0095 now and `main` 1a02b1ea is merged: six shards, 795 unit, clippy, typeshare, lint, typecheck exit 0; one web test asked for the PDF before the permissions had arrived (it fails only on a busy machine): it waits now.
