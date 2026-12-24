@@ -170,7 +170,7 @@ export function VantiosSummaryPage() {
       >
         <div
           className={
-            expected
+            expected && !none
               ? '[&>div]:min-h-[22rem] [&>div]:grid-rows-2 @[720px]/workspace:[&>div]:min-h-32 @[720px]/workspace:[&>div]:grid-rows-1'
               : '[&>div]:min-h-32'
           }
@@ -216,8 +216,8 @@ export function VantiosSummaryPage() {
           </SetupPanelStats>
         </div>
         {expected ? (
-          // The same height while it loads, with a chart, without data and after a failed read.
-          <div data-reserved="" className="mt-5 min-h-[23rem]">
+          // Its own node without data: moving the one of the skeleton would be a jump.
+          <div key={none ? 'none' : 'month'} className="mt-5">
             {written ? (
               <div key="chart" className="space-y-3 border-t border-panel-line pt-5">
                 <h3 className="text-base font-semibold">Conversaciones por día</h3>

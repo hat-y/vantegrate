@@ -199,15 +199,16 @@ describe('SelliumSummaryPage', () => {
     expect(fetchMock.mock.calls.map(([url]) => String(url))).not.toContain(CHAT_MONTH);
   });
 
-  it('keeps the height of the skeleton when the month is empty or fails', async () => {
+  it('holds room for the month only while it loads, and shows the boxes below once the panel is done', async () => {
     for (const answer of [{ body: emptyMonth }, { status: 500 }]) {
       serve(BOTH, { [CHAT_MONTH]: answer });
       const panel = await region('Sellium');
-      const reserved = () => panel.querySelector('[data-reserved]')?.className ?? '';
-      await waitFor(() => expect(reserved()).toContain('min-h-'));
-      const loading = reserved();
+      const held = () => panel.querySelector('[aria-busy="true"]')?.className ?? '';
+      await waitFor(() => expect(held()).toContain('min-h-'));
+      expect(screen.queryByRole('region', { name: 'Chats abiertos' })).toBeNull();
       await waitFor(() => expect(text(panel)).toContain('12Chats abiertos'));
-      expect(reserved()).toBe(loading);
+      expect(panel.querySelector('[class*="min-h-["]')).toBeNull();
+      await region('Chats abiertos');
       cleanup();
     }
   });

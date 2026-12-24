@@ -139,7 +139,7 @@ function SelliumPanel({
   month: Source<SelliumChatMonthDto>;
   /** The month is still on its way: the whole panel waits, so nothing moves when it lands. */
   waiting: boolean;
-  /** The panel will hold the month too: room for it from the skeleton on, whatever comes. */
+  /** The panel will hold the month too: the skeleton leaves room for it. */
   expectsMonth: boolean;
   subtitle: string;
 }) {
@@ -150,14 +150,8 @@ function SelliumPanel({
   const name = month.data ? ` · ${monthName(month.data.monthStart)}` : '';
   return (
     <SetupPanel id="sellium" title="Sellium" subtitle={`${subtitle}${name}`} icon={<AppMark app="sellium" size={36} />}>
-      <div
-        data-reserved=""
-        className={
-          expectsMonth ? 'min-h-[60rem] @[720px]/workspace:min-h-[44rem]' : 'min-h-96 @[720px]/workspace:min-h-52'
-        }
-      >
       {panel.state === 'failed' ? (
-        <div className="mt-5 min-h-96 space-y-2 border-t border-panel-line pt-5 @[720px]/workspace:min-h-52">
+        <div className="mt-5 space-y-2 border-t border-panel-line pt-5">
           <p role="alert" className="text-sm">
             No pudimos cargar estos números.
           </p>
@@ -203,7 +197,6 @@ function SelliumPanel({
           {figures.facts.length > 0 ? <SetupPanelFacts facts={figures.facts} /> : null}
         </div>
       )}
-      </div>
     </SetupPanel>
   );
 }
