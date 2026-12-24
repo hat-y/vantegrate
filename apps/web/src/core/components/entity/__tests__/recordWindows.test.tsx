@@ -252,6 +252,34 @@ describe('editing', () => {
   });
 });
 
+describe('the stock of a product being edited', () => {
+  const fields = [
+    field('Name', 'Nombre', { required: true, askOnCreate: true }),
+    field('stock', 'Stock', { kind: 'number', askOnCreate: true, systemFilled: 'afterCreate' }),
+  ];
+  const edit = (more: string[]) =>
+    open({
+      fields,
+      mode: 'edit',
+      record: record({ Name: 'Taladro', stock: 12 }),
+      objectKey: 'Product',
+      label: 'Producto',
+      grants: [...grantsFor('products', fields), ...more],
+    });
+
+  it('is read, with «Ajustar stock» for who may adjust it', () => {
+    edit(['tool.sellium-stock-adjust:execute']);
+    expect(screen.getByRole('button', { name: 'Ajustar stock' })).toBeTruthy();
+    expect(screen.queryByRole('spinbutton', { name: /Stock/ })).toBeNull();
+    expect(document.querySelector('[data-form-field="stock"]')?.textContent).toContain('12');
+  });
+
+  it('offers nothing to who may not', () => {
+    edit([]);
+    expect(screen.queryByRole('button', { name: 'Ajustar stock' })).toBeNull();
+  });
+});
+
 describe('keys', () => {
   it('puts the cursor in the first field to type', async () => {
     open();

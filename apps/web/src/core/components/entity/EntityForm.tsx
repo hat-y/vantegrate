@@ -507,7 +507,6 @@ export function EntityFormInner({
   // FE-008: an error takes the person to its field.
   useEffect(() => {
     if (failed) goTo(failed.field);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [failed]);
 
   function setField(apiName: string, next: unknown) {
@@ -673,7 +672,9 @@ export function EntityFormInner({
                 orderLines={orderLines}
                 onOrderLinesChange={(next) => {
                   setOrderLines(next);
-                  setFieldErrors(({ [LINES]: _, ...rest }) => rest);
+                  setFieldErrors((current) =>
+                    Object.fromEntries(Object.entries(current).filter(([key]) => key !== LINES)),
+                  );
                 }}
                 orderLineError={orderLineError ?? (fieldErrors[LINES] ? { key: '', message: fieldErrors[LINES] } : undefined)}
                 lookupOptions={lookupOptions}

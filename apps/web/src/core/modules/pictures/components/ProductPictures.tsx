@@ -41,9 +41,11 @@ export interface ProductPicturesProps {
   pictures?: string[];
   /** The tenant has no pictures to offer (asking answered 403). */
   onUnavailable?: () => void;
+  /** Inside a record window: small squares, and «Agregar fotos» is one more of them. */
+  inWindow?: boolean;
 }
 
-export default function ProductPictures({ productId, name, pictures, onUnavailable }: ProductPicturesProps) {
+export default function ProductPictures({ productId, name, pictures, onUnavailable, inWindow = false }: ProductPicturesProps) {
   const router = useRouter();
   const titleId = useId();
   const canChange = mayChangePictures(useOptionalPermissions()?.grants);
@@ -149,10 +151,34 @@ export default function ProductPictures({ productId, name, pictures, onUnavailab
     />
   );
 
+  const tile =
+    'size-18 rounded-lg border border-dashed border-border-field text-sm font-semibold text-primary hover:bg-surface-alt focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary';
+  const action = `min-h-11 font-semibold hover:underline sm:min-h-9 ${inWindow ? 'text-left' : ''}`;
+  const buttons = canChange ? (
+    <>
+      {picker(choose, 'Elegir fotos')}
+      {picker(camera, 'Sacar una foto', 'environment')}
+      <button
+        type="button"
+        className={`${inWindow ? tile : recordActionClass('secondary')} sm:hidden`}
+        onClick={() => camera.current?.click()}
+      >
+        Sacar foto
+      </button>
+      <button
+        type="button"
+        className={inWindow ? tile : recordActionClass('secondary')}
+        onClick={() => choose.current?.click()}
+      >
+        Agregar fotos
+      </button>
+    </>
+  ) : null;
+
   return (
     <section
       aria-labelledby={titleId}
-      className="space-y-3 px-5 pt-5 md:px-6 md:pt-6"
+      className={inWindow ? 'space-y-2' : 'space-y-3 px-5 pt-5 md:px-6 md:pt-6'}
       onDragOver={canChange ? (e) => e.preventDefault() : undefined}
       onDrop={
         canChange
@@ -164,51 +190,45 @@ export default function ProductPictures({ productId, name, pictures, onUnavailab
       }
     >
       <div className="flex flex-wrap items-center gap-2">
-        <h3 id={titleId} className="grow font-display text-sm font-bold tracking-tight text-text-main">
+        <h3
+          id={titleId}
+          className={`grow font-display ${inWindow ? 'text-base font-semibold text-primary' : 'text-sm font-bold tracking-tight text-text-main'}`}
+        >
           Fotos
         </h3>
-        {canChange ? (
-          <>
-            {picker(choose, 'Elegir fotos')}
-            {picker(camera, 'Sacar una foto', 'environment')}
-            <button
-              type="button"
-              className={`${recordActionClass('secondary')} sm:hidden`}
-              onClick={() => camera.current?.click()}
-            >
-              Sacar foto
-            </button>
-            <button type="button" className={recordActionClass('secondary')} onClick={() => choose.current?.click()}>
-              Agregar fotos
-            </button>
-          </>
-        ) : null}
+        {inWindow ? null : buttons}
       </div>
 
-      {ids?.length === 0 ? (
+      {ids?.length === 0 && !(inWindow && canChange) ? (
         <p className="text-sm text-text-muted">
           Todavía no tiene fotos.
           {canChange ? <span className="hidden sm:inline"> También podés arrastrarlas acá.</span> : null}
         </p>
       ) : null}
-      {ids && ids.length > 0 ? (
-        <ul className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          {ids.map((id, index) => (
-            <li key={id} className="min-w-0 space-y-1">
+      {(ids && ids.length > 0) || (inWindow && canChange) ? (
+        <ul className={inWindow ? 'flex flex-wrap items-center gap-x-4 gap-y-2' : 'grid grid-cols-2 gap-3 sm:grid-cols-4'}>
+          {(ids ?? []).map((id, index) => (
+            <li key={id} className={inWindow ? 'flex items-center gap-2' : 'min-w-0 space-y-1'}>
               <Picture
                 id={id}
                 alt={index === 0 ? `Foto principal de ${name}` : `Foto ${index + 1} de ${name}`}
-                side={160}
-                className="aspect-square h-auto w-full rounded-lg border border-border-subtle"
+                side={inWindow ? 72 : 160}
+                className={
+                  inWindow
+                    ? 'size-18 rounded-lg border border-border-subtle'
+                    : 'aspect-square h-auto w-full rounded-lg border border-border-subtle'
+                }
               />
-              <div className="flex min-h-11 flex-wrap items-center gap-x-3 text-sm sm:min-h-9">
+              <div
+                className={`flex text-sm ${inWindow ? 'flex-col items-start' : 'min-h-11 flex-wrap items-center gap-x-3 sm:min-h-9'}`}
+              >
                 {index === 0 ? (
                   <span className="font-semibold text-text-muted">Principal</span>
                 ) : canChange ? (
                   <button
                     type="button"
                     aria-label={`Hacer principal la foto ${index + 1}`}
-                    className="min-h-11 font-semibold text-primary hover:underline sm:min-h-9"
+                    className={`${action} text-primary`}
                     onClick={() =>
                       void change(() => makeMainPicture(id), 'No se pudo cambiar la foto principal. Intentá de nuevo.')
                     }
@@ -220,7 +240,7 @@ export default function ProductPictures({ productId, name, pictures, onUnavailab
                   <button
                     type="button"
                     aria-label={`Quitar la foto ${index + 1}`}
-                    className="min-h-11 font-semibold text-status-danger hover:underline sm:min-h-9"
+                    className={`${action} text-status-danger`}
                     onClick={() => setRemoving(id)}
                   >
                     Quitar
@@ -229,6 +249,7 @@ export default function ProductPictures({ productId, name, pictures, onUnavailab
               </div>
             </li>
           ))}
+          {inWindow && canChange ? <li className="flex gap-3">{buttons}</li> : null}
         </ul>
       ) : null}
 

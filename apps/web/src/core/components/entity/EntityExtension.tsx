@@ -127,6 +127,7 @@ export default function EntityExtension(props: EntityExtensionProps) {
             name={String(rest.recordData?.Name ?? 'este producto')}
             pictures={rest.pictures}
             onUnavailable={rest.onUnavailable}
+            inWindow={context === 'form' || context === 'created'}
           />
         );
       }
