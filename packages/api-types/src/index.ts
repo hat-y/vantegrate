@@ -3192,8 +3192,8 @@ export interface VantiosSettingsDto {
 	lightModel: string;
 	standardModel: string;
 	deepModel: string;
-	/** Monthly budget in USD cents. */
-	monthlyBudgetCents: number;
+	/** Monthly budget in USD cents; `null` is no general cap. `PUT` requires the field. */
+	monthlyBudgetCents?: number;
 	/** Percent of the budget at which people with the usage permission are warned (1..=100). */
 	warnAtPercent: number;
 	onLimit: VantiosLimitAction;
@@ -3319,10 +3319,11 @@ export interface VantiosUsageDto {
 	monthToDateMicroUsd: number;
 	/** `month_to_date_micro_usd` in cents, rounded to the nearest cent. */
 	monthToDateCents: number;
-	budgetCents: number;
+	/** `null` when there is no general cap. */
+	budgetCents?: number;
 	/**
 	 * Percent of the budget spent (whole number, may pass 100; 100 when the budget is 0 and
-	 * something was spent).
+	 * something was spent; 0 without a budget).
 	 */
 	percent: number;
 	warnAtPercent: number;

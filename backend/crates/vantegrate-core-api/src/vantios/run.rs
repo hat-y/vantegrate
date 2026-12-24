@@ -72,8 +72,9 @@ pub fn choose_app_model(
     if !settings.enabled {
         return Err(Gate::Disabled);
     }
-    let budget = settings.monthly_budget_cents.saturating_mul(MICRO_PER_CENT);
-    let tenant_spent = spent_micro_usd >= budget;
+    let tenant_spent = settings
+        .monthly_budget_cents
+        .is_some_and(|cap| spent_micro_usd >= cap.saturating_mul(MICRO_PER_CENT));
     let user_spent = settings
         .user_monthly_cap_cents
         .is_some_and(|cap| user_spent_micro_usd >= cap.saturating_mul(MICRO_PER_CENT));
@@ -126,7 +127,7 @@ pub fn gate_error(gate: Gate, now: DateTime<Utc>) -> ApiError {
 
 /// Seconds until the first instant of the next Buenos Aires month (the month of every VantiOS
 /// limit), at least 1.
-fn seconds_until_next_month(now: DateTime<Utc>) -> u64 {
+pub(crate) fn seconds_until_next_month(now: DateTime<Utc>) -> u64 {
     u64::try_from((next_month_start(now) - now).num_seconds())
         .unwrap_or(1)
         .max(1)
@@ -351,10 +352,20 @@ mod tests {
 
     fn settings(budget_cents: i64, policy: &str) -> AiSettings {
         AiSettings {
-            monthly_budget_cents: budget_cents,
+            monthly_budget_cents: Some(budget_cents),
             cap_policy: policy.into(),
             ..AiSettings::default()
         }
+    }
+
+    #[test]
+    fn without_a_general_cap_nothing_is_spent_out_and_a_cap_of_zero_allows_nothing() {
+        let none = AiSettings {
+            monthly_budget_cents: None,
+            ..settings(100, "pause")
+        };
+        assert!(!choose_model(&none, i64::MAX, 0).unwrap().degraded);
+        assert_eq!(choose_model(&settings(0, "pause"), 0, 0), Err(Gate::Paused));
     }
 
     #[test]

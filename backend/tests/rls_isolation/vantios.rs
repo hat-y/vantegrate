@@ -211,7 +211,7 @@ async fn settings_default_without_a_row_are_isolated_and_the_checks_refuse_bad_v
     let mut tx = store.begin_tenant(&acme).await.unwrap();
     let admin = user_id(&mut tx).await;
     let custom = AiSettings {
-        monthly_budget_cents: 12_345,
+        monthly_budget_cents: Some(12_345),
         retention_days: 180,
         cap_policy: "pause".into(),
         assistant_name: "Vanti".into(),
@@ -231,7 +231,7 @@ async fn settings_default_without_a_row_are_isolated_and_the_checks_refuse_bad_v
         "the platform default of the standard model"
     );
     let again = AiSettings {
-        monthly_budget_cents: 0,
+        monthly_budget_cents: Some(0),
         ..custom.clone()
     };
     tx.upsert_ai_settings(&again, Some(admin)).await.unwrap();
@@ -250,7 +250,7 @@ async fn settings_default_without_a_row_are_isolated_and_the_checks_refuse_bad_v
 
     let bad = [
         AiSettings {
-            monthly_budget_cents: -1,
+            monthly_budget_cents: Some(-1),
             ..AiSettings::default()
         },
         AiSettings {

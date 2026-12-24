@@ -399,9 +399,10 @@ pub struct VantiosSettingsDto {
     pub light_model: String,
     pub standard_model: String,
     pub deep_model: String,
-    /// Monthly budget in USD cents.
-    #[typeshare(serialized_as = "i32")]
-    pub monthly_budget_cents: i64,
+    /// Monthly budget in USD cents; `null` is no general cap. `PUT` requires the field.
+    #[serde(default)]
+    #[typeshare(serialized_as = "Option<i32>")]
+    pub monthly_budget_cents: Option<i64>,
     /// Percent of the budget at which people with the usage permission are warned (1..=100).
     pub warn_at_percent: u8,
     pub on_limit: VantiosLimitAction,
@@ -873,10 +874,11 @@ pub struct VantiosUsageDto {
     /// `month_to_date_micro_usd` in cents, rounded to the nearest cent.
     #[typeshare(serialized_as = "i32")]
     pub month_to_date_cents: i64,
-    #[typeshare(serialized_as = "i32")]
-    pub budget_cents: i64,
+    /// `null` when there is no general cap.
+    #[typeshare(serialized_as = "Option<i32>")]
+    pub budget_cents: Option<i64>,
     /// Percent of the budget spent (whole number, may pass 100; 100 when the budget is 0 and
-    /// something was spent).
+    /// something was spent; 0 without a budget).
     pub percent: u32,
     pub warn_at_percent: u8,
     pub over_warning: bool,
@@ -1647,7 +1649,7 @@ mod tests {
             "allowUserHistoryDelete":true,"redactPii":true
         }))
         .unwrap();
-        assert_eq!(settings.monthly_budget_cents, 15000);
+        assert_eq!(settings.monthly_budget_cents, Some(15000));
         assert!(
             serde_json::from_value::<VantiosSettingsDto>(json!({"monthlyBudgetCents": 150.5}))
                 .is_err()
