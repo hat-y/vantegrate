@@ -12,6 +12,7 @@ import {
   conversationMonthQuery,
   vantiosAdmin,
 } from '@/core/modules/vantios/setup/adminClient';
+import { COMPANY_USAGE_PAGE, aiUsage, aiUsageKey, hasAiLicence } from '@/core/modules/vantios/setup/aiUsage';
 import { durationText, monthDays } from './figures';
 import { COMPANY_PROFILE_QUERY_KEY, fetchCompanyProfile } from '../../company/client';
 import { EMAIL_MAILBOXES_QUERY_KEY, fetchEmailMailboxes } from '../../emailMailboxes/client';
@@ -46,7 +47,7 @@ export const HREF = {
   users: '/setup/administracion/users',
   folders: '/setup/administracion/carpetas',
   mail: '/setup/administracion/correo',
-  usage: '/setup/administracion/vantios-consumo',
+  usage: COMPANY_USAGE_PAGE,
   apps: '/setup/aplicaciones',
   documents: '/arconte/mesa-de-entrada',
 };
@@ -76,6 +77,7 @@ export function accessOf({ sections, modules, permissions }: HomeProps) {
     orders: modules.includes('sellium-orders'),
     arconte: modules.includes('arconte'),
     vantios: modules.includes('vantios'),
+    ai: hasAiLicence(modules),
     models: modules.includes('vantios') && permissions.includes(VANTIOS_MODELS_PERMISSION),
     chatRead: modules.includes('sellium-chat') && permissions.includes(CHAT_READ_PERMISSION),
     conversations: modules.includes('vantios') && permissions.includes(CONVERSATIONS_PERMISSION),
@@ -86,6 +88,8 @@ export type Access = ReturnType<typeof accessOf>;
 export const useCompany = () => useSource(COMPANY_PROFILE_QUERY_KEY, fetchCompanyProfile);
 export const useUsers = () => useSource(usersQuery.queryKey, usersQuery.queryFn);
 export const useUsage = (access: Access) => useSource(USAGE_KEY, vantiosAdmin.getUsage, access.vantios);
+/** The company's AI spend of the month, the same figures as «Consumo y topes». */
+export const useAiUsage = (access: Access) => useSource(aiUsageKey(), () => aiUsage.get(), access.ai);
 
 export interface Signal {
   key: string;
@@ -292,6 +296,12 @@ export function useAppFigures(access: Access, usage: ReturnType<typeof useUsage>
     conversationMonthQuery.queryFn,
     access.conversations,
   );
+  // VantiOS's own spend per day, as its page shows it (the VantiOS usage is the whole company's).
+  const vantiosSpend = useSource(
+    aiUsageKey('vantios'),
+    () => aiUsage.get('vantios'),
+    access.vantios && !access.conversations,
+  );
   const figures: AppFigure[] = [];
   /** `month` is the app's figures of the month: the column waits for them and tells their failure. */
   const column = <T,>(
@@ -389,10 +399,11 @@ export function useAppFigures(access: Access, usage: ReturnType<typeof useUsage>
   column('vantios', usage, (data) => {
     const used = data.users.filter((u) => u.tokens > 0 || u.costMicroUsd > 0).length;
     const total = users.data?.length;
+    const spendByDay = vantiosSpend.data?.byDay;
     return {
       value: total !== undefined && total >= used ? `${used} de ${total}` : nf.format(used),
       label: plural(used, 'persona lo usó este mes', 'personas lo usaron este mes'),
-      daily: data.byDay.length
+      daily: spendByDay?.length
         ? {
             title: 'Gasto de VantiOS por día',
             valueHeader: 'Gasto',
@@ -400,12 +411,12 @@ export function useAppFigures(access: Access, usage: ReturnType<typeof useUsage>
             points: Array.from({ length: dayOf(data.today) }, (_, i) => ({
               day: i + 1,
               label: shortDay(`${data.today.slice(0, 8)}${String(i + 1).padStart(2, '0')}`),
-              value: data.byDay.find((d) => dayOf(d.day) === i + 1)?.costMicroUsd ?? 0,
+              value: spendByDay.find((d) => dayOf(d.day) === i + 1)?.costMicroUsd ?? 0,
             })),
           }
         : undefined,
       // The bars are money while the number above them is people: say so.
-      note: data.byDay.length ? { strong: 'Gasto', text: 'de cada día en las barras' } : undefined,
+      note: spendByDay?.length ? { strong: 'Gasto', text: 'de cada día en las barras' } : undefined,
     };
   }, { source: conversations, figures: conversationsFigures });
   return figures;

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useMemo, useState, useSyncExternalStore } from 'react';
-import { ChevronRight } from 'lucide-react';
+import { ChevronRight, Gauge } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import type { SetupItem, SetupSection } from '../types';
@@ -46,9 +46,11 @@ function SummaryLink({
   href,
   active,
   icon,
+  label = 'Resumen',
   chevron = false,
 }: {
   href: string;
+  label?: string;
   active: boolean;
   icon: React.ReactNode;
   chevron?: boolean;
@@ -64,7 +66,7 @@ function SummaryLink({
       ].join(' ')}
     >
       {icon}
-      <span>Resumen</span>
+      <span>{label}</span>
       {chevron ? <ChevronRight className="ml-auto size-4 shrink-0 text-text-muted" aria-hidden="true" /> : null}
     </Link>
   );
@@ -278,7 +280,8 @@ export function SetupSidebar({ sections, variant = 'menu', initialOpen }: SetupS
           const groups = section.groups
             .map((group) => ({ group, entries: real(group.items) }))
             .filter(({ entries }) => entries.length > 0);
-          if (groups.length === 0) return null;
+          const own = real(section.items);
+          if (groups.length === 0 && own.length === 0) return null;
           return (
             <div key={section.ID} className={row}>
               {button}
@@ -293,6 +296,16 @@ export function SetupSidebar({ sections, variant = 'menu', initialOpen }: SetupS
                   icon={<AreaIcon area="resumen" />}
                   chevron={list}
                 />
+                {own.map((item) => (
+                  <SummaryLink
+                    key={item.ID}
+                    href={item.HREF as string}
+                    label={item.LABEL}
+                    active={pathname === item.HREF}
+                    icon={<Gauge aria-hidden="true" className="size-5 shrink-0 text-primary" />}
+                    chevron={list}
+                  />
+                ))}
                 {groups.map(({ group, entries }) => {
                   const subOpen = isOpen(group.ID);
                   const subListId = `${panelId}-${group.ID}`;

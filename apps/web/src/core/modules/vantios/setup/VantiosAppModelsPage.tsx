@@ -18,6 +18,7 @@ import {
   vantiosAdmin,
   type VantiosAppSlug,
 } from './adminClient';
+import { AI_APP_PAGES, aiUsage, aiUsageKey, costText, unknownUses } from './aiUsage';
 import { ModelPicker, type CatalogState } from './ModelPicker';
 import { formatUsd } from './money';
 import { microToCents, monthName } from './usageMath';
@@ -211,20 +212,16 @@ function AppModelsCard({ app, current }: { app: VantiosAppSlug; current: Vantios
 /** What the app spent this month; draws nothing for an account that may not read the usage. */
 function AppSpendSection({ app }: { app: VantiosAppSlug }) {
   const name = APP_NAMES[app];
-  const query = useQuery({ queryKey: USAGE_KEY, queryFn: vantiosAdmin.getUsage, retry: false });
-  if (query.error instanceof AdminApiError && query.error.status === 403) return null;
-  const usage = query.data;
-  const spent = usage?.byApp.find((a) => a.app === app);
+  const query = useQuery({ queryKey: aiUsageKey(app), queryFn: () => aiUsage.get(app), retry: false });
+  // 404: the company has no licence that spends in this app.
+  if (query.error instanceof AdminApiError && [403, 404].includes(query.error.status)) return null;
+  const data = query.data;
   return (
     <SetupSection
       id="gasto-app"
       layout="split"
       title={`Gasto de ${name}`}
-      hint={
-        usage
-          ? `En ${monthName(usage.monthStart)}, del total de ${usd(usage.monthToDateMicroUsd)}.`
-          : undefined
-      }
+      hint={data ? `En ${monthName(data.monthStart)}, del total de ${usd(data.companyCostMicroUsd)}.` : undefined}
     >
       {query.isPending ? (
         <p role="status" className="text-sm text-text-muted">
@@ -239,25 +236,26 @@ function AppSpendSection({ app }: { app: VantiosAppSlug }) {
         </div>
       ) : (
         <>
-          {usage && spent ? (
+          {data && data.uses > 0 ? (
             <BarList
               layout="above"
               label={`Gasto del mes de ${name}`}
-              max={usage.monthToDateMicroUsd}
+              max={data.companyCostMicroUsd}
               bars={[
                 {
                   key: app,
-                  label: spent.label,
-                  value: spent.costMicroUsd,
-                  detail: `${nf0.format(spent.uses)} usos`,
-                  amount: usd(spent.costMicroUsd),
+                  label: name,
+                  value: data.costMicroUsd,
+                  detail: `${nf0.format(data.uses)} usos`,
+                  amount: costText(data),
+                  note: data.unknownCostUses > 0 ? unknownUses(data.unknownCostUses) : undefined,
                 },
               ]}
             />
           ) : (
             <p className="text-sm text-text-muted">{name} todavía no tiene consumo este mes.</p>
           )}
-          <Link className={btn} href="/setup/administracion/vantios-consumo">
+          <Link className={btn} href={AI_APP_PAGES[app]}>
             Ver consumo
           </Link>
         </>

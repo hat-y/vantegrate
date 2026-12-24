@@ -98,7 +98,7 @@ describe('Setup sidebar', () => {
     mount(['vantios'], [GRANT]);
     const v = within(screen.getByRole('navigation', { name: 'VantiOS' }));
     expect(v.queryByRole('link', { name: 'Modelos' })).toBeNull();
-    expect(v.getByRole('link', { name: 'Consumo y topes' }).getAttribute('aria-current')).toBe(
+    expect(v.getByRole('link', { name: 'Consumo y tope' }).getAttribute('aria-current')).toBe(
       'page',
     );
     expect(v.getByRole('link', { name: 'General' }).getAttribute('aria-current')).toBeNull();

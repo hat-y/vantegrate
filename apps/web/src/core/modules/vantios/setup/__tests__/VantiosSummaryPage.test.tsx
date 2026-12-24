@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryTestWrapper } from '@/core/lib/query/testUtils';
 import { VantiosSummaryPage } from '../VantiosSummaryPage';
-import { MODELS, MODELS_SETTINGS, SETTINGS, USAGE, json } from './fixtures';
+import { MODELS, MODELS_SETTINGS, SETTINGS, USAGE, aiApp, json } from './fixtures';
 
 const person = (id: string, displayName: string, isActive = true) => ({ id, displayName, isActive, email: `${id}@bravik.test` });
 const USERS = [
@@ -37,6 +37,7 @@ beforeEach(() => {
   urls = [];
   replies = {
     settings: () => json(SETTINGS),
+    'ai-usage': () => json(aiApp('vantios')),
     usage: () => json(USAGE),
     users: () => json({ users: USERS }),
     me: () => json({ modules: ['vantios'], user: { permissions: ['tool.vantios-conversations:execute'] } }),
@@ -105,7 +106,7 @@ describe('Setup > VantiOS > Resumen', () => {
     await waitFor(() => expect(settingsRow(/Instrucciones/).textContent).toContain('Versión 7'));
     expect(settingsRow(/General/).getAttribute('href')).toBe('/setup/administracion/vantios');
     expect(settingsRow(/General/).textContent).toContain('Encendido');
-    expect(settingsRow(/Consumo y topes/).textContent).toContain('US$ 150,00 por mes');
+    await waitFor(() => expect(settingsRow(/Consumo y tope/).textContent).toContain('US$ 10,30 este mes'));
     expect(settingsRow(/Conversaciones/).getAttribute('href')).toBe('/setup/administracion/vantios-conversaciones');
     expect(document.body.textContent).not.toContain('41,20');
   });

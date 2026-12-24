@@ -4,7 +4,8 @@
  * stable `code` where the status is shared) picks the message.
  */
 
-import { NETWORK_COPY } from '@/core/lib/errors/userError';
+import { errorCopyForCode } from '@/core/lib/errors/errorCopy';
+import { NETWORK_COPY, userMessage } from '@/core/lib/errors/userError';
 import { ChatApiError, ChatNetworkError } from './chatApi';
 
 const NETWORK = NETWORK_COPY;
@@ -25,6 +26,8 @@ function common(err: ChatApiError): string | null {
 export function summarizeErrorMessage(err: unknown): string {
   if (err instanceof ChatNetworkError) return NETWORK;
   if (!(err instanceof ChatApiError)) return 'No se pudo generar el resumen.';
+  // Stopped by the cap of the app: the server says it in Spanish.
+  if (err.code === 'AI_APP_CAP_REACHED') return userMessage(err, errorCopyForCode(err.code) as string);
   switch (err.status) {
     case 503:
       return 'El resumen con IA no está configurado. Avisale al administrador.';
