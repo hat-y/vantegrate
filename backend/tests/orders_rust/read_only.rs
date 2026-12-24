@@ -115,8 +115,8 @@ async fn who_only_reads_is_refused_by_every_route_that_changes_something() {
             parts.next().unwrap(),
             parts.next().unwrap(),
         );
-        // The public chat has no person to refuse.
-        if kind == "public" {
+        // The public chat has no person to refuse; the open ones answer in the test below.
+        if kind == "public" || kind == "open" {
             continue;
         }
         let method = Method::from_bytes(method.as_bytes()).unwrap();
@@ -128,8 +128,6 @@ async fn who_only_reads_is_refused_by_every_route_that_changes_something() {
                 "grant" | "owner" => {
                     status == 403 && ["FORBIDDEN", "FIELD_PERMISSION"].contains(&code)
                 }
-                // Kept as it was: once a grant closes one, move it to `grant`.
-                "open" => status != 401 && status != 403,
                 // A session is not the provider's credential, nor Meta's signature.
                 _ => status == 401,
             };
@@ -182,4 +180,63 @@ async fn who_only_reads_opens_sellium_and_arconte_without_the_cost() {
         "{}",
         seen.body
     );
+}
+
+/// The routes listed `open` do change something for who only reads, and answer so: each one has
+/// its request here, so a line cannot be declared open without saying what it answers.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn what_is_listed_open_answers_who_only_reads() {
+    let open: Vec<String> = ROUTES
+        .lines()
+        .filter(|line| !line.starts_with('#'))
+        .filter_map(|line| {
+            let mut parts = line.split_whitespace();
+            let (method, path) = (parts.next()?, parts.next()?);
+            (parts.next() == Some("open")).then(|| format!("{method} {path}"))
+        })
+        .collect();
+    assert_eq!(
+        open,
+        [
+            "POST /api/v1/objects/{api_name}/views",
+            "PATCH /api/v1/objects/{api_name}/views/{view_id}",
+            "DELETE /api/v1/objects/{api_name}/views/{view_id}",
+            "POST /api/chat/conversations/{id}/read",
+        ]
+    );
+    let host = acme();
+    let admin_token = admin(&host).await;
+    let reader = reader(&host, &admin_token).await;
+    // A list view of one's own.
+    let views = "/api/v1/objects/Customer/views";
+    let body = json!({ "density": "compact" });
+    let made = call(Method::POST, &host, views, Some(&reader), Some(body)).await;
+    made.assert_status(201);
+    assert_eq!(made.body["userId"], sub(&reader).to_string());
+    let one = format!("{views}/{}", made.id());
+    let body = json!({ "density": "comfortable" });
+    let changed = call(Method::PATCH, &host, &one, Some(&reader), Some(body)).await;
+    changed.assert_status(200);
+    assert_eq!(changed.body["density"], "comfortable");
+    call(Method::DELETE, &host, &one, Some(&reader), None)
+        .await
+        .assert_status(204);
+    // How far this person has read a conversation.
+    let conversation = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO console_conversations (id, tenant_id, channel, session_key, display_name, \
+         last_message_date) SELECT $1, id, 'Web', $2, 'Read only', now() FROM tenants \
+         WHERE slug = 'acme'",
+    )
+    .bind(conversation)
+    .bind(format!("ro-{}", conversation.simple()))
+    .execute(&sql().await)
+    .await
+    .unwrap();
+    let path = format!("/api/chat/conversations/{conversation}/read");
+    let body = json!({ "upTo": "2026-01-01T00:00:00.000Z" });
+    call(Method::POST, &host, &path, Some(&reader), Some(body))
+        .await
+        .assert_status(200);
 }

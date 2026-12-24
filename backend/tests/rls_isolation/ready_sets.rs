@@ -165,3 +165,29 @@ async fn a_ready_set_is_offered_once_respects_a_namesake_and_waits_for_the_licen
     assert!(grants(&mut tx, "arconte_read_only").await.is_none());
     assert!(grants(&mut tx, "sellium_read_only").await.is_none());
 }
+
+/// The migration spells Arconte's fields itself: they are the ones the code knows.
+#[tokio::test]
+#[ignore = "requires RLS_MIGRATOR_DATABASE_URL (migrated + seeded)"]
+async fn the_ready_backfill_of_migration_0093_reads_every_field_of_arconte_and_no_other() {
+    let backfill = include_str!("../../migrations/0093_order_step_grants.sql")
+        .split("-- @ready-backfill\n")
+        .nth(1)
+        .expect("marker in migration 0093");
+    let pool = migrator().await;
+    let acme = tenant_id(&pool, "acme").await;
+    let mut tx = pool.begin().await.unwrap();
+    forget(&mut tx, acme).await;
+    sqlx::raw_sql(backfill).execute(&mut *tx).await.unwrap();
+    super::vantios_grants::enter_tenant(&mut tx, acme).await;
+    let held: Vec<String> = grants(&mut tx, "arconte_read_only")
+        .await
+        .expect("made by the migration's own block")
+        .into_keys()
+        .filter_map(|g| Some(g.strip_prefix("field/arconte_documents.")?.to_string()))
+        .collect();
+    let mut known: Vec<&str> = FIELD_KEYS.to_vec();
+    known.sort_unstable();
+    assert_eq!(held, known);
+    // Rolled back on drop.
+}
