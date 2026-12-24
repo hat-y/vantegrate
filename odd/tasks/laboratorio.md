@@ -14,9 +14,9 @@ Orden acordado con el dueño: A1 primero, después L1. Push y PR, solo con su pe
 
 ## Tasks
 
-- [ ] **A1** (S1-S3) Tabla `arconte_readings`, escrita al leer, y `GET /arconte/documents/{id}/readings`. Riesgo: item 1 y 2 (datos que no se recuperan, permisos por campo).
+- [x] **A1** (S1-S3) Tabla `arconte_readings`, escrita al leer, y `GET /arconte/documents/{id}/readings`. Riesgo: item 1 y 2 (datos que no se recuperan, permisos por campo).
 - [ ] **A2** (S4) QR fiscal.
-- [ ] **L1** (S5, S6) La puerta.
+- [x] **L1** (S5, S6) La puerta. Commit `70765a0a`, rama `feat/agent-lab-door`.
 
 ## Log
 
@@ -27,3 +27,7 @@ Orden acordado con el dueño: A1 primero, después L1. Push y PR, solo con su pe
 - **L5** A1 en rojo: 4 pruebas de `arconte_intake_rust::readings` (404) y 3 de `rls_isolation` (tabla inexistente). En verde: `check.sh` OK y contratos completos `exit=0` (24 de diciembre). La migración pasó a `0099`: `feat/sellium-records` tomó `0098`.
 - **L6** Verificador independiente: S2 y S3 bien; S1 fallaba, porque se guardaban los datos ya normalizados. Una fecha ilegible se perdía y un tipo desconocido quedaba como «Otro». Se agregó `answer`, el JSON del modelo sin tocar, que la API no devuelve, y ya no se anotan como leídos los valores por defecto.
 - **L7** L1 no crea las tablas `lab_agents` y `lab_settings`: nada las escribiría todavía. Cada una entra con la entrega que la usa (L9 y L2). Los tres agentes de hoy salen de las licencias.
+- **L8** A1 cerrada: commit `baa95809`; `check.sh` y contratos completos en verde; verificador atendido y revisión aprobada.
+- **L9** L1 cerrada: `check.sh` y contratos completos en verde (24 de diciembre). El verificador vio que VantiOS puede tener un modelo por aplicación: ahora se muestra uno por aplicación si difieren. La prueba de `system_administrator` repite también la migración `0100`.
+- **L10** «no subas todavia el PR». La cuenta `test@test.com` de Bravik es de Vantegrate.
+- **L11** Pendiente antes de L2: quien administra la Configuración de un cliente puede darse «Usar el Laboratorio» o ese conjunto. Hoy nada lo impide.
