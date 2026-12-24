@@ -18,20 +18,21 @@ export const withChats = (body) => ({
     ],
   },
   firstResponse: { medianSeconds: 240, answered: 211, unanswered: 7 },
-  closing: { closed: 196, timed: 189, medianSeconds: 10_800, withoutPerson: 82 },
+  closing: { timed: 189, medianSeconds: 10_800, withoutPerson: 82 },
 });
 
-/** The conversations list answer carries its month only when it was asked by day. */
-export const withActivity = (body) => {
+/** `conversations/month`, whatever the demo has: a month with conversations. */
+export const withActivity = () => {
   const now = new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10);
   const monthStart = `${now.slice(0, 8)}01`;
   return {
-    ...body,
     month: {
       monthStart,
       today: now,
       daysInMonth: new Date(Date.UTC(Number(now.slice(0, 4)), Number(now.slice(5, 7)), 0)).getUTCDate(),
       conversations: 230,
+      markedDown: 4,
+      withErrors: 4,
       byDay: daysUntilToday(monthStart, now, (i) => 4 + ((i * 5) % 11)),
     },
   };

@@ -37,6 +37,8 @@ const ROUTES: { method: string; pattern: RegExp }[] = [
   { method: 'POST', pattern: /^playground$/ },
   // Conversations for diagnosis (S27, S30): the list with its filters, one conversation and its text export.
   { method: 'GET', pattern: /^conversations$/ },
+  // Who wrote each day of this month, for the summaries.
+  { method: 'GET', pattern: /^conversations\/month$/ },
   { method: 'GET', pattern: /^conversations\/[0-9a-fA-F-]{36}$/ },
   { method: 'GET', pattern: /^conversations\/[0-9a-fA-F-]{36}\/export$/ },
 ];

@@ -179,17 +179,102 @@ async fn a_conversation_counts_on_each_day_someone_wrote_and_once_in_the_month()
         ]),
         "{body}"
     );
-    // Only asked for, and the flag is validated.
-    let plain =
+    // The list itself brings no month.
+    let list =
         f.t.get(&f.both, "/api/v1/admin/vantios/conversations")
             .await
             .ok()
             .clone();
-    assert_eq!(plain["month"], Value::Null, "{plain}");
-    let bad =
-        f.t.get(&f.both, "/api/v1/admin/vantios/conversations?por_dia=si")
-            .await;
-    bad.refused(400, "VALIDATION_ERROR");
+    assert!(list.get("month").is_none(), "{list}");
+}
+
+/// A thread's answer marked bad, and a run of it that failed.
+async fn mark_bad(f: &Fx, thread: Uuid) {
+    let message = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO ai_messages (id, tenant_id, thread_id, role, content, created_at) \
+         VALUES ($1, $2, $3, 'assistant', 'x', $4)",
+    )
+    .bind(message)
+    .bind(f.t.id)
+    .bind(thread)
+    .bind(start() - secs(3600))
+    .execute(&f.t.pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO ai_message_feedback (id, tenant_id, thread_id, message_id, user_id, rating) \
+         VALUES ($1, $2, $3, $4, $5, 'down')",
+    )
+    .bind(Uuid::now_v7())
+    .bind(f.t.id)
+    .bind(thread)
+    .bind(message)
+    .bind(f.user)
+    .execute(&f.t.pool)
+    .await
+    .unwrap();
+}
+
+async fn fail(f: &Fx, thread: Uuid, code: &str) {
+    sqlx::query(
+        "INSERT INTO ai_run_events (id, tenant_id, thread_id, run_id, seq, event, payload) \
+         VALUES ($1, $2, $3, $4, 1, 'RUN_ERROR', $5)",
+    )
+    .bind(Uuid::now_v7())
+    .bind(f.t.id)
+    .bind(thread)
+    .bind(Uuid::now_v7())
+    .bind(json!({ "code": code }))
+    .execute(&f.t.pool)
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+#[ignore]
+async fn old_conversations_written_in_this_month_count_with_their_bad_and_failed_ones() {
+    let f = fx().await;
+    // Every thread of the fixture was started before the month.
+    let mut old = Vec::new();
+    for title in ["A", "B", "C"] {
+        let thread = f.thread(Some(title)).await;
+        f.message(thread, "user", noon(2)).await;
+        old.push(thread);
+    }
+    mark_bad(&f, old[0]).await;
+    fail(&f, old[1], "timeout").await;
+    fail(&f, old[1], "timeout").await;
+    // Cancelled by the person: not an error.
+    fail(&f, old[2], "cancelled").await;
+    // Bad and failed, but nobody wrote in it this month.
+    let quiet = f.thread(Some("Quiet")).await;
+    f.message(quiet, "user", start() - secs(60)).await;
+    mark_bad(&f, quiet).await;
+    fail(&f, quiet, "timeout").await;
+
+    let month = f.t.get(&f.both, CONVERSATIONS).await.ok()["month"].clone();
+    assert_eq!(month["conversations"], 3, "only old ones: {month}");
+    assert_eq!(month["markedDown"], 1, "{month}");
+    assert_eq!(month["withErrors"], 1, "{month}");
+
+    let new = f.thread(Some("New")).await;
+    f.sql(
+        "UPDATE ai_threads SET created_at = now() WHERE id = $1",
+        new,
+    )
+    .await;
+    f.message(new, "user", noon(2)).await;
+    mark_bad(&f, new).await;
+    let month = f.t.get(&f.both, CONVERSATIONS).await.ok()["month"].clone();
+    assert_eq!(month["conversations"], 4, "three old and one new: {month}");
+    assert_eq!(month["markedDown"], 2, "{month}");
+    assert_eq!(month["withErrors"], 1, "{month}");
+    assert_eq!(
+        month["byDay"],
+        json!([{ "day": date(2), "conversations": 4 }]),
+        "{month}"
+    );
 }
 
 #[tokio::test]

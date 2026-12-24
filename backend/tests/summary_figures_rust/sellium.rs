@@ -285,8 +285,55 @@ async fn what_never_reached_the_customer_is_not_an_answer() {
         json!({ "medianSeconds": 300, "answered": 1, "unanswered": 1 }),
         "{body}"
     );
-    assert_eq!(body["closing"]["closed"], 1, "{body}");
+    assert_eq!(body["closing"]["timed"], 1, "{body}");
     assert_eq!(body["closing"]["withoutPerson"], 0, "{body}");
+}
+
+/// A failed receipt of the provider leaves the row `failed` and never retried: it did not arrive,
+/// whoever wrote it, and neither did one given up.
+#[tokio::test]
+#[ignore]
+async fn a_reply_that_never_arrived_is_neither_an_answer_nor_a_person() {
+    let (t, token) = chat_tenant().await;
+    let asked = noon(2);
+    let refused = conversation(&t, "Whatsapp", asked).await;
+    customer(&t, refused, asked).await;
+    let lost = message(&t, refused, "bot", asked + secs(10)).await;
+    delivery(&t, refused, lost, "failed").await;
+    sqlx::query(
+        "UPDATE chat_outbound_messages SET next_attempt_at = '9999-12-31' WHERE message_id = $1",
+    )
+    .bind(lost)
+    .execute(&t.pool)
+    .await
+    .unwrap();
+    close(&t, refused, asked + secs(600)).await;
+    let body = month(&t, &token).await;
+    assert_eq!(
+        body["firstResponse"],
+        json!({ "medianSeconds": null, "answered": 0, "unanswered": 1 }),
+        "{body}"
+    );
+    assert_eq!(body["closing"]["withoutPerson"], 0, "{body}");
+
+    // The assistant's reply arrived; the person's, waiting or given up, never did.
+    for status in ["dead", "failed"] {
+        let c = conversation(&t, "Whatsapp", asked).await;
+        customer(&t, c, asked).await;
+        let arrived = message(&t, c, "bot", asked + secs(40)).await;
+        delivery(&t, c, arrived, "sent").await;
+        let lost = message(&t, c, "human", asked + secs(50)).await;
+        delivery(&t, c, lost, status).await;
+        close(&t, c, asked + secs(600)).await;
+    }
+    let body = month(&t, &token).await;
+    assert_eq!(
+        body["firstResponse"],
+        json!({ "medianSeconds": 40, "answered": 2, "unanswered": 1 }),
+        "{body}"
+    );
+    assert_eq!(body["closing"]["timed"], 3, "{body}");
+    assert_eq!(body["closing"]["withoutPerson"], 2, "{body}");
 }
 
 /// The console only receives mail: it counts as a chat, never as one nobody answered.
@@ -326,7 +373,7 @@ async fn closing_counts_from_when_the_customer_wrote_and_who_answered_since() {
     let body = month(&t, &token).await;
     assert_eq!(
         body["closing"],
-        json!({ "closed": 3, "timed": 3, "medianSeconds": 7200, "withoutPerson": 1 }),
+        json!({ "timed": 3, "medianSeconds": 7200, "withoutPerson": 1 }),
         "odd count: {body}"
     );
 
@@ -343,11 +390,11 @@ async fn closing_counts_from_when_the_customer_wrote_and_who_answered_since() {
     assert_eq!(
         body["closing"],
         // 600, 3600, 7200, 10800.
-        json!({ "closed": 4, "timed": 4, "medianSeconds": 5400, "withoutPerson": 2 }),
+        json!({ "timed": 4, "medianSeconds": 5400, "withoutPerson": 2 }),
         "even count, closed twice: {body}"
     );
 
-    // Reopened and closed again by an operator, the customer never wrote again: closed, not timed.
+    // Reopened and closed again by an operator, the customer never wrote again: in neither number.
     let admin_only = conversation(&t, "Web", start() - secs(9000)).await;
     customer(&t, admin_only, start() - secs(9000)).await;
     close(&t, admin_only, start() - secs(7000)).await;
@@ -370,7 +417,7 @@ async fn closing_counts_from_when_the_customer_wrote_and_who_answered_since() {
     let body = month(&t, &token).await;
     assert_eq!(
         body["closing"],
-        json!({ "closed": 5, "timed": 4, "medianSeconds": 5400, "withoutPerson": 2 }),
+        json!({ "timed": 4, "medianSeconds": 5400, "withoutPerson": 2 }),
         "{body}"
     );
     // The first instant of the month is in it.
@@ -378,5 +425,5 @@ async fn closing_counts_from_when_the_customer_wrote_and_who_answered_since() {
     customer(&t, first, start() - secs(60)).await;
     close(&t, first, start()).await;
     let body = month(&t, &token).await;
-    assert_eq!(body["closing"]["closed"], 6, "{body}");
+    assert_eq!(body["closing"]["timed"], 5, "{body}");
 }

@@ -97,6 +97,10 @@ export const selliumChatMonthQuery = {
   queryFn: () => getJson<SelliumChatMonthDto>('/api/sellium/chat-month'),
 };
 
+/** The grants behind the figures of the month: a page that knows them does not ask what is refused. */
+export const CHAT_READ_PERMISSION = 'tool.chat-console-read:execute';
+export const CONVERSATIONS_PERMISSION = 'tool.vantios-conversations:execute';
+
 /** Everything that says who holds what. */
 const ACCESS_ROOTS: readonly (readonly string[])[] = [
   PERMISSION_SETS_KEY,

@@ -7,6 +7,15 @@ use chrono::{DateTime, Utc};
 use crate::sellium_panel::SALES_TIMEZONE;
 use crate::{StoreError, TenantTx};
 
+/// Holds for the message `m` unless its delivery did not get there: given up (`dead`), or refused
+/// or waiting for a retry (`failed`). A message with no delivery (web chat) holds.
+macro_rules! arrived {
+    () => {
+        "NOT EXISTS (SELECT 1 FROM chat_outbound_messages o \
+                     WHERE o.tenant_id = $1 AND o.message_id = m.id AND o.status IN ('dead', 'failed'))"
+    };
+}
+
 /// Conversations (not deleted) in which the customer wrote in the month: one row per Buenos Aires
 /// day (`day` set), one per channel (`channel` set) and one for the whole month (both null), each
 /// counting a conversation once. `$4` is the timezone.
@@ -25,9 +34,10 @@ FROM j GROUP BY GROUPING SETS ((day), (channel), ()) ORDER BY day, conversations
 
 /// Conversations whose first customer message is in the month: how many were answered (by the
 /// assistant, Arconte's automatic reply or a person), how many were not, and the median of the
-/// seconds from that message to the first answer. A message whose delivery was given up is not an
-/// answer, and mail is left out: the console only receives it.
-pub const CHAT_FIRST_RESPONSE_SQL: &str = "\
+/// seconds from that message to the first answer. A message that did not arrive is not an answer,
+/// and mail is left out: the console only receives it.
+pub const CHAT_FIRST_RESPONSE_SQL: &str = concat!(
+    "\
 WITH active AS ( \
   SELECT DISTINCT conversation_id FROM console_messages \
   WHERE tenant_id = $1 AND is_inbound AND deleted_at IS NULL AND sent_date >= $2 AND sent_date < $3 \
@@ -49,19 +59,23 @@ WITH active AS ( \
     SELECT m.sent_date FROM console_messages m \
     WHERE m.tenant_id = $1 AND m.conversation_id = s.id AND NOT m.is_inbound \
       AND m.deleted_at IS NULL AND m.source IN ('bot', 'human', 'arconte') AND m.sent_date >= s.asked \
-      AND NOT EXISTS (SELECT 1 FROM chat_outbound_messages o \
-                      WHERE o.message_id = m.id AND o.tenant_id = $1 AND o.status = 'dead') \
+      AND ",
+    arrived!(),
+    " \
     ORDER BY m.sent_date, m.id LIMIT 1) r ON true \
 ) \
 SELECT count(secs) AS answered, count(*) - count(secs) AS unanswered, \
        round(percentile_cont(0.5) WITHIN GROUP (ORDER BY secs))::bigint AS median_seconds \
-FROM x";
+FROM x"
+);
 
-/// Conversations closed in the month and still closed. The customer's time counts from their first
-/// message after the previous close (the last close before the last reopening), or from their first
-/// message ever. `without_person`: the assistant answered in that stretch, it arrived, and no person
-/// wrote. Mail is left out, as above.
-pub const CHAT_CLOSING_SQL: &str = "\
+/// Conversations closed in the month and still closed in which the customer wrote during the stretch
+/// that close ends: from the previous close (the last one before the last reopening), or from the
+/// start. One closed again without a new message is left out of every number. `without_person`: the
+/// assistant answered in that stretch and no person did, counting only what arrived. Mail is left
+/// out, as above.
+pub const CHAT_CLOSING_SQL: &str = concat!(
+    "\
 WITH closed AS ( \
   SELECT id, closed_at FROM console_conversations \
   WHERE tenant_id = $1 AND is_closed AND deleted_at IS NULL AND closed_at >= $2 AND closed_at < $3 \
@@ -82,19 +96,22 @@ WITH closed AS ( \
       AND m.sent_date > COALESCE(prev.at, '-infinity') AND m.sent_date <= c.closed_at \
     ORDER BY m.sent_date, m.id LIMIT 1) q ON true \
   LEFT JOIN LATERAL ( \
-    SELECT bool_or(m.source = 'human') AS human, \
-           bool_or(m.source IN ('bot', 'arconte') AND NOT EXISTS ( \
-             SELECT 1 FROM chat_outbound_messages o \
-             WHERE o.message_id = m.id AND o.tenant_id = $1 AND o.status = 'dead')) AS assistant \
+    SELECT bool_or(m.source = 'human' AND ",
+    arrived!(),
+    ") AS human, \
+           bool_or(m.source IN ('bot', 'arconte') AND ",
+    arrived!(),
+    ") AS assistant \
     FROM console_messages m \
     WHERE m.tenant_id = $1 AND m.conversation_id = c.id AND NOT m.is_inbound \
       AND m.deleted_at IS NULL AND m.sent_date >= q.asked AND m.sent_date <= c.closed_at) r ON true \
 ) \
-SELECT count(*) AS closed, count(asked) AS timed, \
+SELECT count(asked) AS timed, \
        round(percentile_cont(0.5) WITHIN GROUP \
              (ORDER BY extract(epoch FROM closed_at - asked)::float8))::bigint AS median_seconds, \
        count(*) FILTER (WHERE assistant AND human IS NOT TRUE) AS without_person \
-FROM x";
+FROM x"
+);
 
 /// A row of [`CHAT_ACTIVITY_SQL`].
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -113,7 +130,6 @@ pub struct ChatFirstResponseRow {
 
 #[derive(Debug, Clone, Copy, sqlx::FromRow)]
 pub struct ChatClosingRow {
-    pub closed: i64,
     pub timed: i64,
     pub median_seconds: Option<i64>,
     pub without_person: i64,

@@ -837,14 +837,15 @@ export interface ChatBlockedListDto {
 	contacts: ChatBlockedContactDto[];
 }
 
-/** Over the conversations closed in the month that are still closed. */
+/**
+ * Over the conversations closed in the month that are still closed and in which the customer wrote
+ * since the previous close.
+ */
 export interface ChatClosingDto {
-	closed: number;
-	/** Of those, the ones in which the customer wrote since the previous close. */
 	timed: number;
-	/** Median over `timed`, from that message to the close; `null` when `timed` is 0. */
-	medianSeconds?: number;
-	/** Of `closed`, answered by the assistant and by no person. */
+	/** Median from the customer's message to the close. */
+	medianSeconds: number;
+	/** Of `timed`, answered by the assistant and by no person. */
 	withoutPerson: number;
 }
 
@@ -2601,6 +2602,13 @@ export interface VantiosConversationTotalsDto {
 	avgLatencyMs?: number;
 }
 
+export interface VantiosConversationListDto {
+	items: VantiosConversationSummaryDto[];
+	totals: VantiosConversationTotalsDto;
+	page: number;
+	pageSize: number;
+}
+
 /** Conversations in which someone wrote this Buenos Aires month, whenever they were started. */
 export interface VantiosConversationMonthDto {
 	monthStart: string;
@@ -2608,16 +2616,17 @@ export interface VantiosConversationMonthDto {
 	daysInMonth: number;
 	/** Each conversation once, however many days it was used. */
 	conversations: number;
+	/** Of those, with an answer marked bad. */
+	markedDown: number;
+	/** Of those, with a run that failed (not one the person cancelled). */
+	withErrors: number;
 	/** Days with someone writing, oldest first. */
 	byDay: VantiosConversationDayDto[];
 }
 
-export interface VantiosConversationListDto {
-	items: VantiosConversationSummaryDto[];
-	totals: VantiosConversationTotalsDto;
-	page: number;
-	pageSize: number;
-	/** Only with `por_dia=true`, and `null` when nobody wrote this month. */
+/** `GET /api/v1/admin/vantios/conversations/month`. */
+export interface VantiosConversationMonthAnswerDto {
+	/** `null` when nobody wrote this month. */
 	month?: VantiosConversationMonthDto;
 }
 

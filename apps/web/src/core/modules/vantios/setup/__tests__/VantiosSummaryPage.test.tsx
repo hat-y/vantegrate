@@ -15,6 +15,21 @@ const USERS = [
   person('u5', 'Baja Anterior', false),
 ];
 
+/** The month block: who wrote on two days of December. */
+const monthOf = (counts: { conversations: number; withErrors: number; markedDown: number }) =>
+  json({
+    month: {
+      monthStart: '2026-12-01',
+      today: '2026-12-22',
+      daysInMonth: 31,
+      ...counts,
+      byDay: [
+        { day: '2026-12-01', conversations: 9 },
+        { day: '2026-12-22', conversations: 13 },
+      ],
+    },
+  });
+
 let replies: Record<string, () => Response>;
 let urls: string[];
 
@@ -24,8 +39,8 @@ beforeEach(() => {
     settings: () => json(SETTINGS),
     usage: () => json(USAGE),
     users: () => json({ users: USERS }),
-    conversations: () =>
-      json({ items: [], totals: { conversations: 212, withErrors: 4, markedDown: 3, costMicroUsd: 1 }, page: 1, pageSize: 1 }),
+    me: () => json({ modules: ['vantios'], user: { permissions: ['tool.vantios-conversations:execute'] } }),
+    month: () => monthOf({ conversations: 212, withErrors: 4, markedDown: 3 }),
     'models-settings': () => json(MODELS_SETTINGS),
     models: () => json(MODELS),
     profile: () => json({ published: { version: 7 }, nucleoVersion: '2', tenantName: 'Bravik' }),
@@ -80,9 +95,7 @@ describe('Setup > VantiOS > Resumen', () => {
     );
     expect(panel().querySelector('svg.vantios-logo')).toBeTruthy();
     expect(document.querySelector('.vantios-mark')).toBeNull();
-    const query = new URL(urls.find((u) => u.includes('/conversations?'))!, 'http://x').searchParams;
-    expect(query.get('desde')).toMatch(/^\d{4}-\d{2}-01$/);
-    expect(query.get('por_pagina')).toBe('1');
+    expect(urls.filter((u) => u.includes('/conversations'))).toEqual(['/api/setup/vantios/conversations/month']);
   });
 
   it('shows no cost figure, and leads to each setting with its current value', async () => {
@@ -97,38 +110,30 @@ describe('Setup > VantiOS > Resumen', () => {
     expect(document.body.textContent).not.toContain('41,20');
   });
 
-  it('draws the conversations of each day of the month and asks for them once', async () => {
-    replies.conversations = () =>
-      json({
-        items: [],
-        totals: { conversations: 212, withErrors: 1, markedDown: 0, costMicroUsd: 1 },
-        page: 1,
-        pageSize: 1,
-        month: {
-          monthStart: '2026-12-01',
-          today: '2026-12-22',
-          daysInMonth: 31,
-          conversations: 230,
-          byDay: [
-            { day: '2026-12-01', conversations: 9 },
-            { day: '2026-12-22', conversations: 14 },
-          ],
-        },
-      });
+  it('takes every conversation figure and the chart from the month, without reading the list', async () => {
+    replies.month = () => monthOf({ conversations: 230, withErrors: 1, markedDown: 0 });
     renderPage();
     const chart = await screen.findByRole('img', { name: /Conversaciones por día de diciembre: 230 en el mes/ });
     expect(panel().contains(chart)).toBe(true);
     const table = within(panel()).getByRole('table', { name: 'Conversaciones por día' });
     expect(within(table).getAllByRole('row')).toHaveLength(23);
+    expect(within(stat('Conversaciones este mes')).getByText('230')).toBeTruthy();
+    expect(within(stat('Conversaciones este mes')).getByText('Con mensajes este mes, unas 1 por día')).toBeTruthy();
     expect(within(stat('Marcadas como malas')).getByText('0 de cada 100')).toBeTruthy();
     expect(within(stat('Con error')).getByText('Menos de 1 de cada 100')).toBeTruthy();
-    expect(urls.filter((u) => u.includes('/conversations'))).toHaveLength(1);
-    expect(urls.find((u) => u.includes('/conversations'))).toContain('por_dia=true');
+    expect(urls.filter((u) => u.includes('/conversations'))).toEqual(['/api/setup/vantios/conversations/month']);
+  });
+
+  it('says «N de M» with fewer than a hundred conversations', async () => {
+    replies.month = () => monthOf({ conversations: 4, withErrors: 1, markedDown: 3 });
+    renderPage();
+    await screen.findByText('3 de 4 conversaciones');
+    expect(within(stat('Con error')).getByText('1 de 4 conversaciones')).toBeTruthy();
+    expect(screen.queryByText(/de cada 100/)).toBeNull();
   });
 
   it('shows no figure of a month without conversations, only that there is no data yet', async () => {
-    replies.conversations = () =>
-      json({ items: [], totals: { conversations: 0, withErrors: 0, markedDown: 0, costMicroUsd: 0 }, page: 1, pageSize: 1 });
+    replies.month = () => json({ month: null });
     renderPage();
     await screen.findByText('Todavía no hay conversaciones este mes.');
     expect(screen.queryByText('Conversaciones este mes')).toBeNull();
@@ -137,9 +142,18 @@ describe('Setup > VantiOS > Resumen', () => {
     expect(screen.queryByRole('img', { name: /Conversaciones por día/ })).toBeNull();
   });
 
+  it('does not ask for conversations without the permission', async () => {
+    replies.me = () => json({ modules: ['vantios'], user: { permissions: [] } });
+    renderPage();
+    await screen.findByText('3 de 4');
+    await screen.findByRole('list', { name: 'Parte del uso por persona' });
+    expect(screen.queryByText('Conversaciones este mes')).toBeNull();
+    expect(urls.some((u) => u.includes('/conversations'))).toBe(false);
+  });
+
   it('leaves out what the account may not read (403)', async () => {
     const no = () => json({ code: 'FORBIDDEN' }, 403);
-    replies.conversations = no;
+    replies.month = no;
     replies['models-settings'] = no;
     renderPage();
     await screen.findByText('3 de 4');
@@ -155,7 +169,8 @@ describe('Setup > VantiOS > Resumen', () => {
     renderPage();
     await screen.findByText('No pudimos cargar quién lo usa.');
     expect(within(stat('Personas que lo usan')).getByText('—')).toBeTruthy();
-    expect(within(panel()).queryByText('0')).toBeNull();
+    // The axis and the table of the chart hold zeros: they are not figures.
+    expect(within(panel()).queryByText('0', { ignore: 'svg *, td' })).toBeNull();
     replies.usage = () => json(USAGE);
     fireEvent.click(within(stat('Personas que lo usan')).getByRole('button', { name: 'Reintentar' }));
     await screen.findByText('3 de 4');

@@ -9,10 +9,9 @@ import {
   MODELS_KEY,
   SETTINGS_KEY,
   USAGE_KEY,
-  monthConversationsQuery,
+  conversationMonthQuery,
   vantiosAdmin,
 } from '@/core/modules/vantios/setup/adminClient';
-import { buenosAiresDay } from '@/core/modules/vantios/setup/conversationsFormat';
 import { durationText, monthDays } from './figures';
 import { COMPANY_PROFILE_QUERY_KEY, fetchCompanyProfile } from '../../company/client';
 import { EMAIL_MAILBOXES_QUERY_KEY, fetchEmailMailboxes } from '../../emailMailboxes/client';
@@ -20,6 +19,8 @@ import { setupNavFor } from '../../nav';
 import {
   ARCONTE_SETTINGS_KEY,
   arconteInsightsKey,
+  CHAT_READ_PERMISSION,
+  CONVERSATIONS_PERMISSION,
   chatFoldersQuery,
   selliumChatMonthQuery,
   selliumPanelQuery,
@@ -76,8 +77,8 @@ export function accessOf({ sections, modules, permissions }: HomeProps) {
     arconte: modules.includes('arconte'),
     vantios: modules.includes('vantios'),
     models: modules.includes('vantios') && permissions.includes(VANTIOS_MODELS_PERMISSION),
-    chatRead: modules.includes('sellium-chat') && permissions.includes('tool.chat-console-read:execute'),
-    conversations: modules.includes('vantios') && permissions.includes('tool.vantios-conversations:execute'),
+    chatRead: modules.includes('sellium-chat') && permissions.includes(CHAT_READ_PERMISSION),
+    conversations: modules.includes('vantios') && permissions.includes(CONVERSATIONS_PERMISSION),
   };
 }
 export type Access = ReturnType<typeof accessOf>;
@@ -286,8 +287,11 @@ export function useAppFigures(access: Access, usage: ReturnType<typeof useUsage>
   );
   const users = useUsers();
   const chatMonth = useSource(selliumChatMonthQuery.queryKey, selliumChatMonthQuery.queryFn, access.chatRead);
-  const monthQuery = monthConversationsQuery(`${buenosAiresDay(new Date()).slice(0, 8)}01`);
-  const conversations = useSource(monthQuery.queryKey, monthQuery.queryFn, access.conversations);
+  const conversations = useSource(
+    conversationMonthQuery.queryKey,
+    conversationMonthQuery.queryFn,
+    access.conversations,
+  );
   const figures: AppFigure[] = [];
   /** `month` is the app's figures of the month: the column waits for them and tells their failure. */
   const column = <T,>(
@@ -329,22 +333,20 @@ export function useAppFigures(access: Access, usage: ReturnType<typeof useUsage>
         }
       : null;
 
-  const monthly = conversations.data;
+  const monthly = conversations.data?.month;
   // Counted as on the VantiOS summary: active people, and who of them spent this month.
   const spenders = new Set(usage.data?.users.filter((u) => u.tokens > 0 || u.costMicroUsd > 0).map((u) => u.userId));
   const active = users.data?.filter((u) => u.isActive);
   const used = active?.filter((u) => spenders.has(u.id)).length ?? 0;
-  const conversationsFigures: Partial<AppFigure> | null = monthly?.totals.conversations
+  const conversationsFigures: Partial<AppFigure> | null = monthly
     ? {
-        value: nf.format(monthly.totals.conversations),
-        label: plural(monthly.totals.conversations, 'conversación este mes', 'conversaciones este mes'),
-        daily: monthly.month
-          ? {
-              title: 'Conversaciones por día',
-              valueHeader: 'Conversaciones',
-              points: dailyPoints(monthly.month, monthly.month.byDay),
-            }
-          : undefined,
+        value: nf.format(monthly.conversations),
+        label: plural(monthly.conversations, 'conversación este mes', 'conversaciones este mes'),
+        daily: {
+          title: 'Conversaciones por día',
+          valueHeader: 'Conversaciones',
+          points: dailyPoints(monthly, monthly.byDay),
+        },
         note:
           usage.data && active?.length
             ? { strong: `${used} de ${active.length}`, text: plural(active.length, 'persona lo usó', 'personas lo usaron') }

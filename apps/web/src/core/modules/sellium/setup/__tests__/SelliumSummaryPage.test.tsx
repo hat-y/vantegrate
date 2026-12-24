@@ -21,6 +21,7 @@ const folders = {
   ],
 };
 const BOTH = ['sellium-chat', 'sellium-orders'];
+const CHAT_READ = 'tool.chat-console-read:execute';
 const CHAT_MONTH = '/api/sellium/chat-month';
 const month = {
   monthStart: '2026-12-01',
@@ -38,11 +39,11 @@ const month = {
     ],
   },
   firstResponse: { medianSeconds: 250, answered: 215, unanswered: 3 },
-  closing: { closed: 200, timed: 196, medianSeconds: 10_900, withoutPerson: 82 },
+  closing: { timed: 196, medianSeconds: 10_900, withoutPerson: 82 },
 };
 const emptyMonth = { monthStart: '2026-12-01', today: '2026-12-22', daysInMonth: 31 };
 
-function serve(modules: string[], answers: Record<string, Answer> = {}, permissions: string[] = []) {
+function serve(modules: string[], answers: Record<string, Answer> = {}, permissions: string[] = [CHAT_READ]) {
   const all: Record<string, Answer> = {
     '/api/auth/me': { body: { modules, user: { permissions } } },
     '/api/sellium/panel': {
@@ -142,13 +143,13 @@ describe('SelliumSummaryPage', () => {
     expect(text(panel)).toContain('La mitad esperó menos. Sobre 215 chats nuevos con respuesta; 3 sin responder.');
     expect(text(panel)).toContain('3 hTiempo hasta cerrar');
     expect(text(panel)).toContain('Desde que el cliente escribe hasta el cierre. La mitad de 196 chats tardó menos.');
-    expect(text(panel)).toContain('41 %Cerrados sin que responda una persona');
-    expect(text(panel)).toContain('82 de 200 cerrados: los contestó solo el asistente.');
+    expect(text(panel)).toContain('42 %Cerrados sin que responda una persona');
+    expect(text(panel)).toContain('82 de 196 cerrados: los contestó solo el asistente.');
     expect(within(panel).getByRole('img', { name: /Chats por día de diciembre: 218 en el mes/ })).toBeTruthy();
     const table = within(panel).getByRole('table', { name: 'Chats por día' });
     // Only the days that happened.
     expect(within(table).getAllByRole('row')).toHaveLength(23);
-    const channels = await region('Por dónde escriben');
+    const channels = await region('Por dónde escriben este mes');
     expect(within(channels).getAllByRole('listitem').map((i) => i.textContent)).toEqual(['WhatsApp190', 'Correo28']);
   });
 
@@ -158,7 +159,7 @@ describe('SelliumSummaryPage', () => {
     await waitFor(() => expect(text(panel)).toContain('Todavía no escribió ningún cliente este mes.'));
     expect(text(panel)).not.toMatch(/Primera respuesta|Tiempo hasta cerrar|Cerrados sin|—/);
     expect(within(panel).queryByRole('img', { name: /Chats por día/ })).toBeNull();
-    expect(screen.queryByRole('region', { name: 'Por dónde escriben' })).toBeNull();
+    expect(screen.queryByRole('region', { name: /Por dónde escriben/ })).toBeNull();
   });
 
   it('says how many chats are still unanswered when none has a first answer', async () => {
@@ -176,7 +177,7 @@ describe('SelliumSummaryPage', () => {
     await waitFor(() => expect(text(panel)).toContain('12Chats abiertos'));
     expect(text(panel)).not.toMatch(/Primera respuesta|este mes|No pudimos/);
     expect(screen.queryByRole('button', { name: 'Reintentar' })).toBeNull();
-    expect(screen.queryByRole('region', { name: 'Por dónde escriben' })).toBeNull();
+    expect(screen.queryByRole('region', { name: /Por dónde escriben/ })).toBeNull();
   });
 
   it('says a failed read of the month with «Reintentar», and asks again', async () => {
@@ -189,6 +190,32 @@ describe('SelliumSummaryPage', () => {
     const before = asked();
     fireEvent.click(within(panel).getByRole('button', { name: 'Reintentar' }));
     await waitFor(() => expect(asked()).toBe(before + 1));
+  });
+
+  it('does not ask for the month without the permission to read chats', async () => {
+    const fetchMock = serve(BOTH, {}, []);
+    const panel = await region('Sellium');
+    await waitFor(() => expect(text(panel)).toContain('12Chats abiertos'));
+    expect(fetchMock.mock.calls.map(([url]) => String(url))).not.toContain(CHAT_MONTH);
+  });
+
+  it('keeps the height of the skeleton when the month is empty or fails', async () => {
+    for (const answer of [{ body: emptyMonth }, { status: 500 }]) {
+      serve(BOTH, { [CHAT_MONTH]: answer });
+      const panel = await region('Sellium');
+      const reserved = () => panel.querySelector('[data-reserved]')?.className ?? '';
+      await waitFor(() => expect(reserved()).toContain('min-h-'));
+      const loading = reserved();
+      await waitFor(() => expect(text(panel)).toContain('12Chats abiertos'));
+      expect(reserved()).toBe(loading);
+      cleanup();
+    }
+  });
+
+  it('says one closed chat in the singular', async () => {
+    serve(BOTH, { [CHAT_MONTH]: { body: { ...month, closing: { timed: 1, medianSeconds: 60, withoutPerson: 1 } } } });
+    const panel = await region('Sellium');
+    await waitFor(() => expect(text(panel)).toContain('1 de 1 cerrado: lo contestó solo el asistente.'));
   });
 
   it('does not read the chat month without the chat licence', async () => {

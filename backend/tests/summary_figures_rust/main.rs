@@ -20,7 +20,7 @@ use vantegrate_core_store::vantios::{month_start, next_month_start};
 
 pub const CHAT_MONTH: &str = "/api/v1/sellium/chat-month";
 pub const USAGE: &str = "/api/v1/admin/vantios/usage";
-pub const CONVERSATIONS: &str = "/api/v1/admin/vantios/conversations?por_dia=true&por_pagina=1";
+pub const CONVERSATIONS: &str = "/api/v1/admin/vantios/conversations/month";
 
 pub fn env(name: &str) -> String {
     std::env::var(name).unwrap_or_else(|_| panic!("{name} is required"))

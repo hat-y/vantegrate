@@ -93,6 +93,7 @@ pub fn routes() -> Router<AppState> {
         .route("/versions/{n}/restore", post(restore_version))
         .route("/usage", get(read_usage))
         .route("/conversations", get(super::conversations::list))
+        .route("/conversations/month", get(super::conversations::month))
         .route("/conversations/{id}", get(super::conversations::detail))
         .route(
             "/conversations/{id}/export",

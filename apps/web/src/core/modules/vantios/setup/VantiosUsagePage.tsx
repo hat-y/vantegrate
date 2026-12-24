@@ -47,9 +47,9 @@ function ConversationCost({ cost }: { cost: VantiosConversationCostDto }) {
     <SetupPanelStat
       label="Por conversación"
       value={costMicroUsd > 0 && microToCents(costMicroUsd) === 0 ? 'Menos de US$ 0,01' : usd(costMicroUsd)}
-      hint={`Lo gastado en ${formatCount(conversations)} ${
-        conversations === 1 ? 'conversación' : 'conversaciones'
-      } de este mes, sin las pruebas.`}
+      hint={`Calculado sobre ${formatCount(conversations)} ${
+        conversations === 1 ? 'conversación guardada' : 'conversaciones guardadas'
+      } de este mes. No cuenta las pruebas, la voz ni las búsquedas.`}
     />
   );
 }

@@ -305,14 +305,15 @@ describe('Summary of the apps', () => {
         firstResponse: { medianSeconds: 250, answered: 218, unanswered: 0 },
       },
     };
-    replies['/api/setup/vantios/conversations'] = {
+    replies['/api/setup/vantios/conversations/month'] = {
       body: {
-        totals: { conversations: 212 },
         month: {
           monthStart: '2026-12-01',
           today: '2026-12-02',
           daysInMonth: 31,
           conversations: 214,
+          markedDown: 0,
+          withErrors: 0,
           byDay: [{ day: '2026-12-02', conversations: 214 }],
         },
       },
@@ -335,7 +336,7 @@ describe('Summary of the apps', () => {
     expect(screen.getByText('4 min').closest('p')?.textContent).toBe('4 min primera respuesta');
     expect(screen.getByRole('img', { name: /Chats por día/ })).toBeTruthy();
     expect(await screen.findByText('conversaciones este mes')).toBeTruthy();
-    expect(screen.getByText('212', { selector: 'span' })).toBeTruthy();
+    expect(screen.getByText('214', { selector: 'span' })).toBeTruthy();
     expect((await screen.findByText('1 de 4')).closest('p')?.textContent).toBe('1 de 4 personas lo usaron');
     expect(screen.getByRole('img', { name: /Conversaciones por día/ })).toBeTruthy();
   });
@@ -344,7 +345,7 @@ describe('Summary of the apps', () => {
     mount(<AppsSummary {...account(['sellium-chat', 'vantios'])} />);
     expect(await screen.findByText('chats abiertos')).toBeTruthy();
     expect(asked).not.toContain('/api/sellium/chat-month');
-    expect(asked).not.toContain('/api/setup/vantios/conversations');
+    expect(asked).not.toContain('/api/setup/vantios/conversations/month');
   });
 
   it('says a failed month and retries it, never a zero', async () => {

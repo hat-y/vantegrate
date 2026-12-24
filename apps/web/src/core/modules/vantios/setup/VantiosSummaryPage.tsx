@@ -8,7 +8,8 @@ import { DailyChart } from '@/core/components/ui/DailyChart';
 import { useUsers } from '@/core/setup/components/home/data';
 import { monthDays, outOfHundred } from '@/core/setup/components/home/figures';
 import { HomeFailure, HomeSkeleton } from '@/core/setup/components/home/HomeBox';
-import { useSource, type Source } from '@/core/setup/components/home/source';
+import { useOnceReady, useSource, type Source } from '@/core/setup/components/home/source';
+import { CONVERSATIONS_PERMISSION, meQuery } from '@/core/setup/queryKeys';
 import {
   PersonLink,
   SetupPageHeader,
@@ -25,10 +26,10 @@ import {
   PROFILE_KEY,
   SETTINGS_KEY,
   USAGE_KEY,
-  monthConversationsQuery,
+  conversationMonthQuery,
   vantiosAdmin,
 } from './adminClient';
-import { buenosAiresDay, formatCount } from './conversationsFormat';
+import { formatCount } from './conversationsFormat';
 import { formatUsd } from './money';
 import { monthName, sharePercent } from './usageMath';
 
@@ -71,12 +72,18 @@ function Figure({
 
 /** Setup → VantiOS → Resumen: is it used and does it answer well. What it costs belongs to Consumo y topes. */
 export function VantiosSummaryPage() {
-  const from = `${buenosAiresDay(new Date()).slice(0, 8)}01`;
   const settings = useSource(SETTINGS_KEY, vantiosAdmin.getSettings);
   const usage = useSource(USAGE_KEY, vantiosAdmin.getUsage);
   const people = useUsers();
-  const monthQuery = monthConversationsQuery(from);
-  const conversations = useSource(monthQuery.queryKey, monthQuery.queryFn);
+  // What the page already knows it may not read is not asked nor given room.
+  const me = useSource(meQuery.queryKey, meQuery.queryFn);
+  const granted = Array.isArray(me.data?.user?.permissions) && me.data.user.permissions.includes(CONVERSATIONS_PERMISSION);
+  const conversations = useSource(
+    conversationMonthQuery.queryKey,
+    conversationMonthQuery.queryFn,
+    me.state === 'failed' || granted,
+  );
+  const expected = me.state === 'loading' || (conversations.state !== 'denied' && (granted || me.state === 'failed'));
   const modelSettings = useSource(MODELS_SETTINGS_KEY, vantiosAdmin.getModelsSettings);
   const models = useSource(MODELS_KEY, vantiosAdmin.getModels, modelSettings.state === 'ok');
   const profile = useSource(PROFILE_KEY, vantiosAdmin.getProfile);
@@ -87,22 +94,30 @@ export function VantiosSummaryPage() {
   const missing = active?.filter((p) => !usedIds.has(p.id)) ?? [];
   const using = active ? active.length - missing.length : users.length;
   const month = usage.data ? monthName(usage.data.monthStart) : undefined;
-  const byDay = conversations.data?.month;
+  const written = conversations.data?.month;
   const state = settings.data ? (settings.data.enabled ? 'Encendido' : 'Apagado') : undefined;
   const total = usage.data?.monthToDateMicroUsd ?? 0;
 
-  const totals = conversations.data?.totals;
   const count = (value: number | undefined) => (value === undefined ? undefined : formatCount(value));
-  const ofAll = (value: number | undefined) =>
-    value === undefined || !totals?.conversations ? undefined : outOfHundred(value, totals.conversations);
-  const perDay = totals ? Math.round(totals.conversations / Number(buenosAiresDay(new Date()).slice(8, 10))) : 0;
-  const startedHint = !totals
+  // Under a hundred, «de cada 100» would suggest more cases than there are.
+  const ofAll = (value: number | undefined) => {
+    if (value === undefined || !written) return undefined;
+    const total = written.conversations;
+    if (total >= 100) return outOfHundred(value, total);
+    return `${formatCount(value)} de ${formatCount(total)} ${total === 1 ? 'conversación' : 'conversaciones'}`;
+  };
+  const perDay = written
+    ? Math.round(written.byDay.reduce((n, d) => n + d.conversations, 0) / Number(written.today.slice(8, 10)))
+    : 0;
+  const writtenHint = !written
     ? undefined
     : perDay > 0
-      ? `Empezadas este mes, unas ${formatCount(perDay)} por día`
-      : 'Empezadas este mes';
+      ? `Con mensajes este mes, unas ${formatCount(perDay)} por día`
+      : 'Con mensajes este mes';
   // A month without conversations has no figure about them.
-  const none = totals?.conversations === 0;
+  const none = conversations.state === 'ok' && !written;
+  // Under the panel only once it has its final height.
+  const settled = useOnceReady(me.state !== 'loading' && conversations.state !== 'loading' && usage.state !== 'loading');
 
   const model = modelSettings.data?.standardModel;
   const published = profile.data?.published?.version;
@@ -150,9 +165,16 @@ export function VantiosSummaryPage() {
         title="VantiOS"
         subtitle={month ? `Uso · ${month}` : 'Uso del mes'}
         icon={<VantiosLogo size={36} />}
-        status={state}
+        // The pill holds its line from the start: on a phone it sits under the title.
+        status={state ?? (settings.state === 'denied' ? undefined : settings.state === 'failed' ? 'Sin datos' : <span className="invisible">Encendido</span>)}
       >
-        <div className="[&>div]:min-h-32">
+        <div
+          className={
+            expected
+              ? '[&>div]:min-h-[22rem] [&>div]:grid-rows-2 @[720px]/workspace:[&>div]:min-h-32 @[720px]/workspace:[&>div]:grid-rows-1'
+              : '[&>div]:min-h-32'
+          }
+        >
           <SetupPanelStats>
             {usage.state !== 'denied' ? (
               <Figure
@@ -169,58 +191,63 @@ export function VantiosSummaryPage() {
                 }
               />
             ) : null}
-            {conversations.state !== 'denied' && !none ? (
+            {expected && !none ? (
               <>
                 <Figure
                   label="Conversaciones este mes"
                   sources={[conversations]}
-                  value={count(totals?.conversations)}
-                  hint={startedHint}
+                  value={count(written?.conversations)}
+                  hint={writtenHint}
                 />
                 <Figure
                   label="Marcadas como malas"
                   sources={[conversations]}
-                  value={count(totals?.markedDown)}
-                  hint={ofAll(totals?.markedDown)}
+                  value={count(written?.markedDown)}
+                  hint={ofAll(written?.markedDown)}
                 />
                 <Figure
                   label="Con error"
                   sources={[conversations]}
-                  value={count(totals?.withErrors)}
-                  hint={ofAll(totals?.withErrors)}
+                  value={count(written?.withErrors)}
+                  hint={ofAll(written?.withErrors)}
                 />
               </>
             ) : null}
           </SetupPanelStats>
         </div>
-        {conversations.state === 'loading' ? (
-          <div key="loading" aria-busy="true" className="mt-5 min-h-[23rem] animate-pulse rounded-lg bg-panel-line">
-            <span className="sr-only">Cargando…</span>
+        {expected ? (
+          // The same height while it loads, with a chart, without data and after a failed read.
+          <div data-reserved="" className="mt-5 min-h-[23rem]">
+            {written ? (
+              <div key="chart" className="space-y-3 border-t border-panel-line pt-5">
+                <h3 className="text-base font-semibold">Conversaciones por día</h3>
+                <DailyChart
+                  tone="panel"
+                  whole
+                  days={monthDays(written, written.byDay)}
+                  today={Number(written.today.slice(8, 10))}
+                  title={`Conversaciones por día de ${monthName(written.monthStart)}: ${formatCount(written.conversations)} en el mes`}
+                  caption="Conversaciones por día"
+                  valueHeader="Conversaciones"
+                  formatValue={formatCount}
+                  formatDay={String}
+                />
+                <p className="max-w-[55ch] text-sm text-panel-muted">
+                  Cada día cuenta las conversaciones en las que alguien escribió, aunque hayan empezado antes.
+                </p>
+              </div>
+            ) : none ? (
+              <p className="border-t border-panel-line pt-5 text-sm">Todavía no hay conversaciones este mes.</p>
+            ) : conversations.state === 'failed' ? null : (
+              <div key="loading" aria-busy="true" className="min-h-[23rem] animate-pulse rounded-lg bg-panel-line">
+                <span className="sr-only">Cargando…</span>
+              </div>
+            )}
           </div>
-        ) : byDay ? (
-          <div key="chart" className="mt-5 space-y-3 border-t border-panel-line pt-5">
-            <h3 className="text-base font-semibold">Conversaciones por día</h3>
-            <DailyChart
-              tone="panel"
-              whole
-              days={monthDays(byDay, byDay.byDay)}
-              today={Number(byDay.today.slice(8, 10))}
-              title={`Conversaciones por día de ${monthName(byDay.monthStart)}: ${formatCount(byDay.conversations)} en el mes`}
-              caption="Conversaciones por día"
-              valueHeader="Conversaciones"
-              formatValue={formatCount}
-              formatDay={String}
-            />
-            <p className="max-w-[55ch] text-sm text-panel-muted">
-              Cada día cuenta las conversaciones en las que alguien escribió, aunque hayan empezado antes.
-            </p>
-          </div>
-        ) : none ? (
-          <p className="mt-5 border-t border-panel-line pt-5 text-sm">Todavía no hay conversaciones este mes.</p>
         ) : null}
       </SetupPanel>
 
-      {usage.state !== 'denied' ? (
+      {settled && usage.state !== 'denied' ? (
         <SetupSection id="quien" title="Quién lo usa más" hint="Según lo que gastó cada una este mes.">
           {usage.state === 'failed' ? (
             <HomeFailure message="No pudimos cargar quién lo usa." busy={usage.busy} onRetry={usage.retry} />
@@ -244,34 +271,36 @@ export function VantiosSummaryPage() {
         </SetupSection>
       ) : null}
 
-      <SetupSection id="ajustes" title="Ajustes de VantiOS">
-        <ul aria-label="Ajustes de VantiOS" className="divide-y divide-border-subtle">
-          {rows.map(({ href, label, icon: Icon, source, value }) => (
-            <li key={href}>
-              <Link
-                href={href}
-                className="flex min-h-14 items-center gap-3 rounded-lg py-2 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
-              >
-                <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-primary-soft text-primary">
-                  <Icon size={16} aria-hidden="true" />
-                </span>
-                <span className="min-w-0 flex-1 text-text-main">{label}</span>
-                <span className="min-w-0 text-right text-text-muted [overflow-wrap:anywhere]">
-                  {source.state === 'loading' ? '…' : value}
-                </span>
-                <ChevronRight size={16} aria-hidden="true" className="shrink-0 text-text-muted" />
-              </Link>
-            </li>
-          ))}
-        </ul>
-        {failedRows.length > 0 ? (
-          <HomeFailure
-            message="Algunos valores no se pudieron cargar."
-            busy={failedRows.some((row) => row.source.busy)}
-            onRetry={() => failedRows.forEach((row) => row.source.retry())}
-          />
-        ) : null}
-      </SetupSection>
+      {settled ? (
+        <SetupSection id="ajustes" title="Ajustes de VantiOS">
+          <ul aria-label="Ajustes de VantiOS" className="divide-y divide-border-subtle">
+            {rows.map(({ href, label, icon: Icon, source, value }) => (
+              <li key={href}>
+                <Link
+                  href={href}
+                  className="flex min-h-14 items-center gap-3 rounded-lg py-2 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
+                >
+                  <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-primary-soft text-primary">
+                    <Icon size={16} aria-hidden="true" />
+                  </span>
+                  <span className="min-w-0 flex-1 text-text-main">{label}</span>
+                  <span className="min-w-0 text-right text-text-muted [overflow-wrap:anywhere]">
+                    {source.state === 'loading' ? '…' : value}
+                  </span>
+                  <ChevronRight size={16} aria-hidden="true" className="shrink-0 text-text-muted" />
+                </Link>
+              </li>
+            ))}
+          </ul>
+          {failedRows.length > 0 ? (
+            <HomeFailure
+              message="Algunos valores no se pudieron cargar."
+              busy={failedRows.some((row) => row.source.busy)}
+              onRetry={() => failedRows.forEach((row) => row.source.retry())}
+            />
+          ) : null}
+        </SetupSection>
+      ) : null}
     </div>
   );
 }

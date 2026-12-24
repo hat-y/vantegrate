@@ -97,17 +97,16 @@ pub struct ChatFirstResponseDto {
     pub unanswered: u32,
 }
 
-/// Over the conversations closed in the month that are still closed.
+/// Over the conversations closed in the month that are still closed and in which the customer wrote
+/// since the previous close.
 #[typeshare]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChatClosingDto {
-    pub closed: u32,
-    /// Of those, the ones in which the customer wrote since the previous close.
     pub timed: u32,
-    /// Median over `timed`, from that message to the close; `null` when `timed` is 0.
-    pub median_seconds: Option<u32>,
-    /// Of `closed`, answered by the assistant and by no person.
+    /// Median from the customer's message to the close.
+    pub median_seconds: u32,
+    /// Of `timed`, answered by the assistant and by no person.
     pub without_person: u32,
 }
 

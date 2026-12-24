@@ -61,7 +61,7 @@ const summary = {
   '/insights': (body) => ({ ...body, granularity: 'day', received: 48, read: 40, untouched: 29, series: Array.from({ length: 30 }, (_, i) => ({ key: `2026-12-${String(i + 1).padStart(2, '0')}`, total: (i * 7) % 5 })) }),
   '/panel': (body) => ({ ...body, chat: { ...body.chat, open: 22, needsHuman: 4 } }),
   '/chat-month': withChats,
-  '/conversations': (body) => withActivity({ ...body, totals: { ...body.totals, conversations: 212, withErrors: 4, markedDown: 4 } }),
+  '/conversations/month': withActivity,
 };
 const withPending = [{ name: 'con pendientes', answers: summary }];
 

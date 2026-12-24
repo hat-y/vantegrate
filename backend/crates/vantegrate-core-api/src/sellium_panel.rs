@@ -90,10 +90,9 @@ async fn chat_month(
             answered: count(first.answered),
             unanswered: count(first.unanswered),
         }),
-        closing: (closing.closed > 0).then(|| ChatClosingDto {
-            closed: count(closing.closed),
+        closing: closing.median_seconds.map(|median| ChatClosingDto {
             timed: count(closing.timed),
-            median_seconds: closing.median_seconds.map(seconds),
+            median_seconds: seconds(median),
             without_person: count(closing.without_person),
         }),
     }))

@@ -156,7 +156,8 @@ SELECT f.*, \
 FROM f ";
 
 /// Conversations (those the list shows) in which a person wrote in `[$2, $3)`: one row per day of
-/// the timezone `$4` and one for the whole range (`day` null), each counting a conversation once.
+/// the timezone `$4` and one for the whole range (`day` null), each counting a conversation once,
+/// and how many of them have an answer marked bad or a failed run, as the list tells them.
 pub const AI_ACTIVITY_SQL: &str = "\
 WITH d AS ( \
   SELECT DISTINCT thread_id, (created_at AT TIME ZONE $4)::date AS day \
@@ -166,9 +167,31 @@ WITH d AS ( \
   SELECT d.thread_id, d.day FROM d \
   JOIN ai_threads t ON t.tenant_id = $1 AND t.id = d.thread_id \
   WHERE t.deleted_at IS NULL AND t.title IS NOT NULL \
+), flags AS ( \
+  SELECT w.thread_id, b.bad, e.failed \
+  FROM (SELECT DISTINCT thread_id FROM j) w \
+  LEFT JOIN LATERAL ( \
+    SELECT true AS bad FROM ai_message_feedback f \
+    WHERE f.tenant_id = $1 AND f.thread_id = w.thread_id AND f.rating = 'down' LIMIT 1) b ON true \
+  LEFT JOIN LATERAL ( \
+    SELECT true AS failed FROM ai_run_events x \
+    WHERE x.tenant_id = $1 AND x.thread_id = w.thread_id AND x.event = 'RUN_ERROR' \
+      AND COALESCE(x.payload->>'code', '') <> 'cancelled' LIMIT 1) e ON true \
 ) \
-SELECT to_char(day, 'YYYY-MM-DD') AS day, count(DISTINCT thread_id) AS conversations \
-FROM j GROUP BY GROUPING SETS ((day), ()) HAVING count(*) > 0 ORDER BY day";
+SELECT to_char(j.day, 'YYYY-MM-DD') AS day, count(DISTINCT j.thread_id) AS conversations, \
+       count(DISTINCT j.thread_id) FILTER (WHERE flags.bad) AS marked_down, \
+       count(DISTINCT j.thread_id) FILTER (WHERE flags.failed) AS with_errors \
+FROM j JOIN flags ON flags.thread_id = j.thread_id \
+GROUP BY GROUPING SETS ((j.day), ()) HAVING count(*) > 0 ORDER BY 1";
+
+/// A row of [`AI_ACTIVITY_SQL`].
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct ActivityRow {
+    pub day: Option<String>,
+    pub conversations: i64,
+    pub marked_down: i64,
+    pub with_errors: i64,
+}
 
 /// What was spent in `[$2, $3)` in conversations that are still stored, and how many those are.
 /// The playground, and any spend that belongs to no conversation (voice, document reading,
@@ -335,12 +358,12 @@ impl TenantTx {
             .await?)
     }
 
-    /// `(day, conversations)` of [`AI_ACTIVITY_SQL`]; empty when nobody wrote.
+    /// The rows of [`AI_ACTIVITY_SQL`]; empty when nobody wrote.
     pub async fn ai_conversation_activity(
         &mut self,
         from: DateTime<Utc>,
         to: DateTime<Utc>,
-    ) -> Result<Vec<(Option<String>, i64)>, StoreError> {
+    ) -> Result<Vec<ActivityRow>, StoreError> {
         sqlx::query("SET LOCAL jit = off")
             .execute(&mut **self)
             .await?;

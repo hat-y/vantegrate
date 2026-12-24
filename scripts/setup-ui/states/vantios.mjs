@@ -144,7 +144,8 @@ export default {
       answers: {
         '/usage': withSpend,
         '/users': () => ({ users: [LONG, 'Juan Pérez', 'Lucía Gómez'].map(sampleUser) }),
-        '/conversations': () => withActivity(list()),
+        '/conversations/month': withActivity,
+        '/conversations': list,
         '/profile': (body) => ({ ...body, published: { ...version(7, 'published'), content } }),
       },
     },

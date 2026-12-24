@@ -935,6 +935,10 @@ pub struct VantiosConversationMonthDto {
     pub days_in_month: u8,
     /// Each conversation once, however many days it was used.
     pub conversations: u32,
+    /// Of those, with an answer marked bad.
+    pub marked_down: u32,
+    /// Of those, with a run that failed (not one the person cancelled).
+    pub with_errors: u32,
     /// Days with someone writing, oldest first.
     pub by_day: Vec<VantiosConversationDayDto>,
 }
@@ -1112,7 +1116,14 @@ pub struct VantiosConversationListDto {
     pub totals: VantiosConversationTotalsDto,
     pub page: u32,
     pub page_size: u32,
-    /// Only with `por_dia=true`, and `null` when nobody wrote this month.
+}
+
+/// `GET /api/v1/admin/vantios/conversations/month`.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosConversationMonthAnswerDto {
+    /// `null` when nobody wrote this month.
     pub month: Option<VantiosConversationMonthDto>,
 }
 

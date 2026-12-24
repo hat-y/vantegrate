@@ -95,7 +95,7 @@ describe('Setup > VantiOS > Consumo y topes', () => {
     await screen.findByRole('region', { name: 'US$ 41,20 de US$ 150,00' });
     const card = kpi('Por conversación');
     expect(within(card).getByText('US$ 0,09')).toBeTruthy();
-    expect(within(card).getByText('Lo gastado en 212 conversaciones de este mes, sin las pruebas.')).toBeTruthy();
+    expect(within(card).getByText('Calculado sobre 212 conversaciones guardadas de este mes. No cuenta las pruebas, la voz ni las búsquedas.')).toBeTruthy();
     expect(screen.queryByText('Mayor parte del gasto')).toBeNull();
   });
 
@@ -105,7 +105,7 @@ describe('Setup > VantiOS > Consumo y topes', () => {
     await screen.findByRole('region', { name: 'US$ 41,20 de US$ 150,00' });
     const card = kpi('Por conversación');
     expect(within(card).getByText('Menos de US$ 0,01')).toBeTruthy();
-    expect(within(card).getByText('Lo gastado en 1 conversación de este mes, sin las pruebas.')).toBeTruthy();
+    expect(within(card).getByText('Calculado sobre 1 conversación guardada de este mes. No cuenta las pruebas, la voz ni las búsquedas.')).toBeTruthy();
   });
 
   it('keeps every white box marked and the two breakdowns in one equal-height row', async () => {

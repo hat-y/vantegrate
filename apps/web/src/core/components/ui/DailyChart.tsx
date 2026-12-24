@@ -108,18 +108,19 @@ export function DailyChart({
   const W = Math.max(260, hostWidth);
   const compact = W < 480;
   const H = compact ? 180 : 232;
-  const L = compact ? 32 : 44;
   const R = 4;
   const T = 24;
   const B = 28;
-  const pw = W - L - R;
   const ph = H - T - B;
-  const bw = pw / days.length;
   const max = Math.max(Math.max(...days.map((d) => d.value), pace?.value ?? 0) / unit, 0.01) * 1.15;
   const { step, top } = niceTop(max, whole);
   const y = (v: number) => T + ph - (v / top) * ph;
   const ticks: number[] = [];
   for (let v = 0; v <= top + 1e-9; v += step) ticks.push(v);
+  // Room for the longest axis label (about 7px a character), never less than the usual margin.
+  const longest = Math.max(...ticks.map((v) => nfTick.format(v).length), unitLabel?.length ?? 0);
+  const L = Math.max(compact ? 32 : 44, longest * 7 + 10);
+  const bw = (W - L - R) / days.length;
   const projected = days.some((d) => d.projected);
   const swatch = 'inline-block size-3 rounded-sm';
   const keyOf = (d: DailyPoint) => d.label ?? d.day;
