@@ -480,3 +480,40 @@ fn recycle_bin_lists_only_deleted_rows_newest_deletion_first() {
             .contains("ORDER BY r.deleted_at DESC, r.id DESC")
     );
 }
+
+#[test]
+fn counted_filters_bind_every_value_and_read_the_lines_of_their_own_order() {
+    let measured = |op, raw: &str, measure| {
+        let mut leaf = leaf("total", FieldKind::Number, op, raw);
+        leaf.counted = Some(Counted::Lines(measure));
+        leaf
+    };
+    let mut day = leaf(
+        "createdAt",
+        FieldKind::Date,
+        FilterOp::Between,
+        "2026-01-01,2026-02-01",
+    );
+    day.counted = Some(Counted::Day(HOSTILE[0].to_string()));
+    let leaves = [
+        measured(FilterOp::Gt, "100", Measure::Total),
+        measured(FilterOp::In, "1,3", Measure::Count),
+        measured(FilterOp::Between, "1,3", Measure::Quantity(Uuid::nil())),
+        day,
+    ];
+    let paging = Paging::Offset {
+        limit: 20,
+        offset: 0,
+    };
+    let built = build_with(&leaves, None, &default_sort(), None, paging).unwrap();
+    for statement in [&built.page, built.count.as_ref().unwrap()] {
+        println!("{}\n{:?}", statement.sql, statement.binds);
+        assert_placeholders(statement);
+        assert!(!statement.sql.contains("DROP TABLE"));
+        let lines = statement.sql.matches("FROM order_items oi").count();
+        let correlated = statement
+            .sql
+            .matches("oi.order_id = r.id AND oi.tenant_id = r.tenant_id");
+        assert_eq!((lines, correlated.count()), (3, 3));
+    }
+}
