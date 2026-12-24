@@ -69,7 +69,7 @@ import { fieldCapabilitiesFromGrants } from '@/core/lib/permissions/fieldCapabil
 import SortFeedback from './SortFeedback';
 import { isNeverShown } from '@/core/lib/registry/recordLockedFields';
 import RecycleBin from './RecycleBin';
-import { columnLabel } from '@/core/lib/registry/computedColumns';
+import { PRODUCT_QUANTITY_COLUMN, columnLabel, computedColumns } from '@/core/lib/registry/computedColumns';
 import { recordName } from '@/core/lib/registry/lookupNames';
 import { isSqlOrderApiName } from '@/core/lib/registry/sqlOrderHelpers';
 
@@ -741,7 +741,10 @@ export default async function EntityList({
   }
 
   const nameColumn = columns.find(isNameField) ?? columns[0];
-  const shown = withComputed(objectKey, columns);
+  const shown = withComputed(objectKey, columns, [
+    ...(ofProduct.productId ? [PRODUCT_QUANTITY_COLUMN] : []),
+    ...computedColumns(objectKey),
+  ]);
   const itemCount = result.items.length;
   // The response envelope decides the pager: offset rows carry page/total,
   // cursor rows (search) carry nextCursor.
@@ -805,8 +808,14 @@ export default async function EntityList({
           objectKey={objectKey}
           columns={shown.map((column) => {
             if ('computed' in column) {
-              const { id, label, align, width } = column.computed;
-              return { key: id, label, align, width };
+              const { id, label, align, width, sort } = column.computed;
+              return {
+                key: id,
+                label,
+                align,
+                width,
+                sort: sort ? { objectApiName: objectKey, fieldApiName: sort } : undefined,
+              };
             }
             const { field } = column;
             return {

@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 // sellium-records S11: the columns of the list of orders and the lists the Panel opens filtered.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 
 const listRecords = vi.fn();
 const getRecord = vi.fn();
+const replace = vi.fn();
 const address = vi.hoisted(() => ({ query: '' }));
 const listFields = vi.fn();
 const listViewPreferences = vi.fn();
@@ -21,7 +22,7 @@ vi.mock('@/core/lib/viewPreferencesClient', () => ({
 }));
 vi.mock('@/core/lib/registry/objectLabels', () => ({ resolveObjectLabelInfo: async () => ({}) }));
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }),
+  useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: (href: string) => replace(href) }),
   usePathname: () => '/sellium/orders',
   useSearchParams: () => new URLSearchParams(address.query),
 }));
@@ -219,5 +220,55 @@ describe('the list «Ver todos» of a related list opens', () => {
     getRecord.mockRejectedValue(new Error('403'));
     await show({ productId: 'p1' });
     expect(screen.getByText('Solo los pedidos con un producto.')).toBeTruthy();
+  });
+});
+
+describe('S23: the counted columns of the list of orders', () => {
+  it.each([
+    ['Fecha', 'createdAt'],
+    ['Productos', 'lineCount'],
+    ['Total', 'total'],
+  ])('orders by «%s»: ascending, descending and none', async (head, key) => {
+    for (const [sort, aria, next] of [
+      [undefined, 'none', key],
+      [key, 'ascending', `-${key}`],
+      [`-${key}`, 'descending', undefined],
+    ] as const) {
+      address.query = sort ? `sort=${sort}` : '';
+      replace.mockClear();
+      await show(sort ? { sort } : {});
+      if (sort) expect(listRecords).toHaveBeenLastCalledWith(expect.objectContaining({ sort: [sort] }));
+      const header = screen.getByRole('columnheader', { name: head });
+      expect(header.getAttribute('aria-sort')).toBe(aria);
+      fireEvent.click(within(header).getByRole('button'));
+      expect(new URL(replace.mock.lastCall![0], 'http://x').searchParams.get('sort')).toBe(next ?? null);
+      cleanup();
+    }
+  });
+
+  it('are offered by the filter panel, and their chips read as a person does', async () => {
+    address.query = 'filter%5Btotal__gt%5D=100000&filter%5Bstatus%5D=confirmado&filter%5BcreatedAt__lt%5D=2026-12-01';
+    await show({ 'filter[total__gt]': '100000', 'filter[status]': 'confirmado', 'filter[createdAt__lt]': '2026-12-01' });
+    for (const chip of ['Total > 1.000,00', 'Estado = Confirmado', 'Fecha antes de 01/12/2026']) {
+      expect(screen.getByRole('button', { name: `Quitar ${chip}` })).toBeTruthy();
+    }
+    fireEvent.click(screen.getByRole('button', { name: /^Filtros/ }));
+    const panel = within(screen.getByRole('dialog', { name: 'Filtros' }));
+    fireEvent.click(panel.getByRole('button', { name: 'Agregar condición' }));
+    const fields = panel.getAllByRole('combobox', { name: /Campo de la condición/ }).at(-1)!;
+    const offered = within(fields).getAllByRole('option').map((o) => o.textContent);
+    expect(offered).toEqual(expect.arrayContaining(['Fecha', 'Productos', 'Total']));
+    expect(offered).not.toContain('Cantidad');
+  });
+
+  it('of one product adds its units, and an order in use can be read and taken away', async () => {
+    getRecord.mockResolvedValue({ id: 'p1', data: { Name: 'Taladro' } });
+    address.query = 'productId=p1&from=related&sort=-productQty&q=ORD';
+    await show({ productId: 'p1', from: 'related', sort: '-productQty', q: 'ORD' });
+    expect(screen.getByRole('columnheader', { name: 'Cantidad' }).getAttribute('aria-sort')).toBe('descending');
+    expect(screen.getByRole('button', { name: 'Quitar Búsqueda “ORD”' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Quitar Orden: Cantidad, descendente' }));
+    const next = new URL(replace.mock.lastCall![0], 'http://x').searchParams;
+    expect([next.get('sort'), next.get('productId')]).toEqual([null, 'p1']);
   });
 });

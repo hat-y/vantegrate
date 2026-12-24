@@ -450,3 +450,11 @@ describe('hasMeaningfulChange', () => {
     expect(hasMeaningfulChange(new URLSearchParams('limit=20'))).toBe(false);
   });
 });
+
+describe('a list opened from a record', () => {
+  it('is not saved as the person’s view', () => {
+    expect(hasMeaningfulChange(new URLSearchParams('filter%5BcustomerId%5D=c1&from=related'))).toBe(false);
+    expect(hasMeaningfulChange(new URLSearchParams('productId=p1&sort=productQty'))).toBe(false);
+    expect(hasMeaningfulChange(new URLSearchParams('sort=total'))).toBe(true);
+  });
+});

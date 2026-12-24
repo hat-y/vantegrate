@@ -338,6 +338,8 @@ function ensureName(columns: string[]): string[] {
  * intent (columns, filters, q, sort, non-default pageSize)?
  */
 export function hasMeaningfulChange(params: URLSearchParams): boolean {
+  // A list opened from a record is a look at it, not how the person wants this list.
+  if (params.get('from') === 'related' || params.has('productId')) return false;
   if (params.has('fields')) return true;
   if (params.has('sort')) return true;
   if (params.has('q')) return true;

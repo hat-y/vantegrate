@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import type { OrderCurrencyTotalDto } from '@vantegrate/api-types';
-import type { RecordEnvelope } from '@/core/types/customObjects';
+import type { FieldDefinition, RecordEnvelope } from '@/core/types/customObjects';
 import { formatCents } from '@/core/lib/money';
 import { isSqlOrderApiName } from './sqlOrderHelpers';
 
@@ -35,6 +35,9 @@ const ORDER_COLUMNS: readonly ComputedColumn[] = [
     label: 'Fecha',
     width: 120,
     render: (record) => {
+      // The day in the tenant's zone, which the list is filtered by.
+      const day = record.data?.createdDay;
+      if (typeof day === 'string') return day.split('-').reverse().join('/');
       const date = new Date(record.createdAt);
       return Number.isNaN(date.getTime()) ? '—' : DAY.format(date);
     },
@@ -64,6 +67,38 @@ export const PRODUCT_QUANTITY_COLUMN: ComputedColumn = {
   width: 124,
   render: (record) => (typeof record.data?.productQty === 'number' ? record.data.productQty : '—'),
 };
+
+const TOTAL_HELP =
+  'Compara el número de cada total, en pesos o en dólares. Los pedidos que mezclan monedas no tienen total.';
+
+/**
+ * What the filter panel offers beside the fields of an object: the columns its list counts. A
+ * field of the tenant with one of these names takes its place, as in the server.
+ */
+export function computedFilterFields(
+  objectKey: string,
+  fields: ReadonlyArray<FieldDefinition>,
+  byProduct: boolean,
+): FieldDefinition[] {
+  if (!isSqlOrderApiName(objectKey)) return [];
+  const counted = (apiName: string, label: string, kind: 'date' | 'number', extra: object = {}, help?: string) =>
+    ({
+      id: `counted-${apiName}`,
+      apiName,
+      label,
+      kind,
+      help,
+      config: { counted: true, ...extra },
+      isActive: true,
+      displayOrder: Number.MAX_SAFE_INTEGER,
+    }) as unknown as FieldDefinition;
+  return [
+    counted('createdAt', 'Fecha', 'date'),
+    counted('lineCount', 'Productos', 'number'),
+    counted('total', 'Total', 'number', { moneyCents: true }, TOTAL_HELP),
+    ...(byProduct ? [counted('productQty', 'Cantidad', 'number')] : []),
+  ].filter((column) => !fields.some((f) => f.apiName === column.apiName));
+}
 
 /** What a list calls a column whose field label says something else for this object. */
 export function columnLabel(objectKey: string, apiName: string): string | undefined {

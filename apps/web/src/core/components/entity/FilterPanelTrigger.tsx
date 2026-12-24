@@ -16,6 +16,7 @@ import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { Filter } from 'lucide-react';
 import type { FieldDefinition } from '@/core/types/customObjects';
 import FilterPanel from './FilterPanel';
+import { fromCents, isCentsField, toCents } from '@/core/lib/filterWords';
 import { loadFilterLookupOptions, type FilterLookupOptions } from './FilterLookup.actions';
 import { useListViewState } from '@/core/hooks/useListViewState';
 import {
@@ -109,7 +110,12 @@ export function FilterPanelButton({
   }, []);
 
   const openPanel = (): void => {
-    const criteria = filters.map((clause, index) => clauseToCriterion(clause, index));
+    // Money is kept in cents and typed in units.
+    const inCents = new Set(fields.filter(isCentsField).map((f) => f.apiName));
+    const criteria = filters.map((clause, index) => {
+      const criterion = clauseToCriterion(clause, index);
+      return inCents.has(criterion.field) ? { ...criterion, value: fromCents(criterion.value) } : criterion;
+    });
     setDraft(criteria);
     for (const c of criteria) ensureOptions(c.field);
     const mode = modeFromFilterLogic(filterLogic, criteria.length);
@@ -130,7 +136,9 @@ export function FilterPanelButton({
     custom: string,
   ): boolean => {
     const kindByApiName = new Map(fields.map((f) => [f.apiName, f.kind]));
+    const inCents = new Set(fields.filter(isCentsField).map((f) => f.apiName));
     const clauses = criteria
+      .map((c) => (inCents.has(c.field) ? { ...c, value: toCents(c.value) } : c))
       .filter((c) => {
         const kind = kindByApiName.get(c.field);
         return kind ? isCriterionComplete(kind, c.operator, c.value) : false;

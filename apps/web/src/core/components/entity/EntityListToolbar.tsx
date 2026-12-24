@@ -25,6 +25,7 @@
 // ---------------------------------------------------------------------------
 
 import React, { useCallback, useMemo } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { X } from 'lucide-react';
 import type { FieldDefinition } from '@/core/types/customObjects';
 import { useKeyboard } from '@/core/lib/shortcuts';
@@ -32,9 +33,10 @@ import SearchInput from '@/core/components/ui/SearchInput';
 import FilterPanelTrigger from './FilterPanelTrigger';
 import { useListViewState } from '@/core/hooks/useListViewState';
 import { displayFieldLabel } from '@/core/lib/registry/entityLabels';
+import { columnLabel, computedFilterFields } from '@/core/lib/registry/computedColumns';
+import { filterWords } from '@/core/lib/filterWords';
 import {
   clauseToCriterion,
-  criterionValueLabel,
   isFilterableField,
   operatorChipLabel,
 } from '@/core/lib/filterOperators';
@@ -65,32 +67,37 @@ export default function EntityListToolbar({
 }: EntityListToolbarProps) {
   const keyboard = useKeyboard();
   const [state, setters] = useListViewState(objectKey);
-  const { setFilters, setQ, clearAll: clearAllUrl } = setters;
+  const address = useSearchParams();
+  // A list opened from a record arrives in an order that is not the usual one: it is said.
+  const fromRecord = address?.get('from') === 'related';
+  const ofProduct = Boolean(address?.get('productId'));
+  const counted = useMemo(
+    () => computedFilterFields(objectKey, fields, ofProduct),
+    [objectKey, fields, ofProduct],
+  );
+  const { setFilters, setQ, setSort, clearAll: clearAllUrl } = setters;
 
   // Stable callback identity so SearchInput's debounce useEffect doesn't
   // re-fire on every toolbar render.
   const handleSearchChange = useCallback((v: string) => setQ(v), [setQ]);
 
   const filterable = useMemo(
-    () =>
-      fields
-        .filter(isFilterableField)
-        .slice()
-        .sort((a, b) => a.displayOrder - b.displayOrder),
-    [fields],
+    () => [
+      ...fields.filter(isFilterableField).sort((a, b) => a.displayOrder - b.displayOrder),
+      ...counted,
+    ],
+    [fields, counted],
   );
 
   const chips = useMemo<ActiveFilterChip[]>(() => {
     const items: ActiveFilterChip[] = [];
     state.filters.forEach((clause, index) => {
-      const field = fields.find((f) => f.apiName === clause.field);
+      const field = filterable.find((f) => f.apiName === clause.field) ?? fields.find((f) => f.apiName === clause.field);
       const criterion = clauseToCriterion(clause, index);
       const kind = field?.kind ?? 'text';
       const fieldLabel = field ? displayFieldLabel(field) : clause.field;
       const opLabel = operatorChipLabel(kind, criterion.operator);
-      const written = criterionValueLabel(kind, criterion.operator, criterion.value);
-      // A reference is said by its name, never by its identifier.
-      const valueLabel = lookupOptions?.[clause.field]?.find((o) => o.value === written)?.label ?? written;
+      const valueLabel = filterWords(field, criterion.operator, criterion.value, lookupOptions?.[clause.field]);
       items.push({
         key: `filter-${clause.field}-${clause.operator}-${index}`,
         label: valueLabel ? `${fieldLabel} ${opLabel} ${valueLabel}` : `${fieldLabel} ${opLabel}`,
@@ -109,8 +116,19 @@ export default function EntityListToolbar({
         onRemove: () => setQ(''),
       });
     }
+    if (fromRecord) {
+      for (const key of state.sort) {
+        const field = filterable.find((f) => f.apiName === key.field);
+        const label = columnLabel(objectKey, key.field) ?? (field ? displayFieldLabel(field) : key.field);
+        items.push({
+          key: `sort-${key.field}`,
+          label: `Orden: ${label}, ${key.direction === 'asc' ? 'ascendente' : 'descendente'}`,
+          onRemove: () => setSort(state.sort.filter((k) => k.field !== key.field)),
+        });
+      }
+    }
     return items;
-  }, [state.filters, state.q, fields, lookupOptions, setFilters, setQ]);
+  }, [state.filters, state.q, state.sort, fromRecord, objectKey, fields, filterable, lookupOptions, setFilters, setQ, setSort]);
 
   return (
     <div
