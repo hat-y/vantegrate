@@ -18,6 +18,7 @@ mod onboarding;
 mod assessment;
 mod credentials;
 mod reading;
+mod readings;
 mod stub;
 mod upload;
 
