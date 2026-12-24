@@ -1001,25 +1001,25 @@ async fn describe_object_tells_the_model_what_each_field_is_for_this_person() {
     assert_eq!(
         fields[0],
         json!({"campo": "Name", "tipo": "Text", "etiqueta": "Nombre", "obligatorio": true,
-            "editable": false})
+            "editable": false, "seccion": "General", "se_pide_al_crear": true})
     );
     assert_eq!(
         fields[1],
         json!({"campo": "familyId", "tipo": "Lookup", "etiqueta": "Categoría",
-            "obligatorio": false, "editable": false,
-            "ayuda": "Grupo del catálogo (ej. Inalámbricas)."})
+            "obligatorio": false, "editable": false, "seccion": "General",
+            "se_pide_al_crear": true, "ayuda": "Grupo del catálogo (ej. Inalámbricas)."})
     );
     assert_eq!(
         fields[2],
         json!({"campo": "status", "tipo": "Picklist", "etiqueta": "Estado",
             "obligatorio": false, "editable": false, "valor_por_defecto": "activo",
-            "opciones": ["activo", "inactivo"]})
+            "opciones": ["activo", "inactivo"], "seccion": "General"})
     );
     assert_eq!(
         fields[3],
         json!({"campo": "stock", "tipo": "Number", "etiqueta": "Stock", "obligatorio": false,
-            "editable": true, "valor_por_defecto": 0,
-            "lo_completa_el_sistema": "solo al crear"})
+            "editable": true, "valor_por_defecto": 0, "seccion": "Stock y presentación",
+            "se_pide_al_crear": true, "lo_completa_el_sistema": "solo al crear"})
     );
 }
 
@@ -1118,7 +1118,8 @@ async fn the_record_tools_say_the_cost_of_a_product_only_to_who_may_read_it() {
             read_events(&mut res, |_| false).await;
             let result = stub::since(count)[1].tool_results().pop().unwrap();
             assert!(result.contains(&sku), "{result}");
-            assert_eq!(result.contains(&cost.to_string()), sees, "{result}");
+            assert_eq!(result.contains("$ 9.182.736,45"), sees, "{result}");
+            assert!(!result.contains(&cost.to_string()), "{result}");
         }
     }
 }

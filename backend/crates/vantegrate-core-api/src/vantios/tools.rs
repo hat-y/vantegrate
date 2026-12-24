@@ -12,8 +12,6 @@ use axum::extract::{Path, RawQuery, State};
 use chrono::NaiveDate;
 use serde_json::{Value, json};
 use uuid::Uuid;
-use vantegrate_core_metadata::field_types::FieldKind;
-use vantegrate_core_metadata::records::payload_key;
 use vantegrate_core_outbound::LlmToolDef;
 use vantegrate_core_store::arconte_documents::{
     ArconteAnalyzeFilter, ArconteAnalyzeGroup, ArconteAnalyzeStatus, ArconteDocumentFilter,
@@ -24,13 +22,14 @@ use vantegrate_core_store::vantios_knowledge::QueryVector;
 use vantegrate_core_types::arconte_documents::{COUNTED_STATUSES, STATUSES};
 use vantegrate_core_types::canonical_email;
 use vantegrate_core_types::chat::{TOOL_READ, TOOL_SUMMARIZE};
-use vantegrate_core_types::custom_objects::{FieldDefinition, SystemFill};
+use vantegrate_core_types::custom_objects::FieldDefinition;
 use vantegrate_core_types::grants::{Action, CapabilitySet, ResourceType, SETUP_KEY};
 use vantegrate_core_types::navigation::NavigationDto;
 use vantegrate_core_types::vantios::{TOOL_USERS_READ, VantiosToolStatus};
 
 use super::toolsets::{ENABLE_TOOLS, ToolsetId};
 use super::turn::{ToolExecutor, ToolOutput};
+use super::{described, model_values};
 use crate::app::AppState;
 use crate::arconte_documents::{
     Cap, INSIGHT_PERIODS, PURCHASE_PRICE_LIMIT, field_allowed, finding_visible, hidden_fields,
@@ -39,11 +38,9 @@ use crate::arconte_documents::{
 use crate::capability::Principal;
 use crate::chat_console::{ensure_in_scope, list_for_assistant};
 use crate::chat_summary::build_prompt;
-use crate::custom_fields::field_list;
 use crate::custom_objects::load_by_api_name;
 use crate::error::ApiError;
 use crate::modules::console_licence;
-use crate::objects::describe;
 use crate::permission_sets::begin;
 use crate::records::shape;
 use crate::vantios::ResolvedChip;
@@ -117,7 +114,7 @@ fn tool_def(name: &str) -> Option<LlmToolDef> {
             json!({"type": "object", "properties": {}}),
         ),
         "meta.describe_object" => (
-            "Describe los campos de un objeto que el usuario puede leer: nombre técnico y visible, tipo, si es obligatorio, valor por defecto, opciones, ayuda, cuándo lo completa el sistema y si la persona puede editarlo.",
+            "Describe un objeto: sus campos legibles (sección, si es obligatorio, si se pide al crear, opciones, quién lo completa, si la persona puede editarlo), qué puede hacer la persona y, en pedidos, sus productos y pasos. Llamala antes de proponer una escritura.",
             json!({"type": "object", "properties": {"object": object}, "required": ["object"]}),
         ),
         "records.list" => (
@@ -297,7 +294,7 @@ impl ToolExecutor for DbTools {
         if super::write_tools::is_write(tool) {
             return match self.propose_write(tool, args).await {
                 Ok(output) => output,
-                Err(failed) => failed.output(),
+                Err(failed) => failed.output_fenced(&self.delimiter, tool),
             };
         }
         if tool == KB_SEARCH {
@@ -352,17 +349,32 @@ struct Found {
 #[derive(Debug)]
 pub(super) struct Failed {
     summary: String,
+    /// Stored text the model needs with the refusal: handed to it fenced, as every result.
+    data: Option<String>,
 }
 
 impl Failed {
     pub(super) fn new(summary: &str) -> Self {
         Self {
             summary: summary.to_string(),
+            data: None,
         }
     }
 
     pub(super) fn message(&self) -> &str {
         &self.summary
+    }
+
+    fn output_fenced(mut self, delimiter: &str, tool: &str) -> ToolOutput {
+        let data = self.data.take();
+        let mut output = self.output();
+        if let Some(data) = data {
+            output.content.push('\n');
+            output
+                .content
+                .push_str(&wrap_untrusted(delimiter, tool, &clip_tool_content(&data)));
+        }
+        output
     }
 
     pub(super) fn output(self) -> ToolOutput {
@@ -416,34 +428,69 @@ pub(super) fn require_arconte(principal: &Principal, cap: Cap) -> Result<(), Api
     require(principal, cap)
 }
 
-/// A field as the model reads it: its description, with absent members left out.
-fn described_field(field: &FieldDefinition, kind: FieldKind) -> Value {
-    let mut out = json!({
-        "campo": payload_key(&field.api_name),
-        "tipo": format!("{kind:?}"),
-        "etiqueta": field.label,
-        "obligatorio": field.required,
-        "editable": field.editable == Some(true),
-    });
-    if !field.default_value.is_null() {
-        out["valor_por_defecto"] = field.default_value.clone();
+/// The amounts and the day a list adds to each order, as a person says them.
+fn say_totals(data: &mut serde_json::Map<String, Value>) {
+    if let Some(totals) = data.remove("totals") {
+        let amounts: Vec<String> = totals
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|t| {
+                let cents = t.get("totalCents")?.as_i64()?;
+                Some(model_values::money(t.get("currency")?.as_str(), cents))
+            })
+            .collect();
+        data.remove("totalCents");
+        data.remove("currency");
+        if !amounts.is_empty() {
+            data.insert("total".into(), json!(amounts.join(" + ")));
+        }
     }
-    if let Some(options) = field.config.get("options") {
-        out["opciones"] = options.clone();
+    if let Some(day) = data.get("createdDay").and_then(Value::as_str) {
+        let day = model_values::shown_date(day);
+        data.insert("createdDay".into(), json!(day));
     }
-    if let Some(help) = &field.help {
-        out["ayuda"] = json!(help);
-    }
-    if let Some(fill) = field.system_filled {
-        out["lo_completa_el_sistema"] = json!(match fill {
-            SystemFill::Always => "siempre",
-            SystemFill::AfterCreate => "solo al crear",
-            SystemFill::WhenEmpty => "si queda vacío",
-            SystemFill::Files => "al subir archivos",
-            SystemFill::ByAction => "lo pide una acción",
-        });
-    }
-    out
+}
+
+/// The products of an order the person reached, with its total.
+async fn say_lines(
+    tx: &mut vantegrate_core_store::TenantTx,
+    principal: &Principal,
+    order: Uuid,
+    default_currency: &str,
+    payload: &mut Value,
+) -> Result<(), ApiError> {
+    let products = crate::sellium_panel::readable(tx, principal, "Product").await?;
+    let lines = tx
+        .list_order_lines_with_products(order, products.as_ref().map(|(o, v)| (o.id, *v)))
+        .await
+        .map_err(|e| ApiError::internal(&e))?;
+    let mut totals: BTreeMap<String, i64> = BTreeMap::new();
+    let said: Vec<Value> = lines
+        .iter()
+        .map(|l| {
+            let currency = Some(l.line.currency.as_str()).filter(|c| !c.is_empty());
+            let currency = currency.unwrap_or(default_currency);
+            let subtotal = i64::from(l.line.qty).saturating_mul(l.line.unit_price_cents);
+            let total = totals.entry(currency.to_string()).or_insert(0);
+            *total = total.saturating_add(subtotal);
+            let name = l.name.as_deref().filter(|_| l.visible);
+            json!({
+                "linea": l.line.id,
+                "producto": name,
+                "cantidad": l.line.qty,
+                "precio_unitario": model_values::money(Some(currency), l.line.unit_price_cents),
+                "subtotal": model_values::money(Some(currency), subtotal),
+            })
+        })
+        .collect();
+    let total: Vec<String> = totals
+        .iter()
+        .map(|(c, cents)| model_values::money(Some(c), *cents))
+        .collect();
+    payload["productos"] = Value::Array(said);
+    payload["total"] = json!(total.join(" + "));
+    Ok(())
 }
 
 fn text_arg(args: &Value, key: &str) -> Option<String> {
@@ -807,20 +854,28 @@ impl DbTools {
             &object.permission_resource,
             Action::Read,
         )?;
-        let mut fields = field_list(&mut tx, &object, true).await?;
         // The same description the screens read: a field the caller cannot read is not even
-        // named. A stored kind the code does not know cannot be written, so it is not offered.
-        describe(&mut tx, &self.principal, &object, &mut fields).await?;
-        let described: Vec<Value> = fields
-            .items
-            .iter()
-            .filter_map(|f| FieldKind::parse(&f.kind).map(|kind| described_field(f, kind)))
-            .collect();
+        // named.
+        let fields = described::fields_of(&mut tx, &self.principal, &object).await?;
+        let data = described::object_description(&self.principal, &object, &fields);
+        let count = data["campos"].as_array().map_or(0, Vec::len);
         Ok(Found {
-            summary: format!("{} campos de {}", described.len(), object.label),
+            summary: format!("{count} campos de {}", object.label),
             source: format!("Campos de {}", object.label),
-            data: json!({"objeto": object.api_name, "campos": described}).to_string(),
+            data: data.to_string(),
         })
+    }
+
+    /// What the model needs to say the values of the object's records as a person does.
+    async fn wording(&self, api_name: &str) -> Result<(Vec<FieldDefinition>, String), Failed> {
+        let mut tx = begin(&self.state, &self.principal.tenant).await?;
+        let object = load_by_api_name(&mut tx, api_name).await?;
+        let fields = described::fields_of(&mut tx, &self.principal, &object).await?;
+        let currency = tx
+            .default_currency()
+            .await
+            .map_err(|e| ApiError::internal(&e))?;
+        Ok((fields, currency))
     }
 
     async fn list_records(&self, args: &Value) -> Result<Found, Failed> {
@@ -845,6 +900,7 @@ impl DbTools {
             RawQuery(Some(query)),
         )
         .await?;
+        let (fields, currency) = self.wording(&api_name).await?;
         let next_cursor = page
             .0
             .get("nextCursor")
@@ -857,6 +913,10 @@ impl DbTools {
                     .get("id")
                     .and_then(Value::as_str)
                     .and_then(|s| Uuid::parse_str(s).ok());
+                if let Some(data) = item.get_mut("data").and_then(Value::as_object_mut) {
+                    say_totals(data);
+                    *data = model_values::said(&fields, data, &currency);
+                }
                 if let (Some(map), Some(id)) = (item.as_object_mut(), id)
                     && let Some(url) = record_url_for(&self.nav, &api_name, id)
                 {
@@ -897,10 +957,20 @@ impl DbTools {
             .map_err(|e| ApiError::internal(&e))?
             .ok_or_else(|| Failed::new("No encontré ese registro."))?;
         let dto = shape(&self.principal, &object, &row, None);
-        let payload = with_url(
-            json!({"objeto": object.api_name, "id": dto.id, "datos": dto.data}),
-            record_url_for(&self.nav, &object.api_name, row.id),
-        );
+        let fields = described::fields_of(&mut tx, &self.principal, &object).await?;
+        let currency = tx
+            .default_currency()
+            .await
+            .map_err(|e| ApiError::internal(&e))?;
+        let data = dto
+            .data
+            .as_object()
+            .map(|d| model_values::said(&fields, d, &currency));
+        let mut payload = json!({"objeto": object.api_name, "id": dto.id, "datos": data});
+        if crate::orders::is_order(&object) {
+            say_lines(&mut tx, &self.principal, row.id, &currency, &mut payload).await?;
+        }
+        let payload = with_url(payload, record_url_for(&self.nav, &object.api_name, row.id));
         Ok(Found {
             summary: format!("Registro de {}", object.label),
             source: format!("Registro de {}", object.label),

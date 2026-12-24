@@ -10,6 +10,7 @@
 
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
+use vantegrate_core_metadata::records::payload_key;
 use vantegrate_core_store::TenantTx;
 use vantegrate_core_store::chat::ChatConversation;
 use vantegrate_core_store::records::{AccessMode, record_visibility_predicate};
@@ -17,6 +18,7 @@ use vantegrate_core_store::vantios::AiPendingAction;
 use vantegrate_core_types::arconte_documents::EXPORT_FORMATS;
 use vantegrate_core_types::canonical_email;
 use vantegrate_core_types::chat::MAX_GROUP_CHARS;
+use vantegrate_core_types::custom_objects::FieldDefinition;
 use vantegrate_core_types::grants::{Action, ResourceType};
 use vantegrate_core_types::navigation::NavigationDto;
 use vantegrate_core_types::vantios::VantiosToolStatus;
@@ -28,6 +30,7 @@ use super::tools::{
     uuid_arg,
 };
 use super::turn::{ConfirmRequest, ToolOutput};
+use super::{described, model_values};
 use crate::arconte_documents::{
     Expected, export_in_tx, field_allowed, parse_patch, patch_in_tx, preview_patch,
     reprocess_in_tx, reprocessable, require_all_fields_readable,
@@ -41,8 +44,7 @@ use crate::error::ApiError;
 use crate::modules::console_licence;
 use crate::onboarding::create_user_in_tx;
 use crate::orders::{
-    ORDER_NUMBER, OrderAction, next_status, preview_action, readable_customer_name,
-    transition_in_tx,
+    ORDER_NUMBER, OrderAction, next_status, preview_action, readable_name, transition_in_tx,
 };
 use crate::permission_sets::{begin, existing_key, internal};
 use crate::records::{
@@ -793,8 +795,14 @@ impl DbTools {
     async fn draft_create_record(&self, tx: &mut TenantTx, args: &Value) -> Result<Draft, Failed> {
         let api_name = self.object_name(args)?;
         let input = data_object(args)?;
-        let (object, normalized) =
-            preview_create_in_tx(tx, &self.principal, &api_name, input).await?;
+        let object = load_by_api_name(tx, &api_name).await?;
+        let fields = described::fields_of(tx, &self.principal, &object).await?;
+        let input = model_values::stored(&fields, input).map_err(|m| Failed::new(&m))?;
+        let (object, normalized) = preview_create_in_tx(tx, &self.principal, &api_name, &input)
+            .await
+            .map_err(|e| {
+                described::explain(&self.principal, &object, &fields, Action::Create, e)
+            })?;
         let name = normalized
             .get(crate::records::ALWAYS_READABLE)
             .and_then(Value::as_str)
@@ -804,16 +812,28 @@ impl DbTools {
             || format!("Crear registro en {}", object.label),
             |n| format!("Crear {} «{}»", object.label, clip_name(n)),
         );
-        let keys: Vec<&str> = normalized.keys().take(5).map(String::as_str).collect();
-        let summary = if keys.is_empty() {
-            object.label.clone()
-        } else {
-            format!("{} · Campos: {}", object.label, keys.join(", "))
-        };
+        let currency = tx
+            .default_currency()
+            .await
+            .map_err(|e| ApiError::internal(&e))?;
+        let currency = model_values::currency_of(&normalized, &currency);
+        let mut lines = vec![object.label.clone()];
+        for field in &fields {
+            let Some(value) = normalized.get(payload_key(&field.api_name)) else {
+                continue;
+            };
+            if let Some(said) =
+                card_value(tx, &self.principal, &fields, field, value, currency).await?
+            {
+                lines.push(format!("{}: {said}", field.label));
+            }
+        }
         Ok(Draft {
-            payload: json!({"object": object.api_name, "data": normalized}),
+            // What the person said, not the defaults the server adds: the confirmation checks
+            // the person's field grants on exactly this.
+            payload: json!({"object": object.api_name, "data": input}),
             title,
-            summary,
+            summary: card(lines),
         })
     }
 
@@ -821,13 +841,20 @@ impl DbTools {
         let api_name = self.object_name(args)?;
         let id = uuid_arg(args, "id", self.chip.as_ref().and_then(|c| c.record_id))?;
         let input = data_object(args)?;
-        let (object, row, _after, changed) =
-            preview_update_in_tx(tx, &self.principal, &api_name, id, input).await?;
+        let object = load_by_api_name(tx, &api_name).await?;
+        let fields = described::fields_of(tx, &self.principal, &object).await?;
+        let input = model_values::stored(&fields, input).map_err(|m| Failed::new(&m))?;
+        let (object, row, after, changed) =
+            preview_update_in_tx(tx, &self.principal, &api_name, id, &input)
+                .await
+                .map_err(|e| {
+                    described::explain(&self.principal, &object, &fields, Action::Edit, e)
+                })?;
         if changed.is_empty() {
             return Err(Failed::new("No hay cambios para aplicar en ese registro."));
         }
-        let name = row
-            .data()
+        let before = row.data();
+        let name = before
             .get(crate::records::ALWAYS_READABLE)
             .and_then(Value::as_str)
             .map(str::trim)
@@ -837,10 +864,30 @@ impl DbTools {
             || format!("Editar registro de {}", object.label),
             |n| format!("Editar «{n}»"),
         );
+        let default_currency = tx
+            .default_currency()
+            .await
+            .map_err(|e| ApiError::internal(&e))?;
+        let mut lines = vec![object.label.clone()];
+        for field in &fields {
+            let key = payload_key(&field.api_name);
+            if !changed.iter().any(|c| c == key) {
+                continue;
+            }
+            let mut said = Vec::new();
+            for data in [&before, &after] {
+                let currency = model_values::currency_of(data, &default_currency);
+                let value = data.get(key).unwrap_or(&Value::Null);
+                let value =
+                    card_value(tx, &self.principal, &fields, field, value, currency).await?;
+                said.push(value.unwrap_or_else(|| "—".to_string()));
+            }
+            lines.push(format!("{}: {} → {}", field.label, said[0], said[1]));
+        }
         Ok(Draft {
             payload: json!({"object": object.api_name, "id": row.id.to_string(), "data": input}),
             title,
-            summary: format!("{} · Campos: {}", object.label, changed.join(", ")),
+            summary: card(lines),
         })
     }
 
@@ -949,6 +996,40 @@ impl DbTools {
     }
 }
 
+/// Longest value a card shows of one field.
+const MAX_CARD_VALUE_CHARS: usize = 200;
+
+/// One value of a card: as a person reads it, a looked-up record by its name.
+pub(super) async fn card_value(
+    tx: &mut TenantTx,
+    principal: &Principal,
+    fields: &[FieldDefinition],
+    field: &FieldDefinition,
+    value: &Value,
+    currency: &str,
+) -> Result<Option<String>, ApiError> {
+    let target = field.config.get("objectApiName").and_then(Value::as_str);
+    let said = match (target, value.as_str().and_then(|s| Uuid::parse_str(s).ok())) {
+        (Some(target), Some(id)) => Some(
+            readable_name(tx, principal, target, id)
+                .await?
+                .unwrap_or_else(|| "un registro que no podés ver".to_string()),
+        ),
+        _ => model_values::shown(fields, field, value, Some(currency)),
+    };
+    Ok(said.map(|s| model_values::one_line(&s, MAX_CARD_VALUE_CHARS)))
+}
+
+/// The lines of a card, within what a proposal stores.
+fn card(lines: Vec<String>) -> String {
+    let text = lines.join("\n");
+    if text.chars().count() <= MAX_SUMMARY_CHARS {
+        return text;
+    }
+    let cut: String = text.chars().take(MAX_SUMMARY_CHARS - 1).collect();
+    format!("{cut}…")
+}
+
 fn data_object(args: &Value) -> Result<&Map<String, Value>, Failed> {
     let obj = args
         .get("data")
@@ -1017,7 +1098,7 @@ impl DbTools {
             return Err(Failed::new("El pedido no tiene productos."));
         }
         let customer = match order.customer_id {
-            Some(c) => readable_customer_name(tx, &self.principal, c)
+            Some(c) => readable_name(tx, &self.principal, "Customer", c)
                 .await?
                 .map(|n| clip_name(&n)),
             None => None,
@@ -1212,7 +1293,8 @@ pub(super) async fn execute(
                 .and_then(Value::as_str)
                 .ok_or_else(invalid_payload)?;
             let action = order_action(&action.tool_name).ok_or_else(invalid_payload)?;
-            let row = transition_in_tx(tx, principal, id, action, from, &origin).await?;
+            let reason = payload.get("reason").cloned();
+            let row = transition_in_tx(tx, principal, id, action, from, reason, &origin).await?;
             let number = row
                 .data()
                 .get(ORDER_NUMBER)

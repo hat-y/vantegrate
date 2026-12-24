@@ -65,6 +65,12 @@ Quién puede hacer qué se decide **solo** en Conjuntos de permisos (Setup > Con
 - Las migraciones que introducen un grant solo insertan (`ON CONFLICT DO NOTHING`), por tenant y con la licencia correspondiente, y documentan en el encabezado a quién se lo dan y por qué.
 - **Conjuntos gestionados desde el repositorio:** un conjunto con `managed = true` en `deploy/tenants/<slug>.toml` (columna `permission_sets.managed_by_repo`, migración `0070`, expuesta como `managedByRepo` en los DTOs) queda exactamente como el archivo: `provision` agrega lo que falta y quita lo que sobra, escribe una fila de `setup_audit_trail` por conjunto cambiado (`section = permission_sets`, actor vacío, nota `provision`) y respeta la guardia de último `setup:manage`. La API rechaza editar sus grants y eliminarlo con 409 `PERMISSION_SET_MANAGED`; las asignaciones de personas siguen siendo de Setup. No se le agrega nada por fuera (ni los grants de seed ni los de campos/objetos nuevos): el archivo lista todo. Los conjuntos sin `managed` solo reciben grants, nunca los pierden.
 
+### VantiOS sobre los registros estándar
+
+- **Una sola descripción:** `meta.describe_object` sale de `objects::describe`, la misma que leen las pantallas: cada campo legible con su sección, si es obligatorio (también por una regla del objeto), si se pide al crear, opciones y quién lo completa; `acciones` dice qué puede hacer la persona y qué permiso falta con las palabras del editor. Un pedido agrega `productos` y `pasos` (de su máquina de estados). Un objeto o campo creado por un administrador aparece sin código.
+- **Valores como se dicen:** el modelo ve y escribe el dinero en pesos (`price`, `cost`; nunca centavos), las opciones por su etiqueta y las fechas `dd/mm/aaaa`; se guarda siempre el valor del sistema (`vantios/model_values.rs`).
+- **Tarjetas:** crear y editar muestran cada campo con su etiqueta y el valor que se va a escribir (editar: antes → después). Si algo falta o no está permitido, no se propone: se dice qué falta.
+
 ## 3. Versionado de API, Compatibilidad y Errores
 - **Contrato primario `/api/v1/` (OpenAPI 3.1):** generado desde Zod (prototipo) o `utoipa` (Rust).
 - **Regla de compatibilidad hacia atrás (crítica para Desktop/Mobile):** dentro de `/api/v1/` solo se permiten cambios **aditivos** (campos opcionales nuevos). Prohibido renombrar, cambiar tipos o eliminar campos sin abrir `/api/v2/` y una ventana formal de deprecación.

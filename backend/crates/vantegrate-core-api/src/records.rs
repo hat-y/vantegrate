@@ -544,23 +544,68 @@ pub(crate) async fn create_in_tx(
     let entry = audit(&object, &row, "create", None, Some(row.data()), user);
     tx.insert_audit(&entry).await.map_err(|e| internal(&e))?;
     if let Some(origin) = origin {
-        let mut after = serde_json::json!({ "object": object.api_name });
-        if let (Value::Object(extra), Some(members)) = (origin, after.as_object_mut()) {
-            members.extend(extra.clone());
-        }
-        tx.insert_setup_audit(&vantegrate_core_store::setup_audit::SetupAuditEntry {
-            actor: user,
-            action: "create_record",
-            section: "records",
-            target_type: "record",
-            target_key: &row.id.to_string(),
-            before: None,
-            after: Some(&after),
-        })
-        .await
-        .map_err(|e| internal(&e))?;
+        audit_origin_create(tx, user, &object, &row, origin).await?;
     }
     Ok((object, row))
+}
+
+/// The `setup_audit_trail` row of a record VantiOS created.
+async fn audit_origin_create(
+    tx: &mut TenantTx,
+    user: Uuid,
+    object: &ObjectRow,
+    row: &RecordRow,
+    origin: &Value,
+) -> Result<(), ApiError> {
+    let mut after = serde_json::json!({ "object": object.api_name });
+    if let (Value::Object(extra), Some(members)) = (origin, after.as_object_mut()) {
+        members.extend(extra.clone());
+    }
+    tx.insert_setup_audit(&vantegrate_core_store::setup_audit::SetupAuditEntry {
+        actor: user,
+        action: "create_record",
+        section: "records",
+        target_type: "record",
+        target_key: &row.id.to_string(),
+        before: None,
+        after: Some(&after),
+    })
+    .await
+    .map_err(|e| internal(&e))
+}
+
+/// A new Order with its lines inside `tx`: what the REST create and VantiOS both run. The caller
+/// has already proved `create` on the object.
+pub(crate) async fn create_order_in_tx(
+    tx: &mut TenantTx,
+    principal: &Principal,
+    object: &ObjectRow,
+    input: &Map<String, Value>,
+    items: Option<&Value>,
+    origin: Option<&Value>,
+) -> Result<RecordRow, ApiError> {
+    let mut fields = tx
+        .record_fields(object.id)
+        .await
+        .map_err(|e| internal(&e))?;
+    orders::reject_read_only(&fields, input)?;
+    apply_tenant_currency(tx, object, &mut fields).await?;
+    server_written(object, &mut fields);
+    let given = records::given_keys(&fields, input).map_err(record_error)?;
+    check_writable(principal, object, create_keys(&fields, given).into_iter())?;
+    let data = records::prepare_create(&fields, input).map_err(record_error)?;
+    let keys: Vec<String> = data.keys().cloned().collect();
+    check_lookups(tx, principal, &fields, &data, &keys).await?;
+    check_unique(tx, object, &fields, &data, &keys, None).await?;
+    let user = principal.user.id;
+    let items = orders::parse_items(items)?;
+    let row = orders::create_order(tx, principal, object, data, &items, None).await?;
+    let entry = audit(object, &row, "create", None, Some(row.data()), user);
+    tx.insert_audit(&entry).await.map_err(|e| internal(&e))?;
+    if let Some(origin) = origin {
+        audit_origin_create(tx, user, object, &row, origin).await?;
+    }
+    Ok(row)
 }
 
 /// Validated update payload ready to apply inside an open tenant transaction.
@@ -681,25 +726,8 @@ async fn create(
     let (input, whole) = data_body_with(&body, extra)?;
     let (mut tx, object) = open(&state, &principal, &api_name, Action::Create).await?;
     let row = if orders::is_order(&object) {
-        let mut fields = tx
-            .record_fields(object.id)
-            .await
-            .map_err(|e| internal(&e))?;
-        orders::reject_read_only(&fields, &input)?;
-        apply_tenant_currency(&mut tx, &object, &mut fields).await?;
-        server_written(&object, &mut fields);
-        let given = records::given_keys(&fields, &input).map_err(record_error)?;
-        check_writable(&principal, &object, create_keys(&fields, given).into_iter())?;
-        let data = records::prepare_create(&fields, &input).map_err(record_error)?;
-        let keys: Vec<String> = data.keys().cloned().collect();
-        check_lookups(&mut tx, &principal, &fields, &data, &keys).await?;
-        check_unique(&mut tx, &object, &fields, &data, &keys, None).await?;
-        let user = principal.user.id;
-        let items = orders::parse_items(whole.get("items"))?;
-        let row = orders::create_order(&mut tx, &principal, &object, data, &items, None).await?;
-        let entry = audit(&object, &row, "create", None, Some(row.data()), user);
-        tx.insert_audit(&entry).await.map_err(|e| internal(&e))?;
-        row
+        let items = whole.get("items");
+        create_order_in_tx(&mut tx, &principal, &object, &input, items, None).await?
     } else {
         create_in_tx(&mut tx, &principal, &api_name, &input, None)
             .await?

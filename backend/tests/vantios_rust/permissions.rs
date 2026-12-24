@@ -2,6 +2,9 @@
 //! AND the user's `tool.vantios:execute`, checked before any data is read. `/me` lists the four
 //! VantiOS tool grants for the administrator.
 
+#[path = "sellium.rs"]
+mod sellium;
+
 use super::*;
 
 const AI: &str = "/api/v1/ai";

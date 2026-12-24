@@ -1101,13 +1101,14 @@ pub(crate) async fn transition_in_tx(
     id: Uuid,
     action: OrderAction,
     expect_from: &str,
+    reason: Option<Value>,
     origin: &Value,
 ) -> Result<RecordRow, ApiError> {
     let object = open_order(tx, principal, action).await?;
     let asked = Asked {
         expect_from: Some(expect_from),
         origin: Some(origin),
-        reason: None,
+        reason,
     };
     transition_locked(tx, principal, &object, id, action, asked).await
 }
@@ -1162,15 +1163,16 @@ pub(crate) async fn preview_action(
     })
 }
 
-/// The `Name` of the customer of an order, only when the caller may read that customer record
-/// (the object, its read capability and the record's read visibility).
-pub(crate) async fn readable_customer_name(
+/// The `Name` of a record (the customer of an order, a looked-up record), only when the caller
+/// may read it: the object, its read capability and the record's read visibility.
+pub(crate) async fn readable_name(
     tx: &mut TenantTx,
     principal: &Principal,
-    customer: Uuid,
+    object_api_name: &str,
+    record: Uuid,
 ) -> Result<Option<String>, ApiError> {
     let Some(object) = tx
-        .find_object_by_api_name("Customer")
+        .find_object_by_api_name(object_api_name)
         .await
         .map_err(|e| internal(&e))?
     else {
@@ -1194,7 +1196,7 @@ pub(crate) async fn readable_customer_name(
         AccessMode::Read,
     );
     let row = tx
-        .find_record(object.id, customer, visibility, false, false)
+        .find_record(object.id, record, visibility, false, false)
         .await
         .map_err(|e| internal(&e))?;
     Ok(row.and_then(|r| {
