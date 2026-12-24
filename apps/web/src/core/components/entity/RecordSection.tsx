@@ -96,7 +96,7 @@ export function SectionMessage({
 }
 
 export const SECTION_BUTTON =
-  'inline-flex min-h-11 items-center rounded-md border border-border-subtle bg-surface px-3 text-sm font-semibold text-text-main hover:bg-surface-alt disabled:cursor-not-allowed disabled:opacity-45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 sm:min-h-9';
+  'inline-flex min-h-11 items-center rounded-md border border-border-subtle bg-surface px-3 text-sm font-semibold text-text-main hover:bg-surface-alt disabled:cursor-not-allowed disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 sm:min-h-9';
 
 export const SECTION_CONTROL =
   'h-11 min-w-0 rounded-md border border-border-subtle bg-surface px-2.5 text-sm text-text-main focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 sm:h-9';

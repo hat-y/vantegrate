@@ -29,6 +29,7 @@ import { useSearchParams } from 'next/navigation';
 import { X } from 'lucide-react';
 import type { FieldDefinition } from '@/core/types/customObjects';
 import { useKeyboard } from '@/core/lib/shortcuts';
+import { chipAt, useKeptFocus } from '@/core/hooks/useKeptFocus';
 import SearchInput from '@/core/components/ui/SearchInput';
 import FilterPanelTrigger from './FilterPanelTrigger';
 import { useListViewState } from '@/core/hooks/useListViewState';
@@ -87,10 +88,10 @@ export default function EntityListToolbar({
 
   const chips = useMemo<ActiveFilterChip[]>(() => {
     const items: ActiveFilterChip[] = [];
-    state.filters.forEach((clause, index) => {
+    state.filters.forEach((clause) => {
       const field = filterable.find((f) => f.apiName === clause.field);
       items.push({
-        key: `filter-${clause.field}-${clause.operator}-${index}`,
+        key: `filter-${clause.field}-${clause.operator}`,
         label: conditionText(field, clause, lookupOptions?.[clause.field]),
         onRemove: () =>
           setFilters(
@@ -119,10 +120,13 @@ export default function EntityListToolbar({
       }
     }
     return items;
-  }, [state.filters, state.q, state.sort, fromRecord, objectKey, fields, filterable, lookupOptions, setFilters, setQ, setSort]);
+  }, [state.filters, state.q, state.sort, fromRecord, objectKey, filterable, lookupOptions, setFilters, setQ, setSort]);
+
+  const [root, keepFocus] = useKeptFocus<HTMLDivElement>();
 
   return (
     <div
+      ref={root}
       data-testid="entity-list-toolbar"
       className="flex flex-col gap-2 sm:flex-1 sm:min-w-0"
     >
@@ -157,11 +161,15 @@ export default function EntityListToolbar({
           className="flex flex-wrap items-center gap-2 border-t border-border-subtle pt-2"
           data-testid="entity-list-active-filters"
         >
-          {chips.map((chip) => (
+          {chips.map((chip, index) => (
             <button
               key={chip.key}
               type="button"
-              onClick={chip.onRemove}
+              data-chip
+              onClick={(event) => {
+                keepFocus(event.currentTarget, chipAt(index, '[data-testid="filter-panel-trigger"]'));
+                chip.onRemove();
+              }}
               className="inline-flex min-h-11 sm:min-h-7 max-w-full items-center gap-1 rounded-md border border-border-subtle bg-surface px-2.5 py-1 text-xs font-medium text-text-main transition-colors hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
               aria-label={`Quitar ${chip.label}`}
             >
@@ -171,7 +179,10 @@ export default function EntityListToolbar({
           ))}
           <button
             type="button"
-            onClick={clearAllUrl}
+            onClick={(event) => {
+              keepFocus(event.currentTarget, (strip) => strip.querySelector('[data-search="list"]'));
+              clearAllUrl();
+            }}
             data-testid="entity-list-clear-filters"
             className="min-h-11 sm:min-h-7 rounded px-1 text-xs font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
           >

@@ -25,6 +25,7 @@ import {
 import { filterParamKey, parseFilters, parsePage, parseSort } from '@/core/hooks/useListViewState';
 import { conditionText, conditionsAtFault } from '@/core/lib/filterConditions';
 import { usePageState } from '@/core/lib/pageState';
+import { chipAt, useKeptFocus } from '@/core/hooks/useKeptFocus';
 import {
   RELATED_LIST_PAGE_SIZE,
   type RelatedListColumn,
@@ -58,10 +59,14 @@ export interface RelatedListProps {
   renderRowActions?: (record: RecordEnvelope) => ReactNode;
 }
 
+const FILTERS_BUTTON = '[data-testid="filter-panel-trigger"]';
+
 const LINK_FOCUS =
   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:rounded-sm';
 
 const CARD_FIELDS = 5;
+/** Far past any real list: a bigger number in an address is still a page past the end. */
+const LAST_ASKABLE_PAGE = 100_000;
 
 interface View {
   q: string;
@@ -89,12 +94,16 @@ function membersOf(view: View): URLSearchParams {
 
 function viewOf(members: URLSearchParams): View {
   const [sort] = parseSort(members.get('sort'));
+  const q = members.get('q') ?? '';
+  const cursors = (members.get('cursors') ?? '').split(',').map((c) => c || undefined);
+  const page = Math.min(parsePage(members.get('page')), LAST_ASKABLE_PAGE);
   return {
-    q: members.get('q') ?? '',
+    q,
     filters: parseFilters(members),
     sort: sort ? { key: sort.field, direction: sort.direction } : null,
-    page: parsePage(members.get('page')),
-    cursors: (members.get('cursors') ?? '').split(',').map((c) => c || undefined),
+    // A page of a search is reached by its cursor: without one it is the first.
+    page: q && !cursors[page - 1] ? 1 : page,
+    cursors,
   };
 }
 
@@ -139,6 +148,7 @@ export default function RelatedList({ payload, parentRecordId, parentLabel, rend
   // The list as the person has it is in the address of the record, so coming back finds it.
   const [kept, keep] = usePageState(`r.${definition.key.replace(/:/g, '.')}.`);
   const view = viewOf(new URLSearchParams(kept));
+  const [toolbarRoot, keepFocus] = useKeptFocus<HTMLDivElement>();
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [answered, setAnswered] = useState<{ of: string; result: RelatedPageResult } | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -167,9 +177,14 @@ export default function RelatedList({ payload, parentRecordId, parentLabel, rend
       })
       .then((result) => {
         if (!live) return;
-        // The last row of a page went away: the one before is now the last.
+        // Past the end (rows went away, or an old address): one jump to the last page there is.
         if (result.kind === 'ok' && result.items.length === 0 && asked.page > 1) {
-          keep(membersOf({ ...asked, page: asked.page - 1 }));
+          // A search knows only the page before; a counted list, how many pages it has.
+          const last =
+            asked.q || result.total == null
+              ? asked.page - 1
+              : Math.max(1, Math.min(asked.page - 1, Math.ceil(result.total / RELATED_LIST_PAGE_SIZE)));
+          keep(membersOf({ ...asked, page: last }));
           return;
         }
         setAnswered({ of: asking, result });
@@ -302,6 +317,12 @@ export default function RelatedList({ payload, parentRecordId, parentLabel, rend
     show({ ...FIRST, sort: view.sort });
   };
 
+  // What was pressed goes away with what it takes: the focus stays among the controls.
+  const takeAway = (pressed: Element, index: number, filters: FilterClauseDTO[]) => {
+    keepFocus(pressed, chipAt(index, FILTERS_BUTTON));
+    show({ ...view, filters, page: 1, cursors: [] });
+  };
+
   // «Ver todos» takes what is in use, each thing there to be read and taken away.
   const carried = new URLSearchParams([[byLines ? 'productId' : `filter[${foreignKey}]`, parentRecordId]]);
   if (view.q) carried.set('q', view.q);
@@ -311,7 +332,7 @@ export default function RelatedList({ payload, parentRecordId, parentLabel, rend
   const viewAll = `/sellium/${definition.slug}?${carried}`;
 
   const toolbar = searchable ? (
-    <div className="flex flex-col gap-2">
+    <div ref={toolbarRoot} className="flex flex-col gap-2">
       <div className="flex flex-col gap-2 @min-[640px]:flex-row @min-[640px]:items-center @min-[640px]:gap-3">
         <div className="min-w-0 flex-1">
           <SearchInput
@@ -340,11 +361,12 @@ export default function RelatedList({ payload, parentRecordId, parentLabel, rend
         <div className="flex flex-wrap items-center gap-2 border-t border-border-subtle pt-2">
           {chips.map((chip, index) => (
             <button
-              key={chip}
+              key={`${view.filters[index].field}${view.filters[index].operator}`}
               type="button"
+              data-chip
               aria-label={`Quitar ${chip}`}
-              onClick={() =>
-                show({ ...view, filters: view.filters.filter((_, i) => i !== index), page: 1, cursors: [] })
+              onClick={(event) =>
+                takeAway(event.currentTarget, index, view.filters.filter((_, i) => i !== index))
               }
               className={`inline-flex min-h-11 max-w-full items-center gap-1 rounded-md border border-border-subtle bg-surface px-2.5 py-1 text-xs font-medium text-text-main hover:border-primary/40 sm:min-h-7 ${LINK_FOCUS}`}
             >
@@ -415,7 +437,8 @@ export default function RelatedList({ payload, parentRecordId, parentLabel, rend
               <button
                 type="button"
                 className={SECTION_BUTTON}
-                onClick={() => {
+                onClick={(event) => {
+                  keepFocus(event.currentTarget, (root) => root.querySelector(FILTERS_BUTTON));
                   if (fault) show({ ...view, filters: fault.kept, page: 1, cursors: [] });
                   else if (failure.refused === 'sort') show({ ...view, sort: null, page: 1, cursors: [] });
                   else setAttempt((n) => n + 1);
@@ -434,7 +457,14 @@ export default function RelatedList({ payload, parentRecordId, parentLabel, rend
             title="No encontramos resultados"
             detail="Probá con otra búsqueda o cambiá los filtros."
             action={
-              <button type="button" className={SECTION_BUTTON} onClick={clear}>
+              <button
+                type="button"
+                className={SECTION_BUTTON}
+                onClick={(event) => {
+                  keepFocus(event.currentTarget, (root) => root.querySelector('input'));
+                  clear();
+                }}
+              >
                 Quitar búsqueda y filtros
               </button>
             }
@@ -488,8 +518,7 @@ export default function RelatedList({ payload, parentRecordId, parentLabel, rend
               type="button"
               className={`${PAGER_BUTTON} h-11 sm:h-9`}
               aria-disabled={view.page <= 1 || busy}
-              disabled={view.page <= 1}
-              onClick={() => (busy ? undefined : turnTo(view.page - 1))}
+              onClick={() => (busy || view.page <= 1 ? undefined : turnTo(view.page - 1))}
             >
               Anterior
             </button>
@@ -497,7 +526,6 @@ export default function RelatedList({ payload, parentRecordId, parentLabel, rend
               type="button"
               className={`${PAGER_BUTTON} h-11 sm:h-9`}
               aria-disabled={!hasNext || busy}
-              disabled={!hasNext && !busy}
               onClick={() => (busy || !hasNext ? undefined : turnTo(view.page + 1))}
             >
               Siguiente

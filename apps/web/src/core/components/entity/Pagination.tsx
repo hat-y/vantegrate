@@ -25,6 +25,7 @@ import {
   PAGER_BUTTON,
   pageRangeLabel,
 } from '@/core/components/ui/DataTable';
+import PagerFocus from './PagerFocus';
 import PaginationPageSizeSelector from './PaginationPageSizeSelector';
 import { Suspense, type ReactNode } from 'react';
 
@@ -202,7 +203,7 @@ export default function Pagination({
         <PaginationPageSizeSelector objectApiName={apiName} defaultSize={pageSize} />
       </Suspense>
 
-      <div className="flex flex-wrap items-center gap-1.5">
+      <PagerFocus className="flex flex-wrap items-center gap-1.5">
         {/* Without a total the only page behind this one that can be addressed is the first. */}
         {renderStep('prev', prevHref, mode === 'cursor' ? 'Inicio' : 'Anterior')}
 
@@ -243,7 +244,7 @@ export default function Pagination({
         ) : null}
 
         {renderStep('next', nextHref, 'Siguiente')}
-      </div>
+      </PagerFocus>
     </DataTableFooter>
   );
 }

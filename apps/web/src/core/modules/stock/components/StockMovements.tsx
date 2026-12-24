@@ -15,6 +15,7 @@ import RecordSection, {
 import { useFieldAccess } from '@/core/components/entity/PermissionProvider';
 import { sortOfMember } from '@/core/lib/localSort';
 import { usePageState } from '@/core/lib/pageState';
+import { useKeptFocus } from '@/core/hooks/useKeptFocus';
 import { rethrowNavigation } from '@/core/components/entity/actionErrors';
 import { userMessage } from '@/core/lib/errors/userError';
 import type { StockMovementDto } from '@vantegrate/api-types';
@@ -139,6 +140,7 @@ function Movements({ recordId }: { recordId: string }) {
   const { sort, filters } = viewOf(kept);
   // An answer to an order or filter that was left behind says nothing.
   const asked = useRef(0);
+  const [section, keepFocus] = useKeptFocus<HTMLDivElement>();
 
   const read = useCallback(
     (from: string | undefined, query: MovementsQuery) => {
@@ -190,6 +192,7 @@ function Movements({ recordId }: { recordId: string }) {
   );
 
   return (
+    <div ref={section}>
     <RecordSection
       title={TITLE}
       testId="stock-movements"
@@ -214,7 +217,14 @@ function Movements({ recordId }: { recordId: string }) {
           {day('from', 'Desde')}
           {day('to', 'Hasta')}
           {filtered ? (
-            <button type="button" className={SECTION_BUTTON} onClick={() => show(sort, NO_FILTERS)}>
+            <button
+              type="button"
+              className={SECTION_BUTTON}
+              onClick={(event) => {
+                keepFocus(event.currentTarget, (root) => root.querySelector('select'));
+                show(sort, NO_FILTERS);
+              }}
+            >
               Quitar filtros
             </button>
           ) : null}
@@ -260,16 +270,26 @@ function Movements({ recordId }: { recordId: string }) {
       ) : null}
       {items && items.length > 0 ? (
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle bg-surface-alt/40 px-4 py-2.5 text-xs text-text-muted">
-          <span>
+          <span tabIndex={-1} data-count>
             {items.length} {items.length === 1 ? 'movimiento' : 'movimientos'}
           </span>
           {cursor && !error ? (
-            <button type="button" className={SECTION_BUTTON} disabled={busy} onClick={() => more(cursor)}>
+            <button
+              type="button"
+              className={SECTION_BUTTON}
+              aria-disabled={busy}
+              onClick={(event) => {
+                if (busy) return;
+                keepFocus(event.currentTarget, (root) => root.querySelector('[data-count]'));
+                more(cursor);
+              }}
+            >
               {newestFirst ? 'Ver anteriores' : 'Ver más'}
             </button>
           ) : null}
         </div>
       ) : null}
     </RecordSection>
+    </div>
   );
 }

@@ -214,3 +214,22 @@ describe('«Movimientos de stock»', () => {
     expect(await screen.findByRole('table', { name: 'Movimientos de stock' })).toBeTruthy();
   });
 });
+
+describe('the focus in «Movimientos de stock»', () => {
+  it('goes to the count after the last page, and to the reason after «Quitar filtros»', async () => {
+    vi.mocked(stockMovementsAction)
+      .mockResolvedValueOnce({ kind: 'ok', items: [movement({})] as never, nextCursor: 'c' })
+      .mockResolvedValueOnce({ kind: 'ok', items: [movement({ id: 'm2' })] as never, nextCursor: undefined })
+      .mockResolvedValue({ kind: 'ok', items: [movement({})] as never, nextCursor: undefined });
+    renderWith(<StockMovements recordId="p1" />);
+    const more = await screen.findByRole('button', { name: 'Ver anteriores' });
+    more.focus();
+    fireEvent.click(more);
+    await waitFor(() => expect(document.activeElement?.textContent).toBe('2 movimientos'));
+    fireEvent.change(screen.getByLabelText('Motivo'), { target: { value: 'lost' } });
+    const clear = await screen.findByRole('button', { name: 'Quitar filtros' });
+    clear.focus();
+    fireEvent.click(clear);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText('Motivo')));
+  });
+});
