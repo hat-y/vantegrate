@@ -87,7 +87,7 @@ Standard objects for every door («en un futuro incluso vanti va apoder crear es
 - [ ] T6 (S21-S24) Tables, related lists and header. Risk: item 3. Commit:
 - [x] T7 (S16-S18) Standard fields, migration `0092`. Risk: items 1, 2. Commit: 10ddecbc, f34a9fed, 89a7ad7f, baf7d9cf, 620c737a, 6a23dbe0..b5facf6e.
 - [ ] T8 (S19-S20) Grants of the order steps and read-only sets, migration `0093`. Risk: item 2. Commit:
-- [ ] T9 (S25-S26) Forms, mockup in `design/sellium-forms/`. Risk: item 3. Commit:
+- [ ] T9 (S25, S25b, S26, S29) Forms, mockup in `design/sellium-forms/` approved by the user (L39); the shortcut at the foot of each window comes from `core/lib/shortcuts.ts`, with a test for Mac, Windows, Linux and phone. Risk: item 3. Commit:
 - [x] T12 (S29) Shortcuts by system. Risk: none. Commit: 342e2728. To walk in a browser with T6.
 - [x] T10a (S27) One description of each object. Risk: items 2, 3. Commit: f7e8522b, 36980121, b40f2953, 6b457c75.
 - [ ] T10b (S28) VantiOS. Risk: items 2, 3. Commit:
@@ -132,3 +132,4 @@ Standard objects for every door («en un futuro incluso vanti va apoder crear es
 - L36 (user, asked whether who only dispatches may ship the orders of others) «Sí, si puede ver el pedido (recomendado)». Confirming and cancelling the orders of others stay as today.
 - L37 (user, verbatim, about the mockup of the forms) «Esto esta hecho estudiando como las personas son capaces de leer mas rapido? Tambien tiene lo de las letras el interlineado y todo?»
 - L38 The mockup did not follow the reading rules of DESIGN.md (typed text at 14 px, edge of the fields at 2.6 of contrast, phone and e-mail side by side): corrected. Measured at 1280x720: new order 442 of 442, new client 409 of 409, edit product 720 in 534. No test with people was made.
+- L39 (user, verbatim, approves the mockup of the forms) «Okey me gusta, acordate lo de los atajos de teclado que aparecen abajo que no sean solo para mac por favor»
