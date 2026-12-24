@@ -7,7 +7,7 @@
 // `density` a string). The filter/sort shapes and UI state are web code.
 //
 // REQ-FE-VIEW-001 (on-mount GET), REQ-FE-VIEW-002 (PATCH with If-Match),
-// REQ-FE-VIEW-003 (POST auto-create).
+// REQ-FE-VIEW-003 (POST when the person first saves).
 // ---------------------------------------------------------------------------
 
 import type { ViewDto, ViewWriteRequest } from '@vantegrate/api-types';

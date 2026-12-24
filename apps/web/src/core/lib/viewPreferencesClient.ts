@@ -13,7 +13,7 @@
 //
 // REQ-FE-VIEW-001 (GET on mount).
 // REQ-FE-VIEW-002 (PATCH with If-Match).
-// REQ-FE-VIEW-003 (POST auto-create on first user action).
+// REQ-FE-VIEW-003 (POST when the person first saves).
 //
 // Server-only. Do NOT import from a 'use client' file.
 // ---------------------------------------------------------------------------
@@ -73,7 +73,7 @@ export async function listViewPreferences(
 }
 
 /**
- * POST /api/v1/objects/:apiName/views — first-time auto-create.
+ * POST /api/v1/objects/:apiName/views — a new view.
  * Returns the created row (server-assigned id + version).
  */
 export async function createViewPreference(
