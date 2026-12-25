@@ -567,13 +567,10 @@ async fn the_gateway_refuses_before_asking_the_provider() {
     let res = complete(ACME, &t.pass, &huge).await;
     assert_eq!(res.status.as_u16(), 413, "{}", res.text);
 
-    // Writing again in a closed conversation gets an answer; one a person took does not.
-    for (column, status) in [("is_closed", 200), ("is_human_in_the_loop", 409)] {
-        flag(t.conv, column, true).await;
-        let res = complete(ACME, &t.pass, &ask(&m)).await;
-        assert_eq!(res.status.as_u16(), status, "{column}: {}", res.text);
-        flag(t.conv, column, false).await;
-    }
+    flag(t.conv, "is_human_in_the_loop", true).await;
+    let res = complete(ACME, &t.pass, &ask(&m)).await;
+    assert_eq!(res.status.as_u16(), 409, "{}", res.text);
+    flag(t.conv, "is_human_in_the_loop", false).await;
 
     ai_caps::app_cap(&pool, "acme", "sellium", 0, "pause").await;
     let res = complete(ACME, &t.pass, &ask(&m)).await;
@@ -593,6 +590,9 @@ async fn the_gateway_refuses_before_asking_the_provider() {
         openrouter::calls_for(&m).is_empty(),
         "the provider was never asked"
     );
+    // Whoever writes again in a closed conversation is answered.
+    flag(t.conv, "is_closed", true).await;
+    complete(ACME, &t.pass, &ask(&m)).await.assert_status(200);
     // The assistant asked for a person and still has to say so to the customer.
     flag(t.conv, "needs_human_intervention", true).await;
     complete(ACME, &t.pass, &ask(&m)).await.assert_status(200);
