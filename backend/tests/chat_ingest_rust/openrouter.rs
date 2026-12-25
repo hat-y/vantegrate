@@ -9,6 +9,7 @@ use std::time::Duration;
 use serde_json::Value;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::Semaphore;
 
 /// What the provider said that must never reach the flow.
 pub(crate) const PROVIDER_TEXT: &str = "PROVIDER-PRIVATE-TEXT";
@@ -31,6 +32,16 @@ pub(crate) fn stream_events(model: &str) -> Vec<String> {
         "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":700,\"completion_tokens\":30,\"cost\":0.0005}}\n\n".to_string(),
         "data: [DONE]\n\n".to_string(),
     ]
+}
+
+/// Lets one held stream finish.
+pub(crate) fn release() {
+    held().add_permits(1);
+}
+
+fn held() -> &'static Semaphore {
+    static HELD: Semaphore = Semaphore::const_new(0);
+    &HELD
 }
 
 /// `(bearer key, request body)`.
@@ -114,7 +125,7 @@ async fn serve(mut stream: TcpStream) -> std::io::Result<()> {
     calls().lock().unwrap().push((key, body));
     let kind = model.split('#').next().unwrap_or_default();
     match kind {
-        "stream" | "slow-stream" | "error-stream" => {
+        "stream" | "slow-stream" | "error-stream" | "held-stream" => {
             stream
                 .write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n")
                 .await?;
@@ -133,6 +144,12 @@ async fn serve(mut stream: TcpStream) -> std::io::Result<()> {
                 stream.flush().await?;
                 if kind == "slow-stream" && i == 1 {
                     tokio::time::sleep(Duration::from_millis(1500)).await;
+                }
+                if kind == "held-stream"
+                    && i == 1
+                    && let Ok(permit) = held().acquire().await
+                {
+                    permit.forget();
                 }
             }
             stream.shutdown().await

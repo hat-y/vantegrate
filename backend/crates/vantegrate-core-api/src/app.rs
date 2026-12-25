@@ -11,6 +11,7 @@ use vantegrate_core_storage::Storage;
 use vantegrate_core_store::Store;
 
 use crate::abuse_limit::AbuseLimiter;
+use crate::relays::Relays;
 use crate::web_chat_limit::WebChatLimiter;
 
 use crate::config::Config;
@@ -39,6 +40,8 @@ pub struct AppState {
     pub outbound: Outbound,
     /// Object storage (T37); not configured answers `STORAGE_NOT_CONFIGURED` (503) when used.
     pub storage: Storage,
+    /// Model calls that may outlive their request; a shutdown waits for them.
+    pub relays: Relays,
     pub started: Instant,
 }
 

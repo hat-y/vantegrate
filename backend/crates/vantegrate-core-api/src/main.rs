@@ -92,6 +92,7 @@ async fn serve() -> Result<(), String> {
         web_chat_limiter: Arc::new(WebChatLimiter::new(config.web_chat_limits.clone())),
         abuse_limiter: Arc::new(AbuseLimiter::new(config.abuse_limits.clone())),
         config: Arc::new(config),
+        relays: Default::default(),
         started: Instant::now(),
     };
     // Direct IMAP reading of the clients' mailboxes (email-imap-reader T1): its handler needs the
@@ -115,6 +116,15 @@ async fn serve() -> Result<(), String> {
             stop_rx.clone(),
         ))
     });
+    // The gateway's calls outlive their requests: each stores its cost before the process leaves.
+    let relays_task = tokio::spawn({
+        let (relays, mut stop) = (state.relays.clone(), stop_rx.clone());
+        async move {
+            if stop.wait_for(|stop| *stop).await.is_ok() && !relays.drain(drain).await {
+                tracing::warn!("model calls drain timed out, they were cut");
+            }
+        }
+    });
     let jobs_task = (!jobs.is_empty()).then(|| tokio::spawn(jobs.run(stop_rx, drain)));
     let outcome = shutdown::serve(
         listener,
@@ -132,6 +142,7 @@ async fn serve() -> Result<(), String> {
     )
     .await
     .map_err(|e| e.to_string())?;
+    let _ = relays_task.await;
     let _ = retention_task.await;
     let _ = sessions_task.await;
     if let Some(task) = email_imap_task {

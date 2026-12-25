@@ -7,6 +7,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
 use sqlx::PgPool;
 
 use super::bot::gate_headers;
+use super::turns::{admin_id, choose};
 use super::*;
 
 const GATEWAY: &str = "/api/v1/agent/llm/chat/completions";
@@ -28,16 +29,16 @@ fn ask(model: &str) -> Value {
     json!({"model": model, "messages": [{"role": "user", "content": "hola"}]})
 }
 
-fn model(kind: &str) -> String {
+pub(crate) fn model(kind: &str) -> String {
     format!("{kind}#{}", Uuid::now_v7().simple())
 }
 
 /// A turn of a new conversation: the conversation and the pass the flow was sent for it.
-struct Turn {
-    host: &'static str,
-    wa: String,
-    conv: Uuid,
-    pass: String,
+pub(crate) struct Turn {
+    pub host: &'static str,
+    pub wa: String,
+    pub conv: Uuid,
+    pub pass: String,
 }
 
 async fn turn_for(host: &'static str, wa: String) -> Turn {
@@ -60,12 +61,12 @@ async fn turn_for(host: &'static str, wa: String) -> Turn {
     }
 }
 
-async fn turn(host: &'static str) -> Turn {
+pub(crate) async fn turn(host: &'static str) -> Turn {
     turn_for(host, wa_id()).await
 }
 
 /// A pass built the way the server does, from the server's secret.
-fn forged(tenant: Uuid, conversation: Uuid, expires_at: i64) -> String {
+pub(crate) fn forged(tenant: Uuid, conversation: Uuid, expires_at: i64) -> String {
     let mut key = Hmac::<Sha256>::new_from_slice(env("JWT_SECRET").as_bytes()).unwrap();
     key.update(b"vantegrate.agent-turn-pass.v1");
     let key = key.finalize().into_bytes();
@@ -85,7 +86,7 @@ fn tampered(pass: &str, conversation: Uuid) -> String {
 }
 
 /// Waits for the ledger row of `model` in `slug` and returns its rows after a moment more.
-async fn spent(
+pub(crate) async fn spent(
     pool: &PgPool,
     slug: &str,
     mark: chrono::DateTime<chrono::Utc>,
@@ -118,7 +119,7 @@ fn row(model: &str, tokens_in: i32, tokens_out: i32, micro: i64, known: bool) ->
     )
 }
 
-async fn flag(conversation: Uuid, column: &str, value: bool) {
+pub(crate) async fn flag(conversation: Uuid, column: &str, value: bool) {
     sqlx::query(&format!(
         "UPDATE console_conversations SET {column} = $2 WHERE id = $1"
     ))
@@ -140,10 +141,10 @@ async fn forget_openrouter(pool: &PgPool, tenant: Uuid) {
     .unwrap();
 }
 
-type Route = (Method, String, Option<Value>, Vec<(&'static str, String)>);
+pub(crate) type Route = (Method, String, Option<Value>, Vec<(&'static str, String)>);
 
 /// Every route the flow uses, with a body that changes something or names the conversation.
-fn flow_routes(t: &Turn, agent_user: Uuid) -> Vec<Route> {
+pub(crate) fn flow_routes(t: &Turn, agent_user: Uuid) -> Vec<Route> {
     let agent = vec![("x-agent-session-user", agent_user.to_string())];
     let product = Uuid::now_v7();
     vec![
@@ -188,7 +189,7 @@ fn flow_routes(t: &Turn, agent_user: Uuid) -> Vec<Route> {
     ]
 }
 
-async fn call(host: &str, bearer: &str, route: &Route) -> Res {
+pub(crate) async fn call(host: &str, bearer: &str, route: &Route) -> Res {
     let mut headers = vec![("authorization", format!("Bearer {bearer}"))];
     headers.extend(route.3.clone());
     request(
@@ -202,17 +203,6 @@ async fn call(host: &str, bearer: &str, route: &Route) -> Res {
     .await
 }
 
-/// The contract admin of acme.
-async fn admin_id() -> Uuid {
-    let pool = sql().await;
-    sqlx::query_scalar("SELECT id FROM users WHERE tenant_id = $1 AND email = $2")
-        .bind(tenant_id(&pool, ACME).await)
-        .bind(env("CONTRACT_USERNAME"))
-        .fetch_one(&pool)
-        .await
-        .unwrap()
-}
-
 async fn expired_pass(t: &Turn) -> String {
     let tenant = tenant_id(&sql().await, t.host).await;
     forged(tenant, t.conv, now_secs() - 1)
@@ -221,13 +211,14 @@ async fn expired_pass(t: &Turn) -> String {
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
 async fn the_turn_pass_opens_every_route_of_the_flow_for_its_company_and_conversation() {
+    let user = admin_id(ACME).await;
+    choose(ACME, Some(user), None).await;
     let t = turn(ACME).await;
-    let user = admin_id().await;
     let expected = [
         (404, "NOT_FOUND"),
         (201, ""),
         (200, ""),
-        (404, "CUSTOMER_NOT_FOUND"),
+        (403, "FORBIDDEN"),
         (200, ""),
         (200, ""),
     ];
@@ -249,7 +240,7 @@ async fn a_pass_that_is_not_this_companys_current_one_is_401_everywhere_and_chan
     let t = turn(ACME).await;
     let other = turn(GLOBEX).await;
     let session = admin(ACME).await;
-    let user = admin_id().await;
+    let user = admin_id(ACME).await;
     let refused = [
         ("no credential", String::new()),
         ("another company's pass", other.pass.clone()),
@@ -288,7 +279,7 @@ async fn a_pass_that_is_not_this_companys_current_one_is_401_everywhere_and_chan
 async fn a_pass_that_names_another_conversation_is_403_and_changes_neither() {
     let t = turn(ACME).await;
     let other = turn(ACME).await;
-    let user = admin_id().await;
+    let user = admin_id(ACME).await;
     let routes = flow_routes(&other, user);
     for route in [&routes[1], &routes[4], &routes[5]] {
         let res = call(ACME, &t.pass, route).await;
@@ -604,9 +595,12 @@ async fn the_gateway_limits_each_conversation_apart() {
     let t = turn(ACME).await;
     let other = turn(ACME).await;
     let m = model("fail-402");
+    let tenant = tenant_id(&sql().await, ACME).await;
     let mut limited = None;
     for _ in 0..61 {
-        let res = complete(ACME, &t.pass, &ask(&m)).await;
+        // A new message each time: one message has a limit of its own.
+        let pass = forged(tenant, t.conv, now_secs() + 600);
+        let res = complete(ACME, &pass, &ask(&m)).await;
         if res.status.as_u16() == 429 {
             limited = Some(res);
             break;

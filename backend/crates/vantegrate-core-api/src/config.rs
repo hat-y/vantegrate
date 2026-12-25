@@ -333,6 +333,7 @@ impl Config {
                 1,
             )?),
             agent_llm_max: number(&get, "AGENT_LLM_RATE_MAX", al.agent_llm_max, 1)?,
+            agent_turn_max: al.agent_turn_max,
             max_entries: al.max_entries,
         };
         let channel_keys = SecretKeys::from_lookup(&get)
@@ -900,6 +901,7 @@ mod tests {
                 vantios_voice_max: 6,
                 agent_window: Duration::from_secs(45),
                 agent_llm_max: 7,
+                agent_turn_max: AbuseLimits::default().agent_turn_max,
                 max_entries: AbuseLimits::default().max_entries,
             }
         );

@@ -26,9 +26,10 @@ use vantegrate_core_store::custom_objects::AuditEntry;
 use vantegrate_core_types::FieldError;
 use vantegrate_core_types::orders::{OrderPreviewDto, OrderPreviewItemDto};
 
-use crate::agent_auth::AgentAuth;
+use crate::agent_auth::{AgentAuth, lock_for_write, refused_write};
 use crate::app::AppState;
 use crate::capability::agent_principal;
+use crate::chat_assistant;
 use crate::custom_objects::parse_id;
 use crate::error::ApiError;
 use crate::modules::{ModuleRequirement, SelliumOrders, require_module};
@@ -261,18 +262,54 @@ async fn from_agent(
     Extension(tenant): Extension<TenantContext>,
     auth: AgentAuth,
 ) -> Result<Response, ApiError> {
-    let agent = auth.call.require_agent_user()?;
+    // With a turn pass the company's setting says who acts, never the flow.
+    let header_agent = match auth.turn {
+        Some(_) => None,
+        None => Some(auth.call.require_agent_user()?),
+    };
     let mut tx = begin(&state, &tenant).await?;
+    let conversation = match &auth.turn {
+        Some(pass) => Some((lock_for_write(&mut tx, pass).await?, pass.turn_id)),
+        None => None,
+    };
     require_orders_module(&mut tx).await?;
     let input = parse_agent_order(&json_object(&auth)?)?;
-    let Some(principal) = agent_principal(&mut tx, &tenant, agent).await? else {
-        return Err(pointed(
-            StatusCode::BAD_REQUEST,
-            "VALIDATION_ERROR",
-            "/headers/x-agent-session-user",
-            "X-Agent-Session-User is not an active user of this tenant".into(),
-        ));
+    let principal = match (&conversation, header_agent) {
+        (Some((conversation, turn)), _) => {
+            let Some(principal) =
+                chat_assistant::actor(&mut tx, &tenant, ORDER, &["customerId"]).await?
+            else {
+                chat_assistant::hand_to_person(&mut tx, conversation, *turn).await?;
+                tx.commit().await.map_err(|e| internal(&e))?;
+                return Err(chat_assistant::cannot_order());
+            };
+            // Only for the customer resolved in this conversation: nothing is looked up.
+            let own = tx
+                .agent_customer(conversation.id)
+                .await
+                .map_err(|e| internal(&e))?;
+            if own != Some(input.customer_id) {
+                refused_write("OTHER_CUSTOMER");
+                return Err(ApiError::forbidden(
+                    "El pedido solo puede ser para el cliente de esta conversación.",
+                ));
+            }
+            principal
+        }
+        (None, Some(agent)) => match agent_principal(&mut tx, &tenant, agent).await? {
+            Some(principal) => principal,
+            None => {
+                return Err(pointed(
+                    StatusCode::BAD_REQUEST,
+                    "VALIDATION_ERROR",
+                    "/headers/x-agent-session-user",
+                    "X-Agent-Session-User is not an active user of this tenant".into(),
+                ));
+            }
+        },
+        (None, None) => return Err(ApiError::missing_agent_user()),
     };
+    let agent = principal.user.id;
     let object = tx
         .find_object_by_api_name(ORDER)
         .await

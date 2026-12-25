@@ -59,6 +59,9 @@ async fn a_burst_of_three_messages_is_one_bot_call_with_the_joined_text() {
         body.remove("apiUrl"),
         Some(json!("http://acme.localhost:3000"))
     );
+    // The company's choice of person and assistant (turns.rs says which values).
+    assert!(body.remove("assistantUserId").is_some());
+    assert!(body.remove("botId").is_some());
     assert_eq!(
         stub::bearers_for(&conv.id.to_string()),
         [Some(format!("Bearer {}", env("N8N_WEBHOOK_TOKEN")))]

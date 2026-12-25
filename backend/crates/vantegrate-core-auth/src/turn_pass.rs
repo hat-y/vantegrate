@@ -31,6 +31,10 @@ pub struct TurnPass {
     /// Unix seconds; the pass is dead from this instant on.
     #[serde(rename = "e")]
     pub expires_at: u64,
+    /// Set on the pass of a test of the real flow: who runs it. Such a pass has no conversation
+    /// and writes nothing.
+    #[serde(rename = "u", default, skip_serializing_if = "Option::is_none")]
+    pub tester: Option<Uuid>,
 }
 
 fn mac(secret: &str, head: &str) -> Hmac<Sha256> {
@@ -74,6 +78,7 @@ mod tests {
             conversation_id: Uuid::from_u128(2),
             turn_id: Uuid::from_u128(3),
             expires_at: 2000,
+            tester: None,
         }
     }
 
@@ -83,6 +88,15 @@ mod tests {
         assert!(token.starts_with(PREFIX));
         assert_eq!(verify(&token, SECRET, 1999), Some(pass()));
         assert_eq!(verify(&token, SECRET, 2000), None);
+    }
+
+    #[test]
+    fn a_test_pass_stays_one_after_the_round_trip() {
+        let test = TurnPass {
+            tester: Some(Uuid::from_u128(4)),
+            ..pass()
+        };
+        assert_eq!(verify(&sign(&test, SECRET), SECRET, 1000), Some(test));
     }
 
     #[test]

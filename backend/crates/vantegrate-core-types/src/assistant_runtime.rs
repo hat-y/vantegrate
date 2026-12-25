@@ -317,3 +317,62 @@ pub struct AssistantPublishedDto {
     #[serde(rename = "publishedAt")]
     pub published_at: String,
 }
+
+// ---- Who the assistant is in the company (`.../chat-assistant`) -------------------------------
+
+/// A person the assistant may act as.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ChatAssistantPersonOptionDto {
+    pub id: String,
+    pub name: String,
+}
+
+/// The chosen person, with what they can load today.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ChatAssistantPersonDto {
+    pub id: String,
+    pub name: String,
+    pub active: bool,
+    #[serde(rename = "canCreateCustomers")]
+    pub can_create_customers: bool,
+    #[serde(rename = "canCreateOrders")]
+    pub can_create_orders: bool,
+}
+
+/// A published assistant of the company.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ChatAssistantBotDto {
+    #[serde(rename = "botId")]
+    pub bot_id: String,
+    pub name: String,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ChatAssistantDto {
+    /// Nobody chosen when absent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub person: Option<ChatAssistantPersonDto>,
+    /// The assistant chosen, if any.
+    #[serde(rename = "botId", skip_serializing_if = "Option::is_none")]
+    pub bot_id: Option<String>,
+    /// The one that attends: the chosen one while it stays published, else the latest published.
+    #[serde(rename = "attendingBotId", skip_serializing_if = "Option::is_none")]
+    pub attending_bot_id: Option<String>,
+    pub people: Vec<ChatAssistantPersonOptionDto>,
+    pub bots: Vec<ChatAssistantBotDto>,
+}
+
+/// `PUT .../chat-assistant`: both members replace what was saved; `null` or absent means none.
+#[typeshare]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UpdateChatAssistantRequest {
+    #[serde(rename = "userId")]
+    pub user_id: Option<String>,
+    #[serde(rename = "botId")]
+    pub bot_id: Option<String>,
+}

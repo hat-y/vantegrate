@@ -9,7 +9,7 @@
 //!    transaction, and when n8n asks for a human set `needs_human` + an `InterventionRequest`.
 //!
 //! Any error (n8n down, 5xx, timeout, store) is returned to the runner, which retries with
-//! backoff; delivery is at-least-once, so a retry after a lost answer can call n8n again.
+//! backoff (after the last attempt a person takes the conversation); delivery is at-least-once, so a retry after a lost answer can call n8n again.
 
 use std::sync::Arc;
 
@@ -27,6 +27,7 @@ use vantegrate_core_types::chat::MAX_MESSAGE_CHARS;
 use crate::agent_auth;
 use crate::ai_ledger;
 use crate::app::AppState;
+use crate::chat_assistant;
 use crate::config::Secret;
 use crate::error::ApiError;
 use crate::permission_sets::internal;
@@ -47,7 +48,7 @@ pub fn register(runner: JobRunner, outbound: Outbound, turns: Arc<TurnSettings>)
     runner.register(BOT_QUEUE, move |ctx| {
         let outbound = outbound.clone();
         let turns = turns.clone();
-        async move { handle(ctx, outbound, &turns).await }
+        async move { answer(ctx, outbound, &turns).await }
     })
 }
 
@@ -222,12 +223,13 @@ fn fail(what: &str, e: impl std::fmt::Display) -> JobError {
 
 const CAPPED_REASON: &str = "Se llegó al tope mensual de IA de Sellium: el asistente no contesta hasta el mes próximo o hasta que un administrador amplíe el tope.";
 
-/// Sellium's cap stopped the bot: a person takes the chat. Once, because a chat that waits for a
-/// person no longer reaches this job; the row lock keeps a concurrent takeover from being flagged.
-async fn hand_over_capped(
+/// The bot cannot answer: a person takes the chat. Once, because a chat that waits for a person
+/// no longer reaches this job; the row lock keeps a concurrent takeover from being flagged.
+async fn hand_over(
     store: &Store,
     tenant: &TenantContext,
     conversation_id: Uuid,
+    reason: &str,
 ) -> Result<(), JobError> {
     let mut tx = store.begin_tenant(tenant).await?;
     let Some(fresh) = tx.lock_chat_conversation(conversation_id).await? else {
@@ -240,7 +242,7 @@ async fn hand_over_capped(
     {
         return Ok(());
     }
-    flag_needs_human(&mut tx, conversation_id, CAPPED_REASON)
+    flag_needs_human(&mut tx, conversation_id, reason)
         .await
         .map_err(|e| fail("needs-human", e.detail))?;
     tx.commit().await?;
@@ -258,6 +260,27 @@ async fn turn_recorded(store: &Store, tenant: &TenantContext, turn: Uuid) -> boo
         tracing::error!(event = "chat.bot.turn_not_read", error = %e);
         false
     })
+}
+
+const GIVE_UP_REASON: &str = "El asistente no pudo contestar. Respondé vos al cliente.";
+
+/// One turn; when its last attempt fails the conversation goes to a person instead of waiting
+/// for an answer that will not come.
+async fn answer(ctx: JobContext, outbound: Outbound, turns: &TurnSettings) -> Result<(), JobError> {
+    let last = ctx.job.attempts >= ctx.job.max_attempts;
+    let (store, tenant) = (ctx.store.clone(), ctx.tenant.clone());
+    let conversation = ctx
+        .job
+        .dedupe_key
+        .as_deref()
+        .and_then(|k| Uuid::parse_str(k).ok());
+    let result = handle(ctx, outbound, turns).await;
+    if let (Err(_), true, Some(conversation)) = (&result, last, conversation)
+        && let Err(e) = hand_over(&store, &tenant, conversation, GIVE_UP_REASON).await
+    {
+        tracing::error!(event = "chat.bot.not_handed_over", conversation = %conversation, error = %e);
+    }
+    result
 }
 
 async fn handle(ctx: JobContext, outbound: Outbound, turns: &TurnSettings) -> Result<(), JobError> {
@@ -279,6 +302,9 @@ async fn handle(ctx: JobContext, outbound: Outbound, turns: &TurnSettings) -> Re
     let mut tx = store.begin_tenant(&tenant).await?;
     let conversation = tx.find_chat_conversation(conversation_id).await?;
     let environment = tx.bot_environment().await?;
+    let attendant = chat_assistant::attendant(&mut tx)
+        .await
+        .map_err(|e| fail("assistant setting", e.detail))?;
     let capped = crate::ai_usage::stopped(&mut tx, "sellium").await?;
     drop(tx); // never hold a transaction across the n8n call
     let Some(conversation) = conversation.filter(|c| !human_has_it(c)) else {
@@ -286,7 +312,7 @@ async fn handle(ctx: JobContext, outbound: Outbound, turns: &TurnSettings) -> Re
         return Ok(());
     };
     if capped {
-        return hand_over_capped(&store, &tenant, conversation_id).await;
+        return hand_over(&store, &tenant, conversation_id, CAPPED_REASON).await;
     }
 
     let mut request = bot_request(tenant.slug(), &environment, &conversation, &items);
@@ -296,6 +322,8 @@ async fn handle(ctx: JobContext, outbound: Outbound, turns: &TurnSettings) -> Re
         .public_url_template
         .replace("{slug}", tenant.slug())
         .into();
+    request["botId"] = attendant.bot_id.into();
+    request["assistantUserId"] = attendant.user_id.map(|u| u.to_string()).into();
     let client = outbound.n8n().map_err(|e| fail("n8n", e))?;
     let answer = client.post(&request).await.map_err(|e| fail("n8n", e))?;
     // A turn that used the gateway is already in the ledger with its real cost.
@@ -312,7 +340,11 @@ async fn handle(ctx: JobContext, outbound: Outbound, turns: &TurnSettings) -> Re
     let Some(fresh) = tx.lock_chat_conversation(conversation_id).await? else {
         return Ok(());
     };
-    if human_has_it(&fresh) {
+    // A conversation this same turn handed over, because nobody could load the order, still gets
+    // the answer: the person takes it from there.
+    let handed_over_here = !fresh.is_human_in_the_loop
+        && tx.agent_handover_turn(conversation_id).await? == Some(pass.turn_id);
+    if human_has_it(&fresh) && !handed_over_here {
         // A person took over while the bot was answering: the human answers, not the bot.
         tracing::info!(event = "chat.bot.reply_dropped", tenant = %tenant.slug(), conversation = %conversation_id);
         return Ok(());
@@ -338,7 +370,7 @@ async fn handle(ctx: JobContext, outbound: Outbound, turns: &TurnSettings) -> Re
         tx.append_chat_message_for_delivery(conversation_id, &message)
             .await?;
     }
-    if let Some(reason) = reply.needs_human {
+    if let Some(reason) = reply.needs_human.filter(|_| !handed_over_here) {
         flag_needs_human(&mut tx, conversation_id, &reason)
             .await
             .map_err(|e| fail("needs-human", e.detail))?;

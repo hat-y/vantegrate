@@ -21,6 +21,7 @@ pub mod background;
 pub mod capability;
 pub mod catalog;
 pub mod channel_integrations;
+pub mod chat_assistant;
 pub mod chat_bot;
 pub mod chat_console;
 pub mod chat_dispatch;
@@ -69,6 +70,7 @@ pub mod provider_auth;
 pub mod provision;
 pub mod record_list;
 pub mod records;
+pub mod relays;
 pub mod request_context;
 pub mod roles;
 #[cfg(test)]

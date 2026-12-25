@@ -11,7 +11,9 @@
 //! per tenant and the bot runner is shared.
 //! `agent.rs` covers the assistant's turn pass and model gateway, with a stand-in OpenRouter
 //! (`OPENROUTER_STUB_ADDR`, `openrouter.rs`), the bot's webhook key (`N8N_WEBHOOK_TOKEN`),
-//! `JWT_SECRET` to build passes and `SERVER_LOG` to prove no secret is logged. Every test uses a fresh line id and fresh waIds and
+//! `JWT_SECRET` to build passes and `SERVER_LOG` to prove no secret is logged. `turns.rs` covers what
+//! the pass may do, and `restart.rs` starts a server of its own (`SERVER_BIN`, `APP_DATABASE_URL`,
+//! `RESTART_ADDR`) to stop it in the middle of a model call. Every test uses a fresh line id and fresh waIds and
 //! looks only at those.
 
 #[path = "../common/ai_ledger.rs"]
@@ -24,8 +26,10 @@ mod bot;
 #[path = "../common/external_credential.rs"]
 mod external_credential;
 mod openrouter;
+mod restart;
 mod statuses;
 mod stub;
+mod turns;
 mod webhook;
 
 use hmac::{Hmac, Mac};

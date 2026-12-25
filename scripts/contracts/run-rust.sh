@@ -97,6 +97,7 @@ DISPATCH_PORT=$((PORT + 4)) # third server, started only around chat_dispatch_ru
 META_STUB_PORT=$((PORT + 5)) # the chat_dispatch_rust test process serves a stand-in for graph.facebook.com here
 OPENROUTER_STUB_PORT=$((PORT + 6)) # each suite that needs a stand-in OpenRouter serves it here
 SMTP_SINK_PORT=$((PORT + 7)) # the smtp_sink example (the mailer crate's SMTP simulator): all test mail ends here
+RESTART_PORT=$((PORT + 8)) # chat_ingest_rust starts and stops a server of its own here (restart.rs)
 HOST=127.0.0.1
 # shellcheck source=lib-db.sh
 source "$REPO_ROOT/scripts/contracts/lib-db.sh"
@@ -501,6 +502,8 @@ TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 LIMITS_BASE_URL="http://$HOST:$LIMITS_PORT" CHAT_STUB_ADDR="$HOST:$CHAT_STUB_PORT" \
 OPENROUTER_STUB_ADDR="$HOST:$OPENROUTER_STUB_PORT" SERVER_LOG="$SERVER_LOG" \
 JWT_SECRET="$JWT_SECRET" N8N_WEBHOOK_TOKEN="$N8N_WEBHOOK_TOKEN" \
+SERVER_BIN="$BIN" APP_DATABASE_URL="$APP_URL" RESTART_ADDR="$HOST:$RESTART_PORT" \
+OPENROUTER_KEY="$OPENROUTER_KEY_FAKE" CHAT_STUB_URL="http://$HOST:$CHAT_STUB_PORT/webhook/chat" \
 N8N_PROVIDER_TOKEN="$N8N_PROVIDER_TOKEN" N8N_PROVIDER_HMAC_KEY="$N8N_PROVIDER_HMAC_KEY" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
   perl -e 'alarm 900; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test chat_ingest_rust -- --ignored --test-threads=1

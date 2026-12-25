@@ -24,6 +24,7 @@
 //! | `POST .../{id}/archive` | 200 | 404 |
 //! | `POST .../{id}/duplicate` | 201 new draft | 400, 404 |
 //! | `GET .../{botId}/published` (n8n) | 200 | 401 `PROVIDER_UNAUTHORIZED`, 403 licence, 404 |
+//! | `GET|PUT .../chat-assistant` ([`crate::chat_assistant`]) | 200 | 400, 403 |
 //!
 //! Every accepted change is audited in `setup_audit_trail` (section `assistant_runtime`); a change
 //! that alters nothing (same draft values, archiving an archived row, a personality equal to the
@@ -40,6 +41,7 @@ use axum::http::StatusCode;
 use axum::routing::{get, post};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
+use vantegrate_core_auth::turn_pass;
 use vantegrate_core_outbound::{
     ChatCompletionRequest, ChatMessage, ChatRole, OutboundError, Target, reply_text,
 };
@@ -49,7 +51,7 @@ use vantegrate_core_store::{TenantContext, TenantTx};
 use vantegrate_core_types::FieldError;
 use vantegrate_core_types::assistant_runtime::*;
 
-use crate::agent_auth::AgentAuth;
+use crate::agent_auth::{self, AgentAuth};
 use crate::ai_ledger::{self, Spend};
 use crate::app::AppState;
 use crate::assistant_prompt::{
@@ -57,6 +59,7 @@ use crate::assistant_prompt::{
 };
 use crate::auth::parse_json;
 use crate::capability::{AssistantRuntimeWrite, RequireCapability, SetupManage, recheck};
+use crate::chat_assistant;
 use crate::error::{ApiError, code};
 use crate::modules::{AssistantRuntime, ModuleRequirement, RequireModule, require_module};
 use crate::permission_sets::{begin, internal, iso};
@@ -69,6 +72,10 @@ pub fn routes() -> Router<AppState> {
     let base = "/api/assistant-runtime-configs";
     Router::new()
         .route(base, get(list).post(create))
+        .route(
+            &format!("{base}/chat-assistant"),
+            get(chat_assistant::read).put(chat_assistant::write),
+        )
         .route(
             &format!("{base}/published/personality"),
             post(apply_personality),
@@ -812,7 +819,8 @@ async fn chat_test_real(
 ) -> Result<Json<AssistantChatTestRealDto>, ApiError> {
     let (req, session) = parse_chat_test(&body)?;
     let id = parse_id(&raw, CONFIG)?;
-    let (prompt, environment) = {
+    let tenant = &guard.principal.tenant;
+    let (prompt, environment, attendant, bot_id) = {
         let mut tx = begin(&state, &guard.principal.tenant).await?;
         let draft = load(&mut tx, id).await?;
         let published = tx
@@ -834,15 +842,24 @@ async fn chat_test_real(
         (
             prompt,
             tx.bot_environment().await.map_err(|e| internal(&e))?,
+            chat_assistant::attendant(&mut tx).await?,
+            draft.bot_id,
         )
     };
     let session_id = format!("arc-test-{id}-{}", vantegrate_core_store::new_id());
+    // A pass of its own kind: the flow can read, preview and ask the model, and write nothing.
+    let pass = agent_auth::new_test_turn(tenant, guard.principal.user.id);
     // The TS chat-trigger body (`chatInput`, `sessionId`) plus the dapsa parent contract's names.
     let request = json!({
         "chatInput": req.message, "sessionId": session_id, "userMsg": req.message,
         "waId": session_id, "displayName": session.get("displayName"), "channel": "Web",
         "adjuntos": [], "wamids": [], "tenant": guard.principal.tenant.slug(),
         "entorno": environment,
+        "conversationId": pass.conversation_id,
+        "turnPass": turn_pass::sign(&pass, state.config.jwt_secret.expose()),
+        "apiUrl": state.config.public_web_url_template.replace("{slug}", tenant.slug()),
+        "botId": bot_id,
+        "assistantUserId": attendant.user_id,
     });
     let answer = state
         .outbound
@@ -851,8 +868,17 @@ async fn chat_test_real(
         .post(&request)
         .await
         .map_err(chat_flow_error)?;
-    let spend = Spend::assistant_test(guard.principal.user.id).flow(answer.body.as_ref());
-    ai_ledger::record(&state.store, &guard.principal.tenant, &[spend]).await;
+    // A test that used the gateway is already in the ledger with its real cost.
+    let recorded = {
+        let mut tx = begin(&state, tenant).await?;
+        tx.ai_chat_turn_recorded(pass.turn_id)
+            .await
+            .map_err(|e| internal(&e))?
+    };
+    if !recorded {
+        let spend = Spend::assistant_test(guard.principal.user.id).flow(answer.body.as_ref());
+        ai_ledger::record(&state.store, tenant, &[spend]).await;
+    }
     let text = answer.body.as_ref().map(reply_text).unwrap_or_default();
     if text.is_empty() {
         return Err(chat_flow_error(OutboundError::Malformed {

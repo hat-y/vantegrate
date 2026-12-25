@@ -59,6 +59,7 @@ DELETE /api/chat/folder-rules/{id} grant setup:manage, tool.chat-folders
 
 # Assistant of the chat
 POST   /api/assistant-runtime-configs grant setup:manage, tool.assistant-runtime
+PUT    /api/assistant-runtime-configs/chat-assistant grant setup:manage, tool.assistant-runtime
 PATCH  /api/assistant-runtime-configs/{id} grant setup:manage, tool.assistant-runtime
 POST   /api/assistant-runtime-configs/{id}/publish grant setup:manage, tool.assistant-runtime
 POST   /api/assistant-runtime-configs/{id}/archive grant setup:manage, tool.assistant-runtime

@@ -18,7 +18,7 @@ use vantegrate_core_store::{TenantContext, TenantTx};
 use vantegrate_core_types::FieldError;
 use vantegrate_core_types::chat::MAX_DISPLAY_NAME_CHARS;
 
-use crate::agent_auth::{AgentAuth, conversation_of, other_conversation};
+use crate::agent_auth::{AgentAuth, lock_for_write, other_conversation};
 use crate::app::AppState;
 use crate::chat_bot::flag_needs_human;
 use crate::error::{ApiError, code};
@@ -121,8 +121,8 @@ async fn named_conversation(
 ) -> Result<ChatConversation, ApiError> {
     let key = session_key(channel, key);
     if let Some(pass) = &auth.turn {
-        let own = conversation_of(tx, pass).await?;
-        if own != (channel.as_str().to_string(), key.clone()) {
+        let own = lock_for_write(tx, pass).await?;
+        if (own.channel.as_str(), own.session_key.as_str()) != (channel.as_str(), key.as_str()) {
             return Err(other_conversation());
         }
     }

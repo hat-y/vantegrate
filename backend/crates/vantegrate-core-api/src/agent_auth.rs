@@ -10,6 +10,7 @@ use axum::http::request::Parts;
 use chrono::Utc;
 use uuid::Uuid;
 use vantegrate_core_auth::turn_pass::{self, TurnPass};
+use vantegrate_core_store::chat::ChatConversation;
 use vantegrate_core_store::{TenantContext, TenantTx};
 
 use crate::app::AppState;
@@ -24,6 +25,16 @@ pub(crate) fn new_turn(tenant: &TenantContext, conversation: Uuid) -> TurnPass {
         conversation_id: conversation,
         turn_id: vantegrate_core_store::new_id(),
         expires_at: u64::try_from(Utc::now().timestamp()).unwrap_or(0) + turn_pass::TTL_SECS,
+        tester: None,
+    }
+}
+
+/// The pass of a test of the real flow, run by `tester`: it has no conversation, so it only reads
+/// the published configuration, previews and asks the model.
+pub(crate) fn new_test_turn(tenant: &TenantContext, tester: Uuid) -> TurnPass {
+    TurnPass {
+        tester: Some(tester),
+        ..new_turn(tenant, vantegrate_core_store::new_id())
     }
 }
 
@@ -101,17 +112,42 @@ impl FromRequest<AppState> for AgentAuth {
 
 /// The 403 of a pass used on anything but its conversation.
 pub(crate) fn other_conversation() -> ApiError {
+    refused_write("OTHER_CONVERSATION");
     ApiError::forbidden("El permiso es de otra conversación.")
 }
 
-/// The channel and session key of the pass's conversation.
-pub(crate) async fn conversation_of(
+/// Reason code only: never the pass or what it carried.
+pub(crate) fn refused_write(reason: &'static str) {
+    tracing::warn!(event = "agent.write.refused", reason);
+}
+
+/// The conversation a pass may write for, its row locked until the caller commits: a test has
+/// none (403), and one a person took over is written by nobody else (409).
+pub(crate) async fn lock_for_write(
     tx: &mut TenantTx,
     pass: &TurnPass,
-) -> Result<(String, String), ApiError> {
-    tx.find_chat_conversation(pass.conversation_id)
+) -> Result<ChatConversation, ApiError> {
+    if pass.tester.is_some() {
+        refused_write("TEST_PASS");
+        return Err(ApiError::forbidden(
+            "El permiso de una prueba no puede crear ni cambiar nada.",
+        ));
+    }
+    let conversation = tx
+        .lock_chat_conversation(pass.conversation_id)
         .await
         .map_err(|e| internal(&e))?
-        .map(|c| (c.channel, c.session_key))
-        .ok_or_else(other_conversation)
+        .ok_or_else(other_conversation)?;
+    if conversation.is_human_in_the_loop {
+        refused_write("CONVERSATION_NOT_WITH_ASSISTANT");
+        return Err(not_with_assistant());
+    }
+    Ok(conversation)
+}
+
+pub(crate) fn not_with_assistant() -> ApiError {
+    ApiError::conflict(
+        "CONVERSATION_NOT_WITH_ASSISTANT",
+        "La conversación ya no la atiende el asistente.",
+    )
 }

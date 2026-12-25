@@ -92,7 +92,7 @@ impl TenantTx {
         Ok(sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM ai_usage_ledger WHERE tenant_id = $1 \
                  AND created_at > clock_timestamp() - interval '1 day' \
-                 AND run_id = $2 AND source = 'chat_bot')",
+                 AND run_id = $2 AND source IN ('chat_bot', 'assistant_test'))",
         )
         .bind(self.tenant_id)
         .bind(turn)
