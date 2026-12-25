@@ -150,7 +150,8 @@ async function customObjectsFetch<T>(path: string, init: RequestInit = {}): Prom
 // Query builder for listRecords
 // ---------------------------------------------------------------------------
 
-function buildListQuery(input: {
+/** The query of the records list as the API reads it; the export takes the same one. */
+export function buildListQuery(input: {
   page?: number;
   pageSize?: number;
   limit?: number;

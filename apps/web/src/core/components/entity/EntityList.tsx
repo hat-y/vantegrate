@@ -25,6 +25,7 @@
 import React, { Suspense, type ReactNode } from 'react';
 import Link from 'next/link';
 import {
+  buildListQuery,
   getRecord,
   hydrateLookupFieldOptions,
   listFields,
@@ -40,7 +41,8 @@ import {
   isInvalidSortKey,
 } from '@/core/types/customObjects';
 import PageHeader from '@/core/components/ui/PageHeader';
-import CreateEntityButton from './CreateEntityButton';
+import ListActions from '@/core/modules/sellium/excel/ListActions';
+import { EXPORT_GRANT, IMPORT_GRANT, listProfile } from '@/core/lib/registry/listProfiles';
 import EntityListRowActions from './EntityListRowActions';
 import Pagination from './Pagination';
 import EntityListClient from './EntityListClient';
@@ -261,8 +263,12 @@ function ListChrome({
   canDelete,
   lowStock = false,
   productName,
+  exportable = null,
+  importHref = null,
   children,
 }: {
+  exportable?: { query: string; total?: number } | null;
+  importHref?: string | null;
   objectKey: string;
   slug: string;
   fields: FieldDefinition[];
@@ -294,16 +300,10 @@ function ListChrome({
         title={pluralLabelEs(objectKey, objectLabels)}
         actions={
           <>
-            {canDelete ? (
-              <Link
-                href="?bin=1"
-                data-testid="recycle-bin-link"
-                className="inline-flex h-11 items-center rounded-md border border-border-subtle bg-surface px-3 text-sm font-semibold text-text-main hover:border-primary/40 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 sm:h-9"
-              >
-                Papelera de reciclaje
-              </Link>
-            ) : null}
-            <CreateEntityButton
+            <ListActions
+              canDelete={canDelete}
+              exportable={exportable}
+              importHref={importHref}
               objectKey={objectKey}
               slug={slug}
               fields={fields}
@@ -475,6 +475,37 @@ function buildLegacyHref(
   params.delete('limit');
   setSize(params, 'pageSize', pageSize, viewSize);
   return `?${params.toString()}`;
+}
+
+/** The query of `records/export`: the list's filters, search and order, and its columns. */
+function exportQuery(
+  url: ParsedUrlState,
+  sortRejected: boolean,
+  ofProduct: { productId?: string },
+  columns: FieldDefinition[],
+  objectKey: string,
+): string {
+  const query = new URLSearchParams(
+    buildListQuery({
+      q: url.activeSearch || undefined,
+      filter: url.listFilter,
+      filterLogic: url.filterLogic ?? undefined,
+      sort: sortRejected ? undefined : url.sortKeys.length > 0 ? url.sortKeys : ['-createdAt'],
+      lowStock: url.lowStock || undefined,
+      ...ofProduct,
+    }),
+  );
+  for (const paging of ['page', 'pageSize', 'legacy', 'limit', 'cursor', 'total']) query.delete(paging);
+  const shownColumns = withComputed(objectKey, columns, [
+    ...(ofProduct.productId ? [PRODUCT_QUANTITY_COLUMN] : []),
+    ...computedColumns(objectKey),
+  ]).map((column) =>
+    'computed' in column
+      ? (column.computed.sort ?? column.computed.id)
+      : column.field.apiName.replace(/__c$/, ''),
+  );
+  query.set('columns', shownColumns.join(','));
+  return query.toString();
 }
 
 export default async function EntityList({
@@ -687,6 +718,7 @@ export default async function EntityList({
   const viewFilters = view !== null && fromViewFilters(view.filters).clauses.length > 0;
   const clearable =
     Boolean(url.activeSearch) || Boolean(productName) || Object.keys(url.listFilter).length > 0;
+  const profile = listProfile(objectKey);
   const chrome = {
     objectKey,
     slug,
@@ -703,7 +735,17 @@ export default async function EntityList({
     canDelete,
     lowStock: url.lowStock,
     productName,
+    importHref:
+      profile?.imports && grants.includes(IMPORT_GRANT) ? `/sellium/${slug}/import` : null,
   };
+  // «Exportar»: the list's own question (never its page), with the columns it shows.
+  const exportable =
+    profile?.exports && grants.includes(EXPORT_GRANT) && !badFilter
+      ? {
+          total: result.total,
+          query: exportQuery(url, sortRejected, ofProduct, columns, objectKey),
+        }
+      : null;
 
   // The address without the conditions at fault.
   let refused: { detail: string; action: string; href: string } | null = null;
@@ -770,7 +812,7 @@ export default async function EntityList({
   return (
     <>
       {sortBanner}
-      <ListChrome {...chrome}>
+      <ListChrome {...chrome} exportable={exportable}>
         {refused ? (
           <SectionMessage
             alert

@@ -53,6 +53,8 @@ const SPECIFIC_5XX = new Set([
 
 /** Server failures whose backend detail is curated Spanish that names what to fix. */
 const CURATED_5XX_DETAIL = new Set([
+  'IMPORT_NOT_SAVED',
+  'IMPORT_UNCONFIRMED',
   'UPSTREAM_NOT_CONFIGURED',
   'UPSTREAM_TIMEOUT',
   'UPSTREAM_ERROR',

@@ -1,0 +1,106 @@
+'use client';
+
+/** How a saved or an undone load ended. */
+
+import Link from 'next/link';
+import type { ImportDto } from '@vantegrate/api-types';
+import { imports } from './client';
+import { useDownload } from './useDownload';
+import { BUTTON, CARD, Heading, Notice, PRIMARY } from './parts';
+import { count, counted, WORDS, type ImportObject } from './words';
+
+export default function DoneStep({
+  load,
+  object,
+  failure,
+  onUndo,
+  onRestart,
+}: {
+  load: ImportDto;
+  object: ImportObject;
+  failure?: string;
+  onUndo: () => void;
+  onRestart: () => void;
+}) {
+  const words = WORDS[object];
+  const download = useDownload();
+  const { result, undo } = load;
+  const listHref = `/sellium/${words.slug}`;
+  const left = result?.leftOut ?? 0;
+
+  return (
+    <div className="space-y-4">
+      {failure ? <Notice title={failure} /> : null}
+      {download.error ? <Notice title={download.error} /> : null}
+      <div className={`${CARD} space-y-3`}>
+        {load.status === 'undone' ? (
+          <>
+            <Heading>Deshicimos la carga</Heading>
+            {undo ? (
+              <>
+                <p className="text-sm text-text-main">
+                  {`A la papelera fueron ${counted(undo.deleted, 'registro que había creado', 'registros que había creado')}; a como estaban ${undo.restored === 1 ? 'volvió' : 'volvieron'} ${count(undo.restored)}.`}
+                </p>
+                {undo.leftAlone.length > 0 ? (
+                  <div className="space-y-1">
+                    <p className="text-sm font-semibold text-status-warning">
+                      {`Dejamos como están ${count(undo.leftAlone.length)}:`}
+                    </p>
+                    <ul className="max-h-none space-y-1 text-sm text-text-muted">
+                      {undo.leftAlone.map((l) => (
+                        <li key={`${l.row}-${l.name}`}>{`Fila ${l.row}, ${l.name}: ${l.reason}`}</li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
+              </>
+            ) : null}
+          </>
+        ) : result ? (
+          <>
+            <Heading>{`Listo: se trajeron ${count(result.created + result.updated)} ${words.many}`}</Heading>
+            <p className="text-sm text-text-main">
+              {[
+                `${count(result.created)} nuevos y ${count(result.updated)} actualizados.`,
+                result.unchanged > 0 ? `${count(result.unchanged)} ya estaban igual.` : '',
+                result.skipped > 0 ? `${count(result.skipped)} que ya existían quedaron como estaban.` : '',
+                result.categoriesCreated > 0
+                  ? `${result.categoriesCreated === 1 ? 'Se creó' : 'Se crearon'} ${counted(result.categoriesCreated, 'categoría', 'categorías')}.`
+                  : '',
+                left > 0 ? `${left === 1 ? 'Quedó' : 'Quedaron'} afuera ${counted(left, 'fila', 'filas')}.` : '',
+              ]
+                .filter(Boolean)
+                .join(' ')}
+            </p>
+          </>
+        ) : null}
+        <div className="flex flex-wrap gap-2">
+          <Link href={listHref} className={PRIMARY}>
+            {`Ver los ${words.many}`}
+          </Link>
+          {left > 0 ? (
+            <button
+              type="button"
+              className={BUTTON}
+              disabled={download.busy}
+              onClick={() => void download.run(imports.problemsUrl(load.id, 'xlsx'))}
+            >
+              {download.busy ? 'Preparando el archivo…' : left === 1
+                  ? 'Bajar la fila'
+                  : `Bajar las ${count(left)} filas`}
+            </button>
+          ) : null}
+          {load.status === 'saved' ? (
+            <button type="button" className={BUTTON} onClick={onUndo}>
+              Deshacer la carga
+            </button>
+          ) : (
+            <button type="button" className={BUTTON} onClick={onRestart}>
+              Traer otro archivo
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

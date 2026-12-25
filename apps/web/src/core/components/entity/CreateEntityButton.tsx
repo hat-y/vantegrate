@@ -24,6 +24,11 @@ import type { ObjectLabelInfo } from '@/core/lib/registry/entityLabels';
 import { singularLabelEs } from '@/core/lib/registry/entityLabels';
 import { useToast } from '@/core/components/ui/Toast';
 import { createdOne } from '@/core/lib/registry/newWords';
+import ActionMenu from '@/core/modules/sellium/excel/ActionMenu';
+import { useBreakpoint } from '@/core/hooks/useBreakpoint';
+
+const TRIGGER =
+  'inline-flex h-11 items-center sm:h-9 px-4 bg-primary text-white rounded-md text-sm font-semibold hover:bg-primary/90 transition-colors shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -51,6 +56,11 @@ export interface CreateEntityButtonProps {
    * Called BEFORE the modal closes (which is the modal's own concern).
    */
   onCreated?: (recordId: string) => void;
+  /**
+   * Other ways of creating: with it the button opens a menu instead of the form. It gets how to
+   * open the form and answers the menu's items. A phone keeps the plain button.
+   */
+  menu?: (openForm: () => void) => (close: () => void) => React.ReactNode;
 }
 
 // ---------------------------------------------------------------------------
@@ -65,7 +75,9 @@ export default function CreateEntityButton({
   lookupOptions,
   objectLabels,
   onCreated,
+  menu,
 }: CreateEntityButtonProps) {
+  const phone = useBreakpoint() === 'phone';
   const [isOpen, setIsOpen] = useState(false);
   const router = useRouter();
   const { canCreate } = usePermissions();
@@ -88,14 +100,19 @@ export default function CreateEntityButton({
 
   return (
     <>
-      <button
-        type="button"
-        onClick={open}
-        className="inline-flex h-11 items-center sm:h-9 px-4 bg-primary text-white rounded-md text-sm font-semibold hover:bg-primary/90 transition-colors shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2"
-        data-testid="create-entity-button"
-      >
-        {triggerLabel}
-      </button>
+      {menu && !phone ? (
+        <ActionMenu
+          label={triggerLabel}
+          buttonClassName={TRIGGER}
+          buttonProps={{ 'data-testid': 'create-entity-button' }}
+        >
+          {menu(open)}
+        </ActionMenu>
+      ) : (
+        <button type="button" onClick={open} className={TRIGGER} data-testid="create-entity-button">
+          {triggerLabel}
+        </button>
+      )}
       <EntityFormModal
         description="Completá los datos y guardá."
         open={isOpen}
