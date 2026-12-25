@@ -1,6 +1,7 @@
 import { sectionLeafItems, type SetupSection } from './types';
 import { SETUP_REGISTRY } from './registry';
 import { ARCONTE_MODULE_KEY, ARCONTE_SETUP_SECTION } from './arconteSection';
+import { LABORATORY_SETUP_SECTION } from './laboratory/section';
 import { SELLIUM_MODULE_KEYS, SELLIUM_SETUP_SECTION } from './selliumSection';
 import { VANTIOS_MODULE_KEY, VANTIOS_SETUP_GROUP } from './vantiosSection';
 
@@ -41,11 +42,17 @@ export function setupSectionsFor(
     ...(modules.some((m) => (SELLIUM_MODULE_KEYS as readonly string[]).includes(m)) ? [SELLIUM_SETUP_SECTION] : []),
     ...(modules.includes(ARCONTE_MODULE_KEY) ? [ARCONTE_SETUP_SECTION] : []),
     ...(modules.some((m) => AI_MODULE_KEYS.includes(m)) ? [APPS_SECTION] : []),
+    LABORATORY_SETUP_SECTION,
   ];
-  // A section left with nothing to show (Sellium without the models grant) is not listed.
+  // A section left with nothing to show (Sellium without the models grant, Laboratorio without its
+  // own) is not listed.
   return all
     .map((section) => visibleTo(section, modules, permissions))
-    .filter((section) => section.ID !== SELLIUM_SETUP_SECTION.ID || sectionLeafItems(section).length > 0);
+    .filter(
+      (section) =>
+        ![SELLIUM_SETUP_SECTION.ID, LABORATORY_SETUP_SECTION.ID].includes(section.ID) ||
+        sectionLeafItems(section).length > 0,
+    );
 }
 
 /** The VantiOS entries live in Administración, after its platform groups. */
