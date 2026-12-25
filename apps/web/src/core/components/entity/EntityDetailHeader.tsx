@@ -205,7 +205,13 @@ export default function EntityDetailHeader({
         }
         menu={
           record ? (
-            <EntityActionsMenu apiName={objectKey} recordId={record.id} onEdit={onEditClick} />
+            <EntityActionsMenu
+              apiName={objectKey}
+              recordId={record.id}
+              onEdit={onEditClick}
+              noun={typeName}
+              listHref={`/sellium/${slug}`}
+            />
           ) : null
         }
         keys={keys}

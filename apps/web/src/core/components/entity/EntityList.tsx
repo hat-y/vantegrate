@@ -47,6 +47,7 @@ import EntityListClient from './EntityListClient';
 import EntityListBulkTable from './EntityListBulkTable';
 import { columnLayout, isNameField, nameType, renderCellValue, withComputed } from './listColumns';
 import EntityListHotkeys from './EntityListHotkeys';
+import RememberList from './RememberList';
 import {
   displayFieldLabel,
   pluralLabelEs,
@@ -288,6 +289,7 @@ function ListChrome({
     <SavedViewProvider view={view}>
     <div className="space-y-5" data-testid="entity-list">
       <EntityListHotkeys />
+      <RememberList />
       <PageHeader
         title={pluralLabelEs(objectKey, objectLabels)}
         actions={

@@ -14,6 +14,7 @@ import {
   getRecord,
   hydrateLookupFieldOptions,
   listFields,
+  listRecords,
 } from '@/core/lib/customObjectsClient';
 import { loadRelatedListsForRecord } from '@/core/lib/registry/loadRelatedLists';
 import { loadLineChoices } from '@/core/lib/registry/orderProductOptions';
@@ -35,6 +36,8 @@ import PermissionBoundary from './PermissionBoundary';
 import LoadError from './LoadError';
 import { permissionFailure } from './permissionFailure';
 import RecordDenied from './RecordDenied';
+import DeletedRecord from './DeletedRecord';
+import { pluralLabelEs, singularLabelEs } from '@/core/lib/registry/entityLabels';
 
 export interface EntityScreenProps {
   objectKey: string;
@@ -58,6 +61,33 @@ const EXTENSION_REGISTRY: Record<
 
 function isExtensionKey(key: string): boolean {
   return key in EXTENSION_REGISTRY;
+}
+
+/** The record is not among the live ones: it may be in the bin. */
+class RecordGone extends Error {}
+
+/** The bin has no lookup by id: its newest pages are read (500 deletions back). */
+const BIN_PAGES = 5;
+const BIN_PAGE_SIZE = 100;
+
+async function findInBin(apiName: string, recordId: string): Promise<RecordEnvelope | null> {
+  try {
+    for (let page = 1; page <= BIN_PAGES; page += 1) {
+      const { items } = await listRecords({
+        apiName,
+        page,
+        pageSize: BIN_PAGE_SIZE,
+        legacy: 'offset',
+        deleted: true,
+      });
+      const found = items.find((item) => item.id === recordId);
+      if (found) return found;
+      if (items.length < BIN_PAGE_SIZE) return null;
+    }
+  } catch {
+    // An unreadable bin says nothing: the answer stays «no encontrado».
+  }
+  return null;
 }
 
 function ScreenSkeleton({ detail }: { detail?: boolean }) {
@@ -106,7 +136,7 @@ async function EntityScreenBody({
       const fieldsLoad = listFields(objectKey);
       const recordLoad = recordId
         ? getRecord({ apiName: objectKey, recordId }).catch((err: unknown) => {
-            if (err instanceof CustomObjectError && err.statusCode === 404) notFound();
+            if (err instanceof CustomObjectError && err.statusCode === 404) throw new RecordGone();
             throw err;
           })
         : Promise.resolve(null);
@@ -128,6 +158,24 @@ async function EntityScreenBody({
       ]);
       if (lineChoices) lookupOptions = { ...lookupOptions, productId: lineChoices };
     } catch (err) {
+      if (err instanceof RecordGone) {
+        // Only who may restore learns that it existed.
+        const deleted = permissions.canDelete ? await findInBin(objectKey, recordId!) : null;
+        if (!deleted) notFound();
+        const labels = await resolveObjectLabelInfo(objectKey);
+        return (
+          <div data-testid="entity-screen">
+            <DeletedRecord
+              objectKey={objectKey}
+              slug={slug}
+              recordId={recordId!}
+              name={recordDisplayLabel(deleted)}
+              singular={singularLabelEs(objectKey, labels).toLocaleLowerCase('es')}
+              plural={pluralLabelEs(objectKey, labels)}
+            />
+          </div>
+        );
+      }
       // Refused by the server (a 404 is already «no encontrado»).
       if (err instanceof CustomObjectError && err.statusCode === 403) {
         return (
