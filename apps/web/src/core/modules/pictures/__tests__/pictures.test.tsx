@@ -90,7 +90,7 @@ const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => 
   const url = String(input);
   const method = init?.method ?? 'GET';
   calls.push(`${method} ${url}`);
-  if (method === 'GET' && url === '/api/products/p1/pictures') {
+  if (method === 'GET' && url === '/api/pictures/product/p1') {
     return Response.json(stored.map((id, position) => ({ id, position })));
   }
   const main = /^\/api\/pictures\/(\w+)\/main$/.exec(url);
@@ -240,7 +240,7 @@ describe('the pictures of a product in its record', () => {
   it('uploads several one after another with their progress; a failed one can be tried again', async () => {
     page([]);
     await choose([file('frente.png'), file('mal.png'), file('atras.png', 'image/png', 5 * 1024 * 1024)]);
-    expect(FakeXhr.all.map((x) => [x.url, x.name])).toEqual([['/api/products/p1/pictures', 'frente.png']]);
+    expect(FakeXhr.all.map((x) => [x.url, x.name])).toEqual([['/api/pictures/product/p1', 'frente.png']]);
     expect(leaveWarns()).toBe(true);
     await FakeXhr.all[0].progress(40);
     expect(
@@ -297,7 +297,7 @@ describe('the pictures of a product in its record', () => {
     expect(within(section()).queryByRole('button', { name: 'Hacer principal la foto 1' })).toBeNull();
     fireEvent.click(within(section()).getByRole('button', { name: 'Hacer principal la foto 2' }));
     await waitFor(() => expect(shown()).toEqual(['/api/pictures/b', '/api/pictures/a']));
-    expect(calls).toEqual(['POST /api/pictures/b/main', 'GET /api/products/p1/pictures']);
+    expect(calls).toEqual(['POST /api/pictures/b/main', 'GET /api/pictures/product/p1']);
     expect(router.refresh).toHaveBeenCalled();
   });
 
@@ -369,7 +369,7 @@ describe('the pictures in the forms of a product', () => {
     expect(screen.queryByText('Imágenes')).toBeNull();
     expect(document.querySelector('[name="imageKeys"]')).toBeNull();
     await choose([file('otra.png')]);
-    expect(FakeXhr.all[0].url).toBe('/api/products/p1/pictures');
+    expect(FakeXhr.all[0].url).toBe('/api/pictures/product/p1');
     for (const button of within(section()).getAllByRole('button')) {
       expect(button.getAttribute('type')).toBe('button');
     }
