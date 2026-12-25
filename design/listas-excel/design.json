@@ -1,0 +1,49 @@
+{
+ "title": "Listas con Excel: traer y exportar",
+ "brief": "Traer productos y clientes desde el Excel de la empresa, exportar a Excel o CSV a la vista en la lista, y listas de Sellium parejas con la Mesa de entrada de Arconte",
+ "chosen_note": "El dueño eligió 02-dentro-de-nuevo (B)",
+ "artboards": [
+  {
+   "file": "01-a-la-vista.html",
+   "title": "A · A la vista: dos botones",
+   "tradeoff": "Se encuentran sin buscar; suma dos botones arriba de cada lista",
+   "width": 1280,
+   "height": 860
+  },
+  {
+   "file": "02-dentro-de-nuevo.html",
+   "title": "B · Dentro de «Nuevo»",
+   "tradeoff": "Menos botones, y aparece justo al cargar; hay que abrir el menú para descubrirlo",
+   "width": 1280,
+   "height": 860
+  },
+  {
+   "file": "03-traer-columnas.html",
+   "title": "Traer de Excel · Paso 2: qué es cada columna",
+   "tradeoff": "Acepta el Excel como lo tenga la empresa; pide un paso más que una plantilla fija",
+   "width": 1280,
+   "height": 900
+  },
+  {
+   "file": "04-traer-revisar.html",
+   "title": "Traer de Excel · Paso 3: revisar antes de guardar",
+   "tradeoff": "Nada se guarda sin verlo; un paso más antes de terminar",
+   "width": 1280,
+   "height": 720
+  },
+  {
+   "file": "06-si-algo-falla.html",
+   "title": "Si algo falla",
+   "tradeoff": "Cada aviso dice qué pasó, dónde y cómo seguir; más texto que un error corto",
+   "width": 1280,
+   "height": 760
+  },
+  {
+   "file": "05-celular.html",
+   "title": "En el celular",
+   "tradeoff": "Todo en un menú para no llenar la pantalla",
+   "width": 390,
+   "height": 844
+  }
+ ]
+}
