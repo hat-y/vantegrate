@@ -42,6 +42,13 @@ fn steps_sql() -> &'static str {
         .expect("markers in migration 0095")
 }
 
+fn laboratory_sql() -> &'static str {
+    include_str!("../../migrations/0100_agent_lab_grant.sql")
+        .split("-- @backfill\n")
+        .nth(1)
+        .expect("marker in migration 0100")
+}
+
 /// The tests that rewrite the administrator sets take turns (they run in parallel and would lock
 /// each other's rows in opposite order).
 async fn one_at_a_time(tx: &mut sqlx::PgConnection) {
@@ -249,7 +256,13 @@ async fn migration_0084_gives_every_grant_to_the_administrator_set_of_each_tenan
     let keeper = insert_set(&mut tx, globex, &[("tab", "arconte.process", 128)]).await;
 
     for round in 0..2 {
-        for sql in [backfill_sql(), void_sql(), stock_sql(), steps_sql()] {
+        for sql in [
+            backfill_sql(),
+            void_sql(),
+            stock_sql(),
+            steps_sql(),
+            laboratory_sql(),
+        ] {
             sqlx::raw_sql(sql).execute(&mut *tx).await.unwrap();
         }
         let want = everything(&mut tx, acme).await;
@@ -281,7 +294,13 @@ async fn migration_0084_gives_every_grant_to_the_administrator_set_of_each_tenan
         .fetch_all(&mut *tx)
         .await
         .unwrap();
-    for sql in [backfill_sql(), void_sql(), stock_sql(), steps_sql()] {
+    for sql in [
+        backfill_sql(),
+        void_sql(),
+        stock_sql(),
+        steps_sql(),
+        laboratory_sql(),
+    ] {
         sqlx::raw_sql(sql).execute(&mut *tx).await.unwrap();
     }
     enter_tenant(&mut tx, acme).await;
