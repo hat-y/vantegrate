@@ -1727,6 +1727,157 @@ export interface GroupsResponse {
 	groups: Group[];
 }
 
+export interface ImportCategoryDto {
+	name: string;
+	rows: number;
+}
+
+/** One column of the chosen sheet and the field it was recognised as (`null`: not brought in). */
+export interface ImportColumnDto {
+	index: number;
+	header: string;
+	samples: string[];
+	field?: string;
+}
+
+/**
+ * `POST …/imports/{id}/confirm`. `expectedNew` and `expectedUpdate` are the figures the person
+ * saw; if they changed, nothing is saved.
+ */
+export interface ImportConfirmRequest {
+	createCategories?: boolean;
+	leaveOutProblems?: boolean;
+	expectedNew: number;
+	expectedUpdate: number;
+}
+
+/** One sheet of the file. `tooLarge`: more than 10.000 rows or 100 columns, it cannot be taken. */
+export interface ImportSheetDto {
+	name: string;
+	/** Data rows under the header of the chosen sheet, rows with something in the others. */
+	rows: number;
+	tooLarge: boolean;
+}
+
+/**
+ * A field a column can be, among those the person may write. `kind` is `text`, `number`,
+ * `money`, `date`, `boolean`, `picklist` or `category`.
+ */
+export interface ImportTargetDto {
+	key: string;
+	label: string;
+	kind: string;
+	required: boolean;
+	/** Options of a picklist, as they are shown. */
+	options: string[];
+	/** Existing records are found by this field. */
+	matches: boolean;
+}
+
+export interface ImportResultDto {
+	created: number;
+	updated: number;
+	unchanged: number;
+	skipped: number;
+	/** Rows not brought in: left out or with problems; the problems file holds them. */
+	leftOut: number;
+	categoriesCreated: number;
+	savedAt: string;
+}
+
+export interface ImportLeftAloneDto {
+	row: number;
+	name: string;
+	reason: string;
+}
+
+export interface ImportUndoDto {
+	/** What the load created, now in the bin. */
+	deleted: number;
+	/** What it updated, back as it was. */
+	restored: number;
+	leftAlone: ImportLeftAloneDto[];
+}
+
+export interface ImportDto {
+	id: string;
+	/** `Product` or `Customer`. */
+	object: string;
+	fileName: string;
+	/** `draft`, `saved` or `undone`. */
+	status: string;
+	expiresAt: string;
+	/** Empty once saved. */
+	sheets: ImportSheetDto[];
+	sheet: number;
+	/** Row number (from 1) of the column titles. */
+	headerRow: number;
+	columns: ImportColumnDto[];
+	targets: ImportTargetDto[];
+	/** `update` or `skip`. */
+	onExisting: string;
+	result?: ImportResultDto;
+	undo?: ImportUndoDto;
+}
+
+/** One problem of a row: which column, what it says and how to fix it. */
+export interface ImportProblemDto {
+	field?: string;
+	column: string;
+	value: string;
+	message: string;
+}
+
+export interface ImportSummaryDto {
+	total: number;
+	new: number;
+	update: number;
+	unchanged: number;
+	skipped: number;
+	problems: number;
+	leftOut: number;
+}
+
+/** `action` is `new`, `update`, `unchanged`, `skip`, `problem` or `leftOut`. */
+export interface ImportRowDto {
+	row: number;
+	action: string;
+	/** The texts of the row by field. */
+	values: BTreeMap<string, string>;
+	problems: ImportProblemDto[];
+}
+
+/** `GET …/imports/{id}/review`. */
+export interface ImportReviewDto {
+	summary: ImportSummaryDto;
+	/** Categories the file names and do not exist; they are created only on confirmation. */
+	newCategories: ImportCategoryDto[];
+	rows: ImportRowDto[];
+	page: number;
+	pageSize: number;
+	/** Rows of the asked filter. */
+	totalRows: number;
+	/** What concerns the whole file (a required column that is not mapped). */
+	problems: string[];
+}
+
+/** `PATCH …/imports/{id}/rows/{row}`: a `null` value empties the cell. */
+export interface ImportRowRequest {
+	values?: BTreeMap<string, string>;
+	leftOut?: boolean;
+}
+
+/**
+ * `PATCH …/imports/{id}`: absent members stay. `mapping` replaces the whole mapping, by column
+ * index. Changing `sheet` or `headerRow` recognises the columns again and drops corrections.
+ */
+export interface ImportSetupRequest {
+	sheet?: number;
+	headerRow?: number;
+	mapping?: BTreeMap<string, string>;
+	onExisting?: string;
+}
+
 /** An Arconte document created (or already existing) from an attachment. */
 export interface InboundEmailDocumentDto {
 	documentId: string;

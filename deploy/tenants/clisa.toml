@@ -76,7 +76,7 @@ grants = [
     # Create only: no read, no edit of existing customers.
     "customers:create", "customers.Name:edit", "customers.phone:edit",
     # Every tool of the product (S19c): a test fails when one is missing.
-    "tool.user-photos:execute", "tool.arconte_reprocess:execute", "tool.arconte_void:execute", "tool.arconte-settings:execute", "tool.sellium-export:execute",
+    "tool.user-photos:execute", "tool.arconte_reprocess:execute", "tool.arconte_void:execute", "tool.arconte-settings:execute", "tool.sellium-export:execute", "tool.sellium-import:execute",
     "tool.sellium-stock-adjust:execute",
     "tool.chat-folders:execute", "tool.bot-environment:execute", "tool.assistant-runtime:execute",
     "tool.email-mailbox:execute", "tool.vantios-arconte-edit-fields:execute",

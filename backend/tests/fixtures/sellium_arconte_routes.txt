@@ -107,3 +107,10 @@ PATCH  /api/chat/needs-human provider
 POST   /api/v1/webhooks/inbound-email provider inbound mail
 POST   /webhooks/meta/{tenant} signature
 POST   /api/chat/send public
+
+# Sellium: bringing records in from a file (sellium-excel S6)
+POST   /api/v1/sellium/imports grant tool.sellium-import, object create or edit
+PATCH  /api/v1/sellium/imports/{id} grant tool.sellium-import
+PATCH  /api/v1/sellium/imports/{id}/rows/{row} grant tool.sellium-import
+POST   /api/v1/sellium/imports/{id}/confirm grant tool.sellium-import, create/edit and field edit of each row
+POST   /api/v1/sellium/imports/{id}/undo grant tool.sellium-import, delete and edit of what it wrote

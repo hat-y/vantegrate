@@ -42,12 +42,17 @@ fn steps_sql() -> &'static str {
         .expect("markers in migration 0095")
 }
 
-/// The export grant of Sellium (migration 0103).
-fn export_sql() -> &'static str {
-    include_str!("../../migrations/0103_sellium_export_grant.sql")
-        .split("-- @backfill\n")
-        .nth(1)
-        .expect("marker in migration 0103")
+/// The export and import grants of Sellium (migrations 0103 and 0104).
+fn excel_sql() -> [&'static str; 2] {
+    [
+        include_str!("../../migrations/0103_sellium_export_grant.sql"),
+        include_str!("../../migrations/0104_sellium_imports.sql"),
+    ]
+    .map(|sql| {
+        sql.split("-- @backfill\n")
+            .nth(1)
+            .expect("marker in migrations 0103 and 0104")
+    })
 }
 
 /// The tests that rewrite the administrator sets take turns (they run in parallel and would lock
@@ -257,12 +262,14 @@ async fn migration_0084_gives_every_grant_to_the_administrator_set_of_each_tenan
     let keeper = insert_set(&mut tx, globex, &[("tab", "arconte.process", 128)]).await;
 
     for round in 0..2 {
+        let [export, import] = excel_sql();
         for sql in [
             backfill_sql(),
             void_sql(),
             stock_sql(),
             steps_sql(),
-            export_sql(),
+            export,
+            import,
         ] {
             sqlx::raw_sql(sql).execute(&mut *tx).await.unwrap();
         }

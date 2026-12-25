@@ -83,6 +83,28 @@ Quién puede hacer qué se decide **solo** en Conjuntos de permisos (Setup > Con
 ### Sellium y Excel: exportar
 `GET /api/v1/objects/{Product|Customer|Order}/records/export?format=xlsx|csv&columns=a,b,c` más los parámetros de la lista (`q`, `filter[...]`, `filterLogic`, `sort`, `lowStock`, `productId`) devuelve **todos** los registros que la lista muestra, no la página: sale de la misma consulta (`record_list::select`), así que filtros, reglas de compartición y permisos de campo son los de la lista. Pide `tool.sellium-export:execute` (migración `0103`, solo «Administrador del sistema») y `read` del objeto. `columns` son las columnas visibles en su orden (en pedidos también `orderNumber`, `createdAt`, `lineCount`, `total`, `productQty`); sin él salen todos los campos legibles. Una columna que la persona no lee es `422 INVALID_FIELD`, igual que una inexistente. En `xlsx` el dinero (centavos → pesos, con formato de su moneda) y las fechas son números y fechas reales y un texto nunca es fórmula; el `csv` es `;`, coma decimal, `dd/mm/aaaa`, UTF-8 con BOM, con columna «Moneda» si hay importes y comilla inicial en lo que parezca fórmula. El archivo se arma entero antes de responder. Más de 50.000 registros: `422 EXPORT_TOO_LARGE` y no se genera nada.
 
+### Sellium y Excel: traer productos y clientes
+Desde un `.xlsx`, `.xls` o `.csv` propio (`/api/v1/sellium/imports`, migración `0104`). Pide `tool.sellium-import:execute` (solo «Administrador del sistema»), `read` más `create` o `edit` del objeto, y por cada fila lo mismo que el formulario: `create`/`edit`, permiso de cada campo (una columna de un campo que no se puede escribir ni se reconoce), «Ajustar stock» para cambiar el stock de un producto existente, visibilidad de escritura del registro y, para categorías nuevas, `categories:create`. Una carga es solo de quien la subió (a otra persona: 404). Los pedidos solo se exportan.
+
+| Método y ruta (bajo `/api/v1/sellium`) | Pedido | Respuesta |
+| :--- | :--- | :--- |
+| `POST /imports` | `multipart/form-data`: `object` (`Product`\|`Customer`), `file` | 201 `ImportDto`: hojas, hoja y fila de títulos detectadas, columnas con muestras y campo reconocido, campos posibles |
+| `GET /imports/{id}` | | `ImportDto` (con `result` o `undo`) |
+| `PATCH /imports/{id}` | `{sheet?, headerRow?, mapping?: {"0": "sku", "1": null}, onExisting?: "update"\|"skip"}` | `ImportDto` |
+| `GET /imports/{id}/review` | `?page&pageSize(≤200)&filter=all\|problems\|new\|update\|unchanged\|skip\|leftOut` | `ImportReviewDto`: totales, categorías nuevas, filas con `action` y problemas (columna, valor, cómo corregir) |
+| `PATCH /imports/{id}/rows/{row}` | `{values?: {campo: texto\|null}, leftOut?}` | `ImportReviewDto` con esa fila y los totales |
+| `GET /imports/{id}/problems` | `?format=xlsx\|csv` | archivo: las filas con problemas o dejadas afuera, con «Fila» y «Qué corregir» (también después de guardar) |
+| `POST /imports/{id}/confirm` | `{expectedNew, expectedUpdate, createCategories, leaveOutProblems}` | `ImportDto` guardada |
+| `POST /imports/{id}/undo` | | `ImportDto` con `undo: {deleted, restored, leftAlone}` |
+
+Reglas:
+- **Límites** (cada uno con su mensaje): 10 MB (`413`), 10.000 filas y 100 columnas por hoja (`SHEET_TOO_LARGE`), 20 hojas, 80 MB descomprimidos (zip bomb), rectángulo de un `.xls` acotado antes de abrirlo, contraseña (`FILE_PASSWORD`). Las fórmulas no se calculan: se lee el valor guardado. Una celda combinada repite su valor hacia abajo.
+- **Dónde vive el archivo entre revisar y guardar:** sus valores (no el archivo) en `sellium_imports`, con RLS, 24 horas el borrador y 30 días una carga guardada (al guardar se borran las hojas). Así el guardado no confía en el navegador, las correcciones sobreviven a un corte y repetir no vuelve a subir 10 MB. Las vencidas las borra la subida siguiente.
+- **Coincidencias:** producto por SKU; cliente por identificación, si no por correo (con otra identificación es otro cliente). Una celda vacía no borra nada.
+- **Guardar** es una transacción que usa el alta y la edición de registros (SKU, categorías, ledger de stock, auditoría, índice de campos): todo o nada. Vuelve a calcular la revisión; si cambiaron los totales, `409 IMPORT_REVIEW_CHANGED`. Repetirlo (doble clic, reintento) devuelve el mismo resultado. Uno a la vez por empresa (`409 IMPORT_BUSY`). Plazo de la ruta: 180 s. Mientras dura, otras escrituras de SKU de esa empresa esperan.
+- **Deshacer** manda a la papelera lo creado y devuelve lo actualizado, salvo lo que cambió después, que se informa y queda. Necesita además `delete` (lo creado) y `edit` (lo actualizado).
+- El guardado actualiza las estadísticas del planificador en el camino (`analyze_imported_records()`): sin eso, el control de SKU de cada fila lee todos los registros y una primera carga crece al cuadrado.
+
 ## 3. Versionado de API, Compatibilidad y Errores
 - **Contrato primario `/api/v1/` (OpenAPI 3.1):** generado desde Zod (prototipo) o `utoipa` (Rust).
 - **Regla de compatibilidad hacia atrás (crítica para Desktop/Mobile):** dentro de `/api/v1/` solo se permiten cambios **aditivos** (campos opcionales nuevos). Prohibido renombrar, cambiar tipos o eliminar campos sin abrir `/api/v2/` y una ventana formal de deprecación.

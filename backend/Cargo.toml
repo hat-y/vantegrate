@@ -22,6 +22,13 @@ async-imap = { version = "0.12", default-features = false, features = ["runtime-
 axum = "0.8"
 base64 = "0.22"
 mail-parser = { version = "1", default-features = false }
+# Reading the files a person brings in (sellium-excel T2): xlsx and xls (MIT), CSV (MIT or
+# Unlicense), Windows-1252 (Apache-2.0 or MIT); zip and cfb only to bound a file before opening it.
+calamine = { version = "0.41", features = ["chrono"] }
+cfb = "0.17"
+csv = "1"
+encoding_rs = "0.8"
+zip = { version = "9", default-features = false, features = ["deflate"] }
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
 sha2 = "0.10"
 subtle = "2"

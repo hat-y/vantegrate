@@ -8,6 +8,7 @@ mod onboarding;
 mod setup_user;
 
 mod export;
+mod import;
 
 use std::io::Cursor;
 

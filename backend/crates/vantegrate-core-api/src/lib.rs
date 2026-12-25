@@ -72,6 +72,7 @@ pub mod roles;
 #[cfg(test)]
 mod route_inventory;
 mod sellium_export;
+mod sellium_import;
 pub mod sellium_panel;
 pub mod sellium_stock;
 pub mod session_retention;

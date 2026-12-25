@@ -1,0 +1,189 @@
+use std::io::{Cursor, Write};
+
+use rust_xlsxwriter::{Formula, Workbook};
+use serde_json::{Value, json};
+
+use super::*;
+
+fn cells(sheet: &Sheet) -> Vec<(u32, Value)> {
+    sheet
+        .rows
+        .iter()
+        .map(|r| (r.n, Value::Array(r.cells.clone())))
+        .collect()
+}
+
+#[test]
+fn csv_takes_any_separator_and_windows_1252_and_keeps_line_numbers() {
+    for sep in [';', ',', '\t'] {
+        let text = format!("Nombre{sep}Precio\r\n\r\n\"Caño {sep} 1\"{sep}10\r\n'+54 11{sep}\r\n");
+        let (latin, _, _) = encoding_rs::WINDOWS_1252.encode(&text);
+        for bytes in [text.as_bytes().to_vec(), latin.into_owned()] {
+            let sheets = read("a.csv", &bytes).unwrap();
+            assert_eq!(
+                cells(&sheets[0]),
+                [
+                    (1, json!(["Nombre", "Precio"])),
+                    (3, json!([format!("Caño {sep} 1"), "10"])),
+                    (4, json!(["+54 11"])),
+                ],
+                "{sep:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn xlsx_reads_stored_values_merged_blocks_and_every_sheet() {
+    let mut book = Workbook::new();
+    let sheet = book.add_worksheet();
+    sheet.set_name("Lista").unwrap();
+    sheet.write_string(2, 0, "Código").unwrap();
+    sheet.write_string(2, 1, "Precio").unwrap();
+    sheet.write_string(2, 2, "Rubro").unwrap();
+    sheet.write_number(3, 0, 20_123_456_789.0).unwrap();
+    sheet
+        .write_formula(3, 1, Formula::new("=1+1").set_result("12.5"))
+        .unwrap();
+    sheet
+        .merge_range(3, 2, 4, 2, "Herramientas", &Default::default())
+        .unwrap();
+    sheet.write_number(4, 0, 2.0).unwrap();
+    book.add_worksheet().set_name("Vacía").unwrap();
+    let sheets = read("a.xlsx", &book.save_to_buffer().unwrap()).unwrap();
+    assert_eq!(sheets.len(), 2);
+    assert_eq!(
+        cells(&sheets[0]),
+        [
+            (3, json!(["Código", "Precio", "Rubro"])),
+            (4, json!([20_123_456_789i64, 12.5, "Herramientas"])),
+            (5, json!([2, null, "Herramientas"])),
+        ]
+    );
+    assert!(sheets[1].rows.is_empty());
+}
+
+#[test]
+fn too_many_columns_rows_or_sheets_are_said_and_never_built() {
+    let mut book = Workbook::new();
+    let sheet = book.add_worksheet();
+    sheet.write_string(0, MAX_COLUMNS as u16, "x").unwrap();
+    let sheets = read("a.xlsx", &book.save_to_buffer().unwrap()).unwrap();
+    assert!(sheets[0].over && sheets[0].rows.is_empty());
+
+    let text = "a;b\n".repeat(MAX_ROWS + HEADER_WINDOW + 1);
+    assert!(read("a.csv", text.as_bytes()).unwrap()[0].over);
+
+    let mut book = Workbook::new();
+    for _ in 0..=MAX_SHEETS {
+        book.add_worksheet();
+    }
+    let err = read("a.xlsx", &book.save_to_buffer().unwrap()).unwrap_err();
+    assert_eq!(err.code, "FILE_TOO_MANY_SHEETS");
+}
+
+fn zip_of(name: &str, size: usize) -> Vec<u8> {
+    let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    let options = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated);
+    zip.start_file(name, options).unwrap();
+    let block = vec![b'a'; 1024 * 1024];
+    for _ in 0..size {
+        zip.write_all(&block).unwrap();
+    }
+    zip.finish().unwrap().into_inner()
+}
+
+#[test]
+fn hostile_and_broken_files_are_refused_in_words() {
+    let bomb = zip_of("xl/worksheets/sheet1.xml", 100);
+    assert!(bomb.len() < MAX_FILE_BYTES);
+    assert_eq!(read("a.xlsx", &bomb).unwrap_err().code, "FILE_TOO_LARGE");
+    for (bytes, code) in [
+        (Vec::new(), "FILE_EMPTY"),
+        (b"\n;\n".to_vec(), "FILE_EMPTY"),
+        (b"PK\x03\x04garbage".to_vec(), "FILE_UNREADABLE"),
+        (CFB_MAGIC.to_vec(), "FILE_UNREADABLE"),
+        (b"\x89PNG\r\n\x1a\n\0\0\0".to_vec(), "FILE_UNSUPPORTED"),
+        (vec![b'a'; MAX_FILE_BYTES + 1], "FILE_TOO_LARGE"),
+    ] {
+        let err = read("a.xlsx", &bytes).unwrap_err();
+        assert_eq!(err.code, code);
+        assert!(
+            err.message.ends_with("No se guardó nada."),
+            "{}",
+            err.message
+        );
+    }
+}
+
+fn record(out: &mut Vec<u8>, kind: u16, body: &[u8]) {
+    out.extend_from_slice(&kind.to_le_bytes());
+    out.extend_from_slice(&(body.len() as u16).to_le_bytes());
+    out.extend_from_slice(body);
+}
+
+fn bof(out: &mut Vec<u8>, kind: u16) {
+    let mut body = vec![0x00, 0x06];
+    body.extend_from_slice(&kind.to_le_bytes());
+    body.extend_from_slice(&[0; 12]);
+    record(out, 0x0809, &body);
+}
+
+/// A minimal BIFF8 workbook with one sheet holding `numbers` (row, column, value).
+fn xls(numbers: &[(u16, u16, f64)], extra: Option<(u16, &[u8])>) -> Vec<u8> {
+    let mut globals = Vec::new();
+    bof(&mut globals, 0x0005);
+    if let Some((kind, body)) = extra {
+        record(&mut globals, kind, body);
+    }
+    let mut bound = vec![0; 6];
+    bound.extend_from_slice(&[1, 0, b'A']);
+    // The sheet starts after this record and the end of the globals.
+    let offset = (globals.len() + 4 + bound.len() + 4) as u32;
+    bound[..4].copy_from_slice(&offset.to_le_bytes());
+    record(&mut globals, 0x0085, &bound);
+    record(&mut globals, 0x000A, &[]);
+    bof(&mut globals, 0x0010);
+    for (row, col, value) in numbers {
+        let mut body = Vec::new();
+        body.extend_from_slice(&row.to_le_bytes());
+        body.extend_from_slice(&col.to_le_bytes());
+        body.extend_from_slice(&[0, 0]);
+        body.extend_from_slice(&value.to_le_bytes());
+        record(&mut globals, 0x0203, &body);
+    }
+    record(&mut globals, 0x000A, &[]);
+    let mut file = cfb::CompoundFile::create(Cursor::new(Vec::new())).unwrap();
+    file.create_stream("/Workbook")
+        .unwrap()
+        .write_all(&globals)
+        .unwrap();
+    file.flush().unwrap();
+    file.into_inner().into_inner()
+}
+
+#[test]
+fn xls_is_read_and_a_password_or_a_huge_rectangle_is_refused() {
+    let sheets = read("a.xls", &xls(&[(0, 0, 1.0), (1, 1, 2.5)], None)).unwrap();
+    assert_eq!(
+        cells(&sheets[0]),
+        [(1, json!([1])), (2, json!([null, 2.5]))]
+    );
+    let secret = xls(&[(0, 0, 1.0)], Some((0x002F, &[0, 0, 1, 1, 2, 2])));
+    assert_eq!(read("a.xls", &secret).unwrap_err().code, "FILE_PASSWORD");
+    let spread = xls(&[(0, 0, 1.0), (65_535, 255, 2.0)], None);
+    assert_eq!(read("a.xls", &spread).unwrap_err().code, "FILE_TOO_LARGE");
+}
+
+#[test]
+fn an_encrypted_xlsx_is_told_apart() {
+    let mut file = cfb::CompoundFile::create(Cursor::new(Vec::new())).unwrap();
+    file.create_stream("/EncryptedPackage")
+        .unwrap()
+        .write_all(b"x")
+        .unwrap();
+    file.flush().unwrap();
+    let bytes = file.into_inner().into_inner();
+    assert_eq!(read("a.xlsx", &bytes).unwrap_err().code, "FILE_PASSWORD");
+}

@@ -102,8 +102,29 @@ fn is_inbound_email(req: &Request) -> bool {
 }
 
 /// Body limit of this request: the global one, or the route-scoped one of a large-body route.
+/// `POST /api/v1/sellium/imports`: a person's file of up to 10 MiB plus framing.
+fn is_import_upload(req: &Request) -> bool {
+    req.method() == Method::POST && req.uri().path() == "/api/v1/sellium/imports"
+}
+
+/// Saving or undoing a load writes thousands of records in one transaction.
+fn is_import_save(req: &Request) -> bool {
+    req.method() == Method::POST
+        && req
+            .uri()
+            .path()
+            .strip_prefix("/api/v1/sellium/imports/")
+            .is_some_and(|rest| rest.ends_with("/confirm") || rest.ends_with("/undo"))
+}
+
+const IMPORT_SAVE_DEADLINE: Duration = Duration::from_secs(180);
+
 fn body_limit_for(req: &Request, limits: &Limits) -> usize {
-    if is_arconte_upload(req) {
+    if is_import_upload(req) {
+        limits
+            .max_body_bytes
+            .max(crate::sellium_import::UPLOAD_BODY_LIMIT)
+    } else if is_arconte_upload(req) {
         limits.max_body_bytes.max(UPLOAD_BODY_LIMIT)
     } else if is_inbound_email(req) {
         limits
@@ -134,6 +155,8 @@ fn body_limit_for(req: &Request, limits: &Limits) -> usize {
 async fn enforce_deadline(State(limits): State<Limits>, req: Request, next: Next) -> Response {
     let deadline = if is_arconte_process(&req) {
         limits.request_timeout.max(ARCONTE_PROCESS_DEADLINE)
+    } else if is_import_save(&req) {
+        limits.request_timeout.max(IMPORT_SAVE_DEADLINE)
     } else {
         limits.request_timeout
     };

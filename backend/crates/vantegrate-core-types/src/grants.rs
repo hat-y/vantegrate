@@ -232,6 +232,9 @@ pub const TOOL_SELLIUM_STOCK_ADJUST: &str = "sellium-stock-adjust";
 /// `tool.sellium-export:execute` (sellium-excel S6): take the records of a list as a file, on top
 /// of reading them.
 pub const TOOL_SELLIUM_EXPORT: &str = "sellium-export";
+/// `tool.sellium-import:execute`: bring products and customers in from a file, on top of creating
+/// and editing them.
+pub const TOOL_SELLIUM_IMPORT: &str = "sellium-import";
 
 /// The steps of an order (sellium-records S19): confirm (and back to draft), ship and deliver,
 /// cancel. Which action asks which is decided next to the order state machine.
@@ -264,6 +267,7 @@ pub fn all_tools() -> Vec<&'static str> {
         TOOL_ARCONTE_SETTINGS,
         TOOL_SELLIUM_STOCK_ADJUST,
         TOOL_SELLIUM_EXPORT,
+        TOOL_SELLIUM_IMPORT,
     ];
     out.extend(ORDER_STEP_TOOLS);
     out.extend(SETUP_WRITE_TOOLS);

@@ -242,7 +242,7 @@ pub(crate) const CURRENCY_KEY: &str = "currency";
 /// used by this create changes: an explicit `currency` in the body wins and goes through the
 /// field's own validation (the picklist), and no stored record is touched. A default filled by
 /// the system is not a caller write, so field-level security is unaffected (see `given_keys`).
-async fn apply_tenant_currency(
+pub(crate) async fn apply_tenant_currency(
     tx: &mut TenantTx,
     object: &ObjectRow,
     fields: &mut [RecordField],
