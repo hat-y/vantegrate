@@ -286,6 +286,10 @@ export default function InboxPage() {
   );
   const uploads = useUploads({
     notify,
+    onRead: useCallback(
+      () => void queryClient.invalidateQueries({ queryKey: ['arconte', 'documents'] }),
+      [queryClient],
+    ),
     onAccepted: (id) => {
       setFresh((prev) => new Set(prev).add(id));
       setTimeout(
@@ -300,8 +304,6 @@ export default function InboxPage() {
       void queryClient.invalidateQueries({ queryKey: ['arconte', 'documents'] });
     },
   });
-  const { onDocuments } = uploads;
-
   const sortParam = sort ? `${sort.key}:${sort.direction}` : undefined;
   const statusParam = filter !== 'all' && filter !== 'alerts' ? filter : undefined;
   const alertsOnlyParam = filter === 'alerts' ? true : undefined;
@@ -329,8 +331,8 @@ export default function InboxPage() {
     ],
     enabled: days !== null,
     placeholderData: keepPreviousData,
-    queryFn: async ({ signal }) => {
-      const out = await arconteDocuments.list(
+    queryFn: ({ signal }) =>
+      arconteDocuments.list(
         {
           days: days as number,
           status: statusParam,
@@ -348,10 +350,7 @@ export default function InboxPage() {
           pageSize,
         },
         signal,
-      );
-      onDocuments(out.documents);
-      return out;
-    },
+      ),
     refetchInterval: (q) =>
       q.state.data?.documents.some(isReading) ? POLL_MS : false,
   });

@@ -15,6 +15,7 @@ import {
   makeDoc,
   problem,
   renderWithProviders,
+  type Call,
 } from './kit';
 
 import { push, resetNav, seedNav } from './navMock';
@@ -35,6 +36,14 @@ function api(documents = DOCS, settings = SETTINGS) {
     (c) => (c.url.pathname === '/api/arconte/settings' ? json(settings) : undefined),
     (c) => (c.url.pathname === '/api/arconte/documents' && c.method === 'GET' ? json(listOf(documents)) : undefined),
   );
+}
+
+/** `POST documents/states`: answers for the ids asked, from what `of` knows about each. */
+function states(of: (id: string) => Record<string, unknown> | undefined) {
+  return (c: Call) =>
+    c.url.pathname === '/api/arconte/documents/states'
+      ? json({ documents: (c.body as { ids: string[] }).ids.flatMap((id) => (of(id) ? [{ id, ...of(id) }] : [])) })
+      : undefined;
 }
 
 const row = (code: string) => screen.getByTestId(`arconte-row-${code}`);
@@ -488,7 +497,7 @@ describe('upload', () => {
     const accepted = screen.getByText('Se aceptó 1 archivo y se rechazaron 2');
     expect(accepted.closest('[role="status"], [role="region"], [role="alert"]')?.className).toContain('top-32');
     expect(panel.contains(accepted)).toBe(false);
-    expect(within(panel).getByRole('status').textContent).toBe('1 en curso');
+    expect(within(panel).getByRole('status').textContent).toBe('0 de 3 listos · 2 rechazados');
 
     // The new document shows up in the table as Procesando (the list was refreshed).
     expect(await screen.findByTestId('arconte-row-ARC-000006')).toBeTruthy();
@@ -497,25 +506,97 @@ describe('upload', () => {
 
   it('marks the file as done once Arconte read it, and says so', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    let docs = [makeDoc({ id: 'new', code: 'ARC-000006', status: 'processing' })];
+    let status = 'processing';
     installFetch(
       (c) => (c.url.pathname === '/api/arconte/settings' ? json(SETTINGS) : undefined),
-      (c) => (c.url.pathname === '/api/arconte/documents' && c.method === 'GET' ? json(listOf(docs)) : undefined),
+      (c) => (c.url.pathname === '/api/arconte/documents' && c.method === 'GET' ? json(listOf([DOCS[2]])) : undefined),
+      states(() => ({ status })),
     );
     renderWithProviders(<InboxPage />);
-    await screen.findByTestId('arconte-row-ARC-000006');
+    await screen.findByTestId('arconte-row-ARC-000003');
     chooseFiles([fileOf('factura.pdf')]);
     const panel = await screen.findByTestId('arconte-upload-panel');
     FakeXhr.all[0].answer(200, { files: [{ fileName: 'factura.pdf', accepted: true, documentId: 'new' }] });
     await within(panel).findByText('Aceptado · Leyendo con IA…');
 
-    docs = [makeDoc({ id: 'new', code: 'ARC-000006', status: 'review' })];
+    status = 'review';
     await vi.advanceTimersByTimeAsync(4100);
     expect(await within(panel).findByText('Listo · pasó a Revisión')).toBeTruthy();
     const finished = screen.getByText('Arconte terminó de leer el documento');
     expect(finished.closest('[role="status"], [role="region"], [role="alert"]')?.className).toContain('top-32');
     expect(panel.contains(finished)).toBe(false);
-    expect(within(panel).getByRole('status').textContent).toBe('1 listos');
+    expect(within(panel).getByRole('status').textContent).toBe('1 de 1 listos');
+  });
+
+  it('says the end of every file with one request for all of them, whatever the list shows, and then stops asking', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    seedNav('status=approved&page=3');
+    let read = false;
+    const f = installFetch(
+      (c) => (c.url.pathname === '/api/arconte/settings' ? json(SETTINGS) : undefined),
+      // None of the uploaded documents is ever in the page of the list.
+      (c) => (c.url.pathname === '/api/arconte/documents' && c.method === 'GET' ? json(listOf([DOCS[3]])) : undefined),
+      states((id) =>
+        !read
+          ? { status: 'processing' }
+          : id === 'n1'
+            ? { status: 'validated' }
+            : id === 'n2'
+              ? { status: 'error', errorMessage: 'Formato no soportado: .heic.' }
+              : undefined,
+      ),
+    );
+    renderWithProviders(<InboxPage />);
+    await screen.findByTestId('arconte-row-ARC-000002');
+    chooseFiles([fileOf('uno.pdf'), fileOf('dos.pdf'), fileOf('tres.pdf')]);
+    FakeXhr.all.forEach((x, i) => x.answer(200, { files: [{ fileName: x.fileName, accepted: true, documentId: `n${i + 1}` }] }));
+    const panel = await screen.findByTestId('arconte-upload-panel');
+    await waitFor(() => expect(within(panel).getAllByText('Aceptado · Leyendo con IA…')).toHaveLength(3));
+    expect(within(panel).getByRole('status').textContent).toBe('0 de 3 listos');
+
+    const before = f.count('POST', '/api/arconte/documents/states');
+    const lists = f.count('GET', '/api/arconte/documents');
+    read = true;
+    await vi.advanceTimersByTimeAsync(4100);
+    expect(await within(panel).findByText('Listo · pasó a Validado')).toBeTruthy();
+    expect(within(panel).getByText('No se pudo leer: Formato no soportado: .heic.')).toBeTruthy();
+    expect(within(panel).getByText('No se pudo leer: El documento ya no está en Arconte.')).toBeTruthy();
+    expect(within(panel).getByRole('status').textContent).toBe('1 de 3 listos · 2 con error');
+    expect(f.count('POST', '/api/arconte/documents/states')).toBe(before + 1);
+    expect((f.last('POST', '/api/arconte/documents/states')?.body as { ids: string[] }).ids.sort()).toEqual(['n1', 'n2', 'n3']);
+    // The list is read again, so its counts follow.
+    await waitFor(() => expect(f.count('GET', '/api/arconte/documents')).toBeGreaterThan(lists));
+
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(f.count('POST', '/api/arconte/documents/states')).toBe(before + 1);
+  });
+
+  it('waits for a slow queue while files still finish, and gives up on the ones that stop moving', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let first = 'processing';
+    const f = installFetch(
+      (c) => (c.url.pathname === '/api/arconte/settings' ? json(SETTINGS) : undefined),
+      (c) => (c.url.pathname === '/api/arconte/documents' && c.method === 'GET' ? json(listOf([DOCS[2]])) : undefined),
+      states((id) => (id === 'n1' ? { status: first } : { status: 'processing', processingStuck: true })),
+    );
+    renderWithProviders(<InboxPage />);
+    await screen.findByTestId('arconte-row-ARC-000003');
+    chooseFiles([fileOf('uno.pdf'), fileOf('dos.pdf')]);
+    FakeXhr.all.forEach((x, i) => x.answer(200, { files: [{ fileName: x.fileName, accepted: true, documentId: `n${i + 1}` }] }));
+    const panel = await screen.findByTestId('arconte-upload-panel');
+
+    await vi.advanceTimersByTimeAsync(150_000);
+    expect(within(panel).getAllByText('Aceptado · Leyendo con IA…')).toHaveLength(2);
+    first = 'review';
+    await vi.advanceTimersByTimeAsync(4100);
+    expect(await within(panel).findByText('Listo · pasó a Revisión')).toBeTruthy();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(within(panel).getByText('Aceptado · Leyendo con IA…')).toBeTruthy();
+    await vi.advanceTimersByTimeAsync(70_000);
+    expect(await within(panel).findByText('No se pudo leer: La lectura no terminó.')).toBeTruthy();
+    const asked = f.count('POST', '/api/arconte/documents/states');
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(f.count('POST', '/api/arconte/documents/states')).toBe(asked);
   });
 
   it('keeps the search, filters, order and page of the inbox when a file is accepted', async () => {

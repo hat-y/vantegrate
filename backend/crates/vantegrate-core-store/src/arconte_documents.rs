@@ -176,6 +176,15 @@ pub struct ArcontePurchasePriceRow {
     pub amount: Option<String>,
 }
 
+/// What the upload panel follows of a document.
+#[derive(Debug, Clone, PartialEq, Eq, FromRow)]
+pub struct ArconteStateRow {
+    pub id: Uuid,
+    pub status: String,
+    pub error_message: Option<String>,
+    pub updated_at: DateTime<Utc>,
+}
+
 /// A line with a unit price of a previous document.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ArconteHistoryLine {
@@ -1047,6 +1056,20 @@ impl TenantTx {
         ))
         .bind(id)
         .fetch_optional(&mut **self)
+        .await?)
+    }
+
+    /// Status of the live documents among `ids`, in one query.
+    pub async fn arconte_document_states(
+        &mut self,
+        ids: &[Uuid],
+    ) -> Result<Vec<ArconteStateRow>, StoreError> {
+        Ok(sqlx::query_as(
+            "SELECT id, status, error_message, updated_at FROM arconte_documents \
+             WHERE id = ANY($1) AND deleted_at IS NULL",
+        )
+        .bind(ids.to_vec())
+        .fetch_all(&mut **self)
         .await?)
     }
 

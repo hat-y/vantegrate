@@ -8,6 +8,8 @@ import type {
   ArconteConversationDocuments,
   ArconteDocument,
   ArconteDocumentList,
+  ArconteDocumentState,
+  ArconteDocumentStates,
   ArconteInsights,
   ArcontePurchasePrices,
   ArconteSettings,
@@ -48,6 +50,8 @@ function fieldsOf(value: unknown): FieldProblem[] {
 }
 
 const GENERIC = 'Ocurrió un error. Intentá de nuevo.';
+/** Most ids `documents/states` answers in one request (`STATES_LIMIT` of the API). */
+const STATES_LIMIT = 500;
 
 function problemOf(status: number, text: string): ArconteRequestError {
   const body = parseProblem(text);
@@ -134,6 +138,21 @@ export const arconteDocuments = {
       },
       signal,
     ),
+  /** How the reading of these documents goes; a document that is gone has no entry. */
+  states: async (ids: string[], signal?: AbortSignal): Promise<ArconteDocumentState[]> => {
+    const out: ArconteDocumentState[] = [];
+    for (let from = 0; from < ids.length; from += STATES_LIMIT) {
+      const part = await json<ArconteDocumentStates>(
+        'POST',
+        'documents/states',
+        { ids: ids.slice(from, from + STATES_LIMIT) },
+        undefined,
+        signal,
+      );
+      out.push(...part.documents);
+    }
+    return out;
+  },
   get: (id: string, signal?: AbortSignal) =>
     json<ArconteDocument>('GET', `documents/${encodeURIComponent(id)}`, undefined, undefined, signal),
   patch: (id: string, body: Record<string, unknown>) =>

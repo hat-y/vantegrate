@@ -34,10 +34,11 @@ use vantegrate_core_store::setup_audit::SetupAuditEntry;
 use vantegrate_core_types::FieldError;
 use vantegrate_core_types::arconte_documents::{
     ArconteDocument, ArconteDocumentCounts, ArconteDocumentLine, ArconteDocumentList,
+    ArconteDocumentState, ArconteDocumentStates, ArconteDocumentStatesRequest,
     ArconteDocumentSummary, ArconteDuplicate, ArconteExportRequest, ArconteInsights,
     ArconteInsightsSlice, ArcontePurchasePrice, ArcontePurchasePrices, ArconteSettings,
-    ArconteSeverity, COUNTED_STATUSES, DOCUMENT_TYPES, EXPORT_FORMATS, SOURCES, STATUSES,
-    UPLOAD_BODY_LIMIT,
+    ArconteSeverity, COUNTED_STATUSES, DOCUMENT_TYPES, EXPORT_FORMATS, SOURCES, STATES_LIMIT,
+    STATUSES, UPLOAD_BODY_LIMIT,
 };
 use vantegrate_core_types::grants::{
     Action, ResourceType, TOOL_ARCONTE_SCREEN_APPROVE, TOOL_ARCONTE_SCREEN_EXPORT,
@@ -58,6 +59,7 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/documents", get(list_documents))
         .route("/documents/export", post(export_documents))
+        .route("/documents/states", post(document_states))
         .route(
             "/documents/upload",
             post(crate::arconte_intake::upload)
@@ -2250,8 +2252,12 @@ async fn reprocess_document(
 
 /// In `processing` for longer than STUCK_PROCESSING_MINUTES.
 fn stuck_in_processing(row: &ArconteDocumentRow) -> bool {
-    row.status == "processing"
-        && Utc::now() - row.updated_at > Duration::minutes(i64::from(STUCK_PROCESSING_MINUTES))
+    stuck_since(&row.status, row.updated_at)
+}
+
+fn stuck_since(status: &str, updated_at: DateTime<Utc>) -> bool {
+    status == "processing"
+        && Utc::now() - updated_at > Duration::minutes(i64::from(STUCK_PROCESSING_MINUTES))
 }
 
 /// Whether a document can be read again: in Revisión, Validado or Error, or in `processing` for
@@ -2434,6 +2440,52 @@ async fn void_document(
     let out = detail(&mut tx, &principal, id).await?;
     tx.commit().await.map_err(|e| internal(&e))?;
     Ok(Json(out))
+}
+
+// ── States ─────────────────────────────────────────────────────────────────────────────────────
+
+/// How the reading of many documents goes, so the upload panel follows every file it sent with one
+/// request, whatever page or filter the list shows.
+async fn document_states(
+    State(state): State<AppState>,
+    ArconteAccess(principal): ArconteAccess,
+    body: Bytes,
+) -> Result<Json<ArconteDocumentStates>, ApiError> {
+    require(&principal, Cap::Read)?;
+    let req: ArconteDocumentStatesRequest = parse_json(&body)?;
+    let mut f = Fields::new();
+    let mut ids = Vec::new();
+    if req.ids.len() > STATES_LIMIT {
+        f.reject(
+            "/ids",
+            format!("Se consultan hasta {STATES_LIMIT} documentos por vez."),
+        );
+    } else {
+        for (i, raw) in req.ids.iter().enumerate() {
+            match Uuid::parse_str(raw) {
+                Ok(id) => ids.push(id),
+                Err(_) => {
+                    f.reject(&format!("/ids/{i}"), "Debe ser un identificador válido.");
+                }
+            }
+        }
+    }
+    f.finish()?;
+    let mut tx = begin(&state, &principal.tenant).await?;
+    let rows = tx
+        .arconte_document_states(&ids)
+        .await
+        .map_err(|e| internal(&e))?;
+    let documents = rows
+        .into_iter()
+        .map(|r| ArconteDocumentState {
+            id: r.id.to_string(),
+            processing_stuck: stuck_since(&r.status, r.updated_at).then_some(true),
+            status: r.status,
+            error_message: r.error_message,
+        })
+        .collect();
+    Ok(Json(ArconteDocumentStates { documents }))
 }
 
 // ── Export ─────────────────────────────────────────────────────────────────────────────────────

@@ -431,6 +431,28 @@ export interface ArconteDocumentList {
 	summary: ArconteDocumentSummary;
 }
 
+/** How the reading of one document goes. */
+export interface ArconteDocumentState {
+	id: string;
+	status: string;
+	errorMessage?: string;
+	/** `processing` for longer than a reading takes. */
+	processingStuck?: boolean;
+}
+
+/**
+ * Answer of `POST /api/v1/arconte/documents/states`: the live documents among the ids asked, in
+ * no particular order. An id without an entry is gone (or was never this company's).
+ */
+export interface ArconteDocumentStates {
+	documents: ArconteDocumentState[];
+}
+
+/** Body of `POST /api/v1/arconte/documents/states`: at most [`STATES_LIMIT`] ids. */
+export interface ArconteDocumentStatesRequest {
+	ids: string[];
+}
+
 /** Body of `POST /api/v1/arconte/documents/export`. */
 export interface ArconteExportRequest {
 	/** `xlsx`, `csv`, `csv-semicolon` or `tsv`; blank = the tenant's default. */

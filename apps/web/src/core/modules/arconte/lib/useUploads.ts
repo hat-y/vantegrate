@@ -3,13 +3,15 @@
 /**
  * Upload queue of the Mesa de entrada: one request per file (own progress and own verdict), a
  * small pool of concurrent requests, and the follow-up of every accepted file until Arconte
- * finishes reading it (the inbox polling feeds `onDocuments`).
+ * finishes reading it. The queue asks for the states of its own documents (one request for all of
+ * them), so it does not depend on what the list on screen shows.
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { userMessage } from '@/core/lib/errors/userError';
-import { UPLOAD_MAX_BYTES, uploadDocument } from './client';
-import type { ArconteDocument } from './contract';
+import { UPLOAD_MAX_BYTES, arconteDocuments, uploadDocument } from './client';
+import { STATUS_LABEL, STUCK_COPY, statusOf, type ArconteDocumentState } from './contract';
 import { formatSize } from './format';
 
 export type UploadState =
@@ -45,6 +47,12 @@ export interface UploadNotice {
 }
 
 const CONCURRENCY = 3;
+const POLL_MS = 4000;
+/**
+ * A long queue marks documents that are only waiting as stuck: they are given up on when every
+ * pending one says so and nothing was accepted or finished for this long.
+ */
+const STUCK_GRACE_MS = 120_000;
 
 function plural(n: number, one: string, many: string): string {
   return n === 1 ? one : many;
@@ -94,22 +102,23 @@ export function readNotice(items: UploadItem[]): UploadNotice {
 export function useUploads(opts: {
   /** A file was accepted: the list should be refreshed. */
   onAccepted: (documentId: string) => void;
+  /** Some readings finished: the list should be refreshed. */
+  onRead: () => void;
   notify: (n: UploadNotice) => void;
 }) {
-  const { onAccepted, notify } = opts;
+  const { onAccepted, onRead, notify } = opts;
   const [items, setItems] = useState<UploadItem[]>([]);
   const itemsRef = useRef<UploadItem[]>([]);
   const seq = useRef(0);
   const batchSeq = useRef(0);
   const announced = useRef(new Set<number>());
+  /** When the last file was accepted or finished. */
+  const movedAt = useRef(0);
 
-  useEffect(() => {
-    itemsRef.current = items;
-  }, [items]);
-
+  // The ref is the queue (workers and polling read it between renders); the state paints it.
   const patch = useCallback((id: number, change: Partial<UploadItem>) => {
-    setItems((prev) => prev.map((i) => (i.id === id ? { ...i, ...change } : i)));
     itemsRef.current = itemsRef.current.map((i) => (i.id === id ? { ...i, ...change } : i));
+    setItems(itemsRef.current);
   }, []);
 
   const addFiles = useCallback(
@@ -148,6 +157,7 @@ export function useUploads(opts: {
           try {
             const verdict = await uploadDocument(file, (progress) => patch(item.id, { progress }));
             if (verdict.accepted && verdict.documentId) {
+              movedAt.current = Date.now();
               patch(item.id, { state: 'reading', progress: 100, documentId: verdict.documentId });
               settle({ ...item, state: 'reading' });
               onAccepted(verdict.documentId);
@@ -169,39 +179,58 @@ export function useUploads(opts: {
     [notify, onAccepted, patch],
   );
 
-  /** Called with every fresh list: the accepted files whose document left `processing` are done. */
-  const onDocuments = useCallback(
-    (docs: ArconteDocument[]) => {
-      const byId = new Map(docs.map((d) => [d.id, d]));
+  /** Ends the items whose document (one of the `asked`) left `processing`, in one update. */
+  const settleReadings = useCallback(
+    (asked: ReadonlySet<string>, states: ArconteDocumentState[]) => {
+      const byId = new Map(states.map((s) => [s.id, s]));
+      // Every one still in `processing` says stuck, none left it now, and none did for a while.
+      const giveUp =
+        states.every((s) => s.status === 'processing' && s.processingStuck) &&
+        states.length === asked.size &&
+        Date.now() - movedAt.current >= STUCK_GRACE_MS;
       const touched = new Set<number>();
-      for (const item of itemsRef.current) {
-        if (item.state !== 'reading' || !item.documentId) continue;
+      const next = itemsRef.current.map((item): UploadItem => {
+        if (item.state !== 'reading' || !item.documentId || !asked.has(item.documentId)) return item;
         const doc = byId.get(item.documentId);
-        if (!doc || doc.status === 'processing') continue;
-        if (doc.status === 'error') {
-          patch(item.id, {
-            state: 'failed',
-            reason: userMessage(doc.errorMessage, 'Arconte no pudo leer el documento.'),
-          });
-        } else {
-          patch(item.id, {
-            state: 'done',
-            reached: doc.status === 'validated' ? 'Validado' : doc.status === 'review' ? 'Revisión' : doc.status,
-          });
-        }
+        if (doc?.status === 'processing' && !(giveUp && doc.processingStuck)) return item;
         touched.add(item.batch);
-      }
+        if (!doc) return { ...item, state: 'failed', reason: 'El documento ya no está en Arconte.' };
+        if (doc.status === 'processing') return { ...item, state: 'failed', reason: `${STUCK_COPY}.` };
+        if (doc.status === 'error') {
+          const reason = userMessage(doc.errorMessage, 'Arconte no pudo leer el documento.');
+          return { ...item, state: 'failed', reason };
+        }
+        return { ...item, state: 'done', reached: STATUS_LABEL[statusOf(doc)] ?? doc.status };
+      });
+      if (!touched.size) return;
+      movedAt.current = Date.now();
+      itemsRef.current = next;
+      setItems(next);
       for (const batch of touched) {
-        const mine = itemsRef.current.filter((i) => i.batch === batch && i.state !== 'rejected');
+        const mine = next.filter((i) => i.batch === batch && i.state !== 'rejected');
         const finished = mine.every((i) => i.state === 'done' || i.state === 'failed');
-        if (finished && mine.length && !announced.current.has(batch)) {
+        if (finished && !announced.current.has(batch)) {
           announced.current.add(batch);
           notify(readNotice(mine));
         }
       }
+      onRead();
     },
-    [notify, patch],
+    [notify, onRead],
   );
 
-  return { items, addFiles, onDocuments };
+  const pending = items.some((i) => i.state === 'reading');
+  useQuery({
+    queryKey: ['arconte', 'upload-states'],
+    enabled: pending,
+    refetchInterval: pending ? POLL_MS : false,
+    gcTime: 0,
+    queryFn: async ({ signal }) => {
+      const ids = itemsRef.current.flatMap((i) => (i.state === 'reading' && i.documentId ? [i.documentId] : []));
+      if (ids.length) settleReadings(new Set(ids), await arconteDocuments.states(ids, signal));
+      return ids.length;
+    },
+  });
+
+  return { items, addFiles };
 }
