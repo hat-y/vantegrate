@@ -567,10 +567,11 @@ async fn the_gateway_refuses_before_asking_the_provider() {
     let res = complete(ACME, &t.pass, &huge).await;
     assert_eq!(res.status.as_u16(), 413, "{}", res.text);
 
-    for column in ["is_human_in_the_loop", "is_closed"] {
+    // Writing again in a closed conversation gets an answer; one a person took does not.
+    for (column, status) in [("is_closed", 200), ("is_human_in_the_loop", 409)] {
         flag(t.conv, column, true).await;
         let res = complete(ACME, &t.pass, &ask(&m)).await;
-        assert_eq!(res.status.as_u16(), 409, "{column}: {}", res.text);
+        assert_eq!(res.status.as_u16(), status, "{column}: {}", res.text);
         flag(t.conv, column, false).await;
     }
 

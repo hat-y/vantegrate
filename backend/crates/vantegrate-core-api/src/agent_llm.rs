@@ -130,7 +130,8 @@ async fn complete(
             .await
             .map_err(|e| internal(&e))?;
         // A conversation that only asked for a person is still the assistant's: it has to say so.
-        if !conversation.is_some_and(|c| !c.is_human_in_the_loop && !c.is_closed) {
+        // A closed one too: whoever writes there again is answered.
+        if conversation.is_none_or(|c| c.is_human_in_the_loop) {
             return Err(ApiError::conflict(
                 "CONVERSATION_NOT_WITH_ASSISTANT",
                 "La conversación ya no la atiende el asistente.",

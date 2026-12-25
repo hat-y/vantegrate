@@ -85,7 +85,7 @@ y 120 s por llamada.
 | Respuesta | Qué pasó |
 | --- | --- |
 | 401 | Permiso ausente, vencido o de otra empresa |
-| 409 `CONVERSATION_NOT_WITH_ASSISTANT` | Una persona tomó la conversación o está cerrada |
+| 409 `CONVERSATION_NOT_WITH_ASSISTANT` | Una persona tomó la conversación |
 | 429 `AI_APP_CAP_REACHED` / `RATE_LIMITED` | Tope de Sellium / demasiadas llamadas en esa conversación |
 | 402, 429, 502, 504, otros 4xx | Falla del proveedor, en el formato de error de OpenAI y sin su texto |
 
