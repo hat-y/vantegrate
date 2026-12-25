@@ -93,12 +93,13 @@ describe('web chat: Tomar -> composer -> Enviar mensaje', () => {
         />
       </ChatConsoleLayout>,
     );
-    const composer = screen.getByLabelText('Mensaje', { exact: true }) as HTMLTextAreaElement;
-    expect(composer.disabled).toBe(true);
+    // Without control there is no box to type in.
+    expect(screen.queryByLabelText('Mensaje', { exact: true })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Tomar' }));
     // Optimistic: Devolver shows at once, but the backend has not answered, so a
     // reply now would be refused (409 HUMAN_CONTROL_REQUIRED): the composer waits.
     await screen.findByRole('button', { name: 'Devolver' });
+    const composer = screen.getByLabelText('Mensaje', { exact: true }) as HTMLTextAreaElement;
     expect(composer.disabled).toBe(true);
     expect(composer.placeholder).toBe('Cambiando el control…');
     expect(calls('/api/chat/messages/c1')).toHaveLength(0);

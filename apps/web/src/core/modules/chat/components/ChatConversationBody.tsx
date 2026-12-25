@@ -23,8 +23,10 @@ import type {
 } from '@vantegrate/api-types';
 import { Clock } from 'lucide-react';
 import { replyWindowView, useMinuteClock } from '@/core/modules/chat/lib/chatReplyWindow';
+import { isLiveForIntervention } from '@/core/modules/chat/lib/chatInterventionWindow';
 import type { Message } from '@/core/modules/chat/lib/chatClient';
 import ChatThread from './ChatThread';
+import { useChatConsoleChrome } from './ChatConsoleChrome';
 import { useEffectivePermissions } from '@/core/auth/useEffectivePermissions';
 import { CHAT_TOOL, canUseChatTool } from '@/core/modules/chat/lib/chatToolGate';
 import ChatThreadHeader from './ChatThreadHeader';
@@ -182,6 +184,10 @@ export default function ChatConversationBody({
   const windowView = replyWindowView(replyWindow, clock);
   // How long there is to answer is said only to who may answer.
   const canSend = canUseChatTool(useEffectivePermissions(), CHAT_TOOL.send);
+  const phone = useChatConsoleChrome().breakpoint === 'phone';
+  const windowAlive = (windowView?.open ?? true) && isLiveForIntervention(latestActivity);
+  // Without control: the composer offers to take it, or there is nothing to take.
+  const controlInComposer = !hitl && !isEmailChannel(channel) && (canSend || !windowAlive);
 
   async function refreshThread() {
     await Promise.all([
@@ -191,12 +197,31 @@ export default function ChatConversationBody({
     ]);
   }
 
+  // Closed, the composer says it, once.
+  const strip =
+    windowView?.open && canSend && isLiveForIntervention(latestActivity) ? (
+      <div
+        data-testid="reply-window-strip"
+        role="status"
+        className={`flex items-center gap-2 text-xs ${phone ? 'border-t px-4 py-1' : 'border-b px-3 py-1.5'} ${
+          windowView.urgent
+            ? 'border-status-warning bg-status-warning-soft text-status-warning'
+            : `border-border-subtle text-text-muted ${phone ? 'bg-surface' : 'bg-surface-alt'}`
+        }`}
+      >
+        <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden />
+        <span>{windowView.text}</span>
+      </div>
+    ) : null;
+
   return (
     <>
       <section
         aria-label="Conversación"
         data-chat-thread
-        className="@container flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-border-subtle bg-surface shadow-card"
+        className={`@container flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-surface ${
+          phone ? '' : 'rounded-lg border border-border-subtle shadow-card'
+        }`}
       >
         <ChatThreadHeader
           conversationId={conversationId}
@@ -209,6 +234,8 @@ export default function ChatConversationBody({
           latestActivity={latestActivity}
           onHitlChange={setHitl}
           onHitlPendingChange={setHitlPending}
+          controlPending={hitlPending}
+          controlInComposer={controlInComposer}
           assignedUserId={assignee.id}
           assignedUserName={assignee.name}
           onConversation={onConversation}
@@ -227,31 +254,7 @@ export default function ChatConversationBody({
           onRefresh={refreshThread}
         />
 
-        {windowView && canSend ? (
-          <div
-            data-testid="reply-window-strip"
-            role="status"
-            className={`flex items-center gap-2 border-b px-3 py-1.5 text-xs ${
-              windowView.urgent
-                ? 'border-status-warning bg-status-warning-soft text-status-warning'
-                : 'border-border-subtle bg-surface-alt text-text-muted'
-            }`}
-          >
-            <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden />
-            <span>{windowView.text}</span>
-          </div>
-        ) : null}
-
-        {/* The bot is muted while a person has control: say it in the thread. */}
-        {hitl ? (
-          <div
-            data-testid="hitl-thread-banner"
-            role="status"
-            className="flex items-center gap-2 border-b border-status-warning bg-status-warning-soft px-3 py-2 text-xs leading-4 text-status-warning"
-          >
-            Esta conversación está bajo control humano. El bot no responde.
-          </div>
-        ) : null}
+        {phone ? null : strip}
 
         <ChatThread
           conversationId={conversationId}
@@ -260,6 +263,8 @@ export default function ChatConversationBody({
           channel={channel}
           onLatestActivity={setLatestActivity}
         />
+        {/* Near the box it is about, and out of the header of a phone. */}
+        {phone ? strip : null}
         {isEmailChannel(channel) ? (
           <p
             role="status"
@@ -274,6 +279,9 @@ export default function ChatConversationBody({
             lastMessageDate={latestActivity}
             replyWindowClosed={windowView ? !windowView.open : false}
             controlPending={hitlPending}
+            onHitlChange={setHitl}
+            onHitlPendingChange={setHitlPending}
+            onConversation={onConversation}
           />
         )}
       </section>

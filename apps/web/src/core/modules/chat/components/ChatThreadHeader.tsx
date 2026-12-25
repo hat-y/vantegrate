@@ -48,7 +48,7 @@ type AiState = `${ChatAiState}`;
 import { useChatConsoleChrome } from './ChatConsoleChrome';
 import { getChannelIconSrc } from './ChannelGlyph';
 import { useChatConsoleMode } from './ChatConsoleMode';
-import ChatThreadMenu from './ChatThreadMenu';
+import ChatThreadMenu, { type ChatThreadMenuItem } from './ChatThreadMenu';
 import HitlControlButton from './HitlControlButton';
 
 const ChatAssignPanel = dynamic(() => import('./ChatAssignPanel'));
@@ -65,6 +65,10 @@ export interface ChatThreadHeaderProps {
   latestActivity: string | null;
   onHitlChange: (next: boolean) => void;
   onHitlPendingChange?: (pending: boolean) => void;
+  /** On a phone the composer offers «Tomar el control» itself: one button is enough. */
+  controlInComposer?: boolean;
+  /** Take / return in flight, from here or from the composer. */
+  controlPending?: boolean;
   assignedUserId: string | null;
   assignedUserName: string | null;
   /** The conversation the backend answered to an assign / take / return / close / discard. */
@@ -84,6 +88,9 @@ export interface ChatThreadHeaderProps {
   /** "Refrescar": refetch the thread. */
   onRefresh?: () => Promise<void> | void;
 }
+
+/** The longest name that leaves a phone's header room to say «Devolver» in words. */
+const WORDS_FIT = 22;
 
 const CHIP =
   'inline-flex h-5 shrink-0 items-center gap-1 rounded border px-1.5 text-xs font-medium whitespace-nowrap';
@@ -179,7 +186,7 @@ export default function ChatThreadHeader(props: ChatThreadHeaderProps) {
   const aiState = props.aiState ?? (props.isHumanInTheLoop ? 'human' : 'bot');
   const ai = AI_CHIP[aiState];
   const touch = phone ? 'h-11' : 'h-8';
-  const iconButton = `inline-flex ${phone ? 'h-11 w-11' : 'h-8 w-8'} items-center justify-center rounded-lg border border-border-strong bg-surface hover:bg-surface-alt disabled:opacity-60`;
+  const iconButton = `inline-flex ${phone ? 'h-11 w-11' : 'h-8 w-8 border border-border-strong'} items-center justify-center rounded-lg bg-surface hover:bg-surface-alt disabled:opacity-60`;
   const subtitle = [channelLabel, props.contactSubtitle].filter(Boolean).join(' · ');
 
   function startRename() {
@@ -218,12 +225,68 @@ export default function ChatThreadHeader(props: ChatThreadHeaderProps) {
     }
   }
 
+  // A phone has room for the name, the main action and the menu: the rest goes into the menu.
+  const bare = phone && renaming;
+  const callHref =
+    props.callsEnabled && props.contactSubtitle ? `tel:${props.contactSubtitle.replace(/[^\d+]/g, '')}` : null;
+  const menuExtras: ChatThreadMenuItem[] = phone
+    ? [
+        ...(canTransfer ? [{ label: 'Asignar', Icon: User, onSelect: () => setAssigning(true) }] : []),
+        ...(canRename ? [{ label: 'Renombrar el contacto', Icon: Pencil, onSelect: startRename }] : []),
+        ...(props.onRefresh
+          ? [{ label: 'Refrescar la conversación', Icon: RefreshCw, onSelect: () => void refresh() }]
+          : []),
+        ...(callHref ? [{ label: 'Llamar', Icon: Phone, href: callHref }] : []),
+        ...(whatsAppHref ? [{ label: 'Llamar por WhatsApp', Icon: Phone, href: whatsAppHref, newTab: true }] : []),
+      ]
+    : [];
+  // One line under the name on a phone: what the person needs now, else who it is.
+  const state = props.isClosed
+    ? 'Cerrada'
+    : contactBlocked
+      ? 'Contacto bloqueado'
+      : props.needsHumanIntervention
+        ? 'Necesita persona'
+        : aiState === 'bot'
+          ? null
+          : ai.label;
+  const stateTone =
+    state === 'Necesita persona' || state === 'Pausado'
+      ? 'font-semibold text-status-warning'
+      : state === 'Contacto bloqueado'
+        ? 'font-semibold text-status-danger'
+        : state === 'Con una persona'
+          ? 'font-semibold text-status-info'
+          : 'text-text-muted';
+  const about = [
+    subtitle,
+    props.channelLine ? `Línea ${props.channelLine.label}` : null,
+    props.segment,
+    props.assignedUserName ? `Asignada a ${props.assignedUserName}` : null,
+    props.ratingStats
+      ? `Calificación ${props.ratingStats.average.toLocaleString('es-AR', { maximumFractionDigits: 2 })} de 5 (${props.ratingStats.count})`
+      : null,
+    props.escalationReason ? `Motivo: ${props.escalationReason}` : null,
+  ].filter((line): line is string => Boolean(line));
+  const assignPanel = assigning ? (
+    <ChatAssignPanel
+      conversationId={props.conversationId}
+      assignedUserId={props.assignedUserId}
+      onAssigned={props.onConversation}
+      onClose={() => setAssigning(false)}
+    />
+  ) : null;
+
   const href = canReadCustomers && props.relatedRecord?.name ? recordHref(props.relatedRecord) : null;
   const assignLabel = props.assignedUserName || 'Asignar';
   const assignTitle = props.assignedUserName ? `Asignada a ${props.assignedUserName}` : 'Asignar';
 
   return (
-    <header className="relative flex shrink-0 flex-col gap-1 border-b border-border-subtle bg-surface px-2 py-1.5">
+    <header
+      className={`relative flex shrink-0 flex-col gap-1 border-b border-border-subtle bg-surface ${
+        phone ? 'px-1 py-2' : 'px-2 py-1.5'
+      }`}
+    >
       <div className="flex min-w-0 items-center gap-2">
         {phone ? (
           <Link
@@ -239,6 +302,7 @@ export default function ChatThreadHeader(props: ChatThreadHeaderProps) {
 
         <span
           data-testid="thread-avatar"
+          hidden={bare}
           className="relative inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary-soft text-sm font-bold text-primary"
         >
           <span aria-hidden>{getInitials({ displayName: props.contactTitle, phoneNumber: '' })}</span>
@@ -252,6 +316,7 @@ export default function ChatThreadHeader(props: ChatThreadHeaderProps) {
               className="absolute -bottom-0.5 -left-0.5 h-3.5 w-3.5 rounded-full ring-2 ring-surface"
             />
           ) : null}
+          {phone ? null : (
           <span
             data-testid="status-dot"
             data-state={props.isClosed ? 'closed' : 'live'}
@@ -260,6 +325,7 @@ export default function ChatThreadHeader(props: ChatThreadHeaderProps) {
               props.isClosed ? 'bg-text-muted' : 'bg-status-success'
             }`}
           />
+          )}
         </span>
 
         <div className="min-w-0 flex-1">
@@ -281,7 +347,7 @@ export default function ChatThreadHeader(props: ChatThreadHeaderProps) {
                     setRenaming(false);
                   }
                 }}
-                className="h-8 min-w-0 flex-1 rounded-lg border border-border-strong bg-surface px-2 text-sm"
+                className={`min-w-0 flex-1 rounded-lg border border-border-strong bg-surface px-2 ${phone ? 'h-11 text-base' : 'h-8 text-sm'}`}
               />
               <button
                 type="button"
@@ -308,23 +374,34 @@ export default function ChatThreadHeader(props: ChatThreadHeaderProps) {
               <h2
                 tabIndex={-1}
                 title={subtitle ? `${props.contactTitle} · ${subtitle}` : props.contactTitle}
-                className="min-w-0 truncate text-base font-semibold leading-snug tracking-tight"
+                className={`min-w-0 text-base font-semibold leading-snug tracking-tight ${
+                  phone ? 'line-clamp-3 break-words leading-5' : 'truncate'
+                }`}
               >
                 {props.contactTitle}
               </h2>
-              {canRename ? (
+              {canRename && !phone ? (
                 <button
                   type="button"
                   aria-label="Renombrar el contacto"
                   title="Renombrar el contacto"
                   onClick={startRename}
-                  className="inline-flex h-6 w-6 max-md:-m-2.5 max-md:h-11 max-md:w-11 shrink-0 items-center justify-center rounded text-text-muted hover:bg-surface-alt"
+                  className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-text-muted hover:bg-surface-alt"
                 >
                   <Pencil className="h-3.5 w-3.5" aria-hidden />
                 </button>
               ) : null}
             </div>
           )}
+          {phone ? (
+            <p
+              data-testid="thread-subtitle"
+              title={state === 'Con una persona' ? 'El bot no responde' : undefined}
+              className={`truncate text-sm leading-5 ${stateTone}`}
+            >
+              {state ?? subtitle}
+            </p>
+          ) : (
           <div className="flex min-w-0 items-center gap-1.5 overflow-hidden">
             <span data-testid="thread-subtitle" className="truncate text-xs text-text-muted">
               {subtitle}
@@ -344,10 +421,11 @@ export default function ChatThreadHeader(props: ChatThreadHeaderProps) {
               </span>
             ) : null}
           </div>
+          )}
         </div>
 
-        <div className="flex shrink-0 items-center gap-1.5">
-          {canTransfer ? (
+        <div hidden={bare} className={bare ? 'hidden' : 'flex shrink-0 items-center gap-1.5'}>
+          {phone ? null : canTransfer ? (
             <div className="relative">
               <button
                 type="button"
@@ -366,14 +444,7 @@ export default function ChatThreadHeader(props: ChatThreadHeaderProps) {
                 )}
                 <span className="truncate @max-[560px]:hidden">{assignLabel}</span>
               </button>
-              {assigning ? (
-                <ChatAssignPanel
-                  conversationId={props.conversationId}
-                  assignedUserId={props.assignedUserId}
-                  onAssigned={props.onConversation}
-                  onClose={() => setAssigning(false)}
-                />
-              ) : null}
+              {assignPanel}
             </div>
           ) : props.assignedUserName ? (
             <span
@@ -385,14 +456,19 @@ export default function ChatThreadHeader(props: ChatThreadHeaderProps) {
               <span className="truncate @max-[560px]:hidden">{props.assignedUserName}</span>
             </span>
           ) : null}
+          {phone && props.controlInComposer ? null : (
           <HitlControlButton
+            words={phone ? props.contactTitle.length <= WORDS_FIT : undefined}
             conversationId={props.conversationId}
             isHumanInTheLoop={props.isHumanInTheLoop}
             lastMessageDate={props.latestActivity}
             onHitlChange={props.onHitlChange}
             onPendingChange={props.onHitlPendingChange}
             onConversation={props.onConversation}
+            busy={props.controlPending}
           />
+          )}
+          {phone ? null : (
           <button
             type="button"
             aria-label="Refrescar la conversación"
@@ -403,9 +479,10 @@ export default function ChatThreadHeader(props: ChatThreadHeaderProps) {
           >
             <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} aria-hidden />
           </button>
-          {props.callsEnabled && props.contactSubtitle ? (
+          )}
+          {!phone && callHref ? (
             <a
-              href={`tel:${props.contactSubtitle.replace(/[^\d+]/g, '')}`}
+              href={callHref}
               aria-label="Llamar"
               title="Llamar"
               className={iconButton}
@@ -413,7 +490,7 @@ export default function ChatThreadHeader(props: ChatThreadHeaderProps) {
               <Phone className="h-4 w-4" aria-hidden />
             </a>
           ) : null}
-          {whatsAppHref ? (
+          {!phone && whatsAppHref ? (
             <a
               href={whatsAppHref}
               target="_blank"
@@ -425,7 +502,11 @@ export default function ChatThreadHeader(props: ChatThreadHeaderProps) {
               <Phone className="h-4 w-4" aria-hidden />
             </a>
           ) : null}
+          <div className="relative">
+          {phone ? assignPanel : null}
           <ChatThreadMenu
+            extras={menuExtras}
+            info={phone ? about : undefined}
             conversationId={props.conversationId}
             blocked={contactBlocked}
             heading={props.contactTitle}
@@ -437,9 +518,11 @@ export default function ChatThreadHeader(props: ChatThreadHeaderProps) {
             onFile={canRename ? fileInto : undefined}
             busy={action.isPending || file.isPending}
           />
+          </div>
         </div>
       </div>
 
+      {phone ? null : (
       <div data-testid="status-strip" className="flex min-w-0 flex-wrap items-center gap-1.5">
         {props.needsHumanIntervention ? (
           <span className={`${CHIP} border-status-warning bg-status-warning-soft text-status-warning`}>
@@ -455,7 +538,11 @@ export default function ChatThreadHeader(props: ChatThreadHeaderProps) {
         {contactBlocked ? (
           <span className={`${CHIP} border-status-danger text-status-danger`}>Contacto bloqueado</span>
         ) : null}
-        <span data-testid="ai-state" className={`${CHIP} ${ai.tone}`}>
+        <span
+          data-testid="ai-state"
+          title={aiState === 'human' ? 'El bot no responde' : undefined}
+          className={`${CHIP} ${ai.tone}`}
+        >
           {ai.label}
         </span>
         {props.ratingStats ? <Stars stats={props.ratingStats} /> : null}
@@ -469,6 +556,7 @@ export default function ChatThreadHeader(props: ChatThreadHeaderProps) {
           </span>
         ) : null}
       </div>
+      )}
 
       {error ? (
         <p role="alert" className="rounded border border-status-danger bg-status-danger-soft px-2 py-1 text-xs text-status-danger">

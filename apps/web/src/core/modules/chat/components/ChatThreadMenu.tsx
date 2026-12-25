@@ -42,7 +42,19 @@ const DRAWER_ITEMS: { tab: DrawerTab; label: string; Icon: typeof Info }[] = [
   { tab: 'registro', label: 'Registro', Icon: ListTree },
 ];
 
+/** An action of the header that a phone has no room for. */
+export interface ChatThreadMenuItem {
+  label: string;
+  Icon: typeof Info;
+  onSelect?: () => void;
+  href?: string;
+  newTab?: boolean;
+}
+
 export interface ChatThreadMenuProps {
+  extras?: ChatThreadMenuItem[];
+  /** What the header of a phone has no room to say. */
+  info?: string[];
   conversationId: string;
   heading?: string;
   /** The contact is blocked; the item then offers to unblock. */
@@ -61,6 +73,8 @@ export interface ChatThreadMenuProps {
 }
 
 export default function ChatThreadMenu({
+  extras = [],
+  info = [],
   conversationId,
   heading,
   blocked = false,
@@ -186,7 +200,9 @@ export default function ChatThreadMenu({
         aria-label="Más acciones"
         title="Más acciones"
         onClick={() => setOpen((o) => !o)}
-        className={`inline-flex ${size} items-center justify-center rounded-lg border border-border-strong bg-surface hover:bg-surface-alt`}
+        className={`inline-flex ${size} items-center justify-center rounded-lg bg-surface hover:bg-surface-alt ${
+          phone ? '' : 'border border-border-strong'
+        }`}
       >
         <EllipsisVertical className="h-4 w-4" aria-hidden />
       </button>
@@ -207,8 +223,46 @@ export default function ChatThreadMenu({
             }`}
           >
             {phone && heading ? (
-              <p className="px-2 py-2 text-xs font-medium tracking-wide text-text-muted">{heading}</p>
+              <div className="px-2 py-2">
+                <p className="break-words text-base font-semibold text-text-main">{heading}</p>
+                <ul data-testid="thread-menu-info" className="text-sm text-text-muted">
+                  {info.map((line) => (
+                    <li key={line} className="break-words">
+                      {line}
+                    </li>
+                  ))}
+                </ul>
+              </div>
             ) : null}
+            {extras.map(({ label, Icon, onSelect, href, newTab }) =>
+              href ? (
+                <a
+                  key={label}
+                  role="menuitem"
+                  href={href}
+                  {...(newTab ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
+                  onClick={() => close(false)}
+                  className={ROW}
+                >
+                  <Icon className="h-4 w-4" aria-hidden />
+                  {label}
+                </a>
+              ) : (
+                <button
+                  key={label}
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    close(true);
+                    onSelect?.();
+                  }}
+                  className={ROW}
+                >
+                  <Icon className="h-4 w-4" aria-hidden />
+                  {label}
+                </button>
+              ),
+            )}
             {DRAWER_ITEMS.slice(0, 1).map(drawerItem)}
             {onDiscard ? (
               <button

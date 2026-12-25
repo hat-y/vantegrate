@@ -5,6 +5,7 @@
  */
 
 import { useRef, useState } from 'react';
+import { Bot } from 'lucide-react';
 import type { ChatConversationDto } from '@vantegrate/api-types';
 import { useEffectivePermissions } from '@/core/auth/useEffectivePermissions';
 import { SafeError, errorText, userMessage } from '@/core/lib/errors/userError';
@@ -30,6 +31,12 @@ export interface HitlControlButtonProps {
    * assigns it to the actor). The UI only reflects it.
    */
   onConversation?: (conversation: ChatConversationDto) => void;
+  /** Full width and with its words, where the box to answer would be. */
+  wide?: boolean;
+  /** On a phone: whether the word fits beside the name (else an icon). Unset on the computer. */
+  words?: boolean;
+  /** Another control of the same conversation is in flight. */
+  busy?: boolean;
 }
 
 export default function HitlControlButton({
@@ -39,6 +46,9 @@ export default function HitlControlButton({
   onHitlChange,
   onPendingChange,
   onConversation,
+  wide = false,
+  busy = false,
+  words,
 }: HitlControlButtonProps) {
   const { breakpoint } = useChatConsoleChrome();
   const touch = breakpoint === 'phone';
@@ -61,7 +71,7 @@ export default function HitlControlButton({
   const isLive = isLiveForIntervention(lastMessageDate);
   const takeBlockedByWindow = !hitl && !isLive;
   const disabled =
-    pending || permsLoading || !canToggle || takeBlockedByWindow;
+    busy || pending || permsLoading || !canToggle || takeBlockedByWindow;
 
   const title = pending
     ? 'Cambiando…'
@@ -70,6 +80,8 @@ export default function HitlControlButton({
       : takeBlockedByWindow
         ? WINDOW_EXPIRED_COPY
         : 'Tomar el control de la conversación';
+
+  const label = wide ? '' : words === true ? '' : words === false ? 'hidden' : '@max-[560px]:hidden';
 
   async function toggle() {
     if (inFlightRef.current || disabled) return;
@@ -135,15 +147,15 @@ export default function HitlControlButton({
   }
 
   return (
-    <div className="relative">
+    <div className={wide ? 'flex flex-col gap-1.5' : 'relative'}>
       <button
         type="button"
         onClick={toggle}
         disabled={disabled}
         title={title}
-        aria-label={hitl ? 'Devolver' : 'Tomar'}
+        aria-label={hitl ? 'Devolver' : wide ? 'Tomar el control' : 'Tomar'}
         aria-disabled={disabled}
-        className={`${touch ? 'h-11 px-3.5 text-sm' : 'h-8 px-3 text-xs'} rounded-lg border font-semibold transition inline-flex items-center justify-center gap-2 ${
+        className={`${touch ? `h-11 text-sm ${words === undefined ? 'px-3.5' : 'min-w-11 px-2.5'}` : 'h-8 px-3 text-xs'} ${wide ? 'w-full' : ''} rounded-lg border font-semibold transition inline-flex items-center justify-center gap-2 ${
           hitl
             ? 'bg-primary-soft border-primary text-text-main hover:bg-primary-soft/80'
             : 'bg-primary border-primary text-text-main hover:bg-primary-soft'
@@ -177,15 +189,19 @@ export default function HitlControlButton({
                 d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"
               />
             </svg>
-            <span className="@max-[560px]:hidden">Cambiando…</span>
+            <span className={label}>Cambiando…</span>
           </>
         ) : hitl ? (
           <>
-            <span className="relative flex h-2 w-2" aria-hidden>
-              <span className="absolute inline-flex h-full w-full rounded-full bg-primary opacity-75 animate-ping" />
-              <span className="relative inline-flex rounded-full h-2 w-2 bg-primary" />
-            </span>
-            <span className="@max-[560px]:hidden">Devolver</span>
+            {words === undefined ? (
+              <span className="relative flex h-2 w-2" aria-hidden>
+                <span className="absolute inline-flex h-full w-full rounded-full bg-primary opacity-75 animate-ping" />
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-primary" />
+              </span>
+            ) : words ? null : (
+              <Bot className="h-5 w-5" aria-hidden />
+            )}
+            {words === false ? null : <span className={label}>Devolver</span>}
           </>
         ) : (
           <>
@@ -203,12 +219,12 @@ export default function HitlControlButton({
                 d="M13 10V3L4 14h7v7l9-11h-7z"
               />
             </svg>
-            <span className="@max-[560px]:hidden">Tomar</span>
+            <span className={label}>{wide ? 'Tomar el control' : 'Tomar'}</span>
           </>
         )}
       </button>
       {error ? (
-        <p className="absolute right-0 top-full z-10 mt-1 w-56 rounded border border-status-danger bg-status-danger-soft px-2 py-1 text-xs text-status-danger" role="alert">
+        <p className={`${wide ? '-order-1' : 'absolute right-0 top-full z-10 mt-1 w-56'} rounded border border-status-danger bg-status-danger-soft px-2 py-1 text-xs text-status-danger`} role="alert">
           {error}
         </p>
       ) : null}

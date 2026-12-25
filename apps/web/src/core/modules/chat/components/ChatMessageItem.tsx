@@ -21,9 +21,15 @@ const BUBBLE: Record<'client' | 'bot' | 'human', string> = {
 export default function ChatMessageItem({
   message: m,
   channel,
+  phone = false,
+  continues = false,
 }: {
   message: Message;
   channel?: string | null;
+  /** Roomier, with 16 px text. */
+  phone?: boolean;
+  /** Same author as the one before: no author line again. */
+  continues?: boolean;
 }) {
   const role = messageRole(m);
   const clock = formatMessageClock(m.sentDate);
@@ -32,7 +38,9 @@ export default function ChatMessageItem({
     return (
       <div
         data-message-role="system"
-        className="flex max-w-[90%] items-center gap-2 self-center text-center text-xs leading-4 text-text-muted before:h-px before:w-6 before:bg-border-strong after:h-px after:w-6 after:bg-border-strong"
+        className={`flex max-w-[90%] items-center gap-2 self-center text-center text-xs leading-4 text-text-muted before:h-px before:w-6 before:bg-border-strong after:h-px after:w-6 after:bg-border-strong ${
+          phone ? 'mt-3' : ''
+        }`}
       >
         <span>{m.text}</span>
         <time className="tabular-nums" suppressHydrationWarning>
@@ -43,31 +51,37 @@ export default function ChatMessageItem({
   }
 
   const end = role !== 'client';
+  const label = MESSAGE_ROLE_LABEL[role];
   const name = role === 'bot' ? null : m.displayName?.trim() || (role === 'human' ? 'Persona' : 'Cliente');
+  // The role is said after a name, on the computer only, and never twice.
+  const said = !name ? label : phone || name === label ? null : label;
+  const strong = phone ? 'font-medium' : 'font-semibold text-text-main';
 
   return (
     <div
       data-message-role={role}
       data-side={end ? 'end' : 'start'}
-      className={`flex max-w-[72%] flex-col gap-0.5 ${
+      className={`flex flex-col gap-0.5 ${phone ? `max-w-[80%] ${continues ? 'mt-1' : 'mt-3'}` : 'max-w-[72%]'} ${
         end ? 'items-end self-end' : 'items-start self-start'
       }`}
     >
+      {continues ? null : (
       <div
         data-testid="message-meta"
-        className="flex items-center gap-2 px-1 text-xs leading-4 text-text-muted tabular-nums"
+        className="flex max-w-full items-center gap-2 px-1 text-xs leading-4 text-text-muted tabular-nums"
       >
-        {role === 'bot' ? <Bot className="h-3.5 w-3.5" aria-hidden /> : null}
-        {name ? <span className="font-semibold text-text-main">{name}</span> : null}
-        {name ? <span aria-hidden>·</span> : null}
-        <span className={name ? '' : 'font-semibold text-text-main'}>
-          {MESSAGE_ROLE_LABEL[role]}
-        </span>
+        {role === 'bot' ? <Bot className="h-3.5 w-3.5 shrink-0" aria-hidden /> : null}
+        {name ? <span className={`${strong} ${phone ? 'min-w-0 truncate' : ''}`}>{name}</span> : null}
+        {name && said ? <span aria-hidden>·</span> : null}
+        {said ? <span className={name ? '' : strong}>{said}</span> : null}
         <span aria-hidden>·</span>
         <time suppressHydrationWarning>{clock}</time>
       </div>
+      )}
       <div
-        className={`rounded-xl px-2.5 py-1.5 text-sm leading-5 [overflow-wrap:anywhere] ${BUBBLE[role]}`}
+        className={`rounded-xl [overflow-wrap:anywhere] ${
+          phone ? 'max-w-full px-3 py-2 text-base leading-6' : 'px-2.5 py-1.5 text-sm leading-5'
+        } ${BUBBLE[role]}`}
       >
         {isEmailChannel(channel) && role === 'client' ? (
           <EmailText text={m.text} />
