@@ -164,6 +164,7 @@ describe("assistantRuntimeActions source contract ('use server' module)", () => 
         'patchAssistantRuntimeConfigAction',
         'previewAssistantRuntimeConfigAction',
         'publishAssistantRuntimeConfigAction',
+        'saveChatAssistantAction',
       ].sort(),
     );
   });

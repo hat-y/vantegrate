@@ -33,6 +33,7 @@
 
 import { safeFieldDetail, userMessage } from "@/core/lib/errors/userError";
 import "server-only";
+import type { ChatAssistantDto } from "@vantegrate/api-types";
 import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { hasAdminClaims, verifyToken } from "@/core/auth/jwt";
@@ -45,6 +46,7 @@ import {
   patchAssistantRuntimeConfig,
   previewAssistantRuntimeConfig,
   publishAssistantRuntimeConfig,
+  updateChatAssistant,
   type ChatTestAssistantRuntimeConfigInput,
   type PatchAssistantRuntimeConfigInput,
   type PreviewAssistantRuntimeConfigInput,
@@ -159,6 +161,23 @@ export async function patchAssistantRuntimeConfigAction(
 
   try {
     const value = await patchAssistantRuntimeConfig(input);
+    revalidatePath("/setup/agentes/general");
+    return { ok: true, value };
+  } catch (err: unknown) {
+    return errorFromCaught(err);
+  }
+}
+
+export async function saveChatAssistantAction(input: {
+  userId: string | null;
+  botId: string | null;
+}): Promise<ActionResult<ChatAssistantDto>> {
+  // Only the backend says who may: it reads the permissions, the session token carries none.
+  try {
+    const value = await updateChatAssistant({
+      userId: input.userId ?? undefined,
+      botId: input.botId ?? undefined,
+    });
     revalidatePath("/setup/agentes/general");
     return { ok: true, value };
   } catch (err: unknown) {

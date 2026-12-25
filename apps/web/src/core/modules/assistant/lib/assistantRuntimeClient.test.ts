@@ -41,7 +41,10 @@ import {
   publishAssistantRuntimeConfig,
   archiveAssistantRuntimeConfig,
   duplicateAssistantRuntimeConfig,
+  getChatAssistant,
+  updateChatAssistant,
 } from './assistantRuntimeClient';
+import { loadChatAssistant } from './loadChatAssistant';
 
 const mockedFetch = vi.mocked(backServerFetchLegacy);
 
@@ -304,5 +307,31 @@ describe('error decoding', () => {
         assistantConfig: makeConfig().assistantConfig,
       }),
     ).rejects.toBeInstanceOf(BackendError);
+  });
+});
+
+describe('who the assistant is in the company', () => {
+  const value = { people: [], bots: [] };
+
+  it('reads and saves it on its own path, without a bot of the deployment', async () => {
+    mockedFetch.mockResolvedValue(value);
+
+    await getChatAssistant();
+    await updateChatAssistant({ userId: 'u-1' });
+
+    expect(mockedFetch.mock.calls.map(([path, init]) => [path, init?.method, init?.body])).toEqual([
+      ['/assistant-runtime-configs/chat-assistant', undefined, undefined],
+      ['/assistant-runtime-configs/chat-assistant', 'PUT', '{"userId":"u-1"}'],
+    ]);
+  });
+
+  it.each([
+    [() => Promise.resolve(value), { kind: 'ready', value }],
+    [() => Promise.reject(new BackendError(403)), { kind: 'forbidden' }],
+    [() => Promise.reject(new BackendError(502)), { kind: 'error' }],
+  ])('tells the screen what it could load', async (answer, state) => {
+    mockedFetch.mockImplementationOnce(answer as never);
+
+    await expect(loadChatAssistant()).resolves.toEqual(state);
   });
 });

@@ -12,6 +12,7 @@ import {
   resolveAssistantRuntimeTarget,
 } from '@/core/modules/assistant/lib/assistantRuntimeTarget';
 import { listAssistantRuntimeConfigs } from '@/core/modules/assistant/lib/assistantRuntimeClient';
+import { loadChatAssistant } from '@/core/modules/assistant/lib/loadChatAssistant';
 import { UsersPage } from '@/core/setup/components/UsersPage';
 import { PermissionSetsPage } from '@/core/setup/components/PermissionSetsPage';
 import {
@@ -315,8 +316,13 @@ async function renderPermissionSetGroupsPage(
 async function renderAssistantRuntimePage(): Promise<React.ReactElement> {
   try {
     resolveAssistantRuntimeTarget();
-    const envelope = await listAssistantRuntimeConfigs();
-    return <AssistantRuntimeSettings initialItems={envelope.items} />;
+    const [envelope, chatAssistant] = await Promise.all([
+      listAssistantRuntimeConfigs(),
+      loadChatAssistant(),
+    ]);
+    return (
+      <AssistantRuntimeSettings initialItems={envelope.items} chatAssistant={chatAssistant} />
+    );
   } catch (err: unknown) {
     if (err instanceof AssistantRuntimeConfigError) {
       // The cause (missing deployment settings) is for whoever deploys: server log only.

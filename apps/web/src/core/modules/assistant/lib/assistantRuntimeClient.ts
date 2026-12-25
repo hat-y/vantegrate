@@ -27,6 +27,7 @@ import {
   type AssistantRuntimeConfigListEnvelope,
 } from "@/core/types/assistantRuntime";
 import { BackendError } from "@/core/lib/errors/userError";
+import type { ChatAssistantDto, UpdateChatAssistantRequest } from "@vantegrate/api-types";
 import { resolveAssistantRuntimeTarget } from "./assistantRuntimeTarget";
 
 // ---------------------------------------------------------------------------
@@ -70,6 +71,24 @@ export async function getAssistantRuntimeConfig(
 ): Promise<AssistantRuntimeConfig> {
   return unwrap(
     backServerFetch<AssistantRuntimeConfig>(`/assistant-runtime-configs/${id}`),
+  );
+}
+
+/** Who the assistant is in the company (not tied to one assistant). */
+export async function getChatAssistant(): Promise<ChatAssistantDto> {
+  return unwrap(
+    backServerFetch<ChatAssistantDto>("/assistant-runtime-configs/chat-assistant"),
+  );
+}
+
+export async function updateChatAssistant(
+  input: UpdateChatAssistantRequest,
+): Promise<ChatAssistantDto> {
+  return unwrap(
+    backServerFetch<ChatAssistantDto>("/assistant-runtime-configs/chat-assistant", {
+      method: "PUT",
+      body: JSON.stringify(input),
+    }),
   );
 }
 
