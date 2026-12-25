@@ -1818,6 +1818,27 @@ export interface InviteUserResponse {
 	invitationSent: boolean;
 }
 
+/** The agents that run inside Vantegrate. */
+export enum LabAgentKey {
+	Vantios = "vantios",
+	ArconteReading = "arconte-reading",
+	ChatSummary = "chat-summary",
+}
+
+/** A model an agent uses today, by its OpenRouter id. */
+export interface LabAgentModelDto {
+	model: string;
+	/** `arconte` or `sellium` when it is used only inside that app; absent when everywhere. */
+	app?: string;
+}
+
+/** One agent of the company. */
+export interface LabAgentDto {
+	key: LabAgentKey;
+	/** Empty when the server has none configured. */
+	models: LabAgentModelDto[];
+}
+
 /** Response (200) of `POST /api/v1/auth/login-as/exit`. */
 export interface LoginAsExitResponse {
 	ok: boolean;

@@ -220,6 +220,9 @@ pub const SETUP_WRITE_TOOLS: [&str; 3] = [
 /// `tool.user-photos:execute`: setting or removing the photo of ANOTHER person, on top of
 /// `setup:manage` (one's own photo needs no grant).
 pub const TOOL_USER_PHOTOS: &str = "user-photos";
+/// `tool.agent-lab:execute`: the laboratory of agents (Setup → Laboratorio). Only Vantegrate's own
+/// people use it: they are the ones who hold «Administrador del sistema».
+pub const TOOL_AGENT_LAB: &str = "agent-lab";
 /// The Arconte screen grants (not the VantiOS action grants of the same verbs).
 pub const TOOL_ARCONTE_SCREEN_APPROVE: &str = "arconte_approve";
 pub const TOOL_ARCONTE_SCREEN_EXPORT: &str = "arconte_export";
@@ -253,6 +256,7 @@ pub fn all_tools() -> Vec<&'static str> {
     let mut out = vec![
         TOOL_LOGIN_AS,
         TOOL_USER_PHOTOS,
+        TOOL_AGENT_LAB,
         TOOL_ARCONTE_SCREEN_APPROVE,
         TOOL_ARCONTE_SCREEN_EXPORT,
         TOOL_ARCONTE_SCREEN_REPROCESS,

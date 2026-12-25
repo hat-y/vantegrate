@@ -23,6 +23,7 @@ export const CONFIG_PAGE_GRANTS: ReadonlySet<string> = new Set([
   'tool.email-mailbox:execute',
   'tool.login-as:execute',
   'tool.user-photos:execute',
+  'tool.agent-lab:execute',
 ]);
 
 /**

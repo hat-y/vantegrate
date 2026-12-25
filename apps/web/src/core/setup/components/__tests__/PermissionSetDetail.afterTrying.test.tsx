@@ -185,6 +185,7 @@ describe('grants that had no control', () => {
   it.each([
     ['VantiOS', 'Ver consumo', 'tool.vantios-usage:execute'],
     ['Configuración', 'Cambiar la foto de otras personas', 'tool.user-photos:execute'],
+    ['Configuración', 'Usar el Laboratorio', 'tool.agent-lab:execute'],
   ])('%s: «%s» switches %s and says it needs «Administrar Configuración»', async (app, label, grant) => {
     await open([]);
     openApp(app);
