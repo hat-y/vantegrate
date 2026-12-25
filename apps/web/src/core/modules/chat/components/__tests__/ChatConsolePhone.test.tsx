@@ -105,6 +105,23 @@ describe('a conversation that cannot be answered says it once, where the box is'
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/chat/hitl/c1', expect.objectContaining({ method: 'PUT' })));
   });
 
+  it('a return that fails says so', async () => {
+    fetchMock.mockImplementation(async (url: string) =>
+      url === '/api/chat/hitl/c1' ? reply({ status: 500, body: {} }) : reply({ body: OPERATORS }),
+    );
+    thread();
+    fireEvent.click(screen.getByRole('button', { name: 'Devolver' }));
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Devolver' })).toBeTruthy();
+  });
+
+  it('closed window with recent activity: the bot can still be stopped, from the header', async () => {
+    thread({ isHumanInTheLoop: false, replyWindow: { open: false } });
+    expect(screen.getAllByText(CLOSED)).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Tomar' }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/chat/hitl/c1', expect.objectContaining({ method: 'PUT' })));
+  });
+
   it('cannot be taken again while the control is still being returned', async () => {
     fetchMock.mockImplementation((url: string) =>
       url === '/api/chat/hitl/c1' ? new Promise(() => {}) : Promise.resolve(reply({ body: OPERATORS })),

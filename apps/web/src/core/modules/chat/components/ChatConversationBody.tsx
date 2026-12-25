@@ -185,9 +185,12 @@ export default function ChatConversationBody({
   // How long there is to answer is said only to who may answer.
   const canSend = canUseChatTool(useEffectivePermissions(), CHAT_TOOL.send);
   const phone = useChatConsoleChrome().breakpoint === 'phone';
-  const windowAlive = (windowView?.open ?? true) && isLiveForIntervention(latestActivity);
-  // Without control: the composer offers to take it, or there is nothing to take.
-  const controlInComposer = !hitl && !isEmailChannel(channel) && (canSend || !windowAlive);
+  // Without control: the composer offers to take it, or there is nothing to take. With the
+  // window closed and recent activity it can still be taken, to stop the bot: from the header.
+  const controlInComposer =
+    !hitl &&
+    !isEmailChannel(channel) &&
+    (!isLiveForIntervention(latestActivity) || (canSend && (windowView?.open ?? true)));
 
   async function refreshThread() {
     await Promise.all([

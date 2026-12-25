@@ -456,7 +456,8 @@ export default function ChatThreadHeader(props: ChatThreadHeaderProps) {
               <span className="truncate @max-[560px]:hidden">{props.assignedUserName}</span>
             </span>
           ) : null}
-          {phone && props.controlInComposer ? null : (
+          {/* It stays while a return is in flight: it holds its own failure. */}
+          {phone && props.controlInComposer && !props.controlPending ? null : (
           <HitlControlButton
             words={phone ? props.contactTitle.length <= WORDS_FIT : undefined}
             conversationId={props.conversationId}
