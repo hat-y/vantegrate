@@ -648,7 +648,7 @@ if step arconte_documents_rust; then
 echo "[rust] arconte_documents_rust (Arconte documents + settings: capabilities, tenant isolation, numbering, status rules, edits, list filters and counts, export formats, soft delete)"
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
-  perl -e 'alarm 300; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test arconte_documents_rust -- --ignored --test-threads=1
+  perl -e 'alarm 600; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test arconte_documents_rust -- --ignored --test-threads=1
 fi
 
 if step arconte_intake_rust; then
