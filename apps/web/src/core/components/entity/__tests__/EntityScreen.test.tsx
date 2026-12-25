@@ -45,6 +45,15 @@ vi.mock('@/core/lib/permissions/resolveTablePermissions', () => ({
   }),
 }));
 
+vi.mock('next/navigation', async (actual) => ({
+  ...(await actual<typeof import('next/navigation')>()),
+  useRouter: () => ({ refresh: vi.fn() }),
+}));
+vi.mock('@/core/lib/registry/objectLabels', () => ({
+  resolveObjectLabelInfo: vi.fn().mockResolvedValue({ label: 'Pedido', pluralLabel: 'Pedidos' }),
+}));
+vi.mock('../RestoreEntityButton.actions', () => ({ restoreEntity: vi.fn() }));
+
 vi.mock('../EntityList', () => ({
   default: function MockEntityList(props: Record<string, unknown>) {
     return (
@@ -84,8 +93,10 @@ vi.mock('../EntitySuccessBanner', () => ({
 
 // We need to import after mocks are set up so that the module graph
 // resolves the mocked children.
+const { ToastProvider } = await import('@/core/components/ui/Toast');
 const { EntityScreenBody } = await import('../EntityScreen');
-const { getRecord } = await import('@/core/lib/customObjectsClient');
+const { getRecord, listRecords } = await import('@/core/lib/customObjectsClient');
+const { CustomObjectError } = await import('@/core/types/customObjects');
 const { resolveTablePermissions } = await import(
   '@/core/lib/permissions/resolveTablePermissions'
 );
@@ -309,5 +320,41 @@ describe('EntityScreenBody', () => {
     expect(
       screen.getByTestId('mock-entity-list').getAttribute('data-can-read'),
     ).toBe('true');
+  });
+});
+describe('the address of a deleted record', () => {
+  const deleted = () => ({ ...makeRecord({ Name: 'ORD-7' }, 'gone-1'), deletedAt: '2026-08-02T12:00:00.000Z' });
+  const missing = () => new CustomObjectError(404, 'NOT_FOUND', 'Record not found');
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    cleanup();
+    vi.mocked(getRecord).mockRejectedValue(missing());
+  });
+
+  const open = () => EntityScreenBody({ objectKey: 'Order', slug: 'orders', recordId: 'gone-1' });
+
+  it('says it is in the bin, with the way to restore it', async () => {
+    vi.mocked(listRecords).mockResolvedValue({ items: [deleted()], total: 1, page: 1, pageSize: 100 });
+    render(<ToastProvider>{(await open()) as React.ReactElement}</ToastProvider>);
+
+    expect(screen.getByText('Este pedido está en la papelera')).toBeDefined();
+    expect(screen.getByText(/ORD-7/)).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Restaurar' })).toBeDefined();
+    expect(screen.getByRole('link', { name: 'Ver la papelera' }).getAttribute('href')).toBe('/sellium/orders?bin=1');
+    expect(listRecords).toHaveBeenCalledWith(expect.objectContaining({ apiName: 'Order', deleted: true }));
+  });
+
+  it('is «no encontrado» when the bin does not have it', async () => {
+    vi.mocked(listRecords).mockResolvedValue({ items: [], total: 0, page: 1, pageSize: 100 });
+    await expect(open()).rejects.toThrow('NEXT_HTTP_ERROR_FALLBACK;404');
+  });
+
+  it('tells nothing to who may not restore: the bin is not even read', async () => {
+    vi.mocked(resolveTablePermissions).mockResolvedValueOnce({
+      apiName: 'Order', canRead: true, canCreate: false, canEdit: false, canDelete: false, profile: 'user', grants: [],
+    });
+    await expect(open()).rejects.toThrow('NEXT_HTTP_ERROR_FALLBACK;404');
+    expect(listRecords).not.toHaveBeenCalledWith(expect.objectContaining({ deleted: true }));
   });
 });

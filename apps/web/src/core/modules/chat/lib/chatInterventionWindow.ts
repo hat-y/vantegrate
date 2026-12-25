@@ -94,6 +94,31 @@ export function formatMessageClock(value: Date | string | number): string {
   }).format(new Date(ms));
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Date of a row of the list: the hour today, then «Ayer», the weekday, and the date. */
+export function formatListStamp(value: Date | string | number, now: Date | number = Date.now()): string {
+  const ms = toMillis(value);
+  if (!Number.isFinite(ms)) return '';
+  // The calendar day in the zone of the clock, so server and browser agree.
+  const calendar = new Intl.DateTimeFormat('en-CA', {
+    timeZone: CLOCK_TZ,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  });
+  const day = calendar.format(ms);
+  const today = calendar.format(toMillis(now));
+  const daysAgo = Math.round((Date.parse(today) - Date.parse(day)) / DAY_MS);
+  if (daysAgo <= 0) return formatMessageClock(ms);
+  if (daysAgo === 1) return 'Ayer';
+  if (daysAgo < 7) {
+    return new Intl.DateTimeFormat('es-AR', { timeZone: CLOCK_TZ, weekday: 'short' }).format(ms).replace('.', '');
+  }
+  const [year, month, date] = day.split('-');
+  return year === today.slice(0, 4) ? `${date}/${month}` : `${date}/${month}/${year}`;
+}
+
 /** Map backend ConflictError / generic 409 text to operator Spanish. */
 export function interventionWindowErrorMessage(raw: string | undefined | null): string | null {
   if (!raw) return null;

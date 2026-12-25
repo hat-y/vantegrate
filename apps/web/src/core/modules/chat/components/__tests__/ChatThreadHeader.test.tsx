@@ -375,11 +375,10 @@ describe('reply window (WhatsApp, 24 h)', () => {
       vi.setSystemTime(Date.now() + hours(2, 2));
       vi.advanceTimersByTime(60_000);
     });
-    expect(screen.getByTestId('reply-window-strip').textContent).toBe(
-      'La ventana de respuesta se cerró. El contacto tiene que escribir primero.',
-    );
-    expect(box.disabled).toBe(true);
-    expect(box.placeholder).toBe('Ventana de respuesta cerrada');
+    // Closed, the sentence takes the place of the composer, once.
+    expect(screen.getAllByText('La ventana de respuesta se cerró. El contacto tiene que escribir primero.')).toHaveLength(1);
+    expect(screen.queryByTestId('reply-window-strip')).toBeNull();
+    expect(screen.queryByRole('textbox', { name: 'Mensaje' })).toBeNull();
   });
 
   it('turns into a warning in the last hour', () => {
@@ -387,17 +386,17 @@ describe('reply window (WhatsApp, 24 h)', () => {
     expect(screen.getByTestId('reply-window-strip').className).toContain('text-status-warning');
   });
 
-  it('shows the closed message and locks the composer when the contact never wrote', () => {
+  it('shows the closed message in place of the composer when the contact never wrote', () => {
     thread({ isHumanInTheLoop: true, replyWindow: { open: false } });
-    expect(screen.getByTestId('reply-window-strip').textContent).toContain('La ventana de respuesta se cerró.');
-    expect((screen.getByRole('textbox', { name: 'Mensaje' }) as HTMLTextAreaElement).disabled).toBe(true);
-    expect((screen.getByRole('button', { name: 'Enviar mensaje' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByTestId('composer-notice').textContent).toContain('La ventana de respuesta se cerró.');
+    expect(screen.queryByRole('textbox', { name: 'Mensaje' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Enviar mensaje' })).toBeNull();
   });
 
   it('keeps the take-control lock when the window is open but nobody has the control', () => {
     thread({ isHumanInTheLoop: false, replyWindow: { closesAt: at(hours(5)), open: true } });
-    const box = screen.getByRole('textbox', { name: 'Mensaje' }) as HTMLTextAreaElement;
-    expect(box.disabled).toBe(true);
-    expect(box.placeholder).toBe('Tomá el control arriba a la derecha para responder');
+    expect(screen.queryByRole('textbox', { name: 'Mensaje' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Enviar mensaje' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Tomar el control' })).toBeTruthy();
   });
 });

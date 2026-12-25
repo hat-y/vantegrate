@@ -6,12 +6,19 @@ import { deleteEntity } from './DeleteEntityButton.actions';
 import { useConfirm } from '@/core/components/ui/ConfirmDialog';
 import { useToast } from '@/core/components/ui/Toast';
 import { userMessage } from '@/core/lib/errors/userError';
+import { deleteQuestion, removedOne, restoredOne } from '@/core/lib/registry/newWords';
+import { restoreEntity } from './RestoreEntityButton.actions';
+import { listAsLeft } from './listReturn';
 
 export interface DeleteEntityButtonProps {
   apiName: string;
   recordId: string;
   label?: string;
   variant?: 'link' | 'button' | 'menu';
+  /** The singular name of the object, as the schema says it. */
+  noun?: string;
+  /** On the page of the record: its list, where the person goes, since the page is gone. */
+  listHref?: string;
 }
 
 const VARIANT_CLASSES = {
@@ -28,6 +35,8 @@ const DeleteEntityButton = forwardRef<HTMLButtonElement, DeleteEntityButtonProps
       recordId,
       label = 'Eliminar',
       variant = 'button',
+      noun,
+      listHref,
     },
     ref,
   ) {
@@ -36,11 +45,26 @@ const DeleteEntityButton = forwardRef<HTMLButtonElement, DeleteEntityButtonProps
     const { toast } = useToast();
     const [isDeleting, setIsDeleting] = useState(false);
 
+    const singular = (noun ?? 'registro').toLocaleLowerCase('es');
+
+    /** Runs from the notice, when this button may be gone already. */
+    async function undo() {
+      const failed = (description: string) =>
+        toast({ type: 'error', title: 'No se pudo restaurar', description });
+      try {
+        const result = await restoreEntity({ apiName, recordId });
+        if (result?.error) return failed(result.error);
+        toast({ type: 'success', title: restoredOne(singular) });
+        router.refresh();
+      } catch (error: unknown) {
+        failed(userMessage(error, 'Revisá tu conexión e intentá de nuevo.'));
+      }
+    }
+
     async function handleDelete() {
       const ok = await showConfirm({
-        title: 'Eliminar registro',
-        message:
-          '¿Eliminar este registro? Podrás restaurarlo desde el listado o esta misma pantalla.',
+        title: `Eliminar ${singular}`,
+        message: deleteQuestion(singular),
         confirmLabel: 'Eliminar',
         cancelLabel: 'Cancelar',
         destructive: true,
@@ -56,9 +80,11 @@ const DeleteEntityButton = forwardRef<HTMLButtonElement, DeleteEntityButtonProps
         }
         toast({
           type: 'success',
-          title: 'Registro eliminado',
-          description: 'Podés restaurarlo cuando quieras.',
+          title: removedOne(singular),
+          action: { label: 'Deshacer', onClick: () => void undo() },
         });
+        // Replaced, not pushed: Back must not return to a page that no longer exists.
+        if (listHref) router.replace(listAsLeft(listHref));
         router.refresh();
       } catch (error: unknown) {
         toast({

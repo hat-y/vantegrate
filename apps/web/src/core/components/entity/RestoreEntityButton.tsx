@@ -35,7 +35,7 @@ export interface RestoreEntityButtonProps {
 const VARIANT_CLASSES = {
   link: 'inline-flex min-h-11 items-center sm:min-h-9 text-emerald-700 hover:underline disabled:opacity-50',
   button:
-    'px-3 py-2 text-sm font-medium text-emerald-700 border border-emerald-200 rounded hover:bg-emerald-50 transition-colors disabled:opacity-50',
+    'inline-flex min-h-11 items-center sm:min-h-9 px-3 py-2 text-sm font-medium text-emerald-700 border border-emerald-200 rounded hover:bg-emerald-50 transition-colors disabled:opacity-50',
 } as const;
 
 export default function RestoreEntityButton({

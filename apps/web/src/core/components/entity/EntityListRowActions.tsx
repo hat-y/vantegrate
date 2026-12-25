@@ -13,7 +13,7 @@ import { useRouter } from 'next/navigation';
 import type { FieldDefinition, RecordEnvelope } from '@/core/types/customObjects';
 import EntityActionsMenu from './EntityActionsMenu';
 import EntityFormModal from './EntityFormModal';
-import type { ObjectLabelInfo } from '@/core/lib/registry/entityLabels';
+import { singularLabelEs, type ObjectLabelInfo } from '@/core/lib/registry/entityLabels';
 
 export interface EntityListRowActionsProps {
   objectKey: string;
@@ -48,6 +48,7 @@ export default function EntityListRowActions({
         apiName={objectKey}
         recordId={record.id}
         onEdit={openEdit}
+        noun={singularLabelEs(objectKey, objectLabels)}
       />
       <EntityFormModal
         description="Cambiá lo que haga falta y guardá."

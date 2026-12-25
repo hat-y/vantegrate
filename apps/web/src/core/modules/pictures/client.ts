@@ -7,7 +7,7 @@ export const PICTURE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gi
 export const PICTURE_MAX_BYTES = 5 * 1024 * 1024;
 
 export const pictureUrl = (id: string) => `/api/pictures/${encodeURIComponent(id)}`;
-const ofProduct = (productId: string) => `/api/products/${encodeURIComponent(productId)}/pictures`;
+const ofProduct = (productId: string) => `/api/pictures/product/${encodeURIComponent(productId)}`;
 
 export class PictureError extends Error {
   constructor(readonly status: number) {

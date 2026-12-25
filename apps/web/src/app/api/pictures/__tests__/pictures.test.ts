@@ -8,7 +8,7 @@ vi.mock('next/headers', () => ({
 }));
 vi.mock('@/core/auth/jwt', () => ({ verifyToken: () => ({ sub: 'u' }) }));
 
-import * as ofProduct from '../../products/[id]/pictures/route';
+import * as ofProduct from '../product/[id]/route';
 import * as one from '../[id]/route';
 import * as main from '../[id]/main/route';
 

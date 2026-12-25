@@ -38,7 +38,7 @@ import {
   X,
 } from 'lucide-react';
 import type { ChatFolder, Conversation } from '@/core/modules/chat/lib/chatClient';
-import { formatMessageClock } from '@/core/modules/chat/lib/chatInterventionWindow';
+import { formatListStamp } from '@/core/modules/chat/lib/chatInterventionWindow';
 import { getInitials, getContactDisplay } from '@/core/lib/format';
 import ChannelAvatar from '@/core/modules/chat/components/ChannelAvatar';
 import { Avatar } from '@/core/components/ui/Avatar';
@@ -47,6 +47,8 @@ import { useChatConsoleChrome } from '@/core/modules/chat/components/ChatConsole
 import ChatViewBar from '@/core/modules/chat/components/ChatViewBar';
 import { chatKeys, useOperatorsQuery } from '@/core/modules/chat/lib/chatConsoleQueries';
 import { getConversation } from '@/core/modules/chat/lib/chatApi';
+
+import ChatFolderPicker from '@/core/modules/chat/components/ChatFolderPicker';
 
 const ChatBlockedContacts = dynamic(() => import('@/core/modules/chat/components/ChatBlockedContacts'));
 import { useChatConsoleMode } from '@/core/modules/chat/components/ChatConsoleMode';
@@ -453,6 +455,21 @@ export default function ChatInboxSidebar({
     });
   }
 
+  const refreshButton = (
+    <button
+      type="button"
+      title="Refrescar"
+      aria-label="Refrescar lista"
+      disabled={refreshing || pending}
+      onClick={refreshInbox}
+      className={`inline-flex shrink-0 items-center justify-center rounded-lg border border-border-strong text-text-muted hover:bg-surface-alt disabled:opacity-60 ${
+        phone ? 'h-11 w-11' : 'h-8 w-8'
+      }`}
+    >
+      <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
+    </button>
+  );
+
   const searching = searchQuery.trim() !== '';
   const viewItems = views.map((v) => ({
     key: v.key,
@@ -636,7 +653,14 @@ export default function ChatInboxSidebar({
   const hasActiveFilters =
     searching || appliedCriteria.length > 0 || folderFilter !== 'all' || view !== 'all';
 
-  const showFolderRail = true;
+  // A phone has one control for the folders (ChatFolderPicker) instead of the row of chips.
+  const showFolderRail = !phone;
+  const moveFolder = (folderId: string, step: -1 | 1) => {
+    const ids = railOrder.filter((id) => folders.some((f) => sameFolderId(f.id, id)));
+    const neighbour = ids[ids.indexOf(folderId) + step];
+    if (neighbour === undefined) return;
+    commitRailReorder(folderId, railOrder.indexOf(neighbour) + (step > 0 ? 1 : 0));
+  };
   const isDraggingConv = draggingConvId != null;
   /** While filing a chat, chips must not be reorder-draggable or drops fight the drag source. */
   const folderChipsReorderable = canManageFolders && !isDraggingConv;
@@ -663,7 +687,8 @@ export default function ChatInboxSidebar({
         className="flex min-h-0 min-w-0 flex-1 flex-col"
       >
       <div className="border-b border-border-subtle p-2">
-        <div className="relative">
+        <div className="flex items-center gap-2">
+        <div className="relative min-w-0 flex-1">
           <Search
             className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-text-muted"
             aria-hidden
@@ -698,13 +723,47 @@ export default function ChatInboxSidebar({
             </button>
           ) : null}
         </div>
+        {phone ? refreshButton : null}
+        </div>
         <div className="mt-2 flex items-center gap-2 text-xs text-text-muted">
           <ChatFilterPanelTrigger
             folders={folders}
             criteria={appliedCriteria}
             onApply={applyPanelCriteria}
           />
-          <span className="min-w-0 flex-1 truncate" role="status">
+          {phone && (folders.length > 0 || canManageFolders) ? (
+            <ChatFolderPicker
+              folders={railOrder.flatMap((id) => folders.filter((f) => sameFolderId(f.id, id)))}
+              unfiled={unfiled}
+              current={folderFilter}
+              canManage={canManageFolders}
+              pending={pending}
+              error={manageError ?? createFolderError}
+              newLabel={newFolderLabel}
+              creating={creatingFolder}
+              renamingId={renamingFolderId}
+              renameLabel={renameLabel}
+              onSelect={setFolderChip}
+              onCreating={(on) => {
+                setCreatingFolder(on);
+                setNewFolderLabel('');
+                setCreateFolderError(null);
+              }}
+              onNewLabel={setNewFolderLabel}
+              onCreate={createFolderFromRail}
+              onRenaming={(id) => {
+                if (id) return beginRename(id);
+                setRenamingFolderId(null);
+                setRenameLabel('');
+                setManageError(null);
+              }}
+              onRenameLabel={setRenameLabel}
+              onRename={commitRename}
+              onDelete={archiveFolder}
+              onMove={moveFolder}
+            />
+          ) : null}
+          <span className={phone ? 'shrink-0' : 'min-w-0 flex-1 truncate'} role="status">
             {server?.loadFailed
               ? '— conversaciones'
               : searching
@@ -713,18 +772,7 @@ export default function ChatInboxSidebar({
           </span>
           {headerActions}
           {server ? <ChatBlockedContacts phone={phone} /> : null}
-          <button
-            type="button"
-            title="Refrescar"
-            aria-label="Refrescar lista"
-            disabled={refreshing || pending}
-            onClick={refreshInbox}
-            className={`inline-flex items-center justify-center rounded-lg border border-border-strong text-text-muted hover:bg-surface-alt disabled:opacity-60 ${
-              phone ? 'h-11 w-11' : 'h-8 w-8'
-            }`}
-          >
-            <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
-          </button>
+          {phone ? null : refreshButton}
         </div>
 
         {arconte && server?.arconte ? (
@@ -1298,7 +1346,7 @@ export default function ChatInboxSidebar({
                         {title}
                       </span>
                       <time className="shrink-0 text-xs tabular-nums text-text-muted" suppressHydrationWarning>
-                        {formatMessageClock(c.lastMessageDate)}
+                        {formatListStamp(c.lastMessageDate)}
                       </time>
                     </span>
                     <span className="flex min-w-0 items-center gap-2">
