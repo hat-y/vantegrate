@@ -48,7 +48,7 @@ test.describe('chat console: web chat -> operator -> web chat', () => {
 
       // 3. Without control the composer is locked; take it, then reply.
       const composer = page.getByLabel('Mensaje', { exact: true });
-      await expect(composer).toBeDisabled();
+      await expect(composer).toHaveCount(0);
       await page.getByRole('button', { name: 'Tomar', exact: true }).click();
       await expect(page.getByRole('button', { name: 'Devolver', exact: true })).toBeVisible();
       await expect(composer).toBeEnabled();
