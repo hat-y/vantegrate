@@ -114,6 +114,10 @@ The client address is the socket peer unless it is in `TRUSTED_PROXIES`: without
 
 Origin check (no setting): a POST, PUT, PATCH or DELETE without an `Authorization` header, with or without a session (login included), whose `Sec-Fetch-Site`, `Origin` or `Referer` names another origin than the request `Host` gets 403 `FORBIDDEN`; a sibling tenant subdomain is another origin. `/api/chat/send` (the public web chat) and the webhooks are exempt. Caddy must keep the original `Host`.
 
+## Backups
+
+A daily copy of the database on the host and in the bucket (`ops/backup/`, a systemd timer). A rollback of the image does not undo migrations: take a copy first (`sudo systemctl start vantegrate-backup.service`). Installing, testing and restoring: `docs/runbooks/backups.md`.
+
 ## User sessions
 
 The API records, per sign-in, a short device label and the client address (IPv6 cut to its /64), and deletes what nobody has used for 90 days (daily job). The address is the real one only when the web server and Caddy are in `TRUSTED_PROXIES`.
