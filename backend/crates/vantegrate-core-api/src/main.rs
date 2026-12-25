@@ -116,15 +116,9 @@ async fn serve() -> Result<(), String> {
             stop_rx.clone(),
         ))
     });
-    // The gateway's calls outlive their requests: each stores its cost before the process leaves.
-    let relays_task = tokio::spawn({
-        let (relays, mut stop) = (state.relays.clone(), stop_rx.clone());
-        async move {
-            if stop.wait_for(|stop| *stop).await.is_ok() && !relays.drain(drain).await {
-                tracing::warn!("model calls drain timed out, they were cut");
-            }
-        }
-    });
+    let relays = state.relays.clone();
+    let stop_asked = Arc::new(std::sync::OnceLock::new());
+    let asked = stop_asked.clone();
     let jobs_task = (!jobs.is_empty()).then(|| tokio::spawn(jobs.run(stop_rx, drain)));
     let outcome = shutdown::serve(
         listener,
@@ -136,13 +130,19 @@ async fn serve() -> Result<(), String> {
                 drain_secs = drain.as_secs(),
                 "shutdown requested, draining"
             );
+            let _ = asked.set(Instant::now());
             let _ = stop_tx.send(true);
         },
         drain,
     )
     .await
     .map_err(|e| e.to_string())?;
-    let _ = relays_task.await;
+    // The gateway's calls outlive their requests: each stores its cost before the process leaves.
+    // Only once no request is left to start another, within what remains of the same limit.
+    let left = drain.saturating_sub(stop_asked.get().map_or(drain, Instant::elapsed));
+    if !relays.drain(left).await {
+        tracing::warn!("model calls drain timed out, they were cut");
+    }
     let _ = retention_task.await;
     let _ = sessions_task.await;
     if let Some(task) = email_imap_task {

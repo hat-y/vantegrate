@@ -869,13 +869,7 @@ async fn chat_test_real(
         .await
         .map_err(chat_flow_error)?;
     // A test that used the gateway is already in the ledger with its real cost.
-    let recorded = {
-        let mut tx = begin(&state, tenant).await?;
-        tx.ai_chat_turn_recorded(pass.turn_id)
-            .await
-            .map_err(|e| internal(&e))?
-    };
-    if !recorded {
+    if !crate::chat_bot::turn_recorded(&state.store, tenant, pass.turn_id).await {
         let spend = Spend::assistant_test(guard.principal.user.id).flow(answer.body.as_ref());
         ai_ledger::record(&state.store, tenant, &[spend]).await;
     }

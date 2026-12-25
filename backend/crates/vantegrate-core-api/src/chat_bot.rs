@@ -249,9 +249,9 @@ async fn hand_over(
     Ok(())
 }
 
-/// Whether the gateway already stored the turn's spend. A failed read never fails the job, which
-/// would ask the flow again: the flow's answer is then stored as before.
-async fn turn_recorded(store: &Store, tenant: &TenantContext, turn: Uuid) -> bool {
+/// Whether the gateway already stored the turn's spend. A failed read never fails the caller,
+/// which would ask the flow again: the flow's answer is then stored as before.
+pub(crate) async fn turn_recorded(store: &Store, tenant: &TenantContext, turn: Uuid) -> bool {
     let read = async {
         let mut tx = store.begin_tenant(tenant).await?;
         tx.ai_chat_turn_recorded(turn).await

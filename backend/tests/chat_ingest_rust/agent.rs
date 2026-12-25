@@ -597,9 +597,10 @@ async fn the_gateway_limits_each_conversation_apart() {
     let m = model("fail-402");
     let tenant = tenant_id(&sql().await, ACME).await;
     let mut limited = None;
-    for _ in 0..61 {
+    let expiry = now_secs() + 500;
+    for i in 0..61 {
         // A new message each time: one message has a limit of its own.
-        let pass = forged(tenant, t.conv, now_secs() + 600);
+        let pass = forged(tenant, t.conv, expiry + i);
         let res = complete(ACME, &pass, &ask(&m)).await;
         if res.status.as_u16() == 429 {
             limited = Some(res);

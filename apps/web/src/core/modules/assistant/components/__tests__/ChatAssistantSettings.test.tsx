@@ -88,6 +88,14 @@ describe('ChatAssistantSettings', () => {
     expect(screen.getByText('Cambios guardados.')).toBeTruthy();
   });
 
+  it('keeps the assistant chosen before when only the person changes', async () => {
+    save.mockResolvedValue({ ok: true, value: dto() });
+    render(<ChatAssistantSettings state={ready({ botId: 'acme-web' })} canWrite />);
+    fireEvent.change(person(), { target: { value: 'u-beto' } });
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(save).toHaveBeenCalledWith({ userId: 'u-beto', botId: 'acme-web' }));
+  });
+
   it('can leave it with nobody', async () => {
     save.mockResolvedValue({ ok: true, value: dto({ person: undefined }) });
     render(<ChatAssistantSettings state={ready()} canWrite />);
