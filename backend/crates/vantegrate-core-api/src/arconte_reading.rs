@@ -1,17 +1,11 @@
 //! Reading of Arconte documents (T7 of arconte-os, S5, S6, S8): the `arconte.read` job. One job per
-//! document (enqueued by the upload and by reprocess) loads the stored file, asks the n8n workflow
-//! "POC Factura a JSON (OpenRouter)" (the same webhook and client as the T39 pilot,
-//! `N8N_ARCONTE_WEBHOOK_URL`) to read it with the first
-//! model of `arconte_settings.reading_models`, maps the answer onto the document and its lines and
-//! moves the document from `processing` to `review` / `validated` or, on failure, to `error` with
-//! a Spanish message. Every call to n8n waits at most `arconte_settings.timeout_sec` (the tenant's
-//! setting); while the tenant has not saved its settings the client's own timeout,
-//! `N8N_ARCONTE_TIMEOUT_MS`, applies.
-//!
-//! n8n request (the pilot's, `POST /process`): `{ "base64": <file>, "mime": <content type>,
-//! "model": <OpenRouter id>, "prompt": <see [`PROMPT`]> }`. n8n answers `{ "ok": true, "documento":
-//! <the JSON the model wrote>, "procesamiento": { modelo, tokens_*, costo_usd, latencia_ms } }`
-//! (mapped by [`crate::arconte::map_n8n`]).
+//! document (enqueued by the upload and by reprocess) loads the stored file, asks OpenRouter to
+//! read it with the first model of `arconte_settings.reading_models` (the company's own credential,
+//! else the platform's), maps the answer onto the document and its lines and moves the document
+//! from `processing` to `review` / `validated` or, on failure, to `error` with a Spanish message.
+//! Every call waits at most `arconte_settings.timeout_sec` (the tenant's setting, or its default).
+//! The request is [`vantegrate_core_outbound::DocumentRequest`] and the answer is mapped by
+//! [`crate::arconte::ask`].
 //!
 //! The JSON the model writes is the Salesforce one (`ArconteExtractionService`): `tipoDocumento`,
 //! `letra`, `proveedorExterior`, `campos.<clave> = { valor, confianza }`, `lineas[]`,
@@ -32,14 +26,15 @@
 //! (`arconte_validation::assess`) run in the same transaction, keep that entry and set the status
 //! (`validated` or `review`). A failed re-reading keeps the first reading.
 //!
-//! Failures that retrying cannot fix (n8n down or slow, unreadable file, unusable answer) are not
-//! job errors: the document goes to `error` and a person reprocesses it. Only store errors are
+//! Failures that retrying cannot fix (provider down or slow, unreadable file or credential, unusable
+//! answer) are not job errors: the document goes to `error` and a person reprocesses it. Only store errors are
 //! returned to the runner (retried); when the last attempt fails too, the document goes to `error`
 //! ("No se pudo leer el documento; probá Releer") instead of staying in `processing`. A worker that
 //! dies in the middle leaves the document in `processing`: reprocess accepts it after
 //! `STUCK_PROCESSING_MINUTES` (10).
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use base64::Engine;
@@ -47,22 +42,23 @@ use chrono::NaiveDate;
 use serde_json::{Value, json};
 use uuid::Uuid;
 use vantegrate_core_jobs::{JobContext, JobError, JobRunner};
-use vantegrate_core_outbound::{N8nClient, Outbound};
+use vantegrate_core_outbound::{DocumentRequest, Outbound};
 use vantegrate_core_storage::{ObjectKey, ObjectStore, Scope, Storage};
 use vantegrate_core_store::Store;
 use vantegrate_core_store::arconte_documents::{
     ArconteFileRow, ArconteLineRow, ArconteSettingsRow, PatchValue,
 };
 use vantegrate_core_store::jobs::NewJob;
+use vantegrate_core_store::secrets::SecretKeys;
 use vantegrate_core_store::vantios::AiUsageEntry;
 use vantegrate_core_store::{TenantContext, TenantTx};
 use vantegrate_core_types::modules;
 
 use crate::ai_ledger;
-use crate::arconte::{answered, map_n8n};
+use crate::arconte::ask;
 use crate::arconte_documents::{default_settings, feature_on, unique_key_of};
 use crate::error::ApiError;
-use crate::error::outbound_detail;
+use crate::external_credentials::{CREDENTIAL_UNREADABLE, Payer, openrouter_client_for};
 use crate::permission_sets::internal;
 
 pub const QUEUE: &str = "arconte.read";
@@ -664,35 +660,39 @@ fn reread_validation(outcome: Option<&Reconciled>) -> Value {
     json!([{ "code": "REREAD", "severity": severity, "message": message }])
 }
 
-// ── n8n ────────────────────────────────────────────────────────────────────────────────────────
+// ── The model ──────────────────────────────────────────────────────────────────────────────────
 
-/// One call to the n8n workflow with `model`; `note` is appended to the prompt (re-reading).
+/// What every call about one document shares.
+struct Source<'a> {
+    payer: &'a Payer,
+    base64: String,
+    mime: String,
+    timeout: Duration,
+}
+
+/// One call with `model`; `note` is appended to the prompt (re-reading).
 async fn read_once(
-    client: &N8nClient,
-    base64: &str,
-    mime: &str,
+    source: &Source<'_>,
     model: &str,
     note: Option<&str>,
-    timeout: Option<Duration>,
     spent: &mut Vec<AiUsageEntry>,
 ) -> Result<Reading, String> {
     let prompt = format!("{PROMPT}{}", note.unwrap_or_default());
-    let payload = json!({ "base64": base64, "mime": mime, "model": model, "prompt": prompt });
-    let sent = match timeout {
-        Some(limit) => client.post_within(&payload, limit).await,
-        None => client.post(&payload).await,
+    let request = DocumentRequest {
+        model,
+        prompt: &prompt,
+        base64: &source.base64,
+        declared_mime: &source.mime,
     };
-    let answer = sent.map_err(|e| {
-        tracing::warn!(event = "arconte.read.n8n", error = %e, model);
-        outbound_detail(&e).to_string()
-    })?;
-    let result = map_n8n(answer.body.as_ref(), model, mime);
-    if answered(&result) {
-        spent.push(ai_ledger::ARCONTE_READ.processing(&result.procesamiento));
+    let asked = ask(source.payer, &request, source.timeout).await;
+    if asked.billed {
+        spent.push(ai_ledger::ARCONTE_READ.processing(&asked.result.procesamiento));
     }
-    let Some(documento) = result.documento.filter(|_| result.ok) else {
-        tracing::warn!(event = "arconte.read.n8n", error = ?result.error, model);
-        return Err("El servicio de lectura no pudo procesar el documento.".to_string());
+    let Some(documento) = asked.result.documento else {
+        let cause = asked.result.error.filter(|_| asked.explained);
+        return Err(
+            cause.unwrap_or_else(|| "El servicio de lectura no pudo procesar el documento.".into())
+        );
     };
     parse_reading(&documento).map_err(str::to_string)
 }
@@ -707,12 +707,11 @@ pub(crate) struct Done {
 }
 
 async fn read_document(
-    outbound: &Outbound,
+    payer: Result<Payer, String>,
     storage: &Storage,
     tenant: &TenantContext,
     file: &ArconteFileRow,
     settings: &ArconteSettingsRow,
-    timeout: Option<Duration>,
     spent: &mut Vec<AiUsageEntry>,
 ) -> Result<Done, String> {
     const FILE_LOST: &str = "No se pudo recuperar el archivo subido. Probá volver a subirlo.";
@@ -726,15 +725,18 @@ async fn read_document(
     if object.bytes.is_empty() {
         return Err("El archivo está vacío.".to_string());
     }
-    let client = outbound
-        .arconte()
-        .map_err(|e| outbound_detail(&e).to_string())?;
+    let payer = payer?;
     let mime = file
         .content_type
         .clone()
         .or(object.content_type)
         .unwrap_or_else(|| "application/octet-stream".to_string());
-    let b64 = base64::engine::general_purpose::STANDARD.encode(&object.bytes);
+    let source = Source {
+        payer: &payer,
+        base64: base64::engine::general_purpose::STANDARD.encode(&object.bytes),
+        mime,
+        timeout: Duration::from_secs(u64::try_from(settings.timeout_sec).unwrap_or(0).max(1)),
+    };
     let model = settings
         .reading_models
         .first()
@@ -743,13 +745,13 @@ async fn read_document(
     let threshold = settings.confidence_threshold;
 
     let started = Instant::now();
-    let first = read_once(client, &b64, &mime, &model, None, timeout, spent).await?;
+    let first = read_once(&source, &model, None, spent).await?;
     let mut confidence = first.confidence();
     let mut validation = json!([]);
     if feature_on(&settings.features, "Reread") && Reading::overall(&confidence) < threshold {
         let note = reread_note(&first, threshold);
         let control = settings.control_model.as_str();
-        match read_once(client, &b64, &mime, control, Some(&note), timeout, spent).await {
+        match read_once(&source, control, Some(&note), spent).await {
             Ok(second) => {
                 let r = reconcile(
                     &first,
@@ -788,16 +790,21 @@ pub(crate) async fn enqueue_reading(tx: &mut TenantTx, document: Uuid) -> Result
     Ok(())
 }
 
-/// Registers the handler. A server without the n8n webhook or without object storage registers
+/// Registers the handler. A server without OpenRouter or without object storage registers
 /// nothing, so it never claims a reading it could not do (another server does).
-pub fn register(runner: JobRunner, outbound: Outbound, storage: Storage) -> JobRunner {
-    if outbound.arconte().is_err() || !storage.is_configured() {
-        tracing::info!("arconte reading is off (needs N8N_ARCONTE_WEBHOOK_URL and STORAGE_S3_*)");
+pub fn register(
+    runner: JobRunner,
+    outbound: Outbound,
+    storage: Storage,
+    keys: Option<Arc<SecretKeys>>,
+) -> JobRunner {
+    if outbound.openrouter().is_err() || !storage.is_configured() {
+        tracing::info!("arconte reading is off (needs CHAT_OPENROUTER_KEY and STORAGE_S3_*)");
         return runner;
     }
     runner.register(QUEUE, move |ctx| {
-        let (outbound, storage) = (outbound.clone(), storage.clone());
-        async move { handle(ctx, outbound, storage).await }
+        let (outbound, storage, keys) = (outbound.clone(), storage.clone(), keys.clone());
+        async move { handle(ctx, outbound, storage, keys).await }
     })
 }
 
@@ -806,7 +813,12 @@ pub(crate) const READ_FAILED: &str = "No se pudo leer el documento; probá Relee
 /// Shown when Arconte's monthly AI cap stopped the reading.
 pub(crate) const READ_CAPPED: &str = "Arconte llegó a su tope mensual de IA y no leyó este documento. Cargalo a mano o tocá Releer cuando se amplíe el tope o empiece el mes.";
 
-async fn handle(ctx: JobContext, outbound: Outbound, storage: Storage) -> Result<(), JobError> {
+async fn handle(
+    ctx: JobContext,
+    outbound: Outbound,
+    storage: Storage,
+    keys: Option<Arc<SecretKeys>>,
+) -> Result<(), JobError> {
     let JobContext { store, tenant, job } = ctx;
     let Some(id) = job
         .payload
@@ -817,7 +829,7 @@ async fn handle(ctx: JobContext, outbound: Outbound, storage: Storage) -> Result
         tracing::error!(event = "arconte.read.bad_job", job = %job.id);
         return Ok(());
     };
-    let result = process(&store, &tenant, id, &outbound, &storage).await;
+    let result = process(&store, &tenant, id, &outbound, keys.as_deref(), &storage).await;
     if result.is_err() && job.attempts >= job.max_attempts {
         // The last attempt failed: the runner buries the job, so the document must not stay in
         // `processing`. Best effort: if this fails too, reprocess accepts it after 10 minutes.
@@ -841,15 +853,13 @@ async fn process(
     tenant: &TenantContext,
     id: Uuid,
     outbound: &Outbound,
+    keys: Option<&SecretKeys>,
     storage: &Storage,
 ) -> Result<(), JobError> {
     let mut tx = store.begin_tenant(tenant).await?;
     let file = tx.arconte_document_file(id).await?;
     let stored = tx.find_arconte_settings().await?;
-    drop(tx); // never hold a transaction across the n8n call
-    let timeout = stored
-        .as_ref()
-        .map(|s| Duration::from_secs(u64::try_from(s.timeout_sec).unwrap_or(0).max(1)));
+    drop(tx); // never hold a transaction across the call to the model
     let settings = stored.unwrap_or_else(default_settings);
     let Some(file) = file.filter(|f| f.status == "processing") else {
         return Ok(()); // deleted, or already read by another job
@@ -862,13 +872,16 @@ async fn process(
         tx.commit().await?;
         return Ok(());
     }
+    let payer = match openrouter_client_for(outbound, keys, &mut tx).await {
+        Ok(payer) => Ok(payer),
+        // Only a person can fix it, and the platform's account must not pay instead.
+        Err(e) if e.code == CREDENTIAL_UNREADABLE => Err(e.detail),
+        Err(e) => return Err(JobError(e.detail)),
+    };
     drop(tx);
 
     let mut spent = Vec::new();
-    let outcome = read_document(
-        outbound, storage, tenant, &file, &settings, timeout, &mut spent,
-    )
-    .await;
+    let outcome = read_document(payer, storage, tenant, &file, &settings, &mut spent).await;
     ai_ledger::record(store, tenant, &spent).await;
     let mut tx = store.begin_tenant(tenant).await?;
     match outcome {

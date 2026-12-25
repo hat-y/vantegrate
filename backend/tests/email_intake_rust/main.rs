@@ -4,7 +4,7 @@
 //! `POST /api/v1/webhooks/inbound-email` (n8n provider gate: bearer + HMAC, JSON with the envelope
 //! recipients and the raw RFC 822 message in base64). Only the public interface is used; superuser
 //! SQL (`TENANCY_ADMIN_DATABASE_URL`) only counts the `arconte.read` jobs and flips a licence.
-//! The reading runs against the stand-in n8n of `arconte_intake_rust` (`ARCONTE_STUB_ADDR`).
+//! The reading runs against the stand-in OpenRouter of `arconte_intake_rust` (`OPENROUTER_STUB_ADDR`).
 //! Needs `CONTRACT_USERNAME`/`CONTRACT_PASSWORD`, `N8N_PROVIDER_TOKEN`, `N8N_PROVIDER_HMAC_KEY` and
 //! `EMAIL_INBOUND_ADDRESS` (the platform's global inbox, the same fake values `run-rust.sh` gives
 //! the server). Run with `--test-threads=1`: tests set acme's and globex's Arconte settings and

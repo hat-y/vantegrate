@@ -1,9 +1,10 @@
-//! OpenRouter chat completions, as used by the TS chat console (`chat/console/openrouter.ts`).
+//! OpenRouter chat completions: text messages, as used by the TS chat console
+//! (`chat/console/openrouter.ts`), and documents to be read.
 
 use std::time::Duration;
 
 use serde::Serialize;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::config::OpenRouterConfig;
 use crate::error::{OutboundError, Target};
@@ -44,6 +45,97 @@ pub struct ChatCompletion {
     pub cost_micro_usd: Option<i64>,
 }
 
+/// A document to be read by `model` following `prompt`. No `Debug`: it holds the document.
+pub struct DocumentRequest<'a> {
+    pub model: &'a str,
+    pub prompt: &'a str,
+    pub base64: &'a str,
+    /// Used only when the first bytes are not a PDF, JPEG, PNG or WebP.
+    pub declared_mime: &'a str,
+}
+
+/// The type of a document, from the first bytes of its base64.
+pub fn document_mime<'a>(base64: &str, declared: &'a str) -> &'a str {
+    const SIGNATURES: [(&str, &str); 4] = [
+        ("JVBERi", "application/pdf"),
+        ("/9j/", "image/jpeg"),
+        ("iVBOR", "image/png"),
+        ("UklGR", "image/webp"),
+    ];
+    let base64 = base64.trim();
+    let found = SIGNATURES.iter().find(|(s, _)| base64.starts_with(s));
+    match found {
+        Some((_, mime)) => mime,
+        None if declared.is_empty() => "image/jpeg",
+        None => declared,
+    }
+}
+
+/// What a 200 answer to a document request says. `content` is what the model wrote.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DocumentAnswer {
+    pub content: Option<String>,
+    pub model: Option<String>,
+    /// The `usage` object as received (`Null` when absent).
+    pub usage: Value,
+    pub error: Option<ProviderFailure>,
+    /// The answer reached the token limit: what came is incomplete.
+    pub cut_short: bool,
+}
+
+/// An `error` member in the body. Its text is never kept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProviderFailure {
+    /// The HTTP status the provider gives as the error's code, when it gives one.
+    pub status: Option<u16>,
+}
+
+fn document_body(request: &DocumentRequest<'_>) -> Value {
+    let base64 = request.base64.trim();
+    let mime = document_mime(base64, request.declared_mime);
+    let url = format!("data:{mime};base64,{base64}");
+    let pdf = mime == "application/pdf";
+    let part = if pdf {
+        json!({"type": "file", "file": {"filename": "documento.pdf", "file_data": url}})
+    } else {
+        json!({"type": "image_url", "image_url": {"url": url}})
+    };
+    let mut body = json!({
+        "model": request.model,
+        "temperature": 0,
+        "max_tokens": 4000,
+        "reasoning": {"effort": "low"},
+        "response_format": {"type": "json_object"},
+        "usage": {"include": true},
+        "messages": [{"role": "user", "content": [{"type": "text", "text": request.prompt}, part]}],
+    });
+    if pdf {
+        body["plugins"] = json!([{"id": "file-parser", "pdf": {"engine": "native"}}]);
+    }
+    body
+}
+
+fn parse_document(raw: &[u8]) -> Result<DocumentAnswer, OutboundError> {
+    let root: Value = serde_json::from_slice(raw).map_err(|_| malformed("body is not JSON"))?;
+    if !root.is_object() {
+        return Err(malformed("body is not an object"));
+    }
+    let choice = &root["choices"][0];
+    let error = [&root["error"], &choice["error"]]
+        .into_iter()
+        .find(|e| !e.is_null())
+        .map(|e| ProviderFailure {
+            status: e["code"].as_u64().and_then(|c| u16::try_from(c).ok()),
+        });
+    Ok(DocumentAnswer {
+        content: choice["message"]["content"].as_str().map(str::to_string),
+        model: root["model"].as_str().map(str::to_string),
+        usage: root["usage"].clone(),
+        error,
+        cut_short: choice["finish_reason"] == "length",
+    })
+}
+
 #[derive(Clone)]
 pub struct OpenRouterClient {
     transport: Transport,
@@ -68,7 +160,7 @@ impl OpenRouterClient {
         request: &ChatCompletionRequest,
         timeout: Duration,
     ) -> Result<ChatCompletion, OutboundError> {
-        let mut body = serde_json::json!({
+        let mut body = json!({
             "model": request.model.as_deref().unwrap_or(&self.config.model),
             "messages": request.messages,
         });
@@ -78,6 +170,27 @@ impl OpenRouterClient {
         if let Some(m) = request.max_tokens {
             body["max_tokens"] = m.into();
         }
+        let raw = self.post_completions(&body, timeout).await?;
+        parse_completion(&raw)
+    }
+
+    /// One document read, with a total timeout for this call.
+    pub async fn read_document(
+        &self,
+        request: &DocumentRequest<'_>,
+        timeout: Duration,
+    ) -> Result<DocumentAnswer, OutboundError> {
+        let raw = self
+            .post_completions(&document_body(request), timeout)
+            .await?;
+        parse_document(&raw)
+    }
+
+    async fn post_completions(
+        &self,
+        body: &Value,
+        timeout: Duration,
+    ) -> Result<Vec<u8>, OutboundError> {
         // The path is fixed (the TS client's URL allowlist, `openrouter.ts:17,90-106`, exists
         // because its caller could pass a URL; here nobody can).
         let mut url = self.config.base_url.clone();
@@ -96,7 +209,7 @@ impl OpenRouterClient {
                 timeout,
             )
             .await?;
-        parse_completion(&raw)
+        Ok(raw)
     }
 }
 

@@ -46,7 +46,7 @@ async fn audit_total() -> i64 {
 /// Setup > Correo audit: create, update and delete each write one row in the change's own
 /// transaction, with a safe summary (no mail content); a rejected change writes none.
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, ARCONTE_STUB_ADDR, N8N_PROVIDER_*, EMAIL_INBOUND_ADDRESS"]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, OPENROUTER_STUB_ADDR, N8N_PROVIDER_*, EMAIL_INBOUND_ADDRESS"]
 async fn mailbox_changes_are_audited_and_rejected_ones_are_not() {
     reset_mailbox(ACME).await;
     let t = admin(ACME).await;
@@ -136,7 +136,7 @@ async fn mailbox_changes_are_audited_and_rejected_ones_are_not() {
 /// S2: the schema lets a tenant slug be 63 characters; the alias of such a tenant resolves like
 /// any other (a mail to it is routed to its mailbox, not to "unknown recipient").
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, ARCONTE_STUB_ADDR, N8N_PROVIDER_*, EMAIL_INBOUND_ADDRESS"]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, OPENROUTER_STUB_ADDR, N8N_PROVIDER_*, EMAIL_INBOUND_ADDRESS"]
 async fn a_tenant_with_a_long_slug_receives_mail_on_its_alias() {
     let pool = sql().await;
     let slug = format!("{:x<40}", format!("long-tenant-{}", unique("s")));
@@ -206,7 +206,7 @@ async fn a_tenant_with_a_long_slug_receives_mail_on_its_alias() {
 /// S4 (L13): an emailed document lists and reads with its sender and subject; a document of
 /// another source has neither field.
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, ARCONTE_STUB_ADDR, N8N_PROVIDER_*, EMAIL_INBOUND_ADDRESS"]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, OPENROUTER_STUB_ADDR, N8N_PROVIDER_*, EMAIL_INBOUND_ADDRESS"]
 async fn an_emailed_document_lists_with_its_sender_and_subject_and_other_sources_do_not() {
     stub::ensure();
     reset_settings().await;

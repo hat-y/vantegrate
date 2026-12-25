@@ -64,7 +64,7 @@ async fn texts(host: &str, token: &str, conversation: &str) -> Vec<Value> {
 /// no style, no raw HTML anywhere; the conversation is the sender's `Email` channel without a
 /// reply window.
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, ARCONTE_STUB_ADDR, N8N_PROVIDER_*, EMAIL_INBOUND_ADDRESS"]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, OPENROUTER_STUB_ADDR, N8N_PROVIDER_*, EMAIL_INBOUND_ADDRESS"]
 async fn an_html_only_mail_with_an_invoice_appears_in_the_console_as_clean_text() {
     let (t, mb) = setup().await;
     let from = sender();
@@ -114,7 +114,7 @@ async fn an_html_only_mail_with_an_invoice_appears_in_the_console_as_clean_text(
 /// S3: quoted replies (`>` lines, «El … escribió:», «On … wrote:») and the signature after `-- `
 /// are cut; the new text stays.
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, ARCONTE_STUB_ADDR, N8N_PROVIDER_*, EMAIL_INBOUND_ADDRESS"]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, OPENROUTER_STUB_ADDR, N8N_PROVIDER_*, EMAIL_INBOUND_ADDRESS"]
 async fn a_reply_with_quotes_and_a_signature_is_trimmed_to_the_new_text() {
     let (t, mb) = setup().await;
     let from = sender();
@@ -154,7 +154,7 @@ async fn a_reply_with_quotes_and_a_signature_is_trimmed_to_the_new_text() {
 
 /// S2: a mail that created no document (no attachment) never reaches the Console.
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, ARCONTE_STUB_ADDR, N8N_PROVIDER_*, EMAIL_INBOUND_ADDRESS"]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, OPENROUTER_STUB_ADDR, N8N_PROVIDER_*, EMAIL_INBOUND_ADDRESS"]
 async fn a_mail_without_an_invoice_creates_no_console_conversation() {
     let (t, mb) = setup().await;
     let from = sender();
@@ -167,7 +167,7 @@ async fn a_mail_without_an_invoice_creates_no_console_conversation() {
 /// S2, S5: the same Message-ID delivered twice is one message and one conversation; a second mail
 /// from the same address in another case joins the conversation; the documents link to it.
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, ARCONTE_STUB_ADDR, N8N_PROVIDER_*, EMAIL_INBOUND_ADDRESS"]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, OPENROUTER_STUB_ADDR, N8N_PROVIDER_*, EMAIL_INBOUND_ADDRESS"]
 async fn a_duplicate_message_id_creates_one_message_and_the_document_is_linked() {
     let (t, mb) = setup().await;
     let from = sender();
@@ -213,7 +213,7 @@ async fn a_duplicate_message_id_creates_one_message_and_the_document_is_linked()
 /// S3: hostile markup in an HTML-only mail never reaches the stored text: no tag, no link target,
 /// no script.
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, ARCONTE_STUB_ADDR, N8N_PROVIDER_*, EMAIL_INBOUND_ADDRESS"]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, OPENROUTER_STUB_ADDR, N8N_PROVIDER_*, EMAIL_INBOUND_ADDRESS"]
 async fn hostile_html_is_stored_as_inert_text() {
     let (t, mb) = setup().await;
     let from = sender();
@@ -233,7 +233,7 @@ async fn hostile_html_is_stored_as_inert_text() {
 
 /// S5: the Console's own gate (`tool.chat-console-read:execute`) and tenant isolation.
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, ARCONTE_STUB_ADDR, N8N_PROVIDER_*, EMAIL_INBOUND_ADDRESS"]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, OPENROUTER_STUB_ADDR, N8N_PROVIDER_*, EMAIL_INBOUND_ADDRESS"]
 async fn the_email_conversation_needs_the_console_grant_and_is_invisible_to_another_tenant() {
     let (t, mb) = setup().await;
     let from = sender();
@@ -267,7 +267,7 @@ async fn the_email_conversation_needs_the_console_grant_and_is_invisible_to_anot
 /// S1: the channel is receive-only: a reply is refused with a problem and stores nothing; the
 /// reading of the document never queues an automatic reply into it either.
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, ARCONTE_STUB_ADDR, N8N_PROVIDER_*, EMAIL_INBOUND_ADDRESS"]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, OPENROUTER_STUB_ADDR, N8N_PROVIDER_*, EMAIL_INBOUND_ADDRESS"]
 async fn an_email_conversation_cannot_be_answered_and_gets_no_automatic_reply() {
     let (t, mb) = setup().await;
     let body = json!({ "readingModels": ["read/good"], "controlModel": "ctrl/agree",

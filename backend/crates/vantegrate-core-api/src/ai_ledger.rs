@@ -89,7 +89,7 @@ impl Spend {
         )
     }
 
-    /// A document an n8n flow read, from the `procesamiento` of its answer.
+    /// A call reported as a `procesamiento`: a document read, or an n8n flow's answer.
     pub(crate) fn processing(self, p: &ArconteProcessing) -> AiUsageEntry {
         let cost = p.costo_usd.as_deref().and_then(|c| c.parse::<f64>().ok());
         self.entry(
@@ -100,8 +100,7 @@ impl Spend {
         )
     }
 
-    /// An answer of the assistant's n8n flow. The flow may report `procesamiento` like the reading
-    /// one (`modelo`, `tokens_entrada`, `tokens_salida`, `costo_usd`); without it the use counts
+    /// An answer of the assistant's n8n flow. The flow may report `procesamiento` (`modelo`, `tokens_entrada`, `tokens_salida`, `costo_usd`); without it the use counts
     /// with an unknown cost.
     pub(crate) fn flow(self, body: Option<&Value>) -> AiUsageEntry {
         let reported = crate::arconte::processing_of(body, UNKNOWN_MODEL, "");

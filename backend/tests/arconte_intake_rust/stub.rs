@@ -1,7 +1,9 @@
-//! A local stand-in for the n8n Arconte workflow. `run-rust.sh` points the server under test at it
-//! (`N8N_ARCONTE_WEBHOOK_URL=http://$ARCONTE_STUB_ADDR/webhook/arconte`) and this test process
-//! serves it. The model id of each request picks the behavior; every request body is kept so tests
-//! can assert what the server sent (`requests_for`).
+//! A local stand-in for OpenRouter. `run-rust.sh` points the server under test at it
+//! (`CHAT_OPENROUTER_URL=http://$OPENROUTER_STUB_ADDR`) and this test process serves
+//! `/api/v1/chat/completions` and `/api/v1/key`. The model id of each request picks the behavior;
+//! every request is kept so tests can assert what the server sent (`requests_for`). It also listens
+//! on `OLD_WEBHOOK_ADDR`, when set: the server is configured with that address as the retired
+//! Arconte webhook and must never call it (`old_webhook_hits`).
 //!
 //! - `read/good`: a clean reading (every field confidence 95), two lines. Its supplier CUIT
 //!   (30-71234567-1, valid) and its document number come from the file unless it carries the
@@ -12,10 +14,14 @@
 //! - `read/low`: the same document with every confidence at 70 and the number at 60;
 //! - `ctrl/agree`: a control reading: same values as `read/low` except the total (1200.00), the
 //!   number rated 95, the date rated 95;
-//! - `slow/*` waits 12 s (longer than the 10 s minimum of the `timeoutSec` setting); `fail/http500`, `fail/okfalse`,
-//!   `fail/garbage` (200 that is not JSON), `fail/nodoc` (`ok: true` without `campos`).
+//! - `fence/json`, `fence/plain`: `read/good` inside a ``` fence, with and without the word `json`;
+//! - `slow/*` waits 12 s (longer than the 10 s minimum of the `timeoutSec` setting); `fail/<status>`
+//!   answers that HTTP status with a text of its own, `fail/okfalse` (200 with an `error`),
+//!   `fail/garbage` (200 that is not JSON), `fail/prose` (an answer that is not JSON), `fail/nodoc`
+//!   (JSON without `campos`).
 
 use std::net::TcpListener as StdListener;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
@@ -24,11 +30,16 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
-pub(crate) const WEBHOOK_PATH: &str = "/webhook/arconte";
+const COMPLETIONS_PATH: &str = "/api/v1/chat/completions";
+const KEY_PATH: &str = "/api/v1/key";
+/// What the provider writes in a refusal: it must never reach the person or a log.
+pub(crate) const PROVIDER_TEXT: &str = "SECRET-PROVIDER-TEXT";
 
 static LOG: Mutex<Vec<Value>> = Mutex::new(Vec::new());
+static OLD_WEBHOOK: AtomicUsize = AtomicUsize::new(0);
 
-/// Requests received whose decoded file is exactly `file`, oldest first.
+/// Requests received whose decoded file is exactly `file`, oldest first: `model`, `prompt`, `mime`,
+/// `base64`, `authorization` and the whole `body`.
 pub(crate) fn requests_for(file: &[u8]) -> Vec<Value> {
     let wanted = base64::engine::general_purpose::STANDARD.encode(file);
     LOG.lock()
@@ -39,13 +50,25 @@ pub(crate) fn requests_for(file: &[u8]) -> Vec<Value> {
         .collect()
 }
 
+/// Calls received on the retired webhook's address.
+#[allow(dead_code)] // the stand-in is shared by suites that do not count them
+pub(crate) fn old_webhook_hits() -> usize {
+    OLD_WEBHOOK.load(Ordering::SeqCst)
+}
+
+fn bind(addr: &str) -> StdListener {
+    let listener = StdListener::bind(addr).unwrap_or_else(|e| panic!("bind {addr}: {e}"));
+    listener.set_nonblocking(true).unwrap();
+    listener
+}
+
 /// Binds the stub once per test process and serves it on its own thread.
 pub(crate) fn ensure() {
     static STARTED: OnceLock<()> = OnceLock::new();
     STARTED.get_or_init(|| {
-        let addr = std::env::var("ARCONTE_STUB_ADDR").expect("ARCONTE_STUB_ADDR is required");
-        let listener = StdListener::bind(&addr).unwrap_or_else(|e| panic!("bind {addr}: {e}"));
-        listener.set_nonblocking(true).unwrap();
+        let addr = std::env::var("OPENROUTER_STUB_ADDR").expect("OPENROUTER_STUB_ADDR is required");
+        let listener = bind(&addr);
+        let old = std::env::var("OLD_WEBHOOK_ADDR").ok().map(|a| bind(&a));
         std::thread::spawn(move || {
             let rt = tokio::runtime::Builder::new_multi_thread()
                 .worker_threads(2)
@@ -53,6 +76,16 @@ pub(crate) fn ensure() {
                 .build()
                 .unwrap();
             rt.block_on(async move {
+                if let Some(old) = old {
+                    let old = TcpListener::from_std(old).unwrap();
+                    tokio::spawn(async move {
+                        loop {
+                            if old.accept().await.is_ok() {
+                                OLD_WEBHOOK.fetch_add(1, Ordering::SeqCst);
+                            }
+                        }
+                    });
+                }
                 let listener = TcpListener::from_std(listener).unwrap();
                 loop {
                     let Ok((stream, _)) = listener.accept().await else {
@@ -65,6 +98,23 @@ pub(crate) fn ensure() {
             });
         });
     });
+}
+
+/// The members of a request the tests assert on, taken from what the server really sent.
+fn seen(body: &Value, authorization: &str) -> Value {
+    let content = &body["messages"][0]["content"];
+    let url = content[1]["file"]["file_data"]
+        .as_str()
+        .or_else(|| content[1]["image_url"]["url"].as_str())
+        .unwrap_or_default();
+    let (mime, base64) = url
+        .strip_prefix("data:")
+        .and_then(|u| u.split_once(";base64,"))
+        .unwrap_or_default();
+    json!({
+        "model": body["model"], "prompt": content[0]["text"], "mime": mime, "base64": base64,
+        "authorization": authorization, "body": body,
+    })
 }
 
 async fn serve(mut stream: TcpStream) -> std::io::Result<()> {
@@ -102,9 +152,20 @@ async fn serve(mut stream: TcpStream) -> std::io::Result<()> {
         buf.extend_from_slice(&chunk[..n]);
     }
     let body: Value = serde_json::from_slice(&buf[head_end..]).unwrap_or(Value::Null);
-    let (status, text) = if path == WEBHOOK_PATH {
-        LOG.lock().unwrap().push(body.clone());
-        answer(&body).await
+    let authorization = head
+        .lines()
+        .find_map(|l| {
+            let (k, v) = l.split_once(':')?;
+            k.eq_ignore_ascii_case("authorization")
+                .then(|| v.trim().to_string())
+        })
+        .unwrap_or_default();
+    let (status, text) = if path == COMPLETIONS_PATH {
+        let request = seen(&body, &authorization);
+        LOG.lock().unwrap().push(request.clone());
+        answer(&request).await
+    } else if path == KEY_PATH {
+        (200, "{}".to_string())
     } else {
         (404, "{}".to_string())
     };
@@ -116,13 +177,17 @@ async fn serve(mut stream: TcpStream) -> std::io::Result<()> {
     stream.shutdown().await
 }
 
-fn ok(documento: Value, model: &str) -> (u16, String) {
+fn completion(content: &str, model: &str) -> (u16, String) {
     let body = json!({
-        "ok": true, "documento": documento,
-        "procesamiento": {"modelo": model, "tokens_entrada": 100, "tokens_salida": 50,
-                          "costo_usd": 0.001, "latencia_ms": 400}
+        "model": model,
+        "choices": [{"message": {"role": "assistant", "content": content}}],
+        "usage": {"prompt_tokens": 100, "completion_tokens": 50, "cost": 0.001}
     });
     (200, body.to_string())
+}
+
+fn ok(documento: Value, model: &str) -> (u16, String) {
+    completion(&documento.to_string(), model)
 }
 
 /// `(value, confidence)` of a field.
@@ -197,22 +262,41 @@ fn invoice(
 async fn answer(body: &Value) -> (u16, String) {
     let model = body["model"].as_str().unwrap_or_default();
     let id = identity(body);
+    let good = || invoice(95, &id, 95, ("2026-06-18", 95), json!(1210));
     match model {
-        "read/good" => ok(invoice(95, &id, 95, ("2026-06-18", 95), json!(1210)), model),
+        "read/good" => ok(good(), model),
         "read/badtotal" => ok(invoice(95, &id, 95, ("2026-06-18", 95), json!(1300)), model),
         "read/low" => ok(invoice(70, &id, 60, ("2026-06-18", 70), json!(1210)), model),
         "ctrl/agree" => ok(invoice(70, &id, 95, ("18/06/2026", 95), json!(1200)), model),
-        "fail/http500" => (500, json!({"error": "boom"}).to_string()),
+        "fence/json" => completion(&format!("```json\n{}\n```", good()), model),
+        "fence/plain" => completion(&format!("```\n{}\n```\n", good()), model),
         "fail/okfalse" => (
             200,
-            json!({"ok": false, "error": "rate limited"}).to_string(),
+            json!({"error": {"message": PROVIDER_TEXT}}).to_string(),
         ),
         "fail/garbage" => (200, "this is not json".to_string()),
+        "fail/cut" => (
+            200,
+            json!({"model": model, "choices": [{"finish_reason": "length",
+                "message": {"content": "{\"tipoDocumento\":\"Factura\",\"lineas\":[{"}}],
+                "usage": {"prompt_tokens": 100, "completion_tokens": 50, "cost": 0.001}})
+            .to_string(),
+        ),
+        "fail/prose" => completion("No pude leer el documento.", model),
         "fail/nodoc" => ok(json!({"total": 1}), model),
         m if m.starts_with("slow/") => {
             tokio::time::sleep(Duration::from_secs(12)).await;
-            ok(invoice(95, &id, 95, ("2026-06-18", 95), json!(1210)), model)
+            ok(good(), model)
         }
-        _ => (400, json!({"error": "unknown stub model"}).to_string()),
+        m => match m.strip_prefix("fail/").and_then(|s| s.parse::<u16>().ok()) {
+            Some(status) => (
+                status,
+                json!({"error": {"code": status, "message": PROVIDER_TEXT}}).to_string(),
+            ),
+            None => (
+                400,
+                json!({"error": {"message": "unknown stub model"}}).to_string(),
+            ),
+        },
     }
 }

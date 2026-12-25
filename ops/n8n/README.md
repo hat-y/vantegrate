@@ -33,10 +33,12 @@ fila con `ai_ledger::record` y un `source` propio, agregado al CHECK de `ai_usag
 tope de su app (`ai_usage::ensure_open` o `stopped`); (4) una prueba de contrato comprueba las tres cosas; (5) se hace una
 ejecución real y se mira que aparezca con su costo en Consumo y topes.
 
-| Flujo | Informa su costo |
-| --- | --- |
-| Lectura de facturas y documentos (Arconte) | Sí |
-| Asistente que contesta los chats (Sellium) | **Todavía no** |
+| Flujo | Lo usa Vantegrate | Informa su costo |
+| --- | --- | --- |
+| Lectura de facturas y documentos | **No**: Arconte le pide a OpenRouter desde el backend | Sí |
+| Asistente que contesta los chats (Sellium) | Sí | **Todavía no** |
+
+El flujo de lectura de facturas **no se modifica ni se borra**: otro sistema puede estar usándolo.
 
 ## Correo entrante → Arconte
 

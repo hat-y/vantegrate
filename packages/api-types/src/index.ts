@@ -507,7 +507,7 @@ export interface ArconteProcessRequest {
 	mime: string;
 	/** 1..4 model ids, one extraction each. */
 	models: string[];
-	/** Optional full prompt; blank = the n8n workflow's own default. */
+	/** Optional full prompt; blank = the default extraction prompt. */
 	prompt?: string;
 	/** Optional description of the expected `documento` shape (used when `prompt` is blank). */
 	schemaHint?: string;
@@ -594,7 +594,7 @@ export interface ArconteRunDetail {
 	id: string;
 	runId: string;
 	runTs: string;
-	/** The prompt sent; `""` when the workflow default was used (TS stored `prompt ?? ''`). */
+	/** The prompt sent; `""` when the default prompt was used (TS stored `prompt ?? ''`). */
 	prompt: string;
 	schemaHint?: string;
 	models: string[];

@@ -12,7 +12,7 @@ fn num(v: &Value) -> f64 {
 }
 
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and ARCONTE_STUB_ADDR"]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
 async fn a_clean_reading_fills_the_document_and_lines_and_validates_it() {
     stub::ensure();
     configure(&["read/good"], "ctrl/agree", json!({})).await;
@@ -73,29 +73,44 @@ async fn a_clean_reading_fills_the_document_and_lines_and_validates_it() {
         Some(format!("{cuit}|Factura|A|4|{}", number.trim_start_matches('0')).as_str())
     );
 
-    // What the server sent to n8n: the pilot's request, once (the confidence is high: no re-read).
+    // What the server sent to OpenRouter: once (the confidence is high: no re-read).
     let sent = stub::requests_for(&bytes);
     assert_eq!(sent.len(), 1, "{sent:?}");
-    let mut keys: Vec<&String> = sent[0].as_object().unwrap().keys().collect();
-    keys.sort();
-    assert_eq!(keys, ["base64", "mime", "model", "prompt"]);
-    assert_eq!(sent[0]["model"], "read/good");
-    assert_eq!(sent[0]["mime"], "application/pdf");
-    assert!(
-        sent[0]["prompt"]
-            .as_str()
-            .unwrap()
-            .starts_with("Sos Arconte")
+    assert_eq!(sent[0]["authorization"], format!("Bearer {PLATFORM_KEY}"));
+    let prompt = sent[0]["prompt"].as_str().unwrap();
+    assert!(prompt.starts_with("Sos Arconte"), "{prompt}");
+    let data = base64::engine::general_purpose::STANDARD.encode(&bytes);
+    assert_eq!(
+        sent[0]["body"],
+        json!({
+            "model": "read/good",
+            "temperature": 0,
+            "max_tokens": 4000,
+            "reasoning": {"effort": "low"},
+            "response_format": {"type": "json_object"},
+            "usage": {"include": true},
+            "messages": [{"role": "user", "content": [
+                {"type": "text", "text": prompt},
+                {"type": "file", "file": {"filename": "documento.pdf",
+                    "file_data": format!("data:application/pdf;base64,{data}")}}
+            ]}],
+            "plugins": [{"id": "file-parser", "pdf": {"engine": "native"}}]
+        })
+    );
+    assert_eq!(
+        stub::old_webhook_hits(),
+        0,
+        "the retired webhook is never called"
     );
     reset_settings().await;
 }
 
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and ARCONTE_STUB_ADDR"]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
 async fn a_doubtful_reading_goes_to_review_and_the_default_model_is_the_flows() {
     stub::ensure();
     // Reread off: the doubt stays for a person. Defaults otherwise: the first reading model is the
-    // one the n8n flow accepts by default.
+    // default one of the settings.
     reset_settings().await;
     let t = admin(ACME).await;
     let settings = get(ACME, &format!("{API}/settings"), &t).await.ok(200);
@@ -138,12 +153,12 @@ async fn a_doubtful_reading_goes_to_review_and_the_default_model_is_the_flows() 
 }
 
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and ARCONTE_STUB_ADDR"]
-async fn n8n_failures_end_in_error_with_a_spanish_message() {
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn provider_failures_end_in_error_with_a_spanish_message() {
     stub::ensure();
     let cases = [
         (
-            "fail/http500",
+            "fail/500",
             "No se pudo conectar con el servicio de lectura. Probá volver a procesar el documento.",
         ),
         (
@@ -162,6 +177,22 @@ async fn n8n_failures_end_in_error_with_a_spanish_message() {
             "fail/nodoc",
             "La lectura no devolvió los datos del comprobante.",
         ),
+        (
+            "fail/prose",
+            "El servicio de lectura no pudo procesar el documento.",
+        ),
+        (
+            "fail/cut",
+            "El documento tiene demasiado contenido y la lectura quedó cortada. Dividilo en partes, probá con otro modelo o cargalo a mano.",
+        ),
+        ("fail/401", PLATFORM_ACCOUNT),
+        ("fail/403", PLATFORM_NOT_ALLOWED),
+        ("fail/402", PLATFORM_ACCOUNT),
+        ("fail/429", PLATFORM_TOO_MANY),
+        (
+            "fail/503",
+            "No se pudo conectar con el servicio de lectura. Probá volver a procesar el documento.",
+        ),
     ];
     let pool = sql().await;
     let mark = ai_ledger::mark(&pool).await;
@@ -175,15 +206,47 @@ async fn n8n_failures_end_in_error_with_a_spanish_message() {
         assert_eq!(doc["lines"], json!([]), "{model}");
         assert_eq!(doc["model"], Value::Null, "{model}");
     }
-    // Only the flow that answered and used a model is a spend, even if its answer was useless.
+    // Only the calls a model answered are a spend, even if the answer was useless.
     let spent = ai_ledger::since(&pool, "acme", "arconte_read", mark).await;
-    let models: Vec<&str> = spent.iter().map(|s| s.2.as_str()).collect();
-    assert_eq!(models, ["fail/nodoc"], "{spent:?}");
+    let used = |model: &str| {
+        let app = Some("arconte".to_string());
+        (app, None, model.to_string(), 100, 50, 1000, true)
+    };
+    assert_eq!(
+        spent,
+        [used("fail/nodoc"), used("fail/prose"), used("fail/cut")]
+    );
+    reset_settings().await;
+}
+
+/// No company of these cases has its own key: the account that fails is the platform's.
+const PLATFORM_ACCOUNT: &str = "La lectura no está disponible por un problema con la cuenta de Vantegrate. Avisanos, o pedile a un administrador que cargue la clave de OpenRouter de tu empresa en Credenciales externas.";
+const PLATFORM_NOT_ALLOWED: &str =
+    "OpenRouter no permitió esta lectura. Probá con otro modelo o avisale a Vantegrate.";
+const PLATFORM_TOO_MANY: &str = "El servicio de lectura recibió demasiados pedidos. Esperá unos minutos y volvé a procesar el documento.";
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn an_answer_inside_a_code_fence_is_read_too() {
+    stub::ensure();
+    for model in ["fence/json", "fence/plain"] {
+        configure(&[model], "ctrl/agree", json!({})).await;
+        let marker = format!(
+            "{} cuit={} number={}",
+            token("fence-"),
+            valid_cuit(),
+            fresh_number()
+        );
+        let (t, id, _) = upload_one(&marker).await;
+        let doc = wait_read(ACME, &t, &id).await;
+        assert_eq!(doc["status"], "validated", "{model}: {doc}");
+        assert_eq!(doc["supplierName"], "Ferretería Sur S.A.", "{model}");
+    }
     reset_settings().await;
 }
 
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and ARCONTE_STUB_ADDR"]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
 async fn an_unreadable_stored_file_is_an_error_too() {
     stub::ensure();
     configure(&["read/good"], "ctrl/agree", json!({})).await;
@@ -213,17 +276,17 @@ async fn an_unreadable_stored_file_is_an_error_too() {
     assert_eq!(
         stub::requests_for(&bytes).len(),
         1,
-        "n8n was not called again"
+        "the file was not sent again"
     );
     reset_settings().await;
 }
 
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and ARCONTE_STUB_ADDR"]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
 async fn reprocess_reads_the_file_again() {
     stub::ensure();
     let _ = REPROCESS_FROM_ERROR;
-    configure(&["fail/http500"], "ctrl/agree", json!({})).await;
+    configure(&["fail/500"], "ctrl/agree", json!({})).await;
     let (t, id, bytes) = upload_one(&token("again-")).await;
     let failed = wait_read(ACME, &t, &id).await;
     assert_eq!(failed["status"], "error");
@@ -257,7 +320,7 @@ async fn reprocess_reads_the_file_again() {
         .iter()
         .map(|r| r["model"].clone())
         .collect();
-    assert_eq!(models, ["fail/http500", "read/good"]);
+    assert_eq!(models, ["fail/500", "read/good"]);
     // A second reprocess replaces the lines instead of adding to them.
     raw(
         Method::POST,
@@ -274,7 +337,7 @@ async fn reprocess_reads_the_file_again() {
 }
 
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and ARCONTE_STUB_ADDR"]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
 async fn a_low_confidence_reading_is_read_again_with_the_control_model() {
     stub::ensure();
     configure(&["read/low"], "ctrl/agree", json!({})).await;
@@ -353,10 +416,10 @@ async fn a_low_confidence_reading_is_read_again_with_the_control_model() {
 }
 
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and ARCONTE_STUB_ADDR"]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
 async fn a_failed_control_reading_keeps_the_first_one() {
     stub::ensure();
-    configure(&["read/low"], "fail/http500", json!({})).await;
+    configure(&["read/low"], "fail/500", json!({})).await;
     let (t, id, bytes) = upload_one(&token("reread-fail-")).await;
     let doc = wait_read(ACME, &t, &id).await;
     assert_eq!(stub::requests_for(&bytes).len(), 2);
@@ -377,7 +440,7 @@ async fn a_failed_control_reading_keeps_the_first_one() {
 const CAP_MESSAGE: &str = "Arconte llegó a su tope mensual de IA y no leyó este documento. Cargalo a mano o tocá Releer cuando se amplíe el tope o empiece el mes.";
 
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and ARCONTE_STUB_ADDR"]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
 async fn arcontes_own_cap_stops_the_reading_and_the_document_is_not_lost() {
     stub::ensure();
     configure(&["read/good"], "ctrl/agree", json!({})).await;
@@ -444,7 +507,7 @@ async fn arcontes_own_cap_stops_the_reading_and_the_document_is_not_lost() {
 }
 
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and ARCONTE_STUB_ADDR"]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
 async fn neither_the_general_cap_nor_a_warning_cap_stops_the_reading() {
     stub::ensure();
     configure(&["read/good"], "ctrl/agree", json!({})).await;

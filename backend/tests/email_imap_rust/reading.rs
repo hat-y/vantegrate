@@ -40,7 +40,7 @@ fn assert_read_only(fake: &FakeImap) {
 /// S3, S4: new mail is ingested (once), already-read UIDs are not read again, the mailbox is only
 /// read, the same Message-ID under a new UID creates nothing twice, and the status says so.
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, IMAP_TEST_TLS_DIR, ARCONTE_STUB_ADDR"]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, IMAP_TEST_TLS_DIR, OPENROUTER_STUB_ADDR"]
 async fn new_mail_is_ingested_once_and_the_mailbox_is_only_read() {
     let t = setup(ACME).await;
     let fake = FakeImap::start(IMAP_USER, IMAP_PASS).await;
@@ -132,7 +132,7 @@ async fn new_mail_is_ingested_once_and_the_mailbox_is_only_read() {
 /// S3: a changed UIDVALIDITY resets the cursor to the folder's highest UID: the renumbered folder is
 /// not read again, the reset is recorded, and the mail that arrives afterwards is read.
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, IMAP_TEST_TLS_DIR, ARCONTE_STUB_ADDR"]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, IMAP_TEST_TLS_DIR, OPENROUTER_STUB_ADDR"]
 async fn a_changed_uidvalidity_resets_the_cursor_without_reading_the_folder_again() {
     let t = setup(ACME).await;
     let fake = FakeImap::start(IMAP_USER, IMAP_PASS).await;
@@ -206,7 +206,7 @@ async fn remove_failing_delivery() {
 /// S3: a mail whose delivery fails stops the batch and the cursor stays before it; the next poll
 /// retries it (its document already exists, nothing is created twice) and goes on.
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, IMAP_TEST_TLS_DIR, ARCONTE_STUB_ADDR"]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, IMAP_TEST_TLS_DIR, OPENROUTER_STUB_ADDR"]
 async fn a_failing_delivery_stops_the_batch_keeps_the_cursor_and_is_retried() {
     let t = setup(ACME).await;
     let fake = FakeImap::start(IMAP_USER, IMAP_PASS).await;
@@ -257,7 +257,7 @@ async fn a_failing_delivery_stops_the_batch_keeps_the_cursor_and_is_retried() {
 /// reach the status or the answers; nothing is read and the cursor does not move; the reading
 /// recovers when the credential is fixed; a credential that disappears is a generic error too.
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, IMAP_TEST_TLS_DIR, ARCONTE_STUB_ADDR"]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, IMAP_TEST_TLS_DIR, OPENROUTER_STUB_ADDR"]
 async fn a_refused_login_is_recorded_generically_and_the_reading_recovers() {
     let t = setup(ACME).await;
     let fake = FakeImap::start(IMAP_USER, IMAP_PASS).await;
@@ -312,7 +312,7 @@ async fn a_refused_login_is_recorded_generically_and_the_reading_recovers() {
 /// S3: one poll takes at most 25 mails (the rest wait for the next one), and a mail above the raw
 /// size ceiling is skipped without being downloaded.
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, IMAP_TEST_TLS_DIR, ARCONTE_STUB_ADDR"]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, IMAP_TEST_TLS_DIR, OPENROUTER_STUB_ADDR"]
 async fn a_poll_takes_at_most_25_mails_and_skips_one_above_the_size_ceiling() {
     let t = setup(ACME).await;
     let fake = FakeImap::start(IMAP_USER, IMAP_PASS).await;
@@ -356,7 +356,7 @@ async fn a_poll_takes_at_most_25_mails_and_skips_one_above_the_size_ceiling() {
 /// S3: switching the reading off stops it (no connection), and switching it on again starts from the
 /// folder's current state: the mail that arrived meanwhile is not read.
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, IMAP_TEST_TLS_DIR, ARCONTE_STUB_ADDR"]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, IMAP_TEST_TLS_DIR, OPENROUTER_STUB_ADDR"]
 async fn switching_off_stops_the_reading_and_switching_on_starts_from_the_current_mail() {
     let t = setup(ACME).await;
     let fake = FakeImap::start(IMAP_USER, IMAP_PASS).await;
@@ -401,7 +401,7 @@ async fn switching_off_stops_the_reading_and_switching_on_starts_from_the_curren
 /// skipped with the size notice, the cursor goes past it (it can never be delivered) and the mailbox
 /// is still only read.
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, IMAP_TEST_TLS_DIR, ARCONTE_STUB_ADDR"]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, IMAP_TEST_TLS_DIR, OPENROUTER_STUB_ADDR"]
 async fn a_server_that_hides_the_size_cannot_make_the_reader_download_past_the_ceiling() {
     let ceiling = vantegrate_core_types::email_mailbox::INBOUND_EMAIL_BODY_LIMIT / 4 * 3;
     let t = setup(ACME).await;
@@ -441,7 +441,7 @@ async fn a_server_that_hides_the_size_cannot_make_the_reader_download_past_the_c
 /// an empty message: the cursor stays before it, the batch stops (nothing after it is read) and the
 /// next poll retries.
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, IMAP_TEST_TLS_DIR, ARCONTE_STUB_ADDR"]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, IMAP_TEST_TLS_DIR, OPENROUTER_STUB_ADDR"]
 async fn an_empty_message_is_delivered_but_a_missing_body_stops_the_batch_and_is_retried() {
     let t = setup(ACME).await;
     let fake = FakeImap::start(IMAP_USER, IMAP_PASS).await;
@@ -490,7 +490,7 @@ async fn an_empty_message_is_delivered_but_a_missing_body_stops_the_batch_and_is
 /// A database error in one mailbox of the tenant (its lease cannot be taken) must not stop the others
 /// of the same job; the mailbox that failed catches up once it works again.
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, IMAP_TEST_TLS_DIR, ARCONTE_STUB_ADDR"]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, IMAP_TEST_TLS_DIR, OPENROUTER_STUB_ADDR"]
 async fn a_database_error_in_one_mailbox_does_not_stop_the_tenants_other_mailboxes() {
     let t = setup(ACME).await;
     let fake = FakeImap::start(IMAP_USER, IMAP_PASS).await;
@@ -544,7 +544,7 @@ async fn a_database_error_in_one_mailbox_does_not_stop_the_tenants_other_mailbox
 /// last (the name) because the scheduler leaves 100 s between two jobs of a tenant and the tests
 /// above queued theirs by hand.
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, IMAP_TEST_TLS_DIR, ARCONTE_STUB_ADDR"]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, IMAP_TEST_TLS_DIR, OPENROUTER_STUB_ADDR"]
 async fn z_the_scheduler_polls_an_enabled_mailbox_by_itself() {
     let t = setup(ACME).await;
     let fake = FakeImap::start(IMAP_USER, IMAP_PASS).await;
