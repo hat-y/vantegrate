@@ -121,6 +121,22 @@ Origin check (no setting): a POST, PUT, PATCH or DELETE without an `Authorizatio
 
 The API records, per sign-in, a short device label and the client address (IPv6 cut to its /64), and deletes what nobody has used for 90 days (daily job). The address is the real one only when the web server and Caddy are in `TRUSTED_PROXIES`.
 
+## Chat flow webhook key (`N8N_WEBHOOK_TOKEN`)
+
+The order matters: the flow must never demand a key Vantegrate is not sending yet.
+
+To require it:
+
+1. Add `N8N_WEBHOOK_TOKEN` to `vars.env` on the VM by hand and recreate the API. It now sends
+   `Authorization: Bearer <token>`; a flow that does not ask for it ignores the header.
+2. Send one chat message and check the flow received the header.
+3. Only then make the webhook node of the flow require it (Header Auth credential with the same value).
+
+To go back, the other way round:
+
+1. Stop requiring it in n8n.
+2. Only then remove the variable from `vars.env` (or roll the API back to a version that does not send it).
+
 ## Rollback
 
 CD stores the previous image in `/opt/vantegrate-core/.previous_image` and restores it if the deploy fails. Migrations are forward-only and run before the swap, so keep them expand/contract compatible with the previous image.

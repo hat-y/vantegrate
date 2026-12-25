@@ -47,6 +47,8 @@ El flujo de lectura de facturas **no se modifica ni se borra**: otro sistema pue
 Vantegrate llama al webhook del chat (`N8N_WEBHOOK_URL`) con `Authorization: Bearer <N8N_WEBHOOK_TOKEN>` si está
 configurado. El nodo Webhook tiene que exigir esa clave (credencial Header Auth, que no se commitea).
 
+El orden para exigir la clave (primero Vantegrate, después n8n; para volver atrás, al revés) está en `ops/README.md`.
+
 Cuerpo de cada turno, además de los campos de siempre (`waId`, `displayName`, `wamids`, `userMsg`, `adjuntos`,
 `businessPhoneNumberId`, `channel`, `conversationId`, `tenant`, `entorno`):
 
@@ -54,24 +56,45 @@ Cuerpo de cada turno, además de los campos de siempre (`waId`, `displayName`, `
 | --- | --- |
 | `apiUrl` | Dirección de esa empresa (`https://<empresa>.<dominio>`); todas las llamadas van ahí |
 | `turnPass` | Permiso de ese turno: 10 minutos, esa empresa y esa conversación. No guardarlo ni mostrarlo |
+| `botId` | El asistente publicado que atiende (Sellium → Asistente del chat); `null` si no hay ninguno publicado |
+| `assistantUserId` | La persona elegida ahí, o `null`. Informativo: con el permiso actúa siempre ella, se mande lo que se mande |
 
 Todas las llamadas llevan `Authorization: Bearer {{turnPass}}`. No hace falta token general ni firma HMAC. La
 memoria del flujo se separa por `tenant` + `conversationId`, nunca solo por el teléfono.
 
-| Pedido (sobre `apiUrl`) | Además | Cuerpo |
+| Pedido (sobre `apiUrl`) | Cuerpo |
+| --- | --- |
+| `GET /api/assistant-runtime-configs/{botId}/published` | |
+| `POST /api/customers/from-agent` | `{"displayName", "channel": "{{channel}}", "phone", "sessionId": "{{waId}}"}`. En WhatsApp `phone` es `waId` |
+| `POST /api/v1/n8n/orders/preview` | `{"items": [{"productId", "qty"}]}` |
+| `POST /api/v1/n8n/orders/from-agent` | `{"customerId", "items": [{"productId", "qty"}], "notes"?, "channel": "{{channel}}"}` |
+| `POST /api/chat/display-name` | `{"manyChatId": "{{waId}}", "channel": "{{channel}}", "displayName"}` |
+| `POST /api/chat/needs-human` | `{"manyChatId": "{{waId}}", "channel": "{{channel}}", "errorSummary"}` |
+| `POST /api/v1/agent/llm/chat/completions` | El de OpenRouter |
+
+Con el permiso no se manda `X-Agent-Session-User`.
+
+**El cliente de la conversación.** `customers/from-agent` resuelve **un** cliente por conversación y siempre antes de
+pedir. Devuelve `{id, name, created}` con `name` igual al `displayName` enviado (nunca el guardado). `orders/from-agent`
+solo acepta ese `id` como `customerId` (otro: 403). En el chat web, un segundo teléfono distinto responde
+409 `CONVERSATION_HAS_CUSTOMER`: pedir una persona.
+
+| Respuesta de las rutas | Qué pasó | Qué hace el flujo |
 | --- | --- | --- |
-| `GET /api/assistant-runtime-configs/{botId}/published` | | |
-| `POST /api/customers/from-agent` | `X-Agent-Session-User: <id de la persona>` | `{"displayName", "channel": "{{channel}}", "phone", "sessionId": "{{waId}}"}`. En WhatsApp `phone` es `waId` |
-| `POST /api/v1/n8n/orders/preview` | | `{"items": [{"productId", "qty"}]}` |
-| `POST /api/v1/n8n/orders/from-agent` | `X-Agent-Session-User: <id de la persona>` | `{"customerId", "items": [{"productId", "qty"}], "notes"?, "channel": "{{channel}}"}` |
-| `POST /api/chat/display-name` | | `{"manyChatId": "{{waId}}", "channel": "{{channel}}", "displayName"}` |
-| `POST /api/chat/needs-human` | | `{"manyChatId": "{{waId}}", "channel": "{{channel}}", "errorSummary"}` |
-| `POST /api/v1/agent/llm/chat/completions` | | El de OpenRouter |
+| 409 `ASSISTANT_CANNOT_ORDER` | Nadie elegido, o esa persona está inactiva o sin permiso. La conversación ya pasó a una persona | Contestar normalmente y avisar que alguien va a cargar el pedido. La respuesta de ese turno sí se envía |
+| 409 `CONVERSATION_NOT_WITH_ASSISTANT` | Una persona tomó la conversación: el permiso ya no escribe | Terminar |
+| 403 | Otro cliente, otra conversación, o una prueba intentando escribir | No reintentar |
+
+**«Probar en el flujo real»** llega igual que un turno (con `chatInput`, `sessionId` y `channel: "Web"`), con un permiso
+de prueba: solo lee la configuración publicada, previsualiza y pide el modelo. Las demás rutas responden 403: el flujo
+tiene que contestar igual. El gasto queda como prueba.
 
 El catálogo (`GET /api/products`, `/api/products/{slug}`, `/api/categories`) es público y no cambia.
 
 `channel` va siempre en `display-name` y `needs-human` (si falta, es `Web`). Con el permiso de otra conversación la
 respuesta es 403; vencido, mal firmado o en la dirección de otra empresa, 401.
+
+Si el flujo falla en el último reintento, la conversación pasa sola a una persona.
 
 **Pedir una persona** por la ruta hace que la respuesta de ese turno no se envíe (igual que hoy). Para avisar y
 despedirse, devolver en la respuesta del webhook `needsHuman: true` y `needsHumanReason` junto al texto.
@@ -80,13 +103,15 @@ despedirse, devolver en la respuesta del webhook `needsHuman: true` y `needsHuma
 API key el `turnPass`. Vantegrate reenvía `model`, `messages`, `tools` (solo de tipo `function`), `tool_choice`,
 `parallel_tool_calls`, `temperature`, `top_p`, `max_tokens`, `max_completion_tokens`, las penalizaciones, `stop`,
 `seed`, `response_format`, `reasoning`, `reasoning_effort` y `stream`; el resto se descarta. Pedido de hasta 1 MiB
-y 120 s por llamada.
+y 120 s por llamada. Se rechazan (400) los modelos `:online` y las partes de tipo `file`: se cobran aparte.
+Límites para que un flujo en bucle se frene solo: cada respuesta hasta 4096 tokens (`max_tokens` se baja o se
+agrega), **15 llamadas por mensaje** y 60 por minuto en una conversación.
 
 | Respuesta | Qué pasó |
 | --- | --- |
 | 401 | Permiso ausente, vencido o de otra empresa |
 | 409 `CONVERSATION_NOT_WITH_ASSISTANT` | Una persona tomó la conversación |
-| 429 `AI_APP_CAP_REACHED` / `RATE_LIMITED` | Tope de Sellium / demasiadas llamadas en esa conversación |
+| 429 `AI_APP_CAP_REACHED` / `TURN_CALL_LIMIT` / `RATE_LIMITED` | Tope de Sellium / más de 15 llamadas en el mensaje / demasiadas en la conversación |
 | 402, 429, 502, 504, otros 4xx | Falla del proveedor, en el formato de error de OpenAI y sin su texto |
 
 ## Correo entrante → Arconte
