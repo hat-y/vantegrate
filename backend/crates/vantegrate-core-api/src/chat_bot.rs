@@ -11,18 +11,23 @@
 //! Any error (n8n down, 5xx, timeout, store) is returned to the runner, which retries with
 //! backoff; delivery is at-least-once, so a retry after a lost answer can call n8n again.
 
+use std::sync::Arc;
+
 use chrono::Utc;
 use serde_json::{Value, json};
 use uuid::Uuid;
+use vantegrate_core_auth::turn_pass;
 use vantegrate_core_jobs::{JobContext, JobError, JobRunner};
 use vantegrate_core_outbound::{Outbound, reply_text};
 use vantegrate_core_store::chat::{ChatConversation, MessageSource, NewMessage};
 use vantegrate_core_store::jobs::{DebounceMode, DebouncedItem};
-use vantegrate_core_store::{Store, TenantContext, TenantTx};
+use vantegrate_core_store::{Store, StoreError, TenantContext, TenantTx};
 use vantegrate_core_types::chat::MAX_MESSAGE_CHARS;
 
+use crate::agent_auth;
 use crate::ai_ledger;
 use crate::app::AppState;
+use crate::config::Secret;
 use crate::error::ApiError;
 use crate::permission_sets::internal;
 
@@ -38,11 +43,20 @@ const MAX_REASON_CHARS: usize = 2000;
 const DEFAULT_REASON: &str = "El agente solicitó intervención humana";
 
 /// Registers the chat bot handler on the runner.
-pub fn register(runner: JobRunner, outbound: Outbound) -> JobRunner {
+pub fn register(runner: JobRunner, outbound: Outbound, turns: Arc<TurnSettings>) -> JobRunner {
     runner.register(BOT_QUEUE, move |ctx| {
         let outbound = outbound.clone();
-        async move { handle(ctx, outbound).await }
+        let turns = turns.clone();
+        async move { handle(ctx, outbound, &turns).await }
     })
+}
+
+/// What a bot call needs to let the flow call back.
+pub struct TurnSettings {
+    /// The server's secret, from which the turn pass key is derived.
+    pub secret: Secret,
+    /// Where each company's addresses live, with `{slug}`.
+    pub public_url_template: String,
 }
 
 /// What the bot said: reply texts in order, and a reason when it wants a human.
@@ -233,7 +247,20 @@ async fn hand_over_capped(
     Ok(())
 }
 
-async fn handle(ctx: JobContext, outbound: Outbound) -> Result<(), JobError> {
+/// Whether the gateway already stored the turn's spend. A failed read never fails the job, which
+/// would ask the flow again: the flow's answer is then stored as before.
+async fn turn_recorded(store: &Store, tenant: &TenantContext, turn: Uuid) -> bool {
+    let read = async {
+        let mut tx = store.begin_tenant(tenant).await?;
+        tx.ai_chat_turn_recorded(turn).await
+    };
+    read.await.unwrap_or_else(|e: StoreError| {
+        tracing::error!(event = "chat.bot.turn_not_read", error = %e);
+        false
+    })
+}
+
+async fn handle(ctx: JobContext, outbound: Outbound, turns: &TurnSettings) -> Result<(), JobError> {
     let JobContext { store, tenant, job } = ctx;
     let Some(conversation_id) = job
         .dedupe_key
@@ -262,11 +289,20 @@ async fn handle(ctx: JobContext, outbound: Outbound) -> Result<(), JobError> {
         return hand_over_capped(&store, &tenant, conversation_id).await;
     }
 
-    let request = bot_request(tenant.slug(), &environment, &conversation, &items);
+    let mut request = bot_request(tenant.slug(), &environment, &conversation, &items);
+    let pass = agent_auth::new_turn(&tenant, conversation_id);
+    request["turnPass"] = turn_pass::sign(&pass, turns.secret.expose()).into();
+    request["apiUrl"] = turns
+        .public_url_template
+        .replace("{slug}", tenant.slug())
+        .into();
     let client = outbound.n8n().map_err(|e| fail("n8n", e))?;
     let answer = client.post(&request).await.map_err(|e| fail("n8n", e))?;
-    let spend = ai_ledger::CHAT_BOT.flow(answer.body.as_ref());
-    ai_ledger::record(&store, &tenant, &[spend]).await;
+    // A turn that used the gateway is already in the ledger with its real cost.
+    if !turn_recorded(&store, &tenant, pass.turn_id).await {
+        let spend = ai_ledger::CHAT_BOT.flow(answer.body.as_ref());
+        ai_ledger::record(&store, &tenant, &[spend]).await;
+    }
     let reply = parse_bot_reply(answer.body.as_ref());
     if reply.texts.is_empty() && reply.needs_human.is_none() {
         return Ok(());

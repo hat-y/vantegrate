@@ -1,8 +1,8 @@
 //! The two n8n order routes (T58, S2, S33, ADR-0001 D48), port of braviktools-back
 //! `modules/orders/orders.routes.ts:34-78` (`POST /api/orders/from-agent`, `/preview`) and
 //! `orders.service.ts:594` (`createAgentOrderService`) / `:665` (`previewAgentOrderService`).
-//! Both sit behind [`ProviderAuth`] (T36: bearer + optional HMAC, 401 `PROVIDER_UNAUTHORIZED`),
-//! mounted under `/api/v1/n8n/orders`; the tenant is the Host's, like every `/api/v1` route.
+//! Both take a turn pass or sit behind the provider gate ([`AgentAuth`]: 401
+//! `PROVIDER_UNAUTHORIZED`), mounted under `/api/v1/n8n/orders`; the tenant is the Host's, like every `/api/v1` route.
 //!
 //! Licence: both routes need the `sellium-orders` module (403 `MODULE_NOT_LICENSED`). The
 //! `RequireModule` extractor needs a user `Principal` (a JWT), which an n8n call does not have,
@@ -26,6 +26,7 @@ use vantegrate_core_store::custom_objects::AuditEntry;
 use vantegrate_core_types::FieldError;
 use vantegrate_core_types::orders::{OrderPreviewDto, OrderPreviewItemDto};
 
+use crate::agent_auth::AgentAuth;
 use crate::app::AppState;
 use crate::capability::agent_principal;
 use crate::custom_objects::parse_id;
@@ -33,7 +34,7 @@ use crate::error::ApiError;
 use crate::modules::{ModuleRequirement, SelliumOrders, require_module};
 use crate::orders::{NewLine, ORDER, assemble, create_order, price_cents};
 use crate::permission_sets::{begin, internal};
-use crate::provider_auth::ProviderAuth;
+
 use crate::records::require_create;
 use crate::validation::Fields;
 
@@ -157,8 +158,8 @@ fn parse_items(
     (lines, names)
 }
 
-fn json_object(auth: &ProviderAuth) -> Result<Map<String, Value>, ApiError> {
-    match auth.json::<Value>()? {
+fn json_object(auth: &AgentAuth) -> Result<Map<String, Value>, ApiError> {
+    match auth.call.json::<Value>()? {
         Value::Object(map) => Ok(map),
         _ => Err(ApiError::bad_request(
             "VALIDATION_ERROR",
@@ -258,9 +259,9 @@ fn pointed(status: StatusCode, code: &'static str, pointer: &str, detail: String
 async fn from_agent(
     State(state): State<AppState>,
     Extension(tenant): Extension<TenantContext>,
-    auth: ProviderAuth,
+    auth: AgentAuth,
 ) -> Result<Response, ApiError> {
-    let agent = auth.require_agent_user()?;
+    let agent = auth.call.require_agent_user()?;
     let mut tx = begin(&state, &tenant).await?;
     require_orders_module(&mut tx).await?;
     let input = parse_agent_order(&json_object(&auth)?)?;
@@ -493,7 +494,7 @@ fn text_of(data: &Map<String, Value>, keys: &[&str]) -> Option<String> {
 async fn preview(
     State(state): State<AppState>,
     Extension(tenant): Extension<TenantContext>,
-    auth: ProviderAuth,
+    auth: AgentAuth,
 ) -> Result<Response, ApiError> {
     use vantegrate_core_store::records::Visibility;
     let mut tx = begin(&state, &tenant).await?;

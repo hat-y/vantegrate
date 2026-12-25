@@ -6,6 +6,7 @@ use std::time::Instant;
 
 use vantegrate_core_api::abuse_limit::AbuseLimiter;
 use vantegrate_core_api::app::{AppState, router};
+use vantegrate_core_api::chat_bot::TurnSettings;
 use vantegrate_core_api::config::{AdminConfig, Config};
 use vantegrate_core_api::web_chat_limit::WebChatLimiter;
 use vantegrate_core_api::{background, shutdown, telemetry};
@@ -67,6 +68,10 @@ async fn serve() -> Result<(), String> {
         outbound.clone(),
         storage.clone(),
         config.channel_keys.clone(),
+        TurnSettings {
+            secret: config.jwt_secret.clone(),
+            public_url_template: config.public_web_url_template.clone(),
+        },
     );
     // VantiOS retention (S16): the handler of its daily purge job, scheduled below.
     let jobs = vantegrate_core_api::vantios::retention::register(jobs, storage.clone());

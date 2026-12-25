@@ -1,6 +1,8 @@
 //! Axum routers (foundations: config, problem+json, tenancy, health, hardening).
 
 pub mod abuse_limit;
+pub mod agent_auth;
+pub mod agent_llm;
 mod ai_ledger;
 mod ai_usage;
 pub mod app;

@@ -1,4 +1,4 @@
-//! Burst limits of the Meta and inbound email webhooks and of VantiOS. State is in memory: every
+//! Burst limits of the Meta and inbound email webhooks, of VantiOS and of the assistant's model calls. State is in memory: every
 //! budget is per instance.
 
 use std::future::Future;
@@ -24,6 +24,9 @@ pub struct AbuseLimits {
     pub vantios_runs_max: u32,
     pub vantios_uploads_max: u32,
     pub vantios_voice_max: u32,
+    pub agent_window: Duration,
+    /// Model calls of the assistant, per tenant and conversation.
+    pub agent_llm_max: u32,
     /// Upper bound of tracked keys per counter.
     pub max_entries: usize,
 }
@@ -39,6 +42,8 @@ impl Default for AbuseLimits {
             vantios_runs_max: 20,
             vantios_uploads_max: 30,
             vantios_voice_max: 15,
+            agent_window: Duration::from_secs(60),
+            agent_llm_max: 60,
             max_entries: 10_000,
         }
     }
@@ -69,6 +74,7 @@ pub struct AbuseLimiter {
     runs: KeyedLimiter<(Uuid, Uuid)>,
     uploads: KeyedLimiter<(Uuid, Uuid)>,
     voice: KeyedLimiter<(Uuid, Uuid)>,
+    agent: KeyedLimiter<(Uuid, Uuid)>,
 }
 
 fn webhook_limited(l: Limited) -> ApiError {
@@ -91,6 +97,7 @@ impl AbuseLimiter {
             runs: KeyedLimiter::new(c.vantios_runs_max, vantios, n),
             uploads: KeyedLimiter::new(c.vantios_uploads_max, vantios, n),
             voice: KeyedLimiter::new(c.vantios_voice_max, vantios, n),
+            agent: KeyedLimiter::new(c.agent_llm_max, c.agent_window, n),
         }
     }
 
@@ -134,6 +141,20 @@ impl AbuseLimiter {
         self.email_changes.check(&(tenant, user), now).map_err(|l| {
             ApiError::rate_limited_with(
                 "Pediste demasiados enlaces seguidos. Probá de nuevo más tarde.",
+                l.retry_after_secs,
+            )
+        })
+    }
+
+    pub fn agent_llm(
+        &self,
+        tenant: Uuid,
+        conversation: Uuid,
+        now: Instant,
+    ) -> Result<(), ApiError> {
+        self.agent.check(&(tenant, conversation), now).map_err(|l| {
+            ApiError::rate_limited_with(
+                "Demasiados pedidos al modelo en esta conversación; intentá de nuevo en un momento.",
                 l.retry_after_secs,
             )
         })

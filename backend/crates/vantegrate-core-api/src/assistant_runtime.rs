@@ -28,7 +28,7 @@
 //! Every accepted change is audited in `setup_audit_trail` (section `assistant_runtime`); a change
 //! that alters nothing (same draft values, archiving an archived row, a personality equal to the
 //! published one) answers 200 and writes nothing. The published read is behind the n8n provider
-//! gate ([`ProviderAuth`]) instead of TS's no-auth read (D61).
+//! gate ([`crate::provider_auth::ProviderAuth`]) instead of TS's no-auth read (D61).
 
 use std::collections::HashMap;
 
@@ -49,6 +49,7 @@ use vantegrate_core_store::{TenantContext, TenantTx};
 use vantegrate_core_types::FieldError;
 use vantegrate_core_types::assistant_runtime::*;
 
+use crate::agent_auth::AgentAuth;
 use crate::ai_ledger::{self, Spend};
 use crate::app::AppState;
 use crate::assistant_prompt::{
@@ -59,7 +60,6 @@ use crate::capability::{AssistantRuntimeWrite, RequireCapability, SetupManage, r
 use crate::error::{ApiError, code};
 use crate::modules::{AssistantRuntime, ModuleRequirement, RequireModule, require_module};
 use crate::permission_sets::{begin, internal, iso};
-use crate::provider_auth::ProviderAuth;
 use crate::validation::Fields;
 
 const SECTION: &str = "assistant_runtime";
@@ -883,15 +883,15 @@ fn chat_flow_error(e: OutboundError) -> ApiError {
 
 // ---- n8n -----------------------------------------------------------------------------------
 
-/// What the n8n workflow reads every turn (TS `getPublishedForBot`, no auth there). Behind the
-/// provider gate (401 `PROVIDER_UNAUTHORIZED`: bearer, and HMAC over the empty body when the
+/// What the n8n workflow reads every turn (TS `getPublishedForBot`, no auth there). Takes a turn
+/// pass or goes behind the provider gate (401 `PROVIDER_UNAUTHORIZED`: bearer, and HMAC over the empty body when the
 /// deployment configured a key) and the licence; the tenant is the Host's (TS `x-tenant-id` is
 /// ignored). Rendered in prod mode with an empty session.
 async fn published_for_n8n(
     State(state): State<AppState>,
     Extension(tenant): Extension<TenantContext>,
     Path(bot_id): Path<String>,
-    _gate: ProviderAuth,
+    _gate: AgentAuth,
 ) -> Result<Json<AssistantPublishedDto>, ApiError> {
     let mut tx = begin(&state, &tenant).await?;
     let modules = tx.tenant_modules().await.map_err(|e| internal(&e))?;

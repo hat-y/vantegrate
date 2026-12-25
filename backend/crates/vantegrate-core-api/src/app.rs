@@ -79,6 +79,7 @@ pub fn router(state: AppState) -> Router {
         .nest("/admin/custom-objects", custom_objects::routes())
         .nest("/objects", objects::routes())
         .nest("/n8n/orders", crate::orders_n8n::routes())
+        .nest("/agent/llm", crate::agent_llm::routes())
         .nest("/navigation", crate::navigation::routes())
         .nest("/ai", crate::vantios::routes())
         .nest("/admin/vantios", crate::vantios::admin_routes())

@@ -89,6 +89,22 @@ impl Spend {
         )
     }
 
+    /// A call the assistant's flow made through the gateway, stored under its turn. `usage` is the
+    /// provider's object, `Null` when it sent none.
+    pub(crate) fn gateway(self, turn: Uuid, model: &str, usage: &Value) -> AiUsageEntry {
+        let tokens = |v: &Value| v.as_u64().map(|n| i32::try_from(n).unwrap_or(i32::MAX));
+        let cost = usage["cost"].as_f64().filter(|c| *c >= 0.0);
+        let mut entry = self.entry(
+            Some(model),
+            tokens(&usage["prompt_tokens"]),
+            tokens(&usage["completion_tokens"]),
+            cost.map(usd_to_micro),
+        );
+        entry.tokens_cached = tokens(&usage["prompt_tokens_details"]["cached_tokens"]).unwrap_or(0);
+        entry.run_id = Some(turn);
+        entry
+    }
+
     /// A call reported as a `procesamiento`: a document read, or an n8n flow's answer.
     pub(crate) fn processing(self, p: &ArconteProcessing) -> AiUsageEntry {
         let cost = p.costo_usd.as_deref().and_then(|c| c.parse::<f64>().ok());

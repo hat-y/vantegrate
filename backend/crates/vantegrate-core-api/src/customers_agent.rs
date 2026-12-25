@@ -2,7 +2,7 @@
 //! (`workflow-sellium.json:770`, `BRAVIK_BACKEND_URL` = `https://<host>/api`) to guarantee a
 //! Customer before it drafts an order. Port of braviktools-back `customers.routes.ts:78-110`,
 //! `UpsertAgentCustomerSchema` (`customers.schema.ts:60-71`) and `upsertCustomerForAgent`
-//! (`catalog/co-customers.ts:176-250`). Behind [`ProviderAuth`] (T36); the tenant is the Host's.
+//! (`catalog/co-customers.ts:176-250`). Behind a turn pass or the provider gate ([`AgentAuth`]); the tenant is the Host's.
 //!
 //! The match key is the exact `phone` among the tenant's live Customer records. A match is
 //! returned untouched (200, `created: false`: TS never updated it); otherwise a record is created
@@ -26,12 +26,14 @@ use vantegrate_core_store::TenantContext;
 use vantegrate_core_store::custom_objects::AuditEntry;
 use vantegrate_core_types::catalog::AgentCustomerDto;
 
+use crate::agent_auth::{AgentAuth, conversation_of, other_conversation};
 use crate::app::AppState;
 use crate::capability::agent_principal;
 use crate::custom_objects::parse_id;
 use crate::error::{ApiError, code};
+use crate::meta_webhook::normalize_wa_id;
 use crate::permission_sets::{begin, internal};
-use crate::provider_auth::ProviderAuth;
+
 use crate::records::require_create;
 use crate::validation::Fields;
 
@@ -104,6 +106,18 @@ fn parse(map: &Map<String, Value>) -> Result<AgentCustomer, ApiError> {
     })
 }
 
+/// Whether the body names no conversation but the one of `channel` and `session`. On WhatsApp the
+/// phone is the conversation; elsewhere it is whatever the visitor says.
+fn names_only(input: &AgentCustomer, channel: &str, session: &str) -> bool {
+    let number = |raw: &str| normalize_wa_id(raw).unwrap_or_else(|| raw.to_string());
+    input.channel.eq_ignore_ascii_case(channel)
+        && input
+            .session_id
+            .as_ref()
+            .is_none_or(|s| s.is_empty() || number(s) == number(session))
+        && (!channel.eq_ignore_ascii_case("whatsapp") || number(&input.phone) == number(session))
+}
+
 /// 201 `{id, name, created: true}` for a new customer, 200 `{.., created: false}` for an existing
 /// one. Order of answers: gate 401, `X-Agent-Session-User` 400 (required), body 400 `VALIDATION_ERROR`,
 /// Customer object missing 404 `CUSTOMER_OBJECT_NOT_FOUND` (TS), agent user not an active user of
@@ -113,10 +127,10 @@ fn parse(map: &Map<String, Value>) -> Result<AgentCustomer, ApiError> {
 async fn from_agent(
     State(state): State<AppState>,
     Extension(tenant): Extension<TenantContext>,
-    auth: ProviderAuth,
+    auth: AgentAuth,
 ) -> Result<Response, ApiError> {
-    let agent = auth.require_agent_user()?;
-    let Value::Object(map) = auth.json::<Value>()? else {
+    let agent = auth.call.require_agent_user()?;
+    let Value::Object(map) = auth.call.json::<Value>()? else {
         return Err(ApiError::bad_request(
             code::VALIDATION_ERROR,
             "request body must be a JSON object",
@@ -124,6 +138,12 @@ async fn from_agent(
     };
     let input = parse(&map)?;
     let mut tx = begin(&state, &tenant).await?;
+    if let Some(pass) = &auth.turn {
+        let (channel, session) = conversation_of(&mut tx, pass).await?;
+        if !names_only(&input, &channel, &session) {
+            return Err(other_conversation());
+        }
+    }
     let object = tx
         .find_object_by_api_name("Customer")
         .await

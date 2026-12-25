@@ -258,6 +258,40 @@ impl Transport {
     }
 }
 
+impl Transport {
+    /// One POST whose answer is handed over as it arrives, whatever its status. The caller decides
+    /// whether to read the body.
+    pub(crate) async fn post_open(
+        &self,
+        target: Target,
+        url: &Url,
+        bearer: &Secret,
+        body: Vec<u8>,
+        timeout: Duration,
+    ) -> Result<reqwest::Response, OutboundError> {
+        let started = Instant::now();
+        let result = self
+            .client
+            .post(url.clone())
+            .timeout(timeout)
+            .header(reqwest::header::CONTENT_TYPE, "application/json")
+            .bearer_auth(bearer.expose())
+            .body(body)
+            .send()
+            .await
+            .map_err(|e| classify(target, &e));
+        let host = url.host_str().unwrap_or_default();
+        let latency_ms = started.elapsed().as_millis() as u64;
+        match &result {
+            Ok(response) => tracing::info!(target: "outbound", upstream = target.name(), host,
+                status = u64::from(response.status().as_u16()), latency_ms, "outbound call opened"),
+            Err(e) => tracing::warn!(target: "outbound", upstream = target.name(), host,
+                latency_ms, outcome = e.code(), "outbound call failed"),
+        }
+        result
+    }
+}
+
 fn classify(target: Target, e: &reqwest::Error) -> OutboundError {
     if e.is_timeout() {
         OutboundError::Timeout(target)

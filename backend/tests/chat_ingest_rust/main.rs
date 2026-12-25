@@ -8,15 +8,22 @@
 //!
 //! The suite configures its own lines and FAKE credentials through the setup:manage API
 //! (`CONTRACT_USERNAME`/`CONTRACT_PASSWORD`). Run with `--test-threads=1`: the credentials are
-//! per tenant and the bot runner is shared. Every test uses a fresh line id and fresh waIds and
+//! per tenant and the bot runner is shared.
+//! `agent.rs` covers the assistant's turn pass and model gateway, with a stand-in OpenRouter
+//! (`OPENROUTER_STUB_ADDR`, `openrouter.rs`), the bot's webhook key (`N8N_WEBHOOK_TOKEN`),
+//! `JWT_SECRET` to build passes and `SERVER_LOG` to prove no secret is logged. Every test uses a fresh line id and fresh waIds and
 //! looks only at those.
 
 #[path = "../common/ai_ledger.rs"]
 mod ai_ledger;
 
+mod agent;
 #[path = "../common/ai_caps.rs"]
 mod ai_caps;
 mod bot;
+#[path = "../common/external_credential.rs"]
+mod external_credential;
+mod openrouter;
 mod statuses;
 mod stub;
 mod webhook;

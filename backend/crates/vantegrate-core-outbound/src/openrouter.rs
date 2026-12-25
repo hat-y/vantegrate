@@ -136,6 +136,27 @@ fn parse_document(raw: &[u8]) -> Result<DocumentAnswer, OutboundError> {
     })
 }
 
+/// An answer of the completions endpoint as the provider sends it, read a piece at a time.
+pub struct RawAnswer {
+    pub status: u16,
+    /// `Retry-After` in seconds.
+    pub retry_after: Option<u64>,
+    /// The answer is server-sent events.
+    pub event_stream: bool,
+    response: reqwest::Response,
+}
+
+impl RawAnswer {
+    /// The next piece of the body; `None` at its end.
+    pub async fn chunk(&mut self) -> Result<Option<Vec<u8>>, OutboundError> {
+        match self.response.chunk().await {
+            Ok(chunk) => Ok(chunk.map(|c| c.to_vec())),
+            Err(e) if e.is_timeout() => Err(OutboundError::Timeout(Target::OpenRouter)),
+            Err(_) => Err(OutboundError::Unreachable(Target::OpenRouter)),
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct OpenRouterClient {
     transport: Transport,
@@ -186,6 +207,49 @@ impl OpenRouterClient {
         parse_document(&raw)
     }
 
+    /// The completions endpoint with a body the caller built, `timeout` covering the whole answer.
+    /// Any status is returned; the path and the key are never the caller's.
+    pub async fn forward_chat(
+        &self,
+        body: &Value,
+        timeout: Duration,
+    ) -> Result<RawAnswer, OutboundError> {
+        let response = self
+            .transport
+            .post_open(
+                Target::OpenRouter,
+                &self.completions_url(),
+                &self.config.api_key,
+                body.to_string().into_bytes(),
+                timeout,
+            )
+            .await?;
+        let header = |name: reqwest::header::HeaderName| {
+            response
+                .headers()
+                .get(name)
+                .and_then(|v| v.to_str().ok())
+                .map(str::trim)
+        };
+        Ok(RawAnswer {
+            status: response.status().as_u16(),
+            retry_after: header(reqwest::header::RETRY_AFTER).and_then(|v| v.parse().ok()),
+            event_stream: header(reqwest::header::CONTENT_TYPE)
+                .is_some_and(|v| v.starts_with("text/event-stream")),
+            response,
+        })
+    }
+
+    fn completions_url(&self) -> reqwest::Url {
+        let mut url = self.config.base_url.clone();
+        let path = format!(
+            "{}/api/v1/chat/completions",
+            url.path().trim_end_matches('/')
+        );
+        url.set_path(&path);
+        url
+    }
+
     async fn post_completions(
         &self,
         body: &Value,
@@ -193,12 +257,7 @@ impl OpenRouterClient {
     ) -> Result<Vec<u8>, OutboundError> {
         // The path is fixed (the TS client's URL allowlist, `openrouter.ts:17,90-106`, exists
         // because its caller could pass a URL; here nobody can).
-        let mut url = self.config.base_url.clone();
-        let path = format!(
-            "{}/api/v1/chat/completions",
-            url.path().trim_end_matches('/')
-        );
-        url.set_path(&path);
+        let url = self.completions_url();
         let (_, raw) = self
             .transport
             .post_json(
