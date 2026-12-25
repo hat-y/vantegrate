@@ -26,6 +26,7 @@ import React, { Suspense, type ReactNode } from 'react';
 import Link from 'next/link';
 import {
   buildListQuery,
+  countRecords,
   getRecord,
   hydrateLookupFieldOptions,
   listFields,
@@ -43,6 +44,8 @@ import {
 import PageHeader from '@/core/components/ui/PageHeader';
 import ListActions from '@/core/modules/sellium/excel/ListActions';
 import { EXPORT_GRANT, IMPORT_GRANT, listProfile } from '@/core/lib/registry/listProfiles';
+import { listStates, withState, type ListState } from '@/core/lib/registry/listStates';
+import ListStates, { type ListStateLink } from './ListStates';
 import EntityListRowActions from './EntityListRowActions';
 import Pagination from './Pagination';
 import EntityListClient from './EntityListClient';
@@ -110,6 +113,8 @@ interface ParsedUrlState {
   activeSearch: string;
   activeFilter: Record<string, string>;
   listFilter: Record<string, unknown>;
+  /** The same conditions, as `withState` reads them. */
+  filter: Record<string, string>;
   /** Lisp filterLogic from URL; null when absent. */
   filterLogic: string | null;
   /**
@@ -126,6 +131,8 @@ interface ParsedUrlState {
   lowStock: boolean;
   /** `?bin=1`: the Papelera de reciclaje of the object instead of the list. */
   bin: boolean;
+  /** `?state=`: the state button chosen over the list. */
+  state: string;
   /** `?productId=`: the orders with a line of this product (a product's «Ver todos»). */
   productId: string | undefined;
   /** Effective cursor (cursor only). */
@@ -193,12 +200,14 @@ function readUrlState(address: URLSearchParams, params: URLSearchParams = addres
     activeSearch,
     activeFilter,
     listFilter: activeFilter,
+    filter: activeFilter,
     filterLogic: filterLogicRaw.length > 0 ? filterLogicRaw : null,
     mode,
     page,
     pageSize,
     bin: firstString(sp.bin) === '1',
     lowStock: firstString(sp.lowStock) === '1',
+    state: firstString(sp.state),
     productId: firstString(sp.productId) || undefined,
     cursor,
     sortKeys,
@@ -265,10 +274,12 @@ function ListChrome({
   productName,
   exportable = null,
   importHref = null,
+  states = [],
   children,
 }: {
   exportable?: { query: string; total?: number } | null;
   importHref?: string | null;
+  states?: ListStateLink[];
   objectKey: string;
   slug: string;
   fields: FieldDefinition[];
@@ -360,6 +371,7 @@ function ListChrome({
             </p>
           ) : null}
         </div>
+        {states.length > 0 ? <ListStates states={states} /> : null}
         <div className="relative z-0 bg-surface">{children}</div>
       </div>
     </div>
@@ -484,6 +496,8 @@ function exportQuery(
   ofProduct: { productId?: string },
   columns: FieldDefinition[],
   objectKey: string,
+  /** The field written under the name: on screen, so in the file. */
+  code: FieldDefinition | undefined,
 ): string {
   const query = new URLSearchParams(
     buildListQuery({
@@ -504,8 +518,15 @@ function exportQuery(
       ? (column.computed.sort ?? column.computed.id)
       : column.field.apiName.replace(/__c$/, ''),
   );
+  if (code) shownColumns.splice(1, 0, code.apiName.replace(/__c$/, ''));
   query.set('columns', shownColumns.join(','));
   return query.toString();
+}
+
+/** The question of the list within the chosen state, when the two can be asked together. */
+function inState(url: ParsedUrlState, chosen: ListState | undefined): ParsedUrlState {
+  const next = chosen ? withState(url, chosen) : undefined;
+  return next ? { ...next, listFilter: next.filter, activeFilter: next.filter } : url;
 }
 
 export default async function EntityList({
@@ -554,7 +575,8 @@ export default async function EntityList({
   // an outer variable from inside the `.catch` callbacks).
   type ListOutcome<R> = { result: R; rejected: boolean; badFilter?: boolean };
 
-  const list = (url: ParsedUrlState) => {
+  const list = (asked: ParsedUrlState, chosen: ListState | undefined) => {
+    const url = inState(asked, chosen);
     // The implicit default `-createdAt` counts as a user-visible request.
     const requestedSort = url.sortKeys.length > 0 ? url.sortKeys : ['-createdAt'];
     return listRecords({
@@ -629,10 +651,22 @@ export default async function EntityList({
     });
   };
 
-  const [fields, saved, listed, objectLabels] = await Promise.all([
-    listFields(objectKey),
+  const fieldsLoad = listFields(objectKey);
+  // The states are of fields the person reads; the chosen one is part of the list's question.
+  const statesLoad = fieldsLoad.then((loaded) =>
+    listStates(
+      objectKey,
+      loaded.filter((f) => fieldCapabilitiesFromGrants(objectKey, f.apiName, grants).canRead),
+    ),
+  );
+  const [fields, saved, { listed, states, chosen }, objectLabels] = await Promise.all([
+    fieldsLoad,
     viewsLoad,
-    viewsLoad.then(({ view }) => list(readUrlState(address, effectiveParams(address, view)))),
+    Promise.all([viewsLoad, statesLoad]).then(async ([{ view }, states]) => {
+      const url = readUrlState(address, effectiveParams(address, view));
+      const chosen = states.find((s) => s.id === url.state);
+      return { states, chosen, listed: await list(url, chosen) };
+    }),
     resolveObjectLabelInfo(objectKey),
   ]);
   const { view } = saved;
@@ -669,7 +703,7 @@ export default async function EntityList({
         : null;
     if (again) {
       url = again;
-      answered = await list(again);
+      answered = await list(again, chosen);
     }
   }
   const { result, rejected: sortRejected, badFilter } = answered;
@@ -679,10 +713,16 @@ export default async function EntityList({
   );
   const ordered = sortedFields(readableFields);
   // Without a view of their own, what the old one showed is still how the list starts.
-  const defaultColumnFields = resolveVisibleColumns(readableFields, saved.columns);
+  const profile = listProfile(objectKey);
+  const codeField = readableFields.find((f) => fieldBaseName(f.apiName) === profile?.code);
+  const startColumns = resolveVisibleColumns(readableFields, saved.columns);
+  // Nobody chose the columns: the code goes under the name and leaves its place empty.
+  const defaultColumnFields =
+    saved.columns.length > 0 ? startColumns : startColumns.filter((f) => f !== codeField);
   const defaultColumns = defaultColumnFields.map((f) => f.apiName);
   const columns = url.fields.length > 0 ? resolveVisibleColumns(readableFields, url.fields) : defaultColumnFields;
   const rowDisabled = !canRead;
+  const code = codeField && !columns.includes(codeField) ? codeField : undefined;
 
   // Hydrate lookup options only for the visible columns (not the
   // full field set). Passing the full set would force a waterfall
@@ -717,8 +757,52 @@ export default async function EntityList({
   const empty = result.items.length === 0;
   const viewFilters = view !== null && fromViewFilters(view.filters).clauses.length > 0;
   const clearable =
-    Boolean(url.activeSearch) || Boolean(productName) || Object.keys(url.listFilter).length > 0;
-  const profile = listProfile(objectKey);
+    Boolean(url.activeSearch) || Boolean(chosen) || Boolean(productName) || Object.keys(url.listFilter).length > 0;
+  // Each state's own count, asked like the list: its search and filters, one row.
+  const stateLinks: ListStateLink[] = [];
+  if (states.length > 0 && !badFilter) {
+    // A link of the Panel lists without the view's filters: the other states keep it so.
+    const keepsViewOut = address.get('lowStock') === '1' && view !== null && view.filters.clauses.length > 0;
+    const all: Array<ListState | null> = [null, ...states];
+    const offered = all.flatMap((state) => {
+      const question = state ? withState(url, state) : url;
+      if (!question) return [];
+      // «Stock bajo» reached from the Panel is the one chosen; the others leave it.
+      const base = { ...question, lowStock: Boolean(state?.lowStock) };
+      return [{ state, question: base }];
+    });
+    const counts = await Promise.all(
+      offered.map(async ({ question }) => {
+        try {
+          return await countRecords({
+            apiName: objectKey,
+            q: question.activeSearch || undefined,
+            filter: question.filter,
+            filterLogic: question.filterLogic ?? undefined,
+            lowStock: question.lowStock || undefined,
+            ...ofProduct,
+          });
+        } catch {
+          // Unknown, never zero.
+          return null;
+        }
+      }),
+    );
+    offered.forEach(({ state }, i) => {
+      const query = new URLSearchParams(address);
+      for (const key of ['state', 'lowStock', 'page', 'cursor']) query.delete(key);
+      if (state) query.set('state', state.id);
+      if (keepsViewOut) query.set('filters', 'none');
+      const chosenId = url.lowStock ? (states.find((s) => s.lowStock)?.id ?? '') : (chosen?.id ?? '');
+      stateLinks.push({
+        id: state?.id ?? 'all',
+        label: state?.label ?? 'Todos',
+        href: query.size > 0 ? `/sellium/${slug}?${query}` : `/sellium/${slug}`,
+        count: counts[i],
+        current: (state?.id ?? '') === chosenId,
+      });
+    });
+  }
   const chrome = {
     objectKey,
     slug,
@@ -743,7 +827,7 @@ export default async function EntityList({
     profile?.exports && grants.includes(EXPORT_GRANT) && !badFilter
       ? {
           total: result.total,
-          query: exportQuery(url, sortRejected, ofProduct, columns, objectKey),
+          query: exportQuery(inState(url, chosen), sortRejected, ofProduct, columns, objectKey, code),
         }
       : null;
 
@@ -812,7 +896,7 @@ export default async function EntityList({
   return (
     <>
       {sortBanner}
-      <ListChrome {...chrome} exportable={exportable}>
+      <ListChrome {...chrome} exportable={exportable} states={stateLinks}>
         {refused ? (
           <SectionMessage
             alert
@@ -830,7 +914,7 @@ export default async function EntityList({
             grants={grants}
             objectKey={objectKey}
             objectLabels={objectLabels}
-            filtered={Boolean(productName) || url.lowStock || Boolean(url.activeSearch) || Object.keys(url.listFilter).length > 0}
+            filtered={Boolean(productName) || url.lowStock || Boolean(chosen) || Boolean(url.activeSearch) || Object.keys(url.listFilter).length > 0}
             // Leaving the address clears them; a saved view's own filters are told to stay out.
             clearHref={clearable ? `/sellium/${slug}${viewFilters ? '?filters=none' : ''}` : null}
           />
@@ -860,9 +944,6 @@ export default async function EntityList({
                 };
               })}
               rows={result.items.map((record) => {
-                const currency = columns.some((f) => fieldBaseName(f.apiName) === 'currency')
-                  ? ''
-                  : String(record.data?.currency ?? '');
                 return {
                   record,
                   disabled: rowDisabled,
@@ -880,17 +961,23 @@ export default async function EntityList({
                   cells: shown.map((column) => {
                     if ('computed' in column) return { content: column.computed.render(record) };
                     const { field } = column;
-                    const content = renderCellValue(record, field, lookupOptions, currency);
+                    const content = renderCellValue(record, field, lookupOptions, objectKey);
                     if (nameColumn?.id !== field.id) return { content, empty: content === '—' };
                     const primaryValue = String(record?.data?.[field.apiName] ?? '');
+                    const under = code ? String(record.data?.[code.apiName.replace(/__c$/, '')] ?? '') : '';
                     return {
                       content: (
-                        <Link
-                          href={`/sellium/${slug}/${record.id}`}
-                          className={`block truncate text-primary hover:underline ${nameType(primaryValue)}`}
-                        >
-                          {content}
-                        </Link>
+                        <>
+                          <Link
+                            href={`/sellium/${slug}/${record.id}`}
+                            className={`block truncate text-primary hover:underline ${nameType(primaryValue)}`}
+                          >
+                            {content}
+                          </Link>
+                          {under ? (
+                            <span className="block truncate font-mono text-xs text-text-muted">{under}</span>
+                          ) : null}
+                        </>
                       ),
                     };
                   }),

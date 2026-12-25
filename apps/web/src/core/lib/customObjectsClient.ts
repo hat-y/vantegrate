@@ -246,6 +246,26 @@ export async function listRecords<T = Record<string, unknown>>(input: {
   };
 }
 
+/**
+ * How many records the list holds for a question, counted by the server: one row is asked for and
+ * only the total is read. `null` when the answer does not say it.
+ */
+export async function countRecords(input: {
+  apiName: string;
+  q?: string;
+  filter?: Record<string, unknown>;
+  filterLogic?: string;
+  lowStock?: boolean;
+  productId?: string;
+}): Promise<number | null> {
+  // With a search only the cursor page applies it, and it counts when asked.
+  const qs = buildListQuery(
+    input.q?.trim() ? { ...input, limit: 1, total: true } : { ...input, pageSize: 1 },
+  );
+  const answer = await customObjectsFetch<{ total?: unknown }>(`/objects/${input.apiName}/records?${qs}`);
+  return typeof answer.total === 'number' ? answer.total : null;
+}
+
 export async function getRecord<T = Record<string, unknown>>(input: {
   apiName: string;
   recordId: string;

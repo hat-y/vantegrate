@@ -198,7 +198,7 @@ describe('default columns', () => {
   it('keeps the useful product fields and leaves identifiers and long texts out', async () => {
     await renderList(PRODUCT, [product]);
     expect(headers()).toEqual(['Nombre', 'Estado', 'SKU', 'Categoría', 'Precio', 'Stock']);
-    expect(screen.getByRole('table').textContent).toContain('ARS 189.999,00');
+    expect(screen.getByRole('table').textContent).toContain('$ 189.999,00');
   });
 
   it('keeps contact data of a customer and drops the address and notes', async () => {
@@ -216,7 +216,8 @@ describe('default columns', () => {
     expect(headers()).toEqual(['Nombre', 'Slug', 'Precio', 'Moneda']);
     const table = screen.getByRole('table').textContent;
     expect(table).not.toContain('Peso argentino');
-    expect(table).not.toContain('ARS 189');
+    // Always «$» for pesos, with the currency column too.
+    expect(table).toContain('$ 189.999,00');
   });
 });
 

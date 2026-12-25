@@ -35,7 +35,6 @@ import {
 } from '@/core/lib/registry/relatedLists.types';
 import { RECORD_PAGE_SLUGS } from '@/core/lib/registry/recordPages';
 import { LOOKUP_NAMELESS } from '@/core/lib/registry/lookupNames';
-import { fieldBaseName } from '@/core/lib/registry/defaultListColumns';
 import { relatedNameCell } from '@/core/lib/registry/relatedListValues';
 import { displayFieldLabel } from '@/core/lib/registry/entityLabels';
 import { clauseToListFilterEntry, isFilterableField } from '@/core/lib/filterOperators';
@@ -249,7 +248,6 @@ export default function RelatedList({ payload, parentRecordId, parentLabel, rend
   const shown = withComputed(child, columnFields, computed);
   const nameColumn = columnFields.find(isNameField) ?? columnFields[0];
   const hasRecordPage = Object.values(RECORD_PAGE_SLUGS).includes(definition.slug);
-  const currencyColumn = columnFields.some((f) => fieldBaseName(f.apiName) === 'currency');
 
   const nameCell = (record: RecordEnvelope, field: FieldDefinition) => {
     const found = relatedNameCell(record, field.apiName);
@@ -288,12 +286,7 @@ export default function RelatedList({ payload, parentRecordId, parentLabel, rend
       cell: (record: RecordEnvelope) =>
         isName
           ? nameCell(record, field)
-          : renderCellValue(
-              record,
-              field,
-              lookupOptions,
-              currencyColumn ? '' : String(record.data?.currency ?? ''),
-            ),
+          : renderCellValue(record, field, lookupOptions, child),
     };
   });
 

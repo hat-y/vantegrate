@@ -9,6 +9,8 @@ import { fieldBaseName, isMoneyCents } from '@/core/lib/registry/defaultListColu
 import { labelForPicklistValue, listLabelForPicklistValue } from '@/core/lib/registry/picklistLabels';
 import { lineQtyByLookupId, scalarCellValue } from '@/core/lib/registry/relatedListValues';
 import type { FieldDefinition, RecordEnvelope } from '@/core/types/customObjects';
+import { formatCents } from '@/core/lib/money';
+import { listProfile } from '@/core/lib/registry/listProfiles';
 import type { EntityListColumn } from './EntityListBulkTable';
 import FieldView from './FieldView';
 
@@ -23,8 +25,7 @@ export function renderCellValue(
   record: RecordEnvelope,
   field: FieldDefinition,
   lookupOptions: Record<string, Array<{ value: string; label: string }>> | undefined,
-  /** Code written before an amount; empty when the currency has its own column. */
-  currency: string,
+  objectKey: string,
 ): ReactNode {
   const value = scalarCellValue(record, field.apiName, field.kind);
   if (value == null || value === '') return '—';
@@ -40,13 +41,20 @@ export function renderCellValue(
       </div>
     );
   }
-  if (field.kind === 'number') {
+  const mark = listProfile(objectKey)?.marks?.[fieldBaseName(field.apiName)]?.(record.data ?? {});
+  if (mark) {
     return (
-      <>
-        {currency && isMoneyCents(field) ? `${currency} ` : null}
-        <FieldView field={field} value={value} />
-      </>
+      <span className={`font-semibold ${mark.tone === 'danger' ? 'text-status-danger' : 'text-status-warning'}`}>
+        {mark.text}
+      </span>
     );
+  }
+  if (field.kind === 'number') {
+    // Always with the sign of the record's currency, and none when it is not known.
+    if (isMoneyCents(field) && Number.isFinite(Number(value))) {
+      return formatCents(Number(value), String(record.data?.currency ?? ''));
+    }
+    return <FieldView field={field} value={value} />;
   }
   if (field.apiName === 'status' || field.apiName === 'Status') {
     const status = String(value);
