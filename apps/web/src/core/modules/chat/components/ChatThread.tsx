@@ -29,6 +29,8 @@ import ConversationDocumentChips from '@/core/modules/arconte/components/Convers
 import { isEmailChannel } from '@/core/modules/chat/lib/emailMessage';
 import { useChatConsoleMode } from './ChatConsoleMode';
 import ChatMessageItem from './ChatMessageItem';
+import { useChatConsoleChrome } from './ChatConsoleChrome';
+import { messageRole } from './chatConsoleModel';
 
 interface ChatThreadProps {
   conversationId: string;
@@ -41,6 +43,18 @@ interface ChatThreadProps {
 }
 
 const POLL_MS = 5000;
+/** A longer silence starts a new run, so its hour is said again. */
+const RUN_GAP_MS = 5 * 60_000;
+
+function sameRun(before: Message | undefined, m: Message): boolean {
+  if (!before || messageRole(m) === 'system') return false;
+  return (
+    messageRole(before) === messageRole(m) &&
+    before.displayName === m.displayName &&
+    localDayKey(before.sentDate) === localDayKey(m.sentDate) &&
+    Date.parse(m.sentDate) - Date.parse(before.sentDate) <= RUN_GAP_MS
+  );
+}
 
 export default function ChatThread({
   conversationId,
@@ -60,6 +74,7 @@ export default function ChatThread({
     () => threadCards(messages.map((m) => m.id), email ? [] : (documentList ?? [])),
     [messages, documentList, email],
   );
+  const phone = useChatConsoleChrome().breakpoint === 'phone';
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [olderCursor, setOlderCursor] = useState<string | null>(initialNextCursor);
   const [loadingOlder, setLoadingOlder] = useState(false);
@@ -122,6 +137,18 @@ export default function ChatThread({
     }
   }
 
+  // A shorter thread (the keyboard, a taller box) keeps showing the last message to who was there.
+  const atEndRef = useRef(true);
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => {
+      if (atEndRef.current) el.scrollTop = el.scrollHeight;
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
   // Auto-scroll al último mensaje; al anteponer mensajes viejos se mantiene la posición.
   useLayoutEffect(() => {
     const el = scrollRef.current;
@@ -137,7 +164,13 @@ export default function ChatThread({
   return (
     <div
       ref={scrollRef}
-      className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto bg-background px-4 py-3"
+      data-testid="chat-thread-scroll"
+      onScroll={(e) => {
+        const el = e.currentTarget;
+        atEndRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+      }}
+      // A phone spaces each message by what it follows (ChatMessageItem).
+      className={`flex min-h-0 flex-1 flex-col overflow-y-auto bg-background px-4 ${phone ? 'pt-3 pb-4' : 'gap-1.5 py-3'}`}
     >
       {olderCursor ? (
         <div className="flex flex-col items-center gap-1">
@@ -170,7 +203,7 @@ export default function ChatThread({
           return (
             <React.Fragment key={m.id}>
               {showDaySeparator && (
-                <div className="my-1 flex justify-center" role="separator">
+                <div className={`flex justify-center ${phone ? 'mt-4 mb-1' : 'my-1'}`} role="separator">
                   <span
                     className="inline-flex items-center rounded-full border border-border-subtle bg-surface px-2.5 py-0.5 text-xs font-medium leading-4 text-text-muted"
                     suppressHydrationWarning
@@ -179,7 +212,13 @@ export default function ChatThread({
                   </span>
                 </div>
               )}
-              <ChatMessageItem message={m} channel={channel} />
+              <ChatMessageItem
+                message={m}
+                channel={channel}
+                phone={phone}
+                // A document card between two messages breaks their run.
+                continues={phone && sameRun(messages[idx - 1], m) && !cards.byMessage.has(messages[idx - 1].id)}
+              />
               {cards.byMessage.get(m.id)?.map((doc) => (
                 <ConversationDocumentCard key={`doc-${doc.id}`} doc={doc} />
               ))}

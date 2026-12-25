@@ -24,12 +24,17 @@ export interface EntityActionsMenuProps {
   recordId: string;
   /** Opens the edit modal. Omit to hide Editar (delete-only menus). */
   onEdit?: () => void;
+  noun?: string;
+  /** Set on the page of the record: see DeleteEntityButton. */
+  listHref?: string;
 }
 
 export default function EntityActionsMenu({
   apiName,
   recordId,
   onEdit,
+  noun,
+  listHref,
 }: EntityActionsMenuProps) {
   const { canEdit, canDelete } = usePermissions();
   const showEdit = Boolean(onEdit) && canEdit;
@@ -185,6 +190,8 @@ export default function EntityActionsMenu({
             apiName={apiName}
             recordId={recordId}
             variant="button"
+            noun={noun}
+            listHref={listHref}
           />
         </div>
       ) : null}

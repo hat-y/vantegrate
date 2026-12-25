@@ -112,6 +112,11 @@ Controles y tablas como en Setup (el color y las cajas de §5 son solo de Config
 - **Horas:** reloj de 24 horas en la zona de la plataforma (Buenos Aires). Los movimientos de stock usan la zona de la empresa, la misma con la que se filtran.
 - **Columnas de una lista sin configurar:** `defaultListFields`: nombre, estado y hasta cuatro datos útiles. Identificadores, textos largos y notas se agregan con «Columnas».
 - **Controles:** 44 px de alto en el celular y 36 px desde `sm`. Nunca se muestra un identificador interno en lugar de un nombre.
+- **Eliminar un registro:** la pregunta nombra el objeto y dice que queda en la papelera. Desde la ficha se vuelve a la lista como estaba (la ficha deja de existir); desde una fila o una lista relacionada no se navega. El aviso («Pedido eliminado») ofrece «Deshacer». La dirección de un registro eliminado dice que está en la papelera y deja restaurarlo a quien puede; a los demás, «No encontramos esta página».
+- **Consola con el teclado abierto:** la caja de respuesta y enviar quedan enteros; se achica el hilo, que sigue mostrando el último mensaje. En el celular, mientras un campo del chat tiene el foco, se oculta la barra de abajo.
+- **Consola, cuando no se puede responder:** una sola frase en el lugar de la caja (ventana cerrada, sin control, sin permiso), sin banda ni botones muertos. Si falta tomar el control, el botón está ahí.
+- **Conversación en el celular:** una fila de encabezado (volver, avatar, nombre entero, una acción principal y «···» con todo lo demás) y debajo del nombre una sola línea: el estado que hace falta ahora o el canal. Íconos sin recuadro. Texto a 16/24, autor y hora una vez por tanda, 4 px dentro de la tanda y 12 entre tandas, globos hasta el 80%, enviar redondo. La computadora mantiene su densidad.
+- **Lista de conversaciones:** la hora si es de hoy, «Ayer», el día de la semana y después la fecha. En el celular las carpetas son un control («Carpeta: Todas») que abre una hoja, sin fila de chips.
 
 ## 7. Errores en Pantalla
 - Todo texto de error sale de `core/lib/errors/userError.ts`: `userMessage(err, 'No se pudo guardar X. Intentá de nuevo.')`. Nunca `err.message` ni códigos HTTP; lo controla `src/__tests__/raw-error-audit.test.ts`.

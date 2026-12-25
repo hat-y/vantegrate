@@ -1,0 +1,5 @@
+/* A field of the chat has the focus on a phone: the keyboard is up and the bottom bar would
+   take the room of the box to answer. */
+html[data-chat-typing] [data-testid='mobile-bottom-nav'] {
+  display: none;
+}

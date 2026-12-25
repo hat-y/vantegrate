@@ -165,10 +165,10 @@ const body = (phoneNumber: string | null = null) => (
 );
 
 describe('thread actions keep their endpoints', () => {
-  it('Tomar takes control through PUT /api/chat/hitl/:id and the banner appears', async () => {
+  it('Tomar takes control through PUT /api/chat/hitl/:id and the chip says a person attends', async () => {
     renderWithQuery(body());
     fireEvent.click(screen.getByRole('button', { name: 'Tomar' }));
-    await waitFor(() => expect(screen.getByTestId('hitl-thread-banner')).toBeTruthy());
+    await waitFor(() => expect(screen.getByTestId('ai-state').textContent).toBe('Con una persona'));
     const [url, init] = callTo('/api/chat/hitl/');
     expect(url).toBe('/api/chat/hitl/c1');
     expect(init.method).toBe('PUT');
