@@ -44,6 +44,10 @@ pub fn routes() -> Router<AppState> {
             "/{api_name}/records",
             post(create).get(crate::record_list::list),
         )
+        .route(
+            "/{api_name}/records/export",
+            get(crate::sellium_export::export),
+        )
         .route("/{api_name}/records/{record_id}", get(read).patch(update))
         .route("/{api_name}/records/{record_id}/delete", post(delete))
         .route("/{api_name}/records/{record_id}/restore", post(restore))

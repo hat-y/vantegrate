@@ -229,6 +229,10 @@ pub const TOOL_ARCONTE_SETTINGS: &str = "arconte-settings";
 /// «Ajustar stock» of a product.
 pub const TOOL_SELLIUM_STOCK_ADJUST: &str = "sellium-stock-adjust";
 
+/// `tool.sellium-export:execute` (sellium-excel S6): take the records of a list as a file, on top
+/// of reading them.
+pub const TOOL_SELLIUM_EXPORT: &str = "sellium-export";
+
 /// The steps of an order (sellium-records S19): confirm (and back to draft), ship and deliver,
 /// cancel. Which action asks which is decided next to the order state machine.
 pub const TOOL_SELLIUM_ORDERS_CONFIRM: &str = "sellium-orders-confirm";
@@ -259,6 +263,7 @@ pub fn all_tools() -> Vec<&'static str> {
         TOOL_ARCONTE_SCREEN_VOID,
         TOOL_ARCONTE_SETTINGS,
         TOOL_SELLIUM_STOCK_ADJUST,
+        TOOL_SELLIUM_EXPORT,
     ];
     out.extend(ORDER_STEP_TOOLS);
     out.extend(SETUP_WRITE_TOOLS);

@@ -71,6 +71,7 @@ pub mod request_context;
 pub mod roles;
 #[cfg(test)]
 mod route_inventory;
+mod sellium_export;
 pub mod sellium_panel;
 pub mod sellium_stock;
 pub mod session_retention;
@@ -78,6 +79,7 @@ pub mod settings;
 pub mod sharing;
 pub mod sharing_rules;
 pub mod shutdown;
+mod spreadsheet;
 pub mod telemetry;
 pub mod tenancy;
 pub mod user_photos;

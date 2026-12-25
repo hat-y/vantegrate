@@ -427,6 +427,36 @@ impl TenantTx {
         .await?)
     }
 
+    /// The `Name` of each of `ids` that `visibility` reaches; the others are left out.
+    pub async fn record_names(
+        &mut self,
+        object_id: Uuid,
+        ids: &[Uuid],
+        visibility: Visibility,
+    ) -> Result<Vec<(Uuid, String)>, StoreError> {
+        let visible = Visibility::sql(3, 4, 5);
+        let (user, write, owd) = visibility.args();
+        Ok(sqlx::query_as(&format!(
+            "SELECT r.id, COALESCE(r.data ->> 'Name', '') FROM custom_object_records r \
+             WHERE r.object_id = $1 AND r.id = ANY($2) AND r.deleted_at IS NULL AND {visible}"
+        ))
+        .bind(object_id)
+        .bind(ids)
+        .bind(user)
+        .bind(write)
+        .bind(owd)
+        .fetch_all(&mut **self)
+        .await?)
+    }
+
+    /// Today in the time zone `zone`.
+    pub async fn today(&mut self, zone: &str) -> Result<chrono::NaiveDate, StoreError> {
+        Ok(sqlx::query_scalar("SELECT (now() AT TIME ZONE $1)::date")
+            .bind(zone)
+            .fetch_one(&mut **self)
+            .await?)
+    }
+
     /// Is `id` a live record of the ACTIVE object `target` that `visibility` (the caller's READ
     /// visibility of that object) reaches? Takes `FOR SHARE` on it, so a concurrent soft delete
     /// waits until the referencing write commits. An invisible record is "not found" (no leak).
