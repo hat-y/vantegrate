@@ -105,6 +105,33 @@ describe('a conversation that cannot be answered says it once, where the box is'
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/chat/hitl/c1', expect.objectContaining({ method: 'PUT' })));
   });
 
+  it('cannot be taken again while the control is still being returned', async () => {
+    fetchMock.mockImplementation((url: string) =>
+      url === '/api/chat/hitl/c1' ? new Promise(() => {}) : Promise.resolve(reply({ body: OPERATORS })),
+    );
+    thread();
+    fireEvent.click(screen.getByRole('button', { name: 'Devolver' }));
+    const take = await screen.findByRole('button', { name: 'Tomar el control' });
+    expect((take as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('keeps the focus in the box while a message is being sent, so the keyboard stays', async () => {
+    let finish = (_: unknown) => {};
+    fetchMock.mockImplementation((url: string) =>
+      /messages/.test(url) ? new Promise((resolve) => (finish = resolve)) : Promise.resolve(reply({ body: OPERATORS })),
+    );
+    thread();
+    const field = box() as HTMLTextAreaElement;
+    field.focus();
+    fireEvent.change(field, { target: { value: 'Hola' } });
+    fireEvent.click(send()!);
+    await waitFor(() => expect(send()!.getAttribute('aria-busy')).toBe('true'));
+    expect(field.disabled).toBe(false);
+    expect(field.readOnly).toBe(true);
+    expect(document.activeElement).toBe(field);
+    finish(reply({ body: { id: 'm9' } }));
+  });
+
   it('a take that fails says so where the button is', async () => {
     thread({ isHumanInTheLoop: false });
     fireEvent.click(screen.getByRole('button', { name: 'Tomar el control' }));
@@ -255,12 +282,22 @@ describe('folders on a phone', () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/setup/chat-folders', expect.objectContaining({ method: 'POST' })));
   });
 
-  it('moves a folder up', async () => {
+  it.each([
+    ['up', 'Subir Tercera', ['Primera', 'Tercera', 'Segunda']],
+    ['down', 'Bajar Primera', ['Segunda', 'Primera', 'Tercera']],
+  ])('moves a folder %s', async (_way, name, order) => {
     fetchMock.mockImplementation(async () => reply({ body: {} }));
-    list([FOLDER as ChatFolder, { ...FOLDER, id: 'f2', label: 'Segunda', sortOrder: 99 } as ChatFolder]);
+    list(
+      ['Primera', 'Segunda', 'Tercera'].map(
+        (label, i) => ({ ...FOLDER, id: `f${i + 1}`, label, sortOrder: (i + 1) * 10 }) as ChatFolder,
+      ),
+    );
     fireEvent.click(screen.getByRole('button', { hidden: true, name: /^Carpeta:/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'Subir Segunda' }));
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/setup/chat-folders/f2', expect.objectContaining({ method: 'PATCH' })));
+    fireEvent.click(screen.getByRole('button', { name }));
+    await waitFor(() =>
+      expect(screen.getAllByRole('button', { name: /^Editar / }).map((b) => b.getAttribute('aria-label')?.slice(7))).toEqual(order),
+    );
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(true);
   });
 
   it('only filters for who may not manage them', () => {

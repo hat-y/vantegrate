@@ -167,8 +167,8 @@ export default function MessageComposer({
       ? 'Cambiando el control…'
       : 'Escribí una respuesta…';
 
-  const disabledAll = sending || !canSend || permsLoading || controlPending;
-  const sendDisabled = disabledAll || text.trim().length === 0;
+  const disabledAll = !canSend || permsLoading || controlPending;
+  const sendDisabled = disabledAll || sending || text.trim().length === 0;
 
   const shell = (children: React.ReactNode) => (
     <div
@@ -210,6 +210,7 @@ export default function MessageComposer({
         {sentence(takingHere ? 'Tomando el control…' : 'Para responder, tomá el control: el bot deja de contestar.')}
         <HitlControlButton
           wide
+          busy={controlPending && !takingHere}
           conversationId={conversationId}
           isHumanInTheLoop={hitl}
           lastMessageDate={lastMessageDate}
@@ -239,6 +240,8 @@ export default function MessageComposer({
         rows={1}
         placeholder={composerPlaceholder}
         disabled={disabledAll}
+        // Disabled, it would lose the focus and the phone would close its keyboard after each message.
+        readOnly={sending}
         className={`block w-full resize-none border-0 bg-transparent p-0 text-text-main outline-none placeholder:text-text-placeholder disabled:cursor-not-allowed ${
           phone ? 'min-h-6 text-base leading-6' : 'min-h-5 text-sm leading-5'
         }`}
