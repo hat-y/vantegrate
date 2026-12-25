@@ -77,6 +77,7 @@ pub struct ImportSetupRequest {
     pub sheet: Option<u32>,
     #[serde(rename = "headerRow")]
     pub header_row: Option<u32>,
+    #[typeshare(typescript(type = "Record<string, string | null>"))]
     pub mapping: Option<BTreeMap<String, Option<String>>>,
     #[serde(rename = "onExisting")]
     pub on_existing: Option<String>,
@@ -99,6 +100,7 @@ pub struct ImportRowDto {
     pub row: u32,
     pub action: String,
     /// The texts of the row by field.
+    #[typeshare(typescript(type = "Record<string, string>"))]
     pub values: BTreeMap<String, String>,
     pub problems: Vec<ImportProblemDto>,
 }
@@ -147,6 +149,7 @@ pub struct ImportReviewDto {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ImportRowRequest {
+    #[typeshare(typescript(type = "Record<string, string | null>"))]
     pub values: Option<BTreeMap<String, Option<String>>>,
     #[serde(rename = "leftOut")]
     pub left_out: Option<bool>,

@@ -1843,7 +1843,7 @@ export interface ImportRowDto {
 	row: number;
 	action: string;
 	/** The texts of the row by field. */
-	values: BTreeMap<string, string>;
+	values: Record<string, string>;
 	problems: ImportProblemDto[];
 }
 
@@ -1863,7 +1863,7 @@ export interface ImportReviewDto {
 
 /** `PATCH …/imports/{id}/rows/{row}`: a `null` value empties the cell. */
 export interface ImportRowRequest {
-	values?: BTreeMap<string, string>;
+	values?: Record<string, string | null>;
 	leftOut?: boolean;
 }
 
@@ -1874,7 +1874,7 @@ export interface ImportRowRequest {
 export interface ImportSetupRequest {
 	sheet?: number;
 	headerRow?: number;
-	mapping?: BTreeMap<string, string>;
+	mapping?: Record<string, string | null>;
 	onExisting?: string;
 }
 
