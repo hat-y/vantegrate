@@ -1,12 +1,15 @@
 // @vitest-environment node
 //
-// Saving who the assistant is (T28b5): the backend decides who may, so the action asks it with the
-// session's cookie whatever the token claims, and tells its refusal in plain words.
+// Saving who the assistant is (T28b5): the screen's check is `setup:manage`, and the backend decides
+// the rest, so its refusal is told in plain words.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { BackendError } from '@/core/lib/errors/userError';
 
 vi.mock('server-only', () => ({}));
-vi.mock('next/headers', () => ({ cookies: async () => ({ get: () => undefined }) }));
+vi.mock('@/core/auth/me', () => ({
+  fetchMe: async () => ({ kind: 'ok' }),
+  canManageSetup: () => true,
+}));
 const revalidatePath = vi.fn();
 vi.mock('next/cache', () => ({ revalidatePath }));
 const update = vi.hoisted(() => vi.fn());

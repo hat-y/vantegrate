@@ -4,8 +4,8 @@
 // src/core/modules/assistant/lib/assistantRuntimeActions.ts
 //
 // Server actions backing the /setup/agentes/general page. Every action:
-//   1. Re-verifies the admin session (cookies → verifyToken). Defense in depth:
-//      the backend BFF enforces `requireAdmin` on the publish/archive routes.
+//   1. Asks for `setup:manage` through /api/v1/auth/me (the session token carries
+//      no role). The API asks for it again, with the assistant's own grant.
 //   2. NEVER accepts tenantId / botId from the caller. Those are resolved
 //      inside the client from env vars. Action inputs are limited to id + payload.
 //   3. Decodes backend errors into the discriminated `ActionResult<T>`.
@@ -34,9 +34,8 @@
 import { safeFieldDetail, userMessage } from "@/core/lib/errors/userError";
 import "server-only";
 import type { ChatAssistantDto } from "@vantegrate/api-types";
-import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
-import { hasAdminClaims, verifyToken } from "@/core/auth/jwt";
+import { canManageSetup, fetchMe } from "@/core/auth/me";
 import {
   archiveAssistantRuntimeConfig,
   chatTestAssistantRuntimeConfig,
@@ -66,25 +65,33 @@ import {
 // Session guard
 // ---------------------------------------------------------------------------
 
-async function requireAdmin(): Promise<
+async function guardSetupManage(): Promise<
   { ok: true } | { ok: false; result: ActionResult<never> }
 > {
-  const cookieStore = await cookies();
-  const token = cookieStore.get("vantegrate_session")?.value;
-  if (!token) {
+  const me = await fetchMe();
+  if (me.kind === "no-session" || me.kind === "rejected") {
     return {
       ok: false,
       result: { ok: false, error: "Sesión requerida.", code: "UNAUTHORIZED" },
     };
   }
-  const claims = verifyToken(token);
-  if (!claims || !hasAdminClaims(claims)) {
+  if (me.kind === "error") {
+    return {
+      ok: false,
+      result: {
+        ok: false,
+        error: "No se pudo verificar tu sesión. Intentá de nuevo.",
+        code: "UPSTREAM_ERROR",
+      },
+    };
+  }
+  if (!canManageSetup(me)) {
     return {
       ok: false,
       result: {
         ok: false,
         error: "No tenés permisos para modificar esta configuración.",
-        code: claims ? "FORBIDDEN" : "UNAUTHORIZED",
+        code: "FORBIDDEN",
       },
     };
   }
@@ -127,7 +134,7 @@ function inputError(
 export async function listAssistantRuntimeConfigsAction(): Promise<
   ActionResult<AssistantRuntimeConfigListEnvelope>
 > {
-  const guard = await requireAdmin();
+  const guard = await guardSetupManage();
   if (!guard.ok) return guard.result;
   try {
     const value = await listAssistantRuntimeConfigs();
@@ -144,7 +151,7 @@ export async function listAssistantRuntimeConfigsAction(): Promise<
 export async function patchAssistantRuntimeConfigAction(
   input: PatchAssistantRuntimeConfigInput,
 ): Promise<ActionResult<AssistantRuntimeConfig>> {
-  const guard = await requireAdmin();
+  const guard = await guardSetupManage();
   if (!guard.ok) return guard.result;
 
   if (typeof input?.id !== "string" || input.id.trim().length === 0) {
@@ -172,7 +179,8 @@ export async function saveChatAssistantAction(input: {
   userId: string | null;
   botId: string | null;
 }): Promise<ActionResult<ChatAssistantDto>> {
-  // Only the backend says who may: it reads the permissions, the session token carries none.
+  const guard = await guardSetupManage();
+  if (!guard.ok) return guard.result;
   try {
     const value = await updateChatAssistant({
       userId: input.userId ?? undefined,
@@ -194,7 +202,7 @@ export async function publishAssistantRuntimeConfigAction(input: {
     status: "published";
   }>
 > {
-  const guard = await requireAdmin();
+  const guard = await guardSetupManage();
   if (!guard.ok) return guard.result;
   if (typeof input?.id !== "string" || input.id.trim().length === 0) {
     return inputError("Falta el identificador de la versión.");
@@ -211,7 +219,7 @@ export async function publishAssistantRuntimeConfigAction(input: {
 export async function archiveAssistantRuntimeConfigAction(input: {
   id: string;
 }): Promise<ActionResult<AssistantRuntimeConfig>> {
-  const guard = await requireAdmin();
+  const guard = await guardSetupManage();
   if (!guard.ok) return guard.result;
   if (typeof input?.id !== "string" || input.id.trim().length === 0) {
     return inputError("Falta el identificador de la versión.");
@@ -228,7 +236,7 @@ export async function archiveAssistantRuntimeConfigAction(input: {
 export async function duplicateAssistantRuntimeConfigAction(input: {
   id: string;
 }): Promise<ActionResult<AssistantRuntimeConfig>> {
-  const guard = await requireAdmin();
+  const guard = await guardSetupManage();
   if (!guard.ok) return guard.result;
   if (typeof input?.id !== "string" || input.id.trim().length === 0) {
     return inputError("Falta el identificador de la versión a duplicar.");
@@ -249,7 +257,7 @@ export async function duplicateAssistantRuntimeConfigAction(input: {
 export async function previewAssistantRuntimeConfigAction(
   input: PreviewAssistantRuntimeConfigInput,
 ): Promise<ActionResult<AssistantPreviewResponse>> {
-  const guard = await requireAdmin();
+  const guard = await guardSetupManage();
   if (!guard.ok) return guard.result;
   if (typeof input?.id !== "string" || input.id.trim().length === 0) {
     return inputError("Falta el identificador de la versión.");
@@ -268,7 +276,7 @@ export async function previewAssistantRuntimeConfigAction(
 export async function chatTestAssistantRuntimeConfigAction(
   input: ChatTestAssistantRuntimeConfigInput,
 ): Promise<ActionResult<AssistantChatTestResponse>> {
-  const guard = await requireAdmin();
+  const guard = await guardSetupManage();
   if (!guard.ok) return guard.result;
   if (typeof input?.id !== "string" || input.id.trim().length === 0) {
     return inputError("Falta el identificador de la versión.");
@@ -297,7 +305,7 @@ export async function chatTestAssistantRuntimeConfigAction(
 export async function chatTestRealAssistantRuntimeConfigAction(
   input: ChatTestAssistantRuntimeConfigInput,
 ): Promise<ActionResult<AssistantChatTestRealResponse>> {
-  const guard = await requireAdmin();
+  const guard = await guardSetupManage();
   if (!guard.ok) return guard.result;
   if (typeof input?.id !== "string" || input.id.trim().length === 0) {
     return inputError("Falta el identificador de la versión.");
