@@ -21,7 +21,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
-use chrono::{Datelike, Duration, NaiveDate, Utc};
+use chrono::{DateTime, Datelike, Duration, NaiveDate, Utc};
 use serde_json::{Map, Value};
 use uuid::Uuid;
 use vantegrate_core_storage::{ObjectKey, ObjectStore, Scope};
@@ -897,8 +897,12 @@ const MAX_ROWS: i64 = 500;
 const DEFAULT_PAGE_SIZE: i64 = 20;
 const MAX_PAGE_SIZE: i64 = 100;
 
+/// `days` of an [`ArconteDocumentList`] that reaches every date (`?days=all`).
+const EVERY_DATE: i64 = 0;
+
 struct ListArgs {
     filter: ArconteDocumentFilter,
+    /// `None` = the tenant default; [`EVERY_DATE`] = no lower bound.
     days: Option<i64>,
     sort: Option<ArconteDocumentSort>,
     page: i64,
@@ -974,6 +978,7 @@ fn parse_list(q: &HashMap<String, String>) -> Result<ListArgs, ApiError> {
     let mut days = None;
     if let Some(v) = q.get("days").filter(|v| !v.is_empty()) {
         match v.parse::<i64>() {
+            _ if v == "all" => days = Some(EVERY_DATE),
             Ok(n) if (1..=MAX_DAYS).contains(&n) => days = Some(n),
             _ => {
                 f.reject("/query/days", "Los días deben ser un entero entre 1 y 365.");
@@ -1160,8 +1165,8 @@ async fn list_documents(
         Some(d) => d,
         None => i64::from(load_settings(&mut tx).await?.default_days),
     };
-    let since = Utc::now() - Duration::days(days);
-    args.filter.since = Some(since);
+    let since = (days != EVERY_DATE).then(|| Utc::now() - Duration::days(days));
+    args.filter.since = since;
     let offset = (args.page - 1).saturating_mul(args.page_size);
     let rows = tx
         .list_arconte_documents_page(&args.filter, args.sort, args.page_size, offset)
@@ -1172,7 +1177,7 @@ async fn list_documents(
         .await
         .map_err(|e| internal(&e))?;
     let summary = tx
-        .arconte_document_summary(since)
+        .arconte_document_summary(since.unwrap_or(DateTime::UNIX_EPOCH))
         .await
         .map_err(|e| internal(&e))?;
     let zero = |keys: &[&str], found: Vec<(String, i64)>| {
@@ -2433,6 +2438,9 @@ async fn void_document(
 
 // ── Export ─────────────────────────────────────────────────────────────────────────────────────
 
+/// How many documents are in the file (and were marked), for the notice of the screen.
+const EXPORTED_COUNT_HEADER: &str = "x-arconte-exported-count";
+
 /// Returns the file and moves the exported documents to `exported`: without `ids` every approved
 /// document; with `ids` the chosen ones that are approved or already exported (a re-export in
 /// another format).
@@ -2476,7 +2484,8 @@ async fn export_documents(
     f.finish()?;
 
     let mut tx = begin(&state, &principal.tenant).await?;
-    let (file, format, _) = export_in_tx(&mut tx, &principal, &ids, format, false, None).await?;
+    let (file, format, exported) =
+        export_in_tx(&mut tx, &principal, &ids, format, false, None).await?;
     tx.commit().await.map_err(|e| internal(&e))?;
     let name = format!(
         "arconte-export-{}.{}",
@@ -2493,6 +2502,10 @@ async fn export_documents(
             (
                 header::CONTENT_DISPOSITION,
                 format!("attachment; filename=\"{name}\""),
+            ),
+            (
+                header::HeaderName::from_static(EXPORTED_COUNT_HEADER),
+                exported.len().to_string(),
             ),
         ],
         file,

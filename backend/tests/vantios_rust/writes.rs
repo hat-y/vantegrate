@@ -819,7 +819,7 @@ async fn arconte_tools_need_the_app_visible_not_only_the_read_grant() {
 
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
-async fn an_export_card_cut_at_500_says_how_many_approved_documents_exist() {
+async fn an_export_card_takes_every_approved_document_past_five_hundred() {
     let pool = sql().await;
     let live_approved = || async {
         sqlx::query_scalar::<_, i64>(
@@ -837,7 +837,7 @@ async fn an_export_card_cut_at_500_says_how_many_approved_documents_exist() {
         .unwrap();
     let mut s = scenario("arconte.export_docs").await;
     s.args = json!({});
-    // Not capped: the current wording stays (when the shared database holds a few approved ones).
+    // A few approved ones (when the shared database holds them).
     let known = live_approved().await;
     if (2..=500).contains(&known) {
         let p = propose(&s, &s.token).await;
@@ -850,7 +850,7 @@ async fn an_export_card_cut_at_500_says_how_many_approved_documents_exist() {
         assert_eq!(ask["title"], format!("Exportar {known} facturas aprobadas"));
     }
 
-    // Past the cap the card says 500 of N and the total covers those 500 only.
+    // Past five hundred the card still takes, names and stores every one of them.
     let ids: Vec<Uuid> = (0..501).map(|_| Uuid::now_v7()).collect();
     let numbers: Vec<String> = (0..501).map(|n| format!("Tope {n}")).collect();
     sqlx::query(
@@ -875,23 +875,20 @@ async fn an_export_card_cut_at_500_says_how_many_approved_documents_exist() {
         .find(|e| e.event == "ACTION_CONFIRM_REQUIRED")
         .unwrap()
         .data;
-    assert_eq!(
-        ask["title"],
-        format!("Exportar 500 de {total} facturas aprobadas")
-    );
+    assert_eq!(ask["title"], format!("Exportar {total} facturas aprobadas"));
     assert!(
         ask["summary"].as_str().unwrap().starts_with("$"),
         "{}",
         ask["summary"]
     );
-    // The card still stores exactly the 500 it names (strict confirm semantics unchanged).
+    // The card stores exactly the ones it names (strict confirm semantics unchanged).
     let stored: Value =
         sqlx::query_scalar("SELECT payload FROM ai_pending_actions WHERE id = $1::uuid")
             .bind(&p.action)
             .fetch_one(&pool)
             .await
             .unwrap();
-    assert_eq!(stored["ids"].as_array().unwrap().len(), 500);
+    assert_eq!(stored["ids"].as_array().unwrap().len(), total as usize);
     sqlx::query(
         "UPDATE arconte_documents SET deleted_at = now() WHERE supplier_name LIKE 'Tope %'",
     )

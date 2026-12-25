@@ -116,7 +116,8 @@ export const arconteDocuments = {
       'documents',
       undefined,
       {
-        days: query.days,
+        // `0` («Todo») is `all` for the API.
+        days: query.days || 'all',
         status: query.status,
         alertsOnly: query.alertsOnly ? 'true' : undefined,
         source: query.source,
@@ -171,6 +172,8 @@ export const arconteConsole = {
 export interface ExportedFile {
   blob: Blob;
   fileName: string;
+  /** How many documents the file carries; `null` when the answer did not say. */
+  count: number | null;
 }
 
 function fileNameOf(disposition: string | null, fallback: string): string {
@@ -187,7 +190,9 @@ export async function exportDocuments(format: string, ids: string[]): Promise<Ex
     cache: 'no-store',
   });
   if (!res.ok) throw problemOf(res.status, await res.text());
+  const count = Number(res.headers.get('X-Arconte-Exported-Count') ?? '');
   return {
+    count: count > 0 ? count : null,
     blob: await res.blob(),
     fileName: fileNameOf(res.headers.get('Content-Disposition'), `arconte-export.${format === 'xlsx' ? 'xlsx' : 'csv'}`),
   };

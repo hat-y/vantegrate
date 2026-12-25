@@ -214,10 +214,34 @@ describe('filters and counts', () => {
     expect(screen.getByTestId('arconte-row-ARC-000005')).toBeTruthy();
   });
 
-  it('says there are no documents at all when the whole year is empty', async () => {
-    api([], { ...SETTINGS, defaultDays: 365 });
+  it('offers «Todo» in the period, asks the API for every date and says so', async () => {
+    const f = api();
+    renderWithProviders(<InboxPage />);
+    await screen.findByTestId('arconte-row-ARC-000005');
+
+    fireEvent.click(screen.getByTestId('arconte-filter-panel-trigger'));
+    fireEvent.click(screen.getByRole('button', { name: /Agregar condición/i }));
+    fireEvent.change(screen.getByLabelText('Campo de la condición Recibidos'), { target: { value: 'days' } });
+    fireEvent.change(screen.getByLabelText('Valor de Recibidos'), { target: { value: '0' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Aplicar' }));
+
+    await waitFor(() => expect(f.last('GET', '/api/arconte/documents')?.url.searchParams.get('days')).toBe('all'));
+    expect(screen.getByText('Recibidos: Todo')).toBeTruthy();
+  });
+
+  it('says there are no documents at all only when every date is empty', async () => {
+    seedNav('days=0');
+    api([]);
     renderWithProviders(<InboxPage />);
     expect(await screen.findByText('Todavía no hay documentos.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Ver todo' })).toBeNull();
+  });
+
+  it('offers everything when the last year is empty', async () => {
+    const f = api([], { ...SETTINGS, defaultDays: 365 });
+    renderWithProviders(<InboxPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Ver todo' }));
+    await waitFor(() => expect(f.last('GET', '/api/arconte/documents')?.url.searchParams.get('days')).toBe('all'));
   });
 
   it('shows the summary line of the API and hides a column chosen in Columnas', async () => {
@@ -307,6 +331,21 @@ describe('export', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: /^Excel/ }));
     await screen.findByText('Archivo generado');
     expect(f.last('POST', '/api/arconte/documents/export')?.body).toEqual({ format: 'xlsx' });
+  });
+
+  it('says how many documents went in the file, as the API counted them', async () => {
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:x', revokeObjectURL: () => undefined }));
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    installFetch(
+      (c) => (c.url.pathname === '/api/arconte/settings' ? json(SETTINGS) : undefined),
+      (c) => (c.url.pathname === '/api/arconte/documents' && c.method === 'GET' ? json(listOf(DOCS)) : undefined),
+      (c) => (c.url.pathname === '/api/arconte/documents/export' ? new Response('x', { status: 200, headers: { 'X-Arconte-Exported-Count': '5000' } }) : undefined),
+    );
+    renderWithProviders(<InboxPage />);
+    await screen.findByTestId('arconte-row-ARC-000002');
+    fireEvent.click(screen.getByRole('button', { name: /Exportar aprobados \(1\)/ }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /^Excel/ }));
+    expect(await screen.findByText('Los 5000 documentos del archivo (.xlsx) ahora figuran como exportados.')).toBeTruthy();
   });
 
   it('reports the API reason when there is nothing to export', async () => {

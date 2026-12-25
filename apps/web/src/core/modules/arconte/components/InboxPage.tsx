@@ -26,11 +26,12 @@ import { arconteDocuments, exportDocuments } from '../lib/client';
 import { useArconteFieldAccess } from '../lib/fieldAccess';
 import type { ArconteServerFilters } from '../lib/arconteFilterCatalog';
 import {
+  ALL_DATES,
   DEFAULT_DAYS,
   DEFAULT_THRESHOLD,
   DOCUMENT_TYPE_LABEL,
   EXPORT_FORMATS,
-  PERIODS,
+  INBOX_PERIODS,
   REREAD_HINT,
   REREAD_OFF,
   SOURCE_LABEL,
@@ -440,7 +441,7 @@ export default function InboxPage() {
       setSelectedIds(new Set());
       toast({
         title: 'Archivo generado',
-        description: `Los ${ids.length || readyToExport} documentos del archivo (${format.ext}) ahora figuran como exportados.`,
+        description: `Los ${file.count ?? (ids.length || readyToExport)} documentos del archivo (${format.ext}) ahora figuran como exportados.`,
         type: 'success',
       });
       await queryClient.invalidateQueries({ queryKey: ['arconte', 'documents'] });
@@ -497,7 +498,7 @@ export default function InboxPage() {
     origin || validDocType || supplier || minTotal || maxTotal || dateFrom || dateTo || query,
   );
   const noFilters = filter === 'all' && !hasExtraFilters;
-  const periodLabel = PERIODS.find((p) => p.days === days)?.label ?? `Últimos ${days} días`;
+  const periodLabel = INBOX_PERIODS.find((p) => p.days === days)?.label ?? `Últimos ${days} días`;
   const summary = base?.summary;
 
   function pickFiles(files: FileList | File[] | null) {
@@ -984,7 +985,7 @@ export default function InboxPage() {
         ) : (
           <div className="min-h-64 px-4 py-16 text-center" data-testid="arconte-empty">
             <h3 className="text-lg leading-7 text-text-muted">
-              {baseCount === 0 && noFilters && days === 365
+              {baseCount === 0 && noFilters && days === ALL_DATES
                 ? 'Todavía no hay documentos.'
                 : docs.length === 0
                   ? 'No se recibieron documentos con estos filtros.'
@@ -1009,9 +1010,11 @@ export default function InboxPage() {
                   Ver todos los estados
                 </Btn>
               ) : null}
-              {days !== 365 ? (
+              {days === ALL_DATES ? null : days === 365 ? (
+                <Btn onClick={() => setPeriodChoice(ALL_DATES)}>Ver todo</Btn>
+              ) : (
                 <Btn onClick={() => setPeriodChoice(365)}>Ampliar al último año</Btn>
-              ) : null}
+              )}
             </div>
           </div>
         )}

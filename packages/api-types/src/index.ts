@@ -421,6 +421,7 @@ export interface ArconteDocumentSummary {
 
 /** `GET /api/v1/arconte/documents`. */
 export interface ArconteDocumentList {
+	/** The period listed, in days; `0` = every date (`?days=all`). */
 	days: number;
 	total: number;
 	page: number;

@@ -276,6 +276,7 @@ pub struct ArconteDocumentSummary {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ArconteDocumentList {
+    /// The period listed, in days; `0` = every date (`?days=all`).
     pub days: i32,
     #[typeshare(serialized_as = "i32")]
     pub total: i64,
