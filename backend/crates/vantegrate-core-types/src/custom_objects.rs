@@ -64,6 +64,62 @@ pub struct FieldDefinition {
     /// admin routes, which are not field-level secured.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub editable: Option<bool>,
+    /// The platform's own field, not one the tenant made with the same name. Server side only.
+    #[serde(skip)]
+    pub is_standard: bool,
+    // What a standard field is, only on the discovery schema and absent when unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub section: Option<FieldSection>,
+    /// Spanish hint of what the field is for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub help: Option<String>,
+    /// The system fills it, at the moments said here; separate from who may edit it.
+    #[serde(
+        rename = "systemFilled",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub system_filled: Option<SystemFill>,
+    /// A create form asks for it up front: required or commonly filled.
+    #[serde(
+        rename = "askOnCreate",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub ask_on_create: Option<bool>,
+    /// Place among the fields of a form's section, or among those asked up front, when it is not
+    /// the display order.
+    #[serde(rename = "formOrder", default, skip_serializing_if = "Option::is_none")]
+    pub form_order: Option<i32>,
+    /// Columns of 12 the field takes in a form; absent = what its kind and size say.
+    #[serde(rename = "formSpan", default, skip_serializing_if = "Option::is_none")]
+    pub form_span: Option<u8>,
+}
+
+/// The part of a record a field belongs to; readers list sections by `order`.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FieldSection {
+    pub key: String,
+    pub label: String,
+    pub order: i32,
+}
+
+/// When a person does not type a field.
+#[typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SystemFill {
+    /// Never typed: the system moves it (the status of an order, by its steps).
+    Always,
+    /// Typed on a new record, later changed by its own action (stock).
+    AfterCreate,
+    /// Made by the system when nobody writes it (the slug, from the name).
+    WhenEmpty,
+    /// Filled by uploading files; its value is never shown.
+    Files,
+    /// Never typed: asked by an action and written by it (the reason of a cancellation).
+    ByAction,
 }
 
 /// `GET /admin/custom-objects/objects` and `GET /objects`.
@@ -147,6 +203,10 @@ pub struct RecordDto {
     pub owner_id: Option<String>,
     #[serde(rename = "lastModifiedBy")]
     pub last_modified_by: Option<String>,
+    /// Only for a Product, to who may see its pictures: the ids of the live ones, the main one
+    /// first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pictures: Option<Vec<String>>,
 }
 /// `GET /objects/:apiName/records` in the default cursor mode: `{items, nextCursor, pageSize}`
 /// plus `total` only when `?total=true` (the member is then absent otherwise). `nextCursor` is

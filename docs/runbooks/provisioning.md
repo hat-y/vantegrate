@@ -43,6 +43,16 @@ y deja `permission_sets.managed_by_repo = true`. Consecuencias:
   que nombre un conjunto gestionado se rechaza con 409 `PERMISSION_SET_MANAGED`.
 - Los conjuntos sin `managed` siguen como siempre: solo se agregan grants, nunca se quitan (y quitar un
   grant del archivo no lo quita en producción; la vista previa lo avisa).
+- **Lo que un administrador quita no vuelve:** a un conjunto sin `managed` que ya existe,
+  `provision` no le agrega (ni derivado ni escrito en el archivo) los pasos de un pedido
+  (`tool.sellium-orders-confirm`, `-dispatch`, `-cancel`), «Ajustar stock»
+  (`tool.sellium-stock-adjust`) ni «Resumir conversaciones con IA»
+  (`tool.chat-console-summarize`). Los reciben los conjuntos que la corrida crea (cliente nuevo, o
+  conjunto nuevo en el archivo); para darlos a uno existente se usa Setup, o `managed = true`, que
+  sigue imponiendo el archivo. «Administrador del sistema» se sigue completando con todas las
+  herramientas.
+  El plan que imprime la corrida (y la vista previa) lista cada grant que el archivo daba y no se
+  agregó, con `!` bajo su conjunto: `! tool.sellium-orders-cancel:execute not added: …`.
 - Guardia de último admin: si el archivo dejaría al cliente sin un usuario activo con `setup:manage`,
   `provision` aborta ese tenant con un error claro y no escribe nada.
 - `provision` nunca borra un conjunto que salió del archivo.

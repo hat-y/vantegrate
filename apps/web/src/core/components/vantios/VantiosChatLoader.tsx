@@ -15,7 +15,8 @@ import React, {
   type ComponentType,
 } from 'react';
 import { VantiosFab } from '@/core/modules/vantios/VantiosFab';
-import { isVantiosShortcut, vantiosShortcutLabel } from '@/core/modules/vantios/sse';
+import { isVantiosShortcut } from '@/core/modules/vantios/sse';
+import { useKeyboard, withMod } from '@/core/lib/shortcuts';
 import type { VantiosChatProps } from '@/core/modules/vantios/VantiosChat';
 import '@/core/modules/vantios/vantios.css';
 
@@ -23,7 +24,6 @@ export type LoadVantios = () => Promise<{ VantiosChat: ComponentType<VantiosChat
 
 const loadChat: LoadVantios = () => import('@/core/modules/vantios/VantiosChat');
 
-const subscribeNever = () => () => {};
 const MOBILE_QUERY = '(max-width: 639px)';
 const readMobile = () => Boolean(window.matchMedia?.(MOBILE_QUERY).matches);
 function subscribeMobile(onChange: () => void): () => void {
@@ -53,7 +53,7 @@ export function VantiosChatLoader({
   const [settled, setSettled] = useState(false);
   const request = useRef<ReturnType<LoadVantios> | null>(null);
   const mobile = useSyncExternalStore(subscribeMobile, readMobile, () => false);
-  const shortcutLabel = useSyncExternalStore(subscribeNever, () => vantiosShortcutLabel(), () => '⌘J');
+  const shortcutLabel = withMod(useKeyboard(), 'J');
 
   const fetchChat = useCallback(() => {
     request.current ??= load().catch((error: unknown) => {

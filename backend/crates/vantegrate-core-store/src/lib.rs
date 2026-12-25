@@ -19,6 +19,7 @@ pub mod chat_month;
 pub mod chat_outbound;
 pub mod chat_summary;
 pub mod custom_objects;
+pub mod duplicates;
 pub mod email_mailboxes;
 pub mod external_credentials;
 pub mod groups;
@@ -41,6 +42,7 @@ pub mod sellium_panel;
 pub mod settings;
 pub mod setup_audit;
 pub mod sharing;
+pub mod stock;
 pub mod stored_objects;
 mod system_admin;
 pub mod tenant;
@@ -120,6 +122,14 @@ pub struct Store {
 }
 
 impl Store {
+    /// A store whose pool connects at first use: the router can be built without a database.
+    pub fn connect_lazy(database_url: &str) -> Result<Self, StoreError> {
+        Ok(Self {
+            pool: PgPoolOptions::new().connect_lazy(database_url)?,
+            tenants: Arc::new(TenantCache::new(Duration::ZERO, 1)),
+        })
+    }
+
     pub async fn connect(database_url: &str, max_connections: u32) -> Result<Self, StoreError> {
         let pool = PgPoolOptions::new()
             .max_connections(max_connections)

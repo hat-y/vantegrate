@@ -224,7 +224,22 @@ pub const TOOL_USER_PHOTOS: &str = "user-photos";
 pub const TOOL_ARCONTE_SCREEN_APPROVE: &str = "arconte_approve";
 pub const TOOL_ARCONTE_SCREEN_EXPORT: &str = "arconte_export";
 pub const TOOL_ARCONTE_SCREEN_REPROCESS: &str = "arconte_reprocess";
+pub const TOOL_ARCONTE_SCREEN_VOID: &str = "arconte_void";
 pub const TOOL_ARCONTE_SETTINGS: &str = "arconte-settings";
+/// «Ajustar stock» of a product.
+pub const TOOL_SELLIUM_STOCK_ADJUST: &str = "sellium-stock-adjust";
+
+/// The steps of an order (sellium-records S19): confirm (and back to draft), ship and deliver,
+/// cancel. Which action asks which is decided next to the order state machine.
+pub const TOOL_SELLIUM_ORDERS_CONFIRM: &str = "sellium-orders-confirm";
+pub const TOOL_SELLIUM_ORDERS_DISPATCH: &str = "sellium-orders-dispatch";
+pub const TOOL_SELLIUM_ORDERS_CANCEL: &str = "sellium-orders-cancel";
+/// The three step grants, the ones migration 0095 gives to who edits orders.
+pub const ORDER_STEP_TOOLS: [&str; 3] = [
+    TOOL_SELLIUM_ORDERS_CONFIRM,
+    TOOL_SELLIUM_ORDERS_DISPATCH,
+    TOOL_SELLIUM_ORDERS_CANCEL,
+];
 
 /// Key of the set «Administrador del sistema»: it holds every grant the product defines
 /// (setup-vantegrate-look S19c). The rule goes by this key, never by who holds `setup:manage`.
@@ -241,10 +256,14 @@ pub fn all_tools() -> Vec<&'static str> {
         TOOL_ARCONTE_SCREEN_APPROVE,
         TOOL_ARCONTE_SCREEN_EXPORT,
         TOOL_ARCONTE_SCREEN_REPROCESS,
+        TOOL_ARCONTE_SCREEN_VOID,
         TOOL_ARCONTE_SETTINGS,
+        TOOL_SELLIUM_STOCK_ADJUST,
     ];
+    out.extend(ORDER_STEP_TOOLS);
     out.extend(SETUP_WRITE_TOOLS);
     out.extend(chat::CONSOLE_TOOLS);
+    out.push(chat::TOOL_SUMMARIZE);
     out.extend(email_mailbox::EMAIL_TOOLS);
     out.extend(external_credentials::CREDENTIAL_TOOLS);
     out.extend(vantios::VANTIOS_TOOLS);

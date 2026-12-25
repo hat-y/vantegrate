@@ -32,6 +32,7 @@ use crate::app::AppState;
 use crate::capability::Principal;
 use crate::custom_objects::{contains_nul, load_by_api_name, not_found, object_body, parse_id};
 use crate::custom_objects::{object_not_found, reject_unknown};
+use crate::duplicates;
 use crate::error::ApiError;
 use crate::orders::{self, ORDER};
 use crate::permission_sets::{begin, internal};
@@ -140,7 +141,7 @@ pub(crate) fn shape(
 /// 403 `FORBIDDEN` with a `/data/<field>` pointer per field the principal may not edit: the keys
 /// the caller wrote and, on create (`required`), every required field that has no default and is
 /// not editable (the create could never succeed; Salesforce refuses it too, S29).
-fn check_writable(
+pub(crate) fn check_writable(
     principal: &Principal,
     object: &ObjectRow,
     keys: impl Iterator<Item = String>,
@@ -180,6 +181,22 @@ fn create_keys(fields: &[RecordField], given: Vec<String>) -> Vec<String> {
     keys
 }
 
+/// What the server writes when a create leaves a standard field empty (S26): the number of an
+/// order as its name, the slug of a category from its name. The field stops being required, so
+/// nobody is asked for it, neither as a value nor as a grant. Returns its name.
+fn server_written(object: &ObjectRow, fields: &mut [RecordField]) -> Option<&'static str> {
+    let written = match object.api_name.as_str() {
+        "Order" if object.is_system => ALWAYS_READABLE,
+        "Category" if object.is_system => SLUG,
+        _ => return None,
+    };
+    let at = fields
+        .iter()
+        .position(|f| f.is_standard && f.api_name == written)?;
+    fields[at].required = false;
+    Some(written)
+}
+
 /// The create gate of a record written on behalf of a user outside a session (the n8n agent
 /// routes, S8): the same `create` capability on the object and the same field-level `edit` check
 /// a record create runs, over `written` (the payload keys the route writes; names that are not
@@ -201,6 +218,7 @@ pub(crate) async fn require_create(
         .await
         .map_err(|e| internal(&e))?;
     apply_tenant_currency(tx, object, &mut fields).await?;
+    server_written(object, &mut fields);
     let given: Vec<String> = written
         .iter()
         .filter(|name| field_by_key(&fields, name).is_some())
@@ -211,7 +229,9 @@ pub(crate) async fn require_create(
 
 /// The payload key of the builtin Product currency field.
 const PRODUCT: &str = "Product";
-const CURRENCY_KEY: &str = "currency";
+const SLUG: &str = "slug";
+const SLUG_CHARS: usize = 80;
+pub(crate) const CURRENCY_KEY: &str = "currency";
 
 /// T59 (S34): the builtin Product's `currency` default is the tenant default currency, so a create
 /// without `currency` stores it in the record data. Only the default of the field definition
@@ -223,15 +243,28 @@ async fn apply_tenant_currency(
     object: &ObjectRow,
     fields: &mut [RecordField],
 ) -> Result<(), ApiError> {
-    if !object.is_system || object.api_name != PRODUCT {
-        return Ok(());
-    }
-    let Some(field) = fields.iter_mut().find(|f| f.key() == CURRENCY_KEY) else {
+    let Some(currency) = tenant_currency(tx, object).await? else {
         return Ok(());
     };
-    let currency = tx.default_currency().await.map_err(|e| internal(&e))?;
-    field.default_value = Value::String(currency);
+    if let Some(field) = fields
+        .iter_mut()
+        .find(|f| f.is_standard && f.key() == CURRENCY_KEY)
+    {
+        field.default_value = Value::String(currency);
+    }
     Ok(())
+}
+
+/// The currency a new record of the object starts in: only the builtin Product has one.
+pub(crate) async fn tenant_currency(
+    tx: &mut TenantTx,
+    object: &ObjectRow,
+) -> Result<Option<String>, ApiError> {
+    if !object.is_system || object.api_name != PRODUCT {
+        return Ok(None);
+    }
+    let currency = tx.default_currency().await.map_err(|e| internal(&e))?;
+    Ok(Some(currency))
 }
 
 fn record_error(e: RecordError) -> ApiError {
@@ -345,6 +378,17 @@ fn pointed(status: StatusCode, code: &'static str, key: &str, detail: String) ->
     err
 }
 
+/// `read` on the object, or `view_all` / `modify_all`, which imply it.
+pub(crate) fn may_read(principal: &Principal, object: &ObjectRow) -> bool {
+    [Action::Read, Action::ViewAll, Action::ModifyAll]
+        .into_iter()
+        .any(|a| {
+            principal
+                .capabilities
+                .allows(ResourceType::Object, &object.permission_resource, a)
+        })
+}
+
 /// Every lookup among `keys` must name a LIVE record of its target object of this tenant (422
 /// `LOOKUP_TARGET_MISSING`, TS code) that the caller can READ (the same visibility predicate as
 /// a read: an invisible record answers like a missing one, no existence leak); the target row is
@@ -373,17 +417,7 @@ async fn check_lookups(
         let live = match (parse_id(raw), target_object) {
             // Salesforce: a lookup needs `read` (or `view_all` / `modify_all`, which imply it) on the target object as well as a visible target
             // record (T24); without it the answer is the same 422 as a missing target.
-            (Some(id), Some(target_object))
-                if [Action::Read, Action::ViewAll, Action::ModifyAll]
-                    .into_iter()
-                    .any(|a| {
-                        principal.capabilities.allows(
-                            ResourceType::Object,
-                            &target_object.permission_resource,
-                            a,
-                        )
-                    }) =>
-            {
+            (Some(id), Some(target_object)) if may_read(principal, &target_object) => {
                 let visibility = record_visibility_predicate(
                     principal.user.id,
                     &principal.capabilities,
@@ -474,12 +508,21 @@ pub(crate) async fn preview_create_in_tx(
         .await
         .map_err(|e| internal(&e))?;
     apply_tenant_currency(tx, &object, &mut fields).await?;
+    let written = server_written(&object, &mut fields);
     let given = records::given_keys(&fields, input).map_err(record_error)?;
     check_writable(principal, &object, create_keys(&fields, given).into_iter())?;
-    let data = records::prepare_create(&fields, input).map_err(record_error)?;
+    let mut data = records::prepare_create(&fields, input).map_err(record_error)?;
+    let empty = |v: &Value| v.as_str().is_some_and(|s| s.trim().is_empty());
+    if written == Some(SLUG) && data.get(SLUG).is_none_or(empty) {
+        let name = data.get(ALWAYS_READABLE).and_then(Value::as_str);
+        let mut slug = crate::catalog::slugify(name.unwrap_or_default());
+        slug.truncate(SLUG_CHARS);
+        data.insert(SLUG.into(), Value::String(slug));
+    }
     let keys: Vec<String> = data.keys().cloned().collect();
     check_lookups(tx, principal, &fields, &data, &keys).await?;
     check_unique(tx, &object, &fields, &data, &keys, None).await?;
+    duplicates::check_record(tx, principal, &object, None, &data, None).await?;
     Ok((object, data))
 }
 
@@ -501,23 +544,68 @@ pub(crate) async fn create_in_tx(
     let entry = audit(&object, &row, "create", None, Some(row.data()), user);
     tx.insert_audit(&entry).await.map_err(|e| internal(&e))?;
     if let Some(origin) = origin {
-        let mut after = serde_json::json!({ "object": object.api_name });
-        if let (Value::Object(extra), Some(members)) = (origin, after.as_object_mut()) {
-            members.extend(extra.clone());
-        }
-        tx.insert_setup_audit(&vantegrate_core_store::setup_audit::SetupAuditEntry {
-            actor: user,
-            action: "create_record",
-            section: "records",
-            target_type: "record",
-            target_key: &row.id.to_string(),
-            before: None,
-            after: Some(&after),
-        })
-        .await
-        .map_err(|e| internal(&e))?;
+        audit_origin_create(tx, user, &object, &row, origin).await?;
     }
     Ok((object, row))
+}
+
+/// The `setup_audit_trail` row of a record VantiOS created.
+async fn audit_origin_create(
+    tx: &mut TenantTx,
+    user: Uuid,
+    object: &ObjectRow,
+    row: &RecordRow,
+    origin: &Value,
+) -> Result<(), ApiError> {
+    let mut after = serde_json::json!({ "object": object.api_name });
+    if let (Value::Object(extra), Some(members)) = (origin, after.as_object_mut()) {
+        members.extend(extra.clone());
+    }
+    tx.insert_setup_audit(&vantegrate_core_store::setup_audit::SetupAuditEntry {
+        actor: user,
+        action: "create_record",
+        section: "records",
+        target_type: "record",
+        target_key: &row.id.to_string(),
+        before: None,
+        after: Some(&after),
+    })
+    .await
+    .map_err(|e| internal(&e))
+}
+
+/// A new Order with its lines inside `tx`: what the REST create and VantiOS both run. The caller
+/// has already proved `create` on the object.
+pub(crate) async fn create_order_in_tx(
+    tx: &mut TenantTx,
+    principal: &Principal,
+    object: &ObjectRow,
+    input: &Map<String, Value>,
+    items: Option<&Value>,
+    origin: Option<&Value>,
+) -> Result<RecordRow, ApiError> {
+    let mut fields = tx
+        .record_fields(object.id)
+        .await
+        .map_err(|e| internal(&e))?;
+    orders::reject_read_only(&fields, input)?;
+    apply_tenant_currency(tx, object, &mut fields).await?;
+    server_written(object, &mut fields);
+    let given = records::given_keys(&fields, input).map_err(record_error)?;
+    check_writable(principal, object, create_keys(&fields, given).into_iter())?;
+    let data = records::prepare_create(&fields, input).map_err(record_error)?;
+    let keys: Vec<String> = data.keys().cloned().collect();
+    check_lookups(tx, principal, &fields, &data, &keys).await?;
+    check_unique(tx, object, &fields, &data, &keys, None).await?;
+    let user = principal.user.id;
+    let items = orders::parse_items(items)?;
+    let row = orders::create_order(tx, principal, object, data, &items, None).await?;
+    let entry = audit(object, &row, "create", None, Some(row.data()), user);
+    tx.insert_audit(&entry).await.map_err(|e| internal(&e))?;
+    if let Some(origin) = origin {
+        audit_origin_create(tx, user, object, &row, origin).await?;
+    }
+    Ok(row)
 }
 
 /// Validated update payload ready to apply inside an open tenant transaction.
@@ -537,13 +625,13 @@ pub(crate) async fn preview_update_in_tx(
         &object.permission_resource,
         Action::Edit,
     )?;
-    if orders::is_order(&object) {
-        orders::reject_read_only(input)?;
-    }
     let fields = tx
         .record_fields(object.id)
         .await
         .map_err(|e| internal(&e))?;
+    if orders::is_order(&object) {
+        orders::reject_read_only(&fields, input)?;
+    }
     let given = records::given_keys(&fields, input).map_err(record_error)?;
     check_writable(principal, &object, given.into_iter())?;
     let patch = records::prepare_patch(&fields, input).map_err(record_error)?;
@@ -556,10 +644,18 @@ pub(crate) async fn preview_update_in_tx(
         .map_err(|e| internal(&e))?
         .ok_or_else(record_not_found)?;
     let before = row.data();
-    let (after, changed) = records::apply_patch(&before, &patch);
+    let (mut after, mut changed) = records::apply_patch(&before, &patch);
+    if orders::is_order(&object) && !changed.is_empty() {
+        let filled =
+            crate::order_rules::on_update(tx, principal, &fields, &before, &mut after).await?;
+        changed.extend(filled.filter(|key| !changed.contains(key)));
+    }
     if !changed.is_empty() {
+        crate::sellium_stock::require_for_write(principal, &object, &before, &after)?;
         check_lookups(tx, principal, &fields, &after, &changed).await?;
         check_unique(tx, &object, &fields, &after, &changed, Some(row.id)).await?;
+        duplicates::check_record(tx, principal, &object, Some(&before), &after, Some(row.id))
+            .await?;
     }
     Ok((object, row, after, changed))
 }
@@ -584,7 +680,15 @@ pub(crate) async fn update_in_tx(
         .update_record_data(row.id, &after, user)
         .await
         .map_err(|e| internal(&e))?;
-    let entry = audit(&object, &updated, "update", Some(before), Some(after), user);
+    let stored = updated.data();
+    let entry = audit(
+        &object,
+        &updated,
+        "update",
+        Some(before),
+        Some(stored),
+        user,
+    );
     tx.insert_audit(&entry).await.map_err(|e| internal(&e))?;
     if let Some(origin) = origin {
         let mut audit_after = serde_json::json!({
@@ -622,24 +726,8 @@ async fn create(
     let (input, whole) = data_body_with(&body, extra)?;
     let (mut tx, object) = open(&state, &principal, &api_name, Action::Create).await?;
     let row = if orders::is_order(&object) {
-        orders::reject_read_only(&input)?;
-        let mut fields = tx
-            .record_fields(object.id)
-            .await
-            .map_err(|e| internal(&e))?;
-        apply_tenant_currency(&mut tx, &object, &mut fields).await?;
-        let given = records::given_keys(&fields, &input).map_err(record_error)?;
-        check_writable(&principal, &object, create_keys(&fields, given).into_iter())?;
-        let data = records::prepare_create(&fields, &input).map_err(record_error)?;
-        let keys: Vec<String> = data.keys().cloned().collect();
-        check_lookups(&mut tx, &principal, &fields, &data, &keys).await?;
-        check_unique(&mut tx, &object, &fields, &data, &keys, None).await?;
-        let user = principal.user.id;
-        let items = orders::parse_items(whole.get("items"))?;
-        let row = orders::create_order(&mut tx, &object, data, &items, user).await?;
-        let entry = audit(&object, &row, "create", None, Some(row.data()), user);
-        tx.insert_audit(&entry).await.map_err(|e| internal(&e))?;
-        row
+        let items = whole.get("items");
+        create_order_in_tx(&mut tx, &principal, &object, &input, items, None).await?
     } else {
         create_in_tx(&mut tx, &principal, &api_name, &input, None)
             .await?
@@ -710,7 +798,10 @@ async fn respond(
     if orders::is_order(object) {
         return orders::respond(tx, principal, object, row, projection, status).await;
     }
-    Ok((status, Json(shape(principal, object, row, projection))).into_response())
+    let mut record = [shape(principal, object, row, projection)];
+    crate::media::attach_pictures(tx, principal, object, &mut record).await?;
+    let [record] = record;
+    Ok((status, Json(record)).into_response())
 }
 
 /// 200 with the record after merging the named fields; equal values change nothing (no write, no
@@ -824,6 +915,7 @@ pub(crate) async fn soft_delete_or_restore_in_tx(
             .map_err(|e| internal(&e))?;
         let keys: Vec<String> = data.keys().cloned().collect();
         check_unique(tx, &object, &fields, &data, &keys, Some(row.id)).await?;
+        duplicates::check_restore(tx, principal, &object, &data, row.id).await?;
     }
     let name = data
         .get(ALWAYS_READABLE)

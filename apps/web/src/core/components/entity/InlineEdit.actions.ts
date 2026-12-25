@@ -7,6 +7,7 @@
 import { patchRecord } from '@/core/lib/customObjectsClient';
 import { requireCapability } from '@/core/lib/permissions/requireCapability';
 import { humanizeErrorCode } from '@/core/lib/errors/errorCopy';
+import { userMessage } from '@/core/lib/errors/userError';
 import { valueFromFormData } from '@/core/lib/registry/forms/formDataCoercion';
 import {
   CustomObjectError,
@@ -20,6 +21,10 @@ export type InlinePatchResult =
   | { kind: 'error'; code: string; message: string; issues?: unknown };
 
 function coerceInlineValue(value: unknown, kind?: FieldKind): unknown {
+  // An emptied number input hands over nothing: that clears the field.
+  if (value === undefined && kind === 'number') return null;
+  // An emptied box clears the field, as the window does.
+  if (value === '') return null;
   if (typeof value === 'string') {
     return valueFromFormData(value, kind);
   }
@@ -84,7 +89,10 @@ export async function inlinePatchRecordAction(input: {
       return {
         kind: 'error',
         code: error.code,
-        message: humanizeErrorCode(error.code),
+        // These refusals name what is wrong.
+        message: ['DUPLICATE_SKU', 'INVALID_EMAIL', 'STOCK_ADJUST_REQUIRED'].includes(error.code)
+          ? userMessage(error, humanizeErrorCode(error.code))
+          : humanizeErrorCode(error.code),
         issues: error.issues,
       };
     }

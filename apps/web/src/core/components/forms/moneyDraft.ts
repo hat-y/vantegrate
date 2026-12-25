@@ -9,6 +9,18 @@ export function formatMajorFromCents(cents: number): string {
   return (cents / 100).toFixed(2);
 }
 
+const GROUPED = new Intl.NumberFormat('es-AR', {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+  // es-AR would leave four digits together.
+  useGrouping: 'always',
+});
+
+/** «84.500,00», for a box nobody is typing in. */
+export function formatGroupedFromCents(cents: number): string {
+  return Number.isFinite(cents) ? GROUPED.format(cents / 100) : '';
+}
+
 /** Digits + optional one decimal separator + up to 2 fraction digits. */
 export function isMoneyDraft(raw: string): boolean {
   return /^\d*([.,]\d{0,2})?$/.test(raw.trim());

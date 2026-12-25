@@ -18,10 +18,14 @@ pub(crate) use run::seconds_until_next_month;
 mod attachment_files;
 pub mod attachments;
 mod conversations;
+mod described;
 pub mod knowledge;
+mod model_values;
 mod models;
+mod order_proposals;
 mod playground;
 mod pricing;
+mod redact;
 pub mod retention;
 mod review;
 mod run;
@@ -49,7 +53,7 @@ use tokio_stream::wrappers::ReceiverStream;
 use uuid::Uuid;
 use vantegrate_core_store::new_id;
 use vantegrate_core_store::vantios_conversations::RunContextRow;
-use vantegrate_core_types::chat::TOOL_READ;
+use vantegrate_core_types::chat::{TOOL_READ, TOOL_SUMMARIZE};
 use vantegrate_core_types::grants::{Action, CapabilitySet, ResourceType, SETUP_KEY};
 use vantegrate_core_types::modules::{ARCONTE, SELLIUM_CHAT, SELLIUM_ORDERS, VANTIOS};
 use vantegrate_core_types::navigation::NavigationDto;
@@ -246,7 +250,9 @@ pub fn phase1_catalog(modules: &[String], caps: &CapabilitySet) -> Vec<&'static 
         && (has(SELLIUM_CHAT) || has(ARCONTE))
         && caps.allows(ResourceType::Tool, TOOL_READ, Action::Execute)
     {
-        tools.push("console.summarize_thread");
+        if caps.allows(ResourceType::Tool, TOOL_SUMMARIZE, Action::Execute) {
+            tools.push("console.summarize_thread");
+        }
         tools.push("console.list_threads");
     }
     // The knowledge base needs its own grant (S1, rule 7 of AGENTS.md); the licence and the
@@ -911,6 +917,7 @@ mod tests {
             "app.arconte:visible",
             "arconte_documents:read",
             "tool.chat-console-read:execute",
+            "tool.chat-console-summarize:execute",
             "orders:read",
         ]
     }
@@ -977,6 +984,20 @@ mod tests {
         for tool in ["records.list", "records.get", "meta.describe_object"] {
             assert!(offered.contains(&tool), "{tool}");
         }
+    }
+
+    #[test]
+    fn a_thread_is_brought_to_summarize_only_with_the_summarize_grant() {
+        let mut held = vec![
+            "tool.vantios-console-read:execute",
+            "tool.chat-console-read:execute",
+        ];
+        let without = phase1_catalog(&all_modules(), &caps(&held));
+        assert!(without.contains(&"console.list_threads"));
+        assert!(!without.contains(&"console.summarize_thread"));
+        held.push("tool.chat-console-summarize:execute");
+        let with = phase1_catalog(&all_modules(), &caps(&held));
+        assert!(with.contains(&"console.summarize_thread"));
     }
 
     #[test]

@@ -20,6 +20,28 @@ fn backfill_sql() -> &'static str {
         .expect("marker in migration 0084")
 }
 
+fn void_sql() -> &'static str {
+    include_str!("../../migrations/0088_arconte_void_system_administrator.sql")
+        .split("-- @backfill\n")
+        .nth(1)
+        .expect("marker in migration 0088")
+}
+
+fn stock_sql() -> &'static str {
+    include_str!("../../migrations/0089_single_stock.sql")
+        .split("-- @backfill\n")
+        .nth(1)
+        .expect("marker in migration 0089")
+}
+
+fn steps_sql() -> &'static str {
+    include_str!("../../migrations/0095_order_step_grants.sql")
+        .split("-- @backfill\n")
+        .nth(1)
+        .and_then(|sql| sql.split("-- @ready-backfill\n").next())
+        .expect("markers in migration 0095")
+}
+
 /// The tests that rewrite the administrator sets take turns (they run in parallel and would lock
 /// each other's rows in opposite order).
 async fn one_at_a_time(tx: &mut sqlx::PgConnection) {
@@ -227,10 +249,9 @@ async fn migration_0084_gives_every_grant_to_the_administrator_set_of_each_tenan
     let keeper = insert_set(&mut tx, globex, &[("tab", "arconte.process", 128)]).await;
 
     for round in 0..2 {
-        sqlx::raw_sql(backfill_sql())
-            .execute(&mut *tx)
-            .await
-            .unwrap();
+        for sql in [backfill_sql(), void_sql(), stock_sql(), steps_sql()] {
+            sqlx::raw_sql(sql).execute(&mut *tx).await.unwrap();
+        }
         let want = everything(&mut tx, acme).await;
         assert!(want.contains_key("field/adm.Color"), "{want:?}");
         assert_eq!(grants_of(&mut tx, acme, admin).await, want, "round {round}");
@@ -260,16 +281,44 @@ async fn migration_0084_gives_every_grant_to_the_administrator_set_of_each_tenan
         .fetch_all(&mut *tx)
         .await
         .unwrap();
-    sqlx::raw_sql(backfill_sql())
-        .execute(&mut *tx)
-        .await
-        .unwrap();
+    for sql in [backfill_sql(), void_sql(), stock_sql(), steps_sql()] {
+        sqlx::raw_sql(sql).execute(&mut *tx).await.unwrap();
+    }
     enter_tenant(&mut tx, acme).await;
     let after: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM permission_set_grants ORDER BY id")
         .fetch_all(&mut *tx)
         .await
         .unwrap();
     assert_eq!(before, after, "a re-run rewrites nothing");
+}
+
+/// A database that applied 0087 before 0084: its administrator set may hold `setup:manage` and no
+/// Arconte delete, so only 0088 brings it the void grant.
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
+async fn migration_0088_gives_voiding_to_the_administrator_sets_and_to_no_other() {
+    let pool = pool(1).await;
+    let acme = tenant_id(&pool, "acme").await;
+    let bravik = tenant_id(&pool, "bravik").await;
+    let mut tx = pool.begin().await.unwrap();
+    one_at_a_time(&mut tx).await;
+    let admin = reset_admin(&mut tx, acme, &[("setup", "setup", 512)]).await;
+    let merely = reset_admin(&mut tx, bravik, &[("object", "customers", 1)]).await;
+    enter_tenant(&mut tx, acme).await;
+    let manager = insert_set(&mut tx, acme, &[("setup", "setup", 512)]).await;
+
+    sqlx::raw_sql(void_sql()).execute(&mut *tx).await.unwrap();
+
+    let held = grants_of(&mut tx, acme, admin).await;
+    assert_eq!(held.get("tool/arconte_void"), Some(&1024), "{held:?}");
+    assert_eq!(
+        grants_of(&mut tx, acme, manager).await,
+        Grants::from([("setup/setup".to_string(), 512)])
+    );
+    assert_eq!(
+        grants_of(&mut tx, bravik, merely).await,
+        Grants::from([("object/customers".to_string(), 1)])
+    );
 }
 
 /// What is created after the seed reaches the administrator set, tabs with every bit; a set that
@@ -399,5 +448,22 @@ async fn the_seeded_administrator_sets_hold_every_grant() {
             .collect();
         assert!(missing.is_empty(), "{slug}: {missing:?}");
         assert!(!held.contains_key("tab/arconte.process"), "{slug}");
+        assert_eq!(held.get("tool/arconte_void"), Some(&1024), "{slug}");
+        enter_tenant(&mut tx, tenant).await;
+        // Outside that set, voiding only goes with deleting documents (0087).
+        let others: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT g.permission_set_id FROM permission_set_grants g \
+             WHERE g.resource_type = 'tool' AND g.resource_key = 'arconte_void' \
+               AND g.permission_set_id <> $1 AND NOT EXISTS ( \
+                 SELECT 1 FROM permission_set_grants d \
+                 WHERE d.permission_set_id = g.permission_set_id \
+                   AND d.resource_type = 'object' AND d.resource_key = 'arconte_documents' \
+                   AND (d.actions_mask & 8) = 8)",
+        )
+        .bind(admin)
+        .fetch_all(&mut *tx)
+        .await
+        .unwrap();
+        assert!(others.is_empty(), "{slug}: {others:?}");
     }
 }

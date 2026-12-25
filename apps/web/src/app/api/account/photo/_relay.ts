@@ -6,7 +6,7 @@ const MAX_BYTES = 5 * 1024 * 1024 + 64 * 1024;
 const TOO_LARGE = { code: 'PAYLOAD_TOO_LARGE', error: 'La foto no puede superar los 5 MB.' };
 
 /** The body, or `null` as soon as it passes `max`: a request may not say its length. */
-async function readUpTo(req: NextRequest, max: number): Promise<Uint8Array | null> {
+export async function readUpTo(req: NextRequest, max: number): Promise<Uint8Array | null> {
   const reader = req.body?.getReader();
   if (!reader) return new Uint8Array();
   const chunks: Uint8Array[] = [];

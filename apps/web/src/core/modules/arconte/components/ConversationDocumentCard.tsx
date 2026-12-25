@@ -12,7 +12,7 @@ import StatusBadge from '@/core/components/ui/StatusBadge';
 import { userMessage } from '@/core/lib/errors/userError';
 import type { ArconteDocument } from '../lib/contract';
 import { CONSOLE_STATUS_TONE, statusLabel } from '../lib/console';
-import { formatMoney } from '../lib/format';
+import { formatDocumentTotal } from '../lib/format';
 import { useArconteFieldAccess } from '../lib/fieldAccess';
 import { documentHref } from './DocumentsTable';
 import NoAccess from './NoAccess';
@@ -20,8 +20,8 @@ import { FOCUS } from './ui';
 
 export default function ConversationDocumentCard({ doc }: { doc: ArconteDocument }) {
   const { access, loading, unavailable } = useArconteFieldAccess();
-  const total = formatMoney(doc.totalAmount, doc.currency);
   const hidden = (key: string) => !loading && !access.canRead(key);
+  const total = formatDocumentTotal(doc, hidden('currency'));
   return (
     <article
       aria-label={`Documento enviado a Arconte ${doc.code}`}

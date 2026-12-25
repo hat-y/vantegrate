@@ -21,6 +21,7 @@ function panel(checks: ArconteValidationCheck[], hidden: string[], low: string[]
       canSave={false}
       saving={false}
       readOnly={false}
+      canReread
       canRead={(k) => !hidden.includes(k)}
       onGo={vi.fn()}
       onLines={vi.fn()}

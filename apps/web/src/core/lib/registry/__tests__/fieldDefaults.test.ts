@@ -43,9 +43,10 @@ describe('defaultValueFor', () => {
     expect(defaultValueFor(field)).toBe('');
   });
 
-  it('returns 0 for required number with no defaultValue', () => {
+  // Was 0, which was saved without anybody typing it (sellium-records L31).
+  it('leaves a required number with no defaultValue empty, so it is asked', () => {
     const field = makeField({ kind: 'number', required: true, defaultValue: null });
-    expect(defaultValueFor(field)).toBe(0);
+    expect(defaultValueFor(field)).toBeNull();
   });
 
   it('returns false for required boolean with no defaultValue', () => {

@@ -5,15 +5,15 @@ use super::*;
 
 const CORE: [(&str, &str, usize); 4] = [
     ("Category", "categories", 4),
-    ("Customer", "customers", 7),
-    ("Product", "products", 13),
-    ("Order", "orders", 4),
+    ("Customer", "customers", 12),
+    ("Product", "products", 18),
+    ("Order", "orders", 11),
 ];
 
 /// `(target_type, operation, old_value, new_value, object_version, has_actor)`.
 type AuditRow = (String, String, Option<String>, Option<String>, i32, bool);
 
-async fn by_name(host: &str, t: &str, api: &str) -> Res {
+pub(super) async fn by_name(host: &str, t: &str, api: &str) -> Res {
     let path = format!("{ADMIN_PATH}/objects/by-api-name/{api}");
     call(Method::GET, host, &path, Some(t), None).await
 }
@@ -110,15 +110,15 @@ async fn every_tenant_has_the_four_core_objects_independently() {
 }
 
 /// A tenant that has no definitions yet (created by SQL, not by `seed-dev`) with one admin.
-struct Bare {
-    host: String,
-    token: String,
-    pool: sqlx::PgPool,
-    tid: Uuid,
+pub(super) struct Bare {
+    pub(super) host: String,
+    pub(super) token: String,
+    pub(super) pool: sqlx::PgPool,
+    pub(super) tid: Uuid,
 }
 
 impl Bare {
-    async fn new() -> Bare {
+    pub(super) async fn new() -> Bare {
         let pool = sql().await;
         let (tid, slug) = (Uuid::now_v7(), base("bare").to_ascii_lowercase());
         sqlx::query("INSERT INTO tenants (id, slug, name) VALUES ($1, $2, 'T10a bare')")
@@ -147,7 +147,7 @@ impl Bare {
         }
     }
 
-    async fn seed(&self) -> Res {
+    pub(super) async fn seed(&self) -> Res {
         let path = format!("{ADMIN_PATH}/seed-builtin");
         call(Method::POST, &self.host, &path, Some(&self.token), None).await
     }
@@ -176,7 +176,7 @@ async fn seed_builtin_creates_missing_objects_and_fields_once_and_never_overwrit
     );
     assert_eq!(
         (b["fieldsInserted"].as_i64(), b["fieldsUpgraded"].as_i64()),
-        (Some(4 + 7 + 13 + 4), Some(0)),
+        (Some(4 + 12 + 18 + 11), Some(0)),
         "{b}"
     );
     assert_eq!(b["objectsAlreadyPresent"], json!([]), "{b}");
@@ -185,11 +185,11 @@ async fn seed_builtin_creates_missing_objects_and_fields_once_and_never_overwrit
             fx.count("object_definitions").await,
             fx.count("field_definitions").await
         ),
-        (4, 28)
+        (4, 45)
     );
     assert_eq!(
         fx.count("custom_object_record_audit").await,
-        4 + 24,
+        4 + 41,
         "one audit row per object and explicit field created (Name is part of the object)"
     );
 
@@ -212,7 +212,7 @@ async fn seed_builtin_creates_missing_objects_and_fields_once_and_never_overwrit
             fx.count("object_definitions").await,
             fx.count("field_definitions").await
         ),
-        (4, 28)
+        (4, 45)
     );
 
     // An admin edit survives a re-seed; a field removed behind the API's back is put back.
@@ -246,7 +246,7 @@ async fn seed_builtin_creates_missing_objects_and_fields_once_and_never_overwrit
         by_name(&fx.host, &fx.token, "Customer").await.body["label"],
         "Mi cliente"
     );
-    assert_eq!(fx.count("field_definitions").await, 28);
+    assert_eq!(fx.count("field_definitions").await, 45);
 }
 
 #[tokio::test]

@@ -56,6 +56,11 @@ export default function ConversationRating({
       ? `Calificación ${rating} de 5`
       : 'Sin calificación';
 
+  // Without the grant the rating is read, not pressed.
+  if (!permsLoading && !canRate) {
+    return <p className="text-sm text-text-muted">{label}</p>;
+  }
+
   async function rate(value: number) {
     if (!canRate || pending || permsLoading) return;
     setPending(true);
@@ -104,13 +109,7 @@ export default function ConversationRating({
             key={n}
             type="button"
             disabled={!canRate || pending || permsLoading}
-            title={
-              !canRate
-                ? perms.error
-                  ? 'No se pudieron cargar tus permisos'
-                  : 'Sin permiso para calificar'
-                : `Calificar ${n} de 5`
-            }
+            title={`Calificar ${n} de 5`}
             aria-label={`Calificar ${n} de 5`}
             aria-pressed={rating === n}
             onMouseEnter={() => {

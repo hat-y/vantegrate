@@ -1,133 +1,90 @@
 'use client';
 
-// ---------------------------------------------------------------------------
-// ViewIndicator.tsx — small badge that reflects the auto-save state of the
-// user's saved view (PR3b WU-7).
-//
-// Renders:
-//   • status='idle'   → nothing (the toolbar stays quiet on idle).
-//   • status='saving' → "Guardando…" with a pulse dot.
-//   • status='saved'  → "Guardado" with a check mark, for 2s.
-//   • status='error'  → "Error al guardar" with a Reintentar button.
-//   • banner='forbidden' → sticky inline banner (REQ-FE-VIEW-005).
-//
-// REQ-FE-VIEW-004 (text reflects status).
-// REQ-FE-VIEW-005 (banner + retry on 403).
-// REQ-GEN-009: no per-object text.
-// ---------------------------------------------------------------------------
+/**
+ * What the list says about the saved view: that its filters are on screen, that what is seen
+ * differs from it, and the ways to save it, go back to it or take it away.
+ */
 
-import React from 'react';
-import { Check, Loader2, AlertTriangle } from 'lucide-react';
-import type { ViewSaveStatus, ViewBanner } from '@/core/types/viewPreferences';
+import { useEffect, useRef } from 'react';
+import { SECTION_BUTTON } from './RecordSection';
+import type { ViewSaveStatus } from '@/core/types/viewPreferences';
 
 export interface ViewIndicatorProps {
+  /** The person has a saved view of this list. */
+  saved: boolean;
+  /** The filters on screen are the view's. */
+  fromView: boolean;
+  differs: boolean;
+  /** Something that differs would be stored. */
+  canSave: boolean;
+  /** Reached by a link, whose filters are never stored. */
+  linked: boolean;
   status: ViewSaveStatus;
-  banner?: ViewBanner | null;
-  onRetry?: () => void;
-  /** Locale of the messages. Defaults to 'es'. */
-  locale?: 'es' | 'en';
+  errorMessage: string | null;
+  onSave: () => void;
+  onReset: () => void;
+  onRemove: () => void;
 }
 
-const MESSAGES_ES = {
-  saving: 'Guardando…',
-  saved: 'Guardado',
-  error: 'Error al guardar',
-  retry: 'Reintentar',
-  forbidden:
-    'Tu vista guardada pertenece a otra cuenta. Vuelve a guardar para reclamar la vista.',
-};
+const TEXT_BUTTON =
+  'min-h-11 rounded px-1 text-xs font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 sm:min-h-7';
 
-const MESSAGES_EN = {
-  saving: 'Saving…',
-  saved: 'Saved',
-  error: 'Failed to save',
-  retry: 'Retry',
-  forbidden:
-    'Your saved view belongs to another account. Save again to claim the view.',
-};
+export default function ViewIndicator(props: ViewIndicatorProps) {
+  const { saved, fromView, differs, canSave, linked, status, errorMessage, onSave, onReset, onRemove } = props;
+  const done = status === 'saved' && !(differs && canSave);
+  const said = useRef<HTMLSpanElement | null>(null);
+  // The button that saved goes away: the focus stays on what says it did.
+  useEffect(() => {
+    if (done && document.activeElement === document.body) said.current?.focus();
+  }, [done]);
 
-export default function ViewIndicator({
-  status,
-  banner,
-  onRetry,
-  locale = 'es',
-}: ViewIndicatorProps): React.ReactElement | null {
-  const messages = locale === 'en' ? MESSAGES_EN : MESSAGES_ES;
+  if (!saved && !differs && !done) return null;
 
-  // Banner takes precedence over the inline badge when present.
-  if (banner === 'forbidden') {
-    return (
-      <div
-        data-testid="view-indicator-banner"
-        role="status"
-        className="flex items-center gap-2 rounded-md border border-status-warning/30 bg-status-warning-soft px-3 py-2 text-sm text-status-warning"
-      >
-        <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
-        <span className="flex-1">{messages.forbidden}</span>
-        {onRetry ? (
-          <button
-            type="button"
-            onClick={onRetry}
-            data-testid="view-indicator-retry"
-            className="text-xs font-semibold uppercase tracking-wide underline-offset-2 hover:underline"
-          >
-            {messages.retry}
-          </button>
-        ) : null}
-      </div>
-    );
-  }
+  const remove = saved ? (
+    <button type="button" className={TEXT_BUTTON} onClick={onRemove}>
+      Quitar vista
+    </button>
+  ) : null;
 
-  if (status === 'idle') return null;
-
-  if (status === 'saving') {
-    return (
-      <span
-        data-testid="view-indicator"
-        data-status="saving"
-        className="inline-flex items-center gap-1.5 text-xs font-medium text-text-muted"
-      >
-        <Loader2
-          className="h-3.5 w-3.5 animate-spin"
-          aria-hidden="true"
-        />
-        <span>{messages.saving}</span>
-      </span>
-    );
-  }
-
-  if (status === 'saved') {
-    return (
-      <span
-        data-testid="view-indicator"
-        data-status="saved"
-        className="inline-flex items-center gap-1.5 text-xs font-medium text-status-success"
-      >
-        <Check className="h-3.5 w-3.5" aria-hidden="true" />
-        <span>{messages.saved}</span>
-      </span>
-    );
-  }
-
-  // status === 'error'
   return (
-    <span
-      data-testid="view-indicator"
-      data-status="error"
-      className="inline-flex items-center gap-1.5 text-xs font-medium text-status-danger"
+    <div
+      data-testid="view-state"
+      className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-border-subtle pt-2 text-sm text-text-muted"
     >
-      <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
-      <span>{messages.error}</span>
-      {onRetry ? (
-        <button
-          type="button"
-          onClick={onRetry}
-          data-testid="view-indicator-retry"
-          className="ml-1 underline-offset-2 hover:underline"
-        >
-          {messages.retry}
-        </button>
+      {done ? (
+        <span ref={said} tabIndex={-1} role="status">
+          Vista guardada.
+        </span>
+      ) : saved && (fromView || !differs) ? (
+        <span className="text-xs">{fromView ? 'Filtros de tu vista guardada.' : 'Tu vista guardada.'}</span>
       ) : null}
-    </span>
+      {differs && !done ? (
+        <div data-testid="view-changes" className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <span role="status">
+            {linked && canSave
+              ? 'Desde un enlace se guardan las columnas y el orden, no los filtros.'
+              : saved
+                ? 'Lo que ves es distinto de tu vista guardada.'
+                : 'Podés guardar estas columnas, filtros y orden como tu vista.'}
+          </span>
+          {canSave ? (
+            <button type="button" className={SECTION_BUTTON} disabled={status === 'saving'} onClick={onSave}>
+              {status === 'saving' ? 'Guardando…' : saved ? 'Guardar cambios' : 'Guardar vista'}
+            </button>
+          ) : null}
+          {saved ? (
+            <button type="button" className={SECTION_BUTTON} onClick={onReset}>
+              Volver a la vista
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+      {remove}
+      {errorMessage ? (
+        <span role="alert" className="text-status-danger">
+          {errorMessage}
+        </span>
+      ) : null}
+    </div>
   );
 }

@@ -112,6 +112,15 @@ pub fn sales_report_sql(group: SalesGroup) -> String {
     )
 }
 
+/// An active product `r` at or under its minimum, as the Panel counts it.
+pub(crate) fn low_stock_condition() -> String {
+    let (stock, min) = (clamped("stock"), clamped("minStock"));
+    format!(
+        "({ACTIVE_PRODUCT} AND {min} > 0 AND COALESCE((SELECT s.quantity FROM product_stock s \
+          WHERE s.tenant_id = r.tenant_id AND s.product_id = r.id), {stock}) <= {min})"
+    )
+}
+
 impl TenantTx {
     async fn count_visible(
         &mut self,

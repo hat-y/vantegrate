@@ -14,12 +14,15 @@
 
 import React, { useMemo, useState } from 'react';
 import type { FieldDefinition } from '@/core/types/customObjects';
+import { isMoneyCents } from '@/core/lib/registry/defaultListColumns';
 import {
   coerceMoneyDraftToCents,
+  formatGroupedFromCents,
   formatMajorFromCents,
   isMoneyDraft,
   parseMoneyDraftToCents,
 } from './moneyDraft';
+import { picklistOptionsFromField } from '@/core/lib/registry/picklistLabels';
 
 // ---------------------------------------------------------------------------
 // Props
@@ -35,17 +38,7 @@ interface FieldWidgetProps {
   inputId?: string;
 }
 
-const MONEY_CENTS_FIELDS = new Set([
-  'priceCents',
-  'totalCents',
-  'unitPriceCents',
-]);
-
 const IMAGE_LIST_FIELDS = new Set(['imageKeys', 'images', 'ImageKeys']);
-
-function isMoneyCentsField(field: FieldDefinition): boolean {
-  return MONEY_CENTS_FIELDS.has(field.apiName);
-}
 
 function isImageListField(field: FieldDefinition): boolean {
   return IMAGE_LIST_FIELDS.has(field.apiName);
@@ -100,7 +93,7 @@ function TextField({ field, value, onChange, error, disabled, inputId }: FieldWi
         className="w-full bg-surface border border-border-subtle rounded-lg px-3 py-2 text-sm text-left text-text-main placeholder:text-text-muted focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary disabled:opacity-50"
       />
       {error ? (
-        <p id={`field-error-${field.apiName}`} role="alert" className="text-xs text-status-danger">
+        <p id={`field-error-${field.apiName}`} role="alert" className="text-sm text-status-danger">
           {error}
         </p>
       ) : null}
@@ -130,7 +123,7 @@ function NumberField({ field, value, onChange, error, disabled, inputId }: Field
         className="w-full bg-surface border border-border-subtle rounded-lg px-3 py-2 text-sm text-left text-text-main placeholder:text-text-muted focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary disabled:opacity-50"
       />
       {error ? (
-        <p id={`field-error-${field.apiName}`} role="alert" className="text-xs text-status-danger">
+        <p id={`field-error-${field.apiName}`} role="alert" className="text-sm text-status-danger">
           {error}
         </p>
       ) : null}
@@ -154,11 +147,12 @@ function MoneyCentsField({
         ? Number(value)
         : NaN;
   const [draft, setDraft] = useState<string | null>(null);
+  // Read with its thousands; typed without them.
   const display =
     draft !== null
       ? draft
       : Number.isFinite(cents)
-        ? formatMajorFromCents(cents)
+        ? formatGroupedFromCents(cents)
         : '';
 
   const commitDraft = (raw: string, { coerce }: { coerce: boolean }) => {
@@ -193,20 +187,12 @@ function MoneyCentsField({
           }
         }}
         disabled={disabled}
-        placeholder="0"
         aria-invalid={!!error}
-        aria-describedby={
-          error
-            ? `field-error-${field.apiName}`
-            : `field-hint-${field.apiName}`
-        }
+        aria-describedby={error ? `field-error-${field.apiName}` : undefined}
         className="w-full bg-surface border border-border-subtle rounded-lg px-3 py-2 text-sm text-left text-text-main placeholder:text-text-muted focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary disabled:opacity-50"
       />
-      <p id={`field-hint-${field.apiName}`} className="text-xs text-text-muted">
-        Precio en la moneda elegida (ej. 1299 o 1299,50).
-      </p>
       {error ? (
-        <p id={`field-error-${field.apiName}`} role="alert" className="text-xs text-status-danger">
+        <p id={`field-error-${field.apiName}`} role="alert" className="text-sm text-status-danger">
           {error}
         </p>
       ) : null}
@@ -321,7 +307,7 @@ function ImageListField({
         almacenamiento de medios en core.
       </p>
       {error ? (
-        <p id={`field-error-${field.apiName}`} role="alert" className="text-xs text-status-danger">
+        <p id={`field-error-${field.apiName}`} role="alert" className="text-sm text-status-danger">
           {error}
         </p>
       ) : null}
@@ -346,7 +332,7 @@ function DateField({ field, value, onChange, error, disabled, inputId }: FieldWi
         className="w-full bg-surface border border-border-subtle rounded-lg px-3 py-2 text-sm text-left text-text-main placeholder:text-text-muted focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary disabled:opacity-50"
       />
       {error ? (
-        <p id={`field-error-${field.apiName}`} role="alert" className="text-xs text-status-danger">
+        <p id={`field-error-${field.apiName}`} role="alert" className="text-sm text-status-danger">
           {error}
         </p>
       ) : null}
@@ -371,12 +357,12 @@ function BooleanField({ field, value, onChange, error, disabled, inputId }: Fiel
         aria-describedby={error ? `field-error-${field.apiName}` : undefined}
         className="w-full bg-surface border border-border-subtle rounded-lg px-3 py-2 text-sm text-left text-text-main placeholder:text-text-muted focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary disabled:opacity-50"
       >
-        <option value="">—</option>
+        <option value="">Elegir</option>
         <option value="true">Sí</option>
         <option value="false">No</option>
       </select>
       {error ? (
-        <p id={`field-error-${field.apiName}`} role="alert" className="text-xs text-status-danger">
+        <p id={`field-error-${field.apiName}`} role="alert" className="text-sm text-status-danger">
           {error}
         </p>
       ) : null}
@@ -385,12 +371,11 @@ function BooleanField({ field, value, onChange, error, disabled, inputId }: Fiel
 }
 
 function PicklistField({ field, value, onChange, error, disabled, inputId }: FieldWidgetProps) {
-  const config = field.config as {
-    options?: Array<string | { value: string; label: string }>;
-  } | undefined;
-  const options = (config?.options ?? []).map((opt) =>
-    typeof opt === 'string' ? { value: opt, label: opt } : opt,
-  );
+  // As the record says them. One retired since it was stored is shown to who has it, to no other.
+  const current = picklistOptionsFromField(field);
+  const [stored] = useState(() => (typeof value === 'string' ? value : ''));
+  const options =
+    stored && !current.some((o) => o.value === stored) ? [...current, { value: stored, label: stored }] : current;
   return (
     <div className="w-full space-y-1 text-left" data-field-apiname={field.apiName}>
       <select
@@ -402,7 +387,7 @@ function PicklistField({ field, value, onChange, error, disabled, inputId }: Fie
         aria-describedby={error ? `field-error-${field.apiName}` : undefined}
         className="w-full bg-surface border border-border-subtle rounded-lg px-3 py-2 text-sm text-left text-text-main placeholder:text-text-muted focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary disabled:opacity-50"
       >
-        <option value="">—</option>
+        <option value="">Elegir</option>
         {options.map((opt) => (
           <option key={opt.value} value={opt.value}>
             {opt.label}
@@ -410,7 +395,7 @@ function PicklistField({ field, value, onChange, error, disabled, inputId }: Fie
         ))}
       </select>
       {error ? (
-        <p id={`field-error-${field.apiName}`} role="alert" className="text-xs text-status-danger">
+        <p id={`field-error-${field.apiName}`} role="alert" className="text-sm text-status-danger">
           {error}
         </p>
       ) : null}
@@ -470,7 +455,7 @@ function ArrayField({ field, value, onChange, error, disabled, inputId }: FieldW
         + Agregar
       </button>
       {error ? (
-        <p id={`field-error-${field.apiName}`} role="alert" className="text-xs text-status-danger">
+        <p id={`field-error-${field.apiName}`} role="alert" className="text-sm text-status-danger">
           {error}
         </p>
       ) : null}
@@ -520,7 +505,7 @@ function UrlField({ field, value, onChange, error, disabled, inputId }: FieldWid
         </p>
       ) : null}
       {error ? (
-        <p id={`field-error-${field.apiName}`} role="alert" className="text-xs text-status-danger">
+        <p id={`field-error-${field.apiName}`} role="alert" className="text-sm text-status-danger">
           {error}
         </p>
       ) : null}
@@ -544,7 +529,7 @@ export default function FieldWidget({
   if (isImageListField(field)) {
     return <ImageListField {...props} />;
   }
-  if (isMoneyCentsField(field)) {
+  if (isMoneyCents(field)) {
     return <MoneyCentsField {...props} />;
   }
   switch (field.kind) {

@@ -12,7 +12,7 @@
  * reject with STOCK_INSUFFICIENT if a stale front-end check slips through.
  */
 
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useId, useMemo, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import LookupField from '@/core/components/forms/LookupField';
 import type { LookupOption } from '@/core/components/forms/lookupOptions';
@@ -22,8 +22,10 @@ import Modal from '@/core/components/ui/Modal';
 import { useToast } from '@/core/components/ui/Toast';
 import type { FieldDefinition } from '@/core/types/customObjects';
 import { errorCopyForCode } from '@/core/lib/errors/errorCopy';
-import { SafeError, errorText, userMessage } from '@/core/lib/errors/userError';
+import { SafeError, answerLost, errorText, userMessage } from '@/core/lib/errors/userError';
 import { usePermissions } from './PermissionProvider';
+import { useRecordChange } from './RecordChange';
+import { sqlOrderToEnvelope, type SqlOrder } from '@/core/lib/registry/sqlOrderHelpers';
 
 export interface OrderItemCreateButtonProps {
   orderId: string;
@@ -65,12 +67,16 @@ export default function OrderItemCreateButton({
   lookupOptions,
   currencies = [],
 }: OrderItemCreateButtonProps) {
+  const formId = useId();
   const [refused, setRefused] = useState<string>();
+  // The line may have been added and its answer lost.
+  const [lost, setLost] = useState(false);
   const [open, setOpen] = useState(false);
   const [productId, setProductId] = useState('');
   const [qty, setQty] = useState(1);
   const [pending, setPending] = useState(false);
   const router = useRouter();
+  const change = useRecordChange();
   // Rust: add-item is an order action, it needs orders:edit (fail-closed without grants).
   const { grants } = usePermissions();
   const canAddItem = Boolean(grants?.includes('orders:edit'));
@@ -95,9 +101,17 @@ export default function OrderItemCreateButton({
     setQty(1);
     setPending(false);
     setRefused(undefined);
+    setLost(false);
   }, []);
 
-  async function submit() {
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (submitDisabled) return;
+    const stuck = event.currentTarget.querySelector<HTMLElement>('[data-problem]');
+    if (stuck) {
+      stuck.focus();
+      return;
+    }
     if (!productId.trim()) {
       toast({
         title: 'Elegí un producto',
@@ -107,6 +121,8 @@ export default function OrderItemCreateButton({
     }
     setPending(true);
     setRefused(undefined);
+    setLost(false);
+    let answered: number | undefined;
     try {
       const res = await fetch(
         `/api/orders/${encodeURIComponent(orderId)}/actions/add-item`,
@@ -116,6 +132,7 @@ export default function OrderItemCreateButton({
           body: JSON.stringify({ productId: productId.trim(), qty }),
         },
       );
+      answered = res.status;
       if (!res.ok) {
         const body = (await res.json().catch(() => ({}))) as {
           code?: string;
@@ -129,6 +146,12 @@ export default function OrderItemCreateButton({
           router.refresh();
           return;
         }
+        // It belongs to the product chosen: said by name, under it.
+        if (body.code === 'PRODUCT_NOT_FOUND' && selected) {
+          setRefused(`${selected.label} ya no existe.`);
+          setPending(false);
+          return;
+        }
         throw new SafeError(
           (body.code ? errorCopyForCode(body.code) : undefined) ??
             errorText({
@@ -138,14 +161,23 @@ export default function OrderItemCreateButton({
             }),
         );
       }
+      const added = change ? ((await res.json()) as SqlOrder) : null;
       toast({
         title: 'Producto agregado',
         type: 'success',
       });
       setOpen(false);
       reset();
-      router.refresh();
+      if (change && added) change.apply(sqlOrderToEnvelope(added));
+      else router.refresh();
     } catch (err) {
+      // No answer at all, a failure of the server or a body that never arrived: look before adding again.
+      if (answered === undefined || answered < 400 || answerLost({ status: answered })) {
+        setLost(true);
+        setPending(false);
+        router.refresh();
+        return;
+      }
       toast({
         title: 'No se pudo agregar',
         description: userMessage(err, ADD_FAILED),
@@ -185,6 +217,7 @@ export default function OrderItemCreateButton({
         }}
         title="Agregar producto"
         size="sm"
+        mobileSheet
         footer={
           <div className="flex justify-end gap-2">
             <button
@@ -194,15 +227,15 @@ export default function OrderItemCreateButton({
                 setOpen(false);
                 reset();
               }}
-              className="px-3 py-2 text-sm font-medium rounded-md hover:bg-surface-alt"
+              className="min-h-11 px-3 py-2 text-sm font-medium rounded-md hover:bg-surface-alt sm:min-h-9"
             >
               Cancelar
             </button>
             <button
-              type="button"
+              type="submit"
+              form={formId}
               disabled={submitDisabled}
-              onClick={() => void submit()}
-              className="px-3 py-2 text-sm font-semibold text-white bg-primary rounded-md hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed"
+              className="min-h-11 sm:min-h-9 px-3 py-2 text-sm font-semibold text-white bg-primary rounded-md hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed"
               data-testid="order-item-create-submit"
               aria-disabled={submitDisabled}
             >
@@ -210,15 +243,25 @@ export default function OrderItemCreateButton({
                 ? 'Agregando…'
                 : exceedsStock
                   ? 'Cantidad supera el stock disponible'
-                  : 'Agregar'}
+                  : lost
+                    ? 'Agregar de todos modos'
+                    : 'Agregar'}
             </button>
           </div>
         }
       >
-        <div className="space-y-4">
+        <form id={formId} noValidate onSubmit={(event) => void submit(event)} className="record-form space-y-4">
+          {lost ? (
+            <p role="alert" className="text-sm text-status-danger">
+              No se sabe si se agregó: no llegó la respuesta. Mirá los productos del pedido antes de intentar de nuevo.
+            </p>
+          ) : null}
           <div className="space-y-1.5">
-            <span className="text-sm font-medium text-text-main">Producto</span>
+            <label htmlFor="order-item-create-product" className="text-sm font-semibold text-text-main">
+              Producto
+            </label>
             <LookupField
+              inputId="order-item-create-product"
               field={PRODUCT_LOOKUP_FIELD}
               value={productId}
               options={lookupOptions}
@@ -249,6 +292,7 @@ export default function OrderItemCreateButton({
               id="order-item-create-qty"
               value={qty}
               disabled={pending}
+              eager
               onCommit={setQty}
             />
             {exceedsStock ? (
@@ -269,7 +313,7 @@ export default function OrderItemCreateButton({
               </p>
             ) : null}
           </div>
-        </div>
+        </form>
       </Modal>
     </>
   );

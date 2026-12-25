@@ -88,9 +88,11 @@ pub const TOOL_ORDERS_CANCEL: &str = "vantios-orders-cancel";
 pub const TOOL_ORDERS_ROLLBACK: &str = "vantios-orders-rollback";
 pub const TOOL_ORDERS_SHIP: &str = "vantios-orders-ship";
 pub const TOOL_ORDERS_DELIVER: &str = "vantios-orders-deliver";
+/// Creating an order with its products and changing the products of a draft, one grant.
+pub const TOOL_ORDERS_WRITE: &str = "vantios-orders-write";
 pub const TOOL_USERS_CREATE: &str = "vantios-users-create";
 /// Every action grant, in the order of the actions catalogue.
-pub const VANTIOS_ACTION_TOOLS: [&str; 19] = [
+pub const VANTIOS_ACTION_TOOLS: [&str; 20] = [
     TOOL_ARCONTE_APPROVE,
     TOOL_ARCONTE_REPROCESS,
     TOOL_ARCONTE_EXPORT,
@@ -109,6 +111,7 @@ pub const VANTIOS_ACTION_TOOLS: [&str; 19] = [
     TOOL_ORDERS_ROLLBACK,
     TOOL_ORDERS_SHIP,
     TOOL_ORDERS_DELIVER,
+    TOOL_ORDERS_WRITE,
     TOOL_USERS_CREATE,
 ];
 
@@ -314,6 +317,8 @@ pub enum VantiosEvent {
         tool: String,
         title: String,
         summary: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        card: Option<Box<VantiosCardDto>>,
     },
     VisualReport {
         report: Box<VantiosVisualReportDto>,
@@ -344,6 +349,62 @@ pub struct VantiosPendingActionDto {
     pub summary: String,
     pub status: VantiosPendingStatus,
     pub expires_at: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub card: Option<VantiosCardDto>,
+}
+
+/// One name and value of a card; `before` only where something is changed.
+#[typeshare]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosCardFieldDto {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before: Option<String>,
+    pub value: String,
+}
+
+/// One product of a card of an order.
+#[typeshare]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosCardLineDto {
+    /// `added`, `changed` or `removed`; absent when the line is simply part of a new order.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub change: Option<String>,
+    pub name: String,
+    pub quantity: u32,
+    /// The quantity before a `changed` line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub was: Option<u32>,
+    /// Amounts as a person reads them; absent for who may not read prices.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unit_price: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subtotal: Option<String>,
+}
+
+/// A proposal in parts, to be read at a glance. The `summary` text says the same for who only
+/// reads text.
+#[typeshare]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosCardDto {
+    /// What kind of record it is about.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subject: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lines: Vec<VantiosCardLineDto>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub total_before: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub total: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notices: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fields: Vec<VantiosCardFieldDto>,
 }
 
 /// What confirming or rejecting a pending action answers.
@@ -1484,7 +1545,8 @@ mod tests {
                 pending_action_id: "p1".into(),
                 tool: "records.update".into(),
                 title: "Cambiar".into(),
-                summary: "Cambia X".into()
+                summary: "Cambia X".into(),
+                card: None,
             }),
             json!({"event":"ACTION_CONFIRM_REQUIRED","data":{"pending_action_id":"p1","tool":"records.update","title":"Cambiar","summary":"Cambia X"}})
         );
@@ -1692,7 +1754,7 @@ mod tests {
             let grant = parse_permission(&format!("tool.{key}:execute")).expect(key);
             assert_eq!(grant.resource_key, key);
         }
-        assert_eq!(seen.len(), 19);
+        assert_eq!(seen.len(), 20);
     }
 
     #[test]

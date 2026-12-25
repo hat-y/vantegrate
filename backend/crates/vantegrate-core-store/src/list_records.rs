@@ -33,6 +33,19 @@ pub struct Leaf {
     pub kind: FieldKind,
     pub op: FilterOp,
     pub value: FilterValue,
+    /// Set for a column no field stores; `field` then only names it.
+    pub counted: Option<Counted>,
+}
+
+/// What a filter on a column the list counts, or shows its own way, reads.
+#[derive(Debug, Clone)]
+pub enum Counted {
+    /// The number an order is shown with: its number, else the name it stores.
+    ShownNumber,
+    /// The day the record was created, as it is lived in this time zone.
+    Day(String),
+    /// What its lines add up to.
+    Lines(Measure),
 }
 
 /// `q`: the text and the payload names of the text fields it searches.
@@ -40,6 +53,35 @@ pub struct Leaf {
 pub struct Search<'a> {
     pub text: &'a str,
     pub fields: &'a [String],
+}
+
+/// What a sorted picklist, lookup or order number is ordered by, instead of what it stores.
+#[derive(Debug, Clone)]
+pub enum SortOrder {
+    /// A picklist: the position of the value among its options; other values go after them.
+    Options { field: String, values: Vec<String> },
+    /// A lookup: the name of the referenced record, among those `visibility` reaches. `object_id`
+    /// is the referenced object; `order_numbers`: it names its records by `orderNumber` too.
+    Names {
+        field: String,
+        object_id: Uuid,
+        visibility: Visibility,
+        order_numbers: bool,
+    },
+    /// A text field of the Order list: ordered by the order number (by year, then by its number
+    /// whatever its digits); an order without one, by the field.
+    Number { field: String },
+    /// A column of the Order list that no field stores: what its lines add up to.
+    Lines { field: String, measure: Measure },
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum Measure {
+    Count,
+    /// Empty for an order that mixes currencies: it has no total.
+    Total,
+    /// How many units of this product.
+    Quantity(Uuid),
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -57,6 +99,8 @@ pub struct ListQuery<'a> {
     pub tree: &'a Node,
     pub search: Option<Search<'a>>,
     pub sort: &'a [SortSpec],
+    /// One per sorted picklist or lookup; a lookup without one orders every row as empty.
+    pub orders: &'a [SortOrder],
     /// The sort values of the last row of the previous page.
     pub after: Option<&'a [Option<String>]>,
     pub paging: Paging,
@@ -64,6 +108,8 @@ pub struct ListQuery<'a> {
     pub total: bool,
     /// Order list only: keep the orders with at least one line of this product.
     pub product_id: Option<Uuid>,
+    /// Product lists only: the low-stock ones.
+    pub low_stock: bool,
     /// Recycle Bin: only soft-deleted rows, newest deletion first (`sort` and keyset are ignored;
     /// offset paging only).
     pub deleted: bool,
@@ -75,6 +121,7 @@ pub enum Bind {
     Uuid(Option<Uuid>),
     Bool(bool),
     Text(String),
+    TextList(Vec<String>),
     Int(i64),
 }
 
@@ -205,7 +252,70 @@ fn escape_like(q: &str) -> String {
         .replace('_', "\\_")
 }
 
+/// Whole days of a time zone as instants, so the creation index can serve them.
+fn day_sql(ctx: &mut Ctx, zone: &str, op: FilterOp, value: &FilterValue) -> String {
+    let zone = ctx.bind(Bind::Text(zone.to_string()));
+    // The first instant of the day `plus` days after the one given.
+    let mut start = |o: &Operand, plus: u8| {
+        let day = ctx.bind(Bind::Text(operand_text(o)));
+        format!("(({day}::date + {plus})::timestamp AT TIME ZONE {zone})")
+    };
+    match (op, value) {
+        (FilterOp::Eq, FilterValue::One(o)) => format!(
+            "(r.created_at >= {} AND r.created_at < {})",
+            start(o, 0),
+            start(o, 1)
+        ),
+        (FilterOp::Gt, FilterValue::One(o)) => format!("(r.created_at >= {})", start(o, 1)),
+        (FilterOp::Gte, FilterValue::One(o)) => format!("(r.created_at >= {})", start(o, 0)),
+        (FilterOp::Lt, FilterValue::One(o)) => format!("(r.created_at < {})", start(o, 0)),
+        (FilterOp::Lte, FilterValue::One(o)) => format!("(r.created_at < {})", start(o, 1)),
+        (FilterOp::Between, FilterValue::Range(low, high)) => format!(
+            "(r.created_at >= {} AND r.created_at < {})",
+            start(low, 0),
+            start(high, 1)
+        ),
+        _ => "FALSE".to_string(),
+    }
+}
+
+fn lines_filter_sql(ctx: &mut Ctx, measure: Measure, op: FilterOp, value: &FilterValue) -> String {
+    let lhs = lines_expr(ctx, measure).expr;
+    let number =
+        |ctx: &mut Ctx, o: &Operand| format!("{}::numeric", ctx.bind(Bind::Text(operand_text(o))));
+    match (op, value) {
+        (FilterOp::In, FilterValue::Many(values)) => {
+            let any = ctx.bind(Bind::TextList(values.iter().map(operand_text).collect()));
+            format!("({lhs} = ANY({any}::numeric[]))")
+        }
+        (FilterOp::Between, FilterValue::Range(low, high)) => {
+            let (low, high) = (number(ctx, low), number(ctx, high));
+            format!("({lhs} BETWEEN {low} AND {high})")
+        }
+        (op, FilterValue::One(o)) => {
+            let op = match op {
+                FilterOp::Eq => "=",
+                FilterOp::Gt => ">",
+                FilterOp::Gte => ">=",
+                FilterOp::Lt => "<",
+                FilterOp::Lte => "<=",
+                _ => return "FALSE".to_string(),
+            };
+            format!("({lhs} {op} {})", number(ctx, o))
+        }
+        _ => "FALSE".to_string(),
+    }
+}
+
 fn leaf_sql(ctx: &mut Ctx, leaf: &Leaf) -> String {
+    match &leaf.counted {
+        Some(Counted::ShownNumber) => return shown_number_sql(ctx, leaf.op, &leaf.value),
+        Some(Counted::Day(zone)) => return day_sql(ctx, zone, leaf.op, &leaf.value),
+        Some(Counted::Lines(measure)) => {
+            return lines_filter_sql(ctx, *measure, leaf.op, &leaf.value);
+        }
+        None => {}
+    }
     let field = leaf.field.as_str();
     let cast = cast_of(leaf.kind);
     let typed = |ctx: &mut Ctx, o: &Operand| {
@@ -243,6 +353,30 @@ fn leaf_sql(ctx: &mut Ctx, leaf: &Leaf) -> String {
         }
         // The metadata crate pairs every operator with its value shape; anything else matches
         // nothing rather than guessing.
+        _ => "FALSE".to_string(),
+    }
+}
+
+/// The text operators over what the list of orders shows as «Número».
+fn shown_number_sql(ctx: &mut Ctx, op: FilterOp, value: &FilterValue) -> String {
+    const SHOWN: &str = "COALESCE(NULLIF(btrim(r.data ->> 'orderNumber'), ''), \
+                         NULLIF(btrim(r.data ->> 'Name'), ''))";
+    match (op, value) {
+        (FilterOp::Eq, FilterValue::One(o)) => {
+            format!("({SHOWN} = {})", ctx.bind(Bind::Text(operand_text(o))))
+        }
+        (FilterOp::In, FilterValue::Many(values)) => {
+            let any = ctx.bind(Bind::TextList(values.iter().map(operand_text).collect()));
+            format!("({SHOWN} = ANY({any}))")
+        }
+        (FilterOp::Like, FilterValue::Pattern(p)) => {
+            let p = ctx.bind(Bind::Text(safe_like(p)));
+            format!("({SHOWN} ILIKE {p} ESCAPE '\\')")
+        }
+        (FilterOp::Null, FilterValue::IsNull(is_null)) => {
+            let not = if *is_null { "" } else { "NOT " };
+            format!("({SHOWN} IS {not}NULL)")
+        }
         _ => "FALSE".to_string(),
     }
 }
@@ -291,7 +425,55 @@ struct SortExpr {
     cast: &'static str,
 }
 
-fn sort_expr(ctx: &mut Ctx, target: &SortTarget) -> SortExpr {
+/// The join that names the records a lookup points to, and the name of the row's one. The
+/// subquery aliases the table `r`, so the one visibility predicate applies to it as written.
+fn names_join(
+    ctx: &mut Ctx,
+    n: usize,
+    field: &str,
+    object_id: Uuid,
+    visibility: Visibility,
+    order_numbers: bool,
+) -> (String, String) {
+    let id = ctx.text(field);
+    let (user, write, owd) = visibility.args();
+    let user = ctx.bind(Bind::Uuid(user));
+    let write = ctx.bind(Bind::Bool(write));
+    let owd = ctx.bind(Bind::Text(owd.to_string()));
+    let visible = Visibility::sql(placeholder(&user), placeholder(&write), placeholder(&owd));
+    let object = ctx.bind(Bind::Uuid(Some(object_id)));
+    let number = if order_numbers {
+        ", NULLIF(r.data ->> 'orderNumber', '')"
+    } else {
+        ""
+    };
+    let join = format!(
+        " LEFT JOIN (SELECT r.id AS ref{n}_id, \
+         COALESCE(NULLIF(r.data ->> 'Name', ''){number}) AS ref{n}_name \
+         FROM custom_object_records r WHERE r.object_id = {object} AND r.deleted_at IS NULL \
+         AND {visible}) ref{n} ON ref{n}.ref{n}_id = {}",
+        safe_cast(&id, "uuid")
+    );
+    (join, format!("ref{n}.ref{n}_name"))
+}
+
+/// The number of a `$n` placeholder.
+fn placeholder(p: &str) -> usize {
+    p[1..].parse().unwrap_or_default()
+}
+
+/// Spanish alphabetical order: capitals and accents do not separate words, `ñ` follows `n`.
+fn spanish(expr: &str) -> String {
+    format!("({expr} COLLATE \"es-x-icu\")")
+}
+
+fn sort_expr(
+    ctx: &mut Ctx,
+    target: &SortTarget,
+    orders: &[SortOrder],
+    joins: &mut Vec<String>,
+    chars: usize,
+) -> SortExpr {
     let timestamp = |expr: String| SortExpr {
         text: format!("to_char({expr} AT TIME ZONE 'UTC', {TS_FORMAT})"),
         expr,
@@ -305,7 +487,17 @@ fn sort_expr(ctx: &mut Ctx, target: &SortTarget) -> SortExpr {
             text: "r.id::text".into(),
             cast: "uuid",
         },
-        SortTarget::Field { name, .. } => {
+        SortTarget::Field { name, kind } => {
+            let measured = orders.iter().find_map(|o| match o {
+                SortOrder::Lines { field, measure } if field == name => Some(*measure),
+                _ => None,
+            });
+            if let Some(measure) = measured {
+                return lines_expr(ctx, measure);
+            }
+            if matches!(kind, FieldKind::Lookup | FieldKind::Picklist) {
+                return ordered_expr(ctx, name, *kind, orders, joins, chars);
+            }
             let base = ctx.text(name);
             let typed = |cast: &'static str| {
                 let expr = safe_cast(&base, cast);
@@ -319,11 +511,126 @@ fn sort_expr(ctx: &mut Ctx, target: &SortTarget) -> SortExpr {
                 SortType::Number => typed("numeric"),
                 SortType::Boolean => typed("boolean"),
                 SortType::Timestamp => timestamp(safe_cast(&base, "timestamptz")),
-                _ => SortExpr {
-                    text: base.clone(),
-                    expr: base,
-                    cast: "text",
-                },
+                _ if orders
+                    .iter()
+                    .any(|o| matches!(o, SortOrder::Number { field } if field == name)) =>
+                {
+                    text_expr(&order_number_or(&base), chars)
+                }
+                _ => text_expr(&base, chars),
+            }
+        }
+    }
+}
+
+/// One number per order, read from its lines.
+fn lines_expr(ctx: &mut Ctx, measure: Measure) -> SortExpr {
+    const LINES: &str =
+        "FROM order_items oi WHERE oi.order_id = r.id AND oi.tenant_id = r.tenant_id";
+    let expr = match measure {
+        Measure::Count => format!("(SELECT count(*)::numeric {LINES})"),
+        Measure::Total => format!(
+            "(SELECT CASE WHEN count(DISTINCT oi.currency) <= 1 \
+             THEN COALESCE(sum(oi.qty::numeric * oi.unit_price_cents), 0) END {LINES})"
+        ),
+        Measure::Quantity(product) => {
+            let p = ctx.bind(Bind::Uuid(Some(product)));
+            format!("(SELECT sum(oi.qty)::numeric {LINES} AND oi.product_id = {p})")
+        }
+    };
+    SortExpr {
+        text: format!("{expr}::text"),
+        expr,
+        cast: "numeric",
+    }
+}
+
+/// How much text orders a list, shared among its text keys: a cursor stores the values it pages
+/// after, the whole of it is at most 4096 bytes of base64 and a character takes up to four.
+const SORT_TEXT_CHARS: usize = 500;
+
+/// How much of each text key of `sort` orders it.
+fn chars_per_text_key(sort: &[SortSpec]) -> usize {
+    let texts = sort.iter().filter(|s| s.target.ty() == SortType::Text);
+    SORT_TEXT_CHARS / texts.count().max(1)
+}
+
+/// `ORD-<year>-<number>` with the number padded, so that it orders as a text; `else_` without one.
+fn order_number_or(else_: &str) -> String {
+    let part = |n: u8| format!("NULLIF(split_part(r.data ->> 'orderNumber', '-', {n}), '')");
+    format!(
+        "COALESCE({} || '-' || {} || '-' || lpad({}, 19, '0'), {else_})",
+        part(1),
+        part(2),
+        part(3)
+    )
+}
+
+/// An empty text is an empty value.
+fn text_expr(base: &str, chars: usize) -> SortExpr {
+    let text = format!("left(NULLIF({base}, ''), {chars})");
+    SortExpr {
+        expr: spanish(&text),
+        text,
+        cast: "text",
+    }
+}
+
+/// A picklist or a lookup, ordered by what [`SortOrder`] says.
+fn ordered_expr(
+    ctx: &mut Ctx,
+    name: &str,
+    kind: FieldKind,
+    orders: &[SortOrder],
+    joins: &mut Vec<String>,
+    chars: usize,
+) -> SortExpr {
+    let found = orders.iter().find(|o| match o {
+        SortOrder::Options { field, .. } => kind == FieldKind::Picklist && field == name,
+        SortOrder::Names { field, .. } => kind == FieldKind::Lookup && field == name,
+        SortOrder::Number { .. } | SortOrder::Lines { .. } => false,
+    });
+    match found {
+        Some(SortOrder::Options { values, .. }) => {
+            let value = ctx.text(name);
+            let options = ctx.bind(Bind::TextList(values.clone()));
+            let expr = format!(
+                "(CASE WHEN {value} <> '' THEN COALESCE(array_position({options}::text[], {value}), \
+                 cardinality({options}::text[]) + 1)::numeric END)"
+            );
+            SortExpr {
+                text: format!("{expr}::text"),
+                expr,
+                cast: "numeric",
+            }
+        }
+        Some(SortOrder::Names {
+            object_id,
+            visibility,
+            order_numbers,
+            ..
+        }) => {
+            let (join, named) = names_join(
+                ctx,
+                joins.len(),
+                name,
+                *object_id,
+                *visibility,
+                *order_numbers,
+            );
+            joins.push(join);
+            text_expr(&named, chars)
+        }
+        None | Some(SortOrder::Number { .. } | SortOrder::Lines { .. }) => {
+            let cast = if kind == FieldKind::Lookup {
+                "text"
+            } else {
+                "numeric"
+            };
+            SortExpr {
+                expr: format!("NULL::{cast}"),
+                text: "NULL::text".into(),
+                cast,
             }
         }
     }
@@ -411,6 +718,9 @@ fn where_sql(q: &ListQuery<'_>, ctx: &mut Ctx) -> String {
              AND oi.tenant_id = r.tenant_id AND oi.product_id = {p})"
         ));
     }
+    if q.low_stock {
+        parts.push(crate::sellium_panel::low_stock_condition());
+    }
     if let Some(s) = q.search.as_ref().map(|s| search_sql(ctx, s)) {
         parts.push(s);
     }
@@ -427,9 +737,11 @@ pub fn build(q: &ListQuery<'_>) -> Result<Built, ListError> {
     let mut where_ = where_sql(q, &mut ctx);
     let bin_sort = [];
     let sort_specs: &[SortSpec] = if q.deleted { &bin_sort } else { q.sort };
+    let mut joins = Vec::new();
+    let chars = chars_per_text_key(sort_specs);
     let exprs: Vec<SortExpr> = sort_specs
         .iter()
-        .map(|s| sort_expr(&mut ctx, &s.target))
+        .map(|s| sort_expr(&mut ctx, &s.target, q.orders, &mut joins, chars))
         .collect();
     if let Some(after) = q.after.filter(|_| !q.deleted) {
         where_.push_str(" AND ");
@@ -461,9 +773,10 @@ pub fn build(q: &ListQuery<'_>) -> Result<Built, ListError> {
         format!(" OFFSET {}", ctx.bind(Bind::Int(o)))
     });
     let sql = format!(
-        "SELECT {RECORD_COLS}, ARRAY[{}]::text[] AS sort_vals FROM custom_object_records r \
+        "SELECT {RECORD_COLS}, ARRAY[{}]::text[] AS sort_vals FROM custom_object_records r{} \
          WHERE {where_} ORDER BY {} LIMIT {limit_p}{offset_sql}",
         texts.join(", "),
+        joins.concat(),
         order.join(", ")
     );
     let page = Statement {
@@ -513,6 +826,7 @@ fn bind_all<'q, O>(
             Bind::Uuid(v) => q.bind(*v),
             Bind::Bool(v) => q.bind(*v),
             Bind::Text(v) => q.bind(v.as_str()),
+            Bind::TextList(v) => q.bind(v.as_slice()),
             Bind::Int(v) => q.bind(*v),
         };
     }

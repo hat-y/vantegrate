@@ -43,8 +43,8 @@ async fn product_filter_returns_exactly_the_orders_with_the_product() {
     for r in after.body["items"].as_array().unwrap() {
         assert!(r.get("items").is_none() && r["data"].get("orderNumber").is_some());
     }
-    // ANDed with another filter: only `b` has this name.
-    let name = get_order(&host, &t, &b).await.body["data"]["Name"]
+    // ANDed with another filter: only `b` is shown with this number.
+    let name = get_order(&host, &t, &b).await.body["data"]["orderNumber"]
         .as_str()
         .unwrap()
         .to_string();
@@ -180,4 +180,69 @@ async fn product_filter_is_tenant_isolated_and_validated() {
         res.assert_problem(400, "VALIDATION_ERROR");
         assert_eq!(res.pointers(), ["/productId"], "{q}");
     }
+}
+
+/// The columns a related list of orders shows are ordered by the server, over every order.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn the_orders_of_a_product_say_its_quantity_and_sort_by_their_computed_columns() {
+    let host = acme();
+    let t = admin(&host).await;
+    let p = product(&host, &t, 500, 100).await;
+    let dear = product(&host, &t, 500, 1000).await;
+    // (quantity of `p`, other lines): totals 900, 1100 and 2500; lines 1, 2 and 3.
+    let a = draft(&host, &t, &[(&p, 9)]).await.id();
+    let b = draft(&host, &t, &[(&p, 1), (&dear, 1)]).await.id();
+    let c = draft(&host, &t, &[(&p, 2), (&p, 3), (&dear, 2)]).await.id();
+    let q = |sort: &str| format!("productId={p}&legacy=offset&sort={sort}");
+
+    let res = list(&host, &t, &q("productQty")).await;
+    res.assert_status(200);
+    assert_eq!(ids(&res), [b.clone(), c.clone(), a.clone()]);
+    let quantities: Vec<i64> = res.body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["data"]["productQty"].as_i64().unwrap())
+        .collect();
+    assert_eq!(quantities, [1, 5, 9]);
+    for (sort, want) in [
+        ("-productQty", [&a, &c, &b]),
+        ("lineCount", [&a, &b, &c]),
+        ("-lineCount", [&c, &b, &a]),
+        ("total", [&a, &b, &c]),
+        ("-total", [&c, &b, &a]),
+    ] {
+        let res = list(&host, &t, &q(sort)).await;
+        res.assert_status(200);
+        assert_eq!(
+            ids(&res),
+            [want[0].clone(), want[1].clone(), want[2].clone()],
+            "{sort}"
+        );
+    }
+    // Keyset pages follow the same order, none repeated nor skipped.
+    let first = list(
+        &host,
+        &t,
+        &format!("productId={p}&sort=total&limit=2&total=true"),
+    )
+    .await;
+    first.assert_status(200);
+    let cursor = first.body["nextCursor"].as_str().unwrap().to_string();
+    let rest = list(
+        &host,
+        &t,
+        &format!("productId={p}&sort=total&limit=2&cursor={cursor}"),
+    )
+    .await;
+    rest.assert_status(200);
+    assert_eq!([ids(&first), ids(&rest)].concat(), [a, b, c]);
+    // Without a product there is no quantity to say nor to order by.
+    let plain = list(&host, &t, "legacy=offset&sort=total&pageSize=1").await;
+    plain.assert_status(200);
+    assert!(plain.body["items"][0]["data"].get("productQty").is_none());
+    list(&host, &t, "sort=productQty")
+        .await
+        .assert_problem(400, "INVALID_SORT_KEY");
 }

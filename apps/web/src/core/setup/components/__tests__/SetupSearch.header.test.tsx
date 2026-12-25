@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-// Setup has one search, the header's: it finds settings first. Outside Setup it does not change.
+// Setup has one search, the header's: it finds settings first. Outside Setup the same button
+// opens the search of screens, and «/» does too (sellium-records S0).
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
@@ -83,13 +84,16 @@ describe('Header search inside Setup', () => {
 });
 
 describe('Header search outside Setup', () => {
-  it('does not change: the same button, the same window and no «/»', () => {
+  it('searches screens, not settings, from the button and from «/»', async () => {
     mount(false);
-    fireEvent.keyDown(document.body, { key: '/' });
-    expect(screen.queryByRole('dialog')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Abrir búsqueda' }));
     const dialog = screen.getByRole('dialog', { name: 'Búsqueda' });
     expect(within(dialog).getByTestId('global-search-unavailable')).toBeTruthy();
-    expect(within(dialog).queryByRole('textbox')).toBeNull();
+    expect(within(dialog).queryByRole('textbox', { name: 'Buscar en Configuración' })).toBeNull();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cerrar' }));
+    fireEvent.keyDown(document.body, { key: '/' });
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('searchbox', { name: 'Buscar pantalla' })),
+    );
   });
 });

@@ -850,3 +850,49 @@ async fn a_group_sourced_administrator_gets_new_objects_and_a_failed_create_gran
         .assert_problem(409, "OBJECT_ALREADY_EXISTS");
     assert_eq!(count().await, before);
 }
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn the_description_of_a_standard_object_says_nothing_of_an_unreadable_field() {
+    let host = host("acme");
+    let admin = admin(&host).await;
+    let t = new_user(&host, &admin).await;
+    let grants = [
+        "products:read",
+        "products.stock:read",
+        "products.priceCents:edit",
+    ];
+    grant(&host, &admin, &t, &grants.map(String::from)).await;
+    let path = "/api/v1/objects/Product/schema";
+    let res = call(Method::GET, &host, path, Some(&t), None).await;
+    let body = res.assert_status(200).body.to_string();
+    let fields = res.body["fields"]["items"].as_array().unwrap();
+    let said: Vec<_> = fields
+        .iter()
+        .map(|f| {
+            (
+                f["apiName"].as_str().unwrap(),
+                f["editable"] == true,
+                f["systemFilled"].as_str(),
+                f["section"]["key"].as_str(),
+            )
+        })
+        .collect();
+    // Who fills a field and who may edit it are two different things.
+    assert_eq!(
+        said,
+        [
+            ("Name", false, None, Some("general")),
+            ("priceCents", true, None, Some("precio_costo")),
+            ("stock", false, Some("afterCreate"), Some("stock")),
+        ]
+    );
+    for hidden in [
+        "familyId",
+        "Grupo del catálogo",
+        "imageKeys",
+        "presentacion",
+    ] {
+        assert!(!body.contains(hidden), "{hidden}: {body}");
+    }
+}

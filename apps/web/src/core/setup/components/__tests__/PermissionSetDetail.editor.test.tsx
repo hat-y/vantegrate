@@ -439,8 +439,8 @@ describe('screens and actions of each app', () => {
     openTab('Permisos');
     const table = within(await screen.findByRole('table', { name: 'Apps' }));
     expect(table.getByRole('row', { name: /Arconte/ }).textContent).toContain('0 de 2');
-    expect(table.getByRole('row', { name: /Arconte/ }).textContent).toContain('0 de 7');
-    expect(table.getByRole('row', { name: /Sellium/ }).textContent).toContain('1 de 10');
+    expect(table.getByRole('row', { name: /Arconte/ }).textContent).toContain('0 de 8');
+    expect(table.getByRole('row', { name: /Sellium/ }).textContent).toContain('1 de 15');
     await openApp('Arconte');
     expect(screen.queryByRole('switch', { name: 'Tomar control' })).toBeNull();
     expect(screen.getByRole('combobox', { name: /Ir a/ })).toBeTruthy();
@@ -492,10 +492,10 @@ describe('screens and actions of each app', () => {
     renderEditor();
     await openApp('Sellium');
     fireEvent.click(screen.getByRole('button', { name: 'Permitir todo' }));
-    expect(screen.getByText('10 de 10 permitidas')).toBeTruthy();
+    expect(screen.getByText('15 de 15 permitidas')).toBeTruthy();
     // Arconte only has its own actions: «Permitir todo» there does not touch Sellium's keys.
     await openApp('Arconte');
-    expect(screen.getByText('0 de 7 permitidas')).toBeTruthy();
+    expect(screen.getByText('0 de 8 permitidas')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
     await waitFor(() => expect(puts).toHaveLength(1));
     expect(puts[0].body.grants).toEqual(
@@ -507,6 +507,7 @@ describe('screens and actions of each app', () => {
         'tool.chat-console-transfer:execute',
         'tool.chat-console-close:execute',
         'tool.chat-console-dismiss:execute',
+        'tool.chat-console-summarize:execute',
         'tool.chat-folders:execute',
         'tool.bot-environment:execute',
         'tool.assistant-runtime:execute',
@@ -524,7 +525,7 @@ describe('screens and actions of each app', () => {
     expect(screen.queryByText('Responde a los clientes por WhatsApp e Instagram.')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Permitir todo' }));
     fireEvent.change(search(), { target: { value: '' } });
-    expect(screen.getByText('2 de 10 permitidas')).toBeTruthy();
+    expect(screen.getByText('2 de 15 permitidas')).toBeTruthy();
     fireEvent.change(search(), { target: { value: 'zzzz' } });
     expect(screen.getByText('Ninguna acción coincide.')).toBeTruthy();
   });

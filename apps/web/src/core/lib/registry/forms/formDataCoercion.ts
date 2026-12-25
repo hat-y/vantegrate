@@ -9,7 +9,7 @@
 //
 // Dispatch table:
 //  - text       -> string passthrough.
-//  - number     -> Number(value). NaN guard: if Number.isNaN, return null
+//  - number     -> empty or blank -> null; else Number(value). NaN guard: if Number.isNaN, return null
 //                  so the backend (Zod) can reject with a clear message.
 //  - date       -> string passthrough; empty string -> null.
 //  - boolean    -> 'true' -> true, 'false' -> false; anything else -> null.
@@ -32,6 +32,8 @@ export function valueFromFormData(
 
   switch (kind) {
     case 'number': {
+      // `Number('')` is 0: nothing written is no number.
+      if (value.trim() === '') return null;
       const n = Number(value);
       return Number.isNaN(n) ? null : n;
     }

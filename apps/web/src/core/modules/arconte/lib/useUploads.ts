@@ -66,7 +66,7 @@ export function verdictNotice(items: UploadItem[]): UploadNotice {
   const tail = rejected ? ` y ${plural(rejected, 'se rechazó 1', `se rechazaron ${rejected}`)}` : '';
   return {
     title: head + tail,
-    description: 'Arconte está leyendo los documentos: aparecen arriba de la tabla en Procesando.',
+    description: 'Arconte está leyendo los documentos: quedan en «Procesando».',
     type: rejected ? 'info' : 'success',
   };
 }

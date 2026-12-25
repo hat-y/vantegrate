@@ -4,7 +4,6 @@
 // without pulling next/headers via backServerFetch.
 // ---------------------------------------------------------------------------
 
-import type { OrderCurrencyTotalDto } from '@vantegrate/api-types';
 import type { LookupOption } from '@/core/components/forms/lookupOptions';
 import type {
   FieldDefinition,
@@ -28,38 +27,53 @@ export interface RelatedListColumn {
   apiName: string;
   label: string;
   kind: FieldKind;
+  /** Of a standard field, as the schema says it. */
+  section?: FieldDefinition['section'];
   /** Picklist/status options when present on the field config. */
   options?: Array<{ value: string; label: string }>;
 }
 
 export interface RelatedListPayload {
   definition: RelatedListDefinition;
+  /** The columns of the child's own list, without the one that points at the parent. */
   columns: RelatedListColumn[];
-  /** Full active schema for edit modal / row actions (Salesforce parity). */
+  /** Full active schema, for filters and for the create and edit forms. */
   fields: FieldDefinition[];
+  /** The first page, newest first. */
   items: RecordEnvelope[];
   total: number | null;
-  /**
-   * Display names for lookup cells: fieldApiName → recordId → label.
-   * Resolved server-side so related grids never show raw UUIDs.
-   */
-  lookupLabels?: Record<string, Record<string, string>>;
+  /** The person sees every record of the child: only then can an empty list say there are none. */
+  seesAll?: boolean;
   /** When set, the list failed to load (distinct from an empty result). */
   loadError?: string;
-  /**
-   * Combobox catalogues for the child create/edit modal, keyed by field
-   * apiName. Same shape EntityList passes to CreateEntityButton.
-   *
-   * `stock` is OPTIONAL: only emitted for Product CO records whose `data`
-   * payload carries the current `product_stock.stock` snapshot. Consumers
-   * that don't care (e.g. OrderLineItemsEditor) can ignore it; consumers
-   * that need it (e.g. OrderItemCreateButton) use it to validate qty before
-   * POSTing. Missing/undefined means "stock unknown" — callers must skip
-   * the qty check instead of failing.
-   */
-  /** Per field and id, why there is no name (no permission / load failure). */
-  lookupIssues?: Record<string, Record<string, string>>;
+  /** Where «Ver todos» goes; null when the child has no list the person can open. */
+  listHref?: string | null;
+  /** Names of the references of the rows and choices of the forms, per field. */
   lookupOptions?: Record<string, LookupOption[]>;
-  /** Order lines: one total per currency of the lines, as the server adds them. */
-  totals?: OrderCurrencyTotalDto[];
 }
+
+/** What a person asks a related list, beyond the first page of it. */
+export interface RelatedListQuery {
+  page: number;
+  /** Of a search: its pages go by cursor, as in the main list. */
+  cursor?: string;
+  q?: string;
+  filter?: Record<string, unknown>;
+  /** A sort key; `-` descending. Newest first without it. */
+  sort?: string;
+}
+
+export interface RelatedPage {
+  items: RecordEnvelope[];
+  total: number | null;
+  nextCursor: string | null;
+}
+
+export type RelatedPageResult =
+  | ({ kind: 'ok'; lookupOptions: Record<string, LookupOption[]> } & RelatedPage)
+  | {
+      kind: 'error';
+      error: string;
+      /** What was asked is what is wrong: asking again cannot work. */
+      refused?: 'filter' | 'sort' | 'access';
+    };

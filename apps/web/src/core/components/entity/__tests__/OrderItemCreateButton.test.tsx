@@ -273,8 +273,10 @@ describe('OrderItemCreateButton — toast notifications', () => {
     vi.unstubAllGlobals();
   });
 
-  it('fires an error toast when the fetch itself rejects (network error)', async () => {
-    const fetchMock = vi.fn().mockRejectedValue(new Error('Network down'));
+  it.each([
+    ['the fetch itself rejects', vi.fn().mockRejectedValue(new Error('Network down'))],
+    ['the server fails', vi.fn().mockResolvedValue({ ok: false, status: 500, json: async () => ({}) })],
+  ])('says it is not known whether the line was added when %s', async (_, fetchMock) => {
     vi.stubGlobal('fetch', fetchMock);
 
     renderButton();
@@ -283,15 +285,9 @@ describe('OrderItemCreateButton — toast notifications', () => {
     pickProduct(PRODUCT_A, 'Taladro A');
     fireEvent.click(getSubmitButton());
 
-    await waitFor(() => {
-      expect(toastSpy).toHaveBeenCalledWith(
-        expect.objectContaining({
-          title: 'No se pudo agregar',
-          description: 'No se pudo agregar el producto. Intentá de nuevo.',
-          type: 'error',
-        }),
-      );
-    });
+    await waitFor(() => expect(getSubmitButton().textContent).toBe('Agregar de todos modos'));
+    expect(screen.getByRole('alert').textContent).toContain('No se sabe si se agregó');
+    expect(toastSpy).not.toHaveBeenCalled();
 
     vi.unstubAllGlobals();
   });

@@ -226,3 +226,29 @@ async fn the_list_answers_orders_and_other_tenants_cannot_reach_them() {
         "borrador"
     );
 }
+
+/// S26: the name of an order is its number; who still sends one keeps it.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn an_order_without_a_name_is_named_by_its_number() {
+    let host = acme();
+    let t = admin(&host).await;
+    let c = customer(&host, &t).await;
+    let p = product(&host, &t, 10, 100).await;
+    let path = "/api/v1/objects/Order/records";
+    let post = |data: Value| {
+        let body = json!({ "data": data, "items": [{ "productId": p, "qty": 1 }] });
+        call(Method::POST, &host, path, Some(&t), Some(body))
+    };
+    for data in [
+        json!({ "customerId": c }),
+        json!({ "customerId": c, "Name": "  " }),
+    ] {
+        let res = post(data).await;
+        res.assert_status(201);
+        assert_eq!(res.body["data"]["Name"], res.number(), "{}", res.body);
+    }
+    let res = post(json!({ "customerId": c, "Name": "Pedido de mostrador" })).await;
+    res.assert_status(201);
+    assert_eq!(res.body["data"]["Name"], "Pedido de mostrador");
+}

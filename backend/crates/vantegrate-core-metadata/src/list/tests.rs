@@ -334,15 +334,11 @@ fn filter_logic_must_cite_every_filter_exactly_once() {
 }
 
 fn fields() -> Vec<SortField> {
-    let f = |name: &str, kind, is_indexed| SortField {
+    let f = |name: &str, kind| SortField {
         name: name.into(),
         kind,
-        is_indexed,
     };
-    vec![
-        f("Name", FieldKind::Text, false),
-        f("Rating", FieldKind::Number, true),
-    ]
+    vec![f("Name", FieldKind::Text), f("Rating", FieldKind::Number)]
 }
 
 fn raw(keys: &[&str]) -> Vec<String> {
@@ -350,13 +346,9 @@ fn raw(keys: &[&str]) -> Vec<String> {
 }
 
 #[test]
-fn sort_resolves_builtins_and_indexed_fields_and_appends_the_id_tiebreaker() {
-    let s = cursor::resolve_sort(
-        &raw(&["-createdAt", "Rating__c", "updated_at"]),
-        &fields(),
-        true,
-    )
-    .unwrap();
+fn sort_resolves_builtins_and_fields_and_appends_the_id_tiebreaker() {
+    let s =
+        cursor::resolve_sort(&raw(&["-createdAt", "Rating__c", "updated_at"]), &fields()).unwrap();
     let shape: Vec<(&str, bool)> = s.iter().map(|s| (s.target.name(), s.desc)).collect();
     assert_eq!(
         shape,
@@ -367,17 +359,12 @@ fn sort_resolves_builtins_and_indexed_fields_and_appends_the_id_tiebreaker() {
             ("id", true)
         ]
     );
-    let s = cursor::resolve_sort(&raw(&["name"]), &fields(), false);
+    let s = cursor::resolve_sort(&raw(&["name"]), &fields());
     assert_eq!(s.unwrap_err().code, "INVALID_SORT_KEY");
     // Last key already id: no second tiebreaker.
-    let s = cursor::resolve_sort(&raw(&["id"]), &fields(), true).unwrap();
+    let s = cursor::resolve_sort(&raw(&["id"]), &fields()).unwrap();
     assert_eq!(s.len(), 1);
-    // Legacy mode sorts by any active field.
-    assert!(cursor::resolve_sort(&raw(&["Name"]), &fields(), false).is_ok());
-    let e = cursor::resolve_sort(&raw(&["Name"]), &fields(), true).unwrap_err();
-    assert_eq!((e.code, e.unprocessable), ("CURSOR_UNSTABLE_SORT", true));
-    // Unknown wins over unstable, whatever the order.
-    let e = cursor::resolve_sort(&raw(&["Name", "Nope"]), &fields(), true).unwrap_err();
+    let e = cursor::resolve_sort(&raw(&["Name", "Nope"]), &fields()).unwrap_err();
     assert_eq!((e.code, e.unprocessable), ("INVALID_SORT_KEY", false));
     for hostile in [
         "deleted_at",
@@ -386,7 +373,7 @@ fn sort_resolves_builtins_and_indexed_fields_and_appends_the_id_tiebreaker() {
         "Rating; DROP TABLE x",
         "Rating--",
     ] {
-        let e = cursor::resolve_sort(&raw(&[hostile]), &fields(), true).unwrap_err();
+        let e = cursor::resolve_sort(&raw(&[hostile]), &fields()).unwrap_err();
         assert_eq!(e.code, "INVALID_SORT_KEY", "{hostile}");
     }
 }

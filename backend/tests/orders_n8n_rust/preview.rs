@@ -103,20 +103,20 @@ async fn a_preview_writes_nothing_and_sees_stock_changes() {
     let t = admin(&host).await;
     let (p, c) = (product(&host, &t, 6, 100).await, customer(&host, &t).await);
     let before = footprint("acme").await;
-    assert_eq!(stock_of(&p).await, None);
+    assert_eq!(stock_of(&p).await, Some(6));
     let first = n8n(&host, PREVIEW, &items(&[(&p, 4)]), None).await;
     first.assert_status(200);
     assert_eq!(
         first.body["items"][0]["stockAvailable"], 6,
-        "the record's stock when no row exists"
+        "the stock it was created with"
     );
     assert_eq!(
         footprint("acme").await,
         before,
         "no order, stock row, ledger row, audit or number"
     );
-    assert_eq!(stock_of(&p).await, None, "no stock seed row either");
-    // After a real confirm the row exists and the preview reads it.
+    assert_eq!(stock_of(&p).await, Some(6), "no stock moved");
+    // After a real confirm the preview reads what is left.
     let agent = new_user(&host, &t).await;
     let req = json!({ "customerId": c, "items": [{ "productId": p, "qty": 4 }] });
     let order = n8n(&host, FROM_AGENT, &req, Some(&agent)).await;
@@ -191,4 +191,31 @@ async fn an_invalid_preview_body_is_400_with_pointers() {
     let res = n8n(&host, PREVIEW, &coerced, None).await;
     res.assert_status(200);
     assert_eq!(res.body["items"][0]["qty"], 2);
+}
+
+/// What n8n reads never says what a product costs (S17).
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, N8N_PROVIDER_TOKEN, N8N_PROVIDER_HMAC_KEY"]
+async fn neither_the_preview_nor_the_draft_say_what_a_product_costs() {
+    let host = acme();
+    let t = admin(&host).await;
+    let agent = new_user(&host, &t).await;
+    let cost = 918_273_645_i64;
+    let data = json!({ "Name": base("Prod "), "stock": 5, "priceCents": 500, "costCents": cost });
+    let res = record(&host, &t, "Product", data).await;
+    res.assert_status(201);
+    let p = res.body["id"].as_str().unwrap().to_string();
+    let lines = json!([{ "productId": p, "qty": 1 }]);
+    let preview = n8n(&host, PREVIEW, &json!({ "items": lines }), None).await;
+    preview.assert_status(200);
+    let req = json!({ "customerId": customer(&host, &t).await, "items": lines });
+    let draft = n8n(&host, FROM_AGENT, &req, Some(&agent)).await;
+    draft.assert_status(201);
+    for res in [preview, draft] {
+        let body = res.body.to_string();
+        assert!(
+            !body.contains(&cost.to_string()) && !body.contains("costCents"),
+            "{body}"
+        );
+    }
 }

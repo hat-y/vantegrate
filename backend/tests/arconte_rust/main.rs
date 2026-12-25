@@ -196,9 +196,9 @@ pub(crate) async fn user_with(host: &str, grants: &[&str]) -> String {
     token
 }
 
-/// A user who may use Arconte in acme.
+/// A user who may use Arconte in acme and start readings.
 pub(crate) async fn arconte_user() -> String {
-    user_with(ACME, &["app.arconte:visible"]).await
+    user_with(ACME, &["app.arconte:visible", "arconte_documents:edit"]).await
 }
 
 pub(crate) fn process_body(models: &[&str]) -> Value {

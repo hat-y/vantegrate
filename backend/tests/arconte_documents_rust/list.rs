@@ -41,7 +41,8 @@ async fn the_list_filters_and_counts_each_facet_ignoring_its_own_filter() {
     assert_eq!(
         all["counts"]["byStatus"],
         json!({
-            "processing": 0, "review": 2, "validated": 0, "approved": 1, "exported": 0, "error": 0
+            "processing": 0, "review": 2, "validated": 0, "approved": 1, "exported": 0, "error": 0,
+            "voided": 0
         })
     );
     assert_eq!(

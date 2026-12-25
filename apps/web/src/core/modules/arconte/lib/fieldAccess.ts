@@ -15,15 +15,30 @@ import { useEffectivePermissions } from '@/core/auth/useEffectivePermissions';
 import { fieldGrantKey } from '@/core/setup/permissions/fieldCatalog';
 import { ARCONTE_FIELD_KEYS, ARCONTE_RESOURCE } from '@/core/setup/permissions/arconteFields';
 
+// The grants the server asks of each action (backend/tests/fixtures/sellium_arconte_routes.txt).
+const APPROVE_GRANT = 'tool.arconte_approve:execute';
+const EXPORT_GRANT = 'tool.arconte_export:execute';
 const REPROCESS_GRANT = 'tool.arconte_reprocess:execute';
+const VOID_GRANT = 'tool.arconte_void:execute';
 
 export interface ArconteFieldAccess {
   canRead: (key: string) => boolean;
   canEdit: (key: string) => boolean;
   /** Edit on every field (Releer overwrites all of them). */
   editAll: boolean;
+  /** Subir documentos. */
+  canUpload: boolean;
+  /** At least one field may be changed, so there can be something to save. */
+  editAny: boolean;
+  canDelete: boolean;
+  canApprove: boolean;
+  canExport: boolean;
+  /** «Releer» is shown: object edit plus its grant; `canReread` says whether it can run. */
+  offersReread: boolean;
   /** Releer: edit on every field plus the user-run feature's own grant. */
   canReread: boolean;
+  /** Anular documento: its own grant. */
+  canVoid: boolean;
   /** Read on every field (Exportar writes all of them to the file). */
   readAll: boolean;
 }
@@ -41,7 +56,14 @@ export function arconteFieldAccess(grants: ReadonlySet<string> | null): ArconteF
     canRead,
     canEdit,
     editAll,
+    canUpload: objectEdit,
+    editAny: ARCONTE_FIELD_KEYS.some(canEdit),
+    canDelete: grants?.has(`${ARCONTE_RESOURCE}:delete`) === true,
+    canApprove: grants?.has(APPROVE_GRANT) === true,
+    canExport: grants?.has(EXPORT_GRANT) === true,
+    offersReread: objectEdit && grants?.has(REPROCESS_GRANT) === true,
     canReread: editAll && grants?.has(REPROCESS_GRANT) === true,
+    canVoid: grants?.has(VOID_GRANT) === true,
     readAll: ARCONTE_FIELD_KEYS.every(canRead),
   };
 }

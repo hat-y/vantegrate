@@ -19,15 +19,17 @@ use vantegrate_core_store::arconte_documents::{
 use vantegrate_core_store::records::{AccessMode, record_visibility_predicate};
 use vantegrate_core_store::sellium_panel::SalesGroup;
 use vantegrate_core_store::vantios_knowledge::QueryVector;
-use vantegrate_core_types::arconte_documents::STATUSES;
+use vantegrate_core_types::arconte_documents::{COUNTED_STATUSES, STATUSES};
 use vantegrate_core_types::canonical_email;
-use vantegrate_core_types::chat::TOOL_READ;
+use vantegrate_core_types::chat::{TOOL_READ, TOOL_SUMMARIZE};
+use vantegrate_core_types::custom_objects::FieldDefinition;
 use vantegrate_core_types::grants::{Action, CapabilitySet, ResourceType, SETUP_KEY};
 use vantegrate_core_types::navigation::NavigationDto;
 use vantegrate_core_types::vantios::{TOOL_USERS_READ, VantiosToolStatus};
 
 use super::toolsets::{ENABLE_TOOLS, ToolsetId};
 use super::turn::{ToolExecutor, ToolOutput};
+use super::{described, model_values};
 use crate::app::AppState;
 use crate::arconte_documents::{
     Cap, INSIGHT_PERIODS, PURCHASE_PRICE_LIMIT, field_allowed, finding_visible, hidden_fields,
@@ -40,7 +42,7 @@ use crate::custom_objects::load_by_api_name;
 use crate::error::ApiError;
 use crate::modules::console_licence;
 use crate::permission_sets::begin;
-use crate::records::{readable_fields, shape};
+use crate::records::shape;
 use crate::vantios::ResolvedChip;
 use crate::vantios_prompt::wrap_untrusted;
 
@@ -112,7 +114,7 @@ fn tool_def(name: &str) -> Option<LlmToolDef> {
             json!({"type": "object", "properties": {}}),
         ),
         "meta.describe_object" => (
-            "Describe los campos de un objeto que el usuario puede leer.",
+            "Describe un objeto: sus campos legibles (sección, si es obligatorio, si se pide al crear, opciones, quién lo completa, si la persona puede editarlo), qué puede hacer la persona y, en pedidos, sus productos y pasos. Llamala antes de proponer una escritura.",
             json!({"type": "object", "properties": {"object": object}, "required": ["object"]}),
         ),
         "records.list" => (
@@ -132,11 +134,11 @@ fn tool_def(name: &str) -> Option<LlmToolDef> {
             }, "required": ["object", "id"]}),
         ),
         "arconte.list_docs" => (
-            "Lista documentos de Arconte, los más recientes primero (hasta 20 por página con `offset`; no sirve para contar: para totales usá arconte.insights o arconte.analyze). Si `hay_mas` es true, pedí `offset` = `siguiente_offset`.",
+            "Lista documentos de Arconte, los más recientes primero (hasta 20 por página con `offset`; no sirve para contar: para totales usá arconte.insights o arconte.analyze). Cada documento trae código, estado, tipo, proveedor, número, fecha, moneda y total (negativo en una nota de crédito). Si `hay_mas` es true, pedí `offset` = `siguiente_offset`.",
             json!({"type": "object", "properties": {
                 "limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIST_ITEMS},
                 "offset": {"type": "integer", "minimum": 0, "maximum": MAX_LIST_OFFSET, "description": "Desde qué posición traer documentos (por defecto 0). Usá siguiente_offset para ver la página siguiente."},
-                "status": {"type": "string", "enum": STATUSES, "description": "Estado del documento para filtrar: processing = procesando, review = en revisión, validated = validado, approved = aprobado, exported = exportado, error = con error."},
+                "status": {"type": "string", "enum": STATUSES, "description": "Estado del documento para filtrar: processing = procesando, review = en revisión, validated = validado, approved = aprobado, exported = exportado, error = con error, voided = anulado."},
                 "search": {"type": "string", "description": "Texto a buscar (proveedor, código, número)."},
                 "alerts_only": {"type": "boolean"},
             }}),
@@ -277,6 +279,12 @@ pub struct DbTools {
 }
 
 impl ToolExecutor for DbTools {
+    /// Names the permission the order action is missing, before anything is proposed.
+    fn refusal(&self, tool: &str) -> Option<String> {
+        (tool == super::write_tools::WRITE_ORDER)
+            .then(|| super::write_tools::order_door(&self.principal))
+    }
+
     async fn execute(&mut self, tool: &str, args: &Value) -> ToolOutput {
         if tool == ENABLE_TOOLS {
             return match self.enable_toolset(args) {
@@ -292,7 +300,7 @@ impl ToolExecutor for DbTools {
         if super::write_tools::is_write(tool) {
             return match self.propose_write(tool, args).await {
                 Ok(output) => output,
-                Err(failed) => failed.output(),
+                Err(failed) => failed.output_fenced(&self.delimiter, tool),
             };
         }
         if tool == KB_SEARCH {
@@ -347,17 +355,39 @@ struct Found {
 #[derive(Debug)]
 pub(super) struct Failed {
     summary: String,
+    /// Stored text the model needs with the refusal: handed to it fenced, as every result.
+    data: Option<String>,
 }
 
 impl Failed {
     pub(super) fn new(summary: &str) -> Self {
         Self {
             summary: summary.to_string(),
+            data: None,
+        }
+    }
+
+    pub(super) fn with_data(summary: &str, data: String) -> Self {
+        Self {
+            data: Some(data),
+            ..Self::new(summary)
         }
     }
 
     pub(super) fn message(&self) -> &str {
         &self.summary
+    }
+
+    fn output_fenced(mut self, delimiter: &str, tool: &str) -> ToolOutput {
+        let data = self.data.take();
+        let mut output = self.output();
+        if let Some(data) = data {
+            output.content.push('\n');
+            output
+                .content
+                .push_str(&wrap_untrusted(delimiter, tool, &clip_tool_content(&data)));
+        }
+        output
     }
 
     pub(super) fn output(self) -> ToolOutput {
@@ -376,6 +406,8 @@ impl Failed {
 impl From<ApiError> for Failed {
     fn from(e: ApiError) -> Self {
         let summary = match e.status.as_u16() {
+            // Which permission is missing is what the person has to hear.
+            403 if e.code == crate::sellium_stock::ADJUST_REQUIRED => &e.detail,
             403 if e.code == super::actions::NOT_GRANTED => "No tenés permiso para esa acción.",
             403 => "No tenés acceso a eso.",
             404 => "No encontré lo que se pidió.",
@@ -407,6 +439,71 @@ pub(super) fn require_arconte(principal: &Principal, cap: Cap) -> Result<(), Api
         return Err(ApiError::forbidden("app 'arconte' is hidden for this user"));
     }
     require(principal, cap)
+}
+
+/// The amounts and the day a list adds to each order, as a person says them.
+fn say_totals(data: &mut serde_json::Map<String, Value>) {
+    if let Some(totals) = data.remove("totals") {
+        let amounts: Vec<String> = totals
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|t| {
+                let cents = t.get("totalCents")?.as_i64()?;
+                Some(model_values::money(t.get("currency")?.as_str(), cents))
+            })
+            .collect();
+        data.remove("totalCents");
+        data.remove("currency");
+        if !amounts.is_empty() {
+            data.insert("total".into(), json!(amounts.join(" + ")));
+        }
+    }
+    if let Some(day) = data.get("createdDay").and_then(Value::as_str) {
+        let day = model_values::shown_date(day);
+        data.insert("createdDay".into(), json!(day));
+    }
+}
+
+/// The products of an order the person reached, with its total.
+async fn say_lines(
+    tx: &mut vantegrate_core_store::TenantTx,
+    principal: &Principal,
+    order: Uuid,
+    default_currency: &str,
+    payload: &mut Value,
+) -> Result<(), ApiError> {
+    let products = crate::sellium_panel::readable(tx, principal, "Product").await?;
+    let lines = tx
+        .list_order_lines_with_products(order, products.as_ref().map(|(o, v)| (o.id, *v)))
+        .await
+        .map_err(|e| ApiError::internal(&e))?;
+    let mut totals: BTreeMap<String, i64> = BTreeMap::new();
+    let said: Vec<Value> = lines
+        .iter()
+        .map(|l| {
+            let currency = Some(l.line.currency.as_str()).filter(|c| !c.is_empty());
+            let currency = currency.unwrap_or(default_currency);
+            let subtotal = i64::from(l.line.qty).saturating_mul(l.line.unit_price_cents);
+            let total = totals.entry(currency.to_string()).or_insert(0);
+            *total = total.saturating_add(subtotal);
+            let name = l.name.as_deref().filter(|_| l.visible);
+            json!({
+                "linea": l.line.id,
+                "producto": name,
+                "cantidad": l.line.qty,
+                "precio_unitario": model_values::money(Some(currency), l.line.unit_price_cents),
+                "subtotal": model_values::money(Some(currency), subtotal),
+            })
+        })
+        .collect();
+    let total: Vec<String> = totals
+        .iter()
+        .map(|(c, cents)| model_values::money(Some(c), *cents))
+        .collect();
+    payload["productos"] = Value::Array(said);
+    payload["total"] = json!(total.join(" + "));
+    Ok(())
 }
 
 fn text_arg(args: &Value, key: &str) -> Option<String> {
@@ -467,7 +564,7 @@ fn date_arg(args: &Value, key: &str) -> Result<Option<NaiveDate>, Failed> {
     }
 }
 
-fn encode_query_component(raw: &str) -> String {
+pub(super) fn encode_query_component(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
     for byte in raw.as_bytes() {
         if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
@@ -770,21 +867,28 @@ impl DbTools {
             &object.permission_resource,
             Action::Read,
         )?;
-        let fields = tx
-            .record_fields(object.id)
+        // The same description the screens read: a field the caller cannot read is not even
+        // named.
+        let fields = described::fields_of(&mut tx, &self.principal, &object).await?;
+        let data = described::object_description(&self.principal, &object, &fields);
+        let count = data["campos"].as_array().map_or(0, Vec::len);
+        Ok(Found {
+            summary: format!("{count} campos de {}", object.label),
+            source: format!("Campos de {}", object.label),
+            data: data.to_string(),
+        })
+    }
+
+    /// What the model needs to say the values of the object's records as a person does.
+    async fn wording(&self, api_name: &str) -> Result<(Vec<FieldDefinition>, String), Failed> {
+        let mut tx = begin(&self.state, &self.principal.tenant).await?;
+        let object = load_by_api_name(&mut tx, api_name).await?;
+        let fields = described::fields_of(&mut tx, &self.principal, &object).await?;
+        let currency = tx
+            .default_currency()
             .await
             .map_err(|e| ApiError::internal(&e))?;
-        // FLS: a field the caller cannot read is not even named.
-        let readable = readable_fields(&self.principal, &object, fields);
-        let described: Vec<Value> = readable
-            .iter()
-            .map(|f| json!({"campo": f.key(), "tipo": format!("{:?}", f.kind)}))
-            .collect();
-        Ok(Found {
-            summary: format!("{} campos de {}", described.len(), object.label),
-            source: format!("Campos de {}", object.label),
-            data: json!({"objeto": object.api_name, "campos": described}).to_string(),
-        })
+        Ok((fields, currency))
     }
 
     async fn list_records(&self, args: &Value) -> Result<Found, Failed> {
@@ -809,6 +913,7 @@ impl DbTools {
             RawQuery(Some(query)),
         )
         .await?;
+        let (fields, currency) = self.wording(&api_name).await?;
         let next_cursor = page
             .0
             .get("nextCursor")
@@ -821,6 +926,10 @@ impl DbTools {
                     .get("id")
                     .and_then(Value::as_str)
                     .and_then(|s| Uuid::parse_str(s).ok());
+                if let Some(data) = item.get_mut("data").and_then(Value::as_object_mut) {
+                    say_totals(data);
+                    *data = model_values::said(&fields, data, &currency);
+                }
                 if let (Some(map), Some(id)) = (item.as_object_mut(), id)
                     && let Some(url) = record_url_for(&self.nav, &api_name, id)
                 {
@@ -861,10 +970,20 @@ impl DbTools {
             .map_err(|e| ApiError::internal(&e))?
             .ok_or_else(|| Failed::new("No encontré ese registro."))?;
         let dto = shape(&self.principal, &object, &row, None);
-        let payload = with_url(
-            json!({"objeto": object.api_name, "id": dto.id, "datos": dto.data}),
-            record_url_for(&self.nav, &object.api_name, row.id),
-        );
+        let fields = described::fields_of(&mut tx, &self.principal, &object).await?;
+        let currency = tx
+            .default_currency()
+            .await
+            .map_err(|e| ApiError::internal(&e))?;
+        let data = dto
+            .data
+            .as_object()
+            .map(|d| model_values::said(&fields, d, &currency));
+        let mut payload = json!({"objeto": object.api_name, "id": dto.id, "datos": data});
+        if crate::orders::is_order(&object) {
+            say_lines(&mut tx, &self.principal, row.id, &currency, &mut payload).await?;
+        }
+        let payload = with_url(payload, record_url_for(&self.nav, &object.api_name, row.id));
         Ok(Found {
             summary: format!("Registro de {}", object.label),
             source: format!("Registro de {}", object.label),
@@ -905,11 +1024,12 @@ impl DbTools {
                         "id": d.id,
                         "codigo": d.code,
                         "estado": d.status,
+                        "tipo": d.document_type.as_ref().filter(|_| see("documentType")),
                         "proveedor": d.supplier_name.as_ref().filter(|_| see("supplierName")),
                         "numero": d.document_number.as_ref().filter(|_| see("documentNumber")),
                         "fecha": d.issue_date.filter(|_| see("issueDate")).map(|x| x.to_string()),
                         "moneda": d.currency.as_ref().filter(|_| see("currency")),
-                        "total": d.total_amount.as_ref().filter(|_| see("totalAmount")),
+                        "total": document_total(&self.principal, d),
                         "alertas": d.alert_count,
                     }),
                     arconte_doc_url_for(&self.nav, d.id),
@@ -1020,7 +1140,7 @@ impl DbTools {
                 "no_gravado": text("nonTaxedAmount", &d.non_taxed_amount),
                 "iva": text("vatAmount", &d.vat_amount),
                 "percepciones": text("perceptionsAmount", &d.perceptions_amount),
-                "total": text("totalAmount", &d.total_amount),
+                "total": document_total(&self.principal, &d),
                 "cae": text("cae", &d.cae),
                 "vencimiento_cae": day("caeDueDate", d.cae_due_date),
                 "confianza": d.confidence,
@@ -1080,7 +1200,7 @@ impl DbTools {
             .await
             .map_err(|e| ApiError::internal(&e))?;
         let slice = |(key, total, amount): &(String, i64, Option<String>)| json!({"key": key, "total": total, "amount": amount});
-        let by_status: Vec<Value> = STATUSES
+        let by_status: Vec<Value> = COUNTED_STATUSES
             .iter()
             .map(|k| {
                 let n = row.by_status.iter().find(|r| r.0 == *k).map_or(0, |r| r.1);
@@ -1211,7 +1331,9 @@ impl DbTools {
                 ArconteAnalyzeStatus::ApprovedOrExported,
                 "approved_or_exported",
             ),
-            Some(s) if STATUSES.contains(&s) => (ArconteAnalyzeStatus::Exact(s.to_string()), s),
+            Some(s) if COUNTED_STATUSES.contains(&s) => {
+                (ArconteAnalyzeStatus::Exact(s.to_string()), s)
+            }
             Some(_) => {
                 return Err(Failed::new(
                     "El estado debe ser all, approved_or_exported, processing, review, validated, approved, exported o error.",
@@ -1690,6 +1812,8 @@ impl DbTools {
     async fn conversation(&self, args: &Value) -> Result<Found, Failed> {
         self.principal
             .require(ResourceType::Tool, TOOL_READ, Action::Execute)?;
+        self.principal
+            .require(ResourceType::Tool, TOOL_SUMMARIZE, Action::Execute)?;
         let licence = console_licence(&self.principal.modules)
             .ok_or_else(|| Failed::new("No tenés acceso a la consola."))?;
         let id = uuid_arg(args, "conversation_id", None)?;
@@ -1830,6 +1954,25 @@ impl DbTools {
     }
 }
 
+/// The total of a document as the model reads it: nothing without `:read` on it; a credit note
+/// is negative whatever its stored sign, only for who may also read the type.
+pub(super) fn document_total(
+    principal: &Principal,
+    doc: &vantegrate_core_store::arconte_documents::ArconteDocumentRow,
+) -> Option<String> {
+    let may = |field: &str| field_allowed(principal, field, Action::Read);
+    let total = doc.total_amount.as_deref().filter(|_| may("totalAmount"))?;
+    let credit = may("documentType") && doc.document_type.as_deref() == Some("NotaCredito");
+    let unsigned = total.trim_start_matches('-');
+    Some(
+        if credit && unsigned.bytes().any(|b| (b'1'..=b'9').contains(&b)) {
+            format!("-{unsigned}")
+        } else {
+            total.to_string()
+        },
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1917,8 +2060,19 @@ mod tests {
                 "validated",
                 "approved",
                 "exported",
-                "error"
+                "error",
+                "voided"
             ])
+        );
+    }
+
+    #[test]
+    fn list_docs_says_the_type_and_the_sign_of_a_credit_note() {
+        let description = &tool_defs(&["arconte.list_docs"])[0].description;
+        assert!(description.contains("tipo"), "{description}");
+        assert!(
+            description.contains("negativo en una nota de crédito"),
+            "{description}"
         );
     }
 

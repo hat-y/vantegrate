@@ -62,7 +62,7 @@ const SORT_KEYS: readonly SortKey[] = [
   'estado',
 ];
 
-/** Text columns start A to Z; numbers and dates, from the top. */
+/** The direction of a link without `dir`: text A to Z; numbers and dates, from the top. */
 export const firstDirection = (key: SortKey): Filters['dir'] =>
   key === 'persona' || key === 'titulo' || key === 'estado' ? 'asc' : 'desc';
 

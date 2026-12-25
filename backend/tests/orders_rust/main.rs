@@ -8,11 +8,17 @@
 mod onboarding;
 
 mod access;
+mod computed;
 mod create;
 mod currency;
+mod detail;
 mod filter;
+mod inventory;
 mod lines;
 mod pins;
+mod read_only;
+mod standard_fields;
+mod steps;
 mod stock;
 mod transitions;
 
@@ -192,6 +198,12 @@ pub(crate) async fn grant_on(host: &str, admin_token: &str, user: &str, res: &st
         grants.push(format!("{res}.{key}:read"));
         grants.push(format!("{res}.{key}:edit"));
     }
+    grant(host, admin_token, user, &grants).await;
+}
+
+/// The three step grants (sellium-records S19).
+pub(crate) async fn grant_steps(host: &str, admin_token: &str, user: &str) {
+    let grants = [steps::CONFIRM, steps::DISPATCH, steps::CANCEL].map(String::from);
     grant(host, admin_token, user, &grants).await;
 }
 

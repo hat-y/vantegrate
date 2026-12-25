@@ -43,6 +43,7 @@ function makeView(overrides: Partial<ViewPreferenceDTO> = {}): ViewPreferenceDTO
     density: overrides.density ?? 'comfortable',
     pageSize: overrides.pageSize ?? 20,
     isDefault: overrides.isDefault ?? true,
+    savedByPerson: true,
     createdAt: overrides.createdAt ?? '2026-01-01T00:00:00.000Z',
     updatedAt: overrides.updatedAt ?? '2026-01-02T00:00:00.000Z',
   };

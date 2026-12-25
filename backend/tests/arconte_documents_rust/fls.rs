@@ -12,7 +12,7 @@ const OBJECT_EDIT: [&str; 3] = [
 
 /// A user with the object capabilities (and the approve tool is not needed) plus exactly `fields`
 /// as field grants (`<field>:<action>` pairs).
-async fn user_with_fields(object: &[&str], fields: &[(&str, &str)]) -> String {
+pub(crate) async fn user_with_fields(object: &[&str], fields: &[(&str, &str)]) -> String {
     let mut grants: Vec<String> = object.iter().map(ToString::to_string).collect();
     grants.extend(
         fields

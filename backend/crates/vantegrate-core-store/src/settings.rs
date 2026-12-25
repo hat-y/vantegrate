@@ -175,6 +175,16 @@ impl TenantTx {
 
     /// Reads the tenant's company profile and brand logo metadata. Falls back to `tenants.name`
     /// and [`DEFAULT_TIMEZONE`] when the tenant has never saved custom company settings.
+    /// The time zone the tenant's days are lived in.
+    pub async fn timezone(&mut self) -> Result<String, StoreError> {
+        let stored: Option<String> =
+            sqlx::query_scalar("SELECT timezone FROM tenant_settings WHERE tenant_id = $1")
+                .bind(self.tenant_id)
+                .fetch_optional(&mut **self)
+                .await?;
+        Ok(stored.unwrap_or_else(|| crate::sellium_panel::SALES_TIMEZONE.to_string()))
+    }
+
     pub async fn company_profile(&mut self) -> Result<CompanyProfileRow, StoreError> {
         let row = sqlx::query(
             "SELECT t.slug, t.name AS tenant_name, \

@@ -140,6 +140,8 @@ export const arconteDocuments = {
   approve: (id: string) => json<ArconteDocument>('POST', `documents/${encodeURIComponent(id)}/approve`, {}),
   reprocess: (id: string) =>
     json<ArconteDocument>('POST', `documents/${encodeURIComponent(id)}/reprocess`, {}),
+  voidDocument: (id: string, reason: string) =>
+    json<ArconteDocument>('POST', `documents/${encodeURIComponent(id)}/void`, { reason }),
   remove: (id: string) => json<void>('DELETE', `documents/${encodeURIComponent(id)}`),
   settings: (signal?: AbortSignal) => json<ArconteSettings>('GET', 'settings', undefined, undefined, signal),
   saveSettings: (body: Record<string, unknown>) => json<ArconteSettings>('PUT', 'settings', body),

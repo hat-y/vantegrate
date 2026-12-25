@@ -8,8 +8,9 @@ use vantegrate_core_store::vantios_knowledge::GlobalChunk;
 
 type Tx = sqlx::Transaction<'static, sqlx::Postgres>;
 
-/// The tests that write global rows cannot overlap: a sync replaces the whole global set (rows not
-/// listed are deleted, a probe of another test included) and the suite runs its tests in parallel.
+/// The tests that write global rows, or read the whole set twice to compare it, cannot overlap: a
+/// sync replaces the whole global set (rows not listed are deleted, a probe of another test
+/// included) and the suite runs its tests in parallel.
 static GLOBAL_SYNC: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 async fn switch_to(tx: &mut Tx, tenant: Uuid) {
@@ -61,6 +62,7 @@ async fn global_count(tx: &mut Tx) -> i64 {
 #[tokio::test]
 #[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
 async fn a_tenant_sees_the_global_rows_and_its_own_but_never_another_tenants() {
+    let _no_sync_between_the_reads = GLOBAL_SYNC.lock().await;
     let pool = pool(1).await;
     let acme = tenant_id(&pool, "acme").await;
     let globex = tenant_id(&pool, "globex").await;
@@ -102,6 +104,7 @@ async fn a_tenant_sees_the_global_rows_and_its_own_but_never_another_tenants() {
 #[tokio::test]
 #[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
 async fn a_tenant_session_cannot_write_a_global_row_nor_another_tenants() {
+    let _no_sync_between_the_reads = GLOBAL_SYNC.lock().await;
     let pool = pool(1).await;
     let acme = tenant_id(&pool, "acme").await;
     let globex = tenant_id(&pool, "globex").await;

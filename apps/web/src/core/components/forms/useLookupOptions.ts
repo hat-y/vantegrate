@@ -8,6 +8,7 @@ import {
   LOOKUP_SEARCH_MAX,
   type LookupOption,
 } from './lookupOptions';
+import { BackendError } from '@/core/lib/errors/userError';
 
 const EMPTY: ReadonlyArray<LookupOption> = [];
 
@@ -19,10 +20,10 @@ const EMPTY: ReadonlyArray<LookupOption> = [];
 export function useLookupOptionsQuery(
   targetApiName: string | null,
   seeded: ReadonlyArray<LookupOption> | undefined,
-): { options: ReadonlyArray<LookupOption>; failed: boolean; retry: () => void } {
+): { options: ReadonlyArray<LookupOption>; failed: boolean; denied: boolean; retry: () => void } {
   // Unresolved references alone are not a catalogue: the target is still loaded.
   const seededReady = Boolean(seeded?.some((o) => !o.unresolved));
-  const { data, isError, refetch } = useQuery({
+  const { data, error, isError, refetch } = useQuery({
     queryKey: ['lookup-options', targetApiName],
     queryFn: () => fetchLookupOptions(targetApiName as string),
     enabled: !seededReady && Boolean(targetApiName),
@@ -32,6 +33,8 @@ export function useLookupOptionsQuery(
   return {
     options: seededReady && seeded ? seeded : seeded?.length ? [...seeded, ...(data ?? EMPTY)] : (data ?? EMPTY),
     failed: !seededReady && isError && !data,
+    // Not a failure to try again: this person may not read the object.
+    denied: !seededReady && !data && error instanceof BackendError && (error.status === 403 || error.status === 404),
     retry: () => void refetch(),
   };
 }

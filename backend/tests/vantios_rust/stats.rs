@@ -547,6 +547,186 @@ async fn insights_count_approved_and_filter_by_calendar_month_in_buenos_aires() 
     forget_docs(&ids).await;
 }
 
+async fn make_credit_note(id: Uuid) {
+    sqlx::query("UPDATE arconte_documents SET document_type = 'NotaCredito' WHERE id = $1")
+        .bind(id)
+        .execute(&sql().await)
+        .await
+        .unwrap();
+}
+
+async fn forget_currency(id: Uuid) {
+    sqlx::query("UPDATE arconte_documents SET currency = NULL WHERE id = $1")
+        .bind(id)
+        .execute(&sql().await)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn the_month_and_the_analysis_subtract_credit_notes_and_keep_no_currency_apart() {
+    let token = user_with(&grants(&ARCONTE_READ)).await;
+    let month = json!({"mes": "2011-04"});
+    let before = ask(&token, "arconte.insights", month.clone()).await;
+    let before = before.data().clone();
+
+    let supplier = base("Nota ");
+    let invoice = arconte_doc("acme", &supplier, "ARS", "1000.00", "approved").await;
+    let positive = arconte_doc("acme", &supplier, "ARS", "100.00", "approved").await;
+    let negative = arconte_doc("acme", &supplier, "ARS", "-50.00", "exported").await;
+    let unknown = arconte_doc("acme", &supplier, "ARS", "70.00", "approved").await;
+    make_credit_note(positive).await;
+    make_credit_note(negative).await;
+    forget_currency(unknown).await;
+    let ids = [invoice, positive, negative, unknown];
+    let at = Utc.with_ymd_and_hms(2011, 4, 15, 12, 0, 0).unwrap();
+    for id in ids {
+        set_created_at(id, at).await;
+    }
+
+    let after = ask(&token, "arconte.insights", month).await;
+    let after = after.data().clone();
+    let amount = |v: &Value, list: &str, key: &str| {
+        v[list]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["key"] == key)
+            .and_then(|t| t["amount"].as_str().map(cents))
+            .unwrap_or(0)
+    };
+    let delta = |key: &str| amount(&after, "totals", key) - amount(&before, "totals", key);
+    assert_eq!(delta("ARS"), 85_000);
+    assert_eq!(delta("Sin moneda"), 7_000);
+    assert_eq!(amount(&after, "topSuppliers", &supplier), 85_000);
+
+    let analysis = ask(
+        &token,
+        "arconte.analyze",
+        json!({"group_by": "supplier", "supplier": supplier, "from": "2000-01-01"}),
+    )
+    .await;
+    let rows = analysis.data()["resultados"].as_array().unwrap().clone();
+    let row = |currency: &str| {
+        rows.iter()
+            .find(|r| r["moneda"] == currency)
+            .unwrap_or_else(|| panic!("{currency} in {rows:?}"))
+            .clone()
+    };
+    assert_eq!(row("ARS")["total"], "850.00");
+    assert_eq!(row("ARS")["documentos"], 3);
+    assert_eq!(row("ARS")["promedio"], "283.33");
+    assert_eq!(row("Sin moneda")["total"], "70.00");
+    assert_eq!(analysis.data()["totales_por_moneda"][0]["total"], "850.00");
+
+    let pesos = ask(
+        &token,
+        "arconte.analyze",
+        json!({"group_by": "supplier", "supplier": supplier, "currency": "ARS", "from": "2000-01-01"}),
+    )
+    .await;
+    assert_eq!(pesos.data()["total_documentos"], 3);
+    let item = base("Tornillos ");
+    add_line("acme", invoice, 1, &item, "30").await;
+    add_line("acme", positive, 1, &item, "10").await;
+    add_line("acme", negative, 1, &item, "-4").await;
+    let discount = base("Descuento ");
+    add_line("acme", invoice, 2, &discount, "-3").await;
+    let by_item = ask(
+        &token,
+        "arconte.analyze",
+        json!({"group_by": "item", "supplier": supplier, "from": "2000-01-01"}),
+    )
+    .await;
+    let rows = by_item.data()["resultados"].as_array().unwrap().clone();
+    assert_eq!(rows.len(), 2, "{rows:?}");
+    // 2 x 30 bought, 2 x 10 and 2 x 4 given back; the discount of an invoice still subtracts.
+    assert_eq!(rows[0]["total"], "32.00");
+    assert_eq!(rows[0]["cantidad"], "-2.00");
+    assert_eq!(rows[1]["total"], "-6.00");
+    forget_docs(&ids).await;
+
+    // The lines of a credit note say which way it goes, whatever its stored total says.
+    let supplier = base("Signo ");
+    let negative_total = arconte_doc("acme", &supplier, "ARS", "-100.00", "approved").await;
+    let no_total = arconte_doc("acme", &supplier, "ARS", "1.00", "approved").await;
+    let discounted = arconte_doc("acme", &supplier, "ARS", "-90.00", "approved").await;
+    let ids = [negative_total, no_total, discounted];
+    for id in ids {
+        make_credit_note(id).await;
+    }
+    sqlx::query("UPDATE arconte_documents SET total_amount = NULL WHERE id = $1")
+        .bind(no_total)
+        .execute(&sql().await)
+        .await
+        .unwrap();
+    let [positive, negative, goods, discount] =
+        ["Positiva ", "Negativa ", "Mercadería ", "Bonificación "].map(base);
+    add_line("acme", negative_total, 1, &positive, "50").await;
+    add_line("acme", no_total, 1, &negative, "-30").await;
+    add_line("acme", discounted, 1, &goods, "50").await;
+    add_line("acme", discounted, 2, &discount, "-5").await;
+    let by_item = ask(
+        &token,
+        "arconte.analyze",
+        json!({"group_by": "item", "supplier": supplier, "from": "2000-01-01"}),
+    )
+    .await;
+    let rows = by_item.data()["resultados"].as_array().unwrap().clone();
+    let total = |item: &str| {
+        rows.iter()
+            .find(|r| r.to_string().contains(item))
+            .unwrap_or_else(|| panic!("{item} in {rows:?}"))["total"]
+            .clone()
+    };
+    assert_eq!(total(&positive), "-100.00");
+    assert_eq!(total(&negative), "-60.00");
+    assert_eq!(total(&goods), "-100.00");
+    assert_eq!(total(&discount), "10.00");
+    forget_docs(&ids).await;
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn the_document_tools_give_the_total_of_a_credit_note_negative() {
+    let supplier = base("Signo doc ");
+    let positive = arconte_doc("acme", &supplier, "ARS", "1210.50", "review").await;
+    let negative = arconte_doc("acme", &supplier, "ARS", "-80.00", "review").await;
+    make_credit_note(positive).await;
+    make_credit_note(negative).await;
+    let invoice = arconte_doc("acme", &supplier, "ARS", "10.00", "review").await;
+    let expected = [
+        (positive, "NotaCredito", "-1210.50"),
+        (negative, "NotaCredito", "-80.00"),
+        (invoice, "Factura", "10.00"),
+    ];
+    let whole = user_with(&grants(&ARCONTE_READ)).await;
+    let listed = ask(&whole, "arconte.list_docs", json!({"search": supplier})).await;
+    let docs = listed.data()["documentos"].as_array().unwrap().clone();
+    for (id, kind, total) in expected {
+        let row = docs.iter().find(|d| d["id"] == id.to_string()).unwrap();
+        assert_eq!(row["tipo"], kind, "{row}");
+        assert_eq!(row["total"], total, "{row}");
+        let got = ask(&whole, "arconte.get_doc", json!({"id": id})).await;
+        assert_eq!(got.data()["total"], total, "{}", got.raw);
+    }
+
+    // Without the type the person cannot be told it is a credit note, not even by the sign.
+    let part = arconte_reader_with_fields(&["supplierName", "totalAmount", "currency"]).await;
+    let listed = ask(&part, "arconte.list_docs", json!({"search": supplier})).await;
+    let docs = listed.data()["documentos"].as_array().unwrap().clone();
+    let row = docs
+        .iter()
+        .find(|d| d["id"] == positive.to_string())
+        .unwrap();
+    assert!(row["tipo"].is_null(), "{row}");
+    assert_eq!(row["total"], "1210.50");
+    let got = ask(&part, "arconte.get_doc", json!({"id": positive})).await;
+    assert_eq!(got.data()["total"], "1210.50");
+    forget_docs(&[positive, negative, invoice]).await;
+}
+
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
 async fn purchase_prices_are_the_rest_lines_capped_and_the_cap_is_said() {
@@ -1341,5 +1521,80 @@ async fn the_arconte_read_tools_leave_out_what_the_person_cannot_read() {
     assert!(prices.data()["lineas"].as_array().unwrap().is_empty());
     let rest_prices = rest(&closed, "/api/v1/arconte/purchase-prices?days=30").await;
     assert!(rest_prices["lines"].as_array().unwrap().is_empty());
+    forget_docs(&[id]).await;
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn a_voided_document_counts_in_no_month_analysis_or_visual_report() {
+    let token = user_with(&grants(&[
+        "app.arconte:visible",
+        "arconte_documents:read",
+        "tool.vantios-visual-stats:execute",
+    ]))
+    .await;
+    let month = json!({"mes": "2010-05"});
+    let before = ask(&token, "arconte.insights", month.clone()).await;
+    let before = before.data().clone();
+
+    let supplier = base("Anulada ");
+    let id = arconte_doc("acme", &supplier, "ARS", "400.00", "exported").await;
+    set_created_at(id, Utc.with_ymd_and_hms(2010, 5, 15, 12, 0, 0).unwrap()).await;
+    add_line("acme", id, 1, &supplier, "200").await;
+    sqlx::query(
+        "UPDATE arconte_documents SET status = 'voided', voided_at = now(), void_reason = 'x', \
+           voided_by = (SELECT id FROM users u WHERE u.tenant_id = arconte_documents.tenant_id \
+                        LIMIT 1), alert_count = 1 WHERE id = $1",
+    )
+    .bind(id)
+    .execute(&sql().await)
+    .await
+    .unwrap();
+
+    let after = ask(&token, "arconte.insights", month).await;
+    let after = after.data().clone();
+    for key in [
+        "received",
+        "read",
+        "approved",
+        "waiting",
+        "failed",
+        "withAlerts",
+        "byStatus",
+        "totals",
+        "topSuppliers",
+    ] {
+        assert_eq!(after[key], before[key], "{key}");
+    }
+
+    for group_by in ["supplier", "status", "item", "month"] {
+        let analysis = ask(
+            &token,
+            "arconte.analyze",
+            json!({"group_by": group_by, "supplier": supplier, "status": "all", "from": "2000-01-01"}),
+        )
+        .await;
+        assert_eq!(analysis.data()["total_documentos"], 0, "{group_by}");
+    }
+    // Its own state is not a figure to ask for.
+    let asked = ask(
+        &token,
+        "arconte.analyze",
+        json!({"group_by": "supplier", "status": "voided"}),
+    )
+    .await;
+    assert_eq!(
+        tool_event(&asked, "TOOL_CALL_RESULT").data["status"],
+        "error"
+    );
+
+    let report = crate::actions::visual_query(
+        &token,
+        json!({"source": "arconte", "groupBy": "status", "status": "all", "supplier": supplier,
+               "from": "2000-01-01"}),
+    )
+    .await;
+    assert_eq!(report.status, 200, "{}", report.body);
+    assert_eq!(report.body["breakdown"], json!([]), "{}", report.body);
     forget_docs(&[id]).await;
 }

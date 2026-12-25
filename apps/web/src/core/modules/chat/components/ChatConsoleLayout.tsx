@@ -102,14 +102,17 @@ export default function ChatConsoleLayout({
   }, []);
 
   // Full height: the frame takes whatever is left of the viewport below the app
-  // header and the Sellium tab bar (measured, so the chrome can change height).
+  // header and the Sellium tab bar (measured, so the chrome can change height), and
+  // above the bottom bar of the phone, which would cover the box to answer.
   useEffect(() => {
     const el = frameRef.current;
     if (!el) return;
     const fit = () => {
       const top = el.getBoundingClientRect().top;
       const viewport = window.visualViewport?.height ?? window.innerHeight;
-      el.style.height = `${Math.max(FRAME_MIN_H, Math.round(viewport - top))}px`;
+      const nav = document.querySelector('[data-testid="mobile-bottom-nav"]')?.getBoundingClientRect();
+      const bottom = nav?.height ? Math.min(viewport, nav.top) : viewport;
+      el.style.height = `${Math.max(FRAME_MIN_H, Math.round(bottom - top))}px`;
     };
     fit();
     window.addEventListener('resize', fit);

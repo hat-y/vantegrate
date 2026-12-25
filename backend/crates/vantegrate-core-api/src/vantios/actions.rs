@@ -16,17 +16,20 @@ use serde_json::json;
 use uuid::Uuid;
 use vantegrate_core_store::TenantTx;
 use vantegrate_core_store::vantios::AiPendingAction;
+use vantegrate_core_types::grants::ResourceType;
 use vantegrate_core_types::vantios::{
     VantiosActionDecisionDto, VantiosPendingActionDto, VantiosPendingStatus,
 };
 
 use super::VantiosUser;
 use super::actions_catalog;
+use super::redact::{HIDDEN, Reader};
 use super::tools::{APPROVE_DOC, require_arconte};
 use super::write_tools::{
     self, ASSIGN_THREAD, CANCEL_ORDER, CLOSE_THREAD, CONFIRM_ORDER, CREATE_RECORD, CREATE_USER,
     DELETE_RECORD, DELIVER_ORDER, EDIT_FIELDS, EXPORT_DOCS, REOPEN_THREAD, REPROCESS_DOC,
     RESTORE_RECORD, RETURN_CONTROL, ROLLBACK_ORDER, SHIP_ORDER, TAKE_CONTROL, UPDATE_RECORD,
+    WRITE_ORDER,
 };
 use crate::app::AppState;
 use crate::arconte_documents::{Cap, approve_in_tx};
@@ -96,11 +99,11 @@ pub(super) fn write_allowed(principal: &Principal, tool: &str) -> Result<(), Api
         CREATE_RECORD | UPDATE_RECORD | DELETE_RECORD | RESTORE_RECORD | CREATE_USER => {
             require_catalogue_capability(principal, entry)
         }
-        // The order action route: `orders:edit`, and `orders:modify_all` too for a rollback (the
-        // catalogue says so as data). No licence beyond `vantios`, like the REST route.
-        CONFIRM_ORDER | CANCEL_ORDER | ROLLBACK_ORDER | SHIP_ORDER | DELIVER_ORDER => {
-            require_catalogue_capability(principal, entry)
-        }
+        // The order action route: the grant of the step, and `orders:modify_all` too for a
+        // rollback (the catalogue says so as data). No licence beyond `vantios`, like the REST
+        // route.
+        CONFIRM_ORDER | CANCEL_ORDER | ROLLBACK_ORDER | SHIP_ORDER | DELIVER_ORDER
+        | WRITE_ORDER => require_catalogue_capability(principal, entry),
         _ => Err(ApiError::conflict(
             UNKNOWN_ACTION,
             "Esta acción ya no se puede ejecutar.",
@@ -120,8 +123,8 @@ fn require_catalogue_capability(
     match cap.resource_key {
         Some(name) => {
             principal.require(cap.resource_type, name, cap.action)?;
-            cap.also.map_or(Ok(()), |also| {
-                principal.require(cap.resource_type, name, also)
+            cap.also.map_or(Ok(()), |(object, also)| {
+                principal.require(ResourceType::Object, object, also)
             })
         }
         None => Err(ApiError::forbidden(format!(
@@ -145,7 +148,8 @@ pub(super) fn format_money(currency: Option<&str>, amount: &str) -> String {
     }
     let frac = format!("{frac:0<2}");
     let prefix = match currency.map(str::trim) {
-        None | Some("" | "ARS") => "$".to_string(),
+        Some("") => return format!("{sign}{grouped},{frac} (Sin moneda)"),
+        None | Some("ARS") => "$".to_string(),
         Some("USD") => "US$".to_string(),
         Some(other) => other.to_string(),
     };
@@ -245,16 +249,28 @@ pub(super) async fn list_pending(
         .list_open_ai_pending_actions(guard.principal.user.id)
         .await
         .map_err(|e| internal(&e))?;
+    // Judged by what the person may read now, not when it was proposed.
+    let reader = Reader::load(&mut tx, &guard.principal).await?;
     Ok(Json(
         actions
             .into_iter()
-            .map(|a| VantiosPendingActionDto {
-                id: a.id.to_string(),
-                tool: a.tool_name,
-                title: a.title,
-                summary: a.summary,
-                status: VantiosPendingStatus::Pending,
-                expires_at: a.expires_at.to_rfc3339(),
+            .map(|a| {
+                let stored = a.payload.to_string();
+                let hidden = reader.hides(&a.tool_name, &[&a.summary, &stored]);
+                let card = a
+                    .payload
+                    .get("card")
+                    .filter(|_| !hidden)
+                    .and_then(|c| serde_json::from_value(c.clone()).ok());
+                VantiosPendingActionDto {
+                    id: a.id.to_string(),
+                    tool: a.tool_name,
+                    title: a.title,
+                    summary: if hidden { HIDDEN.into() } else { a.summary },
+                    status: VantiosPendingStatus::Pending,
+                    expires_at: a.expires_at.to_rfc3339(),
+                    card,
+                }
             })
             .collect(),
     ))

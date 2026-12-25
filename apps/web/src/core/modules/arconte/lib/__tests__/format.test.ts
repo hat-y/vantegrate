@@ -14,7 +14,7 @@ describe('Argentine formatting', () => {
     expect(parseAmount('12abc')).toBeNull();
     expect(formatMoney('1240', 'USD')).toBe('US$ 1.240,00');
     expect(formatMoney('10', 'EUR')).toBe('EUR 10,00');
-    expect(formatMoney('10')).toBe('$ 10,00');
+    expect(formatMoney('10')).toBe('10,00');
     expect(formatMoney(undefined)).toBe('');
   });
 

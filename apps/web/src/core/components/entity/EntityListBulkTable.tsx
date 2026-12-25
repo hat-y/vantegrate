@@ -13,6 +13,7 @@ import DataTable, { type DataTableColumn } from '@/core/components/ui/DataTable'
 import { userMessage } from '@/core/lib/errors/userError';
 import { rethrowNavigation } from './actionErrors';
 import SortableHeader from './SortableHeader';
+import ListRowCard from './ListRowCard';
 
 export interface EntityListColumn {
   key: string;
@@ -45,7 +46,7 @@ export interface EntityListBulkTableProps {
   rows: EntityListBulkRow[];
 }
 
-const CARD_FIELDS = 3;
+const CARD_FIELDS = 4;
 const ACTIONS_COL_PX = 64;
 
 const rowId = (row: EntityListBulkRow) => row.record.id;
@@ -180,52 +181,35 @@ export default function EntityListBulkTable({ objectKey, columns, rows }: Entity
   const nameIndex = Math.max(0, columns.findIndex((c) => c.role === 'name'));
   const statusIndex = columns.findIndex((c) => c.role === 'status');
 
-  const renderCard = (row: EntityListBulkRow, { selected: checked }: { selected: boolean }) => {
-    const status = row.cells[statusIndex];
-    const fields = columns
-      .map((column, index) => ({ column, index, cell: row.cells[index] }))
-      .filter(
-        ({ index, cell }) => index !== nameIndex && index !== statusIndex && cell && !cell.empty,
-      )
-      .slice(0, CARD_FIELDS);
-    return (
-      <div className="space-y-1">
-        <div className="flex items-center gap-1">
-          {showBulk ? (
-            <label className="-ml-2 flex size-11 shrink-0 items-center justify-center">
-              <input
-                type="checkbox"
-                className="size-4 accent-primary"
-                checked={checked}
-                disabled={row.disabled || pending}
-                onChange={(ev) => toggleOne(row.record.id, ev.target.checked)}
-                aria-label={selectRowLabel(row)}
-              />
-            </label>
-          ) : null}
-          <div className="min-w-0 flex-1 text-sm font-semibold text-text-main [&_a]:flex [&_a]:min-h-11 [&_a]:max-w-full [&_a]:items-center [&_a]:whitespace-normal [&_a]:break-words [&_a>span]:max-w-full [&_a>span]:whitespace-normal">
-            {row.cells[nameIndex]?.content}
-          </div>
-          {status && !status.empty ? <div className="shrink-0">{status.content}</div> : null}
-          <div className="shrink-0">{row.actions}</div>
-        </div>
-        {fields.length > 0 ? (
-          <dl className="space-y-1">
-            {fields.map(({ column, cell }) => (
-              <div key={column.key} className="flex items-baseline justify-between gap-3">
-                <dt className="shrink-0 text-xs font-semibold uppercase tracking-wide text-text-muted">
-                  {column.label}
-                </dt>
-                <dd className="min-w-0 text-right text-sm tabular-nums text-text-main [&>div]:overflow-visible [&_a]:-my-3 [&_a]:min-h-11">
-                  {cell.content}
-                </dd>
-              </div>
-            ))}
-          </dl>
-        ) : null}
-      </div>
-    );
-  };
+  const renderCard = (row: EntityListBulkRow, { selected: checked }: { selected: boolean }) => (
+    <ListRowCard
+      lead={
+        showBulk ? (
+          <label className="-ml-2 flex size-11 shrink-0 items-center justify-center">
+            <input
+              type="checkbox"
+              className="size-4 accent-primary"
+              checked={checked}
+              disabled={row.disabled || pending}
+              onChange={(ev) => toggleOne(row.record.id, ev.target.checked)}
+              aria-label={selectRowLabel(row)}
+            />
+          </label>
+        ) : null
+      }
+      name={row.cells[nameIndex]?.content}
+      status={row.cells[statusIndex]}
+      actions={row.actions}
+      fields={columns
+        .map((column, index) => ({ column, index, cell: row.cells[index] }))
+        .flatMap(({ column, index, cell }) =>
+          index !== nameIndex && index !== statusIndex && cell && !cell.empty
+            ? [{ key: column.key, label: column.label, content: cell.content }]
+            : [],
+        )
+        .slice(0, CARD_FIELDS)}
+    />
+  );
 
   return (
     <div className="min-w-0" data-testid="entity-list-bulk-table">

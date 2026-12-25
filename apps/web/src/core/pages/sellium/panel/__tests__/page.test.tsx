@@ -4,6 +4,12 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { QueryClientProvider } from '@tanstack/react-query';
 import { makeQueryClient } from '@/core/lib/query/makeQueryClient';
 import SelliumPanelPage from '../page';
+import GlobalSearch from '@/core/components/ui/GlobalSearch';
+
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: vi.fn() }),
+  usePathname: () => '/sellium/panel',
+}));
 
 const fetchMock = vi.fn();
 
@@ -43,6 +49,21 @@ afterEach(() => {
 });
 
 describe('SelliumPanelPage', () => {
+  it('«/» opens «Buscar pantalla» ready to type', async () => {
+    fetchMock.mockReturnValue(reply(FULL));
+    render(
+      <QueryClientProvider client={makeQueryClient()}>
+        <GlobalSearch />
+        <SelliumPanelPage />
+      </QueryClientProvider>,
+    );
+    await screen.findByText('Atención prioritaria');
+    fireEvent.keyDown(document.body, { key: '/' });
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('searchbox', { name: 'Buscar pantalla' })),
+    );
+  });
+
   it('renders priority KPIs, chat queues, low-stock items, and catalog totals with es-AR format and exact links', async () => {
     fetchMock.mockReturnValue(reply(FULL));
     renderPage();
@@ -53,8 +74,8 @@ describe('SelliumPanelPage', () => {
     const priorityCases: Array<[RegExp, string, string]> = [
       [/Necesitan una persona/, '3', '/sellium/chat-console?view=needs'],
       [/Sin asignar/, '1.234', '/sellium/chat-console?view=unassigned'],
-      [/Pedidos por confirmar/, '4', '/sellium/orders'],
-      [/Productos con stock bajo/, '2', '/sellium/products'],
+      [/Pedidos por confirmar/, '4', '/sellium/orders?filter[status]=borrador'],
+      [/Productos con stock bajo/, '2', '/sellium/products?lowStock=1'],
     ];
     for (const [name, value, href] of priorityCases) {
       const link = within(priority).getByRole('link', { name });
@@ -80,6 +101,7 @@ describe('SelliumPanelPage', () => {
     );
 
     const low = screen.getByRole('region', { name: 'Stock bajo' });
+    expect(within(low).getByRole('link', { name: /Ver todos/ }).getAttribute('href')).toBe('/sellium/products?lowStock=1');
     expect(within(low).getByText('Yerba Mate 1kg')).toBeTruthy();
     expect(within(low).getByText('Disponible 2 · Mínimo 10')).toBeTruthy();
     expect(within(low).getByText('Azúcar')).toBeTruthy();

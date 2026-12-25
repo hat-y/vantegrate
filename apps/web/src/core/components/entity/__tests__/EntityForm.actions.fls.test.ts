@@ -91,7 +91,11 @@ describe('submitEntityAction field-level security', () => {
       defaultValue: null,
     } as never;
     const result = await submitEntityAction({ kind: 'idle' }, orderForm({}), [required]);
-    expect(result).toMatchObject({ kind: 'error', issues: [{ path: 'region' }] });
+    // Never named by its key: the person may not even know the field exists.
+    expect(result).toEqual({
+      kind: 'error',
+      error: 'Este registro necesita un dato que no tenés permiso para completar. Pedile a un administrador que te lo habilite.',
+    });
     expect(createRecord).not.toHaveBeenCalled();
   });
 

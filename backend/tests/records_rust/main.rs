@@ -10,15 +10,18 @@
 mod onboarding;
 
 mod access;
+mod duplicates;
 mod fls;
 mod hierarchy;
 mod indexing;
 mod lifecycle;
 mod list_filters;
+mod list_order;
 mod list_paging;
 mod list_visibility;
 mod navigation;
 mod pins;
+mod product_cost;
 mod recycle_bin;
 mod rules;
 mod sharing;

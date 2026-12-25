@@ -38,6 +38,11 @@ export function formatOrderRef(value: unknown): string {
   return value.trim();
 }
 
+/** What an order is called: its number, else the `Name` it stores. */
+export function orderName(data: Record<string, unknown>): string {
+  return formatOrderRef(data.orderNumber) || formatOrderRef(data.Name);
+}
+
 function orderData(order: SqlOrder): Record<string, unknown> {
   return order.data !== null && typeof order.data === 'object'
     ? (order.data as Record<string, unknown>)
@@ -46,29 +51,23 @@ function orderData(order: SqlOrder): Record<string, unknown> {
 
 /**
  * Rust `OrderDto` -> `RecordEnvelope`. `data` holds only what FLS lets the caller read (it can
- * lack `customerId`/`notes`); `orderNumber` and `status` are read-only members of `data`. Lines
- * and the total ride on `data.items` / `data.totalCents` for the detail and related lists.
+ * lack `customerId`/`notes`); `orderNumber` and `status` are read-only members of `data`. Lines,
+ * the total and the shortage ride on `data.items` / `data.totalCents` / `data.stockShort` for the
+ * detail and related lists.
  */
 export function sqlOrderToEnvelope(order: SqlOrder): RecordEnvelope {
   const data = orderData(order);
-  const orderNumber = formatOrderRef(data.orderNumber);
   const items = Array.isArray(order.items) ? order.items : [];
   return {
     id: order.id,
     objectId: order.objectId,
     data: {
       ...data,
-      // `Name` is the primary list-column key (recordDisplayLabel prefers it); the builtin Order
-      // has no Name field, so it mirrors the readable orderNumber.
-      Name: orderNumber,
-      items: items.map((i) => ({
-        id: i.id,
-        productId: i.productId,
-        qty: i.qty,
-        unitPriceCents: i.unitPriceCents,
-        lineTotalCents: i.lineTotalCents,
-        currency: i.currency,
-      })),
+      // `Name` is the primary list-column key (recordDisplayLabel prefers it): the order number.
+      Name: orderName(data),
+      items: items.map((i) => ({ ...i })),
+      stockShort: order.stockShort,
+      steps: order.steps ?? [],
       // `null` for an old order that mixes currencies: read `totals`.
       totalCents: order.totalCents ?? null,
       totals: order.totals,
@@ -172,7 +171,7 @@ function parseItemsInput(
   return [{ productId, qty: readQty(data.qty) }];
 }
 
-/** The seven actions of `POST /api/v1/objects/Order/records/{id}/actions/{action}`. */
+/** The eight actions of `POST /api/v1/objects/Order/records/{id}/actions/{action}`. */
 export const ORDER_ACTIONS = [
   'confirm',
   'ship',
@@ -181,10 +180,11 @@ export const ORDER_ACTIONS = [
   'rollback',
   'add-item',
   'remove-item',
+  'set-qty',
 ] as const;
 export type OrderAction = (typeof ORDER_ACTIONS)[number];
 /** Actions that change the status (no body). */
-export type OrderStatusAction = Exclude<OrderAction, 'add-item' | 'remove-item'>;
+export type OrderStatusAction = Exclude<OrderAction, 'add-item' | 'remove-item' | 'set-qty'>;
 
 export function isOrderAction(value: string): value is OrderAction {
   return (ORDER_ACTIONS as readonly string[]).includes(value);
@@ -224,34 +224,53 @@ export function sqlOrderStatusTransitionPath(
   return sqlOrderActionPath(id, action);
 }
 
-const EDIT_GRANT = 'orders:edit';
-const MODIFY_ALL_GRANT = 'orders:modify_all';
+const STATUS_ACTIONS: readonly OrderStatusAction[] = [
+  'confirm',
+  'ship',
+  'deliver',
+  'cancel',
+  'rollback',
+];
 
-const NEXT_ACTIONS: Record<string, readonly OrderStatusAction[]> = {
-  borrador: ['confirm', 'cancel'],
-  confirmado: ['ship', 'cancel', 'rollback'],
-  enviado: ['deliver'],
-};
+/** The actions that move an order forward; cancelling and going back are not the next step. */
+export function isNextOrderStep(action: OrderStatusAction): boolean {
+  return action === 'confirm' || action === 'ship' || action === 'deliver';
+}
 
 /**
- * Status actions to show for an order in `status`, given the caller's effective `/me` grants.
- * Fail-closed: no `orders:edit` (or unknown grants) shows nothing, and `rollback` also needs
- * `orders:modify_all` (T57). The backend repeats every check; this only avoids dead buttons.
+ * The status actions of `OrderDto.steps`: what the server says this person may run on this order
+ * now (a grant per step, its status and the record's access). The screens keep no rule of their
+ * own; anything else is nothing.
  */
-export function availableOrderActions(
-  status: unknown,
-  grants: readonly string[] | null | undefined,
-): OrderStatusAction[] {
-  if (typeof status !== 'string' || !Array.isArray(grants)) return [];
-  if (!grants.includes(EDIT_GRANT)) return [];
-  return (NEXT_ACTIONS[status.trim().toLowerCase()] ?? []).filter(
-    (action) => action !== 'rollback' || grants.includes(MODIFY_ALL_GRANT),
+export function orderSteps(value: unknown): OrderStatusAction[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((step): step is OrderStatusAction =>
+    STATUS_ACTIONS.includes(step as OrderStatusAction),
   );
+}
+
+/**
+ * Members of an order that are not typed into it: the server's, the lines and what the screens
+ * compute. Every other one is a field of the object (standard or of the tenant), which the server
+ * validates.
+ */
+const NOT_ORDER_FIELDS: ReadonlySet<string> = new Set([
+  'Name', 'customerId', 'notes', 'status', 'orderNumber', 'items', 'productId',
+  'qty', 'currency', 'totals', 'totalCents', 'lineCount', 'stockShort', 'steps',
+]);
+
+/** The other fields written, an emptied one as null. */
+function orderFields(data: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [name, value] of Object.entries(data)) {
+    if (!NOT_ORDER_FIELDS.has(name)) out[name] = value === '' ? null : value;
+  }
+  return out;
 }
 
 /** Body of `POST /objects/Order/records`: `{data, items}`; `status`/`orderNumber` are read-only. */
 export function buildSqlOrderCreateBody(data: Record<string, unknown>): {
-  data: { customerId: string; notes?: string };
+  data: { customerId: string; notes?: string } & Record<string, unknown>;
   items: OrderItemInput[];
 } {
   const customerId = readUuid(data.customerId, 'Cliente');
@@ -267,20 +286,21 @@ export function buildSqlOrderCreateBody(data: Record<string, unknown>): {
     typeof data.notes === 'string' && data.notes.trim().length > 0
       ? data.notes.trim()
       : undefined;
+  const filled = Object.fromEntries(
+    Object.entries(orderFields(data)).filter(([, value]) => value != null),
+  );
   return {
-    data: { customerId, ...(notes ? { notes } : {}) },
+    data: { customerId, ...(notes ? { notes } : {}), ...filled },
     items,
   };
 }
 
-/** The only members PATCH accepts on an Order; lines go through the actions, status too. */
-const PATCHABLE_ORDER_FIELDS = ['customerId', 'notes'] as const;
-
+/** Lines go through the actions; the status and the cancellation reason too. */
 export function buildSqlOrderPatchBody(data: Record<string, unknown>): {
   data: Record<string, unknown>;
 } {
-  const out: Record<string, unknown> = {};
-  for (const key of PATCHABLE_ORDER_FIELDS) {
+  const out = orderFields(data);
+  for (const key of ['customerId', 'notes'] as const) {
     if (!(key in data)) continue;
     const value = data[key];
     if (key === 'customerId') {

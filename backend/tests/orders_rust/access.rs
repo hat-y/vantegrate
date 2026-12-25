@@ -1,4 +1,5 @@
-//! Who may run the actions: `orders:edit` (and `orders:modify_all` for rollback), record
+//! Who may run the actions: the grant of each step (`orders:edit` for the lines, and
+//! `orders:modify_all` too for rollback), record
 //! visibility in write mode on every action (a hidden order is a 404), field-level security on
 //! the order's `data` with `orderNumber` always readable.
 
@@ -10,6 +11,7 @@ async fn seller(host: &str, admin_token: &str) -> String {
     let u = new_user(host, admin_token).await;
     grant_on(host, admin_token, &u, "customers", &["read", "create"]).await;
     grant_on(host, admin_token, &u, "orders", &["read", "create", "edit"]).await;
+    grant_steps(host, admin_token, &u).await;
     u
 }
 
@@ -21,6 +23,7 @@ async fn an_order_the_caller_cannot_see_is_404_on_every_action() {
     let owner = seller(&host, &admin_token).await;
     let stranger = new_user(&host, &admin_token).await;
     grant_on(&host, &admin_token, &stranger, "orders", &["read", "edit"]).await;
+    grant_steps(&host, &admin_token, &stranger).await;
     let p = product(&host, &admin_token, 10, 100).await;
     let c = customer(&host, &owner).await;
     let order = make_order(&host, &owner, &c, &[(&p, 2)]).await;
@@ -48,8 +51,8 @@ async fn an_order_the_caller_cannot_see_is_404_on_every_action() {
     assert_eq!(after.status_field(), "borrador");
     assert_eq!(after.body["items"].as_array().unwrap().len(), 1);
     assert_eq!(order_movements(&id).await, 0);
-    assert_eq!(stock_of(&p).await, None);
-    // The owner runs the whole flow with `edit` alone.
+    assert_eq!(stock_of(&p).await, Some(10));
+    // The owner runs the whole flow with `edit` and the step grants.
     for what in ["confirm", "ship", "deliver"] {
         act(&host, &owner, &id, what, None).await.assert_status(200);
     }
@@ -61,7 +64,7 @@ async fn an_order_the_caller_cannot_see_is_404_on_every_action() {
 
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
-async fn every_action_needs_edit_and_rollback_needs_modify_all() {
+async fn every_action_needs_its_grant_and_rollback_needs_modify_all() {
     let host = acme();
     let admin_token = admin(&host).await;
     let p = product(&host, &admin_token, 10, 100).await;
@@ -91,8 +94,15 @@ async fn every_action_needs_edit_and_rollback_needs_modify_all() {
     for (what, body) in bodies {
         let res = act(&host, &reader, &mine.id(), what, Some(body)).await;
         res.assert_problem(403, "FORBIDDEN");
-        assert!(
-            res.body["detail"].as_str().unwrap().contains("orders:edit"),
+        let needed = match what {
+            "confirm" | "rollback" => steps::CONFIRM,
+            "ship" | "deliver" => steps::DISPATCH,
+            "cancel" => steps::CANCEL,
+            _ => "orders:edit",
+        };
+        assert_eq!(
+            res.body["detail"],
+            format!("missing capability {needed}"),
             "{what}"
         );
     }
@@ -105,7 +115,7 @@ async fn every_action_needs_edit_and_rollback_needs_modify_all() {
         get_order(&host, &reader, &mine.id()).await.status_field(),
         "borrador"
     );
-    // `edit` runs confirm but not rollback; the order stays confirmed.
+    // The confirm grant runs confirm but not rollback; the order stays confirmed.
     let editor = seller(&host, &admin_token).await;
     let ec = customer(&host, &editor).await;
     let order = make_order(&host, &editor, &ec, &[(&p, 1)]).await;
@@ -131,7 +141,7 @@ async fn every_action_needs_edit_and_rollback_needs_modify_all() {
         get_order(&host, &editor, &order.id()).await.status_field(),
         "confirmado"
     );
-    // `modify_all` (with edit) rolls back an order it does not own, and gives the stock back.
+    // `modify_all` (with the confirm grant) rolls back an order it does not own, and gives the stock back.
     let manager = new_user(&host, &admin_token).await;
     grant_on(
         &host,
@@ -141,6 +151,7 @@ async fn every_action_needs_edit_and_rollback_needs_modify_all() {
         &["read", "edit", "modify_all"],
     )
     .await;
+    grant_steps(&host, &admin_token, &manager).await;
     let back = act(&host, &manager, &order.id(), "rollback", None).await;
     back.assert_status(200);
     assert_eq!(back.status_field(), "borrador");

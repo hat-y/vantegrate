@@ -21,7 +21,7 @@ async fn confirm_takes_the_stock_and_writes_ledger_rows() {
     let order = draft(&host, &t, &[(&p1, 3), (&p2, 2), (&p1, 1)]).await;
     assert_eq!(
         stock_of(&p1).await,
-        None,
+        Some(10),
         "creating an order reserves nothing"
     );
     let res = act(&host, &t, &order.id(), "confirm", None).await;
@@ -140,8 +140,8 @@ async fn cancel_from_borrador_ship_and_deliver_never_touch_the_stock() {
     act(&host, &t, &draft_order, "cancel", None)
         .await
         .assert_status(200);
-    assert_eq!(stock_of(&p).await, None);
-    assert!(ledger(&p).await.is_empty());
+    assert_eq!(stock_of(&p).await, Some(10));
+    assert_eq!(ledger(&p).await, [(10, "seed".to_string())]);
     assert_eq!(order_movements(&draft_order).await, 0);
     let flow = draft(&host, &t, &[(&p, 2)]).await.id();
     act(&host, &t, &flow, "confirm", None)

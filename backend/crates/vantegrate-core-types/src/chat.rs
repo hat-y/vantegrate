@@ -18,6 +18,9 @@ pub const TOOL_TRANSFER: &str = "chat-console-transfer";
 pub const TOOL_CLOSE: &str = "chat-console-close";
 /// Dismiss ("Descartar") a pending request for a person (Salesforce `dismissIntervention`).
 pub const TOOL_DISMISS: &str = "chat-console-dismiss";
+/// «Resumir conversaciones con IA»: a paid call, not reading (sellium-records S20). Not one of
+/// [`CONSOLE_TOOLS`]: the seed never adds it to a set that already exists.
+pub const TOOL_SUMMARIZE: &str = "chat-console-summarize";
 pub const CONSOLE_TOOLS: [&str; 7] = [
     TOOL_READ,
     TOOL_SEND,

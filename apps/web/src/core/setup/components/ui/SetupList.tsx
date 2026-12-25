@@ -96,6 +96,7 @@ export function SetupSearch({
       <input
         id={id}
         type="search"
+        data-search="list"
         autoComplete="off"
         placeholder={placeholder}
         value={value}

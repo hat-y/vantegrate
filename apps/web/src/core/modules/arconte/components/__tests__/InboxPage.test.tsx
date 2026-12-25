@@ -6,6 +6,7 @@ import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import InboxPage from '../InboxPage';
+import GlobalSearch from '@/core/components/ui/GlobalSearch';
 import {
   SETTINGS,
   installFetch,
@@ -61,6 +62,24 @@ describe('origin of mailed documents', () => {
     expect(within(row('ARC-000010')).getByText('Factura de junio')).toBeTruthy();
     expect(within(row('ARC-000009')).queryByTestId('arconte-email-from')).toBeNull();
     expect(within(row('ARC-000009')).queryByTestId('arconte-email-subject')).toBeNull();
+  });
+});
+
+describe('the «/» key', () => {
+  it('moves to the search of the list after ticking a row', async () => {
+    api();
+    renderWithProviders(
+      <>
+        <GlobalSearch />
+        <InboxPage />
+      </>,
+    );
+    await screen.findByTestId('arconte-row-ARC-000002');
+    const box = within(row('ARC-000002')).getByRole('checkbox');
+    fireEvent.click(box);
+    box.focus();
+    fireEvent.keyDown(box, { key: '/' });
+    expect(document.activeElement).toBe(screen.getByRole('searchbox', { name: 'Buscar en registros' }));
   });
 });
 
@@ -458,6 +477,36 @@ describe('upload', () => {
     expect(finished.closest('[role="status"], [role="region"], [role="alert"]')?.className).toContain('top-32');
     expect(panel.contains(finished)).toBe(false);
     expect(within(panel).getByRole('status').textContent).toBe('1 listos');
+  });
+
+  it('keeps the search, filters, order and page of the inbox when a file is accepted', async () => {
+    seedNav('q=pampa&source=upload&supplier=Pampa&status=review&sort=totalAmount%3Adesc&page=2');
+    const f = installFetch(
+      (c) => (c.url.pathname === '/api/arconte/settings' ? json(SETTINGS) : undefined),
+      (c) =>
+        c.url.pathname === '/api/arconte/documents' && c.method === 'GET'
+          ? json(listOf([DOCS[1]], { page: 2, total: 21 }))
+          : undefined,
+    );
+    renderWithProviders(<InboxPage />);
+    await screen.findByTestId('arconte-row-ARC-000004');
+    chooseFiles([fileOf('factura.pdf')]);
+    FakeXhr.all[0].answer(200, { files: [{ fileName: 'factura.pdf', accepted: true, documentId: 'new' }] });
+    await waitFor(() => expect(f.count('GET', '/api/arconte/documents')).toBeGreaterThan(1));
+
+    const asked = f.last('GET', '/api/arconte/documents')?.url.searchParams;
+    expect(Object.fromEntries(asked ?? [])).toMatchObject({
+      q: 'pampa',
+      source: 'upload',
+      supplier: 'Pampa',
+      status: 'review',
+      sort: 'totalAmount:desc',
+      page: '2',
+    });
+    expect((screen.getByLabelText('Buscar en registros') as HTMLInputElement).value).toBe('pampa');
+    expect(screen.getByRole('button', { name: 'Quitar filtro de origen Subida' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Quitar orden' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^Revisión/ }).getAttribute('aria-pressed')).toBe('true');
   });
 
   it('turns a request failure into a rejection with the reason, and keeps the other files going', async () => {

@@ -22,6 +22,7 @@ export function NewFolderWindow({
       title="Agregar carpeta"
       description="Una cola de toda la empresa. Quien atiende filtra y mueve conversaciones."
       submit="Crear carpeta"
+      dirty={Boolean(label || key)}
       pending={pending}
       onClose={onClose}
       onSubmit={() => onCreate(label, key)}
@@ -65,6 +66,7 @@ export function RenameFolderWindow({
       title={`Renombrar «${folder.label}»`}
       description="Las conversaciones y las reglas de la carpeta se quedan como están."
       submit="Guardar"
+      dirty={label !== folder.label}
       pending={pending}
       onClose={onClose}
       onSubmit={() => onRename(label)}

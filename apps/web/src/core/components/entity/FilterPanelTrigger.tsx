@@ -16,6 +16,7 @@ import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { Filter } from 'lucide-react';
 import type { FieldDefinition } from '@/core/types/customObjects';
 import FilterPanel from './FilterPanel';
+import { fromCents, isCentsField, toCents } from '@/core/lib/filterWords';
 import { loadFilterLookupOptions, type FilterLookupOptions } from './FilterLookup.actions';
 import { useListViewState } from '@/core/hooks/useListViewState';
 import {
@@ -37,12 +38,30 @@ export interface FilterPanelTriggerProps {
   lookupOptions?: Record<string, Array<{ value: string; label: string }>>;
 }
 
-export default function FilterPanelTrigger({
+export default function FilterPanelTrigger(props: FilterPanelTriggerProps): React.ReactElement {
+  const [state, { setFilters }] = useListViewState(props.objectKey);
+  return <FilterPanelButton {...props} filters={state.filters} filterLogic={state.filterLogic} onApply={setFilters} />;
+}
+
+type FilterClauses = Parameters<ReturnType<typeof useListViewState>[1]['setFilters']>[0];
+
+export interface FilterPanelButtonProps extends FilterPanelTriggerProps {
+  filters: FilterClauses;
+  filterLogic?: string | null;
+  onApply: (clauses: FilterClauses, logic: string | null) => void;
+  allowFilterLogic?: boolean;
+}
+
+/** The funnel with its panel, over filters its owner keeps. */
+export function FilterPanelButton({
   objectKey,
   fields,
   lookupOptions,
-}: FilterPanelTriggerProps): React.ReactElement {
-  const [state, { setFilters }] = useListViewState(objectKey);
+  filters,
+  filterLogic = null,
+  onApply,
+  allowFilterLogic,
+}: FilterPanelButtonProps): React.ReactElement {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<FilterCriterion[]>([]);
   const [logicMode, setLogicMode] = useState<FilterLogicMode>('and');
@@ -77,7 +96,7 @@ export default function FilterPanelTrigger({
     [fields, lookupOptions, objectKey],
   );
 
-  const activeCount = state.filters.length;
+  const activeCount = filters.length;
 
   const closeAndRefocus = useCallback(() => {
     setOpen(false);
@@ -91,12 +110,17 @@ export default function FilterPanelTrigger({
   }, []);
 
   const openPanel = (): void => {
-    const criteria = state.filters.map((clause, index) => clauseToCriterion(clause, index));
+    // Money is kept in cents and typed in units.
+    const inCents = new Set(fields.filter(isCentsField).map((f) => f.apiName));
+    const criteria = filters.map((clause, index) => {
+      const criterion = clauseToCriterion(clause, index);
+      return inCents.has(criterion.field) ? { ...criterion, value: fromCents(criterion.value) } : criterion;
+    });
     setDraft(criteria);
     for (const c of criteria) ensureOptions(c.field);
-    const mode = modeFromFilterLogic(state.filterLogic, criteria.length);
+    const mode = modeFromFilterLogic(filterLogic, criteria.length);
     setLogicMode(mode);
-    setCustomLogic(state.filterLogic?.trim() || 'AND(1,OR(2,3))');
+    setCustomLogic(filterLogic?.trim() || 'AND(1,OR(2,3))');
     // Reveal the editor only when the URL already carries non-default logic
     // (same idea as Salesforce keeping Filter Logic visible after you set it).
     setLogicEditorOpen(mode !== 'and');
@@ -112,7 +136,9 @@ export default function FilterPanelTrigger({
     custom: string,
   ): boolean => {
     const kindByApiName = new Map(fields.map((f) => [f.apiName, f.kind]));
+    const inCents = new Set(fields.filter(isCentsField).map((f) => f.apiName));
     const clauses = criteria
+      .map((c) => (inCents.has(c.field) ? { ...c, value: toCents(c.value) } : c))
       .filter((c) => {
         const kind = kindByApiName.get(c.field);
         return kind ? isCriterionComplete(kind, c.operator, c.value) : false;
@@ -129,7 +155,7 @@ export default function FilterPanelTrigger({
         return false;
       }
     }
-    setFilters(clauses, logic);
+    onApply(clauses, logic);
     return true;
   };
 
@@ -171,6 +197,7 @@ export default function FilterPanelTrigger({
       {open ? (
         <FilterPanel
           fields={fields}
+          allowFilterLogic={allowFilterLogic}
           lookupOptions={options}
           criteria={draft}
           onChange={setDraft}

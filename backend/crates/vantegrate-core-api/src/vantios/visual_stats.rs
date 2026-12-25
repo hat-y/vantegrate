@@ -23,7 +23,7 @@ use vantegrate_core_store::arconte_documents::{
 };
 use vantegrate_core_store::sellium_panel::SalesGroup;
 use vantegrate_core_store::vantios_saved::{AiSavedArtifact, NewAiSavedArtifact};
-use vantegrate_core_types::arconte_documents::STATUSES;
+use vantegrate_core_types::arconte_documents::COUNTED_STATUSES;
 use vantegrate_core_types::grants::{Action, ResourceType};
 use vantegrate_core_types::modules::{ARCONTE, SELLIUM_ORDERS};
 use vantegrate_core_types::vantios::{
@@ -201,6 +201,16 @@ pub(super) fn share_percent_str(part_cents: i128, total_cents: i128) -> String {
         .saturating_add(total_cents / 2)
         / total_cents;
     format!("{}.{}", tenths / 10, tenths % 10)
+}
+
+/// What the shares of a breakdown are of: `total`, or with rows that subtract (credit notes) the
+/// money moved, so that no share passes 100 %.
+fn share_base_cents(total: i128, rows: &[i128]) -> i128 {
+    if rows.iter().any(|cents| *cents < 0) {
+        total.max(rows.iter().map(|cents| cents.abs()).sum())
+    } else {
+        total
+    }
 }
 
 fn short_month_name_es(month: u32) -> &'static str {
@@ -598,7 +608,7 @@ async fn build_arconte_report(
         None if spec.group_by == "status" => ArconteAnalyzeStatus::All,
         None | Some("approved_or_exported") => ArconteAnalyzeStatus::ApprovedOrExported,
         Some("all") => ArconteAnalyzeStatus::All,
-        Some(s) if STATUSES.contains(&s) => ArconteAnalyzeStatus::Exact(s.to_string()),
+        Some(s) if COUNTED_STATUSES.contains(&s) => ArconteAnalyzeStatus::Exact(s.to_string()),
         Some(_) => return Err(Failed::new("Estado de documento inválido.")),
     };
     let currency_filter = spec
@@ -693,17 +703,21 @@ async fn build_arconte_report(
         .iter()
         .filter(|r| r.currency == primary_currency || spec.group_by == "currency")
         .collect();
-    let breakdown_total_cents: i128 = if spec.group_by == "currency" || spec.group_by == "item" {
-        breakdown_rows.iter().map(|r| parse_cents(&r.total)).sum()
-    } else {
-        total_cents
-    };
-
-    let top3_cents: i128 = breakdown_rows
+    let row_cents: Vec<i128> = breakdown_rows
         .iter()
-        .take(3)
         .map(|r| parse_cents(&r.total))
-        .sum();
+        .collect();
+    let breakdown_total_cents = share_base_cents(
+        if spec.group_by == "currency" || spec.group_by == "item" {
+            row_cents.iter().sum()
+        } else {
+            total_cents
+        },
+        &row_cents,
+    );
+
+    // Rows that subtract are no part of what the main ones add up to.
+    let top3_cents: i128 = row_cents.iter().take(3).filter(|cents| **cents > 0).sum();
     let top_share = share_percent_str(top3_cents, breakdown_total_cents.max(total_cents));
     let top_name = breakdown_rows
         .first()

@@ -164,7 +164,7 @@ export function ConfirmDialog({
           <button type="button" onClick={onCancel} className={cancelBtnClass}>
             {cancelLabel}
           </button>
-          <button type="button" onClick={onConfirm} className={confirmBtnClass} autoFocus>
+          <button type="button" onClick={onConfirm} className={confirmBtnClass} data-autofocus>
             {confirmLabel}
           </button>
         </div>

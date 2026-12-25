@@ -48,6 +48,30 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+describe('height of the console', () => {
+  function bar(top: number, height: number) {
+    const nav = document.createElement('nav');
+    nav.dataset.testid = 'mobile-bottom-nav';
+    nav.getBoundingClientRect = () => new DOMRect(0, top, 390, height);
+    document.body.append(nav);
+    return nav;
+  }
+
+  it.each([
+    ['ends where the bar of the phone starts', 779, 65, 779],
+    ['takes the whole height where that bar is hidden', 0, 0, 844],
+  ])('%s', (_name, top, height, bottom) => {
+    setViewport(390);
+    vi.stubGlobal('innerHeight', 844);
+    const nav = bar(top, height);
+    render(frame());
+    const el = screen.getByTestId('chat-console-frame');
+    expect(el.style.height).toBe(`${bottom - el.getBoundingClientRect().top}px`);
+    nav.remove();
+    vi.unstubAllGlobals();
+  });
+});
+
 describe('list/thread divider', () => {
   it('moves with the arrows, Home and End, and the width survives a remount', () => {
     setViewport(1600);

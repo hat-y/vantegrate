@@ -74,7 +74,9 @@ const call = (n = 0) => {
   return { path, method: init.method, body: init.body };
 };
 
-beforeEach(() => backendFetch.mockReset());
+beforeEach(() => {
+  backendFetch.mockReset();
+});
 
 describe('Order records on Rust', () => {
   it('createRecord POSTs /objects/Order/records with {data, items} and returns the lines', async () => {
@@ -116,6 +118,23 @@ describe('Order records on Rust', () => {
     expect(call()).toMatchObject({ path: `/api/v1/objects/Order/records/${ID}` });
     expect(rec.data.totalCents).toBe(1000);
     expect((rec.data.items as unknown[]).length).toBe(1);
+  });
+
+  it('an order is named by its number, also when it stores a Name; without one, by its Name', async () => {
+    backendFetch.mockResolvedValue(
+      json({
+        items: [order('borrador', { Name: 'Pedido 5' }), { ...order(), data: { Name: 'Pedido 6' } }],
+        total: 2,
+        page: 1,
+        pageSize: 20,
+      }),
+    );
+    const listed = await listRecords({ apiName: 'Order' });
+    expect(listed.items.map((r) => r.data.Name)).toEqual(['ORD-2026-001', 'Pedido 6']);
+    backendFetch.mockResolvedValue(json({ ...order(), data: { Name: 'Pedido 6', status: 'borrador' } }));
+    expect((await getRecord({ apiName: 'Order', recordId: ID })).data.Name).toBe('Pedido 6');
+    backendFetch.mockResolvedValue(json(order('borrador', { Name: 'Pedido 5' })));
+    expect((await getRecord({ apiName: 'Order', recordId: ID })).data.Name).toBe('ORD-2026-001');
   });
 
   it('patchRecord sends only customerId/notes as {data} via PATCH', async () => {

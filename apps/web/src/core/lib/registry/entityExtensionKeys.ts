@@ -22,4 +22,23 @@
 
 export const ORDER_KEY = 'Order';
 
-export type EntityExtensionObjectKey = typeof ORDER_KEY;
+export const PRODUCT_KEY = 'Product';
+
+export const CUSTOMER_KEY = 'Customer';
+
+export type EntityExtensionObjectKey =
+  | typeof ORDER_KEY
+  | typeof PRODUCT_KEY
+  | typeof CUSTOMER_KEY;
+
+/** The key of an object that adds its own pieces to a record page; `null` for the rest. */
+export function recordPageExtension(objectKey: string): EntityExtensionObjectKey | null {
+  return objectKey === PRODUCT_KEY || objectKey === ORDER_KEY || objectKey === CUSTOMER_KEY
+    ? objectKey
+    : null;
+}
+
+/** The object's own pieces are the content of «Detalles», above its fields. */
+export function recordPageLeads(key: EntityExtensionObjectKey): boolean {
+  return key === ORDER_KEY;
+}

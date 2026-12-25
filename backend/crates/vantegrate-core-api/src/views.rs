@@ -5,7 +5,10 @@
 //! (`VIEW_PREFERENCE_NOT_FOUND`, also another user's view or another object's), `If-Match` 412,
 //! body 422. Field-level security (S28, fail-closed): a write may only name fields the caller can
 //! read (others are `VIEW_FIELD_UNKNOWN`, exactly like missing ones) and every response drops the
-//! columns, sort keys and filter leaves whose field the caller can no longer read.
+//! columns, sort keys and filter leaves whose field the caller can no longer read, and names the
+//! fields of the filter leaves it left out (`droppedFilters`), never their values.
+//! `savedByPerson` (migration 0098) is set by a write that says `saved_by_person: true`; a view
+//! that has it takes no other write of its content (409 `VIEW_SAVED_BY_PERSON`).
 //! Optimistic concurrency: every view has a `version`, sent as the `ETag`; `If-Match` on PATCH and
 //! DELETE is optional and, when present, must name the current version (412 otherwise).
 
@@ -31,6 +34,7 @@ use crate::app::AppState;
 use crate::capability::Principal;
 use crate::custom_objects::{load_by_api_name, not_found, object_body, object_not_found, parse_id};
 use crate::error::ApiError;
+use crate::order_columns;
 use crate::permission_sets::{begin, internal};
 use crate::records::readable_fields;
 
@@ -44,13 +48,14 @@ pub const MAX_VIEWS_PER_OBJECT: i64 = 100;
 const MIN_PAGE_SIZE: i64 = 10;
 const MAX_PAGE_SIZE: i64 = 100;
 const DENSITIES: [&str; 2] = ["comfortable", "compact"];
-const MEMBERS: [&str; 6] = [
+const MEMBERS: [&str; 7] = [
     "columns",
     "filters",
     "sort",
     "density",
     "page_size",
     "is_default",
+    "saved_by_person",
 ];
 
 pub fn routes() -> Router<AppState> {
@@ -87,8 +92,25 @@ async fn open(
         .record_fields(object.id)
         .await
         .map_err(|e| internal(&e))?;
-    let readable = readable_fields(principal, &object, fields);
+    let mut readable = readable_fields(principal, &object, fields);
+    add_counted(&object, &mut readable);
     Ok((tx, object, readable))
+}
+
+/// A view of orders may also sort and filter by what their list counts.
+fn add_counted(object: &ObjectRow, fields: &mut Vec<RecordField>) {
+    if crate::orders::is_order(object) {
+        fields.extend(order_columns::view_fields(fields));
+    }
+}
+
+/// Whether a saved filter may ask `op` of `field`.
+fn supports(field: &RecordField, op: FilterOp) -> bool {
+    if field.config.is_null() && order_columns::kind_of(field.key()).is_some() {
+        order_columns::allows(field.kind, op)
+    } else {
+        op.allowed_for(field.kind)
+    }
 }
 
 /// The ETag of a view version (a strong validator).
@@ -319,7 +341,7 @@ fn leaf(p: &mut Problems, v: &Value, pointer: &str, fields: &[RecordField]) -> V
                 &field_pointer,
                 format!("unknown field \"{name}\""),
             ),
-            (Some(f), Some(op)) if !op.allowed_for(f.kind) => p.add(
+            (Some(f), Some(op)) if !supports(f, op) => p.add(
                 OPERATOR_UNSUPPORTED,
                 &op_pointer,
                 format!(
@@ -441,6 +463,8 @@ struct Body {
     density: Option<String>,
     page_size: Option<i32>,
     is_default: Option<bool>,
+    /// The write is one a person asked for.
+    by_person: bool,
 }
 
 /// Parses a POST (`partial` false) or PATCH (`partial` true: at least one member) body.
@@ -492,6 +516,14 @@ fn parse_body(raw: &[u8], fields: &[RecordField], partial: bool) -> Result<Body,
             None => p.add(VALUE_INVALID, "/is_default", "must be a boolean"),
         }
     }
+    if let Some(v) = map.get("saved_by_person") {
+        // Only ever set: nothing takes the mark away.
+        if v == &Value::Bool(true) {
+            body.by_person = true;
+        } else {
+            p.add(VALUE_INVALID, "/saved_by_person", "must be true");
+        }
+    }
     p.finish()?;
     Ok(body)
 }
@@ -503,8 +535,32 @@ fn readable(fields: &[RecordField], v: Option<&Value>) -> bool {
         .is_some_and(|name| field(fields, name).is_some())
 }
 
-/// The stored tree without the leaves on fields the caller cannot read; a group left empty goes.
-fn narrow_filters(v: &Value, fields: &[RecordField]) -> Value {
+/// Whether a stored leaf can still be asked; otherwise its field name goes to `dropped`.
+fn applies(leaf: &Value, fields: &[RecordField], dropped: &mut Vec<String>) -> bool {
+    let Some(name) = leaf.get("field").and_then(Value::as_str) else {
+        return false;
+    };
+    // A row written by hand may miss the operator or the value: there is nothing to ask then.
+    let Some(op) = leaf
+        .get("operator")
+        .and_then(Value::as_str)
+        .and_then(operator)
+    else {
+        return false;
+    };
+    if op != FilterOp::Null && leaf.get("value").is_none_or(Value::is_null) {
+        return false;
+    }
+    let applies = field(fields, name).is_some_and(|f| supports(f, op));
+    if !applies && !dropped.iter().any(|d| payload_key(d) == payload_key(name)) {
+        dropped.push(name.to_string());
+    }
+    applies
+}
+
+/// The stored tree without the leaves that no longer apply (above all, on fields the caller
+/// cannot read); a group left empty goes.
+fn narrow_filters(v: &Value, fields: &[RecordField], dropped: &mut Vec<String>) -> Value {
     let (logic, items) = match v {
         Value::Array(items) => (json!("and"), items.as_slice()),
         Value::Object(map) => (
@@ -523,11 +579,11 @@ fn narrow_filters(v: &Value, fields: &[RecordField]) -> Value {
         .iter()
         .filter_map(|c| {
             if c.get("clauses").is_some() {
-                let inner = narrow_filters(c, fields);
+                let inner = narrow_filters(c, fields, dropped);
                 let empty = inner["clauses"].as_array().is_none_or(Vec::is_empty);
                 (!empty).then_some(inner)
             } else {
-                readable(fields, c.get("field")).then(|| c.clone())
+                applies(c, fields, dropped).then(|| c.clone())
             }
         })
         .collect();
@@ -555,12 +611,16 @@ fn dto(row: &ViewRow, object: &ObjectRow, fields: &[RecordField]) -> Result<View
                 .unwrap_or_default(),
         )
     };
-    Ok(row.dto(
+    let mut dropped = Vec::new();
+    let filters = narrow_filters(&filters, fields, &mut dropped);
+    let mut dto = row.dto(
         &object.api_name,
         keep(&columns, |i| Some(i)),
-        narrow_filters(&filters, fields),
+        filters,
         keep(&sort, |i| i.get("field")),
-    ))
+    );
+    dto.dropped_filters = (!dropped.is_empty()).then_some(dropped);
+    Ok(dto)
 }
 
 fn with_etag(status: StatusCode, dto: ViewDto) -> Response {
@@ -619,6 +679,7 @@ async fn create(
         density: body.density.as_deref().unwrap_or("comfortable"),
         page_size: body.page_size.unwrap_or(20),
         is_default: body.is_default.unwrap_or(false),
+        is_saved_by_person: body.by_person,
     };
     // The pair lock serializes creators of one (user, object), so the count cannot be raced.
     tx.lock_views(principal.user.id, object.id)
@@ -675,6 +736,18 @@ async fn update(
     let (mut tx, object, fields, row) =
         open_view(&state, &principal, &api_name, &view_id, &headers).await?;
     let body = parse_body(&body, &fields, true)?;
+    let content = body.columns.is_some()
+        || body.filters.is_some()
+        || body.sort.is_some()
+        || body.page_size.is_some();
+    // A page of before, still open, saves by itself: it does not write over a person's choice.
+    if row.is_saved_by_person && content && !body.by_person {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "VIEW_SAVED_BY_PERSON",
+            "Esta vista la guardaste vos. Recargá la página para cambiarla.",
+        ));
+    }
     let (columns, filters, sort) = row.json().ok_or_else(|| {
         ApiError::new(
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -689,6 +762,7 @@ async fn update(
         density: body.density.as_deref().unwrap_or(&row.density),
         page_size: body.page_size.unwrap_or(row.page_size),
         is_default: body.is_default.unwrap_or(row.is_default),
+        is_saved_by_person: row.is_saved_by_person || body.by_person,
     };
     let updated = tx
         .update_view(&row, &values)

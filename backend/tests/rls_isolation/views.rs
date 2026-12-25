@@ -93,6 +93,8 @@ async fn the_app_role_updates_only_the_editable_view_columns() {
         ("is_default", true),
         ("version", true),
         ("updated_at", true),
+        // Migration 0098.
+        ("is_saved_by_person", true),
         ("id", false),
         ("tenant_id", false),
         ("user_id", false),
@@ -128,12 +130,24 @@ async fn each_tenant_sees_and_writes_only_its_own_views() {
     let (g_object, g_user) = ids(&mut gtx).await;
     gtx.commit().await.unwrap();
 
+    // A row is nobody's choice until a person saves it (migration 0098).
+    let mut tx = tx_as(&pool, a).await;
+    let marked: bool =
+        sqlx::query_scalar("SELECT is_saved_by_person FROM view_preferences WHERE id = $1")
+            .bind(view)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    assert!(!marked);
+    drop(tx);
+
     // Another tenant's session: the row is invisible to SELECT, UPDATE and DELETE, and a row
     // carrying the foreign tenant id is refused.
     let mut tx = tx_as(&pool, g).await;
     for sql in [
         "SELECT count(*) FROM view_preferences WHERE id = $1",
         "WITH u AS (UPDATE view_preferences SET page_size = 50 WHERE id = $1 RETURNING 1) SELECT count(*) FROM u",
+        "WITH u AS (UPDATE view_preferences SET is_saved_by_person = true WHERE id = $1 RETURNING 1) SELECT count(*) FROM u",
         "WITH d AS (DELETE FROM view_preferences WHERE id = $1 RETURNING 1) SELECT count(*) FROM d",
     ] {
         let n: i64 = sqlx::query_scalar(sql)
@@ -244,6 +258,7 @@ async fn the_store_keeps_one_default_and_bumps_versions_on_every_change() {
         density: "compact",
         page_size: 50,
         is_default,
+        is_saved_by_person: false,
     };
 
     let first = tx.insert_view(user, object, &values(true)).await.unwrap();

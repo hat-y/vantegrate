@@ -5,9 +5,14 @@
  * alerts ("Avisos") and the checks that passed, collapsed. Mirrors design/arconte-os/02.
  */
 
+import Link from 'next/link';
 import { ChevronDown, CircleAlert, CircleCheck, Info, TriangleAlert } from 'lucide-react';
 import StatusBadge from '@/core/components/ui/StatusBadge';
+import { formatMoney } from '../lib/format';
 import {
+  DOCUMENT_TYPE_LABEL,
+  STATUS_LABEL,
+  type DocumentStatus,
   alertIsWarning,
   severityOf,
   type ArconteDocument,
@@ -29,6 +34,10 @@ function titleOf(check: ArconteValidationCheck, doc: ArconteDocument): string {
       return 'El total no coincide con la suma de los importes';
     case 'LINES':
       return check.message.startsWith('No se leyeron') ? 'No se leyeron renglones' : 'Los renglones no coinciden con los importes';
+    case 'VAT': {
+      const rate = /^El ([\d,]+) % de /.exec(check.message)?.[1];
+      return rate ? `El IVA no coincide con el ${rate} %` : 'El IVA no coincide con los renglones';
+    }
     case 'CAE':
       return 'Revisá el CAE';
     case 'DUPLICATE':
@@ -45,6 +54,20 @@ function titleOf(check: ArconteValidationCheck, doc: ArconteDocument): string {
   }
 }
 
+/** The other document, with what the answer says of it. */
+function looksLike(other: NonNullable<ArconteDocument['duplicateOf']>): string {
+  const type = other.documentType ? (DOCUMENT_TYPE_LABEL[other.documentType] ?? other.documentType) : null;
+  const number = other.documentNumber
+    ? [other.pointOfSale, other.documentNumber].filter(Boolean).join('-')
+    : null;
+  const voucher = type
+    ? [type, other.letter, number].filter(Boolean).join(' ')
+    : number && `N.º ${number}`;
+  const total = other.totalAmount ? formatMoney(other.totalAmount, other.currency) : null;
+  const status = STATUS_LABEL[other.status as DocumentStatus] ?? other.status;
+  return `Se parece a ${other.code}: ${[other.supplierName, voucher, total, status].filter(Boolean).join(' · ')}`;
+}
+
 /** Label of a passed check. */
 function okLabel(code: string): string {
   const labels: Record<string, string> = {
@@ -53,6 +76,7 @@ function okLabel(code: string): string {
     BUYER_TAX_ID: 'CUIT del cliente',
     TOTALS: 'Subtotal + impuestos = total',
     LINES: 'Suma de renglones',
+    VAT: 'IVA por alícuota',
     CAE: 'CAE',
     DUPLICATE: 'Duplicado',
     CONFIDENCE: 'Confianza de la lectura',
@@ -83,6 +107,7 @@ const CHECK_FIELDS: Record<string, readonly string[]> = {
   BUYER_TAX_ID: ['buyerTaxId'],
   CAE: ['cae', 'caeDueDate'],
   LINES: ['lines'],
+  VAT: ['lines', 'netAmount', 'vatAmount'],
   TOTALS: ['netAmount', 'nonTaxedAmount', 'vatAmount', 'perceptionsAmount', 'totalAmount'],
 };
 
@@ -177,6 +202,7 @@ export default function ToResolvePanel({
   canSave,
   saving,
   readOnly,
+  canReread,
   canRead,
   onGo,
   onLines,
@@ -190,6 +216,7 @@ export default function ToResolvePanel({
   saving: boolean;
   /** Approved or exported: nothing is pending. */
   readOnly: boolean;
+  canReread: boolean;
   /** A field the person cannot read is never pointed at (its value is hidden, not missing). */
   canRead: (field: string) => boolean;
   onGo: (field: string) => void;
@@ -275,7 +302,7 @@ export default function ToResolvePanel({
           <TriangleAlert className="size-5 shrink-0" aria-hidden="true" />
           <div className="flex min-w-0 flex-col">
             <b className="font-display text-sm font-bold leading-5">Todavía no se puede aprobar</b>
-            <span className="text-xs leading-4">Arconte no pudo leer el documento: releelo para poder aprobarlo.</span>
+            <span className="text-xs leading-4">{canReread ? 'Arconte no pudo leer el documento: releelo para poder aprobarlo.' : 'Arconte no pudo leer el documento.'}</span>
           </div>
         </div>
       ) : null}
@@ -303,10 +330,18 @@ export default function ToResolvePanel({
               key={`${c.code}-${c.message}`}
               tone={severityOf(c) === 'ERROR' ? 'error' : 'warn'}
               title={titleOf(c, doc)}
-              detail={c.message}
+              detail={c.code === 'DUPLICATE' && doc.duplicateOf ? looksLike(doc.duplicateOf) : c.message}
               code={c.code}
               action={action(c)}
             >
+              {c.code === 'DUPLICATE' && doc.duplicateOf ? (
+                <Link
+                  href={`/arconte/mesa-de-entrada/${doc.duplicateOf.id}`}
+                  className="inline-flex min-h-11 items-center text-xs font-semibold text-primary underline sm:min-h-0"
+                >
+                  Abrir {doc.duplicateOf.code}
+                </Link>
+              ) : null}
               {c.code === 'CONFIDENCE' && lowReadable.length > 0 ? (
                 <div className="mt-1 flex flex-wrap">
                   {lowReadable.map((k) => (

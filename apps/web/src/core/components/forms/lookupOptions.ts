@@ -18,6 +18,7 @@ export type LookupOption = {
   label: string;
   unresolved?: boolean;
   stock?: number;
+  sku?: string;
   /** A product: what it costs and in which currency. */
   priceCents?: number;
   currency?: string;
@@ -25,9 +26,10 @@ export type LookupOption = {
 
 /** What an option carries of a record besides its name. */
 export function optionFacts(data: Record<string, unknown> | null | undefined): Omit<LookupOption, 'value' | 'label'> {
-  const { stock, priceCents, currency } = data ?? {};
+  const { stock, priceCents, currency, sku } = data ?? {};
   return {
     ...(typeof stock === 'number' && Number.isFinite(stock) ? { stock } : {}),
+    ...(typeof sku === 'string' && sku.trim() ? { sku: sku.trim() } : {}),
     ...(typeof priceCents === 'number' && Number.isInteger(priceCents) ? { priceCents } : {}),
     ...(typeof currency === 'string' && /^[A-Z]{3}$/.test(currency) ? { currency } : {}),
   };

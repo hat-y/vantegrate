@@ -1135,7 +1135,7 @@ const VISUAL_READER: [&str; 3] = [
     "tool.vantios-visual-stats:execute",
 ];
 
-async fn visual_query(token: &str, query: Value) -> Res {
+pub(crate) async fn visual_query(token: &str, query: Value) -> Res {
     call(
         Method::POST,
         ACME,
@@ -1197,6 +1197,126 @@ async fn the_visual_arconte_report_needs_read_on_every_field_it_groups_filters_o
     let token = user_with_exact(&grants_hiding(&VISUAL_READER, &["cae", "buyerName"])).await;
     let res = visual_query(&token, json!({"source": "arconte", "groupBy": "supplier"})).await;
     assert_eq!(res.status, 200, "{}", res.body);
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn the_visual_report_subtracts_credit_notes_and_leaves_no_currency_out_of_pesos() {
+    let full = user_with(&grants(&VISUAL_READER)).await;
+    let supplier = format!("Visual {}", Uuid::now_v7().simple());
+    let (first, _) = review_doc(&supplier).await;
+    let (second, _) = review_doc(&supplier).await;
+    let approve = |ids: Vec<Uuid>| async move {
+        sqlx::query("UPDATE arconte_documents SET status = 'approved' WHERE id = ANY($1)")
+            .bind(ids)
+            .execute(&sql().await)
+            .await
+            .unwrap();
+    };
+    approve(vec![first, second]).await;
+    let query = json!({"source": "arconte", "groupBy": "supplier", "supplier": supplier,
+                       "from": "2026-01-01"});
+    let invoices = visual_query(&full, query.clone()).await;
+    assert_eq!(invoices.status, 200, "{}", invoices.body);
+    assert_eq!(invoices.body["currency"], "ARS");
+    assert_eq!(invoices.body["breakdown"][0]["total"], "825000.00");
+    assert_eq!(invoices.body["breakdown"][0]["count"], 2);
+
+    let (note, _) = review_doc(&supplier).await;
+    let (unknown, _) = review_doc(&supplier).await;
+    let (other, _) = review_doc(&supplier).await;
+    sqlx::query(
+        "UPDATE arconte_documents SET \
+           document_type = CASE WHEN id = $1 THEN 'NotaCredito' ELSE document_type END, \
+           currency = CASE WHEN id = $1 THEN currency END, total_amount = 500 \
+         WHERE id = ANY($2)",
+    )
+    .bind(note)
+    .bind(vec![note, unknown, other])
+    .execute(&sql().await)
+    .await
+    .unwrap();
+    approve(vec![note, unknown, other]).await;
+    let mixed = visual_query(&full, query).await;
+    assert_eq!(mixed.status, 200, "{}", mixed.body);
+    assert_eq!(mixed.body["currency"], "ARS");
+    assert_eq!(mixed.body["breakdown"][0]["total"], "824500.00");
+    assert_eq!(mixed.body["breakdown"][0]["count"], 3);
+    sqlx::query("UPDATE arconte_documents SET deleted_at = now() WHERE id = ANY($1)")
+        .bind(vec![first, second, note, unknown, other])
+        .execute(&sql().await)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn the_card_of_a_credit_note_shows_its_total_negative() {
+    let token = user_with(&grants(&APPROVER)).await;
+    let (doc, _) = review_doc("Nota Sur S.A.").await;
+    sqlx::query("UPDATE arconte_documents SET document_type = 'NotaCredito' WHERE id = $1")
+        .bind(doc)
+        .execute(&sql().await)
+        .await
+        .unwrap();
+    let p = propose(&token, doc).await;
+    assert_eq!(p.events[2].data["summary"], "Nota Sur S.A. · $ -412.500,00");
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn the_shares_of_a_report_with_credit_notes_never_pass_100() {
+    let full = user_with(&grants(&VISUAL_READER)).await;
+    let supplier = format!("Partes {}", Uuid::now_v7().simple());
+    let (invoice, _) = review_doc(&supplier).await;
+    let (other, _) = review_doc(&supplier).await;
+    let set = |id: Uuid, kind: &'static str, total: i32| async move {
+        sqlx::query(
+            "UPDATE arconte_documents SET status = 'approved', document_type = $2, \
+               total_amount = $3 WHERE id = $1",
+        )
+        .bind(id)
+        .bind(kind)
+        .bind(total)
+        .execute(&sql().await)
+        .await
+        .unwrap();
+    };
+    let query = json!({"source": "arconte", "groupBy": "document_type", "supplier": supplier,
+                       "from": "2026-01-01"});
+    let shares = |res: &Res| -> Vec<String> {
+        res.body["breakdown"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["sharePercent"].as_str().unwrap().to_string())
+            .collect()
+    };
+
+    // Without negative rows the shares are of the total, as before.
+    set(invoice, "Factura", 3000).await;
+    set(other, "NotaDebito", 1000).await;
+    let plain = visual_query(&full, query.clone()).await;
+    assert_eq!(plain.status, 200, "{}", plain.body);
+    assert_eq!(shares(&plain), ["75.0", "25.0"], "{}", plain.body);
+
+    // 3000 - 1000 = 2000: the invoices are 3000 of the 4000 moved, not 150 % of 2000.
+    set(other, "NotaCredito", 1000).await;
+    let mixed = visual_query(&full, query).await;
+    assert_eq!(mixed.status, 200, "{}", mixed.body);
+    assert_eq!(shares(&mixed), ["75.0", "0.0"], "{}", mixed.body);
+    let main = mixed.body["kpis"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|k| k["label"] == "Principal")
+        .unwrap_or_else(|| panic!("{}", mixed.body));
+    assert_eq!(main["value"], "75,0 %", "the card says what the table says");
+    sqlx::query("UPDATE arconte_documents SET deleted_at = now() WHERE id = ANY($1)")
+        .bind(vec![invoice, other])
+        .execute(&sql().await)
+        .await
+        .unwrap();
 }
 
 /// Takes `:read` and `:edit` of one document field away from a user who already holds it.
@@ -1376,4 +1496,54 @@ async fn the_approve_and_export_cards_show_only_what_the_person_may_read() {
         .find(|e| e.event == "ACTION_CONFIRM_REQUIRED")
         .expect("a card");
     assert!(ask.data["summary"].as_str().unwrap().contains("412.500,00"));
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn the_export_card_subtracts_credit_notes_and_never_adds_a_missing_currency_to_pesos() {
+    let (invoice, _) = review_doc("Proveedor A S.A.").await;
+    let (note, _) = review_doc("Proveedor A S.A.").await;
+    let (unknown, _) = review_doc("Proveedor B S.A.").await;
+    let ids = [invoice, note, unknown];
+    sqlx::query(
+        "UPDATE arconte_documents SET status = 'approved', approved_at = now(), \
+           document_type = CASE WHEN id = $2 THEN 'NotaCredito' ELSE document_type END, \
+           currency = CASE WHEN id = $3 THEN NULL ELSE currency END, \
+           total_amount = CASE WHEN id = $2 THEN 500 WHEN id = $3 THEN 100 ELSE total_amount END \
+         WHERE id = ANY($1)",
+    )
+    .bind(&ids[..])
+    .bind(note)
+    .bind(unknown)
+    .execute(&sql().await)
+    .await
+    .unwrap();
+    let exporter = user_with(&grants(&[
+        "app.arconte:visible",
+        "arconte_documents:read",
+        "tool.arconte_export:execute",
+        "tool.vantios-arconte-export:execute",
+    ]))
+    .await;
+    crate::reset_settings().await;
+    stub::ensure();
+    let base_url = env("TENANCY_BASE_URL");
+    let thread = new_thread(&base_url, ACME, &exporter, None).await;
+    let args = json!({"ids": ids});
+    let text = format!("[[S:tool|arconte.export_docs|{args}]] exportá");
+    let mut res = post_run(&base_url, ACME, &exporter, &thread, &text, None).await;
+    let events = read_events(&mut res, |_| false).await;
+    let ask = events
+        .iter()
+        .find(|e| e.event == "ACTION_CONFIRM_REQUIRED")
+        .unwrap_or_else(|| panic!("{events:?}"));
+    let summary = ask.data["summary"].as_str().unwrap();
+    assert!(summary.contains("$ 412.000,00"), "{summary}");
+    assert!(summary.contains("100,00 (Sin moneda)"), "{summary}");
+    assert!(!summary.contains("$ 100,00"), "{summary}");
+    sqlx::query("UPDATE arconte_documents SET deleted_at = now() WHERE id = ANY($1)")
+        .bind(&ids[..])
+        .execute(&sql().await)
+        .await
+        .unwrap();
 }

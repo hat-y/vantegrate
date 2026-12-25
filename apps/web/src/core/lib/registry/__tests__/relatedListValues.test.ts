@@ -4,12 +4,10 @@ import {
   collectRecordFieldValues,
   formatLookupQtyLabel,
   lineQtyByLookupId,
-  pruneEmptyRelatedColumns,
   readRecordField,
   relatedNameCell,
   scalarCellValue,
 } from '../relatedListValues';
-import type { RelatedListColumn } from '../relatedLists.types';
 
 function envelope(data: Record<string, unknown>, id = 'rec-1'): RecordEnvelope {
   return {
@@ -43,55 +41,6 @@ describe('relatedNameCell', () => {
     );
     expect(relatedNameCell(envelope({ title: 'Acme' }), 'Name')).toBe('Acme');
     expect(relatedNameCell(envelope({}), 'Name')).toBe('rec-1');
-  });
-});
-
-describe('pruneEmptyRelatedColumns', () => {
-  const columns: RelatedListColumn[] = [
-    { apiName: 'Name', label: 'Nombre', kind: 'text' },
-    { apiName: 'status', label: 'Estado', kind: 'picklist' },
-    { apiName: 'productId', label: 'Producto', kind: 'lookup' },
-    { apiName: 'qty', label: 'Cantidad', kind: 'number' },
-    { apiName: 'notes', label: 'Notas', kind: 'text' },
-  ];
-
-  it('drops columns that are empty on every row', () => {
-    const items = [
-      envelope({ Name: 'Pedido a', status: 'borrador' }),
-      envelope({ Name: 'Pedido b', status: 'enviado', notes: 'ok' }),
-    ];
-    expect(
-      pruneEmptyRelatedColumns(columns, items).map((c) => c.apiName),
-    ).toEqual(['Name', 'status', 'notes']);
-  });
-
-  it('keeps Name even when the payload stored a different label key', () => {
-    const items = [envelope({ nombre: 'Taladro' })];
-    expect(
-      pruneEmptyRelatedColumns(columns, items).map((c) => c.apiName),
-    ).toEqual(['Name']);
-  });
-
-  it('keeps original columns when the list is empty', () => {
-    expect(pruneEmptyRelatedColumns(columns, []).map((c) => c.apiName)).toEqual(
-      columns.map((c) => c.apiName),
-    );
-  });
-
-  it('keeps productId and qty when they live on items[] lines', () => {
-    const items = [
-      envelope({
-        Name: 'Pedido a',
-        status: 'borrador',
-        items: [
-          { productId: 'prod-a', qty: 2 },
-          { productId: 'prod-b', qty: 1 },
-        ],
-      }),
-    ];
-    expect(
-      pruneEmptyRelatedColumns(columns, items).map((c) => c.apiName),
-    ).toEqual(['Name', 'status', 'productId', 'qty']);
   });
 });
 

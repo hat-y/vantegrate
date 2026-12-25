@@ -119,6 +119,14 @@ export function operatorsForKind(kind: string): OperatorSpec[] {
   return OPERATORS_BY_KIND[kind] ?? [EQ];
 }
 
+/** A counted column is never empty, so it is not asked whether it is. */
+export function operatorsForField(field: Pick<FieldDefinition, 'kind' | 'config'>): OperatorSpec[] {
+  const operators = operatorsForKind(field.kind);
+  return (field.config as { counted?: boolean } | null)?.counted
+    ? operators.filter((o) => o.value !== '__null' && o.value !== '__notnull')
+    : operators;
+}
+
 export function defaultOperatorForKind(kind: string): PanelOperator {
   return operatorsForKind(kind)[0]?.value ?? '__eq';
 }

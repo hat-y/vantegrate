@@ -12,6 +12,7 @@ mod onboarding;
 
 mod access;
 mod catalog;
+mod pictures;
 mod storage;
 mod upload;
 
@@ -377,6 +378,11 @@ pub(crate) async fn serve(host: &str, t: &str, media: &str) -> Res {
         None,
     )
     .await
+}
+
+pub(crate) async fn make_main(host: &str, t: &str, media: &str) -> Res {
+    let path = format!("/api/core/media/{media}/main");
+    call(Method::POST, host, &path, Some(t), None).await
 }
 
 pub(crate) async fn remove(host: &str, t: &str, media: &str) -> Res {

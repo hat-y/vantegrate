@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import type { VantiosVisualReportDto } from '@vantegrate/api-types';
 import { formatSize } from './attachments';
+import { keepAmounts, ProposalCard } from './ProposalCard';
 import type { ChatFeedback, ChatMessage, PendingConfirm, ToolStep } from './chatTypes';
 import { FeedbackControl } from './FeedbackControl';
 import { Avatar } from '@/core/components/ui/Avatar';
@@ -215,7 +216,11 @@ function ConfirmCard({
       </header>
       <div className="vantios-confirm-body">
         <h3>{confirm.title}</h3>
-        <p className="vantios-confirm-summary">{confirm.summary}</p>
+        {confirm.card ? (
+          <ProposalCard card={confirm.card} />
+        ) : (
+          <p className="vantios-confirm-summary">{keepAmounts(confirm.summary)}</p>
+        )}
         {state.kind === 'confirmed' ? (
           <p className="vantios-done vantios-done-y" role="status">
             <span className="vantios-ok" aria-hidden="true">

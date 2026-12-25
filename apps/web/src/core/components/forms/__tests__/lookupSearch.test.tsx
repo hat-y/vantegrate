@@ -53,15 +53,15 @@ const input = () => screen.getByRole('combobox') as HTMLInputElement;
 const names = () => screen.queryAllByRole('option').map((o) => o.textContent);
 const type = (value: string) => fireEvent.change(input(), { target: { value } });
 
-function Controlled({ options, onChange }: { options: typeof capped; onChange: (id: string) => void }) {
+function Controlled({ of = field, options, onChange }: { of?: FieldDefinition; options: typeof capped; onChange: (id: string) => void }) {
   const [value, setValue] = React.useState('');
   return (
-    <LookupField field={field} value={value} options={options} onChange={(id) => { setValue(id); onChange(id); }} />
+    <LookupField field={of} value={value} options={options} onChange={(id) => { setValue(id); onChange(id); }} />
   );
 }
-function open(options = capped) {
+function open(options = capped, of?: FieldDefinition) {
   const onChange = vi.fn();
-  renderWithQuery(<Controlled options={options} onChange={onChange} />);
+  renderWithQuery(<Controlled of={of} options={options} onChange={onChange} />);
   act(() => input().focus());
   return onChange;
 }
@@ -134,8 +134,9 @@ describe('búsqueda de una referencia con la lista recortada', () => {
     expect(names()[0]).toBe('Cliente 7');
   });
 
-  it('con la lista completa no pregunta nada', async () => {
-    open(capped.slice(0, 99));
+  // Clients and products are also found by phone, e-mail or SKU, which only the server looks at.
+  it('con la lista completa de un objeto que se conoce por su nombre no pregunta nada', async () => {
+    open(capped.slice(0, 99), { ...field, config: { objectApiName: 'Company' } });
     type('Zeta');
     await new Promise((resolve) => setTimeout(resolve, 400));
     expect(calls).toHaveLength(0);

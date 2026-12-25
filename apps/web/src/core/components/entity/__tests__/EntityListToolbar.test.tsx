@@ -250,7 +250,7 @@ describe('EntityListToolbar (filter panel)', () => {
     render(<EntityListToolbar objectKey="Customer" fields={[statusField]} />);
 
     expect(screen.getByTestId('entity-list-active-filters')).toBeTruthy();
-    expect(screen.getByLabelText('Quitar Estado = active')).toBeTruthy();
+    expect(screen.getByLabelText('Quitar Estado = Activo')).toBeTruthy();
     expect(screen.getByLabelText('Quitar Búsqueda “acme”')).toBeTruthy();
 
     fireEvent.click(screen.getByTestId('entity-list-clear-filters'));
@@ -266,7 +266,7 @@ describe('EntityListToolbar (filter panel)', () => {
 
     render(<EntityListToolbar objectKey="Customer" fields={[statusField, amountField]} />);
 
-    fireEvent.click(screen.getByLabelText('Quitar Estado = active'));
+    fireEvent.click(screen.getByLabelText('Quitar Estado = Activo'));
 
     const url = lastUrl();
     expect(url).not.toContain('filter[status]');
@@ -283,18 +283,16 @@ describe('EntityListToolbar (filter panel)', () => {
     expect(screen.getByTestId('filter-panel-badge').textContent).toBe('2');
   });
 
-  it('(n) renders column trigger and view indicator when supplied via props', () => {
+  it('(n) renders the column trigger when supplied via props', () => {
     render(
       <EntityListToolbar
         objectKey="Customer"
         fields={[]}
         renderColumnTrigger={() => <button data-testid="column-trigger-stub">Columns</button>}
-        renderViewIndicator={() => <span data-testid="view-indicator-stub">Guardado</span>}
       />,
     );
 
     expect(screen.getByTestId('column-trigger-stub')).toBeTruthy();
-    expect(screen.getByTestId('view-indicator-stub')).toBeTruthy();
   });
 
   it('(o) date between encodes as filter[field__between]=from,to', () => {

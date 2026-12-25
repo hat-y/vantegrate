@@ -1,5 +1,5 @@
 // @vitest-environment node
-// T23: the lines of an order arrive with their currency and the totals of the server.
+// sellium-records S22: the products of an order are only in «Detalles».
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('next/headers', () => ({ cookies: async () => ({ get: () => ({ value: 'jwt' }) }) }));
@@ -7,6 +7,7 @@ const backendFetch = vi.fn();
 vi.mock('@/core/lib/backend/backendFetch', () => ({ backendFetch: (...args: unknown[]) => backendFetch(...args) }));
 
 const { loadRelatedListsForRecord } = await import('@/core/lib/registry/loadRelatedLists');
+const { loadOrderProductOptions } = await import('@/core/lib/registry/orderProductOptions');
 
 const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
 const obj = (apiName: string) => ({ id: apiName, apiName, label: apiName, pluralLabel: apiName, isActive: true, isSystem: true });
@@ -15,8 +16,8 @@ const TOTALS = [
   { currency: 'USD', totalCents: 200 },
 ];
 
-describe('order lines', () => {
-  it('keep the currency of each line and one total per currency', async () => {
+describe('the products of an order', () => {
+  it('are no list of «Relacionados»: the ones to add keep their price and currency', async () => {
     backendFetch.mockImplementation(async (_source: unknown, path: string) => {
       const url = new URL(path, 'http://x');
       if (url.pathname === '/api/v1/objects') return json({ items: [obj('Order'), obj('Product')], total: 2, page: 1, pageSize: 100 });
@@ -39,10 +40,12 @@ describe('order lines', () => {
       return json({ items: [{ id: 'p1', data: { Name: 'Yerba', priceCents: 100, currency: 'ARS' } }, { id: 'p2', data: { Name: 'Termo' } }] });
     });
 
-    const lists = await loadRelatedListsForRecord('Order', 'o1');
-    const lines = lists.find((l) => l.definition.kind === 'order-items')!;
-    expect(lines.items.map((i) => i.data.currency)).toEqual(['ARS', 'USD']);
-    expect(lines.totals).toEqual(TOTALS);
-    expect(lines.lookupOptions?.productId?.[0]).toEqual({ value: 'p1', label: 'Yerba', priceCents: 100, currency: 'ARS' });
+    expect(await loadRelatedListsForRecord('Order', 'o1')).toEqual([]);
+    expect((await loadOrderProductOptions())[0]).toEqual({
+      value: 'p1',
+      label: 'Yerba',
+      priceCents: 100,
+      currency: 'ARS',
+    });
   });
 });

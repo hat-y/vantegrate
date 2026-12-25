@@ -3,6 +3,7 @@
 import React, { memo, useEffect, useRef, useState } from 'react';
 import { ArrowUp, FileText, Globe, Image as ImageIcon, Mic, Paperclip, Square, X } from 'lucide-react';
 import type { VantiosAttachmentConfigDto, VantiosVoiceConfigDto } from '@vantegrate/api-types';
+import { useKeyboard, withMod } from '@/core/lib/shortcuts';
 import { extensionOf, formatSize } from './attachments';
 import type { ChatAttachment, ChatVoice, ViewContext } from './chatTypes';
 import { ViewIcon, viewLabel } from './parts';
@@ -62,6 +63,8 @@ export const Composer = memo(function Composer({
   ensureThread = noThread,
 }: ComposerProps) {
   const [draft, setDraft] = useState('');
+  const sendKeys = withMod(useKeyboard(), 'Enter');
+  const sendHint = enterSends ? 'Enter envía' : sendKeys && `${sendKeys} envía`;
   const picker = useRef<HTMLInputElement>(null);
   const files = useAttachments(attachments, threadId, ensureThread);
   const canAttach = attachments?.enabled === true;
@@ -319,7 +322,7 @@ export const Composer = memo(function Composer({
       </div>
       <p className="vantios-foot">
         <span>VantiOS puede equivocarse. Revisá antes de aprobar.</span>
-        <span>{enterSends ? 'Enter envía' : '⌘/Ctrl + Enter envía'}</span>
+        {sendHint ? <span>{sendHint}</span> : null}
       </p>
     </form>
   );

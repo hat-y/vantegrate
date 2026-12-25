@@ -3,7 +3,11 @@
 //! tables, all inside the tenant transaction. Rules about WHEN they may be called (draft only,
 //! state machine, capabilities) belong to the domain layer (T57).
 //!
-//! Stock protocol for a caller changing several products: `ensure_product_stock` for each, then
+//! Every change of the ledger is written into the Product record's `stock` in the same
+//! transaction (`stock::mirror_stock`).
+//!
+//! Stock protocol for a caller changing several products: `ensure_product_stock` for each in
+//! product-id order (it locks the record), then
 //! `lock_product_stock` for the whole set (always in product-id order, so two orders with
 //! opposite line order cannot deadlock), then `apply_stock_delta` per product. A refused delta
 //! changes nothing and leaves the transaction usable; the caller decides to roll back.
@@ -14,6 +18,8 @@ use chrono::{DateTime, Utc};
 use sqlx::FromRow;
 use uuid::Uuid;
 
+use crate::records::Visibility;
+use crate::stock::units_sql;
 use crate::{StoreError, TenantTx, new_id};
 
 /// `ORD-<year>-<NNN>`: at least three digits, more when the counter grows past 999.
@@ -43,6 +49,28 @@ pub struct OrderLine {
     pub created_at: DateTime<Utc>,
 }
 
+/// A line with what its product is today.
+#[derive(Debug, Clone, FromRow)]
+pub struct OrderLineProduct {
+    #[sqlx(flatten)]
+    pub line: OrderLine,
+    /// The product is one `visibility` reaches.
+    pub visible: bool,
+    pub name: Option<String>,
+    pub sku: Option<String>,
+    pub deleted: bool,
+    pub available: i32,
+}
+
+/// What the lines of one order add up to in one currency.
+#[derive(Debug, Clone, FromRow)]
+pub struct OrderCurrencySum {
+    pub order_id: Uuid,
+    pub currency: String,
+    pub cents: i64,
+    pub lines: i64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, FromRow)]
 pub struct ProductStock {
     pub product_id: Uuid,
@@ -57,6 +85,9 @@ pub enum StockReason {
     Rollback,
     Adjust,
     Seed,
+    Count,
+    Received,
+    Lost,
 }
 
 impl StockReason {
@@ -67,6 +98,9 @@ impl StockReason {
             StockReason::Rollback => "rollback",
             StockReason::Adjust => "adjust",
             StockReason::Seed => "seed",
+            StockReason::Count => "count",
+            StockReason::Received => "received",
+            StockReason::Lost => "lost",
         }
     }
 }
@@ -221,6 +255,125 @@ impl TenantTx {
         .await?)
     }
 
+    /// The lines of an order with their products, in one statement. `products` is the Product
+    /// object and the caller's read visibility of it; `None` when they may not read products.
+    pub async fn list_order_lines_with_products(
+        &mut self,
+        order_id: Uuid,
+        products: Option<(Uuid, Visibility)>,
+    ) -> Result<Vec<OrderLineProduct>, StoreError> {
+        let visible = Visibility::sql(3, 4, 5);
+        let (object, (user, write, owd)) = match products {
+            Some((object, visibility)) => (Some(object), visibility.args()),
+            None => (None, Visibility::All.args()),
+        };
+        Ok(sqlx::query_as(&format!(
+            "SELECT i.id, i.order_id, i.product_id, i.position, i.qty, i.unit_price_cents, \
+                    i.currency, i.created_at, r.id IS NOT NULL AS visible, \
+                    NULLIF(btrim(r.data ->> 'Name'), '') AS name, \
+                    NULLIF(btrim(r.data ->> 'sku'), '') AS sku, \
+                    r.deleted_at IS NOT NULL AS deleted, \
+                    COALESCE(s.quantity, {units}, 0) AS available \
+             FROM order_items i \
+             JOIN custom_object_records p ON p.id = i.product_id AND p.tenant_id = i.tenant_id \
+             LEFT JOIN product_stock s \
+               ON s.tenant_id = i.tenant_id AND s.product_id = i.product_id \
+             LEFT JOIN custom_object_records r \
+               ON r.id = i.product_id AND r.object_id = $2 AND {visible} \
+             WHERE i.order_id = $1 ORDER BY i.position",
+            units = units_sql("p.data")
+        ))
+        .bind(order_id)
+        .bind(object)
+        .bind(user)
+        .bind(write)
+        .bind(owd)
+        .fetch_all(&mut **self)
+        .await?)
+    }
+
+    /// The sums of the lines of each of `order_ids`, per currency, in one statement.
+    pub async fn order_currency_sums(
+        &mut self,
+        order_ids: &[Uuid],
+    ) -> Result<Vec<OrderCurrencySum>, StoreError> {
+        Ok(sqlx::query_as(
+            "SELECT order_id, currency, \
+                    LEAST(sum(qty::numeric * unit_price_cents), 9223372036854775807)::bigint \
+                      AS cents, count(*) AS lines \
+             FROM order_items WHERE order_id = ANY($1) \
+             GROUP BY order_id, currency ORDER BY order_id, currency",
+        )
+        .bind(order_ids)
+        .fetch_all(&mut **self)
+        .await?)
+    }
+
+    /// The units of `product` in each of `order_ids`, in one query.
+    pub async fn order_product_quantities(
+        &mut self,
+        order_ids: &[Uuid],
+        product: Uuid,
+    ) -> Result<Vec<(Uuid, i64)>, StoreError> {
+        Ok(sqlx::query_as(
+            "SELECT order_id, sum(qty)::bigint FROM order_items \
+             WHERE order_id = ANY($1) AND product_id = $2 GROUP BY order_id",
+        )
+        .bind(order_ids)
+        .bind(product)
+        .fetch_all(&mut **self)
+        .await?)
+    }
+
+    /// The day each of `record_ids` was created, as it is lived in `zone` (`YYYY-MM-DD`).
+    pub async fn record_days(
+        &mut self,
+        record_ids: &[Uuid],
+        zone: &str,
+    ) -> Result<Vec<(Uuid, String)>, StoreError> {
+        Ok(sqlx::query_as(
+            "SELECT id, to_char(created_at AT TIME ZONE $2, 'YYYY-MM-DD') \
+             FROM custom_object_records WHERE id = ANY($1)",
+        )
+        .bind(record_ids)
+        .bind(zone)
+        .fetch_all(&mut **self)
+        .await?)
+    }
+
+    /// Writes a line again with another quantity: same id, position, price and currency. The
+    /// caller holds the order's row lock.
+    pub async fn set_order_line_qty(
+        &mut self,
+        line: &OrderLine,
+        qty: i32,
+    ) -> Result<(), StoreError> {
+        // The app role may delete and insert lines, not update them.
+        sqlx::query("DELETE FROM order_items WHERE id = $1")
+            .bind(line.id)
+            .execute(&mut **self)
+            .await?;
+        sqlx::query(
+            "INSERT INTO order_items (id, tenant_id, order_id, order_object_id, product_id, \
+               product_object_id, position, qty, unit_price_cents, currency, created_at) \
+             SELECT $1, $2, o.id, o.object_id, p.id, p.object_id, $5, $6, $7, $8, $9 \
+             FROM custom_object_records o, custom_object_records p \
+             WHERE o.id = $3 AND p.id = $4 AND o.tenant_id = $2 AND p.tenant_id = $2",
+        )
+        .bind(line.id)
+        .bind(self.tenant_id)
+        .bind(line.order_id)
+        .bind(line.product_id)
+        .bind(line.position)
+        .bind(qty)
+        .bind(line.unit_price_cents)
+        .bind(&line.currency)
+        .bind(line.created_at)
+        .execute(&mut **self)
+        .await?;
+        Ok(())
+    }
+
     /// Removes one line of the order; `false` when it is not a line of that order.
     pub async fn delete_order_line(
         &mut self,
@@ -241,6 +394,8 @@ impl TenantTx {
     /// The stock row of a product, creating it on first use from the Product record's `stock`
     /// value (truncated, clamped to 0..=i32::MAX, 0 when absent) with a 'seed' movement (none
     /// when 0: a ledger delta cannot be 0). The boolean is true when THIS call seeded it. The
+    /// product record is locked first (`FOR NO KEY UPDATE`): every writer of its stock takes the
+    /// record before the ledger row. The
     /// insert is `ON CONFLICT DO NOTHING`, so concurrent first uses seed exactly once. `None`
     /// when the record does not exist in this tenant; a record that is not a Product is a
     /// foreign key violation.
@@ -248,11 +403,23 @@ impl TenantTx {
         &mut self,
         product_id: Uuid,
     ) -> Result<Option<(ProductStock, bool)>, StoreError> {
+        self.ensure_product_stock_by(product_id, None).await
+    }
+
+    pub(crate) async fn ensure_product_stock_by(
+        &mut self,
+        product_id: Uuid,
+        actor: Option<Uuid>,
+    ) -> Result<Option<(ProductStock, bool)>, StoreError> {
+        sqlx::query("SELECT 1 FROM custom_object_records WHERE id = $1 FOR NO KEY UPDATE")
+            .bind(product_id)
+            .execute(&mut **self)
+            .await?;
         // A concurrent first use that rolls back after we waited on its insert leaves us with
         // neither a row of our own nor one to read: re-read the record and retry (the insert
         // then succeeds), so `None` only ever means "no such record" (T57, T56 advisory).
         for _ in 0..3 {
-            if let Some(found) = self.ensure_product_stock_once(product_id).await? {
+            if let Some(found) = self.ensure_product_stock_once(product_id, actor).await? {
                 return Ok(Some(found));
             }
             let exists: bool = sqlx::query_scalar(
@@ -271,31 +438,35 @@ impl TenantTx {
     async fn ensure_product_stock_once(
         &mut self,
         product_id: Uuid,
+        actor: Option<Uuid>,
     ) -> Result<Option<(ProductStock, bool)>, StoreError> {
-        let inserted: Option<ProductStock> = sqlx::query_as(
+        let inserted: Option<ProductStock> = sqlx::query_as(&format!(
             "INSERT INTO product_stock (tenant_id, product_id, product_object_id, quantity) \
-             SELECT $1, p.id, p.object_id, \
-               LEAST(GREATEST(trunc(CASE WHEN jsonb_typeof(p.data -> 'stock') = 'number' \
-                 THEN (p.data ->> 'stock')::numeric ELSE 0 END), 0), 2147483647)::int \
+             SELECT $1, p.id, p.object_id, COALESCE({units}, 0) \
              FROM custom_object_records p WHERE p.id = $2 AND p.tenant_id = $1 \
              ON CONFLICT (tenant_id, product_id) DO NOTHING \
              RETURNING product_id, quantity, updated_at",
-        )
+            units = units_sql("p.data")
+        ))
         .bind(self.tenant_id)
         .bind(product_id)
         .fetch_optional(&mut **self)
         .await?;
         if let Some(stock) = inserted {
             if stock.quantity > 0 {
-                self.insert_movement(&StockChange {
-                    product_id,
-                    delta: stock.quantity,
-                    reason: StockReason::Seed,
-                    order_id: None,
-                    actor_id: None,
-                })
+                self.insert_movement(
+                    &StockChange {
+                        product_id,
+                        delta: stock.quantity,
+                        reason: StockReason::Seed,
+                        order_id: None,
+                        actor_id: actor,
+                    },
+                    None,
+                )
                 .await?;
             }
+            self.mirror_stock(product_id, actor).await?;
             return Ok(Some((stock, true)));
         }
         let existing: Option<ProductStock> = sqlx::query_as(
@@ -315,14 +486,13 @@ impl TenantTx {
         &mut self,
         product_ids: &[Uuid],
     ) -> Result<Vec<(Uuid, i32)>, StoreError> {
-        Ok(sqlx::query_as(
-            "SELECT p.id, COALESCE(s.quantity, \
-               LEAST(GREATEST(trunc(CASE WHEN jsonb_typeof(p.data -> 'stock') = 'number' \
-                 THEN (p.data ->> 'stock')::numeric ELSE 0 END), 0), 2147483647)::int) \
+        Ok(sqlx::query_as(&format!(
+            "SELECT p.id, COALESCE(s.quantity, {units}, 0) \
              FROM custom_object_records p \
              LEFT JOIN product_stock s ON s.tenant_id = p.tenant_id AND s.product_id = p.id \
              WHERE p.tenant_id = $1 AND p.id = ANY($2)",
-        )
+            units = units_sql("p.data")
+        ))
         .bind(self.tenant_id)
         .bind(product_ids)
         .fetch_all(&mut **self)
@@ -352,9 +522,18 @@ impl TenantTx {
     /// Adds `delta` to the stock and appends the ledger row, as one guarded UPDATE: a result
     /// below zero (or above `i32::MAX`) matches no row, so nothing is written and the
     /// transaction stays usable. The caller should hold the row lock (`lock_product_stock`).
+    /// The record's `stock` follows.
     pub async fn apply_stock_delta(
         &mut self,
         change: &StockChange,
+    ) -> Result<ProductStock, StockError> {
+        self.apply_stock_change(change, None).await
+    }
+
+    pub(crate) async fn apply_stock_change(
+        &mut self,
+        change: &StockChange,
+        note: Option<&str>,
     ) -> Result<ProductStock, StockError> {
         if change.delta == 0 {
             return Err(StockError::ZeroDelta);
@@ -396,16 +575,22 @@ impl TenantTx {
                 Some(_) => StockError::Overflow(change.product_id),
             });
         };
-        self.insert_movement(change).await?;
+        self.insert_movement(change, note).await?;
+        self.mirror_stock(change.product_id, change.actor_id)
+            .await?;
         Ok(stock)
     }
 
-    async fn insert_movement(&mut self, c: &StockChange) -> Result<(), StoreError> {
+    async fn insert_movement(
+        &mut self,
+        c: &StockChange,
+        note: Option<&str>,
+    ) -> Result<(), StoreError> {
         sqlx::query(
             "INSERT INTO stock_movements (id, tenant_id, product_id, order_id, order_object_id, \
-               order_api_name, delta, reason, actor_id) \
+               order_api_name, delta, reason, actor_id, note) \
              VALUES ($1, $2, $3, $4, (SELECT object_id FROM custom_object_records WHERE id = $4), \
-               CASE WHEN $4::uuid IS NULL THEN NULL ELSE 'Order' END, $5, $6, $7)",
+               CASE WHEN $4::uuid IS NULL THEN NULL ELSE 'Order' END, $5, $6, $7, $8)",
         )
         .bind(new_id())
         .bind(self.tenant_id)
@@ -414,6 +599,7 @@ impl TenantTx {
         .bind(c.delta)
         .bind(c.reason.as_str())
         .bind(c.actor_id)
+        .bind(note)
         .execute(&mut **self)
         .await?;
         Ok(())
