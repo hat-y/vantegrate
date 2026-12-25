@@ -572,6 +572,29 @@ export interface ArcontePurchasePrices {
 	lines: ArcontePurchasePrice[];
 }
 
+/** One value of a reading, by the API name of the field. */
+export interface ArconteReadField {
+	field: string;
+	value: string;
+	/** What the model said, 0 to 100; `null` for the data it gives without one (type, letter). */
+	confidence?: number;
+}
+
+/** What a model read in a document, before any correction (`GET /documents/{id}/readings`). */
+export interface ArconteReading {
+	id: string;
+	/** `first` (it fills the document) or `control` (the second reading of a doubtful one). */
+	kind: string;
+	model: string;
+	/** Two readings with the same value were made with the same prompt. */
+	promptVersion: string;
+	/** Only the values it found, without the fields the caller may not read. */
+	fields: ArconteReadField[];
+	/** `null` when the caller may not read the lines. */
+	lines?: ArconteDocumentLine[];
+	createdAt: string;
+}
+
 /** A stored per-model result (`RunResultRowSchema`, plus `error`). */
 export interface ArconteRunResultRow {
 	resultId: string;

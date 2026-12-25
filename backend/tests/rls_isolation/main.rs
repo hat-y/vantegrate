@@ -7,6 +7,7 @@
 
 mod ai_app_caps;
 mod arconte;
+mod arconte_readings;
 mod arconte_void;
 mod assistant_runtime;
 mod audit_order;
@@ -700,6 +701,7 @@ async fn migrator_is_not_privileged_but_owns_the_schema() {
             "arconte_document_counters",
             "arconte_document_lines",
             "arconte_documents",
+            "arconte_readings",
             "arconte_run_results",
             "arconte_runs",
             "arconte_settings",

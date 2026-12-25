@@ -93,6 +93,31 @@ pub struct ArconteLineRow {
     pub amount: Option<String>,
 }
 
+/// A reading to keep. `fields`, `lines` and `answer` (the untouched JSON of the model) are jsonb
+/// text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewArconteReading {
+    /// `first` or `control`.
+    pub kind: &'static str,
+    pub model: String,
+    pub prompt_version: String,
+    pub fields: String,
+    pub lines: String,
+    pub answer: String,
+}
+
+/// A kept reading without its `answer`, which is never served.
+#[derive(Debug, Clone, PartialEq, Eq, FromRow)]
+pub struct ArconteReadingRow {
+    pub id: Uuid,
+    pub kind: String,
+    pub model: String,
+    pub prompt_version: String,
+    pub fields: String,
+    pub lines: String,
+    pub created_at: DateTime<Utc>,
+}
+
 /// One column assignment of a document edit.
 #[derive(Debug, Clone, PartialEq)]
 pub enum PatchValue {
@@ -916,6 +941,47 @@ impl TenantTx {
         }
         self.write_arconte_lines(id, lines).await?;
         Ok(true)
+    }
+
+    /// Keeps a reading. Append-only.
+    pub async fn insert_arconte_reading(
+        &mut self,
+        document: Uuid,
+        reading: &NewArconteReading,
+    ) -> Result<(), StoreError> {
+        sqlx::query(
+            "INSERT INTO arconte_readings (id, tenant_id, document_id, kind, model, \
+               prompt_version, fields, lines, answer) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7::text::jsonb, $8::text::jsonb, \
+               $9::text::jsonb)",
+        )
+        .bind(new_id())
+        .bind(self.tenant_id)
+        .bind(document)
+        .bind(reading.kind)
+        .bind(&reading.model)
+        .bind(&reading.prompt_version)
+        .bind(&reading.fields)
+        .bind(&reading.lines)
+        .bind(&reading.answer)
+        .execute(&mut **self)
+        .await?;
+        Ok(())
+    }
+
+    /// The readings of a document, oldest first.
+    pub async fn arconte_readings(
+        &mut self,
+        document: Uuid,
+    ) -> Result<Vec<ArconteReadingRow>, StoreError> {
+        Ok(sqlx::query_as(
+            "SELECT id, kind, model, prompt_version, fields::text AS fields, \
+               lines::text AS lines, created_at \
+             FROM arconte_readings WHERE document_id = $1 ORDER BY created_at, id",
+        )
+        .bind(document)
+        .fetch_all(&mut **self)
+        .await?)
     }
 
     /// The oldest other live document (not `error`, `processing` or `voided`) with this duplicate

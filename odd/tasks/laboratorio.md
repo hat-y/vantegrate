@@ -1,0 +1,33 @@
+# Laboratorio de agentes
+
+Plan vigente: `docs/product/laboratorio/primera-version.md` (rama `docs/laboratorio-agentes`, todavía sin publicar).
+Orden acordado con el dueño: A1 primero, después L1. Push y PR, solo con su permiso.
+
+## Specs
+
+- **S1** «Guardar lo que leyó la IA. Valor, confianza y modelo originales de cada dato, aunque después se corrija o se relea.»
+- **S2** «Corregir un total deja ver el leído y el corregido.»
+- **S3** «Quien no puede ver un campo tampoco ve su valor original.»
+- **S4** «Leer el QR fiscal. Decodificarlo sin IA y comparar con lo leído.» «Un QR ajeno o roto no frena la lectura.»
+- **S5** «La puerta. Permiso `agent-lab`, entrada en el menú, página Agentes con los tres que ya existen (VantiOS, Lectura de facturas, Resumen de conversaciones), tablas de agentes y ajustes.» «Quien no tiene el permiso no ve el menú y la API le contesta 403. Un agente de una empresa no se ve desde otra.»
+- **S6** «Solo la gente de Vantegrate tiene administrador del sistema»: el permiso es común y lo trae ese conjunto.
+
+## Tasks
+
+- [x] **A1** (S1-S3) Tabla `arconte_readings`, escrita al leer, y `GET /arconte/documents/{id}/readings`. Riesgo: item 1 y 2 (datos que no se recuperan, permisos por campo).
+- [ ] **A2** (S4) QR fiscal.
+- [x] **L1** (S5, S6) La puerta. Commit `70765a0a`, rama `feat/agent-lab-door`.
+
+## Log
+
+- **L1** «Retomemos el Laboratorio de agentes. […] Te doy el sí para programar la entrega L1. Antes, fijate qué cambió en main y qué otras sesiones están trabajando, y no les avises nada. Push y PR, solo con mi permiso.»
+- **L2** «Solo la gente de Vantegrate tiene administrador del sistema. Para usar los 36 PDF decime como estan esos pdf y si agregalo al plan.»
+- **L3** «Okey empeza con el 1.» (guardar lo que leyó la IA, y después L1)
+- **L4** Decisión: las lecturas van en una tabla aparte que solo agrega, y no en columnas de `arconte_documents`, porque una relectura pisaría la anterior. Lo leído antes de esta migración no se puede recuperar y no se inventa.
+- **L5** A1 en rojo: 4 pruebas de `arconte_intake_rust::readings` (404) y 3 de `rls_isolation` (tabla inexistente). En verde: `check.sh` OK y contratos completos `exit=0` (24 de diciembre). La migración pasó a `0099`: `feat/sellium-records` tomó `0098`.
+- **L6** Verificador independiente: S2 y S3 bien; S1 fallaba, porque se guardaban los datos ya normalizados. Una fecha ilegible se perdía y un tipo desconocido quedaba como «Otro». Se agregó `answer`, el JSON del modelo sin tocar, que la API no devuelve, y ya no se anotan como leídos los valores por defecto.
+- **L7** L1 no crea las tablas `lab_agents` y `lab_settings`: nada las escribiría todavía. Cada una entra con la entrega que la usa (L9 y L2). Los tres agentes de hoy salen de las licencias.
+- **L8** A1 cerrada: commit `baa95809`; `check.sh` y contratos completos en verde; verificador atendido y revisión aprobada.
+- **L9** L1 cerrada: `check.sh` y contratos completos en verde (24 de diciembre). El verificador vio que VantiOS puede tener un modelo por aplicación: ahora se muestra uno por aplicación si difieren. La prueba de `system_administrator` repite también la migración `0100`.
+- **L10** «no subas todavia el PR». La cuenta `test@test.com` de Bravik es de Vantegrate.
+- **L11** Pendiente antes de L2: quien administra la Configuración de un cliente puede darse «Usar el Laboratorio» o ese conjunto. Hoy nada lo impide.
