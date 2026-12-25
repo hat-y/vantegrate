@@ -23,6 +23,8 @@ Vale para cualquier agente o flujo, nuevo o existente (regla 9 de `AGENTS.md`). 
 - **Si no se sabe el costo, se omite `costo_usd`.** Nunca se manda 0 ni un estimado: 0 significa gratis.
 - **También si el flujo falla después de gastar**, con `"ok": false` y su `procesamiento`.
 - **La credencial de OpenRouter es la del cliente**, nunca una compartida: el tope general es el de su cuenta.
+- **El asistente de los chats no tiene credencial de OpenRouter**: le pide el modelo a Vantegrate (abajo), que anota
+  el costo. Un turno que pasó por ahí no necesita `procesamiento`: si lo manda, se ignora.
 - La app y la persona las pone el backend; el flujo no las manda.
 
 Sin esto los usos figuran como «sin costo informado» y **no cuentan para los topes** de Configuración → Aplicaciones →
@@ -36,9 +38,56 @@ ejecución real y se mira que aparezca con su costo en Consumo y topes.
 | Flujo | Lo usa Vantegrate | Informa su costo |
 | --- | --- | --- |
 | Lectura de facturas y documentos | **No**: Arconte le pide a OpenRouter desde el backend | Sí |
-| Asistente que contesta los chats (Sellium) | Sí | **Todavía no** |
+| Asistente que contesta los chats (Sellium) | Sí | Cuando pide el modelo a Vantegrate. El de hoy, **todavía no** |
 
 El flujo de lectura de facturas **no se modifica ni se borra**: otro sistema puede estar usándolo.
+
+## Asistente de los chats: un flujo para todas las empresas
+
+Vantegrate llama al webhook del chat (`N8N_WEBHOOK_URL`) con `Authorization: Bearer <N8N_WEBHOOK_TOKEN>` si está
+configurado. El nodo Webhook tiene que exigir esa clave (credencial Header Auth, que no se commitea).
+
+Cuerpo de cada turno, además de los campos de siempre (`waId`, `displayName`, `wamids`, `userMsg`, `adjuntos`,
+`businessPhoneNumberId`, `channel`, `conversationId`, `tenant`, `entorno`):
+
+| Campo | Qué es |
+| --- | --- |
+| `apiUrl` | Dirección de esa empresa (`https://<empresa>.<dominio>`); todas las llamadas van ahí |
+| `turnPass` | Permiso de ese turno: 10 minutos, esa empresa y esa conversación. No guardarlo ni mostrarlo |
+
+Todas las llamadas llevan `Authorization: Bearer {{turnPass}}`. No hace falta token general ni firma HMAC. La
+memoria del flujo se separa por `tenant` + `conversationId`, nunca solo por el teléfono.
+
+| Pedido (sobre `apiUrl`) | Además | Cuerpo |
+| --- | --- | --- |
+| `GET /api/assistant-runtime-configs/{botId}/published` | | |
+| `POST /api/customers/from-agent` | `X-Agent-Session-User: <id de la persona>` | `{"displayName", "channel": "{{channel}}", "phone", "sessionId": "{{waId}}"}`. En WhatsApp `phone` es `waId` |
+| `POST /api/v1/n8n/orders/preview` | | `{"items": [{"productId", "qty"}]}` |
+| `POST /api/v1/n8n/orders/from-agent` | `X-Agent-Session-User: <id de la persona>` | `{"customerId", "items": [{"productId", "qty"}], "notes"?, "channel": "{{channel}}"}` |
+| `POST /api/chat/display-name` | | `{"manyChatId": "{{waId}}", "channel": "{{channel}}", "displayName"}` |
+| `POST /api/chat/needs-human` | | `{"manyChatId": "{{waId}}", "channel": "{{channel}}", "errorSummary"}` |
+| `POST /api/v1/agent/llm/chat/completions` | | El de OpenRouter |
+
+El catálogo (`GET /api/products`, `/api/products/{slug}`, `/api/categories`) es público y no cambia.
+
+`channel` va siempre en `display-name` y `needs-human` (si falta, es `Web`). Con el permiso de otra conversación la
+respuesta es 403; vencido, mal firmado o en la dirección de otra empresa, 401.
+
+**Pedir una persona** por la ruta hace que la respuesta de ese turno no se envíe (igual que hoy). Para avisar y
+despedirse, devolver en la respuesta del webhook `needsHuman: true` y `needsHumanReason` junto al texto.
+
+**El modelo** (nodo «OpenRouter Chat Model», u OpenAI compatible): Base URL `{{apiUrl}}/api/v1/agent/llm` y como
+API key el `turnPass`. Vantegrate reenvía `model`, `messages`, `tools` (solo de tipo `function`), `tool_choice`,
+`parallel_tool_calls`, `temperature`, `top_p`, `max_tokens`, `max_completion_tokens`, las penalizaciones, `stop`,
+`seed`, `response_format`, `reasoning`, `reasoning_effort` y `stream`; el resto se descarta. Pedido de hasta 1 MiB
+y 120 s por llamada.
+
+| Respuesta | Qué pasó |
+| --- | --- |
+| 401 | Permiso ausente, vencido o de otra empresa |
+| 409 `CONVERSATION_NOT_WITH_ASSISTANT` | Una persona tomó la conversación o está cerrada |
+| 429 `AI_APP_CAP_REACHED` / `RATE_LIMITED` | Tope de Sellium / demasiadas llamadas en esa conversación |
+| 402, 429, 502, 504, otros 4xx | Falla del proveedor, en el formato de error de OpenAI y sin su texto |
 
 ## Correo entrante → Arconte
 

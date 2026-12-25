@@ -80,6 +80,22 @@ Quién puede hacer qué se decide **solo** en Conjuntos de permisos (Setup > Con
 - **Tarjeta en partes:** la propuesta viaja además como `card` (`VantiosCardDto`: cliente, productos, total, avisos, campos con antes y después); `summary` sigue diciendo lo mismo en texto.
 - **Lo guardado se lee con los permisos de quien lee:** en la revisión de conversaciones (detalle y exportación) y en las propuestas pendientes, una llamada que nombra un campo que el lector no puede leer (el costo, por ejemplo) se oculta entera, con su tarjeta, sus argumentos, su resultado y la respuesta del turno. No se borra nada, así que vale para filas anteriores. El lector sigue viendo la pregunta que escribió la persona, qué herramienta se usó, la decisión, los tiempos y el consumo (`vantios/redact.rs`).
 
+### El asistente de los chats: permiso de turno y modelo a través de Vantegrate
+
+Un solo flujo atiende a todas las empresas, así que la separación la pone Vantegrate:
+
+- **Permiso de turno** (`vtp1.…`, `vantegrate-core-auth/src/turn_pass.rs`): va en cada pedido al flujo, vale 10
+  minutos para una empresa y una conversación, y se firma con una clave derivada de `JWT_SECRET` solo para esto:
+  no sirve como sesión ni una sesión sirve como permiso. Con él, las rutas del asistente toman la empresa del
+  permiso (otra dirección: 401) y no aceptan nombrar otra conversación (403). El token general de proveedor sigue
+  andando para los flujos anteriores. Las rutas que actúan como una persona siguen pidiendo
+  `X-Agent-Session-User` y sus permisos.
+- **Modelo** (`POST /api/v1/agent/llm/chat/completions`, `agent_llm.rs`): compatible con OpenRouter y solo con el
+  permiso. Vantegrate pone la clave de la empresa (o la de la plataforma; una propia ilegible no usa otra), anota
+  cada respuesta con su costo (`chat_bot`, Sellium), respeta el tope de Sellium y no deja pasar destino, clave,
+  facturación ni el texto de los errores del proveedor. Ninguna clave de cliente queda en n8n.
+- El permiso no se guarda ni se escribe en registros o auditoría.
+
 ## 3. Versionado de API, Compatibilidad y Errores
 - **Contrato primario `/api/v1/` (OpenAPI 3.1):** generado desde Zod (prototipo) o `utoipa` (Rust).
 - **Regla de compatibilidad hacia atrás (crítica para Desktop/Mobile):** dentro de `/api/v1/` solo se permiten cambios **aditivos** (campos opcionales nuevos). Prohibido renombrar, cambiar tipos o eliminar campos sin abrir `/api/v2/` y una ventana formal de deprecación.
