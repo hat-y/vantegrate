@@ -1,14 +1,12 @@
 'use client';
 
-import React, { useEffect, useId, useRef, useState } from 'react';
+import React, { useId, useState } from 'react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
-import type { ArconteDocumentLine, LabReadResponse, LabReadingDto, VantiosModelCatalogDto } from '@vantegrate/api-types';
+import type { ArconteDocumentLine, LabReadingDto, VantiosModelCatalogDto } from '@vantegrate/api-types';
 import DataTable, { type DataTableColumn } from '@/core/components/ui/DataTable';
-import { userMessage } from '@/core/lib/errors/userError';
-import { DOCUMENT_TYPE_LABEL } from '@/core/modules/arconte/lib/contract';
-import { formatMoney, formatNumber, formatSeconds, formatSize, isoToDmy } from '@/core/modules/arconte/lib/format';
-import { AdminApiError, parseError } from '@/core/modules/vantios/setup/adminClient';
+import { formatMoney, formatNumber, formatSeconds } from '@/core/modules/arconte/lib/format';
+import { parseError } from '@/core/modules/vantios/setup/adminClient';
 import { modelOption } from '@/core/modules/vantios/setup/ModelPicker';
 import {
   SetupColumns,
@@ -16,54 +14,33 @@ import {
   SetupPageHeader,
   SetupRowCard,
   SetupSection,
+  SetupTabs,
   SwitchRow,
   setupBtn,
   setupBtnPrimary,
   setupInput,
+  setupPanelId,
+  setupTabId,
 } from '@/core/setup/components/ui';
 import { LoadFailure } from '@/core/setup/components/ui/LoadFailure';
 import { ARCONTE_FIELDS } from '@/core/setup/permissions/arconteFields';
+import { readDocument, readFailure, type ReadFailure } from './api';
+import { FilePicker } from './document';
+import { FromDocumentsModal } from './FromDocumentsModal';
 import { AGENTS_QUERY_KEY, fetchAgents } from './LabAgentsPage';
+import { LabCase } from './LabCase';
+import { LabCasesList } from './LabCasesList';
+import { LabNewCase, type CaseSeed } from './LabNewCase';
 import { AGENTS_HREF, LABORATORY_SETUP_SECTION, SETTINGS_HREF, TRY_ARCONTE } from './section';
+import { CASES_HREF, useLabUrl } from './useLabUrl';
+import { fieldLabel, formatValue } from './values';
 
-const ACCEPTED = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'];
-/** What Arconte takes per file. */
-const MAX_BYTES = 4 * 1024 * 1024;
-const AMOUNTS = ['netAmount', 'nonTaxedAmount', 'vatAmount', 'perceptionsAmount', 'totalAmount'];
-const DATES = ['issueDate', 'dueDate', 'caeDueDate'];
 const NOT_READ = 'No lo leyó';
 
 async function fetchModels(): Promise<VantiosModelCatalogDto> {
   const res = await fetch('/api/setup/lab/models', { cache: 'no-store' });
   if (!res.ok) throw await parseError(res);
   return (await res.json()) as VantiosModelCatalogDto;
-}
-
-function base64Of(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result).split(',')[1] ?? '');
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(file);
-  });
-}
-
-async function readDocument(file: File, model: string, compare: boolean): Promise<LabReadingDto[]> {
-  const res = await fetch('/api/setup/lab/arconte/read', {
-    method: 'POST',
-    cache: 'no-store',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ base64: await base64Of(file), model, compare }),
-  });
-  if (!res.ok) throw await parseError(res);
-  return ((await res.json()) as LabReadResponse).results;
-}
-
-function fileProblem(file: File): string | null {
-  if (!ACCEPTED.includes(file.type)) return 'Subí un PDF o una imagen JPG, PNG o WebP.';
-  if (file.size === 0) return 'El archivo está vacío.';
-  if (file.size > MAX_BYTES) return 'El archivo pesa más de 4 MB. Subilo con menor resolución.';
-  return null;
 }
 
 /** Micro-USD with four decimals: a reading costs fractions of a cent. */
@@ -94,11 +71,7 @@ function shownValue(reading: LabReadingDto, field: string): string {
   const value = valueIn(reading, field);
   if (value === undefined) return NOT_READ;
   if (field === 'lines') return String(reading.lines.length);
-  if (AMOUNTS.includes(field)) return formatMoney(value, valueIn(reading, 'currency'));
-  if (DATES.includes(field)) return isoToDmy(value);
-  if (field === 'documentType') return DOCUMENT_TYPE_LABEL[value] ?? value;
-  if (field === 'supplierForeign') return value === 'true' ? 'Sí' : 'No';
-  return value;
+  return formatValue(field, value, valueIn(reading, 'currency'));
 }
 
 /** Two readings, both with data: otherwise there is nothing to compare. */
@@ -112,35 +85,11 @@ function rowsOf(results: LabReadingDto[]): Row[] {
   const rows = ARCONTE_FIELDS.filter(({ apiName }) => results.some((r) => valueIn(r, apiName) !== undefined)).map(
     ({ apiName, label }) => ({
       field: apiName,
-      label: apiName === 'totalAmount' ? 'Total' : label,
+      label: fieldLabel(apiName, label),
       differs: comparable && new Set(results.map((r) => valueIn(r, apiName))).size > 1,
     }),
   );
   return [...rows.filter((r) => r.differs), ...rows.filter((r) => !r.differs)];
-}
-
-function DocumentPreview({ file, onFailed }: { file: File; onFailed: () => void }) {
-  const shown = useRef<HTMLIFrameElement & HTMLImageElement>(null);
-  useEffect(() => {
-    const url = URL.createObjectURL(file);
-    if (shown.current) shown.current.src = url;
-    return () => URL.revokeObjectURL(url);
-  }, [file]);
-  return file.type === 'application/pdf' ? (
-    <iframe
-      ref={shown}
-      title={`Documento ${file.name}`}
-      className="h-96 w-full rounded-lg border border-border-subtle bg-surface-alt"
-    />
-  ) : (
-    // eslint-disable-next-line @next/next/no-img-element -- a local file, size unknown
-    <img
-      ref={shown}
-      alt={`Documento ${file.name}`}
-      onError={onFailed}
-      className="mx-auto block max-h-96 rounded-lg border border-border-subtle bg-surface-alt object-contain"
-    />
-  );
 }
 
 /** The rest of what a line says: two lines can differ only in this. */
@@ -183,7 +132,15 @@ function summary(results: LabReadingDto[], rows: Row[]): string | undefined {
   return `${differences} ${differences === 1 ? 'dato distinto' : 'datos distintos'}`;
 }
 
-function Results({ results, nameOf }: { results: LabReadingDto[]; nameOf: (id: string) => string }) {
+function Results({
+  results,
+  nameOf,
+  onSave,
+}: {
+  results: LabReadingDto[];
+  nameOf: (id: string) => string;
+  onSave: (reading: LabReadingDto) => void;
+}) {
   const rows = rowsOf(results);
   const heading = (r: LabReadingDto) => (r.inUse ? `${nameOf(r.model)}, el de hoy` : nameOf(r.model));
   const short = (r: LabReadingDto) => (r.inUse ? 'El de hoy' : 'A prueba');
@@ -226,7 +183,16 @@ function Results({ results, nameOf }: { results: LabReadingDto[]; nameOf: (id: s
                 <p role="alert" className="font-medium text-status-danger">
                   {r.error}
                 </p>
-              ) : null}
+              ) : (
+                <button
+                  type="button"
+                  className={`${setupBtn} mt-2`}
+                  aria-label={results.length > 1 ? `Guardar como caso lo que leyó ${nameOf(r.model)}` : undefined}
+                  onClick={() => onSave(r)}
+                >
+                  Guardar como caso
+                </button>
+              )}
             </li>
           ))}
         </ul>
@@ -262,16 +228,15 @@ function Results({ results, nameOf }: { results: LabReadingDto[]; nameOf: (id: s
   );
 }
 
-function TryForm({ used }: { used: string }) {
+function TryForm({ used, onSave }: { used: string; onSave: (seed: CaseSeed) => void }) {
   const id = useId();
   const models = useQuery({ queryKey: ['setup', 'lab', 'models'], queryFn: fetchModels, retry: false });
   const [file, setFile] = useState<File | null>(null);
-  const [fileError, setFileError] = useState<string | null>(null);
   const [model, setModel] = useState(used);
   const [compare, setCompare] = useState(true);
   const [reading, setReading] = useState(false);
   const [results, setResults] = useState<LabReadingDto[] | null>(null);
-  const [failure, setFailure] = useState<{ text: string; settings: boolean } | null>(null);
+  const [failure, setFailure] = useState<ReadFailure | null>(null);
 
   const catalogue = models.data?.models ?? [];
   const nameOf = (wanted: string) => catalogue.find((m) => m.id === wanted)?.name ?? wanted;
@@ -282,12 +247,8 @@ function TryForm({ used }: { used: string }) {
     setFailure(null);
   };
 
-  const choose = (event: React.ChangeEvent<HTMLInputElement>) => {
-    const next = event.target.files?.[0];
-    if (!next) return;
-    const problem = fileProblem(next);
-    setFileError(problem);
-    setFile(problem ? null : next);
+  const choose = (next: File | null) => {
+    setFile(next);
     forget();
   };
 
@@ -298,11 +259,7 @@ function TryForm({ used }: { used: string }) {
     try {
       setResults(await readDocument(file, model, compare && !sameModel));
     } catch (err) {
-      const code = err instanceof AdminApiError ? err.code : undefined;
-      setFailure({
-        text: userMessage(err, 'No se pudo leer el documento. Intentá de nuevo.'),
-        settings: code === 'LAB_CAP_REACHED' || code === 'LAB_KEY_UNAVAILABLE',
-      });
+      setFailure(readFailure(err));
     } finally {
       setReading(false);
     }
@@ -385,68 +342,115 @@ function TryForm({ used }: { used: string }) {
     <>
       <SetupColumns aside={aside}>
         <SetupSection id="documento" title="Documento" hint="Elegí uno para ver qué lee. No se guarda ni aparece en Arconte.">
-          <label
-            className={`${setupBtn} relative inline-flex cursor-pointer has-[:disabled]:cursor-not-allowed has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-primary`}
-          >
-            {file ? 'Elegir otro documento' : 'Elegir documento'}
-            <input
-              type="file"
-              aria-label={file ? 'Elegir otro documento' : 'Elegir documento'}
-              accept={ACCEPTED.join(',')}
-              disabled={reading}
-              onChange={choose}
-              // The same file can be chosen again after a refusal.
-              onClick={(e) => {
-                e.currentTarget.value = '';
-              }}
-              className="absolute inset-0 cursor-pointer opacity-0 disabled:cursor-not-allowed"
-            />
-          </label>
-          {fileError ? (
-            <p role="alert" className="text-sm font-medium text-status-danger">
-              {fileError}
-            </p>
-          ) : null}
-          {file ? (
-            <>
-              <p className="text-sm text-text-muted [overflow-wrap:anywhere]">{`${file.name} · ${formatSize(file.size)}`}</p>
-              <DocumentPreview
-                file={file}
-                onFailed={() => {
-                  setFile(null);
-                  setFileError('No se pudo abrir la imagen. Probá con otro archivo.');
-                }}
-              />
-            </>
-          ) : (
-            <p className="text-sm text-text-muted">PDF, JPG, PNG o WebP, hasta 4 MB.</p>
-          )}
+          <FilePicker file={file} disabled={reading} onChange={choose} />
         </SetupSection>
       </SetupColumns>
-      {results ? <Results results={results} nameOf={nameOf} /> : null}
+      {results && file ? (
+        <Results results={results} nameOf={nameOf} onSave={(result) => onSave({ file, reading: result })} />
+      ) : null}
     </>
   );
 }
 
-/** Setup → Laboratorio → Agentes → Lectura de facturas: a document read with any model, leaving no trace in Arconte. */
+type View = 'probar' | 'casos';
+const TABS: { id: View; label: string }[] = [
+  { id: 'probar', label: 'Probar' },
+  { id: 'casos', label: 'Casos' },
+];
+
+/**
+ * Setup → Laboratorio → Agentes → Lectura de facturas: a document read with any model, leaving no
+ * trace in Arconte, and the cases the agent is measured with.
+ */
 export function LabTryArcontePage() {
   const agents = useQuery({ queryKey: AGENTS_QUERY_KEY, queryFn: fetchAgents, retry: false });
   const agent = agents.data?.find(({ key }) => key === TRY_ARCONTE);
   const used = agent?.models[0]?.model;
+  const { view, caso, go } = useLabUrl();
+  const [seed, setSeed] = useState<CaseSeed | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [bringing, setBringing] = useState(false);
+  // Once shown it stays, so what was paid to read is still there after looking at the cases.
+  const [tried, setTried] = useState(false);
+  if (view === 'probar' && !tried) setTried(true);
+
+  const one = view === 'casos' ? caso : null;
+  const toList = (message: string | null) => {
+    setSeed(null);
+    setNotice(message);
+    go('casos', undefined, true);
+  };
+  const newCase = (from: CaseSeed | null) => {
+    setSeed(from);
+    setNotice(null);
+    go('casos', 'nuevo');
+  };
+
+  const crumbs = [
+    { label: 'Configuración', href: '/setup' },
+    { label: LABORATORY_SETUP_SECTION.LABEL },
+    { label: 'Agentes', href: AGENTS_HREF },
+    { label: 'Lectura de facturas', ...(one ? { href: CASES_HREF } : {}) },
+  ];
   return (
     <div className="space-y-5">
       <SetupPageHeader
-        crumbs={[
-          { label: 'Configuración', href: '/setup' },
-          { label: LABORATORY_SETUP_SECTION.LABEL },
-          { label: 'Agentes', href: AGENTS_HREF },
-          { label: 'Lectura de facturas' },
-        ]}
-        title="Lectura de facturas"
-        description="Probá qué lee cada modelo en un documento, cuánto cuesta y cuánto tarda."
+        crumbs={one ? [...crumbs, { label: 'Caso' }] : crumbs}
+        title={one === 'nuevo' ? 'Nuevo caso' : one ? 'Caso' : 'Lectura de facturas'}
+        description={one || view === 'casos' ? undefined : 'Probá qué lee cada modelo en un documento, cuánto cuesta y cuánto tarda.'}
+        actions={
+          used && view === 'casos' && !one ? (
+            <>
+              <button type="button" className={setupBtn} onClick={() => setBringing(true)}>
+                Desde Arconte
+              </button>
+              <button type="button" className={setupBtnPrimary} onClick={() => newCase(null)}>
+                Nuevo caso
+              </button>
+            </>
+          ) : undefined
+        }
       />
       {used ? (
-        <TryForm used={used} />
+        <>
+          {one ? null : (
+            <SetupTabs
+              label="Lectura de facturas"
+              prefix="lectura"
+              tabs={TABS}
+              value={view}
+              onChange={(next) => {
+                setNotice(null);
+                go(next);
+              }}
+            />
+          )}
+          {tried ? (
+            <div
+              role="tabpanel"
+              id={setupPanelId('lectura', 'probar')}
+              aria-labelledby={setupTabId('lectura', 'probar')}
+              hidden={view !== 'probar'}
+              className="space-y-5"
+            >
+              <TryForm used={used} onSave={newCase} />
+            </div>
+          ) : null}
+          {view !== 'casos' ? null : one === 'nuevo' ? (
+            <LabNewCase model={used} seed={seed} onSaved={() => toList('Caso guardado.')} />
+          ) : one ? (
+            <LabCase id={one} onDeleted={() => toList('Caso eliminado.')} />
+          ) : (
+            <div
+              role="tabpanel"
+              id={setupPanelId('lectura', 'casos')}
+              aria-labelledby={setupTabId('lectura', 'casos')}
+            >
+              <LabCasesList notice={notice} onNotice={setNotice} onOpen={(id) => go('casos', id)} />
+            </div>
+          )}
+          {bringing ? <FromDocumentsModal onClose={() => setBringing(false)} /> : null}
+        </>
       ) : agents.isError ? (
         <LoadFailure
           message="No se pudo cargar el agente."
