@@ -7,11 +7,26 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use vantegrate_core_outbound::{OutboundError, Target};
 use vantegrate_core_storage::StorageError;
+use vantegrate_core_store::StoreError;
 use vantegrate_core_types::FieldError;
+
+/// Is a busy database anywhere among the causes?
+fn busy(cause: &(dyn std::error::Error + 'static)) -> bool {
+    let mut next = Some(cause);
+    while let Some(error) = next {
+        if let Some(store) = error.downcast_ref::<StoreError>() {
+            return store.is_busy();
+        }
+        next = error.source();
+    }
+    false
+}
 
 /// Stable machine-readable codes (ADR-0001 D2 `code` extension).
 pub mod code {
     pub const NOT_FOUND: &str = "NOT_FOUND";
+    /// A lock or a connection was not had in time (503): try again in a moment.
+    pub const BUSY: &str = "BUSY";
     /// Missing, malformed, expired or foreign-tenant credentials (TS `UNAUTHORIZED`).
     pub const UNAUTHORIZED: &str = "UNAUTHORIZED";
     /// Body failed validation (TS `VALIDATION_ERROR`).
@@ -433,12 +448,25 @@ impl ApiError {
     }
 
     /// Logs the cause; the client only sees a generic detail.
-    pub fn internal(cause: &dyn std::error::Error) -> Self {
+    pub fn internal(cause: &(dyn std::error::Error + 'static)) -> Self {
+        if busy(cause) {
+            tracing::warn!(error = %cause, "busy");
+            return Self::busy();
+        }
         tracing::error!(error = %cause, "internal error");
         Self::new(
             StatusCode::INTERNAL_SERVER_ERROR,
             code::INTERNAL_ERROR,
             "Error interno del servidor",
+        )
+    }
+
+    /// 503: somebody else's write is in the way; nothing was done.
+    pub fn busy() -> Self {
+        Self::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            code::BUSY,
+            "Estamos guardando otros datos en este momento. Probá de nuevo en unos segundos.",
         )
     }
 

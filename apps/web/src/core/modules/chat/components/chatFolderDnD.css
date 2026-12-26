@@ -21,35 +21,35 @@
     box-shadow: 0 0 0 0 transparent;
   }
   50% {
-    box-shadow: 0 0 0 4px rgb(18 184 134 / 0.22);
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-primary) 22%, transparent);
   }
 }
 
-/* Distinct from idle: mint + pulse ring while a chat is dragged */
+/* Distinct from idle: soft box + pulse ring while a chat is dragged */
 .chat-folder-chip--ready {
-  background-color: #d1fae5;
-  color: #0e8a66;
-  border-color: #12b886;
+  background-color: var(--color-primary-soft);
+  color: var(--color-primary);
+  border-color: var(--color-primary);
   animation: chat-folder-ready 1.2s ease-in-out infinite;
 }
 
-/* Hover target while dragging — solid emerald lift */
+/* Hover target while dragging — solid navy lift */
 .chat-folder-chip--over {
   transform: translateY(-2px) scale(1.06);
-  background-color: #12b886;
+  background-color: var(--color-primary);
   color: #ffffff;
-  border-color: #0e8a66;
-  box-shadow: 0 10px 22px -10px rgb(18 184 134 / 0.7);
+  border-color: var(--color-primary);
+  box-shadow: 0 10px 22px -10px color-mix(in srgb, var(--color-primary) 55%, transparent);
   animation: none;
 }
 
-/* Solid emerald hold while WAAPI runs — never idle white. */
+/* Solid navy hold while WAAPI runs — never idle white. */
 .chat-folder-chip--received {
   transition: none !important;
   animation: none;
-  background-color: #12b886;
+  background-color: var(--color-primary);
   color: #ffffff;
-  border-color: #0e8a66;
+  border-color: var(--color-primary);
 }
 
 .chat-drag-ghost {
@@ -64,12 +64,12 @@
   gap: 0.4rem;
   padding: 0.45rem 0.85rem;
   border-radius: 9999px;
-  background: #12b886;
+  background: var(--color-primary);
   color: #ffffff;
   font-size: 0.75rem;
   font-weight: 600;
   letter-spacing: 0.01em;
-  box-shadow: 0 12px 28px -12px rgb(18 184 134 / 0.7);
+  box-shadow: 0 12px 28px -12px color-mix(in srgb, var(--color-primary) 55%, transparent);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -87,8 +87,8 @@
 }
 
 .chat-folder-rail--active {
-  border-color: rgb(18 184 134 / 0.35);
-  background: rgb(209 250 229 / 0.7);
+  border-color: color-mix(in srgb, var(--color-primary) 35%, transparent);
+  background: color-mix(in srgb, var(--color-primary) 8%, transparent);
 }
 
 .chat-folder-rail-scroll {
@@ -104,7 +104,7 @@
 
 .chat-folder-rail-scroll:hover,
 .chat-folder-rail-scroll:focus-within {
-  scrollbar-color: rgb(18 184 134 / 0.45) transparent;
+  scrollbar-color: color-mix(in srgb, var(--color-primary) 35%, transparent) transparent;
 }
 
 .chat-folder-rail-scroll::-webkit-scrollbar {
@@ -122,5 +122,11 @@
 
 .chat-folder-rail-scroll:hover::-webkit-scrollbar-thumb,
 .chat-folder-rail-scroll:focus-within::-webkit-scrollbar-thumb {
-  background: rgb(18 184 134 / 0.45);
+  background: color-mix(in srgb, var(--color-primary) 35%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-folder-chip {
+    transition: none;
+  }
 }

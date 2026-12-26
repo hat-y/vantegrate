@@ -20,6 +20,7 @@ use vantegrate_core_metadata::list::logic;
 use vantegrate_core_metadata::list::{ListError, ListParams, query_pairs};
 use vantegrate_core_metadata::records::{self, RecordField};
 use vantegrate_core_store::TenantTx;
+use vantegrate_core_store::custom_objects::ObjectRow;
 use vantegrate_core_store::list_records::{
     self, Counted, Leaf, ListQuery, Measure, Paging, Search, SortOrder,
 };
@@ -137,6 +138,27 @@ fn option_values(config: &Value) -> Vec<String> {
         .collect()
 }
 
+/// What a list query returns before it takes a wire form: shared by the list and the export, so
+/// filters, sharing and field permissions cannot differ between the two.
+pub(crate) struct Selected {
+    pub tx: TenantTx,
+    pub object: ObjectRow,
+    pub rows: Vec<RecordDto>,
+    pub total: Option<i64>,
+    pub next: Option<Vec<Option<String>>>,
+    pub sort: Vec<SortSpec>,
+    pub params: ListParams,
+}
+
+/// How much of the matching records [`select`] reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Take {
+    /// The page the query asks for.
+    Page,
+    /// Every matching record up to `cap` (one more is read, so the caller knows it was passed).
+    All { cap: i64 },
+}
+
 /// 200 with the page, only readable fields. Order of failures (TS): query schema 400, unknown object 404, capability
 /// 403, sort key 400, `fields` 422, filters and `filterLogic` 422, `cursor` + `legacy` 400,
 /// cursor 400.
@@ -147,12 +169,51 @@ pub(crate) async fn list(
     RawQuery(raw): RawQuery,
 ) -> Result<Json<Value>, ApiError> {
     let pairs = query_pairs(raw.as_deref().unwrap_or("")).map_err(list_error)?;
-    let mut params = ListParams::parse(&pairs).map_err(list_error)?;
+    let selected = select(&state, &principal, &api_name, &pairs, Take::Page).await?;
+    let Selected {
+        rows,
+        total,
+        next,
+        sort,
+        params,
+        ..
+    } = selected;
+    let items: Vec<Value> = rows
+        .into_iter()
+        .map(|dto| {
+            // Never a silent `null` item: a row that cannot be serialized fails the request (T25).
+            serde_json::to_value(dto).map_err(|e| ApiError::internal(&e))
+        })
+        .collect::<Result<_, _>>()?;
+    if params.legacy {
+        return Ok(Json(json!({
+            "items": items,
+            "total": total.unwrap_or(0),
+            "page": params.page,
+            "pageSize": params.page_size,
+        })));
+    }
+    let next = next.as_deref().map(|values| cursor::encode(&sort, values));
+    let mut body = json!({ "items": items, "nextCursor": next, "pageSize": params.limit });
+    if let Some(total) = total {
+        body["total"] = json!(total);
+    }
+    Ok(Json(body))
+}
+
+pub(crate) async fn select(
+    state: &AppState,
+    principal: &Principal,
+    api_name: &str,
+    pairs: &[(String, String)],
+    take: Take,
+) -> Result<Selected, ApiError> {
+    let mut params = ListParams::parse(pairs).map_err(list_error)?;
     // Recycle Bin (`deleted=true`): the rules of the restore route (needs `delete`, the WRITE
     // visibility), always the offset envelope ordered by deletion time.
     let bin = params.deleted;
     let action = if bin { Action::Delete } else { Action::Read };
-    let (mut tx, object) = open(&state, &principal, &api_name, action).await?;
+    let (mut tx, object) = open(state, principal, api_name, action).await?;
     if bin {
         if params.cursor.is_some() {
             return Err(list_error(ListError::bad(
@@ -168,7 +229,7 @@ pub(crate) async fn list(
         .map_err(|e| internal(&e))?;
     // FLS (S28): a field the caller cannot read is unknown to every part of the query (sort,
     // `fields`, filters, `q`), so it answers with the unknown-field codes and never leaks.
-    let fields = readable_fields(&principal, &object, fields);
+    let fields = readable_fields(principal, &object, fields);
     let mut sortable = sort_fields(&fields);
     let product_id = match params.product_id.as_deref() {
         None => None,
@@ -309,12 +370,17 @@ pub(crate) async fn list(
     let search = params
         .q
         .as_deref()
-        .filter(|_| !params.legacy || bin)
+        .filter(|_| !params.legacy || bin || take != Take::Page)
         .map(|text| Search {
             text,
             fields: &text_fields,
         });
-    let paging = if params.legacy {
+    let paging = if let Take::All { cap } = take {
+        Paging::Offset {
+            limit: cap + 1,
+            offset: 0,
+        }
+    } else if params.legacy {
         Paging::Offset {
             limit: params.page_size,
             offset: (params.page - 1) * params.page_size,
@@ -324,7 +390,7 @@ pub(crate) async fn list(
             limit: params.limit,
         }
     };
-    let mut orders = sort_orders(&mut tx, &principal, &fields, &sort).await?;
+    let mut orders = sort_orders(&mut tx, principal, &fields, &sort).await?;
     orders.extend(measures);
     if crate::orders::is_order(&object) {
         orders.push(SortOrder::Number {
@@ -371,9 +437,11 @@ pub(crate) async fn list(
     let mut rows: Vec<RecordDto> = page
         .rows
         .iter()
-        .map(|row| shape(&principal, &object, row, projection.as_deref()))
+        .map(|row| shape(principal, &object, row, projection.as_deref()))
         .collect();
-    crate::media::attach_pictures(&mut tx, &principal, &object, &mut rows).await?;
+    if take == Take::Page {
+        crate::media::attach_pictures(&mut tx, principal, &object, &mut rows).await?;
+    }
     if crate::orders::is_order(&object) {
         crate::orders::add_list_totals(&mut tx, &mut rows).await?;
         if let Some(zone) = &zone {
@@ -383,28 +451,13 @@ pub(crate) async fn list(
             crate::orders::add_product_quantities(&mut tx, &mut rows, product).await?;
         }
     }
-    let items: Vec<Value> = rows
-        .into_iter()
-        .map(|dto| {
-            // Never a silent `null` item: a row that cannot be serialized fails the request (T25).
-            serde_json::to_value(dto).map_err(|e| ApiError::internal(&e))
-        })
-        .collect::<Result<_, _>>()?;
-    if params.legacy {
-        return Ok(Json(json!({
-            "items": items,
-            "total": page.total.unwrap_or(0),
-            "page": params.page,
-            "pageSize": params.page_size,
-        })));
-    }
-    let next = page
-        .next
-        .as_deref()
-        .map(|values| cursor::encode(&sort, values));
-    let mut body = json!({ "items": items, "nextCursor": next, "pageSize": params.limit });
-    if let Some(total) = page.total {
-        body["total"] = json!(total);
-    }
-    Ok(Json(body))
+    Ok(Selected {
+        tx,
+        object,
+        rows,
+        total: page.total,
+        next: page.next,
+        sort,
+        params,
+    })
 }

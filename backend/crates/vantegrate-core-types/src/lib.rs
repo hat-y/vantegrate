@@ -26,6 +26,7 @@ pub mod orders;
 pub mod permission_sets;
 pub mod problem;
 pub mod roles;
+pub mod sellium_import;
 pub mod sellium_panel;
 pub mod sellium_stock;
 pub mod settings;

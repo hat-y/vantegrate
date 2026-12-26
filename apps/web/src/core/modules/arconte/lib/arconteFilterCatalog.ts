@@ -8,7 +8,7 @@ import type { FieldDefinition } from '@/core/types/customObjects';
 import type { FilterCriterion } from '@/core/lib/filterOperators';
 import {
   DOCUMENT_TYPE_LABEL,
-  PERIODS,
+  INBOX_PERIODS,
   SOURCE_LONG_LABEL,
   type DocumentSource,
 } from './contract';
@@ -66,7 +66,7 @@ export function buildArconteFilterFields(
       kind: 'picklist',
       displayOrder: 10,
       config: {
-        options: PERIODS.map((p) => ({ value: String(p.days), label: p.label })),
+        options: INBOX_PERIODS.map((p) => ({ value: String(p.days), label: p.label })),
       },
     }),
     field({
@@ -138,7 +138,7 @@ export function filtersToCriteria(f: ArconteServerFilters): FilterCriterion[] {
 }
 
 const VALID_SOURCES = new Set<string>(['upload', 'whatsapp', 'email']);
-const VALID_DAYS = new Set<number>([30, 60, 90, 365]);
+const VALID_DAYS = new Set<number>(INBOX_PERIODS.map((p) => p.days));
 
 /** Projects FilterPanel criteria back into URL/API filter values. */
 export function criteriaToFilters(criteria: readonly FilterCriterion[]): ArconteServerFilters {

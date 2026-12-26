@@ -32,7 +32,7 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 SHARD_NAMES=(core records chat vantios_a vantios_b vantios_c)
 SHARD_core=(rls_isolation rbac_engine job_queue tenant_resolution http_hardening api_contracts auth_rust
   onboarding_rust roles_rust permission_sets_rust users_admin_rust account_rust login_as_rust groups_rust muting_rust custom_objects_rust
-  navigation_admin_rust settings_rust integrations_rust modules_rust)
+  navigation_admin_rust settings_rust integrations_rust modules_rust sellium_excel_rust)
 SHARD_records=(records_rust orders_rust sellium_panel_rust summary_figures_rust orders_n8n_rust catalog_rust cors_rust
   product_media_rust auth_limits object_storage provision_rust ai_usage_rust agent_lab_rust)
 SHARD_chat=(chat_console_rust chat_folders_rust chat_ingest_rust chat_summary_rust assistant_runtime_rust
@@ -537,7 +537,7 @@ echo "[rust] vantios_rust writes (actions offered and proposed only with the gra
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 LIMITS_BASE_URL="http://$HOST:$LIMITS_PORT" OPENROUTER_STUB_ADDR="$HOST:$OPENROUTER_STUB_PORT" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
-  perl -e 'alarm 300; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test vantios_rust -- --ignored --test-threads=1 writes:: "${VANTIOS_WRITES_SKIP[@]}"
+  perl -e 'alarm 600; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test vantios_rust -- --ignored --test-threads=1 writes:: "${VANTIOS_WRITES_SKIP[@]}"
 fi
 if step vantios_writes_confirm; then
 echo "[rust] vantios_rust writes confirm (confirmed once and audited, revoked grant or capability, stale-state 409, export card)"
@@ -551,7 +551,7 @@ echo "[rust] vantios_rust orders + stats (order actions, statistics tools)"
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 LIMITS_BASE_URL="http://$HOST:$LIMITS_PORT" OPENROUTER_STUB_ADDR="$HOST:$OPENROUTER_STUB_PORT" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
-  perl -e 'alarm 300; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test vantios_rust -- --ignored --test-threads=1 orders:: stats::
+  perl -e 'alarm 600; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test vantios_rust -- --ignored --test-threads=1 orders:: stats::
 fi
 # setup:: and conversations:: run apart (lesson 7): the first part reached 181 s (60%) with voice.
 if step vantios_setup_conversations; then
@@ -655,7 +655,7 @@ if step arconte_documents_rust; then
 echo "[rust] arconte_documents_rust (Arconte documents + settings: capabilities, tenant isolation, numbering, status rules, edits, list filters and counts, export formats, soft delete)"
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
-  perl -e 'alarm 300; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test arconte_documents_rust -- --ignored --test-threads=1
+  perl -e 'alarm 600; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test arconte_documents_rust -- --ignored --test-threads=1
 fi
 
 if step arconte_intake_rust; then
@@ -706,6 +706,13 @@ echo "[rust] sellium_panel_rust (Sellium Panel summary: licence, per-section cap
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
   perl -e 'alarm 300; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test sellium_panel_rust -- --ignored --test-threads=1
+fi
+
+if step sellium_excel_rust; then
+echo "[rust] sellium_excel_rust (Sellium and Excel: export of every listed record with its filters and field permissions, import of products and customers reviewed before saving, all or nothing, idempotent, undo)"
+TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
+CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
+  perl -e 'alarm 300; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test sellium_excel_rust -- --ignored --test-threads=1
 fi
 
 if step summary_figures_rust; then

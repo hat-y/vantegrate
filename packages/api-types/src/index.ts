@@ -421,6 +421,7 @@ export interface ArconteDocumentSummary {
 
 /** `GET /api/v1/arconte/documents`. */
 export interface ArconteDocumentList {
+	/** The period listed, in days; `0` = every date (`?days=all`). */
 	days: number;
 	total: number;
 	page: number;
@@ -428,6 +429,28 @@ export interface ArconteDocumentList {
 	documents: ArconteDocument[];
 	counts: ArconteDocumentCounts;
 	summary: ArconteDocumentSummary;
+}
+
+/** How the reading of one document goes. */
+export interface ArconteDocumentState {
+	id: string;
+	status: string;
+	errorMessage?: string;
+	/** `processing` for longer than a reading takes. */
+	processingStuck?: boolean;
+}
+
+/**
+ * Answer of `POST /api/v1/arconte/documents/states`: the live documents among the ids asked, in
+ * no particular order. An id without an entry is gone (or was never this company's).
+ */
+export interface ArconteDocumentStates {
+	documents: ArconteDocumentState[];
+}
+
+/** Body of `POST /api/v1/arconte/documents/states`: at most [`STATES_LIMIT`] ids. */
+export interface ArconteDocumentStatesRequest {
+	ids: string[];
 }
 
 /** Body of `POST /api/v1/arconte/documents/export`. */
@@ -1780,6 +1803,161 @@ export interface Group {
 /** `GET /api/v1/permission-set-groups` response. */
 export interface GroupsResponse {
 	groups: Group[];
+}
+
+export interface ImportCategoryDto {
+	name: string;
+	rows: number;
+}
+
+/** One column of the chosen sheet and the field it was recognised as (`null`: not brought in). */
+export interface ImportColumnDto {
+	index: number;
+	header: string;
+	samples: string[];
+	field?: string;
+}
+
+/**
+ * `POST …/imports/{id}/confirm`. `expectedNew` and `expectedUpdate` are the figures the person
+ * saw; if they changed, nothing is saved.
+ */
+export interface ImportConfirmRequest {
+	createCategories?: boolean;
+	leaveOutProblems?: boolean;
+	expectedNew: number;
+	expectedUpdate: number;
+}
+
+/** One sheet of the file. `tooLarge`: more than 10.000 rows or 100 columns, it cannot be taken. */
+export interface ImportSheetDto {
+	name: string;
+	/** Data rows under the header of the chosen sheet, rows with something in the others. */
+	rows: number;
+	tooLarge: boolean;
+}
+
+/**
+ * A field a column can be, among those the person may write. `kind` is `text`, `number`,
+ * `money`, `date`, `boolean`, `picklist` or `category`.
+ */
+export interface ImportTargetDto {
+	key: string;
+	label: string;
+	kind: string;
+	required: boolean;
+	/** Options of a picklist, as they are shown. */
+	options: string[];
+	/** Existing records are found by this field. */
+	matches: boolean;
+}
+
+export interface ImportResultDto {
+	created: number;
+	updated: number;
+	unchanged: number;
+	skipped: number;
+	/** Rows not brought in: left out or with problems; the problems file holds them. */
+	leftOut: number;
+	categoriesCreated: number;
+	savedAt: string;
+}
+
+export interface ImportLeftAloneDto {
+	row: number;
+	name: string;
+	reason: string;
+}
+
+export interface ImportUndoDto {
+	/** What the load created, now in the bin. */
+	deleted: number;
+	/** What it updated, back as it was. */
+	restored: number;
+	leftAlone: ImportLeftAloneDto[];
+}
+
+export interface ImportDto {
+	id: string;
+	/** `Product` or `Customer`. */
+	object: string;
+	fileName: string;
+	/** `draft`, `saved` or `undone`. */
+	status: string;
+	expiresAt: string;
+	/** Empty once saved. */
+	sheets: ImportSheetDto[];
+	sheet: number;
+	/** Row number (from 1) of the column titles. */
+	headerRow: number;
+	columns: ImportColumnDto[];
+	targets: ImportTargetDto[];
+	/** `update` or `skip`. */
+	onExisting: string;
+	result?: ImportResultDto;
+	undo?: ImportUndoDto;
+}
+
+/** One problem of a row: which column, what it says and how to fix it. */
+export interface ImportProblemDto {
+	field?: string;
+	column: string;
+	value: string;
+	message: string;
+}
+
+export interface ImportSummaryDto {
+	total: number;
+	new: number;
+	update: number;
+	unchanged: number;
+	skipped: number;
+	problems: number;
+	leftOut: number;
+	/** New or updated rows with warnings; absent when none. */
+	warnings?: number;
+}
+
+/** `action` is `new`, `update`, `unchanged`, `skip`, `problem` or `leftOut`. */
+export interface ImportRowDto {
+	row: number;
+	action: string;
+	/** The texts of the row by field. */
+	values: Record<string, string>;
+	problems: ImportProblemDto[];
+	/** Values that are saved as said but read two ways; absent when none. */
+	warnings?: ImportProblemDto[];
+}
+
+/** `GET …/imports/{id}/review`. */
+export interface ImportReviewDto {
+	summary: ImportSummaryDto;
+	/** Categories the file names and do not exist; they are created only on confirmation. */
+	newCategories: ImportCategoryDto[];
+	rows: ImportRowDto[];
+	page: number;
+	pageSize: number;
+	/** Rows of the asked filter. */
+	totalRows: number;
+	/** What concerns the whole file (a required column that is not mapped). */
+	problems: string[];
+}
+
+/** `PATCH …/imports/{id}/rows/{row}`: a `null` value empties the cell. */
+export interface ImportRowRequest {
+	values?: Record<string, string | null>;
+	leftOut?: boolean;
+}
+
+/**
+ * `PATCH …/imports/{id}`: absent members stay. `mapping` replaces the whole mapping, by column
+ * index. Changing `sheet` or `headerRow` recognises the columns again and drops corrections.
+ */
+export interface ImportSetupRequest {
+	sheet?: number;
+	headerRow?: number;
+	mapping?: Record<string, string | null>;
+	onExisting?: string;
 }
 
 /** An Arconte document created (or already existing) from an attachment. */

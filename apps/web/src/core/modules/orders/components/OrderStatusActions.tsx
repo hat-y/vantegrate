@@ -21,6 +21,7 @@ import {
 } from '@/core/lib/registry/sqlOrderHelpers';
 import type { RecordEnvelope } from '@/core/types/customObjects';
 import { errorCopyForCode, humanizeErrorCode } from '@/core/lib/errors/errorCopy';
+import { userMessage } from '@/core/lib/errors/userError';
 import { recordActionClass } from '@/core/components/entity/RecordHeader';
 import { useRecordChange } from '@/core/components/entity/RecordChange';
 import Modal from '@/core/components/ui/Modal';
@@ -188,16 +189,20 @@ function CancelDialog({
   );
 }
 
-async function errorMessage(res: Response): Promise<string> {
+/** What a refused step says. A busy company can be tried again as it was. */
+async function refusal(res: Response): Promise<{ text: string; busy: boolean }> {
   const body = (await res.json().catch(() => ({}))) as {
     code?: unknown;
     message?: unknown;
   };
   const code = typeof body.code === 'string' ? body.code : '';
-  return (
-    errorCopyForCode(code) ??
-    (code ? humanizeErrorCode(code) : 'No se pudo completar la acción. Intentá de nuevo.')
-  );
+  if (code === 'BUSY') return { text: userMessage(body, 'No se guardó nada. Probá de nuevo en unos segundos.'), busy: true };
+  return {
+    text:
+      errorCopyForCode(code) ??
+      (code ? humanizeErrorCode(code) : 'No se pudo completar la acción. Intentá de nuevo.'),
+    busy: false,
+  };
 }
 
 export default function OrderStatusActions({
@@ -214,7 +219,7 @@ export default function OrderStatusActions({
   const blockedId = useId();
   const router = useRouter();
   const [pending, setPending] = useState<OrderStatusAction | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ text: string; again?: () => void } | null>(null);
   const actions = orderSteps(steps);
   if (actions.length === 0) return null;
   const blocked = actions.includes('confirm') ? confirmBlock(data) : undefined;
@@ -235,12 +240,13 @@ export default function OrderStatusActions({
           : { method: 'POST' },
       );
       if (!res.ok) {
-        setError(await errorMessage(res));
+        const { text, busy } = await refusal(res);
+        setError({ text, again: busy ? () => void run(action, cancelReason) : undefined });
         return;
       }
       (onDone ?? (() => router.refresh()))();
     } catch {
-      setError('No se pudo contactar el servidor. Intentá de nuevo.');
+      setError({ text: 'No se pudo contactar el servidor. Intentá de nuevo.' });
     } finally {
       setPending(null);
     }
@@ -290,7 +296,12 @@ export default function OrderStatusActions({
       ) : null}
       {error ? (
         <p role="alert" className="w-full text-sm text-status-danger" data-testid="order-action-error">
-          {error}
+          {error.text}
+          {error.again ? (
+            <button type="button" className={`ml-2 ${recordActionClass('secondary')}`} onClick={error.again}>
+              Probar de nuevo
+            </button>
+          ) : null}
         </p>
       ) : null}
     </div>

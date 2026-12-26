@@ -4,7 +4,8 @@ import { useCallback, useMemo } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useTabs } from '@/core/tabs/useTabs';
 import { orderForBar } from '@/core/tabs/orderForBar';
-import { buildTabHref } from '@/core/tabs/tabHref';
+import { buildTabHref, screenKey } from '@/core/tabs/tabHref';
+import type { Tab } from '@/core/tabs/types';
 
 /** The open tabs as the person sees them, and the rules for going to one and closing one. */
 export function useBarTabs() {
@@ -14,28 +15,32 @@ export function useBarTabs() {
 
   const items = useMemo(() => {
     const { pinned, normal } = orderForBar(state.tabs);
-    const seen = new Set<string>();
-    return [...pinned, ...normal].flatMap((t) => {
-      const route = `${t.appName}|${t.tabSlug}`.toLowerCase();
-      if (seen.has(route)) return [];
-      seen.add(route);
-      const href = buildTabHref(t.appName, t.tabSlug);
-      return [
-        {
-          id: t.id,
-          appName: t.appName,
-          tabSlug: t.tabSlug,
-          componentKey: t.componentKey,
-          label: t.label,
-          pinned: t.pinned,
-          closeable: !t.pinned,
-          openedAt: t.openedAt,
-          pinnedAt: t.pinnedAt,
-          openedFrom: t.openedFrom,
-          href,
-          active: pathname === href,
-        },
-      ];
+    // In the order of the bar, so a screen keeps the place of its first tab.
+    const screens = new Map<string, Tab[]>();
+    for (const t of [...pinned, ...normal]) {
+      const screen = screenKey(t.appName, t.tabSlug);
+      screens.set(screen, [...(screens.get(screen) ?? []), t]);
+    }
+    return [...screens.values()].map((doors) => {
+      // A pinned one stands for the screen; else the one used last.
+      const t = doors.find((d) => d.pinned) ?? doors.reduce((a, b) => (b.lastAccessedAt > a.lastAccessedAt ? b : a));
+      const here = doors.find((d) => buildTabHref(d.appName, d.tabSlug) === pathname);
+      const shown = here ?? t;
+      return {
+        id: t.id,
+        appName: shown.appName,
+        tabSlug: shown.tabSlug,
+        componentKey: shown.componentKey,
+        label: t.label,
+        pinned: t.pinned,
+        closeable: !t.pinned,
+        // The place in the bar is of the first door opened, so the tab does not jump.
+        openedAt: doors[0]!.openedAt,
+        pinnedAt: t.pinnedAt,
+        openedFrom: t.openedFrom,
+        href: buildTabHref(shown.appName, shown.tabSlug),
+        active: Boolean(here),
+      };
     });
   }, [pathname, state.tabs]);
 
@@ -52,12 +57,17 @@ export function useBarTabs() {
       const index = items.findIndex((t) => t.id === id);
       const item = items[index];
       if (item && !item.closeable) return;
-      closeTab(id);
+      // Every door of the screen: closing one would show the tab of the other.
+      const target = state.tabs.find((t) => t.id === id);
+      const screen = target && screenKey(target.appName, target.tabSlug);
+      for (const t of state.tabs) {
+        if (screenKey(t.appName, t.tabSlug) === screen) closeTab(t.id);
+      }
       if (!item?.active) return;
       const remaining = items.filter((t) => t.id !== id);
       router.push((remaining[index] ?? remaining[index - 1])?.href ?? '/inicio');
     },
-    [items, closeTab, router],
+    [items, state.tabs, closeTab, router],
   );
 
   return { items, activate, close };

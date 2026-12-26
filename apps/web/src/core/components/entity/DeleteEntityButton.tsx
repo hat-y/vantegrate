@@ -49,8 +49,14 @@ const DeleteEntityButton = forwardRef<HTMLButtonElement, DeleteEntityButtonProps
 
     /** Runs from the notice, when this button may be gone already. */
     async function undo() {
+      // The notice with «Deshacer» is gone by now: this one offers the try again.
       const failed = (description: string) =>
-        toast({ type: 'error', title: 'No se pudo restaurar', description });
+        toast({
+          type: 'error',
+          title: 'No se pudo restaurar',
+          description,
+          action: { label: 'Reintentar', onClick: () => void undo() },
+        });
       try {
         const result = await restoreEntity({ apiName, recordId });
         if (result?.error) return failed(result.error);

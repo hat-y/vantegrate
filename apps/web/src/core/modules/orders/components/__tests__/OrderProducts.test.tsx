@@ -275,6 +275,22 @@ describe('S8: editing in draft', () => {
     expect(qtyOf('Producto a').value).toBe('2');
   });
 
+  it('never shows a quantity that is not saved while the company is busy with a load', async () => {
+    // Typed twice before the first answer: 5 is saved, 9 is refused.
+    fetchMock
+      .mockResolvedValueOnce(order([line('a', { qty: 5 }), line('b')]))
+      .mockResolvedValueOnce(problem(503, 'BUSY'))
+      .mockResolvedValueOnce(order([line('a', { qty: 5 }), line('b', { qty: 4 })]));
+    show(record('borrador', [line('a'), line('b')]));
+    type(qtyOf('Producto a'), '5');
+    type(qtyOf('Producto a'), '9');
+    await waitFor(() => expect(products().getByRole('alert').textContent).toContain('ntentá de nuevo'));
+    expect(qtyOf('Producto a').value).toBe('5');
+    type(qtyOf('Producto b'), '4');
+    await waitFor(() => expect(qtyOf('Producto b').value).toBe('4'));
+    expect(qtyOf('Producto a').value).toBe('5');
+  });
+
   it('sends again a quantity it sent before, once someone else changed the line', async () => {
     fetchMock
       .mockResolvedValueOnce(order([line('a', { qty: 5 }), line('b')]))

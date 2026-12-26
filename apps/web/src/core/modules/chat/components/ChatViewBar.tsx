@@ -20,11 +20,12 @@ import {
   Users,
   type LucideIcon,
 } from 'lucide-react';
-import { useContext } from 'react';
+import { useContext, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useChatConsoleChrome } from './ChatConsoleChrome';
 import { useChatConsoleMode } from './ChatConsoleMode';
 import { ChatViewsContext } from './ChatViewsContext';
-import { viewCount, type ChatViewKey } from './chatConsoleModel';
+import { CONSOLE_CHOSEN, CONSOLE_HOVER, viewCount, type ChatViewKey } from './chatConsoleModel';
 
 const VIEW_ICON: Partial<Record<ChatViewKey, LucideIcon>> = {
   all: List,
@@ -71,6 +72,14 @@ export default function ChatViewBar({
   const countOf = (v: ChatViewBarItem): number | null =>
     server ? (server.counts ? viewCount(v.key, server.counts, mode) : null) : v.count;
 
+  // The name of a folded view, beside it: in the body, so the bar does not cut it.
+  const [tip, setTip] = useState<{ label: string; top: number; left: number } | null>(null);
+  const name = (button: HTMLElement, label: string) => {
+    if (!rail || phone) return;
+    const box = button.getBoundingClientRect();
+    setTip({ label, top: box.top + box.height / 2, left: box.right + 8 });
+  };
+
   return (
     <nav
       aria-label={arconte ? 'Vistas de Arconte' : 'Vistas de la bandeja'}
@@ -108,6 +117,7 @@ export default function ChatViewBar({
       )}
       <ul
         id="chat-views"
+        onScroll={() => setTip(null)}
         className={
           phone
             ? 'flex min-w-0 flex-1 gap-2 overflow-x-auto px-3 py-1.5'
@@ -124,7 +134,15 @@ export default function ChatViewBar({
                 type="button"
                 aria-current={active ? 'true' : undefined}
                 aria-label={count === null ? v.label : `${v.label}, ${count}`}
-                title={v.label}
+                // Folded, the label below says it at once: no second, slow one of the browser.
+                title={rail && !phone ? undefined : v.label}
+                onMouseEnter={(event) => name(event.currentTarget, v.label)}
+                onFocus={(event) => name(event.currentTarget, v.label)}
+                onMouseLeave={() => setTip(null)}
+                onBlur={() => setTip(null)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Escape') setTip(null);
+                }}
                 onClick={() => onSelect(v.key)}
                 className={`relative flex w-full items-center text-left text-sm ${
                   phone
@@ -134,19 +152,17 @@ export default function ChatViewBar({
                       : 'h-8 gap-2 rounded-lg px-2'
                 } ${
                   active
-                    ? `bg-primary-soft font-semibold ${
-                        phone ? 'border-primary' : 'shadow-inset-primary'
-                      }`
-                    : `hover:bg-surface-alt ${phone ? 'border-border-strong' : ''}`
+                    ? `${CONSOLE_CHOSEN} ${phone ? 'border-primary' : ''}`
+                    : `${CONSOLE_HOVER} ${phone ? 'border-border-strong' : ''}`
                 }`}
               >
                 {!phone && Icon ? <Icon className="h-4 w-4 shrink-0" aria-hidden /> : null}
                 {rail ? null : <span className="min-w-0 flex-1 truncate">{v.label}</span>}
                 <span
                   aria-hidden
-                  className={`inline-block min-w-6 text-right text-xs font-semibold tabular-nums ${
-                    active ? 'text-text-main' : 'text-text-muted'
-                  } ${rail ? 'text-center' : ''}`}
+                  className={`inline-block text-xs font-semibold tabular-nums ${
+                    rail ? 'text-center' : 'min-w-6 text-right'
+                  } ${active ? 'text-primary' : 'text-text-muted'}`}
                 >
                   {count === null ? (server?.countsFailed || server?.loadFailed ? '—' : '\u00a0') : count}
                 </span>
@@ -155,6 +171,18 @@ export default function ChatViewBar({
           );
         })}
       </ul>
+      {tip && rail && !phone
+        ? createPortal(
+            <span
+              role="tooltip"
+              style={{ top: tip.top, left: tip.left }}
+              className="pointer-events-none fixed z-[60] -translate-y-1/2 whitespace-nowrap rounded-md bg-text-main px-2 py-1 text-xs font-semibold text-surface shadow-md"
+            >
+              {tip.label}
+            </span>,
+            document.body,
+          )
+        : null}
       {phone || rail ? null : (
         <p className="mt-auto border-t border-border-subtle px-3 py-2 text-xs text-text-muted">
           {arconte

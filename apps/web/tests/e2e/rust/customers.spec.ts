@@ -32,7 +32,7 @@ test.describe('customers: detail and lifecycle', () => {
     }
   });
 
-  test('moves the status path to inactivo and back to activo', async ({ browser }) => {
+  test('changes the state to inactivo and back to activo', async ({ browser }) => {
     const { context, page } = await loginAs(browser, USERS.bravikAdmin);
     try {
       const customer = await createRecord(page, 'bravik', 'Customer', {
@@ -47,18 +47,21 @@ test.describe('customers: detail and lifecycle', () => {
         return ((await res.json()) as { data: { status: string } }).data.status;
       };
 
-      const inactive = page.locator('[data-testid="status-path-step-inactivo"]:visible');
-      const active = page.locator('[data-testid="status-path-step-activo"]:visible');
-      await expect(active).toHaveAttribute('data-state', 'current');
+      // Active or not is a label beside the name, changed from «⋮» (sellium-excel T6).
+      const header = page.locator('[data-testid="entity-detail-header"]:visible');
+      const state = header.getByTestId('record-state');
+      await expect(state).toHaveText('Activo');
 
-      await inactive.click();
-      await page.locator('[data-testid="status-path-confirm"]:visible').click();
-      await expect(inactive).toHaveAttribute('data-state', 'current');
+      const change = async (to: string) => {
+        await header.getByRole('button', { name: 'Acciones' }).click();
+        await page.getByRole('menuitem', { name: `Cambiar a ${to}` }).click();
+        await page.getByRole('dialog').getByRole('button', { name: 'Marcar como estado actual' }).click();
+        await expect(state).toHaveText(to);
+      };
+
+      await change('Inactivo');
       expect(await statusOf()).toBe('inactivo');
-
-      await active.click();
-      await page.locator('[data-testid="status-path-confirm"]:visible').click();
-      await expect(active).toHaveAttribute('data-state', 'current');
+      await change('Activo');
       expect(await statusOf()).toBe('activo');
     } finally {
       await context.close();

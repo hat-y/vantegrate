@@ -421,7 +421,7 @@ export default function ChatThreadMenu({
             type="button"
             onClick={() => void confirmToggleBlock()}
             disabled={blocking}
-            className="h-9 rounded-lg border border-primary bg-primary px-3 text-sm text-text-main hover:bg-primary-soft disabled:opacity-60"
+            className="h-9 rounded-lg border border-primary bg-primary px-3 text-sm text-surface hover:bg-primary/90 disabled:opacity-60"
           >
             {blocked ? 'Desbloquear' : 'Bloquear'}
           </button>

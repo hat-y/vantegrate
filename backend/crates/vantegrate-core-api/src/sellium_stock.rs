@@ -59,7 +59,7 @@ pub fn routes() -> Router<AppState> {
 pub(crate) const ADJUST_REQUIRED: &str = "STOCK_ADJUST_REQUIRED";
 
 /// The whole units a `stock` value stands for, as the store counts them.
-fn units(value: Option<&Value>) -> Option<i32> {
+pub(crate) fn units(value: Option<&Value>) -> Option<i32> {
     value
         .and_then(Value::as_f64)
         .map(|n| n.trunc().clamp(0.0, f64::from(i32::MAX)) as i32)

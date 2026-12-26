@@ -122,6 +122,18 @@ describe('the answer of a create is lost', () => {
     expect(document.activeElement).toBe(name());
   });
 
+  it.each(['create', 'edit'] as const)('a busy company is no lost answer: its sentence, what was typed and the same button (%s)', async (mode) => {
+    const busy = 'Estamos guardando otros datos en este momento. Probá de nuevo en unos segundos. No se guardó nada.';
+    const failure = new CustomObjectError(503, 'BUSY', busy);
+    vi.mocked(createRecord).mockRejectedValue(failure);
+    vi.mocked(patchRecord).mockRejectedValue(failure);
+    await open(mode);
+    await save();
+    expect(screen.getByRole('alert').textContent).toBe(busy);
+    expect(name().value).toBe('Ana B');
+    expect(primary().textContent).toBe(mode === 'create' ? 'Crear cliente' : 'Guardar cambios');
+  });
+
   it('an edit, which can be saved again, only says it could not', async () => {
     actions.broken = true;
     await open('edit');

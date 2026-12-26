@@ -96,6 +96,18 @@ describe('delete of a record', () => {
     expect(await screen.findByText('Ya existe otro con ese número.')).toBeDefined();
   });
 
+  it('a restore refused because the company is busy can be tried again from the notice', async () => {
+    const busy = 'Estamos guardando otros datos en este momento. Probá de nuevo en unos segundos. No se guardó nada.';
+    restoreEntity.mockResolvedValueOnce({ error: busy }).mockResolvedValueOnce(undefined);
+    renderMenu();
+    await deleteFromMenu();
+    fireEvent.click(await screen.findByRole('button', { name: 'Deshacer' }));
+    expect(await screen.findByText(busy)).toBeDefined();
+    fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
+    expect(await screen.findByText('Pedido restaurado')).toBeDefined();
+    expect(restoreEntity).toHaveBeenCalledTimes(2);
+  });
+
   it('agrees with the gender of the object, and names none for one it does not know', async () => {
     renderMenu({ noun: 'Categoría' });
     expect(await deleteFromMenu()).toContain('¿Eliminar esta categoría? La vas a encontrar en la papelera.');

@@ -213,6 +213,22 @@ export const APP_LEVEL_ACTIONS: ReadonlyArray<AppActionDef> = [
     sensitive: true,
     dependsOn: [],
   },
+  {
+    appName: 'sellium',
+    key: 'tool.sellium-export:execute',
+    label: 'Exportar registros de Sellium',
+    hint: 'Descarga en Excel o CSV los productos, clientes y pedidos que la persona ve, con los campos que puede leer.',
+    sensitive: true,
+    dependsOn: [],
+  },
+  {
+    appName: 'sellium',
+    key: 'tool.sellium-import:execute',
+    label: 'Traer registros desde un archivo',
+    hint: 'Crea y actualiza muchos productos y clientes desde un Excel o CSV. Pide además poder crearlos o editarlos.',
+    sensitive: true,
+    dependsOn: [],
+  },
 ];
 
 export function appActionsOf(

@@ -56,6 +56,7 @@ const SAYS_WHY: ReadonlySet<string> = new Set([
   'DUPLICATE_SKU',
   'INVALID_EMAIL',
   'STOCK_ADJUST_REQUIRED',
+  'BUSY',
 ]);
 
 const ORDER_OBJECT_API_NAME = 'Order';

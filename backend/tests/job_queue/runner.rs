@@ -211,3 +211,46 @@ async fn a_handler_that_outlives_the_drain_is_cancelled_and_its_job_given_back()
     // Another worker takes it right away.
     assert_eq!(claim(&s, &acme, &q, 1, LEASE).await.len(), 1);
 }
+
+/// A large write of a company makes its requests wait little for a lock; its background jobs
+/// keep waiting as long as it takes, so it never costs them an attempt.
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
+async fn a_large_write_does_not_hurry_the_jobs_of_its_company() {
+    let s = store().await;
+    let acme = tenant(&s, "acme").await;
+    let q = queue();
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let sink = seen.clone();
+    let _large = s.large_write(&acme);
+    let runner = JobRunner::new(s.clone(), fast()).register(&q, move |ctx| {
+        let sink = sink.clone();
+        async move {
+            let mut tx = ctx.store.begin_tenant(&ctx.tenant).await.unwrap();
+            let wait: String = sqlx::query_scalar("SELECT current_setting('lock_timeout')")
+                .fetch_one(&mut *tx)
+                .await
+                .unwrap();
+            sink.lock().unwrap().push(wait);
+            Ok(())
+        }
+    });
+    let mut tx = s.begin_tenant(&acme).await.unwrap();
+    let wait: String = sqlx::query_scalar("SELECT current_setting('lock_timeout')")
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(wait, "1800ms", "a request waits little");
+    drop(tx);
+    enqueue_plain(&s, &acme, &q, 1, 3).await;
+    let (stop, task) = start(runner, Duration::from_secs(5));
+    for _ in 0..100 {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        if !seen.lock().unwrap().is_empty() {
+            break;
+        }
+    }
+    stop.send(true).unwrap();
+    task.await.unwrap();
+    assert_eq!(*seen.lock().unwrap(), ["0"]);
+}

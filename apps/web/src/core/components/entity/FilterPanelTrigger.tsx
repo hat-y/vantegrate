@@ -174,7 +174,7 @@ export function FilterPanelButton({
         data-testid="filter-panel-trigger"
         onClick={() => (open ? closeAndRefocus() : openPanel())}
         className={[
-          'relative inline-flex h-11 sm:h-9 items-center gap-1.5 rounded-md border px-2.5 text-xs font-semibold transition-colors',
+          'relative inline-flex h-11 sm:h-9 min-w-11 justify-center items-center gap-1.5 rounded-md border px-2.5 text-xs font-semibold transition-colors',
           'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
           activeCount > 0
             ? 'border-primary/30 bg-primary-soft text-primary'
@@ -182,7 +182,7 @@ export function FilterPanelButton({
         ].join(' ')}
       >
         <Filter className="h-4 w-4 shrink-0" aria-hidden="true" />
-        <span>Filtros</span>
+        <span className="max-sm:hidden">Filtros</span>
         {activeCount > 0 ? (
           <span
             data-testid="filter-panel-badge"

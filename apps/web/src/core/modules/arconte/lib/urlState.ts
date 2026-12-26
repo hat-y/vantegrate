@@ -9,7 +9,7 @@
 import { useCallback } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 
-const INBOX_DAYS = new Set([30, 60, 90, 365]);
+const INBOX_DAYS = new Set([0, 30, 60, 90, 365]);
 const INSIGHT_DAYS = new Set(['0', '30', '60', '90', '365']);
 
 export function useUrlPatch() {

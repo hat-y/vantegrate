@@ -25,6 +25,7 @@ mod list;
 mod order;
 mod pins;
 mod settings;
+mod states;
 mod stuck;
 mod transitions;
 mod void;

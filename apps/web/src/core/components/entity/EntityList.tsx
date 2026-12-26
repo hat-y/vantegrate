@@ -25,6 +25,8 @@
 import React, { Suspense, type ReactNode } from 'react';
 import Link from 'next/link';
 import {
+  buildListQuery,
+  countRecords,
   getRecord,
   hydrateLookupFieldOptions,
   listFields,
@@ -40,7 +42,11 @@ import {
   isInvalidSortKey,
 } from '@/core/types/customObjects';
 import PageHeader from '@/core/components/ui/PageHeader';
-import CreateEntityButton from './CreateEntityButton';
+import ListActions from '@/core/modules/sellium/excel/ListActions';
+import { EXPORT_GRANT, IMPORT_GRANT, listProfile } from '@/core/lib/registry/listProfiles';
+import { listStates, withState, type ListState } from '@/core/lib/registry/listStates';
+import ListStates, { type ListStateLink } from './ListStates';
+import { cardSummary } from '@/core/lib/registry/listCard';
 import EntityListRowActions from './EntityListRowActions';
 import Pagination from './Pagination';
 import EntityListClient from './EntityListClient';
@@ -108,6 +114,8 @@ interface ParsedUrlState {
   activeSearch: string;
   activeFilter: Record<string, string>;
   listFilter: Record<string, unknown>;
+  /** The same conditions, as `withState` reads them. */
+  filter: Record<string, string>;
   /** Lisp filterLogic from URL; null when absent. */
   filterLogic: string | null;
   /**
@@ -124,6 +132,8 @@ interface ParsedUrlState {
   lowStock: boolean;
   /** `?bin=1`: the Papelera de reciclaje of the object instead of the list. */
   bin: boolean;
+  /** `?state=`: the state button chosen over the list. */
+  state: string;
   /** `?productId=`: the orders with a line of this product (a product's «Ver todos»). */
   productId: string | undefined;
   /** Effective cursor (cursor only). */
@@ -191,12 +201,14 @@ function readUrlState(address: URLSearchParams, params: URLSearchParams = addres
     activeSearch,
     activeFilter,
     listFilter: activeFilter,
+    filter: activeFilter,
     filterLogic: filterLogicRaw.length > 0 ? filterLogicRaw : null,
     mode,
     page,
     pageSize,
     bin: firstString(sp.bin) === '1',
     lowStock: firstString(sp.lowStock) === '1',
+    state: firstString(sp.state),
     productId: firstString(sp.productId) || undefined,
     cursor,
     sortKeys,
@@ -261,8 +273,15 @@ function ListChrome({
   canDelete,
   lowStock = false,
   productName,
+  stateNotApplied = null,
+  exportable = null,
+  importHref = null,
+  states = [],
   children,
 }: {
+  exportable?: { query: string; total?: number } | null;
+  importHref?: string | null;
+  states?: ListStateLink[];
   objectKey: string;
   slug: string;
   fields: FieldDefinition[];
@@ -283,6 +302,8 @@ function ListChrome({
   lowStock?: boolean;
   /** The product whose orders these are, as the sentence names it. */
   productName?: string | null;
+  /** The chosen state, when the filters in use cannot take it. */
+  stateNotApplied?: { label: string; href: string } | null;
   children: ReactNode;
 }) {
   return (
@@ -291,19 +312,14 @@ function ListChrome({
       <EntityListHotkeys />
       <RememberList />
       <PageHeader
+        actionsBeside="when-fits"
         title={pluralLabelEs(objectKey, objectLabels)}
         actions={
           <>
-            {canDelete ? (
-              <Link
-                href="?bin=1"
-                data-testid="recycle-bin-link"
-                className="inline-flex h-11 items-center rounded-md border border-border-subtle bg-surface px-3 text-sm font-semibold text-text-main hover:border-primary/40 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 sm:h-9"
-              >
-                Papelera de reciclaje
-              </Link>
-            ) : null}
-            <CreateEntityButton
+            <ListActions
+              canDelete={canDelete}
+              exportable={exportable}
+              importHref={importHref}
               objectKey={objectKey}
               slug={slug}
               fields={fields}
@@ -321,6 +337,17 @@ function ListChrome({
             className="inline-flex min-h-11 items-center font-semibold text-primary hover:underline sm:min-h-9"
           >
             Ver todos los pedidos
+          </Link>
+        </p>
+      ) : null}
+      {stateNotApplied ? (
+        <p role="status" className="flex flex-wrap items-center gap-x-3 text-sm text-status-warning">
+          <span>{`No se pudo sumar «${stateNotApplied.label}» a tus filtros: se ven todos los estados.`}</span>
+          <Link
+            href={stateNotApplied.href}
+            className="inline-flex min-h-11 items-center font-semibold text-primary hover:underline sm:min-h-9"
+          >
+            Quitar el estado
           </Link>
         </p>
       ) : null}
@@ -360,6 +387,7 @@ function ListChrome({
             </p>
           ) : null}
         </div>
+        {states.length > 0 ? <ListStates states={states} /> : null}
         <div className="relative z-0 bg-surface">{children}</div>
       </div>
     </div>
@@ -477,6 +505,46 @@ function buildLegacyHref(
   return `?${params.toString()}`;
 }
 
+/** The query of `records/export`: the list's filters, search and order, and its columns. */
+function exportQuery(
+  url: ParsedUrlState,
+  sortRejected: boolean,
+  ofProduct: { productId?: string },
+  columns: FieldDefinition[],
+  objectKey: string,
+  /** The field written under the name: on screen, so in the file. */
+  code: FieldDefinition | undefined,
+): string {
+  const query = new URLSearchParams(
+    buildListQuery({
+      q: url.activeSearch || undefined,
+      filter: url.listFilter,
+      filterLogic: url.filterLogic ?? undefined,
+      sort: sortRejected ? undefined : url.sortKeys.length > 0 ? url.sortKeys : ['-createdAt'],
+      lowStock: url.lowStock || undefined,
+      ...ofProduct,
+    }),
+  );
+  for (const paging of ['page', 'pageSize', 'legacy', 'limit', 'cursor', 'total']) query.delete(paging);
+  const shownColumns = withComputed(objectKey, columns, [
+    ...(ofProduct.productId ? [PRODUCT_QUANTITY_COLUMN] : []),
+    ...computedColumns(objectKey),
+  ]).map((column) =>
+    'computed' in column
+      ? (column.computed.sort ?? column.computed.id)
+      : column.field.apiName.replace(/__c$/, ''),
+  );
+  if (code) shownColumns.splice(1, 0, code.apiName.replace(/__c$/, ''));
+  query.set('columns', shownColumns.join(','));
+  return query.toString();
+}
+
+/** The question of the list within the chosen state, when the two can be asked together. */
+function inState(url: ParsedUrlState, chosen: ListState | undefined): ParsedUrlState {
+  const next = chosen ? withState(url, chosen) : undefined;
+  return next ? { ...next, listFilter: next.filter, activeFilter: next.filter } : url;
+}
+
 export default async function EntityList({
   objectKey,
   slug,
@@ -523,7 +591,8 @@ export default async function EntityList({
   // an outer variable from inside the `.catch` callbacks).
   type ListOutcome<R> = { result: R; rejected: boolean; badFilter?: boolean };
 
-  const list = (url: ParsedUrlState) => {
+  const list = (asked: ParsedUrlState, chosen: ListState | undefined) => {
+    const url = inState(asked, chosen);
     // The implicit default `-createdAt` counts as a user-visible request.
     const requestedSort = url.sortKeys.length > 0 ? url.sortKeys : ['-createdAt'];
     return listRecords({
@@ -598,10 +667,22 @@ export default async function EntityList({
     });
   };
 
-  const [fields, saved, listed, objectLabels] = await Promise.all([
-    listFields(objectKey),
+  const fieldsLoad = listFields(objectKey);
+  // The states are of fields the person reads; the chosen one is part of the list's question.
+  const statesLoad = fieldsLoad.then((loaded) =>
+    listStates(
+      objectKey,
+      loaded.filter((f) => fieldCapabilitiesFromGrants(objectKey, f.apiName, grants).canRead),
+    ),
+  );
+  const [fields, saved, { listed, states, chosen }, objectLabels] = await Promise.all([
+    fieldsLoad,
     viewsLoad,
-    viewsLoad.then(({ view }) => list(readUrlState(address, effectiveParams(address, view)))),
+    Promise.all([viewsLoad, statesLoad]).then(async ([{ view }, states]) => {
+      const url = readUrlState(address, effectiveParams(address, view));
+      const chosen = states.find((s) => s.id === url.state);
+      return { states, chosen, listed: await list(url, chosen) };
+    }),
     resolveObjectLabelInfo(objectKey),
   ]);
   const { view } = saved;
@@ -638,7 +719,7 @@ export default async function EntityList({
         : null;
     if (again) {
       url = again;
-      answered = await list(again);
+      answered = await list(again, chosen);
     }
   }
   const { result, rejected: sortRejected, badFilter } = answered;
@@ -648,10 +729,16 @@ export default async function EntityList({
   );
   const ordered = sortedFields(readableFields);
   // Without a view of their own, what the old one showed is still how the list starts.
-  const defaultColumnFields = resolveVisibleColumns(readableFields, saved.columns);
+  const profile = listProfile(objectKey);
+  const codeField = readableFields.find((f) => fieldBaseName(f.apiName) === profile?.code);
+  const startColumns = resolveVisibleColumns(readableFields, saved.columns);
+  // Nobody chose the columns: the code goes under the name and leaves its place empty.
+  const defaultColumnFields =
+    saved.columns.length > 0 ? startColumns : startColumns.filter((f) => f !== codeField);
   const defaultColumns = defaultColumnFields.map((f) => f.apiName);
   const columns = url.fields.length > 0 ? resolveVisibleColumns(readableFields, url.fields) : defaultColumnFields;
   const rowDisabled = !canRead;
+  const code = codeField && !columns.includes(codeField) ? codeField : undefined;
 
   // Hydrate lookup options only for the visible columns (not the
   // full field set). Passing the full set would force a waterfall
@@ -673,6 +760,19 @@ export default async function EntityList({
         ]
       : result.items,
   );
+  // The phone card says some references though their column is hidden: only those the page holds,
+  // and apart, so the filter panel still loads its options when the field is picked.
+  const cardOnly = readableFields.filter(
+    (f) =>
+      profile?.card.meta.includes(f.apiName) &&
+      !columns.includes(f) &&
+      !filteredBy.includes(f) &&
+      result.items.some((r) => r.data?.[f.apiName]),
+  );
+  const cardOptions =
+    cardOnly.length > 0
+      ? { ...lookupOptions, ...(await hydrateLookupFieldOptions(cardOnly, result.items)) }
+      : lookupOptions;
   const productName = ofProduct.productId
     ? await getRecord({ apiName: 'Product', recordId: ofProduct.productId })
         .then((record) => `«${recordName(record)}»`)
@@ -685,8 +785,61 @@ export default async function EntityList({
 
   const empty = result.items.length === 0;
   const viewFilters = view !== null && fromViewFilters(view.filters).clauses.length > 0;
+  // A state that cannot be asked together with the filters is not applied, and it is said.
+  const applied = chosen && withState(url, chosen) ? chosen : undefined;
+  const notApplied = chosen && !applied ? chosen.label : null;
+  const withoutState = new URLSearchParams(address);
+  for (const key of ['state', 'page', 'cursor']) withoutState.delete(key);
   const clearable =
-    Boolean(url.activeSearch) || Boolean(productName) || Object.keys(url.listFilter).length > 0;
+    Boolean(url.activeSearch) || Boolean(applied) || Boolean(productName) || Object.keys(url.listFilter).length > 0;
+  // Each state's own count, asked like the list: its search and filters, one row.
+  const stateLinks: ListStateLink[] = [];
+  if (states.length > 0 && !badFilter) {
+    // A link of the Panel lists without the view's filters: the other states keep it so.
+    const keepsViewOut = address.get('lowStock') === '1' && view !== null && view.filters.clauses.length > 0;
+    const all: Array<ListState | null> = [null, ...states];
+    const offered = all.flatMap((state) => {
+      const question = state ? withState(url, state) : url;
+      if (!question) return [];
+      // «Stock bajo» reached from the Panel is the one chosen; the others leave it.
+      const base = { ...question, lowStock: Boolean(state?.lowStock) };
+      return [{ state, question: base }];
+    });
+    const counts = await Promise.all(
+      offered.map(async ({ question }) => {
+        try {
+          return await countRecords({
+            apiName: objectKey,
+            q: question.activeSearch || undefined,
+            filter: question.filter,
+            filterLogic: question.filterLogic ?? undefined,
+            lowStock: question.lowStock || undefined,
+            ...ofProduct,
+          });
+        } catch {
+          // Unknown, never zero.
+          return null;
+        }
+      }),
+    );
+    offered.forEach(({ state }, i) => {
+      const query = new URLSearchParams(address);
+      for (const key of ['state', 'lowStock', 'page', 'cursor']) query.delete(key);
+      if (state) query.set('state', state.id);
+      if (keepsViewOut) query.set('filters', 'none');
+      const chosenId = url.lowStock ? (states.find((s) => s.lowStock)?.id ?? '') : (applied?.id ?? '');
+      stateLinks.push({
+        id: state?.id ?? 'all',
+        label: state?.label ?? 'Todos',
+        dot: state?.dot,
+        // The states of the field, then what is not one of them.
+        separated: state !== null && state === states.find((s) => !s.needs.includes('status')),
+        href: query.size > 0 ? `/sellium/${slug}?${query}` : `/sellium/${slug}`,
+        count: counts[i],
+        current: (state?.id ?? '') === chosenId,
+      });
+    });
+  }
   const chrome = {
     objectKey,
     slug,
@@ -703,7 +856,20 @@ export default async function EntityList({
     canDelete,
     lowStock: url.lowStock,
     productName,
+    stateNotApplied: notApplied
+      ? { label: notApplied, href: `/sellium/${slug}${withoutState.size > 0 ? `?${withoutState}` : ''}` }
+      : null,
+    importHref:
+      profile?.imports && grants.includes(IMPORT_GRANT) ? `/sellium/${slug}/import` : null,
   };
+  // «Exportar»: the list's own question (never its page), with the columns it shows.
+  const exportable =
+    profile?.exports && grants.includes(EXPORT_GRANT) && !badFilter
+      ? {
+          total: result.total,
+          query: exportQuery(inState(url, chosen), sortRejected, ofProduct, columns, objectKey, code),
+        }
+      : null;
 
   // The address without the conditions at fault.
   let refused: { detail: string; action: string; href: string } | null = null;
@@ -770,7 +936,7 @@ export default async function EntityList({
   return (
     <>
       {sortBanner}
-      <ListChrome {...chrome}>
+      <ListChrome {...chrome} exportable={exportable} states={stateLinks}>
         {refused ? (
           <SectionMessage
             alert
@@ -788,7 +954,7 @@ export default async function EntityList({
             grants={grants}
             objectKey={objectKey}
             objectLabels={objectLabels}
-            filtered={Boolean(productName) || url.lowStock || Boolean(url.activeSearch) || Object.keys(url.listFilter).length > 0}
+            filtered={Boolean(productName) || url.lowStock || Boolean(applied) || Boolean(url.activeSearch) || Object.keys(url.listFilter).length > 0}
             // Leaving the address clears them; a saved view's own filters are told to stay out.
             clearHref={clearable ? `/sellium/${slug}${viewFilters ? '?filters=none' : ''}` : null}
           />
@@ -796,6 +962,7 @@ export default async function EntityList({
           <>
             <EntityListBulkTable
               objectKey={objectKey}
+              chosenColumns={url.fields.length > 0 || saved.columns.length > 0}
               columns={shown.map((column) => {
                 if ('computed' in column) {
                   const { id, label, align, width, sort } = column.computed;
@@ -818,11 +985,13 @@ export default async function EntityList({
                 };
               })}
               rows={result.items.map((record) => {
-                const currency = columns.some((f) => fieldBaseName(f.apiName) === 'currency')
-                  ? ''
-                  : String(record.data?.currency ?? '');
+                const summary = cardSummary(objectKey, record, readableFields, cardOptions);
+                const title = String(record.data?.[nameColumn?.apiName ?? 'Name'] ?? '');
                 return {
                   record,
+                  card: summary
+                    ? { ...summary, href: `/sellium/${slug}/${record.id}`, name: title, nameClass: nameType(title) }
+                    : undefined,
                   disabled: rowDisabled,
                   disabledTitle: rowDisabled ? UNREADABLE_ROW_TITLE : undefined,
                   actions: (
@@ -838,17 +1007,23 @@ export default async function EntityList({
                   cells: shown.map((column) => {
                     if ('computed' in column) return { content: column.computed.render(record) };
                     const { field } = column;
-                    const content = renderCellValue(record, field, lookupOptions, currency);
+                    const content = renderCellValue(record, field, lookupOptions, objectKey);
                     if (nameColumn?.id !== field.id) return { content, empty: content === '—' };
                     const primaryValue = String(record?.data?.[field.apiName] ?? '');
+                    const under = code ? String(record.data?.[code.apiName.replace(/__c$/, '')] ?? '') : '';
                     return {
                       content: (
-                        <Link
-                          href={`/sellium/${slug}/${record.id}`}
-                          className={`block truncate text-primary hover:underline ${nameType(primaryValue)}`}
-                        >
-                          {content}
-                        </Link>
+                        <>
+                          <Link
+                            href={`/sellium/${slug}/${record.id}`}
+                            className={`block truncate text-primary hover:underline ${nameType(primaryValue)}`}
+                          >
+                            {content}
+                          </Link>
+                          {under ? (
+                            <span className="block truncate font-mono text-xs text-text-muted">{under}</span>
+                          ) : null}
+                        </>
                       ),
                     };
                   }),

@@ -8,6 +8,7 @@ import type { SetupSection } from '../types';
 import { setupNavFor } from '../nav';
 import { SetupSidebar } from './SetupSidebar';
 import { publishSetupNav } from './SetupQuickFindContext';
+import { PagePending } from './PagePending';
 
 export interface SetupShellProps {
   /** Registry sections the caller may see (`setupSectionsFor`); the shell regroups them by task. */
@@ -57,7 +58,7 @@ export function SetupShell({ sections, children }: SetupShellProps) {
       </aside>
 
       <div className="min-w-0 bg-background px-4 py-5 pb-24 sm:px-6 @[920px]/workspace:px-8 @[920px]/workspace:py-6 @[920px]/workspace:pb-24">
-        {children}
+        <PagePending pathname={pathname}>{children}</PagePending>
       </div>
     </div>
   );

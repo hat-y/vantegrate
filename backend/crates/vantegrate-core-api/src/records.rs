@@ -44,6 +44,10 @@ pub fn routes() -> Router<AppState> {
             "/{api_name}/records",
             post(create).get(crate::record_list::list),
         )
+        .route(
+            "/{api_name}/records/export",
+            get(crate::sellium_export::export),
+        )
         .route("/{api_name}/records/{record_id}", get(read).patch(update))
         .route("/{api_name}/records/{record_id}/delete", post(delete))
         .route("/{api_name}/records/{record_id}/restore", post(restore))
@@ -184,7 +188,10 @@ fn create_keys(fields: &[RecordField], given: Vec<String>) -> Vec<String> {
 /// What the server writes when a create leaves a standard field empty (S26): the number of an
 /// order as its name, the slug of a category from its name. The field stops being required, so
 /// nobody is asked for it, neither as a value nor as a grant. Returns its name.
-fn server_written(object: &ObjectRow, fields: &mut [RecordField]) -> Option<&'static str> {
+pub(crate) fn server_written(
+    object: &ObjectRow,
+    fields: &mut [RecordField],
+) -> Option<&'static str> {
     let written = match object.api_name.as_str() {
         "Order" if object.is_system => ALWAYS_READABLE,
         "Category" if object.is_system => SLUG,
@@ -238,7 +245,7 @@ pub(crate) const CURRENCY_KEY: &str = "currency";
 /// used by this create changes: an explicit `currency` in the body wins and goes through the
 /// field's own validation (the picklist), and no stored record is touched. A default filled by
 /// the system is not a caller write, so field-level security is unaffected (see `given_keys`).
-async fn apply_tenant_currency(
+pub(crate) async fn apply_tenant_currency(
     tx: &mut TenantTx,
     object: &ObjectRow,
     fields: &mut [RecordField],
@@ -393,7 +400,7 @@ pub(crate) fn may_read(principal: &Principal, object: &ObjectRow) -> bool {
 /// `LOOKUP_TARGET_MISSING`, TS code) that the caller can READ (the same visibility predicate as
 /// a read: an invisible record answers like a missing one, no existence leak); the target row is
 /// share-locked until commit.
-async fn check_lookups(
+pub(crate) async fn check_lookups(
     tx: &mut TenantTx,
     principal: &Principal,
     fields: &[RecordField],
@@ -481,6 +488,40 @@ async fn check_unique(
 
 // ── Routes ─────────────────────────────────────────────────────────────────────────────────────
 
+/// The data a create stores for `input`: the person's field permissions, the value rules and what
+/// the server writes. `written` is [`server_written`]'s answer for these `fields`.
+pub(crate) fn create_data(
+    principal: &Principal,
+    object: &ObjectRow,
+    fields: &[RecordField],
+    written: Option<&str>,
+    input: &Map<String, Value>,
+) -> Result<Map<String, Value>, ApiError> {
+    let given = records::given_keys(fields, input).map_err(record_error)?;
+    check_writable(principal, object, create_keys(fields, given).into_iter())?;
+    let mut data = records::prepare_create(fields, input).map_err(record_error)?;
+    let empty = |v: &Value| v.as_str().is_some_and(|s| s.trim().is_empty());
+    if written == Some(SLUG) && data.get(SLUG).is_none_or(empty) {
+        let name = data.get(ALWAYS_READABLE).and_then(Value::as_str);
+        let mut slug = crate::catalog::slugify(name.unwrap_or_default());
+        slug.truncate(SLUG_CHARS);
+        data.insert(SLUG.into(), Value::String(slug));
+    }
+    Ok(data)
+}
+
+/// The patch an update applies for `input`: field permissions, then value rules.
+pub(crate) fn checked_patch(
+    principal: &Principal,
+    object: &ObjectRow,
+    fields: &[RecordField],
+    input: &Map<String, Value>,
+) -> Result<Map<String, Value>, ApiError> {
+    let given = records::given_keys(fields, input).map_err(record_error)?;
+    check_writable(principal, object, given.into_iter())?;
+    records::prepare_patch(fields, input).map_err(record_error)
+}
+
 /// Validated create payload ready to write inside an open tenant transaction.
 pub(crate) async fn preview_create_in_tx(
     tx: &mut TenantTx,
@@ -509,16 +550,7 @@ pub(crate) async fn preview_create_in_tx(
         .map_err(|e| internal(&e))?;
     apply_tenant_currency(tx, &object, &mut fields).await?;
     let written = server_written(&object, &mut fields);
-    let given = records::given_keys(&fields, input).map_err(record_error)?;
-    check_writable(principal, &object, create_keys(&fields, given).into_iter())?;
-    let mut data = records::prepare_create(&fields, input).map_err(record_error)?;
-    let empty = |v: &Value| v.as_str().is_some_and(|s| s.trim().is_empty());
-    if written == Some(SLUG) && data.get(SLUG).is_none_or(empty) {
-        let name = data.get(ALWAYS_READABLE).and_then(Value::as_str);
-        let mut slug = crate::catalog::slugify(name.unwrap_or_default());
-        slug.truncate(SLUG_CHARS);
-        data.insert(SLUG.into(), Value::String(slug));
-    }
+    let data = create_data(principal, &object, &fields, written, input)?;
     let keys: Vec<String> = data.keys().cloned().collect();
     check_lookups(tx, principal, &fields, &data, &keys).await?;
     check_unique(tx, &object, &fields, &data, &keys, None).await?;
@@ -632,9 +664,7 @@ pub(crate) async fn preview_update_in_tx(
     if orders::is_order(&object) {
         orders::reject_read_only(&fields, input)?;
     }
-    let given = records::given_keys(&fields, input).map_err(record_error)?;
-    check_writable(principal, &object, given.into_iter())?;
-    let patch = records::prepare_patch(&fields, input).map_err(record_error)?;
+    let patch = checked_patch(principal, &object, &fields, input)?;
     let user = principal.user.id;
     let visibility =
         record_visibility_predicate(user, &principal.capabilities, &object, AccessMode::Write);

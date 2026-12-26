@@ -27,6 +27,8 @@ export interface StatusPathProps {
   className?: string;
 }
 
+const ON_OFF = new Set(['activo', 'inactivo', 'active', 'inactive']);
+
 const TERMINAL_NEGATIVE = new Set([
   'cancelado',
   'cancelled',
@@ -48,6 +50,11 @@ function arrow(index: number): string {
     : '@min-[640px]:[clip-path:polygon(0_0,calc(100%-10px)_0,100%_50%,calc(100%-10px)_100%,0_100%,10px_50%)]';
 }
 
+/** Active or not is no road: a path would say «Activo» is half of something. */
+export function isToggleState(options: ReadonlyArray<StatusPathOption>): boolean {
+  return options.length > 0 && options.every((o) => ON_OFF.has(o.value.toLowerCase()));
+}
+
 export default function StatusPath({
   options,
   value,
@@ -66,6 +73,7 @@ export default function StatusPath({
     ? options.filter((o) => isTerminalNegative(o.value) && o.value.toLowerCase() !== currentLower)
     : [];
   const actionId = useId();
+  const toggled = !terminal && isToggleState(steps);
 
   // The selection is tagged with the value it was made for, so it is
   // discarded (derived, no effect) as soon as `value` changes.
@@ -130,7 +138,27 @@ export default function StatusPath({
       role="list"
       aria-label="Estado"
     >
-      {currentIndex >= 0 ? (
+      {toggled ? (
+        <div role="listitem" className="flex flex-wrap items-center justify-between gap-2 @min-[640px]:hidden" data-testid="status-toggle">
+          <span className="text-sm font-semibold text-text-main">{currentLabel ?? '—'}</span>
+          {interactive
+            ? steps
+                .filter((o) => o.value.toLowerCase() !== currentLower)
+                .map((o) => (
+                  <button
+                    key={o.value}
+                    type="button"
+                    aria-pressed={pending === o.value}
+                    className="min-h-11 rounded-lg border border-border-subtle bg-surface px-3 text-xs font-semibold text-text-main hover:bg-surface-alt focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
+                    onClick={() => toggle(o.value)}
+                  >
+                    {`Cambiar a ${o.label}`}
+                  </button>
+                ))
+            : null}
+        </div>
+      ) : null}
+      {currentIndex >= 0 && !toggled ? (
         <p className="text-sm font-semibold text-text-main @min-[640px]:hidden" aria-hidden="true">
           {currentLabel}
         </p>
@@ -140,7 +168,8 @@ export default function StatusPath({
         <ol
           aria-label="Pasos"
           className={[
-            'flex w-full items-center gap-0.5 @min-[640px]:my-0 @min-[640px]:w-auto @min-[640px]:flex-1 @min-[640px]:flex-wrap @min-[640px]:gap-x-0 @min-[640px]:gap-y-1',
+            toggled ? 'hidden @min-[640px]:flex' : 'flex',
+            'w-full items-center gap-0.5 @min-[640px]:my-0 @min-[640px]:w-auto @min-[640px]:flex-1 @min-[640px]:flex-wrap @min-[640px]:gap-x-0 @min-[640px]:gap-y-1',
             // 8px from the name to the bar: a 44px button already holds 18px above its bar.
             currentIndex < 0 ? '' : !interactive ? 'mt-2' : exits.length ? '-mt-2.5' : '-my-2.5',
           ].join(' ')}

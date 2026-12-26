@@ -43,10 +43,10 @@ export default function ColumnPickerTrigger({
         aria-label="Elegir columnas visibles"
         data-testid="column-picker-trigger"
         onClick={() => setOpen((prev) => !prev)}
-        className="inline-flex h-11 sm:h-9 items-center gap-1.5 rounded-md border border-border-subtle bg-surface px-2.5 text-xs font-semibold text-text-main hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+        className="inline-flex h-11 sm:h-9 min-w-11 justify-center items-center gap-1.5 rounded-md border border-border-subtle bg-surface px-2.5 text-xs font-semibold text-text-main hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
       >
         <Columns3 className="h-4 w-4 shrink-0" aria-hidden="true" />
-        <span>Columnas</span>
+        <span className="max-sm:hidden">Columnas</span>
       </button>
       {open ? (
         <ColumnPicker

@@ -25,6 +25,15 @@ export function buildTabHref(appName: string, tabSlug: string): string {
   return `/${appName.toLowerCase()}/${tabSlug.toLowerCase()}`;
 }
 
+/**
+ * The screen a tab opens. The console is one screen that both Sellium and Arconte list
+ * (AGENTS.md, lesson 10): whichever door it was opened by, it is one tab.
+ */
+export function screenKey(appName: string, tabSlug: string): string {
+  const route = `${appName}|${tabSlug}`.toLowerCase();
+  return route === 'arconte|consola' ? 'sellium|chat-console' : route;
+}
+
 export function hrefFor(app: NavApp, tab: NavTab): string {
   return buildTabHref(app.NAME, tab.SLUG);
 }

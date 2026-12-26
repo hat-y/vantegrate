@@ -39,6 +39,7 @@ pub mod rbac;
 pub mod records;
 pub mod secrets;
 pub mod seed;
+pub mod sellium_imports;
 pub mod sellium_panel;
 pub mod settings;
 pub mod setup_audit;
@@ -61,7 +62,8 @@ use std::ops::{Deref, DerefMut};
 
 use sqlx::postgres::{PgConnection, PgPoolOptions};
 use sqlx::{PgPool, Postgres, Transaction};
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 use uuid::Uuid;
 
@@ -91,6 +93,14 @@ pub enum StoreError {
     Migrate(#[from] sqlx::migrate::MigrateError),
 }
 
+/// [`StoreError::is_busy`] of a driver error.
+fn is_busy(e: &sqlx::Error) -> bool {
+    matches!(e, sqlx::Error::PoolTimedOut)
+        || e.as_database_error()
+            .and_then(|d| d.code())
+            .is_some_and(|c| c == "55P03" || c == "40P01")
+}
+
 impl StoreError {
     /// A foreign key rejected the write (SQLSTATE 23503), e.g. a parent deleted concurrently.
     pub fn is_foreign_key_violation(&self) -> bool {
@@ -100,6 +110,12 @@ impl StoreError {
     /// A unique constraint or index rejected the write (SQLSTATE 23505).
     pub fn is_unique_violation(&self) -> bool {
         matches!(self, StoreError::Db(e) if e.as_database_error().and_then(|d| d.code()).as_deref() == Some("23505"))
+    }
+
+    /// The database is busy with somebody else's write: a lock was not had in time (55P03), a
+    /// deadlock was broken (40P01) or no pool connection was free. Trying again later works.
+    pub fn is_busy(&self) -> bool {
+        matches!(self, StoreError::Db(e) if is_busy(e))
     }
 
     /// Postgres refused a value (SQLSTATE class 22: bad number/date/pattern...), i.e. the request
@@ -120,6 +136,29 @@ pub fn new_id() -> Uuid {
 pub struct Store {
     pool: PgPool,
     tenants: Arc<TenantCache>,
+    /// The companies with a large write under way, and how many.
+    writing: Arc<Mutex<HashMap<Uuid, usize>>>,
+}
+
+/// The longest a request of a company with a large write under way waits for one lock.
+const WAIT_BESIDE_A_LARGE_WRITE: Duration = Duration::from_millis(1_800);
+
+/// Held while a large write of a company is under way; see [`Store::large_write`].
+pub struct LargeWrite {
+    writing: Arc<Mutex<HashMap<Uuid, usize>>>,
+    tenant: Uuid,
+}
+
+impl Drop for LargeWrite {
+    fn drop(&mut self) {
+        let mut writing = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(count) = writing.get_mut(&self.tenant) {
+            *count -= 1;
+            if *count == 0 {
+                writing.remove(&self.tenant);
+            }
+        }
+    }
 }
 
 impl Store {
@@ -128,6 +167,7 @@ impl Store {
         Ok(Self {
             pool: PgPoolOptions::new().connect_lazy(database_url)?,
             tenants: Arc::new(TenantCache::new(Duration::ZERO, 1)),
+            writing: Arc::default(),
         })
     }
 
@@ -141,6 +181,7 @@ impl Store {
             pool,
             // Off by default: callers opt in with `with_tenant_cache`.
             tenants: Arc::new(TenantCache::new(Duration::ZERO, 1)),
+            writing: Arc::default(),
         })
     }
 
@@ -151,6 +192,30 @@ impl Store {
     pub fn with_tenant_cache(mut self, ttl: Duration, max_entries: usize) -> Self {
         self.tenants = Arc::new(TenantCache::new(ttl, max_entries));
         self
+    }
+
+    /// Says that a large write of the company starts, until the answer is dropped. Meanwhile the
+    /// company's other transactions wait little for a lock and then fail as busy: a waiter keeps
+    /// a pool connection, and waiting for the whole write they would take them all. The rest of
+    /// the time a transaction waits as long as it takes. Known to this process only.
+    #[must_use]
+    pub fn large_write(&self, tenant: &TenantContext) -> LargeWrite {
+        let mut writing = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
+        *writing.entry(tenant.id()).or_default() += 1;
+        LargeWrite {
+            writing: self.writing.clone(),
+            tenant: tenant.id(),
+        }
+    }
+
+    /// This store for work nobody waits on (background jobs): it keeps waiting for a lock as long
+    /// as it takes, whatever is being written, so a large write costs it no failed attempt.
+    #[must_use]
+    pub fn patient(&self) -> Self {
+        Self {
+            writing: Arc::default(),
+            ..self.clone()
+        }
     }
 
     /// Applies `backend/migrations`. Must run as the owner role, never as the app role.
@@ -203,10 +268,19 @@ impl Store {
                 .execute(&mut *tx)
                 .await?;
         }
-        Ok(TenantTx {
+        let mut tx = TenantTx {
             tx,
             tenant_id: tenant.id(),
-        })
+        };
+        let beside = self
+            .writing
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .contains_key(&tenant.id());
+        if beside {
+            tx.set_lock_wait(WAIT_BESIDE_A_LARGE_WRITE).await?;
+        }
+        Ok(tx)
     }
 }
 

@@ -267,3 +267,9 @@ export function messageRole(m: {
   if (m.isInbound) return 'client';
   return m.isHumanMessage || m.source === 'human' ? 'human' : 'bot';
 }
+
+/** The pointer over a view, a folder or a conversation: a soft tint of the navy, easing in. */
+export const CONSOLE_HOVER =
+  'transition-colors duration-150 motion-reduce:transition-none hover:bg-hover-tint hover:text-primary';
+/** The chosen one: a soft blue box and a heavier name; the pointer changes nothing of it. */
+export const CONSOLE_CHOSEN = 'bg-primary-soft font-bold text-primary ring-1 ring-inset ring-primary/35';

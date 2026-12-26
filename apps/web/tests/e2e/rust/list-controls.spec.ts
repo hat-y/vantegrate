@@ -78,7 +78,7 @@ test.describe('list controls', () => {
       expect(url).toContain('fields=Name');
       expect(url).not.toContain('phone');
       await expect(phoneHeader).toHaveCount(0);
-      await expect(panel(page).getByRole('columnheader', { name: /Email/ })).toBeVisible();
+      await expect(panel(page).getByRole('columnheader', { name: /Correo/ })).toBeVisible();
     } finally {
       await context.close();
     }
@@ -106,7 +106,7 @@ test.describe('list controls', () => {
       await openCustomers(page, `?sort=-Name&q=${needle}&fields=Name,email`);
       const search = panel(page).getByRole('searchbox', { name: 'Buscar en registros' });
       await expect(search).toHaveValue(needle);
-      await expect(panel(page).getByRole('columnheader', { name: /Email/ })).toBeVisible();
+      await expect(panel(page).getByRole('columnheader', { name: /Correo/ })).toBeVisible();
       await expect(panel(page).getByRole('columnheader', { name: /Teléfono/ })).toHaveCount(0);
 
       await page.reload();
@@ -115,7 +115,7 @@ test.describe('list controls', () => {
       expect(url).toContain('sort=-Name');
       expect(url).toContain(`q=${needle}`);
       expect(url).toContain('fields=Name,email');
-      await expect(panel(page).getByRole('columnheader', { name: /Email/ })).toBeVisible();
+      await expect(panel(page).getByRole('columnheader', { name: /Correo/ })).toBeVisible();
       await expect(panel(page).getByRole('columnheader', { name: /Teléfono/ })).toHaveCount(0);
       await expect(panel(page).getByRole('columnheader', { name: /Nombre/ })).toHaveAttribute(
         'aria-sort',

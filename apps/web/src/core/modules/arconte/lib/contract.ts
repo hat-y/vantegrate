@@ -14,6 +14,8 @@ import type {
   ArconteDocumentCounts,
   ArconteDocumentLine,
   ArconteDocumentList,
+  ArconteDocumentState,
+  ArconteDocumentStates,
   ArconteDocumentSummary,
   ArconteInsights,
   ArconteInsightsSlice,
@@ -36,6 +38,8 @@ export type {
   ArconteDocumentCounts,
   ArconteDocumentLine,
   ArconteDocumentList,
+  ArconteDocumentState,
+  ArconteDocumentStates,
   ArconteDocumentSummary,
   ArconteInsights,
   ArconteInsightsSlice,
@@ -123,6 +127,10 @@ export const PERIODS = [
   { days: 90, label: 'Últimos 90 días' },
   { days: 365, label: 'Último año' },
 ] as const;
+
+/** The periods of the Mesa de entrada: the list can also reach every date (`0`, «Todo»). */
+export const ALL_DATES = 0;
+export const INBOX_PERIODS = [...PERIODS, { days: ALL_DATES, label: 'Todo' }] as const;
 
 export const DEFAULT_THRESHOLD = 85;
 export const DEFAULT_DAYS = 90;

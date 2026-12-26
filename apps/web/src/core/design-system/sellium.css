@@ -30,11 +30,13 @@
 
 @theme inline {
   /* --- Brand colors ------------------------------------------------------- */
-  /* Indirection via --palette-* so [data-accent] can remint primary at runtime
-     without rewriting Tailwind utilities (they bake @theme values). */
+  /* Indirection via --palette-*: a palette is changed without rewriting Tailwind utilities
+     (they bake @theme values). */
   --color-primary: var(--palette-primary);
   --color-primary-strong: var(--palette-primary-strong);
   --color-primary-soft: var(--palette-primary-soft);
+  /* Under the pointer: the blue of the tokens, very light. The navy at low opacity reads grey. */
+  --color-hover-tint: color-mix(in srgb, var(--color-status-info) 9%, var(--color-surface));
   --color-secondary: #f59e0b;        /* amber — rating, priority marker (status accent, not brand primary) */
   --color-deep-navy: #060A2A;        /* brand-deep, dark-mode-ready highlight */
   /* VantiOS FAB. The mark comes from the brand kit: ink #0B105D, arc #FCA811. */
@@ -43,7 +45,7 @@
   --color-vantios-fab: #FFFFFF;
   --color-vantios-fab-border: #E7E2D9;
 
-  /* Sellium Chat Console product accent — original emerald delivery */
+  /* The colour of the Sellium mark (app icon, login). The console is navy like the rest. */
   --color-sellium: #12B886;
   --color-sellium-strong: #0E8A66;
   --color-sellium-soft: #D1FAE5;
@@ -114,27 +116,12 @@
   --z-toast: 60;
 }
 
-/* Runtime palette defaults — OS navy. Chat remaps via [data-accent=sellium]. */
+/* Runtime palette defaults — OS navy, the console included. */
 :root {
   --palette-primary: #0B1058;
   --palette-primary-strong: #060A2A;
   --palette-primary-soft: #E8EAF5;
   --text-main: #0B1058;
-}
-
-/*
-  Sellium Chat Console accent scope
-  ----------------------------------------------------------------------------
-  Vantegrate OS keeps navy as the default --palette-primary. Inside Chat
-  Console we remint the palette to the delivered emerald so bg-primary /
-  text-primary / ring-primary recover the original chat design. Shell chrome
-  outside this node stays navy.
-*/
-[data-accent='sellium'] {
-  --palette-primary: var(--color-sellium);
-  --palette-primary-strong: var(--color-sellium-strong);
-  --palette-primary-soft: var(--color-sellium-soft);
-  --color-focus: var(--color-sellium);
 }
 
 /*

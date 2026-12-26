@@ -37,6 +37,8 @@ import { proxyToBackend } from '@/core/lib/backend/proxy';
  */
 
 const TIMEOUT_MS = 60_000;
+// `records/export` answers a file of up to 50.000 rows, built before the first byte goes out.
+const EXPORT_TIMEOUT_MS = 200_000;
 
 type Capability = 'read' | 'create' | 'edit' | 'delete';
 
@@ -160,13 +162,15 @@ async function proxy(req: NextRequest, pathSegments: string[]) {
   }
 
   const upstream = new URL(buildUpstreamUrl(req, pathSegments, '/api/v1/objects'));
+  const exporting = req.method === 'GET' && pathSegments[1] === 'records' && pathSegments[2] === 'export';
   return proxyToBackend({
     source: req,
     path: upstream.pathname,
     search: upstream.search,
     method: req.method,
     cookieHeader: auth.cookieHeader,
-    timeoutMs: TIMEOUT_MS,
+    binary: exporting,
+    timeoutMs: exporting ? EXPORT_TIMEOUT_MS : TIMEOUT_MS,
     messages: {
       timeout: 'El servidor no respondió a tiempo.',
       unreachable: 'No se pudo contactar el servidor.',

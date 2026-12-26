@@ -11,6 +11,8 @@ test.describe('records: Customer', () => {
       await expect(page.getByRole('heading', { name: 'Clientes' })).toBeVisible();
 
       await page.getByTestId('create-entity-button').first().click();
+      // Who may also bring them in from a file chooses first (sellium-excel S7).
+      await page.getByRole('menuitem', { name: /Un cliente/ }).click();
       const nameInput = page.locator('#field-Name');
       await expect(nameInput).toBeVisible();
       await nameInput.fill(name);

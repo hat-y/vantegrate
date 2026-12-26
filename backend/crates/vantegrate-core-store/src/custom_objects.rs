@@ -535,6 +535,32 @@ impl TenantTx {
         Ok(())
     }
 
+    /// [`TenantTx::insert_audit`] of many writes, in their order.
+    pub async fn insert_audits(&mut self, entries: &[AuditEntry<'_>]) -> Result<(), StoreError> {
+        for chunk in entries.chunks(1_000) {
+            let mut query = sqlx::QueryBuilder::new(
+                "INSERT INTO custom_object_record_audit (id, tenant_id, record_id, object_id, \
+                 target_type, operation, old_value, new_value, actor_id, object_version) ",
+            );
+            query.push_values(chunk, |mut row, e| {
+                row.push_bind(new_id())
+                    .push_bind(self.tenant_id)
+                    .push_bind(e.record_id)
+                    .push_bind(e.object_id)
+                    .push_bind(e.target_type)
+                    .push_bind(e.operation)
+                    .push_bind(e.old_value.as_ref().map(json_text))
+                    .push_unseparated("::jsonb")
+                    .push_bind(e.new_value.as_ref().map(json_text))
+                    .push_unseparated("::jsonb")
+                    .push_bind(e.actor)
+                    .push_bind(e.object_version);
+            });
+            query.build().execute(&mut **self).await?;
+        }
+        Ok(())
+    }
+
     /// Creates the core system objects (S27) this tenant lacks and the fields they lack; existing
     /// rows are never changed. Idempotent and serialized per tenant. The only producer of
     /// `is_system` rows: `seed-dev` calls it for every fixture tenant and the admin route

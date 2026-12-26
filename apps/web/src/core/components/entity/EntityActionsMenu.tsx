@@ -25,6 +25,8 @@ export interface EntityActionsMenuProps {
   /** Opens the edit modal. Omit to hide Editar (delete-only menus). */
   onEdit?: () => void;
   noun?: string;
+  /** Entries of the computer only, before the others (a phone offers them in the page). */
+  extra?: ReadonlyArray<{ label: string; onSelect: () => void }>;
   /** Set on the page of the record: see DeleteEntityButton. */
   listHref?: string;
 }
@@ -35,6 +37,7 @@ export default function EntityActionsMenu({
   onEdit,
   noun,
   listHref,
+  extra = [],
 }: EntityActionsMenuProps) {
   const { canEdit, canDelete } = usePermissions();
   const showEdit = Boolean(onEdit) && canEdit;
@@ -129,6 +132,21 @@ export default function EntityActionsMenu({
             className="fixed z-50 min-w-[11rem] rounded-md border border-border-subtle bg-surface py-1 shadow-md"
             data-testid="entity-actions-dropdown"
           >
+            {extra.map((entry) => (
+              <button
+                key={entry.label}
+                type="button"
+                role="menuitem"
+                className="block w-full min-h-9 px-3 py-2 text-left text-sm text-text-main hover:bg-surface-alt transition-colors focus-visible:outline-none focus-visible:bg-surface-alt max-sm:hidden"
+                onClick={() => {
+                  returnFocus();
+                  setOpen(false);
+                  entry.onSelect();
+                }}
+              >
+                {entry.label}
+              </button>
+            ))}
             {showEdit ? (
               <button
                 type="button"
@@ -160,12 +178,13 @@ export default function EntityActionsMenu({
         )
       : null;
 
-  if (!showEdit && !showDelete) return null;
+  if (!showEdit && !showDelete && extra.length === 0) return null;
 
   return (
     <div
       ref={rootRef}
-      className="relative inline-flex"
+      // With only the entries of the computer there is nothing to open on a phone.
+      className={`relative inline-flex ${showEdit || showDelete ? '' : 'max-sm:hidden'}`}
       data-testid="entity-actions-menu"
     >
       <button

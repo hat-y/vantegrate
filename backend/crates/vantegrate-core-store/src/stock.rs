@@ -9,7 +9,7 @@ use uuid::Uuid;
 
 use crate::orders::{StockChange, StockError, StockReason};
 use crate::records::Visibility;
-use crate::{StoreError, TenantTx};
+use crate::{StoreError, TenantTx, new_id};
 
 /// The units a record's `stock` value stands for: truncated and clamped to the ledger's range,
 /// NULL when it is not a number.
@@ -238,6 +238,124 @@ impl TenantTx {
         .rows_affected();
         if written > 0 {
             self.sync_field_index(product_id).await?;
+        }
+        Ok(())
+    }
+
+    // ── Many products at once (a load) ──────────────────────────────────────────────────────
+
+    /// The ledger of the products of `ids` that have a number and none yet, started from it as
+    /// `ensure_product_stock_by` does for one: a row, a `seed` movement when above zero.
+    pub async fn start_product_stocks(
+        &mut self,
+        ids: &[Uuid],
+        actor: Option<Uuid>,
+        only_numbered: bool,
+    ) -> Result<(), StoreError> {
+        let started: Vec<(Uuid, i32)> = sqlx::query_as(&format!(
+            "INSERT INTO product_stock (tenant_id, product_id, product_object_id, quantity) \
+             SELECT $1, p.id, p.object_id, COALESCE({units}, 0) \
+             FROM custom_object_records p \
+             JOIN object_definitions o ON o.id = p.object_id AND o.tenant_id = p.tenant_id \
+             WHERE p.id = ANY($2) AND p.tenant_id = $1 AND o.api_name = 'Product' \
+               AND (NOT $3 OR jsonb_typeof(p.data -> 'stock') = 'number') \
+             ORDER BY p.id ON CONFLICT (tenant_id, product_id) DO NOTHING \
+             RETURNING product_id, quantity",
+            units = units_sql("p.data")
+        ))
+        .bind(self.tenant_id)
+        .bind(ids)
+        .bind(only_numbered)
+        .fetch_all(&mut **self)
+        .await?;
+        let (ids, deltas): (Vec<Uuid>, Vec<i32>) =
+            started.iter().copied().filter(|(_, n)| *n > 0).unzip();
+        self.insert_movements(&ids, &deltas, "seed", actor).await?;
+        let started: Vec<Uuid> = started.into_iter().map(|(id, _)| id).collect();
+        self.mirror_stocks(&started, actor).await
+    }
+
+    async fn insert_movements(
+        &mut self,
+        products: &[Uuid],
+        deltas: &[i32],
+        reason: &str,
+        actor: Option<Uuid>,
+    ) -> Result<(), StoreError> {
+        if products.is_empty() {
+            return Ok(());
+        }
+        let movements: Vec<Uuid> = products.iter().map(|_| new_id()).collect();
+        sqlx::query(
+            "INSERT INTO stock_movements (id, tenant_id, product_id, delta, reason, actor_id) \
+             SELECT m.id, $1, m.product, m.delta, $5, $6 \
+             FROM unnest($2::uuid[], $3::uuid[], $4::int4[]) AS m(id, product, delta)",
+        )
+        .bind(self.tenant_id)
+        .bind(movements)
+        .bind(products)
+        .bind(deltas)
+        .bind(reason)
+        .bind(actor)
+        .execute(&mut **self)
+        .await?;
+        Ok(())
+    }
+
+    /// The numbers written in a load are counts, as [`Self::adjust_stock`] takes one: a movement
+    /// for each that differs. The rows exist (`start_product_stocks`).
+    pub async fn count_product_stocks(
+        &mut self,
+        ids: &[Uuid],
+        counts: &[i32],
+        actor: Uuid,
+    ) -> Result<(), StoreError> {
+        let current = self.lock_product_stock(ids).await?;
+        let current: std::collections::HashMap<Uuid, i32> = current
+            .into_iter()
+            .map(|s| (s.product_id, s.quantity))
+            .collect();
+        let (moved, deltas): (Vec<Uuid>, Vec<i32>) = ids
+            .iter()
+            .zip(counts)
+            .filter_map(|(id, n)| Some((*id, *n - *current.get(id)?)))
+            .filter(|(_, delta)| *delta != 0)
+            .unzip();
+        sqlx::query(
+            "UPDATE product_stock s SET quantity = s.quantity + m.delta, \
+             updated_at = clock_timestamp() \
+             FROM unnest($1::uuid[], $2::int4[]) AS m(product, delta) \
+             WHERE s.product_id = m.product",
+        )
+        .bind(&moved)
+        .bind(&deltas)
+        .execute(&mut **self)
+        .await?;
+        self.insert_movements(&moved, &deltas, "count", Some(actor))
+            .await
+    }
+
+    /// [`Self::mirror_stock`] of many products.
+    pub async fn mirror_stocks(
+        &mut self,
+        ids: &[Uuid],
+        actor: Option<Uuid>,
+    ) -> Result<(), StoreError> {
+        let written: Vec<Uuid> = sqlx::query_scalar(
+            "UPDATE custom_object_records r \
+             SET data = jsonb_set(r.data, '{stock}', to_jsonb(s.quantity)), updated_at = now(), \
+                 last_modified_by = COALESCE($2, r.last_modified_by) \
+             FROM product_stock s \
+             WHERE r.id = ANY($1) AND s.tenant_id = r.tenant_id AND s.product_id = r.id \
+               AND r.data -> 'stock' IS DISTINCT FROM to_jsonb(s.quantity) \
+             RETURNING r.id",
+        )
+        .bind(ids)
+        .bind(actor)
+        .fetch_all(&mut **self)
+        .await?;
+        if !written.is_empty() {
+            self.sync_field_indexes(&written).await?;
         }
         Ok(())
     }

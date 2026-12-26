@@ -22,15 +22,17 @@ import {
 import PageHeader from '@/core/components/ui/PageHeader';
 import { useToast } from '@/core/components/ui/Toast';
 import { userMessage } from '@/core/lib/errors/userError';
+import StateFilters from '@/core/components/ui/StateFilters';
 import { arconteDocuments, exportDocuments } from '../lib/client';
 import { useArconteFieldAccess } from '../lib/fieldAccess';
 import type { ArconteServerFilters } from '../lib/arconteFilterCatalog';
 import {
+  ALL_DATES,
   DEFAULT_DAYS,
   DEFAULT_THRESHOLD,
   DOCUMENT_TYPE_LABEL,
   EXPORT_FORMATS,
-  PERIODS,
+  INBOX_PERIODS,
   REREAD_HINT,
   REREAD_OFF,
   SOURCE_LABEL,
@@ -285,6 +287,10 @@ export default function InboxPage() {
   );
   const uploads = useUploads({
     notify,
+    onRead: useCallback(
+      () => void queryClient.invalidateQueries({ queryKey: ['arconte', 'documents'] }),
+      [queryClient],
+    ),
     onAccepted: (id) => {
       setFresh((prev) => new Set(prev).add(id));
       setTimeout(
@@ -299,8 +305,6 @@ export default function InboxPage() {
       void queryClient.invalidateQueries({ queryKey: ['arconte', 'documents'] });
     },
   });
-  const { onDocuments } = uploads;
-
   const sortParam = sort ? `${sort.key}:${sort.direction}` : undefined;
   const statusParam = filter !== 'all' && filter !== 'alerts' ? filter : undefined;
   const alertsOnlyParam = filter === 'alerts' ? true : undefined;
@@ -328,8 +332,8 @@ export default function InboxPage() {
     ],
     enabled: days !== null,
     placeholderData: keepPreviousData,
-    queryFn: async ({ signal }) => {
-      const out = await arconteDocuments.list(
+    queryFn: ({ signal }) =>
+      arconteDocuments.list(
         {
           days: days as number,
           status: statusParam,
@@ -347,10 +351,7 @@ export default function InboxPage() {
           pageSize,
         },
         signal,
-      );
-      onDocuments(out.documents);
-      return out;
-    },
+      ),
     refetchInterval: (q) =>
       q.state.data?.documents.some(isReading) ? POLL_MS : false,
   });
@@ -440,7 +441,7 @@ export default function InboxPage() {
       setSelectedIds(new Set());
       toast({
         title: 'Archivo generado',
-        description: `Los ${ids.length || readyToExport} documentos del archivo (${format.ext}) ahora figuran como exportados.`,
+        description: `Los ${file.count ?? (ids.length || readyToExport)} documentos del archivo (${format.ext}) ahora figuran como exportados.`,
         type: 'success',
       });
       await queryClient.invalidateQueries({ queryKey: ['arconte', 'documents'] });
@@ -461,35 +462,7 @@ export default function InboxPage() {
   const columnsRef = useDismiss(columnsOpen, closeColumns);
   const columnsTrap = useFocusTrap<HTMLDivElement>(columnsOpen);
 
-  // On a phone the states are one row that scrolls inside the card.
-  const statesRef = useRef<HTMLElement>(null);
-  const [statesMore, setStatesMore] = useState({ left: false, right: false });
-  const measureStates = useCallback(() => {
-    const el = statesRef.current;
-    if (!el) return;
-    const left = el.scrollLeft > 2;
-    const right = el.scrollWidth - el.clientWidth - el.scrollLeft > 2;
-    setStatesMore((prev) => (prev.left === left && prev.right === right ? prev : { left, right }));
-  }, []);
   const countsLoaded = Boolean(list.data);
-  useEffect(() => {
-    const el = statesRef.current;
-    const chip = el?.querySelector('[aria-pressed="true"]');
-    if (!el || !chip) return;
-    const row = el.getBoundingClientRect();
-    const box = chip.getBoundingClientRect();
-    // Only the row moves: scrollIntoView would move the page too.
-    if (box.left < row.left) el.scrollLeft -= row.left - box.left + 32;
-    else if (box.right > row.right) el.scrollLeft += box.right - row.right + 32;
-    measureStates();
-  }, [filter, countsLoaded, measureStates]);
-  useEffect(() => {
-    const el = statesRef.current;
-    if (!el || typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(measureStates);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [measureStates]);
 
   const base = list.data;
   const baseCount = base?.total ?? 0;
@@ -497,7 +470,7 @@ export default function InboxPage() {
     origin || validDocType || supplier || minTotal || maxTotal || dateFrom || dateTo || query,
   );
   const noFilters = filter === 'all' && !hasExtraFilters;
-  const periodLabel = PERIODS.find((p) => p.days === days)?.label ?? `Últimos ${days} días`;
+  const periodLabel = INBOX_PERIODS.find((p) => p.days === days)?.label ?? `Últimos ${days} días`;
   const summary = base?.summary;
 
   function pickFiles(files: FileList | File[] | null) {
@@ -858,66 +831,16 @@ export default function InboxPage() {
           ) : null}
         </div>
 
-        <div className="relative min-w-0 border-b border-border-subtle">
-          {statesMore.left ? (
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-y-0 left-0 z-10 w-4 bg-gradient-to-r from-deep-navy/10 to-transparent"
-            />
-          ) : null}
-          {statesMore.right ? (
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-y-0 right-0 z-10 w-6 bg-gradient-to-l from-deep-navy/12 to-transparent"
-            />
-          ) : null}
-          <nav
-            ref={statesRef}
-            onScroll={measureStates}
-            aria-label="Estados"
-            className="flex items-center gap-2 overflow-x-auto overscroll-x-contain px-4 py-2.5 @max-[639px]/workspace:px-3 @min-[640px]/workspace:flex-wrap"
-          >
-            {FILTERS.map((f) => (
-              <span key={f.key} className="contents">
-                {f.key === 'alerts' ? (
-                  <span aria-hidden="true" className="mx-1 h-5 w-px shrink-0 bg-border-subtle" />
-                ) : null}
-                <button
-                  type="button"
-                  aria-pressed={filter === f.key}
-                  onClick={() => setFilter(f.key)}
-                  className={[
-                    'inline-flex min-h-11 sm:min-h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border px-3 text-xs font-semibold transition-colors',
-                    FOCUS,
-                    filter === f.key
-                      ? 'border-primary bg-primary text-white'
-                      : 'border-border-subtle bg-surface hover:border-primary/40',
-                  ].join(' ')}
-                >
-                  {f.dot ? (
-                    <span
-                      aria-hidden="true"
-                      className={[
-                        'size-2 rounded-full',
-                        f.dot,
-                        filter === f.key ? 'ring-2 ring-white' : '',
-                      ].join(' ')}
-                    />
-                  ) : null}
-                  <span>{f.label}</span>
-                  <span
-                    className={[
-                      'tabular-nums',
-                      filter === f.key ? 'text-white' : 'text-text-muted',
-                    ].join(' ')}
-                  >
-                    {countOf(f.key)}
-                  </span>
-                </button>
-              </span>
-            ))}
-          </nav>
-        </div>
+        <StateFilters
+          items={FILTERS.map((f) => ({
+            ...f,
+            count: countOf(f.key),
+            current: filter === f.key,
+            separated: f.key === 'alerts',
+          }))}
+          onSelect={setFilter}
+          loaded={countsLoaded}
+        />
 
         {list.isError && list.data ? (
           <p role="alert" className="border-b border-border-subtle px-4 py-2 text-xs text-status-danger">
@@ -984,7 +907,7 @@ export default function InboxPage() {
         ) : (
           <div className="min-h-64 px-4 py-16 text-center" data-testid="arconte-empty">
             <h3 className="text-lg leading-7 text-text-muted">
-              {baseCount === 0 && noFilters && days === 365
+              {baseCount === 0 && noFilters && days === ALL_DATES
                 ? 'Todavía no hay documentos.'
                 : docs.length === 0
                   ? 'No se recibieron documentos con estos filtros.'
@@ -1009,9 +932,11 @@ export default function InboxPage() {
                   Ver todos los estados
                 </Btn>
               ) : null}
-              {days !== 365 ? (
+              {days === ALL_DATES ? null : days === 365 ? (
+                <Btn onClick={() => setPeriodChoice(ALL_DATES)}>Ver todo</Btn>
+              ) : (
                 <Btn onClick={() => setPeriodChoice(365)}>Ampliar al último año</Btn>
-              ) : null}
+              )}
             </div>
           </div>
         )}

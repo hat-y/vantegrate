@@ -252,6 +252,10 @@ hmac.workspace = true
 sha2.workspace = true
 vantegrate-core-auth.workspace = true
 base64 = "0.22"
+calamine = "0.41"
+encoding_rs = "0.8"
+rust_xlsxwriter = { version = "0.105.0", default-features = false }
+zip = { version = "9", default-features = false, features = ["deflate"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
 serde_json = "1"
 sqlx.workspace = true
@@ -368,3 +372,10 @@ path = "sellium_panel_rust/main.rs"
 [[test]]
 name = "ai_usage_rust"
 path = "ai_usage_rust/main.rs"
+
+# Sellium and Excel (sellium-excel): export of the lists as xlsx/CSV and the import of products and
+# customers (read, recognise, review, save, undo) over HTTP (TENANCY_BASE_URL +
+# TENANCY_ADMIN_DATABASE_URL); serial, the tenants are shared.
+[[test]]
+name = "sellium_excel_rust"
+path = "sellium_excel_rust/main.rs"

@@ -177,6 +177,9 @@ describe('featureCatalog', () => {
       ['tool.chat-folders:execute', 'Administrar carpetas y reglas del chat', true],
       ['tool.bot-environment:execute', 'Cambiar el entorno del bot', true],
       ['tool.assistant-runtime:execute', 'Configurar el asistente del chat', true],
+      // Named as the refusals of the API name them.
+      ['tool.sellium-export:execute', 'Exportar registros de Sellium', true],
+      ['tool.sellium-import:execute', 'Traer registros desde un archivo', true],
     ]);
     expect(sellium.every((a) => a.hint.length > 0 && !a.hint.includes('_'))).toBe(true);
     expect(isAppActionGrantKey('tool.chat-folders:execute')).toBe(true);

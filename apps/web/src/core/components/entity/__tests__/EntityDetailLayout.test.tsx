@@ -241,7 +241,7 @@ describe('EntityDetailContent', () => {
     expect(screen.getByText('Notas')).toBeTruthy();
     expect(screen.getByTestId('inline-detail-notes-trigger')).toBeTruthy();
     expect(screen.queryByText('createdBy')).toBeNull();
-    expect(screen.getByTestId('entity-detail-edit-hint')).toBeTruthy();
+    expect(screen.queryByTestId('entity-detail-edit-hint')).toBeNull();
   });
 
   it('keeps email inline-editable when Name FLS is read-only', () => {
@@ -470,5 +470,23 @@ describe('EntityDetailLayout', () => {
     expect(screen.getByText('Categoría')).toBeTruthy();
     expect(screen.getByText('Cliente')).toBeTruthy();
     expect(screen.getAllByText('Sin asignar').length).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe('the fields of a record', () => {
+  it.each([true, false])('have no line of help above them (touch: %s), and keep their pencil', (touch) => {
+    cleanup();
+    vi.stubGlobal('matchMedia', () => ({ matches: touch, addEventListener() {}, removeEventListener() {} }));
+    const fields = [makeField({ id: 'f-notes', apiName: 'notes', label: 'Notas', kind: 'text', displayOrder: 1 })];
+    const record = makeRecord({ data: { notes: 'Hola' } });
+    render(
+      withPermissions(
+        <EntityDetailContent record={record} fields={fields} recordId="r" objectKey="Customer" recordData={record.data} onFieldSaved={vi.fn()} canEdit />,
+        { grants: ['customers:read', 'customers:edit', 'customers.notes:read', 'customers.notes:edit'] },
+      ),
+    );
+    expect(document.body.textContent).not.toMatch(/en un campo para editarlo|tecla E/);
+    expect(screen.getByTestId('inline-detail-notes-trigger')).toBeTruthy();
+    vi.unstubAllGlobals();
   });
 });
