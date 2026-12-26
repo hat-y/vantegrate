@@ -966,6 +966,12 @@ export interface ChannelLineDto {
 	externalLineId: string;
 	displayName: string;
 	isActive: boolean;
+	/** WhatsApp account (WABA) id. */
+	accountId?: string;
+	/** Key of the external credential used as access token; `null` = the company's. */
+	accessTokenCredential?: string;
+	/** Key of the external credential used as app secret; `null` = the company's. */
+	appSecretCredential?: string;
 	createdAt: string;
 	updatedAt: string;
 }
@@ -1430,6 +1436,9 @@ export interface CreateChannelLineRequest {
 	channel?: string;
 	externalLineId?: string;
 	displayName?: string;
+	accountId?: string;
+	accessTokenCredential?: string;
+	appSecretCredential?: string;
 }
 
 /** `POST /api/v1/permission-set-groups` body. */
@@ -2850,10 +2859,16 @@ export interface UpdateBotEnvironmentRequest {
 	environment: string;
 }
 
-/** `PATCH .../lines/{id}` body: only these two members can change. */
+/**
+ * `PATCH .../lines/{id}` body: only these members can change. `null` clears the account id and
+ * the credential references; an absent member leaves them.
+ */
 export interface UpdateChannelLineRequest {
 	displayName?: string;
 	isActive?: boolean;
+	accountId?: string;
+	accessTokenCredential?: string;
+	appSecretCredential?: string;
 }
 
 /** `PUT .../chat-assistant`: both members replace what was saved; `null` or absent means none. */

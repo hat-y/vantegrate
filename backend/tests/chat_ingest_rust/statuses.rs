@@ -10,17 +10,19 @@ struct Outgoing {
     provider_id: String,
 }
 
-async fn seed_sent(host: &str) -> Outgoing {
+async fn seed_sent(host: &str, line: &str) -> Outgoing {
     let pool = sql().await;
     let tenant = tenant_id(&pool, host).await;
     let (conversation, message, outbox) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
     let provider_id = unique("wamid.OUT");
     sqlx::query(
-        "INSERT INTO console_conversations (id, tenant_id, channel, session_key) VALUES ($1, $2, 'Whatsapp', $3)",
+        "INSERT INTO console_conversations (id, tenant_id, channel, session_key, channel_line_id) \
+         VALUES ($1, $2, 'Whatsapp', $3, (SELECT id FROM channel_lines WHERE external_line_id = $4))",
     )
     .bind(conversation)
     .bind(tenant)
     .bind(wa_id())
+    .bind(line)
     .execute(&pool)
     .await
     .unwrap();
@@ -73,7 +75,7 @@ fn statuses(line: &str, list: Value) -> Value {
 #[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
 async fn progress_receipts_keep_the_row_as_it_is() {
     let line = new_line(ACME).await;
-    let out = seed_sent(ACME).await;
+    let out = seed_sent(ACME, &line).await;
     for status in ["sent", "delivered", "read"] {
         let payload = statuses(
             &line,
@@ -89,7 +91,7 @@ async fn progress_receipts_keep_the_row_as_it_is() {
 #[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
 async fn a_failed_receipt_marks_the_row_failed_with_the_meta_error_and_no_retry() {
     let line = new_line(ACME).await;
-    let out = seed_sent(ACME).await;
+    let out = seed_sent(ACME, &line).await;
     let failed = statuses(
         &line,
         json!([{ "id": out.provider_id, "status": "failed", "timestamp": now_secs().to_string(),
@@ -124,7 +126,7 @@ async fn a_failed_receipt_marks_the_row_failed_with_the_meta_error_and_no_retry(
 async fn receipts_for_unknown_messages_or_other_tenants_change_nothing() {
     let acme_line = new_line(ACME).await;
     let globex_line = new_line(GLOBEX).await;
-    let out = seed_sent(ACME).await;
+    let out = seed_sent(ACME, &acme_line).await;
     let failed = |id: &str| json!([{ "id": id, "status": "failed", "errors": [{ "code": 131047, "title": "Re-engagement message" }] }]);
 
     // an id nobody sent
@@ -151,7 +153,7 @@ async fn receipts_for_unknown_messages_or_other_tenants_change_nothing() {
 #[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
 async fn a_dead_row_stays_dead() {
     let line = new_line(ACME).await;
-    let out = seed_sent(ACME).await;
+    let out = seed_sent(ACME, &line).await;
     sqlx::query(
         "UPDATE chat_outbound_messages SET status = 'dead', last_error = 'gave up' WHERE id = $1",
     )

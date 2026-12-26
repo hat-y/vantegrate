@@ -11,6 +11,7 @@
 mod onboarding;
 
 mod credentials;
+mod line_credentials;
 mod lines;
 
 use reqwest::{Method, StatusCode};

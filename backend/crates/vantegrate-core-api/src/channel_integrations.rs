@@ -15,7 +15,10 @@
 //! `kind` is `access_token`, `app_secret` or `verify_token`. A credential is write-only: no
 //! response, audit row or log line ever carries its value; the API shows `configured` and the
 //! last 4 characters. A line is disabled with `isActive: false` (never deleted); its channel and
-//! `externalLineId` are immutable. A PATCH that changes nothing writes nothing. Without the
+//! `externalLineId` are immutable. A line may carry its `accountId` (WABA, digits) and name the
+//! `bearer` external credentials it uses (`accessTokenCredential`, `appSecretCredential`; `null` =
+//! the company's). Naming one also needs `tool.external-credentials:execute`; clearing does not.
+//! Only the keys are stored and returned. A PATCH that changes nothing writes nothing. Without the
 //! server's `CHANNEL_SECRETS_KEY` lines still work and credential writes answer 503.
 
 use axum::Json;
@@ -27,6 +30,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, patch, put};
 use serde_json::Value;
 use uuid::Uuid;
+use vantegrate_core_store::TenantTx;
 use vantegrate_core_store::channel_integrations::{
     ChannelLine, CreateLine, CredentialStatus, LineChanges, NewChannelLine, PROVIDER_META_CLOUD,
     SECRET_KINDS,
@@ -47,6 +51,8 @@ use crate::validation::Fields;
 
 const MAX_LINE_ID_CHARS: usize = 100;
 const MAX_DISPLAY_NAME_CHARS: usize = 120;
+const MAX_ACCOUNT_ID_CHARS: usize = 32;
+const REFERENCE_MEMBERS: [&str; 3] = ["accountId", "accessTokenCredential", "appSecretCredential"];
 const MIN_CREDENTIAL_BYTES: usize = 8;
 /// Largest accepted credential; the ciphertext CHECK of migration 0027 allows exactly this + 16.
 const MAX_CREDENTIAL_BYTES: usize = 4096;
@@ -67,6 +73,9 @@ fn render_line(l: ChannelLine) -> ChannelLineDto {
         external_line_id: l.external_line_id,
         display_name: l.display_name,
         is_active: l.is_active,
+        account_id: l.account_id,
+        access_token_credential: l.access_token_credential,
+        app_secret_credential: l.app_secret_credential,
         created_at: iso(l.created_at),
         updated_at: iso(l.updated_at),
     }
@@ -119,13 +128,63 @@ fn check_display_name(f: &mut Fields, name: &str) {
         );
 }
 
+fn check_account_id(f: &mut Fields, id: Option<&str>) {
+    f.check(
+        id.is_none_or(|id| {
+            (1..=MAX_ACCOUNT_ID_CHARS).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_digit())
+        }),
+        "/accountId",
+        "accountId must be 1-32 digits (WhatsApp Business Account id)",
+    );
+}
+
+/// Before a line starts naming a credential: the grant again inside the transaction, and the lock
+/// that keeps the credential's type from changing under the check.
+async fn guard_reference_write(tx: &mut TenantTx, actor: Uuid) -> Result<(), ApiError> {
+    recheck_grant(tx, actor).await?;
+    tx.lock_channel_integrations()
+        .await
+        .map_err(|e| internal(&e))
+}
+
+/// Each named credential must be a `bearer` one of this tenant.
+async fn check_references(
+    tx: &mut TenantTx,
+    token: Option<&str>,
+    secret: Option<&str>,
+) -> Result<(), ApiError> {
+    let mut errors = Vec::new();
+    for (pointer, key) in [
+        ("/accessTokenCredential", token),
+        ("/appSecretCredential", secret),
+    ] {
+        let Some(key) = key else { continue };
+        if !tx
+            .is_bearer_credential(key)
+            .await
+            .map_err(|e| internal(&e))?
+        {
+            errors.push(FieldError {
+                pointer: pointer.into(),
+                detail: "No hay una credencial de tipo «bearer» con ese identificador en Credenciales externas.".into(),
+            });
+        }
+    }
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(ApiError::validation(errors))
+    }
+}
+
 async fn create_line(
     State(state): State<AppState>,
     guard: RequireCapability<SetupManage>,
     body: Bytes,
 ) -> Result<Response, ApiError> {
-    let (req, _): (CreateChannelLineRequest, _) =
-        parse_members(&body, &["channel", "externalLineId", "displayName"], &[])?;
+    let mut members = vec!["channel", "externalLineId", "displayName"];
+    members.extend(REFERENCE_MEMBERS);
+    let (req, _): (CreateChannelLineRequest, _) = parse_members(&body, &members, &[])?;
     let mut f = Fields::new();
     f.check(
         CHANNELS.contains(&req.channel.as_str()),
@@ -137,13 +196,31 @@ async fn create_line(
         "/externalLineId",
         "externalLineId is required: 1-100 letters, digits, '.', '_' or '-' (Meta phone_number_id)",
     );
+    let names_credential =
+        req.access_token_credential.is_some() || req.app_secret_credential.is_some();
+    if names_credential {
+        require_grant(&guard.principal.capabilities)?;
+    }
     check_display_name(&mut f, &req.display_name);
+    check_account_id(&mut f, req.account_id.as_deref());
     f.finish()?;
     let mut tx = begin(&state, &guard.principal.tenant).await?;
+    if names_credential {
+        guard_reference_write(&mut tx, guard.principal.user.id).await?;
+    }
+    check_references(
+        &mut tx,
+        req.access_token_credential.as_deref(),
+        req.app_secret_credential.as_deref(),
+    )
+    .await?;
     let new = NewChannelLine {
         channel: &req.channel,
         external_line_id: &req.external_line_id,
         display_name: req.display_name.trim(),
+        account_id: req.account_id.as_deref(),
+        access_token_credential: req.access_token_credential.as_deref(),
+        app_secret_credential: req.app_secret_credential.as_deref(),
     };
     match tx
         .create_channel_line(&new, guard.principal.user.id)
@@ -167,9 +244,11 @@ async fn update_line(
     Path(id): Path<String>,
     body: Bytes,
 ) -> Result<Json<ChannelLineDto>, ApiError> {
+    let mut members = vec!["displayName", "isActive"];
+    members.extend(REFERENCE_MEMBERS);
     let (req, map): (UpdateChannelLineRequest, _) = parse_members(
         &body,
-        &["displayName", "isActive"],
+        &members,
         &["id", "channel", "provider", "externalLineId"],
     )?;
     if map.is_empty() {
@@ -192,14 +271,37 @@ async fn update_line(
         "/displayName",
         "displayName must be text",
     );
+    check_account_id(&mut f, req.account_id.as_deref());
+    let names_credential =
+        req.access_token_credential.is_some() || req.app_secret_credential.is_some();
+    if names_credential {
+        require_grant(&guard.principal.capabilities)?;
+    }
     f.finish()?;
     let Ok(id) = Uuid::parse_str(&id) else {
         return Err(not_found());
     };
     let mut tx = begin(&state, &guard.principal.tenant).await?;
+    if names_credential {
+        guard_reference_write(&mut tx, guard.principal.user.id).await?;
+    }
+    check_references(
+        &mut tx,
+        req.access_token_credential.as_deref(),
+        req.app_secret_credential.as_deref(),
+    )
+    .await?;
+    let sent =
+        |member: &str, value: &'_ Option<String>| map.contains_key(member).then(|| value.clone());
+    let account = sent("accountId", &req.account_id);
+    let token = sent("accessTokenCredential", &req.access_token_credential);
+    let secret = sent("appSecretCredential", &req.app_secret_credential);
     let changes = LineChanges {
         display_name: req.display_name.as_deref().map(str::trim),
         is_active: req.is_active,
+        account_id: account.as_ref().map(Option::as_deref),
+        access_token_credential: token.as_ref().map(Option::as_deref),
+        app_secret_credential: secret.as_ref().map(Option::as_deref),
     };
     let Some(line) = tx
         .update_channel_line(id, &changes, guard.principal.user.id)

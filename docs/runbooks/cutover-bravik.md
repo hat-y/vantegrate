@@ -405,6 +405,12 @@ todavía): `/api/v1/admin/integrations/channels` (requiere `setup:manage`). Con 
     -d '{"channel":"Whatsapp","externalLineId":"<PHONE_NUMBER_ID>","displayName":"Bravik Tool WhatsApp"}'
   ```
   409 `DUPLICATE_CHANNEL_LINE` = ese número ya está registrado (aquí o en otro tenant).
+  Opcional por línea: `accountId` (identificador de la cuenta de WhatsApp, WABA, solo dígitos),
+  `accessTokenCredential` y `appSecretCredential` (identificador de una credencial `bearer` de
+  Setup > Credenciales externas; sin ellos la línea usa las de 9.2; nombrarlas pide además
+  `tool.external-credentials:execute`, y una credencial en uso no se puede quitar ni cambiar de tipo). Se cambian con `PATCH
+  .../lines/{id}` (`null` vuelve a las de la empresa). Cada respuesta sale por el número por el que
+  entró el chat, y un evento solo se acepta si está firmado con el secreto de su línea.
 - [ ] **9.2 Credenciales** (de a una; el valor es de solo escritura, nunca se devuelve):
   ```sh
   curl -sS -X PUT $B/api/v1/admin/integrations/channels/credentials/verify_token  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{"value":"<VERIFY_TOKEN elegido>"}'
@@ -424,7 +430,7 @@ todavía): `/api/v1/admin/integrations/channels` (requiere `setup:manage`). Con 
   - Callback URL: `https://bravik.my.vantegrateos.com/webhooks/meta/bravik`
   - Verify token: el `verify_token` de 9.2
   - Suscribir el campo **`messages`** (incluye mensajes y estados sent/delivered/read/failed)
-  - La firma `X-Hub-Signature-256` se valida con el `app_secret` de 9.2.
+  - La firma `X-Hub-Signature-256` se valida con el secreto de cada línea (el propio, o el `app_secret` de 9.2).
 
   **Verificación:** al guardar, Meta hace un GET de verificación: debe quedar "verificado". A mano:
   ```sh

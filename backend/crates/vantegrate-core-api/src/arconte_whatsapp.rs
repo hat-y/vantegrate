@@ -4,7 +4,8 @@
 //! **Intake.** The Meta webhook stores an inbound `image` / `document` message like any other and,
 //! when the tenant has the `arconte` licence and the `WhatsAppIntake` feature on, enqueues an
 //! `arconte.whatsapp_media` job in the SAME transaction (so a stored message always has its job and
-//! a Meta retry never enqueues twice). The job downloads the media with the tenant's Meta token
+//! a Meta retry never enqueues twice). The job downloads the media with the Meta token of the line it
+//! arrived on
 //! ([`vantegrate_core_outbound::MetaCloudClient::download_media`]), judges the bytes like the manual
 //! upload (PDF, JPG, PNG, WEBP, at most 4 MB; the type comes from the bytes), stores the file and
 //! creates the document (`source = whatsapp`, `source_reference = <conversation id>:<message id>`,
@@ -29,7 +30,6 @@ use vantegrate_core_jobs::{JobContext, JobError, JobRunner};
 use vantegrate_core_outbound::{MetaError, Outbound, Secret};
 use vantegrate_core_storage::Storage;
 use vantegrate_core_store::arconte_console::ArconteReplyContext;
-use vantegrate_core_store::channel_integrations::PROVIDER_META_CLOUD;
 use vantegrate_core_store::chat::{MessageSource, NewMessage};
 use vantegrate_core_store::jobs::NewJob;
 use vantegrate_core_store::secrets::SecretKeys;
@@ -80,6 +80,7 @@ pub(crate) async fn enqueue_media(
     tx: &mut TenantTx,
     conversation_id: Uuid,
     message_id: Uuid,
+    line_id: Option<Uuid>,
     media: &MediaRef,
 ) -> Result<bool, ApiError> {
     if !readable_mime(media.mime.as_deref())
@@ -99,6 +100,7 @@ pub(crate) async fn enqueue_media(
         payload: json!({
             "conversationId": conversation_id,
             "messageId": message_id,
+            "lineId": line_id,
             "mediaId": media.id,
             "fileName": media.file_name,
         }),
@@ -133,6 +135,8 @@ pub fn register(
 struct Job {
     conversation: Uuid,
     message: Uuid,
+    /// Absent on jobs queued before lines had credentials.
+    line: Option<Uuid>,
     media_id: String,
     file_name: Option<String>,
 }
@@ -147,6 +151,7 @@ fn parse(payload: &Value) -> Option<Job> {
     Some(Job {
         conversation: id("conversationId")?,
         message: id("messageId")?,
+        line: id("lineId"),
         media_id: payload.get("mediaId")?.as_str()?.to_string(),
         file_name: payload
             .get("fileName")
@@ -184,16 +189,18 @@ async fn handle(
     {
         return Ok(()); // a retry after the document was created
     }
-    let token = match tx
-        .load_channel_credentials(&keys, PROVIDER_META_CLOUD)
+    let lines = tx.list_channel_lines().await?;
+    let named = lines
+        .iter()
+        .find(|l| Some(l.id) == work.line)
+        .and_then(|l| l.access_token_credential.as_deref());
+    let token = tx
+        .load_line_secret(&keys, named, "access_token")
         .await
-    {
-        Ok(c) => c.access_token,
-        Err(e) => {
+        .map_err(|e| {
             tracing::error!(event = "arconte.whatsapp.credentials", error = %e);
-            None
-        }
-    };
+            JobError(e.to_string())
+        })?;
     drop(tx);
     let Some(token) = token else {
         tracing::warn!(event = "arconte.whatsapp.no_token", tenant = %tenant.slug());

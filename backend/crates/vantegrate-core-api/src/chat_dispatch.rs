@@ -16,9 +16,10 @@
 //! stops claiming and lets running deliveries finish within the drain) and is registered in
 //! `background.rs`.
 //!
-//! Routing: `Whatsapp` -> Meta Cloud API with the tenant's active `meta_cloud` line (the earliest
-//! one; a conversation does not record the line it arrived on) and its `access_token`, to the
-//! customer's original Meta number (`subscriber_id`, falling back to the normalized session key);
+//! Routing: `Whatsapp` -> Meta Cloud API from the line the conversation came in by
+//! (`channel_line_id`) with that line's access token (its own credential, else the tenant's); an
+//! inactive line never sends through another one. A conversation with no recorded line uses the
+//! tenant's line only when exactly one WhatsApp line is active. To the customer's original Meta number (`subscriber_id`, falling back to the normalized session key);
 //! `Web` -> marked `sent` at once (the widget reads the history); anything else -> `dead`
 //! (`channel not supported`). Missing integration, line or token -> `failed` with a clear
 //! `last_error` and backoff (an admin can fix it; the row keeps retrying until `MAX_ATTEMPTS`).
@@ -30,7 +31,7 @@
 //! lets the lease expire and the message be sent again. Neither the token nor message text is
 //! ever logged.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -39,7 +40,7 @@ use tokio::sync::watch;
 use tokio::task::JoinSet;
 use uuid::Uuid;
 use vantegrate_core_outbound::{MetaError, Outbound, Secret, split_bubbles};
-use vantegrate_core_store::channel_integrations::PROVIDER_META_CLOUD;
+use vantegrate_core_store::channel_integrations::{ChannelLine, PROVIDER_META_CLOUD};
 use vantegrate_core_store::chat_outbound::{ChatOutbound, DeliveryTarget, WINDOW_CLOSED_PREFIX};
 use vantegrate_core_store::secrets::SecretKeys;
 use vantegrate_core_store::{Store, StoreError, TenantContext, TenantTx};
@@ -54,6 +55,8 @@ pub const STALE_AFTER_SECS: i64 = 600;
 const CONTACT_BLOCKED: &str = "contact is blocked";
 const NO_INTEGRATIONS: &str = "channel integrations are not configured on this server";
 const NO_LINE: &str = "no active WhatsApp line is configured";
+const LINE_INACTIVE: &str = "the WhatsApp line of the conversation is not active";
+const LINE_UNKNOWN: &str = "the conversation has no recorded WhatsApp line and several are active";
 const BAD_CREDENTIALS: &str = "the stored Meta credentials cannot be opened";
 const NO_TOKEN: &str = "no Meta access token is configured";
 const UNSUPPORTED_CHANNEL: &str = "channel not supported";
@@ -95,7 +98,23 @@ pub enum Verdict {
     Dead(String),
 }
 
-/// What a tenant needs to talk to Meta, or why it cannot.
+fn usable(line: &ChannelLine) -> bool {
+    line.provider == PROVIDER_META_CLOUD && line.is_active
+}
+
+/// The line of a conversation with none recorded: the tenant's only active WhatsApp one.
+pub(crate) fn only_line(lines: &[ChannelLine]) -> Result<&ChannelLine, &'static str> {
+    let mut active = lines
+        .iter()
+        .filter(|l| l.channel == "Whatsapp" && usable(l));
+    match (active.next(), active.next()) {
+        (Some(line), None) => Ok(line),
+        (None, _) => Err(NO_LINE),
+        _ => Err(LINE_UNKNOWN),
+    }
+}
+
+/// What one message needs to reach Meta, or why it cannot.
 type MetaAccess = Result<MetaLine, String>;
 
 struct MetaLine {
@@ -198,12 +217,13 @@ impl Dispatcher {
         };
         for row in &rows {
             let target = targets.iter().find(|t| t.message_id == row.message_id);
+            let access = access.get(&row.message_id);
             let verdict = if target
                 .is_some_and(|t| blocked.contains(&(row.channel.clone(), t.session_key.clone())))
             {
                 Verdict::Dead(CONTACT_BLOCKED.into())
             } else {
-                self.deliver(row, target, &access).await
+                self.deliver(row, target, access).await
             };
             if let Err(e) = self.record(tenant, row, &verdict).await {
                 // The lease expires and the row is claimed again: nothing is lost.
@@ -221,7 +241,7 @@ impl Dispatcher {
         (
             Vec<ChatOutbound>,
             Vec<DeliveryTarget>,
-            MetaAccess,
+            HashMap<Uuid, MetaAccess>,
             HashSet<(String, String)>,
         ),
         StoreError,
@@ -242,40 +262,52 @@ impl Dispatcher {
             .await?
             .into_iter()
             .collect();
-        let access = if rows.iter().any(|r| r.channel == "Whatsapp") {
-            self.meta_access(&mut tx).await?
-        } else {
-            Err(String::new())
-        };
+        let mut access = HashMap::new();
+        if rows.iter().any(|r| r.channel == "Whatsapp") {
+            let lines = tx.list_channel_lines().await?;
+            for t in &targets {
+                let line = self.meta_access(&mut tx, &lines, t.channel_line_id).await?;
+                access.insert(t.message_id, line);
+            }
+        }
         tx.commit().await?;
         Ok((rows, targets, access, blocked))
     }
 
-    async fn meta_access(&self, tx: &mut TenantTx) -> Result<MetaAccess, StoreError> {
+    async fn meta_access(
+        &self,
+        tx: &mut TenantTx,
+        lines: &[ChannelLine],
+        recorded: Option<Uuid>,
+    ) -> Result<MetaAccess, StoreError> {
         let Some(keys) = &self.keys else {
             return Ok(Err(NO_INTEGRATIONS.into()));
         };
-        let line =
-            tx.list_channel_lines().await?.into_iter().find(|l| {
-                l.channel == "Whatsapp" && l.provider == PROVIDER_META_CLOUD && l.is_active
-            });
-        let Some(line) = line else {
-            return Ok(Err(NO_LINE.into()));
+        let line = match recorded {
+            Some(id) => match lines.iter().find(|l| l.id == id && usable(l)) {
+                Some(line) => line,
+                None => return Ok(Err(LINE_INACTIVE.into())),
+            },
+            None => match only_line(lines) {
+                Ok(line) => line,
+                Err(reason) => return Ok(Err(reason.into())),
+            },
         };
-        let credentials = match tx.load_channel_credentials(keys, PROVIDER_META_CLOUD).await {
-            Ok(c) => c,
-            Err(e) => {
-                tracing::error!(error = %e, "chat dispatcher: opening the channel credentials failed");
-                return Ok(Err(BAD_CREDENTIALS.into()));
-            }
-        };
-        Ok(match credentials.access_token {
-            Some(token) => Ok(MetaLine {
-                phone_number_id: line.external_line_id,
-                token: Secret::new(token.expose()),
-            }),
-            None => Err(NO_TOKEN.into()),
-        })
+        let named = line.access_token_credential.as_deref();
+        Ok(
+            match tx.load_line_secret(keys, named, "access_token").await {
+                Ok(Some(token)) => Ok(MetaLine {
+                    phone_number_id: line.external_line_id.clone(),
+                    token: Secret::new(token.expose()),
+                }),
+                Ok(None) => Err(NO_TOKEN.into()),
+                Err(e) => {
+                    tracing::error!(line = %line.id, error = %e,
+                    "chat dispatcher: opening the channel credentials failed");
+                    Err(BAD_CREDENTIALS.into())
+                }
+            },
+        )
     }
 
     /// Delivers one claimed row; no transaction is open.
@@ -283,7 +315,7 @@ impl Dispatcher {
         &self,
         row: &ChatOutbound,
         target: Option<&DeliveryTarget>,
-        access: &MetaAccess,
+        access: Option<&MetaAccess>,
     ) -> Verdict {
         match row.channel.as_str() {
             // The widget reads the history: stored is delivered.
@@ -293,13 +325,17 @@ impl Dispatcher {
         }
     }
 
-    async fn send_whatsapp(&self, target: Option<&DeliveryTarget>, access: &MetaAccess) -> Verdict {
+    async fn send_whatsapp(
+        &self,
+        target: Option<&DeliveryTarget>,
+        access: Option<&MetaAccess>,
+    ) -> Verdict {
+        let (Some(target), Some(access)) = (target, access) else {
+            return Verdict::Dead(MESSAGE_GONE.into());
+        };
         let line = match access {
             Ok(line) => line,
             Err(reason) => return Verdict::Retry(reason.clone()),
-        };
-        let Some(target) = target else {
-            return Verdict::Dead(MESSAGE_GONE.into());
         };
         // The customer's number as Meta first reported it; the session key is the normalized one.
         let to = target
@@ -380,6 +416,8 @@ pub(crate) fn delivery_error(stored: &str) -> &'static str {
     match stored {
         CONTACT_BLOCKED => "El contacto está bloqueado.",
         NO_LINE => "No hay una línea de WhatsApp activa.",
+        LINE_INACTIVE => "La línea de WhatsApp de este chat está desactivada.",
+        LINE_UNKNOWN => "No se sabe desde qué línea de WhatsApp responder: hay más de una activa.",
         NO_TOKEN | BAD_CREDENTIALS | NO_INTEGRATIONS => {
             "La integración de WhatsApp no está configurada."
         }

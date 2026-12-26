@@ -12,6 +12,7 @@ use chrono::{DateTime, Utc};
 use serde_json::json;
 use sqlx::FromRow;
 use uuid::Uuid;
+use vantegrate_core_types::external_credentials::AUTH_TYPE_BEARER;
 
 use crate::secrets::{ChannelSecret, SecretKeys, SecretsError};
 use crate::setup_audit::SetupAuditEntry;
@@ -45,12 +46,18 @@ pub struct ChannelLine {
     pub external_line_id: String,
     pub display_name: String,
     pub is_active: bool,
+    /// WhatsApp account (WABA) id.
+    pub account_id: Option<String>,
+    /// `external_credentials` key; `None` = the tenant's `meta_cloud_access_token`.
+    pub access_token_credential: Option<String>,
+    /// `external_credentials` key; `None` = the tenant's `meta_cloud_app_secret`.
+    pub app_secret_credential: Option<String>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
 
-const LINE_COLUMNS: &str =
-    "id, channel, provider, external_line_id, display_name, is_active, created_at, updated_at";
+const LINE_COLUMNS: &str = "id, channel, provider, external_line_id, display_name, is_active, \
+    account_id, access_token_credential, app_secret_credential, created_at, updated_at";
 
 fn snapshot(l: &ChannelLine) -> serde_json::Value {
     json!({
@@ -59,6 +66,9 @@ fn snapshot(l: &ChannelLine) -> serde_json::Value {
         "externalLineId": l.external_line_id,
         "displayName": l.display_name,
         "isActive": l.is_active,
+        "accountId": l.account_id,
+        "accessTokenCredential": l.access_token_credential,
+        "appSecretCredential": l.app_secret_credential,
     })
 }
 
@@ -66,8 +76,12 @@ pub struct NewChannelLine<'a> {
     pub channel: &'a str,
     pub external_line_id: &'a str,
     pub display_name: &'a str,
+    pub account_id: Option<&'a str>,
+    pub access_token_credential: Option<&'a str>,
+    pub app_secret_credential: Option<&'a str>,
 }
 
+#[allow(clippy::large_enum_variant)] // one short-lived value per request
 pub enum CreateLine {
     Created(ChannelLine),
     /// `(tenant, channel, line)` or the provider line itself (of any tenant) already exists.
@@ -80,6 +94,10 @@ pub enum CreateLine {
 pub struct LineChanges<'a> {
     pub display_name: Option<&'a str>,
     pub is_active: Option<bool>,
+    /// The inner `None` clears.
+    pub account_id: Option<Option<&'a str>>,
+    pub access_token_credential: Option<Option<&'a str>>,
+    pub app_secret_credential: Option<Option<&'a str>>,
 }
 
 /// What the admin may know about a stored credential.
@@ -126,7 +144,8 @@ impl Store {
 }
 
 impl TenantTx {
-    async fn lock_channel_integrations(&mut self) -> Result<(), StoreError> {
+    /// Serializes line writes with the changes that depend on which lines name a credential.
+    pub async fn lock_channel_integrations(&mut self) -> Result<(), StoreError> {
         sqlx::query(
             "SELECT pg_advisory_xact_lock(hashtextextended('channel-integrations:' || $1::text, 0))",
         )
@@ -153,8 +172,9 @@ impl TenantTx {
         actor: Uuid,
     ) -> Result<CreateLine, StoreError> {
         let row: Option<ChannelLine> = sqlx::query_as(&format!(
-            "INSERT INTO channel_lines (id, tenant_id, channel, provider, external_line_id, display_name) \
-             VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING RETURNING {LINE_COLUMNS}"
+            "INSERT INTO channel_lines (id, tenant_id, channel, provider, external_line_id, display_name, \
+                account_id, access_token_credential, app_secret_credential) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT DO NOTHING RETURNING {LINE_COLUMNS}"
         ))
         .bind(new_id())
         .bind(self.tenant_id)
@@ -162,6 +182,9 @@ impl TenantTx {
         .bind(PROVIDER_META_CLOUD)
         .bind(new.external_line_id)
         .bind(new.display_name)
+        .bind(new.account_id)
+        .bind(new.access_token_credential)
+        .bind(new.app_secret_credential)
         .fetch_optional(&mut **self)
         .await?;
         let Some(line) = row else {
@@ -201,16 +224,32 @@ impl TenantTx {
         };
         let name = changes.display_name.unwrap_or(&before.display_name);
         let active = changes.is_active.unwrap_or(before.is_active);
-        if name == before.display_name && active == before.is_active {
+        let account = changes.account_id.unwrap_or(before.account_id.as_deref());
+        let token = changes
+            .access_token_credential
+            .unwrap_or(before.access_token_credential.as_deref());
+        let secret = changes
+            .app_secret_credential
+            .unwrap_or(before.app_secret_credential.as_deref());
+        if name == before.display_name
+            && active == before.is_active
+            && account == before.account_id.as_deref()
+            && token == before.access_token_credential.as_deref()
+            && secret == before.app_secret_credential.as_deref()
+        {
             return Ok(Some(before));
         }
         let after: ChannelLine = sqlx::query_as(&format!(
-            "UPDATE channel_lines SET display_name = $2, is_active = $3, \
+            "UPDATE channel_lines SET display_name = $2, is_active = $3, account_id = $4, \
+               access_token_credential = $5, app_secret_credential = $6, \
                updated_at = clock_timestamp() WHERE id = $1 RETURNING {LINE_COLUMNS}"
         ))
         .bind(id)
         .bind(name)
         .bind(active)
+        .bind(account)
+        .bind(token)
+        .bind(secret)
         .fetch_one(&mut **self)
         .await?;
         let (old, new) = (snapshot(&before), snapshot(&after));
@@ -280,6 +319,37 @@ impl TenantTx {
             fingerprint: status.last4,
             updated_at: status.updated_at,
         })
+    }
+
+    /// The `kind` secret a line uses: the credential it names, else the tenant's own. A named
+    /// credential that is not a `bearer` one or does not open is an error, never the tenant's.
+    pub async fn load_line_secret(
+        &mut self,
+        keys: &SecretKeys,
+        named: Option<&str>,
+        kind: &str,
+    ) -> Result<Option<ChannelSecret>, CredentialsError> {
+        let Some(named) = named else {
+            return self
+                .load_external_credential(keys, &external_key(PROVIDER_META_CLOUD, kind))
+                .await;
+        };
+        if !self.is_bearer_credential(named).await? {
+            return Err(SecretsError::Open.into());
+        }
+        match self.load_external_credential(keys, named).await? {
+            Some(secret) => Ok(Some(secret)),
+            None => Err(SecretsError::Open.into()),
+        }
+    }
+
+    /// Whether the tenant has a credential `key` that carries a single secret.
+    pub async fn is_bearer_credential(&mut self, key: &str) -> Result<bool, StoreError> {
+        Ok(self
+            .external_credential_statuses()
+            .await?
+            .iter()
+            .any(|s| s.provider == key && s.auth_type == AUTH_TYPE_BEARER))
     }
 
     /// Decrypts every stored credential of `provider` for this tenant (T63/T66). A kind the

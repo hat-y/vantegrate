@@ -5,9 +5,12 @@
 //! * `GET`: Meta's subscription check. `hub.verify_token` is compared in constant time with the
 //!   tenant's decrypted `verify_token` (T69) and `hub.challenge` is echoed as `text/plain`; every
 //!   other outcome (unknown tenant, no token stored, wrong token, wrong mode) is the same 403.
-//! * `POST`: `X-Hub-Signature-256` (`sha256=` + HMAC-SHA256 of the RAW body keyed with the
-//!   tenant's `app_secret`) is verified BEFORE the JSON is parsed; a mismatch is 401 and nothing
-//!   is stored. Once the signature is valid the answer is 200 even for items that are ignored or a
+//! * `POST`: `X-Hub-Signature-256` (`sha256=` + HMAC-SHA256 of the RAW body) is verified BEFORE
+//!   the JSON is parsed, against the app secrets of the tenant and of its lines; matching none is
+//!   401 and nothing is stored. Then the messages and statuses of a line are applied only when the
+//!   signature matches THAT line's secret (its own credential, else the tenant's); the rest are
+//!   dropped. A status also needs its reply's conversation to have come in by that line. A line whose named credential cannot be opened makes the answer 500 (Meta retries)
+//!   after the other lines are applied. Once the signature is valid the answer is 200 even for items that are ignored or a
 //!   body that is not Meta's JSON (Meta retries every non-2xx). A database failure is the one
 //!   exception: 500, so Meta retries, which is safe because inbound messages are idempotent by
 //!   `wamid`.
@@ -29,10 +32,12 @@ use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 use subtle::ConstantTimeEq;
+use uuid::Uuid;
 use vantegrate_core_store::TenantContext;
-use vantegrate_core_store::channel_integrations::PROVIDER_META_CLOUD;
+use vantegrate_core_store::channel_integrations::{CredentialsError, PROVIDER_META_CLOUD};
 use vantegrate_core_store::chat::{ChatChannel, MessageSource, NewMessage};
 use vantegrate_core_store::chat_ingest::{DeliveryOutcome, DeliveryReport};
+use vantegrate_core_store::secrets::SecretsError;
 use vantegrate_core_types::chat::{MAX_DISPLAY_NAME_CHARS, MAX_MESSAGE_CHARS};
 
 use crate::abuse_limit::Webhook;
@@ -40,6 +45,7 @@ use crate::app::AppState;
 use crate::arconte_whatsapp::{MediaRef, enqueue_media};
 use crate::auth::ClientIp;
 use crate::chat_bot::route_inbound;
+use crate::chat_dispatch::only_line;
 use crate::error::{ApiError, code};
 use crate::modules::{ModuleRequirement, SelliumChat};
 use crate::permission_sets::{begin, internal};
@@ -426,6 +432,71 @@ fn header<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     headers.get(name).and_then(|v| v.to_str().ok())
 }
 
+/// Per line of the tenant, whether the body's signature matches that line's app secret; `None`
+/// when the secret could not be opened.
+type SignedLines = HashMap<Uuid, Option<bool>>;
+
+/// The tenant and what the signature covers. `Ok(None)` when it matches no secret of the tenant
+/// (or there is no tenant or secret): one 401, whatever the body says.
+async fn signed_by(
+    state: &AppState,
+    slug: &str,
+    body: &[u8],
+    signature: Option<&str>,
+) -> Result<Option<(TenantContext, SignedLines)>, ApiError> {
+    let Some(keys) = state.config.channel_keys.clone() else {
+        return Err(not_configured());
+    };
+    let Some(tenant) = state
+        .store
+        .find_active_tenant(slug)
+        .await
+        .map_err(|e| internal(&e))?
+    else {
+        return Ok(None);
+    };
+    let mut tx = begin(state, &tenant).await?;
+    let lines = tx.list_channel_lines().await.map_err(|e| internal(&e))?;
+    let mut named: Vec<Option<&str>> = vec![None];
+    named.extend(lines.iter().map(|l| l.app_secret_credential.as_deref()));
+    let mut checked: HashMap<Option<&str>, Option<bool>> = HashMap::new();
+    let (mut configured, mut unreadable) = (false, None);
+    for name in named {
+        if checked.contains_key(&name) {
+            continue;
+        }
+        let matches = match tx.load_line_secret(&keys, name, "app_secret").await {
+            Ok(secret) => {
+                configured |= secret.is_some();
+                Some(secret.is_some_and(|s| signature_is_valid(s.expose(), body, signature)))
+            }
+            Err(CredentialsError::Store(e)) => return Err(internal(&e)),
+            Err(e) => {
+                tracing::error!(event = "meta.webhook.bad_app_secret", tenant = %slug, error = %e);
+                unreadable = Some(e);
+                None
+            }
+        };
+        checked.insert(name, matches);
+    }
+    if !checked.values().any(|m| *m == Some(true)) {
+        if let Some(e) = unreadable {
+            return Err(ApiError::internal(&e));
+        }
+        if configured {
+            tracing::warn!(event = "meta.webhook.bad_signature", tenant = %slug);
+        } else {
+            tracing::warn!(event = "meta.webhook.no_app_secret", tenant = %slug);
+        }
+        return Ok(None);
+    }
+    let signed = lines
+        .iter()
+        .map(|l| (l.id, checked[&l.app_secret_credential.as_deref()]))
+        .collect();
+    Ok(Some((tenant, signed)))
+}
+
 async fn receive(
     State(state): State<AppState>,
     Path(slug): Path<String>,
@@ -441,21 +512,8 @@ async fn receive(
         return Err(not_configured());
     }
     let signature = header(&parts.headers, "x-hub-signature-256");
-    let check = async {
-        let Some((tenant, credentials)) = tenant_credentials(&state, &slug).await? else {
-            return Ok(None);
-        };
-        let Some(app_secret) = credentials.app_secret else {
-            tracing::warn!(event = "meta.webhook.no_app_secret", tenant = %slug);
-            return Ok(None);
-        };
-        if !signature_is_valid(app_secret.expose(), &body, signature) {
-            tracing::warn!(event = "meta.webhook.bad_signature", tenant = %slug);
-            return Ok(None);
-        }
-        Ok(Some(tenant))
-    };
-    let tenant = state
+    let check = signed_by(&state, &slug, &body, signature);
+    let (tenant, signed) = state
         .abuse_limiter
         .authenticate(
             Webhook::Meta,
@@ -473,7 +531,7 @@ async fn receive(
         tracing::warn!(event = "meta.webhook.malformed_json", tenant = %slug, bytes = body.len());
         return Ok(ok());
     };
-    process(&state, &tenant, &batches).await?;
+    process(&state, &tenant, &signed, &batches).await?;
     Ok(ok())
 }
 
@@ -485,6 +543,7 @@ fn ok() -> Response {
 async fn process(
     state: &AppState,
     tenant: &TenantContext,
+    signed: &SignedLines,
     batches: &[Batch],
 ) -> Result<(), ApiError> {
     if batches
@@ -506,6 +565,7 @@ async fn process(
         tracing::warn!(event = "meta.webhook.unlicensed", tenant = %tenant.slug());
         return Ok(());
     }
+    let mut unreadable = false;
     for batch in batches {
         let Some(line) = batch.phone_number_id.as_deref() else {
             tracing::warn!(event = "meta.webhook.no_line", tenant = %tenant.slug());
@@ -522,12 +582,30 @@ async fn process(
             tracing::warn!(event = "meta.webhook.foreign_line", tenant = %tenant.slug(), line);
             continue;
         }
+        match owner_line_id.and_then(|id| signed.get(&id)) {
+            Some(Some(true)) => {}
+            Some(None) => {
+                unreadable = true;
+                continue;
+            }
+            _ => {
+                tracing::warn!(event = "meta.webhook.unsigned_line", tenant = %tenant.slug(), line);
+                continue;
+            }
+        }
         for message in &batch.messages {
             store_inbound(state, tenant, line, owner_line_id, message, chat).await?;
         }
         if !batch.receipts.is_empty() {
-            apply_receipts(state, tenant, &batch.receipts).await?;
+            // A line that resolved above is present.
+            let Some(line_id) = owner_line_id else {
+                continue;
+            };
+            apply_receipts(state, tenant, line_id, &batch.receipts).await?;
         }
+    }
+    if unreadable {
+        return Err(ApiError::internal(&SecretsError::Open));
     }
     Ok(())
 }
@@ -615,7 +693,7 @@ async fn store_inbound(
         .await
         .map_err(|e| internal(&e))?;
     if let Some(media) = &m.media {
-        enqueue_media(&mut tx, conversation.id, message.id, media).await?;
+        enqueue_media(&mut tx, conversation.id, message.id, line_id, media).await?;
     }
     if !chat {
         return tx.commit().await.map_err(|e| internal(&e));
@@ -640,9 +718,13 @@ async fn store_inbound(
 async fn apply_receipts(
     state: &AppState,
     tenant: &TenantContext,
+    line: Uuid,
     receipts: &[Receipt],
 ) -> Result<(), ApiError> {
     let mut tx = begin(state, tenant).await?;
+    let lines = tx.list_channel_lines().await.map_err(|e| internal(&e))?;
+    // The same rule replies leave by, for a chat with no recorded line.
+    let sole = only_line(&lines).is_ok_and(|l| l.id == line);
     let now = Utc::now();
     for r in receipts {
         let report = match r.status.as_str() {
@@ -654,10 +736,17 @@ async fn apply_receipts(
             "read" => DeliveryReport::Read,
             _ => DeliveryReport::Progress,
         };
-        let outcome = tx
-            .apply_chat_delivery_report(&r.wamid, &report, now)
+        let outcome = if tx
+            .chat_reply_is_of_line(&r.wamid, line, sole)
             .await
-            .map_err(|e| internal(&e))?;
+            .map_err(|e| internal(&e))?
+        {
+            tx.apply_chat_delivery_report(&r.wamid, &report, now)
+                .await
+                .map_err(|e| internal(&e))?
+        } else {
+            DeliveryOutcome::NotFound
+        };
         if outcome == DeliveryOutcome::NotFound {
             tracing::info!(event = "meta.webhook.unmatched_status", status = %r.status);
         }

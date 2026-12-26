@@ -43,6 +43,9 @@ async fn make_line(store: &Store, tenant: &TenantContext, external: &str, actor:
         channel: "Whatsapp",
         external_line_id: external,
         display_name: "FAKE line",
+        account_id: None,
+        access_token_credential: None,
+        app_secret_credential: None,
     };
     let CreateLine::Created(line) = tx.create_channel_line(&new, actor).await.unwrap() else {
         panic!("{external} should be free");
@@ -113,6 +116,9 @@ async fn both_tables_force_rls_with_the_policy_pair_and_minimal_grants() {
         ("channel_lines", "display_name", true),
         ("channel_lines", "is_active", true),
         ("channel_lines", "updated_at", true),
+        ("channel_lines", "account_id", true),
+        ("channel_lines", "access_token_credential", true),
+        ("channel_lines", "app_secret_credential", true),
         ("channel_lines", "tenant_id", false),
         ("channel_lines", "channel", false),
         ("channel_lines", "provider", false),
@@ -200,6 +206,98 @@ async fn a_tenant_cannot_see_or_write_another_tenants_lines() {
         .await
         .unwrap();
     assert_eq!(none, 0, "no tenant context, no lines");
+}
+
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
+async fn a_line_references_only_credentials_of_its_own_tenant_and_keeps_them() {
+    let pool = pool(1).await;
+    let (a, g) = (
+        tenant_id(&pool, "acme").await,
+        tenant_id(&pool, "globex").await,
+    );
+    let actor = a_user(&pool, g).await;
+    let key = format!("wa_{}", Uuid::now_v7().simple());
+    let mut tx = tx_as(&pool, g).await;
+    sqlx::query(
+        "INSERT INTO external_credentials (tenant_id, provider, label, ciphertext, nonce, key_id, \
+            last4, created_by, updated_by) VALUES ($1, $2, 'FAKE', $3, $4, 'v1', 'FAKE', $5, $5)",
+    )
+    .bind(g)
+    .bind(&key)
+    .bind(vec![1u8; 20])
+    .bind(vec![2u8; 12])
+    .bind(actor)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    let insert = "INSERT INTO channel_lines (id, tenant_id, channel, provider, external_line_id, \
+        display_name, account_id, access_token_credential, app_secret_credential) \
+        VALUES ($1, $2, 'Whatsapp', 'meta_cloud', $3, 'FAKE', $4, $5, $6)";
+    let run = |tenant: Uuid, account: &str, token: Option<String>, secret: Option<String>| {
+        sqlx::query(insert)
+            .bind(Uuid::now_v7())
+            .bind(tenant)
+            .bind(line_id())
+            .bind(account.to_string())
+            .bind(token)
+            .bind(secret)
+    };
+    run(g, "123", Some(key.clone()), Some(key.clone()))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    for (what, query, expected) in [
+        ("account id", run(g, "12a", None, None), "23514"),
+        (
+            "unknown key",
+            run(g, "1", Some("nope".into()), None),
+            "23503",
+        ),
+        (
+            "unknown key",
+            run(g, "1", None, Some("nope".into())),
+            "23503",
+        ),
+    ] {
+        sqlx::query("SAVEPOINT s").execute(&mut *tx).await.unwrap();
+        let err = query.execute(&mut *tx).await.unwrap_err();
+        assert_eq!(sqlstate(&err).as_deref(), Some(expected), "{what}: {err}");
+        sqlx::query("ROLLBACK TO SAVEPOINT s")
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    // A referenced credential cannot be deleted.
+    sqlx::query("SAVEPOINT s").execute(&mut *tx).await.unwrap();
+    let err = sqlx::query("DELETE FROM external_credentials WHERE provider = $1")
+        .bind(&key)
+        .execute(&mut *tx)
+        .await
+        .unwrap_err();
+    assert_eq!(sqlstate(&err).as_deref(), Some("23503"), "{err}");
+    sqlx::query("ROLLBACK TO SAVEPOINT s")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    // Another tenant cannot name it.
+    sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
+        .bind(a.to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    for (token, secret) in [(Some(key.clone()), None), (None, Some(key.clone()))] {
+        sqlx::query("SAVEPOINT s").execute(&mut *tx).await.unwrap();
+        let err = run(a, "1", token, secret)
+            .execute(&mut *tx)
+            .await
+            .unwrap_err();
+        assert_eq!(sqlstate(&err).as_deref(), Some("23503"), "{err}");
+        sqlx::query("ROLLBACK TO SAVEPOINT s")
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
 }
 
 #[tokio::test]
@@ -391,6 +489,9 @@ async fn resolve_returns_only_the_owner_of_an_active_line() {
         channel: "Whatsapp",
         external_line_id: &ext,
         display_name: "FAKE thief",
+        account_id: None,
+        access_token_credential: None,
+        app_secret_credential: None,
     };
     assert!(matches!(
         tx.create_channel_line(&dup, actor).await.unwrap(),

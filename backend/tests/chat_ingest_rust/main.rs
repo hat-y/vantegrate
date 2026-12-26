@@ -25,6 +25,7 @@ mod ai_caps;
 mod bot;
 #[path = "../common/external_credential.rs"]
 mod external_credential;
+mod lines;
 mod openrouter;
 mod restart;
 mod statuses;

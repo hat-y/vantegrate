@@ -23,6 +23,15 @@ pub struct ChannelLineDto {
     pub display_name: String,
     #[serde(rename = "isActive")]
     pub is_active: bool,
+    /// WhatsApp account (WABA) id.
+    #[serde(rename = "accountId")]
+    pub account_id: Option<String>,
+    /// Key of the external credential used as access token; `null` = the company's.
+    #[serde(rename = "accessTokenCredential")]
+    pub access_token_credential: Option<String>,
+    /// Key of the external credential used as app secret; `null` = the company's.
+    #[serde(rename = "appSecretCredential")]
+    pub app_secret_credential: Option<String>,
     #[serde(rename = "createdAt")]
     pub created_at: String,
     #[serde(rename = "updatedAt")]
@@ -65,9 +74,16 @@ pub struct CreateChannelLineRequest {
     pub external_line_id: String,
     #[serde(default, rename = "displayName")]
     pub display_name: String,
+    #[serde(default, rename = "accountId")]
+    pub account_id: Option<String>,
+    #[serde(default, rename = "accessTokenCredential")]
+    pub access_token_credential: Option<String>,
+    #[serde(default, rename = "appSecretCredential")]
+    pub app_secret_credential: Option<String>,
 }
 
-/// `PATCH .../lines/{id}` body: only these two members can change.
+/// `PATCH .../lines/{id}` body: only these members can change. `null` clears the account id and
+/// the credential references; an absent member leaves them.
 #[typeshare]
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct UpdateChannelLineRequest {
@@ -75,6 +91,12 @@ pub struct UpdateChannelLineRequest {
     pub display_name: Option<String>,
     #[serde(default, rename = "isActive")]
     pub is_active: Option<bool>,
+    #[serde(default, rename = "accountId")]
+    pub account_id: Option<String>,
+    #[serde(default, rename = "accessTokenCredential")]
+    pub access_token_credential: Option<String>,
+    #[serde(default, rename = "appSecretCredential")]
+    pub app_secret_credential: Option<String>,
 }
 
 /// `PUT .../credentials/{kind}` body: `{ "value": "<the credential>" }`. Not `Debug`.

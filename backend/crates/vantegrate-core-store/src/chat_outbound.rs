@@ -191,7 +191,7 @@ impl TenantTx {
         message_ids: &[Uuid],
     ) -> Result<Vec<DeliveryTarget>, StoreError> {
         Ok(sqlx::query_as(
-            "SELECT m.id AS message_id, m.text, c.session_key, c.subscriber_id \
+            "SELECT m.id AS message_id, m.text, c.session_key, c.subscriber_id, c.channel_line_id \
              FROM console_messages m \
              JOIN console_conversations c ON c.id = m.conversation_id AND c.tenant_id = m.tenant_id \
              WHERE m.id = ANY($1)",
@@ -271,6 +271,8 @@ pub struct DeliveryTarget {
     pub session_key: String,
     /// The provider's own id of the customer, as it first wrote it (the original Meta number).
     pub subscriber_id: Option<String>,
+    /// The line the conversation came in by; `None` when none was recorded.
+    pub channel_line_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

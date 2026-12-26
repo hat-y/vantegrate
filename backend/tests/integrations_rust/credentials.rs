@@ -403,7 +403,7 @@ fn sub_of(token: &str) -> Uuid {
 }
 
 /// A fresh user holding exactly `grants` (e.g. `setup:manage`), and its token.
-async fn user_with(host: &str, admin_token: &str, grants: &[&str]) -> String {
+pub(super) async fn user_with(host: &str, admin_token: &str, grants: &[&str]) -> String {
     let user = plain_user(host, admin_token).await;
     let key = unique("meta-set-");
     let body = json!({ "key": key, "label": "Meta credentials", "grants": grants });

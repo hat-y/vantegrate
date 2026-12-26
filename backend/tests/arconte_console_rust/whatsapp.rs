@@ -331,3 +331,49 @@ async fn a_whatsapp_document_stopped_by_arcontes_cap_is_kept_and_handed_to_a_per
     ai_caps::forget(&pool, "acme").await;
     reset_settings().await;
 }
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, OPENROUTER_STUB_ADDR and META_STUB_ADDR"]
+async fn a_file_is_downloaded_with_the_token_of_the_line_it_came_in_by() {
+    configure(json!({"WhatsAppIntake": true})).await;
+    let line = new_line().await;
+    let t = admin(ACME).await;
+    let (key, own_token) = (unique("token_arconte_"), unique("fake-token-arconte-"));
+    api(
+        Method::PUT,
+        ACME,
+        &format!("/api/v1/admin/external-credentials/{key}"),
+        Some(&t),
+        Some(json!({ "secret": own_token })),
+    )
+    .await
+    .ok(200);
+    let id: Uuid = sqlx::query_scalar("SELECT id FROM channel_lines WHERE external_line_id = $1")
+        .bind(&line)
+        .fetch_one(&sql().await)
+        .await
+        .unwrap();
+    let patch = format!("{CHANNELS}/lines/{id}");
+    let body = json!({ "accessTokenCredential": key });
+    api(Method::PATCH, ACME, &patch, Some(&t), Some(body))
+        .await
+        .ok(200);
+
+    let (from, media) = (wa_id(), unique("media."));
+    media_stub::register(&media, "application/pdf", pdf(&unique("own-")));
+    let message = document_message(&from, &unique("wamid."), &media, "application/pdf", "a.pdf");
+    deliver(&line, &from, message).await.ok(200);
+    wait_document(conversation_id(&from).await).await;
+    let calls = media_stub::requests_for(&media);
+    assert!(!calls.is_empty());
+    assert!(
+        calls.iter().all(|a| *a == format!("Bearer {own_token}")),
+        "{calls:?}"
+    );
+
+    let body = json!({ "accessTokenCredential": null });
+    api(Method::PATCH, ACME, &patch, Some(&t), Some(body))
+        .await
+        .ok(200);
+    reset_settings().await;
+}
