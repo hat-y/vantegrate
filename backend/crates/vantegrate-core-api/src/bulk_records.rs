@@ -305,10 +305,19 @@ pub(crate) async fn update_many(
         }
     }
     let product = object.is_system && object.api_name == PRODUCT;
-    if skip && product {
-        leave_taken_codes(tx, &object, &mut changes, &mut skipped)
+    // A row left out keeps its value, which may be the one another row was to take.
+    let mut settled = !skip;
+    while !settled {
+        let before = skipped.len();
+        if product {
+            leave_taken_codes(tx, &object, &mut changes, &mut skipped)
+                .await
+                .map_err(failed(first))?;
+        }
+        leave_taken_values(tx, &object, &fields, &mut changes, &mut skipped)
             .await
             .map_err(failed(first))?;
+        settled = skipped.len() == before;
     }
     if changes.is_empty() {
         return Ok(Updated {
@@ -396,7 +405,7 @@ async fn leave_taken_codes(
         return Ok(());
     }
     let codes: Vec<String> = taking.iter().map(|t| t.1.clone()).collect();
-    let changing: HashSet<Uuid> = changes.iter().map(|c| c.1).collect();
+    let changing: HashSet<Uuid> = taking.iter().map(|t| t.0).collect();
     let held: HashMap<Uuid, String> = tx
         .match_records(
             object.id,
@@ -424,6 +433,56 @@ async fn leave_taken_codes(
         }
         None => true,
     });
+    Ok(())
+}
+
+/// Leaves out the changes that would take back a unique value another record holds now.
+async fn leave_taken_values(
+    tx: &mut TenantTx,
+    object: &ObjectRow,
+    fields: &[RecordField],
+    changes: &mut Vec<Change>,
+    skipped: &mut Vec<Failed>,
+) -> Result<(), ApiError> {
+    for field in fields.iter().filter(|f| f.is_unique) {
+        let key = field.key();
+        let taking: Vec<(Uuid, String)> = changes
+            .iter()
+            .filter(|c| c.2.get(key) != c.3.get(key))
+            .filter_map(|c| Some((c.1, c.3.get(key).filter(|v| !v.is_null())?.to_string())))
+            .collect();
+        if taking.is_empty() {
+            continue;
+        }
+        let values: Vec<String> = taking.iter().map(|t| t.1.clone()).collect();
+        let changing: HashSet<Uuid> = changes
+            .iter()
+            .filter(|c| c.2.get(key) != c.3.get(key))
+            .map(|c| c.1)
+            .collect();
+        let held: HashSet<Uuid> = tx
+            .value_holders(object.id, key, &values)
+            .await
+            .map_err(|e| internal(&e))?
+            .into_iter()
+            .filter(|(_, holder)| !changing.contains(holder))
+            .map(|(at, _)| taking[at as usize].0)
+            .collect();
+        changes.retain(|c| {
+            let left = held.contains(&c.1);
+            if left {
+                skipped.push(Failed {
+                    at: c.0,
+                    error: ApiError::new(
+                        StatusCode::CONFLICT,
+                        "DUPLICATE_VALUE",
+                        "Otro registro ya tiene el valor que este tenía antes.",
+                    ),
+                });
+            }
+            !left
+        });
+    }
     Ok(())
 }
 

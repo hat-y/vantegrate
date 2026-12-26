@@ -566,7 +566,10 @@ async fn undo_load(
         .map_err(|e| internal(&e))?;
     check_written(&mut tx, &api_name, &restored.written)
         .await
-        .map_err(|_| {
+        .map_err(|failed| {
+            if failed.error.status != StatusCode::CONFLICT {
+                return failed.error;
+            }
             ApiError::conflict(
                 "IMPORT_REVIEW_CHANGED",
                 "Alguien usó uno de los códigos mientras se deshacía. No se deshizo nada: probá \

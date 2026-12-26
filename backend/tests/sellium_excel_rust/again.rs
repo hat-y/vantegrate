@@ -204,15 +204,11 @@ async fn a_save_cut_at_the_commit_leaves_nothing_and_can_be_done_again() {
     assert_eq!(products(&token, &t).await, 1);
 }
 
-/// A field of the company that admits no repeated value.
-#[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
-async fn a_repeated_value_of_a_unique_field_is_a_problem_of_its_row_in_the_review() {
-    let (token, pool) = (admin().await, pool().await);
-    let t = tag();
+/// A text field of Product that admits no repeated value: its key.
+async fn unique_field(token: &str, t: &str) -> String {
     let object = get(
         "/api/v1/admin/custom-objects/objects/by-api-name/Product",
-        &token,
+        token,
     )
     .await;
     assert_eq!(object.status, 200, "{}", object.body);
@@ -223,8 +219,65 @@ async fn a_repeated_value_of_a_unique_field_is_a_problem_of_its_row_in_the_revie
         "/api/v1/admin/custom-objects/objects/{}/fields",
         object.body["id"].as_str().unwrap()
     );
-    let made = send(Method::POST, &path, &token, body).await;
+    let made = send(Method::POST, &path, token, body).await;
     assert_eq!(made.status, 201, "{}", made.body);
+    field
+}
+
+async fn retire_field(pool: &PgPool, field: &str) {
+    sqlx::query("UPDATE field_definitions SET is_active = false WHERE api_name = $1")
+        .bind(field)
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+/// Somebody took the value a record had before the load: that record stays as it is and is said,
+/// and the rest of the load is taken back.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn a_unique_value_taken_since_the_load_does_not_stop_the_rest_of_its_undo() {
+    let (token, pool) = (admin().await, pool().await);
+    let t = tag();
+    let field = unique_field(&token, &t).await;
+    let product = |n: u8, value: &str| json!({ "Name": format!("{t} {n}"), "sku": format!("{t}-{n}"), field.clone(): value });
+    create(&token, "Product", product(1, "A1")).await;
+    let csv = format!("sku;nombre;Ref {t}\n{t}-1;{t} 1;B1\n{t}-2;{t} 2;C1\n");
+    let load = load_csv(&token, "Product", &csv).await;
+    let body = json!({ "expectedNew": 1, "expectedUpdate": 1 });
+    let saved = send(
+        Method::POST,
+        &format!("{IMPORTS}/{load}/confirm"),
+        &token,
+        body,
+    )
+    .await;
+    assert_eq!(saved.status, 200, "{}", saved.body);
+    create(&token, "Product", product(3, "A1")).await;
+    let undone = send(
+        Method::POST,
+        &format!("{IMPORTS}/{load}/undo"),
+        &token,
+        json!({}),
+    )
+    .await;
+    retire_field(&pool, &field).await;
+    assert_eq!(undone.status, 200, "{}", undone.body);
+    let undo = &undone.body["undo"];
+    assert_eq!(undo["deleted"], 1, "{}", undone.body);
+    assert_eq!(undo["restored"], 0, "{}", undone.body);
+    let left = undo["leftAlone"].as_array().unwrap();
+    assert_eq!(left.len(), 1, "{}", undone.body);
+    assert!(left[0].to_string().contains("Otro registro"), "{}", left[0]);
+}
+
+/// A field of the company that admits no repeated value.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn a_repeated_value_of_a_unique_field_is_a_problem_of_its_row_in_the_review() {
+    let (token, pool) = (admin().await, pool().await);
+    let t = tag();
+    let field = unique_field(&token, &t).await;
     let key = field.clone();
     create(
         &token,
@@ -237,11 +290,7 @@ async fn a_repeated_value_of_a_unique_field_is_a_problem_of_its_row_in_the_revie
     );
     let load = load_csv(&token, "Product", &csv).await;
     let res = get(&format!("{IMPORTS}/{load}/review"), &token).await;
-    sqlx::query("UPDATE field_definitions SET is_active = false WHERE api_name = $1")
-        .bind(&field)
-        .execute(&pool)
-        .await
-        .unwrap();
+    retire_field(&pool, &field).await;
     let rows = res.body["rows"].as_array().unwrap();
     let actions: Vec<&str> = rows.iter().map(|r| r["action"].as_str().unwrap()).collect();
     assert_eq!(
