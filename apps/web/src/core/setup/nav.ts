@@ -166,7 +166,7 @@ export function setupNavFor(sections: readonly SetupSection[]): SetupSection[] {
       groups: appGroups,
     });
   }
-  const laboratory = resolveGroupItems([{ ref: 'laboratorio/agentes' }], leaves);
+  const laboratory = resolveGroupItems([{ ref: 'laboratorio/agentes' }, { ref: 'laboratorio/ajustes' }], leaves);
   if (laboratory.length > 0) out.push({ ID: 'laboratorio', LABEL: 'Laboratorio', items: laboratory });
   return out;
 }
