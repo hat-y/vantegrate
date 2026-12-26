@@ -15,7 +15,7 @@ Nothing is pushed or deployed without the owner's word.
 - [x] T2 (S3) VantiOS takes `.xlsx` and `.csv` attachments. Migration 0108 (0107 belongs to feat/agent-lab-cases). Route: worker, after T1.
 - [x] T3 (S3-S5) action `sellium.import` of VantiOS: propose, confirm, link to undo. Same migration for the grant. Route: worker, after T2.
 - [x] T3b corrections of L7. Route: the same worker.
-- [ ] T4 independent verification of T2 and T3 (migration, grants, writes by the thousand), browser walk, `check.sh`, contracts. Route: gentle-ai-verify.
+- [x] T4 independent verification of T2 and T3 (migration, grants, writes by the thousand), browser walk, `check.sh`, contracts. Route: gentle-ai-verify.
 
 ## Design of T2 and T3
 - The model never reads the cells. For a sheet it is told, fenced as untrusted like the other attachments, the file name and, per sheet, its name, how many rows, and which FIELDS OF THE SYSTEM the server recognised in its columns, as products and as customers (labels of the system, never text of the file; L7): enough to tell products from customers. The reading, the columns and the figures are the server's.
@@ -40,3 +40,4 @@ Nothing is pushed or deployed without the owner's word.
 - L9 Corrections verified again: the six pass. Accepted (low): if the person edits the draft and the categories to create are the same number with other names, what is created is what they typed. Applied: `messagesRef` in a layout effect (lesson 13).
 - L10 Browser walk on a local copy (attach, card, approve, list, load, earlier loads, undo; the last ones and a load of customers at 390 px, no overflow). Found and corrected: after approving, the list behind the panel still said 0; it now refreshes for this action. What was sent to the simulated model holds no cell. Not tried with a real model.
 - L11 Attachments of VantiOS are off by default: Setup > VantiOS > General > «Permitir adjuntos», and each person needs «Adjuntar archivos». Without them the paperclip is not there.
+- L12 `check.sh` whole in green over 697fb79d. Native review of the corrections approved; three advisories left as they are: without a recognised column the rows told to the model count the titles; the revoked edit has no contract test (the verifier tried it); the 180 s are for every action (L8). Waiting for the owner: try it and say whether to publish. To publish: backend first (migration 0108), then web; `deploy/tenants` changes, so a `provision` run starts and is not to be approved without looking at it.
