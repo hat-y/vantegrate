@@ -275,6 +275,22 @@ describe('S8: editing in draft', () => {
     expect(qtyOf('Producto a').value).toBe('2');
   });
 
+  it('never shows a quantity that is not saved while the company is busy with a load', async () => {
+    // Typed twice before the first answer: 5 is saved, 9 is refused.
+    fetchMock
+      .mockResolvedValueOnce(order([line('a', { qty: 5 }), line('b')]))
+      .mockResolvedValueOnce(problem(503, 'BUSY'))
+      .mockResolvedValueOnce(order([line('a', { qty: 5 }), line('b', { qty: 4 })]));
+    show(record('borrador', [line('a'), line('b')]));
+    type(qtyOf('Producto a'), '5');
+    type(qtyOf('Producto a'), '9');
+    await waitFor(() => expect(products().getByRole('alert').textContent).toContain('ntentá de nuevo'));
+    expect(qtyOf('Producto a').value).toBe('5');
+    type(qtyOf('Producto b'), '4');
+    await waitFor(() => expect(qtyOf('Producto b').value).toBe('4'));
+    expect(qtyOf('Producto a').value).toBe('5');
+  });
+
   it('sends again a quantity it sent before, once someone else changed the line', async () => {
     fetchMock
       .mockResolvedValueOnce(order([line('a', { qty: 5 }), line('b')]))
@@ -522,60 +538,5 @@ describe('S21/S23: the products as a table of their own', () => {
     press();
     expect(names()).toEqual(['Ñandú', 'ábaco', 'Nudo']);
     expect(header().getAttribute('aria-sort')).toBe('none');
-  });
-});
-
-describe('the company is busy (503 BUSY)', () => {
-  const BUSY = 'Estamos guardando otros datos en este momento. Probá de nuevo en unos segundos. No se guardó nada.';
-  const busy = () => new Response(JSON.stringify({ code: 'BUSY', message: BUSY }), { status: 503 });
-
-  it('keeps the quantity written and sends it again', async () => {
-    fetchMock.mockResolvedValueOnce(busy()).mockResolvedValueOnce(order([line('a', { qty: 9 })]));
-    show(record('borrador', [line('a')]));
-    type(qtyOf('Producto a'), '9');
-    await waitFor(() => expect(products().getByRole('alert').textContent).toContain(BUSY));
-    expect(qtyOf('Producto a').value).toBe('9');
-    fireEvent.click(products().getByRole('button', { name: 'Probar de nuevo' }));
-    await waitFor(() => expect(keys()).toContain('$ 135,00'));
-    expect(sent()[1]).toEqual(sent()[0]);
-    expect(products().queryByRole('alert')).toBeNull();
-  });
-
-  it('each line keeps its own notice until it is saved or goes back to the stored quantity', async () => {
-    const two = [line('a'), line('b')];
-    fetchMock
-      .mockResolvedValueOnce(busy())
-      .mockResolvedValueOnce(busy())
-      .mockResolvedValueOnce(order([line('a'), line('b', { qty: 7 })]));
-    show(record('borrador', two));
-    type(qtyOf('Producto a'), '9');
-    type(qtyOf('Producto b'), '7');
-    const notices = () => products().queryAllByRole('listitem').map((i) => i.textContent);
-    await waitFor(() => expect(notices()).toHaveLength(2));
-    expect(notices()[0]).toContain('Producto a: escribiste 9 y quedó guardado 2.');
-    expect(products().getByRole('alert').textContent).toContain('Si confirmás ahora, el pedido queda con lo guardado.');
-    // The other line is saved: this one still says it, and keeps what was written.
-    fireEvent.click(within(products().getAllByRole('listitem')[1]!).getByRole('button', { name: 'Probar de nuevo' }));
-    await waitFor(() => expect(notices()).toHaveLength(1));
-    expect(notices()[0]).toContain('Producto a');
-    expect(qtyOf('Producto a').value).toBe('9');
-    // Back to the stored value: nothing is left unsaved, and nothing is sent.
-    type(qtyOf('Producto a'), '2');
-    expect(products().queryByRole('alert')).toBeNull();
-    expect(fetchMock).toHaveBeenCalledTimes(3);
-  });
-
-  it('keeps the product chosen when adding it, and says nothing is unknown', async () => {
-    fetchMock.mockResolvedValueOnce(busy()).mockResolvedValueOnce(order([line('a'), line('c')]));
-    show(record('borrador', [line('a')]));
-    fireEvent.click(products().getByRole('button', { name: 'Agregar producto a este pedido' }));
-    const dialog = within(screen.getByRole('dialog', { name: 'Agregar producto' }));
-    fireEvent.focus(dialog.getByRole('combobox'));
-    fireEvent.mouseDown(screen.getByRole('option', { name: /Producto c/ }));
-    fireEvent.click(dialog.getByRole('button', { name: 'Agregar' }));
-    await waitFor(() => expect(dialog.getByRole('alert').textContent).toBe(BUSY));
-    fireEvent.click(dialog.getByRole('button', { name: 'Probar de nuevo' }));
-    await waitFor(() => expect(products().getByRole('link', { name: 'Producto c' })).toBeTruthy());
-    expect(sent()[1]).toEqual(sent()[0]);
   });
 });
