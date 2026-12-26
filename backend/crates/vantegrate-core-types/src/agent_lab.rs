@@ -212,6 +212,8 @@ pub struct LabCaseDetailDto {
     pub read_lines: Vec<ArconteDocumentLine>,
     /// Goes back in `LabCasePatchRequest`.
     pub revision: i32,
+    /// Other cases whose group changed with this write, being of the same supplier; 0 when only read.
+    pub also_moved: i32,
 }
 
 /// The right value of a datum.
@@ -313,6 +315,8 @@ pub struct LabCaseSkippedDto {
 pub struct LabCaseFromDocumentsResponse {
     pub created: i32,
     pub skipped: Vec<LabCaseSkippedDto>,
+    /// Cases that were already there and whose group changed, being of the same supplier.
+    pub also_moved: i32,
 }
 
 /// Body of `POST /api/v1/admin/lab/cases/delete` and `/restore`.
@@ -339,6 +343,6 @@ pub struct LabCaseGroupRequest {
 pub struct LabCaseActionDto {
     /// Cases that changed, among the ones asked.
     pub changed: i32,
-    /// Others that changed with them, being of the same supplier.
+    /// Others whose group changed with them, being of the same supplier.
     pub also_changed: i32,
 }

@@ -2053,7 +2053,7 @@ export interface LabAgentDto {
 export interface LabCaseActionDto {
 	/** Cases that changed, among the ones asked. */
 	changed: number;
-	/** Others that changed with them, being of the same supplier. */
+	/** Others whose group changed with them, being of the same supplier. */
 	alsoChanged: number;
 }
 
@@ -2165,6 +2165,8 @@ export interface LabCaseDetailDto {
 	readLines: ArconteDocumentLine[];
 	/** Goes back in `LabCasePatchRequest`. */
 	revision: number;
+	/** Other cases whose group changed with this write, being of the same supplier; 0 when only read. */
+	alsoMoved: number;
 }
 
 /** Body of `POST /api/v1/admin/lab/cases/from-documents`. */
@@ -2184,6 +2186,8 @@ export interface LabCaseSkippedDto {
 export interface LabCaseFromDocumentsResponse {
 	created: number;
 	skipped: LabCaseSkippedDto[];
+	/** Cases that were already there and whose group changed, being of the same supplier. */
+	alsoMoved: number;
 }
 
 /** Body of `POST /api/v1/admin/lab/cases/group`. */
