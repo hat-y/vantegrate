@@ -293,6 +293,47 @@ impl TenantTx {
         .await?)
     }
 
+    /// The live cases of one supplier with what joins them: `(case, CUIT, name)`.
+    pub async fn lab_supplier_identities(
+        &mut self,
+        id: Uuid,
+    ) -> Result<Vec<(Uuid, Option<String>, String)>, StoreError> {
+        Ok(sqlx::query_as(
+            "SELECT id, tax_digits, name_key FROM lab_cases \
+             WHERE tenant_id = $1 AND supplier_id = $2 AND deleted_at IS NULL ORDER BY id",
+        )
+        .bind(self.tenant_id)
+        .bind(id)
+        .fetch_all(&mut **self)
+        .await?)
+    }
+
+    /// These cases become a supplier of their own, in the group `from` has.
+    pub async fn split_lab_supplier(
+        &mut self,
+        from: Uuid,
+        cases: &[Uuid],
+    ) -> Result<(), StoreError> {
+        let id = new_id();
+        sqlx::query(
+            "INSERT INTO lab_case_suppliers (id, tenant_id, case_group) \
+             SELECT $1, tenant_id, case_group FROM lab_case_suppliers \
+             WHERE tenant_id = $2 AND id = $3",
+        )
+        .bind(id)
+        .bind(self.tenant_id)
+        .bind(from)
+        .execute(&mut **self)
+        .await?;
+        sqlx::query("UPDATE lab_cases SET supplier_id = $3 WHERE tenant_id = $1 AND id = ANY($2)")
+            .bind(self.tenant_id)
+            .bind(cases.to_vec())
+            .bind(id)
+            .execute(&mut **self)
+            .await?;
+        Ok(())
+    }
+
     /// Every case of `from`, deleted ones too, becomes one of `to`.
     pub async fn merge_lab_suppliers(&mut self, from: Uuid, to: Uuid) -> Result<(), StoreError> {
         sqlx::query(

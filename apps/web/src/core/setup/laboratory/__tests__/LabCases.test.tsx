@@ -156,7 +156,7 @@ describe('Laboratorio › Casos', () => {
     expect(await screen.findByText('2 casos eliminados.')).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Ver'), { target: { value: 'deleted' } });
     await click('Recuperar');
-    expect(await screen.findByText('Caso recuperado.')).toBeTruthy();
+    expect(await screen.findByText('Caso recuperado en «Para mejorar».')).toBeTruthy();
     expect(screen.queryByRole('checkbox')).toBeNull();
     expect(posts().map((p) => [p.url, p.body])).toEqual([
       ['/cases/delete', { ids: ['c1', 'c2'] }],
@@ -176,7 +176,7 @@ describe('Laboratorio › Casos', () => {
     answer = { changed: 1, alsoChanged: 1 };
     await click('Recuperar');
     expect(
-      await screen.findByText('Caso recuperado. Otro caso del mismo proveedor pasó a «Para mejorar».'),
+      await screen.findByText('Caso recuperado en «Para mejorar». Otro caso del mismo proveedor pasó a «Para mejorar».'),
     ).toBeTruthy();
   });
 
@@ -349,7 +349,7 @@ describe('Laboratorio › caso nuevo', () => {
     await type('CUIT del proveedor', '30-1');
     expect(screen.getByText('Corregido. No lo leyó')).toBeTruthy();
     await click('Guardar caso');
-    expect(await screen.findByText('Caso guardado.')).toBeTruthy();
+    expect(await screen.findByText('Caso guardado en «Para mejorar».')).toBeTruthy();
     expect(posts().map((p) => p.url)).toEqual(['/arconte/read', '/cases']);
     const sent = posts()[1].body!;
     expect(sent).toMatchObject({
@@ -373,7 +373,7 @@ describe('Laboratorio › caso nuevo', () => {
     await type('Proveedor', 'Norte');
     fireEvent.click(screen.getByRole('switch', { name: 'Grave' }));
     await click('Guardar caso');
-    expect(await screen.findByText('Caso guardado.')).toBeTruthy();
+    expect(await screen.findByText('Caso guardado en «Para mejorar».')).toBeTruthy();
     expect(posts()[0].body?.severe).toBe(true);
     expect(posts()[0].body?.reading).toBeUndefined();
   });

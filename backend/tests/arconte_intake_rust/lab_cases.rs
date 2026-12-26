@@ -896,6 +896,41 @@ async fn one_name_under_two_cuits_is_one_supplier() {
 
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and MinIO"]
+async fn what_joined_two_suppliers_by_mistake_stops_joining_them() {
+    let t = start().await;
+    let both =
+        |name: &'static str, cuit: &'static str| [("supplierName", name), ("supplierTaxId", cuit)];
+    let alfa = id_of(&created(&t, &both("Alfa", LOW_CUIT)).await);
+    let zeta = id_of(&created(&t, &both("Zeta", HIGH_CUIT)).await);
+
+    // A misread CUIT joins them, all to improve; corrected, each one goes its own way from there.
+    let misread = id_of(&created(&t, &both("Alfa", HIGH_CUIT)).await);
+    let revision = detail(&t, &misread).await["revision"].as_i64().unwrap();
+    let fields = json!([{ "field": "supplierTaxId", "value": LOW_CUIT }]);
+    let fixed = patch(
+        &t,
+        &misread,
+        json!({ "revision": revision, "fields": fields }),
+    )
+    .await
+    .ok(200);
+    assert_eq!(fixed["alsoMoved"], 0);
+    let all = [&*alfa, &*misread, &*zeta];
+    assert_eq!(group(&t, &[&alfa], "reserved").await["alsoChanged"], 1);
+    assert_eq!(groups(&t, &all).await, ["reserved", "reserved", "improve"]);
+
+    // The same when what joined them is deleted.
+    group(&t, &[&alfa], "improve").await;
+    let bridge = id_of(&created(&t, &both("Zeta", LOW_CUIT)).await);
+    post(&t, &format!("{CASES}/delete"), json!({ "ids": [bridge] }))
+        .await
+        .ok(200);
+    assert_eq!(group(&t, &[&zeta], "reserved").await["alsoChanged"], 0);
+    assert_eq!(groups(&t, &all).await, ["improve", "improve", "reserved"]);
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and MinIO"]
 async fn a_deleted_case_decides_nothing() {
     let t = start().await;
     let named = |cuit: &'static str| [("supplierName", "Clisa"), ("supplierTaxId", cuit)];
@@ -1011,6 +1046,24 @@ fn differences(before: &Live, after: &Live, asked: &[String]) -> i64 {
         .count() as i64
 }
 
+/// The live cases joined to `id`, itself included, by CUIT or name, one after another.
+fn joined(live: &Live, id: &str) -> Vec<String> {
+    let mut found = vec![id.to_string()];
+    let mut next = 0;
+    while next < found.len() {
+        let (_, name, cuit) = &live[&found[next]];
+        for (other, (_, other_name, other_cuit)) in live {
+            let same = (!name.is_empty() && name == other_name)
+                || (!cuit.is_empty() && cuit == other_cuit);
+            if same && !found.contains(other) {
+                found.push(other.clone());
+            }
+        }
+        next += 1;
+    }
+    found
+}
+
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and MinIO"]
 async fn whatever_is_done_no_supplier_is_in_both_groups() {
@@ -1066,7 +1119,17 @@ async fn whatever_is_done_no_supplier_is_in_both_groups() {
         } else {
             let asked = vec![random.pick(&ids).clone()];
             let to = *random.pick(&["improve", "reserved", "reserved"]);
+            let expected = joined(&before, &asked[0])
+                .into_iter()
+                .filter(|id| *id != asked[0] && before[id].0 != to)
+                .count();
             let done = group(&t, &[&asked[0]], to).await;
+            assert_eq!(
+                done["alsoChanged"],
+                expected,
+                "seed {SEED:#x}, step {step}, group {asked:?} {to}:\n{}",
+                history.join("\n")
+            );
             let what = format!("group {asked:?} {to}");
             (what, asked, done["alsoChanged"].clone())
         };

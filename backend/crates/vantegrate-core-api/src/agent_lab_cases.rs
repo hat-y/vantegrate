@@ -416,6 +416,41 @@ async fn place(
     Ok((*to, moved))
 }
 
+/// The cases joined by CUIT or name, one after another; each list is a supplier.
+fn joined(cases: &[(Uuid, Option<String>, String)]) -> Vec<Vec<Uuid>> {
+    let mut left: Vec<_> = cases.iter().collect();
+    let mut suppliers = Vec::new();
+    while let Some(first) = left.pop() {
+        let mut supplier = vec![first];
+        let mut next = 0;
+        while let Some((_, tax, name)) = supplier.get(next) {
+            let (same, others): (Vec<_>, Vec<_>) = left.into_iter().partition(|(_, t, n)| {
+                (tax.is_some() && t == tax) || (!name.is_empty() && n == name)
+            });
+            supplier.extend(same);
+            left = others;
+            next += 1;
+        }
+        suppliers.push(supplier.iter().map(|case| case.0).collect());
+    }
+    suppliers
+}
+
+/// After a case left `supplier` or changed its CUIT or name: what only that joined are suppliers
+/// apart again, all in the group they have (S16).
+async fn separate(tx: &mut TenantTx, supplier: Uuid) -> Result<(), ApiError> {
+    let cases = tx
+        .lab_supplier_identities(supplier)
+        .await
+        .map_err(|e| internal(&e))?;
+    for apart in joined(&cases).iter().skip(1) {
+        tx.split_lab_supplier(supplier, apart)
+            .await
+            .map_err(|e| internal(&e))?;
+    }
+    Ok(())
+}
+
 /// Audits the cases whose group followed a write of another one.
 async fn audit_moved(tx: &mut TenantTx, actor: Uuid, moved: &[Uuid]) -> Result<(), ApiError> {
     for id in moved {
@@ -1031,6 +1066,10 @@ async fn patch(
     tx.update_lab_case(row.id, &data, actor)
         .await
         .map_err(|e| internal(&e))?;
+    separate(&mut tx, row.supplier_id).await?;
+    if supplier != row.supplier_id {
+        separate(&mut tx, supplier).await?;
+    }
     if severe != row.severe {
         changed.push("severe");
     }
@@ -1077,6 +1116,10 @@ async fn delete(
             .map_err(|e| internal(&e))?;
         audit(&mut tx, actor, "delete", row.id, None).await?;
         changed += 1;
+    }
+    let suppliers: HashSet<Uuid> = rows.iter().map(|r| r.supplier_id).collect();
+    for supplier in suppliers {
+        separate(&mut tx, supplier).await?;
     }
     tx.commit().await.map_err(|e| internal(&e))?;
     Ok(done(changed, 0))

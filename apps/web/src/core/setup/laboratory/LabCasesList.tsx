@@ -81,7 +81,11 @@ export function LabCasesList({
   const restore = (c: LabCaseDto) =>
     act.mutate(async () => {
       const { changed, alsoChanged } = await cases.restore([c.id]);
-      return changed === 0 ? 'Ese caso ya no está en Eliminados.' : `Caso recuperado.${othersMoved(alsoChanged)}`;
+      if (changed === 0) return 'Ese caso ya no está en Eliminados.';
+      // Recovering can change its group, and the answer does not say which one it is.
+      const now = await cases.get(c.id).catch(() => null);
+      const where = now ? ` en «${GROUP_LABEL[now.summary.group]}»` : '';
+      return `Caso recuperado${where}.${othersMoved(alsoChanged)}`;
     });
 
   const title = (c: LabCaseDto) => (

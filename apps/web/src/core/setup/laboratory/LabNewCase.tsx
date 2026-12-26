@@ -8,7 +8,7 @@ import { AdminApiError } from '@/core/modules/vantios/setup/adminClient';
 import { ConfirmDialog } from '@/core/components/ui/ConfirmDialog';
 import { setupBtn, setupBtnPrimary, useUnsavedChangesGuard } from '@/core/setup/components/ui';
 import { CaseEditor } from './CaseEditor';
-import { othersMoved } from './GroupModal';
+import { GROUP_LABEL, othersMoved } from './GroupModal';
 import { useCaseDraft, type CaseData, type Values } from './caseDraft';
 import { cases, readDocument, readFailure, type ReadFailure } from './api';
 import { base64Of, FilePicker } from './document';
@@ -80,7 +80,7 @@ export function LabNewCase({ model, seed, onSaved }: { model: string; seed: Case
     if (Object.keys(problems).length > 0) return;
     setBusy('save');
     try {
-      const { alsoMoved } = await cases.create({
+      const { summary, alsoMoved } = await cases.create({
         base64: await base64Of(file),
         fileName: file.name,
         severe,
@@ -89,7 +89,7 @@ export function LabNewCase({ model, seed, onSaved }: { model: string; seed: Case
         ...(reading ? { reading: { model: reading.model, fields: reading.fields, lines: reading.lines } } : {}),
       });
       setSaved(true);
-      onSaved(`Caso guardado.${othersMoved(alsoMoved)}`);
+      onSaved(`Caso guardado en «${GROUP_LABEL[summary.group]}».${othersMoved(alsoMoved)}`);
     } catch (err) {
       if (err instanceof AdminApiError) draft.setErrors(err.fieldErrors);
       setFailure(userMessage(err, 'No se pudo guardar el caso. Intentá de nuevo.'));
