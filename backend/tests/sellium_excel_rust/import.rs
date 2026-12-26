@@ -5,9 +5,10 @@ use serde_json::{Value, json};
 
 use crate::{HOST, Res, admin, call, create, env, get, send, setup_user, sheet, tag, texts};
 
-const IMPORTS: &str = "/api/v1/sellium/imports";
+pub(crate) const IMPORTS: &str = "/api/v1/sellium/imports";
 
-async fn upload(token: &str, object: &str, name: &str, bytes: &[u8]) -> Res {
+/// `object` and `file` as `multipart/form-data`: its content type and bytes.
+pub(crate) fn upload_body(object: &str, name: &str, bytes: &[u8]) -> (String, Vec<u8>) {
     let mut body = Vec::new();
     body.extend_from_slice(
         format!(
@@ -18,18 +19,22 @@ async fn upload(token: &str, object: &str, name: &str, bytes: &[u8]) -> Res {
     );
     body.extend_from_slice(bytes);
     body.extend_from_slice(b"\r\n--XyZ--\r\n");
-    let content_type = "multipart/form-data; boundary=XyZ".to_string();
-    call(Method::POST, IMPORTS, token, Some((content_type, body))).await
+    ("multipart/form-data; boundary=XyZ".to_string(), body)
+}
+
+pub(crate) async fn upload(token: &str, object: &str, name: &str, bytes: &[u8]) -> Res {
+    let body = upload_body(object, name, bytes);
+    call(Method::POST, IMPORTS, token, Some(body)).await
 }
 
 /// Uploads a CSV and returns the id of the load.
-async fn load_csv(token: &str, object: &str, text: &str) -> String {
+pub(crate) async fn load_csv(token: &str, object: &str, text: &str) -> String {
     let res = upload(token, object, "lista.csv", text.as_bytes()).await;
     assert_eq!(res.status, 201, "{}", res.body);
     res.body["id"].as_str().unwrap().to_string()
 }
 
-async fn review(token: &str, id: &str) -> Value {
+pub(crate) async fn review(token: &str, id: &str) -> Value {
     let res = get(&format!("{IMPORTS}/{id}/review?pageSize=200"), token).await;
     assert_eq!(res.status, 200, "{}", res.body);
     res.body

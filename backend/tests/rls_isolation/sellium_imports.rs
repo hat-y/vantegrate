@@ -44,7 +44,10 @@ async fn a_load_and_its_journal_belong_to_one_company() {
         before: None,
         after: "{}".into(),
     };
-    tx.insert_import_record(load.id, 1, &record).await.unwrap();
+    let records = [record];
+    tx.insert_import_records(load.id, 1, &records)
+        .await
+        .unwrap();
     tx.commit().await.unwrap();
 
     let mut other = store.begin_tenant(&globex).await.unwrap();
@@ -59,7 +62,7 @@ async fn a_load_and_its_journal_belong_to_one_company() {
     // Nor can it be written into: the key to the load names the company too.
     assert!(
         other
-            .insert_import_record(load.id, 2, &record)
+            .insert_import_records(load.id, 2, &records)
             .await
             .is_err()
     );

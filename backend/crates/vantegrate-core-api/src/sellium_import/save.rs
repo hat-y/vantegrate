@@ -4,6 +4,7 @@
 //! what the first time did.
 
 use std::collections::{HashMap, HashSet};
+use std::time::Duration;
 
 use axum::Json;
 use axum::body::Bytes;
@@ -13,7 +14,9 @@ use chrono::{SecondsFormat, Utc};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 use vantegrate_core_store::TenantTx;
-use vantegrate_core_store::records::{AccessMode, record_visibility_predicate};
+use vantegrate_core_store::records::{
+    AccessMode, RecordRow, Visibility, record_visibility_predicate,
+};
 use vantegrate_core_store::sellium_imports::ImportRecord;
 use vantegrate_core_types::FieldError;
 use vantegrate_core_types::sellium_import::{
@@ -21,21 +24,19 @@ use vantegrate_core_types::sellium_import::{
 };
 
 use super::columns;
-use super::plan::{self, Act, CATEGORY, Context, Planned};
+use super::plan::{self, Act, CATEGORY, Planned};
 use super::problems::report;
 use super::{Loaded, chosen, dto, gate, load, refused, require_draft, stored};
 use crate::app::AppState;
+use crate::bulk_records::{Failed, Written, check_written, create_many, delete_many, update_many};
 use crate::capability::Principal;
 use crate::custom_objects::load_by_api_name;
 use crate::error::ApiError;
 use crate::permission_sets::{begin, internal};
-use crate::records::{create_in_tx, soft_delete_or_restore_in_tx, update_in_tx};
+use crate::records::{create_in_tx, soft_delete_or_restore_in_tx};
 
 const BUSY: &str = "Hay otra carga guardándose en este momento. Esperá unos segundos y probá de \
                     nuevo. No se guardó nada.";
-
-/// Written rows after which the planner's statistics are refreshed.
-const REFRESH_AFTER: [u32; 3] = [100, 1_000, 4_000];
 
 fn now() -> String {
     Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true)
@@ -43,6 +44,9 @@ fn now() -> String {
 
 /// A failure while saving: nothing is kept and it says so, with the row it happened in.
 fn not_saved(e: ApiError, row: u32) -> ApiError {
+    if e.code == crate::error::code::BUSY {
+        return e;
+    }
     if e.status.is_server_error() {
         return refused(
             e.status,
@@ -66,9 +70,14 @@ fn not_saved(e: ApiError, row: u32) -> ApiError {
     out
 }
 
+/// How long the save itself waits for a row somebody else is writing.
+const OWN_LOCK_WAIT: Duration = Duration::from_secs(5);
+
 async fn take_turn(tx: &mut TenantTx) -> Result<(), ApiError> {
     if tx.try_lock_imports().await.map_err(|e| internal(&e))? {
-        Ok(())
+        tx.set_lock_wait(OWN_LOCK_WAIT)
+            .await
+            .map_err(|e| internal(&e))
     } else {
         Err(ApiError::conflict("IMPORT_BUSY", BUSY))
     }
@@ -86,23 +95,22 @@ async fn commit(tx: TenantTx) -> Result<(), ApiError> {
     })
 }
 
-/// The journal of a load, numbered in the order it was written.
-struct Journal {
-    import: Uuid,
-    seq: i32,
+fn object(map: Map<String, Value>) -> String {
+    Value::Object(map).to_string()
 }
 
-impl Journal {
-    async fn add(&mut self, tx: &mut TenantTx, record: ImportRecord) -> Result<(), ApiError> {
-        self.seq += 1;
-        tx.insert_import_record(self.import, self.seq, &record)
-            .await
-            .map_err(|e| internal(&e))
+fn journal_of(action: &str, written: Written) -> ImportRecord {
+    ImportRecord {
+        record_id: written.id,
+        action: action.into(),
+        row_number: written.at as i32,
+        before: written.before.map(object),
+        after: object(written.after),
     }
 }
 
-fn object(map: Map<String, Value>) -> String {
-    Value::Object(map).to_string()
+fn row_failed(e: Failed) -> ApiError {
+    not_saved(e.error, e.at)
 }
 
 /// Creates the categories the rows name, once each.
@@ -110,7 +118,7 @@ async fn create_categories(
     tx: &mut TenantTx,
     principal: &Principal,
     rows: &[Planned],
-    journal: &mut Journal,
+    journal: &mut Vec<ImportRecord>,
 ) -> Result<HashMap<String, Uuid>, ApiError> {
     let mut made = HashMap::new();
     for row in rows {
@@ -125,37 +133,28 @@ async fn create_categories(
         let (_, record) = create_in_tx(tx, principal, CATEGORY, &input, None)
             .await
             .map_err(|e| not_saved(e, row.n))?;
-        journal
-            .add(
-                tx,
-                ImportRecord {
-                    record_id: record.id,
-                    action: "category".into(),
-                    row_number: row.n as i32,
-                    before: None,
-                    after: object(record.data()),
-                },
-            )
-            .await?;
+        journal.push(ImportRecord {
+            record_id: record.id,
+            action: "category".into(),
+            row_number: row.n as i32,
+            before: None,
+            after: object(record.data()),
+        });
         made.insert(known, record.id);
     }
     Ok(made)
 }
 
-/// Writes the rows; the counts of what was really written.
-async fn write_rows(
-    tx: &mut TenantTx,
-    principal: &Principal,
-    context: &Context,
-    rows: Vec<Planned>,
-    categories: &HashMap<String, Uuid>,
-    journal: &mut Journal,
-) -> Result<(u32, u32, u32), ApiError> {
-    let api_name = context.object.api_name.as_str();
-    let (mut created, mut updated, mut unchanged) = (0, 0, 0);
+/// The inputs of the rows to create and to update, with their categories put in.
+type Writes = (
+    Vec<(u32, Map<String, Value>)>,
+    Vec<(u32, Uuid, Map<String, Value>)>,
+);
+
+fn writes_of(rows: Vec<Planned>, categories: &HashMap<String, Uuid>) -> Writes {
+    let (mut creates, mut updates) = Writes::default();
     for row in rows {
         if !matches!(row.act, Act::New | Act::Update) {
-            unchanged += u32::from(row.act == Act::Unchanged);
             continue;
         }
         let mut input = row.input;
@@ -164,56 +163,12 @@ async fn write_rows(
         {
             input.insert(field.clone(), Value::String(id.to_string()));
         }
-        let record = match row.record.filter(|_| row.act == Act::Update) {
-            None => {
-                let (_, record) = create_in_tx(tx, principal, api_name, &input, None)
-                    .await
-                    .map_err(|e| not_saved(e, row.n))?;
-                created += 1;
-                ImportRecord {
-                    record_id: record.id,
-                    action: "created".into(),
-                    row_number: row.n as i32,
-                    before: None,
-                    after: object(record.data()),
-                }
-            }
-            Some(id) => {
-                let visibility = record_visibility_predicate(
-                    principal.user.id,
-                    &principal.capabilities,
-                    &context.object,
-                    AccessMode::Write,
-                );
-                let before = tx
-                    .find_record(context.object.id, id, visibility, false, true)
-                    .await
-                    .map_err(|e| internal(&e))?;
-                let (_, record, changed) = update_in_tx(tx, principal, api_name, id, &input, None)
-                    .await
-                    .map_err(|e| not_saved(e, row.n))?;
-                if changed.is_empty() {
-                    unchanged += 1;
-                    continue;
-                }
-                updated += 1;
-                ImportRecord {
-                    record_id: record.id,
-                    action: "updated".into(),
-                    row_number: row.n as i32,
-                    before: before.map(|r| object(r.data())),
-                    after: object(record.data()),
-                }
-            }
-        };
-        journal.add(tx, record).await?;
-        if REFRESH_AFTER.contains(&(created + updated)) {
-            tx.refresh_record_statistics()
-                .await
-                .map_err(|e| internal(&e))?;
+        match row.record.filter(|_| row.act == Act::Update) {
+            Some(id) => updates.push((row.n, id, input)),
+            None => creates.push((row.n, input)),
         }
     }
-    Ok((created, updated, unchanged))
+    (creates, updates)
 }
 
 /// Saves a reviewed load, all or nothing. Again, or at the same time, it answers the first.
@@ -226,6 +181,8 @@ pub(super) async fn confirm(
     gate(&principal)?;
     let request: ImportConfirmRequest = crate::auth::parse_json(&body)?;
     let mut tx = begin(&state, &principal.tenant).await?;
+    // Declared after the transaction starts, which itself waits as usual.
+    let _large = state.store.large_write(&principal.tenant);
     // A second click waits here and then finds it saved.
     let mut loaded = load(&mut tx, &principal, &id, true).await?;
     if loaded.row.status == "saved" {
@@ -273,24 +230,25 @@ pub(super) async fn confirm(
         ));
     }
     let left_out = report(sheet, &loaded.setup, &context, &plan);
-    let mut journal = Journal {
-        import: loaded.row.id,
-        seq: 0,
-    };
+    let api_name = context.object.api_name.clone();
+    let mut journal = Vec::new();
     let categories = create_categories(&mut tx, &principal, &plan.rows, &mut journal).await?;
-    let (created, updated, unchanged) = write_rows(
-        &mut tx,
-        &principal,
-        &context,
-        plan.rows,
-        &categories,
-        &mut journal,
-    )
-    .await?;
+    let (creates, updates) = writes_of(plan.rows, &categories);
+    let to_update = updates.len() as u32;
+    // Everything above only read. From here on rows are locked, in sets and for seconds.
+    let mut written = create_many(&mut tx, &principal, &api_name, creates)
+        .await
+        .map_err(row_failed)?;
+    let created = written.len() as u32;
+    let updated = update_many(&mut tx, &principal, &api_name, updates, false)
+        .await
+        .map_err(row_failed)?
+        .written;
+    let updated_count = updated.len() as u32;
     let result = ImportResultDto {
         created,
-        updated,
-        unchanged,
+        updated: updated_count,
+        unchanged: summary.unchanged + to_update - updated_count,
         skipped: summary.skipped,
         left_out: summary.problems + summary.left_out,
         categories_created: categories.len() as u32,
@@ -301,6 +259,22 @@ pub(super) async fn confirm(
     tx.set_import_saved(loaded.row.id, &stored(&kept)?)
         .await
         .map_err(|e| internal(&e))?;
+    written.extend(updated);
+    journal.extend(written.iter().map(|w| {
+        let action = if w.before.is_some() {
+            "updated"
+        } else {
+            "created"
+        };
+        journal_of(action, w.clone())
+    }));
+    tx.insert_import_records(loaded.row.id, 1, &journal)
+        .await
+        .map_err(|e| internal(&e))?;
+    // Last: the codes of the products stay locked until the commit.
+    check_written(&mut tx, &api_name, &written)
+        .await
+        .map_err(row_failed)?;
     loaded.row.status = "saved".into();
     loaded.row.result = Some(stored(&result)?);
     loaded.sheets = Vec::new();
@@ -322,73 +296,138 @@ fn back(before: &Map<String, Value>, after: &Map<String, Value>) -> Map<String, 
         .collect()
 }
 
-enum Undone {
-    Deleted,
-    Restored,
-    /// Already gone: nothing to do.
-    Gone,
-    Left(String),
+const CHANGED: &str = "Se cambió después de la carga.";
+
+fn forbidden_undo(e: ApiError) -> ApiError {
+    if e.status == StatusCode::FORBIDDEN {
+        ApiError::forbidden(
+            "Para deshacer la carga necesitás además el permiso de eliminar lo que creó y de \
+             cambiar lo que actualizó. No se deshizo nada.",
+        )
+    } else {
+        e
+    }
 }
 
-/// Takes one record back, unless somebody changed it after the load.
-async fn undo_one(
+fn left_alone(record: &ImportRecord, reason: impl Into<String>) -> ImportLeftAloneDto {
+    let name = parse_map(&record.after)
+        .get("Name")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    ImportLeftAloneDto {
+        row: record.row_number as u32,
+        name,
+        reason: reason.into(),
+    }
+}
+
+/// What the undo of the rows of a load does, decided with their records locked.
+#[derive(Default)]
+struct UndoPlan<'a> {
+    /// What it created: to the bin, with what it holds.
+    delete: Vec<(Uuid, Map<String, Value>)>,
+    /// What it updated: `(row, id, patch back)`.
+    restore: Vec<(u32, Uuid, Map<String, Value>)>,
+    journal: HashMap<Uuid, &'a ImportRecord>,
+}
+
+/// Sorts the records of a load into what goes to the bin, what goes back and what is left.
+async fn decide<'a>(
+    tx: &mut TenantTx,
+    object_id: Uuid,
+    visibility: Visibility,
+    records: &'a [ImportRecord],
+    out: &mut ImportUndoDto,
+) -> Result<UndoPlan<'a>, ApiError> {
+    let rows: Vec<&ImportRecord> = records.iter().filter(|r| r.action != "category").collect();
+    let ids: Vec<Uuid> = rows.iter().map(|r| r.record_id).collect();
+    let mut current: HashMap<Uuid, RecordRow> = tx
+        .find_records(object_id, &ids, visibility, true)
+        .await
+        .map_err(|e| internal(&e))?
+        .into_iter()
+        .map(|r| (r.id, r))
+        .collect();
+    let mut plan = UndoPlan::default();
+    for record in rows {
+        let Some(row) = current.remove(&record.record_id) else {
+            out.left_alone
+                .push(left_alone(record, "Ya no lo podés cambiar."));
+            continue;
+        };
+        let created = record.action == "created";
+        if row.deleted_at.is_some() {
+            if !created {
+                out.left_alone
+                    .push(left_alone(record, "Se borró después de la carga."));
+            }
+            continue;
+        }
+        let after = parse_map(&record.after);
+        if row.data() != after {
+            out.left_alone.push(left_alone(record, CHANGED));
+        } else if created {
+            plan.delete.push((row.id, after));
+        } else {
+            let before = parse_map(record.before.as_deref().unwrap_or("{}"));
+            plan.restore
+                .push((record.row_number as u32, row.id, back(&before, &after)));
+            plan.journal.insert(row.id, record);
+        }
+    }
+    Ok(plan)
+}
+
+/// The categories a load created, when nothing holds them any more.
+async fn undo_categories(
     tx: &mut TenantTx,
     principal: &Principal,
-    api_name: &str,
-    record: &ImportRecord,
-) -> Result<Undone, ApiError> {
-    let object = load_by_api_name(tx, api_name).await?;
+    records: &[ImportRecord],
+    out: &mut ImportUndoDto,
+) -> Result<(), ApiError> {
+    let mine: Vec<&ImportRecord> = records.iter().filter(|r| r.action == "category").collect();
+    if mine.is_empty() {
+        return Ok(());
+    }
+    let category = load_by_api_name(tx, CATEGORY).await?;
+    let products = load_by_api_name(tx, plan::PRODUCT).await?;
     let visibility = record_visibility_predicate(
         principal.user.id,
         &principal.capabilities,
-        &object,
+        &category,
         AccessMode::Write,
     );
-    let Some(row) = tx
-        .find_record(object.id, record.record_id, visibility, true, true)
-        .await
-        .map_err(|e| internal(&e))?
-    else {
-        return Ok(Undone::Left("Ya no lo podés cambiar.".into()));
-    };
-    let created = record.action != "updated";
-    if row.deleted_at.is_some() {
-        return Ok(if created {
-            Undone::Gone
-        } else {
-            Undone::Left("Se borró después de la carga.".into())
-        });
-    }
-    let after = parse_map(&record.after);
-    if row.data() != after {
-        return Ok(Undone::Left("Se cambió después de la carga.".into()));
-    }
-    if record.action == "category" {
-        let products = load_by_api_name(tx, plan::PRODUCT).await?;
-        if tx
+    for record in mine {
+        let Some(row) = tx
+            .find_record(category.id, record.record_id, visibility, true, true)
+            .await
+            .map_err(|e| internal(&e))?
+        else {
+            out.left_alone
+                .push(left_alone(record, "Ya no lo podés cambiar."));
+            continue;
+        };
+        if row.deleted_at.is_some() {
+            continue;
+        }
+        if row.data() != parse_map(&record.after) {
+            out.left_alone.push(left_alone(record, CHANGED));
+        } else if tx
             .is_pointed_at(products.id, "familyId", row.id)
             .await
             .map_err(|e| internal(&e))?
         {
-            return Ok(Undone::Left("Todavía tiene productos.".into()));
+            out.left_alone
+                .push(left_alone(record, "Todavía tiene productos."));
+        } else {
+            soft_delete_or_restore_in_tx(tx, principal, CATEGORY, row.id, true, None)
+                .await
+                .map_err(forbidden_undo)?;
+            out.deleted += 1;
         }
     }
-    if created {
-        soft_delete_or_restore_in_tx(tx, principal, api_name, row.id, true, None).await?;
-        Ok(Undone::Deleted)
-    } else {
-        let before = parse_map(record.before.as_deref().unwrap_or("{}"));
-        update_in_tx(
-            tx,
-            principal,
-            api_name,
-            row.id,
-            &back(&before, &after),
-            None,
-        )
-        .await?;
-        Ok(Undone::Restored)
-    }
+    Ok(())
 }
 
 /// Takes a saved load back: what it created goes to the bin, what it changed returns to what it
@@ -400,6 +439,7 @@ pub(super) async fn undo(
 ) -> Result<Json<ImportDto>, ApiError> {
     gate(&principal)?;
     let mut tx = begin(&state, &principal.tenant).await?;
+    let _large = state.store.large_write(&principal.tenant);
     let mut loaded: Loaded = load(&mut tx, &principal, &id, true).await?;
     match loaded.row.status.as_str() {
         "undone" => return Ok(Json(dto(&loaded, None)?)),
@@ -416,55 +456,51 @@ pub(super) async fn undo(
         .import_records(loaded.row.id)
         .await
         .map_err(|e| internal(&e))?;
+    let api_name = loaded.row.object.clone();
+    let target = load_by_api_name(&mut tx, &api_name).await?;
+    let visibility = record_visibility_predicate(
+        principal.user.id,
+        &principal.capabilities,
+        &target,
+        AccessMode::Write,
+    );
     let mut out = ImportUndoDto {
         deleted: 0,
         restored: 0,
         left_alone: Vec::new(),
     };
-    // Last first: products go before the categories they were put in.
-    for record in records {
-        let api_name = if record.action == "category" {
-            CATEGORY.to_string()
-        } else {
-            loaded.row.object.clone()
-        };
-        tx.savepoint().await.map_err(|e| internal(&e))?;
-        let undone = match undo_one(&mut tx, &principal, &api_name, &record).await {
-            Ok(undone) => undone,
-            Err(e) if e.status == StatusCode::FORBIDDEN => {
-                return Err(ApiError::forbidden(
-                    "Para deshacer la carga necesitás además el permiso de eliminar lo que creó \
-                     y de cambiar lo que actualizó. No se deshizo nada.",
-                ));
-            }
-            Err(e) if e.status.is_server_error() => return Err(e),
-            Err(e) => {
-                tx.rollback_to_savepoint().await.map_err(|e| internal(&e))?;
-                Undone::Left(e.detail)
-            }
-        };
-        match undone {
-            Undone::Deleted => out.deleted += 1,
-            Undone::Restored => out.restored += 1,
-            Undone::Gone => {}
-            Undone::Left(reason) => {
-                let name = parse_map(&record.after)
-                    .get("Name")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_string();
-                out.left_alone.push(ImportLeftAloneDto {
-                    row: record.row_number as u32,
-                    name,
-                    reason,
-                });
-            }
+    let planned = decide(&mut tx, target.id, visibility, &records, &mut out).await?;
+    out.deleted += delete_many(&mut tx, &principal, &api_name, planned.delete)
+        .await
+        .map_err(forbidden_undo)?;
+    let restored = update_many(&mut tx, &principal, &api_name, planned.restore, true)
+        .await
+        .map_err(|e| forbidden_undo(e.error))?;
+    out.restored = restored.written.len() as u32;
+    for skipped in restored.skipped {
+        let record = planned
+            .journal
+            .values()
+            .find(|r| r.row_number as u32 == skipped.at);
+        if let Some(record) = record {
+            out.left_alone
+                .push(left_alone(record, skipped.error.detail));
         }
     }
+    undo_categories(&mut tx, &principal, &records, &mut out).await?;
     out.left_alone.sort_by_key(|l| l.row);
     tx.set_import_undone(loaded.row.id, &stored(&out)?)
         .await
         .map_err(|e| internal(&e))?;
+    check_written(&mut tx, &api_name, &restored.written)
+        .await
+        .map_err(|_| {
+            ApiError::conflict(
+                "IMPORT_REVIEW_CHANGED",
+                "Alguien usó uno de los códigos mientras se deshacía. No se deshizo nada: probá \
+                 de nuevo.",
+            )
+        })?;
     loaded.row.status = "undone".into();
     loaded.row.undo_result = Some(stored(&out)?);
     let body = dto(&loaded, None)?;

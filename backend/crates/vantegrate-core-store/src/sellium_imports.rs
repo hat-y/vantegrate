@@ -154,27 +154,33 @@ impl TenantTx {
         Ok(())
     }
 
-    pub async fn insert_import_record(
+    /// The journal of a load, in the order given from position `first`.
+    pub async fn insert_import_records(
         &mut self,
         import: Uuid,
-        seq: i32,
-        record: &ImportRecord,
+        first: i32,
+        records: &[ImportRecord],
     ) -> Result<(), StoreError> {
-        sqlx::query(
-            "INSERT INTO sellium_import_records \
-             (tenant_id, import_id, seq, record_id, action, row_number, before, after) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7::text::jsonb, $8::text::jsonb)",
-        )
-        .bind(self.tenant_id)
-        .bind(import)
-        .bind(seq)
-        .bind(record.record_id)
-        .bind(&record.action)
-        .bind(record.row_number)
-        .bind(&record.before)
-        .bind(&record.after)
-        .execute(&mut **self)
-        .await?;
+        for (at, chunk) in records.chunks(1_000).enumerate() {
+            let start = first + (at * 1_000) as i32;
+            let mut query = sqlx::QueryBuilder::new(
+                "INSERT INTO sellium_import_records \
+                 (tenant_id, import_id, seq, record_id, action, row_number, before, after) ",
+            );
+            query.push_values(chunk.iter().zip(start..), |mut row, (record, seq)| {
+                row.push_bind(self.tenant_id)
+                    .push_bind(import)
+                    .push_bind(seq)
+                    .push_bind(record.record_id)
+                    .push_bind(&record.action)
+                    .push_bind(record.row_number)
+                    .push_bind(&record.before)
+                    .push_unseparated("::jsonb")
+                    .push_bind(&record.after)
+                    .push_unseparated("::jsonb");
+            });
+            query.build().execute(&mut **self).await?;
+        }
         Ok(())
     }
 
@@ -281,22 +287,6 @@ impl TenantTx {
     /// Refreshes the planner's picture of the records in the middle of a large write (0104).
     pub async fn refresh_record_statistics(&mut self) -> Result<(), StoreError> {
         sqlx::query("SELECT analyze_imported_records()")
-            .execute(&mut **self)
-            .await?;
-        Ok(())
-    }
-
-    /// A savepoint of the transaction, and going back to it: an undo leaves alone the one record
-    /// it cannot put back.
-    pub async fn savepoint(&mut self) -> Result<(), StoreError> {
-        sqlx::query("SAVEPOINT import_row")
-            .execute(&mut **self)
-            .await?;
-        Ok(())
-    }
-
-    pub async fn rollback_to_savepoint(&mut self) -> Result<(), StoreError> {
-        sqlx::query("ROLLBACK TO SAVEPOINT import_row")
             .execute(&mut **self)
             .await?;
         Ok(())

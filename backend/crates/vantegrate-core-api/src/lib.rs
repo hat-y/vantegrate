@@ -16,6 +16,7 @@ pub mod assistant_prompt;
 pub mod assistant_runtime;
 pub mod auth;
 pub mod background;
+mod bulk_records;
 pub mod capability;
 pub mod catalog;
 pub mod channel_integrations;

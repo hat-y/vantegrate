@@ -3889,4 +3889,3 @@ export type VantiosEvent =
 	message: string;
 	retryable: boolean;
 }};
-

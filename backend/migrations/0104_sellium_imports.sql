@@ -76,6 +76,57 @@ END $$;
 REVOKE ALL ON FUNCTION analyze_imported_records() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION analyze_imported_records() TO vantegrate_app;
 
+-- A load writes thousands of products in one transaction. Taking the SKU lock of each as it is
+-- written would hold all 256 of them until the commit, and every product write of the company
+-- would wait that long. So it writes them unchecked, and at the very end takes the locks of the
+-- codes it wrote, asks in one query whether any has two products, and commits. Only the save sets
+-- `app.sku_checked_after`, for its transaction; every other write is checked as before.
+CREATE OR REPLACE FUNCTION product_sku_guard() RETURNS trigger
+LANGUAGE plpgsql AS $$
+DECLARE
+    wanted text := NULLIF(left(lower(btrim(NEW.data ->> 'sku')), 200), '');
+BEGIN
+    IF current_setting('app.sku_checked_after', true) = 'on' THEN
+        RETURN NEW;
+    END IF;
+    -- `sku_key` of NEW is not computed yet in a BEFORE trigger.
+    IF NEW.deleted_at IS NOT NULL OR wanted IS NULL THEN
+        RETURN NEW;
+    END IF;
+    IF TG_OP = 'UPDATE' AND OLD.deleted_at IS NULL AND OLD.sku_key IS NOT DISTINCT FROM wanted THEN
+        RETURN NEW;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM object_definitions o
+                   WHERE o.id = NEW.object_id AND o.tenant_id = NEW.tenant_id
+                     AND o.api_name = 'Product') THEN
+        RETURN NEW;
+    END IF;
+    -- One writer of a SKU at a time: the next one sees what this one committed.
+    PERFORM lock_product_sku(NEW.tenant_id, wanted);
+    IF EXISTS (SELECT 1 FROM custom_object_records r
+               WHERE r.tenant_id = NEW.tenant_id AND r.object_id = NEW.object_id
+                 AND r.sku_key = wanted AND r.deleted_at IS NULL AND r.id <> NEW.id) THEN
+        RAISE EXCEPTION 'product sku taken'
+            USING ERRCODE = 'unique_violation', CONSTRAINT = 'product_sku_taken';
+    END IF;
+    RETURN NEW;
+END $$;
+
+-- The locks of several codes, the slots of `lock_product_sku` (0090) in one order.
+CREATE FUNCTION lock_product_skus(tenant uuid, skus text[]) RETURNS void
+LANGUAGE plpgsql AS $$
+DECLARE
+    slot int;
+BEGIN
+    FOR slot IN
+        SELECT DISTINCT mod(hashtext(left(lower(btrim(s)), 200)), 256) AS n
+        FROM unnest(skus) AS s ORDER BY n
+    LOOP
+        PERFORM pg_advisory_xact_lock(
+            hashtextextended('product-sku:' || tenant::text || ':' || slot, 0));
+    END LOOP;
+END $$;
+
 -- @backfill
 DO $$
 DECLARE

@@ -7,8 +7,10 @@ mod onboarding;
 #[path = "../common/setup_user.rs"]
 mod setup_user;
 
+mod busy;
 mod export;
 mod import;
+mod side_effects;
 
 use std::io::Cursor;
 

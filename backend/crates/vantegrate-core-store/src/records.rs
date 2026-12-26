@@ -190,6 +190,39 @@ impl RecordRow {
     }
 }
 
+/// The upsert of the typed index rows of the records `filter` picks (`r`, with `$1`).
+fn field_index_sql(filter: &str) -> String {
+    format!(
+        "INSERT INTO custom_object_field_index \
+               (tenant_id, object_id, field_id, record_id, num_value, date_value, text_value, \
+                bool_value, deleted) \
+             SELECT r.tenant_id, r.object_id, f.id, r.id, \
+               CASE WHEN f.kind = 'number' AND pg_input_is_valid(r.data ->> k.key, 'numeric') \
+                    THEN (r.data ->> k.key)::numeric END, \
+               CASE WHEN f.kind = 'date' AND pg_input_is_valid(r.data ->> k.key, 'timestamptz') \
+                    THEN (r.data ->> k.key)::timestamptz END, \
+               CASE WHEN f.kind NOT IN ('number', 'date', 'boolean') \
+                    THEN left(r.data ->> k.key, 512) END, \
+               CASE WHEN f.kind = 'boolean' AND pg_input_is_valid(r.data ->> k.key, 'boolean') \
+                    THEN (r.data ->> k.key)::boolean END, \
+               r.deleted_at IS NOT NULL \
+             FROM custom_object_records r \
+             JOIN field_definitions f \
+               ON f.object_id = r.object_id AND f.tenant_id = r.tenant_id AND f.is_indexed \
+             CROSS JOIN LATERAL (SELECT regexp_replace(f.api_name, '__c$', '') AS key) k \
+             WHERE {filter} \
+             ON CONFLICT (record_id, field_id) DO UPDATE SET \
+               num_value = EXCLUDED.num_value, date_value = EXCLUDED.date_value, \
+               text_value = EXCLUDED.text_value, bool_value = EXCLUDED.bool_value, \
+               deleted = EXCLUDED.deleted"
+    )
+}
+
+/// The lock of the whole unique field: a single write shares it, a load takes it alone.
+fn unique_field_lock(tenant: Uuid, object_id: Uuid, key: &str) -> String {
+    format!("record-unique-field:{tenant}:{object_id}:{key}")
+}
+
 pub(crate) const RECORD_COLS: &str = "id, object_id, data::text AS data, owner_id, created_by, \
      last_modified_by, created_at, updated_at, deleted_at";
 
@@ -331,6 +364,199 @@ impl TenantTx {
         Ok(row)
     }
 
+    // ── Writing many at once ────────────────────────────────────────────────────────────────
+    // What a load does (sellium-excel): the same rows as the single writes above, in sets, so
+    // the transaction that holds them is short.
+
+    /// Lets this transaction write products without the per-row SKU check of the database
+    /// (migration 0104): it must call [`TenantTx::check_product_skus`] before committing.
+    pub async fn defer_sku_checks(&mut self, on: bool) -> Result<(), StoreError> {
+        sqlx::query("SELECT set_config('app.sku_checked_after', $1, true)")
+            .bind(if on { "on" } else { "off" })
+            .execute(&mut **self)
+            .await?;
+        Ok(())
+    }
+
+    /// How long this transaction waits for one lock from here on.
+    pub async fn set_lock_wait(&mut self, wait: std::time::Duration) -> Result<(), StoreError> {
+        sqlx::query("SELECT set_config('lock_timeout', $1, true)")
+            .bind(format!("{}ms", wait.as_millis()))
+            .execute(&mut **self)
+            .await?;
+        Ok(())
+    }
+
+    /// Takes the SKU locks of the codes `ids` hold and returns those whose code has another live
+    /// product too. The locks last until the commit: call it last.
+    pub async fn check_product_skus(
+        &mut self,
+        object_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<Vec<Uuid>, StoreError> {
+        let skus: Vec<String> = sqlx::query_scalar(
+            "SELECT sku_key FROM custom_object_records \
+             WHERE object_id = $1 AND id = ANY($2) AND deleted_at IS NULL \
+               AND sku_key IS NOT NULL",
+        )
+        .bind(object_id)
+        .bind(ids)
+        .fetch_all(&mut **self)
+        .await?;
+        if skus.is_empty() {
+            return Ok(Vec::new());
+        }
+        sqlx::query("SELECT lock_product_skus($1, $2)")
+            .bind(self.tenant_id)
+            .bind(&skus)
+            .execute(&mut **self)
+            .await?;
+        // One pass over the codes, whatever the planner believes about the table.
+        Ok(sqlx::query_scalar(
+            "SELECT t.id FROM ( \
+               SELECT unnest(array_agg(id)) AS id FROM custom_object_records \
+               WHERE tenant_id = $1 AND object_id = $2 AND deleted_at IS NULL \
+                 AND sku_key = ANY($3) \
+               GROUP BY sku_key HAVING count(*) > 1) t \
+             WHERE t.id = ANY($4)",
+        )
+        .bind(self.tenant_id)
+        .bind(object_id)
+        .bind(&skus)
+        .bind(ids)
+        .fetch_all(&mut **self)
+        .await?)
+    }
+
+    /// Holds every writer of the unique field `key` until the commit, and returns those of `ids`
+    /// whose value another live record has too.
+    pub async fn check_unique_values(
+        &mut self,
+        object_id: Uuid,
+        key: &str,
+        ids: &[Uuid],
+    ) -> Result<Vec<Uuid>, StoreError> {
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+            .bind(unique_field_lock(self.tenant_id, object_id, key))
+            .execute(&mut **self)
+            .await?;
+        Ok(sqlx::query_scalar(
+            "SELECT t.id FROM ( \
+               SELECT unnest(array_agg(id)) AS id FROM custom_object_records \
+               WHERE object_id = $1 AND deleted_at IS NULL AND data ? $2 \
+               GROUP BY data -> $2 HAVING count(*) > 1) t \
+             WHERE t.id = ANY($3)",
+        )
+        .bind(object_id)
+        .bind(key)
+        .bind(ids)
+        .fetch_all(&mut **self)
+        .await?)
+    }
+
+    /// New records, each `(id, data)`, owned and created by `user`.
+    pub async fn insert_records(
+        &mut self,
+        object_id: Uuid,
+        ids: &[Uuid],
+        data: &[String],
+        user: Uuid,
+    ) -> Result<(), StoreError> {
+        sqlx::query(
+            "INSERT INTO custom_object_records \
+             (id, tenant_id, object_id, data, owner_id, created_by, last_modified_by) \
+             SELECT n.id, $1, $2, n.data::jsonb, $5, $5, $5 \
+             FROM unnest($3::uuid[], $4::text[]) AS n(id, data)",
+        )
+        .bind(self.tenant_id)
+        .bind(object_id)
+        .bind(ids)
+        .bind(data)
+        .bind(user)
+        .execute(&mut **self)
+        .await?;
+        Ok(())
+    }
+
+    /// The records of `ids` that `visibility` allows, deleted ones included; `lock` takes them
+    /// `FOR UPDATE`, in id order.
+    pub async fn find_records(
+        &mut self,
+        object_id: Uuid,
+        ids: &[Uuid],
+        visibility: Visibility,
+        lock: bool,
+    ) -> Result<Vec<RecordRow>, StoreError> {
+        let lock = if lock { " FOR UPDATE OF r" } else { "" };
+        let visible = Visibility::sql(3, 4, 5);
+        let (user, write, owd) = visibility.args();
+        sqlx::query("SET LOCAL jit = off")
+            .execute(&mut **self)
+            .await?;
+        Ok(sqlx::query_as(&format!(
+            "SELECT {RECORD_COLS} FROM custom_object_records r \
+             WHERE r.object_id = $1 AND r.id = ANY($2) AND {visible} ORDER BY r.id{lock}"
+        ))
+        .bind(object_id)
+        .bind(ids)
+        .bind(user)
+        .bind(write)
+        .bind(owd)
+        .fetch_all(&mut **self)
+        .await?)
+    }
+
+    /// The records of `ids` as stored.
+    pub async fn stored_records(&mut self, ids: &[Uuid]) -> Result<Vec<RecordRow>, StoreError> {
+        Ok(sqlx::query_as(&format!(
+            "SELECT {RECORD_COLS} FROM custom_object_records WHERE id = ANY($1) ORDER BY id"
+        ))
+        .bind(ids)
+        .fetch_all(&mut **self)
+        .await?)
+    }
+
+    /// Replaces the data of each record, whose row locks the caller holds, on behalf of `user`.
+    pub async fn set_records_data(
+        &mut self,
+        ids: &[Uuid],
+        data: &[String],
+        user: Uuid,
+    ) -> Result<(), StoreError> {
+        sqlx::query(
+            "UPDATE custom_object_records r SET data = n.data::jsonb, last_modified_by = $3, \
+             updated_at = now() FROM unnest($1::uuid[], $2::text[]) AS n(id, data) \
+             WHERE r.id = n.id",
+        )
+        .bind(ids)
+        .bind(data)
+        .bind(user)
+        .execute(&mut **self)
+        .await?;
+        Ok(())
+    }
+
+    /// Soft-deletes records whose row locks the caller holds; the last editor stays.
+    pub async fn bin_records(&mut self, ids: &[Uuid]) -> Result<(), StoreError> {
+        sqlx::query(
+            "UPDATE custom_object_records SET deleted_at = now(), updated_at = now() \
+             WHERE id = ANY($1)",
+        )
+        .bind(ids)
+        .execute(&mut **self)
+        .await?;
+        self.sync_field_indexes(ids).await
+    }
+
+    /// [`TenantTx::sync_field_index`] of many records.
+    pub async fn sync_field_indexes(&mut self, ids: &[Uuid]) -> Result<(), StoreError> {
+        sqlx::query(&field_index_sql("r.id = ANY($1)"))
+            .bind(ids)
+            .execute(&mut **self)
+            .await?;
+        Ok(())
+    }
+
     /// Recomputes the typed index rows of the record (T10e1, migrations 0015/0016): one upserted
     /// row per field of its object with `is_indexed`, the value in the column of the field's kind
     /// (NULL when missing or not parseable; text keeps a 512-character prefix so a row always fits
@@ -347,33 +573,10 @@ impl TenantTx {
     }
 
     async fn upsert_field_index(&mut self, filter: &str, id: Uuid) -> Result<(), StoreError> {
-        sqlx::query(&format!(
-            "INSERT INTO custom_object_field_index \
-               (tenant_id, object_id, field_id, record_id, num_value, date_value, text_value, \
-                bool_value, deleted) \
-             SELECT r.tenant_id, r.object_id, f.id, r.id, \
-               CASE WHEN f.kind = 'number' AND pg_input_is_valid(r.data ->> k.key, 'numeric') \
-                    THEN (r.data ->> k.key)::numeric END, \
-               CASE WHEN f.kind = 'date' AND pg_input_is_valid(r.data ->> k.key, 'timestamptz') \
-                    THEN (r.data ->> k.key)::timestamptz END, \
-               CASE WHEN f.kind NOT IN ('number', 'date', 'boolean') \
-                    THEN left(r.data ->> k.key, 512) END, \
-               CASE WHEN f.kind = 'boolean' AND pg_input_is_valid(r.data ->> k.key, 'boolean') \
-                    THEN (r.data ->> k.key)::boolean END, \
-               r.deleted_at IS NOT NULL \
-             FROM custom_object_records r \
-             JOIN field_definitions f \
-               ON f.object_id = r.object_id AND f.tenant_id = r.tenant_id AND f.is_indexed \
-             CROSS JOIN LATERAL (SELECT regexp_replace(f.api_name, '__c$', '') AS key) k \
-             WHERE {filter} \
-             ON CONFLICT (record_id, field_id) DO UPDATE SET \
-               num_value = EXCLUDED.num_value, date_value = EXCLUDED.date_value, \
-               text_value = EXCLUDED.text_value, bool_value = EXCLUDED.bool_value, \
-               deleted = EXCLUDED.deleted"
-        ))
-        .bind(id)
-        .execute(&mut **self)
-        .await?;
+        sqlx::query(&field_index_sql(filter))
+            .bind(id)
+            .execute(&mut **self)
+            .await?;
         Ok(())
     }
 
@@ -395,6 +598,10 @@ impl TenantTx {
                 .map_or_else(|| value.to_string(), |f| format!("n:{f:?}")),
             other => other.to_string(),
         };
+        sqlx::query("SELECT pg_advisory_xact_lock_shared(hashtextextended($1, 0))")
+            .bind(unique_field_lock(self.tenant_id, object_id, key))
+            .execute(&mut **self)
+            .await?;
         let name = format!(
             "record-unique:{}:{object_id}:{key}:{canonical}",
             self.tenant_id
