@@ -22,6 +22,9 @@
 //!   independent readings agree); with it off, it stays as it was;
 //! - they differ: the confidence drops below the threshold (flagged for a person).
 //!
+//! Every reading that answered is also kept (`arconte_readings`, laboratorio A1), in the transaction that fills the document: neither the agreement above, a correction nor a
+//! later reading changes it.
+//!
 //! A `REREAD` entry in `validation` says what happened; the validations and alerts of T8
 //! (`arconte_validation::assess`) run in the same transaction, keep that entry and set the status
 //! (`validated` or `review`). A failed re-reading keeps the first reading.
@@ -40,25 +43,28 @@ use std::time::{Duration, Instant};
 use base64::Engine;
 use chrono::NaiveDate;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use uuid::Uuid;
 use vantegrate_core_jobs::{JobContext, JobError, JobRunner};
 use vantegrate_core_outbound::{DocumentRequest, Outbound};
 use vantegrate_core_storage::{ObjectKey, ObjectStore, Scope, Storage};
 use vantegrate_core_store::Store;
 use vantegrate_core_store::arconte_documents::{
-    ArconteFileRow, ArconteLineRow, ArconteSettingsRow, PatchValue,
+    ArconteFileRow, ArconteLineRow, ArconteSettingsRow, NewArconteReading, PatchValue,
 };
 use vantegrate_core_store::jobs::NewJob;
 use vantegrate_core_store::secrets::SecretKeys;
 use vantegrate_core_store::vantios::AiUsageEntry;
 use vantegrate_core_store::{TenantContext, TenantTx};
+use vantegrate_core_types::arconte_documents::{ArconteDocumentLine, ArconteReadField};
 use vantegrate_core_types::modules;
 
 use crate::ai_ledger;
 use crate::arconte::ask;
-use crate::arconte_documents::{default_settings, feature_on, unique_key_of};
+use crate::arconte_documents::{default_settings, feature_on, line_dto, unique_key_of};
 use crate::error::ApiError;
 use crate::external_credentials::{CREDENTIAL_UNREADABLE, Payer, openrouter_client_for};
+use crate::fiscal_code::{self, Found};
 use crate::permission_sets::internal;
 
 pub const QUEUE: &str = "arconte.read";
@@ -219,6 +225,8 @@ const MAX_LINES: usize = 500;
 pub(crate) struct FieldRead {
     pub value: Option<String>,
     pub confidence: i32,
+    /// Whether the model gave that confidence, or it is [`DEFAULT_CONFIDENCE`].
+    pub rated: bool,
 }
 
 /// What one reading says about the document.
@@ -443,6 +451,7 @@ pub(crate) fn parse_reading(doc: &Value) -> Result<Reading, &'static str> {
                 FieldRead {
                     value: Some(text),
                     confidence: confidence.unwrap_or(DEFAULT_CONFIDENCE),
+                    rated: confidence.is_some(),
                 },
             );
         }
@@ -528,6 +537,55 @@ impl Reading {
             self.value("documentNumber"),
         )
     }
+}
+
+/// Start of the SHA-256 of [`PROMPT`]: tells apart the readings made with another text.
+fn prompt_version() -> String {
+    format!("{:x}", Sha256::digest(PROMPT))[..16].to_string()
+}
+
+/// The reading as it is kept: every value the model gave, with its own confidence and without the
+/// defaults of [`parse_reading`], plus its untouched `answer`.
+pub(crate) fn kept(
+    reading: &Reading,
+    answer: &Value,
+    kind: &'static str,
+    model: &str,
+) -> Result<NewArconteReading, serde_json::Error> {
+    let unrated = |field: &str, value: String| ArconteReadField {
+        field: field.to_string(),
+        value,
+        confidence: None,
+    };
+    let gave = |key: &str| answer.get(key).and_then(text_of).is_some();
+    let mut fields = Vec::new();
+    if gave("tipoDocumento") {
+        fields.push(unrated("documentType", reading.document_type.clone()));
+    }
+    fields.extend(reading.letter.clone().map(|l| unrated("letter", l)));
+    if gave("proveedorExterior") {
+        let foreign = reading.supplier_foreign.to_string();
+        fields.push(unrated("supplierForeign", foreign));
+    }
+    for (_, api, _, _, _) in FIELDS {
+        let Some(read) = reading.fields.get(api) else {
+            continue;
+        };
+        fields.extend(read.value.clone().map(|value| ArconteReadField {
+            field: api.to_string(),
+            value,
+            confidence: read.rated.then_some(read.confidence),
+        }));
+    }
+    let lines: Vec<ArconteDocumentLine> = reading.lines.iter().cloned().map(line_dto).collect();
+    Ok(NewArconteReading {
+        kind,
+        model: model.to_string(),
+        prompt_version: prompt_version(),
+        fields: serde_json::to_string(&fields)?,
+        lines: serde_json::to_string(&lines)?,
+        answer: serde_json::to_string(answer)?,
+    })
 }
 
 /// `(API name, Spanish label)` of every field a reading fills, in the order of the form.
@@ -676,7 +734,7 @@ async fn read_once(
     model: &str,
     note: Option<&str>,
     spent: &mut Vec<AiUsageEntry>,
-) -> Result<Reading, String> {
+) -> Result<(Reading, Value), String> {
     let prompt = format!("{PROMPT}{}", note.unwrap_or_default());
     let request = DocumentRequest {
         model,
@@ -694,7 +752,8 @@ async fn read_once(
             cause.unwrap_or_else(|| "El servicio de lectura no pudo procesar el documento.".into())
         );
     };
-    parse_reading(&documento).map_err(str::to_string)
+    let reading = parse_reading(&documento).map_err(str::to_string)?;
+    Ok((reading, documento))
 }
 
 /// What the worker stores when a document was read.
@@ -704,6 +763,10 @@ pub(crate) struct Done {
     pub field_confidence: String,
     pub validation: String,
     pub lines: Vec<ArconteLineRow>,
+    /// The readings to keep, in the order they were made.
+    pub readings: Vec<NewArconteReading>,
+    /// `None`: the comparison is off.
+    pub fiscal_code: Option<Found>,
 }
 
 async fn read_document(
@@ -745,14 +808,30 @@ async fn read_document(
     let threshold = settings.confidence_threshold;
 
     let started = Instant::now();
-    let first = read_once(&source, &model, None, spent).await?;
+    // The fiscal code is looked for meanwhile; whatever it gives, the reading goes on.
+    let code = async {
+        match feature_on(&settings.features, "FiscalCode") {
+            true => Some(fiscal_code::find(&object.bytes, &source.mime).await),
+            false => None,
+        }
+    };
+    let (first, fiscal_code) = tokio::join!(read_once(&source, &model, None, spent), code);
+    let (first, answer) = first?;
+    let keep = |reading: &Reading, answer: &Value, kind, model: &str| {
+        kept(reading, answer, kind, model).map_err(|e| {
+            tracing::error!(event = "arconte.read.keep", error = %e);
+            READ_FAILED.to_string()
+        })
+    };
+    let mut readings = vec![keep(&first, &answer, "first", &model)?];
     let mut confidence = first.confidence();
     let mut validation = json!([]);
     if feature_on(&settings.features, "Reread") && Reading::overall(&confidence) < threshold {
         let note = reread_note(&first, threshold);
         let control = settings.control_model.as_str();
         match read_once(&source, control, Some(&note), spent).await {
-            Ok(second) => {
+            Ok((second, answer)) => {
+                readings.push(keep(&second, &answer, "control", control)?);
                 let r = reconcile(
                     &first,
                     &second,
@@ -772,6 +851,8 @@ async fn read_document(
         field_confidence: serde_json::to_string(&confidence).unwrap_or_else(|_| "{}".into()),
         validation: validation.to_string(),
         lines: first.lines,
+        readings,
+        fiscal_code,
     })
 }
 
@@ -898,6 +979,13 @@ async fn process(
                 )
                 .await?;
             if stored {
+                for reading in &done.readings {
+                    tx.insert_arconte_reading(id, reading).await?;
+                }
+                let found = done.fiscal_code.as_ref();
+                let codes = found.and_then(Found::stored);
+                tx.save_arconte_fiscal_codes(id, found.map(Found::status), codes.as_deref())
+                    .await?;
                 crate::arconte_validation::assess(&mut tx, id, &settings).await?;
                 crate::arconte_whatsapp::reply_after_reading(&mut tx, id).await?;
             }
@@ -971,6 +1059,38 @@ mod tests {
         assert_eq!(r.fields["cae"].confidence, 50);
         assert_eq!(r.fields["documentNumber"].confidence, 60);
         assert_eq!(r.notes.as_deref(), Some("Sello a mano"));
+    }
+
+    fn kept_fields(doc: &Value) -> (Vec<ArconteReadField>, Value) {
+        let kept = kept(&parse_reading(doc).unwrap(), doc, "first", "m").unwrap();
+        (
+            serde_json::from_str(&kept.fields).unwrap(),
+            serde_json::from_str(&kept.answer).unwrap(),
+        )
+    }
+
+    #[test]
+    fn a_kept_reading_does_not_claim_what_the_model_never_gave() {
+        let (fields, _) = kept_fields(&doc());
+        let confidence = |api: &str| fields.iter().find(|f| f.field == api).unwrap().confidence;
+        assert_eq!(confidence("totalAmount"), Some(70));
+        assert_eq!(confidence("cae"), None, "50 is ours, not the model's");
+        assert!(fields.iter().all(|f| f.field != "dueDate"));
+
+        let (fields, _) = kept_fields(&json!({"campos": {}}));
+        assert!(fields.is_empty(), "the defaults are ours: {fields:?}");
+    }
+
+    #[test]
+    fn what_could_not_be_understood_survives_in_the_answer() {
+        let given = json!({
+            "tipoDocumento": "Ticket",
+            "campos": {"fechaEmision": {"valor": "31/02/2026", "confianza": 0.95}},
+            "observaciones": "Sello"
+        });
+        let (fields, answer) = kept_fields(&given);
+        assert!(fields.iter().all(|f| f.field != "issueDate"));
+        assert_eq!(answer, given);
     }
 
     #[test]
@@ -1088,6 +1208,7 @@ mod tests {
                         FieldRead {
                             value: Some(v.to_string()),
                             confidence: *c,
+                            rated: true,
                         },
                     )
                 })

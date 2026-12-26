@@ -87,6 +87,7 @@ pub fn router(state: AppState) -> Router {
         .nest("/ai", crate::vantios::routes())
         .nest("/admin/vantios", crate::vantios::admin_routes())
         .nest("/admin/ai-usage", crate::ai_usage::routes())
+        .nest("/admin/lab", crate::agent_lab::routes())
         .nest(
             "/admin/external-credentials",
             crate::external_credentials::routes(),

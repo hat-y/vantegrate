@@ -85,7 +85,7 @@ async fn a_reading_stores_its_validations_and_alerts_and_validates_a_clean_docum
         ]
     );
     for c in checks(&doc) {
-        // Every check is typed and none blocks; the QR one only warns (nothing decodes it yet).
+        // Every check is typed and none blocks; the QR one only warns: the file prints no code.
         let expected = if c["code"] == "QR" { "WARN" } else { "OK" };
         assert_eq!(c["severity"], expected, "{c}");
         assert!(!c["message"].as_str().unwrap().is_empty(), "{c}");

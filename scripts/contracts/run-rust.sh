@@ -34,7 +34,7 @@ SHARD_core=(rls_isolation rbac_engine job_queue tenant_resolution http_hardening
   onboarding_rust roles_rust permission_sets_rust users_admin_rust account_rust login_as_rust groups_rust muting_rust custom_objects_rust
   navigation_admin_rust settings_rust integrations_rust modules_rust)
 SHARD_records=(records_rust orders_rust sellium_panel_rust summary_figures_rust orders_n8n_rust catalog_rust cors_rust
-  product_media_rust auth_limits object_storage provision_rust ai_usage_rust)
+  product_media_rust auth_limits object_storage provision_rust ai_usage_rust agent_lab_rust)
 SHARD_chat=(chat_console_rust chat_folders_rust chat_ingest_rust chat_summary_rust assistant_runtime_rust
   chat_web_rust chat_dispatch_rust)
 # vantios_a was the bottleneck (~16 min on CI: base 160 s, writes 191, confirm 144, orders+stats 172,
@@ -713,6 +713,13 @@ echo "[rust] summary_figures_rust (Setup summaries: chats of the month by day an
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
   perl -e 'alarm 300; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test summary_figures_rust -- --ignored --test-threads=1
+fi
+
+if step agent_lab_rust; then
+echo "[rust] agent_lab_rust (Laboratory: its own grant, agents of the contracted modules, the model in use per tenant)"
+TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
+CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
+  perl -e 'alarm 120; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test agent_lab_rust -- --ignored --test-threads=1
 fi
 
 if step ai_usage_rust; then

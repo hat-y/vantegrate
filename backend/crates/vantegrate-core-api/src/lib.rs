@@ -2,6 +2,7 @@
 
 pub mod abuse_limit;
 pub mod agent_auth;
+mod agent_lab;
 pub mod agent_llm;
 mod ai_ledger;
 mod ai_usage;
@@ -43,6 +44,7 @@ pub mod email_intake;
 pub mod email_mailboxes;
 pub mod error;
 pub mod external_credentials;
+pub mod fiscal_code;
 pub mod groups;
 pub mod hardening;
 pub mod health;

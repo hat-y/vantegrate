@@ -17,7 +17,9 @@ mod onboarding;
 
 mod assessment;
 mod credentials;
+mod fiscal_code;
 mod reading;
+mod readings;
 mod stub;
 mod upload;
 
@@ -271,7 +273,7 @@ pub(crate) async fn upload(host: &str, token: &str, files: &[(&str, &[u8])]) -> 
 /// A PDF-looking file whose bytes are unique (`marker`), so the stand-in log can tell which
 /// request belongs to which document.
 pub(crate) fn pdf(marker: &str) -> Vec<u8> {
-    format!("%PDF-1.4\n% {marker}\n%%EOF\n").into_bytes()
+    vantegrate_core_qr::test_util::pdf(marker, &[])
 }
 
 pub(crate) fn doc_path(id: &str) -> String {

@@ -143,7 +143,7 @@ function leafIndex(sections: readonly SetupSection[]): Map<string, SetupItem> {
 /**
  * The sidebar, home and Quick Find view of Setup: the visible registry sections (already filtered by
  * licence and grant, see `setupSectionsFor`) regrouped by task, with product applications nested
- * under the collapsible `Aplicaciones` parent section. Items keep their real URL in `HREF`.
+ * under the collapsible `Aplicaciones` parent section and Laboratorio as an area of its own. Items keep their real URL in `HREF`.
  */
 export function setupNavFor(sections: readonly SetupSection[]): SetupSection[] {
   const leaves = leafIndex(sections);
@@ -166,5 +166,7 @@ export function setupNavFor(sections: readonly SetupSection[]): SetupSection[] {
       groups: appGroups,
     });
   }
+  const laboratory = resolveGroupItems([{ ref: 'laboratorio/agentes' }], leaves);
+  if (laboratory.length > 0) out.push({ ID: 'laboratorio', LABEL: 'Laboratorio', items: laboratory });
   return out;
 }

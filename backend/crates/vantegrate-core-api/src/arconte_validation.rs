@@ -19,12 +19,12 @@
 //! read, nor on a B or C invoice with VAT 0); `CAE` (WARN: missing, not 14 digits, expires before the issue date; invoices of a
 //! local supplier); `DUPLICATE` (ERROR: another live document has the same `unique_key`, feature
 //! `Duplicates`); `CONFIDENCE` (WARN listing the fields read below the threshold); `QR` (feature
-//! `FiscalCode`, local invoices only: no QR is decoded yet, so an empty `qr_status` or `not_found`
-//! is a WARN "no se encontró un código QR fiscal" and `verified` / `corrected` is OK). The `REREAD`
-//! note of the reading (T7) is kept in front of them.
+//! `FiscalCode`; see `fiscal_code`: OK when the code printed on the document says what was read, one
+//! WARN per field that differs; without a code, a WARN on local invoices). The `REREAD` note of the
+//! reading (T7) is kept in front of them.
 //!
-//! Status: `validated` when no check is an ERROR and `CONFIDENCE` is not a WARN, `review` otherwise
-//! (a document in `error` keeps its status). Approving stays blocked by any ERROR.
+//! Status: `validated` when no check is an ERROR, `CONFIDENCE` is not a WARN and no field differs from
+//! the fiscal code, `review` otherwise (a document in `error` keeps its status). Approving stays blocked by any ERROR.
 //!
 //! Left out of the Salesforce validator: `CONTROL` (the second reading of T7 reports itself as
 //! `REREAD`), `worthRereading` / `confirmAgreeing` (T7 decides to re-read from the overall
@@ -57,9 +57,10 @@ use vantegrate_core_types::arconte_documents::{
 
 use crate::arconte_documents::{feature_on, unique_key_of};
 use crate::arconte_reading::field_labels;
+use crate::fiscal_code;
 
 /// An amount with 4 decimals as an integer (`1210.50` is `12_105_000`): money is never a float.
-type Amount = i128;
+pub(crate) type Amount = i128;
 const UNIT: Amount = 10_000;
 /// Earlier documents averaged for AMOUNT: at least, at most.
 const AMOUNT_MIN_HISTORY: usize = 2;
@@ -70,7 +71,7 @@ const PRICE_DETAILED: usize = 3;
 // ── Numbers and text ───────────────────────────────────────────────────────────────────────────
 
 /// Decimal text (`-1210.5`, `50.0000`) as an [`Amount`], rounded half up at the fourth decimal.
-fn parse_amount(raw: Option<&str>) -> Option<Amount> {
+pub(crate) fn parse_amount(raw: Option<&str>) -> Option<Amount> {
     let t = raw?.trim();
     let (neg, digits) = match t.strip_prefix('-') {
         Some(rest) => (true, rest),
@@ -626,21 +627,34 @@ pub(crate) fn validate(
         )
     });
 
-    // QR: nothing decodes it yet (see the module docs).
-    if opts.fiscal_code && invoice && !foreign {
+    // QR. With a code, whatever the document was read as: a misread type shows here too.
+    const MATCHES: &str = "El código QR fiscal coincide con los datos leídos.";
+    if !opts.fiscal_code {
+        return out;
+    }
+    if let Some(differences) = fiscal_code::compare(d) {
+        if differences.is_empty() {
+            out.push(check("QR", Ok, MATCHES, None));
+        }
+        for difference in differences {
+            let field = Some(difference.field);
+            out.push(check("QR", Warn, difference.message, field));
+        }
+    } else if invoice && !foreign {
         match d.qr_status.as_deref().map(str::trim).unwrap_or_default() {
-            "" | "not_found" => out.push(check(
+            "failed" => out.push(check(
+                "QR",
+                Warn,
+                "El código QR fiscal del documento no se pudo leer.",
+                None,
+            )),
+            "" | "not_found" | "not_fiscal" => out.push(check(
                 "QR",
                 Warn,
                 "No se encontró un código QR fiscal en el documento.",
                 None,
             )),
-            "verified" | "corrected" => out.push(check(
-                "QR",
-                Ok,
-                "El código QR fiscal coincide con los datos leídos.",
-                None,
-            )),
+            "verified" | "corrected" => out.push(check("QR", Ok, MATCHES, None)),
             "differs" | "accepted" | "conflict" => out.push(check(
                 "QR",
                 Warn,
@@ -653,11 +667,13 @@ pub(crate) fn validate(
     out
 }
 
-/// `validated` when nothing needs a person (no ERROR, no doubtful field), else `review`.
+/// `validated` when nothing needs a person (no ERROR, no doubtful field, no field that differs from
+/// the fiscal code), else `review`.
 pub(crate) fn status_for(checks: &[ArconteValidationCheck]) -> &'static str {
     let needs_person = checks.iter().any(|c| {
         c.severity == ArconteSeverity::Error
-            || (c.code == "CONFIDENCE" && c.severity == ArconteSeverity::Warn)
+            || (c.severity == ArconteSeverity::Warn
+                && (c.code == "CONFIDENCE" || (c.code == "QR" && c.field.is_some())))
     });
     if needs_person { "review" } else { "validated" }
 }
@@ -978,12 +994,18 @@ pub(crate) async fn assess(
         }
         _ => Twin::Skipped,
     };
+    let compares = feature_on(&settings.features, "FiscalCode");
+    // Kept up to date with the comparison off too: a mark must not outlive a correction.
+    let qr_status = fiscal_code::compare(&row).map(|differences| match differences.is_empty() {
+        true => "verified",
+        false => "differs",
+    });
     let checks = validate(
         &row,
         &lines,
         &ValidationOptions {
             threshold: settings.confidence_threshold,
-            fiscal_code: feature_on(&settings.features, "FiscalCode"),
+            fiscal_code: compares,
         },
         &twin,
     );
@@ -1023,6 +1045,7 @@ pub(crate) async fn assess(
         &validation_json,
         &alerts_json,
         warn_count(&alerts),
+        qr_status,
     )
     .await?;
     Ok(())
@@ -1073,6 +1096,7 @@ mod tests {
             corrected_fields: vec![],
             human_touched: false,
             qr_status: Some("verified".into()),
+            fiscal_codes: None,
             notes: None,
             alert_count: 0,
             validation: "[]".into(),
@@ -1716,6 +1740,155 @@ mod tests {
     }
 
     #[test]
+    fn the_fiscal_code_is_compared_field_by_field() {
+        let mut d = row();
+        let code = |changes: &[(&str, serde_json::Value)]| {
+            let mut code = serde_json::json!({
+                "issueDate": "2026-06-18", "supplierTaxId": "30-71234567-1", "pointOfSale": 4,
+                "typeCode": 1, "documentNumber": 1234, "totalAmount": "1210.00",
+                "currency": "ARS", "buyerTaxId": "30-36151743-8", "cae": "70123456789012"
+            });
+            for (key, value) in changes {
+                code[*key] = value.clone();
+            }
+            code
+        };
+        let said = |d: &ArconteDocumentRow| -> Vec<(Option<String>, String)> {
+            run(d, &[])
+                .into_iter()
+                .filter(|c| c.code == "QR" && c.severity == ArconteSeverity::Warn)
+                .map(|c| (c.field, c.message))
+                .collect()
+        };
+        let one = |changes: &[(&str, serde_json::Value)], d: &mut ArconteDocumentRow| {
+            d.fiscal_codes = Some(serde_json::json!([code(changes)]).to_string());
+        };
+        one(&[], &mut d);
+        assert_eq!(sev(&run(&d, &[]), "QR"), ArconteSeverity::Ok);
+        for (key, value, field, message) in [
+            (
+                "typeCode",
+                serde_json::json!(3),
+                "documentType",
+                "Tipo de documento: se leyó Factura y el código QR dice Nota de crédito.",
+            ),
+            (
+                "typeCode",
+                serde_json::json!(6),
+                "letter",
+                "Letra: se leyó A y el código QR dice B.",
+            ),
+            (
+                "supplierTaxId",
+                serde_json::json!("30-71234567-9"),
+                "supplierTaxId",
+                "CUIT del proveedor: se leyó 30-71234567-1 y el código QR dice 30-71234567-9.",
+            ),
+            (
+                "buyerTaxId",
+                serde_json::json!("30-36151743-9"),
+                "buyerTaxId",
+                "CUIT del cliente: se leyó 30-36151743-8 y el código QR dice 30-36151743-9.",
+            ),
+            (
+                "pointOfSale",
+                serde_json::json!(5),
+                "pointOfSale",
+                "Punto de venta: se leyó 0004 y el código QR dice 5.",
+            ),
+            (
+                "documentNumber",
+                serde_json::json!(1235),
+                "documentNumber",
+                "Número: se leyó 00001234 y el código QR dice 1235.",
+            ),
+            (
+                "issueDate",
+                serde_json::json!("2026-06-19"),
+                "issueDate",
+                "Fecha de emisión: se leyó 18/06/2026 y el código QR dice 19/06/2026.",
+            ),
+            (
+                "currency",
+                serde_json::json!("USD"),
+                "currency",
+                "Moneda: se leyó ARS y el código QR dice USD.",
+            ),
+            (
+                "totalAmount",
+                serde_json::json!("1210.01"),
+                "totalAmount",
+                "Total: se leyó $ 1.210,00 y el código QR dice $ 1.210,01.",
+            ),
+            (
+                "cae",
+                serde_json::json!("70123456789013"),
+                "cae",
+                "CAE: se leyó 70123456789012 y el código QR dice 70123456789013.",
+            ),
+        ] {
+            one(&[(key, value)], &mut d);
+            assert_eq!(said(&d), [(Some(field.to_string()), message.to_string())]);
+        }
+        // Unknown type and currency, and no buyer: nothing to compare them with.
+        one(
+            &[
+                ("typeCode", serde_json::json!(999)),
+                ("currency", serde_json::Value::Null),
+                ("buyerTaxId", serde_json::Value::Null),
+            ],
+            &mut d,
+        );
+        assert_eq!(said(&d), []);
+        // The A invoice with a legend keeps the code of the old M ones.
+        one(&[("typeCode", serde_json::json!(51))], &mut d);
+        assert_eq!(said(&d), []);
+        // The codes of several invoices in one file: the closest one counts.
+        d.fiscal_codes = Some(
+            serde_json::json!([
+                code(&[
+                    ("documentNumber", serde_json::json!(9)),
+                    ("totalAmount", serde_json::json!("5.00"))
+                ]),
+                code(&[])
+            ])
+            .to_string(),
+        );
+        assert_eq!(said(&d), []);
+        // A peso invoice prints no currency, and some models read a credit note as negative.
+        one(&[], &mut d);
+        d.currency = None;
+        d.total_amount = Some("-1210.00".into());
+        assert_eq!(said(&d), []);
+        one(&[("currency", serde_json::json!("USD"))], &mut d);
+        assert_eq!(
+            said(&d),
+            [(
+                Some("currency".into()),
+                "Moneda: no se leyó y el código QR dice USD.".into()
+            )]
+        );
+        d.currency = Some("ARS".into());
+        // What the model did not read, and a type it misread: compared all the same.
+        one(&[], &mut d);
+        d.total_amount = None;
+        d.document_type = Some("Remito".into());
+        assert_eq!(
+            said(&d),
+            [
+                (
+                    Some("documentType".into()),
+                    "Tipo de documento: se leyó Remito y el código QR dice Factura.".into()
+                ),
+                (
+                    Some("totalAmount".into()),
+                    "Total: no se leyó y el código QR dice $ 1.210,00.".into()
+                ),
+            ]
+        );
+    }
+
+    #[test]
     fn an_error_or_a_doubtful_field_sends_the_document_to_a_person() {
         let c = |code: &str, severity| ArconteValidationCheck {
             code: code.into(),
@@ -1730,6 +1903,12 @@ mod tests {
         );
         assert_eq!(status_for(&[c("TOTALS", Error)]), "review");
         assert_eq!(status_for(&[c("CONFIDENCE", Warn)]), "review");
+        assert_eq!(status_for(&[c("QR", Warn)]), "validated", "no code");
+        let differs = ArconteValidationCheck {
+            field: Some("totalAmount".into()),
+            ..c("QR", Warn)
+        };
+        assert_eq!(status_for(&[differs]), "review");
         assert_eq!(status_for(&[]), "validated");
     }
 

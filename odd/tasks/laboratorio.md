@@ -1,0 +1,40 @@
+# Laboratorio de agentes
+
+Plan vigente: `docs/product/laboratorio/primera-version.md` (rama `docs/laboratorio-agentes`, todavía sin publicar).
+Orden acordado con el dueño: A1 primero, después L1. Push y PR, solo con su permiso.
+
+## Specs
+
+- **S1** «Guardar lo que leyó la IA. Valor, confianza y modelo originales de cada dato, aunque después se corrija o se relea.»
+- **S2** «Corregir un total deja ver el leído y el corregido.»
+- **S3** «Quien no puede ver un campo tampoco ve su valor original.»
+- **S4** «Leer el QR fiscal. Decodificarlo sin IA y comparar con lo leído.» «Un QR ajeno o roto no frena la lectura.»
+- **S5** «La puerta. Permiso `agent-lab`, entrada en el menú, página Agentes con los tres que ya existen (VantiOS, Lectura de facturas, Resumen de conversaciones), tablas de agentes y ajustes.» «Quien no tiene el permiso no ve el menú y la API le contesta 403. Un agente de una empresa no se ve desde otra.»
+- **S6** «Solo la gente de Vantegrate tiene administrador del sistema»: el permiso es común y lo trae ese conjunto.
+
+## Tasks
+
+- [x] **A1** (S1-S3) Tabla `arconte_readings`, escrita al leer, y `GET /arconte/documents/{id}/readings`. Riesgo: item 1 y 2 (datos que no se recuperan, permisos por campo).
+- [x] **A2** (S4) QR fiscal. Commit `919105dd`, rama `feat/arconte-fiscal-qr`.
+- [x] **L1** (S5, S6) La puerta. Commit `70765a0a`, rama `feat/agent-lab-door`.
+
+## Log
+
+- **L1** «Retomemos el Laboratorio de agentes. […] Te doy el sí para programar la entrega L1. Antes, fijate qué cambió en main y qué otras sesiones están trabajando, y no les avises nada. Push y PR, solo con mi permiso.»
+- **L2** «Solo la gente de Vantegrate tiene administrador del sistema. Para usar los 36 PDF decime como estan esos pdf y si agregalo al plan.»
+- **L3** «Okey empeza con el 1.» (guardar lo que leyó la IA, y después L1)
+- **L4** Decisión: las lecturas van en una tabla aparte que solo agrega, y no en columnas de `arconte_documents`, porque una relectura pisaría la anterior. Lo leído antes de esta migración no se puede recuperar y no se inventa.
+- **L5** A1 en rojo: 4 pruebas de `arconte_intake_rust::readings` (404) y 3 de `rls_isolation` (tabla inexistente). En verde: `check.sh` OK y contratos completos `exit=0` (24 de diciembre). La migración pasó a `0099`: `feat/sellium-records` tomó `0098`.
+- **L6** Verificador independiente: S2 y S3 bien; S1 fallaba, porque se guardaban los datos ya normalizados. Una fecha ilegible se perdía y un tipo desconocido quedaba como «Otro». Se agregó `answer`, el JSON del modelo sin tocar, que la API no devuelve, y ya no se anotan como leídos los valores por defecto.
+- **L7** L1 no crea las tablas `lab_agents` y `lab_settings`: nada las escribiría todavía. Cada una entra con la entrega que la usa (L9 y L2). Los tres agentes de hoy salen de las licencias.
+- **L8** A1 cerrada: commit `baa95809`; `check.sh` y contratos completos en verde; verificador atendido y revisión aprobada.
+- **L9** L1 cerrada: `check.sh` y contratos completos en verde (24 de diciembre). El verificador vio que VantiOS puede tener un modelo por aplicación: ahora se muestra uno por aplicación si difieren. La prueba de `system_administrator` repite también la migración `0100`.
+- **L10** «no subas todavia el PR». La cuenta `test@test.com` de Bravik es de Vantegrate.
+- **L11** Pendiente antes de L2: quien administra la Configuración de un cliente puede darse «Usar el Laboratorio» o ese conjunto. Hoy nada lo impide.
+- **L12** «Segui con el QR Fiscal». A2 va en `feat/arconte-fiscal-qr`, apilada sobre A1; migración `0102` (`0101` la usa `feat/person-details`).
+- **L13** Lector elegido con los 36 PDF reales: `rqrr` 11, `rxing` simple 21 (3 si hay un QR de pago al lado), `rxing` `QrReader` 21 en los dos casos. El programa terminado encuentra 23. Los PDF se dibujan con `hayro`, cuyos autores avisan que un archivo hostil puede colgarlo o agotar la memoria: por eso corre en un proceso aparte, con límites.
+- **L14** Decisión: un dato que no coincide manda a revisión y no cambia el valor ni impide aprobar. En rojo: 3 pruebas de `arconte_intake_rust::fiscal_code`; en verde, 28 de 28.
+- **L15** El proceso del lector no hereda las variables de entorno del servidor. El guardia del arnés había bloqueado escribir esa línea y el dueño la autorizó: «Dale hacelo». La prueba falló antes del cambio: el lector recibía la configuración.
+- **L16** Verificador de A2: un error, corregido (con la comparación apagada, «Verificado» sobrevivía a una corrección), y cuatro mejoras: moneda en pesos sin imprimir, total negativo en notas de crédito, espera con límite, y lo encontrado antes de cortarse cuenta. Probado en la imagen Linux: 23 de 36 en 0,26 s, y siete archivos hostiles cortados en menos de 1 s sin tocar el servidor.
+- **L17** Queda para después: si la lectura de la IA falla o está en su tope, el QR no se guarda y el documento dice que no se encontró.
+- **L18** A2 cerrada: contratos completos en verde sobre `875b1498`; después de sacarle el entorno al lector (`919105dd`), el grupo de Arconte y `check.sh` en verde, y revisión aprobada. Avisos para después, ninguno bloquea: con mucha cola (45 s) un documento queda sin comparar y la lectura espera; una relectura con el lector caído borra el código anterior; un lector cortado después de ver solo un QR de pago informa que no hay fiscal; el registro no dice qué documento ni por qué falló.
