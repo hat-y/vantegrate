@@ -1,5 +1,5 @@
 //! What a file says is saved as it says it, or the person is told: numbers that do not fit,
-//! numbers that read two ways, files of other kinds, currencies and `.xls`.
+//! numbers that read two ways, files of other kinds, currencies and `.xls`, which is refused.
 
 use std::io::Read;
 
@@ -151,27 +151,21 @@ async fn a_currency_the_person_cannot_read_is_never_shown() {
     assert!(!styles.contains('$'), "{styles}");
 }
 
-/// A workbook of Excel 97-2003 written by an independent library (`easyexcel-xls`).
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL"]
-async fn an_xls_with_accents_is_read() {
+async fn an_old_xls_is_refused_saying_how_to_save_it() {
     let token = admin().await;
-    let res = upload(
-        &token,
-        "Product",
-        "precios.xls",
-        include_bytes!("fixtures/precios.xls"),
-    )
-    .await;
-    assert_eq!(res.status, 201, "{}", res.body);
-    assert_eq!(res.body["sheets"][0]["name"], "Lista de precios");
-    assert_eq!(res.body["columns"][4]["samples"][0], "2025-12-31");
-    let id = res.body["id"].as_str().unwrap();
-    let reviewed = review(&token, id).await;
+    let bytes = b"\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1";
+    let res = upload(&token, "Product", "precios.xls", bytes).await;
     assert_eq!(
-        reviewed["rows"][0]["values"]["Name"],
-        "Cañería de 1/2\" — presión"
+        (res.status, res.body["code"].as_str()),
+        (422, Some("FILE_UNSUPPORTED")),
+        "{}",
+        res.body
     );
-    assert_eq!(reviewed["rows"][1]["values"]["sku"], "AÑ-002");
-    assert_eq!(reviewed["rows"][1]["values"]["priceCents"], "99.99");
+    let detail = res.body["detail"].as_str().unwrap();
+    assert!(
+        detail.starts_with("Este Excel es del formato viejo (.xls)."),
+        "{detail}"
+    );
 }

@@ -11,7 +11,6 @@ async-imap.workspace = true
 axum.workspace = true
 base64.workspace = true
 calamine.workspace = true
-cfb.workspace = true
 csv.workspace = true
 encoding_rs.workspace = true
 zip.workspace = true

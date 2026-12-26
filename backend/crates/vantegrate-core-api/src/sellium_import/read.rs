@@ -1,11 +1,11 @@
-//! A file a person brings in (`.xlsx`, `.xls`, `.csv`) as plain sheets of texts and numbers. The
+//! A file a person brings in (`.xlsx` or `.csv`) as plain sheets of texts and numbers. The
 //! file is not trusted: its size, what it unpacks to, its sheets, rows and columns are bounded
 //! before anything is built from them. Formulas are never computed: the value stored in the file
-//! is read.
+//! is read. The old binary `.xls` is not read at all: it is refused by its name or its content.
 
 use std::io::{Cursor, Read};
 
-use calamine::{Data, DataRef, Reader, Xls, XlsError, Xlsx, XlsxError};
+use calamine::{DataRef, Reader, Xlsx, XlsxError};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -22,16 +22,17 @@ const MAX_CELL_CHARS: usize = 5_000;
 /// What all the sheets of a file may hold together, padding included, and the text of them. A
 /// few bytes can name one long text millions of times.
 const MAX_CELLS: usize = 1_100_000;
+/// Cells read from a workbook, empty ones too: several sheets can be one part of the zip.
+const MAX_CELLS_READ: usize = 5_000_000;
 const MAX_TEXT_BYTES: usize = 24 * 1024 * 1024;
 /// Rows walked to fill merged blocks.
 const MAX_MERGE_STEPS: usize = 2_000_000;
 /// The kinds of file taken, by their names.
-const EXTENSIONS: [&str; 6] = ["xlsx", "xlsm", "xls", "csv", "tsv", "txt"];
+const EXTENSIONS: [&str; 5] = ["xlsx", "xlsm", "csv", "tsv", "txt"];
 /// What a workbook may unpack to.
 const MAX_UNPACKED_BYTES: u64 = 80 * 1024 * 1024;
 const MAX_ENTRIES: usize = 2_000;
-/// What the sheets of an `.xls` may span together: its reader builds that rectangle in memory.
-const MAX_XLS_AREA: u64 = 2_000_000;
+/// An OLE file: a `.xlsx` with a password, or the old binary format.
 const CFB_MAGIC: [u8; 8] = [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1];
 
 /// One row that holds something, with its number in the file (from 1).
@@ -134,13 +135,22 @@ pub(crate) fn read(file_name: &str, bytes: &[u8]) -> Result<Vec<Sheet>, ReadErro
     }
     let lower = file_name.to_lowercase();
     let extension = lower.rsplit_once('.').map(|(_, e)| e);
+    // Of an OLE file only the names in its directory are looked for; nothing of it is parsed.
+    let ole = bytes.starts_with(&CFB_MAGIC);
+    if ole && holds_name(bytes, "EncryptedPackage") {
+        return Err(protected());
+    }
+    let workbook = ole && (holds_name(bytes, "Workbook\0") || holds_name(bytes, "Book\0"));
+    if extension == Some("xls") || workbook {
+        return Err(old_format());
+    }
     if !extension.is_some_and(|e| EXTENSIONS.contains(&e)) {
         return Err(unsupported());
     }
     let sheets = if bytes.starts_with(b"PK") {
         read_xlsx(bytes)?
-    } else if bytes.starts_with(&CFB_MAGIC) {
-        read_xls(bytes)?
+    } else if ole {
+        return Err(damaged());
     } else {
         vec![read_csv(bytes)?]
     };
@@ -153,10 +163,24 @@ pub(crate) fn read(file_name: &str, bytes: &[u8]) -> Result<Vec<Sheet>, ReadErro
     Ok(sheets)
 }
 
+/// Whether the bytes hold `name` as an OLE directory writes it, in UTF-16.
+fn holds_name(bytes: &[u8], name: &str) -> bool {
+    let wanted: Vec<u8> = name.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    bytes.windows(wanted.len()).any(|w| w == wanted)
+}
+
+fn old_format() -> ReadError {
+    fail(
+        "FILE_UNSUPPORTED",
+        "Este Excel es del formato viejo (.xls). Abrilo, guardalo como .xlsx y volvé a \
+         subirlo. No se guardó nada.",
+    )
+}
+
 fn unsupported() -> ReadError {
     fail(
         "FILE_UNSUPPORTED",
-        "Ese tipo de archivo no se puede traer. Se aceptan Excel (.xlsx o .xls) y CSV (.csv, \
+        "Ese tipo de archivo no se puede traer. Se aceptan Excel (.xlsx) y CSV (.csv, \
          .tsv o .txt): guardalo así y volvé a subirlo. No se guardó nada.",
     )
 }
@@ -284,21 +308,6 @@ fn cell_value(cell: &DataRef<'_>) -> Value {
     }
 }
 
-/// The same value as a cell of the streaming reader.
-fn data_value(cell: &Data) -> Value {
-    cell_value(&match cell {
-        Data::Empty => DataRef::Empty,
-        Data::String(s) => DataRef::SharedString(s),
-        Data::Float(n) => DataRef::Float(*n),
-        Data::Int(n) => DataRef::Int(*n),
-        Data::Bool(b) => DataRef::Bool(*b),
-        Data::DateTime(at) => DataRef::DateTime(*at),
-        Data::DateTimeIso(s) => DataRef::DateTimeIso(s.clone()),
-        Data::DurationIso(s) => DataRef::DurationIso(s.clone()),
-        Data::Error(e) => DataRef::Error(e.clone()),
-    })
-}
-
 fn xlsx_error(e: XlsxError) -> ReadError {
     match e {
         XlsxError::Password => protected(),
@@ -316,11 +325,13 @@ fn read_xlsx(bytes: &[u8]) -> Result<Vec<Sheet>, ReadError> {
     let mut out = Vec::new();
     let mut budget = Budget::new();
     let mut steps = MAX_MERGE_STEPS;
+    let mut unread = MAX_CELLS_READ;
     for name in names {
         let mut grid = Grid::default();
         match book.worksheet_cells_reader(&name) {
             Ok(mut cells) => {
                 while let Some(cell) = cells.next_cell().map_err(xlsx_error)? {
+                    unread = unread.checked_sub(1).ok_or_else(too_much)?;
                     let (row, col) = cell.get_position();
                     grid.put(&mut budget, row, col, cell_value(cell.get_value()))?;
                     if grid.over {
@@ -376,240 +387,6 @@ fn too_many_sheets(n: usize) -> ReadError {
              traer y volvé a subirlo. No se guardó nada."
         ),
     )
-}
-
-// ── xls ────────────────────────────────────────────────────────────────────────────────────────
-
-/// Reads the shared string table across its records.
-struct Cursor8<'a> {
-    records: &'a [&'a [u8]],
-    record: usize,
-    at: usize,
-}
-
-impl Cursor8<'_> {
-    /// The record ended: what follows is in the next one.
-    fn ended(&self) -> bool {
-        self.records
-            .get(self.record)
-            .is_some_and(|r| self.at >= r.len())
-    }
-
-    fn byte(&mut self) -> Option<u8> {
-        while self.at >= self.records.get(self.record)?.len() {
-            self.record += 1;
-            self.at = 0;
-        }
-        self.at += 1;
-        self.records[self.record].get(self.at - 1).copied()
-    }
-
-    fn word(&mut self) -> Option<u16> {
-        Some(u16::from_le_bytes([self.byte()?, self.byte()?]))
-    }
-
-    /// The most bytes of text the next string takes, and moves past it.
-    fn string(&mut self) -> Option<usize> {
-        let chars = usize::from(self.word()?);
-        let flags = self.byte()?;
-        let mut wide = flags & 0x01 != 0;
-        let runs = match flags & 0x08 {
-            0 => 0,
-            _ => usize::from(self.word()?),
-        };
-        let extra = match flags & 0x04 {
-            0 => 0,
-            _ => usize::from(self.word()?) | usize::from(self.word()?) << 16,
-        };
-        let mut bytes = 0;
-        for _ in 0..chars {
-            // A text cut by a record goes on behind a new byte saying its width.
-            if self.ended() {
-                self.record += 1;
-                self.at = 0;
-                wide = self.byte()? & 0x01 != 0;
-            }
-            self.at += if wide { 2 } else { 1 };
-            bytes += if wide { 3 } else { 2 };
-        }
-        for _ in 0..(runs * 4).saturating_add(extra).min(MAX_FILE_BYTES) {
-            self.byte()?;
-        }
-        Some(bytes)
-    }
-}
-
-/// The most bytes each shared text of an `.xls` can take.
-fn shared_lengths(records: &[&[u8]]) -> Vec<usize> {
-    let Some(count) = records.first().and_then(|r| r.get(4..8)) else {
-        return Vec::new();
-    };
-    let count = u32::from_le_bytes([count[0], count[1], count[2], count[3]]) as usize;
-    // The first eight bytes are the two counts.
-    let mut cursor = Cursor8 {
-        records,
-        record: 0,
-        at: 8,
-    };
-    let mut out = Vec::new();
-    while out.len() < count.min(MAX_FILE_BYTES / 3) {
-        match cursor.string() {
-            Some(bytes) => out.push(bytes),
-            None => break,
-        }
-    }
-    out
-}
-
-/// Walks the workbook stream the way the reader does (the globals, then every sheet from the
-/// offset its entry names, repeats and all) and bounds what its cells span and copy.
-fn check_xls_area(bytes: &[u8]) -> Result<(), ReadError> {
-    let mut file = cfb::CompoundFile::open(Cursor::new(bytes)).map_err(|_| damaged())?;
-    if file.exists("/EncryptedPackage") {
-        return Err(protected());
-    }
-    let path = ["/Workbook", "/Book"]
-        .into_iter()
-        .find(|p| file.exists(p))
-        .ok_or_else(damaged)?;
-    let mut stream = Vec::new();
-    file.open_stream(path)
-        .and_then(|s| s.take(MAX_FILE_BYTES as u64).read_to_end(&mut stream))
-        .map_err(|_| damaged())?;
-    let mut at = 0;
-    // The shared texts and what the cells that name them would copy.
-    let mut table: Vec<&[u8]> = Vec::new();
-    let mut lengths: Vec<usize> = Vec::new();
-    let mut copied = 0usize;
-    let mut total = 0u64;
-    // Where the sheets still to be walked start, and whether these are the globals.
-    let (mut starts, mut globals) = (Vec::new(), true);
-    // Substreams open here (a chart nests one), the record before, and if a formula was seen.
-    let (mut open, mut last, mut formula) = (0u32, 0u16, false);
-    // (first row, last row, first column, last column) of the sheet being read.
-    let mut span: Option<(u16, u16, u16, u16)> = None;
-    let area = |s: Option<(u16, u16, u16, u16)>| {
-        s.map_or(0, |(r0, r1, c0, c1)| {
-            (u64::from(r1 - r0) + 1) * (u64::from(c1 - c0) + 1)
-        })
-    };
-    loop {
-        // A stream that just ends closes what is being read, as an EOF record does.
-        let head = stream.get(at..at + 4).unwrap_or(&[0x0A, 0, 0, 0]);
-        let kind = u16::from_le_bytes([head[0], head[1]]);
-        let len = usize::from(u16::from_le_bytes([head[2], head[3]]));
-        let body = match len {
-            0 => &[][..],
-            _ => stream.get(at + 4..at + 4 + len).ok_or_else(damaged)?,
-        };
-        at += 4 + len;
-        let word = |i: usize| body.get(i..i + 2).map(|b| u16::from_le_bytes([b[0], b[1]]));
-        let previous = std::mem::replace(&mut last, kind);
-        match kind {
-            // The last SST of the globals wins, with the CONTINUE records right after it.
-            0x00FC if globals => table = vec![body],
-            0x003C if globals && previous == 0x00FC => {
-                table.push(body);
-                last = 0x00FC;
-            }
-            0x002F => return Err(protected()),
-            0x0085 if globals => {
-                let offset = body.get(..4).ok_or_else(damaged)?;
-                starts.push(offset.iter().rev().fold(0, |o, b| o << 8 | usize::from(*b)));
-                if starts.len() > MAX_SHEETS {
-                    return Err(too_many_sheets(starts.len()));
-                }
-            }
-            0x0809 => open += 1,
-            0x000A if open > 1 && at <= stream.len() => open -= 1,
-            0x000A => {
-                total = total.saturating_add(area(span.take()));
-                if total > MAX_XLS_AREA {
-                    return Err(too_big());
-                }
-                (globals, open, formula) = (false, 0, false);
-                let Some(start) = starts.pop() else {
-                    break;
-                };
-                at = start;
-            }
-            // The reader skips what a nested substream holds.
-            _ if open > 1 => {}
-            // The text a formula gave: without one before it, it lands on the first cell.
-            0x0207 => {
-                copied = copied.saturating_add(len);
-                if !formula {
-                    span = Some(span.map_or((0, 0, 0, 0), |(_, r1, _, c1)| (0, r1, 0, c1)));
-                }
-            }
-            // The cell records: row, column and, for MULRK, the last column at the end.
-            0x0002..=0x0006 | 0x00D6 | 0x00FD | 0x0203..=0x0205 | 0x027E | 0x00BD => {
-                let (Some(row), Some(col)) = (word(0), word(2)) else {
-                    continue;
-                };
-                formula |= kind == 0x0006;
-                if matches!(kind, 0x0204 | 0x00D6) {
-                    copied = copied.saturating_add(len);
-                }
-                if kind == 0x00FD {
-                    if lengths.is_empty() {
-                        lengths = shared_lengths(&table);
-                    }
-                    let index = body
-                        .get(6..10)
-                        .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize);
-                    // A text that cannot be measured counts as the longest one.
-                    let length = index.and_then(|i| lengths.get(i).copied());
-                    copied = copied.saturating_add(length.unwrap_or(usize::from(u16::MAX)));
-                }
-                let last = if kind == 0x00BD {
-                    len.checked_sub(2).and_then(word).unwrap_or(col).max(col)
-                } else {
-                    col
-                };
-                span = Some(span.map_or((row, row, col, last), |(r0, r1, c0, c1)| {
-                    (r0.min(row), r1.max(row), c0.min(col), c1.max(last))
-                }));
-            }
-            _ => {}
-        }
-        if copied > MAX_TEXT_BYTES {
-            return Err(too_much());
-        }
-    }
-    Ok(())
-}
-
-fn read_xls(bytes: &[u8]) -> Result<Vec<Sheet>, ReadError> {
-    check_xls_area(bytes)?;
-    let mut book: Xls<_> = Xls::new(Cursor::new(bytes)).map_err(|e| match e {
-        XlsError::Password => protected(),
-        _ => damaged(),
-    })?;
-    let mut out = Vec::new();
-    let mut budget = Budget::new();
-    let mut steps = MAX_MERGE_STEPS;
-    for name in book.sheet_names() {
-        let Ok(range) = book.worksheet_range(&name) else {
-            continue;
-        };
-        let (top, left) = range.start().unwrap_or((0, 0));
-        let mut grid = Grid::default();
-        for (row, col, cell) in range.used_cells() {
-            let (row, col) = (top + row as u32, left + col as u32);
-            grid.put(&mut budget, row, col, data_value(cell))?;
-            if grid.over {
-                break;
-            }
-        }
-        if !grid.over {
-            for area in book.merge_cells_by_sheet_name(&name).unwrap_or_default() {
-                fill_merged(&mut grid, &mut budget, &mut steps, area.start, area.end)?;
-            }
-        }
-        out.push(grid.sheet(name));
-    }
-    Ok(out)
 }
 
 // ── CSV ────────────────────────────────────────────────────────────────────────────────────────
@@ -696,7 +473,11 @@ fn read_csv(bytes: &[u8]) -> Result<Sheet, ReadError> {
     // Excel's own first line naming the separator.
     let (text, named) = match text.split_once(['\r', '\n']) {
         Some((first, rest)) if first.trim_end().len() == 5 && first.starts_with("sep=") => {
-            let rest = rest.strip_prefix('\n').unwrap_or(rest);
+            // After a CR, its LF is the same line end; after a LF, another one is a blank line.
+            let rest = match text.as_bytes()[first.len()] {
+                b'\r' => rest.strip_prefix('\n').unwrap_or(rest),
+                _ => rest,
+            };
             (rest, first.as_bytes().get(4).copied())
         }
         _ => (text.as_str(), None),

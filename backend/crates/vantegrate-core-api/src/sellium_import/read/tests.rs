@@ -120,180 +120,156 @@ fn hostile_and_broken_files_are_refused_in_words() {
     }
 }
 
-fn record(out: &mut Vec<u8>, kind: u16, body: &[u8]) {
-    out.extend_from_slice(&kind.to_le_bytes());
-    out.extend_from_slice(&(body.len() as u16).to_le_bytes());
-    out.extend_from_slice(body);
-}
-
-fn bof(out: &mut Vec<u8>, kind: u16) {
-    let mut body = vec![0x00, 0x06];
-    body.extend_from_slice(&kind.to_le_bytes());
-    body.extend_from_slice(&[0; 12]);
-    record(out, 0x0809, &body);
-}
-
-/// A minimal BIFF8 workbook with one sheet holding `numbers` (row, column, value).
-fn xls(numbers: &[(u16, u16, f64)], extra: Option<(u16, &[u8])>) -> Vec<u8> {
-    let mut globals = Vec::new();
-    bof(&mut globals, 0x0005);
-    if let Some((kind, body)) = extra {
-        record(&mut globals, kind, body);
-    }
-    let mut bound = vec![0; 6];
-    bound.extend_from_slice(&[1, 0, b'A']);
-    // The sheet starts after this record and the end of the globals.
-    let offset = (globals.len() + 4 + bound.len() + 4) as u32;
-    bound[..4].copy_from_slice(&offset.to_le_bytes());
-    record(&mut globals, 0x0085, &bound);
-    record(&mut globals, 0x000A, &[]);
-    bof(&mut globals, 0x0010);
-    for (row, col, value) in numbers {
-        let mut body = Vec::new();
-        body.extend_from_slice(&row.to_le_bytes());
-        body.extend_from_slice(&col.to_le_bytes());
-        body.extend_from_slice(&[0, 0]);
-        body.extend_from_slice(&value.to_le_bytes());
-        record(&mut globals, 0x0203, &body);
-    }
-    record(&mut globals, 0x000A, &[]);
-    let mut file = cfb::CompoundFile::create(Cursor::new(Vec::new())).unwrap();
-    file.create_stream("/Workbook")
-        .unwrap()
-        .write_all(&globals)
-        .unwrap();
-    file.flush().unwrap();
-    file.into_inner().into_inner()
+/// An OLE file whose directory names `entry`: names are stored as UTF-16.
+fn ole(entry: &str) -> Vec<u8> {
+    let mut out = CFB_MAGIC.to_vec();
+    out.resize(512, 0);
+    out.extend(
+        format!("{entry}\0")
+            .encode_utf16()
+            .flat_map(u16::to_le_bytes),
+    );
+    out
 }
 
 #[test]
-fn xls_is_read_and_a_password_or_a_huge_rectangle_is_refused() {
-    let sheets = read("a.xls", &xls(&[(0, 0, 1.0), (1, 1, 2.5)], None)).unwrap();
-    assert_eq!(
-        cells(&sheets[0]),
-        [(1, json!([1])), (2, json!([null, 2.5]))]
-    );
-    let secret = xls(&[(0, 0, 1.0)], Some((0x002F, &[0, 0, 1, 1, 2, 2])));
-    assert_eq!(read("a.xls", &secret).unwrap_err().code, "FILE_PASSWORD");
-    let spread = xls(&[(0, 0, 1.0), (65_535, 255, 2.0)], None);
-    assert_eq!(read("a.xls", &spread).unwrap_err().code, "FILE_TOO_LARGE");
+fn an_old_xls_is_refused_by_content_and_by_name_and_told_how_to_save_it() {
+    let said = "Este Excel es del formato viejo (.xls). Abrilo, guardalo como .xlsx y volvé a \
+                subirlo. No se guardó nada.";
+    for (name, bytes) in [
+        ("a.xls", ole("Workbook")),
+        ("a.xlsx", ole("Workbook")),
+        ("a.csv", ole("Book")),
+        ("A.XLS", b"a;b\n1;2\n".to_vec()),
+        ("a.xls", b"PK\x03\x04".to_vec()),
+    ] {
+        let err = read(name, &bytes).unwrap_err();
+        assert_eq!(
+            (err.code, err.message.as_str()),
+            ("FILE_UNSUPPORTED", said),
+            "{name}"
+        );
+    }
 }
 
 #[test]
 fn an_encrypted_xlsx_is_told_apart() {
-    let mut file = cfb::CompoundFile::create(Cursor::new(Vec::new())).unwrap();
-    file.create_stream("/EncryptedPackage")
-        .unwrap()
-        .write_all(b"x")
-        .unwrap();
-    file.flush().unwrap();
-    let bytes = file.into_inner().into_inner();
-    assert_eq!(read("a.xlsx", &bytes).unwrap_err().code, "FILE_PASSWORD");
+    for name in ["a.xlsx", "a.xls"] {
+        let err = read(name, &ole("EncryptedPackage")).unwrap_err();
+        assert_eq!(err.code, "FILE_PASSWORD", "{name}");
+    }
 }
 
-/// The fixture was written by `easyexcel-xls`, not by this crate.
 #[test]
-fn an_xls_from_another_writer_keeps_accents_and_dates() {
-    let bytes = include_bytes!("../../../../../tests/sellium_excel_rust/fixtures/precios.xls");
-    let sheets = read("precios.xls", bytes).unwrap();
-    assert_eq!(sheets[0].name, "Lista de precios");
-    assert_eq!(
-        cells(&sheets[0])[1],
-        (
-            2,
-            json!([
-                "AÑ-001",
-                "Cañería de 1/2\" — presión",
-                1234.5,
-                7,
-                "2025-12-31"
-            ])
-        )
-    );
+fn a_blank_line_under_the_separator_line_keeps_its_place() {
+    for eol in ["\r\n", "\n", "\r"] {
+        let text = format!("sep=;{eol}{eol}a;b{eol}");
+        let sheets = read("a.csv", text.as_bytes()).unwrap();
+        assert_eq!(cells(&sheets[0]), [(2, json!(["a", "b"]))], "{eol:?}");
+    }
 }
 
-/// One long shared text named by thousands of cells.
-#[test]
-fn an_xls_that_repeats_a_long_text_is_refused() {
-    let mut sst = Vec::new();
-    sst.extend_from_slice(&1u32.to_le_bytes());
-    sst.extend_from_slice(&1u32.to_le_bytes());
-    sst.extend_from_slice(&8_000u16.to_le_bytes());
-    sst.push(0);
-    sst.extend_from_slice(&[b'a'; 8_000]);
-    let cells: Vec<(u16, u16)> = (0..200)
-        .flat_map(|r| (0..20).map(move |c| (r, c)))
+/// A workbook of `sheets` sheets that are all the one part holding `body`.
+fn one_part(sheets: usize, body: &str) -> Vec<u8> {
+    let main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+    let office = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+    let package = "http://schemas.openxmlformats.org/package/2006/relationships";
+    let names: String = (0..sheets)
+        .map(|i| format!("<sheet name=\"S{i}\" sheetId=\"{}\" r:id=\"r{i}\"/>", i + 1))
         .collect();
-    let mut globals = Vec::new();
-    bof(&mut globals, 0x0005);
-    record(&mut globals, 0x00FC, &sst);
-    let mut bound = vec![0; 6];
-    bound.extend_from_slice(&[1, 0, b'A']);
-    let offset = (globals.len() + 4 + bound.len() + 4) as u32;
-    bound[..4].copy_from_slice(&offset.to_le_bytes());
-    record(&mut globals, 0x0085, &bound);
-    record(&mut globals, 0x000A, &[]);
-    bof(&mut globals, 0x0010);
-    for (row, col) in cells {
-        let mut body = Vec::new();
-        body.extend_from_slice(&row.to_le_bytes());
-        body.extend_from_slice(&col.to_le_bytes());
-        body.extend_from_slice(&[0; 6]);
-        record(&mut globals, 0x00FD, &body);
+    let rels: String = (0..sheets)
+        .map(|i| {
+            format!(
+                "<Relationship Id=\"r{i}\" Type=\"{office}/worksheet\" Target=\"worksheets/s.xml\"/>"
+            )
+        })
+        .collect();
+    let parts = [
+        (
+            "_rels/.rels",
+            format!(
+                "<Relationships xmlns=\"{package}\"><Relationship Id=\"w\" \
+                 Type=\"{office}/officeDocument\" Target=\"xl/workbook.xml\"/></Relationships>"
+            ),
+        ),
+        (
+            "xl/workbook.xml",
+            format!(
+                "<workbook xmlns=\"{main}\" xmlns:r=\"{office}\"><sheets>{names}</sheets></workbook>"
+            ),
+        ),
+        (
+            "xl/_rels/workbook.xml.rels",
+            format!("<Relationships xmlns=\"{package}\">{rels}</Relationships>"),
+        ),
+        (
+            "xl/worksheets/s.xml",
+            format!("<worksheet xmlns=\"{main}\">{body}</worksheet>"),
+        ),
+    ];
+    let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    let options = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated);
+    for (name, text) in parts {
+        zip.start_file(name, options).unwrap();
+        zip.write_all(text.as_bytes()).unwrap();
     }
-    record(&mut globals, 0x000A, &[]);
-    let mut file = cfb::CompoundFile::create(Cursor::new(Vec::new())).unwrap();
-    file.create_stream("/Workbook")
-        .unwrap()
-        .write_all(&globals)
-        .unwrap();
-    file.flush().unwrap();
-    let bytes = file.into_inner().into_inner();
-    assert_eq!(read("a.xls", &bytes).unwrap_err().code, "FILE_TOO_LARGE");
-}
-
-/// A workbook whose `entries` sheets all start `into` bytes after the globals, where `body` is.
-fn pointing(entries: usize, into: usize, body: &[u8]) -> Vec<u8> {
-    let mut stream = Vec::new();
-    bof(&mut stream, 0x0005);
-    let start = stream.len() + entries * 13 + 4 + into;
-    for name in 0..entries {
-        let mut bound = (start as u32).to_le_bytes().to_vec();
-        bound.extend_from_slice(&[0, 0, 1, 0, b'A' + name as u8]);
-        record(&mut stream, 0x0085, &bound);
-    }
-    record(&mut stream, 0x000A, &[]);
-    stream.extend_from_slice(body);
-    let mut file = cfb::CompoundFile::create(Cursor::new(Vec::new())).unwrap();
-    let mut workbook = file.create_stream("/Workbook").unwrap();
-    workbook.write_all(&stream).unwrap();
-    drop(workbook);
-    file.flush().unwrap();
-    file.into_inner().into_inner()
+    zip.finish().unwrap().into_inner()
 }
 
 #[test]
-fn an_xls_is_measured_from_where_each_sheet_is_read() {
-    // A sheet with two cells, `rows` apart and 256 columns wide.
-    let sheet = |rows: u16| {
-        let mut out = Vec::new();
-        bof(&mut out, 0x0010);
-        for (row, col) in [(0u16, 0u16), (rows, 255)] {
-            let mut cell = [row.to_le_bytes(), col.to_le_bytes()].concat();
-            cell.extend_from_slice(&[0; 10]);
-            record(&mut out, 0x0203, &cell);
-        }
-        record(&mut out, 0x000A, &[]);
-        out
+fn declared_dimensions_and_huge_merges_build_nothing() {
+    let body = "<dimension ref=\"A1:XFD1048576\"/><sheetData><row r=\"1\"><c r=\"A1\"><v>7</v></c>\
+                </row></sheetData><mergeCells><mergeCell ref=\"A1:XFD1048576\"/></mergeCells>";
+    let sheets = read("a.xlsx", &one_part(1, body)).unwrap();
+    assert_eq!(cells(&sheets[0]), [(1, json!([7]))]);
+}
+
+#[test]
+fn sheets_that_repeat_one_part_share_the_limits() {
+    let row = |r: usize| {
+        let cells: String = (0..100).map(|_| "<c><v>1</v></c>").collect();
+        format!("<row r=\"{r}\">{cells}</row>")
     };
-    // Twenty entries over one sheet that is within the limit by itself.
-    let repeated = pointing(20, 0, &sheet(7_499));
-    assert_eq!(read("a.xls", &repeated).unwrap_err().code, "FILE_TOO_LARGE");
-    // A sheet inside the body of a record that means nothing to the reader.
-    let mut hidden = Vec::new();
-    record(&mut hidden, 0x1234, &sheet(65_535));
-    let hidden = pointing(1, 4, &hidden);
-    assert_eq!(read("a.xls", &hidden).unwrap_err().code, "FILE_TOO_LARGE");
+    let rows: String = (1..=1_000).map(row).collect();
+    let body = format!("<sheetData>{rows}</sheetData>");
+    // 100.000 cells: fine once, too many twenty times.
+    assert!(read("a.xlsx", &one_part(1, &body)).is_ok());
+    let err = read("a.xlsx", &one_part(20, &body)).unwrap_err();
+    assert_eq!(err.code, "FILE_TOO_LARGE");
+    // Cells with nothing in them take no room, but reading them is counted too.
+    let empty: String = (0..300_000).map(|_| "<c/>").collect();
+    let body = format!("<sheetData><row><c><v>1</v></c>{empty}</row></sheetData>");
+    let err = read("a.xlsx", &one_part(20, &body)).unwrap_err();
+    assert_eq!(err.code, "FILE_TOO_LARGE");
+}
+
+/// Every size the zip declares for an entry, rewritten to ten bytes.
+fn lying(mut bytes: Vec<u8>) -> Vec<u8> {
+    for i in 0..bytes.len().saturating_sub(30) {
+        let at = match bytes[i..i + 4] {
+            [b'P', b'K', 3, 4] => i + 22,
+            [b'P', b'K', 1, 2] => i + 24,
+            _ => continue,
+        };
+        bytes[at..at + 4].copy_from_slice(&10u32.to_le_bytes());
+    }
+    bytes
+}
+
+#[test]
+fn an_entry_that_lies_about_its_size_is_not_taken() {
+    let bomb = lying(zip_of("xl/worksheets/sheet1.xml", 100));
+    let code = read("a.xlsx", &bomb).unwrap_err().code;
+    assert!(
+        ["FILE_TOO_LARGE", "FILE_UNREADABLE"].contains(&code),
+        "{code}"
+    );
+    let small = lying(one_part(
+        1,
+        "<sheetData><row><c><v>1</v></c></row></sheetData>",
+    ));
+    assert_eq!(read("a.xlsx", &small).unwrap_err().code, "FILE_UNREADABLE");
 }
 
 #[test]

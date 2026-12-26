@@ -4014,7 +4014,6 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "calamine",
- "cfb",
  "chrono",
  "csv",
  "encoding_rs",
