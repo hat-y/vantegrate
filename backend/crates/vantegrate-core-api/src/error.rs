@@ -38,6 +38,9 @@ pub mod code {
     pub const PERMISSION_SET_NOT_FOUND: &str = "PERMISSION_SET_NOT_FOUND";
     /// The write would leave the tenant without an active user holding `setup:manage` (S26).
     pub const LAST_SETUP_MANAGER: &str = "LAST_SETUP_MANAGER";
+    /// The write would hand out a tool only Vantegrate's people give (`PLATFORM_TOOLS`), or take
+    /// over the account of a person who holds it, and the caller does not hold it.
+    pub const PLATFORM_PERMISSION: &str = "PLATFORM_PERMISSION";
     /// The set is declared `managed = true` in deploy/tenants/<slug>.toml: its grants cannot be
     /// edited and it cannot be deleted from Setup.
     pub const PERMISSION_SET_MANAGED: &str = "PERMISSION_SET_MANAGED";
@@ -363,6 +366,15 @@ impl ApiError {
 
     pub fn forbidden(detail: impl Into<String>) -> Self {
         Self::new(StatusCode::FORBIDDEN, code::FORBIDDEN, detail)
+    }
+
+    /// 403 `PLATFORM_PERMISSION`.
+    pub fn platform_permission() -> Self {
+        Self::new(
+            StatusCode::FORBIDDEN,
+            code::PLATFORM_PERMISSION,
+            "Ese acceso lo administra el equipo de Vantegrate",
+        )
     }
 
     pub fn conflict(code: &'static str, detail: impl Into<String>) -> Self {

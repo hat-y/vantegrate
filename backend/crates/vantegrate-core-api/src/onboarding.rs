@@ -40,7 +40,7 @@ use crate::app::AppState;
 use crate::auth::{ClientIp, parse_json};
 use crate::capability::{RequireCapability, SetupManage};
 use crate::error::{ApiError, code};
-use crate::permission_sets::{existing_key, iso};
+use crate::permission_sets::{existing_key, guard_permissions, iso, keep_platform_tools};
 use crate::validation::{
     Fields, MAX_DISPLAY_NAME_CHARS, MAX_PASSWORD_LEN, MIN_NEW_PASSWORD_LEN, require_strong_password,
 };
@@ -334,10 +334,14 @@ pub(crate) async fn create_user_deferring(
                 }
             })?;
     }
-    for set_id in set_ids {
-        tx.assign_permission_set(created.id, set_id, None)
-            .await
-            .map_err(|e| internal(&e))?;
+    if !set_ids.is_empty() {
+        let before = guard_permissions(&mut tx, actor).await?;
+        for set_id in set_ids {
+            tx.assign_permission_set(created.id, set_id, None)
+                .await
+                .map_err(|e| internal(&e))?;
+        }
+        keep_platform_tools(&mut tx, &before).await?;
     }
     let issued = if send_invitation {
         Some(issue_link(&mut tx, created.id, TokenPurpose::Invite, Some(actor)).await?)
@@ -506,10 +510,14 @@ pub(crate) async fn create_user_in_tx(
                 }
             })?;
     }
-    for set_id in set_ids {
-        tx.assign_permission_set(created.id, set_id, None)
-            .await
-            .map_err(|e| internal(&e))?;
+    if !set_ids.is_empty() {
+        let before = guard_permissions(tx, actor).await?;
+        for set_id in set_ids {
+            tx.assign_permission_set(created.id, set_id, None)
+                .await
+                .map_err(|e| internal(&e))?;
+        }
+        keep_platform_tools(tx, &before).await?;
     }
 
     let mut after = serde_json::json!({

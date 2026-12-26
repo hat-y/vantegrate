@@ -86,6 +86,8 @@ function stateFailure(err: unknown): { text: string; retry: boolean } {
       };
     case 'USER_NOT_FOUND':
       return { text: 'Esa persona ya no existe.', retry: false };
+    case 'PLATFORM_PERMISSION':
+      return { text: 'Su acceso lo administra el equipo de Vantegrate.', retry: false };
     default:
       return { text: '', retry: true };
   }

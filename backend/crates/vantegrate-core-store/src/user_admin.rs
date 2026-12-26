@@ -158,7 +158,12 @@ struct EmailChangeRow {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EmailChangeConfirm {
     /// The email was replaced, the link spent and every session of the user closed.
-    Confirmed { user_id: Uuid, new_email: String },
+    Confirmed {
+        user_id: Uuid,
+        /// Who asked for the change: the person or an administrator.
+        asked_by: Option<Uuid>,
+        new_email: String,
+    },
     /// Known, unused, past its time expiry.
     Expired,
     /// Unknown in this tenant, used, replaced, of another purpose or of an inactive user.
@@ -327,19 +332,19 @@ impl TenantTx {
         &mut self,
         token_hash: &str,
     ) -> Result<EmailChangeConfirm, StoreError> {
-        let spent: Option<(Uuid, String)> = sqlx::query_as(
+        let spent: Option<(Uuid, String, Option<Uuid>)> = sqlx::query_as(
             "UPDATE password_tokens t SET used_at = now() \
              WHERE t.token_hash = $1 AND t.purpose = 'email_change' \
                AND t.used_at IS NULL AND t.expires_at > now() \
                AND EXISTS (SELECT 1 FROM users u \
                            WHERE u.id = t.user_id AND u.tenant_id = t.tenant_id AND u.is_active \
                            FOR UPDATE) \
-             RETURNING t.user_id, t.new_email",
+             RETURNING t.user_id, t.new_email, t.created_by",
         )
         .bind(token_hash)
         .fetch_optional(&mut **self)
         .await?;
-        let Some((user_id, new_email)) = spent else {
+        let Some((user_id, new_email, asked_by)) = spent else {
             let known: Option<(bool, bool)> = sqlx::query_as(
                 "SELECT used_at IS NOT NULL, expires_at <= now() FROM password_tokens \
                  WHERE token_hash = $1 AND purpose = 'email_change'",
@@ -397,7 +402,11 @@ impl TenantTx {
             after: Some(&json!({ "email": new_email, "revokedSessions": revoked })),
         })
         .await?;
-        Ok(EmailChangeConfirm::Confirmed { user_id, new_email })
+        Ok(EmailChangeConfirm::Confirmed {
+            user_id,
+            asked_by,
+            new_email,
+        })
     }
 }
 

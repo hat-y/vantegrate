@@ -1025,3 +1025,48 @@ async fn a_stock_update_without_the_adjust_grant_is_neither_proposed_nor_confirm
     .unwrap();
     assert_eq!(now, 25);
 }
+
+/// The Laboratory is handed out only by who has it (`PLATFORM_TOOLS`): VantiOS is no way around.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn a_user_created_by_vantios_does_not_get_the_laboratory_from_who_lacks_it() {
+    let lab = "tool.agent-lab:execute";
+    let grants = strings(&[
+        "setup:manage",
+        "tool.vantios:execute",
+        "tool.vantios-users-read:execute",
+        "tool.vantios-users-create:execute",
+    ]);
+    let with: Vec<String> = grants.iter().cloned().chain(strings(&[lab])).collect();
+    let holder = user_with(&with).await;
+    let set = base("lab-").to_lowercase();
+    let body = json!({ "key": set, "label": "Lab", "grants": [lab] });
+    let path = "/api/v1/permission-sets";
+    let made = call(Method::POST, ACME, path, Some(&holder), Some(body)).await;
+    made.assert_status(201);
+
+    crate::reset_settings().await;
+    stub::ensure();
+    let base_url = env("TENANCY_BASE_URL");
+    for (token, status) in [(user_with(&grants).await, 403), (holder, 200)] {
+        let email = format!("{}@example.com", base("new-").to_lowercase());
+        let args = json!({ "email": email, "name": "Nueva", "permission_set_keys": [set] });
+        let text = format!("[[S:tool|users.create|{args}]] hacelo");
+        let thread = new_thread(&base_url, ACME, &token, None).await;
+        let mut res = post_run(&base_url, ACME, &token, &thread, &text, None).await;
+        let events = read_events(&mut res, |_| false).await;
+        let action = events
+            .iter()
+            .find(|e| e.event == "ACTION_CONFIRM_REQUIRED")
+            .map(|e| e.data["pending_action_id"].as_str().unwrap().to_string())
+            .expect("a pending action");
+        let res = confirm(&token, &action).await;
+        assert_eq!(res.status.as_u16(), status, "{}", res.body);
+        let stored: i64 = sqlx::query_scalar("SELECT count(*) FROM users WHERE email = $1")
+            .bind(&email)
+            .fetch_one(&sql().await)
+            .await
+            .unwrap();
+        assert_eq!(stored, i64::from(status == 200));
+    }
+}
