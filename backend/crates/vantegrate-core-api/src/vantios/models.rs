@@ -86,15 +86,25 @@ pub fn price_display(micro_per_mtok: u64) -> String {
 /// The list for Setup and validation: waits for a refresh when the copy is older than 24 h.
 pub async fn load(state: &AppState) -> ModelList {
     let snapshot = state.outbound.model_catalog().fresh().await;
-    from_snapshot(snapshot.as_deref())
+    from_snapshot(snapshot.as_deref(), |_| true)
 }
 
-fn from_snapshot(snapshot: Option<&vantegrate_core_outbound::CatalogSnapshot>) -> ModelList {
+/// [`load`] without the models that cannot look at a document.
+pub async fn load_with_images(state: &AppState) -> ModelList {
+    let snapshot = state.outbound.model_catalog().fresh().await;
+    from_snapshot(snapshot.as_deref(), |m| m.accepts_images())
+}
+
+fn from_snapshot(
+    snapshot: Option<&vantegrate_core_outbound::CatalogSnapshot>,
+    offered: impl Fn(&vantegrate_core_outbound::CatalogModel) -> bool,
+) -> ModelList {
     match snapshot {
         Some(s) => ModelList {
             models: s
                 .models
                 .iter()
+                .filter(|m| offered(m))
                 .map(|m| ModelEntry {
                     id: m.id.clone(),
                     name: m.name.clone(),
@@ -169,7 +179,7 @@ mod tests {
 
     #[test]
     fn a_catalogue_list_carries_its_source_prices_and_time() {
-        let list = from_snapshot(Some(&snapshot()));
+        let list = from_snapshot(Some(&snapshot()), |_| true);
         assert_eq!(list.source, VantiosModelSource::Openrouter);
         assert_eq!(list.fetched_at.to_rfc3339(), "1970-01-01T00:00:00+00:00");
         let dto = list.dto();
@@ -188,7 +198,7 @@ mod tests {
 
     #[test]
     fn without_a_catalogue_the_list_is_the_builtin_table_with_the_default_model() {
-        let list = from_snapshot(None);
+        let list = from_snapshot(None, |_| true);
         assert_eq!(list.source, VantiosModelSource::Fallback);
         for id in [
             "openai/gpt-6-luna",

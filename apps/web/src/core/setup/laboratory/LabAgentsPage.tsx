@@ -1,14 +1,15 @@
 'use client';
 
 import React from 'react';
+import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { Bot } from 'lucide-react';
 import type { LabAgentDto } from '@vantegrate/api-types';
 import DataTable, { type DataTableColumn } from '@/core/components/ui/DataTable';
 import { AppMark, type SetupAppId } from '@/core/setup/components/home/icons';
-import { SetupEmpty, SetupList, SetupPageHeader, SetupRowCard } from '@/core/setup/components/ui';
+import { SetupEmpty, SetupList, SetupPageHeader, SetupRowCard, setupBtn } from '@/core/setup/components/ui';
 import { LoadFailure } from '@/core/setup/components/ui/LoadFailure';
-import { LABORATORY_SETUP_SECTION } from './section';
+import { LABORATORY_SETUP_SECTION, TRY_ARCONTE, tryHref } from './section';
 
 const [PAGE] = LABORATORY_SETUP_SECTION.items;
 
@@ -28,6 +29,15 @@ function modelLines({ models }: LabAgentDto): string[] {
 
 const known = (agent: LabAgentDto) => agent.key in AGENTS;
 
+/** Only the reading of invoices can be tried so far. */
+function TryLink({ agent }: { agent: LabAgentDto['key'] }) {
+  return agent === TRY_ARCONTE ? (
+    <Link href={tryHref(agent)} aria-label={`Probar ${AGENTS[agent].name}`} className={setupBtn}>
+      Probar
+    </Link>
+  ) : null;
+}
+
 const COLUMNS: DataTableColumn<LabAgentDto>[] = [
   {
     key: 'agent',
@@ -45,9 +55,12 @@ const COLUMNS: DataTableColumn<LabAgentDto>[] = [
   { key: 'model', header: 'Modelo en uso', minWidth: 240,
     cell: (agent) => modelLines(agent).map((line) => <span key={line} className="block">{line}</span>),
   },
+  { key: 'try', header: 'Probar', width: 120, align: 'right', cell: ({ key }) => <TryLink agent={key} /> },
 ];
 
-async function fetchAgents(): Promise<LabAgentDto[]> {
+export const AGENTS_QUERY_KEY = ['setup', 'lab', 'agents'] as const;
+
+export async function fetchAgents(): Promise<LabAgentDto[]> {
   const res = await fetch('/api/setup/lab/agents', { cache: 'no-store' });
   if (!res.ok) throw new Error(`lab agents: ${res.status}`);
   // An agent this version of the web has no name for is left out: the API deploys first.
@@ -55,7 +68,7 @@ async function fetchAgents(): Promise<LabAgentDto[]> {
 }
 
 export function LabAgentsPage() {
-  const agents = useQuery({ queryKey: ['setup', 'lab', 'agents'], queryFn: fetchAgents, retry: false });
+  const agents = useQuery({ queryKey: AGENTS_QUERY_KEY, queryFn: fetchAgents, retry: false });
   return (
     <div className="space-y-5">
       <SetupPageHeader
@@ -81,6 +94,7 @@ export function LabAgentsPage() {
                   leading={<AppMark app={AGENTS[agent.key].app} size={40} />}
                   title={AGENTS[agent.key].name}
                   lines={[AGENTS[agent.key].appName, ...modelLines(agent)]}
+                  aside={<TryLink agent={agent.key} />}
                 />
               )}
             />

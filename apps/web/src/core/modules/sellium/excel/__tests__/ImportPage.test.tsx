@@ -6,7 +6,11 @@ const permissions = { current: new Set<string>() };
 vi.mock('@/core/auth/useEffectivePermissions', () => ({
   useEffectivePermissions: () => ({ permissions: permissions.current, roleKey: null, loading: false, error: null }),
 }));
-vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams(window.location.search) }));
+const router = vi.hoisted(() => ({ refresh: vi.fn() }));
+vi.mock('next/navigation', () => ({
+  useSearchParams: () => new URLSearchParams(window.location.search),
+  useRouter: () => router,
+}));
 
 import ImportPage from '../ImportPage';
 
@@ -41,6 +45,7 @@ class Problem {
 const lost = new TypeError('failed to fetch');
 
 beforeEach(() => {
+  router.refresh.mockReset();
   calls = [];
   answers = { 'GET /l1': draft, 'GET /l1/review': review, 'PATCH /l1': draft };
   permissions.current = new Set(['tool.sellium-import:execute', 'products:read', 'products:create', 'products:edit']);
@@ -290,6 +295,49 @@ describe('after saving', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Deshacer la carga' }));
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Deshacer' }));
     expect((await screen.findByRole('alert')).textContent).toContain('No se deshizo nada');
+  });
+});
+
+describe('the list opened next', () => {
+  it('is asked again once the products are saved, and not before', async () => {
+    let answer: (v: unknown) => void = () => {};
+    answers['POST /l1/confirm'] = new Promise((r) => (answer = r));
+    open('?load=l1&step=review');
+    fireEvent.click(await confirmButton());
+    expect(router.refresh).not.toHaveBeenCalled();
+    await act(async () => answer(saved));
+    await screen.findByRole('link', { name: 'Ver los productos' });
+    expect(router.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('is asked again when the answer of the save was lost', async () => {
+    answers['POST /l1/confirm'] = lost;
+    answers['PATCH /l1'] = new Problem(409, { code: 'IMPORT_ALREADY_SAVED', message: 'Esta carga ya se guardó.' });
+    answers['GET /l1'] = [draft, saved];
+    open('?load=l1&step=review');
+    fireEvent.click(await confirmButton());
+    await screen.findByRole('link', { name: 'Ver los productos' });
+    expect(router.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('is asked again once the load is undone', async () => {
+    answers['GET /l1'] = saved;
+    answers['POST /l1/undo'] = { ...saved, status: 'undone', undo: { deleted: 1101, restored: 143, leftAlone: [] } };
+    open('?load=l1');
+    const button = await screen.findByRole('button', { name: 'Deshacer la carga' });
+    router.refresh.mockClear();
+    fireEvent.click(button);
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Deshacer' }));
+    await screen.findByRole('heading', { name: 'Deshicimos la carga' });
+    expect(router.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('is left alone when nothing was saved', async () => {
+    answers['POST /l1/confirm'] = new Problem(502, { error: 'No se pudo contactar el servidor.' });
+    open('?load=l1&step=review');
+    fireEvent.click(await confirmButton());
+    await screen.findByRole('alert');
+    expect(router.refresh).not.toHaveBeenCalled();
   });
 });
 

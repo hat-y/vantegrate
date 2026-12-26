@@ -56,11 +56,12 @@ use vantegrate_core_store::jobs::NewJob;
 use vantegrate_core_store::secrets::SecretKeys;
 use vantegrate_core_store::vantios::AiUsageEntry;
 use vantegrate_core_store::{TenantContext, TenantTx};
+use vantegrate_core_types::arconte::ArconteProcessing;
 use vantegrate_core_types::arconte_documents::{ArconteDocumentLine, ArconteReadField};
 use vantegrate_core_types::modules;
 
 use crate::ai_ledger;
-use crate::arconte::ask;
+use crate::arconte::{ask, processing_of};
 use crate::arconte_documents::{default_settings, feature_on, line_dto, unique_key_of};
 use crate::error::ApiError;
 use crate::external_credentials::{CREDENTIAL_UNREADABLE, Payer, openrouter_client_for};
@@ -544,14 +545,9 @@ fn prompt_version() -> String {
     format!("{:x}", Sha256::digest(PROMPT))[..16].to_string()
 }
 
-/// The reading as it is kept: every value the model gave, with its own confidence and without the
-/// defaults of [`parse_reading`], plus its untouched `answer`.
-pub(crate) fn kept(
-    reading: &Reading,
-    answer: &Value,
-    kind: &'static str,
-    model: &str,
-) -> Result<NewArconteReading, serde_json::Error> {
+/// The values the model gave, normalised, each with its own confidence and without the defaults of
+/// [`parse_reading`].
+pub(crate) fn given(reading: &Reading, answer: &Value) -> Vec<ArconteReadField> {
     let unrated = |field: &str, value: String| ArconteReadField {
         field: field.to_string(),
         value,
@@ -577,13 +573,26 @@ pub(crate) fn kept(
             confidence: read.rated.then_some(read.confidence),
         }));
     }
-    let lines: Vec<ArconteDocumentLine> = reading.lines.iter().cloned().map(line_dto).collect();
+    fields
+}
+
+pub(crate) fn lines_of(reading: &Reading) -> Vec<ArconteDocumentLine> {
+    reading.lines.iter().cloned().map(line_dto).collect()
+}
+
+/// The reading as it is kept: what the model gave ([`given`]) plus its untouched `answer`.
+pub(crate) fn kept(
+    reading: &Reading,
+    answer: &Value,
+    kind: &'static str,
+    model: &str,
+) -> Result<NewArconteReading, serde_json::Error> {
     Ok(NewArconteReading {
         kind,
         model: model.to_string(),
         prompt_version: prompt_version(),
-        fields: serde_json::to_string(&fields)?,
-        lines: serde_json::to_string(&lines)?,
+        fields: serde_json::to_string(&given(reading, answer))?,
+        lines: serde_json::to_string(&lines_of(reading))?,
         answer: serde_json::to_string(answer)?,
     })
 }
@@ -728,13 +737,33 @@ struct Source<'a> {
     timeout: Duration,
 }
 
+/// One call to a model about a document.
+pub(crate) struct Call {
+    pub processing: ArconteProcessing,
+    /// A model worked on it, so it goes to the ledger.
+    pub billed: bool,
+    /// Sent, and nobody knows whether it was charged (`Asked::unsettled`).
+    pub unsettled: bool,
+    pub provider: Option<String>,
+    /// The reading with its untouched answer, or what to tell the person.
+    pub read: Result<(Reading, Value), String>,
+}
+
+impl Call {
+    /// A call that never told how it ended.
+    pub(crate) fn failed(model: &str) -> Self {
+        Self {
+            processing: processing_of(None, model, ""),
+            billed: false,
+            unsettled: true,
+            provider: None,
+            read: Err("El servicio de lectura no pudo procesar el documento.".into()),
+        }
+    }
+}
+
 /// One call with `model`; `note` is appended to the prompt (re-reading).
-async fn read_once(
-    source: &Source<'_>,
-    model: &str,
-    note: Option<&str>,
-    spent: &mut Vec<AiUsageEntry>,
-) -> Result<(Reading, Value), String> {
+async fn call(source: &Source<'_>, model: &str, note: Option<&str>) -> Call {
     let prompt = format!("{PROMPT}{}", note.unwrap_or_default());
     let request = DocumentRequest {
         model,
@@ -743,17 +772,53 @@ async fn read_once(
         declared_mime: &source.mime,
     };
     let asked = ask(source.payer, &request, source.timeout).await;
-    if asked.billed {
-        spent.push(ai_ledger::ARCONTE_READ.processing(&asked.result.procesamiento));
-    }
-    let Some(documento) = asked.result.documento else {
-        let cause = asked.result.error.filter(|_| asked.explained);
-        return Err(
-            cause.unwrap_or_else(|| "El servicio de lectura no pudo procesar el documento.".into())
-        );
+    let read = match asked.result.documento {
+        Some(documento) => parse_reading(&documento)
+            .map(|reading| (reading, documento))
+            .map_err(str::to_string),
+        None => Err(asked
+            .result
+            .error
+            .filter(|_| asked.explained)
+            .unwrap_or_else(|| "El servicio de lectura no pudo procesar el documento.".into())),
     };
-    let reading = parse_reading(&documento).map_err(str::to_string)?;
-    Ok((reading, documento))
+    Call {
+        processing: asked.result.procesamiento,
+        billed: asked.billed,
+        unsettled: asked.unsettled,
+        provider: asked.provider,
+        read,
+    }
+}
+
+async fn read_once(
+    source: &Source<'_>,
+    model: &str,
+    note: Option<&str>,
+    spent: &mut Vec<AiUsageEntry>,
+) -> Result<(Reading, Value), String> {
+    let call = call(source, model, note).await;
+    if call.billed {
+        spent.push(ai_ledger::ARCONTE_READ.processing(&call.processing));
+    }
+    call.read
+}
+
+/// The first reading of a document, with any model and storing nothing (the Laboratory).
+pub(crate) async fn try_model(
+    payer: &Payer,
+    base64: String,
+    mime: String,
+    timeout: Duration,
+    model: &str,
+) -> Call {
+    let source = Source {
+        payer,
+        base64,
+        mime,
+        timeout,
+    };
+    call(&source, model, None).await
 }
 
 /// What the worker stores when a document was read.

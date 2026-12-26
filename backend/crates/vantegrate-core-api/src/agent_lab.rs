@@ -3,6 +3,8 @@
 //!
 //! `GET`/`PUT /settings` (L2): what the tests may cost and which key pays them.
 //!
+//! Trying an agent is in `agent_lab_try` (L3).
+//!
 //! Gate: `tool.agent-lab:execute`, on its own.
 
 use axum::body::Bytes;
@@ -33,6 +35,7 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/agents", get(agents))
         .route("/settings", get(read_settings).put(write_settings))
+        .merge(crate::agent_lab_try::routes())
 }
 
 /// The model of an agent that uses the same one everywhere.
@@ -128,7 +131,7 @@ fn settings_dto(s: &LabSettings) -> LabSettingsDto {
 /// (`openrouter-<something>`, what Setup makes of «OpenRouter pruebas»). The key will be sent to
 /// OpenRouter, so any other service's (WhatsApp, an ERP) is neither offered nor accepted. The plain
 /// `openrouter` is the company's own: «the same the company uses».
-async fn keys(tx: &mut TenantTx) -> Result<Vec<ExternalCredentialStatus>, ApiError> {
+pub(crate) async fn keys(tx: &mut TenantTx) -> Result<Vec<ExternalCredentialStatus>, ApiError> {
     let mut all = tx
         .external_credential_statuses()
         .await

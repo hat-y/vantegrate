@@ -3,6 +3,8 @@
 use serde::{Deserialize, Serialize};
 use typeshare::typeshare;
 
+use crate::arconte_documents::{ArconteDocumentLine, ArconteReadField};
+
 /// The agents that run inside Vantegrate.
 #[typeshare]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -72,4 +74,45 @@ pub struct LabSettingsPageDto {
     /// Tests that came without a cost: they add nothing to `costMicroUsd`.
     #[typeshare(serialized_as = "i32")]
     pub unknown_cost_uses: i64,
+}
+
+/// Body of `POST /api/v1/admin/lab/arconte/read`.
+#[typeshare]
+#[derive(Debug, Clone, Deserialize)]
+pub struct LabReadRequest {
+    /// The document: a PDF, JPEG, PNG or WebP.
+    pub base64: String,
+    /// The OpenRouter id of the model to try.
+    pub model: String,
+    /// Read it also with the model in use.
+    pub compare: bool,
+}
+
+/// What one model read, and what it took.
+#[typeshare]
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LabReadingDto {
+    pub model: String,
+    /// The one Arconte reads with today.
+    pub in_use: bool,
+    /// Who served the model behind OpenRouter, when it says.
+    pub provider: Option<String>,
+    /// Only the values it gave; empty when it failed.
+    pub fields: Vec<ArconteReadField>,
+    pub lines: Vec<ArconteDocumentLine>,
+    /// Why there is no reading, for the person.
+    pub error: Option<String>,
+    /// Absent when nobody reported a cost: it is not free.
+    #[typeshare(serialized_as = "Option<i32>")]
+    pub cost_micro_usd: Option<i64>,
+    pub latency_ms: Option<i32>,
+}
+
+/// Response (200) of `POST /api/v1/admin/lab/arconte/read`.
+#[typeshare]
+#[derive(Debug, Clone, Serialize)]
+pub struct LabReadResponse {
+    /// The model in use first, when it was asked.
+    pub results: Vec<LabReadingDto>,
 }

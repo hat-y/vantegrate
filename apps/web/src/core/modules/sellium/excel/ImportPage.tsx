@@ -8,7 +8,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import type { ImportDto } from '@vantegrate/api-types';
 import PageHeader from '@/core/components/ui/PageHeader';
 import { useConfirm } from '@/core/components/ui/ConfirmDialog';
@@ -47,15 +47,19 @@ const RETRY_MS = 5_000;
 const POLL_MS = 3_000;
 const GIVE_UP_MS = 120_000;
 
-/** The address without navigating: a reload finds the load, its step and a save under way. */
+/**
+ * The address without navigating: a reload finds the load, its step and a save under way. It passes
+ * no state of its own, so the router learns the address and a refresh does not put the old one back.
+ */
 function remember(load: string | null, extra: Record<string, string> = {}) {
   const query = load ? `?${new URLSearchParams({ load, ...extra })}` : '';
-  window.history.replaceState(window.history.state, '', `${window.location.pathname}${query}`);
+  window.history.replaceState(null, '', `${window.location.pathname}${query}`);
 }
 
 export default function ImportPage({ object }: { object: ImportObject }) {
   const words = WORDS[object];
   const title = `Traer ${words.many} de un Excel`;
+  const router = useRouter();
   const address = useSearchParams();
   // Read once: from then on the address follows the page.
   const [first] = useState(() => ({
@@ -82,7 +86,9 @@ export default function ImportPage({ object }: { object: ImportObject }) {
     setStep(at);
     setView({ at: 'load' });
     remember(dto.id, dto.status === 'draft' ? { step: at } : {});
-  }, []);
+    // Saved or undone, the lists the browser kept from before are old: «Ver los productos» asks again.
+    if (dto.status !== 'draft') router.refresh();
+  }, [router]);
 
   const wait = useCallback((id: string, what?: 'save' | 'undo') => {
     setView({ at: 'waiting', id, what });

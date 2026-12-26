@@ -3,6 +3,7 @@
 pub mod abuse_limit;
 pub mod agent_auth;
 mod agent_lab;
+mod agent_lab_try;
 pub mod agent_llm;
 mod ai_ledger;
 mod ai_usage;

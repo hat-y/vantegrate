@@ -76,6 +76,8 @@ export function proxyToBack(opts: {
   search?: string;
   /** Relay a non-JSON success body (a text export) with the upstream `Content-Type`. */
   binary?: boolean;
+  /** How long the upstream may take; 60 s by default. */
+  timeoutMs?: number;
 }): Promise<NextResponse> {
   // Public Host comes from the ambient Next request (see backendFetch).
   return proxyToBackend({
@@ -86,7 +88,7 @@ export function proxyToBack(opts: {
     search: opts.search ?? '',
     binary: opts.binary,
     cookieHeader: opts.cookieHeader,
-    timeoutMs: 60_000,
+    timeoutMs: opts.timeoutMs ?? 60_000,
     messages: {
       timeout: 'El servidor no respondió a tiempo. Intentá de nuevo.',
       unreachable: 'No se pudo contactar el servidor. Intentá de nuevo.',

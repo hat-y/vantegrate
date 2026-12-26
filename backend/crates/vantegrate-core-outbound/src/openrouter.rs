@@ -76,6 +76,8 @@ pub fn document_mime<'a>(base64: &str, declared: &'a str) -> &'a str {
 pub struct DocumentAnswer {
     pub content: Option<String>,
     pub model: Option<String>,
+    /// Who served the model behind OpenRouter («Google», «Azure»), when it says.
+    pub provider: Option<String>,
     /// The `usage` object as received (`Null` when absent).
     pub usage: Value,
     pub error: Option<ProviderFailure>,
@@ -130,6 +132,7 @@ fn parse_document(raw: &[u8]) -> Result<DocumentAnswer, OutboundError> {
     Ok(DocumentAnswer {
         content: choice["message"]["content"].as_str().map(str::to_string),
         model: root["model"].as_str().map(str::to_string),
+        provider: root["provider"].as_str().map(str::to_string),
         usage: root["usage"].clone(),
         error,
         cut_short: choice["finish_reason"] == "length",

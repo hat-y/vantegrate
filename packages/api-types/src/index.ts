@@ -2055,6 +2055,39 @@ export interface LabCredentialDto {
 	label: string;
 }
 
+/** Body of `POST /api/v1/admin/lab/arconte/read`. */
+export interface LabReadRequest {
+	/** The document: a PDF, JPEG, PNG or WebP. */
+	base64: string;
+	/** The OpenRouter id of the model to try. */
+	model: string;
+	/** Read it also with the model in use. */
+	compare: boolean;
+}
+
+/** What one model read, and what it took. */
+export interface LabReadingDto {
+	model: string;
+	/** The one Arconte reads with today. */
+	inUse: boolean;
+	/** Who served the model behind OpenRouter, when it says. */
+	provider?: string;
+	/** Only the values it gave; empty when it failed. */
+	fields: ArconteReadField[];
+	lines: ArconteDocumentLine[];
+	/** Why there is no reading, for the person. */
+	error?: string;
+	/** Absent when nobody reported a cost: it is not free. */
+	costMicroUsd?: number;
+	latencyMs?: number;
+}
+
+/** Response (200) of `POST /api/v1/admin/lab/arconte/read`. */
+export interface LabReadResponse {
+	/** The model in use first, when it was asked. */
+	results: LabReadingDto[];
+}
+
 /** Laboratorio → Ajustes. Also the body of `PUT /api/v1/admin/lab/settings`. */
 export interface LabSettingsDto {
 	/** What the tests may cost in a month; 0 allows none. */

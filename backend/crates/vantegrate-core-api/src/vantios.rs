@@ -21,7 +21,7 @@ mod conversations;
 mod described;
 pub mod knowledge;
 mod model_values;
-mod models;
+pub(crate) mod models;
 mod order_proposals;
 mod playground;
 mod pricing;

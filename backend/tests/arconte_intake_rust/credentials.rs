@@ -54,7 +54,7 @@ async fn process(host: &str, t: &str, base64: &str) -> Raw {
     .await
 }
 
-async fn globex_licence(on: bool) {
+pub(crate) async fn globex_licence(on: bool) {
     let statement = if on {
         "INSERT INTO tenant_modules (tenant_id, module_key) SELECT id, 'arconte' FROM tenants WHERE slug = 'globex' ON CONFLICT DO NOTHING"
     } else {
