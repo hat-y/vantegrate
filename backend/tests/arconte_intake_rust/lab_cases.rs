@@ -931,6 +931,25 @@ async fn what_joined_two_suppliers_by_mistake_stops_joining_them() {
 
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and MinIO"]
+async fn what_a_correction_leaves_behind_keeps_its_group() {
+    let t = start().await;
+    let left = id_of(&created(&t, &[("supplierName", "Uno")]).await);
+    let bridge = id_of(&created(&t, &[("supplierName", "Uno"), ("supplierTaxId", LOW_CUIT)]).await);
+    let along = id_of(&created(&t, &[("supplierTaxId", LOW_CUIT)]).await);
+    group(&t, &[&left], "reserved").await;
+    let other = id_of(&created(&t, &[("supplierName", "Dos")]).await);
+    group(&t, &[&other], "improve").await;
+
+    let moved = rename(&t, &bridge, "Dos").await;
+    assert_eq!(moved["alsoMoved"], 1);
+    assert_eq!(
+        groups(&t, &[&left, &bridge, &along, &other]).await,
+        ["reserved", "improve", "improve", "improve"]
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and MinIO"]
 async fn a_deleted_case_decides_nothing() {
     let t = start().await;
     let named = |cuit: &'static str| [("supplierName", "Clisa"), ("supplierTaxId", cuit)];
@@ -989,18 +1008,28 @@ impl Random {
     }
 }
 
-const SEED: u64 = 0x5EED_CA5E;
-const STEPS: usize = 160;
+/// This one reaches the last mistake the rule had (odd/tasks/laboratorio.md, L43).
+const SEED: u64 = 12;
+const STEPS: usize = 400;
 /// Writings of a name and the name they are; "" says none.
-const NAMES: [(&str, &str); 6] = [
+const NAMES: [(&str, &str); 8] = [
     ("Clisa", "clisa"),
     ("CLI.SA", "clisa"),
     ("Del Oeste", "deloeste"),
     ("Ñandú", "nandu"),
     ("Nandu", "nandu"),
+    ("Tres", "tres"),
+    ("Cuatro", "cuatro"),
     ("", ""),
 ];
-const CUITS: [&str; 4] = [HIGH_CUIT, LOW_CUIT, "20111111112", ""];
+const CUITS: [&str; 6] = [
+    HIGH_CUIT,
+    LOW_CUIT,
+    "20111111112",
+    "27222222223",
+    "33444444445",
+    "",
+];
 
 /// A supplier a case may have: it needs a name or a CUIT.
 fn any_identity(random: &mut Random) -> (&'static str, &'static str) {
@@ -1075,9 +1104,10 @@ async fn whatever_is_done_no_supplier_is_in_both_groups() {
     let mut followed = 0;
     for step in 0..STEPS {
         let ids: Vec<String> = before.keys().cloned().collect();
-        let choice = random.below(10);
+        // With many live cases all end joined and nothing is left to go wrong: 6 deletes one.
+        let choice = if ids.len() > 9 { 6 } else { random.below(10) };
         // `(what was done, ids asked, how many others it says changed)`.
-        let (what, asked, said) = if choice < 4 || ids.is_empty() {
+        let (what, asked, said) = if choice < 2 || ids.is_empty() {
             let (name, cuit) = any_identity(&mut random);
             let case = created(&t, &[("supplierName", name), ("supplierTaxId", cuit)]).await;
             let what = format!("create {name:?} {cuit:?}");
@@ -1086,12 +1116,24 @@ async fn whatever_is_done_no_supplier_is_in_both_groups() {
             let id = random.pick(&ids).clone();
             let (name, cuit) = any_identity(&mut random);
             let revision = detail(&t, &id).await["revision"].as_i64().unwrap();
-            let fields = json!([{ "field": "supplierName", "value": name },
-                { "field": "supplierTaxId", "value": cuit }]);
-            let case = patch(&t, &id, json!({ "revision": revision, "fields": fields }))
-                .await
-                .ok(200);
-            let what = format!("patch {id} {name:?} {cuit:?}");
+            let (name_field, cuit_field) = (
+                json!({ "field": "supplierName", "value": name }),
+                json!({ "field": "supplierTaxId", "value": cuit }),
+            );
+            // Mostly one of the two, as a person corrects; a case always keeps some identity.
+            let fields = match random.below(5) {
+                0 | 1 if !name.is_empty() => json!([name_field]),
+                2 | 3 if !cuit.is_empty() => json!([cuit_field]),
+                _ => json!([name_field, cuit_field]),
+            };
+            let case = patch(
+                &t,
+                &id,
+                json!({ "revision": revision, "fields": fields.clone() }),
+            )
+            .await
+            .ok(200);
+            let what = format!("patch {id} {fields}");
             (what, vec![id], case["alsoMoved"].clone())
         } else if choice < 7 {
             let id = random.pick(&ids).clone();
@@ -1104,7 +1146,7 @@ async fn whatever_is_done_no_supplier_is_in_both_groups() {
                 vec![id],
                 done["alsoChanged"].clone(),
             )
-        } else if choice < 9 && !deleted.is_empty() {
+        } else if choice < 8 && !deleted.is_empty() {
             let mut asked = Vec::new();
             for _ in 0..=random.below(2) {
                 if !deleted.is_empty() {
@@ -1144,6 +1186,17 @@ async fn whatever_is_done_no_supplier_is_in_both_groups() {
             }
         }
         assert_eq!(said, differences(&before, &after, &asked), "{}", context());
+        // Only what ended joined to a case that was asked can have changed group; a group change
+        // reaches what was joined to it, and that did not change.
+        let reached: Vec<String> = asked
+            .iter()
+            .filter(|id| after.contains_key(*id))
+            .flat_map(|id| joined(&after, id))
+            .collect();
+        for (id, (group, ..)) in &after {
+            let was = before.get(id).map_or(group, |(was, ..)| was);
+            assert!(was == group || reached.contains(id), "{id}: {}", context());
+        }
         followed += differences(&before, &after, &asked);
         before = after;
     }

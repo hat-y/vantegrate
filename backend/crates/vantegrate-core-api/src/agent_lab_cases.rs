@@ -436,13 +436,14 @@ fn joined(cases: &[(Uuid, Option<String>, String)]) -> Vec<Vec<Uuid>> {
     suppliers
 }
 
-/// After a case left `supplier` or changed its CUIT or name: what only that joined are suppliers
-/// apart again, all in the group they have (S16).
-async fn separate(tx: &mut TenantTx, supplier: Uuid) -> Result<(), ApiError> {
-    let cases = tx
+/// Without the case `gone`, what only it joined are suppliers apart again, all in the group they
+/// have (S16).
+async fn separate(tx: &mut TenantTx, supplier: Uuid, gone: Uuid) -> Result<(), ApiError> {
+    let mut cases = tx
         .lab_supplier_identities(supplier)
         .await
         .map_err(|e| internal(&e))?;
+    cases.retain(|case| case.0 != gone);
     for apart in joined(&cases).iter().skip(1) {
         tx.split_lab_supplier(supplier, apart)
             .await
@@ -1060,16 +1061,14 @@ async fn patch(
     let (supplier, moved) = if identity == (row.tax_digits.as_deref(), row.name_key.as_str()) {
         (row.supplier_id, Vec::new())
     } else {
+        // First, so that a group it joins cannot move the ones it leaves behind.
+        separate(&mut tx, row.supplier_id, row.id).await?;
         place(&mut tx, row.id, identity, Some(&row)).await?
     };
     data.supplier_id = supplier;
     tx.update_lab_case(row.id, &data, actor)
         .await
         .map_err(|e| internal(&e))?;
-    separate(&mut tx, row.supplier_id).await?;
-    if supplier != row.supplier_id {
-        separate(&mut tx, supplier).await?;
-    }
     if severe != row.severe {
         changed.push("severe");
     }
@@ -1116,10 +1115,9 @@ async fn delete(
             .map_err(|e| internal(&e))?;
         audit(&mut tx, actor, "delete", row.id, None).await?;
         changed += 1;
-    }
-    let suppliers: HashSet<Uuid> = rows.iter().map(|r| r.supplier_id).collect();
-    for supplier in suppliers {
-        separate(&mut tx, supplier).await?;
+        // Read again: the one before it may have separated its supplier.
+        let supplier = live_or_deleted(&mut tx, row.id).await?.supplier_id;
+        separate(&mut tx, supplier, row.id).await?;
     }
     tx.commit().await.map_err(|e| internal(&e))?;
     Ok(done(changed, 0))
