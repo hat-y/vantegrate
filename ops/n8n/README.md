@@ -81,8 +81,9 @@ solo acepta ese `id` como `customerId` (otro: 403). En el chat web, un segundo t
 
 | Respuesta de las rutas | Qué pasó | Qué hace el flujo |
 | --- | --- | --- |
-| 409 `ASSISTANT_CANNOT_ORDER` | Nadie elegido, o esa persona está inactiva o sin permiso. La conversación ya pasó a una persona | Contestar normalmente y avisar que alguien va a cargar el pedido. La respuesta de ese turno sí se envía |
-| 409 `CONVERSATION_NOT_WITH_ASSISTANT` | Una persona tomó la conversación: el permiso ya no escribe | Terminar |
+| 409 `CONTACT_BLOCKED` | El contacto está bloqueado: no se cargan clientes ni pedidos | Terminar |
+| 409 `ASSISTANT_CANNOT_ORDER` | Nadie elegido, o esa persona está inactiva o sin permiso para algún campo (cliente: `Name`, `phone`; pedido: `customerId`, `notes`). La conversación ya pasó a una persona | Contestar normalmente y avisar que alguien va a cargar el pedido. La respuesta de ese turno sí se envía |
+| 409 `CONVERSATION_NOT_WITH_ASSISTANT` | Una persona tomó la conversación (o, para clientes y pedidos, la cerró después de emitido el permiso) | Terminar |
 | 403 | Otro cliente, otra conversación, o una prueba intentando escribir | No reintentar |
 
 **«Probar en el flujo real»** llega igual que un turno (con `chatInput`, `sessionId` y `channel: "Web"`), con un permiso
@@ -103,7 +104,8 @@ despedirse, devolver en la respuesta del webhook `needsHuman: true` y `needsHuma
 API key el `turnPass`. Vantegrate reenvía `model`, `messages`, `tools` (solo de tipo `function`), `tool_choice`,
 `parallel_tool_calls`, `temperature`, `top_p`, `max_tokens`, `max_completion_tokens`, las penalizaciones, `stop`,
 `seed`, `response_format`, `reasoning`, `reasoning_effort` y `stream`; el resto se descarta. Pedido de hasta 1 MiB
-y 120 s por llamada. Se rechazan (400) los modelos `:online` y las partes de tipo `file`: se cobran aparte.
+y 120 s por llamada. Se rechazan (400) los modelos que buscan en la web (`:online`, `perplexity/…`, `…-search-…`, `…-deep-research`) y las
+partes de tipo `file`: se cobran aparte.
 Límites para que un flujo en bucle se frene solo: cada respuesta hasta 4096 tokens (`max_tokens` se baja o se
 agrega), **15 llamadas por mensaje** y 60 por minuto en una conversación.
 

@@ -95,7 +95,9 @@ Un solo flujo atiende a todas las empresas, así que la separación la pone Vant
   igual. Cada conversación resuelve un solo cliente (`console_conversations.agent_customer_id`): la búsqueda por
   teléfono no devuelve nombres y el pedido solo es para ese cliente. En el chat web el teléfono es lo que dice el
   visitante, así que un borrador puede quedar a nombre del cliente cuyo teléfono escribió: lo revisa una persona.
-  Toda escritura toma el candado de la conversación y responde 409 si una persona la tomó.
+  Toda escritura toma el candado de la conversación y responde 409 si una persona la tomó. Crear clientes y
+  pedidos responde además 409 si el contacto está bloqueado o si cerraron la conversación después de emitido el
+  permiso (el token general no lo mira, como antes).
 - **Prueba del flujo real:** su permiso no tiene conversación; lee la configuración, previsualiza y pide el modelo
   (`assistant_test`). Toda escritura responde 403.
 - **Modelo** (`POST /api/v1/agent/llm/chat/completions`, `agent_llm.rs`): compatible con OpenRouter y solo con el
