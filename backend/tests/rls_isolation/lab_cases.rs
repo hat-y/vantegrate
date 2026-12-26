@@ -1,5 +1,5 @@
 //! `lab_case_suppliers` and `lab_cases` (laboratorio L4a, migration 0107): forced RLS with the
-//! policy pair, minimum grants, and a supplier that cannot be in two groups.
+//! policy pair, minimum grants, and the group kept only at the supplier.
 
 use super::vantios_grants::enter_tenant;
 use super::*;
@@ -7,19 +7,16 @@ use super::*;
 async fn supplier(
     tx: &mut sqlx::PgConnection,
     tenant: Uuid,
-    key: &str,
+    id: Uuid,
     group: &str,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query(
-        "INSERT INTO lab_case_suppliers (tenant_id, supplier_key, name_key, case_group) \
-         VALUES ($1, $2, '', $3)",
-    )
-    .bind(tenant)
-    .bind(key)
-    .bind(group)
-    .execute(&mut *tx)
-    .await
-    .map(|_| ())
+    sqlx::query("INSERT INTO lab_case_suppliers (id, tenant_id, case_group) VALUES ($1, $2, $3)")
+        .bind(id)
+        .bind(tenant)
+        .bind(group)
+        .execute(&mut *tx)
+        .await
+        .map(|_| ())
 }
 
 async fn object(tx: &mut sqlx::PgConnection, tenant: Uuid) -> Uuid {
@@ -43,13 +40,13 @@ async fn case(
     tenant: Uuid,
     object: Uuid,
     user: Uuid,
-    key: &str,
+    supplier: Uuid,
     sha: &str,
 ) -> Result<Uuid, sqlx::Error> {
     let id = Uuid::now_v7();
     sqlx::query(
         "INSERT INTO lab_cases (id, tenant_id, object_id, file_name, content_type, size_bytes, \
-           sha256, supplier_key, name_key, fields, lines, severe, origin, created_by, updated_by) \
+           sha256, supplier_id, name_key, fields, lines, severe, origin, created_by, updated_by) \
          VALUES ($1, $2, $3, 'a.pdf', 'application/pdf', 1, repeat($6, 64), $5, '', '{}', '[]', \
            false, 'upload', $4, $4)",
     )
@@ -57,7 +54,7 @@ async fn case(
     .bind(tenant)
     .bind(object)
     .bind(user)
-    .bind(key)
+    .bind(supplier)
     .bind(sha)
     .execute(&mut *tx)
     .await
@@ -68,7 +65,8 @@ async fn case(
 async fn seen(tx: &mut sqlx::PgConnection, id: Uuid) -> i64 {
     sqlx::query_scalar(
         "SELECT (SELECT count(*) FROM lab_cases WHERE id = $1) \
-         + (SELECT count(*) FROM lab_case_suppliers WHERE supplier_key = 'name:rls')",
+         + (SELECT count(*) FROM lab_case_suppliers s \
+              JOIN lab_cases c ON c.supplier_id = s.id WHERE c.id = $1)",
     )
     .bind(id)
     .fetch_one(&mut *tx)
@@ -89,13 +87,13 @@ async fn user_of(tx: &mut sqlx::PgConnection, tenant: Uuid) -> Uuid {
 async fn the_cases_force_rls_with_the_policy_pair_and_minimal_grants() {
     let pool = pool(1).await;
     for (table, updatable) in [
-        ("lab_case_suppliers", &["name_key", "case_group"][..]),
+        ("lab_case_suppliers", &["case_group"][..]),
         (
             "lab_cases",
             &[
-                "supplier_key",
-                "name_key",
+                "supplier_id",
                 "tax_digits",
+                "name_key",
                 "invoice_key",
                 "fields",
                 "lines",
@@ -163,47 +161,42 @@ async fn the_cases_force_rls_with_the_policy_pair_and_minimal_grants() {
 
 #[tokio::test]
 #[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
-async fn a_supplier_has_one_group_and_its_cases_stay_in_their_company() {
+async fn a_supplier_and_its_cases_stay_in_their_company() {
     let pool = pool(1).await;
     let (a, b) = (
         tenant_id(&pool, "acme").await,
         tenant_id(&pool, "globex").await,
     );
     let mut tx = tx_as(&pool, a).await;
-    supplier(&mut tx, a, "name:rls", "improve").await.unwrap();
+    let rls = Uuid::now_v7();
+    supplier(&mut tx, a, rls, "improve").await.unwrap();
     let (file, user) = (object(&mut tx, a).await, user_of(&mut tx, a).await);
-    let id = case(&mut tx, a, file, user, "name:rls", "b").await.unwrap();
+    let id = case(&mut tx, a, file, user, rls, "b").await.unwrap();
     assert_eq!(seen(&mut tx, id).await, 2);
     enter_tenant(&mut tx, b).await;
     assert_eq!(seen(&mut tx, id).await, 0, "invisible to globex");
     // Globex cannot hang a case on acme's supplier nor file.
     let other = user_of(&mut tx, b).await;
-    let err = case(&mut tx, b, file, other, "name:rls", "c")
+    let err = case(&mut tx, b, file, other, rls, "c")
         .await
         .expect_err("acme's");
     assert_eq!(sqlstate(&err).as_deref(), Some("23503"), "{err}");
     drop(tx);
 
     for (sql, code) in [
-        // A second group for the same supplier.
-        ("supplier", "23505"),
         // The same file twice among the live cases.
         ("file", "23505"),
         // A supplier that does not exist.
         ("orphan", "23503"),
     ] {
         let mut tx = tx_as(&pool, a).await;
-        supplier(&mut tx, a, "name:rls", "improve").await.unwrap();
+        let rls = Uuid::now_v7();
+        supplier(&mut tx, a, rls, "improve").await.unwrap();
         let (file, user) = (object(&mut tx, a).await, user_of(&mut tx, a).await);
-        case(&mut tx, a, file, user, "name:rls", "b").await.unwrap();
+        case(&mut tx, a, file, user, rls, "b").await.unwrap();
         let err = match sql {
-            "supplier" => supplier(&mut tx, a, "name:rls", "reserved")
-                .await
-                .unwrap_err(),
-            "file" => case(&mut tx, a, file, user, "name:rls", "b")
-                .await
-                .unwrap_err(),
-            _ => case(&mut tx, a, file, user, "name:none", "d")
+            "file" => case(&mut tx, a, file, user, rls, "b").await.unwrap_err(),
+            _ => case(&mut tx, a, file, user, Uuid::now_v7(), "d")
                 .await
                 .unwrap_err(),
         };
@@ -211,7 +204,7 @@ async fn a_supplier_has_one_group_and_its_cases_stay_in_their_company() {
     }
 
     let mut tx = tx_as(&pool, a).await;
-    let err = supplier(&mut tx, b, "name:rls", "improve")
+    let err = supplier(&mut tx, b, Uuid::now_v7(), "improve")
         .await
         .expect_err("a row of globex under acme's context");
     assert_eq!(sqlstate(&err).as_deref(), Some("42501"), "{err}");

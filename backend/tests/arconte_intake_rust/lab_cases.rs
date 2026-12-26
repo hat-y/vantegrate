@@ -120,17 +120,13 @@ fn pointer(problem: &Value) -> &str {
     problem["errors"][0]["pointer"].as_str().unwrap()
 }
 
-/// The supplier keys of acme.
-async fn suppliers() -> Vec<String> {
-    sqlx::query_scalar(
-        "SELECT supplier_key FROM lab_case_suppliers s \
-         WHERE tenant_id = (SELECT id FROM tenants WHERE slug = 'acme') \
-           AND EXISTS (SELECT 1 FROM lab_cases c WHERE c.tenant_id = s.tenant_id \
-                       AND c.supplier_key = s.supplier_key) ORDER BY 1",
+/// How many suppliers the live cases of acme have.
+async fn suppliers() -> i64 {
+    count(
+        "SELECT count(DISTINCT supplier_id) FROM lab_cases WHERE deleted_at IS NULL \
+         AND tenant_id = (SELECT id FROM tenants WHERE slug = 'acme')",
     )
-    .fetch_all(&sql().await)
     .await
-    .unwrap()
 }
 
 #[tokio::test]
@@ -396,66 +392,60 @@ async fn the_group_belongs_to_the_supplier() {
 async fn the_same_name_with_and_without_cuit_is_one_supplier() {
     let t = start().await;
     let cuit = valid_cuit();
-    let tax = format!("tax:{cuit}");
-    // Name first: its case moves to the CUIT's supplier, with its group.
+    // Name first: the CUIT's case joins it, in its group.
     let a = id_of(&created(&t, &[("supplierName", "Ñandú, S.A.")]).await);
     group(&t, &[&a], "reserved").await;
-    let b = id_of(
+    let fields = [
+        ("supplierTaxId", cuit.as_str()),
+        ("supplierName", "NANDU SA"),
+    ];
+    let b = id_of(&created(&t, &fields).await);
+    assert_eq!(suppliers().await, 1);
+    assert_eq!(groups(&t, &[&a, &b]).await, ["reserved", "reserved"]);
+    // By CUIT alone, and in chain: another name with the same CUIT is the same supplier.
+    let c = id_of(
         &created(
             &t,
-            &[("supplierTaxId", &cuit), ("supplierName", "NANDU SA")],
+            &[("supplierTaxId", &dashed(&cuit)), ("supplierName", "Otro")],
         )
         .await,
     );
-    assert_eq!(suppliers().await, std::slice::from_ref(&tax));
-    assert_eq!(groups(&t, &[&a, &b]).await, ["reserved", "reserved"]);
-    // CUIT first: the name alone goes to it.
-    let c = id_of(&created(&t, &[("supplierName", "nandu s.a.")]).await);
-    assert_eq!(suppliers().await, std::slice::from_ref(&tax));
-    assert_eq!(groups(&t, &[&c]).await, ["reserved"]);
+    let d = id_of(&created(&t, &[("supplierName", "otro.")]).await);
+    assert_eq!(suppliers().await, 1);
+    assert_eq!(groups(&t, &[&c, &d]).await, ["reserved", "reserved"]);
+    // Sharing nothing, another one.
+    created(&t, &[("supplierName", "Del Oeste")]).await;
+    assert_eq!(suppliers().await, 2);
+}
 
-    // Another CUIT with the same name is another supplier; the name alone picks always the same.
-    let other = valid_cuit();
-    created(
-        &t,
-        &[("supplierTaxId", &other), ("supplierName", "Nandu SA")],
-    )
-    .await;
-    created(&t, &[("supplierName", "Nandu SA")]).await;
-    let mut both = vec![tax, format!("tax:{other}")];
-    both.sort();
-    assert_eq!(suppliers().await, both);
-
-    // A CUIT added to a case that had the name only takes the others with it.
-    let d = id_of(&created(&t, &[("supplierName", "Del Oeste")]).await);
-    let e = id_of(&created(&t, &[("supplierName", "del oeste.")]).await);
-    group(&t, &[&d], "reserved").await;
-    let added = valid_cuit();
-    patch(
-        &t,
-        &d,
-        json!({ "revision": 1, "fields": [{ "field": "supplierTaxId", "value": added }] }),
-    )
-    .await
-    .ok(200);
-    assert_eq!(groups(&t, &[&d, &e]).await, ["reserved", "reserved"]);
-    assert!(!suppliers().await.contains(&"name:deloeste".to_string()));
-    assert!(suppliers().await.contains(&format!("tax:{added}")));
-
-    // A CUIT corrected to one nobody has, or taken away, leaves the group as it was.
-    let fixed = valid_cuit();
-    for (revision, cuit) in [(2, json!(fixed)), (3, Value::Null)] {
-        patch(
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and MinIO"]
+async fn a_correction_that_matches_nobody_keeps_the_group() {
+    let t = start().await;
+    let first = valid_cuit();
+    let fields = [
+        ("supplierTaxId", first.as_str()),
+        ("supplierName", "Del Oeste"),
+    ];
+    let a = id_of(&created(&t, &fields).await);
+    let b = id_of(&created(&t, &fields).await);
+    group(&t, &[&a], "reserved").await;
+    // Alone or with others left behind, the corrected case takes its group along.
+    for (revision, cuit, name) in [(1, valid_cuit(), "Nuevo"), (2, valid_cuit(), "Otro nuevo")] {
+        let changed = patch(
             &t,
-            &d,
-            json!({ "revision": revision,
-                "fields": [{ "field": "supplierTaxId", "value": cuit }] }),
+            &a,
+            json!({ "revision": revision, "fields": [
+                { "field": "supplierTaxId", "value": cuit },
+                { "field": "supplierName", "value": name }] }),
         )
         .await
         .ok(200);
-        assert_eq!(groups(&t, &[&d, &e]).await, ["reserved", "reserved"]);
+        assert_eq!(group_of(&changed), "reserved");
+        assert_eq!(changed["alsoMoved"], 0);
+        assert_eq!(groups(&t, &[&b]).await, ["reserved"]);
+        assert_eq!(suppliers().await, 2);
     }
-    assert!(suppliers().await.contains(&"name:deloeste".to_string()));
 }
 
 #[tokio::test]
@@ -659,7 +649,7 @@ async fn cases_of_a_new_supplier_created_at_once_make_one_supplier() {
     for res in [all.0, all.1, all.2, all.3, all.4, all.5] {
         res.ok(201);
     }
-    assert_eq!(suppliers().await, [format!("tax:{cuit}")]);
+    assert_eq!(suppliers().await, 1);
 
     let body = draft(&file(), &name);
     let (a, b) = tokio::join!(create(&t, body.clone()), create(&t, body));
@@ -687,9 +677,9 @@ async fn a_company_keeps_up_to_500_live_cases() {
     let id = id_of(&created(&t, &[("supplierName", "Lleno")]).await);
     exec(&format!(
         "INSERT INTO lab_cases (id, tenant_id, object_id, file_name, content_type, size_bytes, \
-           sha256, supplier_key, name_key, fields, lines, severe, origin, created_by, updated_by) \
+           sha256, supplier_id, name_key, fields, lines, severe, origin, created_by, updated_by) \
          SELECT gen_random_uuid(), tenant_id, object_id, file_name, content_type, size_bytes, \
-           lpad(to_hex(n), 64, '0'), supplier_key, name_key, fields, lines, severe, origin, \
+           lpad(to_hex(n), 64, '0'), supplier_id, name_key, fields, lines, severe, origin, \
            created_by, updated_by \
          FROM lab_cases, generate_series(1, 499) n WHERE id = '{id}'"
     ))
@@ -867,5 +857,426 @@ async fn bringing_a_document_asks_to_read_it_whole() {
         get(ACME, &candidates, token).await.problem(403, code);
     }
     assert_eq!(list(&lab_only).await["cases"], json!([]));
+    reset_settings().await;
+}
+
+// ── One supplier, one group (S16) ──────────────────────────────────────────────────────────────
+
+const HIGH_CUIT: &str = "30999999995";
+const LOW_CUIT: &str = "20999999995";
+
+fn group_of(case: &Value) -> &str {
+    case["summary"]["group"].as_str().unwrap()
+}
+
+async fn rename(t: &str, id: &str, name: &str) -> Value {
+    let revision = detail(t, id).await["revision"].as_i64().unwrap();
+    patch(
+        t,
+        id,
+        json!({ "revision": revision, "fields": [{ "field": "supplierName", "value": name }] }),
+    )
+    .await
+    .ok(200)
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and MinIO"]
+async fn one_name_under_two_cuits_is_one_supplier() {
+    let t = start().await;
+    let mut ids = Vec::new();
+    for cuit in [HIGH_CUIT, "", "20111111112", ""] {
+        let fields = [("supplierName", "Clisa"), ("supplierTaxId", cuit)];
+        ids.push(id_of(&created(&t, &fields).await));
+    }
+    let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+    let got = groups(&t, &ids).await;
+    assert!(got.iter().all(|g| *g == got[0]), "{got:?}");
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and MinIO"]
+async fn a_deleted_case_decides_nothing() {
+    let t = start().await;
+    let named = |cuit: &'static str| [("supplierName", "Clisa"), ("supplierTaxId", cuit)];
+    let kept = id_of(&created(&t, &named(HIGH_CUIT)).await);
+    let gone = id_of(&created(&t, &named(LOW_CUIT)).await);
+    post(&t, &format!("{CASES}/delete"), json!({ "ids": [gone] }))
+        .await
+        .ok(200);
+    let alone = created(&t, &[("supplierName", "Clisa")]).await;
+    assert_eq!(group_of(&alone), groups(&t, &[&kept]).await[0]);
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and MinIO"]
+async fn joining_two_suppliers_is_never_silent() {
+    let t = start().await;
+    let looked =
+        id_of(&created(&t, &[("supplierName", "Uno"), ("supplierTaxId", HIGH_CUIT)]).await);
+    let held = id_of(&created(&t, &[("supplierName", "Dos")]).await);
+    group(&t, &[&held], "reserved").await;
+
+    // Alone at its supplier, the corrected case joins the other one, which stays as it was.
+    let moved = rename(&t, &looked, "Dos").await;
+    assert_eq!(moved["alsoMoved"], 0);
+    assert_eq!(group_of(&moved), "reserved");
+    assert_eq!(groups(&t, &[&held]).await, ["reserved"]);
+
+    // With a case of its own CUIT, the correction joins two groups: all to improve, and said.
+    group(&t, &[&held], "improve").await;
+    let sibling = id_of(&created(&t, &[("supplierTaxId", LOW_CUIT)]).await);
+    let other = id_of(&created(&t, &[("supplierTaxId", LOW_CUIT)]).await);
+    let third = id_of(&created(&t, &[("supplierName", "Tres")]).await);
+    group(&t, &[&sibling], "improve").await;
+    group(&t, &[&third], "reserved").await;
+    let joined = rename(&t, &sibling, "Tres").await;
+    assert_eq!(joined["alsoMoved"], 1);
+    assert_eq!(
+        groups(&t, &[&sibling, &other, &third]).await,
+        ["improve", "improve", "improve"]
+    );
+}
+
+/// A fixed sequence of numbers: the same on every run.
+struct Random(u64);
+
+impl Random {
+    fn below(&mut self, n: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 % n as u64) as usize
+    }
+
+    fn pick<'a, T>(&mut self, from: &'a [T]) -> &'a T {
+        &from[self.below(from.len())]
+    }
+}
+
+const SEED: u64 = 0x5EED_CA5E;
+const STEPS: usize = 160;
+/// Writings of a name and the name they are; "" says none.
+const NAMES: [(&str, &str); 6] = [
+    ("Clisa", "clisa"),
+    ("CLI.SA", "clisa"),
+    ("Del Oeste", "deloeste"),
+    ("Ñandú", "nandu"),
+    ("Nandu", "nandu"),
+    ("", ""),
+];
+const CUITS: [&str; 4] = [HIGH_CUIT, LOW_CUIT, "20111111112", ""];
+
+/// A supplier a case may have: it needs a name or a CUIT.
+fn any_identity(random: &mut Random) -> (&'static str, &'static str) {
+    loop {
+        let (name, cuit) = (random.pick(&NAMES).0, *random.pick(&CUITS));
+        if !name.is_empty() || !cuit.is_empty() {
+            return (name, cuit);
+        }
+    }
+}
+
+/// `id -> (group, folded name, CUIT digits)` of the live cases.
+type Live = std::collections::BTreeMap<String, (String, String, String)>;
+
+async fn live(t: &str) -> Live {
+    let cases = list(t).await["cases"].as_array().unwrap().clone();
+    cases
+        .iter()
+        .map(|c| {
+            let name = c["supplierName"].as_str().unwrap_or_default();
+            let folded = NAMES.iter().find(|n| n.0 == name).unwrap().1;
+            let digits: String = c["supplierTaxId"]
+                .as_str()
+                .unwrap_or_default()
+                .chars()
+                .filter(char::is_ascii_digit)
+                .collect();
+            let group = c["group"].as_str().unwrap().to_string();
+            (
+                c["id"].as_str().unwrap().to_string(),
+                (group, folded.to_string(), digits),
+            )
+        })
+        .collect()
+}
+
+/// Cases live before and after whose group changed, not counting `asked`.
+fn differences(before: &Live, after: &Live, asked: &[String]) -> i64 {
+    before
+        .iter()
+        .filter(|(id, _)| !asked.contains(id))
+        .filter(|(id, was)| after.get(*id).is_some_and(|now| now.0 != was.0))
+        .count() as i64
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and MinIO"]
+async fn whatever_is_done_no_supplier_is_in_both_groups() {
+    let t = start().await;
+    let mut random = Random(SEED);
+    let mut before = Live::new();
+    let mut deleted: Vec<String> = Vec::new();
+    let mut history: Vec<String> = Vec::new();
+    let mut followed = 0;
+    for step in 0..STEPS {
+        let ids: Vec<String> = before.keys().cloned().collect();
+        let choice = random.below(10);
+        // `(what was done, ids asked, how many others it says changed)`.
+        let (what, asked, said) = if choice < 4 || ids.is_empty() {
+            let (name, cuit) = any_identity(&mut random);
+            let case = created(&t, &[("supplierName", name), ("supplierTaxId", cuit)]).await;
+            let what = format!("create {name:?} {cuit:?}");
+            (what, vec![id_of(&case)], case["alsoMoved"].clone())
+        } else if choice < 6 {
+            let id = random.pick(&ids).clone();
+            let (name, cuit) = any_identity(&mut random);
+            let revision = detail(&t, &id).await["revision"].as_i64().unwrap();
+            let fields = json!([{ "field": "supplierName", "value": name },
+                { "field": "supplierTaxId", "value": cuit }]);
+            let case = patch(&t, &id, json!({ "revision": revision, "fields": fields }))
+                .await
+                .ok(200);
+            let what = format!("patch {id} {name:?} {cuit:?}");
+            (what, vec![id], case["alsoMoved"].clone())
+        } else if choice < 7 {
+            let id = random.pick(&ids).clone();
+            let done = post(&t, &format!("{CASES}/delete"), json!({ "ids": [id] }))
+                .await
+                .ok(200);
+            deleted.push(id.clone());
+            (
+                format!("delete {id}"),
+                vec![id],
+                done["alsoChanged"].clone(),
+            )
+        } else if choice < 9 && !deleted.is_empty() {
+            let mut asked = Vec::new();
+            for _ in 0..=random.below(2) {
+                if !deleted.is_empty() {
+                    asked.push(deleted.swap_remove(random.below(deleted.len())));
+                }
+            }
+            let done = post(&t, &format!("{CASES}/restore"), json!({ "ids": asked }))
+                .await
+                .ok(200);
+            let what = format!("restore {asked:?}");
+            (what, asked, done["alsoChanged"].clone())
+        } else {
+            let asked = vec![random.pick(&ids).clone()];
+            let to = *random.pick(&["improve", "reserved", "reserved"]);
+            let done = group(&t, &[&asked[0]], to).await;
+            let what = format!("group {asked:?} {to}");
+            (what, asked, done["alsoChanged"].clone())
+        };
+        history.push(what);
+        let after = live(&t).await;
+        let context = || format!("seed {SEED:#x}, step {step}:\n{}", history.join("\n"));
+        for (a, (group, name, cuit)) in &after {
+            for (b, (other, other_name, other_cuit)) in &after {
+                let same = (!name.is_empty() && name == other_name)
+                    || (!cuit.is_empty() && cuit == other_cuit);
+                assert!(!same || group == other, "{a} and {b}: {}", context());
+            }
+        }
+        assert_eq!(said, differences(&before, &after, &asked), "{}", context());
+        followed += differences(&before, &after, &asked);
+        before = after;
+    }
+    assert!(followed > 0, "the sequence never joins two groups");
+}
+
+// ── A write that is interrupted or waits (F1, F3) ──────────────────────────────────────────────
+
+/// Acme's turn to write cases, taken here: every write of the server waits for [`Held::release`].
+struct Held {
+    tx: sqlx::Transaction<'static, sqlx::Postgres>,
+    pool: sqlx::PgPool,
+    pid: i32,
+}
+
+impl Held {
+    async fn take() -> Held {
+        let pool = sql().await;
+        let mut tx = pool.begin().await.unwrap();
+        sqlx::query(
+            "SELECT pg_advisory_xact_lock(hashtextextended('lab-cases:' || id::text, 0)) \
+             FROM tenants WHERE slug = 'acme'",
+        )
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        let pid = sqlx::query_scalar("SELECT pg_backend_pid()")
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+        Held { tx, pool, pid }
+    }
+
+    /// Returns once a request of the server is waiting for the turn.
+    async fn wait_for_a_writer(&self) {
+        for _ in 0..100 {
+            let blocked: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))",
+            )
+            .bind(self.pid)
+            .fetch_one(&self.pool)
+            .await
+            .unwrap();
+            if blocked > 0 {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        panic!("the write did not wait for the company's turn");
+    }
+
+    async fn release(self) {
+        self.tx.rollback().await.unwrap();
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and MinIO"]
+async fn a_client_that_leaves_does_not_leave_a_file_without_its_case() {
+    use tokio::io::AsyncWriteExt;
+
+    let t = start().await;
+    let bytes = file();
+    let held = Held::take().await;
+    let body = draft(&bytes, &[("supplierName", "Cortado")]).to_string();
+    let base = env("TENANCY_BASE_URL");
+    let address = base.trim_start_matches("http://").trim_end_matches('/');
+    let mut client = tokio::net::TcpStream::connect(address).await.unwrap();
+    let request = format!(
+        "POST {CASES} HTTP/1.1\r\nHost: {ACME}\r\nAuthorization: Bearer {t}\r\n\
+         Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    );
+    client.write_all(request.as_bytes()).await.unwrap();
+    held.wait_for_a_writer().await;
+    // The file is up and the row is not written yet: the client goes away.
+    drop(client);
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    held.release().await;
+    let mut cases = 0;
+    for _ in 0..50 {
+        cases = list(&t).await["cases"].as_array().unwrap().len();
+        if cases == 1 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    assert_eq!(cases, 1, "what was uploaded has its case");
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and MinIO"]
+async fn a_grant_taken_away_while_a_write_waits_stops_it() {
+    let admin_of_cases = start().await;
+    let live = id_of(&created(&admin_of_cases, &[("supplierName", "Queda")]).await);
+    let gone = id_of(&created(&admin_of_cases, &[("supplierName", "Borrado")]).await);
+    post(
+        &admin_of_cases,
+        &format!("{CASES}/delete"),
+        json!({ "ids": [gone] }),
+    )
+    .await
+    .ok(200);
+    let snapshot = || async {
+        let cases = list(&admin_of_cases).await;
+        let deleted = get(ACME, &format!("{CASES}?deleted=true"), &admin_of_cases)
+            .await
+            .ok(200);
+        format!("{cases}{deleted}")
+    };
+    let before = snapshot().await;
+    let objects = "SELECT count(*) FROM stored_objects WHERE deleted_at IS NULL";
+    let stored = count(objects).await;
+    let writes = [
+        (
+            Method::POST,
+            CASES.to_string(),
+            draft(&file(), &[("supplierName", "Nuevo")]),
+        ),
+        (
+            Method::PATCH,
+            format!("{CASES}/{live}"),
+            json!({ "revision": 1, "severe": true }),
+        ),
+        (
+            Method::POST,
+            format!("{CASES}/group"),
+            json!({ "ids": [live], "group": "reserved" }),
+        ),
+        (
+            Method::POST,
+            format!("{CASES}/delete"),
+            json!({ "ids": [live] }),
+        ),
+        (
+            Method::POST,
+            format!("{CASES}/restore"),
+            json!({ "ids": [gone] }),
+        ),
+    ];
+    for (method, path, body) in writes {
+        let who = user_with(ACME, &[LAB]).await;
+        let held = Held::take().await;
+        let (token, target, sent) = (who.clone(), path.clone(), method.clone());
+        let request =
+            tokio::spawn(async move { raw(sent, ACME, &target, Some(&token), Some(body)).await });
+        held.wait_for_a_writer().await;
+        exec(&format!(
+            "DELETE FROM user_permission_sets WHERE user_id = '{}'",
+            sub(&who)
+        ))
+        .await;
+        held.release().await;
+        let res = request.await.unwrap();
+        assert_eq!(res.status.as_u16(), 403, "{method} {path}");
+        assert_eq!(res.json()["code"], "FORBIDDEN", "{method} {path}");
+        assert_eq!(snapshot().await, before, "{method} {path}");
+    }
+    assert_eq!(count(objects).await, stored);
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn only_a_file_that_is_not_there_is_called_missing() {
+    stub::ensure();
+    configure(&["read/good"], "ctrl/agree", json!({})).await;
+    start().await;
+    let who = reader(&[]).await;
+    let (missing, _, _) = read_document().await;
+    let (broken, _, _) = read_document().await;
+    for (id, scope) in [(&missing, "acme"), (&broken, "globex")] {
+        // Nothing is there; and a key of another company, which storage refuses.
+        exec(&format!(
+            "UPDATE arconte_documents SET status = 'approved', storage_key = \
+             (SELECT id FROM tenants WHERE slug = '{scope}')::text || '/arconte/{}' \
+             WHERE id = '{id}'",
+            Uuid::now_v7()
+        ))
+        .await;
+    }
+    let body = json!({ "documentIds": [missing, broken], "severe": false });
+    let done = post(&who, &format!("{CASES}/from-documents"), body)
+        .await
+        .ok(200);
+    assert_eq!(done["created"], 0, "{done}");
+    assert_eq!(done["alsoMoved"], 0);
+    let reasons: Vec<&str> = done["skipped"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["reason"].as_str().unwrap())
+        .collect();
+    assert_eq!(reasons[0], "No se encontró el archivo del documento.");
+    assert_eq!(
+        reasons[1],
+        "No se pudo copiar el archivo del documento. Probá de nuevo."
+    );
     reset_settings().await;
 }

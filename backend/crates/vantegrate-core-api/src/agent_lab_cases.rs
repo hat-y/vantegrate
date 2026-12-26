@@ -18,7 +18,7 @@ use base64::Engine;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
-use vantegrate_core_storage::{ObjectKey, ObjectStore, Scope, UploadPolicy};
+use vantegrate_core_storage::{ObjectKey, ObjectStore, Scope, StorageError, UploadPolicy};
 use vantegrate_core_store::arconte_documents::{ArconteLineRow, like_pattern};
 use vantegrate_core_store::lab_cases::{LabCaseData, LabCaseRow, NewLabCase};
 use vantegrate_core_store::setup_audit::SetupAuditEntry;
@@ -304,7 +304,7 @@ fn identity(values: &Values) -> Result<(Option<String>, String), ApiError> {
     Ok((tax, name))
 }
 
-/// Everything of a case that follows from its values, with `supplier_key` still to choose.
+/// Everything of a case that follows from its values, with `supplier_id` still to choose.
 fn case_data(
     values: &Values,
     lines: &[ArconteDocumentLine],
@@ -313,7 +313,7 @@ fn case_data(
     let (tax_digits, name_key) = identity(values)?;
     let v = |field| get_value(values, field);
     Ok(LabCaseData {
-        supplier_key: String::new(),
+        supplier_id: Uuid::nil(),
         name_key,
         tax_digits,
         invoice_key: unique_key_of(
@@ -349,88 +349,83 @@ fn balancing(improve: i64, reserved: i64) -> &'static str {
     }
 }
 
-/// The supplier of the case `id`, adding it when it is new. `was` is the case before a change.
+/// Where the case `id` goes by its CUIT and name (S16): the supplier of the other live cases that
+/// share either; several become one, in «Para mejorar» when their groups differ (what was looked at
+/// cannot be reserved). Without any, its own `current` one if it is alone there, else a new one in
+/// its group, or balanced for a new case. Also the other live cases whose group changed.
 async fn place(
     tx: &mut TenantTx,
     id: Uuid,
-    data: &LabCaseData,
-    was: Option<&LabCaseRow>,
-) -> Result<String, ApiError> {
-    let name = &data.name_key;
-    let key = match &data.tax_digits {
-        Some(tax) => format!("tax:{tax}"),
-        None => tx
-            .lab_supplier_of_name(name, id)
+    (tax_digits, name_key): (Option<&str>, &str),
+    current: Option<&LabCaseRow>,
+) -> Result<(Uuid, Vec<Uuid>), ApiError> {
+    let found = tx
+        .lab_suppliers_matching(id, tax_digits, name_key)
+        .await
+        .map_err(|e| internal(&e))?;
+    let Some((to, first)) = found.first() else {
+        let group = match current {
+            Some(case) => {
+                let there = tx
+                    .lab_supplier_cases(case.supplier_id)
+                    .await
+                    .map_err(|e| internal(&e))?;
+                if there.iter().all(|other| *other == id) {
+                    return Ok((case.supplier_id, Vec::new()));
+                }
+                case.case_group.clone()
+            }
+            None => {
+                let (improve, reserved) = tx
+                    .lab_invoices_by_group(id)
+                    .await
+                    .map_err(|e| internal(&e))?;
+                balancing(improve, reserved).to_string()
+            }
+        };
+        let new = tx
+            .insert_lab_supplier(&group)
             .await
-            .map_err(|e| internal(&e))?
-            .unwrap_or_else(|| format!("name:{name}")),
+            .map_err(|e| internal(&e))?;
+        return Ok((new, Vec::new()));
     };
-    let known = tx
-        .lab_supplier_group(&key)
-        .await
-        .map_err(|e| internal(&e))?;
-    let group = match known {
-        Some(group) => group,
-        None => {
-            // A CUIT for a supplier known only by name: it keeps the group it had.
-            let mut inherited = None;
-            // So does a case that keeps its name: its CUIT was corrected or taken away.
-            let same_name = was
-                .filter(|w| !name.is_empty() && w.name_key == *name)
-                .map(|w| w.case_group.clone());
-            if data.tax_digits.is_some() {
-                let by_name = tx.lab_names_to_move(name).await.map_err(|e| internal(&e))?;
-                if let Some(old) = by_name.first() {
-                    inherited = tx.lab_supplier_group(old).await.map_err(|e| internal(&e))?;
-                }
-            }
-            match inherited.or(same_name) {
-                Some(group) => group,
-                None => {
-                    let (improve, reserved) = tx
-                        .lab_invoices_by_group(id)
-                        .await
-                        .map_err(|e| internal(&e))?;
-                    balancing(improve, reserved).to_string()
-                }
-            }
+    let group = if found.iter().all(|(_, group)| group == first) {
+        first.as_str()
+    } else {
+        "improve"
+    };
+    let mut moved = Vec::new();
+    for (supplier, was) in &found {
+        if was != group {
+            moved.extend(
+                tx.lab_supplier_cases(*supplier)
+                    .await
+                    .map_err(|e| internal(&e))?,
+            );
         }
-    };
-    tx.put_lab_supplier(&key, name, &group)
-        .await
-        .map_err(|e| internal(&e))?;
-    Ok(key)
-}
-
-/// Keeps every case known by this name alone at the CUIT supplier of the name, when there is one.
-async fn rehome(tx: &mut TenantTx, name: &str) -> Result<(), ApiError> {
-    let from = tx.lab_names_to_move(name).await.map_err(|e| internal(&e))?;
-    if from.is_empty() {
-        return Ok(());
-    }
-    let to = tx
-        .lab_supplier_of_name(name, Uuid::nil())
-        .await
-        .map_err(|e| internal(&e))?
-        .unwrap_or_else(|| format!("name:{name}"));
-    for old in from.into_iter().filter(|old| *old != to) {
-        // The supplier that receives them keeps its group; a new one takes theirs.
-        let mut group = tx.lab_supplier_group(&to).await.map_err(|e| internal(&e))?;
-        if group.is_none() {
-            group = tx
-                .lab_supplier_group(&old)
+        if supplier != to {
+            tx.merge_lab_suppliers(*supplier, *to)
                 .await
                 .map_err(|e| internal(&e))?;
         }
-        let group = group.unwrap_or_else(|| "improve".to_string());
-        tx.put_lab_supplier(&to, name, &group)
-            .await
-            .map_err(|e| internal(&e))?;
-        tx.move_lab_names(name, &old, &to)
-            .await
-            .map_err(|e| internal(&e))?;
+    }
+    tx.set_lab_supplier_group(*to, group)
+        .await
+        .map_err(|e| internal(&e))?;
+    moved.retain(|other| *other != id);
+    Ok((*to, moved))
+}
+
+/// Audits the cases whose group followed a write of another one.
+async fn audit_moved(tx: &mut TenantTx, actor: Uuid, moved: &[Uuid]) -> Result<(), ApiError> {
+    for id in moved {
+        audit(tx, actor, "group", *id, None).await?;
     }
     Ok(())
+}
+
+fn count(n: usize) -> i32 {
+    i32::try_from(n).unwrap_or(i32::MAX)
 }
 
 // ── Rows -> DTO ────────────────────────────────────────────────────────────────────────────────
@@ -528,6 +523,7 @@ fn detail_dto(row: &LabCaseRow) -> Result<LabCaseDetailDto, ApiError> {
         read_lines: content.read.map(|(_, lines)| lines).unwrap_or_default(),
         lines: content.lines,
         revision: row.revision,
+        also_moved: 0,
     })
 }
 
@@ -710,13 +706,23 @@ struct Draft {
     document: Option<Uuid>,
 }
 
-/// Stores the file and the case. The file goes up before the company's lock is taken, and is
-/// removed when the case is not kept.
-async fn keep(
-    state: &AppState,
-    principal: &Principal,
-    draft: Draft,
-) -> Result<LabCaseDetailDto, ApiError> {
+/// A case that was kept, and the other cases whose group followed it.
+struct Kept {
+    case: LabCaseDetailDto,
+    moved: Vec<Uuid>,
+}
+
+/// Stores the file and the case on a task of its own: a request that is dropped (the client left,
+/// or it took too long) must not leave the file without its row.
+async fn keep(state: &AppState, principal: &Principal, draft: Draft) -> Result<Kept, ApiError> {
+    let (state, principal) = (state.clone(), principal.clone());
+    tokio::spawn(async move { store(&state, &principal, draft).await })
+        .await
+        .map_err(|e| ApiError::internal(&e))?
+}
+
+/// The file goes up before the company's lock is taken, and is removed when the case is not kept.
+async fn store(state: &AppState, principal: &Principal, draft: Draft) -> Result<Kept, ApiError> {
     let mut data = case_data(&draft.values, &draft.lines, draft.severe)?;
     let sha256 = format!("{:x}", Sha256::digest(&draft.bytes));
     let mut tx = begin(state, &principal.tenant).await?;
@@ -758,7 +764,9 @@ async fn keep(
             .await
             .map_err(|e| internal(&e))?;
         let id = new_id();
-        data.supplier_key = place(&mut tx, id, &data, None).await?;
+        let identity = (data.tax_digits.as_deref(), data.name_key.as_str());
+        let (supplier, moved) = place(&mut tx, id, identity, None).await?;
+        data.supplier_id = supplier;
         let reading = draft.reading.as_ref();
         let read_fields = reading.map(|r| json!(r.fields).to_string());
         let read_lines = reading.map(|r| json!(r.lines).to_string());
@@ -783,7 +791,6 @@ async fn keep(
         tx.insert_lab_case(&new, &data)
             .await
             .map_err(|e| internal(&e))?;
-        rehome(&mut tx, &data.name_key).await?;
         let mut written: Vec<&str> = names()
             .filter(|f| get_value(&draft.values, f).is_some())
             .collect();
@@ -791,9 +798,11 @@ async fn keep(
             written.push(LINES);
         }
         audit(&mut tx, actor, "create", id, Some(&written)).await?;
-        let out = detail_dto(&live_or_deleted(&mut tx, id).await?)?;
+        audit_moved(&mut tx, actor, &moved).await?;
+        let mut case = detail_dto(&live_or_deleted(&mut tx, id).await?)?;
+        case.also_moved = count(moved.len());
         tx.commit().await.map_err(|e| internal(&e))?;
-        Ok::<_, ApiError>(out)
+        Ok::<_, ApiError>(Kept { case, moved })
     }
     .await;
     if kept.is_err() {
@@ -826,7 +835,7 @@ async fn create(
     }
     let reading = req.reading.map(checked_reading).transpose()?;
     if !state.storage.is_configured() {
-        return Err(vantegrate_core_storage::StorageError::NotConfigured.into());
+        return Err(StorageError::NotConfigured.into());
     }
     let draft = Draft {
         file_name,
@@ -838,8 +847,8 @@ async fn create(
         severe: req.severe,
         document: None,
     };
-    let case = keep(&state, &principal, draft).await?;
-    Ok((StatusCode::CREATED, Json(case)))
+    let kept = keep(&state, &principal, draft).await?;
+    Ok((StatusCode::CREATED, Json(kept.case)))
 }
 
 /// Copies one approved document: its final values are what should be read, its first reading what
@@ -849,7 +858,7 @@ async fn bring(
     principal: &Principal,
     id: &str,
     severe: bool,
-) -> Result<(), ApiError> {
+) -> Result<Kept, ApiError> {
     let skip = |why: &str| ApiError::conflict(code::CONFLICT, why.to_string());
     let gone = || skip("No se encontró el documento.");
     let id = Uuid::parse_str(id).map_err(|_| gone())?;
@@ -889,15 +898,17 @@ async fn bring(
         None => None,
     };
     let scope = Scope::new(principal.tenant.id(), ARCONTE).map_err(|e| ApiError::internal(&e))?;
-    let key = ObjectKey::parse(&key).map_err(|_| no_file())?;
-    let bytes = state
-        .storage
-        .get(&scope, &key)
-        .await
-        .map_err(|_| no_file())?
-        .bytes
-        .to_vec();
-    let content_type = sniff(&bytes).ok_or_else(no_file)?;
+    let key = ObjectKey::parse(&key).map_err(|e| ApiError::internal(&e))?;
+    let not_copied = || skip("No se pudo copiar el archivo del documento. Probá de nuevo.");
+    let found = state.storage.get(&scope, &key).await.map_err(|e| match e {
+        StorageError::NotFound => no_file(),
+        other => {
+            tracing::warn!(error = %other, event = "lab.case.copy", document = %id);
+            not_copied()
+        }
+    })?;
+    let bytes = found.bytes.to_vec();
+    let content_type = sniff(&bytes).ok_or_else(not_copied)?;
     let values = final_values(&row)
         .into_iter()
         .map(|(f, v)| (f.to_string(), v.filter(|v| !v.is_empty())))
@@ -912,7 +923,7 @@ async fn bring(
         severe,
         document: Some(id),
     };
-    keep(state, principal, draft).await.map(|_| ())
+    keep(state, principal, draft).await
 }
 
 async fn from_documents(
@@ -928,16 +939,20 @@ async fn from_documents(
         return Err(refuse("/documentIds", "Elegí entre 1 y 20 documentos."));
     }
     if !state.storage.is_configured() {
-        return Err(vantegrate_core_storage::StorageError::NotConfigured.into());
+        return Err(StorageError::NotConfigured.into());
     }
     let mut seen = HashSet::new();
-    let (mut created, mut skipped) = (0, Vec::new());
+    let (mut created, mut skipped) = (HashSet::new(), Vec::new());
+    let mut moved = HashSet::new();
     for document_id in req.document_ids {
         if !seen.insert(document_id.clone()) {
             continue;
         }
         match bring(&state, &principal, &document_id, req.severe).await {
-            Ok(()) => created += 1,
+            Ok(kept) => {
+                created.insert(kept.case.summary.id);
+                moved.extend(kept.moved);
+            }
             // The grant was taken away: nothing else may be kept.
             Err(e) if e.status == StatusCode::FORBIDDEN => return Err(e),
             Err(e) => {
@@ -953,7 +968,16 @@ async fn from_documents(
             }
         }
     }
-    Ok(Json(LabCaseFromDocumentsResponse { created, skipped }))
+    // Only the cases that were there before this request.
+    let also_moved = moved
+        .iter()
+        .filter(|id| !created.contains(&id.to_string()))
+        .count();
+    Ok(Json(LabCaseFromDocumentsResponse {
+        created: count(created.len()),
+        skipped,
+        also_moved: count(also_moved),
+    }))
 }
 
 async fn patch(
@@ -997,24 +1021,23 @@ async fn patch(
         return Ok(Json(detail_dto(&row)?));
     }
     let mut data = case_data(&values, &lines, severe)?;
-    let moved = data.tax_digits != row.tax_digits || data.name_key != row.name_key;
-    data.supplier_key = if moved {
-        place(&mut tx, row.id, &data, Some(&row)).await?
+    let identity = (data.tax_digits.as_deref(), data.name_key.as_str());
+    let (supplier, moved) = if identity == (row.tax_digits.as_deref(), row.name_key.as_str()) {
+        (row.supplier_id, Vec::new())
     } else {
-        row.supplier_key.clone()
+        place(&mut tx, row.id, identity, Some(&row)).await?
     };
+    data.supplier_id = supplier;
     tx.update_lab_case(row.id, &data, actor)
         .await
         .map_err(|e| internal(&e))?;
-    if moved {
-        rehome(&mut tx, &data.name_key).await?;
-        rehome(&mut tx, &row.name_key).await?;
-    }
     if severe != row.severe {
         changed.push("severe");
     }
     audit(&mut tx, actor, "update", row.id, Some(&changed)).await?;
-    let out = detail_dto(&live_or_deleted(&mut tx, row.id).await?)?;
+    audit_moved(&mut tx, actor, &moved).await?;
+    let mut out = detail_dto(&live_or_deleted(&mut tx, row.id).await?)?;
+    out.also_moved = count(moved.len());
     tx.commit().await.map_err(|e| internal(&e))?;
     Ok(Json(out))
 }
@@ -1028,8 +1051,8 @@ fn case_ids(raw: &[String]) -> Vec<Uuid> {
 
 fn done(changed: usize, also_changed: usize) -> Json<LabCaseActionDto> {
     Json(LabCaseActionDto {
-        changed: i32::try_from(changed).unwrap_or(i32::MAX),
-        also_changed: i32::try_from(also_changed).unwrap_or(i32::MAX),
+        changed: count(changed),
+        also_changed: count(also_changed),
     })
 }
 
@@ -1094,14 +1117,25 @@ async fn restore(
     if !back.is_empty() && live + i64::try_from(back.len()).unwrap_or(i64::MAX) > MAX_LAB_CASES {
         return Err(full());
     }
+    let mut moved = HashSet::new();
     for id in &back {
-        tx.set_lab_case_deleted(*id, false, actor)
+        // Placed again, against the cases that are live by now.
+        let row = live_or_deleted(&mut tx, *id).await?;
+        let identity = (row.tax_digits.as_deref(), row.name_key.as_str());
+        let (supplier, followed) = place(&mut tx, row.id, identity, Some(&row)).await?;
+        tx.set_lab_case_supplier(row.id, supplier)
             .await
             .map_err(|e| internal(&e))?;
-        audit(&mut tx, actor, "restore", *id, None).await?;
+        tx.set_lab_case_deleted(row.id, false, actor)
+            .await
+            .map_err(|e| internal(&e))?;
+        audit(&mut tx, actor, "restore", row.id, None).await?;
+        audit_moved(&mut tx, actor, &followed).await?;
+        moved.extend(followed);
     }
     tx.commit().await.map_err(|e| internal(&e))?;
-    Ok(done(back.len(), 0))
+    moved.retain(|id| !back.contains(id));
+    Ok(done(back.len(), moved.len()))
 }
 
 async fn set_group(
@@ -1117,10 +1151,10 @@ async fn set_group(
     let mut tx = begin(&state, &principal.tenant).await?;
     writing(&mut tx, &principal).await?;
     let rows = tx.lab_cases_by_id(&ids).await.map_err(|e| internal(&e))?;
-    let suppliers: std::collections::BTreeSet<&str> = rows
+    let suppliers: std::collections::BTreeSet<Uuid> = rows
         .iter()
         .filter(|r| r.deleted_at.is_none() && r.case_group != group)
-        .map(|r| r.supplier_key.as_str())
+        .map(|r| r.supplier_id)
         .collect();
     let (mut changed, mut also) = (0, 0);
     for key in suppliers {

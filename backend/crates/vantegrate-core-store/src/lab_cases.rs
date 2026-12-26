@@ -5,7 +5,7 @@ use chrono::{DateTime, Utc};
 use sqlx::FromRow;
 use uuid::Uuid;
 
-use crate::{StoreError, TenantTx};
+use crate::{StoreError, TenantTx, new_id};
 
 /// A case as it is listed: with the group of its supplier and how many live cases its invoice has.
 #[derive(Debug, Clone, FromRow)]
@@ -15,7 +15,7 @@ pub struct LabCaseRow {
     pub file_name: String,
     pub content_type: String,
     pub sha256: String,
-    pub supplier_key: String,
+    pub supplier_id: Uuid,
     pub name_key: String,
     pub tax_digits: Option<String>,
     pub fields: String,
@@ -36,7 +36,7 @@ pub struct LabCaseRow {
 
 /// What a person can change of a case, and what derives from it.
 pub struct LabCaseData {
-    pub supplier_key: String,
+    pub supplier_id: Uuid,
     pub name_key: String,
     pub tax_digits: Option<String>,
     pub invoice_key: Option<String>,
@@ -77,7 +77,7 @@ pub struct LabCandidateRow {
 }
 
 const SELECT: &str = "SELECT c.id, c.object_id, c.file_name, c.content_type, c.sha256, \
-    c.supplier_key, c.name_key, c.tax_digits, c.fields::text AS fields, c.lines::text AS lines, \
+    c.supplier_id, c.name_key, c.tax_digits, c.fields::text AS fields, c.lines::text AS lines, \
     c.read_model, c.read_fields::text AS read_fields, c.read_lines::text AS read_lines, c.severe, \
     c.origin, c.revision, c.created_at, c.deleted_at, s.case_group, \
     CASE WHEN c.invoice_key IS NULL THEN 1 ELSE \
@@ -86,7 +86,7 @@ const SELECT: &str = "SELECT c.id, c.object_id, c.file_name, c.content_type, c.s
     END AS copies, \
     COALESCE(c.invoice_key, c.id::text) AS invoice \
     FROM lab_cases c JOIN lab_case_suppliers s \
-      ON s.tenant_id = c.tenant_id AND s.supplier_key = c.supplier_key \
+      ON s.tenant_id = c.tenant_id AND s.id = c.supplier_id \
     WHERE c.tenant_id = $1";
 
 impl TenantTx {
@@ -150,7 +150,7 @@ impl TenantTx {
     ) -> Result<(), StoreError> {
         sqlx::query(
             "INSERT INTO lab_cases (id, tenant_id, object_id, file_name, content_type, \
-               size_bytes, sha256, supplier_key, name_key, tax_digits, invoice_key, fields, \
+               size_bytes, sha256, supplier_id, name_key, tax_digits, invoice_key, fields, \
                lines, read_model, read_fields, read_lines, severe, origin, source_document_id, \
                created_by, updated_by) \
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::text::jsonb, \
@@ -163,7 +163,7 @@ impl TenantTx {
         .bind(new.content_type)
         .bind(new.size_bytes)
         .bind(new.sha256)
-        .bind(&data.supplier_key)
+        .bind(data.supplier_id)
         .bind(&data.name_key)
         .bind(&data.tax_digits)
         .bind(&data.invoice_key)
@@ -188,14 +188,14 @@ impl TenantTx {
         actor: Uuid,
     ) -> Result<(), StoreError> {
         sqlx::query(
-            "UPDATE lab_cases SET supplier_key = $3, name_key = $4, tax_digits = $5, \
+            "UPDATE lab_cases SET supplier_id = $3, name_key = $4, tax_digits = $5, \
                invoice_key = $6, fields = $7::text::jsonb, lines = $8::text::jsonb, severe = $9, \
                revision = revision + 1, updated_by = $10, updated_at = clock_timestamp() \
              WHERE tenant_id = $1 AND id = $2",
         )
         .bind(self.tenant_id)
         .bind(id)
-        .bind(&data.supplier_key)
+        .bind(data.supplier_id)
         .bind(&data.name_key)
         .bind(&data.tax_digits)
         .bind(&data.invoice_key)
@@ -230,54 +230,51 @@ impl TenantTx {
         Ok(())
     }
 
-    /// The group of a supplier that has a case, deleted or not. A row left without any (its cases
-    /// moved to another supplier) says nothing: its group is stale.
-    pub async fn lab_supplier_group(&mut self, key: &str) -> Result<Option<String>, StoreError> {
-        Ok(sqlx::query_scalar(
-            "SELECT case_group FROM lab_case_suppliers s \
-             WHERE tenant_id = $1 AND supplier_key = $2 AND EXISTS (SELECT 1 FROM lab_cases c \
-               WHERE c.tenant_id = s.tenant_id AND c.supplier_key = s.supplier_key)",
+    /// The suppliers, and their groups, of the other live cases with this CUIT or this name.
+    pub async fn lab_suppliers_matching(
+        &mut self,
+        except: Uuid,
+        tax_digits: Option<&str>,
+        name_key: &str,
+    ) -> Result<Vec<(Uuid, String)>, StoreError> {
+        Ok(sqlx::query_as(
+            "SELECT DISTINCT s.id, s.case_group FROM lab_cases c JOIN lab_case_suppliers s \
+               ON s.tenant_id = c.tenant_id AND s.id = c.supplier_id \
+             WHERE c.tenant_id = $1 AND c.deleted_at IS NULL AND c.id <> $2 \
+               AND (c.tax_digits = $3 OR (c.name_key = $4 AND $4 <> '')) \
+             ORDER BY s.id",
         )
         .bind(self.tenant_id)
-        .bind(key)
-        .fetch_optional(&mut **self)
+        .bind(except)
+        .bind(tax_digits)
+        .bind(name_key)
+        .fetch_all(&mut **self)
         .await?)
     }
 
-    /// Writes the supplier with `group` (a known one's own, as the caller read it) and its name.
-    pub async fn put_lab_supplier(
-        &mut self,
-        key: &str,
-        name_key: &str,
-        group: &str,
-    ) -> Result<(), StoreError> {
+    pub async fn insert_lab_supplier(&mut self, group: &str) -> Result<Uuid, StoreError> {
+        let id = new_id();
         sqlx::query(
-            "INSERT INTO lab_case_suppliers (tenant_id, supplier_key, name_key, case_group) \
-             VALUES ($1, $2, $3, $4) \
-             ON CONFLICT (tenant_id, supplier_key) DO UPDATE SET \
-               case_group = EXCLUDED.case_group, \
-               name_key = COALESCE(NULLIF(EXCLUDED.name_key, ''), lab_case_suppliers.name_key)",
+            "INSERT INTO lab_case_suppliers (id, tenant_id, case_group) VALUES ($1, $2, $3)",
         )
+        .bind(id)
         .bind(self.tenant_id)
-        .bind(key)
-        .bind(name_key)
         .bind(group)
         .execute(&mut **self)
         .await?;
-        Ok(())
+        Ok(id)
     }
 
     pub async fn set_lab_supplier_group(
         &mut self,
-        key: &str,
+        id: Uuid,
         group: &str,
     ) -> Result<(), StoreError> {
         sqlx::query(
-            "UPDATE lab_case_suppliers SET case_group = $3 \
-             WHERE tenant_id = $1 AND supplier_key = $2",
+            "UPDATE lab_case_suppliers SET case_group = $3 WHERE tenant_id = $1 AND id = $2",
         )
         .bind(self.tenant_id)
-        .bind(key)
+        .bind(id)
         .bind(group)
         .execute(&mut **self)
         .await?;
@@ -285,70 +282,41 @@ impl TenantTx {
     }
 
     /// The live cases of one supplier.
-    pub async fn lab_supplier_cases(&mut self, key: &str) -> Result<Vec<Uuid>, StoreError> {
+    pub async fn lab_supplier_cases(&mut self, id: Uuid) -> Result<Vec<Uuid>, StoreError> {
         Ok(sqlx::query_scalar(
             "SELECT id FROM lab_cases \
-             WHERE tenant_id = $1 AND supplier_key = $2 AND deleted_at IS NULL ORDER BY id",
+             WHERE tenant_id = $1 AND supplier_id = $2 AND deleted_at IS NULL ORDER BY id",
         )
         .bind(self.tenant_id)
-        .bind(key)
+        .bind(id)
         .fetch_all(&mut **self)
         .await?)
     }
 
-    /// The CUIT supplier a name alone belongs to: the first that has a case (deleted or not, but
-    /// not `except`) with that name and its CUIT.
-    pub async fn lab_supplier_of_name(
-        &mut self,
-        name_key: &str,
-        except: Uuid,
-    ) -> Result<Option<String>, StoreError> {
-        Ok(sqlx::query_scalar(
-            "SELECT min(supplier_key) FROM lab_cases \
-             WHERE tenant_id = $1 AND name_key = $2 AND name_key <> '' \
-               AND tax_digits IS NOT NULL AND id <> $3",
-        )
-        .bind(self.tenant_id)
-        .bind(name_key)
-        .bind(except)
-        .fetch_one(&mut **self)
-        .await?)
-    }
-
-    /// The cases with this name and no CUIT that are not at a CUIT supplier of that name:
-    /// `(supplier key, how many)`.
-    pub async fn lab_names_to_move(&mut self, name_key: &str) -> Result<Vec<String>, StoreError> {
-        Ok(sqlx::query_scalar(
-            "SELECT DISTINCT c.supplier_key FROM lab_cases c \
-             WHERE c.tenant_id = $1 AND c.name_key = $2 AND c.name_key <> '' \
-               AND c.tax_digits IS NULL AND NOT EXISTS (SELECT 1 FROM lab_cases t \
-                 WHERE t.tenant_id = $1 AND t.name_key = $2 AND t.tax_digits IS NOT NULL \
-                   AND t.supplier_key = c.supplier_key) \
-             ORDER BY 1",
-        )
-        .bind(self.tenant_id)
-        .bind(name_key)
-        .fetch_all(&mut **self)
-        .await?)
-    }
-
-    /// Moves the cases with this name and no CUIT from one supplier to another.
-    pub async fn move_lab_names(
-        &mut self,
-        name_key: &str,
-        from: &str,
-        to: &str,
-    ) -> Result<(), StoreError> {
+    /// Every case of `from`, deleted ones too, becomes one of `to`.
+    pub async fn merge_lab_suppliers(&mut self, from: Uuid, to: Uuid) -> Result<(), StoreError> {
         sqlx::query(
-            "UPDATE lab_cases SET supplier_key = $4 \
-             WHERE tenant_id = $1 AND name_key = $2 AND tax_digits IS NULL AND supplier_key = $3",
+            "UPDATE lab_cases SET supplier_id = $3 WHERE tenant_id = $1 AND supplier_id = $2",
         )
         .bind(self.tenant_id)
-        .bind(name_key)
         .bind(from)
         .bind(to)
         .execute(&mut **self)
         .await?;
+        Ok(())
+    }
+
+    pub async fn set_lab_case_supplier(
+        &mut self,
+        case: Uuid,
+        supplier: Uuid,
+    ) -> Result<(), StoreError> {
+        sqlx::query("UPDATE lab_cases SET supplier_id = $3 WHERE tenant_id = $1 AND id = $2")
+            .bind(self.tenant_id)
+            .bind(case)
+            .bind(supplier)
+            .execute(&mut **self)
+            .await?;
         Ok(())
     }
 
@@ -360,7 +328,7 @@ impl TenantTx {
                     count(DISTINCT COALESCE(c.invoice_key, c.id::text)) \
                       FILTER (WHERE s.case_group = 'reserved') \
              FROM lab_cases c JOIN lab_case_suppliers s \
-               ON s.tenant_id = c.tenant_id AND s.supplier_key = c.supplier_key \
+               ON s.tenant_id = c.tenant_id AND s.id = c.supplier_id \
              WHERE c.tenant_id = $1 AND c.deleted_at IS NULL AND c.id <> $2",
         )
         .bind(self.tenant_id)
