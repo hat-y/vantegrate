@@ -306,6 +306,7 @@ async fn handle(ctx: JobContext, outbound: Outbound, turns: &TurnSettings) -> Re
         .await
         .map_err(|e| fail("assistant setting", e.detail))?;
     let capped = crate::ai_usage::stopped(&mut tx, "sellium").await?;
+    let person_marks = tx.chat_person_marks(conversation_id).await?;
     drop(tx); // never hold a transaction across the n8n call
     let Some(conversation) = conversation.filter(|c| !human_has_it(c)) else {
         tracing::info!(event = "chat.bot.skipped", tenant = %tenant.slug(), conversation = %conversation_id);
@@ -341,10 +342,11 @@ async fn handle(ctx: JobContext, outbound: Outbound, turns: &TurnSettings) -> Re
         return Ok(());
     };
     // A conversation this same turn handed over, because nobody could load the order, still gets
-    // the answer: the person takes it from there.
-    let handed_over_here = !fresh.is_human_in_the_loop
-        && tx.agent_handover_turn(conversation_id).await? == Some(pass.turn_id);
-    if human_has_it(&fresh) && !handed_over_here {
+    // the answer, unless the person already took it up: wrote in it or closed it meanwhile.
+    let handover_turn = tx.agent_handover_turn(conversation_id).await? == Some(pass.turn_id);
+    let taken_up = handover_turn && tx.chat_person_marks(conversation_id).await? != person_marks;
+    let handed_over_here = handover_turn && !fresh.is_human_in_the_loop;
+    if taken_up || (human_has_it(&fresh) && !handed_over_here) {
         // A person took over while the bot was answering: the human answers, not the bot.
         tracing::info!(event = "chat.bot.reply_dropped", tenant = %tenant.slug(), conversation = %conversation_id);
         return Ok(());
