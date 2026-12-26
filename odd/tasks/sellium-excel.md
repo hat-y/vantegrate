@@ -18,7 +18,7 @@ Branch `feat/sellium-excel` from `main` 73eb7d4a, worktree /private/tmp/vantegra
 - [x] T4 (b694724b also makes lists and records read well on a phone) (S8) look of the lists. Route: worker, after T3.
 
 - [ ] T5 (S3, S4) the web shows the doubtful numbers and the «try again in a moment» of a busy company. Route: worker.
-- [ ] T6 touches to the look of Sellium, WITHOUT changing its structure (header, app bar, menu, tabs, place of things). Waiting the owner's yes to: a state that is not a process as a label beside the name instead of the full band; blue instead of green in the console; no help line about editing.
+- [ ] T6 touches to the look of Sellium, WITHOUT changing its structure (header, app bar, menu, tabs, place of things). Approved («Okey»): a state that is not a process as a label beside the name instead of the full band; blue instead of green in the console; no help line about editing; and a better hover in the views of the console. Route: worker.
 
 ## Log
 - L1 Owner, verbatim: «Eso estaría bastante bueno, porque si vienen empresas que ya tienen su propio Excel, pueden exportar en Excel o en CSV o en lo que sea. […] Creo que dejarlo a la vista. […] O cuando pongan un nuevo pedido, que sea o exportar en CSV o exportar en Excel. […] También me di cuenta de una cosa, es que en el "practi Customer" y todos estos son distintos al que tiene mesa de entrada, que es la parte de Arconte.»
@@ -30,3 +30,4 @@ Branch `feat/sellium-excel` from `main` 73eb7d4a, worktree /private/tmp/vantegra
 - L7 Blockers of L5 fixed: 46824f64 (validate first, write in sets, SKU checked right before commit; the others wait 1,8 s at most and get a 503 `BUSY` in Spanish), e05d9272 (cells and text capped while reading), 00463974 (doubtful numbers carry `warnings`, other files refused, unknown currency not shown, real .xls). 5.000 products: 18 s before, 0,6 s after; with the machine at load 34, 5 s. `feat/volume-and-speed` is merged here.
 - L8 Owner: «Antes de publicar quiero terminar todas las tareas de esta sesion y luego recien subimos todos los cambios», and about the redesign of Sellium: «Si incluilo antes de publicar».
 - L9 Owner about the three directions of `design/sellium-nuevo/`: «Pero para estas cambiando todo literalmente, eso no deberia pasar, por que hicite eso?». Rejected: they changed the structure and he had asked for a more professional look. Nothing of them was built.
+- L10 Owner, after the before/after over the real screens: «Okey en el sellium cnosole, las vistas no me gusta mucho el hover que tienen».
