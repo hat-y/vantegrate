@@ -30,17 +30,20 @@ export function DocumentView({
   src,
   pdf,
   name,
+  tall,
   imageRef,
   onFailed,
 }: {
   src?: string;
   pdf: boolean;
   name: string;
+  /** As high as the window lets it, where there is room beside it. */
+  tall?: boolean;
   imageRef?: React.Ref<HTMLIFrameElement & HTMLImageElement>;
   onFailed?: () => void;
 }) {
   return pdf ? (
-    <iframe ref={imageRef} src={src} title={`Documento ${name}`} className={`h-96 w-full ${FRAME}`} />
+    <iframe ref={imageRef} src={src} title={`Documento ${name}`} className={`h-96 w-full ${tall ? '@[960px]/workspace:h-[calc(100dvh-18rem)]' : ''} ${FRAME}`} />
   ) : (
     // eslint-disable-next-line @next/next/no-img-element -- a local or private file, size unknown
     <img
@@ -48,29 +51,31 @@ export function DocumentView({
       src={src}
       alt={`Documento ${name}`}
       onError={onFailed}
-      className={`mx-auto block max-h-96 object-contain ${FRAME}`}
+      className={`mx-auto block max-h-96 object-contain ${tall ? '@[960px]/workspace:max-h-[calc(100dvh-18rem)]' : ''} ${FRAME}`}
     />
   );
 }
 
-function FilePreview({ file, onFailed }: { file: File; onFailed: () => void }) {
+function FilePreview({ file, tall, onFailed }: { file: File; tall?: boolean; onFailed: () => void }) {
   const shown = useRef<HTMLIFrameElement & HTMLImageElement>(null);
   useEffect(() => {
     const url = URL.createObjectURL(file);
     if (shown.current) shown.current.src = url;
     return () => URL.revokeObjectURL(url);
   }, [file]);
-  return <DocumentView imageRef={shown} pdf={file.type === 'application/pdf'} name={file.name} onFailed={onFailed} />;
+  return <DocumentView imageRef={shown} pdf={file.type === 'application/pdf'} name={file.name} tall={tall} onFailed={onFailed} />;
 }
 
 /** Choosing a document of the computer and seeing it; `onChange` gets `null` when the one chosen cannot be used. */
 export function FilePicker({
   file,
   disabled,
+  tall,
   onChange,
 }: {
   file: File | null;
   disabled?: boolean;
+  tall?: boolean;
   onChange: (next: File | null) => void;
 }) {
   const [error, setError] = useState<string | null>(null);
@@ -111,6 +116,7 @@ export function FilePicker({
           <p className="text-sm text-text-muted [overflow-wrap:anywhere]">{`${file.name} · ${formatSize(file.size)}`}</p>
           <FilePreview
             file={file}
+            tall={tall}
             onFailed={() => {
               onChange(null);
               setError('No se pudo abrir la imagen. Probá con otro archivo.');

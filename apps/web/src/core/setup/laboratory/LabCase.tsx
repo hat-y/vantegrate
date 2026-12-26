@@ -142,7 +142,7 @@ function Loaded({ initial, onDeleted }: { initial: LabCaseDetailDto; onDeleted: 
         severe={isSevere}
         onSevere={setSevere}
         document={
-          <DocumentView src={fileUrl(id)} pdf={base.contentType === 'application/pdf'} name={base.summary.fileName} />
+          <DocumentView tall src={fileUrl(id)} pdf={base.contentType === 'application/pdf'} name={base.summary.fileName} />
         }
         footer={
           <>
@@ -186,8 +186,8 @@ function Loaded({ initial, onDeleted }: { initial: LabCaseDetailDto; onDeleted: 
           setAsking(null);
           remove.mutate();
         }}
-        title="¿Eliminar 1 caso?"
-        description="Dejan de usarse en las pruebas nuevas. Los podés recuperar desde Eliminados."
+        title="¿Eliminar este caso?"
+        description="Deja de usarse en las pruebas nuevas. Lo podés recuperar desde Eliminados."
         message={null}
         confirmLabel="Eliminar"
         destructive

@@ -5,7 +5,6 @@ import { DOCUMENT_TYPE_LABEL } from '@/core/modules/arconte/lib/contract';
 import { formatNumber, maskDate, parseAmount } from '@/core/modules/arconte/lib/format';
 import type { LineDraft, LineField } from '@/core/modules/arconte/lib/review';
 import {
-  SetupColumns,
   SetupField,
   SetupSection,
   SwitchRow,
@@ -196,11 +195,15 @@ export function CaseEditor({
   );
   return (
     <>
-      <SetupColumns aside={aside}>
-        <SetupSection id="caso-documento" title="Documento">
-          {preview}
-        </SetupSection>
-      </SetupColumns>
+      {/* The columns of Setup, with the document in sight while its data go by. */}
+      <div className="grid gap-5 @[960px]/workspace:grid-cols-[minmax(0,1fr)_340px] @[960px]/workspace:items-start">
+        <div className="min-w-0 @[960px]/workspace:sticky @[960px]/workspace:top-20">
+          <SetupSection id="caso-documento" title="Documento">
+            {preview}
+          </SetupSection>
+        </div>
+        <aside className="min-w-0">{aside}</aside>
+      </div>
       <Lines draft={draft} disabled={disabled} />
       {footer}
     </>

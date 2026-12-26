@@ -98,7 +98,7 @@ export function LabNewCase({ model, seed, onSaved }: { model: string; seed: Case
 
   const preview = (
     <>
-      <FilePicker file={file} disabled={busy !== null} onChange={choose} />
+      <FilePicker tall file={file} disabled={busy !== null} onChange={choose} />
       {file && !reading ? (
         <button type="button" className={setupBtn} disabled={busy !== null} aria-busy={busy === 'read'} onClick={() => void read()}>
           {busy === 'read' ? 'Leyendo…' : 'Leer con el modelo de hoy'}
