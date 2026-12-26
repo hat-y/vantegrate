@@ -263,7 +263,7 @@ pub(super) fn definition(tool: &str) -> Option<(&'static str, Value)> {
             }, "required": ["object", "id"]}),
         ),
         IMPORT_FILE => (
-            "Propone traer productos o clientes desde un Excel o CSV que la persona adjuntó en esta conversación. Revisa el archivo y dice cuántos son nuevos, cuántos se actualizan y cuántas filas tienen problemas; no necesitás ver sus filas. No guarda nada: la persona tiene que confirmarlo en pantalla.",
+            "Propone traer productos o clientes desde un Excel o CSV que la persona adjuntó en esta conversación. Revisa el archivo y dice cuántos son nuevos, cuántos se actualizan y cuántas filas tienen problemas; no necesitás ver sus filas. No guarda nada: la persona tiene que confirmarlo en pantalla. Para ver o deshacer una carga ya guardada, aunque sea de otra conversación, no uses esta herramienta: la persona entra a la lista de Productos o Clientes, «Nuevo», «Muchos, desde un Excel o CSV», y ahí están sus «Cargas anteriores» de los últimos 30 días. No digas que no hay ninguna: no las ves.",
             json!({"type": "object", "properties": {
                 "object": {"type": "string", "enum": ["Product", "Customer"], "description": "Qué trae el archivo, según sus títulos: productos o clientes. Si no se entiende, preguntá."},
                 "file": {"type": "string", "description": "Nombre del archivo adjunto; si falta, la planilla más nueva."},
