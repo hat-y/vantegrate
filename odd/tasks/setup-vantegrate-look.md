@@ -56,6 +56,7 @@ Rama `feat/setup-vantegrate-look` (sale de `main` 59e5d2ac, solo tiene diseño y
 - **D2 (bloquea T17):** desde dónde crea Vantegrate apps y pestañas, que salen de la vista del cliente. Hasta resolverlo, la función de hoy no se borra: queda fuera del rediseño visible, pero accesible.
 - **D4:** resuelta por el usuario, ver S17 y T19.
 - **D3 (T18):** qué opciones de correo tomadas de Salesforce se hacen. Orden sugerido: quién puede escribir, responsable por casilla, responder desde la casilla.
+- S24 «Quiero saber si las configuraciones de Sellium y Arconte una vez que yo quiera conectarlo de verdad con un cliente real ya sea con Meta o con n8n en caso de Arconte esta bien» · «ambos en setup se puede configurar no? o sea por cliente obviamente». Propuesto y aceptado («Dale»): en Configuración → Sellium, por cliente, **WhatsApp**: el número, las claves, los datos para pegar en Meta y un botón para probar la conexión; **Asistente**: prendido o apagado, y qué flujo de n8n usa. Primero se muestra cómo quedaría la pantalla. El asistente de los clientes sigue en n8n.
 
 ## Tasks
 
@@ -133,6 +134,7 @@ Las redirecciones van en `core/setup/redirects.ts`. Al juntar pantallas, cada pa
 - Nada se pushea, mergea ni despliega sin que el usuario lo pida. Mergear no despliega: `web-cd` y `backend-cd` son manuales.
 - Los textos nuevos no usan palabras técnicas. Los números de migración se toman al momento (la última hoy es `0082`).
 - PRs de unas 400 líneas cuando se pueda; T4 seguramente se parta en lista y resumen, y permisos por app.
+- [ ] T29 (S24) **Conectar un cliente real a Sellium desde Configuración.** Rama `feat/sellium-whatsapp-setup`. (a) diseño en `design/sellium-whatsapp/`, para que el usuario lo vea antes de construir; (b) servidor: probar la conexión con Meta, asistente prendido o apagado y flujo por empresa; (c) pantalla. Las claves viven solo en Credenciales externas (regla 8): la pantalla las elige, como Correo. · worker + verificador · Risk: items 1 y 2
 
 ## Log
 
@@ -246,3 +248,5 @@ Las redirecciones van en `core/setup/redirects.ts`. Al juntar pantallas, cada pa
 - L89 (evidencia, 2026-12-26): T28b EN PRODUCCIÓN, con el OK del usuario («Sí, publicala»): PR #154 (06823ce9), backend run 51902329815, web run 51903313564, migración 0105. El flujo común de n8n NO se activó: el asistente sigue con el flujo de siempre.
 - L90 (hallazgo, 2026-12-26): el flujo común no cumple la skill `asistente-pedidos`: 7.489 caracteres de reglas fijas (tope 4.000), reglas repetidas, dos o más llamadas al modelo por mensaje con productos, sin modelo de respaldo y sin medir con uno real. Copia apagada en n8n, solo para mirar.
 - L91 (decisión pendiente, 2026-12-26): dónde vive el asistente de los clientes de Sellium. El usuario confirmó «Si VantiOS quiero que este en el backend» (ya está); falta su respuesta sobre el de Sellium. Recomendado: backend, y n8n solo para lo que una empresa pida a medida. Antes de construir, plan y costo estimado de las pruebas.
+- L92 (decisión del usuario, 2026-12-26): «Pero ese asistente seguramente lo tengamos en n8n, asi que sin problemas por el momento por lo de sellium, lo de la factura seguramente funciona y lo del backup todavia no importa.»
+- L93 (revisión, 2026-12-26): Sellium no se puede conectar a Meta sin un programador: los canales solo existen como API (`docs/runbooks/cutover-bravik.md`, paso 9), `N8N_WEBHOOK_URL` es una sola para todas las empresas y su flujo está fijo a Bravik, y no hay cómo apagar el asistente por empresa. Arconte: subir facturas funciona; el correo se conecta desde Configuración y la lectura IMAP está encendida en producción (`EMAIL_IMAP_ENABLED` vacía vale `true`), pero la casilla de Bravik no tiene servidor ni credencial. El flujo «Correo entrante» no está en el n8n de Vantegrate.
