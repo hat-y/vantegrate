@@ -9,6 +9,7 @@ import { CARD, Heading, Notice, PRIMARY, Working } from './parts';
 import { WORDS, type ImportObject } from './words';
 
 const MAX_BYTES = 10 * 1024 * 1024;
+/** The old .xls can be picked so that the answer explains how to save it as .xlsx. */
 const ACCEPT = '.xlsx,.xls,.csv';
 
 export default function FileStep({ object, onLoaded }: { object: ImportObject; onLoaded: (load: ImportDto) => void }) {
@@ -72,7 +73,7 @@ export default function FileStep({ object, onLoaded }: { object: ImportObject; o
         >
           <Upload className="size-8 text-primary" aria-hidden="true" />
           <p className="max-w-[56ch] text-sm text-text-muted">
-            {`Un Excel (.xlsx o .xls) o un CSV con tus ${WORDS[object].many}, como lo tengas: después decís qué es cada columna. Hasta 10 MB y 10.000 filas.`}
+            {`Un Excel (.xlsx) o un CSV con tus ${WORDS[object].many}, como lo tengas: después decís qué es cada columna. Hasta 10 MB y 10.000 filas.`}
           </p>
           <label className={`${PRIMARY} cursor-pointer focus-within:ring-2 focus-within:ring-primary/40`}>
             Elegir archivo
