@@ -703,8 +703,9 @@ fn read_csv(bytes: &[u8]) -> Result<Sheet, ReadError> {
     };
     let mut grid = Grid::default();
     let mut reader = records(text, named.unwrap_or_else(|| delimiter(text)));
-    // The reader's own line count lags behind a CRLF and skips blank lines: count them here.
-    let (mut at, mut row) = (0usize, 0u32);
+    // One record is one row of the spreadsheet, however many lines a quoted cell takes; the
+    // reader skips blank lines, so they are counted from the breaks right before each record.
+    let (mut at, mut next) = (0usize, 0u32);
     let mut budget = Budget::new();
     for record in reader.records() {
         let record = record.map_err(|_| damaged())?;
@@ -712,11 +713,14 @@ fn read_csv(bytes: &[u8]) -> Result<Sheet, ReadError> {
         while matches!(text.as_bytes().get(start), Some(b'\r' | b'\n')) {
             start += 1;
         }
-        let skipped = text.as_bytes().get(at..start).unwrap_or_default();
-        let ends = |(i, b): &(usize, &u8)| {
-            **b == b'\n' || **b == b'\r' && skipped.get(i + 1) != Some(&b'\n')
-        };
-        row += skipped.iter().enumerate().filter(ends).count() as u32;
+        let from = text[..start].trim_end_matches(['\r', '\n']).len().max(at);
+        let run = text.as_bytes().get(from..start).unwrap_or_default();
+        let ends =
+            |(i, b): &(usize, &u8)| **b == b'\n' || **b == b'\r' && run.get(i + 1) != Some(&b'\n');
+        let breaks = run.iter().enumerate().filter(ends).count() as u32;
+        // Of those breaks, one ended the record before; the first record has none before it.
+        let row = next + breaks.saturating_sub(u32::from(next > 0));
+        next = row + 1;
         at = start.max(at);
         for (col, raw) in record.iter().enumerate() {
             let col = u32::try_from(col).unwrap_or(u32::MAX);

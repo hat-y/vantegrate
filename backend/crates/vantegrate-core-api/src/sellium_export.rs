@@ -143,7 +143,7 @@ pub(crate) async fn export(
         || field_allowed(&principal.capabilities, &object, "currency", Action::Read);
     let default_currency = reads_currency.then_some(default_currency);
     // A CSV cannot say the currency of a number: it goes in a column of its own.
-    let has_money = columns.iter().any(|c| is_money(&c.key));
+    let has_money = columns.iter().any(is_money);
     let add_currency = format == FileFormat::Csv
         && reads_currency
         && has_money
@@ -312,8 +312,15 @@ async fn lookup_names(
     Ok(names)
 }
 
-fn is_money(key: &str) -> bool {
-    key == TOTAL || key == "priceCents" || key == "costCents"
+/// The platform's money: its two product fields, and the total counted for an order. A field a
+/// company made with one of those names is a number of its own.
+fn is_money(column: &Column) -> bool {
+    match &column.field {
+        Some(field) => {
+            field.is_standard && (column.key == "priceCents" || column.key == "costCents")
+        }
+        None => column.key == TOTAL,
+    }
 }
 
 fn money_text(totals: &Value) -> String {
@@ -397,19 +404,24 @@ fn cell(
             }
         }
         CREATED_AT => days.get(&row.id).map_or(Cell::Empty, |d| day_of(d)),
-        TOTAL if is_order => match data.get("totalCents").and_then(Value::as_i64) {
-            Some(cents) => Cell::Money {
-                cents,
-                currency: currency(),
-            },
-            // An order that mixes currencies has one total per currency.
-            None => match data.get("totals").map(money_text) {
-                Some(text) if !text.is_empty() => Cell::Text(text),
-                _ => Cell::Empty,
-            },
-        },
+        TOTAL if is_order && column.field.is_none() => {
+            match data.get("totalCents").and_then(Value::as_i64) {
+                Some(cents) => Cell::Money {
+                    cents,
+                    currency: currency(),
+                },
+                // An order that mixes currencies has one total per currency.
+                None => match data.get("totals").map(money_text) {
+                    Some(text) if !text.is_empty() => Cell::Text(text),
+                    _ => Cell::Empty,
+                },
+            }
+        }
         // The currency of an order is its lines', never the tenant's.
         "currency" if is_order => text_of(data, "currency"),
+        "currency" if column.field.as_ref().is_none_or(|f| f.is_standard) => currency()
+            .or_else(|| default_currency.map(str::to_string))
+            .map_or(Cell::Empty, Cell::Text),
         _ => {
             let Some(value) = data.get(key).filter(|v| !v.is_null()) else {
                 return Cell::Empty;
@@ -419,7 +431,7 @@ fn cell(
                 .as_ref()
                 .and_then(|f| FieldKind::parse(&f.kind));
             match (kind, value) {
-                (_, Value::Number(n)) if is_money(key) => Cell::Money {
+                (_, Value::Number(n)) if is_money(column) => Cell::Money {
                     cents: n
                         .as_i64()
                         .unwrap_or_else(|| n.as_f64().unwrap_or_default().round() as i64),

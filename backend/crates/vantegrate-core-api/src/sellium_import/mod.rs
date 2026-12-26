@@ -42,6 +42,8 @@ use crate::permission_sets::{begin, internal};
 /// The file plus the multipart framing.
 pub(crate) const UPLOAD_BODY_LIMIT: usize = MAX_FILE_BYTES + 64 * 1024;
 const PAGE_SIZE: u32 = 50;
+/// Drafts a person keeps: a new file beyond that removes the oldest.
+const MAX_DRAFTS: i64 = 5;
 const MAX_PAGE_SIZE: u32 = 200;
 const MAX_CORRECTION_CHARS: usize = 5_000;
 
@@ -476,6 +478,9 @@ async fn create(
             &stored(&sheets)?,
             &stored(&setup)?,
         )
+        .await
+        .map_err(|e| internal(&e))?;
+    tx.prune_import_drafts(principal.user.id, MAX_DRAFTS)
         .await
         .map_err(|e| internal(&e))?;
     let loaded = Loaded { row, sheets, setup };

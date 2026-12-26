@@ -74,9 +74,10 @@ impl Context {
     }
 }
 
-fn kind_of(name: &str, kind: &str, config: &Value) -> Option<TargetKind> {
+fn kind_of(name: &str, standard: bool, kind: &str, config: &Value) -> Option<TargetKind> {
     Some(match FieldKind::parse(kind)? {
-        FieldKind::Number if name.ends_with("Cents") => TargetKind::Money,
+        // Only the platform's amounts: a company's «…Cents» field is a plain number.
+        FieldKind::Number if standard && name.ends_with("Cents") => TargetKind::Money,
         FieldKind::Number if name == "stock" || name == "minStock" => TargetKind::Count,
         FieldKind::Number => TargetKind::Number,
         FieldKind::Date => TargetKind::Date,
@@ -120,7 +121,7 @@ pub(crate) async fn context(
             if name == "slug" || name == "imageKeys" {
                 return None;
             }
-            let kind = kind_of(name, &f.kind, &f.config)?;
+            let kind = kind_of(name, f.is_standard, &f.kind, &f.config)?;
             let options = f
                 .config
                 .get("options")

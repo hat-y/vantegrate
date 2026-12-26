@@ -295,3 +295,13 @@ fn an_xls_is_measured_from_where_each_sheet_is_read() {
     let hidden = pointing(1, 4, &hidden);
     assert_eq!(read("a.xls", &hidden).unwrap_err().code, "FILE_TOO_LARGE");
 }
+
+#[test]
+fn a_cell_with_line_breaks_does_not_move_the_rows_under_it() {
+    for eol in ["\r\n", "\n", "\r"] {
+        let text = format!("a;b{eol}\"1{eol}{eol}2\";x{eol}{eol}3;y{eol}");
+        let sheets = read("a.csv", text.as_bytes()).unwrap();
+        let rows: Vec<u32> = sheets[0].rows.iter().map(|r| r.n).collect();
+        assert_eq!(rows, [1, 2, 4], "{eol:?}");
+    }
+}

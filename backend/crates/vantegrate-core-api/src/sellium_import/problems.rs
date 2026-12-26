@@ -121,21 +121,26 @@ pub(super) async fn problems(
         parse_stored::<Saved>(raw)?.report
     };
     drop(tx);
-    let rows: Vec<Vec<Cell>> = report
-        .rows
-        .iter()
-        .map(|row| {
-            row.iter()
-                .map(|v| match v {
-                    Value::Null => Cell::Empty,
-                    Value::Number(n) => Cell::Number(n.to_string()),
-                    other => Cell::Text(columns::text_of(other)),
-                })
-                .collect()
-        })
-        .collect();
-    let file = spreadsheet::build(format, "Para corregir", &report.headers, &rows)
-        .map_err(|e| ApiError::internal(&e))?;
+    // Up to a million cells: off the request threads, as the export.
+    let file = tokio::task::spawn_blocking(move || {
+        let rows: Vec<Vec<Cell>> = report
+            .rows
+            .iter()
+            .map(|row| {
+                row.iter()
+                    .map(|v| match v {
+                        Value::Null => Cell::Empty,
+                        Value::Number(n) => Cell::Number(n.to_string()),
+                        other => Cell::Text(columns::text_of(other)),
+                    })
+                    .collect()
+            })
+            .collect();
+        spreadsheet::build(format, "Para corregir", &report.headers, &rows)
+    })
+    .await
+    .map_err(|e| ApiError::internal(&e))?
+    .map_err(|e| ApiError::internal(&e))?;
     Ok((
         [
             (header::CONTENT_TYPE, file.content_type.to_string()),

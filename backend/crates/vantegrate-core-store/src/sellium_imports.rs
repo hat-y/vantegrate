@@ -81,7 +81,7 @@ impl TenantTx {
             "INSERT INTO sellium_imports \
              (id, tenant_id, user_id, object, file_name, sheets, setup, expires_at) \
              VALUES ($1, $2, $3, $4, $5, $6::text::jsonb, $7::text::jsonb, \
-                     now() + interval '24 hours') \
+                     now() + interval '23 hours') \
              RETURNING id, user_id, object, file_name, status, '[]' AS sheets, \
                setup::text AS setup, result::text AS result, \
                undo_result::text AS undo_result, expires_at",
@@ -97,11 +97,34 @@ impl TenantTx {
         .await?)
     }
 
-    /// Removes the company's expired loads.
-    pub async fn purge_expired_imports(&mut self) -> Result<(), StoreError> {
-        sqlx::query("DELETE FROM sellium_imports WHERE expires_at < now()")
-            .execute(&mut **self)
-            .await?;
+    /// Removes the company's expired loads, but one being saved or undone.
+    pub async fn purge_expired_imports(&mut self) -> Result<u64, StoreError> {
+        let done = sqlx::query(
+            "DELETE FROM sellium_imports WHERE id IN ( \
+               SELECT id FROM (SELECT id FROM sellium_imports WHERE expires_at < now() \
+                               OFFSET 0) old \
+               WHERE pg_try_advisory_xact_lock(hashtextextended($1 || id::text, 0)))",
+        )
+        .bind(self.claim_prefix())
+        .execute(&mut **self)
+        .await?;
+        Ok(done.rows_affected())
+    }
+
+    /// Keeps the person's newest `keep` drafts and removes the older ones, but one being saved.
+    pub async fn prune_import_drafts(&mut self, user: Uuid, keep: i64) -> Result<(), StoreError> {
+        sqlx::query(
+            "DELETE FROM sellium_imports WHERE id IN ( \
+               SELECT id FROM (SELECT id FROM sellium_imports \
+                               WHERE user_id = $2 AND status = 'draft' \
+                               ORDER BY created_at DESC, id DESC OFFSET $3) old \
+               WHERE pg_try_advisory_xact_lock(hashtextextended($1 || id::text, 0)))",
+        )
+        .bind(self.claim_prefix())
+        .bind(user)
+        .bind(keep)
+        .execute(&mut **self)
+        .await?;
         Ok(())
     }
 
@@ -246,8 +269,12 @@ impl TenantTx {
         Ok(!free)
     }
 
+    fn claim_prefix(&self) -> String {
+        format!("sellium-import-load:{}:", self.tenant_id)
+    }
+
     fn claim_name(&self, id: Uuid) -> String {
-        format!("sellium-import-load:{}:{id}", self.tenant_id)
+        format!("{}{id}", self.claim_prefix())
     }
 
     /// `(position in values, holder)` of the live records of the object that hold one of `values`
