@@ -7,6 +7,7 @@ import type { ImportDto, ImportRowDto, ImportRowRequest } from '@vantegrate/api-
 import Modal from '@/core/components/ui/Modal';
 import { userMessage } from '@/core/lib/errors/userError';
 import { BUTTON, INPUT, PRIMARY } from './parts';
+import { targetLabel } from './words';
 
 export default function RowCorrection({
   load,
@@ -68,7 +69,7 @@ export default function RowCorrection({
           return (
             <div key={target.key} className="space-y-1">
               <label htmlFor={id} className="block text-sm font-semibold text-text-main">
-                {target.label}
+                {targetLabel(target)}
               </label>
               <input
                 id={id}

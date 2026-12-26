@@ -13,6 +13,8 @@ export interface StateCondition {
 export interface ExtraState {
   id: string;
   label: string;
+  /** The background class of its dot. */
+  dot?: string;
   /** Offered only to who reads all of these. */
   needs: readonly string[];
   condition?: StateCondition;
@@ -35,6 +37,8 @@ export interface ListProfile {
   /** The list has the states of its `status` field as buttons, then `states`. */
   statusStates: boolean;
   states?: readonly ExtraState[];
+  /** The record on a phone: the fields of the line under the name, and the main figure. */
+  card: { meta: readonly string[]; figure?: string; everyState?: boolean };
   /** The field written under the name while it is not a column of its own. */
   code?: string;
   /** What a cell says instead of its bare value. */
@@ -60,11 +64,13 @@ const PROFILES: Readonly<Record<string, ListProfile>> = {
     imports: true,
     statusStates: true,
     code: 'sku',
+    card: { meta: ['sku', 'familyId'], figure: 'priceCents' },
     states: [
-      { id: 'low', label: 'Stock bajo', needs: ['stock', 'minStock'], lowStock: true },
+      { id: 'low', label: 'Stock bajo', dot: 'bg-status-warning', needs: ['stock', 'minStock'], lowStock: true },
       {
         id: 'out',
         label: 'Sin stock',
+        dot: 'bg-status-danger',
         needs: ['stock'],
         condition: {
           field: 'stock',
@@ -84,8 +90,15 @@ const PROFILES: Readonly<Record<string, ListProfile>> = {
     imports: true,
     statusStates: true,
     code: 'identificacion',
+    card: { meta: ['phone', 'email'] },
   },
-  Order: { one: 'pedido', many: 'pedidos', exports: true, statusStates: true },
+  Order: {
+    one: 'pedido',
+    many: 'pedidos',
+    exports: true,
+    statusStates: true,
+    card: { meta: ['customerId', 'createdAt'], figure: 'total', everyState: true },
+  },
 };
 
 export function listProfile(objectKey: string): ListProfile | undefined {

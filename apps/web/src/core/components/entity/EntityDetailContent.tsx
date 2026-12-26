@@ -170,7 +170,7 @@ export default function EntityDetailContent({
     <section data-testid="entity-detail-content" className="space-y-8 p-5 md:p-6">
       {canEdit ? (
         <p className="text-xs text-text-muted -mt-2" data-testid="entity-detail-edit-hint">
-          Clic en un campo para editarlo. <span className="font-semibold text-text-main">Editar</span> {keyboard === 'none' ? '' : '(o tecla E) '}abre el formulario completo.
+          {keyboard === 'none' ? 'Tocá' : 'Clic'} en un campo para editarlo. <span className="font-semibold text-text-main">Editar</span> {keyboard === 'none' ? '' : '(o tecla E) '}abre el formulario completo.
         </p>
       ) : null}
 

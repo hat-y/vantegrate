@@ -20,6 +20,7 @@ import ColumnsStep from './ColumnsStep';
 import DoneStep from './DoneStep';
 import FileStep from './FileStep';
 import ReviewStep, { type ConfirmFigures, type SaveFailure } from './ReviewStep';
+import Steps from './Steps';
 import { BUTTON, Notice, PRIMARY, Working } from './parts';
 import { WORDS, type ImportObject } from './words';
 
@@ -42,8 +43,6 @@ function remember(load: string | null, extra: Record<string, string> = {}) {
   const query = load ? `?${new URLSearchParams({ load, ...extra })}` : '';
   window.history.replaceState(window.history.state, '', `${window.location.pathname}${query}`);
 }
-
-const STEPS = ['Archivo', 'Columnas', 'Revisar', 'Listo'];
 
 export default function ImportPage({ object }: { object: ImportObject }) {
   const words = WORDS[object];
@@ -238,6 +237,7 @@ export default function ImportPage({ object }: { object: ImportObject }) {
     <div className="mx-auto max-w-5xl space-y-4">
       <PageHeader
         title={title}
+        actionsBeside="always"
         actions={
           writing ? undefined : (
             <Link href={listHref} className={BUTTON}>
@@ -246,17 +246,7 @@ export default function ImportPage({ object }: { object: ImportObject }) {
           )
         }
       />
-      <ol aria-label="Pasos" className="flex flex-wrap gap-x-4 gap-y-1 text-xs font-semibold">
-        {STEPS.map((name, i) => (
-          <li
-            key={name}
-            aria-current={i === current ? 'step' : undefined}
-            className={i === current ? 'text-primary' : 'text-text-muted'}
-          >
-            {`${i + 1} ${name}`}
-          </li>
-        ))}
-      </ol>
+      <Steps current={current} />
 
       {view.at === 'file' ? <FileStep object={object} onLoaded={(dto) => show(dto, 'columns')} /> : null}
       {view.at === 'loading' ? <Working title="Abriendo la carga…" /> : null}

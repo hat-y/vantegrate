@@ -118,6 +118,37 @@ describe('the file', () => {
 });
 
 describe('columns and review', () => {
+  it('marks the steps done and the present one', async () => {
+    open('?load=l1&step=review');
+    await confirmButton();
+    const steps = within(screen.getByRole('list', { name: 'Pasos de la carga' })).getAllByRole('listitem');
+    expect(steps.map((s) => s.getAttribute('aria-current'))).toEqual([null, null, 'step', null]);
+    expect(steps.map((s) => Boolean(s.querySelector('svg')))).toEqual([true, true, false, false]);
+    expect(steps[0].textContent).toBe('Archivo (hecho)');
+  });
+
+  it('calls the SKU «Código (SKU)»', async () => {
+    open('?load=l1&step=columns');
+    const select = await screen.findByLabelText('En Sellium, «Cod.»');
+    expect(within(select).getByRole('option', { name: 'Código (SKU)' })).toBeTruthy();
+  });
+
+  it('writes every explanation whole, never cut nor only in a title', async () => {
+    open('?load=l1&step=review');
+    await confirmButton();
+    const said = screen.getAllByText('«Precio lista» dice «consultar». El precio no es un número.')[0];
+    expect(said.closest('[title]')).toBeNull();
+    expect(said.closest('td')?.className ?? '').not.toMatch(/(^| )truncate( |$)/);
+    expect(said.closest('td')?.className ?? '!whitespace-normal').toContain('!whitespace-normal');
+  });
+
+  it('says an empty cell has nothing', async () => {
+    answers['GET /l1/review'] = { ...review, rows: [{ ...bad, problems: [{ field: 'Name', column: 'Artículo', value: '', message: 'Es obligatorio.' }] }] };
+    open('?load=l1&step=review');
+    await confirmButton();
+    expect(screen.getAllByText('«Artículo» no tiene nada. Es obligatorio.').length).toBeGreaterThan(0);
+  });
+
   it('a reload keeps the load: the corrections come from the server', async () => {
     open('?load=l1&step=columns');
     await screen.findByRole('heading', { name: 'Decinos qué es cada columna' });

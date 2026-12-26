@@ -7,7 +7,7 @@ import type { ImportDto, ImportSetupRequest } from '@vantegrate/api-types';
 import { userMessage } from '@/core/lib/errors/userError';
 import { imports } from './client';
 import { BUTTON, CARD, Heading, INPUT, Notice, PRIMARY } from './parts';
-import { count, counted, WORDS, type ImportObject } from './words';
+import { count, counted, targetLabel, WORDS, type ImportObject } from './words';
 
 export default function ColumnsStep({
   load,
@@ -79,7 +79,7 @@ export default function ColumnsStep({
       ) : null}
       {missing.length > 0 ? (
         <Notice
-          title={`No encontramos cuál es «${missing[0].label}»`}
+          title={`No encontramos cuál es «${targetLabel(missing[0])}»`}
           detail={`Elegí la columna de tu archivo que lo tiene. Sin eso no se pueden crear ${words.many} nuevos.`}
         />
       ) : null}
@@ -137,7 +137,7 @@ export default function ColumnsStep({
                 <option value="">No traer esta columna</option>
                 {load.targets.map((target) => (
                   <option key={target.key} value={target.key}>
-                    {target.label}
+                    {targetLabel(target)}
                   </option>
                 ))}
               </select>

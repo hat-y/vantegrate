@@ -7,6 +7,10 @@ export interface RecordHeaderKey {
   id: string;
   label: string;
   value: ReactNode;
+  /** Long (an e-mail, a link): on a phone it takes the whole line before it breaks. */
+  wide?: boolean;
+  /** Nothing to say: a phone leaves it out. */
+  empty?: boolean;
 }
 
 /** The look of an action of the header; one primary at most: what the person does next. */
@@ -58,7 +62,8 @@ export default function RecordHeader({
       <nav aria-label="Migas de pan" className="text-sm leading-5 text-text-muted">
         <Link
           href={list.href}
-          className="inline-flex min-h-11 items-center font-medium hover:text-primary hover:underline sm:min-h-0"
+          // 44 px to touch on a phone without pushing the page down.
+          className="relative font-medium hover:text-primary hover:underline before:absolute before:inset-x-0 before:-inset-y-3 sm:before:hidden"
         >
           {list.label}
         </Link>
@@ -88,11 +93,18 @@ export default function RecordHeader({
 
         {keys.length > 0 ? (
           <dl
-            className="grid grid-cols-2 gap-3 border-t border-border-subtle px-4 py-3 sm:px-5 @min-[640px]:grid-cols-3 @min-[640px]:gap-4 @min-[900px]:grid-cols-5"
+            className="grid grid-cols-2 gap-3 @max-[639px]:grid-flow-row-dense border-t border-border-subtle px-4 py-3 sm:px-5 @min-[640px]:grid-cols-3 @min-[640px]:gap-4 @min-[900px]:grid-cols-5"
             data-testid="record-keys"
           >
             {keys.map((key) => (
-              <div key={key.id} className="min-w-0">
+              <div
+                key={key.id}
+                className={[
+                  'min-w-0',
+                  key.wide ? 'col-span-2 @min-[640px]:col-span-1' : '',
+                  key.empty ? '@max-[639px]:hidden' : '',
+                ].join(' ')}
+              >
                 <dt className="text-xs leading-4 text-text-muted">{key.label}</dt>
                 <dd className="break-words text-sm font-semibold leading-5 text-text-main">
                   {key.value}

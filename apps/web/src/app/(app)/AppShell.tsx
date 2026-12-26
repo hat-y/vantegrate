@@ -189,7 +189,7 @@ export default function AppShell({
         className={
           pathname?.startsWith('/setup')
             ? '@container/workspace relative w-full flex-1 pb-20 md:pb-0'
-            : '@container/workspace relative mx-auto w-full max-w-7xl flex-1 px-4 py-8 pb-24 sm:px-6 md:pb-8 lg:px-8'
+            : '@container/workspace relative mx-auto w-full max-w-7xl flex-1 px-4 py-4 pb-24 sm:px-6 sm:py-8 md:pb-8 lg:px-8'
         }
       >
         <section

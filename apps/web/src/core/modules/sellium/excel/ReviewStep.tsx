@@ -10,7 +10,7 @@ import { imports } from './client';
 import { useDownload } from './useDownload';
 import RowCorrection from './RowCorrection';
 import { BUTTON, CARD, Heading, Notice, PRIMARY, Working } from './parts';
-import { count, counted, WORDS, type ImportObject } from './words';
+import { count, counted, targetLabel, WORDS, type ImportObject } from './words';
 
 export interface ConfirmFigures {
   expectedNew: number;
@@ -115,12 +115,13 @@ export default function ReviewStep({
   };
   const blocked = review.problems.length > 0;
   const outside = summary.problems + summary.leftOut;
-  const codeLabel = load.targets.find((t) => t.key === words.code)?.label ?? 'Código';
+  const code = load.targets.find((t) => t.key === words.code);
+  const codeLabel = code ? targetLabel(code) : 'Código';
   const shownName = (row: ImportRowDto) => row.values.Name || '(sin nombre)';
   const what = (row: ImportRowDto) =>
     row.problems.length > 0
       ? row.problems
-          .map((p) => `«${p.column}» ${p.value ? `dice «${p.value}»` : 'está vacía'}. ${p.message}`)
+          .map((p) => `«${p.column}» ${p.value ? `dice «${p.value}»` : 'no tiene nada'}. ${p.message}`)
           .join(' ')
       : { new: 'Es nuevo', update: 'Se actualiza', leftOut: 'La dejaste afuera', unchanged: 'No cambia', skip: 'Ya existe' }[row.action] ?? '';
   const actions = (row: ImportRowDto) =>
@@ -241,6 +242,8 @@ export default function ReviewStep({
           columns={columns}
           rowKey={(r) => String(r.row)}
           ariaLabel="Filas del archivo"
+          // Narrower than its columns it draws cards: an explanation is never off to the side.
+          cardBreakpoint={840}
           renderMobileCard={(row) => (
             <div className="space-y-2">
               <p className="text-sm font-semibold text-text-main">{`Fila ${row.row} · ${shownName(row)}`}</p>

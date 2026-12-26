@@ -8,6 +8,16 @@ import { parseFilterLogic, serializeFilterLogic, MAX_FILTER_LOGIC_DEPTH } from '
 import { listProfile, type ExtraState, type StateCondition } from './listProfiles';
 import { fieldBaseName } from './defaultListColumns';
 import { picklistOptionsFromField } from './picklistLabels';
+import { statusVariant } from '@/core/components/ui/statusVariant';
+
+const DOTS: Record<ReturnType<typeof statusVariant>, string> = {
+  primary: 'bg-primary',
+  neutral: 'bg-text-muted',
+  success: 'bg-status-success',
+  warning: 'bg-status-warning',
+  info: 'bg-status-info',
+  danger: 'bg-status-danger',
+};
 
 export type ListState = ExtraState;
 
@@ -24,6 +34,7 @@ export function listStates(objectKey: string, fields: ReadonlyArray<FieldDefinit
     (option): ListState => ({
       id: option.value,
       label: plural(option.label),
+      dot: DOTS[statusVariant(option.value)],
       needs: ['status'],
       condition: {
         field: status!.apiName.replace(/__c$/, ''),

@@ -96,7 +96,20 @@ function fieldValue(field: FieldDefinition, input: RecordKeysInput) {
     });
   }
   if (field.kind === 'picklist') return labelForPicklistValue(field, value);
-  if (field.kind === 'text') return String(value);
+  if (field.kind === 'text') {
+    const text = String(value);
+    // An address breaks after the «@» before anywhere else.
+    const at = text.indexOf('@') + 1;
+    return at > 0 ? (
+      <>
+        {text.slice(0, at)}
+        <wbr />
+        {text.slice(at)}
+      </>
+    ) : (
+      text
+    );
+  }
   if (field.kind === 'link') {
     return (
       <a
@@ -118,10 +131,14 @@ function keyOf(key: RecordKey, input: RecordKeysInput): RecordHeaderKey | null {
     case 'field': {
       const field = input.fields.find((f) => f.apiName === key.apiName);
       if (!field || !input.canRead(field.apiName)) return null;
+      const value = fieldValue(field, input);
+      const raw = String(input.data[field.apiName] ?? '');
       return {
         id: field.apiName,
         label: input.layout.labels?.[field.apiName] ?? displayFieldLabel(field),
-        value: fieldValue(field, input),
+        value,
+        empty: value === EMPTY,
+        wide: field.kind === 'link' || (field.kind === 'text' && (raw.includes('@') || raw.length > 18)),
       };
     }
     case 'orderTotal':

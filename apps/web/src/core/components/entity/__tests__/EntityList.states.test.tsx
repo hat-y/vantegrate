@@ -94,6 +94,13 @@ describe('states with their counts', () => {
     ]);
   });
 
+  it('gives each state the dot of its meaning', async () => {
+    await show('Product', 'products', PRODUCT);
+    expect(states().map((s) => s.querySelector('[aria-hidden="true"]')?.className.match(/bg-[a-z-]+/)?.[0] ?? null)).toEqual([
+      null, 'bg-primary', 'bg-text-muted', 'bg-status-warning', 'bg-status-danger',
+    ]);
+  });
+
   it('counts and lists with the search and filters in use, and keeps them in the links', async () => {
     await show('Product', 'products', PRODUCT, { q: 'taladro', 'filter[priceCents__gt]': '100', state: 'out', page: '3' });
     expect(listRecords.mock.calls[0][0]).toMatchObject({ q: 'taladro', filter: { priceCents__gt: '100', stock__lte: '0' } });

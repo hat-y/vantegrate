@@ -17,6 +17,7 @@
 
 import { useCallback, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { ChevronDown } from 'lucide-react';
 import type { FieldDefinition } from '@/core/types/customObjects';
 import EntityFormModal from './EntityFormModal';
 import { usePermissions } from './PermissionProvider';
@@ -102,7 +103,12 @@ export default function CreateEntityButton({
     <>
       {menu && !phone ? (
         <ActionMenu
-          label={triggerLabel}
+          label={
+            <>
+              {triggerLabel}
+              <ChevronDown className="ml-1.5 size-4" aria-hidden="true" />
+            </>
+          }
           buttonClassName={TRIGGER}
           buttonProps={{ 'data-testid': 'create-entity-button' }}
         >

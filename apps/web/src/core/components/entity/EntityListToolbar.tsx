@@ -138,7 +138,7 @@ export default function EntityListToolbar({
       data-testid="entity-list-toolbar"
       className="flex flex-col gap-2 sm:flex-1 sm:min-w-0"
     >
-      <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:gap-3">
+      <div className="flex items-center gap-2 sm:gap-3">
         <div className="min-w-0 flex-1">
           <SearchInput
             value={state.q}

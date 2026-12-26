@@ -472,3 +472,23 @@ describe('EntityDetailLayout', () => {
     expect(screen.getAllByText('Sin asignar').length).toBeGreaterThanOrEqual(2);
   });
 });
+
+describe('the hint of the fields', () => {
+  it.each([
+    [true, 'Tocá en un campo para editarlo. Editar abre el formulario completo.'],
+    [false, /^Clic en un campo para editarlo\. Editar \(o tecla E\)/],
+  ])('on touch: %s', (touch, words) => {
+    cleanup();
+    vi.stubGlobal('matchMedia', () => ({ matches: touch, addEventListener() {}, removeEventListener() {} }));
+    const record = makeRecord({ data: { Name: 'Widget' } });
+    render(
+      withPermissions(
+        <EntityDetailContent record={record} fields={[]} recordId="r" objectKey="Product" recordData={record.data} onFieldSaved={vi.fn()} canEdit />,
+      ),
+    );
+    const said = screen.getByTestId('entity-detail-edit-hint').textContent!;
+    if (typeof words === 'string') expect(said).toBe(words);
+    else expect(said).toMatch(words);
+    vi.unstubAllGlobals();
+  });
+});

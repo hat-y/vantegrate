@@ -129,10 +129,6 @@ export default function ListActions({ canDelete, exportable, importHref, ...crea
           }
         </ActionMenu>
       ) : null}
-      <CreateEntityButton
-        {...create}
-        menu={importHref ? (openForm) => newMenu(importHref, listProfile(create.objectKey)?.one ?? 'registro', openForm) : undefined}
-      />
       {exportable || importHref ? (
         <ActionMenu
           className="sm:hidden"
@@ -184,6 +180,10 @@ export default function ListActions({ canDelete, exportable, importHref, ...crea
           )}
         </ActionMenu>
       ) : null}
+      <CreateEntityButton
+        {...create}
+        menu={importHref ? (openForm) => newMenu(importHref, listProfile(create.objectKey)?.one ?? 'registro', openForm) : undefined}
+      />
       <Modal
         open={failed !== null}
         onClose={() => setFailed(null)}

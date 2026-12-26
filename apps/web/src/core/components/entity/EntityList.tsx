@@ -46,6 +46,7 @@ import ListActions from '@/core/modules/sellium/excel/ListActions';
 import { EXPORT_GRANT, IMPORT_GRANT, listProfile } from '@/core/lib/registry/listProfiles';
 import { listStates, withState, type ListState } from '@/core/lib/registry/listStates';
 import ListStates, { type ListStateLink } from './ListStates';
+import { cardSummary } from '@/core/lib/registry/listCard';
 import EntityListRowActions from './EntityListRowActions';
 import Pagination from './Pagination';
 import EntityListClient from './EntityListClient';
@@ -308,6 +309,7 @@ function ListChrome({
       <EntityListHotkeys />
       <RememberList />
       <PageHeader
+        actionsBeside="when-fits"
         title={pluralLabelEs(objectKey, objectLabels)}
         actions={
           <>
@@ -797,6 +799,9 @@ export default async function EntityList({
       stateLinks.push({
         id: state?.id ?? 'all',
         label: state?.label ?? 'Todos',
+        dot: state?.dot,
+        // The states of the field, then what is not one of them.
+        separated: state !== null && state === states.find((s) => !s.needs.includes('status')),
         href: query.size > 0 ? `/sellium/${slug}?${query}` : `/sellium/${slug}`,
         count: counts[i],
         current: (state?.id ?? '') === chosenId,
@@ -922,6 +927,7 @@ export default async function EntityList({
           <>
             <EntityListBulkTable
               objectKey={objectKey}
+              chosenColumns={url.fields.length > 0 || saved.columns.length > 0}
               columns={shown.map((column) => {
                 if ('computed' in column) {
                   const { id, label, align, width, sort } = column.computed;
@@ -944,8 +950,13 @@ export default async function EntityList({
                 };
               })}
               rows={result.items.map((record) => {
+                const summary = cardSummary(objectKey, record, readableFields, lookupOptions);
+                const title = String(record.data?.[nameColumn?.apiName ?? 'Name'] ?? '');
                 return {
                   record,
+                  card: summary
+                    ? { ...summary, href: `/sellium/${slug}/${record.id}`, name: title, nameClass: nameType(title) }
+                    : undefined,
                   disabled: rowDisabled,
                   disabledTitle: rowDisabled ? UNREADABLE_ROW_TITLE : undefined,
                   actions: (

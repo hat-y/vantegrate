@@ -14,6 +14,7 @@ import { userMessage } from '@/core/lib/errors/userError';
 import { rethrowNavigation } from './actionErrors';
 import SortableHeader from './SortableHeader';
 import ListRowCard from './ListRowCard';
+import ListSummaryCard, { type ListCardData } from './ListSummaryCard';
 
 export interface EntityListColumn {
   key: string;
@@ -33,6 +34,8 @@ export interface EntityListCell {
 
 export interface EntityListBulkRow {
   record: RecordEnvelope;
+  /** What a phone says of it; without it, its first columns. */
+  card?: ListCardData;
   /** One per column, in column order. */
   cells: EntityListCell[];
   actions: ReactNode;
@@ -44,6 +47,8 @@ export interface EntityListBulkTableProps {
   objectKey: string;
   columns: EntityListColumn[];
   rows: EntityListBulkRow[];
+  /** The person chose the columns: a phone keeps those its summary does not say. */
+  chosenColumns?: boolean;
 }
 
 const CARD_FIELDS = 4;
@@ -51,7 +56,7 @@ const ACTIONS_COL_PX = 64;
 
 const rowId = (row: EntityListBulkRow) => row.record.id;
 
-export default function EntityListBulkTable({ objectKey, columns, rows }: EntityListBulkTableProps) {
+export default function EntityListBulkTable({ objectKey, columns, rows, chosenColumns = false }: EntityListBulkTableProps) {
   const { canDelete } = usePermissions();
   const router = useRouter();
   const { toast } = useToast();
@@ -181,35 +186,47 @@ export default function EntityListBulkTable({ objectKey, columns, rows }: Entity
   const nameIndex = Math.max(0, columns.findIndex((c) => c.role === 'name'));
   const statusIndex = columns.findIndex((c) => c.role === 'status');
 
-  const renderCard = (row: EntityListBulkRow, { selected: checked }: { selected: boolean }) => (
-    <ListRowCard
-      lead={
-        showBulk ? (
-          <label className="-ml-2 flex size-11 shrink-0 items-center justify-center">
-            <input
-              type="checkbox"
-              className="size-4 accent-primary"
-              checked={checked}
-              disabled={row.disabled || pending}
-              onChange={(ev) => toggleOne(row.record.id, ev.target.checked)}
-              aria-label={selectRowLabel(row)}
-            />
-          </label>
-        ) : null
-      }
-      name={row.cells[nameIndex]?.content}
-      status={row.cells[statusIndex]}
-      actions={row.actions}
-      fields={columns
-        .map((column, index) => ({ column, index, cell: row.cells[index] }))
-        .flatMap(({ column, index, cell }) =>
-          index !== nameIndex && index !== statusIndex && cell && !cell.empty
-            ? [{ key: column.key, label: column.label, content: cell.content }]
-            : [],
-        )
-        .slice(0, CARD_FIELDS)}
-    />
-  );
+  const renderCard = (row: EntityListBulkRow, { selected: checked }: { selected: boolean }) => {
+    const lead = showBulk ? (
+      <label className="-ml-3 -mr-1 flex size-11 shrink-0 items-center justify-center">
+        <input
+          type="checkbox"
+          className="size-4 accent-primary"
+          checked={checked}
+          disabled={row.disabled || pending}
+          onChange={(ev) => toggleOne(row.record.id, ev.target.checked)}
+          aria-label={selectRowLabel(row)}
+        />
+      </label>
+    ) : null;
+    const lines = columns
+      .map((column, index) => ({ column, index, cell: row.cells[index] }))
+      .flatMap(({ column, index, cell }) =>
+        index !== nameIndex && cell && !cell.empty
+          ? [{ key: column.key, label: column.label, content: cell.content }]
+          : [],
+      );
+    if (row.card) {
+      const said = new Set(row.card.covers);
+      return (
+        <ListSummaryCard
+          card={row.card}
+          lead={lead}
+          actions={<div className="-mr-3">{row.actions}</div>}
+          lines={chosenColumns ? lines.filter((line) => !said.has(line.key)) : []}
+        />
+      );
+    }
+    return (
+      <ListRowCard
+        lead={lead}
+        name={row.cells[nameIndex]?.content}
+        status={row.cells[statusIndex]}
+        actions={row.actions}
+        fields={lines.filter((line) => line.key !== columns[statusIndex]?.key).slice(0, CARD_FIELDS)}
+      />
+    );
+  };
 
   return (
     <div className="min-w-0" data-testid="entity-list-bulk-table">
