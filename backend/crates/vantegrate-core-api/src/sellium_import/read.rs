@@ -3,7 +3,10 @@
 //! before anything is built from them. Formulas are never computed: the value stored in the file
 //! is read. The old binary `.xls` is not read at all: it is refused by its name or its content.
 
-use std::io::{Cursor, Read};
+use std::cell::Cell;
+use std::collections::HashMap;
+use std::io::{Cursor, Read, Seek, SeekFrom};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use calamine::{DataRef, Reader, Xlsx, XlsxError};
 use serde::{Deserialize, Serialize};
@@ -29,9 +32,21 @@ const MAX_TEXT_BYTES: usize = 24 * 1024 * 1024;
 const MAX_MERGE_STEPS: usize = 2_000_000;
 /// The kinds of file taken, by their names.
 const EXTENSIONS: [&str; 5] = ["xlsx", "xlsm", "csv", "tsv", "txt"];
-/// What a workbook may unpack to.
+/// Compressed bytes handed to the parser at a time: they unpack to about a megabyte at most,
+/// after which it is asked again whether to go on.
+const CHUNK: usize = 1024;
+/// Times the parser may open one entry of the zip: it reads a sheet for its cells and again for
+/// its merged blocks. Two sheets on one part are a third time.
+const OPENS: u8 = 2;
+/// What a workbook may unpack to. With [`OPENS`] it bounds all the parser ever reads of a file.
 const MAX_UNPACKED_BYTES: u64 = 80 * 1024 * 1024;
 const MAX_ENTRIES: usize = 2_000;
+/// The parts the parser holds whole in memory, by the fixed names it opens them by, and what each
+/// may unpack to: far beyond an honest file within the other limits.
+const HELD_PARTS: [(&str, u64); 2] = [
+    ("styles.xml", 8 * 1024 * 1024),
+    ("sharedstrings.xml", 48 * 1024 * 1024),
+];
 /// An OLE file: a `.xlsx` with a password, or the old binary format.
 const CFB_MAGIC: [u8; 8] = [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1];
 
@@ -122,8 +137,59 @@ fn too_big() -> ReadError {
     )
 }
 
-/// The sheets of a file that hold something, told apart by its first bytes.
+fn abandoned() -> ReadError {
+    fail(
+        "FILE_ABANDONED",
+        "Se dejó de leer el archivo. No se guardó nada.",
+    )
+}
+
+/// The bytes of a workbook as they are taken: in small pieces, never once nobody waits for them,
+/// and no entry of the zip more times than [`OPENS`].
+struct Watched<'a> {
+    inner: Cursor<&'a [u8]>,
+    /// Where the data of each entry starts, and how often it may still be read from there.
+    opens: HashMap<u64, u8>,
+    abandoned: &'a AtomicBool,
+    repeated: &'a Cell<bool>,
+}
+
+impl Read for Watched<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if self.abandoned.load(Ordering::Relaxed) {
+            return Err(std::io::Error::other("abandoned"));
+        }
+        if let Some(left) = self.opens.get_mut(&self.inner.position()) {
+            let Some(rest) = left.checked_sub(1) else {
+                self.repeated.set(true);
+                return Err(std::io::Error::other("read too often"));
+            };
+            *left = rest;
+        }
+        let most = buf.len().min(CHUNK);
+        self.inner.read(&mut buf[..most])
+    }
+}
+
+impl Seek for Watched<'_> {
+    fn seek(&mut self, to: SeekFrom) -> std::io::Result<u64> {
+        self.inner.seek(to)
+    }
+}
+
+/// [`read_while`] with somebody waiting to the end.
+#[cfg(test)]
 pub(crate) fn read(file_name: &str, bytes: &[u8]) -> Result<Vec<Sheet>, ReadError> {
+    read_while(file_name, bytes, &AtomicBool::new(false))
+}
+
+/// The sheets of a file that hold something, told apart by its first bytes. It stops soon after
+/// `gone` is set.
+pub(crate) fn read_while(
+    file_name: &str,
+    bytes: &[u8],
+    gone: &AtomicBool,
+) -> Result<Vec<Sheet>, ReadError> {
     if bytes.is_empty() {
         return Err(fail(
             "FILE_EMPTY",
@@ -148,12 +214,17 @@ pub(crate) fn read(file_name: &str, bytes: &[u8]) -> Result<Vec<Sheet>, ReadErro
         return Err(unsupported());
     }
     let sheets = if bytes.starts_with(b"PK") {
-        read_xlsx(bytes)?
+        read_xlsx(bytes, gone)
     } else if ole {
-        return Err(damaged());
+        Err(damaged())
     } else {
-        vec![read_csv(bytes)?]
+        read_csv(bytes, gone).map(|sheet| vec![sheet])
     };
+    // Whatever the parser made of being stopped.
+    if gone.load(Ordering::Relaxed) {
+        return Err(abandoned());
+    }
+    let sheets = sheets?;
     if sheets.iter().all(|s| s.rows.is_empty() && !s.over) {
         return Err(fail(
             "FILE_EMPTY",
@@ -187,23 +258,36 @@ fn unsupported() -> ReadError {
 
 // ── xlsx ───────────────────────────────────────────────────────────────────────────────────────
 
-/// Unpacks every entry up to the limit: the sizes a zip declares can lie.
-fn check_unpacked(bytes: &[u8]) -> Result<(), ReadError> {
+/// Unpacks every entry up to the limit: the sizes a zip declares can lie. Returns where the data
+/// of each starts.
+fn check_unpacked(bytes: &[u8], gone: &AtomicBool) -> Result<HashMap<u64, u8>, ReadError> {
     let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|_| damaged())?;
+    let mut starts = HashMap::new();
     if zip.len() > MAX_ENTRIES {
         return Err(too_big());
     }
     let mut left = MAX_UNPACKED_BYTES;
     for i in 0..zip.len() {
+        if gone.load(Ordering::Relaxed) {
+            return Err(abandoned());
+        }
         let entry = zip.by_index(i).map_err(|e| match e {
             zip::result::ZipError::UnsupportedArchive(m) if m.contains("assword") => protected(),
             _ => damaged(),
         })?;
+        let name = entry.name().map_err(|_| damaged())?.to_lowercase();
+        let held = HELD_PARTS.iter().find(|(part, _)| name.ends_with(part));
+        if entry.compressed_size() > 0 {
+            starts.extend(entry.data_start().map(|at| (at, OPENS)));
+        }
         let read = std::io::copy(&mut entry.take(left + 1), &mut std::io::sink())
             .map_err(|_| damaged())?;
+        if held.is_some_and(|(_, most)| read > *most) {
+            return Err(too_much());
+        }
         left = left.checked_sub(read).ok_or_else(too_big)?;
     }
-    Ok(())
+    Ok(starts)
 }
 
 /// The rows being gathered from cells that come one by one.
@@ -315,9 +399,25 @@ fn xlsx_error(e: XlsxError) -> ReadError {
     }
 }
 
-fn read_xlsx(bytes: &[u8]) -> Result<Vec<Sheet>, ReadError> {
-    check_unpacked(bytes)?;
-    let mut book: Xlsx<_> = Xlsx::new(Cursor::new(bytes)).map_err(xlsx_error)?;
+fn read_xlsx(bytes: &[u8], gone: &AtomicBool) -> Result<Vec<Sheet>, ReadError> {
+    let repeated = Cell::new(false);
+    let mut watched = Watched {
+        inner: Cursor::new(bytes),
+        opens: check_unpacked(bytes, gone)?,
+        abandoned: gone,
+        repeated: &repeated,
+    };
+    // Opening the zip itself may read from where an entry starts: that is not an opening of it.
+    zip::ZipArchive::new(&mut watched).map_err(|_| damaged())?;
+    for left in watched.opens.values_mut() {
+        *left = OPENS + (OPENS - *left);
+    }
+    watched.inner.set_position(0);
+    read_book(watched).map_err(|e| if repeated.get() { too_much() } else { e })
+}
+
+fn read_book(watched: Watched<'_>) -> Result<Vec<Sheet>, ReadError> {
+    let mut book: Xlsx<_> = Xlsx::new(watched).map_err(xlsx_error)?;
     let names = book.sheet_names();
     if names.len() > MAX_SHEETS {
         return Err(too_many_sheets(names.len()));
@@ -465,7 +565,7 @@ fn foreign(text: &str) -> bool {
             && serde_json::from_str::<serde::de::IgnoredAny>(start).is_ok()
 }
 
-fn read_csv(bytes: &[u8]) -> Result<Sheet, ReadError> {
+fn read_csv(bytes: &[u8], gone: &AtomicBool) -> Result<Sheet, ReadError> {
     let text = decode(bytes)?;
     if foreign(&text) {
         return Err(unsupported());
@@ -489,6 +589,9 @@ fn read_csv(bytes: &[u8]) -> Result<Sheet, ReadError> {
     let (mut at, mut next) = (0usize, 0u32);
     let mut budget = Budget::new();
     for record in reader.records() {
+        if gone.load(Ordering::Relaxed) {
+            return Err(abandoned());
+        }
         let record = record.map_err(|_| damaged())?;
         let mut start = record.position().map_or(0, |p| p.byte() as usize);
         while matches!(text.as_bytes().get(start), Some(b'\r' | b'\n')) {

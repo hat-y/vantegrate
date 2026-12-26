@@ -281,3 +281,42 @@ fn a_cell_with_line_breaks_does_not_move_the_rows_under_it() {
         assert_eq!(rows, [1, 2, 4], "{eol:?}");
     }
 }
+
+/// Junk the parser walks before it gets to the cells: nothing of it takes a place in the sheet.
+fn junk(element: &str, bytes: usize) -> String {
+    let junk = element.repeat(bytes / element.len());
+    format!("{junk}<sheetData><row><c><v>1</v></c></row></sheetData>")
+}
+
+#[test]
+fn two_sheets_on_one_part_are_refused_whatever_they_hold() {
+    for body in [junk("<a/>", 4 * 1024 * 1024), junk("<row/>", 64)] {
+        assert!(read("a.xlsx", &one_part(1, &body)).is_ok());
+        for sheets in [2, 20] {
+            let err = read("a.xlsx", &one_part(sheets, &body)).unwrap_err();
+            assert_eq!(err.code, "FILE_TOO_LARGE", "{sheets}");
+        }
+    }
+}
+
+#[test]
+fn a_reading_nobody_waits_for_stops() {
+    let gone = AtomicBool::new(true);
+    let book = one_part(1, &junk("<a/>", 64));
+    for (name, bytes) in [
+        ("a.xlsx", book),
+        ("a.csv", "a;b\n".repeat(5_000).into_bytes()),
+    ] {
+        let err = read_while(name, &bytes, &gone).unwrap_err();
+        assert_eq!(err.code, "FILE_ABANDONED", "{name}");
+    }
+}
+
+/// The styles and the shared texts are held whole in memory: each has a limit of its own.
+#[test]
+fn styles_and_shared_texts_far_beyond_any_honest_file_are_refused() {
+    for (part, megabytes) in [("xl/styles.xml", 9), ("xl/SharedStrings.xml", 49)] {
+        let err = read("a.xlsx", &zip_of(part, megabytes)).unwrap_err();
+        assert_eq!(err.code, "FILE_TOO_LARGE", "{part}");
+    }
+}

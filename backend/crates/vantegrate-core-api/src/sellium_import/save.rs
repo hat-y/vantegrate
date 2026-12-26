@@ -26,7 +26,7 @@ use vantegrate_core_types::sellium_import::{
 use super::columns;
 use super::plan::{self, Act, CATEGORY, Planned};
 use super::problems::report;
-use super::{Loaded, chosen, claim, dto, gate, load, refused, require_draft, stored};
+use super::{Loaded, Turn, chosen, claim, dto, gate, load, refused, require_draft, stored};
 use crate::app::AppState;
 use crate::bulk_records::{Failed, Written, check_written, create_many, delete_many, update_many};
 use crate::capability::Principal;
@@ -228,10 +228,10 @@ pub(super) async fn confirm(
     gate(&principal)?;
     let request: ImportConfirmRequest = crate::auth::parse_json(&body)?;
     // A second click waits here and then finds it saved.
-    let (tx, _turn) = claim(&state, &principal, &id).await?;
+    let (tx, turn) = claim(&state, &principal, &id).await?;
     // Declared after the transaction starts, which itself waits as usual.
     let _large = state.store.large_write(&principal.tenant);
-    save_load(tx, &principal, &id, &request)
+    save_load(tx, &principal, &id, &request, &turn)
         .await
         .map(Json)
         .map_err(|e| certain(e, NOT_SAVED))
@@ -243,8 +243,9 @@ async fn save_load(
     principal: &Principal,
     id: &str,
     request: &ImportConfirmRequest,
+    turn: &Turn,
 ) -> Result<ImportDto, ApiError> {
-    let mut loaded = load(&mut tx, principal, id, true).await?;
+    let mut loaded = load(&mut tx, principal, id, true, turn).await?;
     if loaded.row.status == "saved" {
         return dto(&loaded, None);
     }
@@ -498,9 +499,9 @@ pub(super) async fn undo(
     Path(id): Path<String>,
 ) -> Result<Json<ImportDto>, ApiError> {
     gate(&principal)?;
-    let (tx, _turn) = claim(&state, &principal, &id).await?;
+    let (tx, turn) = claim(&state, &principal, &id).await?;
     let _large = state.store.large_write(&principal.tenant);
-    undo_load(tx, &principal, &id)
+    undo_load(tx, &principal, &id, &turn)
         .await
         .map(Json)
         .map_err(|e| certain(e, NOT_UNDONE))
@@ -511,8 +512,9 @@ async fn undo_load(
     mut tx: TenantTx,
     principal: &Principal,
     id: &str,
+    turn: &Turn,
 ) -> Result<ImportDto, ApiError> {
-    let mut loaded: Loaded = load(&mut tx, principal, id, true).await?;
+    let mut loaded: Loaded = load(&mut tx, principal, id, true, turn).await?;
     match loaded.row.status.as_str() {
         "undone" => return dto(&loaded, None),
         "saved" => {}

@@ -285,3 +285,93 @@ async fn a_row_held_by_another_write_answers_busy_in_spanish() {
     let res = send(Method::PATCH, &path, &token, body).await;
     assert_eq!(res.status, 200, "{}", res.body);
 }
+
+/// Twenty sheets on one part of elements that mean nothing: a few kilobytes of file. 16 MB of
+/// them, which a debug build reads in the time a release build takes for the 79 MB that fit.
+fn twenty_sheets_of_junk() -> Vec<u8> {
+    use std::io::Write;
+    let main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+    let office = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+    let package = "http://schemas.openxmlformats.org/package/2006/relationships";
+    let sheets: String = (0..20)
+        .map(|i| format!("<sheet name=\"S{i}\" sheetId=\"{}\" r:id=\"r{i}\"/>", i + 1))
+        .collect();
+    let rels: String = (0..20)
+        .map(|i| {
+            format!("<Relationship Id=\"r{i}\" Type=\"{office}/worksheet\" Target=\"s.xml\"/>")
+        })
+        .collect();
+    let root = format!(
+        "<Relationships xmlns=\"{package}\"><Relationship Id=\"w\" \
+         Type=\"{office}/officeDocument\" Target=\"xl/workbook.xml\"/></Relationships>"
+    );
+    let junk = "<a/>".repeat(1024 * 1024 / 4);
+    let parts = [
+        ("_rels/.rels", vec![root]),
+        (
+            "xl/workbook.xml",
+            vec![format!(
+                "<workbook xmlns=\"{main}\" xmlns:r=\"{office}\"><sheets>{sheets}</sheets></workbook>"
+            )],
+        ),
+        (
+            "xl/_rels/workbook.xml.rels",
+            vec![format!(
+                "<Relationships xmlns=\"{package}\">{rels}</Relationships>"
+            )],
+        ),
+        (
+            "xl/s.xml",
+            std::iter::once(format!("<worksheet xmlns=\"{main}\">"))
+                .chain(std::iter::repeat_n(junk, 16))
+                .chain([
+                    "<sheetData><row><c><v>1</v></c></row></sheetData></worksheet>".to_string(),
+                ])
+                .collect(),
+        ),
+    ];
+    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let options = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated);
+    for (name, texts) in parts {
+        zip.start_file(name, options).unwrap();
+        for text in texts {
+            zip.write_all(text.as_bytes()).unwrap();
+        }
+    }
+    zip.finish().unwrap().into_inner()
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL"]
+async fn a_file_that_makes_the_reader_work_for_nothing_is_refused_and_keeps_no_turn() {
+    let token = admin().await;
+    let bytes = twenty_sheets_of_junk();
+    assert!(bytes.len() < 512 * 1024);
+    let body = crate::import::upload_body("Product", "a.xlsx", &bytes);
+    // Eight people give up on it: the readings stop, and the next file is taken at once.
+    let given_up: Vec<_> = (0..8)
+        .map(|_| {
+            let (token, body) = (token.clone(), body.clone());
+            tokio::spawn(async move {
+                let request = call(Method::POST, IMPORTS, &token, Some(body));
+                tokio::time::timeout(Duration::from_millis(500), request)
+                    .await
+                    .is_ok()
+            })
+        })
+        .collect();
+    for request in given_up {
+        request.await.unwrap();
+    }
+    let at = Instant::now();
+    let res = call(Method::POST, IMPORTS, &token, Some(body)).await;
+    assert_eq!(
+        (res.status, res.body["code"].as_str()),
+        (413, Some("FILE_TOO_LARGE")),
+        "{}",
+        res.body
+    );
+    // A debug build reads this an order of magnitude slower than the released one.
+    assert!(at.elapsed() < Duration::from_secs(15), "{:?}", at.elapsed());
+}

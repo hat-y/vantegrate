@@ -104,11 +104,11 @@ pub(super) async fn problems(
     Query(query): Query<FileQuery>,
 ) -> Result<Response, ApiError> {
     gate(&principal)?;
-    let _turn = super::turn_for(&state, &principal, &id).await?;
+    let turn = super::turn_for(&state, &principal, &id).await?;
     let format = FileFormat::parse(query.format.as_deref().unwrap_or("xlsx"))
         .ok_or_else(|| invalid("El formato tiene que ser xlsx o csv."))?;
     let mut tx = begin(&state, &principal.tenant).await?;
-    let loaded = load(&mut tx, &principal, &id, false).await?;
+    let loaded = load(&mut tx, &principal, &id, false, &turn).await?;
     let report = if loaded.row.status == "draft" {
         let (context, plan) = planned(&mut tx, &principal, &loaded).await?;
         report(chosen(&loaded)?, &loaded.setup, &context, &plan)
@@ -122,7 +122,7 @@ pub(super) async fn problems(
     };
     drop(tx);
     // Up to a million cells: off the request threads, as the export.
-    let file = tokio::task::spawn_blocking(move || {
+    let file = super::off_thread(&turn, move |_| {
         let rows: Vec<Vec<Cell>> = report
             .rows
             .iter()

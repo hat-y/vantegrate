@@ -11,6 +11,8 @@ mod read;
 mod save;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use axum::Json;
@@ -65,16 +67,43 @@ pub(crate) fn routes() -> Router<AppState> {
 static READING: Semaphore = Semaphore::const_new(2);
 const TURN_WAIT: Duration = Duration::from_secs(5);
 
+/// One of the places of [`READING`], shared by whoever is still working on the file.
+type Turn = Arc<SemaphorePermit<'static>>;
+
 /// A turn to work on a file, taken before the database so a waiter holds no connection.
-async fn turn() -> Result<SemaphorePermit<'static>, ApiError> {
+async fn turn() -> Result<Turn, ApiError> {
     match tokio::time::timeout(TURN_WAIT, READING.acquire()).await {
-        Ok(Ok(permit)) => Ok(permit),
+        Ok(Ok(permit)) => Ok(Arc::new(permit)),
         _ => Err(refused(
             StatusCode::SERVICE_UNAVAILABLE,
             crate::error::code::BUSY,
             "Se están leyendo otros archivos en este momento. Probá de nuevo en unos segundos.",
         )),
     }
+}
+
+/// Set when whoever waits for some blocking work is dropped.
+struct Waiter(Arc<AtomicBool>);
+
+impl Drop for Waiter {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+}
+
+/// Runs blocking work that keeps the turn until it ends, whatever becomes of its request, and
+/// is told when nobody waits for it any more.
+async fn off_thread<T: Send + 'static>(
+    turn: &Turn,
+    work: impl FnOnce(&AtomicBool) -> T + Send + 'static,
+) -> Result<T, tokio::task::JoinError> {
+    let (turn, gone) = (turn.clone(), Arc::new(AtomicBool::new(false)));
+    let _waiter = Waiter(gone.clone());
+    tokio::task::spawn_blocking(move || {
+        let _turn = turn;
+        work(&gone)
+    })
+    .await
 }
 
 /// How long a second request to save or undo a load waits for the first one to end.
@@ -103,11 +132,7 @@ async fn being_saved(state: &AppState, principal: &Principal, id: Uuid) -> Resul
 }
 
 /// [`turn`] for a request about one load: one being written says so, and nothing else.
-async fn turn_for(
-    state: &AppState,
-    principal: &Principal,
-    raw_id: &str,
-) -> Result<SemaphorePermit<'static>, ApiError> {
+async fn turn_for(state: &AppState, principal: &Principal, raw_id: &str) -> Result<Turn, ApiError> {
     let id = load_id(raw_id)?;
     if being_saved(state, principal, id).await? {
         return Err(in_progress());
@@ -124,7 +149,7 @@ async fn claim(
     state: &AppState,
     principal: &Principal,
     raw_id: &str,
-) -> Result<(TenantTx, SemaphorePermit<'static>), ApiError> {
+) -> Result<(TenantTx, Turn), ApiError> {
     let id = load_id(raw_id)?;
     let until = Instant::now() + CLAIM_WAIT;
     loop {
@@ -148,8 +173,9 @@ async fn draft_to_change(
     tx: &mut TenantTx,
     principal: &Principal,
     id: &str,
+    turn: &Turn,
 ) -> Result<Loaded, ApiError> {
-    match load(tx, principal, id, true).await {
+    match load(tx, principal, id, true, turn).await {
         Err(e) if e.code == crate::error::code::BUSY => {
             if being_saved(state, principal, load_id(id)?).await? {
                 Err(in_progress())
@@ -209,6 +235,7 @@ async fn load(
     principal: &Principal,
     raw_id: &str,
     lock: bool,
+    turn: &Turn,
 ) -> Result<Loaded, ApiError> {
     let id = Uuid::parse_str(raw_id).map_err(|_| not_found())?;
     let row = tx
@@ -218,7 +245,7 @@ async fn load(
         .ok_or_else(not_found)?;
     // Up to tens of megabytes: off the request threads.
     let raw = row.sheets.clone();
-    let sheets = tokio::task::spawn_blocking(move || serde_json::from_str::<Vec<Sheet>>(&raw))
+    let sheets = off_thread(turn, move |_| serde_json::from_str::<Vec<Sheet>>(&raw))
         .await
         .map_err(|e| ApiError::internal(&e))?
         .map_err(|e| ApiError::internal(&e))?;
@@ -416,7 +443,7 @@ async fn create(
     body: Bytes,
 ) -> Result<Response, ApiError> {
     gate(&principal)?;
-    let _turn = turn().await?;
+    let turn = turn().await?;
     let boundary = headers
         .get(header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
@@ -442,7 +469,7 @@ async fn create(
     plan::context(&mut tx, &principal, &object).await?;
     drop(tx);
     let (name, bytes) = (file_name.clone(), file.data.to_vec());
-    let sheets = tokio::task::spawn_blocking(move || read::read(&name, &bytes))
+    let sheets = off_thread(&turn, move |gone| read::read_while(&name, &bytes, gone))
         .await
         // A reader that gives up on a broken file is that file's problem.
         .map_err(|_| {
@@ -495,9 +522,9 @@ async fn read_one(
     Path(id): Path<String>,
 ) -> Result<Json<ImportDto>, ApiError> {
     gate(&principal)?;
-    let _turn = turn_for(&state, &principal, &id).await?;
+    let turn = turn_for(&state, &principal, &id).await?;
     let mut tx = begin(&state, &principal.tenant).await?;
-    let loaded = load(&mut tx, &principal, &id, false).await?;
+    let loaded = load(&mut tx, &principal, &id, false, &turn).await?;
     let context = plan::context(&mut tx, &principal, &loaded.row.object).await?;
     Ok(Json(dto(&loaded, Some(&context))?))
 }
@@ -510,10 +537,10 @@ async fn set_up(
     body: Bytes,
 ) -> Result<Json<ImportDto>, ApiError> {
     gate(&principal)?;
-    let _turn = turn_for(&state, &principal, &id).await?;
+    let turn = turn_for(&state, &principal, &id).await?;
     let request: ImportSetupRequest = crate::auth::parse_json(&body)?;
     let mut tx = begin(&state, &principal.tenant).await?;
-    let mut loaded = draft_to_change(&state, &mut tx, &principal, &id).await?;
+    let mut loaded = draft_to_change(&state, &mut tx, &principal, &id, &turn).await?;
     require_draft(&loaded)?;
     let context = plan::context(&mut tx, &principal, &loaded.row.object).await?;
     let index = request.sheet.map_or(loaded.setup.sheet, |s| s as usize);
@@ -623,7 +650,7 @@ async fn review(
     Query(query): Query<ReviewQuery>,
 ) -> Result<Json<ImportReviewDto>, ApiError> {
     gate(&principal)?;
-    let _turn = turn_for(&state, &principal, &id).await?;
+    let turn = turn_for(&state, &principal, &id).await?;
     let filter = match query.filter.as_deref() {
         None | Some("all") => None,
         Some("problems") => Some("problem"),
@@ -632,7 +659,7 @@ async fn review(
         Some(_) => return Err(invalid("Ese filtro no existe.")),
     };
     let mut tx = begin(&state, &principal.tenant).await?;
-    let loaded = load(&mut tx, &principal, &id, false).await?;
+    let loaded = load(&mut tx, &principal, &id, false, &turn).await?;
     require_draft(&loaded)?;
     let (_, plan) = planned(&mut tx, &principal, &loaded).await?;
     let page = query.page.unwrap_or(1).max(1);
@@ -653,10 +680,10 @@ async fn correct(
     body: Bytes,
 ) -> Result<Json<ImportReviewDto>, ApiError> {
     gate(&principal)?;
-    let _turn = turn_for(&state, &principal, &id).await?;
+    let turn = turn_for(&state, &principal, &id).await?;
     let request: ImportRowRequest = crate::auth::parse_json(&body)?;
     let mut tx = begin(&state, &principal.tenant).await?;
-    let mut loaded = draft_to_change(&state, &mut tx, &principal, &id).await?;
+    let mut loaded = draft_to_change(&state, &mut tx, &principal, &id, &turn).await?;
     require_draft(&loaded)?;
     let sheet = chosen(&loaded)?;
     let n = row
@@ -706,4 +733,50 @@ async fn correct(
     let out = review_dto(&plan, 1, 1, |r| r.n == n);
     tx.commit().await.map_err(|e| internal(&e))?;
     Ok(Json(out))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::AtomicUsize;
+
+    use super::*;
+
+    /// Eight readings whose requests go away: two run at a time at most, and they end.
+    #[tokio::test]
+    async fn an_abandoned_reading_keeps_its_turn_until_it_ends() {
+        let running = Arc::new(AtomicUsize::new(0));
+        let most = Arc::new(AtomicUsize::new(0));
+        let requests: Vec<_> = (0..8)
+            .map(|_| {
+                let (running, most) = (running.clone(), most.clone());
+                tokio::spawn(async move {
+                    let turn = turn().await.unwrap();
+                    off_thread(&turn, move |gone| {
+                        most.fetch_max(
+                            running.fetch_add(1, Ordering::SeqCst) + 1,
+                            Ordering::SeqCst,
+                        );
+                        // A parser takes a moment to notice that nobody waits.
+                        while !gone.load(Ordering::SeqCst) {
+                            std::thread::sleep(Duration::from_millis(5));
+                        }
+                        std::thread::sleep(Duration::from_millis(100));
+                        running.fetch_sub(1, Ordering::SeqCst);
+                    })
+                    .await
+                })
+            })
+            .collect();
+        for _ in 0..5 {
+            tokio::time::sleep(Duration::from_millis(60)).await;
+            requests.iter().for_each(tokio::task::JoinHandle::abort);
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        assert!(
+            most.load(Ordering::SeqCst) <= 2,
+            "{most:?} readings at once"
+        );
+        assert_eq!(running.load(Ordering::SeqCst), 0, "they end");
+        assert_eq!(READING.available_permits(), 2);
+    }
 }
