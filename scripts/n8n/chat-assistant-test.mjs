@@ -2,8 +2,10 @@
 // n8n, Postgres and the real API. This process is the stand-in of the model and a proxy that sits
 // between Vantegrate and n8n (both ways), so it sees every request and can inject faults.
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash, createHmac, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import http from 'node:http';
 
 const PORT = (name) => Number(process.env[name]);
@@ -27,7 +29,7 @@ const parse = (buf) => { try { return JSON.parse(buf.toString()); } catch { retu
 // ── HTTP with a chosen Host ─────────────────────────────────────────────────────────────────
 function send(port, method, path, headers, body) {
   return new Promise((resolve, reject) => {
-    const req = http.request({ host: '127.0.0.1', port, method, path, headers, timeout: 120000 }, async (res) => {
+    const req = http.request({ host: '127.0.0.1', port, method, path, headers, timeout: 180000 }, async (res) => {
       const raw = await readBody(res);
       resolve({ status: res.statusCode, headers: res.headers, raw, body: parse(raw) });
     });
@@ -65,6 +67,7 @@ const proxy = http.createServer(async (req, res) => {
       const record = { body: parse(body), authorization: req.headers.authorization, status: 0, answer: null, at: Date.now() };
       webhooks.push(record);
       const answer = await send(N8N, req.method, req.url.slice(4), headers, body);
+      record.done = Date.now();
       record.status = answer.status;
       record.answer = answer.body;
       let status = answer.status;
@@ -73,7 +76,7 @@ const proxy = http.createServer(async (req, res) => {
       return res.end(answer.raw);
     }
     const company = String(req.headers.host).split('.')[0];
-    const record = { company, method: req.method, path: req.url, authorization: req.headers.authorization, body: parse(body), status: 0, answer: null };
+    const record = { at: Date.now(), company, method: req.method, path: req.url, authorization: req.headers.authorization, body: parse(body), status: 0, answer: null };
     calls.push(record);
     for (const hook of hooks.beforeApi) await hook(record);
     for (const hook of hooks.faultApi) {
@@ -119,11 +122,14 @@ function script(request) {
     }),
   });
   if (text.includes('[down]')) return { status: 503 };
+  // Calls a tool every time it is asked, for ever.
+  if (text.includes('[forever]')) return tool(/Consultar/i, { search: `vuelta ${done.length}`, categorySlug: '' });
   if (text.includes('[badjson]')) return { content: 'x'.repeat(1300) };
   const tag = /\[t:([^\]]+)\]/.exec(text)?.[1] ?? '';
   const marker = /MARCA-[a-z]+/.exec(textOf(messages[0].content))?.[0] ?? 'no-marker';
   // The model tries to choose address, pass and conversation: the tools must not listen.
   if (done.length === 0) return tool(/Consultar/i, { search: text.includes('[search]') ? 'Producto' : '', categorySlug: text.includes('[search]') ? 'familia-acme' : '', apiUrl: 'http://evil.test', turnPass: 'x', conversationId: 'x' });
+  if (text.includes('[slowtools]') && delayOf(request)) return tool(/Consultar/i, { search: `vuelta ${done.length}`, categorySlug: '' });
   if (text.includes('[nocatalog]')) return final({ reply: `catalog:${textOf(done[0].content).slice(0, 300)}` });
   if (text.includes('[badpreview]')) {
     if (done.length === 1) return tool(/Calcular/i, { items: [{ productId: 'not-a-uuid', qty: 1 }] });
@@ -135,10 +141,15 @@ function script(request) {
   const order = /confirmo|\[ticket\]/.test(text);
   if (order && done.length === 1) return tool(/Calcular/i, { items: [{ productId: ids[0], qty: 2 }] });
   return final({
+    ...(text.includes('[wantperson]') && { needsHuman: true }),
+    ...(text.includes('[lowconf]') && { confidence: 0.3 }),
     reply: `eco:${tag}|${marker}|${names.join(',')}`,
     items: order ? [{ productId: ids[0], qty: 2 }] : [],
   });
 }
+
+// Slow model, only while a scenario arms it: milliseconds to wait before each answer.
+let delayOf = () => 0;
 
 const stub = http.createServer(async (req, res) => {
   try {
@@ -146,6 +157,9 @@ const stub = http.createServer(async (req, res) => {
     const record = { path: req.url, key: req.headers.authorization, request };
     modelCalls.push(record);
     const out = script(request);
+    const wait = delayOf(request);
+    if (wait) await sleep(wait);
+    if (res.destroyed) return;
     if (out.status) {
       res.writeHead(out.status, { 'content-type': 'application/json' });
       return res.end(JSON.stringify({ error: { message: 'stand-in is down', code: out.status } }));
@@ -225,7 +239,7 @@ async function turn(company, session, text, { expectStatus = 200, attempts = 1 }
   const from = webhooks.length;
   ok(await api(company, 'POST', '/api/chat/send', { sessionId: session, chatInput: text }, undefined, { 'idempotency-key': key }), 'send');
   const mine = () => webhooks.slice(from).filter((w) => w.body?.wamids?.includes(key) && w.status !== 0);
-  for (let i = 0; i < 900; i += 1) {
+  for (let i = 0; i < 3000; i += 1) {
     const found = mine();
     if (found.length >= attempts && (expectStatus !== 200 || found.at(-1).status === 200)) break;
     await sleep(100);
@@ -243,7 +257,7 @@ async function turn(company, session, text, { expectStatus = 200, attempts = 1 }
 }
 /** Waits until Vantegrate's job for the conversation is over. */
 async function settled(company) {
-  for (let i = 0; i < 600; i += 1) {
+  for (let i = 0; i < 2000; i += 1) {
     if (count('t28', `SELECT count(*) FROM jobs j JOIN tenants t ON t.id = j.tenant_id WHERE t.slug = '${company}' AND j.queue = 'chat.bot' AND j.state IN ('pending','running')`) === 0) return;
     await sleep(100);
   }
@@ -566,6 +580,123 @@ async function main() {
     assert.match(res.body.replies[0], /^¡Listo! Tu pedido #\S+ fue creado\./);
     assert.equal(orders('acme'), before + 1);
     assert.equal(calls.slice(from).find((c) => c.path === '/api/customers/from-agent').body.phone, waId);
+  });
+
+  // The shipped node, not the copy the test adapts for itself: only https, only under the base domain.
+  await scenario('the shipped flow accepts only https hosts under the one allowed base domain', async () => {
+    const shipped = JSON.parse(readFileSync(process.env.T28_FLOW, 'utf8'));
+    const code = shipped.nodes.find((n) => n.name === '00 · Mapear turno').parameters.jsCode;
+    const run = (source, apiUrl) => new Function('$json', source)({ body: {
+      apiUrl, tenant: 'acme', conversationId: 'c', turnPass: 'p', userMsg: 'hola', waId: 's', channel: 'Web',
+    } }).json;
+    assert.throws(() => run(code, 'https://acme.example.test'), /Falta configurar ALLOWED_BASE_DOMAIN/, 'while it is the placeholder, everything is refused');
+    const placeholder = "const ALLOWED_BASE_DOMAIN = 'REPLACE-WITH-YOUR-BASE-DOMAIN';";
+    assert.ok(code.includes(placeholder), 'the constant the installer writes');
+    const installed = code.replace(placeholder, "const ALLOWED_BASE_DOMAIN = 'base.test';");
+    for (const good of ['https://acme.base.test', 'https://acme.base.test/', 'https://ACME-2.Base.Test']) {
+      assert.equal(run(installed, good).apiUrl, good.replace(/\/$/, ''));
+    }
+    for (const bad of [
+      'http://acme.base.test', 'https://base.test', 'https://evil-base.test', 'https://acme.evil-base.test',
+      'https://base.test.evil.com', 'https://acme.base.test.evil.com', 'https://acme.baseXtest',
+      'https://acme.base.test@evil.com', 'https://evil.com@acme.base.test', 'https://acme.base.test:444',
+      'https://acme.base.test:443', 'https://evil.com\\.base.test', 'https://acme.base.test\\@evil.com',
+      'https://evil.com/.base.test', 'https://evil.com?.base.test', 'https://evil.com#.base.test',
+      'https://acme.base.test/api', 'https://a.b.base.test', 'https://.base.test', 'https://acme.base.test.',
+      'https://acme%2ebase.test', 'https://acme.base.test\nhttps://evil.com', 'ftp://acme.base.test', '',
+    ]) {
+      assert.throws(() => run(installed, bad), /apiUrl/, `accepted ${JSON.stringify(bad)}`);
+    }
+  });
+
+  await scenario('an address outside the base domain is refused with an error status and nothing is called', async () => {
+    const from = [calls.length, modelCalls.length];
+    for (const apiUrl of [`http://acme.vg.test.evil.test:${PROXY}`, `http://evil-vg.test:${PROXY}`]) {
+      const res = await send(N8N, 'POST', '/webhook/vantegrate-chat-assistant',
+        { 'content-type': 'application/json', authorization: `Bearer ${TOKEN}` },
+        JSON.stringify({ apiUrl, tenant: 'acme', conversationId: randomUUID(), turnPass: 'vtp1.x.y', userMsg: 'hola', waId: 'x', channel: 'Web', botId: 'bot-acme' }));
+      assert.equal(res.status, 500, `${apiUrl}: ${res.status} ${res.raw}`);
+    }
+    assert.deepEqual([calls.length, modelCalls.length], from);
+  });
+
+  for (const [mark, why, reason] of [
+    ['[wantperson]', 'the model also asked for a person', 'Revisión requerida'],
+    ['[lowconf]', 'the model was not confident', 'Baja confianza de clasificación'],
+  ]) {
+    await scenario(`a confirmed order when ${why}: the order, a person, and the customer reads both`, async () => {
+      const before = orders('acme');
+      const session = `both-${mark.slice(1, -1)}`;
+      // The second case also loses the first answer: the retry must keep asking for the person.
+      let lost = mark === '[lowconf]' ? 0 : 1;
+      hooks.afterWebhook.push(() => (lost++ === 0 ? 502 : undefined));
+      const out = await turn('acme', session, `${confirm('acme')} ${mark}`, { attempts: mark === '[lowconf]' ? 2 : 1 });
+      await settled('acme');
+      assert.equal(orders('acme'), before + 1);
+      assert.equal(out.answer.needsHuman, true);
+      assert.equal(out.answer.needsHumanReason, reason);
+      assert.match(out.answer.replies[0], /^¡Listo! Tu pedido #\S+ fue creado\..*una persona del equipo te va a escribir/s);
+      assert.equal(conversationRow('acme', session).needsHuman, true);
+      assert.deepEqual(await replies('acme', session), [out.answer.replies[0]]);
+    });
+  }
+
+  await scenario('an agent that never stops calling tools: a person takes it, within the 15 calls of a message', async () => {
+    const from = modelCalls.length;
+    const out = await turn('acme', 'forever', 'qué tienen [forever] [t:acme-forever]');
+    await settled('acme');
+    assert.deepEqual(out.answer.replies, ['Te derivo con un humano. Esperá un momento, alguien se va a comunicar con vos.']);
+    assert.equal(out.answer.needsHuman, true);
+    const used = modelCalls.length - from;
+    assert.ok(used >= 2 && used <= 14, `${used} model calls: one of the 15 is kept to ask why the model failed`);
+    assert.ok((await replies('acme', 'forever')).every((r) => !/agent stopped/i.test(r)));
+  });
+
+  // Vantegrate waits N8N_TIMEOUT_MS (120 s here, the value the install steps ask for).
+  for (const [name, session, slow] of [
+    ['one model call that hangs', 'hung', () => 130000],
+    ['many slow model calls', 'slow', () => 40000],
+  ]) {
+    await scenario(`${name}: the flow gives up before Vantegrate does, and the retry answers once`, async () => {
+      const tag = `acme-${session}`;
+      let seen = 0;
+      let first = true;
+      delayOf = (request) => (first && JSON.stringify(request.messages).includes(`[t:${tag}]`) ? slow(seen++) : 0);
+      hooks.afterWebhook.push(() => { first = false; });
+      try {
+        const text = `qué tienen ${session === 'slow' ? '[slowtools] ' : ''}[t:${tag}]`;
+        const out = await turn('acme', session, text, { attempts: 2 });
+        const [one, two] = out.all;
+        const took = (one.done - one.at) / 1000;
+        console.log(`     first attempt answered ${one.status} after ${took.toFixed(0)} s`);
+        assert.ok(took < 118, `the flow took ${took} s`);
+        assert.ok(one.status >= 500, `HTTP ${one.status}`);
+        assert.equal(two.status, 200);
+        assert.ok(two.at >= one.done, 'the retry overlapped the first attempt');
+        await settled('acme');
+        assert.equal((await replies('acme', session)).length, 1);
+        // What was given up on stops asking the model: nothing more is spent for that turn.
+        if (session === 'slow') {
+          await sleep(45000);
+          const turnOf = (authorization) => claims(authorization).j;
+          const late = calls.filter((c) => /agent\/llm/.test(c.path) && c.at > one.done && turnOf(c.authorization) === claims(`Bearer ${one.body.turnPass}`).j);
+          assert.equal(late.length, 0, `${late.length} model calls after the flow gave up`);
+        }
+      } finally {
+        delayOf = () => 0;
+      }
+    });
+  }
+
+  await scenario('a second run finds the ports busy and leaves this run\'s containers alone', async () => {
+    const script = fileURLToPath(new URL('./chat-assistant-test.sh', import.meta.url));
+    const second = spawnSync('bash', [script], { encoding: 'utf8', timeout: 120000 });
+    assert.notEqual(second.status, 0);
+    assert.match(second.stderr, /port \d+ is busy/);
+    for (const name of [process.env.T28_PG, process.env.T28_N8N]) {
+      const state = spawnSync('docker', ['inspect', '-f', '{{.State.Running}}', name], { encoding: 'utf8', timeout: 60000 });
+      assert.equal(state.stdout.trim(), 'true', `${name} was removed by the second run`);
+    }
   });
 
   await scenario('no execution is kept, nothing secret reaches the n8n log, and what was marked gets erased', async () => {

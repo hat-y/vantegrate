@@ -129,6 +129,11 @@ asistente ni persona fija. El flujo anterior no se modifica: queda como vuelta a
 - **Errores del modelo**: n8n solo deja un texto genérico, así que el flujo le pregunta a Vantegrate con un pedido
   vacío (no llama a ningún modelo). Conversación tomada: termina sin contestar. 15 llamadas: pide una persona. Tope,
   proveedor caído u otro: responde 503, Vantegrate reintenta y al último intento pasa la charla a una persona.
+- **Límites**: el agente da hasta 10 vueltas (de las 15 llamadas por mensaje); si las agota, pasa a una persona. Cada
+  llamada al modelo espera 45 s y no se repite dentro del flujo, y la ejecución entera se corta a los 100 s con un 500:
+  antes de los 120 s que espera Vantegrate, así el reintento no se cruza con el intento anterior.
+- **Pedido y persona**: si al confirmar el modelo además pidió una persona o no estaba seguro, el pedido se crea, la
+  charla pasa a una persona y el cliente lee las dos cosas.
 - **Memoria**: tabla `vantegrate_chat_memory`, clave `tenant:conversationId` (`test:…` en las pruebas).
 
 #### Instalación (en la interfaz de n8n; ningún valor se commitea)
@@ -136,7 +141,13 @@ asistente ni persona fija. El flujo anterior no se modifica: queda como vuelta a
 1. En Vantegrate: `N8N_WEBHOOK_TOKEN` configurado (`ops/README.md`) y `N8N_TIMEOUT_MS=120000`. Con los 25 s de
    fábrica, un turno con varias llamadas al modelo se corta y se reintenta mientras el flujo sigue corriendo.
 2. En cada empresa: Sellium → Asistente del chat, elegir la persona y publicar un asistente.
-3. Importar `chat-assistant.json` (queda inactivo) y elegir estas credenciales:
+3. Importar `chat-assistant.json` (queda inactivo). **Escribir `ALLOWED_BASE_DOMAIN`** en las primeras líneas del
+   nodo «00 · Mapear turno»: el dominio bajo el que viven las empresas, sin `https://` ni barra (si la empresa `acme`
+   está en `https://acme.ejemplo.com`, se escribe `ejemplo.com`). Solo se aceptan direcciones
+   `https://<una etiqueta>.<dominio>`, sin puerto, usuario ni ruta. Mientras no se escriba, todo pedido se rechaza:
+   Vantegrate reintenta y la charla pasa a una persona. No commitear el valor, y revisarlo al volver a importar.
+   Como no se guardan ejecuciones, el motivo («Falta configurar ALLOWED_BASE_DOMAIN») lo recibe el Error Workflow.
+4. Elegir estas credenciales:
 
    | Nombre | Tipo | Nodos | Campos |
    | --- | --- | --- | --- |
@@ -148,8 +159,8 @@ asistente ni persona fija. El flujo anterior no se modifica: queda como vuelta a
    - Base URL: `{{ $('Webhook · Vantegrate').first().json.body.apiUrl }}/api/v1/agent/llm`
 
    Si n8n prueba la conexión de esa credencial, puede fallar: fuera de una ejecución no hay turno.
-4. En Settings del flujo, elegir el Error Workflow y comprobar que no guarde ejecuciones (así viene).
-5. Activar, apuntar `N8N_WEBHOOK_URL` a `…/webhook/vantegrate-chat-assistant`, recrear la API y probar con
+5. En Settings del flujo, elegir el Error Workflow y comprobar que no guarde ejecuciones (así viene).
+6. Activar, apuntar `N8N_WEBHOOK_URL` a `…/webhook/vantegrate-chat-assistant`, recrear la API y probar con
    «Probar en el flujo real». Para volver atrás, poner la dirección anterior.
 
 #### Qué guarda
@@ -174,13 +185,15 @@ pedido», «Anotar pedido» y la tabla sobran.
 
 #### La clave del webhook
 
-`apiUrl`, `tenant` y `conversationId` se toman del pedido. Quien tenga `N8N_WEBHOOK_TOKEN` y conozca el id de una
-conversación puede apuntar el modelo a su servidor y recibir esa memoria: tratarla como secreto de producción.
+`apiUrl`, `tenant` y `conversationId` se toman del pedido. `ALLOWED_BASE_DOMAIN` impide apuntar el flujo fuera de la
+plataforma, pero quien tenga `N8N_WEBHOOK_TOKEN` puede mandar turnos: tratarla como secreto de producción.
 
 #### Prueba
 
 `scripts/n8n/chat-assistant-test.sh`: n8n y Postgres en Docker, la API de la rama sobre una base descartable y un
-modelo simulado (nada sale de la máquina). Usa los puertos 4501 a 4505 y borra lo que crea.
+modelo simulado (nada sale de la máquina). Usa los puertos 4501 a 4505 y borra lo que crea; tarda unos 8 minutos.
+En su copia temporal del flujo escribe el dominio `vg.test` y permite `http` en su puerto. Si ya hay una corrida (o
+quedaron sus recursos `vg-t28-*`), termina sin tocarlos.
 
 ## Correo entrante → Arconte
 

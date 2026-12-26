@@ -18,6 +18,8 @@ N8N_PORT=4501 API_PORT=4502 PG_PORT=4503 STUB_PORT=4504 PROXY_PORT=4505
 NET=vg-t28-net PG=vg-t28-pg N8N=vg-t28-n8n
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/vg-t28.XXXXXX")"
 API_PID=""
+# Set once this run holds the network: only then are the vg-t28-* resources its own to remove.
+OWNS=0
 
 limit() { perl -e 'my $t = shift; my $pid = fork; if (!$pid) { exec @ARGV or die "exec: $!" }
   local $SIG{ALRM} = sub { kill "TERM", $pid; sleep 2; kill "KILL", $pid; waitpid $pid, 0; exit 124 };
@@ -26,16 +28,18 @@ limit() { perl -e 'my $t = shift; my $pid = fork; if (!$pid) { exec @ARGV or die
 cleanup() {
   local rc=$?
   trap - EXIT INT TERM
-  if [[ $rc -ne 0 ]]; then
+  if [[ $rc -ne 0 && $OWNS -eq 1 ]]; then
     echo "[t28] failed (exit $rc); last API warnings:" >&2
     grep -E '"(WARN|ERROR)"| WARN | ERROR ' "$WORK/api.log" 2>/dev/null | tail -n 15 >&2 || true
     echo "[t28] last n8n log lines:" >&2
     limit 30 docker logs --tail 30 "$N8N" >&2 2>&1 || true
   fi
   [[ -n "$API_PID" ]] && kill "$API_PID" 2>/dev/null || true
-  limit 90 docker rm -f -v "$N8N" "$PG" >/dev/null 2>&1 || true
-  limit 60 docker volume rm vg-t28-n8n-data vg-t28-pg-data >/dev/null 2>&1 || true
-  limit 60 docker network rm "$NET" >/dev/null 2>&1 || true
+  if [[ $OWNS -eq 1 ]]; then
+    limit 90 docker rm -f -v "$N8N" "$PG" >/dev/null 2>&1 || true
+    limit 60 docker volume rm vg-t28-n8n-data vg-t28-pg-data >/dev/null 2>&1 || true
+    limit 60 docker network rm "$NET" >/dev/null 2>&1 || true
+  fi
   rm -rf "$WORK"
   exit "$rc"
 }
@@ -56,7 +60,12 @@ echo "[t28] building the API"
 BIN="$ROOT/backend/target/debug/vantegrate-core-api"
 
 echo "[t28] starting Postgres"
-limit 60 docker network create "$NET" >/dev/null
+# Creating the network is the lock: it fails while another run (or what one left behind) has it.
+limit 60 docker network create "$NET" >/dev/null || {
+  echo "[t28] network $NET exists: another run, or leftovers of one (remove the vg-t28-* resources)" >&2
+  exit 1
+}
+OWNS=1
 limit 300 docker run -d --name "$PG" --network "$NET" -p 127.0.0.1:$PG_PORT:5432 \
   -v vg-t28-pg-data:/var/lib/postgresql/data -e POSTGRES_PASSWORD=t28-postgres "$PG_IMAGE" >/dev/null
 psql_in() { limit 60 docker exec -i -e PGPASSWORD=t28-postgres "$PG" psql -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 -q "$@"; }
@@ -90,7 +99,7 @@ env -i PATH="$PATH" HOME="$HOME" \
   WEB_CHAT_READ_IP_MAX=1000000 WEB_CHAT_READ_SESSION_MAX=1000000 \
   CHAT_DISPATCH_ENABLED=false CHAT_BATCH_WINDOW_MS=300 \
   N8N_WEBHOOK_URL="http://127.0.0.1:$PROXY_PORT/n8n/webhook/vantegrate-chat-assistant" \
-  N8N_WEBHOOK_TOKEN="$T28_WEBHOOK_TOKEN" N8N_TIMEOUT_MS=90000 \
+  N8N_WEBHOOK_TOKEN="$T28_WEBHOOK_TOKEN" N8N_TIMEOUT_MS=120000 \
   CHAT_OPENROUTER_URL="http://127.0.0.1:$STUB_PORT" CHAT_OPENROUTER_KEY="t28-stand-in-key-0123456789abcdef" \
   "$BIN" serve >"$WORK/api.log" 2>&1 &
 API_PID=$!
@@ -106,7 +115,11 @@ N8N_ENV=(-e DB_TYPE=postgresdb -e DB_POSTGRESDB_HOST="$PG" -e DB_POSTGRESDB_DATA
   # Production keeps the defaults (1 hour, 15 minutes); short here to see the erasing happen.
   -e EXECUTIONS_DATA_HARD_DELETE_BUFFER=0 -e EXECUTIONS_DATA_PRUNE_HARD_DELETE_INTERVAL=1)
 node "$ROOT/scripts/n8n/chat-assistant-credentials.mjs" "$PG" >"$WORK/credentials.json"
-cp "$FLOW_FILE" "$WORK/flow.json"
+# The test talks http on its own port under vg.test. Only this temporary copy is adapted; the
+# shipped file keeps https and the placeholder.
+sed -e "s/const ALLOWED_BASE_DOMAIN = '[^']*';/const ALLOWED_BASE_DOMAIN = 'vg.test';/" \
+  -e "s/const SCHEME = 'https';/const SCHEME = 'http';/" \
+  -e "s/const PORT = '';/const PORT = ':$PROXY_PORT';/" "$FLOW_FILE" >"$WORK/flow.json"
 chmod 755 "$WORK"
 chmod 644 "$WORK/flow.json" "$WORK/credentials.json"
 limit 300 docker run --rm --network "$NET" "${N8N_ENV[@]}" -v "$WORK:/t28:ro" --entrypoint sh "$N8N_IMAGE" -c \
@@ -114,6 +127,7 @@ limit 300 docker run --rm --network "$NET" "${N8N_ENV[@]}" -v "$WORK:/t28:ro" --
   >"$WORK/import.log" 2>&1 || { tail -n 30 "$WORK/import.log" >&2; exit 1; }
 limit 120 docker run -d --name "$N8N" --network "$NET" -p 127.0.0.1:$N8N_PORT:5678 \
   --add-host acme.vg.test:host-gateway --add-host globex.vg.test:host-gateway \
+  --add-host acme.vg.test.evil.test:host-gateway --add-host evil-vg.test:host-gateway \
   -v vg-t28-n8n-data:/home/node/.n8n "${N8N_ENV[@]}" "$N8N_IMAGE" >/dev/null
 ready=0
 for _ in $(seq 1 90); do
@@ -126,4 +140,4 @@ done
 
 echo "[t28] running the scenarios"
 T28_API_PORT=$API_PORT T28_STUB_PORT=$STUB_PORT T28_PROXY_PORT=$PROXY_PORT T28_N8N_PORT=$N8N_PORT \
-  T28_PG="$PG" T28_N8N="$N8N" limit 900 node "$ROOT/scripts/n8n/chat-assistant-test.mjs"
+  T28_PG="$PG" T28_N8N="$N8N" T28_FLOW="$FLOW_FILE" limit 1500 node "$ROOT/scripts/n8n/chat-assistant-test.mjs"
