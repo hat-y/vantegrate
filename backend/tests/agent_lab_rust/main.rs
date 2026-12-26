@@ -8,6 +8,8 @@ use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use uuid::Uuid;
 
+mod reach;
+
 const AGENTS: &str = "/api/v1/admin/lab/agents";
 const LAB: &str = "agent-lab";
 
@@ -128,6 +130,23 @@ impl Tenant {
             .await;
         let token = res.ok()["accessToken"].as_str().unwrap().to_string();
         (user, token)
+    }
+
+    /// [`Self::user`] that also administers the company (`setup:manage`).
+    pub async fn manager(&self, tools: &[&str]) -> (Uuid, String) {
+        let user = self.user(tools).await;
+        sqlx::query(
+            "INSERT INTO permission_set_grants (id, tenant_id, permission_set_id, resource_type, \
+             resource_key, actions_mask) \
+             SELECT $1, tenant_id, permission_set_id, 'setup', 'setup', 512 \
+             FROM user_permission_sets WHERE user_id = $2",
+        )
+        .bind(Uuid::now_v7())
+        .bind(user.0)
+        .execute(&self.pool)
+        .await
+        .unwrap();
+        user
     }
 
     async fn call(

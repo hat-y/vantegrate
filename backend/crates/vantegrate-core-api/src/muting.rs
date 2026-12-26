@@ -32,7 +32,7 @@ use crate::capability::{RequireCapability, SetupManage};
 use crate::error::{ApiError, code};
 use crate::groups::{existing_group_key, group_id};
 use crate::permission_sets::{
-    begin, begin_guarded, check_description, check_label, internal, iso, keep_a_setup_manager,
+    begin, begin_guarded, check_description, check_guarded, check_label, internal, iso,
     parse_grants,
 };
 use crate::validation::Fields;
@@ -159,7 +159,7 @@ async fn create(
     let mutes = parse_grants(&input.mutes, "mutes")?;
     let group_key = input.permission_set_group_key.as_str();
     existing_group_key(group_key)?;
-    let (mut tx, before) = begin_guarded(&state, &guard.principal.tenant).await?;
+    let (mut tx, before) = begin_guarded(&state, &guard.principal).await?;
     let group = group_id(&mut tx, group_key).await?;
     let key_taken = || {
         ApiError::conflict(
@@ -213,7 +213,7 @@ async fn create(
         CreateMuting::KeyTaken => return Err(key_taken()),
         CreateMuting::GroupHasOne => return Err(group_taken()),
     }
-    keep_a_setup_manager(&mut tx, before).await?;
+    check_guarded(&mut tx, &before).await?;
     let row = load(&mut tx, &input.key).await?;
     tx.commit().await.map_err(|e| internal(&e))?;
     Ok((StatusCode::CREATED, Json(render(row))).into_response())
@@ -244,9 +244,10 @@ async fn update(
     existing_muting_key(&key)?;
     // Only a mutes replacement can change what members hold; a label edit takes no lock.
     let (mut tx, before) = if mutes.is_some() {
-        begin_guarded(&state, &guard.principal.tenant).await?
+        let (tx, before) = begin_guarded(&state, &guard.principal).await?;
+        (tx, Some(before))
     } else {
-        (begin(&state, &guard.principal.tenant).await?, 0)
+        (begin(&state, &guard.principal.tenant).await?, None)
     };
     let current = load(&mut tx, &key).await?;
     if let Some(mutes) = &mutes {
@@ -271,26 +272,26 @@ async fn update(
     {
         return Err(ApiError::muting_set_not_found(&key));
     }
-    if changes.mutes.is_some() {
-        keep_a_setup_manager(&mut tx, before).await?;
+    if let Some(before) = &before {
+        check_guarded(&mut tx, before).await?;
     }
     let row = load(&mut tx, &key).await?;
     tx.commit().await.map_err(|e| internal(&e))?;
     Ok(Json(render(row)))
 }
 
-/// 204; the group's members get its grants back. Deleting a muting set only adds capabilities,
-/// so it cannot trip the last-administrator guard.
+/// 204; the group's members get its grants back.
 async fn remove(
     State(state): State<AppState>,
     guard: RequireCapability<SetupManage>,
     Path(key): Path<String>,
 ) -> Result<Response, ApiError> {
     existing_muting_key(&key)?;
-    let mut tx = begin(&state, &guard.principal.tenant).await?;
+    let (mut tx, before) = begin_guarded(&state, &guard.principal).await?;
     if !tx.delete_muting_set(&key).await.map_err(|e| internal(&e))? {
         return Err(ApiError::muting_set_not_found(&key));
     }
+    check_guarded(&mut tx, &before).await?;
     tx.commit().await.map_err(|e| internal(&e))?;
     Ok(StatusCode::NO_CONTENT.into_response())
 }

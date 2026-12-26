@@ -45,6 +45,7 @@ const ERROR_CODE_COPY: Record<string, string> = {
   ROLE_HAS_USERS: 'El rol todavía tiene usuarios asignados.',
   PERMISSION_SET_NOT_FOUND: 'No se encontró el conjunto de permisos.',
   LAST_SETUP_MANAGER: 'Debe quedar al menos una persona administradora activa.',
+  PLATFORM_PERMISSION: 'Ese acceso lo administra el equipo de Vantegrate.',
   PERMISSION_SET_MANAGED:
     'Este conjunto de permisos es de solo lectura y no se puede modificar.',
   CANNOT_DEACTIVATE_SELF: 'No podés desactivar tu propia cuenta.',
