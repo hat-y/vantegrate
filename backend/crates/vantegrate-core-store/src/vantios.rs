@@ -306,7 +306,7 @@ pub struct AiUsageEntry {
     pub run_id: Option<Uuid>,
     /// Slug of the application the spend belongs to; `vantios` is VantiOS outside an application.
     pub app: String,
-    /// One of the values of `ai_usage_ledger_source_check` (0096).
+    /// One of the values of `ai_usage_ledger_source_check` (0096, 0106).
     pub source: String,
     pub model: String,
     pub tokens_in: i32,

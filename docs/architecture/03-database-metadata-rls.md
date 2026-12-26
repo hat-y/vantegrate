@@ -138,6 +138,8 @@ Los vectores de las filas globales los escribe `migrate` después de sincronizar
 ## Gasto de IA por aplicación y topes mensuales (migraciones `0096`, `0097`)
 `ai_usage_ledger` anota la app de cada gasto (`spend_app`, puesta por el servidor) y si el costo se informó (`cost_known`: `false` cuenta el uso con costo 0, que no es «gratis»). Una fila anterior sin `spend_app` la toma del contexto del turno; la expresión es una sola (`vantegrate-core-store/src/ai_usage.rs`, `ROW_APP`). Todo lo que no es `arconte` ni `sellium` cuenta como `vantios`. El mes es el calendario de Buenos Aires.
 
+**Pruebas del Laboratorio (migración `0106`):** una prueba también deja su fila en `ai_usage_ledger` (regla 9), con `source = 'lab_test'` y la app del agente probado. La política `lab_rows_apart` (restrictiva, solo `SELECT`) la oculta a toda consulta que no ponga `app.ai_lab = 'on'` en su transacción, así ninguna cifra ni tope del cliente puede sumarla. Solo `TenantTx::lab_month` la prende, y la apaga al terminar: una consulta nueva sobre pruebas va ahí. El superusuario (respaldos, consultas a mano) sí ve esas filas. `lab_settings` guarda el tope del mes, el aviso y qué credencial paga.
+
 **Tope general:** `ai_tenant_settings.monthly_budget_cents`; `NULL` es sin tope (`0097`) y 0 no permite nada. Quien nunca guardó sigue con US$ 50. Solo limita a VantiOS. **Tope de una aplicación:** `ai_app_caps` (`tenant_id`, `app` en `arconte`, `sellium`, `vantios`; `cap_cents`, `warn_at_percent`, `on_limit` en `warn`, `pause`), sin fila no hay tope. RLS + FORCE con el par habitual; la app lee, inserta, actualiza el tope y su auditoría, y borra. Lo prueban `rls_isolation::ai_app_caps` y `ai_usage_rust`.
 
 ## Sesiones de las personas (migración `0093`)
