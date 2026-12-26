@@ -35,6 +35,7 @@ import { VantiosInstructionsPage } from '@/core/modules/vantios/setup/VantiosIns
 import { ExternalCredentialsPage } from '@/core/setup/components/ExternalCredentialsPage';
 import { EmailMailboxesPage } from '@/core/setup/components/EmailMailboxesPage';
 import { LabAgentsPage } from '@/core/setup/laboratory/LabAgentsPage';
+import { LabSettingsPage } from '@/core/setup/laboratory/LabSettingsPage';
 import { NavigationAdminPage } from '@/core/setup/components/NavigationAdminPage';
 import { backServerFetch } from '@/core/lib/backServerFetch';
 import { chatClient } from '@/core/modules/chat/lib/chatClient';
@@ -162,6 +163,9 @@ export default async function SetupItemPage({
 
   if (knownSection.ID === 'laboratorio' && knownItem.ID === 'agentes') {
     return <LabAgentsPage />;
+  }
+  if (knownSection.ID === 'laboratorio' && knownItem.ID === 'ajustes') {
+    return <LabSettingsPage />;
   }
 
   if (knownSection.ID === 'agentes' && knownItem.ID === 'general') {

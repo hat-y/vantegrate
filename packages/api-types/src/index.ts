@@ -2049,6 +2049,36 @@ export interface LabAgentDto {
 	models: LabAgentModelDto[];
 }
 
+/** A key that can pay the tests; never its secret. */
+export interface LabCredentialDto {
+	provider: string;
+	label: string;
+}
+
+/** Laboratorio → Ajustes. Also the body of `PUT /api/v1/admin/lab/settings`. */
+export interface LabSettingsDto {
+	/** What the tests may cost in a month; 0 allows none. */
+	monthlyCapCents: number;
+	/** Percent of the cap at which the page warns (1..=100). */
+	warnAtPercent: number;
+	/**
+	 * `provider` of the external credential that pays; `null` = the key the company uses. It must
+	 * be present: leaving it out is an error, not a change of key.
+	 */
+	credential?: string;
+}
+
+/** `GET /api/v1/admin/lab/settings`. */
+export interface LabSettingsPageDto {
+	settings: LabSettingsDto;
+	/** Without the one in `settings` when it was deleted. */
+	credentials: LabCredentialDto[];
+	/** What the tests of this month cost; no figure of the company includes it. */
+	costMicroUsd: number;
+	/** Tests that came without a cost: they add nothing to `costMicroUsd`. */
+	unknownCostUses: number;
+}
+
 /** Response (200) of `POST /api/v1/auth/login-as/exit`. */
 export interface LoginAsExitResponse {
 	ok: boolean;

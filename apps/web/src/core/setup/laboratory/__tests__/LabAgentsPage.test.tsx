@@ -75,6 +75,7 @@ describe('the menu', () => {
     expect(shown.slice(-2).map((s) => s.LABEL)).toEqual(['Aplicaciones', 'Laboratorio']);
     expect(shown.at(-1)?.items.map((i) => [i.LABEL, i.HREF])).toEqual([
       ['Agentes', '/setup/laboratorio/agentes'],
+      ['Ajustes', '/setup/laboratorio/ajustes'],
     ]);
   });
 });

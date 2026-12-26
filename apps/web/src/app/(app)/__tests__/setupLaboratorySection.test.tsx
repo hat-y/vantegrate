@@ -26,6 +26,7 @@ vi.mock('@/core/setup/components/SetupShell', () => ({
 
 import SetupItemPage from '../setup/[section]/[item]/page';
 import { LabAgentsPage } from '@/core/setup/laboratory/LabAgentsPage';
+import { LabSettingsPage } from '@/core/setup/laboratory/LabSettingsPage';
 
 let stub: Awaited<ReturnType<typeof startStubBackend>>;
 async function start(permissions: string[]) {
@@ -46,20 +47,23 @@ afterEach(async () => {
   await stub?.close();
 });
 
-const page = () =>
+const page = (item: string) =>
   SetupItemPage({
-    params: Promise.resolve({ section: 'laboratorio', item: 'agentes' }),
+    params: Promise.resolve({ section: 'laboratorio', item }),
     searchParams: Promise.resolve({}),
   });
 
-describe('Laboratorio › Agentes', () => {
+describe.each([
+  ['agentes', LabAgentsPage],
+  ['ajustes', LabSettingsPage],
+])('Laboratorio › %s', (item, component) => {
   it('is a 404 without the grant, even for a setup manager', async () => {
     await start(['setup:manage', 'tool.vantios-models:execute']);
-    await expect(page()).rejects.toThrow('NOT_FOUND');
+    await expect(page(item)).rejects.toThrow('NOT_FOUND');
   });
 
   it('opens with the grant', async () => {
     await start(['setup:manage', 'tool.agent-lab:execute']);
-    expect(((await page()) as React.ReactElement).type).toBe(LabAgentsPage);
+    expect(((await page(item)) as React.ReactElement).type).toBe(component);
   });
 });

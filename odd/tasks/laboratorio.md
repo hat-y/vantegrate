@@ -12,6 +12,9 @@ Orden acordado con el dueño: A1 primero, después L1. Push y PR, solo con su pe
 - **S5** «La puerta. Permiso `agent-lab`, entrada en el menú, página Agentes con los tres que ya existen (VantiOS, Lectura de facturas, Resumen de conversaciones), tablas de agentes y ajustes.» «Quien no tiene el permiso no ve el menú y la API le contesta 403. Un agente de una empresa no se ve desde otra.»
 - **S6** «Solo la gente de Vantegrate tiene administrador del sistema»: el permiso es común y lo trae ese conjunto.
 - **S7** Nadie que no tenga `tool.agent-lab:execute` puede hacer que otra persona, o él mismo, lo tenga: ni por conjuntos, grupos, silenciados, vencimientos, altas (también las de VantiOS), reactivaciones, «Ver como» o el correo de quien lo tiene. Quien lo tiene lo puede dar. Lo demás que hace `setup:manage` sigue igual.
+- **S8** «El gasto aparte y Ajustes → General. Las filas de prueba no suman al consumo ni al tope del cliente.» «Una prueba no mueve el consumo ni el tope del cliente. Con el tope del Laboratorio agotado, el cliente sigue igual.»
+- **S9** Regla 9 de `AGENTS.md`: «cada llamada a un modelo (agente nuevo, flujo de n8n, resumen, voz, prueba) deja una fila en `ai_usage_ledger` con su app, puesta por el servidor, y su costo.»
+- **S10** Laboratorio → Ajustes: tope del mes (inicial US$ 40), aviso (80 %), clave con la que se paga y lo gastado este mes. La clave: la misma que usa la empresa, o una de Credenciales externas. Si la elegida ya no existe, se dice; nunca se cambia sola.
 
 ## Tasks
 
@@ -19,6 +22,8 @@ Orden acordado con el dueño: A1 primero, después L1. Push y PR, solo con su pe
 - [x] **A2** (S4) QR fiscal. Commit `919105dd`, rama `feat/arconte-fiscal-qr`.
 - [x] **L1** (S5, S6) La puerta. Commit `70765a0a`, rama `feat/agent-lab-door`.
 - [ ] **P1** (S7) El Laboratorio lo da solo quien lo tiene. Rama `fix/lab-grant-vantegrate-only`. Riesgo: item 2 y 3 (permisos; código compartido por todas las escrituras de permisos).
+- [ ] **L2a** (S8, S9) Migración `0106`: gasto de pruebas en el libro, oculto para el resto, y `lab_settings`. API de Ajustes. Rama `feat/agent-lab-budget`. Riesgo: item 1 y 3 (migración; el libro lo suman todos los topes).
+- [ ] **L2b** (S10) Página Laboratorio → Ajustes.
 
 ## Log
 
@@ -45,3 +50,9 @@ Orden acordado con el dueño: A1 primero, después L1. Push y PR, solo con su pe
 - **L21** Decisión: no hay en el sistema un concepto de «persona de Vantegrate» y no se inventa uno. La regla compara antes y después de cada escritura qué conjuntos, grupos y personas llegan a la herramienta (`platform_reach.rs`), bajo el candado que ya usa la guarda del último administrador. Así cubre también dejar el permiso «plantado» en un conjunto o grupo sin gente.
 - **L22** En rojo: 5 pruebas de `agent_lab_rust::reach` y la de VantiOS (sin la regla, creaba la persona con el permiso). En verde las seis.
 - **L23** Verificador de P1: S7 fallaba en un caso, un cambio de correo pedido antes de que la persona reciba el permiso y confirmado después. Se corrigió al confirmar, en fila con las escrituras de permisos. También se cerró entrar a un grupo que lo tiene silenciado. Las dos pruebas fallaron antes del arreglo. Quedan fuera, a propósito: quien lo tiene por un tiempo lo puede dar sin vencimiento, y `provision` completa un conjunto llamado `system_administrator` aunque lo haya creado un cliente que no tenía uno.
+- **L24** P1 mezclada y en producción el 26 de diciembre (#153, `df2971f2`).
+- **L25** «Si arranca» (L2).
+- **L26** Decisión: 12 consultas suman el gasto del cliente. En vez de filtrar cada una, las filas `source = 'lab_test'` las oculta una política de RLS, salvo para la consulta del Laboratorio. Una tabla aparte se descartó por la regla 9. `spend_app` lleva la aplicación del agente probado.
+- **L27** Alcance: el freno de las pruebas y la clave se aplican en L3, que es la primera que corre algo. Los modelos que se ofrecen van con L3; el máximo por prueba y «Cómo se decide», con L5.
+- **L28** En rojo: sin la política, US$ 5.000 de pruebas frenaban Arconte, Sellium y VantiOS; con ella ninguna cifra cambia. La pantalla se vio con datos en 1440, 1280 y 390, cumple las reglas de diseño, y guarda contra el backend real.
+- **L29** Verificador de L2: S8 bien. S10 fallaba: la lista ofrecía cualquier clave `bearer`, incluidas las de WhatsApp. Ahora solo las que empiezan con `openrouter-`. Además, un mes sin costos informados se veía como US$ 0,00. Las dos pruebas fallaron antes del arreglo.

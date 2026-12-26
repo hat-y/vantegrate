@@ -21,6 +21,7 @@ mod email_mailboxes;
 mod external_credentials;
 mod field_index;
 mod jobs;
+mod lab_spend;
 mod login_as;
 mod modules;
 mod navigation;
@@ -725,6 +726,7 @@ async fn migrator_is_not_privileged_but_owns_the_schema() {
             "external_credentials",
             "field_definitions",
             "jobs",
+            "lab_settings",
             "login_as_sessions",
             "meta_apps",
             "meta_tabs",

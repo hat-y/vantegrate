@@ -14,5 +14,12 @@ export const LABORATORY_SETUP_SECTION: SetupSection = {
       KEYWORDS: 'laboratorio agente ia modelo probar prueba vantios arconte sellium',
       REQUIRES_PERMISSION: AGENT_LAB_PERMISSION,
     },
+    {
+      ID: 'ajustes',
+      LABEL: 'Ajustes',
+      DESCRIPTION: 'Cuánto se puede gastar en pruebas y con qué clave se pagan.',
+      KEYWORDS: 'laboratorio ajuste tope gasto prueba clave openrouter credencial aviso',
+      REQUIRES_PERMISSION: AGENT_LAB_PERMISSION,
+    },
   ],
 };

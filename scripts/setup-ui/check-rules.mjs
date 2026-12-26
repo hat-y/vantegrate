@@ -13,6 +13,7 @@ export const ROUTES = [
   '/setup/aplicaciones',
   '/setup/aplicaciones/consumo',
   '/setup/laboratorio/agentes',
+  '/setup/laboratorio/ajustes',
   '/setup/sellium/consumo',
   '/setup/arconte/consumo',
   '/setup/sellium/modelo-ia',

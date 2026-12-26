@@ -24,6 +24,7 @@ pub mod email_mailboxes;
 pub mod external_credentials;
 pub mod groups;
 pub mod jobs;
+pub mod lab_settings;
 pub mod list_records;
 pub mod login_as;
 pub mod modules;

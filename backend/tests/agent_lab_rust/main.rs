@@ -9,6 +9,7 @@ use sqlx::postgres::PgPoolOptions;
 use uuid::Uuid;
 
 mod reach;
+mod settings;
 
 const AGENTS: &str = "/api/v1/admin/lab/agents";
 const LAB: &str = "agent-lab";
