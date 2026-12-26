@@ -19,7 +19,7 @@ Branch `feat/sellium-excel` from `main` 73eb7d4a, worktree /private/tmp/vantegra
 
 - [x] T5 (4f40e452) (S3, S4) the web shows the doubtful numbers and the «try again in a moment» of a busy company. Route: worker.
 - [x] T6 (fc010d9e) touches to the look of Sellium, WITHOUT changing its structure (header, app bar, menu, tabs, place of things). Approved («Okey»): a state that is not a process as a label beside the name instead of the full band; blue instead of green in the console; no help line about editing; and a better hover in the views of the console. Route: worker.
-- [ ] T7 before publishing: «Consola» twice in the app bar; seven e2e specs that also fail with main's web (list-controls ×2, orders-currency, orders-lifecycle ×2, orders, record-links): defect or old spec. Route: worker.
+- [x] T7 before publishing: «Consola» twice in the app bar; seven e2e specs that also fail with main's web (list-controls ×2, orders-currency, orders-lifecycle ×2, orders, record-links): defect or old spec. Route: worker.
 
 ## Log
 - L1 Owner, verbatim: «Eso estaría bastante bueno, porque si vienen empresas que ya tienen su propio Excel, pueden exportar en Excel o en CSV o en lo que sea. […] Creo que dejarlo a la vista. […] O cuando pongan un nuevo pedido, que sea o exportar en CSV o exportar en Excel. […] También me di cuenta de una cosa, es que en el "practi Customer" y todos estos son distintos al que tiene mesa de entrada, que es la parte de Arconte.»
