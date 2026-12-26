@@ -2,7 +2,7 @@
 // «Quién atiende» (T28b5): in whose name the chat assistant acts and which published one attends.
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render as plainRender, screen, waitFor } from '@testing-library/react';
 import { renderWithToasts as render } from './AssistantRuntimeSettings.testUtils';
 import type { ChatAssistantDto } from '@vantegrate/api-types';
 
@@ -49,13 +49,13 @@ describe('ChatAssistantSettings', () => {
   });
 
   it.each([
-    [undefined, /Sin nadie elegido, el asistente contesta y los pedidos pasan a una persona/],
-    [{ ...ANA, active: false }, /Ana Paz ya no está activa/],
-    [{ ...ANA, canCreateOrders: false }, /Ana Paz no puede cargar pedidos/],
-    [{ ...ANA, canCreateCustomers: false }, /Ana Paz no puede cargar clientes/],
+    [undefined, /Sin nadie elegido, los pedidos pasan a una persona/],
+    [{ ...ANA, active: false }, /Esa persona está inactiva: los pedidos pasan a una persona/],
+    [{ ...ANA, canCreateOrders: false }, /No puede cargar pedidos: pasan a una persona/],
+    [{ ...ANA, canCreateCustomers: false }, /No puede cargar clientes: los pedidos pasan a una persona/],
     [
       { ...ANA, canCreateCustomers: false, canCreateOrders: false },
-      /Ana Paz no puede cargar clientes ni pedidos/,
+      /No puede cargar clientes ni pedidos: pasan a una persona/,
     ],
   ])('warns, without blocking, about %o', (chosen, text) => {
     render(<ChatAssistantSettings state={ready({ person: chosen })} canWrite />);
@@ -82,7 +82,7 @@ describe('ChatAssistantSettings', () => {
     render(<ChatAssistantSettings state={ready()} canWrite />);
     fireEvent.change(person(), { target: { value: 'u-beto' } });
     fireEvent.click(saveButton());
-    await waitFor(() => expect(screen.getByTestId('assistant-person-warning').textContent).toMatch(/Beto Ruiz no puede cargar pedidos/));
+    await waitFor(() => expect(screen.getByTestId('assistant-person-warning').textContent).toMatch(/No puede cargar pedidos: pasan a una persona/));
     expect(save).toHaveBeenCalledWith({ userId: 'u-beto', botId: null });
     expect(saveButton().disabled).toBe(true);
     expect(screen.getByText('Cambios guardados.')).toBeTruthy();
@@ -160,6 +160,50 @@ describe('ChatAssistantSettings', () => {
     expect(screen.queryByText(/Solo lectura/)).toBeNull();
     expect(saveButton().disabled).toBe(true);
     expect(person().disabled).toBe(true);
+  });
+
+  it('follows what the page reloads, such as a first publication', () => {
+    const { rerender } = plainRender(
+      <ChatAssistantSettings state={ready({ bots: [], attendingBotId: undefined })} canWrite />,
+    );
+    expect(screen.getByText(/Todavía no hay un asistente publicado/)).toBeTruthy();
+    rerender(
+      <ChatAssistantSettings
+        state={ready({ bots: [{ botId: 'a', name: 'Vera' }], attendingBotId: 'a' })}
+        canWrite
+      />,
+    );
+    expect(screen.queryByText(/Todavía no hay un asistente publicado/)).toBeNull();
+    expect(saveButton().disabled).toBe(true);
+  });
+
+  it('keeps what is being chosen when the page reloads', async () => {
+    save.mockResolvedValue({ ok: true, value: dto() });
+    const { rerender } = plainRender(<ChatAssistantSettings state={ready()} canWrite />);
+    fireEvent.change(person(), { target: { value: 'u-beto' } });
+    const bots = [
+      { botId: 'acme-web', name: 'Sol' },
+      { botId: 'b', name: 'Vera' },
+    ];
+    rerender(<ChatAssistantSettings state={ready({ bots, attendingBotId: 'b' })} canWrite />);
+    expect(person().value).toBe('u-beto');
+    // What was not touched follows the page.
+    expect((screen.getByLabelText('Qué asistente atiende') as HTMLSelectElement).value).toBe('b');
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(save).toHaveBeenCalledWith({ userId: 'u-beto', botId: null }));
+  });
+
+  it('keeps every warning short enough for the two lines it reserves on a phone', () => {
+    const chosen = [
+      undefined,
+      { ...ANA, name: 'Maximiliano Fernández de la Fuente y Aguirre', active: false },
+      { ...ANA, name: 'Maximiliano Fernández de la Fuente y Aguirre', canCreateOrders: false, canCreateCustomers: false },
+    ];
+    for (const who of chosen) {
+      render(<ChatAssistantSettings state={ready({ person: who })} canWrite />);
+      expect(screen.getByTestId('assistant-person-warning').textContent!.length).toBeLessThanOrEqual(80);
+      cleanup();
+    }
   });
 
   it('says a 403 in plain words, without offering to try again', () => {

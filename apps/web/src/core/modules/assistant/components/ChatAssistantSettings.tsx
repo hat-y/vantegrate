@@ -25,20 +25,19 @@ const TITLE = "Quién atiende";
 const HINT = "Vale para todos los chats de la empresa.";
 const NOT_SAVED = "No se pudo guardar. Intentá de nuevo.";
 
-/** Why the orders go to a person with the saved choice; empty when the assistant can load them. */
+/**
+ * Why the orders go to a person with the saved choice; empty when the assistant can load them. The
+ * person is named by the field above, so every text fits the two lines reserved on a phone.
+ */
 function warningOf(person: ChatAssistantPersonDto | undefined): string {
-  if (!person) {
-    return "Sin nadie elegido, el asistente contesta y los pedidos pasan a una persona.";
+  if (!person) return "Sin nadie elegido, los pedidos pasan a una persona.";
+  if (!person.active) return "Esa persona está inactiva: los pedidos pasan a una persona.";
+  if (person.canCreateCustomers) {
+    return person.canCreateOrders ? "" : "No puede cargar pedidos: pasan a una persona.";
   }
-  if (!person.active) {
-    return `${person.name} ya no está activa. Los pedidos pasan a una persona hasta que elijas a otra.`;
-  }
-  const missing = [
-    person.canCreateCustomers ? "" : "clientes",
-    person.canCreateOrders ? "" : "pedidos",
-  ].filter(Boolean);
-  if (missing.length === 0) return "";
-  return `${person.name} no puede cargar ${missing.join(" ni ")}. El asistente contesta y los pedidos pasan a una persona.`;
+  return person.canCreateOrders
+    ? "No puede cargar clientes: los pedidos pasan a una persona."
+    : "No puede cargar clientes ni pedidos: pasan a una persona.";
 }
 
 export default function ChatAssistantSettings({
@@ -82,9 +81,16 @@ function ChatAssistantForm({
   canWrite: boolean;
   checking: boolean;
 }): React.ReactElement {
+  // What the server last said (a reload of the page or the answer to a save), and apart from it
+  // what is being chosen and not yet saved, which a reload keeps.
+  const [loaded, setLoaded] = useState(initial);
   const [saved, setSaved] = useState(initial);
-  const [userId, setUserId] = useState(initial.person?.id ?? "");
-  const [botId, setBotId] = useState(initial.attendingBotId ?? "");
+  if (loaded !== initial) {
+    setLoaded(initial);
+    setSaved(initial);
+  }
+  const [chosenUser, setChosenUser] = useState<string | null>(null);
+  const [chosenBot, setChosenBot] = useState<string | null>(null);
   const [save, setSave] = useState<
     { kind: "idle" } | { kind: "saving" } | { kind: "saved" } | { kind: "error"; message: string }
   >({ kind: "idle" });
@@ -92,6 +98,9 @@ function ChatAssistantForm({
   const { person, people, bots } = saved;
   const savedUser = person?.id ?? "";
   const savedBot = saved.attendingBotId ?? "";
+  const userId = chosenUser ?? savedUser;
+  // A chosen assistant that is no longer published cannot stay chosen.
+  const botId = bots.some((b) => b.botId === chosenBot) ? (chosenBot ?? savedBot) : savedBot;
   const dirty = userId !== savedUser || botId !== savedBot;
   // Whoever is chosen stays listed, even after being deactivated.
   const options = person && !people.some((p) => p.id === person.id) ? [person, ...people] : people;
@@ -112,18 +121,20 @@ function ChatAssistantForm({
         return;
       }
       setSaved(result.value);
-      setUserId(result.value.person?.id ?? "");
-      setBotId(result.value.attendingBotId ?? "");
+      setChosenUser(null);
+      setChosenBot(null);
       setSave({ kind: "saved" });
     } catch {
       setSave({ kind: "error", message: NOT_SAVED });
     }
   };
 
-  const change = (set: (value: string) => void) => (event: React.ChangeEvent<HTMLSelectElement>) => {
-    set(event.target.value);
-    setSave({ kind: "idle" });
-  };
+  const change =
+    (set: (value: string | null) => void, current: string) =>
+    (event: React.ChangeEvent<HTMLSelectElement>) => {
+      set(event.target.value === current ? null : event.target.value);
+      setSave({ kind: "idle" });
+    };
   const locked = !canWrite || save.kind === "saving";
 
   return (
@@ -135,7 +146,7 @@ function ChatAssistantForm({
           hint="Los clientes y pedidos que cargue el asistente quedan a su nombre y con sus permisos."
         >
           {(aria) => (
-            <select {...aria} className={setupInput} value={userId} disabled={locked} onChange={change(setUserId)}>
+            <select {...aria} className={setupInput} value={userId} disabled={locked} onChange={change(setChosenUser, savedUser)}>
               <option value="">Nadie</option>
               {options.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -160,7 +171,7 @@ function ChatAssistantForm({
         {bots.length > 1 ? (
           <SetupField id="chat-assistant-bot" label="Qué asistente atiende">
             {(aria) => (
-              <select {...aria} className={setupInput} value={botId} disabled={locked} onChange={change(setBotId)}>
+              <select {...aria} className={setupInput} value={botId} disabled={locked} onChange={change(setChosenBot, savedBot)}>
                 {bots.map((b) => (
                   <option key={b.botId} value={b.botId}>
                     {repeated(b.name) ? `${b.name} (${b.botId})` : b.name}
