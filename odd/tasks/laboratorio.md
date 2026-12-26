@@ -18,16 +18,27 @@ Orden acordado con el dueño: A1 primero, después L1. Push y PR, solo con su pe
 - **S11** «Probar Arconte. Subir un documento, elegir modelo, ver los datos, el costo y la demora. Comparar con el que está en uso. Guardar qué proveedor respondió, si n8n lo informa.» «Leer no crea ni modifica ningún documento de Arconte.»
 - **S12** Al llegar al tope de Ajustes, no se prueba. Paga la clave de Ajustes; si no se puede usar, se dice y no se usa otra. Todo lo que gastó queda en el libro como `lab_test`, aunque la persona cierre la página.
 
+- **S13** «Casos de documentos. Crear a mano o desde un documento aprobado, corregir lo leído, marcar grave, elegir varios y eliminar. Casos para mejorar y casos reservados. Una factura y sus copias cuentan como una.» «Un caso de Clisa no se ve desde Bravik. Se corrige dato por dato. El mismo proveedor nunca queda en los dos grupos.» «Eliminar tiene que ser una baja recuperable.»
+- **S14** Un caso guarda su propia copia del archivo, lo que se tenía que leer (dato por dato; `null` = el papel no lo trae) y, si se sabe, lo que leyó el modelo. No depende del documento de Arconte ni lo cambia. Desde un documento aprobado o exportado: lo que se tenía que leer son sus valores finales; lo leído, su primera lectura de `arconte_readings`.
+- **S15** El grupo es **del proveedor**, no del caso (`lab_case_suppliers`, clave única por empresa): así la base impide que un proveedor quede en los dos. Un proveedor nuevo entra solo en el grupo que falte para llegar a 2 «Para mejorar» por cada 3 «Reservados», contando facturas; empate, «Para mejorar». Cambiar el grupo de un caso cambia el de todos los de su proveedor, y se dice cuántos más pasaron.
+- **S16** Proveedor: el CUIT (solo cifras) si está; si no, el nombre sin mayúsculas, tildes ni puntuación. El mismo nombre con y sin CUIT es el mismo proveedor. Un caso sin CUIT ni nombre no se guarda (422 en `/fields/supplierName`).
+- **S17** Misma factura = misma clave que Arconte (`unique_key_of`); sin clave, cada caso es una factura. Las copias se guardan, y el total cuenta facturas. El mismo archivo exacto (SHA-256) no se guarda dos veces entre los casos vivos: 409 `LAB_CASE_DUPLICATE`; de a varios, se saltea y se dice.
+- **S18** Todas las rutas piden `tool.agent-lab:execute` y el módulo Arconte. Traer de un documento pide además poder leer los documentos de Arconte y todos sus campos. La auditoría dice quién hizo qué y con qué dato (su nombre), nunca valores de la factura.
+- **S19** Hasta 500 casos vivos por empresa (409 `LAB_CASES_FULL`). Archivo: los tipos y el tamaño de Arconte. Desde documentos, hasta 20 por vez.
+- **S20** Pantalla: Lectura de facturas pasa a tener pestañas «Probar» y «Casos». Desde Probar, «Guardar como caso» lleva el archivo y lo leído al caso nuevo sin volver a leer ni gastar.
+
 ## Tasks
 
 - [x] **A1** (S1-S3) Tabla `arconte_readings`, escrita al leer, y `GET /arconte/documents/{id}/readings`. Riesgo: item 1 y 2 (datos que no se recuperan, permisos por campo).
 - [x] **A2** (S4) QR fiscal. Commit `919105dd`, rama `feat/arconte-fiscal-qr`.
 - [x] **L1** (S5, S6) La puerta. Commit `70765a0a`, rama `feat/agent-lab-door`.
-- [ ] **P1** (S7) El Laboratorio lo da solo quien lo tiene. Rama `fix/lab-grant-vantegrate-only`. Riesgo: item 2 y 3 (permisos; código compartido por todas las escrituras de permisos).
-- [ ] **L2a** (S8, S9) Migración `0106`: gasto de pruebas en el libro, oculto para el resto, y `lab_settings`. API de Ajustes. Rama `feat/agent-lab-budget`. Riesgo: item 1 y 3 (migración; el libro lo suman todos los topes).
-- [ ] **L2b** (S10) Página Laboratorio → Ajustes.
-- [ ] **L3a** (S11, S12) `POST /api/v1/admin/lab/arconte/read` y `GET /api/v1/admin/lab/models`. Rama `feat/agent-lab-try-arconte`. Riesgo: item 2 (la clave que paga).
-- [ ] **L3b** (S11) Página Probar de Lectura de facturas.
+- [x] **P1** (S7) El Laboratorio lo da solo quien lo tiene. Rama `fix/lab-grant-vantegrate-only`. Riesgo: item 2 y 3 (permisos; código compartido por todas las escrituras de permisos).
+- [x] **L2a** (S8, S9) Migración `0106`: gasto de pruebas en el libro, oculto para el resto, y `lab_settings`. API de Ajustes. Rama `feat/agent-lab-budget`. Riesgo: item 1 y 3 (migración; el libro lo suman todos los topes).
+- [x] **L2b** (S10) Página Laboratorio → Ajustes.
+- [x] **L3a** (S11, S12) `POST /api/v1/admin/lab/arconte/read` y `GET /api/v1/admin/lab/models`. Rama `feat/agent-lab-try-arconte`. Riesgo: item 2 (la clave que paga).
+- [x] **L3b** (S11) Página Probar de Lectura de facturas.
+- [ ] **L4a** (S13-S19) Migración `0107`, `lab_case_suppliers` y `lab_cases`, API `/api/v1/admin/lab/cases`. Rama `feat/agent-lab-cases`. Riesgo: item 1 y 2 (guarda documentos de clientes; permisos).
+- [ ] **L4b** (S13, S15, S17, S20) Pestaña Casos: lista, caso nuevo, desde documentos, corregir, grupo, eliminar y recuperar.
 
 ## Log
 
@@ -66,3 +77,5 @@ Orden acordado con el dueño: A1 primero, después L1. Push y PR, solo con su pe
 - **L33** En rojo: las 7 pruebas de `arconte_intake_rust::lab` (la ruta no existía). En verde las 7. La pantalla se recorrió con dos modelos simulados, imagen y PDF, en 1440 y 390: el gasto fue al Laboratorio y el consumo del cliente quedó igual. Al mirarla se corrigió que decía «leyeron lo mismo» sin comparar los renglones.
 - **L34** Verificador de L3, con todo corregido y probado: la ruta tenía el límite general de 1 MB y 30 s (un archivo de 4 MB daba error, y una lectura lenta se cortaba y se cobraba igual); una llamada sin respuesta útil no quedaba en el libro; varias pruebas a la vez pasaban el tope; se podía mandar un documento a un modelo fuera de la lista; y dos renglones podían verse iguales y figurar distintos. **Regla para la próxima ruta con archivos o esperas largas:** sumarla en `hardening.rs`. Queda: si el servidor se reinicia en medio de una lectura, ese gasto se pierde.
 - **L35** La suite completa encontró que 8 pruebas de L3 dependían del orden: usaban modelos inventados, que el control de la lista rechaza cuando otra suite ya cargó el catálogo. Ahora usan modelos de la lista que haya. Pasan solas y después de VantiOS.
+- **L36** «Nos habiamos quedado haciendo me parece que el L4 del benchmark puede ser?» «Es que usa el que tenemos nomas por ahora, despues lo voy a cargar, segui con L4»: L4, y las pruebas se siguen pagando con la clave actual.
+- **L37** Decisiones de L4: el grupo vive en el proveedor (S15) porque así la regla la cumple la base y no el código. El archivo se copia bajo el módulo `arconte` del almacenamiento: `stored_objects` ya lo acepta y no hace falta otra clave de módulo. Sin paginado, con tope de 500 (S19). L1 a L3 y P1 se marcan hechas: están en producción (#150, #153, #156, #157).
