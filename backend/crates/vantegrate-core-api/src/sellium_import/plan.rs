@@ -680,6 +680,7 @@ pub(crate) async fn build(
         let matched = existing(context, &row, at, &found);
         rows.push(plan_row(principal, context, &named, setup, row, matched));
     }
+    repeated_values(tx, context, &named, &mut rows).await?;
     let mut problems = Vec::new();
     let mapped: BTreeSet<&str> = setup.mapping.values().map(String::as_str).collect();
     if rows.iter().any(|r| r.act == Act::Problem) {
@@ -693,6 +694,59 @@ pub(crate) async fn build(
         }
     }
     Ok(Plan { rows, problems })
+}
+
+/// A value of a unique field that another record holds, or that the file says twice.
+async fn repeated_values(
+    tx: &mut TenantTx,
+    context: &Context,
+    named: &Titles<'_>,
+    rows: &mut [Planned],
+) -> Result<(), ApiError> {
+    for field in context.fields.iter().filter(|f| f.is_unique) {
+        let name = field.key();
+        let (at, values): (Vec<usize>, Vec<String>) = rows
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| matches!(r.act, Act::New | Act::Update | Act::Problem))
+            .filter_map(|(i, r)| Some((i, r.input.get(name).filter(|v| !v.is_null())?)))
+            .map(|(i, v)| (i, v.to_string()))
+            .unzip();
+        if values.is_empty() {
+            continue;
+        }
+        let mut holders: HashMap<usize, Vec<Uuid>> = HashMap::new();
+        for (n, holder) in tx
+            .value_holders(context.object.id, name, &values)
+            .await
+            .map_err(|e| internal(&e))?
+        {
+            holders.entry(at[n as usize]).or_default().push(holder);
+        }
+        let mut seen: HashMap<String, u32> = HashMap::new();
+        for (i, value) in at.into_iter().zip(values) {
+            let row = &mut rows[i];
+            let taken = holders
+                .get(&i)
+                .is_some_and(|h| row.record.is_none_or(|own| !h.contains(&own)));
+            let message = match seen.get(&value) {
+                Some(first) => format!(
+                    "Está repetido: ya aparece en la fila {first}. Corregilo o dejá una sola de \
+                     las dos."
+                ),
+                None if taken => {
+                    "Otro registro ya tiene ese valor: escribí otro o dejá la fila afuera.".into()
+                }
+                None => {
+                    seen.insert(value, row.n);
+                    continue;
+                }
+            };
+            row.problems.push(named.problem(&row.texts, name, message));
+            row.act = Act::Problem;
+        }
+    }
+    Ok(())
 }
 
 /// Puts the id of each category in place of its name. A new one is checked as some id and left

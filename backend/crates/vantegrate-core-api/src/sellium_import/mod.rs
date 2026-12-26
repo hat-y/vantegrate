@@ -11,7 +11,7 @@ mod read;
 mod save;
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use axum::Json;
 use axum::Router;
@@ -70,9 +70,92 @@ async fn turn() -> Result<SemaphorePermit<'static>, ApiError> {
         _ => Err(refused(
             StatusCode::SERVICE_UNAVAILABLE,
             crate::error::code::BUSY,
-            "Se están leyendo otros archivos en este momento. Probá de nuevo en unos segundos. \
-             No se guardó nada.",
+            "Se están leyendo otros archivos en este momento. Probá de nuevo en unos segundos.",
         )),
+    }
+}
+
+/// How long a second request to save or undo a load waits for the first one to end.
+const CLAIM_WAIT: Duration = Duration::from_secs(3);
+const CLAIM_PAUSE: Duration = Duration::from_millis(150);
+
+/// What is said of a load that is being written: never whether it was or will be saved.
+fn in_progress() -> ApiError {
+    ApiError::conflict(
+        "IMPORT_IN_PROGRESS",
+        "Esta carga todavía se está guardando o deshaciendo. Esperá unos segundos y volvé a \
+         abrirla para ver cómo terminó.",
+    )
+}
+
+fn load_id(raw: &str) -> Result<Uuid, ApiError> {
+    Uuid::parse_str(raw).map_err(|_| not_found())
+}
+
+/// Is the person's load being saved or undone right now?
+async fn being_saved(state: &AppState, principal: &Principal, id: Uuid) -> Result<bool, ApiError> {
+    let mut tx = begin(state, &principal.tenant).await?;
+    let db = |e| internal(&e);
+    Ok(tx.owns_import(id, principal.user.id).await.map_err(db)?
+        && tx.import_claimed(id).await.map_err(db)?)
+}
+
+/// [`turn`] for a request about one load: one being written says so, and nothing else.
+async fn turn_for(
+    state: &AppState,
+    principal: &Principal,
+    raw_id: &str,
+) -> Result<SemaphorePermit<'static>, ApiError> {
+    let id = load_id(raw_id)?;
+    if being_saved(state, principal, id).await? {
+        return Err(in_progress());
+    }
+    match turn().await {
+        Err(_) if being_saved(state, principal, id).await? => Err(in_progress()),
+        other => other,
+    }
+}
+
+/// The transaction that will save or undo a load, alone on it until it ends. A second request
+/// waits a little, holding no connection meanwhile.
+async fn claim(
+    state: &AppState,
+    principal: &Principal,
+    raw_id: &str,
+) -> Result<(TenantTx, SemaphorePermit<'static>), ApiError> {
+    let id = load_id(raw_id)?;
+    let until = Instant::now() + CLAIM_WAIT;
+    loop {
+        if !being_saved(state, principal, id).await? {
+            let permit = turn_for(state, principal, raw_id).await?;
+            let mut tx = begin(state, &principal.tenant).await?;
+            if tx.try_claim_import(id).await.map_err(|e| internal(&e))? {
+                return Ok((tx, permit));
+            }
+        }
+        if Instant::now() >= until {
+            return Err(in_progress());
+        }
+        tokio::time::sleep(CLAIM_PAUSE).await;
+    }
+}
+
+/// The row of a draft, locked. A save that started a moment ago holds it.
+async fn draft_to_change(
+    state: &AppState,
+    tx: &mut TenantTx,
+    principal: &Principal,
+    id: &str,
+) -> Result<Loaded, ApiError> {
+    match load(tx, principal, id, true).await {
+        Err(e) if e.code == crate::error::code::BUSY => {
+            if being_saved(state, principal, load_id(id)?).await? {
+                Err(in_progress())
+            } else {
+                Err(e)
+            }
+        }
+        other => other,
     }
 }
 
@@ -407,7 +490,7 @@ async fn read_one(
     Path(id): Path<String>,
 ) -> Result<Json<ImportDto>, ApiError> {
     gate(&principal)?;
-    let _turn = turn().await?;
+    let _turn = turn_for(&state, &principal, &id).await?;
     let mut tx = begin(&state, &principal.tenant).await?;
     let loaded = load(&mut tx, &principal, &id, false).await?;
     let context = plan::context(&mut tx, &principal, &loaded.row.object).await?;
@@ -422,10 +505,10 @@ async fn set_up(
     body: Bytes,
 ) -> Result<Json<ImportDto>, ApiError> {
     gate(&principal)?;
-    let _turn = turn().await?;
+    let _turn = turn_for(&state, &principal, &id).await?;
     let request: ImportSetupRequest = crate::auth::parse_json(&body)?;
     let mut tx = begin(&state, &principal.tenant).await?;
-    let mut loaded = load(&mut tx, &principal, &id, true).await?;
+    let mut loaded = draft_to_change(&state, &mut tx, &principal, &id).await?;
     require_draft(&loaded)?;
     let context = plan::context(&mut tx, &principal, &loaded.row.object).await?;
     let index = request.sheet.map_or(loaded.setup.sheet, |s| s as usize);
@@ -535,7 +618,7 @@ async fn review(
     Query(query): Query<ReviewQuery>,
 ) -> Result<Json<ImportReviewDto>, ApiError> {
     gate(&principal)?;
-    let _turn = turn().await?;
+    let _turn = turn_for(&state, &principal, &id).await?;
     let filter = match query.filter.as_deref() {
         None | Some("all") => None,
         Some("problems") => Some("problem"),
@@ -565,10 +648,10 @@ async fn correct(
     body: Bytes,
 ) -> Result<Json<ImportReviewDto>, ApiError> {
     gate(&principal)?;
-    let _turn = turn().await?;
+    let _turn = turn_for(&state, &principal, &id).await?;
     let request: ImportRowRequest = crate::auth::parse_json(&body)?;
     let mut tx = begin(&state, &principal.tenant).await?;
-    let mut loaded = load(&mut tx, &principal, &id, true).await?;
+    let mut loaded = draft_to_change(&state, &mut tx, &principal, &id).await?;
     require_draft(&loaded)?;
     let sheet = chosen(&loaded)?;
     let n = row

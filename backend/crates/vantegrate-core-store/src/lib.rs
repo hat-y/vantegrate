@@ -207,6 +207,16 @@ impl Store {
         }
     }
 
+    /// This store for work nobody waits on (background jobs): it keeps waiting for a lock as long
+    /// as it takes, whatever is being written, so a large write costs it no failed attempt.
+    #[must_use]
+    pub fn patient(&self) -> Self {
+        Self {
+            writing: Arc::default(),
+            ..self.clone()
+        }
+    }
+
     /// Applies `backend/migrations`. Must run as the owner role, never as the app role.
     pub async fn migrate(&self) -> Result<(), StoreError> {
         sqlx::migrate!("../../migrations").run(&self.pool).await?;

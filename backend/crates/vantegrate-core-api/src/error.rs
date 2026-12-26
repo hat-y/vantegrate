@@ -454,8 +454,7 @@ impl ApiError {
         Self::new(
             StatusCode::SERVICE_UNAVAILABLE,
             code::BUSY,
-            "Estamos guardando otros datos en este momento. Probá de nuevo en unos segundos. No \
-             se guardó nada.",
+            "Estamos guardando otros datos en este momento. Probá de nuevo en unos segundos.",
         )
     }
 

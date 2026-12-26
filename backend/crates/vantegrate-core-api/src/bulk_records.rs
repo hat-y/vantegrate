@@ -486,12 +486,19 @@ pub(crate) async fn check_written(
             .await
             .map_err(db)?;
         if let Some(w) = taken.first().and_then(|id| row(*id)) {
+            let label = tx
+                .list_fields(object.id)
+                .await
+                .map_err(db)?
+                .into_iter()
+                .find(|f| vantegrate_core_metadata::records::payload_key(&f.api_name) == key)
+                .map_or_else(|| key.to_string(), |f| f.label);
             return Err(Failed {
                 at: w.at,
                 error: ApiError::new(
                     StatusCode::CONFLICT,
                     "DUPLICATE_VALUE",
-                    format!("Another record already has this value for {key}"),
+                    format!("Otro registro ya tiene ese valor en «{label}»."),
                 ),
             });
         }

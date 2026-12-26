@@ -209,6 +209,68 @@ impl TenantTx {
         )
     }
 
+    /// Is `id` a live load of this person?
+    pub async fn owns_import(&mut self, id: Uuid, user: Uuid) -> Result<bool, StoreError> {
+        Ok(sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM sellium_imports \
+             WHERE id = $1 AND user_id = $2 AND expires_at >= now())",
+        )
+        .bind(id)
+        .bind(user)
+        .fetch_one(&mut **self)
+        .await?)
+    }
+
+    /// Says until the transaction ends that it is saving or undoing the load `id`; `false` when
+    /// another one is. The database drops it with a connection that dies.
+    pub async fn try_claim_import(&mut self, id: Uuid) -> Result<bool, StoreError> {
+        Ok(
+            sqlx::query_scalar("SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0))")
+                .bind(self.claim_name(id))
+                .fetch_one(&mut **self)
+                .await?,
+        )
+    }
+
+    /// Is somebody saving or undoing the load `id` right now? Waits for nothing and keeps nothing.
+    pub async fn import_claimed(&mut self, id: Uuid) -> Result<bool, StoreError> {
+        sqlx::query("SAVEPOINT asked").execute(&mut **self).await?;
+        let free: bool =
+            sqlx::query_scalar("SELECT pg_try_advisory_xact_lock_shared(hashtextextended($1, 0))")
+                .bind(self.claim_name(id))
+                .fetch_one(&mut **self)
+                .await?;
+        sqlx::query("ROLLBACK TO SAVEPOINT asked")
+            .execute(&mut **self)
+            .await?;
+        Ok(!free)
+    }
+
+    fn claim_name(&self, id: Uuid) -> String {
+        format!("sellium-import-load:{}:{id}", self.tenant_id)
+    }
+
+    /// `(position in values, holder)` of the live records of the object that hold one of `values`
+    /// (each a JSON text) in the field `key`, whoever may see them: a unique value is unique for
+    /// everybody.
+    pub async fn value_holders(
+        &mut self,
+        object_id: Uuid,
+        key: &str,
+        values: &[String],
+    ) -> Result<Vec<(i64, Uuid)>, StoreError> {
+        Ok(sqlx::query_as(
+            "SELECT k.at - 1, r.id FROM unnest($3::text[]) WITH ORDINALITY AS k(v, at) \
+             JOIN custom_object_records r ON r.object_id = $1 AND r.deleted_at IS NULL \
+                  AND r.data @> jsonb_build_object($2::text, k.v::jsonb)",
+        )
+        .bind(object_id)
+        .bind(key)
+        .bind(values)
+        .fetch_all(&mut **self)
+        .await?)
+    }
+
     /// The live records of the object holding each of `values` in `key`, with what the person's
     /// visibility reaches of them; `at` is the position of the value in `values` (from 0).
     pub async fn match_records(

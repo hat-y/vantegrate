@@ -97,7 +97,8 @@ pub struct JobRunner {
 impl JobRunner {
     pub fn new(store: Store, cfg: RunnerConfig) -> Self {
         Self {
-            store,
+            // Nobody waits on a job: it is never hurried by a large write (`Store::large_write`).
+            store: store.patient(),
             cfg,
             handlers: HashMap::new(),
         }

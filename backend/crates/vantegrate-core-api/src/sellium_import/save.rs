@@ -26,17 +26,64 @@ use vantegrate_core_types::sellium_import::{
 use super::columns;
 use super::plan::{self, Act, CATEGORY, Planned};
 use super::problems::report;
-use super::{Loaded, chosen, dto, gate, load, refused, require_draft, stored};
+use super::{Loaded, chosen, claim, dto, gate, load, refused, require_draft, stored};
 use crate::app::AppState;
 use crate::bulk_records::{Failed, Written, check_written, create_many, delete_many, update_many};
 use crate::capability::Principal;
 use crate::custom_objects::load_by_api_name;
 use crate::error::ApiError;
-use crate::permission_sets::{begin, internal};
+use crate::permission_sets::internal;
 use crate::records::{create_in_tx, soft_delete_or_restore_in_tx};
 
 const BUSY: &str = "Hay otra carga guardándose en este momento. Esperá unos segundos y probá de \
-                    nuevo. No se guardó nada.";
+                    nuevo.";
+
+/// Adds what is certain to a busy answer of the request that holds the load: it did nothing.
+fn certain(mut e: ApiError, nothing: &str) -> ApiError {
+    if e.code == crate::error::code::BUSY || e.code == "IMPORT_BUSY" {
+        e.detail = format!("{} {nothing}", e.detail);
+    }
+    e
+}
+
+const NOT_SAVED: &str = "No se guardó nada.";
+const NOT_UNDONE: &str = "No se deshizo nada.";
+
+/// `text` as a sentence, to be followed by another.
+fn sentence(text: &str) -> String {
+    let text = text.trim_end();
+    if text.ends_with(['.', '!', '?']) {
+        text.to_string()
+    } else {
+        format!("{text}.")
+    }
+}
+
+/// Why a record could not be written, in Spanish: the record rules answer in English.
+fn in_spanish(e: &ApiError) -> String {
+    let said = e.detail.trim_end_matches(NOT_SAVED).trim_end();
+    let text = match e.code {
+        "DUPLICATE_SKU"
+        | "INVALID_EMAIL"
+        | "STOCK_ADJUST_REQUIRED"
+        | "RECORD_NOT_FOUND"
+        | "OBJECT_NOT_FOUND" => said.to_string(),
+        "DUPLICATE_VALUE" if said.starts_with("Otro") => said.to_string(),
+        "DUPLICATE_VALUE" => "Otro registro ya tiene ese mismo valor.".into(),
+        "LOOKUP_TARGET_MISSING" => "El registro que nombra ya no existe o no lo podés ver.".into(),
+        "FORBIDDEN" | "FIELD_PERMISSION" => "No tenés permiso para escribir ese registro.".into(),
+        "VALIDATION_ERROR" => match e.errors.first() {
+            Some(issue) => format!(
+                "{}: {}",
+                issue.pointer.trim_start_matches("/data/"),
+                columns::spanish(&issue.detail)
+            ),
+            None => "Un valor no es válido.".into(),
+        },
+        _ => "No se pudo escribir ese registro.".into(),
+    };
+    sentence(&text)
+}
 
 fn now() -> String {
     Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true)
@@ -55,17 +102,17 @@ fn not_saved(e: ApiError, row: u32) -> ApiError {
              correcciones siguen acá. Probá de nuevo.",
         );
     }
+    let why = in_spanish(&e);
     let mut out = refused(
         e.status,
         "IMPORT_ROW_FAILED",
         format!(
-            "Fila {row}: {} No se guardó nada: corregila o dejala afuera y volvé a guardar.",
-            e.detail
+            "Fila {row}: {why} No se guardó nada: corregila o dejala afuera y volvé a guardar."
         ),
     );
     out.errors = vec![FieldError {
         pointer: format!("/rows/{row}"),
-        detail: e.detail,
+        detail: why,
     }];
     out
 }
@@ -180,21 +227,33 @@ pub(super) async fn confirm(
 ) -> Result<Json<ImportDto>, ApiError> {
     gate(&principal)?;
     let request: ImportConfirmRequest = crate::auth::parse_json(&body)?;
-    let _turn = super::turn().await?;
-    let mut tx = begin(&state, &principal.tenant).await?;
+    // A second click waits here and then finds it saved.
+    let (tx, _turn) = claim(&state, &principal, &id).await?;
     // Declared after the transaction starts, which itself waits as usual.
     let _large = state.store.large_write(&principal.tenant);
-    // A second click waits here and then finds it saved.
-    let mut loaded = load(&mut tx, &principal, &id, true).await?;
+    save_load(tx, &principal, &id, &request)
+        .await
+        .map(Json)
+        .map_err(|e| certain(e, NOT_SAVED))
+}
+
+/// The save of a claimed load, in its transaction.
+async fn save_load(
+    mut tx: TenantTx,
+    principal: &Principal,
+    id: &str,
+    request: &ImportConfirmRequest,
+) -> Result<ImportDto, ApiError> {
+    let mut loaded = load(&mut tx, principal, id, true).await?;
     if loaded.row.status == "saved" {
-        return Ok(Json(dto(&loaded, None)?));
+        return dto(&loaded, None);
     }
     require_draft(&loaded)?;
     take_turn(&mut tx).await?;
     // Checked again, with what there is now.
     let sheet = chosen(&loaded)?;
-    let context = plan::context(&mut tx, &principal, &loaded.row.object).await?;
-    let plan = plan::build(&mut tx, &principal, &context, sheet, &loaded.setup).await?;
+    let context = plan::context(&mut tx, principal, &loaded.row.object).await?;
+    let plan = plan::build(&mut tx, principal, &context, sheet, &loaded.setup).await?;
     let summary = plan.summary();
     if summary.new != request.expected_new || summary.update != request.expected_update {
         return Err(ApiError::conflict(
@@ -233,15 +292,15 @@ pub(super) async fn confirm(
     let left_out = report(sheet, &loaded.setup, &context, &plan);
     let api_name = context.object.api_name.clone();
     let mut journal = Vec::new();
-    let categories = create_categories(&mut tx, &principal, &plan.rows, &mut journal).await?;
+    let categories = create_categories(&mut tx, principal, &plan.rows, &mut journal).await?;
     let (creates, updates) = writes_of(plan.rows, &categories);
     let to_update = updates.len() as u32;
     // Everything above only read. From here on rows are locked, in sets and for seconds.
-    let mut written = create_many(&mut tx, &principal, &api_name, creates)
+    let mut written = create_many(&mut tx, principal, &api_name, creates)
         .await
         .map_err(row_failed)?;
     let created = written.len() as u32;
-    let updated = update_many(&mut tx, &principal, &api_name, updates, false)
+    let updated = update_many(&mut tx, principal, &api_name, updates, false)
         .await
         .map_err(row_failed)?
         .written;
@@ -281,7 +340,7 @@ pub(super) async fn confirm(
     loaded.sheets = Vec::new();
     let out = dto(&loaded, Some(&context))?;
     commit(tx).await?;
-    Ok(Json(out))
+    Ok(out)
 }
 
 fn parse_map(raw: &str) -> Map<String, Value> {
@@ -439,12 +498,23 @@ pub(super) async fn undo(
     Path(id): Path<String>,
 ) -> Result<Json<ImportDto>, ApiError> {
     gate(&principal)?;
-    let _turn = super::turn().await?;
-    let mut tx = begin(&state, &principal.tenant).await?;
+    let (tx, _turn) = claim(&state, &principal, &id).await?;
     let _large = state.store.large_write(&principal.tenant);
-    let mut loaded: Loaded = load(&mut tx, &principal, &id, true).await?;
+    undo_load(tx, &principal, &id)
+        .await
+        .map(Json)
+        .map_err(|e| certain(e, NOT_UNDONE))
+}
+
+/// The undo of a claimed load, in its transaction.
+async fn undo_load(
+    mut tx: TenantTx,
+    principal: &Principal,
+    id: &str,
+) -> Result<ImportDto, ApiError> {
+    let mut loaded: Loaded = load(&mut tx, principal, id, true).await?;
     match loaded.row.status.as_str() {
-        "undone" => return Ok(Json(dto(&loaded, None)?)),
+        "undone" => return dto(&loaded, None),
         "saved" => {}
         _ => {
             return Err(ApiError::conflict(
@@ -472,10 +542,10 @@ pub(super) async fn undo(
         left_alone: Vec::new(),
     };
     let planned = decide(&mut tx, target.id, visibility, &records, &mut out).await?;
-    out.deleted += delete_many(&mut tx, &principal, &api_name, planned.delete)
+    out.deleted += delete_many(&mut tx, principal, &api_name, planned.delete)
         .await
         .map_err(forbidden_undo)?;
-    let restored = update_many(&mut tx, &principal, &api_name, planned.restore, true)
+    let restored = update_many(&mut tx, principal, &api_name, planned.restore, true)
         .await
         .map_err(|e| forbidden_undo(e.error))?;
     out.restored = restored.written.len() as u32;
@@ -486,10 +556,10 @@ pub(super) async fn undo(
             .find(|r| r.row_number as u32 == skipped.at);
         if let Some(record) = record {
             out.left_alone
-                .push(left_alone(record, skipped.error.detail));
+                .push(left_alone(record, in_spanish(&skipped.error)));
         }
     }
-    undo_categories(&mut tx, &principal, &records, &mut out).await?;
+    undo_categories(&mut tx, principal, &records, &mut out).await?;
     out.left_alone.sort_by_key(|l| l.row);
     tx.set_import_undone(loaded.row.id, &stored(&out)?)
         .await
@@ -507,5 +577,43 @@ pub(super) async fn undo(
     loaded.row.undo_result = Some(stored(&out)?);
     let body = dto(&loaded, None)?;
     commit(tx).await?;
-    Ok(Json(body))
+    Ok(body)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_failed_row_is_said_in_spanish_sentences() {
+        let said = |code, detail: &str| {
+            not_saved(ApiError::new(StatusCode::CONFLICT, code, detail), 3).detail
+        };
+        let tail = " No se guardó nada: corregila o dejala afuera y volvé a guardar.";
+        assert_eq!(
+            said("RECORD_NOT_FOUND", "No se encontró el registro"),
+            format!("Fila 3: No se encontró el registro.{tail}")
+        );
+        assert_eq!(
+            said(
+                "DUPLICATE_VALUE",
+                "Another record already has this value for ref"
+            ),
+            format!("Fila 3: Otro registro ya tiene ese mismo valor.{tail}")
+        );
+        assert_eq!(
+            said(
+                "STOCK_ADJUST_REQUIRED",
+                "Hace falta el permiso. No se guardó nada."
+            ),
+            format!("Fila 3: Hace falta el permiso.{tail}")
+        );
+    }
+
+    #[test]
+    fn only_the_request_that_holds_the_load_says_it_did_nothing() {
+        let busy = ApiError::busy();
+        assert!(!busy.detail.contains("No se"), "{}", busy.detail);
+        assert!(certain(busy, NOT_UNDONE).detail.ends_with(NOT_UNDONE));
+    }
 }
