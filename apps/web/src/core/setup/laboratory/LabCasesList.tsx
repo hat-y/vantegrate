@@ -11,7 +11,7 @@ import { fold, formatMoney, isoToDmy } from '@/core/modules/arconte/lib/format';
 import { SetupFilter, SetupList, SetupRowCard, SetupSearch, setupBtn, setupRowLink } from '@/core/setup/components/ui';
 import { LoadFailure } from '@/core/setup/components/ui/LoadFailure';
 import { CASES_KEY, cases } from './api';
-import { GROUP_LABEL, GroupModal, movedToo } from './GroupModal';
+import { GROUP_LABEL, GroupModal, movedToo, othersMoved } from './GroupModal';
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
@@ -80,8 +80,8 @@ export function LabCasesList({
     });
   const restore = (c: LabCaseDto) =>
     act.mutate(async () => {
-      await cases.restore([c.id]);
-      return 'Caso recuperado.';
+      const { changed, alsoChanged } = await cases.restore([c.id]);
+      return changed === 0 ? 'Ese caso ya no está en Eliminados.' : `Caso recuperado.${othersMoved(alsoChanged)}`;
     });
 
   const title = (c: LabCaseDto) => (

@@ -12,7 +12,7 @@ import { CASES_KEY, cases, fileUrl } from './api';
 import { CaseEditor } from './CaseEditor';
 import { useCaseDraft, type CaseData, type Values } from './caseDraft';
 import { DocumentView } from './document';
-import { GROUP_LABEL, GroupModal, movedToo } from './GroupModal';
+import { GROUP_LABEL, GroupModal, movedToo, othersMoved } from './GroupModal';
 import { UNSAVED } from './LabNewCase';
 
 function dataOf(detail: LabCaseDetailDto): CaseData {
@@ -67,8 +67,11 @@ function Loaded({ initial, onDeleted }: { initial: LabCaseDetailDto; onDeleted: 
     },
     onMutate: () => setNotice(null),
     onSuccess: async (next) => {
+      const moved = next.summary.group !== base.summary.group;
       show(next);
-      setNotice('Cambios guardados.');
+      setNotice(
+        `Cambios guardados.${moved ? ` Este caso pasó a «${GROUP_LABEL[next.summary.group]}».` : ''}${othersMoved(next.alsoMoved)}`,
+      );
       await client.invalidateQueries({ queryKey: CASES_KEY });
     },
     onError: (err) => {

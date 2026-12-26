@@ -11,6 +11,7 @@ import { formatMoney, isoToDmy } from '@/core/modules/arconte/lib/format';
 import { SetupSearch, setupBtn, setupBtnPrimary } from '@/core/setup/components/ui';
 import { LoadFailure } from '@/core/setup/components/ui/LoadFailure';
 import { CASES_KEY, cases } from './api';
+import { othersMoved } from './GroupModal';
 
 const titleOf = (d: LabCaseCandidateDto) => d.supplierName || d.fileName;
 
@@ -86,7 +87,7 @@ export function FromDocumentsModal({ onClose }: { onClose: () => void }) {
     >
       {done ? (
         <div className="space-y-3 text-sm text-text-main">
-          <p role="status">{done.created === 1 ? 'Se guardó 1 caso.' : `Se guardaron ${done.created} casos.`}</p>
+          <p role="status">{`${done.created === 1 ? 'Se guardó 1 caso.' : `Se guardaron ${done.created} casos.`}${othersMoved(done.alsoMoved)}`}</p>
           {done.skipped.length > 0 ? (
             <ul className="space-y-1">
               {done.skipped.map((s) => (

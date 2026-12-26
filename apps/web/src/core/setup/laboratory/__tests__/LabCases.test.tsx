@@ -3,7 +3,7 @@ import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import type { LabCaseDetailDto, LabCaseDto } from '@vantegrate/api-types';
+import type { LabCaseDetailDto, LabCaseDto, LabCaseGroup } from '@vantegrate/api-types';
 import { LabTryArcontePage } from '../LabTryArcontePage';
 
 vi.mock('next/navigation', () => ({
@@ -55,6 +55,7 @@ const detail = (over: Partial<LabCaseDetailDto> = {}): LabCaseDetailDto => ({
   readModel: USED,
   readLines: [{ lineNumber: 1, description: 'Cemento', quantity: '20.0000', amount: '1000.00' }],
   revision: 4,
+  alsoMoved: 0,
   ...over,
 });
 
@@ -163,6 +164,22 @@ describe('Laboratorio › Casos', () => {
     ]);
   });
 
+  it('says when a recovery brought nothing back, or moved others of the supplier', async () => {
+    let answer = { changed: 0, alsoChanged: 0 };
+    open({
+      'GET /cases?deleted=true': () => ({ body: { ...LIST, cases: [row({ deletedAt: '2026-06-21T00:00:00Z' })] } }),
+      'POST /cases/restore': () => ({ body: answer }),
+    });
+    fireEvent.change(await screen.findByLabelText('Ver'), { target: { value: 'deleted' } });
+    await click('Recuperar');
+    expect(await screen.findByText('Ese caso ya no está en Eliminados.')).toBeTruthy();
+    answer = { changed: 1, alsoChanged: 1 };
+    await click('Recuperar');
+    expect(
+      await screen.findByText('Caso recuperado. Otro caso del mismo proveedor pasó a «Para mejorar».'),
+    ).toBeTruthy();
+  });
+
   it('warns that changing the group moves the supplier, and says how many others moved', async () => {
     const { posts } = open({ 'POST /cases/group': () => ({ body: { changed: 1, alsoChanged: 2 } }) });
     fireEvent.click(await screen.findByRole('checkbox', { name: 'Elegir Corralón Norte' }));
@@ -209,6 +226,21 @@ describe('Laboratorio › un caso', () => {
     });
     expect((await input('CUIT del proveedor')).value).toBe('30-71234567-1');
     expect(screen.getAllByText(/^Corregido\./).map((note) => note.textContent)).toEqual(['Corregido. Leyó Corralon Nrte']);
+  });
+
+  it('says when a correction changed the group of this case and of others', async () => {
+    open({
+      'PATCH /cases/c1': () => ({
+        body: detail({ revision: 5, alsoMoved: 2, summary: row({ group: 'reserved' as LabCaseGroup }) }),
+      }),
+    });
+    await type('Proveedor', 'Ferretería Sur');
+    await click('Guardar cambios');
+    expect(
+      await screen.findByText(
+        'Cambios guardados. Este caso pasó a «Reservado». Otros 2 casos del mismo proveedor pasaron a «Para mejorar».',
+      ),
+    ).toBeTruthy();
   });
 
   it('an emptied datum is sent as null', async () => {
@@ -376,7 +408,7 @@ describe('Laboratorio › desde Arconte', () => {
     const { posts } = open({
       'GET /cases/documents': () => ({ body: { documents } }),
       'POST /cases/from-documents': () => ({
-        body: { created: 19, skipped: [{ documentId: 'd0', reason: 'Ese archivo ya es un caso.' }] },
+        body: { created: 19, alsoMoved: 0, skipped: [{ documentId: 'd0', reason: 'Ese archivo ya es un caso.' }] },
       }),
     });
     await click('Desde Arconte');

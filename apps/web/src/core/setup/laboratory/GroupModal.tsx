@@ -7,6 +7,14 @@ import { SetupField, setupBtn, setupBtnPrimary, setupInput } from '@/core/setup/
 
 export const GROUP_LABEL: Record<string, string> = { improve: 'Para mejorar', reserved: 'Reservado' };
 
+/** Others that a write moved: two groups of one supplier always end in «Para mejorar». */
+export function othersMoved(count: number): string {
+  if (count === 0) return '';
+  return count === 1
+    ? ' Otro caso del mismo proveedor pasó a «Para mejorar».'
+    : ` Otros ${count} casos del mismo proveedor pasaron a «Para mejorar».`;
+}
+
 export function movedToo(alsoChanged: number): string {
   if (alsoChanged === 0) return 'Grupo cambiado.';
   return alsoChanged === 1

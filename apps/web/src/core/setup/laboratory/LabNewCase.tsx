@@ -8,6 +8,7 @@ import { AdminApiError } from '@/core/modules/vantios/setup/adminClient';
 import { ConfirmDialog } from '@/core/components/ui/ConfirmDialog';
 import { setupBtn, setupBtnPrimary, useUnsavedChangesGuard } from '@/core/setup/components/ui';
 import { CaseEditor } from './CaseEditor';
+import { othersMoved } from './GroupModal';
 import { useCaseDraft, type CaseData, type Values } from './caseDraft';
 import { cases, readDocument, readFailure, type ReadFailure } from './api';
 import { base64Of, FilePicker } from './document';
@@ -36,7 +37,7 @@ export const UNSAVED = {
 };
 
 /** A case made by hand, or from a reading that was already paid for. */
-export function LabNewCase({ model, seed, onSaved }: { model: string; seed: CaseSeed | null; onSaved: () => void }) {
+export function LabNewCase({ model, seed, onSaved }: { model: string; seed: CaseSeed | null; onSaved: (notice: string) => void }) {
   const [file, setFile] = useState<File | null>(seed?.file ?? null);
   const [reading, setReading] = useState<LabReadingDto | null>(seed?.reading ?? null);
   const [severe, setSevere] = useState(false);
@@ -79,7 +80,7 @@ export function LabNewCase({ model, seed, onSaved }: { model: string; seed: Case
     if (Object.keys(problems).length > 0) return;
     setBusy('save');
     try {
-      await cases.create({
+      const { alsoMoved } = await cases.create({
         base64: await base64Of(file),
         fileName: file.name,
         severe,
@@ -88,7 +89,7 @@ export function LabNewCase({ model, seed, onSaved }: { model: string; seed: Case
         ...(reading ? { reading: { model: reading.model, fields: reading.fields, lines: reading.lines } } : {}),
       });
       setSaved(true);
-      onSaved();
+      onSaved(`Caso guardado.${othersMoved(alsoMoved)}`);
     } catch (err) {
       if (err instanceof AdminApiError) draft.setErrors(err.fieldErrors);
       setFailure(userMessage(err, 'No se pudo guardar el caso. Intentá de nuevo.'));

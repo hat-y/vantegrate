@@ -437,7 +437,7 @@ export function LabTryArcontePage() {
             </div>
           ) : null}
           {view !== 'casos' ? null : one === 'nuevo' ? (
-            <LabNewCase model={used} seed={seed} onSaved={() => toList('Caso guardado.')} />
+            <LabNewCase model={used} seed={seed} onSaved={toList} />
           ) : one ? (
             <LabCase id={one} onDeleted={() => toList('Caso eliminado.')} />
           ) : (
