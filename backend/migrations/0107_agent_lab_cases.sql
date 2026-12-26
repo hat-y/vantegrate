@@ -63,6 +63,7 @@ CREATE INDEX lab_cases_list_idx ON lab_cases (tenant_id, created_at DESC, id DES
 CREATE INDEX lab_cases_supplier_idx ON lab_cases (tenant_id, supplier_id);
 CREATE INDEX lab_cases_tax_idx ON lab_cases (tenant_id, tax_digits);
 CREATE INDEX lab_cases_name_idx ON lab_cases (tenant_id, name_key);
+CREATE INDEX lab_cases_invoice_idx ON lab_cases (tenant_id, invoice_key) WHERE deleted_at IS NULL;
 
 ALTER TABLE lab_case_suppliers ENABLE ROW LEVEL SECURITY;
 ALTER TABLE lab_case_suppliers FORCE ROW LEVEL SECURITY;

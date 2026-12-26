@@ -37,8 +37,8 @@ Orden acordado con el dueño: A1 primero, después L1. Push y PR, solo con su pe
 - [x] **L2b** (S10) Página Laboratorio → Ajustes.
 - [x] **L3a** (S11, S12) `POST /api/v1/admin/lab/arconte/read` y `GET /api/v1/admin/lab/models`. Rama `feat/agent-lab-try-arconte`. Riesgo: item 2 (la clave que paga).
 - [x] **L3b** (S11) Página Probar de Lectura de facturas.
-- [ ] **L4a** (S13-S19) Migración `0107`, `lab_case_suppliers` y `lab_cases`, API `/api/v1/admin/lab/cases`. Rama `feat/agent-lab-cases`. Riesgo: item 1 y 2 (guarda documentos de clientes; permisos).
-- [ ] **L4b** (S13, S15, S17, S20) Pestaña Casos: lista, caso nuevo, desde documentos, corregir, grupo, eliminar y recuperar.
+- [x] **L4a** (S13-S19) Migración `0107`, `lab_case_suppliers` y `lab_cases`, API `/api/v1/admin/lab/cases`. Rama `feat/agent-lab-cases`. Riesgo: item 1 y 2 (guarda documentos de clientes; permisos).
+- [x] **L4b** (S13, S15, S17, S20) Pestaña Casos: lista, caso nuevo, desde documentos, corregir, grupo, eliminar y recuperar.
 
 ## Log
 
@@ -85,3 +85,5 @@ Orden acordado con el dueño: A1 primero, después L1. Push y PR, solo con su pe
 - **L41** Arreglo de L39 con las pruebas en rojo primero, y una prueba de 160 pasos al azar que mira que ningún proveedor quede en dos grupos. Un caso solo que se corrige y resulta de un proveedor reservado pasa a reservado: lo contrario movería todos los del proveedor por un error de tipeo. La base guarda cada grupo una sola vez; que el CUIT o el nombre definen al proveedor lo cumple la API, de a un pedido por empresa.
 - **L42** Segunda verificación (`be07b168`): lo de L39 está corregido y la migración corre sobre una base con datos. Faltaban dos cosas: un CUIT mal leído dejaba unidos a dos proveedores aunque se corrigiera (S16, ahora se separan), y al crear o recuperar no se decía el grupo. Aceptado: recuperar por API varios casos juntos de un mismo proveedor, unos reservados y otros no, toma el grupo del primero; la pantalla recupera de a uno.
 - **L43** Tercera verificación (`3e3cb7bf`): S15 y S20 bien; en S16, corregir un caso que dejaba un proveedor y entraba en otro movía de grupo a los que quedaban atrás, porque se unía antes de separar. Ahora separa primero. La prueba al azar no lo atrapaba (pocos nombres, todos unidos): ahora tiene más nombres, menos casos vivos y la regla «solo cambia de grupo lo que quedó unido al caso tocado». Falla con el código anterior (semilla 12) y pasa con el nuevo en 40 semillas.
+- **L44** Cuarta verificación (`b2ead81e`): sin hallazgos. `check.sh` y las 56 suites de contratos, en verde sobre esa versión. Revisión nativa: tablas, contrato y servidor aprobados (tres miradas); entera no entraba, así que se revisó en partes con el mismo contenido. La pantalla no la requería (riesgo medio). De sus avisos se corrigieron tres: el archivo se conserva si no se sabe si el guardado entró, queda registro de un documento que no se pudo copiar, y un índice por factura.
+- **L45** Queda para después: probar la lectura con OpenRouter real, y cargar los 36 PDF como primeros casos (los datos los confirma una persona).

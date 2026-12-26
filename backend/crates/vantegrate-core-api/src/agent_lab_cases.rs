@@ -782,6 +782,7 @@ async fn store(state: &AppState, principal: &Principal, draft: Draft) -> Result<
     }
 
     let actor = principal.user.id;
+    let mut committing = false;
     let kept = async {
         let mut tx = begin(state, &principal.tenant).await?;
         writing(&mut tx, principal).await?;
@@ -837,12 +838,18 @@ async fn store(state: &AppState, principal: &Principal, draft: Draft) -> Result<
         audit_moved(&mut tx, actor, &moved).await?;
         let mut case = detail_dto(&live_or_deleted(&mut tx, id).await?)?;
         case.also_moved = count(moved.len());
+        committing = true;
         tx.commit().await.map_err(|e| internal(&e))?;
         Ok::<_, ApiError>(Kept { case, moved })
     }
     .await;
     if kept.is_err() {
-        delete_quietly(&state.storage, &scope, &key).await;
+        if committing {
+            // The database may have applied it: a file too many is better than a case without one.
+            tracing::warn!(event = "lab.case.commit_unknown", object_key = %key);
+        } else {
+            delete_quietly(&state.storage, &scope, &key).await;
+        }
     }
     kept
 }
@@ -995,7 +1002,10 @@ async fn from_documents(
                 let reason = match e.errors.first() {
                     Some(problem) => problem.detail.clone(),
                     None if e.status == StatusCode::CONFLICT => e.detail.clone(),
-                    None => "No se pudo copiar el documento. Probá de nuevo.".to_string(),
+                    None => {
+                        tracing::warn!(event = "lab.case.bring", document_id, code = %e.code);
+                        "No se pudo copiar el documento. Probá de nuevo.".to_string()
+                    }
                 };
                 skipped.push(LabCaseSkippedDto {
                     document_id,
