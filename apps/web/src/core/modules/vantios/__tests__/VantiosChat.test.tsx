@@ -5,7 +5,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { resetNavigationStore, seedNavigationForTests } from '@/core/navigation/navigationStore';
 import { createNavApp } from '@/core/navigation/createNavApp';
 
-vi.mock('next/navigation', () => ({ usePathname: () => '/arconte/mesa' }));
+const router = vi.hoisted(() => ({ refresh: vi.fn() }));
+vi.mock('next/navigation', () => ({ usePathname: () => '/arconte/mesa', useRouter: () => router }));
 
 import { VantiosChat } from '../VantiosChat';
 import { PREFS_KEY } from '../prefs';
@@ -553,6 +554,21 @@ describe('VantiosChat, a load from an Excel', () => {
     ],
     link,
   };
+
+  it('asks the screen behind again once the load is saved, and only then', async () => {
+    router.refresh.mockClear();
+    actionStatus = 409;
+    actionBody = { code: 'IMPORT_BUSY', detail: 'Se están guardando otros datos.' };
+    const card = await proposed(clean);
+    fireEvent.click(within(card).getByRole('button', { name: 'Aprobar' }));
+    await within(card).findByRole('alert');
+    expect(router.refresh).not.toHaveBeenCalled();
+    actionStatus = 200;
+    actionBody = { status: 'confirmed', resultSummary: 'Carga guardada.' };
+    fireEvent.click(within(card).getByRole('button', { name: 'Aprobar' }));
+    await within(card).findByText(/Aprobado por Lucía/);
+    expect(router.refresh).toHaveBeenCalledTimes(1);
+  });
 
   it('shows the figures and a link to review them, and after confirming, to undo', async () => {
     const card = await proposed(clean);

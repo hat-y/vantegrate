@@ -15,7 +15,7 @@ use typeshare::typeshare;
 /// "see consumption" are execute grants of their own tool, like the chat console tools).
 /// `vantios` opens and uses the chat at all; it gates every `/api/v1/ai/*` route.
 pub const TOOL_VANTIOS: &str = "vantios";
-/// Attach files to a message (S8 of vantios-knowledge): images, PDF, Word and plain text. Needs
+/// Attach files to a message (S8 of vantios-knowledge): images, PDF, Word, spreadsheets and plain text. Needs
 /// the tenant setting `attachments_enabled` too.
 pub const TOOL_ATTACHMENTS: &str = "vantios-attachments";
 /// Send voice notes (S8 of vantios-knowledge): the audio is transcribed once and discarded. Needs

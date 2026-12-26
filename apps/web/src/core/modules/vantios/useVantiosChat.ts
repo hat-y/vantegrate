@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type {
   VantiosEvent,
   VantiosRunContext,
@@ -97,8 +98,10 @@ export function useVantiosChat(getContext: () => VantiosRunContext | null) {
   /** Server id of each live answer, learnt from its first text delta (what 👍/👎 is sent to). */
   const serverIdsRef = useRef(new Map<string, string>());
   const frameRef = useRef<number | null>(null);
+  const router = useRouter();
   const messagesRef = useRef<ChatMessage[]>([]);
-  useEffect(() => {
+  // Before paint: a click on a card just drawn reads the messages that hold it.
+  useLayoutEffect(() => {
     messagesRef.current = messages;
   });
   const contextRef = useRef(getContext);
@@ -356,6 +359,9 @@ export function useVantiosChat(getContext: () => VantiosRunContext | null) {
               ? { kind: 'confirmed', at: new Date().toISOString() }
               : { kind: 'rejected' },
           );
+          // The list behind the panel is from before the load. Not for the other actions: a
+          // refresh drops an edit in progress of the record on screen.
+          if (loading) router.refresh();
           return;
         }
         const problem = (await res.json().catch(() => null)) as {
@@ -395,7 +401,7 @@ export function useVantiosChat(getContext: () => VantiosRunContext | null) {
         set({ kind: 'failed', message: failed });
       }
     },
-    [patch],
+    [patch, router],
   );
 
   /**
