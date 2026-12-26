@@ -2,6 +2,12 @@ import type { SetupSection } from '../types';
 
 export const AGENT_LAB_PERMISSION = 'tool.agent-lab:execute';
 
+export const AGENTS_HREF = '/setup/laboratorio/agentes';
+export const SETTINGS_HREF = '/setup/laboratorio/ajustes';
+/** The agent that has a page to be tried (`LabTryArcontePage`). */
+export const TRY_ARCONTE = 'arconte-reading';
+export const tryHref = (agent: string) => `${AGENTS_HREF}?agente=${agent}`;
+
 /** Setup → Laboratorio: where Vantegrate's own people try the agents of a company. */
 export const LABORATORY_SETUP_SECTION: SetupSection = {
   ID: 'laboratorio',

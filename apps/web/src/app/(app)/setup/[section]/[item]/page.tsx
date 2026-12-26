@@ -36,6 +36,8 @@ import { ExternalCredentialsPage } from '@/core/setup/components/ExternalCredent
 import { EmailMailboxesPage } from '@/core/setup/components/EmailMailboxesPage';
 import { LabAgentsPage } from '@/core/setup/laboratory/LabAgentsPage';
 import { LabSettingsPage } from '@/core/setup/laboratory/LabSettingsPage';
+import { LabTryArcontePage } from '@/core/setup/laboratory/LabTryArcontePage';
+import { TRY_ARCONTE } from '@/core/setup/laboratory/section';
 import { NavigationAdminPage } from '@/core/setup/components/NavigationAdminPage';
 import { backServerFetch } from '@/core/lib/backServerFetch';
 import { chatClient } from '@/core/modules/chat/lib/chatClient';
@@ -162,7 +164,7 @@ export default async function SetupItemPage({
   }
 
   if (knownSection.ID === 'laboratorio' && knownItem.ID === 'agentes') {
-    return <LabAgentsPage />;
+    return query.agente === TRY_ARCONTE ? <LabTryArcontePage /> : <LabAgentsPage />;
   }
   if (knownSection.ID === 'laboratorio' && knownItem.ID === 'ajustes') {
     return <LabSettingsPage />;

@@ -13,6 +13,7 @@ export const ROUTES = [
   '/setup/aplicaciones',
   '/setup/aplicaciones/consumo',
   '/setup/laboratorio/agentes',
+  '/setup/laboratorio/agentes?agente=arconte-reading',
   '/setup/laboratorio/ajustes',
   '/setup/sellium/consumo',
   '/setup/arconte/consumo',
@@ -155,8 +156,8 @@ async function run() {
         await page.goto(new URL(route, base).href);
         await loaded(page).catch(() => add('pantalla cargada', `${at}: no terminó de cargar`));
         const landed = new URL(page.url());
-        if (landed.origin !== base.origin || landed.pathname !== route) {
-          add('pantalla cargada', `${at}: terminó en ${landed.pathname}`);
+        if (landed.origin !== base.origin || `${landed.pathname}${landed.search}` !== route) {
+          add('pantalla cargada', `${at}: terminó en ${landed.pathname}${landed.search}`);
           continue;
         }
         if (state?.act) {
