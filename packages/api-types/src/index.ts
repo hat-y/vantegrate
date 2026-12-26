@@ -421,6 +421,7 @@ export interface ArconteDocumentSummary {
 
 /** `GET /api/v1/arconte/documents`. */
 export interface ArconteDocumentList {
+	/** The period listed, in days; `0` = every date (`?days=all`). */
 	days: number;
 	total: number;
 	page: number;
@@ -428,6 +429,28 @@ export interface ArconteDocumentList {
 	documents: ArconteDocument[];
 	counts: ArconteDocumentCounts;
 	summary: ArconteDocumentSummary;
+}
+
+/** How the reading of one document goes. */
+export interface ArconteDocumentState {
+	id: string;
+	status: string;
+	errorMessage?: string;
+	/** `processing` for longer than a reading takes. */
+	processingStuck?: boolean;
+}
+
+/**
+ * Answer of `POST /api/v1/arconte/documents/states`: the live documents among the ids asked, in
+ * no particular order. An id without an entry is gone (or was never this company's).
+ */
+export interface ArconteDocumentStates {
+	documents: ArconteDocumentState[];
+}
+
+/** Body of `POST /api/v1/arconte/documents/states`: at most [`STATES_LIMIT`] ids. */
+export interface ArconteDocumentStatesRequest {
+	ids: string[];
 }
 
 /** Body of `POST /api/v1/arconte/documents/export`. */

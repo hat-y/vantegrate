@@ -203,6 +203,7 @@ async fn what_is_listed_open_answers_who_only_reads() {
             "PATCH /api/v1/objects/{api_name}/views/{view_id}",
             "DELETE /api/v1/objects/{api_name}/views/{view_id}",
             "POST /api/chat/conversations/{id}/read",
+            "POST /api/v1/arconte/documents/states",
         ]
     );
     let host = acme();
@@ -239,4 +240,10 @@ async fn what_is_listed_open_answers_who_only_reads() {
     call(Method::POST, &host, &path, Some(&reader), Some(body))
         .await
         .assert_status(200);
+    // How the reading of documents goes: a read, which answers only what exists.
+    let body = json!({ "ids": [] });
+    let states = "/api/v1/arconte/documents/states";
+    let read = call(Method::POST, &host, states, Some(&reader), Some(body)).await;
+    read.assert_status(200);
+    assert_eq!(read.body["documents"], json!([]));
 }

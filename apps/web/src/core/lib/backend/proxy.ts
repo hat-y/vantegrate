@@ -163,8 +163,11 @@ export async function proxyToBackend(opts: ProxyOptions): Promise<NextResponse> 
       upstreamType.startsWith('application/problem+json');
     if (opts.binary && upstream.ok && upstream.status !== 204 && !isJson) {
       out.set('Content-Type', upstreamType || 'application/octet-stream');
-      const disposition = upstream.headers.get('Content-Disposition');
-      if (disposition) out.set('Content-Disposition', disposition);
+      // What the browser needs of a file: its name and, for an export, how many documents it holds.
+      for (const name of ['Content-Disposition', 'X-Arconte-Exported-Count']) {
+        const value = upstream.headers.get(name);
+        if (value) out.set(name, value);
+      }
       const bytes = await upstream.arrayBuffer();
       const file = new NextResponse(bytes, { status: upstream.status, headers: out });
       if (rotated) setSessionCookies(file, rotated);

@@ -180,3 +180,34 @@ async fn a_deleted_document_disappears_but_stays_in_the_table() {
             .unwrap();
     assert!(kept);
 }
+
+/// S2: `days=all` lists and counts documents of any age; the default period does not change.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn the_unlimited_period_reaches_documents_older_than_a_year() {
+    let t = admin(ACME).await;
+    let token = token("Antiguo");
+    let mut ancient = Seed::new("approved").supplier(&format!("{token} uno"));
+    ancient.age_days = 800;
+    let (ancient, _) = insert_doc(ACME, &ancient).await;
+    let (recent, _) =
+        insert_doc(ACME, &Seed::new("review").supplier(&format!("{token} dos"))).await;
+
+    let url = |extra: &str| format!("{API}/documents?q={token}{extra}");
+    for period in ["", "&days=365"] {
+        let list = get(ACME, &url(period), &t).await.ok(200);
+        assert_eq!(codes(&list), [recent.to_string()], "{period}");
+        assert_eq!(list["total"], 1);
+    }
+    let all = get(ACME, &url("&days=all"), &t).await.ok(200);
+    assert_eq!(all["days"], 0);
+    assert_eq!(all["total"], 2);
+    let ids = codes(&all);
+    assert!(ids.contains(&ancient.to_string()) && ids.contains(&recent.to_string()));
+    assert_eq!(all["counts"]["byStatus"]["approved"], 1);
+    assert_eq!(all["counts"]["byStatus"]["review"], 1);
+    assert_eq!(all["counts"]["bySource"]["upload"], 2);
+    get(ACME, &url("&days=366"), &t)
+        .await
+        .problem(400, "VALIDATION_ERROR", None);
+}

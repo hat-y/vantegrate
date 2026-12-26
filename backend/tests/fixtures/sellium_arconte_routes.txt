@@ -77,6 +77,7 @@ POST   /api/v1/arconte/documents/{id}/approve grant tool.arconte_approve
 POST   /api/v1/arconte/documents/{id}/reprocess grant arconte_documents:edit, tool.arconte_reprocess
 POST   /api/v1/arconte/documents/{id}/void grant tool.arconte_void
 POST   /api/v1/arconte/documents/export grant tool.arconte_export
+POST   /api/v1/arconte/documents/states open a read, by POST because 500 ids do not fit in an address: arconte_documents:read
 PUT    /api/v1/arconte/settings grant tool.arconte-settings
 
 # Setup of Sellium and Arconte

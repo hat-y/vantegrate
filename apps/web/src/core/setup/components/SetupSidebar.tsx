@@ -1,8 +1,8 @@
 'use client';
 
 import React, { useMemo, useState, useSyncExternalStore } from 'react';
-import { ChevronRight, Gauge } from 'lucide-react';
-import Link from 'next/link';
+import { ChevronRight, Gauge, LoaderCircle } from 'lucide-react';
+import Link, { useLinkStatus } from 'next/link';
 import { usePathname } from 'next/navigation';
 import type { SetupItem, SetupSection } from '../types';
 import { AppMark, AreaIcon, ClientMark, type SetupAppId } from './home/icons';
@@ -20,6 +20,20 @@ function isActive(pathname: string, href: string): boolean {
 const APPS_SUMMARY = '/setup/aplicaciones';
 const COMPANY_SUMMARY = ['/setup', '/setup/resumen'];
 
+/**
+ * Shown inside the entry that was clicked while its page is on the way (Setup has no page
+ * fallback: React would keep it at least 300 ms). `idle` takes its place otherwise.
+ */
+function LinkPending({ idle = null }: { idle?: React.ReactNode }) {
+  const { pending } = useLinkStatus();
+  if (!pending) return idle;
+  return (
+    <span role="status" aria-label="Cargando" className="ml-auto flex shrink-0 pl-2 text-primary">
+      <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
+    </span>
+  );
+}
+
 function SidebarItem({ item, pathname }: { item: SetupItem; pathname: string }) {
   if (!item.HREF) return null;
   const active = isActive(pathname, item.HREF);
@@ -35,6 +49,7 @@ function SidebarItem({ item, pathname }: { item: SetupItem; pathname: string }) 
         ].join(' ')}
       >
         <span className="min-w-0">{item.LABEL}</span>
+        <LinkPending />
       </Link>
       {item.HINT ? <p className="px-3 pb-1 text-xs text-text-muted">{item.HINT}</p> : null}
     </li>
@@ -67,7 +82,9 @@ function SummaryLink({
     >
       {icon}
       <span>{label}</span>
-      {chevron ? <ChevronRight className="ml-auto size-4 shrink-0 text-text-muted" aria-hidden="true" /> : null}
+      <LinkPending
+        idle={chevron ? <ChevronRight className="ml-auto size-4 shrink-0 text-text-muted" aria-hidden="true" /> : null}
+      />
     </Link>
   );
 }

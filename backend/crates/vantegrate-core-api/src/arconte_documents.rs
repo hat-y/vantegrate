@@ -21,7 +21,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
-use chrono::{Datelike, Duration, NaiveDate, Utc};
+use chrono::{DateTime, Datelike, Duration, NaiveDate, Utc};
 use serde_json::{Map, Value};
 use uuid::Uuid;
 use vantegrate_core_storage::{ObjectKey, ObjectStore, Scope};
@@ -34,10 +34,11 @@ use vantegrate_core_store::setup_audit::SetupAuditEntry;
 use vantegrate_core_types::FieldError;
 use vantegrate_core_types::arconte_documents::{
     ArconteDocument, ArconteDocumentCounts, ArconteDocumentLine, ArconteDocumentList,
+    ArconteDocumentState, ArconteDocumentStates, ArconteDocumentStatesRequest,
     ArconteDocumentSummary, ArconteDuplicate, ArconteExportRequest, ArconteInsights,
     ArconteInsightsSlice, ArcontePurchasePrice, ArcontePurchasePrices, ArconteSettings,
-    ArconteSeverity, COUNTED_STATUSES, DOCUMENT_TYPES, EXPORT_FORMATS, SOURCES, STATUSES,
-    UPLOAD_BODY_LIMIT,
+    ArconteSeverity, COUNTED_STATUSES, DOCUMENT_TYPES, EXPORT_FORMATS, SOURCES, STATES_LIMIT,
+    STATUSES, UPLOAD_BODY_LIMIT,
 };
 use vantegrate_core_types::grants::{
     Action, ResourceType, TOOL_ARCONTE_SCREEN_APPROVE, TOOL_ARCONTE_SCREEN_EXPORT,
@@ -58,6 +59,7 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/documents", get(list_documents))
         .route("/documents/export", post(export_documents))
+        .route("/documents/states", post(document_states))
         .route(
             "/documents/upload",
             post(crate::arconte_intake::upload)
@@ -897,8 +899,12 @@ const MAX_ROWS: i64 = 500;
 const DEFAULT_PAGE_SIZE: i64 = 20;
 const MAX_PAGE_SIZE: i64 = 100;
 
+/// `days` of an [`ArconteDocumentList`] that reaches every date (`?days=all`).
+const EVERY_DATE: i64 = 0;
+
 struct ListArgs {
     filter: ArconteDocumentFilter,
+    /// `None` = the tenant default; [`EVERY_DATE`] = no lower bound.
     days: Option<i64>,
     sort: Option<ArconteDocumentSort>,
     page: i64,
@@ -974,6 +980,7 @@ fn parse_list(q: &HashMap<String, String>) -> Result<ListArgs, ApiError> {
     let mut days = None;
     if let Some(v) = q.get("days").filter(|v| !v.is_empty()) {
         match v.parse::<i64>() {
+            _ if v == "all" => days = Some(EVERY_DATE),
             Ok(n) if (1..=MAX_DAYS).contains(&n) => days = Some(n),
             _ => {
                 f.reject("/query/days", "Los días deben ser un entero entre 1 y 365.");
@@ -1160,8 +1167,8 @@ async fn list_documents(
         Some(d) => d,
         None => i64::from(load_settings(&mut tx).await?.default_days),
     };
-    let since = Utc::now() - Duration::days(days);
-    args.filter.since = Some(since);
+    let since = (days != EVERY_DATE).then(|| Utc::now() - Duration::days(days));
+    args.filter.since = since;
     let offset = (args.page - 1).saturating_mul(args.page_size);
     let rows = tx
         .list_arconte_documents_page(&args.filter, args.sort, args.page_size, offset)
@@ -1172,7 +1179,7 @@ async fn list_documents(
         .await
         .map_err(|e| internal(&e))?;
     let summary = tx
-        .arconte_document_summary(since)
+        .arconte_document_summary(since.unwrap_or(DateTime::UNIX_EPOCH))
         .await
         .map_err(|e| internal(&e))?;
     let zero = |keys: &[&str], found: Vec<(String, i64)>| {
@@ -2245,8 +2252,12 @@ async fn reprocess_document(
 
 /// In `processing` for longer than STUCK_PROCESSING_MINUTES.
 fn stuck_in_processing(row: &ArconteDocumentRow) -> bool {
-    row.status == "processing"
-        && Utc::now() - row.updated_at > Duration::minutes(i64::from(STUCK_PROCESSING_MINUTES))
+    stuck_since(&row.status, row.updated_at)
+}
+
+fn stuck_since(status: &str, updated_at: DateTime<Utc>) -> bool {
+    status == "processing"
+        && Utc::now() - updated_at > Duration::minutes(i64::from(STUCK_PROCESSING_MINUTES))
 }
 
 /// Whether a document can be read again: in Revisión, Validado or Error, or in `processing` for
@@ -2431,7 +2442,56 @@ async fn void_document(
     Ok(Json(out))
 }
 
+// ── States ─────────────────────────────────────────────────────────────────────────────────────
+
+/// How the reading of many documents goes, so the upload panel follows every file it sent with one
+/// request, whatever page or filter the list shows.
+async fn document_states(
+    State(state): State<AppState>,
+    ArconteAccess(principal): ArconteAccess,
+    body: Bytes,
+) -> Result<Json<ArconteDocumentStates>, ApiError> {
+    require(&principal, Cap::Read)?;
+    let req: ArconteDocumentStatesRequest = parse_json(&body)?;
+    let mut f = Fields::new();
+    let mut ids = Vec::new();
+    if req.ids.len() > STATES_LIMIT {
+        f.reject(
+            "/ids",
+            format!("Se consultan hasta {STATES_LIMIT} documentos por vez."),
+        );
+    } else {
+        for (i, raw) in req.ids.iter().enumerate() {
+            match Uuid::parse_str(raw) {
+                Ok(id) => ids.push(id),
+                Err(_) => {
+                    f.reject(&format!("/ids/{i}"), "Debe ser un identificador válido.");
+                }
+            }
+        }
+    }
+    f.finish()?;
+    let mut tx = begin(&state, &principal.tenant).await?;
+    let rows = tx
+        .arconte_document_states(&ids)
+        .await
+        .map_err(|e| internal(&e))?;
+    let documents = rows
+        .into_iter()
+        .map(|r| ArconteDocumentState {
+            id: r.id.to_string(),
+            processing_stuck: stuck_since(&r.status, r.updated_at).then_some(true),
+            status: r.status,
+            error_message: r.error_message,
+        })
+        .collect();
+    Ok(Json(ArconteDocumentStates { documents }))
+}
+
 // ── Export ─────────────────────────────────────────────────────────────────────────────────────
+
+/// How many documents are in the file (and were marked), for the notice of the screen.
+const EXPORTED_COUNT_HEADER: &str = "x-arconte-exported-count";
 
 /// Returns the file and moves the exported documents to `exported`: without `ids` every approved
 /// document; with `ids` the chosen ones that are approved or already exported (a re-export in
@@ -2476,7 +2536,8 @@ async fn export_documents(
     f.finish()?;
 
     let mut tx = begin(&state, &principal.tenant).await?;
-    let (file, format, _) = export_in_tx(&mut tx, &principal, &ids, format, false, None).await?;
+    let (file, format, exported) =
+        export_in_tx(&mut tx, &principal, &ids, format, false, None).await?;
     tx.commit().await.map_err(|e| internal(&e))?;
     let name = format!(
         "arconte-export-{}.{}",
@@ -2493,6 +2554,10 @@ async fn export_documents(
             (
                 header::CONTENT_DISPOSITION,
                 format!("attachment; filename=\"{name}\""),
+            ),
+            (
+                header::HeaderName::from_static(EXPORTED_COUNT_HEADER),
+                exported.len().to_string(),
             ),
         ],
         file,

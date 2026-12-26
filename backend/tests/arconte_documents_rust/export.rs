@@ -380,3 +380,97 @@ async fn xlsx_still_exports_a_formula_looking_supplier_as_a_string() {
     assert_eq!(&res.bytes[..2], b"PK");
     assert_eq!(status_of(id).await, "exported");
 }
+
+/// `count` approved documents of acme with one line each, inserted in bulk; returns their ids.
+/// Every supplier starts with `mark`, which `drop_marked` removes.
+async fn approved_in_bulk(mark: &str, count: usize) -> Vec<Uuid> {
+    let ids: Vec<Uuid> = (0..count).map(|_| Uuid::now_v7()).collect();
+    let db = sql().await;
+    sqlx::query(
+        "INSERT INTO arconte_documents (id, tenant_id, status, source, supplier_name, \
+           document_number, validation, alert_count, human_touched, document_type, \
+           issue_date, currency, total_amount) \
+         SELECT x.id, t.id, 'approved', 'upload', $2, x.n::text, '[]'::jsonb, 0, false, \
+           'Factura', DATE '2026-06-18', 'ARS', 10 \
+         FROM tenants t, unnest($1::uuid[]) WITH ORDINALITY AS x(id, n) WHERE t.slug = 'acme'",
+    )
+    .bind(&ids)
+    .bind(mark)
+    .execute(&db)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO arconte_document_lines (id, tenant_id, document_id, line_number, \
+           description, quantity, unit_price, vat_rate, amount) \
+         SELECT gen_random_uuid(), tenant_id, id, 1, 'Renglón ' || document_number, 1, 10, 21, 10 \
+         FROM arconte_documents WHERE id = ANY($1)",
+    )
+    .bind(&ids)
+    .execute(&db)
+    .await
+    .unwrap();
+    ids
+}
+
+async fn drop_marked(mark: &str) {
+    let db = sql().await;
+    for statement in [
+        "DELETE FROM arconte_document_lines WHERE document_id IN \
+           (SELECT id FROM arconte_documents WHERE supplier_name = $1)",
+        "DELETE FROM arconte_documents WHERE supplier_name = $1",
+    ] {
+        sqlx::query(statement)
+            .bind(mark)
+            .execute(&db)
+            .await
+            .unwrap();
+    }
+}
+
+/// S1: more than five hundred approved documents all go in one file, the same ones are marked
+/// `exported`, and the answer says how many.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn every_approved_document_is_in_the_file_past_five_hundred() {
+    let t = admin(ACME).await;
+    let mark = token("Lote ");
+    let ids = approved_in_bulk(&mark, 620).await;
+    let approved: Vec<String> = sqlx::query_scalar(
+        "SELECT code FROM arconte_documents d JOIN tenants t ON t.id = d.tenant_id \
+         WHERE t.slug = 'acme' AND d.status = 'approved' AND d.deleted_at IS NULL ORDER BY code",
+    )
+    .fetch_all(&sql().await)
+    .await
+    .unwrap();
+
+    let res = post(
+        ACME,
+        &format!("{API}/documents/export"),
+        &t,
+        Some(json!({"format": "tsv"})),
+    )
+    .await;
+    assert_eq!(res.status, 200, "{}", res.text());
+    let text = res.text();
+    let in_file: std::collections::BTreeSet<&str> = text
+        .split("\r\n")
+        .skip(1)
+        .filter(|l| !l.is_empty())
+        .map(|l| l.split('\t').nth(25).unwrap())
+        .collect();
+    let marked: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM arconte_documents WHERE id = ANY($1) AND status = 'exported'",
+    )
+    .bind(&ids)
+    .fetch_one(&sql().await)
+    .await
+    .unwrap();
+    assert_eq!(in_file.len(), approved.len(), "documents in the file");
+    assert!(approved.iter().all(|c| in_file.contains(c.as_str())));
+    assert_eq!(marked, 620);
+    assert_eq!(
+        res.header("x-arconte-exported-count"),
+        approved.len().to_string()
+    );
+    drop_marked(&mark).await;
+}

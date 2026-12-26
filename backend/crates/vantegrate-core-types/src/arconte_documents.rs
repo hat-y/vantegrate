@@ -271,11 +271,46 @@ pub struct ArconteDocumentSummary {
     pub straight_through_pct: i32,
 }
 
+/// Most documents one `POST /api/v1/arconte/documents/states` answers.
+pub const STATES_LIMIT: usize = 500;
+
+/// Body of `POST /api/v1/arconte/documents/states`: at most [`STATES_LIMIT`] ids.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ArconteDocumentStatesRequest {
+    pub ids: Vec<String>,
+}
+
+/// How the reading of one document goes.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArconteDocumentState {
+    pub id: String,
+    pub status: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error_message: Option<String>,
+    /// `processing` for longer than a reading takes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub processing_stuck: Option<bool>,
+}
+
+/// Answer of `POST /api/v1/arconte/documents/states`: the live documents among the ids asked, in
+/// no particular order. An id without an entry is gone (or was never this company's).
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArconteDocumentStates {
+    pub documents: Vec<ArconteDocumentState>,
+}
+
 /// `GET /api/v1/arconte/documents`.
 #[typeshare]
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ArconteDocumentList {
+    /// The period listed, in days; `0` = every date (`?days=all`).
     pub days: i32,
     #[typeshare(serialized_as = "i32")]
     pub total: i64,

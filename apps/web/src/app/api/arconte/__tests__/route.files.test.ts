@@ -87,6 +87,18 @@ describe('/api/arconte/[...path] files', () => {
     expect((fetchMock.mock.calls[0] as [string])[0]).toBe('http://bravik-back:3000/api/v1/arconte/documents/d1/file');
   });
 
+  it('passes on how many documents the export carries', async () => {
+    global.fetch = vi.fn().mockResolvedValue(
+      new Response('a;b', { status: 200, headers: { 'content-type': 'text/csv', 'x-arconte-exported-count': '5000' } }),
+    ) as unknown as typeof fetch;
+    const { POST } = await import('../[...path]/route');
+    const res = await POST(
+      new NextRequest('http://localhost:3000/api/arconte/documents/export', { method: 'POST', body: '{}' }),
+      ctx(['documents', 'export']),
+    );
+    expect(res.headers.get('X-Arconte-Exported-Count')).toBe('5000');
+  });
+
   it('relays an export as a download with the file name the API chose', async () => {
     const fetchMock = vi.fn().mockResolvedValue(
       new Response('a;b\n1;2\n', {
