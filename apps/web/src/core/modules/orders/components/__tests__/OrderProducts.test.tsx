@@ -541,6 +541,30 @@ describe('the company is busy (503 BUSY)', () => {
     expect(products().queryByRole('alert')).toBeNull();
   });
 
+  it('each line keeps its own notice until it is saved or goes back to the stored quantity', async () => {
+    const two = [line('a'), line('b')];
+    fetchMock
+      .mockResolvedValueOnce(busy())
+      .mockResolvedValueOnce(busy())
+      .mockResolvedValueOnce(order([line('a'), line('b', { qty: 7 })]));
+    show(record('borrador', two));
+    type(qtyOf('Producto a'), '9');
+    type(qtyOf('Producto b'), '7');
+    const notices = () => products().queryAllByRole('listitem').map((i) => i.textContent);
+    await waitFor(() => expect(notices()).toHaveLength(2));
+    expect(notices()[0]).toContain('Producto a: escribiste 9 y quedó guardado 2.');
+    expect(products().getByRole('alert').textContent).toContain('Si confirmás ahora, el pedido queda con lo guardado.');
+    // The other line is saved: this one still says it, and keeps what was written.
+    fireEvent.click(within(products().getAllByRole('listitem')[1]!).getByRole('button', { name: 'Probar de nuevo' }));
+    await waitFor(() => expect(notices()).toHaveLength(1));
+    expect(notices()[0]).toContain('Producto a');
+    expect(qtyOf('Producto a').value).toBe('9');
+    // Back to the stored value: nothing is left unsaved, and nothing is sent.
+    type(qtyOf('Producto a'), '2');
+    expect(products().queryByRole('alert')).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
   it('keeps the product chosen when adding it, and says nothing is unknown', async () => {
     fetchMock.mockResolvedValueOnce(busy()).mockResolvedValueOnce(order([line('a'), line('c')]));
     show(record('borrador', [line('a')]));

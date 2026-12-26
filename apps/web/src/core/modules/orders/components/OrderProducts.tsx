@@ -53,6 +53,16 @@ function ProductName({ line }: { line: OrderLineDto }) {
   );
 }
 
+/** A change the server refused because it was busy. */
+interface Unsaved {
+  /** The quantity the line held then. */
+  stored: number;
+  /** What was asked; none for taking the line out. */
+  qty?: number;
+  message: string;
+  again: () => void;
+}
+
 export default function OrderProducts({
   orderId,
   data,
@@ -65,22 +75,32 @@ export default function OrderProducts({
   const { grants } = usePermissions();
   const change = useRecordChange();
   const [error, setError] = useState<string | null>(null);
-  // Refused only because the company was busy: the same change, to send again.
-  const [again, setAgain] = useState<(() => void) | null>(null);
+  // Lines refused only because the company was busy: each keeps its own notice and try again.
+  const [unsaved, setUnsaved] = useState<Record<string, Unsaved>>({});
   const [sort, setSort] = useKeptSort('lines.');
-  // A refused quantity goes back to the stored one: the field is mounted again.
-  const [refusals, setRefusals] = useState(0);
+  // A refused quantity goes back to the stored one: its field is mounted again.
+  const [refusals, setRefusals] = useState<Record<string, number>>({});
   const asked = useRef<Record<string, number>>({});
   const lines = Array.isArray(data.items) ? (data.items as OrderLineDto[]) : [];
   const totals = Array.isArray(data.totals) ? (data.totals as OrderCurrencyTotalDto[]) : [];
   const editable = Boolean(change) && data.status === 'borrador' && Boolean(grants?.includes('orders:edit'));
   const removable = editable && lines.length > 1;
 
-  function refuse(message: string) {
-    asked.current = {};
-    setAgain(null);
+  const saidOf = (id: string, notice?: Unsaved) =>
+    setUnsaved((all) => {
+      const next = { ...all };
+      if (notice) next[id] = notice;
+      else delete next[id];
+      return next;
+    });
+  // A line that left, or that someone else changed, has nothing of ours left to save.
+  const pending = lines.flatMap((l) => (unsaved[l.id]?.stored === l.qty ? [{ line: l, ...unsaved[l.id]! }] : []));
+
+  function refuse(id: string, message: string) {
+    delete asked.current[id];
+    saidOf(id);
     setError(message);
-    setRefusals((n) => n + 1);
+    setRefusals((all) => ({ ...all, [id]: (all[id] ?? 0) + 1 }));
   }
 
   function send(
@@ -89,6 +109,9 @@ export default function OrderProducts({
     failed: string,
     saved?: () => void,
   ) {
+    const id = body.itemId;
+    const stored = lines.find((l) => l.id === id)?.qty ?? 0;
+    saidOf(id);
     change?.enqueue(async () => {
       try {
         const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}/actions/${action}`, {
@@ -101,33 +124,34 @@ export default function OrderProducts({
           const { code = '' } = answer;
           if (code === 'BUSY') {
             // What was written stays in its field.
-            delete asked.current[body.itemId];
-            setError(userMessage(answer, `${failed} Probá de nuevo en unos segundos.`));
-            setAgain(() => () => {
-              setError(null);
-              setAgain(null);
-              send(action, body, failed, saved);
+            delete asked.current[id];
+            saidOf(id, {
+              stored,
+              qty: body.qty,
+              message: userMessage(answer, `${failed} Probá de nuevo en unos segundos.`),
+              again: () => send(action, body, failed, saved),
             });
             return;
           }
-          refuse(REFUSALS[code] ?? errorCopyForCode(code) ?? `${failed} Intentá de nuevo.`);
+          refuse(id, REFUSALS[code] ?? errorCopyForCode(code) ?? `${failed} Intentá de nuevo.`);
           return;
         }
         setError(null);
-        setAgain(null);
         saved?.();
         change.apply(sqlOrderToEnvelope((await res.json()) as OrderDto));
       } catch {
-        refuse(`${failed} Revisá tu conexión e intentá de nuevo.`);
+        refuse(id, `${failed} Revisá tu conexión e intentá de nuevo.`);
       }
     });
   }
 
   function setQty(line: OrderLineDto, qty: number) {
     if (qty < 1) {
-      refuse('La cantidad va de 1 en adelante.');
+      refuse(line.id, 'La cantidad va de 1 en adelante.');
       return;
     }
+    // Written again, or back to what is stored: the old refusal says nothing any more.
+    saidOf(line.id);
     if (qty === (asked.current[line.id] ?? line.qty)) return;
     asked.current[line.id] = qty;
     // Once saved, the line's own number is what to compare with: another person may change it.
@@ -148,7 +172,7 @@ export default function OrderProducts({
     editable ? (
       <div className="ml-auto w-20">
         <QuantityInput
-          key={`${line.id}:${refusals}`}
+          key={`${line.id}:${refusals[line.id] ?? 0}`}
           id={`order-qty-${line.id}`}
           label={`Cantidad de ${name(line)}`}
           value={line.qty}
@@ -217,12 +241,26 @@ export default function OrderProducts({
       {error ? (
         <p role="alert" className="border-b border-border-subtle px-4 py-2 text-sm text-status-danger">
           {error}
-          {again ? (
-            <button type="button" className={`ml-2 ${SECTION_BUTTON}`} onClick={again}>
-              Probar de nuevo
-            </button>
-          ) : null}
         </p>
+      ) : null}
+      {pending.length > 0 ? (
+        <div role="alert" className="border-b border-border-subtle px-4 py-2 text-sm text-status-danger">
+          <p className="font-semibold">Hay cambios sin guardar. Si confirmás ahora, el pedido queda con lo guardado.</p>
+          <ul>
+            {pending.map(({ line, qty, message, again }) => (
+              <li key={line.id} className="flex flex-wrap items-center gap-2 py-1">
+                <span>
+                  {qty === undefined
+                    ? `${name(line)}: no se quitó. ${message}`
+                    : `${name(line)}: escribiste ${qty} y quedó guardado ${line.qty}. ${message}`}
+                </span>
+                <button type="button" className={SECTION_BUTTON} onClick={again}>
+                  Probar de nuevo
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
       ) : null}
       {lines.length === 0 ? (
         <SectionMessage title="Este pedido no tiene productos." />
