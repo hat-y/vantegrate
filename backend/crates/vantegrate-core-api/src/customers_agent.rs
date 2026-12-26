@@ -30,10 +30,10 @@ use vantegrate_core_store::records::{RecordRow, Visibility};
 use vantegrate_core_store::{TenantContext, TenantTx};
 use vantegrate_core_types::catalog::AgentCustomerDto;
 
-use crate::agent_auth::{AgentAuth, lock_for_write, other_conversation, refused_write};
+use crate::agent_auth::{AgentAuth, lock_for_load, other_conversation, refused_write};
 use crate::app::AppState;
 use crate::capability::agent_principal;
-use crate::chat_assistant;
+use crate::chat_assistant::{self, CUSTOMER_FIELDS};
 use crate::custom_objects::parse_id;
 use crate::error::{ApiError, code};
 use crate::meta_webhook::normalize_wa_id;
@@ -188,7 +188,7 @@ async fn from_agent(
     let mut tx = begin(&state, &tenant).await?;
     let conversation = match &auth.turn {
         Some(pass) => {
-            let conversation = lock_for_write(&mut tx, pass).await?;
+            let conversation = lock_for_load(&mut tx, pass).await?;
             if !names_only(&input, &conversation.channel, &conversation.session_key) {
                 return Err(other_conversation());
             }
@@ -211,7 +211,7 @@ async fn from_agent(
     let principal = match (&auth.turn, &conversation, header_agent) {
         (Some(pass), Some(conversation), _) => {
             let Some(principal) =
-                chat_assistant::actor(&mut tx, &tenant, "Customer", &["Name", "phone"]).await?
+                chat_assistant::actor(&mut tx, &tenant, "Customer", CUSTOMER_FIELDS).await?
             else {
                 chat_assistant::hand_to_person(&mut tx, conversation, pass.turn_id).await?;
                 tx.commit().await.map_err(|e| internal(&e))?;
@@ -234,7 +234,7 @@ async fn from_agent(
             // S8: the agent acts as its user, for finding a customer as much as for creating one
             // (a match must not tell a user without the grant which phones are customers).
             // `status`, `channel` and `sessionId` are filled by the system, not by the caller.
-            require_create(&mut tx, &principal, &object, &["Name", "phone"]).await?;
+            require_create(&mut tx, &principal, &object, CUSTOMER_FIELDS).await?;
             principal
         }
         _ => return Err(ApiError::missing_agent_user()),

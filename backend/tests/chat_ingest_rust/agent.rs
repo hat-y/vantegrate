@@ -41,15 +41,17 @@ pub(crate) struct Turn {
     pub pass: String,
 }
 
-async fn turn_for(host: &'static str, wa: String) -> Turn {
+pub(crate) async fn turn_for(host: &'static str, wa: String) -> Turn {
     openrouter::ensure();
     let line = new_line(host).await;
     let conv = first_message(host, &line, &wa, "SILENT hola").await.id;
     wait_until("the job to finish", 30, || async move {
-        bot_jobs(conv).await.first().is_some_and(|j| j.0 == "done")
+        bot_jobs(conv).await.last().is_some_and(|j| j.0 == "done")
     })
     .await;
-    let pass = stub::calls_for(&conv.to_string())[0]["turnPass"]
+    // The latest turn: the conversation may have had earlier ones.
+    let calls = stub::calls_for(&conv.to_string());
+    let pass = calls.last().expect("a call")["turnPass"]
         .as_str()
         .expect("turnPass")
         .to_string();

@@ -26,10 +26,10 @@ use vantegrate_core_store::custom_objects::AuditEntry;
 use vantegrate_core_types::FieldError;
 use vantegrate_core_types::orders::{OrderPreviewDto, OrderPreviewItemDto};
 
-use crate::agent_auth::{AgentAuth, lock_for_write, refused_write};
+use crate::agent_auth::{AgentAuth, lock_for_load, refused_write};
 use crate::app::AppState;
 use crate::capability::agent_principal;
-use crate::chat_assistant;
+use crate::chat_assistant::{self, ORDER_FIELDS};
 use crate::custom_objects::parse_id;
 use crate::error::ApiError;
 use crate::modules::{ModuleRequirement, SelliumOrders, require_module};
@@ -269,7 +269,7 @@ async fn from_agent(
     };
     let mut tx = begin(&state, &tenant).await?;
     let conversation = match &auth.turn {
-        Some(pass) => Some((lock_for_write(&mut tx, pass).await?, pass.turn_id)),
+        Some(pass) => Some((lock_for_load(&mut tx, pass).await?, pass.turn_id)),
         None => None,
     };
     require_orders_module(&mut tx).await?;
@@ -277,7 +277,7 @@ async fn from_agent(
     let principal = match (&conversation, header_agent) {
         (Some((conversation, turn)), _) => {
             let Some(principal) =
-                chat_assistant::actor(&mut tx, &tenant, ORDER, &["customerId"]).await?
+                chat_assistant::actor(&mut tx, &tenant, ORDER, ORDER_FIELDS).await?
             else {
                 chat_assistant::hand_to_person(&mut tx, conversation, *turn).await?;
                 tx.commit().await.map_err(|e| internal(&e))?;

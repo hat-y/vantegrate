@@ -4,7 +4,8 @@
 
 use sqlx::PgPool;
 
-use super::agent::{Turn, call, complete, flag, flow_routes, forged, model, turn};
+use super::agent::{Turn, call, complete, flag, flow_routes, forged, model, turn, turn_for};
+use super::bot::gate_headers;
 use super::*;
 
 const SETTING: &str = "/api/assistant-runtime-configs/chat-assistant";
@@ -48,6 +49,32 @@ async fn person_without_grants(host: &str) -> Uuid {
     .await
     .assert_status(201);
     user_id(host, &email).await
+}
+
+/// A new active person holding exactly `grants`.
+async fn person_with(host: &str, grants: &[&str]) -> Uuid {
+    let t = admin(host).await;
+    let person = person_without_grants(host).await;
+    grant(host, &t, person, grants).await;
+    person
+}
+
+async fn grant(host: &str, t: &str, person: Uuid, grants: &[&str]) {
+    let key = unique("assistant-set-");
+    let body = json!({ "key": key, "label": "Assistant set", "grants": grants });
+    api(
+        Method::POST,
+        host,
+        "/api/v1/permission-sets",
+        Some(t),
+        Some(body),
+    )
+    .await
+    .assert_status(201);
+    let path = format!("/api/v1/users/{person}/permission-sets/{key}");
+    api(Method::POST, host, &path, Some(t), Some(json!({})))
+        .await
+        .assert_status(201);
 }
 
 async fn set_active(user: Uuid, active: bool) {
@@ -337,6 +364,10 @@ async fn an_order_goes_only_to_the_customer_of_the_conversation_and_as_the_chose
         Some(body),
         vec![("x-agent-session-user", admin_id(GLOBEX).await.to_string())],
     );
+    // What the header says is not even read.
+    let mut garbled = route.clone();
+    garbled.3 = vec![("x-agent-session-user", "not-a-person".to_string())];
+    call(ACME, &t.pass, &garbled).await.assert_status(201);
     let res = call(ACME, &t.pass, &route).await;
     res.assert_status(201);
     let owner: Uuid =
@@ -441,6 +472,159 @@ async fn without_a_person_who_can_the_assistant_answers_and_the_order_goes_to_a_
 }
 
 #[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn a_person_refused_one_field_of_the_order_hands_it_to_a_person() {
+    let pool = sql().await;
+    let tenant = tenant_id(&pool, ACME).await;
+    let token = admin(ACME).await;
+    let person = person_with(
+        ACME,
+        &[
+            "customers:create",
+            "customers.Name:edit",
+            "customers.phone:edit",
+            "orders:create",
+            "orders.customerId:edit",
+        ],
+    )
+    .await;
+    choose(ACME, Some(person), None).await;
+    // The screen says so from the same fields.
+    let body = api(Method::GET, ACME, SETTING, Some(&token), None)
+        .await
+        .json();
+    assert_eq!(body["person"]["canCreateCustomers"], true, "{body}");
+    assert_eq!(body["person"]["canCreateOrders"], false, "{body}");
+
+    let item = product(ACME).await;
+    let t = turn(ACME).await;
+    let res = customer_of(&t, &t.wa, "Ana").await;
+    res.assert_status(201);
+    let customer = res.json()["id"].as_str().unwrap().to_string();
+    let before = count(&pool, tenant, "Order").await;
+    let sent = json!({"customerId": customer, "notes": "sin cebolla",
+                      "items": [{"productId": item, "qty": 1}]});
+    // The general token answers as before and hands nothing over.
+    let bytes = serde_json::to_vec(&sent).unwrap();
+    let mut headers = gate_headers(&bytes);
+    headers.push(("x-agent-session-user", person.to_string()));
+    let res = request(
+        &env("TENANCY_BASE_URL"),
+        Method::POST,
+        ACME,
+        "/api/v1/n8n/orders/from-agent",
+        &headers,
+        Some(bytes),
+    )
+    .await;
+    res.assert_status(403);
+    assert_eq!(res.json()["code"], "FIELD_PERMISSION", "{}", res.text);
+    assert!(!conversation(ACME, &t.wa).await.unwrap().needs_human);
+
+    let res = post(&t, "/api/v1/n8n/orders/from-agent", sent.clone()).await;
+    res.assert_status(409);
+    assert_eq!(res.json()["code"], "ASSISTANT_CANNOT_ORDER", "{}", res.text);
+    assert!(conversation(ACME, &t.wa).await.unwrap().needs_human);
+    assert_eq!(handover_notes(t.conv).await, 1);
+    assert_eq!(count(&pool, tenant, "Order").await, before);
+
+    // With the missing grant the same order is loaded.
+    grant(ACME, &token, person, &["orders.notes:edit"]).await;
+    post(&t, "/api/v1/n8n/orders/from-agent", sent)
+        .await
+        .assert_status(201);
+    choose(ACME, None, None).await;
+}
+
+async fn console(conversation: Uuid, token: &str, method: Method, what: &str, body: Value) {
+    let path = format!("/api/chat/conversations/{conversation}/{what}");
+    let res = api(method, ACME, &path, Some(token), Some(body)).await;
+    assert!(res.status.is_success(), "{what}: {}", res.text);
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn a_person_who_acts_while_the_handing_over_turn_runs_silences_its_answer() {
+    let token = admin(ACME).await;
+    choose(ACME, None, None).await;
+    for what in ["wrote and gave it back", "closed", "closed and reopened"] {
+        let line = new_line(ACME).await;
+        let wa = wa_id();
+        let conv = first_message(ACME, &line, &wa, "BUY HOLD quiero uno")
+            .await
+            .id;
+        wait_until("the handover", 30, || async move {
+            handover_notes(conv).await == 1
+        })
+        .await;
+        if what == "wrote and gave it back" {
+            let take = json!({ "isHumanInTheLoop": true });
+            console(conv, &token, Method::PUT, "human-in-the-loop", take).await;
+            let text = json!({ "text": "Te ayudo yo" });
+            console(conv, &token, Method::POST, "messages", text).await;
+            let back = json!({ "isHumanInTheLoop": false });
+            console(conv, &token, Method::PUT, "human-in-the-loop", back).await;
+        } else {
+            console(conv, &token, Method::POST, "close", json!({})).await;
+            if what == "closed and reopened" {
+                console(conv, &token, Method::POST, "reopen", json!({})).await;
+            }
+        }
+        stub::release();
+        wait_until("the job to finish", 30, || async move {
+            bot_jobs(conv).await.first().is_some_and(|j| j.0 == "done")
+        })
+        .await;
+        let replies = messages(conv).await;
+        assert!(replies.iter().all(|m| m.2 != "bot"), "{what}: {replies:?}");
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn a_blocked_contact_or_a_close_after_the_pass_loads_nothing() {
+    let token = admin(ACME).await;
+    choose(ACME, Some(admin_id(ACME).await), None).await;
+    let pool = sql().await;
+    let tenant = tenant_id(&pool, ACME).await;
+    let item = product(ACME).await;
+    for (what, code) in [
+        ("block", "CONTACT_BLOCKED"),
+        ("close", "CONVERSATION_NOT_WITH_ASSISTANT"),
+    ] {
+        let t = turn(ACME).await;
+        let res = customer_of(&t, &t.wa, "Ana").await;
+        res.assert_status(201);
+        let customer = res.json()["id"].as_str().unwrap().to_string();
+        let before = (
+            count(&pool, tenant, "Customer").await,
+            count(&pool, tenant, "Order").await,
+        );
+        console(t.conv, &token, Method::POST, what, json!({})).await;
+        for res in [
+            customer_of(&t, &t.wa, "Ana").await,
+            order(&t, &customer, item).await,
+        ] {
+            res.assert_status(409);
+            assert_eq!(res.json()["code"], code, "{}", res.text);
+        }
+        assert_eq!(
+            before,
+            (
+                count(&pool, tenant, "Customer").await,
+                count(&pool, tenant, "Order").await
+            )
+        );
+        if what == "close" {
+            // Whoever writes again in a closed conversation is attended: a new pass.
+            let t = turn_for(ACME, t.wa).await;
+            order(&t, &customer, item).await.assert_status(201);
+        }
+    }
+    choose(ACME, None, None).await;
+}
+
+#[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
 async fn a_message_has_a_limit_of_model_calls() {
     let t = turn(ACME).await;
@@ -469,6 +653,9 @@ async fn extras_billed_apart_are_refused_and_the_answer_has_a_maximum() {
     for (name, messages) in [
         (format!("{base}:online"), user.clone()),
         (format!("{base}:free:ONLINE"), user.clone()),
+        // Models that search on their own, and charge for it.
+        (format!("perplexity/sonar#{base}"), user.clone()),
+        (format!("openai/gpt-4o-search-preview#{base}"), user.clone()),
         (
             base.clone(),
             json!([{"role": "user", "content": [

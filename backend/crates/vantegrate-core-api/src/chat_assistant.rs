@@ -29,7 +29,11 @@ use crate::permission_sets::{begin, internal};
 use crate::records::require_create;
 use crate::validation::Fields;
 
-const CUSTOMER_FIELDS: &[&str] = &["Name", "phone"];
+/// The fields the flow's routes write that permissions govern (the rest the server fills). The
+/// routes and the screen's warning read these two lists, so a person the screen calls able is never
+/// refused one of them.
+pub(crate) const CUSTOMER_FIELDS: &[&str] = &["Name", "phone"];
+pub(crate) const ORDER_FIELDS: &[&str] = &["customerId", "notes"];
 const HANDOVER_REASON: &str = "El asistente no puede cargar el pedido. Elegí en Configuración, Asistente del chat, una persona activa que pueda cargar clientes y pedidos.";
 
 /// What every turn sends the flow: who it acts as and which assistant attends.
@@ -138,7 +142,7 @@ async fn view(tx: &mut TenantTx, tenant: &TenantContext) -> Result<ChatAssistant
             let (mut customers, mut orders) = (false, false);
             if let Some(p) = &principal {
                 customers = may_create(tx, p, "Customer", CUSTOMER_FIELDS).await?;
-                orders = may_create(tx, p, ORDER, &["customerId"]).await?;
+                orders = may_create(tx, p, ORDER, ORDER_FIELDS).await?;
             }
             Some(ChatAssistantPersonDto {
                 id: user.id.to_string(),

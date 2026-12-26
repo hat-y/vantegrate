@@ -9,7 +9,7 @@
 //! - contains `SILENT`: answers `{}` (nothing to say);
 //! - contains `USAGE`: the echo reply with the `procesamiento` of a flow that reports its cost;
 //! - contains `BUY`: asks Vantegrate for the conversation's customer with the turn's pass and says
-//!   the status and problem code it got;
+//!   the status and problem code it got; with `HOLD` too, it answers only once released;
 //! - contains `TRYALL`: tries every route of the flow with the pass and says the statuses;
 //! - contains `GATEWAY`: asks Vantegrate's model gateway twice with the turn's pass (model
 //!   `plain#<userMsg>`), then answers with a `procesamiento` of its own;
@@ -59,6 +59,17 @@ pub(crate) fn calls_for(conversation_id: &str) -> Vec<Value> {
         .filter(|c| c["conversationId"] == conversation_id)
         .cloned()
         .collect()
+}
+
+fn held() -> &'static tokio::sync::Semaphore {
+    static HELD: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(0);
+    &HELD
+}
+
+/// Lets one held turn answer.
+#[allow(dead_code)] // only the ingestion suite holds turns
+pub(crate) fn release() {
+    held().add_permits(1);
 }
 
 /// The body of the call that carried `message`.
@@ -267,6 +278,11 @@ async fn answer(body: &Value) -> (u16, String) {
             sent,
         )
         .await;
+        if msg.contains("HOLD")
+            && let Ok(permit) = held().acquire().await
+        {
+            permit.forget();
+        }
         let reply = json!({ "output": format!("buy {status} {code}: {msg}") });
         return (200, reply.to_string());
     }

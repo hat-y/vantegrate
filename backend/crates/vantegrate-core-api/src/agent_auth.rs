@@ -14,9 +14,9 @@ use vantegrate_core_store::chat::ChatConversation;
 use vantegrate_core_store::{TenantContext, TenantTx};
 
 use crate::app::AppState;
-use crate::error::ApiError;
+use crate::error::{ApiError, code};
 use crate::permission_sets::internal;
-use crate::provider_auth::{ProviderAuth, agent_user_of, read_body};
+use crate::provider_auth::{ProviderAuth, read_body};
 
 /// A new pass for a turn of `conversation`.
 pub(crate) fn new_turn(tenant: &TenantContext, conversation: Uuid) -> TurnPass {
@@ -102,9 +102,12 @@ impl FromRequest<AppState> for AgentAuth {
         }
         let pass = pass_of(&parts, state)?;
         let body = read_body(body, max_body).await?;
-        let agent_user = agent_user_of(&parts.headers)?;
+        // With a pass the company says who acts: `X-Agent-Session-User` is not even read.
         Ok(Self {
-            call: ProviderAuth { agent_user, body },
+            call: ProviderAuth {
+                agent_user: None,
+                body,
+            },
             turn: Some(pass),
         })
     }
@@ -140,6 +143,37 @@ pub(crate) async fn lock_for_write(
         .ok_or_else(other_conversation)?;
     if conversation.is_human_in_the_loop {
         refused_write("CONVERSATION_NOT_WITH_ASSISTANT");
+        return Err(not_with_assistant());
+    }
+    Ok(conversation)
+}
+
+/// [`lock_for_write`] for what creates a customer or an order, which asks two things more: the
+/// contact is not blocked (Vantegrate calls nobody for a blocked one) and nobody closed the
+/// conversation since the pass was issued. Whoever writes again in a closed one gets a new pass.
+pub(crate) async fn lock_for_load(
+    tx: &mut TenantTx,
+    pass: &TurnPass,
+) -> Result<ChatConversation, ApiError> {
+    let conversation = lock_for_write(tx, pass).await?;
+    if tx
+        .chat_contact_is_blocked(&conversation.channel, &conversation.session_key)
+        .await
+        .map_err(|e| internal(&e))?
+    {
+        refused_write("CONTACT_BLOCKED");
+        return Err(ApiError::conflict(
+            code::CONTACT_BLOCKED,
+            "El contacto está bloqueado.",
+        ));
+    }
+    let issued = i64::try_from(pass.expires_at.saturating_sub(turn_pass::TTL_SECS)).unwrap_or(0);
+    if conversation.is_closed
+        && conversation
+            .closed_at
+            .is_none_or(|at| at.timestamp() >= issued)
+    {
+        refused_write("CLOSED_SINCE_THE_PASS");
         return Err(not_with_assistant());
     }
     Ok(conversation)

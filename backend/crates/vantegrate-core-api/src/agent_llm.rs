@@ -76,6 +76,19 @@ pub fn routes() -> Router<AppState> {
     Router::new().route("/chat/completions", post(complete))
 }
 
+/// Whether the provider would search the web for this model: the `:online` variant, Perplexity's
+/// models, and those named for searching (`*-search-preview`, `*-deep-research`).
+fn searches_the_web(model: &str) -> bool {
+    let model = model.trim().to_ascii_lowercase();
+    let mut parts = model.split(':');
+    let id = parts.next().unwrap_or_default();
+    let (vendor, name) = id.split_once('/').unwrap_or(("", id));
+    parts.any(|variant| variant.trim() == "online")
+        || vendor.trim_start_matches('~') == "perplexity"
+        || name.split('-').any(|word| word == "search")
+        || name.contains("deep-research")
+}
+
 /// The body sent to the provider.
 fn provider_body(raw: &[u8]) -> Result<Value, ApiError> {
     let Ok(Value::Object(mut given)) = serde_json::from_slice::<Value>(raw) else {
@@ -101,15 +114,15 @@ fn provider_body(raw: &[u8]) -> Result<Value, ApiError> {
         "/messages",
         "messages must be a non-empty array",
     );
-    // `:online` adds a web search, and a file is read by a parser: both billed apart.
+    // A web search, asked with `:online` or built into the model, and a file, read by a parser,
+    // are billed apart.
     f.check(
-        !given.get("model").and_then(Value::as_str).is_some_and(|m| {
-            m.split(':')
-                .skip(1)
-                .any(|s| s.trim().eq_ignore_ascii_case("online"))
-        }),
+        !given
+            .get("model")
+            .and_then(Value::as_str)
+            .is_some_and(searches_the_web),
         "/model",
-        "the :online variant is not accepted",
+        "models that search the web are not accepted",
     );
     f.check(
         !given
@@ -618,6 +631,29 @@ mod tests {
         assert!(!text.contains("private") && !done, "{text}");
         assert!(text.starts_with("data: {") && text.ends_with("\n\n"));
         assert!(text.contains("\"code\":402"));
+    }
+
+    #[test]
+    fn a_model_that_searches_the_web_is_told_apart() {
+        for model in [
+            "openai/gpt-6:online",
+            "openai/gpt-6:free:ONLINE",
+            "perplexity/sonar",
+            "~Perplexity/sonar-latest",
+            "openai/gpt-4o-mini-search-preview",
+            "openai/gpt-5-search-api",
+            "openai/o3-deep-research",
+        ] {
+            assert!(searches_the_web(model), "{model}");
+        }
+        for model in [
+            "openai/gpt-6-luna",
+            "openai/gpt-6:free",
+            "allenai/olmo-research",
+            "x/searchlight-1",
+        ] {
+            assert!(!searches_the_web(model), "{model}");
+        }
     }
 
     async fn read(events: &mut Events) -> Option<Result<Vec<u8>, std::io::Error>> {
