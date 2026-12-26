@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { Upload } from 'lucide-react';
 import type { ImportDto } from '@vantegrate/api-types';
 import { userMessage } from '@/core/lib/errors/userError';
-import { imports } from './client';
+import { imports, isTryAgain } from './client';
 import { CARD, Heading, Notice, PRIMARY, Working } from './parts';
 import { WORDS, type ImportObject } from './words';
 
@@ -13,7 +13,8 @@ const ACCEPT = '.xlsx,.xls,.csv';
 
 export default function FileStep({ object, onLoaded }: { object: ImportObject; onLoaded: (load: ImportDto) => void }) {
   const [reading, setReading] = useState<string | null>(null);
-  const [failed, setFailed] = useState<{ file: string; message: string } | null>(null);
+  // `again`: refused only because something else was being saved.
+  const [failed, setFailed] = useState<{ file: string; message: string; again?: File } | null>(null);
   const [over, setOver] = useState(false);
 
   const take = async (file: File | undefined) => {
@@ -34,6 +35,7 @@ export default function FileStep({ object, onLoaded }: { object: ImportObject; o
       setFailed({
         file: file.name,
         message: userMessage(error, 'No pudimos leer el archivo. No se guardó nada. Probá de nuevo.'),
+        again: isTryAgain(error) ? file : undefined,
       });
     } finally {
       setReading(null);
@@ -43,7 +45,15 @@ export default function FileStep({ object, onLoaded }: { object: ImportObject; o
   return (
     <div className="space-y-3">
       <Heading>Elegí tu archivo</Heading>
-      {failed ? <Notice title={`No pudimos abrir «${failed.file}»`} detail={failed.message} /> : null}
+      {failed ? (
+        <Notice title={`No pudimos abrir «${failed.file}»`} detail={failed.message}>
+          {failed.again ? (
+            <button type="button" className={PRIMARY} onClick={() => void take(failed.again)}>
+              Probar de nuevo
+            </button>
+          ) : null}
+        </Notice>
+      ) : null}
       {reading ? (
         <Working title={`Leyendo «${reading}»…`} detail="Todavía no se guardó nada." />
       ) : (

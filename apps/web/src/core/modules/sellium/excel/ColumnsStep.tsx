@@ -5,7 +5,7 @@
 import { useState } from 'react';
 import type { ImportDto, ImportSetupRequest } from '@vantegrate/api-types';
 import { userMessage } from '@/core/lib/errors/userError';
-import { imports } from './client';
+import { imports, isInProgress, isTryAgain } from './client';
 import { BUTTON, CARD, Heading, INPUT, Notice, PRIMARY } from './parts';
 import { count, counted, targetLabel, WORDS, type ImportObject } from './words';
 
@@ -15,7 +15,9 @@ export default function ColumnsStep({
   onChange,
   onBack,
   onReview,
+  onInProgress,
 }: {
+  onInProgress: () => void;
   load: ImportDto;
   object: ImportObject;
   onChange: (load: ImportDto) => void;
@@ -25,6 +27,8 @@ export default function ColumnsStep({
   const words = WORDS[object];
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** The change that was refused only because something else was being saved. */
+  const [again, setAgain] = useState<ImportSetupRequest | null>(null);
   const [headerRow, setHeaderRow] = useState(String(load.headerRow));
   const sheet = load.sheets[load.sheet];
   const used = load.columns.filter((c) => c.field);
@@ -34,11 +38,17 @@ export default function ColumnsStep({
   const change = async (request: ImportSetupRequest) => {
     setSaving(true);
     setError(null);
+    setAgain(null);
     try {
       const next = await imports.setUp(load.id, request);
       setHeaderRow(String(next.headerRow));
       onChange(next);
     } catch (failure) {
+      if (isInProgress(failure)) {
+        onInProgress();
+        return;
+      }
+      if (isTryAgain(failure)) setAgain(request);
       setHeaderRow(String(load.headerRow));
       setError(userMessage(failure, 'No se pudo guardar el cambio. Probá de nuevo.'));
     } finally {
@@ -70,7 +80,15 @@ export default function ColumnsStep({
           {`Leímos «${load.fileName}»: ${counted(sheet?.rows ?? 0, 'fila', 'filas')}. ${used.length === 1 ? 'Reconocimos 1 columna' : `Reconocimos ${used.length} columnas`}; corregí lo que haga falta.`}
         </p>
       </div>
-      {error ? <Notice title={error} /> : null}
+      {error ? (
+        <Notice title={error}>
+          {again ? (
+            <button type="button" className={PRIMARY} onClick={() => void change(again)}>
+              Probar de nuevo
+            </button>
+          ) : null}
+        </Notice>
+      ) : null}
       {sheet?.tooLarge ? (
         <Notice
           title={`La hoja «${sheet.name}» tiene más de 10.000 filas o más de 100 columnas`}

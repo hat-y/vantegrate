@@ -7,7 +7,7 @@ import type {
   ImportRowRequest,
   ImportSetupRequest,
 } from '@vantegrate/api-types';
-import { errorText, parseProblem, SafeError } from '@/core/lib/errors/userError';
+import { errorText, isBusy, parseProblem, SafeError } from '@/core/lib/errors/userError';
 
 export class ImportError extends SafeError {
   constructor(
@@ -27,6 +27,14 @@ export class ImportError extends SafeError {
     return this.status === 0 || this.status === 408 || this.status >= 500;
   }
 }
+
+/** Somebody's request is writing this load right now: wait and ask, it is no failure. */
+export const isInProgress = (error: unknown) =>
+  (error as { code?: unknown } | null)?.code === 'IMPORT_IN_PROGRESS';
+
+/** Refused only because something else was being saved: the same request can be sent again. */
+export const isTryAgain = (error: unknown) =>
+  isBusy(error) || (error as { code?: unknown } | null)?.code === 'IMPORT_BUSY';
 
 async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   let response: Response;
@@ -77,9 +85,9 @@ export const imports = {
 
   /**
    * Whether a save or an undo whose answer was lost was done. An empty change takes the load's
-   * turn: it answers only once whatever is writing it has finished.
+   * turn, or says it is still being written (`running`).
    */
-  async outcome(id: string): Promise<'draft' | 'saved' | 'undone' | 'gone' | 'unknown'> {
+  async outcome(id: string): Promise<'draft' | 'saved' | 'undone' | 'running' | 'gone' | 'unknown'> {
     try {
       await send('PATCH', at(id), {});
       return 'draft';
@@ -87,6 +95,7 @@ export const imports = {
       const code = error instanceof ImportError ? error.code : null;
       if (code === 'IMPORT_ALREADY_SAVED') return 'saved';
       if (code === 'IMPORT_UNDONE') return 'undone';
+      if (code === 'IMPORT_IN_PROGRESS') return 'running';
       if (code === 'IMPORT_NOT_FOUND') return 'gone';
       return 'unknown';
     }

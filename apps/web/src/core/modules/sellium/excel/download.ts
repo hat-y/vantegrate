@@ -20,8 +20,11 @@ export async function downloadFile(url: string): Promise<void> {
   }
   if (!response.ok) {
     // A refusal says why; a server or gateway failure reads as the cut it looks like.
-    const problem = response.status < 500 ? parseProblem(await response.text().catch(() => '')) : null;
-    throw new SafeError(userMessage(problem, LOST));
+    const problem = parseProblem(await response.text().catch(() => ''));
+    const code = typeof problem?.code === 'string' ? problem.code : undefined;
+    // A busy company is a refusal with its own sentence, not a cut connection.
+    const said = response.status < 500 || code === 'BUSY' ? problem : null;
+    throw Object.assign(new SafeError(userMessage(said, LOST)), { code });
   }
   const name = fileName(response.headers.get('content-disposition') ?? '');
   if (!name) throw new SafeError(LOST);

@@ -16,7 +16,9 @@ export default function DoneStep({
   onRetry,
   onUndo,
   onRestart,
+  onInProgress,
 }: {
+  onInProgress: () => void;
   load: ImportDto;
   object: ImportObject;
   failure?: string;
@@ -26,7 +28,7 @@ export default function DoneStep({
   onRestart: () => void;
 }) {
   const words = WORDS[object];
-  const download = useDownload();
+  const download = useDownload(onInProgress);
   const { result, undo } = load;
   const listHref = `/sellium/${words.slug}`;
   const left = result?.leftOut ?? 0;

@@ -372,3 +372,178 @@ describe('a review with nothing to correct', () => {
     expect(screen.queryByText('Sin resultados')).toBeNull();
   });
 });
+
+describe('a load another request is writing (IMPORT_IN_PROGRESS)', () => {
+  const running = () =>
+    new Problem(409, {
+      code: 'IMPORT_IN_PROGRESS',
+      message: 'Esta carga todavía se está guardando o deshaciendo. Esperá unos segundos y volvé a abrirla para ver cómo terminó.',
+    });
+  const undone = { ...saved, status: 'undone', undo: { deleted: 1, restored: 0, leftAlone: [] } };
+  const done = 'Listo: se trajeron 1.245 productos';
+  // Fake time from the start: the page asks again on a timer.
+  beforeEach(() => vi.useFakeTimers({ shouldAdvanceTime: true }));
+  afterEach(() => vi.useRealTimers());
+  const later = (ms = 3_000) => act(() => vi.advanceTimersByTimeAsync(ms));
+  const noError = () => expect(screen.queryByRole('alert')).toBeNull();
+
+  it('opened or reloaded in the middle: says it is being saved and asks until it ends', async () => {
+    answers['GET /l1'] = [running(), running(), saved];
+    open('?load=l1&step=review&saving=1');
+    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('Se está guardando'));
+    noError();
+    await later();
+    await later();
+    expect(await screen.findByRole('heading', { name: done })).toBeTruthy();
+    const asked = times('GET', '/l1');
+    await later(30_000);
+    expect(times('GET', '/l1')).toBe(asked);
+  });
+
+  it('opened from another tab, not knowing which: says either, and shows the undone state', async () => {
+    answers['GET /l1'] = [running(), undone];
+    open('?load=l1');
+    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('se está guardando o deshaciendo'));
+    // Leaving cancels nothing, and no step is marked as the one the person is on.
+    expect(screen.getByRole('link', { name: 'Volver a la lista' })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Cancelar' })).toBeNull();
+    expect(screen.queryByRole('list', { name: 'Pasos de la carga' })).toBeNull();
+    await later();
+    expect(await screen.findByRole('heading', { name: 'Deshicimos la carga' })).toBeTruthy();
+  });
+
+  it('confirm: waits and says that nothing was saved only when the load is still a draft', async () => {
+    answers['GET /l1'] = [draft, running(), draft];
+    answers['POST /l1/confirm'] = running();
+    open('?load=l1&step=review');
+    fireEvent.click(await confirmButton());
+    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('Se está guardando'));
+    await later();
+    noError();
+    await later();
+    expect((await screen.findByRole('alert')).textContent).toContain('No se guardó ningún producto');
+    expect(times('POST', '/l1/confirm')).toBe(1);
+  });
+
+  it('the probe of a lost answer may get it too', async () => {
+    answers['POST /l1/confirm'] = lost;
+    answers['PATCH /l1'] = running();
+    answers['GET /l1'] = [draft, saved];
+    open('?load=l1&step=review');
+    fireEvent.click(await confirmButton());
+    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('Se está guardando'));
+    noError();
+    await later();
+    expect(await screen.findByRole('heading', { name: done })).toBeTruthy();
+  });
+
+  it('undo: waits, and a load still saved was not undone', async () => {
+    answers['GET /l1'] = [saved, running(), saved];
+    answers['POST /l1/undo'] = running();
+    open('?load=l1');
+    fireEvent.click(await screen.findByRole('button', { name: 'Deshacer la carga' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Deshacer' }));
+    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('Se está deshaciendo'));
+    await later();
+    await later();
+    expect((await screen.findByRole('alert')).textContent).toContain('No se deshizo nada');
+  });
+
+  it.each([
+    ['the review', 'GET /l1/review', '?load=l1&step=review', async () => {}],
+    ['a column change', 'PATCH /l1', '?load=l1&step=columns', async () => {
+      fireEvent.change(await screen.findByLabelText('En Sellium, «Obs.»'), { target: { value: 'sku' } });
+    }],
+    ['a row correction', 'PATCH /l1/rows/37', '?load=l1&step=review', async () => {
+      fireEvent.click((await screen.findAllByRole('button', { name: 'Corregir la fila 37' }))[0]);
+      fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Dejar la fila afuera' }));
+    }],
+  ])('%s waits too', async (_name, request, query, act_) => {
+    answers['GET /l1'] = [draft, saved];
+    answers[request] = running();
+    open(query);
+    await act_();
+    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('guardando o deshaciendo'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    noError();
+    await later();
+    expect(await screen.findByRole('heading', { name: done })).toBeTruthy();
+  });
+
+  it('stops asking when the page is left', async () => {
+    answers['GET /l1'] = running();
+    const page = open('?load=l1');
+    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('guardando o deshaciendo'));
+    await later();
+    const asked = times('GET', '/l1');
+    expect(asked).toBeGreaterThan(1);
+    page.unmount();
+    await later(30_000);
+    expect(times('GET', '/l1')).toBe(asked);
+  });
+
+  it('after a couple of minutes says so and leaves a button to look again', async () => {
+    answers['GET /l1'] = running();
+    open('?load=l1&step=review&saving=1');
+    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('Se está guardando'));
+    await later(125_000);
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('Todavía no terminó');
+    expect(alert.textContent).not.toMatch(/No se guardó/);
+    const asked = times('GET', '/l1');
+    await later(30_000);
+    expect(times('GET', '/l1')).toBe(asked);
+    answers['GET /l1'] = saved;
+    fireEvent.click(within(alert).getByRole('button', { name: 'Volver a mirar' }));
+    expect(await screen.findByRole('heading', { name: done })).toBeTruthy();
+  });
+});
+
+describe('another load is being saved (IMPORT_BUSY) or the company is busy (BUSY)', () => {
+  const OTHER = 'Hay otra carga guardándose en este momento. Esperá unos segundos y probá de nuevo.';
+  const busy = (code: string, message: string) => new Problem(code === 'BUSY' ? 503 : 409, { code, message });
+
+  it.each([
+    ['IMPORT_BUSY', `${OTHER} No se guardó nada.`],
+    ['IMPORT_BUSY', OTHER],
+    ['BUSY', 'Estamos guardando otros datos en este momento. Probá de nuevo en unos segundos.'],
+  ])('%s on confirm: its sentence as it comes, and try again', async (code, message) => {
+    answers['POST /l1/confirm'] = [busy(code, message), saved];
+    open('?load=l1&step=review');
+    fireEvent.click(await confirmButton());
+    const alert = await screen.findByRole('alert');
+    expect(alert.querySelector('p')!.textContent).toBe(message);
+    expect(alert.textContent!.match(/No se guardó/g)?.length ?? 0).toBeLessThanOrEqual(1);
+    fireEvent.click(within(alert).getByRole('button', { name: 'Probar de nuevo' }));
+    expect(await screen.findByRole('heading', { name: 'Listo: se trajeron 1.245 productos' })).toBeTruthy();
+  });
+
+  it('on undo too', async () => {
+    answers['GET /l1'] = saved;
+    answers['POST /l1/undo'] = [busy('IMPORT_BUSY', `${OTHER} No se deshizo nada.`), { ...saved, status: 'undone' }];
+    open('?load=l1');
+    fireEvent.click(await screen.findByRole('button', { name: 'Deshacer la carga' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Deshacer' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert.querySelector('p')!.textContent).toBe(`${OTHER} No se deshizo nada.`);
+    fireEvent.click(within(alert).getByRole('button', { name: 'Probar de nuevo' }));
+    expect(await screen.findByRole('heading', { name: 'Deshicimos la carga' })).toBeTruthy();
+  });
+
+  it('on a column change and on the upload, the same request again', async () => {
+    answers['PATCH /l1'] = [busy('BUSY', OTHER), draft];
+    open('?load=l1&step=columns');
+    fireEvent.change(await screen.findByLabelText('En Sellium, «Obs.»'), { target: { value: 'sku' } });
+    const alert = await screen.findByRole('alert');
+    fireEvent.click(within(alert).getByRole('button', { name: 'Probar de nuevo' }));
+    await waitFor(() => expect(times('PATCH', '/l1')).toBe(2));
+    expect(calls.at(-1)!.body).toEqual(calls.at(-2)!.body);
+    cleanup();
+    calls = [];
+    answers['POST /'] = [busy('BUSY', OTHER), draft];
+    open();
+    pick();
+    fireEvent.click(within(await screen.findByRole('alert')).getByRole('button', { name: 'Probar de nuevo' }));
+    expect(await screen.findByRole('heading', { name: 'Decinos qué es cada columna' })).toBeTruthy();
+  });
+});

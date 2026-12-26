@@ -13,9 +13,9 @@ import type { ImportDto } from '@vantegrate/api-types';
 import PageHeader from '@/core/components/ui/PageHeader';
 import { useConfirm } from '@/core/components/ui/ConfirmDialog';
 import { useEffectivePermissions } from '@/core/auth/useEffectivePermissions';
-import { isBusy, userMessage } from '@/core/lib/errors/userError';
+import { userMessage } from '@/core/lib/errors/userError';
 import { IMPORT_GRANT } from '@/core/lib/registry/listProfiles';
-import { imports, ImportError } from './client';
+import { imports, ImportError, isInProgress, isTryAgain } from './client';
 import ColumnsStep from './ColumnsStep';
 import DoneStep from './DoneStep';
 import FileStep from './FileStep';
@@ -31,12 +31,20 @@ type View =
   | { at: 'load' }
   | { at: 'saving' }
   | { at: 'undoing' }
+  /**
+   * The load is being written by a request (this page's, or another one): asked until it ends.
+   * Without `what`, it is not known whether it is saved or undone.
+   */
+  | { at: 'waiting'; id: string; what?: 'save' | 'undo'; now?: boolean; expired?: boolean }
   /** An answer was lost: asking what happened. `asked`: the server could not be asked. */
   | { at: 'checking'; step: 'save' | 'undo'; asked: boolean };
 
 export type Step = 'columns' | 'review';
 
 const RETRY_MS = 5_000;
+/** How often a load being written is asked about, and for how long before giving up. */
+const POLL_MS = 3_000;
+const GIVE_UP_MS = 120_000;
 
 /** The address without navigating: a reload finds the load, its step and a save under way. */
 function remember(load: string | null, extra: Record<string, string> = {}) {
@@ -75,6 +83,29 @@ export default function ImportPage({ object }: { object: ImportObject }) {
     remember(dto.id, dto.status === 'draft' ? { step: at } : {});
   }, []);
 
+  const wait = useCallback((id: string, what?: 'save' | 'undo') => {
+    setView({ at: 'waiting', id, what });
+    remember(id, what === 'save' ? { step: 'review', saving: '1' } : what === 'undo' ? { undoing: '1' } : {});
+  }, []);
+
+  /** Shows how a save or an undo ended, from the load as the server has it now. */
+  const settle = useCallback(
+    (dto: ImportDto, what?: 'save' | 'undo') => {
+      show(dto, 'review');
+      // A draft has nothing saved: whatever was writing it saved nothing.
+      if (dto.status === 'draft' && what !== 'undo') {
+        setFailure({
+          text: `No se guardó ningún ${words.one}. Tu archivo y tus correcciones siguen acá: podés probar de nuevo.`,
+          retry: true,
+        });
+      }
+      if (what === 'undo' && dto.status === 'saved') {
+        setFailure({ text: 'No se deshizo nada. La carga sigue guardada: podés probar de nuevo.' });
+      }
+    },
+    [show, words],
+  );
+
   /** Asks what became of a save or an undo, and says only what the server answered. */
   const check = useCallback(
     async (id: string, what: 'save' | 'undo') => {
@@ -82,6 +113,10 @@ export default function ImportPage({ object }: { object: ImportObject }) {
       const outcome = await imports.outcome(id);
       if (outcome === 'unknown') {
         setView({ at: 'checking', step: what, asked: true });
+        return;
+      }
+      if (outcome === 'running') {
+        wait(id, what);
         return;
       }
       if (outcome === 'gone') {
@@ -93,22 +128,13 @@ export default function ImportPage({ object }: { object: ImportObject }) {
         return;
       }
       try {
-        const dto = await imports.get(id);
-        show(dto, 'review');
-        if (what === 'save' && outcome === 'draft') {
-          setFailure({
-            text: `No se guardó ningún ${words.one}. Tu archivo y tus correcciones siguen acá: podés probar de nuevo.`,
-            retry: true,
-          });
-        }
-        if (what === 'undo' && outcome === 'saved') {
-          setFailure({ text: 'No se deshizo nada. La carga sigue guardada: podés probar de nuevo.' });
-        }
-      } catch {
-        setView({ at: 'checking', step: what, asked: true });
+        settle(await imports.get(id), what);
+      } catch (error) {
+        if (isInProgress(error)) wait(id, what);
+        else setView({ at: 'checking', step: what, asked: true });
       }
     },
-    [show, words],
+    [settle, wait, words],
   );
 
   const open = useCallback(async () => {
@@ -126,9 +152,44 @@ export default function ImportPage({ object }: { object: ImportObject }) {
         show(dto, first.step);
       }
     } catch (error) {
+      if (isInProgress(error)) {
+        wait(first.load, first.saving ? 'save' : first.undoing ? 'undo' : undefined);
+        return;
+      }
       setView({ at: 'load-failed', message: userMessage(error, 'No pudimos abrir la carga. Probá de nuevo.') });
     }
-  }, [first, show, check]);
+  }, [first, show, check, wait]);
+
+  // Asked while it is being written; leaving the page stops it.
+  useEffect(() => {
+    if (view.at !== 'waiting' || view.expired) return;
+    const { id, what } = view;
+    const until = Date.now() + GIVE_UP_MS;
+    let left = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const ask = async () => {
+      try {
+        const dto = await imports.get(id);
+        if (!left) settle(dto, what);
+        return;
+      } catch (error) {
+        if (left) return;
+        // Still running, busy or unreachable: ask again. Any other refusal is final.
+        const final = error instanceof ImportError && !error.lost && !isInProgress(error) && !isTryAgain(error);
+        if (final) {
+          setView({ at: 'load-failed', message: userMessage(error, 'No pudimos abrir la carga. Probá de nuevo.') });
+          return;
+        }
+      }
+      if (Date.now() >= until) setView({ at: 'waiting', id, what, expired: true });
+      else timer = setTimeout(ask, POLL_MS);
+    };
+    timer = setTimeout(ask, view.now ? 0 : POLL_MS);
+    return () => {
+      left = true;
+      clearTimeout(timer);
+    };
+  }, [view, settle]);
 
   const opened = useRef(false);
   useEffect(() => {
@@ -169,12 +230,14 @@ export default function ImportPage({ object }: { object: ImportObject }) {
     try {
       show(await imports.confirm(load.id, figures), 'review');
     } catch (error) {
-      if (error instanceof ImportError && (error.lost || error.code === 'IMPORT_UNCONFIRMED')) {
+      if (isInProgress(error)) {
+        wait(load.id, 'save');
+      } else if (error instanceof ImportError && (error.lost || error.code === 'IMPORT_UNCONFIRMED')) {
         await check(load.id, 'save');
       } else {
         setFailure({
           text: userMessage(error, 'No se pudo guardar. No se guardó nada. Probá de nuevo.'),
-          retry: isBusy(error),
+          retry: isTryAgain(error),
           row: error instanceof ImportError ? error.row : null,
         });
         setView({ at: 'load' });
@@ -206,10 +269,12 @@ export default function ImportPage({ object }: { object: ImportObject }) {
     try {
       show(await imports.undo(load.id), 'review');
     } catch (error) {
-      if (error instanceof ImportError && (error.lost || error.code === 'IMPORT_UNCONFIRMED')) {
+      if (isInProgress(error)) {
+        wait(load.id, 'undo');
+      } else if (error instanceof ImportError && (error.lost || error.code === 'IMPORT_UNCONFIRMED')) {
         await check(load.id, 'undo');
       } else {
-        setFailure({ text: userMessage(error, 'No se pudo deshacer. No se deshizo nada.'), retry: isBusy(error) });
+        setFailure({ text: userMessage(error, 'No se pudo deshacer. No se deshizo nada.'), retry: isTryAgain(error) });
         setView({ at: 'load' });
         remember(load.id);
       }
@@ -246,12 +311,13 @@ export default function ImportPage({ object }: { object: ImportObject }) {
         actions={
           writing ? undefined : (
             <Link href={listHref} className={BUTTON}>
-              {load && load.status !== 'draft' ? 'Volver a la lista' : 'Cancelar'}
+              {view.at === 'waiting' || (load && load.status !== 'draft') ? 'Volver a la lista' : 'Cancelar'}
             </Link>
           )
         }
       />
-      <Steps current={current} />
+      {/* Opened on a load being written, the step is not known. */}
+      {view.at === 'waiting' && !load ? null : <Steps current={current} />}
 
       {view.at === 'file' ? <FileStep object={object} onLoaded={(dto) => show(dto, 'columns')} /> : null}
       {view.at === 'loading' ? <Working title="Abriendo la carga…" /> : null}
@@ -274,6 +340,25 @@ export default function ImportPage({ object }: { object: ImportObject }) {
       {view.at === 'undoing' ? (
         <Working title="Estamos deshaciendo la carga…" detail="Puede tardar un par de minutos. No cierres esta página." />
       ) : null}
+      {view.at === 'waiting' && !view.expired ? (
+        <Working
+          title={
+            view.what === 'save'
+              ? 'Se está guardando…'
+              : view.what === 'undo'
+                ? 'Se está deshaciendo…'
+                : 'Esta carga todavía se está guardando o deshaciendo…'
+          }
+          detail="Preguntamos cada pocos segundos cómo terminó. Podés salir y volver a abrir esta página."
+        />
+      ) : null}
+      {view.at === 'waiting' && view.expired ? (
+        <Notice title="Todavía no terminó" detail="Llevamos un par de minutos preguntando. Volvé a mirar en un rato; no vuelvas a subir el archivo.">
+          <button type="button" className={PRIMARY} onClick={() => setView({ at: 'waiting', id: view.id, what: view.what, now: true })}>
+            Volver a mirar
+          </button>
+        </Notice>
+      ) : null}
       {view.at === 'checking' && !view.asked ? (
         <Working
           title="Se cortó la conexión. Estamos preguntando cómo terminó…"
@@ -293,10 +378,11 @@ export default function ImportPage({ object }: { object: ImportObject }) {
 
       {view.at === 'load' && load ? (
         load.status !== 'draft' ? (
-          <DoneStep load={load} object={object} failure={failure?.text} onRetry={failure?.retry ? () => void takeBack() : undefined} onUndo={() => void undo()} onRestart={restart} />
+          <DoneStep load={load} object={object} onInProgress={() => wait(load.id)} failure={failure?.text} onRetry={failure?.retry ? () => void takeBack() : undefined} onUndo={() => void undo()} onRestart={restart} />
         ) : step === 'columns' ? (
           <ColumnsStep
             load={load}
+            onInProgress={() => wait(load.id)}
             object={object}
             onChange={setLoad}
             onBack={restart}
@@ -305,6 +391,7 @@ export default function ImportPage({ object }: { object: ImportObject }) {
         ) : (
           <ReviewStep
             load={load}
+            onInProgress={() => wait(load.id)}
             object={object}
             failure={failure}
             onClearFailure={() => setFailure(null)}

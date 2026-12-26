@@ -2,11 +2,11 @@
 
 /** What each row would do, and the rows with problems corrected there. Nothing is saved yet. */
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ImportDto, ImportProblemDto, ImportReviewDto, ImportRowDto, ImportRowRequest } from '@vantegrate/api-types';
 import DataTable, { type DataTableColumn } from '@/core/components/ui/DataTable';
 import { userMessage } from '@/core/lib/errors/userError';
-import { imports } from './client';
+import { imports, isInProgress } from './client';
 import { useDownload } from './useDownload';
 import RowCorrection from './RowCorrection';
 import { BUTTON, CARD, Heading, Notice, PRIMARY, Working } from './parts';
@@ -44,7 +44,9 @@ export default function ReviewStep({
   onClearFailure,
   onBack,
   onConfirm,
+  onInProgress,
 }: {
+  onInProgress: () => void;
   load: ImportDto;
   object: ImportObject;
   failure: SaveFailure | null;
@@ -58,7 +60,12 @@ export default function ReviewStep({
   const [filter, setFilter] = useState<Filter>('problems');
   const [page, setPage] = useState(1);
   const [editing, setEditing] = useState<ImportRowDto | null>(null);
-  const download = useDownload();
+  const download = useDownload(onInProgress);
+  // Kept out of the effect's dependencies: the parent makes a new function on every draw.
+  const waitFor = useRef(onInProgress);
+  useLayoutEffect(() => {
+    waitFor.current = onInProgress;
+  });
   // Which rows are shown first is chosen once: by what the first answer holds.
   const chose = useRef(false);
 
@@ -77,6 +84,10 @@ export default function ReviewStep({
       }
       setReview(answer);
     } catch (failed) {
+      if (isInProgress(failed)) {
+        waitFor.current();
+        return;
+      }
       setError(userMessage(failed, 'No pudimos revisar el archivo. No se guardó nada. Probá de nuevo.'));
     }
   }, [load.id, filter, page]);
@@ -87,7 +98,13 @@ export default function ReviewStep({
   }, [read]);
 
   const correct = async (row: number, change: ImportRowRequest) => {
-    await imports.correct(load.id, row, change);
+    try {
+      await imports.correct(load.id, row, change);
+    } catch (failed) {
+      if (!isInProgress(failed)) throw failed;
+      onInProgress();
+      return;
+    }
     onClearFailure();
     setEditing(null);
     await read();
@@ -99,6 +116,10 @@ export default function ReviewStep({
       const answer = await imports.correct(load.id, row, {});
       setEditing(answer.rows[0] ?? null);
     } catch (failed) {
+      if (isInProgress(failed)) {
+        onInProgress();
+        return;
+      }
       setError(userMessage(failed, 'No pudimos abrir la fila. Probá de nuevo.'));
     }
   };

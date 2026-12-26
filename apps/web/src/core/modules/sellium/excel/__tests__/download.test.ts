@@ -59,3 +59,12 @@ describe('a download is a complete file or an error', () => {
     expect(clicked).toEqual([]);
   });
 });
+
+describe('a busy refusal of a download', () => {
+  it('says its own sentence and code, not a cut connection', async () => {
+    const message = 'Estamos guardando otros datos en este momento. Probá de nuevo en unos segundos.';
+    global.fetch = vi.fn(async () => new Response(JSON.stringify({ code: 'BUSY', message }), { status: 503 })) as unknown as typeof fetch;
+    await expect(downloadFile('/x')).rejects.toMatchObject({ message, code: 'BUSY' });
+    global.fetch = originalFetch;
+  });
+});
