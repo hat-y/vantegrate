@@ -2,12 +2,12 @@ import type { VantiosAttachmentConfigDto, VantiosAttachmentDto } from '@vantegra
 import { SafeError, errorText } from '@/core/lib/errors/userError';
 
 /** The file extensions the Composer offers; the backend checks the real type of the bytes. */
-export const ATTACHMENT_EXTENSIONS = ['png', 'jpg', 'jpeg', 'webp', 'pdf', 'docx', 'txt', 'md'] as const;
+export const ATTACHMENT_EXTENSIONS = ['png', 'jpg', 'jpeg', 'webp', 'pdf', 'docx', 'txt', 'md', 'xlsx', 'csv'] as const;
 
 const MIB = 1024 * 1024;
 
 export const TYPE_HELP =
-  'solo se aceptan imágenes (PNG, JPEG, WebP), PDF, Word (.docx) y texto (.txt, .md).';
+  'solo se aceptan imágenes (PNG, JPEG, WebP), PDF, Word (.docx), Excel (.xlsx), CSV y texto (.txt, .md).';
 
 /** `1,2 MB`, `340 KB`, `12 B` (Argentine decimal comma, one decimal at most). */
 export function formatSize(bytes: number): string {
@@ -27,6 +27,9 @@ export function extensionOf(name: string): string {
  * decides on the bytes and answers 415 / 413 with its own Spanish message.
  */
 export function validateFile(file: { name: string; size: number }, maxMb: number): string | null {
+  if (extensionOf(file.name) === 'xls') {
+    return `«${file.name}» es del formato viejo (.xls). Abrilo, guardalo como .xlsx y volvé a adjuntarlo.`;
+  }
   if (!(ATTACHMENT_EXTENSIONS as readonly string[]).includes(extensionOf(file.name))) {
     return `«${file.name}» no se puede adjuntar: ${TYPE_HELP}`;
   }

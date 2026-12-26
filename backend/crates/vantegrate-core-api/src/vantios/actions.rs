@@ -27,9 +27,9 @@ use super::redact::{HIDDEN, Reader};
 use super::tools::{APPROVE_DOC, require_arconte};
 use super::write_tools::{
     self, ASSIGN_THREAD, CANCEL_ORDER, CLOSE_THREAD, CONFIRM_ORDER, CREATE_RECORD, CREATE_USER,
-    DELETE_RECORD, DELIVER_ORDER, EDIT_FIELDS, EXPORT_DOCS, REOPEN_THREAD, REPROCESS_DOC,
-    RESTORE_RECORD, RETURN_CONTROL, ROLLBACK_ORDER, SHIP_ORDER, TAKE_CONTROL, UPDATE_RECORD,
-    WRITE_ORDER,
+    DELETE_RECORD, DELIVER_ORDER, EDIT_FIELDS, EXPORT_DOCS, IMPORT_FILE, REOPEN_THREAD,
+    REPROCESS_DOC, RESTORE_RECORD, RETURN_CONTROL, ROLLBACK_ORDER, SHIP_ORDER, TAKE_CONTROL,
+    UPDATE_RECORD, WRITE_ORDER,
 };
 use crate::app::AppState;
 use crate::arconte_documents::{Cap, approve_in_tx};
@@ -37,6 +37,7 @@ use crate::capability::Principal;
 use crate::error::ApiError;
 use crate::modules::console_licence;
 use crate::permission_sets::{begin, internal};
+use crate::sellium_import;
 
 const NOT_PENDING: &str = "AI_ACTION_NOT_PENDING";
 pub(super) const UNKNOWN_ACTION: &str = "AI_ACTION_UNSUPPORTED";
@@ -104,6 +105,9 @@ pub(super) fn write_allowed(principal: &Principal, tool: &str) -> Result<(), Api
         // route.
         CONFIRM_ORDER | CANCEL_ORDER | ROLLBACK_ORDER | SHIP_ORDER | DELIVER_ORDER
         | WRITE_ORDER => require_catalogue_capability(principal, entry),
+        // The import routes: the grant here; the object's create or edit, and every field and
+        // row, are asked by the import itself when it plans and when it saves.
+        IMPORT_FILE => require_catalogue_capability(principal, entry),
         _ => Err(ApiError::conflict(
             UNKNOWN_ACTION,
             "Esta acción ya no se puede ejecutar.",
@@ -176,7 +180,20 @@ pub(super) async fn confirm(
 ) -> Result<Json<VantiosActionDecisionDto>, ApiError> {
     let principal = guard.principal;
     let user = principal.user.id;
-    let mut tx = begin(&state, &principal.tenant).await?;
+    // A load of a file takes its reading turn and its claim before the transaction that decides
+    // the action: that transaction is the one that saves it.
+    let load = pending_load(&state, &principal, id).await?;
+    let (mut tx, turn) = match &load {
+        Some(load) => {
+            let (tx, turn) = sellium_import::claim(&state, &principal, load).await?;
+            (tx, Some(turn))
+        }
+        None => (begin(&state, &principal.tenant).await?, None),
+    };
+    // Held until the commit, like the save of the screen.
+    let _large = load
+        .is_some()
+        .then(|| state.store.large_write(&principal.tenant));
     // Not found and somebody else's are the same answer.
     let found = tx
         .find_ai_pending_action(id, user)
@@ -215,7 +232,7 @@ pub(super) async fn confirm(
     // The grant and the capability are asked again NOW: whatever changed since the proposal
     // wins, and a refusal drops the transaction (the action stays pending).
     write_allowed(&principal, &action.tool_name)?;
-    let done = execute(&mut tx, &principal, &action).await?;
+    let done = execute(&mut tx, &principal, &action, turn.as_ref()).await?;
     let at = approved_at_label(Utc::now());
     let mut message = if action.tool_name == APPROVE_DOC {
         format!("Aprobado por {} · {at}", principal.user.display_name)
@@ -231,11 +248,33 @@ pub(super) async fn confirm(
     tx.insert_ai_message(action.thread_id, "assistant", &message, &json!([]))
         .await
         .map_err(|e| internal(&e))?;
-    tx.commit().await.map_err(|e| internal(&e))?;
+    if load.is_some() {
+        sellium_import::commit_save(tx).await?;
+    } else {
+        tx.commit().await.map_err(|e| internal(&e))?;
+    }
     Ok(Json(VantiosActionDecisionDto {
         status: VantiosPendingStatus::Confirmed,
         result_summary: done.summary,
     }))
+}
+
+/// The load a waiting `sellium.import` of the caller would save.
+async fn pending_load(
+    state: &AppState,
+    principal: &Principal,
+    id: Uuid,
+) -> Result<Option<String>, ApiError> {
+    let mut tx = begin(state, &principal.tenant).await?;
+    let found = tx
+        .find_ai_pending_action(id, principal.user.id)
+        .await
+        .map_err(|e| internal(&e))?;
+    Ok(found
+        .filter(|a| {
+            a.tool_name == IMPORT_FILE && a.status == "pending" && a.expires_at > Utc::now()
+        })
+        .and_then(|a| Some(a.payload.get("loadId")?.as_str()?.to_string())))
 }
 
 /// The caller's own actions still waiting (not decided, not expired), newest first: how the panel
@@ -319,8 +358,10 @@ async fn execute(
     tx: &mut TenantTx,
     principal: &Principal,
     action: &AiPendingAction,
+    turn: Option<&sellium_import::Turn>,
 ) -> Result<WriteDone, ApiError> {
     match action.tool_name.as_str() {
+        IMPORT_FILE => import_load(tx, principal, action, turn).await,
         APPROVE_DOC => approve_document(tx, principal, action).await,
         tool if write_tools::is_write(tool) => write_tools::execute(tx, principal, action).await,
         _ => Err(ApiError::conflict(
@@ -328,6 +369,34 @@ async fn execute(
             "Esta acción ya no se puede ejecutar.",
         )),
     }
+}
+
+/// The save of the import screen; the closing message links to the load, where it is undone.
+async fn import_load(
+    tx: &mut TenantTx,
+    principal: &Principal,
+    action: &AiPendingAction,
+    turn: Option<&sellium_import::Turn>,
+) -> Result<WriteDone, ApiError> {
+    let turn = turn.ok_or_else(write_tools::invalid_payload)?;
+    let (summary, load, earlier) =
+        sellium_import::save_proposed(tx, principal, &action.payload, turn).await?;
+    let object = action
+        .payload
+        .get("object")
+        .and_then(|v| v.as_str())
+        .ok_or_else(write_tools::invalid_payload)?;
+    let nav = write_tools::navigation_of(tx, principal).await?;
+    let slug = write_tools::import_screen(&nav, object);
+    let label = if earlier {
+        "Ya estaba guardada: ver la carga"
+    } else {
+        "Ver la carga"
+    };
+    Ok(WriteDone {
+        summary,
+        link: Some((label.into(), format!("/sellium/{slug}/import?load={load}"))),
+    })
 }
 
 /// The REST approval (`arconte_documents::approve_in_tx`): same locked read, state and validation

@@ -19,6 +19,7 @@
 //! `.md` as extracted text inside [`wrap_untrusted`] blocks (it is DATA, never instructions) and
 //! clipped in size.
 
+use std::collections::HashMap;
 use std::time::Instant;
 
 use axum::Json;
@@ -235,11 +236,12 @@ pub(super) async fn upload(
     }
     let detected = files::detect(&name, file.data).map_err(|refusal| {
         let detail = match refusal {
+            Refusal::OldExcel => crate::sellium_import::OLD_FORMAT,
             Refusal::ExtensionMismatch => {
                 "El contenido del archivo no coincide con su extensión."
             }
             Refusal::Unsupported => {
-                "Ese tipo de archivo no se puede adjuntar. Se aceptan imágenes (PNG, JPEG, WebP), PDF, Word (.docx) y texto (.txt, .md)."
+                "Ese tipo de archivo no se puede adjuntar. Se aceptan imágenes (PNG, JPEG, WebP), PDF, Word (.docx), Excel (.xlsx), CSV y texto (.txt, .md)."
             }
         };
         problem(
@@ -529,6 +531,37 @@ pub(super) fn note_earlier_files(
 
 // ── What the model sees ────────────────────────────────────────────────────────────────────────
 
+/// What the model is told of the spreadsheets of a message: names, row counts and column titles,
+/// never a cell. Read before the run's transaction, each within a reading turn.
+pub(super) async fn outlines(
+    state: &AppState,
+    principal: &Principal,
+    thread_id: Uuid,
+    ids: &[Uuid],
+) -> Result<HashMap<Uuid, String>, ApiError> {
+    if ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let mut tx = begin(state, &principal.tenant).await?;
+    let settings = tx.ai_settings().await.map_err(|e| internal(&e))?;
+    let mut rows = tx
+        .find_pending_ai_attachments(thread_id, principal.user.id, ids)
+        .await
+        .map_err(|e| internal(&e))?;
+    drop(tx);
+    rows.retain(|r| r.kind == Kind::Sheet.as_str());
+    let mut out = HashMap::new();
+    if rows.is_empty() {
+        return Ok(out);
+    }
+    ensure_allowed(principal, settings.attachments_enabled)?;
+    for file in load(state, principal, rows).await? {
+        let outline = crate::sellium_import::outline(&file.row.file_name, file.bytes).await?;
+        out.insert(file.row.id, outline);
+    }
+    Ok(out)
+}
+
 /// An attachment with its bytes, read from storage for one run.
 pub(super) struct LoadedFile {
     pub row: AiAttachment,
@@ -584,6 +617,7 @@ fn data_url(content_type: &str, bytes: &[u8]) -> String {
 pub(super) fn user_message(
     text: String,
     loaded: &[LoadedFile],
+    outlines: &HashMap<Uuid, String>,
     delimiter: &str,
 ) -> Result<LlmMessage, ApiError> {
     if loaded.is_empty() {
@@ -624,6 +658,13 @@ pub(super) fn user_message(
                     filename: name.clone(),
                     data_url: data_url(&f.row.content_type, &f.bytes),
                 });
+            }
+            "sheet" => {
+                listing.push(format!("planilla: {name}"));
+                let body = outlines
+                    .get(&f.row.id)
+                    .map_or("[No se pudo leer esta planilla.]", String::as_str);
+                blocks.push(wrap_untrusted(delimiter, &format!("adjunto: {name}"), body));
             }
             kind => {
                 let extracted = if kind == "docx" {
@@ -727,7 +768,7 @@ mod tests {
             loaded("pdf", "informe.pdf", "application/pdf", b"%PDF-1.7"),
         ];
         let LlmMessage::UserParts { content, parts } =
-            user_message("Resumí esto".into(), &files, "abc").unwrap()
+            user_message("Resumí esto".into(), &files, &HashMap::new(), "abc").unwrap()
         else {
             panic!("expected a message with parts");
         };
@@ -756,7 +797,9 @@ mod tests {
             loaded("text", "dos.txt", "text/plain", big.as_bytes()),
             loaded("text", "tres.txt", "text/plain", big.as_bytes()),
         ];
-        let LlmMessage::User { content } = user_message("hola".into(), &files, "d").unwrap() else {
+        let LlmMessage::User { content } =
+            user_message("hola".into(), &files, &HashMap::new(), "d").unwrap()
+        else {
             panic!("text files alone need no parts");
         };
         assert_eq!(content.matches("el texto se recortó").count(), 3);
@@ -772,7 +815,7 @@ mod tests {
     #[test]
     fn no_files_leave_the_message_as_it_was_and_too_much_binary_is_refused() {
         assert_eq!(
-            user_message("hola".into(), &[], "d").unwrap(),
+            user_message("hola".into(), &[], &HashMap::new(), "d").unwrap(),
             LlmMessage::User {
                 content: "hola".into()
             }
@@ -782,7 +825,7 @@ mod tests {
             loaded("image", "a.png", "image/png", &heavy),
             loaded("pdf", "b.pdf", "application/pdf", &heavy),
         ];
-        let err = user_message("x".into(), &files, "d").unwrap_err();
+        let err = user_message("x".into(), &files, &HashMap::new(), "d").unwrap_err();
         assert_eq!(err.status, StatusCode::PAYLOAD_TOO_LARGE);
         assert!(has_images(&files));
     }

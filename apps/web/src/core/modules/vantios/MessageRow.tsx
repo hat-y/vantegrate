@@ -217,7 +217,14 @@ function ConfirmCard({
       <div className="vantios-confirm-body">
         <h3>{confirm.title}</h3>
         {confirm.card ? (
-          <ProposalCard card={confirm.card} />
+          <ProposalCard
+            card={confirm.card}
+            linkLabel={
+              confirm.tool === 'sellium.import' && state.kind === 'confirmed'
+                ? 'Ver la carga y deshacerla'
+                : undefined
+            }
+          />
         ) : (
           <p className="vantios-confirm-summary">{keepAmounts(confirm.summary)}</p>
         )}

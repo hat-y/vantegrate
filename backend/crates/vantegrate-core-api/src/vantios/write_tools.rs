@@ -25,12 +25,13 @@ use vantegrate_core_types::vantios::{VantiosCardDto, VantiosCardFieldDto, Vantio
 
 use super::actions::{WriteDone, format_money, write_allowed};
 use super::actions_catalog;
+use super::attachment_files::Kind;
 use super::tools::{
     APPROVE_DOC, DbTools, Failed, PENDING_TTL_MINUTES, record_url_for, users_setup_url_for,
     uuid_arg,
 };
 use super::turn::{ConfirmRequest, ToolOutput};
-use super::{described, model_values};
+use super::{attachments, described, model_values};
 use crate::arconte_documents::{
     Expected, export_in_tx, field_allowed, parse_patch, patch_in_tx, preview_patch,
     reprocess_in_tx, reprocessable, require_all_fields_readable,
@@ -52,6 +53,7 @@ use crate::records::{
     create_in_tx, preview_create_in_tx, preview_update_in_tx, soft_delete_or_restore_in_tx,
     update_in_tx,
 };
+use crate::sellium_import::Refused;
 use crate::validation::MAX_DISPLAY_NAME_CHARS;
 
 pub const REPROCESS_DOC: &str = "arconte.reprocess_doc";
@@ -73,9 +75,10 @@ pub const SHIP_ORDER: &str = "orders.ship";
 pub const DELIVER_ORDER: &str = "orders.deliver";
 pub const WRITE_ORDER: &str = "orders.write";
 pub const CREATE_USER: &str = "users.create";
+pub const IMPORT_FILE: &str = "sellium.import";
 
 /// Every write tool VantiOS can propose today, in the order the catalogue offers them.
-pub(super) const WRITE_KEYS: [&str; 20] = [
+pub(super) const WRITE_KEYS: [&str; 21] = [
     APPROVE_DOC,
     REPROCESS_DOC,
     EXPORT_DOCS,
@@ -96,6 +99,7 @@ pub(super) const WRITE_KEYS: [&str; 20] = [
     DELIVER_ORDER,
     WRITE_ORDER,
     CREATE_USER,
+    IMPORT_FILE,
 ];
 
 /// Most documents one export proposal may name.
@@ -128,6 +132,7 @@ pub fn label(tool: &str) -> Option<&'static str> {
         DELIVER_ORDER => "Preparando la entrega del pedido...",
         CREATE_USER => "Preparando la creación del usuario...",
         WRITE_ORDER => "Preparando el pedido...",
+        IMPORT_FILE => "Revisando el archivo...",
         _ => return None,
     })
 }
@@ -256,6 +261,14 @@ pub(super) fn definition(tool: &str) -> Option<(&'static str, Value)> {
                 "object": object,
                 "id": {"type": "string", "description": "UUID del registro."},
             }, "required": ["object", "id"]}),
+        ),
+        IMPORT_FILE => (
+            "Propone traer productos o clientes desde un Excel o CSV que la persona adjuntó en esta conversación. Revisa el archivo y dice cuántos son nuevos, cuántos se actualizan y cuántas filas tienen problemas; no necesitás ver sus filas. No guarda nada: la persona tiene que confirmarlo en pantalla.",
+            json!({"type": "object", "properties": {
+                "object": {"type": "string", "enum": ["Product", "Customer"], "description": "Qué trae el archivo, según sus títulos: productos o clientes. Si no se entiende, preguntá."},
+                "file": {"type": "string", "description": "Nombre del archivo adjunto; si falta, la planilla más nueva."},
+                "on_existing": {"type": "string", "enum": ["update", "skip"], "description": "Qué hacer con los que ya existen: actualizarlos (por defecto) o dejarlos como están."},
+            }, "required": ["object"]}),
         ),
         CREATE_USER => (
             "Propone crear un usuario de la organización (con contraseña pendiente de definir). No lo crea: la persona tiene que confirmarlo en pantalla.",
@@ -424,6 +437,16 @@ impl DbTools {
             WRITE_ORDER => Some(self.draft_order_create(args).await?),
             _ => None,
         };
+        // It reads a file within a reading turn, so it manages its own transactions too.
+        let mut told = None;
+        let order = match tool {
+            IMPORT_FILE => {
+                let (draft, figures) = self.draft_import(args).await?;
+                told = Some(figures);
+                Some(draft)
+            }
+            _ => order,
+        };
         let args = &self.with_lookups(tool, args).await?;
         let mut tx = begin(&self.state, &self.principal.tenant).await?;
         let draft = match tool {
@@ -481,9 +504,11 @@ impl DbTools {
         Ok(ToolOutput {
             status: VantiosToolStatus::Ok,
             summary: "Esperando tu confirmación".into(),
-            content: format!(
-                "La acción «{shown}» NO se ejecutó: quedó pendiente hasta que el usuario la confirme en pantalla. Avisale que tiene que confirmarla y no la repitas."
-            ),
+            content: told.unwrap_or_else(|| {
+                format!(
+                    "La acción «{shown}» NO se ejecutó: quedó pendiente hasta que el usuario la confirme en pantalla. Avisale que tiene que confirmarla y no la repitas."
+                )
+            }),
             sources: Vec::new(),
             confirm: Some(Box::new(ConfirmRequest {
                 pending_action_id: pending_action_id.to_string(),
@@ -545,6 +570,84 @@ impl DbTools {
     fn is_order(&self, args: &Value) -> bool {
         self.object_name(args)
             .is_ok_and(|name| name == crate::orders::ORDER)
+    }
+
+    /// The load of a spreadsheet this person attached to this conversation, and what the model
+    /// is told of it. The file is found here: no id comes from the model.
+    async fn draft_import(&self, args: &Value) -> Result<(Draft, String), Failed> {
+        let word = |key: &str| args.get(key).and_then(Value::as_str).map(str::trim);
+        let object = word("object")
+            .filter(|o| ["Product", "Customer"].contains(o))
+            .ok_or_else(|| Failed::new("Decí si el archivo trae productos o clientes."))?;
+        let on_existing = word("on_existing").filter(|s| !s.is_empty());
+        if on_existing.is_some_and(|s| !["update", "skip"].contains(&s)) {
+            return Err(Failed::new(
+                "Con los que ya existen: actualizarlos o dejarlos.",
+            ));
+        }
+        let named = word("file")
+            .filter(|s| !s.is_empty())
+            .map(str::to_lowercase);
+        let mut tx = begin(&self.state, &self.principal.tenant).await?;
+        let found = tx
+            .list_ai_attachments_of_thread(self.thread_id)
+            .await
+            .map_err(|e| ApiError::internal(&e))?
+            .into_iter()
+            .rfind(|f| {
+                f.user_id == self.principal.user.id
+                    && f.kind == Kind::Sheet.as_str()
+                    && named
+                        .as_ref()
+                        .is_none_or(|n| f.file_name.to_lowercase() == *n)
+            });
+        let nav = navigation_for(&mut tx, &self.principal).await?;
+        drop(tx);
+        let Some(row) = found else {
+            return Err(Failed::new(
+                "No encontré esa planilla entre las que la persona adjuntó en esta conversación. Pedile que adjunte el Excel (.xlsx) o CSV.",
+            ));
+        };
+        let Some(file) = attachments::load(&self.state, &self.principal, vec![row])
+            .await?
+            .pop()
+        else {
+            return Err(Failed::new("No pude leer ese archivo."));
+        };
+        let turn = crate::sellium_import::turn()
+            .await
+            .map_err(|e| Failed::new(&e.detail))?;
+        let proposal = crate::sellium_import::propose(
+            &self.state,
+            &self.principal,
+            object,
+            &import_screen(&nav, object),
+            &file.row.file_name,
+            file.bytes,
+            on_existing,
+            &turn,
+        )
+        .await
+        .map_err(|refused| match refused {
+            Refused::Nothing(why) => Failed::new(&why),
+            Refused::Failed(e) if e.status == axum::http::StatusCode::FORBIDDEN => {
+                Failed::new(&e.detail)
+            }
+            // What is said of a file may name its sheets: fenced, like any stored text.
+            Refused::Failed(e) if e.status.as_u16() < 500 || e.code == crate::error::code::BUSY => {
+                Failed::with_data("No pude traer ese archivo.", e.detail)
+            }
+            Refused::Failed(e) => Failed::from(e),
+        })?;
+        Ok((
+            Draft {
+                payload: proposal.payload,
+                title: proposal.title,
+                summary: proposal.summary,
+                card: Some(proposal.card),
+            },
+            proposal.told,
+        ))
     }
 
     async fn draft_approval(&self, tx: &mut TenantTx, args: &Value) -> Result<Draft, Failed> {
@@ -1391,6 +1494,23 @@ async fn navigation_for(
 ) -> Result<NavigationDto, ApiError> {
     let rows = tx.navigation_rows().await.map_err(|e| internal(&e))?;
     Ok(crate::navigation::assemble_navigation(&rows, principal))
+}
+
+/// The tab of Sellium that holds the object: where its import screen is.
+pub(super) fn import_screen(nav: &NavigationDto, object: &str) -> String {
+    nav.apps
+        .iter()
+        .filter(|a| a.slug == "sellium")
+        .flat_map(|a| &a.tabs)
+        .find(|t| t.object_api_name.as_deref() == Some(object))
+        .map_or_else(|| format!("{}s", object.to_lowercase()), |t| t.slug.clone())
+}
+
+pub(super) async fn navigation_of(
+    tx: &mut TenantTx,
+    principal: &Principal,
+) -> Result<NavigationDto, ApiError> {
+    navigation_for(tx, principal).await
 }
 
 /// Runs a confirmed write of this module as the caller, inside the confirming transaction. The

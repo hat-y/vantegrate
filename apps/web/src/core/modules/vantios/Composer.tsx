@@ -273,7 +273,7 @@ export const Composer = memo(function Composer({
                 aria-label="Elegir archivos para adjuntar"
                 accept={[
                   ...attachments.accept,
-                  '.png,.jpg,.jpeg,.webp,.pdf,.docx,.txt,.md',
+                  '.png,.jpg,.jpeg,.webp,.pdf,.docx,.txt,.md,.xlsx,.csv',
                 ].join(',')}
                 onChange={(event) => {
                   files.add(Array.from(event.target.files ?? []));

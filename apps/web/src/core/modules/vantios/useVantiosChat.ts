@@ -8,6 +8,7 @@ import type {
   VantiosVisualReportDto,
 } from '@vantegrate/api-types';
 import type { ChatAttachment, ChatFeedback, ChatVoice, ChatMessage, FeedbackReasonKey, RunFailure, StepStatus, ToolStep } from './chatTypes';
+import { errorText } from '@/core/lib/errors/userError';
 import { RunHttpError, resumeRun, startRun, type RunCursor } from './runStream';
 
 const THREAD_KEY = 'vantios-thread';
@@ -34,6 +35,10 @@ function assistantMessage(id: string): ChatMessage {
 function isAbort(err: unknown): boolean {
   return err instanceof DOMException && err.name === 'AbortError';
 }
+
+/** A load that answered nothing may have been saved. */
+const LOAD_ANSWER_LOST =
+  'No sabemos si se guardó. Tocá «Aprobar» de nuevo: si ya está guardada, no se carga dos veces.';
 
 export function messagesFromThread(detail: VantiosThreadDetailDto): ChatMessage[] {
   return detail.messages
@@ -336,6 +341,11 @@ export function useVantiosChat(getContext: () => VantiosRunContext | null) {
       const set = (state: NonNullable<ChatMessage['confirm']>['state']) =>
         patch(aid, (m) => (m.confirm ? { ...m, confirm: { ...m.confirm, state } } : m));
       set({ kind: 'working' });
+      // A load writes by the hundred and is refused for reasons the person can act on.
+      const loading =
+        decision === 'confirm' &&
+        messagesRef.current.find((m) => m.id === aid)?.confirm?.tool === 'sellium.import';
+      const failed = loading ? LOAD_ANSWER_LOST : 'No se pudo completar la acción. Probá de nuevo.';
       try {
         const res = await fetch(`/api/ai/actions/${encodeURIComponent(actionId)}/${decision}`, {
           method: 'POST',
@@ -346,21 +356,38 @@ export function useVantiosChat(getContext: () => VantiosRunContext | null) {
               ? { kind: 'confirmed', at: new Date().toISOString() }
               : { kind: 'rejected' },
           );
+          return;
+        }
+        const problem = (await res.json().catch(() => null)) as {
+          code?: string;
+          detail?: string;
+        } | null;
+        if (
+          loading &&
+          res.status !== 404 &&
+          (res.status >= 500 || /^(IMPORT_|BUSY$)/.test(problem?.code ?? ''))
+        ) {
+          // The action is still waiting: the buttons stay.
+          set({
+            kind: 'failed',
+            message: errorText({
+              status: res.status,
+              code: problem?.code,
+              detail: problem?.detail,
+              fallback: LOAD_ANSWER_LOST,
+            }),
+          });
         } else if (res.status === 404) {
           set({ kind: 'gone', message: 'Esta acción ya no está disponible.' });
         } else if (res.status === 409) {
           // Changed data: the server says what changed; the other conflicts are a decided action.
-          const problem = (await res.json().catch(() => null)) as {
-            code?: string;
-            detail?: string;
-          } | null;
           const stale = problem?.code === 'AI_ACTION_STALE' ? problem.detail : undefined;
           set({ kind: 'gone', message: stale ?? 'Esta acción ya se resolvió o venció.' });
         } else {
-          set({ kind: 'failed', message: 'No se pudo completar la acción. Probá de nuevo.' });
+          set({ kind: 'failed', message: failed });
         }
       } catch {
-        set({ kind: 'failed', message: 'No se pudo completar la acción. Probá de nuevo.' });
+        set({ kind: 'failed', message: failed });
       }
     },
     [patch],

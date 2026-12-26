@@ -12,8 +12,8 @@ Nothing is pushed or deployed without the owner's word.
 
 ## Tasks
 - [x] T1 (S1, S2) list of earlier loads, backend + web. Route: worker. No migration.
-- [ ] T2 (S3) VantiOS takes `.xlsx` and `.csv` attachments. Migration 0107 (check the number against main). Route: worker, after T1.
-- [ ] T3 (S3-S5) action `sellium.import` of VantiOS: propose, confirm, link to undo. Same migration for the grant. Route: worker, after T2.
+- [x] T2 (S3) VantiOS takes `.xlsx` and `.csv` attachments. Migration 0108 (0107 belongs to feat/agent-lab-cases). Route: worker, after T1.
+- [x] T3 (S3-S5) action `sellium.import` of VantiOS: propose, confirm, link to undo. Same migration for the grant. Route: worker, after T2.
 - [ ] T4 independent verification of T2 and T3 (migration, grants, writes by the thousand), browser walk, `check.sh`, contracts. Route: gentle-ai-verify.
 
 ## Design of T2 and T3
@@ -32,3 +32,5 @@ Nothing is pushed or deployed without the owner's word.
 - L2 Decisions: the list lives in the import page and not in a new screen (one place, reached from «Nuevo → Muchos, desde un Excel o CSV»). VantiOS brings in; exporting through VantiOS was not proposed and stays out.
 - L3 T1 built: `GET /api/v1/sellium/imports?object=` and «Cargas anteriores» under the choice of the file. RED and GREEN seen; contracts shard `core` whole, exit 0 (port 3977); web tests of the folder 68/68. Pending: a look in a real browser and on a phone width (T4).
 - L4 T2 and T3 go to one worker, one after the other: they share `sellium_import` and the migration.
+- L5 T1 is 67e892b4; whole web suite 5543 in green. T2 and T3 built in one commit (they share the migration and the split of `sellium_import`): contracts core, records, vantios_a, vantios_b and vantios_c exit 0; `cargo test --workspace` 856; web 5551. `vantios_base` used 205 of its 300 s: alarm raised to 600 (lesson 7).
+- L6 Known: a sheet WITHOUT titles gives its first row as titles to the model (numbers and addresses with @ are dropped, names are not). A proposal counts as one of the five drafts of the person.

@@ -4,11 +4,15 @@
 //! load back. Every route takes `tool.sellium-import:execute` and, per row and field, the
 //! permissions of the form. A load is its creator's only.
 
+mod assistant;
 mod columns;
 mod plan;
 mod problems;
 mod read;
 mod save;
+
+pub(crate) use assistant::{Refused, commit_save, outline, propose, save_proposed};
+pub(crate) use read::{OLD_FORMAT, is_csv, is_old_excel};
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -71,10 +75,10 @@ static READING: Semaphore = Semaphore::const_new(2);
 const TURN_WAIT: Duration = Duration::from_secs(5);
 
 /// One of the places of [`READING`], shared by whoever is still working on the file.
-type Turn = Arc<SemaphorePermit<'static>>;
+pub(crate) type Turn = Arc<SemaphorePermit<'static>>;
 
 /// A turn to work on a file, taken before the database so a waiter holds no connection.
-async fn turn() -> Result<Turn, ApiError> {
+pub(crate) async fn turn() -> Result<Turn, ApiError> {
     match tokio::time::timeout(TURN_WAIT, READING.acquire()).await {
         Ok(Ok(permit)) => Ok(Arc::new(permit)),
         _ => Err(refused(
@@ -148,7 +152,7 @@ async fn turn_for(state: &AppState, principal: &Principal, raw_id: &str) -> Resu
 
 /// The transaction that will save or undo a load, alone on it until it ends. A second request
 /// waits a little, holding no connection meanwhile.
-async fn claim(
+pub(crate) async fn claim(
     state: &AppState,
     principal: &Principal,
     raw_id: &str,
@@ -472,12 +476,28 @@ async fn create(
         .ok_or_else(|| invalid("Falta el archivo. No se guardó nada."))?;
     let file_name = file_name_of(file.filename.as_deref().unwrap_or_default());
 
-    // Permissions first; the connection is not held while the file is read.
+    let sheets = read_file(
+        &state,
+        &principal,
+        &object,
+        &file_name,
+        file.data.to_vec(),
+        &turn,
+    )
+    .await?;
+
     let mut tx = begin(&state, &principal.tenant).await?;
-    plan::context(&mut tx, &principal, &object).await?;
-    drop(tx);
-    let (name, bytes) = (file_name.clone(), file.data.to_vec());
-    let sheets = off_thread(&turn, move |gone| read::read_while(&name, &bytes, gone))
+    let (loaded, context) =
+        new_draft(&mut tx, &principal, &object, &file_name, sheets, UPDATE).await?;
+    let body = dto(&loaded, Some(&context))?;
+    tx.commit().await.map_err(|e| internal(&e))?;
+    Ok((StatusCode::CREATED, Json(body)).into_response())
+}
+
+/// The sheets of a file, read within `turn`, with why it cannot be read said to the person.
+async fn sheets_of(turn: &Turn, name: &str, bytes: Vec<u8>) -> Result<Vec<Sheet>, ApiError> {
+    let name = name.to_string();
+    off_thread(turn, move |gone| read::read_while(&name, &bytes, gone))
         .await
         // A reader that gives up on a broken file is that file's problem.
         .map_err(|_| {
@@ -494,22 +514,48 @@ async fn create(
                 _ => StatusCode::UNPROCESSABLE_ENTITY,
             };
             refused(status, e.code, e.message)
-        })?;
+        })
+}
 
-    let mut tx = begin(&state, &principal.tenant).await?;
-    let context = plan::context(&mut tx, &principal, &object).await?;
+/// [`sheets_of`] after the permissions of the object: the connection is not held while the file
+/// is read.
+async fn read_file(
+    state: &AppState,
+    principal: &Principal,
+    object: &str,
+    name: &str,
+    bytes: Vec<u8>,
+    turn: &Turn,
+) -> Result<Vec<Sheet>, ApiError> {
+    let mut tx = begin(state, &principal.tenant).await?;
+    plan::context(&mut tx, principal, object).await?;
+    drop(tx);
+    sheets_of(turn, name, bytes).await
+}
+
+/// A new draft of the person with its columns recognised, in the caller's transaction.
+async fn new_draft(
+    tx: &mut TenantTx,
+    principal: &Principal,
+    object: &str,
+    file_name: &str,
+    sheets: Vec<Sheet>,
+    on_existing: &str,
+) -> Result<(Loaded, Context), ApiError> {
+    let context = plan::context(tx, principal, object).await?;
     let index = sheets
         .iter()
         .position(|s| s.rows.len() > 1)
         .or_else(|| sheets.iter().position(|s| !s.rows.is_empty()))
         .unwrap_or(0);
-    let setup = recognised(&context, &sheets, index, None);
+    let mut setup = recognised(&context, &sheets, index, None);
+    setup.on_existing = on_existing.into();
     tx.purge_expired_imports().await.map_err(|e| internal(&e))?;
     let row = tx
         .insert_import(
             principal.user.id,
-            &object,
-            &file_name,
+            object,
+            file_name,
             &stored(&sheets)?,
             &stored(&setup)?,
         )
@@ -518,10 +564,7 @@ async fn create(
     tx.prune_import_drafts(principal.user.id, MAX_DRAFTS)
         .await
         .map_err(|e| internal(&e))?;
-    let loaded = Loaded { row, sheets, setup };
-    let body = dto(&loaded, Some(&context))?;
-    tx.commit().await.map_err(|e| internal(&e))?;
-    Ok((StatusCode::CREATED, Json(body)).into_response())
+    Ok((Loaded { row, sheets, setup }, context))
 }
 
 #[derive(Debug, Deserialize)]

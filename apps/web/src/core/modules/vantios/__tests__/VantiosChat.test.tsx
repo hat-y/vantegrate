@@ -523,6 +523,88 @@ describe('VantiosChat confirmation card', () => {
   });
 });
 
+describe('VantiosChat, a load from an Excel', () => {
+  async function proposed(card: Record<string, unknown>) {
+    render(<VantiosChat username="Lucía" />);
+    await openPanel();
+    const live = queueStream();
+    await ask('Traé los productos');
+    live.push(
+      frame(1, 'ACTION_CONFIRM_REQUIRED', {
+        pending_action_id: 'act-1',
+        tool: 'sellium.import',
+        title: 'Traer productos desde un Excel',
+        summary: 'texto',
+        card,
+      }),
+    );
+    live.push(frame(2, 'RUN_FINISHED', { message_id: 'm', model: 'x', latency_ms: 1 }));
+    live.close();
+    return screen.findByRole('region', { name: 'Confirmar acción' });
+  }
+
+  const link = { label: 'Revisar en la pantalla', href: '/sellium/products/import?load=l1&step=review' };
+  const clean = {
+    subject: 'Productos',
+    fields: [
+      { name: 'Archivo', value: 'lista.xlsx' },
+      { name: 'Nuevos', value: '300' },
+      { name: 'Se actualizan', value: '0' },
+    ],
+    link,
+  };
+
+  it('shows the figures and a link to review them, and after confirming, to undo', async () => {
+    const card = await proposed(clean);
+    expect(within(card).getByText('300')).toBeTruthy();
+    expect(within(card).queryByRole('note')).toBeNull();
+    const review = within(card).getByRole('link', { name: 'Revisar en la pantalla' });
+    expect(review.getAttribute('href')).toBe(link.href);
+    fireEvent.click(within(card).getByRole('button', { name: 'Aprobar' }));
+    await within(card).findByText(/Aprobado por Lucía/);
+    const after = within(card).getByRole('link', { name: 'Ver la carga y deshacerla' });
+    expect(after.getAttribute('href')).toBe(link.href);
+  });
+
+  it('shows the rows left out and the file problems', async () => {
+    const card = await proposed({
+      ...clean,
+      notices: ['Ninguna columna es «Nombre».'],
+      fields: [
+        ...clean.fields,
+        { name: 'Filas que quedan afuera', value: '312' },
+        { name: 'Fila 4', value: 'Precio: Escribí un importe.' },
+        { name: 'Y además', value: '307 filas más' },
+      ],
+    });
+    expect(within(card).getByRole('note').textContent).toBe('Ninguna columna es «Nombre».');
+    expect(within(card).getByText('Precio: Escribí un importe.')).toBeTruthy();
+    expect(within(card).getByText('307 filas más')).toBeTruthy();
+  });
+
+  it.each([
+    [409, 'IMPORT_REVIEW_CHANGED', 'Los datos cambiaron desde que se revisaron. No se guardó nada.'],
+    [409, 'IMPORT_IN_PROGRESS', 'Esta carga todavía se está guardando o deshaciendo. Esperá unos segundos.'],
+    [500, 'IMPORT_UNCONFIRMED', 'No pudimos confirmar si se guardó. Volvé a abrir la carga antes de reintentar.'],
+  ])('says why it did not confirm (%s %s) and keeps the buttons', async (status, code, detail) => {
+    actionStatus = status;
+    actionBody = { code, detail };
+    const card = await proposed(clean);
+    fireEvent.click(within(card).getByRole('button', { name: 'Aprobar' }));
+    expect((await within(card).findByRole('alert')).textContent).toBe(detail);
+    expect(within(card).getByRole('button', { name: 'Aprobar' })).toBeTruthy();
+  });
+
+  it('never says nothing was saved when the answer is lost', async () => {
+    actionStatus = 504;
+    const card = await proposed(clean);
+    fireEvent.click(within(card).getByRole('button', { name: 'Aprobar' }));
+    expect((await within(card).findByRole('alert')).textContent).toBe(
+      'No sabemos si se guardó. Tocá «Aprobar» de nuevo: si ya está guardada, no se carga dos veces.',
+    );
+  });
+});
+
 describe('VantiosChat panel views', () => {
   it('stores preferences locally and honours them', async () => {
     render(<VantiosChat username="Lucía" />);

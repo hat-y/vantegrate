@@ -93,7 +93,7 @@ impl Reader {
             return !self.arconte;
         }
         let order_tool = tool.starts_with("orders.");
-        if !order_tool && !tool.starts_with("records.") {
+        if !order_tool && !tool.starts_with("records.") && tool != "sellium.import" {
             return false;
         }
         let names = |api: &str| {
