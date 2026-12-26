@@ -509,8 +509,13 @@ pub(crate) fn parse(
             })
         }
         TargetKind::Count | TargetKind::Number => {
-            let (number, _) = plain_number(raw, style)
-                .ok_or_else(|| "Escribí un número, como 12 o 3,5.".to_string())?;
+            let (number, _) = plain_number(raw, style).ok_or_else(|| {
+                match target.kind {
+                    TargetKind::Count => "Escribí un número entero, como 12.",
+                    _ => "Escribí un número, como 12 o 3,5.",
+                }
+                .to_string()
+            })?;
             if !stored && significant(&number) > MAX_DIGITS {
                 return Err(TOO_BIG.into());
             }

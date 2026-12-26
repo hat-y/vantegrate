@@ -168,3 +168,12 @@ fn dates_booleans_and_options_are_read_as_written_here() {
             .contains("Activo")
     );
 }
+
+#[test]
+fn a_whole_number_is_not_explained_with_a_decimal_example() {
+    for (kind, decimal) in [(TargetKind::Count, false), (TargetKind::Number, true)] {
+        let said = parse(&target("stock", kind), "varios", Decimals::Comma, false).unwrap_err();
+        assert!(said.contains("como 12"), "{said}");
+        assert_eq!(said.contains("3,5"), decimal, "{said}");
+    }
+}
