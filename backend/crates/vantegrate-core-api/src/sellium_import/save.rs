@@ -245,7 +245,7 @@ async fn save_load(
     request: &ImportConfirmRequest,
     turn: &Turn,
 ) -> Result<ImportDto, ApiError> {
-    let saved = save_in_tx(&mut tx, principal, id, request, turn).await?;
+    let saved = save_in_tx(&mut tx, principal, id, request, None, turn).await?;
     if !saved.earlier {
         commit(tx).await?;
     }
@@ -259,11 +259,14 @@ pub(super) struct Saved {
 }
 
 /// Saves a claimed load in the caller's transaction, which the caller commits.
+/// `expected_categories` is for a caller that showed how many would be created; the screen sends
+/// no such figure.
 pub(super) async fn save_in_tx(
     tx: &mut TenantTx,
     principal: &Principal,
     id: &str,
     request: &ImportConfirmRequest,
+    expected_categories: Option<u32>,
     turn: &Turn,
 ) -> Result<Saved, ApiError> {
     let mut loaded = load(tx, principal, id, true, turn).await?;
@@ -280,7 +283,11 @@ pub(super) async fn save_in_tx(
     let context = plan::context(tx, principal, &loaded.row.object).await?;
     let plan = plan::build(tx, principal, &context, sheet, &loaded.setup).await?;
     let summary = plan.summary();
-    if summary.new != request.expected_new || summary.update != request.expected_update {
+    let new_categories = plan.new_categories().len() as u32;
+    if summary.new != request.expected_new
+        || summary.update != request.expected_update
+        || expected_categories.is_some_and(|n| n != new_categories)
+    {
         return Err(ApiError::conflict(
             "IMPORT_REVIEW_CHANGED",
             "Los datos cambiaron desde que los revisaste. Mirá de nuevo la revisión y volvé a \
@@ -298,7 +305,6 @@ pub(super) async fn save_in_tx(
             ),
         ));
     }
-    let new_categories = plan.new_categories().len() as u32;
     if new_categories > 0 && !request.create_categories {
         return Err(refused(
             StatusCode::UNPROCESSABLE_ENTITY,

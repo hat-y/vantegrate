@@ -14,7 +14,7 @@ Nothing is pushed or deployed without the owner's word.
 - [x] T1 (S1, S2) list of earlier loads, backend + web. Route: worker. No migration.
 - [x] T2 (S3) VantiOS takes `.xlsx` and `.csv` attachments. Migration 0108 (0107 belongs to feat/agent-lab-cases). Route: worker, after T1.
 - [x] T3 (S3-S5) action `sellium.import` of VantiOS: propose, confirm, link to undo. Same migration for the grant. Route: worker, after T2.
-- [ ] T3b corrections of L7. Route: the same worker.
+- [x] T3b corrections of L7. Route: the same worker.
 - [ ] T4 independent verification of T2 and T3 (migration, grants, writes by the thousand), browser walk, `check.sh`, contracts. Route: gentle-ai-verify.
 
 ## Design of T2 and T3
@@ -36,3 +36,4 @@ Nothing is pushed or deployed without the owner's word.
 - L5 T1 is 67e892b4; whole web suite 5543 in green. T2 and T3 built in one commit (they share the migration and the split of `sellium_import`): contracts core, records, vantios_a, vantios_b and vantios_c exit 0; `cargo test --workspace` 856; web 5551. `vantios_base` used 205 of its 300 s: alarm raised to 600 (lesson 7).
 - L6 Known: a sheet WITHOUT titles gives its first row as titles to the model (numbers and addresses with @ are dropped, names are not). A proposal counts as one of the five drafts of the person.
 - L7 Independent verification of e08ab270 and native review (approved, six advisories). To correct: (F1) with lines above the titles, or without titles, cells reached the model as «titles»: from now on it is told recognised fields of the system instead of text of the file, which also closes L6; (F2) the number of categories to create was not compared at the confirmation; (F3) a clear refusal (403) was shown as «No sabemos si se guardó»; (F4) the confirmation of VantiOS had 30 s and the save of the screen 180 s; (R4-001) with both reading turns taken, sending a message with a sheet failed whole. Passed: grants, isolation, never twice, locks, 0108 over data and with the previous API, the screen unchanged, 10.000 rows in 1,2 s. Accepted: a proposal counts as one of the five drafts, like a file brought in the screen; the refusal then is clear and saves nothing.
+- L8 L7 corrected; the six with a test (RED seen except the time-out and two sheets). core 671, vantios_a 118, vantios_b 244, vantios_c 40, web 5554, all green. F4 gives 180 s to the confirmation of every VantiOS action: the deadline cannot tell which one it is.

@@ -362,20 +362,25 @@ export function useVantiosChat(getContext: () => VantiosRunContext | null) {
           code?: string;
           detail?: string;
         } | null;
+        const code = problem?.code ?? '';
         if (
           loading &&
-          res.status !== 404 &&
-          (res.status >= 500 || /^(IMPORT_|BUSY$)/.test(problem?.code ?? ''))
+          code !== 'AI_ACTION_NOT_PENDING' &&
+          (res.status !== 404 || code.startsWith('IMPORT_'))
         ) {
-          // The action is still waiting: the buttons stay.
+          // The action is still waiting: the buttons stay. A refusal says why; only a time-out
+          // or a failure that says nothing leaves the save in doubt.
+          const timedOut = res.status === 408 || res.status === 504;
           set({
             kind: 'failed',
-            message: errorText({
-              status: res.status,
-              code: problem?.code,
-              detail: problem?.detail,
-              fallback: LOAD_ANSWER_LOST,
-            }),
+            message: timedOut
+              ? LOAD_ANSWER_LOST
+              : errorText({
+                  status: res.status,
+                  code,
+                  detail: problem?.detail,
+                  fallback: res.status >= 500 ? LOAD_ANSWER_LOST : 'No se pudo completar la acción.',
+                }),
           });
         } else if (res.status === 404) {
           set({ kind: 'gone', message: 'Esta acción ya no está disponible.' });

@@ -11,7 +11,7 @@ mod problems;
 mod read;
 mod save;
 
-pub(crate) use assistant::{Refused, commit_save, outline, propose, save_proposed};
+pub(crate) use assistant::{Refused, bringable, commit_save, outline, propose, save_proposed};
 pub(crate) use read::{OLD_FORMAT, is_csv, is_old_excel};
 
 use std::collections::{BTreeMap, BTreeSet};

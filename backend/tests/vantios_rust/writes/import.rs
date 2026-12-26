@@ -293,6 +293,15 @@ async fn each_permission_is_needed_to_propose_and_again_to_confirm() {
         let again = propose(&token, &thread, json!({ "object": "Product" })).await;
         assert_eq!(again.action, None, "{left}: {}", again.told);
     }
+    // One of the two alone: the rows cannot be written, and it is said as a permission.
+    for grant in ["products:create"] {
+        set_grants(&token, &without(grant)).await;
+        let refused = confirm(&token, &action).await;
+        assert_eq!(refused.status, 403, "{grant}: {}", refused.body);
+        let detail = refused.body["detail"].as_str().unwrap();
+        assert!(detail.contains("permiso"), "{detail}");
+        assert_eq!(pending_status(&action).await, "pending");
+    }
     // The category the card named cannot be created without its own permission.
     set_grants(&token, &without("categories:create")).await;
     assert_eq!(confirm(&token, &action).await.status, 409);
@@ -450,4 +459,145 @@ async fn a_pending_card_is_hidden_from_who_may_no_longer_read_a_field_it_shows()
         hidden["summary"].as_str().unwrap().starts_with("Oculto"),
         "{hidden}"
     );
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn more_categories_than_the_card_said_refuse_the_confirmation() {
+    let (token, thread) = ready(&importer()).await;
+    let tag = word("cats");
+    attach(&token, &thread, "lista.csv", csv(&tag, 4).as_bytes()).await;
+    let t = propose(&token, &thread, json!({ "object": "Product" })).await;
+    let action = t.action.clone().unwrap_or_else(|| panic!("{}", t.told));
+    let load = load_of(&t.card);
+    // Three rows, three other new categories: as many new rows as the card said.
+    for row in 3..6 {
+        let body = json!({ "values": { "familyId": format!("Otro {tag} {row}") } });
+        let path = format!("/api/v1/sellium/imports/{load}/rows/{row}");
+        call(Method::PATCH, ACME, &path, Some(&token), Some(body))
+            .await
+            .assert_status(200);
+    }
+    let refused = confirm(&token, &action).await;
+    refused.assert_status(409);
+    assert_eq!(
+        refused.body["code"], "IMPORT_REVIEW_CHANGED",
+        "{}",
+        refused.body
+    );
+    assert_eq!(pending_status(&action).await, "pending");
+    assert_eq!((products(&tag).await, categories(&tag).await), (0, 0));
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn the_newest_of_two_sheets_is_taken_and_existing_rows_are_updated() {
+    let (token, thread) = ready(&importer()).await;
+    let tag = word("upd");
+    let rows = |price: u32| {
+        format!("Nombre,SKU,Precio\nUno {tag},{tag}-1,{price}\nDos {tag},{tag}-2,{price}\n")
+    };
+    attach(&token, &thread, "vieja.csv", rows(10).as_bytes()).await;
+    attach(&token, &thread, "nueva.csv", rows(20).as_bytes()).await;
+    let t = propose(&token, &thread, json!({ "object": "Product" })).await;
+    let action = t.action.clone().unwrap_or_else(|| panic!("{}", t.told));
+    assert!(t.summary.contains("Archivo: nueva.csv"), "{}", t.summary);
+    confirm(&token, &action).await.assert_status(200);
+
+    attach(&token, &thread, "precios.csv", rows(35).as_bytes()).await;
+    let t = propose(&token, &thread, json!({ "object": "Product" })).await;
+    let action = t.action.clone().unwrap_or_else(|| panic!("{}", t.told));
+    assert!(t.summary.contains("Archivo: precios.csv"), "{}", t.summary);
+    assert!(
+        t.summary.contains("Nuevos: 0\nSe actualizan: 2"),
+        "{}",
+        t.summary
+    );
+    let done = confirm(&token, &action).await;
+    done.assert_status(200);
+    assert_eq!(
+        done.body["resultSummary"],
+        "Carga guardada: 0 nuevos y 2 actualizados."
+    );
+    let prices: Vec<String> = sqlx::query_scalar(
+        "SELECT data ->> 'priceCents' FROM custom_object_records \
+         WHERE deleted_at IS NULL AND data ->> 'sku' LIKE $1 || '-%'",
+    )
+    .bind(&tag)
+    .fetch_all(&sql().await)
+    .await
+    .unwrap();
+    assert_eq!(prices, ["3500", "3500"]);
+}
+
+/// Both reading turns are held by two edits of one draft whose row the test keeps locked: each
+/// takes its turn and then waits for the row, for as long as the lock lasts.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn a_message_with_a_sheet_goes_on_while_both_reading_turns_are_taken() {
+    let (token, thread) = ready(&importer()).await;
+    let tag = word("busy");
+    attach(&token, &thread, "lista.csv", csv(&tag, 2).as_bytes()).await;
+    let t = propose(&token, &thread, json!({ "object": "Product" })).await;
+    let load = load_of(&t.card);
+    let file = upload(&token, &thread, "otra.csv", csv(&tag, 2).as_bytes()).await;
+    file.assert_status(201);
+    let id = file.body["id"].as_str().unwrap().to_string();
+
+    let pool = sql().await;
+    let mut lock = pool.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM sellium_imports WHERE id = $1 FOR UPDATE")
+        .bind(Uuid::parse_str(&load).unwrap())
+        .execute(&mut *lock)
+        .await
+        .unwrap();
+    let edits: Vec<_> = (0..2)
+        .map(|_| {
+            let (token, path) = (token.clone(), format!("/api/v1/sellium/imports/{load}"));
+            tokio::spawn(async move {
+                let body = json!({ "onExisting": "skip" });
+                call(Method::PATCH, ACME, &path, Some(&token), Some(body)).await
+            })
+        })
+        .collect();
+    let watch = sql().await;
+    let mut waiting = 0i64;
+    for _ in 0..200 {
+        waiting = sqlx::query_scalar(
+            "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() \
+             AND wait_event_type = 'Lock' AND query LIKE '%FROM sellium_imports%FOR UPDATE%'",
+        )
+        .fetch_one(&watch)
+        .await
+        .unwrap();
+        if waiting == 2 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert_eq!(waiting, 2, "both edits hold their turn");
+
+    let before = stub::count();
+    let (mut res, _) = run_with(&token, &thread, "[[S:plain]] y esta", &[&id]).await;
+    let status = res.status();
+    let events = read_events(&mut res, |_| false).await;
+    lock.rollback().await.unwrap();
+    for edit in edits {
+        edit.await.unwrap().assert_status(200);
+    }
+    assert_eq!(status, 200);
+    assert_eq!(events.last().unwrap().event, "RUN_FINISHED");
+    let told = stub::since(before)[0].last_user_text();
+    assert!(
+        told.contains("No se pudo mirar esta planilla ahora"),
+        "{told}"
+    );
+    // The tool reads it later.
+    let t = propose(
+        &token,
+        &thread,
+        json!({ "object": "Product", "file": "otra.csv" }),
+    )
+    .await;
+    assert!(t.action.is_some(), "{}", t.told);
 }

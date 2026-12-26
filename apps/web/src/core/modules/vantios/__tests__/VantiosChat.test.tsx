@@ -595,6 +595,25 @@ describe('VantiosChat, a load from an Excel', () => {
     expect(within(card).getByRole('button', { name: 'Aprobar' })).toBeTruthy();
   });
 
+  it.each([
+    ['AI_ACTION_NOT_GRANTED', 'No tenés permiso para esta acción. Un administrador puede asignarla en Conjuntos de permisos.'],
+    ['FORBIDDEN', 'Ya no tenés permiso para crear estos registros. No se guardó nada.'],
+  ])('gives the reason of a refusal (403 %s), never that it may have been saved', async (code, detail) => {
+    actionStatus = 403;
+    actionBody = { code, detail };
+    const card = await proposed(clean);
+    fireEvent.click(within(card).getByRole('button', { name: 'Aprobar' }));
+    expect((await within(card).findByRole('alert')).textContent).toBe(detail);
+  });
+
+  it('says it does not know when the server timed out', async () => {
+    actionStatus = 408;
+    actionBody = { code: 'REQUEST_TIMEOUT', detail: 'El servidor no respondió a tiempo.' };
+    const card = await proposed(clean);
+    fireEvent.click(within(card).getByRole('button', { name: 'Aprobar' }));
+    expect((await within(card).findByRole('alert')).textContent).toMatch(/^No sabemos si se guardó/);
+  });
+
   it('never says nothing was saved when the answer is lost', async () => {
     actionStatus = 504;
     const card = await proposed(clean);

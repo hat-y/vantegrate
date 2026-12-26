@@ -531,8 +531,9 @@ pub(super) fn note_earlier_files(
 
 // ── What the model sees ────────────────────────────────────────────────────────────────────────
 
-/// What the model is told of the spreadsheets of a message: names, row counts and column titles,
-/// never a cell. Read before the run's transaction, each within a reading turn.
+/// What the model is told of the spreadsheets of a message: sheet names, row counts and the
+/// system's labels of the recognised fields, never a title or a cell. Read before the run's
+/// transaction, each within a reading turn; with none free the message goes on without it.
 pub(super) async fn outlines(
     state: &AppState,
     principal: &Principal,
@@ -555,9 +556,24 @@ pub(super) async fn outlines(
         return Ok(out);
     }
     ensure_allowed(principal, settings.attachments_enabled)?;
+    let kinds = crate::sellium_import::bringable(state, principal).await?;
+    let mut busy = false;
     for file in load(state, principal, rows).await? {
-        let outline = crate::sellium_import::outline(&file.row.file_name, file.bytes).await?;
-        out.insert(file.row.id, outline);
+        // Once a turn was not free, the other files do not wait for one.
+        let outline = if busy {
+            None
+        } else {
+            crate::sellium_import::outline(&kinds, &file.row.file_name, file.bytes).await
+        };
+        busy = outline.is_none();
+        out.insert(
+            file.row.id,
+            outline.unwrap_or_else(|| {
+                "No se pudo mirar esta planilla ahora porque se están leyendo otros archivos. \
+                 Se puede revisar más adelante."
+                    .to_string()
+            }),
+        );
     }
     Ok(out)
 }

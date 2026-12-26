@@ -6,16 +6,19 @@ use axum::http::StatusCode;
 use serde_json::{Value, json};
 use uuid::Uuid;
 use vantegrate_core_store::TenantTx;
+use vantegrate_core_types::grants::{Action, ResourceType};
 use vantegrate_core_types::sellium_import::{
     ImportCategoryDto, ImportConfirmRequest, ImportSummaryDto,
 };
 use vantegrate_core_types::vantios::{VantiosCardDto, VantiosCardFieldDto, VantiosCardLinkDto};
 
-use super::plan::{self, Act, CATEGORY, PRODUCT, Plan, UPDATE};
+use super::columns;
+use super::plan::{self, Act, CATEGORY, CUSTOMER, Context, PRODUCT, Plan, UPDATE};
 use super::read::Sheet;
-use super::{Turn, chosen, new_draft, planned, read_file, save, sheets_of, turn};
+use super::{Turn, chosen, gate, new_draft, planned, read_file, save, sheets_of, turn};
 use crate::app::AppState;
 use crate::capability::Principal;
+use crate::custom_objects::load_by_api_name;
 use crate::error::ApiError;
 use crate::permission_sets::{begin, internal};
 
@@ -23,8 +26,6 @@ use crate::permission_sets::{begin, internal};
 const SHOWN_ROWS: usize = 5;
 const SHOWN_CATEGORIES: usize = 10;
 const NAME_CHARS: usize = 60;
-const TITLE_CHARS: usize = 60;
-const SHOWN_TITLES: usize = 30;
 const SUMMARY_CHARS: usize = 1900;
 
 fn clip(text: &str, max: usize) -> String {
@@ -35,45 +36,89 @@ fn clip(text: &str, max: usize) -> String {
     }
 }
 
-/// A title that reads as a value (a number, an address) is not told: a sheet without titles
-/// would hand over its first row.
-fn title(text: &str) -> Option<String> {
-    let text = text.trim();
-    let value = text.contains('@')
-        || text.chars().any(|c| c.is_ascii_digit()) && !text.chars().any(char::is_alphabetic);
-    (!text.is_empty() && !value).then(|| clip(text, TITLE_CHARS))
+/// The fields one kind of record is recognised by, for who may bring it.
+pub(crate) struct Bringable {
+    words: &'static str,
+    context: Context,
 }
 
-fn outline_of(sheets: &[Sheet]) -> String {
-    sheets
+/// What the person may bring from a file: nothing without the import grant.
+pub(crate) async fn bringable(
+    state: &AppState,
+    principal: &Principal,
+) -> Result<Vec<Bringable>, ApiError> {
+    let mut out = Vec::new();
+    if gate(principal).is_err() {
+        return Ok(out);
+    }
+    let mut tx = begin(state, &principal.tenant).await?;
+    for (object, words) in [(PRODUCT, "productos"), (CUSTOMER, "clientes")] {
+        match plan::context(&mut tx, principal, object).await {
+            Ok(context) => out.push(Bringable { words, context }),
+            Err(e) if e.status.is_client_error() => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(out)
+}
+
+/// One sheet as the model may know it: its name, how many rows, and the system's own labels of
+/// the fields the import recognises in it. Never a title or a cell of the file.
+fn outline_sheet(sheet: &Sheet, kinds: &[Bringable]) -> String {
+    let name = clip(&sheet.name, NAME_CHARS);
+    if sheet.over {
+        return format!("Hoja «{name}»: más filas o columnas de las que se traen.");
+    }
+    let rows = sheet.rows.len();
+    let recognised: Vec<String> = kinds
         .iter()
-        .map(|sheet| {
-            let name = clip(&sheet.name, NAME_CHARS);
-            if sheet.over {
-                return format!("Hoja «{name}»: más filas o columnas de las que se traen.");
-            }
-            let header = plan::detect_header("", sheet, &[]);
-            let titles: Vec<String> = plan::titles(sheet, header)
+        .filter_map(|kind| {
+            let context = &kind.context;
+            let object = context.object.api_name.as_str();
+            let header = plan::detect_header(object, sheet, &context.targets);
+            let titles = plan::titles(sheet, header);
+            let labels: Vec<&str> = columns::recognise(object, &titles, &context.targets)
                 .iter()
-                .filter_map(|t| title(t))
-                .take(SHOWN_TITLES)
+                .flatten()
+                .filter_map(|field| context.target(field))
+                .map(|target| target.label.as_str())
                 .collect();
-            format!(
-                "Hoja «{name}»: {} filas. Columnas: {}",
-                plan::data_rows(sheet, header).count(),
-                titles.join(" | ")
-            )
+            (!labels.is_empty()).then(|| {
+                format!(
+                    "Como {}: campos {}. Filas debajo de los títulos: {}.",
+                    kind.words,
+                    labels.join(", "),
+                    plan::data_rows(sheet, header).count()
+                )
+            })
         })
-        .collect::<Vec<_>>()
-        .join("\n")
+        .collect();
+    if kinds.is_empty() {
+        format!("Hoja «{name}»: {rows} filas con datos.")
+    } else if recognised.is_empty() {
+        format!(
+            "Hoja «{name}»: {rows} filas con datos. No se reconoció ninguna columna como campo \
+             del sistema."
+        )
+    } else {
+        format!("Hoja «{name}»:\n{}", recognised.join("\n"))
+    }
 }
 
-/// The sheets of a file as the model may know them: names, rows and column titles, no cell. A
-/// file that cannot be read says why.
-pub(crate) async fn outline(file_name: &str, bytes: Vec<u8>) -> Result<String, ApiError> {
-    let turn = turn().await?;
-    Ok(match sheets_of(&turn, file_name, bytes).await {
-        Ok(sheets) => outline_of(&sheets),
+/// The sheets of a file for the model; a file that cannot be read says why. `None` when no
+/// reading turn is free.
+pub(crate) async fn outline(
+    kinds: &[Bringable],
+    file_name: &str,
+    bytes: Vec<u8>,
+) -> Option<String> {
+    let turn = turn().await.ok()?;
+    Some(match sheets_of(&turn, file_name, bytes).await {
+        Ok(sheets) => sheets
+            .iter()
+            .map(|sheet| outline_sheet(sheet, kinds))
+            .collect::<Vec<_>>()
+            .join("\n"),
         Err(e) => format!("No se pudo leer esta planilla. {}", e.detail),
     })
 }
@@ -309,9 +354,18 @@ pub(crate) async fn save_proposed(
         create_categories: expected("categories")? > 0,
         leave_out_problems: true,
     };
-    let saved = save::save_in_tx(tx, principal, &id.to_string(), &request, turn)
-        .await
-        .map_err(said_in_the_chat)?;
+    let categories = Some(expected("categories")?);
+    let saved = save::save_in_tx(tx, principal, &id.to_string(), &request, categories, turn).await;
+    let saved = match saved {
+        Ok(saved) => saved,
+        // Rows that may not be written any more change the figures: say why, not that.
+        Err(e) if e.code == "IMPORT_REVIEW_CHANGED" => {
+            let object = payload["object"].as_str().ok_or_else(invalid)?;
+            may_still_write(tx, principal, object, &request).await?;
+            return Err(said_in_the_chat(e));
+        }
+        Err(e) => return Err(said_in_the_chat(e)),
+    };
     let summary = match (&saved.load.result, saved.earlier) {
         (_, true) => "Esa carga ya estaba guardada: no se volvió a cargar nada.".to_string(),
         (Some(r), false) => format!(
@@ -321,6 +375,30 @@ pub(crate) async fn save_proposed(
         (None, false) => "Carga guardada.".to_string(),
     };
     Ok((summary, id, saved.earlier))
+}
+
+/// Refuses when the create or the edit the proposal needs was taken from the person.
+async fn may_still_write(
+    tx: &mut TenantTx,
+    principal: &Principal,
+    object: &str,
+    request: &ImportConfirmRequest,
+) -> Result<(), ApiError> {
+    let object = load_by_api_name(tx, object).await?;
+    for (rows, action, verb) in [
+        (request.expected_new, Action::Create, "crear"),
+        (request.expected_update, Action::Edit, "cambiar"),
+    ] {
+        let may = principal
+            .require(ResourceType::Object, &object.permission_resource, action)
+            .is_ok();
+        if rows > 0 && !may {
+            return Err(ApiError::forbidden(format!(
+                "Ya no tenés permiso para {verb} estos registros. No se guardó nada."
+            )));
+        }
+    }
+    Ok(())
 }
 
 /// The errors of the screen, where what they ask is done differently in the chat.
