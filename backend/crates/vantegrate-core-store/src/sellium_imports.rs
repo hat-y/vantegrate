@@ -22,6 +22,16 @@ pub struct ImportRow {
     pub expires_at: DateTime<Utc>,
 }
 
+/// A finished load as listed: never its sheets.
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct FinishedImport {
+    pub id: Uuid,
+    pub file_name: String,
+    pub status: String,
+    pub result: String,
+    pub expires_at: DateTime<Utc>,
+}
+
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct ImportRecord {
     pub record_id: Uuid,
@@ -143,6 +153,26 @@ impl TenantTx {
         .bind(id)
         .bind(user)
         .fetch_optional(&mut **self)
+        .await?)
+    }
+
+    /// The person's saved or undone loads of an object that can still be opened, newest saved
+    /// first: `expires_at` is set by the save alone, always the same time after it.
+    pub async fn finished_imports(
+        &mut self,
+        user: Uuid,
+        object: &str,
+    ) -> Result<Vec<FinishedImport>, StoreError> {
+        Ok(sqlx::query_as(
+            "SELECT id, file_name, status, result::text AS result, expires_at \
+             FROM sellium_imports \
+             WHERE user_id = $1 AND object = $2 AND status IN ('saved', 'undone') \
+                   AND expires_at >= now() \
+             ORDER BY expires_at DESC, id DESC LIMIT 100",
+        )
+        .bind(user)
+        .bind(object)
+        .fetch_all(&mut **self)
         .await?)
     }
 

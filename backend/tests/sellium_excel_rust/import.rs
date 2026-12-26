@@ -40,7 +40,7 @@ pub(crate) async fn review(token: &str, id: &str) -> Value {
     res.body
 }
 
-async fn confirm(token: &str, id: &str, extra: Value) -> Res {
+pub(crate) async fn confirm(token: &str, id: &str, extra: Value) -> Res {
     let summary = review(token, id).await["summary"].clone();
     let mut body = json!({ "expectedNew": summary["new"], "expectedUpdate": summary["update"] });
     for (k, v) in extra.as_object().unwrap() {
@@ -55,7 +55,7 @@ async fn confirm(token: &str, id: &str, extra: Value) -> Res {
     .await
 }
 
-async fn undo(token: &str, id: &str) -> Res {
+pub(crate) async fn undo(token: &str, id: &str) -> Res {
     send(
         Method::POST,
         &format!("{IMPORTS}/{id}/undo"),

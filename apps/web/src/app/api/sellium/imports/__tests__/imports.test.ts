@@ -3,7 +3,7 @@ import { NextRequest } from 'next/server';
 
 vi.mock('@/app/api/core/_shared', () => ({ authorizeCoreRequest: vi.fn() }));
 import { authorizeCoreRequest } from '@/app/api/core/_shared';
-import { POST as upload } from '../route';
+import { GET as list, POST as upload } from '../route';
 import { GET, PATCH, POST, DELETE } from '../[...path]/route';
 
 const originalFetch = global.fetch;
@@ -73,6 +73,14 @@ describe('/api/sellium/imports', () => {
       ['http://bravik-back:3000/api/v1/sellium/imports/l1/review?page=2&filter=problems', 'GET', undefined],
       ['http://bravik-back:3000/api/v1/sellium/imports/l1/rows/37', 'PATCH', '{"leftOut":true}'],
     ]);
+  });
+
+  it('asks for the earlier loads with their query', async () => {
+    fetchMock.mockResolvedValue(json({ items: [] }));
+    const res = await list(req('/api/sellium/imports?object=Product'));
+    expect(await res.json()).toEqual({ items: [] });
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect([url, init.method]).toEqual(['http://bravik-back:3000/api/v1/sellium/imports?object=Product', 'GET']);
   });
 
   it('refuses dot segments and other methods', async () => {
