@@ -14,8 +14,11 @@ Branch `feat/sellium-excel` from `main` 73eb7d4a, worktree /private/tmp/vantegra
 ## Tasks
 - [x] T1 (S1, S6) export, backend. Route: worker.
 - [ ] T2 (S2-S6) import: read, recognise, review, save, undo; backend. Route: worker.
-- [ ] T3 (S1-S5, S7) export and import in the web. Route: worker, after T1 and T2.
-- [ ] T4 (S8) look of the lists. Route: worker, after T3.
+- [x] T3 (S1-S5, S7) export and import in the web. Route: worker, after T1 and T2.
+- [x] T4 (b694724b also makes lists and records read well on a phone) (S8) look of the lists. Route: worker, after T3.
+
+- [ ] T5 (S3, S4) the web shows the doubtful numbers and the «try again in a moment» of a busy company. Route: worker.
+- [ ] T6 new look of Sellium: `design/sellium-nuevo/` in the main tree, waiting the owner's choice between A, B and C.
 
 ## Log
 - L1 Owner, verbatim: «Eso estaría bastante bueno, porque si vienen empresas que ya tienen su propio Excel, pueden exportar en Excel o en CSV o en lo que sea. […] Creo que dejarlo a la vista. […] O cuando pongan un nuevo pedido, que sea o exportar en CSV o exportar en Excel. […] También me di cuenta de una cosa, es que en el "practi Customer" y todos estos son distintos al que tiene mesa de entrada, que es la parte de Arconte.»
@@ -24,3 +27,5 @@ Branch `feat/sellium-excel` from `main` 73eb7d4a, worktree /private/tmp/vantegra
 - L4 For T3: `featureCatalog.ts` needs both grants; the page keeps the load id in its address (there is no list endpoint); the proxy has to allow 10 MB uploads and saves of up to 180 s.
 - L5 Independent verification of T1 and T2: S1, S2 (without .xls), S3, S5 and S6 met; S4 not met. Two blockers: a long save holds the SKU locks and with 8.000 rows other requests answered 500; a file of 198 KB with one repeated text took 2,4 GB. T2 is open again until both are fixed and verified.
 - L6 T3 (2b4a1fe2) and T4 (2b96d2eb) done and walked with a messy Excel of 1.200 products. Looked at by the parent and sent back: the explanation of a problem was cut on the computer, the states did not look like the Mesa de entrada, «Nuevo» did not say it opens a menu.
+- L7 Blockers of L5 fixed: 46824f64 (validate first, write in sets, SKU checked right before commit; the others wait 1,8 s at most and get a 503 `BUSY` in Spanish), e05d9272 (cells and text capped while reading), 00463974 (doubtful numbers carry `warnings`, other files refused, unknown currency not shown, real .xls). 5.000 products: 18 s before, 0,6 s after; with the machine at load 34, 5 s. `feat/volume-and-speed` is merged here.
+- L8 Owner: «Antes de publicar quiero terminar todas las tareas de esta sesion y luego recien subimos todos los cambios», and about the redesign of Sellium: «Si incluilo antes de publicar».
