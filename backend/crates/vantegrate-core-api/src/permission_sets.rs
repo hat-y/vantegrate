@@ -16,12 +16,16 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use chrono::SecondsFormat;
+use uuid::Uuid;
 use vantegrate_core_store::permission_sets::{
     NewPermissionSet, PermissionSetChanges, PermissionSetRow, SetPeople,
 };
+use vantegrate_core_store::platform_reach::PlatformReach;
 use vantegrate_core_store::{StoreError, TenantContext, TenantTx};
 use vantegrate_core_types::FieldError;
-use vantegrate_core_types::grants::{CapabilitySet, Grant, GrantError, parse_permission};
+use vantegrate_core_types::grants::{
+    Action, CapabilitySet, Grant, GrantError, PLATFORM_TOOLS, ResourceType, parse_permission,
+};
 use vantegrate_core_types::permission_sets::{
     Assignment, AssignmentsResponse, CreatePermissionSetRequest, PermissionSet,
     UpdatePermissionSetRequest, is_valid_set_key,
@@ -29,7 +33,7 @@ use vantegrate_core_types::permission_sets::{
 
 use crate::app::AppState;
 use crate::auth::parse_json;
-use crate::capability::{RequireCapability, SetupManage};
+use crate::capability::{Principal, RequireCapability, SetupManage};
 use crate::error::{ApiError, code};
 use crate::validation::{Fields, MAX_DISPLAY_NAME_CHARS};
 
@@ -56,22 +60,68 @@ pub(crate) fn internal(e: &StoreError) -> ApiError {
     ApiError::internal(e)
 }
 
-/// A transaction that holds the per-tenant setup-manager lock (S26): start every write that can
-/// remove `setup:manage` with this, apply the write, then call [`keep_a_setup_manager`] with
-/// the returned count before committing.
+/// What a guarded write is compared with, read under the per-tenant setup-manager lock.
+pub(crate) struct Guarded {
+    actor: Uuid,
+    /// How many people hold `setup:manage` for good (S26).
+    pub managers: i64,
+    reach: PlatformReach,
+}
+
+/// A transaction that holds the per-tenant setup-manager lock (S26): start with this every write
+/// that can change what a set, a group or a person is allowed, apply it, then call
+/// [`check_guarded`] before committing.
 pub(crate) async fn begin_guarded(
     state: &AppState,
-    tenant: &TenantContext,
-) -> Result<(TenantTx, i64), ApiError> {
-    let mut tx = begin(state, tenant).await?;
-    let before = tx.lock_setup_managers().await.map_err(|e| internal(&e))?;
+    principal: &Principal,
+) -> Result<(TenantTx, Guarded), ApiError> {
+    let mut tx = begin(state, &principal.tenant).await?;
+    let before = guard_permissions(&mut tx, principal.user.id).await?;
     Ok((tx, before))
+}
+
+/// [`begin_guarded`] for a transaction that is already open.
+pub(crate) async fn guard_permissions(tx: &mut TenantTx, actor: Uuid) -> Result<Guarded, ApiError> {
+    let managers = tx.lock_setup_managers().await.map_err(|e| internal(&e))?;
+    let reach = tx.platform_reach().await.map_err(|e| internal(&e))?;
+    Ok(Guarded {
+        actor,
+        managers,
+        reach,
+    })
+}
+
+/// Both guards of a write of permissions; a refusal drops the caller's transaction.
+pub(crate) async fn check_guarded(tx: &mut TenantTx, before: &Guarded) -> Result<(), ApiError> {
+    keep_platform_tools(tx, before).await?;
+    keep_a_setup_manager(tx, before.managers).await
+}
+
+/// 403 `PLATFORM_PERMISSION` when the write hands out a tool of `PLATFORM_TOOLS` that the caller
+/// does not hold: put in a set, delivered by a group, given to a person or for longer.
+pub(crate) async fn keep_platform_tools(
+    tx: &mut TenantTx,
+    before: &Guarded,
+) -> Result<(), ApiError> {
+    let after = tx.platform_reach().await.map_err(|e| internal(&e))?;
+    if before.reach.grew_beyond(&after, before.actor) {
+        return Err(ApiError::platform_permission());
+    }
+    Ok(())
+}
+
+/// Whether acting as a person with `theirs` opens a tool of `PLATFORM_TOOLS` that `mine` does not.
+pub(crate) fn opens_platform_tools(theirs: &CapabilitySet, mine: &CapabilitySet) -> bool {
+    let holds = |c: &CapabilitySet, tool| c.allows(ResourceType::Tool, tool, Action::Execute);
+    PLATFORM_TOOLS
+        .iter()
+        .any(|tool| holds(theirs, tool) && !holds(mine, tool))
 }
 
 /// Last-administrator guard (S26): 409 `LAST_SETUP_MANAGER` when the write took the tenant from
 /// having a permanent `setup:manage` holder to none (the caller's transaction is then dropped =
 /// rolled back). A write that leaves at least as many holders as it found, or that finds none, passes.
-pub(crate) async fn keep_a_setup_manager(tx: &mut TenantTx, before: i64) -> Result<(), ApiError> {
+async fn keep_a_setup_manager(tx: &mut TenantTx, before: i64) -> Result<(), ApiError> {
     if tx
         .ensure_setup_manager_remains(before)
         .await
@@ -259,7 +309,7 @@ async fn create(
     check_description(&mut fields, req.description.as_deref().unwrap_or_default());
     fields.finish()?;
     let grants = parse_grants(&req.grants, "grants")?;
-    let mut tx = begin(&state, &guard.principal.tenant).await?;
+    let (mut tx, before) = begin_guarded(&state, &guard.principal).await?;
     let created = tx
         .create_permission_set(&NewPermissionSet {
             key: &req.key,
@@ -276,6 +326,7 @@ async fn create(
             format!("Ya existe un conjunto de permisos '{}'", req.key),
         ));
     }
+    check_guarded(&mut tx, &before).await?;
     let row = tx
         .find_permission_set(&req.key)
         .await
@@ -311,11 +362,11 @@ async fn update(
     if grants.is_some() {
         refuse_if_managed(&mut tx, &guard.principal.tenant, &key).await?;
     }
-    // Only a grants replacement can remove `setup:manage`; a label edit takes no lock.
+    // Only a grants replacement changes what people hold; a label edit takes no lock.
     let before = if grants.is_some() {
-        tx.lock_setup_managers().await.map_err(|e| internal(&e))?
+        Some(guard_permissions(&mut tx, guard.principal.user.id).await?)
     } else {
-        0
+        None
     };
     let changes = PermissionSetChanges {
         label: req.label.as_deref(),
@@ -330,8 +381,8 @@ async fn update(
     {
         return Err(ApiError::permission_set_not_found(&key));
     }
-    if changes.grants.is_some() {
-        keep_a_setup_manager(&mut tx, before).await?;
+    if let Some(before) = &before {
+        check_guarded(&mut tx, before).await?;
     }
     let row = tx
         .find_permission_set(&key)
@@ -350,7 +401,7 @@ async fn remove(
     Path(key): Path<String>,
 ) -> Result<Response, ApiError> {
     existing_key(&key)?;
-    let (mut tx, before) = begin_guarded(&state, &guard.principal.tenant).await?;
+    let (mut tx, before) = begin_guarded(&state, &guard.principal).await?;
     refuse_if_managed(&mut tx, &guard.principal.tenant, &key).await?;
     if !tx
         .delete_permission_set(&key)
@@ -359,7 +410,7 @@ async fn remove(
     {
         return Err(ApiError::permission_set_not_found(&key));
     }
-    keep_a_setup_manager(&mut tx, before).await?;
+    check_guarded(&mut tx, &before).await?;
     tx.commit().await.map_err(|e| internal(&e))?;
     Ok(StatusCode::NO_CONTENT.into_response())
 }

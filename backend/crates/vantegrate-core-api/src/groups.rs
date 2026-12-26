@@ -29,7 +29,7 @@ use crate::auth::parse_json;
 use crate::capability::{RequireCapability, SetupManage};
 use crate::error::{ApiError, code};
 use crate::permission_sets::{
-    begin, begin_guarded, check_description, check_label, internal, iso, keep_a_setup_manager,
+    begin, begin_guarded, check_description, check_guarded, check_label, internal, iso,
 };
 use crate::validation::Fields;
 
@@ -200,7 +200,7 @@ async fn create(
         "/initialSets",
         "too many initial sets",
     );
-    let mut tx = begin(&state, &guard.principal.tenant).await?;
+    let (mut tx, before) = begin_guarded(&state, &guard.principal).await?;
     if let Some(slug) = &req.default_app_slug {
         check_default_app(&mut tx, &mut fields, slug).await?;
     }
@@ -240,6 +240,7 @@ async fn create(
             }
         })?;
     }
+    check_guarded(&mut tx, &before).await?;
     let group = load(&mut tx, &req.key).await?;
     tx.commit().await.map_err(|e| internal(&e))?;
     Ok((StatusCode::CREATED, Json(group)).into_response())
@@ -299,11 +300,11 @@ async fn remove(
     Path(key): Path<String>,
 ) -> Result<Response, ApiError> {
     existing_group_key(&key)?;
-    let (mut tx, before) = begin_guarded(&state, &guard.principal.tenant).await?;
+    let (mut tx, before) = begin_guarded(&state, &guard.principal).await?;
     if !tx.delete_group(&key).await.map_err(|e| internal(&e))? {
         return Err(ApiError::group_not_found(&key));
     }
-    keep_a_setup_manager(&mut tx, before).await?;
+    check_guarded(&mut tx, &before).await?;
     tx.commit().await.map_err(|e| internal(&e))?;
     Ok(StatusCode::NO_CONTENT.into_response())
 }
@@ -318,7 +319,7 @@ async fn add_component(
 ) -> Result<Json<Group>, ApiError> {
     let req: ComponentRequest = parse_json(&body)?;
     existing_group_key(&key)?;
-    let mut tx = begin(&state, &guard.principal.tenant).await?;
+    let (mut tx, before) = begin_guarded(&state, &guard.principal).await?;
     let group = group_id(&mut tx, &key).await?;
     let set = set_id(&mut tx, &req.set_key).await?;
     tx.add_component(group, set).await.map_err(|e| {
@@ -329,6 +330,7 @@ async fn add_component(
             internal(&e)
         }
     })?;
+    check_guarded(&mut tx, &before).await?;
     tx.touch_group(group, guard.principal.user.id)
         .await
         .map_err(|e| internal(&e))?;
@@ -346,7 +348,7 @@ async fn remove_component(
 ) -> Result<Json<Group>, ApiError> {
     let req: ComponentRequest = parse_json(&body)?;
     existing_group_key(&key)?;
-    let (mut tx, before) = begin_guarded(&state, &guard.principal.tenant).await?;
+    let (mut tx, before) = begin_guarded(&state, &guard.principal).await?;
     let group = group_id(&mut tx, &key).await?;
     let set = set_id(&mut tx, &req.set_key).await?;
     tx.remove_component(group, set)
@@ -355,7 +357,7 @@ async fn remove_component(
     tx.touch_group(group, guard.principal.user.id)
         .await
         .map_err(|e| internal(&e))?;
-    keep_a_setup_manager(&mut tx, before).await?;
+    check_guarded(&mut tx, &before).await?;
     let group = load(&mut tx, &key).await?;
     tx.commit().await.map_err(|e| internal(&e))?;
     Ok(Json(group))

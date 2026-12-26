@@ -289,6 +289,17 @@ describe('one save bar for the whole set', () => {
     expect(bar()).toBeNull();
   });
 
+  it('a grant only Vantegrate gives is refused with the reason and no «Reintentar»', async () => {
+    putReply = () => json({ code: 'PLATFORM_PERMISSION', message: 'x' }, 403);
+    renderEditor();
+    await openData();
+    fireEvent.click(level('Cliente', 'Control total'));
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+    expect(await screen.findByText('Ese acceso lo administra el equipo de Vantegrate.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Reintentar' })).toBeNull();
+    expect(bar()).toBeTruthy();
+  });
+
   it('a failed save says so with «Reintentar», keeps the changes, and the retry sends the same grants', async () => {
     putReply = (n) => (n === 1 ? json({ message: 'boom' }, 500) : undefined);
     renderEditor();

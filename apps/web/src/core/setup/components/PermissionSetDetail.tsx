@@ -6,11 +6,12 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { OBJECT_CATALOG_KEY, TAB_CATALOG_KEY, accessChanged } from '../queryKeys';
 import Modal from '@/core/components/ui/Modal';
 import { useToast } from '@/core/components/ui/Toast';
+import { userMessage } from '@/core/lib/errors/userError';
 import { actionsAbsent, actionsFailed, useVantiosActions } from '@/core/modules/vantios/setup/actionGrants';
 import { fetchObjectCatalog, fetchTabCatalog, updatePermissionSet } from '../permissions/client';
 import { tabOfPane, type DetailPane, type EditorTab } from '../permissions/detailPane';
 import { FALLBACK_OBJECT_CATALOG, type SetupObjectCatalog } from '../permissions/objectCatalog';
-import type { PermissionSetDto } from '../permissions/types';
+import type { PermissionSetDto, SetupApiError } from '../permissions/types';
 import type { TabCatalogEntry } from '../permissions/tabCatalog';
 import { ManagedBadge, ManagedNotice } from './permission-sets/ManagedBadge';
 import { PermissionsTab } from './permission-set-detail/PermissionsTab';
@@ -179,12 +180,14 @@ function PermissionSetDetailInner({
       onSetUpdated(next);
       accessChanged(queryClient);
       toast({ title: `Guardaste los cambios de «${next.label}».`, type: 'success' });
-    } catch {
+    } catch (err) {
+      // Trying again cannot fix this one.
+      const refused = (err as SetupApiError).code === 'PLATFORM_PERMISSION';
       toast({
-        title: 'No se pudo guardar. Reintentá.',
+        title: refused ? userMessage(err, 'No se pudo guardar.') : 'No se pudo guardar. Reintentá.',
         description: 'Tus cambios siguen acá: no se perdió nada.',
         type: 'error',
-        action: { label: 'Reintentar', onClick: () => saveRef.current() },
+        action: refused ? undefined : { label: 'Reintentar', onClick: () => saveRef.current() },
       });
     } finally {
       savingRef.current = false;

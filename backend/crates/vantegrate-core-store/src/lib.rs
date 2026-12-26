@@ -32,6 +32,7 @@ pub mod navigation;
 pub mod orders;
 pub mod password_tokens;
 pub mod permission_sets;
+pub mod platform_reach;
 pub mod product_media;
 pub mod profile;
 pub mod rbac;
