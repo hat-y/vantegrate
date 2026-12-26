@@ -15,7 +15,7 @@ Orden acordado con el dueño: A1 primero, después L1. Push y PR, solo con su pe
 ## Tasks
 
 - [x] **A1** (S1-S3) Tabla `arconte_readings`, escrita al leer, y `GET /arconte/documents/{id}/readings`. Riesgo: item 1 y 2 (datos que no se recuperan, permisos por campo).
-- [ ] **A2** (S4) QR fiscal.
+- [x] **A2** (S4) QR fiscal. Commit `919105dd`, rama `feat/arconte-fiscal-qr`.
 - [x] **L1** (S5, S6) La puerta. Commit `70765a0a`, rama `feat/agent-lab-door`.
 
 ## Log
@@ -31,3 +31,10 @@ Orden acordado con el dueño: A1 primero, después L1. Push y PR, solo con su pe
 - **L9** L1 cerrada: `check.sh` y contratos completos en verde (24 de diciembre). El verificador vio que VantiOS puede tener un modelo por aplicación: ahora se muestra uno por aplicación si difieren. La prueba de `system_administrator` repite también la migración `0100`.
 - **L10** «no subas todavia el PR». La cuenta `test@test.com` de Bravik es de Vantegrate.
 - **L11** Pendiente antes de L2: quien administra la Configuración de un cliente puede darse «Usar el Laboratorio» o ese conjunto. Hoy nada lo impide.
+- **L12** «Segui con el QR Fiscal». A2 va en `feat/arconte-fiscal-qr`, apilada sobre A1; migración `0102` (`0101` la usa `feat/person-details`).
+- **L13** Lector elegido con los 36 PDF reales: `rqrr` 11, `rxing` simple 21 (3 si hay un QR de pago al lado), `rxing` `QrReader` 21 en los dos casos. El programa terminado encuentra 23. Los PDF se dibujan con `hayro`, cuyos autores avisan que un archivo hostil puede colgarlo o agotar la memoria: por eso corre en un proceso aparte, con límites.
+- **L14** Decisión: un dato que no coincide manda a revisión y no cambia el valor ni impide aprobar. En rojo: 3 pruebas de `arconte_intake_rust::fiscal_code`; en verde, 28 de 28.
+- **L15** El proceso del lector no hereda las variables de entorno del servidor. El guardia del arnés había bloqueado escribir esa línea y el dueño la autorizó: «Dale hacelo». La prueba falló antes del cambio: el lector recibía la configuración.
+- **L16** Verificador de A2: un error, corregido (con la comparación apagada, «Verificado» sobrevivía a una corrección), y cuatro mejoras: moneda en pesos sin imprimir, total negativo en notas de crédito, espera con límite, y lo encontrado antes de cortarse cuenta. Probado en la imagen Linux: 23 de 36 en 0,26 s, y siete archivos hostiles cortados en menos de 1 s sin tocar el servidor.
+- **L17** Queda para después: si la lectura de la IA falla o está en su tope, el QR no se guarda y el documento dice que no se encontró.
+- **L18** A2 cerrada: contratos completos en verde sobre `875b1498`; después de sacarle el entorno al lector (`919105dd`), el grupo de Arconte y `check.sh` en verde, y revisión aprobada. Avisos para después, ninguno bloquea: con mucha cola (45 s) un documento queda sin comparar y la lectura espera; una relectura con el lector caído borra el código anterior; un lector cortado después de ver solo un QR de pago informa que no hay fiscal; el registro no dice qué documento ni por qué falló.

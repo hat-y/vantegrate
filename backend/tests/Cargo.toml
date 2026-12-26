@@ -247,6 +247,7 @@ path = "onboarding_rust/main.rs"
 [dev-dependencies]
 chrono.workspace = true
 vantegrate-core-mailer = { workspace = true, features = ["test-util"] }
+vantegrate-core-qr = { workspace = true, features = ["test-util"] }
 hmac.workspace = true
 sha2.workspace = true
 vantegrate-core-auth.workspace = true
