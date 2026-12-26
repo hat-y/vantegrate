@@ -33,6 +33,8 @@ N8N_PROVIDER_HMAC_KEY=
 CHANNEL_SECRETS_KEY=
 N8N_WEBHOOK_URL=
 N8N_WEBHOOK_TOKEN=
+# The common chat flow needs 120000 (ops/n8n/README.md).
+N8N_TIMEOUT_MS=25000
 # Only for going back to an API version before T28 (Arconte read through n8n then).
 N8N_ARCONTE_WEBHOOK_URL=
 CHAT_OPENROUTER_URL=
