@@ -34,7 +34,7 @@ use crate::app::AppState;
 use crate::auth::{ActingClaim, UNAUTHENTICATED, access_token, session_revoked, unix_now};
 use crate::capability::{ActingAdmin, RequireCapability, Requirement, SessionPrincipal};
 use crate::error::{ApiError, code};
-use crate::permission_sets::{begin, internal};
+use crate::permission_sets::{begin, internal, opens_platform_tools};
 
 /// `tool.login-as:execute`: who may open a view (S3).
 pub struct LoginAs;
@@ -94,6 +94,7 @@ pub(crate) async fn validate_view(
         .map_err(|e| internal(&e))?;
     if !admin_capabilities.allows(LoginAs::RESOURCE_TYPE, LoginAs::KEY, LoginAs::ACTION)
         || holds_setup_manage(user_capabilities)
+        || opens_platform_tools(user_capabilities, &admin_capabilities)
     {
         return Err(dead());
     }
@@ -147,6 +148,9 @@ async fn start(
             code::CONFLICT,
             "No se puede ver como otra persona administradora",
         ));
+    }
+    if opens_platform_tools(&capabilities, &principal.capabilities) {
+        return Err(ApiError::platform_permission());
     }
     let session = tx
         .create_login_as_session(

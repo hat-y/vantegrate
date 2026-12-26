@@ -223,6 +223,9 @@ pub const TOOL_USER_PHOTOS: &str = "user-photos";
 /// `tool.agent-lab:execute`: the laboratory of agents (Setup → Laboratorio). Only Vantegrate's own
 /// people use it: they are the ones who hold «Administrador del sistema».
 pub const TOOL_AGENT_LAB: &str = "agent-lab";
+/// The tools only a person who already holds them can hand out: `setup:manage` is not enough, or
+/// a company's administrator could give themselves what belongs to Vantegrate's people.
+pub const PLATFORM_TOOLS: [&str; 1] = [TOOL_AGENT_LAB];
 /// The Arconte screen grants (not the VantiOS action grants of the same verbs).
 pub const TOOL_ARCONTE_SCREEN_APPROVE: &str = "arconte_approve";
 pub const TOOL_ARCONTE_SCREEN_EXPORT: &str = "arconte_export";

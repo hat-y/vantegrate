@@ -37,7 +37,10 @@ use crate::capability::{RequireCapability, SetupManage};
 use crate::error::{ApiError, code};
 use crate::groups::group_id;
 use crate::onboarding::{gone, link_url_at, load_email_brand, mail_not_sent, token_hash_of};
-use crate::permission_sets::{begin_guarded, existing_key, internal, iso, keep_a_setup_manager};
+use crate::permission_sets::{
+    begin_guarded, check_guarded, existing_key, internal, iso, keep_platform_tools,
+    opens_platform_tools,
+};
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -120,7 +123,7 @@ async fn deactivate(
     if user_id == principal.user.id {
         return Err(ApiError::cannot_deactivate_self());
     }
-    let (mut tx, before) = begin_guarded(&state, &principal.tenant).await?;
+    let (mut tx, before) = begin_guarded(&state, principal).await?;
     let change = tx
         .set_user_active(principal.user.id, user_id, false)
         .await
@@ -128,7 +131,7 @@ async fn deactivate(
     if change == ActiveChange::NotFound {
         return Err(ApiError::user_not_found());
     }
-    keep_a_manager(&mut tx, before).await?;
+    keep_a_manager(&mut tx, before.managers).await?;
     tx.commit().await.map_err(|e| internal(&e))?;
     Ok(Json(UserActiveResponse {
         id: user_id.to_string(),
@@ -146,7 +149,7 @@ async fn reactivate(
 ) -> Result<Json<UserActiveResponse>, ApiError> {
     let user_id = user_id_of(&id)?;
     let principal = &guard.principal;
-    let mut tx = crate::permission_sets::begin(&state, &principal.tenant).await?;
+    let (mut tx, before) = begin_guarded(&state, principal).await?;
     let change = tx
         .set_user_active(principal.user.id, user_id, true)
         .await
@@ -154,6 +157,7 @@ async fn reactivate(
     if change == ActiveChange::NotFound {
         return Err(ApiError::user_not_found());
     }
+    keep_platform_tools(&mut tx, &before).await?;
     tx.commit().await.map_err(|e| internal(&e))?;
     Ok(Json(UserActiveResponse {
         id: user_id.to_string(),
@@ -262,7 +266,7 @@ async fn assign(
         parse_json(&body)?
     };
     let expiration = parse_expiration(req.expiration_date.as_deref())?;
-    let (mut tx, before) = begin_guarded(&state, &guard.principal.tenant).await?;
+    let (mut tx, before) = begin_guarded(&state, &guard.principal).await?;
     let (user_id, set_id) = resolve(&mut tx, &id, &key).await?;
     tx.assign_permission_set(user_id, set_id, expiration)
         .await
@@ -275,7 +279,7 @@ async fn assign(
             }
         })?;
     // A re-assign can move the expiration earlier (S26).
-    keep_a_setup_manager(&mut tx, before).await?;
+    check_guarded(&mut tx, &before).await?;
     tx.commit().await.map_err(|e| internal(&e))?;
     let res = AssignResponse {
         user_id: user_id.to_string(),
@@ -293,7 +297,7 @@ async fn set_expiration(
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let req: ExpirationRequest = parse_json(&body)?;
     let expiration = parse_expiration(req.expiration_date.as_deref())?;
-    let (mut tx, before) = begin_guarded(&state, &guard.principal.tenant).await?;
+    let (mut tx, before) = begin_guarded(&state, &guard.principal).await?;
     let (user_id, set_id) = resolve(&mut tx, &id, &key).await?;
     if !tx
         .update_assignment_expiration(user_id, set_id, expiration)
@@ -306,7 +310,7 @@ async fn set_expiration(
             format!("No grant found for user {user_id} and set {key}"),
         ));
     }
-    keep_a_setup_manager(&mut tx, before).await?;
+    check_guarded(&mut tx, &before).await?;
     tx.commit().await.map_err(|e| internal(&e))?;
     Ok(Json(serde_json::json!({ "ok": true })))
 }
@@ -317,12 +321,12 @@ async fn revoke(
     guard: RequireCapability<SetupManage>,
     Path((id, key)): Path<(String, String)>,
 ) -> Result<Response, ApiError> {
-    let (mut tx, before) = begin_guarded(&state, &guard.principal.tenant).await?;
+    let (mut tx, before) = begin_guarded(&state, &guard.principal).await?;
     let (user_id, set_id) = resolve(&mut tx, &id, &key).await?;
     tx.revoke_permission_set(user_id, set_id)
         .await
         .map_err(|e| internal(&e))?;
-    keep_a_setup_manager(&mut tx, before).await?;
+    check_guarded(&mut tx, &before).await?;
     tx.commit().await.map_err(|e| internal(&e))?;
     Ok(StatusCode::NO_CONTENT.into_response())
 }
@@ -352,7 +356,7 @@ async fn assign_group(
         parse_json(&body)?
     };
     let expiration = parse_expiration(req.expiration_date.as_deref())?;
-    let (mut tx, before) = begin_guarded(&state, &guard.principal.tenant).await?;
+    let (mut tx, before) = begin_guarded(&state, &guard.principal).await?;
     let (user_id, group) = resolve_group(&mut tx, &id, &key).await?;
     tx.assign_permission_set_group(user_id, group, expiration)
         .await
@@ -364,7 +368,7 @@ async fn assign_group(
                 internal(&e)
             }
         })?;
-    keep_a_setup_manager(&mut tx, before).await?;
+    check_guarded(&mut tx, &before).await?;
     tx.commit().await.map_err(|e| internal(&e))?;
     Ok(StatusCode::NO_CONTENT.into_response())
 }
@@ -378,7 +382,7 @@ async fn set_group_expiration(
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let req: ExpirationRequest = parse_json(&body)?;
     let expiration = parse_expiration(req.expiration_date.as_deref())?;
-    let (mut tx, before) = begin_guarded(&state, &guard.principal.tenant).await?;
+    let (mut tx, before) = begin_guarded(&state, &guard.principal).await?;
     let (user_id, group) = resolve_group(&mut tx, &id, &key).await?;
     if !tx
         .update_group_assignment_expiration(user_id, group, expiration)
@@ -391,7 +395,7 @@ async fn set_group_expiration(
             format!("No grant found for user {user_id} and group {key}"),
         ));
     }
-    keep_a_setup_manager(&mut tx, before).await?;
+    check_guarded(&mut tx, &before).await?;
     tx.commit().await.map_err(|e| internal(&e))?;
     Ok(Json(serde_json::json!({ "ok": true })))
 }
@@ -402,12 +406,12 @@ async fn revoke_group(
     guard: RequireCapability<SetupManage>,
     Path((id, key)): Path<(String, String)>,
 ) -> Result<Response, ApiError> {
-    let (mut tx, before) = begin_guarded(&state, &guard.principal.tenant).await?;
+    let (mut tx, before) = begin_guarded(&state, &guard.principal).await?;
     let (user_id, group) = resolve_group(&mut tx, &id, &key).await?;
     tx.revoke_permission_set_group(user_id, group)
         .await
         .map_err(|e| internal(&e))?;
-    keep_a_setup_manager(&mut tx, before).await?;
+    check_guarded(&mut tx, &before).await?;
     tx.commit().await.map_err(|e| internal(&e))?;
     Ok(StatusCode::NO_CONTENT.into_response())
 }
@@ -432,7 +436,15 @@ async fn change_email(
     fields.finish()?;
     let new_email = deliverable_email(&req.email, "/email")?;
     let tenant = &guard.principal.tenant;
-    let tx = crate::permission_sets::begin(&state, tenant).await?;
+    let mut tx = crate::permission_sets::begin(&state, tenant).await?;
+    // Whoever reads the new mailbox can reset the password: it is a way into the account.
+    let theirs = tx
+        .effective_capabilities(user_id)
+        .await
+        .map_err(|e| internal(&e))?;
+    if opens_platform_tools(&theirs, &guard.principal.capabilities) {
+        return Err(ApiError::platform_permission());
+    }
     let res = start_email_change(
         &state,
         tenant,
@@ -690,12 +702,30 @@ async fn confirm_email_change(
         .begin_tenant(&tenant)
         .await
         .map_err(|e| internal(&e))?;
+    // Queues with the writes of permissions: a grant is either seen below or made afterwards.
+    tx.lock_setup_managers().await.map_err(|e| internal(&e))?;
     match tx
         .confirm_email_change(&hash)
         .await
         .map_err(|e| internal(&e))?
     {
-        EmailChangeConfirm::Confirmed { .. } => {
+        EmailChangeConfirm::Confirmed {
+            user_id, asked_by, ..
+        } => {
+            // Asked by somebody else while the person did not hold it yet (see `change_email`).
+            if asked_by != Some(user_id) {
+                let theirs = tx
+                    .effective_capabilities(user_id)
+                    .await
+                    .map_err(|e| internal(&e))?;
+                let asker = tx
+                    .effective_capabilities(asked_by.unwrap_or_default())
+                    .await
+                    .map_err(|e| internal(&e))?;
+                if opens_platform_tools(&theirs, &asker) {
+                    return Err(gone(code::LINK_INVALID, "This link is not valid"));
+                }
+            }
             tx.commit().await.map_err(|e| internal(&e))?;
             Ok(StatusCode::NO_CONTENT.into_response())
         }

@@ -11,12 +11,14 @@ Orden acordado con el dueño: A1 primero, después L1. Push y PR, solo con su pe
 - **S4** «Leer el QR fiscal. Decodificarlo sin IA y comparar con lo leído.» «Un QR ajeno o roto no frena la lectura.»
 - **S5** «La puerta. Permiso `agent-lab`, entrada en el menú, página Agentes con los tres que ya existen (VantiOS, Lectura de facturas, Resumen de conversaciones), tablas de agentes y ajustes.» «Quien no tiene el permiso no ve el menú y la API le contesta 403. Un agente de una empresa no se ve desde otra.»
 - **S6** «Solo la gente de Vantegrate tiene administrador del sistema»: el permiso es común y lo trae ese conjunto.
+- **S7** Nadie que no tenga `tool.agent-lab:execute` puede hacer que otra persona, o él mismo, lo tenga: ni por conjuntos, grupos, silenciados, vencimientos, altas (también las de VantiOS), reactivaciones, «Ver como» o el correo de quien lo tiene. Quien lo tiene lo puede dar. Lo demás que hace `setup:manage` sigue igual.
 
 ## Tasks
 
 - [x] **A1** (S1-S3) Tabla `arconte_readings`, escrita al leer, y `GET /arconte/documents/{id}/readings`. Riesgo: item 1 y 2 (datos que no se recuperan, permisos por campo).
 - [x] **A2** (S4) QR fiscal. Commit `919105dd`, rama `feat/arconte-fiscal-qr`.
 - [x] **L1** (S5, S6) La puerta. Commit `70765a0a`, rama `feat/agent-lab-door`.
+- [ ] **P1** (S7) El Laboratorio lo da solo quien lo tiene. Rama `fix/lab-grant-vantegrate-only`. Riesgo: item 2 y 3 (permisos; código compartido por todas las escrituras de permisos).
 
 ## Log
 
@@ -38,3 +40,8 @@ Orden acordado con el dueño: A1 primero, después L1. Push y PR, solo con su pe
 - **L16** Verificador de A2: un error, corregido (con la comparación apagada, «Verificado» sobrevivía a una corrección), y cuatro mejoras: moneda en pesos sin imprimir, total negativo en notas de crédito, espera con límite, y lo encontrado antes de cortarse cuenta. Probado en la imagen Linux: 23 de 36 en 0,26 s, y siete archivos hostiles cortados en menos de 1 s sin tocar el servidor.
 - **L17** Queda para después: si la lectura de la IA falla o está en su tope, el QR no se guarda y el documento dice que no se encontró.
 - **L18** A2 cerrada: contratos completos en verde sobre `875b1498`; después de sacarle el entorno al lector (`919105dd`), el grupo de Arconte y `check.sh` en verde, y revisión aprobada. Avisos para después, ninguno bloquea: con mucha cola (45 s) un documento queda sin comparar y la lectura espera; una relectura con el lector caído borra el código anterior; un lector cortado después de ver solo un QR de pago informa que no hay fiscal; el registro no dice qué documento ni por qué falló.
+- **L19** L1, A1 y A2 en producción el 25 de diciembre (`b4dfdc34`).
+- **L20** «Si hacelo», a: «¿Arranco con el permiso, que es corto y destraba L2?», descripto como «Cerrar el permiso del Laboratorio, para que el administrador de un cliente no se lo pueda dar a sí mismo.»
+- **L21** Decisión: no hay en el sistema un concepto de «persona de Vantegrate» y no se inventa uno. La regla compara antes y después de cada escritura qué conjuntos, grupos y personas llegan a la herramienta (`platform_reach.rs`), bajo el candado que ya usa la guarda del último administrador. Así cubre también dejar el permiso «plantado» en un conjunto o grupo sin gente.
+- **L22** En rojo: 5 pruebas de `agent_lab_rust::reach` y la de VantiOS (sin la regla, creaba la persona con el permiso). En verde las seis.
+- **L23** Verificador de P1: S7 fallaba en un caso, un cambio de correo pedido antes de que la persona reciba el permiso y confirmado después. Se corrigió al confirmar, en fila con las escrituras de permisos. También se cerró entrar a un grupo que lo tiene silenciado. Las dos pruebas fallaron antes del arreglo. Quedan fuera, a propósito: quien lo tiene por un tiempo lo puede dar sin vencimiento, y `provision` completa un conjunto llamado `system_administrator` aunque lo haya creado un cliente que no tenía uno.
