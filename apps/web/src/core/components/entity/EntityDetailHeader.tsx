@@ -17,7 +17,8 @@ import RecordHeader, { recordActionClass } from './RecordHeader';
 import { recordKeys } from './recordKeys';
 import Picture from '@/core/modules/pictures/components/Picture';
 import StatusBadge from '@/core/components/ui/StatusBadge';
-import StatusPath from '@/core/components/ui/StatusPath';
+import StatusPath, { isToggleState } from '@/core/components/ui/StatusPath';
+import { useConfirm } from '@/core/components/ui/ConfirmDialog';
 import { statusVariant } from '@/core/components/ui/statusVariant';
 import {
   labelForPicklistValue,
@@ -125,6 +126,26 @@ export default function EntityDetailHeader({
     });
   };
 
+  // Active or not is a label beside the name, changed from «⋮»; a phone keeps it under the data.
+  const toggle = Boolean(statusValue) && !isActionStatus && isToggleState(statusOptions);
+  const { showConfirm, dialog } = useConfirm();
+  const askStatus = async (value: string, label: string) => {
+    const yes = await showConfirm({
+      title: 'Cambiar el estado',
+      description: `${recordLabel} pasa a ${label}.`,
+      message: `Seleccionado: ${label}`,
+      confirmLabel: 'Marcar como estado actual',
+      cancelLabel: 'Cancelar',
+    });
+    if (yes) selectStatus(value);
+  };
+  const changes =
+    toggle && canEditStatus
+      ? statusOptions
+          .filter((o) => o.value !== statusValue)
+          .map((o) => ({ label: `Cambiar a ${o.label}`, onSelect: () => void askStatus(o.value, o.label) }))
+      : [];
+
   const extension = recordPageExtension(objectKey);
   const layout = recordLayoutFor(objectKey);
   const typeName = singularLabelEs(objectKey, objectLabels);
@@ -147,6 +168,7 @@ export default function EntityDetailHeader({
   return (
     <>
       <EntityDetailHotkeys />
+      {dialog}
       <RecordHeader
         testId="entity-detail-header"
         list={{ href: `/sellium/${slug}`, label: pluralLabelEs(objectKey, objectLabels) }}
@@ -164,6 +186,14 @@ export default function EntityDetailHeader({
         }
         typeLabel={typeName.charAt(0).toUpperCase() + typeName.slice(1)}
         name={recordLabel}
+        badge={
+          toggle ? (
+            <span className="hidden @min-[640px]:inline-flex" data-testid="record-state">
+              <StatusBadge status={statusVariant(String(statusValue))}>{statusLabel}</StatusBadge>
+            </span>
+          ) : null
+        }
+        pathClassName={toggle ? '@min-[640px]:hidden' : ''}
         details={
           statusField && statusValue && statusOptions.length === 0 ? (
             <StatusBadge status={statusVariant(String(statusValue))}>{statusLabel}</StatusBadge>
@@ -211,6 +241,7 @@ export default function EntityDetailHeader({
               onEdit={onEditClick}
               noun={typeName}
               listHref={`/sellium/${slug}`}
+              extra={changes}
             />
           ) : null
         }

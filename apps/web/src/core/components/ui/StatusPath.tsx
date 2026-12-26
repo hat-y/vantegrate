@@ -50,6 +50,11 @@ function arrow(index: number): string {
     : '@min-[640px]:[clip-path:polygon(0_0,calc(100%-10px)_0,100%_50%,calc(100%-10px)_100%,0_100%,10px_50%)]';
 }
 
+/** Active or not is no road: a path would say «Activo» is half of something. */
+export function isToggleState(options: ReadonlyArray<StatusPathOption>): boolean {
+  return options.length > 0 && options.every((o) => ON_OFF.has(o.value.toLowerCase()));
+}
+
 export default function StatusPath({
   options,
   value,
@@ -68,8 +73,7 @@ export default function StatusPath({
     ? options.filter((o) => isTerminalNegative(o.value) && o.value.toLowerCase() !== currentLower)
     : [];
   const actionId = useId();
-  // Active or not is no road: a bar half full would say «Activo» is half of something.
-  const toggled = !terminal && steps.length > 0 && steps.every((o) => ON_OFF.has(o.value.toLowerCase()));
+  const toggled = !terminal && isToggleState(steps);
 
   // The selection is tagged with the value it was made for, so it is
   // discarded (derived, no effect) as soon as `value` changes.

@@ -181,7 +181,6 @@ export default function AgentPersonalityControl() {
       {typeof document !== 'undefined'
         ? createPortal(
             <div
-              data-accent="sellium"
               className={`fixed inset-0 z-[100] flex items-center justify-center p-4 transition-opacity duration-200 ease-out ${
                 open ? 'opacity-100' : 'opacity-0 pointer-events-none'
               }`}

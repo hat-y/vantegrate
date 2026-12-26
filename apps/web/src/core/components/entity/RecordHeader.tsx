@@ -30,6 +30,10 @@ export interface RecordHeaderProps {
   picture?: ReactNode;
   typeLabel: string;
   name: string;
+  /** Beside the name. */
+  badge?: ReactNode;
+  /** Classes of the band of the path. */
+  pathClassName?: string;
   /** Under the name. */
   details?: ReactNode;
   actions?: ReactNode;
@@ -50,6 +54,8 @@ export default function RecordHeader({
   picture,
   typeLabel,
   name,
+  badge,
+  pathClassName = '',
   details,
   actions,
   menu,
@@ -78,9 +84,12 @@ export default function RecordHeader({
           {picture ?? <RecordIcon name={icon} />}
           <div className="min-w-0 flex-1 basis-0 @min-[640px]:basis-48">
             <span className="block text-xs leading-4 text-text-muted">{typeLabel}</span>
-            <h1 className="break-words font-display text-2xl font-bold leading-8 tracking-tight text-text-main">
-              {name}
-            </h1>
+            <div className="flex flex-wrap items-center gap-x-2">
+              <h1 className="min-w-0 break-words font-display text-2xl font-bold leading-8 tracking-tight text-text-main">
+                {name}
+              </h1>
+              {badge}
+            </div>
             {details}
           </div>
           {actions ? (
@@ -114,7 +123,11 @@ export default function RecordHeader({
           </dl>
         ) : null}
 
-        {path ? <div className="border-t border-border-subtle px-4 py-3 sm:px-5">{path}</div> : null}
+        {path ? (
+          <div className={`border-t border-border-subtle px-4 py-3 sm:px-5 ${pathClassName}`} data-testid="record-path">
+            {path}
+          </div>
+        ) : null}
       </header>
     </div>
   );

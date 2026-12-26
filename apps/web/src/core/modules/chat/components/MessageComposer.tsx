@@ -257,7 +257,7 @@ export default function MessageComposer({
       disabled={sendDisabled}
       aria-label="Enviar mensaje"
       aria-busy={sending}
-      className={`inline-flex shrink-0 items-center justify-center gap-2 border border-primary bg-primary text-xs font-semibold text-text-main hover:bg-primary-soft disabled:cursor-not-allowed disabled:border-border-subtle disabled:bg-surface-alt disabled:text-text-muted ${
+      className={`inline-flex shrink-0 items-center justify-center gap-2 border border-primary bg-primary text-xs font-semibold text-surface hover:bg-primary/90 disabled:cursor-not-allowed disabled:border-border-subtle disabled:bg-surface-alt disabled:text-text-muted ${
         phone ? 'h-11 w-11 rounded-full' : 'h-8 rounded-lg px-3'
       }`}
     >

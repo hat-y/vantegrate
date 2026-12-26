@@ -158,7 +158,7 @@ export default function HitlControlButton({
         className={`${touch ? `h-11 text-sm ${words === undefined ? 'px-3.5' : 'min-w-11 px-2.5'}` : 'h-8 px-3 text-xs'} ${wide ? 'w-full' : ''} rounded-lg border font-semibold transition inline-flex items-center justify-center gap-2 ${
           hitl
             ? 'bg-primary-soft border-primary text-text-main hover:bg-primary-soft/80'
-            : 'bg-primary border-primary text-text-main hover:bg-primary-soft'
+            : 'bg-primary border-primary text-surface hover:bg-primary/90'
         } ${
           pending || permsLoading
             ? 'opacity-70 cursor-wait'

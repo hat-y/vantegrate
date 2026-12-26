@@ -68,7 +68,7 @@ export default function MarkdownText({ text, isOutbound }: MarkdownTextProps) {
                 <code
                   className={`block text-xs font-mono px-3 py-2 rounded-lg my-1 overflow-x-auto whitespace-pre ${
                     isOutbound
-                    ? 'bg-primary/30 text-primary-soft'
+                    ? 'bg-surface/15 text-primary-soft'
                     : 'bg-surface-alt text-text-main'
                   }`}
                 >
@@ -80,7 +80,7 @@ export default function MarkdownText({ text, isOutbound }: MarkdownTextProps) {
               <code
                 className={`text-[12px] font-mono px-1 py-0.5 rounded ${
                   isOutbound
-                    ? 'bg-primary/30 text-primary-soft'
+                    ? 'bg-surface/15 text-primary-soft'
                     : 'bg-surface-alt text-text-main'
                 }`}
               >
@@ -117,7 +117,7 @@ export default function MarkdownText({ text, isOutbound }: MarkdownTextProps) {
             <th
               className={`px-2 py-1 border text-left font-semibold ${
                 isOutbound
-                    ? 'border-primary-soft/40 bg-primary/20'
+                    ? 'border-primary-soft/40 bg-surface/10'
                     : 'border-border-subtle bg-surface-alt'
               }`}
             >

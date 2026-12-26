@@ -8,6 +8,7 @@
  * Folder manage matches back `requireAdmin` (no seeded manage_folders grant).
  */
 
+import { CONSOLE_CHOSEN, CONSOLE_HOVER } from './chatConsoleModel';
 import Link from 'next/link';
 import {
   useContext,
@@ -1327,7 +1328,7 @@ export default function ChatInboxSidebar({
                 }}
                 className={`relative border-b border-border-subtle ${
                   isDragging ? 'chat-conv-dragging' : ''
-                } ${isActive ? 'bg-primary-soft shadow-inset-primary' : 'hover:bg-surface-alt'}`}
+                } ${isActive ? CONSOLE_CHOSEN : CONSOLE_HOVER}`}
               >
                 <Link
                   href={`${basePath}/${c.id}`}
@@ -1493,40 +1494,40 @@ function FolderDropChip({
     const el = chipRef.current;
     if (!dropFlash || !el || receiveTick < 1) return;
 
-    // Hard Sellium emerald — independent of CSS vars / Tailwind.
+    // The navy of the tokens: a keyframe reads its variables like any style.
     const anim = el.animate(
       [
         {
           transform: 'scale(0.9)',
-          backgroundColor: '#0E8A66',
+          backgroundColor: 'var(--color-primary)',
           color: '#ffffff',
-          borderColor: '#0A6B4F',
-          boxShadow: '0 0 0 0 rgba(18,184,134,0)',
+          borderColor: 'var(--color-primary-strong)',
+          boxShadow: '0 0 0 0 transparent',
           offset: 0,
         },
         {
           transform: 'scale(1.14)',
-          backgroundColor: '#12B886',
+          backgroundColor: 'var(--color-primary)',
           color: '#ffffff',
-          borderColor: '#0E8A66',
+          borderColor: 'var(--color-primary)',
           boxShadow:
-            '0 14px 30px -8px rgba(18,184,134,0.75), 0 0 0 7px rgba(18,184,134,0.35)',
+            '0 14px 30px -8px color-mix(in srgb, var(--color-primary) 55%, transparent), 0 0 0 7px color-mix(in srgb, var(--color-primary) 25%, transparent)',
           offset: 0.35,
         },
         {
           transform: 'scale(1.04)',
-          backgroundColor: '#12B886',
+          backgroundColor: 'var(--color-primary)',
           color: '#ffffff',
-          borderColor: '#0E8A66',
-          boxShadow: '0 6px 16px -8px rgba(18,184,134,0.45)',
+          borderColor: 'var(--color-primary)',
+          boxShadow: '0 6px 16px -8px color-mix(in srgb, var(--color-primary) 35%, transparent)',
           offset: 0.7,
         },
         {
           transform: 'scale(1)',
-          backgroundColor: '#D1FAE5',
-          color: '#0E8A66',
-          borderColor: '#12B886',
-          boxShadow: '0 0 0 0 rgba(18,184,134,0)',
+          backgroundColor: 'var(--color-primary-soft)',
+          color: 'var(--color-primary)',
+          borderColor: 'var(--color-primary)',
+          boxShadow: '0 0 0 0 transparent',
           offset: 1,
         },
       ],
@@ -1579,8 +1580,8 @@ function FolderDropChip({
             : dropReady
               ? 'chat-folder-chip--ready'
               : active
-                ? 'bg-primary-soft text-primary border-primary/20'
-                : 'text-text-muted hover:bg-surface-alt border-border-subtle bg-surface'
+                ? `${CONSOLE_CHOSEN} border-primary/25`
+                : `text-text-muted border-border-subtle bg-surface ${CONSOLE_HOVER}`
       } ${draggable ? 'cursor-grab active:cursor-grabbing' : ''}`}
     >
       {children}
