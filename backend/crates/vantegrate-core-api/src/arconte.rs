@@ -242,7 +242,7 @@ Reglas: transcribí TODOS los items sin omitir filas. Los montos van como númer
 
 /// The longest reading `/process` waits for, whatever the company's `timeoutSec`: the web proxy gives
 /// up on the whole request at 150 s.
-const MAX_PROCESS_TIMEOUT: Duration = Duration::from_secs(120);
+pub(crate) const MAX_PROCESS_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// Whether this server can read documents at all (whose account pays is decided per company).
 pub(crate) fn reading_available(outbound: &Outbound) -> Result<(), ApiError> {
@@ -282,8 +282,12 @@ fn call_message(e: &OutboundError, own: bool) -> &'static str {
 /// One document read by one model.
 pub(crate) struct Asked {
     pub result: ArconteResult,
+    /// Who served the model, when the provider says.
+    pub provider: Option<String>,
     /// A model worked on it, so it goes to the ledger.
     pub billed: bool,
+    /// The request went out and no usable answer came back: the provider may charge it anyway.
+    pub unsettled: bool,
     /// `result.error` says what happened, more than that the document could not be processed.
     pub explained: bool,
 }
@@ -297,7 +301,14 @@ pub(crate) async fn ask(payer: &Payer, request: &DocumentRequest<'_>, timeout: D
             tracing::warn!(event = "arconte.read.provider", error = %e, model = request.model);
             Asked {
                 result: failure(request.model, mime, call_message(&e, payer.own)),
+                provider: None,
                 billed: false,
+                unsettled: matches!(
+                    e,
+                    OutboundError::Timeout(_)
+                        | OutboundError::ResponseTooLarge { .. }
+                        | OutboundError::Malformed { .. }
+                ),
                 explained: !matches!(e, OutboundError::Malformed { .. }),
             }
         }
@@ -356,6 +367,8 @@ fn map_answer(
         || procesamiento.tokens_entrada.is_some();
     let asked = |result, explained| Asked {
         result,
+        provider: answer.provider.clone(),
+        unsettled: false,
         billed,
         explained,
     };
@@ -857,6 +870,7 @@ mod tests {
 
     fn answered_with(content: Option<&str>, usage: Value, error: Option<u16>) -> Asked {
         let answer = DocumentAnswer {
+            provider: None,
             content: content.map(str::to_string),
             model: Some("m/real".into()),
             usage,

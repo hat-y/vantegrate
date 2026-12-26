@@ -46,10 +46,13 @@ describe('Laboratorio › Agentes', () => {
     const rows = within(table).getAllByRole('row').slice(1);
     expect(rows.map((r) => r.textContent)).toEqual([
       'VantiOSVantiOSEn Arconte: m/aEn Sellium: m/s',
-      'Lectura de facturasArcontegoogle/gemini-3.1-flash-lite',
+      'Lectura de facturasArcontegoogle/gemini-3.1-flash-liteProbar',
       'Resumen de conversacionesSelliumSin modelo configurado',
     ]);
     expect(asked).toEqual(['/api/setup/lab/agents']);
+    expect(within(table).getByRole('link', { name: 'Probar Lectura de facturas' }).getAttribute('href')).toBe(
+      '/setup/laboratorio/agentes?agente=arconte-reading',
+    );
   });
 
   it('says so when the company has no agent', async () => {

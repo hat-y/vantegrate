@@ -36,6 +36,10 @@ impl Spend {
     pub(crate) fn arconte_test(user: Uuid) -> Self {
         Self::of("arconte", "arconte_test", user)
     }
+    /// A test of the Laboratory over an agent of `app`: no figure of the company counts it (0106).
+    pub(crate) fn lab_test(app: &'static str, user: Uuid) -> Self {
+        Self::of(app, "lab_test", user)
+    }
     pub(crate) fn chat_summary(user: Uuid) -> Self {
         Self::of("sellium", "chat_summary", user)
     }

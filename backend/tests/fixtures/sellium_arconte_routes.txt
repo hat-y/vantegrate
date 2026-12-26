@@ -87,6 +87,7 @@ PUT    /api/v1/admin/settings/bot-environment grant setup:manage, tool.bot-envir
 PUT    /api/v1/admin/ai-usage/caps/{scope} grant setup:manage
 DELETE /api/v1/admin/ai-usage/caps/{scope} grant setup:manage
 PUT    /api/v1/admin/lab/settings grant tool.agent-lab
+POST   /api/v1/admin/lab/arconte/read grant tool.agent-lab
 PUT    /api/v1/admin/settings/company grant setup:manage
 POST   /api/v1/admin/settings/company/logo grant setup:manage
 DELETE /api/v1/admin/settings/company/logo grant setup:manage

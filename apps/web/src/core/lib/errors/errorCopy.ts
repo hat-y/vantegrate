@@ -45,6 +45,9 @@ const ERROR_CODE_COPY: Record<string, string> = {
   ROLE_HAS_USERS: 'El rol todavía tiene usuarios asignados.',
   PERMISSION_SET_NOT_FOUND: 'No se encontró el conjunto de permisos.',
   LAST_SETUP_MANAGER: 'Debe quedar al menos una persona administradora activa.',
+  LAB_BUSY: 'Ya hay una prueba en curso en esta empresa. Esperá a que termine.',
+  LAB_CAP_REACHED: 'Se llegó al tope mensual de pruebas. Lo podés cambiar en Laboratorio, Ajustes.',
+  LAB_KEY_UNAVAILABLE: 'La clave elegida para las pruebas no se puede usar. Elegí otra en Laboratorio, Ajustes.',
   PLATFORM_PERMISSION: 'Ese acceso lo administra el equipo de Vantegrate.',
   PERMISSION_SET_MANAGED:
     'Este conjunto de permisos es de solo lectura y no se puede modificar.',
