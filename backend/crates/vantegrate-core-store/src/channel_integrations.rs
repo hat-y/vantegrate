@@ -59,6 +59,32 @@ pub struct ChannelLine {
 const LINE_COLUMNS: &str = "id, channel, provider, external_line_id, display_name, is_active, \
     account_id, access_token_credential, app_secret_credential, created_at, updated_at";
 
+impl ChannelLine {
+    /// Whether it can talk to Meta.
+    pub fn sends_meta(&self) -> bool {
+        self.provider == PROVIDER_META_CLOUD && self.is_active
+    }
+}
+
+/// Why no single line stands for a chat with none recorded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoOnlyLine {
+    NoneActive,
+    SeveralActive,
+}
+
+/// The tenant's only active WhatsApp line.
+pub fn only_whatsapp_line(lines: &[ChannelLine]) -> Result<&ChannelLine, NoOnlyLine> {
+    let mut active = lines
+        .iter()
+        .filter(|l| l.channel == "Whatsapp" && l.sends_meta());
+    match (active.next(), active.next()) {
+        (Some(line), None) => Ok(line),
+        (None, _) => Err(NoOnlyLine::NoneActive),
+        _ => Err(NoOnlyLine::SeveralActive),
+    }
+}
+
 fn snapshot(l: &ChannelLine) -> serde_json::Value {
     json!({
         "channel": l.channel,

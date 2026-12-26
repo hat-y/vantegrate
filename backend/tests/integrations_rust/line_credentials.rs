@@ -295,3 +295,68 @@ async fn a_credential_a_line_names_cannot_stop_being_bearer() {
         .assert_status(200);
     credential(&h, &t, &token_key, others[0].clone()).await;
 }
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, CONTRACT_USERNAME, CONTRACT_PASSWORD"]
+async fn a_credential_deleted_while_it_is_being_named_is_the_same_field_error_as_a_missing_one() {
+    let h = host("acme");
+    let t = admin(&h).await;
+    let line = create_line(&h, &t, &phone_id(), "FAKE race").await;
+    line.assert_status(201);
+    let lines = format!("{BASE}/lines");
+    let patch = format!("{lines}/{}", line.body["id"].as_str().unwrap());
+    let pool = sql().await;
+
+    for (method, path, field, statement) in [
+        (
+            Method::POST,
+            &lines,
+            "accessTokenCredential",
+            "INSERT INTO channel_lines",
+        ),
+        (
+            Method::PATCH,
+            &patch,
+            "appSecretCredential",
+            "UPDATE channel_lines SET",
+        ),
+    ] {
+        let key = unique("wa_race_");
+        credential(&h, &t, &key, json!({ "secret": "FAKE-race-1234" })).await;
+        let mut body = json!({ field: key });
+        if method == Method::POST {
+            body["channel"] = json!("Whatsapp");
+            body["externalLineId"] = json!(phone_id());
+            body["displayName"] = json!("FAKE race");
+        }
+        // Deleted but not committed: the check still sees it, the write waits for this.
+        let mut delete = pool.begin().await.unwrap();
+        sqlx::query("DELETE FROM external_credentials WHERE provider = $1")
+            .bind(&key)
+            .execute(&mut *delete)
+            .await
+            .unwrap();
+        let (h2, t2, path2) = (h.clone(), t.clone(), path.to_string());
+        let request =
+            tokio::spawn(async move { call(method, &h2, &path2, Some(&t2), Some(body)).await });
+        let waiting = "SELECT count(*) FROM pg_stat_activity \
+             WHERE wait_event_type = 'Lock' AND datname = current_database() \
+               AND query LIKE $1 || '%'";
+        let watch = sql().await;
+        for attempt in 0.. {
+            let blocked: i64 = sqlx::query_scalar(waiting)
+                .bind(statement)
+                .fetch_one(&watch)
+                .await
+                .unwrap();
+            if blocked > 0 {
+                break;
+            }
+            assert!(attempt < 200, "the write never waited for the delete");
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        }
+        delete.commit().await.unwrap();
+        let res = request.await.unwrap();
+        assert_eq!(pointers(&res), [format!("/{field}")]);
+    }
+}

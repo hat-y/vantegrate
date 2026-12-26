@@ -16,8 +16,8 @@
 //! stops claiming and lets running deliveries finish within the drain) and is registered in
 //! `background.rs`.
 //!
-//! Routing: `Whatsapp` -> Meta Cloud API from the line the conversation came in by
-//! (`channel_line_id`) with that line's access token (its own credential, else the tenant's); an
+//! Routing: `Whatsapp` -> Meta Cloud API from the line the reply was queued for (the outbox row's
+//! `channel_line_id`; the conversation's for a row without one) with that line's access token (its own credential, else the tenant's); an
 //! inactive line never sends through another one. A conversation with no recorded line uses the
 //! tenant's line only when exactly one WhatsApp line is active. To the customer's original Meta number (`subscriber_id`, falling back to the normalized session key);
 //! `Web` -> marked `sent` at once (the widget reads the history); anything else -> `dead`
@@ -40,7 +40,7 @@ use tokio::sync::watch;
 use tokio::task::JoinSet;
 use uuid::Uuid;
 use vantegrate_core_outbound::{MetaError, Outbound, Secret, split_bubbles};
-use vantegrate_core_store::channel_integrations::{ChannelLine, PROVIDER_META_CLOUD};
+use vantegrate_core_store::channel_integrations::{ChannelLine, NoOnlyLine, only_whatsapp_line};
 use vantegrate_core_store::chat_outbound::{ChatOutbound, DeliveryTarget, WINDOW_CLOSED_PREFIX};
 use vantegrate_core_store::secrets::SecretKeys;
 use vantegrate_core_store::{Store, StoreError, TenantContext, TenantTx};
@@ -96,22 +96,6 @@ pub enum Verdict {
     Retry(String),
     /// Never again.
     Dead(String),
-}
-
-fn usable(line: &ChannelLine) -> bool {
-    line.provider == PROVIDER_META_CLOUD && line.is_active
-}
-
-/// The line of a conversation with none recorded: the tenant's only active WhatsApp one.
-pub(crate) fn only_line(lines: &[ChannelLine]) -> Result<&ChannelLine, &'static str> {
-    let mut active = lines
-        .iter()
-        .filter(|l| l.channel == "Whatsapp" && usable(l));
-    match (active.next(), active.next()) {
-        (Some(line), None) => Ok(line),
-        (None, _) => Err(NO_LINE),
-        _ => Err(LINE_UNKNOWN),
-    }
 }
 
 /// What one message needs to reach Meta, or why it cannot.
@@ -284,13 +268,14 @@ impl Dispatcher {
             return Ok(Err(NO_INTEGRATIONS.into()));
         };
         let line = match recorded {
-            Some(id) => match lines.iter().find(|l| l.id == id && usable(l)) {
+            Some(id) => match lines.iter().find(|l| l.id == id && l.sends_meta()) {
                 Some(line) => line,
                 None => return Ok(Err(LINE_INACTIVE.into())),
             },
-            None => match only_line(lines) {
+            None => match only_whatsapp_line(lines) {
                 Ok(line) => line,
-                Err(reason) => return Ok(Err(reason.into())),
+                Err(NoOnlyLine::NoneActive) => return Ok(Err(NO_LINE.into())),
+                Err(NoOnlyLine::SeveralActive) => return Ok(Err(LINE_UNKNOWN.into())),
             },
         };
         let named = line.access_token_credential.as_deref();
@@ -302,7 +287,8 @@ impl Dispatcher {
                 }),
                 Ok(None) => Err(NO_TOKEN.into()),
                 Err(e) => {
-                    tracing::error!(line = %line.id, error = %e,
+                    tracing::error!(line = %line.id, credential = named.unwrap_or("meta_cloud_access_token"),
+                    error = %e,
                     "chat dispatcher: opening the channel credentials failed");
                     Err(BAD_CREDENTIALS.into())
                 }

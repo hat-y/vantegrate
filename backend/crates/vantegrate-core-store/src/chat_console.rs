@@ -220,19 +220,24 @@ impl TenantTx {
         Ok(rows.into_iter().collect())
     }
 
-    /// Records the line an inbound message arrived through (the Meta webhook). The latest line
-    /// wins. Whether a live conversation matched.
+    /// Records the line an inbound message sent at `sent` arrived through (the Meta webhook). The
+    /// newest message wins: one older than another already stored does not move the line. Whether
+    /// the line changed.
     pub async fn set_chat_conversation_line(
         &mut self,
         conversation_id: Uuid,
         line_id: Uuid,
+        sent: DateTime<Utc>,
     ) -> Result<bool, StoreError> {
         let done = sqlx::query(
             "UPDATE console_conversations SET channel_line_id = $2 \
-             WHERE id = $1 AND deleted_at IS NULL AND channel_line_id IS DISTINCT FROM $2",
+             WHERE id = $1 AND deleted_at IS NULL AND channel_line_id IS DISTINCT FROM $2 \
+               AND (channel_line_id IS NULL OR NOT EXISTS (SELECT 1 FROM console_messages m \
+                    WHERE m.conversation_id = $1 AND m.is_inbound AND m.sent_date > $3))",
         )
         .bind(conversation_id)
         .bind(line_id)
+        .bind(sent)
         .execute(&mut **self)
         .await?;
         Ok(done.rows_affected() == 1)

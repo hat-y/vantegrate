@@ -4,6 +4,8 @@
 use serde::{Deserialize, Serialize};
 use typeshare::typeshare;
 
+use crate::groups::present;
+
 /// The channels a line can serve (mirrors the CHECK of migration 0027 and the chat channels).
 pub const CHANNELS: [&str; 4] = ["Whatsapp", "Instagram", "TikTok", "Web"];
 
@@ -24,12 +26,15 @@ pub struct ChannelLineDto {
     #[serde(rename = "isActive")]
     pub is_active: bool,
     /// WhatsApp account (WABA) id.
+    #[typeshare(serialized_as = "Option<Option<String>>")]
     #[serde(rename = "accountId")]
     pub account_id: Option<String>,
     /// Key of the external credential used as access token; `null` = the company's.
+    #[typeshare(serialized_as = "Option<Option<String>>")]
     #[serde(rename = "accessTokenCredential")]
     pub access_token_credential: Option<String>,
     /// Key of the external credential used as app secret; `null` = the company's.
+    #[typeshare(serialized_as = "Option<Option<String>>")]
     #[serde(rename = "appSecretCredential")]
     pub app_secret_credential: Option<String>,
     #[serde(rename = "createdAt")]
@@ -74,10 +79,13 @@ pub struct CreateChannelLineRequest {
     pub external_line_id: String,
     #[serde(default, rename = "displayName")]
     pub display_name: String,
+    #[typeshare(serialized_as = "Option<Option<String>>")]
     #[serde(default, rename = "accountId")]
     pub account_id: Option<String>,
+    #[typeshare(serialized_as = "Option<Option<String>>")]
     #[serde(default, rename = "accessTokenCredential")]
     pub access_token_credential: Option<String>,
+    #[typeshare(serialized_as = "Option<Option<String>>")]
     #[serde(default, rename = "appSecretCredential")]
     pub app_secret_credential: Option<String>,
 }
@@ -91,12 +99,16 @@ pub struct UpdateChannelLineRequest {
     pub display_name: Option<String>,
     #[serde(default, rename = "isActive")]
     pub is_active: Option<bool>,
-    #[serde(default, rename = "accountId")]
-    pub account_id: Option<String>,
-    #[serde(default, rename = "accessTokenCredential")]
-    pub access_token_credential: Option<String>,
-    #[serde(default, rename = "appSecretCredential")]
-    pub app_secret_credential: Option<String>,
+    #[serde(default, rename = "accountId", deserialize_with = "present")]
+    pub account_id: Option<Option<String>>,
+    #[serde(
+        default,
+        rename = "accessTokenCredential",
+        deserialize_with = "present"
+    )]
+    pub access_token_credential: Option<Option<String>>,
+    #[serde(default, rename = "appSecretCredential", deserialize_with = "present")]
+    pub app_secret_credential: Option<Option<String>>,
 }
 
 /// `PUT .../credentials/{kind}` body: `{ "value": "<the credential>" }`. Not `Debug`.

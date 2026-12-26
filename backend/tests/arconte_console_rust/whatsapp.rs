@@ -377,3 +377,109 @@ async fn a_file_is_downloaded_with_the_token_of_the_line_it_came_in_by() {
         .ok(200);
     reset_settings().await;
 }
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, OPENROUTER_STUB_ADDR and META_STUB_ADDR"]
+async fn a_file_that_cannot_be_fetched_for_lack_of_its_credential_is_flagged_on_the_chat() {
+    configure(json!({"WhatsAppIntake": true})).await;
+    let line = new_line().await;
+    let t = admin(ACME).await;
+    let key = unique("token_broken_");
+    api(
+        Method::PUT,
+        ACME,
+        &format!("/api/v1/admin/external-credentials/{key}"),
+        Some(&t),
+        Some(json!({ "secret": "fake-token-broken-0001" })),
+    )
+    .await
+    .ok(200);
+    let id: Uuid = sqlx::query_scalar("SELECT id FROM channel_lines WHERE external_line_id = $1")
+        .bind(&line)
+        .fetch_one(&sql().await)
+        .await
+        .unwrap();
+    let patch = format!("{CHANNELS}/lines/{id}");
+    let body = json!({ "accessTokenCredential": key });
+    api(Method::PATCH, ACME, &patch, Some(&t), Some(body))
+        .await
+        .ok(200);
+    sqlx::query(
+        "UPDATE external_credentials \
+         SET ciphertext = set_byte(ciphertext, 0, get_byte(ciphertext, 0) # 255) \
+         WHERE provider = $1",
+    )
+    .bind(&key)
+    .execute(&sql().await)
+    .await
+    .unwrap();
+
+    let (from, media) = (wa_id(), unique("media."));
+    media_stub::register(&media, "application/pdf", pdf(&unique("broken-")));
+    let message = document_message(&from, &unique("wamid."), &media, "application/pdf", "a.pdf");
+    deliver(&line, &from, message).await.ok(200);
+    let conversation = conversation_id(&from).await;
+
+    // The first failure is retried; make the next attempt the last one, now.
+    let job = "queue = 'arconte.whatsapp_media' AND payload->>'conversationId' = $1";
+    for attempt in 0.. {
+        let done = sqlx::query(&format!(
+            "UPDATE jobs SET max_attempts = attempts + 1, run_at = now() \
+             WHERE {job} AND state = 'pending' AND attempts >= 1"
+        ))
+        .bind(conversation.to_string())
+        .execute(&sql().await)
+        .await
+        .unwrap();
+        if done.rows_affected() == 1 {
+            break;
+        }
+        assert!(attempt < 120, "the job never failed once");
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+    }
+    let mut state = String::new();
+    for _ in 0..120 {
+        state = sqlx::query_scalar(&format!("SELECT state FROM jobs WHERE {job}"))
+            .bind(conversation.to_string())
+            .fetch_one(&sql().await)
+            .await
+            .unwrap();
+        if state == "dead" {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+    }
+    assert_eq!(state, "dead");
+
+    let thread = get(
+        ACME,
+        &format!("/api/chat/conversations/{conversation}/messages"),
+        &t,
+    )
+    .await
+    .ok(200);
+    let notes: Vec<&str> = thread["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|m| m["text"].as_str())
+        .filter(|text| text.contains("No se pudo descargar un archivo"))
+        .collect();
+    assert_eq!(notes.len(), 1, "{thread}");
+    let flagged: bool = sqlx::query_scalar(
+        "SELECT needs_human_intervention FROM console_conversations WHERE id = $1",
+    )
+    .bind(conversation)
+    .fetch_one(&sql().await)
+    .await
+    .unwrap();
+    assert!(flagged);
+    assert_eq!(documents_of(conversation).await, 0);
+    assert!(media_stub::requests_for(&media).is_empty());
+
+    let body = json!({ "accessTokenCredential": null });
+    api(Method::PATCH, ACME, &patch, Some(&t), Some(body))
+        .await
+        .ok(200);
+    reset_settings().await;
+}

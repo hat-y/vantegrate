@@ -1,5 +1,6 @@
 //! Each line's events are accepted only with that line's app secret (S27).
 
+use super::restart::Server;
 use super::*;
 
 /// A credential of `host`'s tenant with `body` (`secret`, `authType`...).
@@ -47,21 +48,22 @@ async fn make_unusable(key: &str) {
     .unwrap();
 }
 
-/// A delivered-to-Meta reply of a chat that came in by `line` (`None`: nothing recorded).
-async fn sent_row(host: &str, line: Option<&str>) -> (Uuid, String) {
+/// A reply Meta accepted: of a chat now on `chat`, queued for `line` (`None`: nothing recorded, as
+/// rows queued before lines were).
+async fn sent_row(host: &str, chat: Option<&str>, line: Option<&str>) -> (Uuid, String) {
     let pool = sql().await;
     let tenant = tenant_id(&pool, host).await;
     let (conversation, message, outbox) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
     let provider_id = unique("wamid.OUT");
     sqlx::query("INSERT INTO console_conversations (id, tenant_id, channel, session_key, channel_line_id) \
          VALUES ($1, $2, 'Whatsapp', $3, (SELECT id FROM channel_lines WHERE external_line_id = $4))")
-        .bind(conversation).bind(tenant).bind(wa_id()).bind(line).execute(&pool).await.unwrap();
+        .bind(conversation).bind(tenant).bind(wa_id()).bind(chat).execute(&pool).await.unwrap();
     sqlx::query("INSERT INTO console_messages (id, tenant_id, conversation_id, text, is_inbound, is_agent_message, source, sent_date) \
          VALUES ($1, $2, $3, 'respuesta', false, true, 'bot', now())")
         .bind(message).bind(tenant).bind(conversation).execute(&pool).await.unwrap();
-    sqlx::query("INSERT INTO chat_outbound_messages (id, tenant_id, conversation_id, message_id, channel, status, attempts, provider_message_id) \
-         VALUES ($1, $2, $3, $4, 'Whatsapp', 'sent', 1, $5)")
-        .bind(outbox).bind(tenant).bind(conversation).bind(message).bind(&provider_id)
+    sqlx::query("INSERT INTO chat_outbound_messages (id, tenant_id, conversation_id, message_id, channel, status, attempts, provider_message_id, channel_line_id) \
+         VALUES ($1, $2, $3, $4, 'Whatsapp', 'sent', 1, $5, (SELECT id FROM channel_lines WHERE external_line_id = $6))")
+        .bind(outbox).bind(tenant).bind(conversation).bind(message).bind(&provider_id).bind(line)
         .execute(&pool).await.unwrap();
     (outbox, provider_id)
 }
@@ -104,8 +106,8 @@ async fn a_lines_events_are_accepted_only_with_that_lines_secret() {
     // One body, one signature: only the lines it covers are delivered, messages and statuses.
     for (signing, covered, dropped) in [(&secret, &own, &plain), (&company, &plain, &own)] {
         let (wa_in, wa_out) = (wa_id(), wa_id());
-        let (covered_row, covered_wamid) = sent_row(ACME, Some(covered)).await;
-        let (dropped_row, dropped_wamid) = sent_row(ACME, Some(dropped)).await;
+        let (covered_row, covered_wamid) = sent_row(ACME, Some(covered), Some(covered)).await;
+        let (dropped_row, dropped_wamid) = sent_row(ACME, Some(dropped), Some(dropped)).await;
         let failed =
             |id: &str| json!([{ "id": id, "status": "failed", "errors": [{ "code": 1 }] }]);
         let payload = json!({ "object": "whatsapp_business_account", "entry": [{ "id": "WABA",
@@ -140,7 +142,8 @@ async fn a_lines_events_are_accepted_only_with_that_lines_secret() {
 async fn fail(line: &str, wamid: &str, secret: &str) {
     let status = json!([{ "id": wamid, "status": "failed", "errors": [{ "code": 1 }] }]);
     let payload = envelope(line, json!([]), json!([]), status);
-    post_event(ACME, &payload, secret).await.assert_status(200);
+    let res = post_event(ACME, &payload, secret).await;
+    assert!(matches!(res.status.as_u16(), 200 | 401), "{}", res.text);
 }
 
 #[tokio::test]
@@ -163,8 +166,8 @@ async fn a_status_applies_only_to_a_chat_of_the_line_that_signed_it() {
     }
     let first = new_line(ACME).await;
 
-    // No recorded line: the only active one could have sent it.
-    let (row, id) = sent_row(ACME, None).await;
+    // Nothing recorded and one active line.
+    let (row, id) = sent_row(ACME, None, None).await;
     fail(&first, &id, &company).await;
     assert_eq!(outbox_status(row).await, "failed");
 
@@ -173,17 +176,103 @@ async fn a_status_applies_only_to_a_chat_of_the_line_that_signed_it() {
     let (second_id, second) = line_with_secret(ACME, &t, &key).await;
 
     // A reply of the second line, signed with the first line's secret and claiming it.
-    let (row, id) = sent_row(ACME, Some(&second)).await;
+    let (row, id) = sent_row(ACME, Some(&first), Some(&second)).await;
     fail(&first, &id, &company).await;
     assert_eq!(outbox_status(row).await, "sent");
     fail(&second, &id, &secret).await;
     assert_eq!(outbox_status(row).await, "failed");
 
-    // No recorded line and two active ones: neither can claim it.
-    let (row, id) = sent_row(ACME, None).await;
-    fail(&first, &id, &company).await;
-    fail(&second, &id, &secret).await;
+    // A reply queued before lines were recorded: any of the company's lines could have sent it, so
+    // its status is not lost when the chat has since moved.
+    let (row, id) = sent_row(ACME, Some(&second), None).await;
+    fail(&first, &id, "no-such-secret-at-all").await;
     assert_eq!(outbox_status(row).await, "sent");
+    fail(&first, &id, &company).await;
+    assert_eq!(outbox_status(row).await, "failed");
 
     unlink(ACME, &t, &second_id).await;
+}
+
+/// Posts `body` to a server of the test's own.
+async fn post_to(base: &str, body: &[u8], secret: &str) -> u16 {
+    let headers = [("x-hub-signature-256", signature(secret, body))];
+    let path = "/webhooks/meta/acme";
+    request(
+        base,
+        Method::POST,
+        ACME,
+        path,
+        &headers,
+        Some(body.to_vec()),
+    )
+    .await
+    .status
+    .as_u16()
+}
+
+#[tokio::test]
+#[ignore = "requires the contract harness (SERVER_BIN, APP_DATABASE_URL, RESTART_ADDR)"]
+async fn an_unreadable_app_secret_only_delays_deliveries_of_an_active_line_and_is_counted() {
+    let plain = new_line(ACME).await;
+    let t = admin(ACME).await;
+    let (key, secret) = (unique("app_broken_"), unique("fake-app-secret-broken-"));
+    credential(ACME, &t, &key, json!({ "secret": secret })).await;
+    let (own_id, own) = line_with_secret(ACME, &t, &key).await;
+    sqlx::query(
+        "UPDATE external_credentials \
+         SET ciphertext = set_byte(ciphertext, 0, get_byte(ciphertext, 0) # 255) \
+         WHERE provider = $1",
+    )
+    .bind(&key)
+    .execute(&sql().await)
+    .await
+    .unwrap();
+    let base = format!("http://{}", env("RESTART_ADDR"));
+    let genuine = serde_json::to_vec(&inbound(&own, &wa_id(), &wamid(), "hola", "X")).unwrap();
+    let other = serde_json::to_vec(&inbound(&plain, &wa_id(), &wamid(), "hola", "X")).unwrap();
+    let company = app_secret(ACME);
+    let active = |on: bool| {
+        let path = format!("{CHANNELS}/lines/{own_id}");
+        let t = t.clone();
+        async move {
+            api(
+                Method::PATCH,
+                ACME,
+                &path,
+                Some(&t),
+                Some(json!({ "isActive": on })),
+            )
+            .await
+            .assert_status(200);
+        }
+    };
+
+    // Inactive: a bad signature is the usual 401, counted until it is 429.
+    active(false).await;
+    {
+        let _server = Server::limited(2).await;
+        for expected in [401, 401, 429] {
+            assert_eq!(post_to(&base, &other, "not-the-secret").await, expected);
+        }
+    }
+
+    // Active: its delivery cannot be verified, so Meta must retry; it is counted all the same.
+    active(true).await;
+    let log = std::env::temp_dir().join(unique("webhook-log-"));
+    {
+        let _server = Server::logging(2, &log).await;
+        assert_eq!(post_to(&base, &genuine, &secret).await, 500);
+        assert_eq!(post_to(&base, &other, "not-the-secret").await, 500);
+        assert_eq!(post_to(&base, &other, "not-the-secret").await, 429);
+        // What can be verified is never refused.
+        assert_eq!(post_to(&base, &other, &company).await, 200);
+    }
+    let logged = std::fs::read_to_string(&log).unwrap();
+    std::fs::remove_file(&log).unwrap();
+    for part in [key.as_str(), &own_id, "meta.webhook.bad_signature"] {
+        assert!(logged.contains(part), "{part}: {logged}");
+    }
+    assert!(!logged.contains(&secret), "{logged}");
+
+    unlink(ACME, &t, &own_id).await;
 }

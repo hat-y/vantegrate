@@ -39,6 +39,7 @@ use vantegrate_core_types::modules;
 
 use crate::arconte_documents::{feature_on, load_settings};
 use crate::arconte_intake::{Origin, clean_name, judge, store_document};
+use crate::chat_bot::flag_needs_human;
 use crate::error::ApiError;
 use crate::permission_sets::internal;
 
@@ -54,6 +55,10 @@ pub const UNUSABLE_FILE_REPLY: &str = "No pudimos leer el archivo que mandaste. 
 /// Said when the reading failed: a person takes over.
 pub const READ_FAILED_REPLY: &str =
     "No pudimos leer tu documento. Un integrante del equipo lo va a revisar.";
+
+/// Told to the operators when a received file is given up for lack of its credential.
+const FILE_NOT_FETCHED: &str =
+    "No se pudo descargar un archivo recibido por WhatsApp. Revisá la credencial del canal.";
 
 /// The media block of an inbound message.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -194,13 +199,21 @@ async fn handle(
         .iter()
         .find(|l| Some(l.id) == work.line)
         .and_then(|l| l.access_token_credential.as_deref());
-    let token = tx
-        .load_line_secret(&keys, named, "access_token")
-        .await
-        .map_err(|e| {
-            tracing::error!(event = "arconte.whatsapp.credentials", error = %e);
-            JobError(e.to_string())
-        })?;
+    let token = match tx.load_line_secret(&keys, named, "access_token").await {
+        Ok(token) => token,
+        Err(e) => {
+            tracing::error!(event = "arconte.whatsapp.credentials", line = ?work.line,
+                credential = named.unwrap_or("meta_cloud_access_token"), error = %e);
+            // No more retries: the file is not coming, so a person has to see it on the chat.
+            if job.attempts >= job.max_attempts {
+                flag_needs_human(&mut tx, work.conversation, FILE_NOT_FETCHED)
+                    .await
+                    .map_err(|_| JobError("the chat could not be flagged".into()))?;
+                tx.commit().await?;
+            }
+            return Err(JobError(e.to_string()));
+        }
+    };
     drop(tx);
     let Some(token) = token else {
         tracing::warn!(event = "arconte.whatsapp.no_token", tenant = %tenant.slug());

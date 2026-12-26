@@ -30,11 +30,11 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, patch, put};
 use serde_json::Value;
 use uuid::Uuid;
-use vantegrate_core_store::TenantTx;
 use vantegrate_core_store::channel_integrations::{
     ChannelLine, CreateLine, CredentialStatus, LineChanges, NewChannelLine, PROVIDER_META_CLOUD,
     SECRET_KINDS,
 };
+use vantegrate_core_store::{StoreError, TenantTx};
 use vantegrate_core_types::FieldError;
 use vantegrate_core_types::channel_integrations::{
     CHANNELS, ChannelCredentialStatusDto, ChannelIntegrationsDto, ChannelLineDto,
@@ -138,6 +138,29 @@ fn check_account_id(f: &mut Fields, id: Option<&str>) {
     );
 }
 
+fn unusable_credential(pointer: &str) -> FieldError {
+    FieldError {
+        pointer: pointer.into(),
+        detail:
+            "No hay una credencial de tipo «bearer» con ese identificador en Credenciales externas."
+                .into(),
+    }
+}
+
+/// A credential deleted between the check and the write is the same error as a missing one.
+fn line_write_error(e: StoreError) -> ApiError {
+    let constraint = match &e {
+        StoreError::Db(db) => db.as_database_error().and_then(|d| d.constraint()),
+        _ => None,
+    };
+    let pointer = match constraint {
+        Some("channel_lines_access_token_credential_fk") => "/accessTokenCredential",
+        Some("channel_lines_app_secret_credential_fk") => "/appSecretCredential",
+        _ => return internal(&e),
+    };
+    ApiError::validation(vec![unusable_credential(pointer)])
+}
+
 /// Before a line starts naming a credential: the grant again inside the transaction, and the lock
 /// that keeps the credential's type from changing under the check.
 async fn guard_reference_write(tx: &mut TenantTx, actor: Uuid) -> Result<(), ApiError> {
@@ -164,10 +187,7 @@ async fn check_references(
             .await
             .map_err(|e| internal(&e))?
         {
-            errors.push(FieldError {
-                pointer: pointer.into(),
-                detail: "No hay una credencial de tipo «bearer» con ese identificador en Credenciales externas.".into(),
-            });
+            errors.push(unusable_credential(pointer));
         }
     }
     if errors.is_empty() {
@@ -225,7 +245,7 @@ async fn create_line(
     match tx
         .create_channel_line(&new, guard.principal.user.id)
         .await
-        .map_err(|e| internal(&e))?
+        .map_err(line_write_error)?
     {
         CreateLine::Created(line) => {
             tx.commit().await.map_err(|e| internal(&e))?;
@@ -271,9 +291,11 @@ async fn update_line(
         "/displayName",
         "displayName must be text",
     );
-    check_account_id(&mut f, req.account_id.as_deref());
-    let names_credential =
-        req.access_token_credential.is_some() || req.app_secret_credential.is_some();
+    let account = req.account_id.as_ref().map(Option::as_deref);
+    let token = req.access_token_credential.as_ref().map(Option::as_deref);
+    let secret = req.app_secret_credential.as_ref().map(Option::as_deref);
+    check_account_id(&mut f, account.flatten());
+    let names_credential = token.flatten().is_some() || secret.flatten().is_some();
     if names_credential {
         require_grant(&guard.principal.capabilities)?;
     }
@@ -285,28 +307,18 @@ async fn update_line(
     if names_credential {
         guard_reference_write(&mut tx, guard.principal.user.id).await?;
     }
-    check_references(
-        &mut tx,
-        req.access_token_credential.as_deref(),
-        req.app_secret_credential.as_deref(),
-    )
-    .await?;
-    let sent =
-        |member: &str, value: &'_ Option<String>| map.contains_key(member).then(|| value.clone());
-    let account = sent("accountId", &req.account_id);
-    let token = sent("accessTokenCredential", &req.access_token_credential);
-    let secret = sent("appSecretCredential", &req.app_secret_credential);
+    check_references(&mut tx, token.flatten(), secret.flatten()).await?;
     let changes = LineChanges {
         display_name: req.display_name.as_deref().map(str::trim),
         is_active: req.is_active,
-        account_id: account.as_ref().map(Option::as_deref),
-        access_token_credential: token.as_ref().map(Option::as_deref),
-        app_secret_credential: secret.as_ref().map(Option::as_deref),
+        account_id: account,
+        access_token_credential: token,
+        app_secret_credential: secret,
     };
     let Some(line) = tx
         .update_channel_line(id, &changes, guard.principal.user.id)
         .await
-        .map_err(|e| internal(&e))?
+        .map_err(line_write_error)?
     else {
         return Err(not_found());
     };

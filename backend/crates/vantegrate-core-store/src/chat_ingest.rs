@@ -86,23 +86,20 @@ impl TenantTx {
         Ok(Page::from_rows(rows, limit))
     }
 
-    /// Whether `line` may report on the reply with this provider id: its conversation came in by
-    /// that line, or has none recorded and `or_unrecorded`.
+    /// Whether `line` may report on the reply with this provider id: it was queued for that line.
+    /// A row without a recorded line was sent before lines were recorded, so any of the tenant's
+    /// lines may have sent it.
     pub async fn chat_reply_is_of_line(
         &mut self,
         provider_message_id: &str,
         line: Uuid,
-        or_unrecorded: bool,
     ) -> Result<bool, StoreError> {
         Ok(sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM chat_outbound_messages o \
-             JOIN console_conversations c ON c.id = o.conversation_id AND c.tenant_id = o.tenant_id \
-             WHERE o.provider_message_id = $1 \
-               AND (c.channel_line_id = $2 OR (c.channel_line_id IS NULL AND $3)))",
+            "SELECT EXISTS (SELECT 1 FROM chat_outbound_messages WHERE provider_message_id = $1 \
+               AND (channel_line_id IS NULL OR channel_line_id = $2))",
         )
         .bind(provider_message_id)
         .bind(line)
-        .bind(or_unrecorded)
         .fetch_one(&mut **self)
         .await?)
     }

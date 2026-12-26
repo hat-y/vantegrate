@@ -9,7 +9,7 @@
 //!   the JSON is parsed, against the app secrets of the tenant and of its lines; matching none is
 //!   401 and nothing is stored. Then the messages and statuses of a line are applied only when the
 //!   signature matches THAT line's secret (its own credential, else the tenant's); the rest are
-//!   dropped. A status also needs its reply's conversation to have come in by that line. A line whose named credential cannot be opened makes the answer 500 (Meta retries)
+//!   dropped. A status also needs its reply to have been queued for that line. A line whose named credential cannot be opened makes the answer 500 (Meta retries)
 //!   after the other lines are applied. Once the signature is valid the answer is 200 even for items that are ignored or a
 //!   body that is not Meta's JSON (Meta retries every non-2xx). A database failure is the one
 //!   exception: 500, so Meta retries, which is safe because inbound messages are idempotent by
@@ -30,6 +30,7 @@ use hmac::{Hmac, Mac};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
+use std::net::IpAddr;
 use std::time::{Duration, Instant};
 use subtle::ConstantTimeEq;
 use uuid::Uuid;
@@ -45,7 +46,6 @@ use crate::app::AppState;
 use crate::arconte_whatsapp::{MediaRef, enqueue_media};
 use crate::auth::ClientIp;
 use crate::chat_bot::route_inbound;
-use crate::chat_dispatch::only_line;
 use crate::error::{ApiError, code};
 use crate::modules::{ModuleRequirement, SelliumChat};
 use crate::permission_sets::{begin, internal};
@@ -436,13 +436,15 @@ fn header<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
 /// when the secret could not be opened.
 type SignedLines = HashMap<Uuid, Option<bool>>;
 
-/// The tenant and what the signature covers. `Ok(None)` when it matches no secret of the tenant
-/// (or there is no tenant or secret): one 401, whatever the body says.
+/// The tenant and what the signature covers. `Ok(None)` when it matches no readable secret of the
+/// tenant (or there is no tenant or secret): one 401, whatever the body says. When an ACTIVE line's
+/// secret cannot be opened the delivery may be genuine, so it is a counted 500 that Meta retries.
 async fn signed_by(
     state: &AppState,
     slug: &str,
     body: &[u8],
     signature: Option<&str>,
+    ip: IpAddr,
 ) -> Result<Option<(TenantContext, SignedLines)>, ApiError> {
     let Some(keys) = state.config.channel_keys.clone() else {
         return Err(not_configured());
@@ -460,7 +462,7 @@ async fn signed_by(
     let mut named: Vec<Option<&str>> = vec![None];
     named.extend(lines.iter().map(|l| l.app_secret_credential.as_deref()));
     let mut checked: HashMap<Option<&str>, Option<bool>> = HashMap::new();
-    let (mut configured, mut unreadable) = (false, None);
+    let mut configured = false;
     for name in named {
         if checked.contains_key(&name) {
             continue;
@@ -472,21 +474,33 @@ async fn signed_by(
             }
             Err(CredentialsError::Store(e)) => return Err(internal(&e)),
             Err(e) => {
-                tracing::error!(event = "meta.webhook.bad_app_secret", tenant = %slug, error = %e);
-                unreadable = Some(e);
+                let failed: Vec<Uuid> = lines
+                    .iter()
+                    .filter(|l| l.app_secret_credential.as_deref() == name)
+                    .map(|l| l.id)
+                    .collect();
+                tracing::error!(event = "meta.webhook.bad_app_secret", tenant = %slug,
+                    credential = name.unwrap_or("meta_cloud_app_secret"), lines = ?failed,
+                    error = %e);
                 None
             }
         };
         checked.insert(name, matches);
     }
     if !checked.values().any(|m| *m == Some(true)) {
-        if let Some(e) = unreadable {
-            return Err(ApiError::internal(&e));
-        }
-        if configured {
-            tracing::warn!(event = "meta.webhook.bad_signature", tenant = %slug);
+        let unverifiable = lines
+            .iter()
+            .any(|l| l.is_active && checked[&l.app_secret_credential.as_deref()].is_none());
+        if configured || unverifiable {
+            tracing::warn!(event = "meta.webhook.bad_signature", tenant = %slug, unverifiable);
         } else {
             tracing::warn!(event = "meta.webhook.no_app_secret", tenant = %slug);
+        }
+        if unverifiable {
+            state
+                .abuse_limiter
+                .failure(Webhook::Meta, ip, Instant::now())?;
+            return Err(ApiError::internal(&SecretsError::Open));
         }
         return Ok(None);
     }
@@ -512,7 +526,7 @@ async fn receive(
         return Err(not_configured());
     }
     let signature = header(&parts.headers, "x-hub-signature-256");
-    let check = signed_by(&state, &slug, &body, signature);
+    let check = signed_by(&state, &slug, &body, signature, ip);
     let (tenant, signed) = state
         .abuse_limiter
         .authenticate(
@@ -658,12 +672,6 @@ async fn store_inbound(
         )
         .await
         .map_err(|e| internal(&e))?;
-    // The header shows the line the customer wrote to.
-    if let Some(line_id) = line_id {
-        tx.set_chat_conversation_line(conversation.id, line_id)
-            .await
-            .map_err(|e| internal(&e))?;
-    }
     // The contact's profile name only fills a missing name: an operator's rename is kept.
     if let (None, Some(name)) = (&conversation.display_name, &name) {
         tx.set_chat_display_name(conversation.id, name)
@@ -688,6 +696,12 @@ async fn store_inbound(
     };
     if !created {
         return Ok(()); // a Meta retry
+    }
+    // The header shows the line the customer last wrote to, and replies leave from it.
+    if let Some(line_id) = line_id {
+        tx.set_chat_conversation_line(conversation.id, line_id, sent)
+            .await
+            .map_err(|e| internal(&e))?;
     }
     tx.apply_chat_folder_rules(conversation.id)
         .await
@@ -722,9 +736,6 @@ async fn apply_receipts(
     receipts: &[Receipt],
 ) -> Result<(), ApiError> {
     let mut tx = begin(state, tenant).await?;
-    let lines = tx.list_channel_lines().await.map_err(|e| internal(&e))?;
-    // The same rule replies leave by, for a chat with no recorded line.
-    let sole = only_line(&lines).is_ok_and(|l| l.id == line);
     let now = Utc::now();
     for r in receipts {
         let report = match r.status.as_str() {
@@ -737,7 +748,7 @@ async fn apply_receipts(
             _ => DeliveryReport::Progress,
         };
         let outcome = if tx
-            .chat_reply_is_of_line(&r.wamid, line, sole)
+            .chat_reply_is_of_line(&r.wamid, line)
             .await
             .map_err(|e| internal(&e))?
         {

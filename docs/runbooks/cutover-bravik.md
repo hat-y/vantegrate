@@ -409,8 +409,8 @@ todavía): `/api/v1/admin/integrations/channels` (requiere `setup:manage`). Con 
   `accessTokenCredential` y `appSecretCredential` (identificador de una credencial `bearer` de
   Setup > Credenciales externas; sin ellos la línea usa las de 9.2; nombrarlas pide además
   `tool.external-credentials:execute`, y una credencial en uso no se puede quitar ni cambiar de tipo). Se cambian con `PATCH
-  .../lines/{id}` (`null` vuelve a las de la empresa). Cada respuesta sale por el número por el que
-  entró el chat, y un evento solo se acepta si está firmado con el secreto de su línea.
+  .../lines/{id}` (`null` vuelve a las de la empresa). Cada respuesta sale por el número del último mensaje del cliente al
+  escribirla (y lo conserva), y un evento solo se acepta si está firmado con el secreto de su línea.
 - [ ] **9.2 Credenciales** (de a una; el valor es de solo escritura, nunca se devuelve):
   ```sh
   curl -sS -X PUT $B/api/v1/admin/integrations/channels/credentials/verify_token  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{"value":"<VERIFY_TOKEN elegido>"}'

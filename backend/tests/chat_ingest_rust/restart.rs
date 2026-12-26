@@ -7,7 +7,7 @@ use super::agent::{model, spent, turn};
 use super::*;
 
 /// A server of the test's own; killed if the test fails before stopping it.
-struct Server(Child);
+pub(crate) struct Server(Child);
 
 impl Drop for Server {
     fn drop(&mut self) {
@@ -18,8 +18,44 @@ impl Drop for Server {
 
 impl Server {
     async fn start(drain_secs: u32) -> Self {
+        let mut command = Self::command();
+        command
+            .env("SHUTDOWN_DRAIN_SECS", drain_secs.to_string())
+            .stdout(Stdio::null());
+        Self::spawn(command).await
+    }
+
+    /// One that holds channel secrets and counts up to `failures` bad webhook signatures.
+    pub(crate) async fn limited(failures: u32) -> Self {
+        let mut command = Self::webhook(failures);
+        command.stdout(Stdio::null());
+        Self::spawn(command).await
+    }
+
+    /// [`Self::limited`], writing its log to `log`.
+    pub(crate) async fn logging(failures: u32, log: &std::path::Path) -> Self {
+        let mut command = Self::webhook(failures);
+        command.stdout(std::fs::File::create(log).unwrap());
+        Self::spawn(command).await
+    }
+
+    fn webhook(failures: u32) -> Command {
+        let mut command = Self::command();
+        command
+            // The fake master key `run-rust.sh` gives the servers.
+            .env(
+                "CHANNEL_SECRETS_KEY",
+                "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+            )
+            .env("WEBHOOK_AUTH_FAIL_IP_MAX", failures.to_string())
+            .env("LOG_FILTER", "info");
+        command
+    }
+
+    fn command() -> Command {
         let addr = env("RESTART_ADDR");
-        let child = Command::new(env("SERVER_BIN"))
+        let mut command = Command::new(env("SERVER_BIN"));
+        command
             .arg("serve")
             .env_clear()
             .env("DATABASE_URL", env("APP_DATABASE_URL"))
@@ -37,12 +73,12 @@ impl Server {
             .env("N8N_WEBHOOK_TOKEN", env("N8N_WEBHOOK_TOKEN"))
             .env("CHAT_DISPATCH_ENABLED", "false")
             .env("EMAIL_IMAP_ENABLED", "false")
-            .env("SHUTDOWN_DRAIN_SECS", drain_secs.to_string())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .expect("start the server");
-        let server = Self(child);
+            .stderr(Stdio::null());
+        command
+    }
+
+    async fn spawn(mut command: Command) -> Self {
+        let server = Self(command.spawn().expect("start the server"));
         wait_until("the server", 30, || async {
             reqwest::get(format!("http://{}/readyz", env("RESTART_ADDR")))
                 .await

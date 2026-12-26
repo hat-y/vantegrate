@@ -15,3 +15,12 @@ ALTER TABLE channel_lines
 
 GRANT UPDATE (account_id, access_token_credential, app_secret_credential)
     ON channel_lines TO vantegrate_app;
+
+-- S28: a queued reply keeps the line it was written for, so the customer writing to another number
+-- later changes neither where it leaves from nor which status events apply to it. NULL = queued
+-- before this migration, or with no line to record. Written once: no UPDATE grant.
+ALTER TABLE chat_outbound_messages
+    ADD COLUMN channel_line_id UUID,
+    ADD CONSTRAINT chat_outbound_messages_line_fk
+        FOREIGN KEY (channel_line_id, tenant_id) REFERENCES channel_lines (id, tenant_id)
+        ON DELETE SET NULL (channel_line_id);
