@@ -461,8 +461,8 @@ fn shared_lengths(records: &[&[u8]]) -> Vec<usize> {
     out
 }
 
-/// Walks the records of the workbook stream and bounds the rectangle its cells span, before the
-/// reader builds it.
+/// Walks the workbook stream the way the reader does (the globals, then every sheet from the
+/// offset its entry names, repeats and all) and bounds what its cells span and copy.
 fn check_xls_area(bytes: &[u8]) -> Result<(), ReadError> {
     let mut file = cfb::CompoundFile::open(Cursor::new(bytes)).map_err(|_| damaged())?;
     if file.exists("/EncryptedPackage") {
@@ -482,7 +482,10 @@ fn check_xls_area(bytes: &[u8]) -> Result<(), ReadError> {
     let mut lengths: Vec<usize> = Vec::new();
     let mut copied = 0usize;
     let mut total = 0u64;
-    let mut sheets = 0usize;
+    // Where the sheets still to be walked start, and whether these are the globals.
+    let (mut starts, mut globals) = (Vec::new(), true);
+    // Substreams open here (a chart nests one), the record before, and if a formula was seen.
+    let (mut open, mut last, mut formula) = (0u32, 0u16, false);
     // (first row, last row, first column, last column) of the sheet being read.
     let mut span: Option<(u16, u16, u16, u16)> = None;
     let area = |s: Option<(u16, u16, u16, u16)>| {
@@ -490,24 +493,64 @@ fn check_xls_area(bytes: &[u8]) -> Result<(), ReadError> {
             (u64::from(r1 - r0) + 1) * (u64::from(c1 - c0) + 1)
         })
     };
-    while let Some(head) = stream.get(at..at + 4) {
+    loop {
+        // A stream that just ends closes what is being read, as an EOF record does.
+        let head = stream.get(at..at + 4).unwrap_or(&[0x0A, 0, 0, 0]);
         let kind = u16::from_le_bytes([head[0], head[1]]);
         let len = usize::from(u16::from_le_bytes([head[2], head[3]]));
-        let body = stream.get(at + 4..at + 4 + len).ok_or_else(damaged)?;
+        let body = match len {
+            0 => &[][..],
+            _ => stream.get(at + 4..at + 4 + len).ok_or_else(damaged)?,
+        };
         at += 4 + len;
         let word = |i: usize| body.get(i..i + 2).map(|b| u16::from_le_bytes([b[0], b[1]]));
+        let previous = std::mem::replace(&mut last, kind);
         match kind {
-            // SST, and the CONTINUE records that carry the rest of it.
-            0x00FC => table.push(body),
-            0x003C if !table.is_empty() && lengths.is_empty() => table.push(body),
+            // The last SST of the globals wins, with the CONTINUE records right after it.
+            0x00FC if globals => table = vec![body],
+            0x003C if globals && previous == 0x00FC => {
+                table.push(body);
+                last = 0x00FC;
+            }
             0x002F => return Err(protected()),
-            0x0085 => sheets += 1,
-            0x000A => total = total.saturating_add(area(span.take())),
+            0x0085 if globals => {
+                let offset = body.get(..4).ok_or_else(damaged)?;
+                starts.push(offset.iter().rev().fold(0, |o, b| o << 8 | usize::from(*b)));
+                if starts.len() > MAX_SHEETS {
+                    return Err(too_many_sheets(starts.len()));
+                }
+            }
+            0x0809 => open += 1,
+            0x000A if open > 1 && at <= stream.len() => open -= 1,
+            0x000A => {
+                total = total.saturating_add(area(span.take()));
+                if total > MAX_XLS_AREA {
+                    return Err(too_big());
+                }
+                (globals, open, formula) = (false, 0, false);
+                let Some(start) = starts.pop() else {
+                    break;
+                };
+                at = start;
+            }
+            // The reader skips what a nested substream holds.
+            _ if open > 1 => {}
+            // The text a formula gave: without one before it, it lands on the first cell.
+            0x0207 => {
+                copied = copied.saturating_add(len);
+                if !formula {
+                    span = Some(span.map_or((0, 0, 0, 0), |(_, r1, _, c1)| (0, r1, 0, c1)));
+                }
+            }
             // The cell records: row, column and, for MULRK, the last column at the end.
             0x0002..=0x0006 | 0x00D6 | 0x00FD | 0x0203..=0x0205 | 0x027E | 0x00BD => {
                 let (Some(row), Some(col)) = (word(0), word(2)) else {
                     continue;
                 };
+                formula |= kind == 0x0006;
+                if matches!(kind, 0x0204 | 0x00D6) {
+                    copied = copied.saturating_add(len);
+                }
                 if kind == 0x00FD {
                     if lengths.is_empty() {
                         lengths = shared_lengths(&table);
@@ -518,9 +561,6 @@ fn check_xls_area(bytes: &[u8]) -> Result<(), ReadError> {
                     // A text that cannot be measured counts as the longest one.
                     let length = index.and_then(|i| lengths.get(i).copied());
                     copied = copied.saturating_add(length.unwrap_or(usize::from(u16::MAX)));
-                    if copied > MAX_TEXT_BYTES {
-                        return Err(too_much());
-                    }
                 }
                 let last = if kind == 0x00BD {
                     len.checked_sub(2).and_then(word).unwrap_or(col).max(col)
@@ -533,13 +573,9 @@ fn check_xls_area(bytes: &[u8]) -> Result<(), ReadError> {
             }
             _ => {}
         }
-    }
-    total = total.saturating_add(area(span));
-    if sheets > MAX_SHEETS {
-        return Err(too_many_sheets(sheets));
-    }
-    if total > MAX_XLS_AREA {
-        return Err(too_big());
+        if copied > MAX_TEXT_BYTES {
+            return Err(too_much());
+        }
     }
     Ok(())
 }
@@ -658,8 +694,9 @@ fn read_csv(bytes: &[u8]) -> Result<Sheet, ReadError> {
         return Err(unsupported());
     }
     // Excel's own first line naming the separator.
-    let (text, named) = match text.split_once('\n') {
+    let (text, named) = match text.split_once(['\r', '\n']) {
         Some((first, rest)) if first.trim_end().len() == 5 && first.starts_with("sep=") => {
+            let rest = rest.strip_prefix('\n').unwrap_or(rest);
             (rest, first.as_bytes().get(4).copied())
         }
         _ => (text.as_str(), None),
@@ -676,7 +713,10 @@ fn read_csv(bytes: &[u8]) -> Result<Sheet, ReadError> {
             start += 1;
         }
         let skipped = text.as_bytes().get(at..start).unwrap_or_default();
-        row += skipped.iter().filter(|b| **b == b'\n').count() as u32;
+        let ends = |(i, b): &(usize, &u8)| {
+            **b == b'\n' || **b == b'\r' && skipped.get(i + 1) != Some(&b'\n')
+        };
+        row += skipped.iter().enumerate().filter(ends).count() as u32;
         at = start.max(at);
         for (col, raw) in record.iter().enumerate() {
             let col = u32::try_from(col).unwrap_or(u32::MAX);

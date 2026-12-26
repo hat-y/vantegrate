@@ -449,7 +449,12 @@ fn option(target: &Target, raw: &str) -> Result<Parsed, String> {
     let alias = match (target.key.as_str(), wanted.as_str()) {
         ("currency", "pesos" | "peso" | "pesosargentinos") => Some("ARS"),
         ("currency", "dolares" | "dolar" | "us" | "u s" | "uss" | "us s") => Some("USD"),
-        ("currency", "") => Some("ARS"),
+        // Symbols alone normalize to nothing: only these two are known.
+        ("currency", "") => match raw.trim() {
+            "$" => Some("ARS"),
+            "€" => Some("EUR"),
+            _ => None,
+        },
         ("province", "caba" | "capitalfederal") => Some("Ciudad Autónoma de Buenos Aires"),
         ("vatCondition", "ri" | "respinscripto" | "inscripto") => Some("Responsable inscripto"),
         ("vatCondition", "cf" | "consfinal") => Some("Consumidor final"),

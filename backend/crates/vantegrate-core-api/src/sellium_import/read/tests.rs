@@ -18,7 +18,10 @@ fn csv_takes_any_separator_and_windows_1252_and_keeps_line_numbers() {
     for sep in [';', ',', '\t'] {
         let text = format!("Nombre{sep}Precio\r\n\r\n\"Caño {sep} 1\"{sep}10\r\n'+54 11{sep}\r\n");
         let (latin, _, _) = encoding_rs::WINDOWS_1252.encode(&text);
-        for bytes in [text.as_bytes().to_vec(), latin.into_owned()] {
+        // Excel for Mac ends its lines in CR alone.
+        let (mac, unix) = (text.replace("\r\n", "\r"), text.replace("\r\n", "\n"));
+        let lines = [text.clone().into_bytes(), mac.into(), unix.into()];
+        for bytes in lines.into_iter().chain([latin.into_owned()]) {
             let sheets = read("a.csv", &bytes).unwrap();
             assert_eq!(
                 cells(&sheets[0]),
@@ -247,4 +250,48 @@ fn an_xls_that_repeats_a_long_text_is_refused() {
     file.flush().unwrap();
     let bytes = file.into_inner().into_inner();
     assert_eq!(read("a.xls", &bytes).unwrap_err().code, "FILE_TOO_LARGE");
+}
+
+/// A workbook whose `entries` sheets all start `into` bytes after the globals, where `body` is.
+fn pointing(entries: usize, into: usize, body: &[u8]) -> Vec<u8> {
+    let mut stream = Vec::new();
+    bof(&mut stream, 0x0005);
+    let start = stream.len() + entries * 13 + 4 + into;
+    for name in 0..entries {
+        let mut bound = (start as u32).to_le_bytes().to_vec();
+        bound.extend_from_slice(&[0, 0, 1, 0, b'A' + name as u8]);
+        record(&mut stream, 0x0085, &bound);
+    }
+    record(&mut stream, 0x000A, &[]);
+    stream.extend_from_slice(body);
+    let mut file = cfb::CompoundFile::create(Cursor::new(Vec::new())).unwrap();
+    let mut workbook = file.create_stream("/Workbook").unwrap();
+    workbook.write_all(&stream).unwrap();
+    drop(workbook);
+    file.flush().unwrap();
+    file.into_inner().into_inner()
+}
+
+#[test]
+fn an_xls_is_measured_from_where_each_sheet_is_read() {
+    // A sheet with two cells, `rows` apart and 256 columns wide.
+    let sheet = |rows: u16| {
+        let mut out = Vec::new();
+        bof(&mut out, 0x0010);
+        for (row, col) in [(0u16, 0u16), (rows, 255)] {
+            let mut cell = [row.to_le_bytes(), col.to_le_bytes()].concat();
+            cell.extend_from_slice(&[0; 10]);
+            record(&mut out, 0x0203, &cell);
+        }
+        record(&mut out, 0x000A, &[]);
+        out
+    };
+    // Twenty entries over one sheet that is within the limit by itself.
+    let repeated = pointing(20, 0, &sheet(7_499));
+    assert_eq!(read("a.xls", &repeated).unwrap_err().code, "FILE_TOO_LARGE");
+    // A sheet inside the body of a record that means nothing to the reader.
+    let mut hidden = Vec::new();
+    record(&mut hidden, 0x1234, &sheet(65_535));
+    let hidden = pointing(1, 4, &hidden);
+    assert_eq!(read("a.xls", &hidden).unwrap_err().code, "FILE_TOO_LARGE");
 }

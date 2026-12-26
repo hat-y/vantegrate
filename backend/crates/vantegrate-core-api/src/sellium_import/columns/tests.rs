@@ -141,13 +141,25 @@ fn dates_booleans_and_options_are_read_as_written_here() {
     }
     let currency = options(
         "currency",
-        &[("ARS", "ARS — Peso argentino"), ("USD", "USD — Dólar")],
+        &[
+            ("ARS", "ARS — Peso argentino"),
+            ("USD", "USD — Dólar"),
+            ("EUR", "EUR — Euro"),
+        ],
     );
+    // A cell of symbols alone is not an empty one.
+    for bad in ["-", "?", "¥"] {
+        assert!(
+            parse(&currency, bad, Decimals::Comma, false).is_err(),
+            "{bad}"
+        );
+    }
     for (raw, want) in [
         ("pesos", "ARS"),
         ("$", "ARS"),
         ("u$s", "USD"),
         ("usd", "USD"),
+        ("€", "EUR"),
     ] {
         assert_eq!(
             parse(&currency, raw, Decimals::Comma, false).unwrap().value,
