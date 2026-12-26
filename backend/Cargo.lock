@@ -3602,6 +3602,7 @@ dependencies = [
  "vantegrate-core-storage",
  "vantegrate-core-store",
  "vantegrate-core-types",
+ "zip",
 ]
 
 [[package]]

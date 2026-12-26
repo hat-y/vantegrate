@@ -103,6 +103,9 @@ pub struct ImportRowDto {
     #[typeshare(typescript(type = "Record<string, string>"))]
     pub values: BTreeMap<String, String>,
     pub problems: Vec<ImportProblemDto>,
+    /// Values that are saved as said but read two ways; absent when none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub warnings: Option<Vec<ImportProblemDto>>,
 }
 
 #[typeshare]
@@ -116,6 +119,9 @@ pub struct ImportSummaryDto {
     pub problems: u32,
     #[serde(rename = "leftOut")]
     pub left_out: u32,
+    /// New or updated rows with warnings; absent when none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub warnings: Option<u32>,
 }
 
 #[typeshare]

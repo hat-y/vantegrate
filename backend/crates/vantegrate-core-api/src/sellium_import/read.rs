@@ -25,6 +25,8 @@ const MAX_CELLS: usize = 1_100_000;
 const MAX_TEXT_BYTES: usize = 24 * 1024 * 1024;
 /// Rows walked to fill merged blocks.
 const MAX_MERGE_STEPS: usize = 2_000_000;
+/// The kinds of file taken, by their names.
+const EXTENSIONS: [&str; 6] = ["xlsx", "xlsm", "xls", "csv", "tsv", "txt"];
 /// What a workbook may unpack to.
 const MAX_UNPACKED_BYTES: u64 = 80 * 1024 * 1024;
 const MAX_ENTRIES: usize = 2_000;
@@ -131,10 +133,11 @@ pub(crate) fn read(file_name: &str, bytes: &[u8]) -> Result<Vec<Sheet>, ReadErro
         return Err(too_big());
     }
     let lower = file_name.to_lowercase();
+    let extension = lower.rsplit_once('.').map(|(_, e)| e);
+    if !extension.is_some_and(|e| EXTENSIONS.contains(&e)) {
+        return Err(unsupported());
+    }
     let sheets = if bytes.starts_with(b"PK") {
-        if lower.ends_with(".ods") || lower.ends_with(".xlsb") || lower.ends_with(".numbers") {
-            return Err(unsupported());
-        }
         read_xlsx(bytes)?
     } else if bytes.starts_with(&CFB_MAGIC) {
         read_xls(bytes)?
@@ -153,8 +156,8 @@ pub(crate) fn read(file_name: &str, bytes: &[u8]) -> Result<Vec<Sheet>, ReadErro
 fn unsupported() -> ReadError {
     fail(
         "FILE_UNSUPPORTED",
-        "Ese tipo de archivo no se puede traer. Guardalo como Excel (.xlsx o .xls) o como CSV. \
-         No se guardó nada.",
+        "Ese tipo de archivo no se puede traer. Se aceptan Excel (.xlsx o .xls) y CSV (.csv, \
+         .tsv o .txt): guardalo así y volvé a subirlo. No se guardó nada.",
     )
 }
 
@@ -636,8 +639,24 @@ fn unquoted(raw: &str) -> &str {
     }
 }
 
+/// Documents and data of other kinds that would pass for text.
+fn foreign(text: &str) -> bool {
+    let start = text.trim_start();
+    let head: String = start.chars().take(6).collect::<String>().to_lowercase();
+    [
+        "%pdf", "{\\rtf", "<?xml", "<!", "<html", "<table", "<svg", "{\"", "[{",
+    ]
+    .iter()
+    .any(|mark| head.starts_with(mark))
+        || start.starts_with(['{', '['])
+            && serde_json::from_str::<serde::de::IgnoredAny>(start).is_ok()
+}
+
 fn read_csv(bytes: &[u8]) -> Result<Sheet, ReadError> {
     let text = decode(bytes)?;
+    if foreign(&text) {
+        return Err(unsupported());
+    }
     // Excel's own first line naming the separator.
     let (text, named) = match text.split_once('\n') {
         Some((first, rest)) if first.trim_end().len() == 5 && first.starts_with("sep=") => {

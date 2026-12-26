@@ -13,7 +13,7 @@ async fn export(token: &str, object: &str, query: &str) -> Res {
     .await
 }
 
-fn lines(res: &Res) -> Vec<String> {
+pub(crate) fn lines(res: &Res) -> Vec<String> {
     let text = String::from_utf8(res.bytes.clone()).unwrap();
     text.strip_prefix('\u{feff}')
         .expect("a BOM")

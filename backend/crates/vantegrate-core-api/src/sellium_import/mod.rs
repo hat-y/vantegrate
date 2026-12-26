@@ -539,6 +539,7 @@ async fn review(
     let filter = match query.filter.as_deref() {
         None | Some("all") => None,
         Some("problems") => Some("problem"),
+        Some("warnings") => Some("warnings"),
         Some(other @ ("new" | "update" | "unchanged" | "skip" | "leftOut")) => Some(other),
         Some(_) => return Err(invalid("Ese filtro no existe.")),
     };
@@ -549,7 +550,10 @@ async fn review(
     let page = query.page.unwrap_or(1).max(1);
     let size = query.page_size.unwrap_or(PAGE_SIZE).clamp(1, MAX_PAGE_SIZE);
     Ok(Json(review_dto(&plan, page, size, |r| {
-        filter.is_none_or(|f| r.act.as_str() == f)
+        filter.is_none_or(|f| match f {
+            "warnings" => r.warned(),
+            _ => r.act.as_str() == f,
+        })
     })))
 }
 

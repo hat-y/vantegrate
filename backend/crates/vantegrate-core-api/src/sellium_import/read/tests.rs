@@ -188,6 +188,27 @@ fn an_encrypted_xlsx_is_told_apart() {
     assert_eq!(read("a.xlsx", &bytes).unwrap_err().code, "FILE_PASSWORD");
 }
 
+/// The fixture was written by `easyexcel-xls`, not by this crate.
+#[test]
+fn an_xls_from_another_writer_keeps_accents_and_dates() {
+    let bytes = include_bytes!("../../../../../tests/sellium_excel_rust/fixtures/precios.xls");
+    let sheets = read("precios.xls", bytes).unwrap();
+    assert_eq!(sheets[0].name, "Lista de precios");
+    assert_eq!(
+        cells(&sheets[0])[1],
+        (
+            2,
+            json!([
+                "AÑ-001",
+                "Cañería de 1/2\" — presión",
+                1234.5,
+                7,
+                "2025-12-31"
+            ])
+        )
+    );
+}
+
 /// One long shared text named by thousands of cells.
 #[test]
 fn an_xls_that_repeats_a_long_text_is_refused() {

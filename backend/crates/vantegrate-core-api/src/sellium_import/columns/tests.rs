@@ -18,7 +18,7 @@ fn target(key: &str, kind: TargetKind) -> Target {
 }
 
 fn value(kind: TargetKind, raw: &str, style: Decimals) -> Value {
-    parse(&target("x", kind), raw, style).unwrap().value
+    parse(&target("x", kind), raw, style, false).unwrap().value
 }
 
 #[test]
@@ -77,20 +77,31 @@ fn argentine_and_english_numbers_are_told_apart_by_their_column() {
     ] {
         assert_eq!(value(TargetKind::Money, raw, style), json!(cents), "{raw}");
     }
-    // A number cell carries the noise of a float.
-    assert_eq!(
-        value(TargetKind::Money, "1234.5600000000002", Decimals::Point),
-        json!(123_456)
-    );
+    // A number cell carries the noise of a float; a text does not.
+    let money = target("priceCents", TargetKind::Money);
+    let noisy = |raw, stored| parse(&money, raw, Decimals::Point, stored).map(|p| p.value);
+    assert_eq!(noisy("1234.5600000000002", true), Ok(json!(123_456)));
+    assert!(noisy("1234.5600000000002", false).is_err());
+    assert!(noisy("0.000000001", true).is_err());
     let price = target("priceCents", TargetKind::Money);
     for bad in ["abc", "1,234", "1.23.4", "-1"] {
-        assert!(parse(&price, bad, Decimals::Comma).is_err(), "{bad}");
+        assert!(parse(&price, bad, Decimals::Comma, false).is_err(), "{bad}");
     }
     assert_eq!(
-        parse(&price, "U$S 2", Decimals::Comma).unwrap().currency,
+        parse(&price, "U$S 2", Decimals::Comma, false)
+            .unwrap()
+            .currency,
         Some("USD")
     );
-    assert!(parse(&target("stock", TargetKind::Count), "1,5", Decimals::Comma).is_err());
+    assert!(
+        parse(
+            &target("stock", TargetKind::Count),
+            "1,5",
+            Decimals::Comma,
+            false
+        )
+        .is_err()
+    );
 }
 
 #[test]
@@ -105,7 +116,8 @@ fn dates_booleans_and_options_are_read_as_written_here() {
         parse(
             &target("d", TargetKind::Date),
             "31/02/2026",
-            Decimals::Comma
+            Decimals::Comma,
+            false
         )
         .is_err()
     );
@@ -123,7 +135,7 @@ fn dates_booleans_and_options_are_read_as_written_here() {
     let vat = options("vatRate", &[("21 %", "21 %"), ("10.5 %", "10,5 %")]);
     for (raw, want) in [("21", "21 %"), ("10,5%", "10.5 %")] {
         assert_eq!(
-            parse(&vat, raw, Decimals::Comma).unwrap().value,
+            parse(&vat, raw, Decimals::Comma, false).unwrap().value,
             json!(want)
         );
     }
@@ -138,18 +150,20 @@ fn dates_booleans_and_options_are_read_as_written_here() {
         ("usd", "USD"),
     ] {
         assert_eq!(
-            parse(&currency, raw, Decimals::Comma).unwrap().value,
+            parse(&currency, raw, Decimals::Comma, false).unwrap().value,
             json!(want),
             "{raw}"
         );
     }
     let status = options("status", &[("activo", "Activo")]);
     assert_eq!(
-        parse(&status, "ACTIVO", Decimals::Comma).unwrap().value,
+        parse(&status, "ACTIVO", Decimals::Comma, false)
+            .unwrap()
+            .value,
         json!("activo")
     );
     assert!(
-        parse(&status, "tal vez", Decimals::Comma)
+        parse(&status, "tal vez", Decimals::Comma, false)
             .unwrap_err()
             .contains("Activo")
     );

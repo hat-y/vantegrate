@@ -28,7 +28,7 @@ use crate::error::ApiError;
 use crate::order_columns::{CREATED_AT, LINE_COUNT, PRODUCT_QTY, TOTAL};
 use crate::permission_sets::internal;
 use crate::record_list::{Take, select};
-use crate::records::{ALWAYS_READABLE, may_read};
+use crate::records::{ALWAYS_READABLE, field_allowed, may_read};
 use crate::spreadsheet::{self, Cell, FileFormat};
 
 /// Most records one file holds; more is refused before anything is built.
@@ -137,10 +137,17 @@ pub(crate) async fn export(
     // The connection goes back before the file is built.
     drop(tx);
 
+    // A currency the person does not read is not known to them: nothing is said of it. That of
+    // an order is its lines', which whoever reads the order reads.
+    let reads_currency = crate::orders::is_order(&object)
+        || field_allowed(&principal.capabilities, &object, "currency", Action::Read);
+    let default_currency = reads_currency.then_some(default_currency);
     // A CSV cannot say the currency of a number: it goes in a column of its own.
     let has_money = columns.iter().any(|c| is_money(&c.key));
-    let add_currency =
-        format == FileFormat::Csv && has_money && !columns.iter().any(|c| c.key == "currency");
+    let add_currency = format == FileFormat::Csv
+        && reads_currency
+        && has_money
+        && !columns.iter().any(|c| c.key == "currency");
     if add_currency {
         columns.push(Column {
             key: "currency".into(),
@@ -157,7 +164,7 @@ pub(crate) async fn export(
             .map(|row| {
                 columns
                     .iter()
-                    .map(|c| cell(c, row, is_order, &names, &days, &default_currency))
+                    .map(|c| cell(c, row, is_order, &names, &days, default_currency.as_deref()))
                     .collect()
             })
             .collect();
@@ -368,7 +375,7 @@ fn cell(
     is_order: bool,
     names: &HashMap<String, String>,
     days: &HashMap<String, String>,
-    default_currency: &str,
+    default_currency: Option<&str>,
 ) -> Cell {
     let Value::Object(data) = &row.data else {
         return Cell::Empty;
@@ -416,7 +423,7 @@ fn cell(
                     cents: n
                         .as_i64()
                         .unwrap_or_else(|| n.as_f64().unwrap_or_default().round() as i64),
-                    currency: Some(currency().unwrap_or_else(|| default_currency.to_string())),
+                    currency: currency().or_else(|| default_currency.map(str::to_string)),
                 },
                 (_, Value::Number(n)) => Cell::Number(n.to_string()),
                 (_, Value::Bool(b)) => Cell::Text(if *b { "Sí" } else { "No" }.into()),

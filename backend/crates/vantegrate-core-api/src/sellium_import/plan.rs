@@ -285,6 +285,7 @@ pub(crate) struct Planned {
     pub act: Act,
     pub texts: BTreeMap<String, String>,
     pub problems: Vec<ImportProblemDto>,
+    pub warnings: Vec<ImportProblemDto>,
     /// The record it updates.
     pub record: Option<Uuid>,
     /// The `data` of the create or the update.
@@ -294,12 +295,18 @@ pub(crate) struct Planned {
 }
 
 impl Planned {
+    /// Something of it will be saved and is for the person to look at.
+    pub fn warned(&self) -> bool {
+        !self.warnings.is_empty() && matches!(self.act, Act::New | Act::Update)
+    }
+
     pub fn dto(&self) -> ImportRowDto {
         ImportRowDto {
             row: self.n,
             action: self.act.as_str().to_string(),
             values: self.texts.clone(),
             problems: self.problems.clone(),
+            warnings: (!self.warnings.is_empty()).then(|| self.warnings.clone()),
         }
     }
 }
@@ -321,6 +328,8 @@ impl Plan {
             skipped: count(Act::Skip),
             problems: count(Act::Problem),
             left_out: count(Act::LeftOut),
+            warnings: Some(self.rows.iter().filter(|r| r.warned()).count() as u32)
+                .filter(|n| *n > 0),
         }
     }
 
@@ -390,6 +399,8 @@ struct ReadRow {
     texts: BTreeMap<String, String>,
     input: Map<String, Value>,
     problems: Vec<ImportProblemDto>,
+    /// Saved as said, but for the person to look at.
+    warnings: Vec<ImportProblemDto>,
 }
 
 struct Titles<'a> {
@@ -451,9 +462,14 @@ fn read_rows(titles: &Titles<'_>, sheet: &Sheet, setup: &Setup) -> Vec<ReadRow> 
         .map(|row| {
             // Field -> (text, the style of its column).
             let mut cells: BTreeMap<String, (String, Decimals)> = BTreeMap::new();
+            // Fields whose value is a number cell of the workbook.
+            let mut numbers: BTreeSet<&str> = BTreeSet::new();
             for (column, field) in &setup.mapping {
                 let cell = row.cells.get(*column as usize).unwrap_or(&Value::Null);
                 // A number of a workbook is written with a point whatever its column says.
+                if cell.is_number() {
+                    numbers.insert(field);
+                }
                 let style = if cell.is_number() {
                     Decimals::Point
                 } else {
@@ -465,6 +481,7 @@ fn read_rows(titles: &Titles<'_>, sheet: &Sheet, setup: &Setup) -> Vec<ReadRow> 
                 // A corrected text is written the Argentine way unless it says otherwise.
                 let value = value.clone().unwrap_or_default();
                 let style = columns::decimals_of([Value::String(value.clone())].iter());
+                numbers.remove(field.as_str());
                 cells.insert(field.clone(), (value, style));
             }
             let mut out = ReadRow {
@@ -476,6 +493,7 @@ fn read_rows(titles: &Titles<'_>, sheet: &Sheet, setup: &Setup) -> Vec<ReadRow> 
                     .collect(),
                 input: Map::new(),
                 problems: Vec::new(),
+                warnings: Vec::new(),
             };
             let mut currency = None;
             for (field, (text, style)) in &cells {
@@ -485,8 +503,17 @@ fn read_rows(titles: &Titles<'_>, sheet: &Sheet, setup: &Setup) -> Vec<ReadRow> 
                 let Some(target) = context.target(field) else {
                     continue;
                 };
-                match columns::parse(target, text, *style) {
+                let stored = numbers.contains(field.as_str());
+                match columns::parse(target, text, *style, stored) {
                     Ok(parsed) => {
+                        if !stored
+                            && matches!(target.kind, TargetKind::Money | TargetKind::Number)
+                            && columns::reads_two_ways(text, *style)
+                        {
+                            let message = columns::two_ways(target.kind, &parsed.value, text);
+                            out.warnings
+                                .push(titles.problem(&out.texts, field, message));
+                        }
                         currency = currency.or(parsed.currency);
                         out.input.insert(field.clone(), parsed.value);
                     }
@@ -779,12 +806,14 @@ fn plan_row(
         texts,
         mut input,
         mut problems,
+        warnings,
     } = row;
     let mut out = Planned {
         n,
         act: Act::LeftOut,
         texts,
         problems: Vec::new(),
+        warnings,
         record: None,
         input: Map::new(),
         new_category: None,

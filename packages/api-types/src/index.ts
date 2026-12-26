@@ -1836,6 +1836,8 @@ export interface ImportSummaryDto {
 	skipped: number;
 	problems: number;
 	leftOut: number;
+	/** New or updated rows with warnings; absent when none. */
+	warnings?: number;
 }
 
 /** `action` is `new`, `update`, `unchanged`, `skip`, `problem` or `leftOut`. */
@@ -1845,6 +1847,8 @@ export interface ImportRowDto {
 	/** The texts of the row by field. */
 	values: Record<string, string>;
 	problems: ImportProblemDto[];
+	/** Values that are saved as said but read two ways; absent when none. */
+	warnings?: ImportProblemDto[];
 }
 
 /** `GET …/imports/{id}/review`. */
@@ -3889,3 +3893,4 @@ export type VantiosEvent =
 	message: string;
 	retryable: boolean;
 }};
+

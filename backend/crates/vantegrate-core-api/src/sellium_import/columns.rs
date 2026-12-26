@@ -319,19 +319,96 @@ fn plain_number(raw: &str, style: Decimals) -> Option<(String, Option<&'static s
     Some((number, currency))
 }
 
-/// Cents of a plain decimal; `None` when it has a third decimal or does not fit.
-fn cents(number: &str) -> Option<i64> {
+/// Most cents an amount holds, and most digits a number keeps: more are not exact.
+const MAX_CENTS: i64 = 999_999_999_999_999;
+const MAX_DIGITS: usize = 15;
+const TOO_BIG: &str = "Es un número demasiado grande: revisalo.";
+
+fn too_many_decimals() -> String {
+    "Tiene más de dos decimales: redondealo, como 1.234,50.".into()
+}
+
+/// Cents of a plain decimal, exactly. `stored` is a number cell of a workbook, which carries the
+/// noise of a float (`1234.5600000000002`).
+fn cents(number: &str, stored: bool) -> Result<i64, String> {
     let (sign, digits) = match number.strip_prefix('-') {
         Some(rest) => (-1, rest),
         None => (1, number),
     };
     let (whole, fraction) = digits.split_once('.').unwrap_or((digits, ""));
-    let fraction = fraction.trim_end_matches('0');
-    if fraction.len() > 2 || whole.len() > 13 {
-        return None;
+    let (whole, fraction) = (
+        whole.trim_start_matches('0'),
+        fraction.trim_end_matches('0'),
+    );
+    if whole.len() > 13 {
+        return Err(TOO_BIG.into());
     }
-    let fraction: i64 = format!("{fraction:0<2}").parse().ok()?;
-    Some(sign * (whole.parse::<i64>().ok()? * 100 + fraction))
+    if fraction.len() > 2 {
+        if stored && let Ok(n) = number.parse::<f64>() {
+            let scaled = n * 100.0;
+            let near = scaled.round();
+            let noise = (scaled.abs() * 1e-14).max(1e-6);
+            // Never a value that is not zero down to zero.
+            if (scaled - near).abs() < noise && near != 0.0 {
+                return Ok(near as i64);
+            }
+        }
+        return Err(too_many_decimals());
+    }
+    let too_big = |_| TOO_BIG.to_string();
+    let whole: i64 = format!("0{whole}").parse().map_err(too_big)?;
+    let fraction: i64 = format!("{fraction:0<2}").parse().map_err(too_big)?;
+    let cents = whole * 100 + fraction;
+    if cents > MAX_CENTS {
+        return Err(TOO_BIG.into());
+    }
+    Ok(sign * cents)
+}
+
+/// The digits that count of a plain decimal.
+fn significant(number: &str) -> usize {
+    let digits: String = number.chars().filter(char::is_ascii_digit).collect();
+    let digits = digits.trim_start_matches('0');
+    if number.contains('.') {
+        digits.trim_end_matches('0').len()
+    } else {
+        digits.len()
+    }
+}
+
+/// Could a text mean another number than the one `style` reads? Its only mark is the column's
+/// decimal one followed by three digits (`1.500` where `12.50` is written).
+pub(crate) fn reads_two_ways(raw: &str, style: Decimals) -> bool {
+    let kept: String = raw
+        .chars()
+        .filter(|c| c.is_ascii_digit() || *c == '.' || *c == ',')
+        .collect();
+    let mark = match style {
+        Decimals::Comma => ',',
+        Decimals::Point => '.',
+    };
+    match kept.split_once(mark) {
+        Some((whole, after)) => {
+            after.len() == 3
+                && after.bytes().all(|b| b.is_ascii_digit())
+                && whole.bytes().all(|b| b.is_ascii_digit())
+                && !whole.trim_start_matches('0').is_empty()
+        }
+        None => false,
+    }
+}
+
+/// What is said of a text that reads two ways: what would be saved.
+pub(crate) fn two_ways(kind: TargetKind, value: &Value, raw: &str) -> String {
+    let saved = match (kind, value.as_i64()) {
+        (TargetKind::Money, Some(cents)) => format!("{},{:02}", cents / 100, (cents % 100).abs()),
+        _ => value.to_string().replace('.', ","),
+    };
+    let whole: String = raw.chars().filter(char::is_ascii_digit).collect();
+    format!(
+        "Se puede leer de dos formas. Se va a guardar {saved}; si querías {whole}, escribilo sin \
+         separador."
+    )
 }
 
 /// What a text becomes, and the currency it named.
@@ -408,24 +485,21 @@ fn option(target: &Target, raw: &str) -> Result<Parsed, String> {
 }
 
 /// What a non-empty text means for a field, or how to fix it.
-pub(crate) fn parse(target: &Target, raw: &str, style: Decimals) -> Result<Parsed, String> {
+pub(crate) fn parse(
+    target: &Target,
+    raw: &str,
+    style: Decimals,
+    stored: bool,
+) -> Result<Parsed, String> {
     let raw = raw.trim();
     match target.kind {
         TargetKind::Text | TargetKind::Category => plain(Value::String(raw.to_string())),
         TargetKind::Money => {
-            let bad = || {
+            let (number, currency) = plain_number(raw, style).ok_or_else(|| {
                 "Escribí un importe, como 1.234,50: solo el número, con hasta dos decimales."
                     .to_string()
-            };
-            // A number cell of a workbook already is one: two decimals, give or take a float.
-            let (number, currency) = plain_number(raw, style).ok_or_else(bad)?;
-            let cents = cents(&number)
-                .or_else(|| {
-                    let n: f64 = number.parse().ok()?;
-                    let scaled = n * 100.0;
-                    ((scaled - scaled.round()).abs() < 1e-6).then(|| scaled.round() as i64)
-                })
-                .ok_or_else(bad)?;
+            })?;
+            let cents = cents(&number, stored)?;
             if cents < 0 {
                 return Err("No puede ser un número negativo.".into());
             }
@@ -437,16 +511,22 @@ pub(crate) fn parse(target: &Target, raw: &str, style: Decimals) -> Result<Parse
         TargetKind::Count | TargetKind::Number => {
             let (number, _) = plain_number(raw, style)
                 .ok_or_else(|| "Escribí un número, como 12 o 3,5.".to_string())?;
-            if let Ok(whole) = number.parse::<i64>() {
-                return plain(Value::from(whole));
+            if !stored && significant(&number) > MAX_DIGITS {
+                return Err(TOO_BIG.into());
             }
             let n: f64 = number
                 .parse()
                 .map_err(|_| "Escribí un número.".to_string())?;
-            if target.kind == TargetKind::Count && n.fract() != 0.0 {
-                return Err("Escribí un número entero, sin decimales.".into());
+            let whole = n.fract() == 0.0;
+            if target.kind == TargetKind::Count {
+                if !whole {
+                    return Err("Escribí un número entero, sin decimales.".into());
+                }
+                if n.abs() > f64::from(i32::MAX) {
+                    return Err("Es demasiado grande: admite hasta 2.147.483.647.".into());
+                }
             }
-            plain(if n.fract() == 0.0 {
+            plain(if whole && n.abs() < 9_007_199_254_740_992.0 {
                 Value::from(n as i64)
             } else {
                 Value::from(n)
