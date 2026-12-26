@@ -62,6 +62,7 @@ import {
 } from "@/core/modules/assistant/lib/assistantRuntimeActions";
 import AssistantVersionList from "./AssistantVersionList";
 import AssistantTryBox from "./AssistantTryBox";
+import ChatAssistantSettings, { type ChatAssistantState } from "./ChatAssistantSettings";
 import AssistantGuardrailsBanner from "./AssistantGuardrailsBanner";
 import AssistantDetailPanel, { type SaveState } from "./AssistantDetailPanel";
 import AssistantPreviewModal, {
@@ -100,6 +101,8 @@ export interface AssistantRuntimeSettingsProps {
    * empty state with no technical details. The page logs the cause on the server.
    */
   notConfigured?: boolean;
+  /** Who the assistant is in the company; left out, its section is not shown. */
+  chatAssistant?: ChatAssistantState;
 }
 
 // ---------------------------------------------------------------------------
@@ -132,6 +135,7 @@ export default function AssistantRuntimeSettings({
   initialItems,
   initialError,
   notConfigured = false,
+  chatAssistant,
 }: AssistantRuntimeSettingsProps): React.ReactElement {
   if (notConfigured) {
     return (
@@ -160,12 +164,13 @@ export default function AssistantRuntimeSettings({
     );
   }
 
-  return <AssistantEditor initialItems={initialItems} />;
+  return <AssistantEditor initialItems={initialItems} chatAssistant={chatAssistant} />;
 }
 
 function AssistantEditor({
   initialItems,
-}: Pick<AssistantRuntimeSettingsProps, "initialItems">): React.ReactElement {
+  chatAssistant,
+}: Pick<AssistantRuntimeSettingsProps, "initialItems" | "chatAssistant">): React.ReactElement {
   // Sort + select from the server-provided items. Defensive against an
   // undefined prop so legacy callers (and tests) still work.
   const initialSorted = useMemo(
@@ -196,7 +201,11 @@ function AssistantEditor({
   );
 
   const { toast } = useToast();
-  const { permissions, error: permissionsError } = useEffectivePermissions();
+  const {
+    permissions,
+    loading: permissionsLoading,
+    error: permissionsError,
+  } = useEffectivePermissions();
   const canWrite = !permissionsError && permissions.has(ASSISTANT_RUNTIME_GRANT);
   const [save, setSave] = useState<SaveState>({ kind: "idle" });
   const [lifecycleKind, setLifecycleKind] = useState<LifecycleKind | null>(
@@ -229,6 +238,14 @@ function AssistantEditor({
         },
       )
     : false;
+  const attendant = chatAssistant ? (
+    <ChatAssistantSettings
+      state={chatAssistant}
+      canWrite={canWrite}
+      checking={permissionsLoading}
+    />
+  ) : null;
+
   // While any lifecycle (save/publish/archive/duplicate) request is in flight,
   // all lifecycle buttons + the modal triggers + the version selector + the
   // editor controls must stay disabled to block double-submit and stale
@@ -523,6 +540,7 @@ function AssistantEditor({
             description="La primera no se puede crear desde esta pantalla. Pedile a soporte de Vantegrate que inicialice el asistente del chat."
           />
         </div>
+        {attendant}
         <AssistantGuardrailsBanner />
       </section>
     );
@@ -563,6 +581,8 @@ function AssistantEditor({
           />
         }
       >
+        {attendant}
+
         <AssistantVersionList
           items={items}
           selectedId={selectedId}

@@ -10,6 +10,7 @@
 //! | `VANTIOS_EMBEDDING_MODEL` (knowledge search vectors, T6 of vantios-knowledge) | new | `openai/text-embedding-3-small` (1536 dimensions) |
 //! | `CHAT_OPENROUTER_TIMEOUT_MS`, falls back to `COMPARATOR_TIMEOUT_MS` | `openrouter.ts:22-25` | 25000 (1000..=120000) |
 //! | `N8N_WEBHOOK_URL` | `env.ts` (required there) | not configured |
+//! | `N8N_WEBHOOK_TOKEN` (bearer of every call to the webhook; >= 20 visible ASCII characters) | new | none sent |
 //! | `N8N_TIMEOUT_MS` | new (TS: constant `CHAT_GATEWAY_TIMEOUT_MS`) | 25000 (1000..=120000) |
 //! | `META_GRAPH_BASE_URL` | new (dapsa n8n: `graph.facebook.com/v25.0`) | `https://graph.facebook.com/v25.0` |
 //! | `META_TIMEOUT_MS` | new | 15000 (1000..=120000) |
@@ -64,6 +65,8 @@ pub const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_millis(5_000);
 pub const DEFAULT_MAX_RESPONSE_BYTES: usize = 1024 * 1024;
 /// `openrouter.ts:34`: a key shorter than this counts as not configured.
 pub const MIN_API_KEY_LEN: usize = 20;
+/// Shortest `N8N_WEBHOOK_TOKEN` accepted.
+pub const MIN_WEBHOOK_TOKEN_LEN: usize = 20;
 const MIN_CALL_TIMEOUT_MS: u64 = 1_000;
 const MAX_CALL_TIMEOUT_MS: u64 = 120_000;
 
@@ -97,6 +100,8 @@ impl fmt::Debug for OpenRouterConfig {
 #[derive(Clone)]
 pub struct N8nConfig {
     pub webhook_url: Url,
+    /// Sent as `Authorization: Bearer` when the webhook asks for a key.
+    pub token: Option<Secret>,
     pub timeout: Duration,
 }
 
@@ -105,6 +110,7 @@ impl fmt::Debug for N8nConfig {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("N8nConfig")
             .field("host", &self.webhook_url.host_str())
+            .field("token", &self.token)
             .field("timeout", &self.timeout)
             .finish()
     }
@@ -258,9 +264,25 @@ impl OutboundConfig {
             _ => None,
         };
 
+        // The reason never repeats the value.
+        let token = match first(&get, &["N8N_WEBHOOK_TOKEN"]) {
+            Some((name, raw)) => {
+                if raw.len() < MIN_WEBHOOK_TOKEN_LEN || !raw.bytes().all(|b| b.is_ascii_graphic()) {
+                    return Err(err(
+                        name,
+                        format!(
+                            "must be at least {MIN_WEBHOOK_TOKEN_LEN} visible ASCII characters"
+                        ),
+                    ));
+                }
+                Some(Secret::new(raw))
+            }
+            None => None,
+        };
         let n8n = match first(&get, &["N8N_WEBHOOK_URL"]) {
             Some((name, raw)) => Some(N8nConfig {
                 webhook_url: http_url(name, &raw)?,
+                token,
                 timeout: Duration::from_millis(number(
                     &get,
                     &["N8N_TIMEOUT_MS"],
@@ -343,5 +365,28 @@ mod tests {
         assert_eq!(openrouter.model, DEFAULT_MODEL);
         // The key never shows in the debug output.
         assert!(!format!("{openrouter:?}").contains("rust-tests"));
+    }
+
+    #[test]
+    fn the_webhook_token_is_optional_checked_at_start_and_never_shown() {
+        const URL: (&str, &str) = ("N8N_WEBHOOK_URL", "https://n8n.example.test/webhook/x");
+        const TOKEN: (&str, &str) = ("N8N_WEBHOOK_TOKEN", "webhook-token-for-tests-0123");
+        let without = OutboundConfig::from_lookup(lookup(&[URL])).unwrap();
+        assert!(without.n8n.unwrap().token.is_none());
+        let n8n = OutboundConfig::from_lookup(lookup(&[URL, TOKEN]))
+            .unwrap()
+            .n8n
+            .unwrap();
+        assert_eq!(n8n.token.as_ref().map(Secret::expose), Some(TOKEN.1));
+        assert!(!format!("{n8n:?}").contains(TOKEN.1));
+        for bad in [
+            &[URL, ("N8N_WEBHOOK_TOKEN", "short-secret")][..],
+            &[("N8N_WEBHOOK_TOKEN", "has spaces inside this long token")][..],
+        ] {
+            let bad: &'static [(&str, &str)] = Box::leak(bad.to_vec().into_boxed_slice());
+            let error = OutboundConfig::from_lookup(lookup(bad)).unwrap_err();
+            assert_eq!(error.name, "N8N_WEBHOOK_TOKEN");
+            assert!(!error.to_string().contains(bad[bad.len() - 1].1));
+        }
     }
 }

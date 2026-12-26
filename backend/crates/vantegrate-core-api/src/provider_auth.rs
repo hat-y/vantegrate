@@ -89,15 +89,7 @@ impl ProviderAuth {
         gate.verify_bearer(text(header::AUTHORIZATION.as_str()))
             .map_err(|f| refuse(f.code()))?;
 
-        let body = axum::body::to_bytes(body, max_body_bytes)
-            .await
-            .map_err(|_| {
-                ApiError::new(
-                    axum::http::StatusCode::PAYLOAD_TOO_LARGE,
-                    crate::error::code::PAYLOAD_TOO_LARGE,
-                    format!("request body exceeds {max_body_bytes} bytes"),
-                )
-            })?;
+        let body = read_body(body, max_body_bytes).await?;
 
         gate.verify_hmac(
             text("x-webhook-signature"),
@@ -107,16 +99,7 @@ impl ProviderAuth {
         )
         .map_err(|f| refuse(f.code()))?;
 
-        let mut agents = parts.headers.get_all("x-agent-session-user").iter();
-        let agent_user = match (agents.next(), agents.next()) {
-            (None, _) => None,
-            (Some(v), None) => Some(parse_agent_user(v)?),
-            (Some(_), Some(_)) => {
-                return Err(ApiError::bad_agent_user(
-                    "Invalid X-Agent-Session-User header",
-                ));
-            }
-        };
+        let agent_user = agent_user_of(&parts.headers)?;
         Ok(Self { agent_user, body })
     }
 }
@@ -134,6 +117,33 @@ where
             max_body_bytes,
         } = ProviderGateState::from_ref(state);
         Self::verify(req, &gate, max_body_bytes).await
+    }
+}
+
+pub(crate) async fn read_body(
+    body: axum::body::Body,
+    max_body_bytes: usize,
+) -> Result<Bytes, ApiError> {
+    axum::body::to_bytes(body, max_body_bytes)
+        .await
+        .map_err(|_| {
+            ApiError::new(
+                axum::http::StatusCode::PAYLOAD_TOO_LARGE,
+                crate::error::code::PAYLOAD_TOO_LARGE,
+                format!("request body exceeds {max_body_bytes} bytes"),
+            )
+        })
+}
+
+/// `X-Agent-Session-User`, at most once.
+pub(crate) fn agent_user_of(headers: &header::HeaderMap) -> Result<Option<Uuid>, ApiError> {
+    let mut agents = headers.get_all("x-agent-session-user").iter();
+    match (agents.next(), agents.next()) {
+        (None, _) => Ok(None),
+        (Some(v), None) => Ok(Some(parse_agent_user(v)?)),
+        (Some(_), Some(_)) => Err(ApiError::bad_agent_user(
+            "Invalid X-Agent-Session-User header",
+        )),
     }
 }
 

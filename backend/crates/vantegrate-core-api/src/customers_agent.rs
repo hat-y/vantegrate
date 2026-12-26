@@ -2,7 +2,10 @@
 //! (`workflow-sellium.json:770`, `BRAVIK_BACKEND_URL` = `https://<host>/api`) to guarantee a
 //! Customer before it drafts an order. Port of braviktools-back `customers.routes.ts:78-110`,
 //! `UpsertAgentCustomerSchema` (`customers.schema.ts:60-71`) and `upsertCustomerForAgent`
-//! (`catalog/co-customers.ts:176-250`). Behind [`ProviderAuth`] (T36); the tenant is the Host's.
+//! (`catalog/co-customers.ts:176-250`). Behind a turn pass or the provider gate ([`AgentAuth`]); the tenant is the Host's.
+//!
+//! With a turn pass (T28b5) the person is the company's choice ([`crate::chat_assistant`]), one
+//! conversation resolves one customer, and no stored name is ever answered.
 //!
 //! The match key is the exact `phone` among the tenant's live Customer records. A match is
 //! returned untouched (200, `created: false`: TS never updated it); otherwise a record is created
@@ -22,16 +25,20 @@ use axum::routing::post;
 use axum::{Json, Router};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
-use vantegrate_core_store::TenantContext;
 use vantegrate_core_store::custom_objects::AuditEntry;
+use vantegrate_core_store::records::{RecordRow, Visibility};
+use vantegrate_core_store::{TenantContext, TenantTx};
 use vantegrate_core_types::catalog::AgentCustomerDto;
 
+use crate::agent_auth::{AgentAuth, lock_for_load, other_conversation, refused_write};
 use crate::app::AppState;
 use crate::capability::agent_principal;
+use crate::chat_assistant::{self, CUSTOMER_FIELDS};
 use crate::custom_objects::parse_id;
 use crate::error::{ApiError, code};
+use crate::meta_webhook::normalize_wa_id;
 use crate::permission_sets::{begin, internal};
-use crate::provider_auth::ProviderAuth;
+
 use crate::records::require_create;
 use crate::validation::Fields;
 
@@ -104,6 +111,57 @@ fn parse(map: &Map<String, Value>) -> Result<AgentCustomer, ApiError> {
     })
 }
 
+/// 200 for a customer that already existed.
+fn found(id: Uuid, name: String) -> Response {
+    Json(AgentCustomerDto {
+        id: id.to_string(),
+        name,
+        created: false,
+    })
+    .into_response()
+}
+
+fn digits(raw: &str) -> String {
+    let only: String = raw.chars().filter(char::is_ascii_digit).collect();
+    normalize_wa_id(&only).unwrap_or(only)
+}
+
+/// The live customer already resolved in the conversation.
+async fn linked_customer(
+    tx: &mut TenantTx,
+    object: Uuid,
+    conversation: Uuid,
+) -> Result<Option<RecordRow>, ApiError> {
+    let Some(id) = tx
+        .agent_customer(conversation)
+        .await
+        .map_err(|e| internal(&e))?
+    else {
+        return Ok(None);
+    };
+    tx.find_record(object, id, Visibility::All, false, false)
+        .await
+        .map_err(|e| internal(&e))
+}
+
+async fn link(tx: &mut TenantTx, conversation: Uuid, customer: Uuid) -> Result<(), ApiError> {
+    tx.set_agent_customer(conversation, customer)
+        .await
+        .map_err(|e| internal(&e))
+}
+
+/// Whether the body names no conversation but the one of `channel` and `session`. On WhatsApp the
+/// phone is the conversation; elsewhere it is whatever the visitor says.
+fn names_only(input: &AgentCustomer, channel: &str, session: &str) -> bool {
+    let number = |raw: &str| normalize_wa_id(raw).unwrap_or_else(|| raw.to_string());
+    input.channel.eq_ignore_ascii_case(channel)
+        && input
+            .session_id
+            .as_ref()
+            .is_none_or(|s| s.is_empty() || number(s) == number(session))
+        && (!channel.eq_ignore_ascii_case("whatsapp") || number(&input.phone) == number(session))
+}
+
 /// 201 `{id, name, created: true}` for a new customer, 200 `{.., created: false}` for an existing
 /// one. Order of answers: gate 401, `X-Agent-Session-User` 400 (required), body 400 `VALIDATION_ERROR`,
 /// Customer object missing 404 `CUSTOMER_OBJECT_NOT_FOUND` (TS), agent user not an active user of
@@ -113,10 +171,14 @@ fn parse(map: &Map<String, Value>) -> Result<AgentCustomer, ApiError> {
 async fn from_agent(
     State(state): State<AppState>,
     Extension(tenant): Extension<TenantContext>,
-    auth: ProviderAuth,
+    auth: AgentAuth,
 ) -> Result<Response, ApiError> {
-    let agent = auth.require_agent_user()?;
-    let Value::Object(map) = auth.json::<Value>()? else {
+    // With a turn pass the company's setting says who acts, never the flow.
+    let header_agent = match auth.turn {
+        Some(_) => None,
+        None => Some(auth.call.require_agent_user()?),
+    };
+    let Value::Object(map) = auth.call.json::<Value>()? else {
         return Err(ApiError::bad_request(
             code::VALIDATION_ERROR,
             "request body must be a JSON object",
@@ -124,6 +186,16 @@ async fn from_agent(
     };
     let input = parse(&map)?;
     let mut tx = begin(&state, &tenant).await?;
+    let conversation = match &auth.turn {
+        Some(pass) => {
+            let conversation = lock_for_load(&mut tx, pass).await?;
+            if !names_only(&input, &conversation.channel, &conversation.session_key) {
+                return Err(other_conversation());
+            }
+            Some(conversation)
+        }
+        None => None,
+    };
     let object = tx
         .find_object_by_api_name("Customer")
         .await
@@ -136,21 +208,57 @@ async fn from_agent(
                 "Customer object is not defined in this environment",
             )
         })?;
-    let Some(principal) = agent_principal(&mut tx, &tenant, agent).await? else {
-        let mut err = ApiError::bad_request(
-            code::VALIDATION_ERROR,
-            "X-Agent-Session-User is not an active user of this tenant",
-        );
-        err.errors = vec![vantegrate_core_types::FieldError {
-            pointer: "/headers/x-agent-session-user".into(),
-            detail: err.detail.clone(),
-        }];
-        return Err(err);
+    let principal = match (&auth.turn, &conversation, header_agent) {
+        (Some(pass), Some(conversation), _) => {
+            let Some(principal) =
+                chat_assistant::actor(&mut tx, &tenant, "Customer", CUSTOMER_FIELDS).await?
+            else {
+                chat_assistant::hand_to_person(&mut tx, conversation, pass.turn_id).await?;
+                tx.commit().await.map_err(|e| internal(&e))?;
+                return Err(chat_assistant::cannot_order());
+            };
+            principal
+        }
+        (_, _, Some(agent)) => {
+            let Some(principal) = agent_principal(&mut tx, &tenant, agent).await? else {
+                let mut err = ApiError::bad_request(
+                    code::VALIDATION_ERROR,
+                    "X-Agent-Session-User is not an active user of this tenant",
+                );
+                err.errors = vec![vantegrate_core_types::FieldError {
+                    pointer: "/headers/x-agent-session-user".into(),
+                    detail: err.detail.clone(),
+                }];
+                return Err(err);
+            };
+            // S8: the agent acts as its user, for finding a customer as much as for creating one
+            // (a match must not tell a user without the grant which phones are customers).
+            // `status`, `channel` and `sessionId` are filled by the system, not by the caller.
+            require_create(&mut tx, &principal, &object, CUSTOMER_FIELDS).await?;
+            principal
+        }
+        _ => return Err(ApiError::missing_agent_user()),
     };
-    // S8: the agent acts as its user, for finding a customer as much as for creating one (a
-    // match must not tell a user without the grant which phones are customers). `status`,
-    // `channel` and `sessionId` are filled by the system, not written by the caller.
-    require_create(&mut tx, &principal, &object, &["Name", "phone"]).await?;
+    let agent = principal.user.id;
+    // A conversation orders for one customer: the one already resolved in it.
+    if let Some(conversation) = &conversation
+        && let Some(linked) = linked_customer(&mut tx, object.id, conversation.id).await?
+    {
+        let phone = linked
+            .data()
+            .get("phone")
+            .and_then(Value::as_str)
+            .map(digits);
+        // On WhatsApp the phone is the conversation, however the record writes it.
+        if conversation.channel != "Whatsapp" && phone != Some(digits(&input.phone)) {
+            refused_write("CONVERSATION_HAS_CUSTOMER");
+            return Err(ApiError::conflict(
+                "CONVERSATION_HAS_CUSTOMER",
+                "Esta conversación ya tiene un cliente con otro teléfono. Pasala a una persona.",
+            ));
+        }
+        return Ok(found(linked.id, input.display_name));
+    }
     tx.lock_unique_value(object.id, "phone", &json!(input.phone))
         .await
         .map_err(|e| internal(&e))?;
@@ -159,17 +267,18 @@ async fn from_agent(
         .await
         .map_err(|e| internal(&e))?
     {
+        // The visitor only said the phone: the flow never learns whose it is.
+        if let Some(conversation) = &conversation {
+            link(&mut tx, conversation.id, row.id).await?;
+            tx.commit().await.map_err(|e| internal(&e))?;
+            return Ok(found(row.id, input.display_name));
+        }
         let data = row.data();
         let name = match data.get("Name").or_else(|| data.get("name")) {
             Some(Value::String(s)) if !s.trim().is_empty() => s.trim().to_string(),
             _ => "Cliente".to_string(),
         };
-        let dto = AgentCustomerDto {
-            id: row.id.to_string(),
-            name,
-            created: false,
-        };
-        return Ok(Json(dto).into_response());
+        return Ok(found(row.id, name));
     }
     let mut data = Map::new();
     data.insert("Name".into(), json!(input.display_name));
@@ -200,6 +309,9 @@ async fn from_agent(
         object_version: object.version,
     };
     tx.insert_audit(&entry).await.map_err(|e| internal(&e))?;
+    if let Some(conversation) = &conversation {
+        link(&mut tx, conversation.id, row.id).await?;
+    }
     tx.commit().await.map_err(|e| internal(&e))?;
     tracing::info!(
         event = "customers.agent.upsert",

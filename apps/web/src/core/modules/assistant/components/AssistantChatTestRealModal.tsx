@@ -1,15 +1,12 @@
 "use client";
 
 // AssistantChatTestRealModal — chat-test modal that runs a single message
-// through the production gateway (POST /:id/chat-test-real) using the
+// through the production flow (POST /:id/chat-test-real) using the
 // PUBLISHED config for the bot. Distinct from AssistantChatTestModal which
-// uses the model-direct path. This is the "smoke test against the real
-// pipeline" surface: persistence, batching, gateway, n8n — the same path the
-// end user hits.
+// uses the model-direct path. Vantegrate stores no conversation for it.
 //
-// UI surface shows the synthetic sessionId with the `arc-test-` prefix and
-// the `usedConfig: 'published'` flag so the operator can correlate against
-// the chat_messages / console_messages tables.
+// The answer carries a synthetic sessionId with the `arc-test-` prefix, shown
+// as the code of the test.
 
 import { useCallback, useEffect, useState } from "react";
 import Modal from "@/core/components/ui/Modal";
@@ -104,7 +101,7 @@ export default function AssistantChatTestRealModal({
       <div className="space-y-3">
         <p className="max-w-[56ch] text-sm text-text-muted">
           Usa la versión <strong>publicada</strong> y pasa por el mismo camino que un cliente. La
-          conversación queda guardada como de prueba, con un código que empieza en arc-test-.
+          conversación no se guarda.
         </p>
         <label className="block">
           <span className="text-xs font-semibold text-text-main">Mensaje</span>

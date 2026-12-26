@@ -25,6 +25,82 @@ pub struct DeliveryInfo {
 impl TenantTx {
     /// The conversation under a row lock (`None` when missing or deleted): the console reads the
     /// state it decides on and writes it in the same transaction.
+    /// How many times a person wrote in the conversation or closed it: a number that only grows.
+    pub async fn chat_person_marks(&mut self, conversation: Uuid) -> Result<i64, StoreError> {
+        Ok(sqlx::query_scalar(
+            "SELECT (SELECT count(*) FROM console_messages \
+                     WHERE tenant_id = $1 AND conversation_id = $2 AND is_human_message) \
+                  + (SELECT count(*) FROM console_events \
+                     WHERE tenant_id = $1 AND conversation_id = $2 AND event_type = 'Closed')",
+        )
+        .bind(self.tenant_id)
+        .bind(conversation)
+        .fetch_one(&mut **self)
+        .await?)
+    }
+
+    /// The customer the assistant resolved in the conversation (T28b5).
+    pub async fn agent_customer(&mut self, conversation: Uuid) -> Result<Option<Uuid>, StoreError> {
+        let stored: Option<Option<Uuid>> = sqlx::query_scalar(
+            "SELECT agent_customer_id FROM console_conversations WHERE tenant_id = $1 AND id = $2",
+        )
+        .bind(self.tenant_id)
+        .bind(conversation)
+        .fetch_optional(&mut **self)
+        .await?;
+        Ok(stored.flatten())
+    }
+
+    pub async fn set_agent_customer(
+        &mut self,
+        conversation: Uuid,
+        customer: Uuid,
+    ) -> Result<(), StoreError> {
+        sqlx::query(
+            "UPDATE console_conversations SET agent_customer_id = $3 \
+             WHERE tenant_id = $1 AND id = $2",
+        )
+        .bind(self.tenant_id)
+        .bind(conversation)
+        .bind(customer)
+        .execute(&mut **self)
+        .await?;
+        Ok(())
+    }
+
+    /// The turn in which the assistant itself handed the conversation to a person.
+    pub async fn agent_handover_turn(
+        &mut self,
+        conversation: Uuid,
+    ) -> Result<Option<Uuid>, StoreError> {
+        let stored: Option<Option<Uuid>> = sqlx::query_scalar(
+            "SELECT agent_handover_turn FROM console_conversations \
+             WHERE tenant_id = $1 AND id = $2",
+        )
+        .bind(self.tenant_id)
+        .bind(conversation)
+        .fetch_optional(&mut **self)
+        .await?;
+        Ok(stored.flatten())
+    }
+
+    pub async fn set_agent_handover_turn(
+        &mut self,
+        conversation: Uuid,
+        turn: Uuid,
+    ) -> Result<(), StoreError> {
+        sqlx::query(
+            "UPDATE console_conversations SET agent_handover_turn = $3 \
+             WHERE tenant_id = $1 AND id = $2",
+        )
+        .bind(self.tenant_id)
+        .bind(conversation)
+        .bind(turn)
+        .execute(&mut **self)
+        .await?;
+        Ok(())
+    }
+
     pub async fn lock_chat_conversation(
         &mut self,
         id: Uuid,

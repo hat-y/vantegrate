@@ -48,8 +48,26 @@ async fn a_burst_of_three_messages_is_one_bot_call_with_the_joined_text() {
     wait_for_bot_message(conv.id).await;
     let calls = stub::calls_for(&conv.id.to_string());
     assert_eq!(calls.len(), 1, "one bot call for the burst");
+    let mut sent = calls[0].clone();
+    let body = sent.as_object_mut().unwrap();
+    assert!(
+        body.remove("turnPass")
+            .and_then(|p| p.as_str().map(|p| p.starts_with("vtp1.")))
+            .unwrap_or_default()
+    );
     assert_eq!(
-        calls[0],
+        body.remove("apiUrl"),
+        Some(json!("http://acme.localhost:3000"))
+    );
+    // The company's choice of person and assistant (turns.rs says which values).
+    assert!(body.remove("assistantUserId").is_some());
+    assert!(body.remove("botId").is_some());
+    assert_eq!(
+        stub::bearers_for(&conv.id.to_string()),
+        [Some(format!("Bearer {}", env("N8N_WEBHOOK_TOKEN")))]
+    );
+    assert_eq!(
+        sent,
         json!({
             "waId": wa,
             "displayName": "Gabi",
@@ -312,7 +330,7 @@ async fn a_failing_bot_is_retried_by_the_runner_and_stores_nothing() {
 
 // ---- n8n tool routes ---------------------------------------------------------------------------
 
-fn gate_headers(body: &[u8]) -> Vec<(&'static str, String)> {
+pub(crate) fn gate_headers(body: &[u8]) -> Vec<(&'static str, String)> {
     let ts = now_secs();
     let key = env("N8N_PROVIDER_HMAC_KEY");
     let raw: Vec<u8> = (0..key.len())

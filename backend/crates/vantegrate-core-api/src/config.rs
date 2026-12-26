@@ -326,6 +326,14 @@ impl Config {
             vantios_runs_max: number(&get, "VANTIOS_RUNS_MAX", al.vantios_runs_max, 1)?,
             vantios_uploads_max: number(&get, "VANTIOS_UPLOADS_MAX", al.vantios_uploads_max, 1)?,
             vantios_voice_max: number(&get, "VANTIOS_VOICE_MAX", al.vantios_voice_max, 1)?,
+            agent_window: Duration::from_secs(number(
+                &get,
+                "AGENT_LLM_RATE_WINDOW_SECS",
+                al.agent_window.as_secs(),
+                1,
+            )?),
+            agent_llm_max: number(&get, "AGENT_LLM_RATE_MAX", al.agent_llm_max, 1)?,
+            agent_turn_max: al.agent_turn_max,
             max_entries: al.max_entries,
         };
         let channel_keys = SecretKeys::from_lookup(&get)
@@ -875,6 +883,8 @@ mod tests {
             ("VANTIOS_RUNS_MAX", "4"),
             ("VANTIOS_UPLOADS_MAX", "5"),
             ("VANTIOS_VOICE_MAX", "6"),
+            ("AGENT_LLM_RATE_WINDOW_SECS", "45"),
+            ("AGENT_LLM_RATE_MAX", "7"),
         ])
         .unwrap()
         .abuse_limits;
@@ -889,6 +899,9 @@ mod tests {
                 vantios_runs_max: 4,
                 vantios_uploads_max: 5,
                 vantios_voice_max: 6,
+                agent_window: Duration::from_secs(45),
+                agent_llm_max: 7,
+                agent_turn_max: AbuseLimits::default().agent_turn_max,
                 max_entries: AbuseLimits::default().max_entries,
             }
         );

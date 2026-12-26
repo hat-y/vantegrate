@@ -128,6 +128,7 @@ fn server() -> Router {
         web_chat_limiter: Arc::new(WebChatLimiter::new(config.web_chat_limits.clone())),
         abuse_limiter: Arc::new(AbuseLimiter::new(config.abuse_limits.clone())),
         config: Arc::new(config),
+        relays: Default::default(),
         started: Instant::now(),
     })
 }

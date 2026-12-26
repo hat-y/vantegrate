@@ -6,7 +6,7 @@
 #   grant      a grant of the permission-set editor; a person with only the ready sets gets 403
 #   owner      also open to the record's owner without a further grant (known exception)
 #   open       KNOWN EXCEPTION: who only reads is let through; kept as it was, see the text
-#   provider   n8n: bearer and HMAC of the provider gate, no person involved
+#   provider   n8n: bearer and HMAC of the provider gate, or the turn pass, no person involved
 #   signature  public webhook: Meta's signature, no person involved
 #   public     public web chat: licence and rate limits, no person involved
 #
@@ -59,6 +59,7 @@ DELETE /api/chat/folder-rules/{id} grant setup:manage, tool.chat-folders
 
 # Assistant of the chat
 POST   /api/assistant-runtime-configs grant setup:manage, tool.assistant-runtime
+PUT    /api/assistant-runtime-configs/chat-assistant grant setup:manage, tool.assistant-runtime
 PATCH  /api/assistant-runtime-configs/{id} grant setup:manage, tool.assistant-runtime
 POST   /api/assistant-runtime-configs/{id}/publish grant setup:manage, tool.assistant-runtime
 POST   /api/assistant-runtime-configs/{id}/archive grant setup:manage, tool.assistant-runtime
@@ -105,5 +106,6 @@ PATCH  /api/chat/display-name provider
 POST   /api/chat/needs-human provider
 PATCH  /api/chat/needs-human provider
 POST   /api/v1/webhooks/inbound-email provider inbound mail
+POST   /api/v1/agent/llm/chat/completions provider model call of the assistant, turn pass only
 POST   /webhooks/meta/{tenant} signature
 POST   /api/chat/send public

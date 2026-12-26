@@ -22,17 +22,12 @@ vi.mock('server-only', () => ({}));
 // Mocks — placed at the top so they're hoisted before imports.
 // ---------------------------------------------------------------------------
 
-// Session: present + admin.
-const verifyTokenMock = vi.fn();
-vi.mock('@/core/auth/jwt', () => ({
-  verifyToken: (...args: unknown[]) => verifyTokenMock(...args),
-  hasAdminClaims: (claims: { role?: string } | null | undefined): boolean =>
-    !!claims && claims.role === 'admin',
-}));
-
-const cookiesMock = vi.fn();
-vi.mock('next/headers', () => ({
-  cookies: (...args: unknown[]) => cookiesMock(...args),
+// The session token carries no role: who may is what `/api/v1/auth/me` answers.
+const fetchMeMock = vi.fn();
+vi.mock('@/core/auth/me', () => ({
+  fetchMe: () => fetchMeMock(),
+  canManageSetup: (me: { user: { permissions: string[] } }): boolean =>
+    me.user.permissions.includes('setup:manage'),
 }));
 
 const revalidatePathMock = vi.fn();
@@ -76,28 +71,19 @@ import { AssistantRuntimeError } from '@/core/types/assistantRuntime';
 // ---------------------------------------------------------------------------
 
 function mockSessionPresent(admin: boolean): void {
-  cookiesMock.mockResolvedValue({
-    get: vi.fn().mockReturnValue({ value: 'session-token' }),
-  });
-  verifyTokenMock.mockReturnValue({
-    username: 'admin',
-    role: admin ? 'admin' : 'user',
-    displayName: 'Admin',
-    profile: admin ? 'admin' : 'user',
+  fetchMeMock.mockResolvedValue({
+    kind: 'ok',
+    user: { permissions: admin ? ['setup:manage'] : [] },
+    modules: [],
   });
 }
 
 function mockSessionMissing(): void {
-  cookiesMock.mockResolvedValue({
-    get: vi.fn().mockReturnValue(undefined),
-  });
+  fetchMeMock.mockResolvedValue({ kind: 'no-session' });
 }
 
 function mockSessionInvalid(): void {
-  cookiesMock.mockResolvedValue({
-    get: vi.fn().mockReturnValue({ value: 'stale-token' }),
-  });
-  verifyTokenMock.mockReturnValue(null);
+  fetchMeMock.mockResolvedValue({ kind: 'rejected' });
 }
 
 beforeEach(() => {
@@ -109,18 +95,22 @@ beforeEach(() => {
 // ---------------------------------------------------------------------------
 
 describe('session guards', () => {
-  it('routes admin gating through the canonical hasAdminClaims helper', async () => {
+  it('lets in who holds setup:manage and refuses who does not', async () => {
+    listAssistantRuntimeConfigs.mockResolvedValue({ items: [], count: 0 });
     mockSessionPresent(true);
-    listAssistantRuntimeConfigs.mockResolvedValueOnce({ items: [], count: 0 });
-    await listAssistantRuntimeConfigsAction();
-    // We can't directly observe hasAdminClaims (the impl is module-internal),
-    // but we can prove the contract: a non-admin role (role === 'user') is
-    // rejected with FORBIDDEN, which only happens when hasAdminClaims returns
-    // false. The same mockSessionPresent(false) case below proves the gate.
+    expect((await listAssistantRuntimeConfigsAction()).ok).toBe(true);
     mockSessionPresent(false);
-    const result = await listAssistantRuntimeConfigsAction();
-    expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.code).toBe('FORBIDDEN');
+    expect(await listAssistantRuntimeConfigsAction()).toMatchObject({ ok: false, code: 'FORBIDDEN' });
+  });
+
+  it('refuses without blaming permissions when they cannot be read', async () => {
+    fetchMeMock.mockResolvedValue({ kind: 'error' });
+    expect(await listAssistantRuntimeConfigsAction()).toEqual({
+      ok: false,
+      error: 'No se pudo verificar tu sesión. Intentá de nuevo.',
+      code: 'UPSTREAM_ERROR',
+    });
+    expect(listAssistantRuntimeConfigs).not.toHaveBeenCalled();
   });
 
   it('returns {ok:false, code:UNAUTHORIZED} when no cookie is present', async () => {
@@ -143,7 +133,7 @@ describe('session guards', () => {
     expect(listAssistantRuntimeConfigs).not.toHaveBeenCalled();
   });
 
-  it('returns {ok:false, code:FORBIDDEN} when the role is not admin', async () => {
+  it('returns {ok:false, code:FORBIDDEN} without setup:manage', async () => {
     mockSessionPresent(false);
     const result = await patchAssistantRuntimeConfigAction({
       id: 'cfg-1',

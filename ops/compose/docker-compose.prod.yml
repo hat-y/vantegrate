@@ -52,6 +52,8 @@ x-server-env: &server-env
   VANTIOS_RUNS_MAX: ${VANTIOS_RUNS_MAX:-20}
   VANTIOS_UPLOADS_MAX: ${VANTIOS_UPLOADS_MAX:-30}
   VANTIOS_VOICE_MAX: ${VANTIOS_VOICE_MAX:-15}
+  AGENT_LLM_RATE_WINDOW_SECS: ${AGENT_LLM_RATE_WINDOW_SECS:-60}
+  AGENT_LLM_RATE_MAX: ${AGENT_LLM_RATE_MAX:-60}
   # Addresses/CIDRs of the reverse proxy whose X-Forwarded-For is believed (Caddy on the edge
   # network). Empty = the socket peer is the client, so every user shares the proxy's rate bucket.
   TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
@@ -79,6 +81,8 @@ x-server-env: &server-env
   OUTBOUND_CONNECT_TIMEOUT_MS: ${OUTBOUND_CONNECT_TIMEOUT_MS:-}
   OUTBOUND_MAX_RESPONSE_BYTES: ${OUTBOUND_MAX_RESPONSE_BYTES:-}
   N8N_WEBHOOK_URL: ${N8N_WEBHOOK_URL:-}
+  # Bearer of every call to the chat flow (>= 20 visible ASCII characters); blank = none is sent.
+  N8N_WEBHOOK_TOKEN: ${N8N_WEBHOOK_TOKEN:-}
   N8N_TIMEOUT_MS: ${N8N_TIMEOUT_MS:-}
   # Only read by the API versions before T28: going back to one of them needs it. Remove it later.
   N8N_ARCONTE_WEBHOOK_URL: ${N8N_ARCONTE_WEBHOOK_URL:-}

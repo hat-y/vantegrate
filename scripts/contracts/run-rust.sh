@@ -97,6 +97,7 @@ DISPATCH_PORT=$((PORT + 4)) # third server, started only around chat_dispatch_ru
 META_STUB_PORT=$((PORT + 5)) # the chat_dispatch_rust test process serves a stand-in for graph.facebook.com here
 OPENROUTER_STUB_PORT=$((PORT + 6)) # each suite that needs a stand-in OpenRouter serves it here
 SMTP_SINK_PORT=$((PORT + 7)) # the smtp_sink example (the mailer crate's SMTP simulator): all test mail ends here
+RESTART_PORT=$((PORT + 8)) # chat_ingest_rust starts and stops a server of its own here (restart.rs)
 HOST=127.0.0.1
 # shellcheck source=lib-db.sh
 source "$REPO_ROOT/scripts/contracts/lib-db.sh"
@@ -129,6 +130,8 @@ OPENROUTER_KEY_FAKE="openrouter-key-for-rust-tests-0123"
 # Platform global inbox of the email intake (the alias of each tenant is `intake+<slug>@...`): fake.
 # The inbound webhook is signed with the N8N_PROVIDER_* gate above.
 EMAIL_INBOUND_ADDRESS_FAKE="intake@mail.vantegrate.test"
+# Key of the chat flow's webhook, sent by every server that calls the stand-in n8n: fake.
+N8N_WEBHOOK_TOKEN="n8n-webhook-token-for-rust-tests-0123"
 CONTRACT_USERNAME="admin@example.test"
 CONTRACT_PASSWORD="Contract-Pass-1!"
 
@@ -253,7 +256,7 @@ start_server() {
     -u CHAT_OPENROUTER_URL -u CHAT_OPENROUTER_KEY -u CHAT_OPENROUTER_MODEL -u CHAT_OPENROUTER_TIMEOUT_MS \
     -u COMPARATOR_OPENROUTER_URL -u COMPARATOR_OPENROUTER_KEY -u COMPARATOR_OPENROUTER_MODEL -u COMPARATOR_TIMEOUT_MS \
     -u CHANNEL_SECRETS_KEY -u CHANNEL_SECRETS_KEY_ID -u CHANNEL_SECRETS_PREVIOUS_KEYS \
-    -u N8N_WEBHOOK_URL -u N8N_TIMEOUT_MS -u CHAT_BATCH_WINDOW_MS \
+    -u N8N_WEBHOOK_URL -u N8N_WEBHOOK_TOKEN -u N8N_TIMEOUT_MS -u CHAT_BATCH_WINDOW_MS \
     -u STORAGE_S3_ENDPOINT -u STORAGE_S3_BUCKET -u STORAGE_S3_ACCESS_KEY_ID -u STORAGE_S3_SECRET_ACCESS_KEY \
     -u STORAGE_S3_REGION -u STORAGE_S3_PATH_STYLE -u STORAGE_TIMEOUT_MS -u STORAGE_MAX_OBJECT_BYTES \
     -u META_GRAPH_BASE_URL -u META_TIMEOUT_MS -u CHAT_DISPATCH_ENABLED -u CHAT_DISPATCH_POLL_MS \
@@ -302,7 +305,7 @@ start_server main "$PORT" LOGIN_RATE_IP_MAX_ATTEMPTS=1000000 LOGIN_RATE_EMAIL_MA
   CHANNEL_SECRETS_KEY="$CHANNEL_SECRETS_KEY_FAKE" "${SMTP_SERVER_ENV[@]}" \
   CHAT_OPENROUTER_URL="http://$HOST:$OPENROUTER_STUB_PORT" CHAT_OPENROUTER_KEY="$OPENROUTER_KEY_FAKE" \
   CHAT_OPENROUTER_MODEL="stub/summary-model" CHAT_OPENROUTER_TIMEOUT_MS=2000 \
-  N8N_WEBHOOK_URL="http://$HOST:$CHAT_STUB_PORT/webhook/chat" CHAT_BATCH_WINDOW_MS=2000 \
+  N8N_WEBHOOK_URL="http://$HOST:$CHAT_STUB_PORT/webhook/chat" N8N_WEBHOOK_TOKEN="$N8N_WEBHOOK_TOKEN" CHAT_BATCH_WINDOW_MS=2000 \
   META_GRAPH_BASE_URL="http://$HOST:$META_STUB_PORT/v25.0" CHAT_DISPATCH_ENABLED=false \
   WEB_CHAT_SEND_IP_MAX=1000000 WEB_CHAT_SEND_SESSION_MAX=1000000 \
   WEB_CHAT_READ_IP_MAX=1000000 WEB_CHAT_READ_SESSION_MAX=1000000 \
@@ -322,7 +325,7 @@ SERVER_LOG="$LOG_DIR/main.log"
 # EMAIL_IMAP_ENABLED=false: the limits and dispatch servers share the database but neither have the
 # IMAP stand-in's CA nor read mailboxes, so they must not claim the `email-imap` jobs (email_imap_rust).
 start_server limits "$LIMITS_PORT" TRUSTED_PROXIES=127.0.0.1 EMAIL_IMAP_ENABLED=false \
-  N8N_WEBHOOK_URL="http://$HOST:$CHAT_STUB_PORT/webhook/chat" \
+  N8N_WEBHOOK_URL="http://$HOST:$CHAT_STUB_PORT/webhook/chat" N8N_WEBHOOK_TOKEN="$N8N_WEBHOOK_TOKEN" \
   META_GRAPH_BASE_URL="http://$HOST:$META_STUB_PORT/v25.0" CHAT_DISPATCH_ENABLED=false \
   WEB_CHAT_SEND_IP_MAX=6 WEB_CHAT_SEND_SESSION_MAX=3 WEB_CHAT_READ_IP_MAX=5 WEB_CHAT_READ_SESSION_MAX=3
 LIMITS_PID=$STARTED_PID
@@ -497,6 +500,10 @@ if step chat_ingest_rust; then
 echo "[rust] chat_ingest_rust (Meta webhook: verify token, X-Hub-Signature-256, waId normalization, idempotent wamid, line ownership, HITL routing, debounced bot call with a stand-in n8n, bot reply + outbox row, needs-human, statuses, n8n tool routes)"
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 LIMITS_BASE_URL="http://$HOST:$LIMITS_PORT" CHAT_STUB_ADDR="$HOST:$CHAT_STUB_PORT" \
+OPENROUTER_STUB_ADDR="$HOST:$OPENROUTER_STUB_PORT" SERVER_LOG="$SERVER_LOG" \
+JWT_SECRET="$JWT_SECRET" N8N_WEBHOOK_TOKEN="$N8N_WEBHOOK_TOKEN" \
+SERVER_BIN="$BIN" APP_DATABASE_URL="$APP_URL" RESTART_ADDR="$HOST:$RESTART_PORT" \
+OPENROUTER_KEY="$OPENROUTER_KEY_FAKE" CHAT_STUB_URL="http://$HOST:$CHAT_STUB_PORT/webhook/chat" \
 N8N_PROVIDER_TOKEN="$N8N_PROVIDER_TOKEN" N8N_PROVIDER_HMAC_KEY="$N8N_PROVIDER_HMAC_KEY" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
   perl -e 'alarm 900; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test chat_ingest_rust -- --ignored --test-threads=1
@@ -620,7 +627,7 @@ if step chat_dispatch_rust; then
 echo "[rust] chat_dispatch_rust (outbound dispatcher: operator and bot replies to a stand-in Meta with the tenant's token, Web without a call, 131047 dead with no resend, 500 then retried, missing line/token failed with a clear error, bubbles, receipts delivered/read, retry route, tenant isolation)"
 start_server dispatch "$DISPATCH_PORT" LOGIN_RATE_IP_MAX_ATTEMPTS=1000000 LOGIN_RATE_EMAIL_MAX_FAILURES=1000000 \
   CHANNEL_SECRETS_KEY="$CHANNEL_SECRETS_KEY_FAKE" "${SMTP_SERVER_ENV[@]}" \
-  N8N_WEBHOOK_URL="http://$HOST:$CHAT_STUB_PORT/webhook/chat" CHAT_BATCH_WINDOW_MS=1000 \
+  N8N_WEBHOOK_URL="http://$HOST:$CHAT_STUB_PORT/webhook/chat" N8N_WEBHOOK_TOKEN="$N8N_WEBHOOK_TOKEN" CHAT_BATCH_WINDOW_MS=1000 \
   META_GRAPH_BASE_URL="http://$HOST:$META_STUB_PORT/v25.0" CHAT_DISPATCH_ENABLED=true EMAIL_IMAP_ENABLED=false \
   CHAT_DISPATCH_POLL_MS=250 CHAT_DISPATCH_BACKOFF_BASE_MS=500 \
   WEB_CHAT_SEND_IP_MAX=1000000 WEB_CHAT_SEND_SESSION_MAX=1000000 \

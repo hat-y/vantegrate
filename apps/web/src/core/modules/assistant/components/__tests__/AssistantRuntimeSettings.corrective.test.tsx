@@ -16,7 +16,7 @@
 //   (8) Lifecycle actions are guarded against double-submit / overlapping
 //       in-flight requests.
 //   (9) Discard restores BOTH templateMarkdown and the nested assistantConfig.
-//  (10) Server actions use the canonical hasAdminClaims helper.
+//  (10) Server actions use the `setup:manage` check of /me.
 //
 // These tests use a small wrapper that initializes the component with the
 // server-provided initial envelope so the contract is the page boundary, not

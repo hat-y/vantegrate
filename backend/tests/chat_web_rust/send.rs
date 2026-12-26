@@ -80,8 +80,18 @@ async fn send_answers_202_at_once_and_the_bot_reply_shows_up_later_in_get() {
     // What the bot received for a Web conversation (D59): channel Web, waId = the session id.
     let calls = stub::calls_for(&conv.to_string());
     assert_eq!(calls.len(), 1);
+    let mut sent = calls[0].clone();
+    let body = sent.as_object_mut().unwrap();
+    assert!(body.remove("turnPass").is_some_and(|p| p.is_string()));
     assert_eq!(
-        calls[0],
+        body.remove("apiUrl"),
+        Some(json!("http://acme.localhost:3000"))
+    );
+    // The company's choice of person and assistant goes too (chat_ingest_rust says which values).
+    assert!(body.remove("assistantUserId").is_some());
+    assert!(body.remove("botId").is_some());
+    assert_eq!(
+        sent,
         json!({
             "waId": session,
             "displayName": null,

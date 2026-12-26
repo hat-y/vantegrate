@@ -118,6 +118,13 @@ describe('AssistantRuntimeSettings windows', () => {
     expect(dialog.textContent).not.toMatch(/n8n|gateway|chat_messages|console_messages|usedConfig|sessionId/);
   });
 
+  it('does not say the real test keeps a conversation', () => {
+    render(<AssistantRuntimeSettings initialItems={items} />);
+    const dialog = dialogOf('Probar en chat real');
+    expect(dialog.textContent).toContain('La conversación no se guarda.');
+    expect(dialog.textContent).not.toMatch(/queda guardada/);
+  });
+
   it('lists the missing data of a preview', async () => {
     actions.previewAssistantRuntimeConfigAction.mockResolvedValue({
       ok: true,

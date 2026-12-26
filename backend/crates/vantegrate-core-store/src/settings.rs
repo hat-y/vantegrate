@@ -173,6 +173,68 @@ impl TenantTx {
         Ok(true)
     }
 
+    /// Serializes the writers of the tenant's settings until the transaction ends.
+    pub async fn lock_tenant_settings(&mut self) -> Result<(), StoreError> {
+        sqlx::query(
+            "SELECT pg_advisory_xact_lock(hashtextextended('tenant-settings:' || $1::text, 0))",
+        )
+        .bind(self.tenant_id.to_string())
+        .execute(&mut **self)
+        .await?;
+        Ok(())
+    }
+
+    /// Who the chat assistant acts as and which published assistant was chosen (T28b5).
+    pub async fn chat_assistant(&mut self) -> Result<(Option<Uuid>, Option<String>), StoreError> {
+        let stored = sqlx::query_as(
+            "SELECT assistant_user_id, assistant_bot_id FROM tenant_settings WHERE tenant_id = $1",
+        )
+        .bind(self.tenant_id)
+        .fetch_optional(&mut **self)
+        .await?;
+        Ok(stored.unwrap_or_default())
+    }
+
+    /// Saves it (already validated): a change writes the row and one audit row.
+    pub async fn set_chat_assistant(
+        &mut self,
+        user: Option<Uuid>,
+        bot: Option<&str>,
+        actor: Uuid,
+    ) -> Result<(), StoreError> {
+        self.lock_tenant_settings().await?;
+        let (old_user, old_bot) = self.chat_assistant().await?;
+        if (old_user, old_bot.as_deref()) == (user, bot) {
+            return Ok(());
+        }
+        sqlx::query(
+            "INSERT INTO tenant_settings (tenant_id, assistant_user_id, assistant_bot_id) \
+             VALUES ($1, $2, $3) ON CONFLICT (tenant_id) DO UPDATE \
+             SET assistant_user_id = EXCLUDED.assistant_user_id, \
+                 assistant_bot_id = EXCLUDED.assistant_bot_id, updated_at = now()",
+        )
+        .bind(self.tenant_id)
+        .bind(user)
+        .bind(bot)
+        .execute(&mut **self)
+        .await?;
+        let (before, after) = (
+            json!({ "userId": old_user, "botId": old_bot }),
+            json!({ "userId": user, "botId": bot }),
+        );
+        self.insert_setup_audit(&SetupAuditEntry {
+            actor,
+            action: "update",
+            section: "assistant_runtime",
+            target_type: "setting",
+            target_key: "chat_assistant",
+            before: Some(&before),
+            after: Some(&after),
+        })
+        .await?;
+        Ok(())
+    }
+
     /// Reads the tenant's company profile and brand logo metadata. Falls back to `tenants.name`
     /// and [`DEFAULT_TIMEZONE`] when the tenant has never saved custom company settings.
     /// The time zone the tenant's days are lived in.

@@ -1,4 +1,4 @@
-//! Burst limits of the Meta and inbound email webhooks and of VantiOS. State is in memory: every
+//! Burst limits of the Meta and inbound email webhooks, of VantiOS and of the assistant's model calls. State is in memory: every
 //! budget is per instance.
 
 use std::future::Future;
@@ -6,7 +6,7 @@ use std::net::IpAddr;
 use std::time::{Duration, Instant};
 
 use uuid::Uuid;
-use vantegrate_core_auth::{KeyedLimiter, Limited};
+use vantegrate_core_auth::{KeyedLimiter, Limited, turn_pass};
 
 use crate::error::ApiError;
 
@@ -24,6 +24,11 @@ pub struct AbuseLimits {
     pub vantios_runs_max: u32,
     pub vantios_uploads_max: u32,
     pub vantios_voice_max: u32,
+    pub agent_window: Duration,
+    /// Model calls of the assistant, per tenant and conversation.
+    pub agent_llm_max: u32,
+    /// Model calls for one message (one turn pass), so a flow in a loop stops by itself.
+    pub agent_turn_max: u32,
     /// Upper bound of tracked keys per counter.
     pub max_entries: usize,
 }
@@ -39,6 +44,10 @@ impl Default for AbuseLimits {
             vantios_runs_max: 20,
             vantios_uploads_max: 30,
             vantios_voice_max: 15,
+            agent_window: Duration::from_secs(60),
+            agent_llm_max: 60,
+            // n8n's agent stops at 10 steps by default, one call each; with room for a retried node.
+            agent_turn_max: 15,
             max_entries: 10_000,
         }
     }
@@ -69,6 +78,8 @@ pub struct AbuseLimiter {
     runs: KeyedLimiter<(Uuid, Uuid)>,
     uploads: KeyedLimiter<(Uuid, Uuid)>,
     voice: KeyedLimiter<(Uuid, Uuid)>,
+    agent: KeyedLimiter<(Uuid, Uuid)>,
+    turns: KeyedLimiter<(Uuid, Uuid)>,
 }
 
 fn webhook_limited(l: Limited) -> ApiError {
@@ -91,6 +102,12 @@ impl AbuseLimiter {
             runs: KeyedLimiter::new(c.vantios_runs_max, vantios, n),
             uploads: KeyedLimiter::new(c.vantios_uploads_max, vantios, n),
             voice: KeyedLimiter::new(c.vantios_voice_max, vantios, n),
+            agent: KeyedLimiter::new(c.agent_llm_max, c.agent_window, n),
+            turns: KeyedLimiter::new(
+                c.agent_turn_max,
+                Duration::from_secs(turn_pass::TTL_SECS),
+                n,
+            ),
         }
     }
 
@@ -136,6 +153,32 @@ impl AbuseLimiter {
                 "Pediste demasiados enlaces seguidos. Probá de nuevo más tarde.",
                 l.retry_after_secs,
             )
+        })
+    }
+
+    pub fn agent_llm(
+        &self,
+        tenant: Uuid,
+        conversation: Uuid,
+        now: Instant,
+    ) -> Result<(), ApiError> {
+        self.agent.check(&(tenant, conversation), now).map_err(|l| {
+            ApiError::rate_limited_with(
+                "Demasiados pedidos al modelo en esta conversación; intentá de nuevo en un momento.",
+                l.retry_after_secs,
+            )
+        })
+    }
+
+    /// Calls of one turn; the window is the life of its pass.
+    pub fn agent_turn(&self, tenant: Uuid, turn: Uuid, now: Instant) -> Result<(), ApiError> {
+        self.turns.check(&(tenant, turn), now).map_err(|l| {
+            let mut e = ApiError::rate_limited_with(
+                "Se llegó al máximo de llamadas al modelo para este mensaje.",
+                l.retry_after_secs,
+            );
+            e.code = "TURN_CALL_LIMIT";
+            e
         })
     }
 

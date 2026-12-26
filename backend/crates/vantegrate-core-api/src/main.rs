@@ -6,6 +6,7 @@ use std::time::Instant;
 
 use vantegrate_core_api::abuse_limit::AbuseLimiter;
 use vantegrate_core_api::app::{AppState, router};
+use vantegrate_core_api::chat_bot::TurnSettings;
 use vantegrate_core_api::config::{AdminConfig, Config};
 use vantegrate_core_api::fiscal_code::{READ_QR, read_qr_command};
 use vantegrate_core_api::web_chat_limit::WebChatLimiter;
@@ -70,6 +71,10 @@ async fn serve() -> Result<(), String> {
         outbound.clone(),
         storage.clone(),
         config.channel_keys.clone(),
+        TurnSettings {
+            secret: config.jwt_secret.clone(),
+            public_url_template: config.public_web_url_template.clone(),
+        },
     );
     // VantiOS retention (S16): the handler of its daily purge job, scheduled below.
     let jobs = vantegrate_core_api::vantios::retention::register(jobs, storage.clone());
@@ -90,6 +95,7 @@ async fn serve() -> Result<(), String> {
         web_chat_limiter: Arc::new(WebChatLimiter::new(config.web_chat_limits.clone())),
         abuse_limiter: Arc::new(AbuseLimiter::new(config.abuse_limits.clone())),
         config: Arc::new(config),
+        relays: Default::default(),
         started: Instant::now(),
     };
     // Direct IMAP reading of the clients' mailboxes (email-imap-reader T1): its handler needs the
@@ -113,6 +119,9 @@ async fn serve() -> Result<(), String> {
             stop_rx.clone(),
         ))
     });
+    let relays = state.relays.clone();
+    let stop_asked = Arc::new(std::sync::OnceLock::new());
+    let asked = stop_asked.clone();
     let jobs_task = (!jobs.is_empty()).then(|| tokio::spawn(jobs.run(stop_rx, drain)));
     let outcome = shutdown::serve(
         listener,
@@ -124,12 +133,19 @@ async fn serve() -> Result<(), String> {
                 drain_secs = drain.as_secs(),
                 "shutdown requested, draining"
             );
+            let _ = asked.set(Instant::now());
             let _ = stop_tx.send(true);
         },
         drain,
     )
     .await
     .map_err(|e| e.to_string())?;
+    // The gateway's calls outlive their requests: each stores its cost before the process leaves.
+    // Only once no request is left to start another, within what remains of the same limit.
+    let left = drain.saturating_sub(stop_asked.get().map_or(drain, Instant::elapsed));
+    if !relays.drain(left).await {
+        tracing::warn!("model calls drain timed out, they were cut");
+    }
     let _ = retention_task.await;
     let _ = sessions_task.await;
     if let Some(task) = email_imap_task {
