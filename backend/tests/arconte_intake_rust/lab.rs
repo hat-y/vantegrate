@@ -24,6 +24,15 @@ async fn count(sql_text: &str) -> i64 {
         .unwrap()
 }
 
+/// A model of the list that answers like `behavior`. Which one depends on the catalogue the server
+/// has loaded, so no test names it.
+async fn listed(t: &str, behavior: &str) -> String {
+    let list = get(ACME, "/api/v1/admin/lab/models", t).await.ok(200);
+    let id = list["models"][0]["id"].as_str().unwrap().to_string();
+    stub::behaves(&id, behavior);
+    id
+}
+
 /// Everything a reading of Arconte writes, for every company.
 async fn arconte_rows() -> Vec<i64> {
     let mut out = Vec::new();
@@ -92,9 +101,10 @@ fn value<'a>(result: &'a Value, field: &str) -> &'a Value {
 #[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
 async fn a_document_is_read_by_both_models_and_arconte_keeps_nothing() {
     let t = start().await;
+    let tried = listed(&t, "read/badtotal").await;
     let file = pdf(&token("lab-"));
     let before = arconte_rows().await;
-    let out = read(&t, body(&file, "read/badtotal", true)).await.ok(200);
+    let out = read(&t, body(&file, &tried, true)).await.ok(200);
     assert_eq!(arconte_rows().await, before);
 
     let results = out["results"].as_array().unwrap();
@@ -106,7 +116,7 @@ async fn a_document_is_read_by_both_models_and_arconte_keeps_nothing() {
         who,
         [
             (json!(true), json!("read/good")),
-            (json!(false), json!("read/badtotal"))
+            (json!(false), json!(tried))
         ]
     );
     let totals: Vec<_> = results.iter().map(|r| value(r, "totalAmount")).collect();
@@ -124,7 +134,7 @@ async fn a_document_is_read_by_both_models_and_arconte_keeps_nothing() {
         lab_rows().await,
         [
             ("read/good".into(), "arconte".into(), 1000, true),
-            ("read/badtotal".into(), "arconte".into(), 1000, true)
+            (tried.clone(), "arconte".into(), 1000, true)
         ]
     );
     // The model is asked exactly what a document of Arconte is asked.
@@ -144,8 +154,9 @@ async fn a_document_is_read_by_both_models_and_arconte_keeps_nothing() {
 #[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
 async fn one_model_is_asked_when_there_is_nothing_to_compare() {
     let t = start().await;
+    let tried = listed(&t, "read/low").await;
     let file = pdf(&token("alone-"));
-    for (model, compare, in_use) in [("read/low", false, false), ("read/good", true, true)] {
+    for (model, compare, in_use) in [(tried.as_str(), false, false), ("read/good", true, true)] {
         let out = read(&t, body(&file, model, compare)).await.ok(200);
         let results = out["results"].as_array().unwrap();
         assert_eq!(results.len(), 1, "{out}");
@@ -160,8 +171,9 @@ async fn one_model_is_asked_when_there_is_nothing_to_compare() {
 #[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
 async fn a_model_that_fails_says_so_and_does_not_spoil_the_other() {
     let t = start().await;
+    let tried_model = listed(&t, "fail/500").await;
     let file = pdf(&token("fails-"));
-    let out = read(&t, body(&file, "fail/500", true)).await.ok(200);
+    let out = read(&t, body(&file, &tried_model, true)).await.ok(200);
     let (used, tried) = (&out["results"][0], &out["results"][1]);
     assert_eq!(value(used, "totalAmount"), "1210.00");
     assert_eq!(tried["fields"], json!([]));
@@ -170,7 +182,8 @@ async fn a_model_that_fails_says_so_and_does_not_spoil_the_other() {
     assert_eq!(lab_rows().await.len(), 1, "a refusal is not billed");
 
     // An answer that is not a reading was worked on: it is billed.
-    let out = read(&t, body(&file, "fail/nodoc", false)).await.ok(200);
+    stub::behaves(&tried_model, "fail/nodoc");
+    let out = read(&t, body(&file, &tried_model, false)).await.ok(200);
     assert!(out["results"][0]["error"].is_string(), "{out}");
     assert_eq!(out["results"][0]["costMicroUsd"], 1000);
     assert_eq!(lab_rows().await.len(), 2);
@@ -181,16 +194,17 @@ async fn a_model_that_fails_says_so_and_does_not_spoil_the_other() {
 #[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
 async fn at_the_cap_nothing_is_asked_and_the_company_goes_on() {
     let t = start().await;
+    let model = listed(&t, "read/low").await;
     let file = pdf(&token("cap-"));
     // Two readings of US$ 0,001 do not reach one cent; a third would not be the last.
     save(&t, 1, Value::Null).await;
-    read(&t, body(&file, "read/low", false)).await.ok(200);
+    read(&t, body(&file, &model, false)).await.ok(200);
     sqlx::query("UPDATE ai_usage_ledger SET cost_micro_usd = 10000 WHERE source = 'lab_test'")
         .execute(&sql().await)
         .await
         .unwrap();
     let asked = stub::requests_for(&file).len();
-    let refused = read(&t, body(&file, "read/low", false)).await;
+    let refused = read(&t, body(&file, &model, false)).await;
     let retry: u64 = refused.header("retry-after").parse().unwrap();
     assert!(retry > 0);
     refused.problem(429, "LAB_CAP_REACHED");
@@ -199,7 +213,7 @@ async fn at_the_cap_nothing_is_asked_and_the_company_goes_on() {
         .execute(&sql().await)
         .await
         .unwrap();
-    read(&t, body(&file, "read/low", false))
+    read(&t, body(&file, &model, false))
         .await
         .problem(429, "LAB_CAP_REACHED");
     assert_eq!(stub::requests_for(&file).len(), asked);
@@ -215,6 +229,7 @@ async fn at_the_cap_nothing_is_asked_and_the_company_goes_on() {
 #[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
 async fn the_key_of_the_settings_pays_and_no_other_takes_its_place() {
     let t = start().await;
+    let model = listed(&t, "read/low").await;
     let admin_t = admin(ACME).await;
     let paid = |file: &[u8]| {
         stub::requests_for(file)
@@ -223,7 +238,7 @@ async fn the_key_of_the_settings_pays_and_no_other_takes_its_place() {
             .collect::<Vec<_>>()
     };
     let first = pdf(&token("company-key-"));
-    read(&t, body(&first, "read/low", false)).await.ok(200);
+    read(&t, body(&first, &model, false)).await.ok(200);
     assert_eq!(paid(&first), [format!("Bearer {PLATFORM_KEY}")]);
 
     let path = "/api/v1/admin/external-credentials/openrouter-lab";
@@ -233,7 +248,7 @@ async fn the_key_of_the_settings_pays_and_no_other_takes_its_place() {
         .ok(200);
     save(&t, 4000, json!("openrouter-lab")).await;
     let second = pdf(&token("lab-key-"));
-    let out = read(&t, body(&second, "read/low", true)).await;
+    let out = read(&t, body(&second, &model, true)).await;
     assert!(!out.ok(200).to_string().contains(LAB_KEY));
     assert_eq!(paid(&second), vec![format!("Bearer {LAB_KEY}"); 2]);
     // Arconte itself still pays with the company's.
@@ -245,7 +260,7 @@ async fn the_key_of_the_settings_pays_and_no_other_takes_its_place() {
         .await
         .ok(200);
     let third = pdf(&token("gone-key-"));
-    read(&t, body(&third, "read/low", false))
+    read(&t, body(&third, &model, false))
         .await
         .problem(409, "LAB_KEY_UNAVAILABLE");
     assert!(paid(&third).is_empty(), "nobody paid");
@@ -257,10 +272,11 @@ async fn the_key_of_the_settings_pays_and_no_other_takes_its_place() {
 #[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
 async fn what_was_spent_is_kept_when_the_person_leaves() {
     let t = start().await;
+    let model = listed(&t, "slow/leaves").await;
     let file = pdf(&token("leaves-"));
     let left = tokio::time::timeout(
         std::time::Duration::from_secs(3),
-        read(&t, body(&file, "slow/leaves", false)),
+        read(&t, body(&file, &model, false)),
     )
     .await;
     assert!(left.is_err(), "the page was closed before the answer");
@@ -272,7 +288,7 @@ async fn what_was_spent_is_kept_when_the_person_leaves() {
     }
     assert_eq!(
         lab_rows().await,
-        [("slow/leaves".to_string(), "arconte".to_string(), 1000, true)]
+        [(model, "arconte".to_string(), 1000, true)]
     );
     reset_settings().await;
 }
@@ -345,17 +361,16 @@ async fn a_file_of_the_size_the_page_takes_is_read() {
 async fn a_call_without_a_usable_answer_is_stored_with_an_unknown_cost() {
     let t = start().await;
     configure(&["read/good"], "ctrl/agree", json!({ "timeoutSec": 10 })).await;
-    for model in ["slow/late", "fail/garbage"] {
+    let mut stored = Vec::new();
+    for behavior in ["slow/late", "fail/garbage"] {
+        let model = listed(&t, behavior).await;
         let file = pdf(&token("late-"));
-        let out = read(&t, body(&file, model, false)).await.ok(200);
+        let out = read(&t, body(&file, &model, false)).await.ok(200);
         assert!(out["results"][0]["error"].is_string(), "{out}");
         assert_eq!(out["results"][0]["costMicroUsd"], Value::Null);
+        stored.push((model, "arconte".to_string(), 0, false));
     }
-    let unknown = |model: &str| (model.to_string(), "arconte".to_string(), 0, false);
-    assert_eq!(
-        lab_rows().await,
-        [unknown("slow/late"), unknown("fail/garbage")]
-    );
+    assert_eq!(lab_rows().await, stored);
     reset_settings().await;
 }
 
@@ -364,9 +379,10 @@ async fn a_call_without_a_usable_answer_is_stored_with_an_unknown_cost() {
 #[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
 async fn a_company_tries_one_document_at_a_time() {
     let t = start().await;
+    let slow = listed(&t, "slow/first").await;
     let (first, second) = (pdf(&token("first-")), pdf(&token("second-")));
     let running = tokio::spawn({
-        let (t, sent) = (t.clone(), body(&first, "slow/first", false));
+        let (t, sent) = (t.clone(), body(&first, &slow, false));
         async move { read(&t, sent).await }
     });
     for _ in 0..50 {

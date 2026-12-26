@@ -36,6 +36,17 @@ const KEY_PATH: &str = "/api/v1/key";
 pub(crate) const PROVIDER_TEXT: &str = "SECRET-PROVIDER-TEXT";
 
 static LOG: Mutex<Vec<Value>> = Mutex::new(Vec::new());
+/// `(model id, behavior it takes)`: see [`behaves`].
+static ALIASES: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
+
+/// From now on the model `id` answers like `behavior` (one of the ids above). For routes that only
+/// take models of the catalogue, whatever catalogue the server happens to have loaded.
+#[allow(dead_code)] // the stand-in is shared by suites that do not use it
+pub(crate) fn behaves(id: &str, behavior: &str) {
+    let mut aliases = ALIASES.lock().unwrap();
+    aliases.retain(|(known, _)| known != id);
+    aliases.push((id.to_string(), behavior.to_string()));
+}
 static OLD_WEBHOOK: AtomicUsize = AtomicUsize::new(0);
 
 /// Requests received whose decoded file is exactly `file`, oldest first: `model`, `prompt`, `mime`,
@@ -264,7 +275,13 @@ async fn answer(body: &Value) -> (u16, String) {
     let model = body["model"].as_str().unwrap_or_default();
     let id = identity(body);
     let good = || invoice(95, &id, 95, ("2026-06-18", 95), json!(1210));
-    match model {
+    let behavior = ALIASES
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|(known, _)| known == model)
+        .map(|(_, behavior)| behavior.clone());
+    match behavior.as_deref().unwrap_or(model) {
         "read/good" => ok(good(), model),
         "read/badtotal" => ok(invoice(95, &id, 95, ("2026-06-18", 95), json!(1300)), model),
         "read/low" => ok(invoice(70, &id, 60, ("2026-06-18", 70), json!(1210)), model),
