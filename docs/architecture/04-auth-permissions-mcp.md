@@ -90,7 +90,7 @@ Un solo flujo atiende a todas las empresas, así que la separación la pone Vant
   no sirve como sesión ni una sesión sirve como permiso. Con él, las rutas del asistente toman la empresa del
   permiso (otra dirección: 401) y no aceptan nombrar otra conversación (403). El token general de proveedor sigue
   andando para los flujos anteriores, igual que antes.
-- **Dentro de una empresa** (T28b5, migración `0103`): con el permiso, la persona que actúa es la elegida en
+- **Dentro de una empresa** (T28b5, migración `0105`): con el permiso, la persona que actúa es la elegida en
   Sellium → Asistente del chat (`tenant_settings.assistant_user_id`, con sus permisos; `X-Agent-Session-User` se
   ignora). Sin persona activa que pueda cargar, la conversación pasa a una persona y la respuesta del turno se envía
   igual. Cada conversación resuelve un solo cliente (`console_conversations.agent_customer_id`): la búsqueda por
