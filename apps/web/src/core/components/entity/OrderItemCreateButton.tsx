@@ -71,6 +71,7 @@ export default function OrderItemCreateButton({
   const [refused, setRefused] = useState<string>();
   // The line may have been added and its answer lost.
   const [lost, setLost] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [productId, setProductId] = useState('');
   const [qty, setQty] = useState(1);
@@ -102,6 +103,7 @@ export default function OrderItemCreateButton({
     setPending(false);
     setRefused(undefined);
     setLost(false);
+    setBusy(null);
   }, []);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -122,6 +124,7 @@ export default function OrderItemCreateButton({
     setPending(true);
     setRefused(undefined);
     setLost(false);
+    setBusy(null);
     let answered: number | undefined;
     try {
       const res = await fetch(
@@ -139,6 +142,12 @@ export default function OrderItemCreateButton({
           error?: string;
           message?: string;
         };
+        // Nothing was added: what was chosen and typed stays, to send again.
+        if (body.code === 'BUSY') {
+          setBusy(userMessage(body, 'No se agregó nada. Probá de nuevo en unos segundos.'));
+          setPending(false);
+          return;
+        }
         // It belongs to the product: what was chosen and typed stays. The order is read again.
         if (body.code === 'ORDER_CURRENCY_MISMATCH') {
           setRefused(errorCopyForCode(body.code));
@@ -245,12 +254,19 @@ export default function OrderItemCreateButton({
                   ? 'Cantidad supera el stock disponible'
                   : lost
                     ? 'Agregar de todos modos'
+                  : busy
+                  ? 'Probar de nuevo'
                     : 'Agregar'}
             </button>
           </div>
         }
       >
         <form id={formId} noValidate onSubmit={(event) => void submit(event)} className="record-form space-y-4">
+          {busy ? (
+            <p role="alert" className="text-sm text-status-danger">
+              {busy}
+            </p>
+          ) : null}
           {lost ? (
             <p role="alert" className="text-sm text-status-danger">
               No se sabe si se agregó: no llegó la respuesta. Mirá los productos del pedido antes de intentar de nuevo.

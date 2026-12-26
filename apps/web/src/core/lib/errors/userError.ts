@@ -55,6 +55,8 @@ const SPECIFIC_5XX = new Set([
 const CURATED_5XX_DETAIL = new Set([
   'IMPORT_NOT_SAVED',
   'IMPORT_UNCONFIRMED',
+  // Somebody else's write is in the way: the sentence says to try again and that nothing was saved.
+  'BUSY',
   'UPSTREAM_NOT_CONFIGURED',
   'UPSTREAM_TIMEOUT',
   'UPSTREAM_ERROR',
@@ -108,11 +110,17 @@ export function userMessage(err: unknown, fallback: string): string {
   return (typeof code === 'string' ? errorCopyForCode(code) : undefined) ?? fallback;
 }
 
+/** A 503 `BUSY`: the company is saving something big. Nothing was done; try again. */
+export function isBusy(err: unknown): boolean {
+  return (err as { code?: unknown } | null | undefined)?.code === 'BUSY';
+}
+
 /**
  * A 5xx or a timeout (no network reaches the screens as a 502): the request may have been done
  * and only its answer lost. Anything else is a clear refusal.
  */
 export function answerLost(err: unknown): boolean {
+  if (isBusy(err)) return false;
   const { status, statusCode } = (err ?? {}) as { status?: unknown; statusCode?: unknown };
   const code = Number(status ?? statusCode);
   return code >= 500 || code === 408;

@@ -524,3 +524,34 @@ describe('S21/S23: the products as a table of their own', () => {
     expect(header().getAttribute('aria-sort')).toBe('none');
   });
 });
+
+describe('the company is busy (503 BUSY)', () => {
+  const BUSY = 'Estamos guardando otros datos en este momento. Probá de nuevo en unos segundos. No se guardó nada.';
+  const busy = () => new Response(JSON.stringify({ code: 'BUSY', message: BUSY }), { status: 503 });
+
+  it('keeps the quantity written and sends it again', async () => {
+    fetchMock.mockResolvedValueOnce(busy()).mockResolvedValueOnce(order([line('a', { qty: 9 })]));
+    show(record('borrador', [line('a')]));
+    type(qtyOf('Producto a'), '9');
+    await waitFor(() => expect(products().getByRole('alert').textContent).toContain(BUSY));
+    expect(qtyOf('Producto a').value).toBe('9');
+    fireEvent.click(products().getByRole('button', { name: 'Probar de nuevo' }));
+    await waitFor(() => expect(keys()).toContain('$ 135,00'));
+    expect(sent()[1]).toEqual(sent()[0]);
+    expect(products().queryByRole('alert')).toBeNull();
+  });
+
+  it('keeps the product chosen when adding it, and says nothing is unknown', async () => {
+    fetchMock.mockResolvedValueOnce(busy()).mockResolvedValueOnce(order([line('a'), line('c')]));
+    show(record('borrador', [line('a')]));
+    fireEvent.click(products().getByRole('button', { name: 'Agregar producto a este pedido' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Agregar producto' }));
+    fireEvent.focus(dialog.getByRole('combobox'));
+    fireEvent.mouseDown(screen.getByRole('option', { name: /Producto c/ }));
+    fireEvent.click(dialog.getByRole('button', { name: 'Agregar' }));
+    await waitFor(() => expect(dialog.getByRole('alert').textContent).toBe(BUSY));
+    fireEvent.click(dialog.getByRole('button', { name: 'Probar de nuevo' }));
+    await waitFor(() => expect(products().getByRole('link', { name: 'Producto c' })).toBeTruthy());
+    expect(sent()[1]).toEqual(sent()[0]);
+  });
+});

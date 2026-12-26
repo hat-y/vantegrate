@@ -13,12 +13,15 @@ export default function DoneStep({
   load,
   object,
   failure,
+  onRetry,
   onUndo,
   onRestart,
 }: {
   load: ImportDto;
   object: ImportObject;
   failure?: string;
+  /** The same undo can be sent again. */
+  onRetry?: () => void;
   onUndo: () => void;
   onRestart: () => void;
 }) {
@@ -30,7 +33,15 @@ export default function DoneStep({
 
   return (
     <div className="space-y-4">
-      {failure ? <Notice title={failure} /> : null}
+      {failure ? (
+        <Notice title={failure}>
+          {onRetry ? (
+            <button type="button" className={PRIMARY} onClick={onRetry}>
+              Probar de nuevo
+            </button>
+          ) : null}
+        </Notice>
+      ) : null}
       {download.error ? <Notice title={download.error} /> : null}
       <div className={`${CARD} space-y-3`}>
         {load.status === 'undone' ? (

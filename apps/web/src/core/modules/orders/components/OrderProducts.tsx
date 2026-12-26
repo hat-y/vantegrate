@@ -9,7 +9,7 @@ import { useRef, useState } from 'react';
 import Link from 'next/link';
 import type { OrderCurrencyTotalDto, OrderDto, OrderLineDto } from '@vantegrate/api-types';
 import DataTable, { type DataTableColumn } from '@/core/components/ui/DataTable';
-import RecordSection, { SectionMessage, SortSelect } from '@/core/components/entity/RecordSection';
+import RecordSection, { SECTION_BUTTON, SectionMessage, SortSelect } from '@/core/components/entity/RecordSection';
 import { sortRows, useKeptSort, type SortValue } from '@/core/lib/localSort';
 import { QuantityInput } from '@/core/components/forms/QuantityInput';
 import type { LookupOption } from '@/core/components/forms/lookupOptions';
@@ -19,6 +19,7 @@ import { usePermissions } from '@/core/components/entity/PermissionProvider';
 import { useRecordChange } from '@/core/components/entity/RecordChange';
 import { sqlOrderToEnvelope } from '@/core/lib/registry/sqlOrderHelpers';
 import { errorCopyForCode } from '@/core/lib/errors/errorCopy';
+import { userMessage } from '@/core/lib/errors/userError';
 import { formatCents } from '@/core/lib/money';
 
 const TITLE = 'Productos';
@@ -64,6 +65,8 @@ export default function OrderProducts({
   const { grants } = usePermissions();
   const change = useRecordChange();
   const [error, setError] = useState<string | null>(null);
+  // Refused only because the company was busy: the same change, to send again.
+  const [again, setAgain] = useState<(() => void) | null>(null);
   const [sort, setSort] = useKeptSort('lines.');
   // A refused quantity goes back to the stored one: the field is mounted again.
   const [refusals, setRefusals] = useState(0);
@@ -75,11 +78,17 @@ export default function OrderProducts({
 
   function refuse(message: string) {
     asked.current = {};
+    setAgain(null);
     setError(message);
     setRefusals((n) => n + 1);
   }
 
-  function send(action: 'set-qty' | 'remove-item', body: object, failed: string, saved?: () => void) {
+  function send(
+    action: 'set-qty' | 'remove-item',
+    body: { itemId: string; qty?: number },
+    failed: string,
+    saved?: () => void,
+  ) {
     change?.enqueue(async () => {
       try {
         const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}/actions/${action}`, {
@@ -88,11 +97,24 @@ export default function OrderProducts({
           body: JSON.stringify(body),
         });
         if (!res.ok) {
-          const { code = '' } = (await res.json().catch(() => ({}))) as { code?: string };
+          const answer = (await res.json().catch(() => ({}))) as { code?: string; message?: string };
+          const { code = '' } = answer;
+          if (code === 'BUSY') {
+            // What was written stays in its field.
+            delete asked.current[body.itemId];
+            setError(userMessage(answer, `${failed} Probá de nuevo en unos segundos.`));
+            setAgain(() => () => {
+              setError(null);
+              setAgain(null);
+              send(action, body, failed, saved);
+            });
+            return;
+          }
           refuse(REFUSALS[code] ?? errorCopyForCode(code) ?? `${failed} Intentá de nuevo.`);
           return;
         }
         setError(null);
+        setAgain(null);
         saved?.();
         change.apply(sqlOrderToEnvelope((await res.json()) as OrderDto));
       } catch {
@@ -195,6 +217,11 @@ export default function OrderProducts({
       {error ? (
         <p role="alert" className="border-b border-border-subtle px-4 py-2 text-sm text-status-danger">
           {error}
+          {again ? (
+            <button type="button" className={`ml-2 ${SECTION_BUTTON}`} onClick={again}>
+              Probar de nuevo
+            </button>
+          ) : null}
         </p>
       ) : null}
       {lines.length === 0 ? (

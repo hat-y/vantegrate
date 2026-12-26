@@ -2,8 +2,8 @@
 
 /** What each row would do, and the rows with problems corrected there. Nothing is saved yet. */
 
-import { useCallback, useEffect, useState } from 'react';
-import type { ImportDto, ImportReviewDto, ImportRowDto, ImportRowRequest } from '@vantegrate/api-types';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { ImportDto, ImportProblemDto, ImportReviewDto, ImportRowDto, ImportRowRequest } from '@vantegrate/api-types';
 import DataTable, { type DataTableColumn } from '@/core/components/ui/DataTable';
 import { userMessage } from '@/core/lib/errors/userError';
 import { imports } from './client';
@@ -29,6 +29,7 @@ export interface SaveFailure {
 
 const FILTERS = [
   { key: 'problems', label: 'Con problemas', of: 'problems' },
+  { key: 'warnings', label: 'Para mirar', of: 'warnings' },
   { key: 'new', label: 'Nuevos', of: 'new' },
   { key: 'update', label: 'Se actualizan', of: 'update' },
   { key: 'leftOut', label: 'Quedan afuera', of: 'leftOut' },
@@ -58,11 +59,23 @@ export default function ReviewStep({
   const [page, setPage] = useState(1);
   const [editing, setEditing] = useState<ImportRowDto | null>(null);
   const download = useDownload();
+  // Which rows are shown first is chosen once: by what the first answer holds.
+  const chose = useRef(false);
 
   const read = useCallback(async () => {
     try {
-      setReview(await imports.review(load.id, filter, page));
+      const answer = await imports.review(load.id, filter, page);
       setError(null);
+      if (!chose.current) {
+        chose.current = true;
+        // Problems first; without them, what is worth a look or what will be saved.
+        const first = FILTERS.map((f) => f.key).find((key) => (answer.summary[key] ?? 0) > 0);
+        if (!answer.summary.problems && first) {
+          setFilter(first);
+          return;
+        }
+      }
+      setReview(answer);
     } catch (failed) {
       setError(userMessage(failed, 'No pudimos revisar el archivo. No se guardó nada. Probá de nuevo.'));
     }
@@ -118,12 +131,27 @@ export default function ReviewStep({
   const code = load.targets.find((t) => t.key === words.code);
   const codeLabel = code ? targetLabel(code) : 'Código';
   const shownName = (row: ImportRowDto) => row.values.Name || '(sin nombre)';
-  const what = (row: ImportRowDto) =>
-    row.problems.length > 0
-      ? row.problems
-          .map((p) => `«${p.column}» ${p.value ? `dice «${p.value}»` : 'no tiene nada'}. ${p.message}`)
-          .join(' ')
-      : { new: 'Es nuevo', update: 'Se actualiza', leftOut: 'La dejaste afuera', unchanged: 'No cambia', skip: 'Ya existe' }[row.action] ?? '';
+  /** What is wrong, or what would be done and what of it is worth a look. */
+  const what = (row: ImportRowDto) => {
+    const said = (p: ImportProblemDto) =>
+      `«${p.column}» ${p.value ? `dice «${p.value}»` : 'no tiene nada'}. ${p.message}`;
+    const doubts = row.warnings ?? [];
+    if (row.problems.length > 0) {
+      return <span className="text-status-danger">{row.problems.map(said).join(' ')}</span>;
+    }
+    if (doubts.length === 0) {
+      return (
+        <span className="text-text-muted">
+          {{ new: 'Es nuevo', update: 'Se actualiza', leftOut: 'La dejaste afuera', unchanged: 'No cambia', skip: 'Ya existe' }[row.action] ?? ''}
+        </span>
+      );
+    }
+    return doubts.map((doubt) => (
+      <span key={`${doubt.column}:${doubt.value}`} className="block text-status-warning">
+        {said(doubt)}
+      </span>
+    ));
+  };
   const actions = (row: ImportRowDto) =>
     row.action === 'leftOut' ? (
       <button
@@ -148,7 +176,7 @@ export default function ReviewStep({
       header: 'Qué pasa',
       minWidth: 260,
       cellClassName: '!whitespace-normal break-words',
-      cell: (r) => <span className={r.problems.length > 0 ? 'text-status-danger' : 'text-text-muted'}>{what(r)}</span>,
+      cell: what,
     },
     { key: 'actions', header: 'Acciones', headerNode: <span className="sr-only">Acciones</span>, width: 160, align: 'right', cell: actions },
   ];
@@ -203,6 +231,12 @@ export default function ReviewStep({
         </p>
       ) : null}
 
+      {summary.warnings ? (
+        <p className="text-sm text-text-main">
+          <strong className="text-status-warning">{`${counted(summary.warnings, 'fila', 'filas')} para mirar.`}</strong>{' '}
+          {summary.warnings === 1 ? 'Se guarda igual: corregila, o dejala como está.' : 'Se guardan igual: corregilas, o dejalas como están.'}
+        </p>
+      ) : null}
       {summary.problems > 0 ? (
         <p className="text-sm text-text-main">
           <strong>{`${counted(summary.problems, 'fila', 'filas')} para corregir.`}</strong>{' '}
@@ -210,7 +244,7 @@ export default function ReviewStep({
         </p>
       ) : null}
       <div className="flex flex-wrap items-center gap-2">
-        {FILTERS.filter((f) => f.key === filter || summary[f.of] > 0).map((f) => (
+        {FILTERS.filter((f) => f.key === filter || (summary[f.of] ?? 0) > 0).map((f) => (
           <button
             key={f.key}
             type="button"
@@ -221,7 +255,7 @@ export default function ReviewStep({
               setPage(1);
             }}
           >
-            {`${f.label} ${count(summary[f.of])}`}
+            {`${f.label} ${count(summary[f.of] ?? 0)}`}
           </button>
         ))}
         {outside > 0 ? (
@@ -237,6 +271,11 @@ export default function ReviewStep({
       </div>
 
       <div className={`${CARD} !p-0`}>
+        {review.rows.length === 0 ? (
+          <p className="px-4 py-6 text-center text-sm text-text-muted">
+            {filter === 'problems' ? 'Ninguna fila tiene problemas.' : 'No hay filas acá.'}
+          </p>
+        ) : (
         <DataTable
           rows={review.rows}
           columns={columns}
@@ -248,16 +287,12 @@ export default function ReviewStep({
             <div className="space-y-2">
               <p className="text-sm font-semibold text-text-main">{`Fila ${row.row} · ${shownName(row)}`}</p>
               <p className="text-sm text-text-muted">{row.values[words.code]}</p>
-              <p className={`text-sm ${row.problems.length > 0 ? 'text-status-danger' : 'text-text-muted'}`}>{what(row)}</p>
+              <p className="text-sm">{what(row)}</p>
               {actions(row)}
             </div>
           )}
         />
-        {review.rows.length === 0 ? (
-          <p className="px-4 py-6 text-center text-sm text-text-muted">
-            {filter === 'problems' ? 'Ninguna fila tiene problemas.' : 'No hay filas acá.'}
-          </p>
-        ) : null}
+        )}
         {pages > 1 ? (
           <div className="flex items-center justify-between gap-2 border-t border-border-subtle px-4 py-2 text-sm text-text-muted">
             <button type="button" className={BUTTON} disabled={page <= 1} onClick={() => setPage(page - 1)}>

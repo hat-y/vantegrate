@@ -25,7 +25,7 @@ export default function RowCorrection({
   const [error, setError] = useState<string | null>(null);
   const mapped = new Set([
     ...load.columns.flatMap((c) => (c.field ? [c.field] : [])),
-    ...row.problems.flatMap((p) => (p.field ? [p.field] : [])),
+    ...[...row.problems, ...(row.warnings ?? [])].flatMap((p) => (p.field ? [p.field] : [])),
   ]);
   const fields = load.targets.filter((t) => mapped.has(t.key));
 
@@ -64,7 +64,8 @@ export default function RowCorrection({
       >
         {fields.map((target) => {
           const problem = row.problems.find((p) => p.field === target.key);
-          const hint = problem?.message ?? (target.options.length > 0 ? `Opciones: ${target.options.join(', ')}.` : null);
+          const doubt = problem ? undefined : row.warnings?.find((w) => w.field === target.key);
+          const hint = problem?.message ?? doubt?.message ?? (target.options.length > 0 ? `Opciones: ${target.options.join(', ')}.` : null);
           const id = `correct-${target.key}`;
           return (
             <div key={target.key} className="space-y-1">
@@ -80,7 +81,7 @@ export default function RowCorrection({
                 onChange={(event) => setValues((v) => ({ ...v, [target.key]: event.target.value }))}
               />
               {hint ? (
-                <p id={`${id}-hint`} className={`text-xs ${problem ? 'text-status-danger' : 'text-text-muted'}`}>
+                <p id={`${id}-hint`} className={`text-xs ${problem ? 'text-status-danger' : doubt ? 'text-status-warning' : 'text-text-muted'}`}>
                   {hint}
                 </p>
               ) : null}

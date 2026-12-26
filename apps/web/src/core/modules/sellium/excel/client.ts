@@ -22,7 +22,8 @@ export class ImportError extends SafeError {
 
   /** The request may have been done and only its answer lost: ask before saying. */
   get lost(): boolean {
-    if (this.code === 'IMPORT_NOT_SAVED' && this.status >= 500) return false;
+    // Both are clear refusals: nothing was done.
+    if (this.code === 'BUSY' || (this.code === 'IMPORT_NOT_SAVED' && this.status >= 500)) return false;
     return this.status === 0 || this.status === 408 || this.status >= 500;
   }
 }

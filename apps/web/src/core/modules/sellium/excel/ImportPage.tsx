@@ -13,7 +13,7 @@ import type { ImportDto } from '@vantegrate/api-types';
 import PageHeader from '@/core/components/ui/PageHeader';
 import { useConfirm } from '@/core/components/ui/ConfirmDialog';
 import { useEffectivePermissions } from '@/core/auth/useEffectivePermissions';
-import { userMessage } from '@/core/lib/errors/userError';
+import { isBusy, userMessage } from '@/core/lib/errors/userError';
 import { IMPORT_GRANT } from '@/core/lib/registry/listProfiles';
 import { imports, ImportError } from './client';
 import ColumnsStep from './ColumnsStep';
@@ -174,6 +174,7 @@ export default function ImportPage({ object }: { object: ImportObject }) {
       } else {
         setFailure({
           text: userMessage(error, 'No se pudo guardar. No se guardó nada. Probá de nuevo.'),
+          retry: isBusy(error),
           row: error instanceof ImportError ? error.row : null,
         });
         setView({ at: 'load' });
@@ -193,7 +194,11 @@ export default function ImportPage({ object }: { object: ImportObject }) {
       confirmLabel: 'Deshacer',
       destructive: true,
     });
-    if (!yes || busy.current) return;
+    if (yes) await takeBack();
+  };
+
+  const takeBack = async () => {
+    if (!load || busy.current) return;
     busy.current = true;
     setFailure(null);
     setView({ at: 'undoing' });
@@ -204,7 +209,7 @@ export default function ImportPage({ object }: { object: ImportObject }) {
       if (error instanceof ImportError && (error.lost || error.code === 'IMPORT_UNCONFIRMED')) {
         await check(load.id, 'undo');
       } else {
-        setFailure({ text: userMessage(error, 'No se pudo deshacer. No se deshizo nada.') });
+        setFailure({ text: userMessage(error, 'No se pudo deshacer. No se deshizo nada.'), retry: isBusy(error) });
         setView({ at: 'load' });
         remember(load.id);
       }
@@ -288,7 +293,7 @@ export default function ImportPage({ object }: { object: ImportObject }) {
 
       {view.at === 'load' && load ? (
         load.status !== 'draft' ? (
-          <DoneStep load={load} object={object} failure={failure?.text} onUndo={() => void undo()} onRestart={restart} />
+          <DoneStep load={load} object={object} failure={failure?.text} onRetry={failure?.retry ? () => void takeBack() : undefined} onUndo={() => void undo()} onRestart={restart} />
         ) : step === 'columns' ? (
           <ColumnsStep
             load={load}
