@@ -39,10 +39,18 @@ function valueFor(field: string, text: string, base: string | null | undefined):
   return typed;
 }
 
-function sameValue(field: string, a: string | null, b: string | null): boolean {
-  if (AMOUNTS.includes(field) && a !== null && b !== null) return Number(a) === Number(b);
-  return a === b;
+/** The form two writings of the same datum share; the rule of `comparable` in `agent_lab_cases.rs`. */
+function comparable(field: string, value: string | null): string | null {
+  const text = value?.trim() || null;
+  if (field === 'supplierForeign') return String(text === 'true');
+  if (text === null) return null;
+  if (AMOUNTS.includes(field)) return String(Number(text));
+  if (field === 'supplierTaxId' || field === 'buyerTaxId') return text.replace(/\D/g, '') || text;
+  if (field === 'letter' || field === 'currency') return text.toUpperCase();
+  return text;
 }
+
+const sameValue = (field: string, a: string | null, b: string | null) => comparable(field, a) === comparable(field, b);
 
 export const draftsOf = (lines: ArconteDocumentLine[]) => linesFromDoc({ lines } as ArconteDocument);
 

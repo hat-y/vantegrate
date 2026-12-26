@@ -194,6 +194,23 @@ describe('Laboratorio › un caso', () => {
     expect(posts()[0].body).toEqual({ revision: 4, fields: [{ field: 'totalAmount', value: '148300.00' }] });
   });
 
+  it('another writing of what was read is not a correction', async () => {
+    open({
+      'GET /cases/c1': () => ({
+        body: detail({
+          fields: [
+            { field: 'supplierName', value: 'Corralón Norte', read: 'Corralon Nrte' },
+            { field: 'supplierTaxId', value: '30-71234567-1', read: '30712345671' },
+            { field: 'letter', value: 'A', read: 'a' },
+            { field: 'supplierForeign', value: undefined, read: 'false' },
+          ],
+        }),
+      }),
+    });
+    expect((await input('CUIT del proveedor')).value).toBe('30-71234567-1');
+    expect(screen.getAllByText(/^Corregido\./).map((note) => note.textContent)).toEqual(['Corregido. Leyó Corralon Nrte']);
+  });
+
   it('an emptied datum is sent as null', async () => {
     const { posts } = open({ 'PATCH /cases/c1': () => ({ body: detail() }) });
     await type('CAE', '');
