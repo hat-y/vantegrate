@@ -547,3 +547,84 @@ describe('another load is being saved (IMPORT_BUSY) or the company is busy (BUSY
     expect(await screen.findByRole('heading', { name: 'Decinos qué es cada columna' })).toBeTruthy();
   });
 });
+
+describe('«Reintentar» after a load that failed to open', () => {
+  const refused = () => new Problem(403, { code: 'FORBIDDEN', message: 'No tenés permiso para ver esta carga.' });
+  const running = () => new Problem(409, { code: 'IMPORT_IN_PROGRESS', message: 'Esta carga todavía se está guardando.' });
+  beforeEach(() => vi.useFakeTimers({ shouldAdvanceTime: true }));
+  afterEach(() => vi.useRealTimers());
+
+  it.each([
+    ['a file uploaded now', ''],
+    ['a file uploaded after an older load in the address', '?load=old'],
+  ])('opens the load that failed: %s', async (_name, query) => {
+    answers['GET /old'] = { ...draft, id: 'old' };
+    answers['POST /'] = draft;
+    answers['POST /l1/confirm'] = running();
+    answers['GET /l1'] = [refused(), saved];
+    open(query);
+    if (query) fireEvent.click(await screen.findByRole('button', { name: 'Elegir otro archivo' }));
+    pick();
+    fireEvent.click(await screen.findByRole('button', { name: /^Revisar/ }));
+    fireEvent.click(await confirmButton());
+    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('Se está guardando'));
+    await act(() => vi.advanceTimersByTimeAsync(3_000));
+    fireEvent.click(await screen.findByRole('button', { name: 'Reintentar' }));
+    expect(await screen.findByRole('heading', { name: 'Listo: se trajeron 1.245 productos' })).toBeTruthy();
+    expect(window.location.search).toBe('?load=l1');
+  });
+});
+
+describe('the pages of the review', () => {
+  const rows = (n: number) => ({ ...bad, row: n });
+  const of = (totalRows: number, page: number, row: number[]) => ({
+    ...review, summary: { ...review.summary, problems: totalRows }, rows: row.map(rows), page, totalRows,
+  });
+  /** Answers by the page and filter asked. */
+  const serve = (byQuery: (query: string) => unknown) => {
+    const before = global.fetch;
+    global.fetch = vi.fn(async (input: string, init?: RequestInit) => {
+      const url = new URL(input, 'http://x');
+      if (url.pathname.endsWith('/review')) {
+        calls.push({ method: 'GET', url: url.pathname.replace('/api/sellium/imports', '') + url.search });
+        return new Response(JSON.stringify(await byQuery(url.search)), { status: 200 });
+      }
+      return before(input, init);
+    }) as unknown as typeof fetch;
+  };
+
+  it('goes back to the last page there is when the only row of the last one is corrected', async () => {
+    let total = 51;
+    serve((query) =>
+      query.includes('page=2') ? of(total, 2, total > 50 ? [60] : []) : of(total, 1, [37]),
+    );
+    answers['PATCH /l1/rows/60'] = review;
+    open('?load=l1&step=review');
+    fireEvent.click(await screen.findByRole('button', { name: 'Siguiente' }));
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Corregir la fila 60' }))[0]);
+    total = 50;
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Dejar la fila afuera' }));
+    expect((await screen.findAllByRole('button', { name: 'Corregir la fila 37' })).length).toBeGreaterThan(0);
+    expect(screen.queryByText('Ninguna fila tiene problemas.')).toBeNull();
+    expect(calls.at(-1)!.url).toContain('page=1');
+  });
+
+  it('shows the last one asked, whatever order the answers arrive in', async () => {
+    let late: (v: unknown) => void = () => {};
+    serve((query) => {
+      if (query.includes('filter=new')) return new Promise((resolve) => (late = resolve));
+      return { ...review, rows: [rows(query.includes('filter=update') ? 80 : 37)] };
+    });
+    open('?load=l1&step=review');
+    await confirmButton();
+    fireEvent.click(screen.getByRole('button', { name: 'Nuevos 1.102' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Se actualizan 143' }));
+    await screen.findAllByRole('button', { name: 'Corregir la fila 80' });
+    await act(async () => {
+      late({ ...review, rows: [rows(99)] });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(screen.queryByRole('button', { name: 'Corregir la fila 99' })).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'Corregir la fila 80' }).length).toBeGreaterThan(0);
+  });
+});

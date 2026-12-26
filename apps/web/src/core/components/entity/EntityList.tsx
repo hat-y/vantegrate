@@ -273,6 +273,7 @@ function ListChrome({
   canDelete,
   lowStock = false,
   productName,
+  stateNotApplied = null,
   exportable = null,
   importHref = null,
   states = [],
@@ -301,6 +302,8 @@ function ListChrome({
   lowStock?: boolean;
   /** The product whose orders these are, as the sentence names it. */
   productName?: string | null;
+  /** The chosen state, when the filters in use cannot take it. */
+  stateNotApplied?: { label: string; href: string } | null;
   children: ReactNode;
 }) {
   return (
@@ -334,6 +337,17 @@ function ListChrome({
             className="inline-flex min-h-11 items-center font-semibold text-primary hover:underline sm:min-h-9"
           >
             Ver todos los pedidos
+          </Link>
+        </p>
+      ) : null}
+      {stateNotApplied ? (
+        <p role="status" className="flex flex-wrap items-center gap-x-3 text-sm text-status-warning">
+          <span>{`No se pudo sumar «${stateNotApplied.label}» a tus filtros: se ven todos los estados.`}</span>
+          <Link
+            href={stateNotApplied.href}
+            className="inline-flex min-h-11 items-center font-semibold text-primary hover:underline sm:min-h-9"
+          >
+            Quitar el estado
           </Link>
         </p>
       ) : null}
@@ -746,6 +760,19 @@ export default async function EntityList({
         ]
       : result.items,
   );
+  // The phone card says some references though their column is hidden: only those the page holds,
+  // and apart, so the filter panel still loads its options when the field is picked.
+  const cardOnly = readableFields.filter(
+    (f) =>
+      profile?.card.meta.includes(f.apiName) &&
+      !columns.includes(f) &&
+      !filteredBy.includes(f) &&
+      result.items.some((r) => r.data?.[f.apiName]),
+  );
+  const cardOptions =
+    cardOnly.length > 0
+      ? { ...lookupOptions, ...(await hydrateLookupFieldOptions(cardOnly, result.items)) }
+      : lookupOptions;
   const productName = ofProduct.productId
     ? await getRecord({ apiName: 'Product', recordId: ofProduct.productId })
         .then((record) => `«${recordName(record)}»`)
@@ -758,8 +785,13 @@ export default async function EntityList({
 
   const empty = result.items.length === 0;
   const viewFilters = view !== null && fromViewFilters(view.filters).clauses.length > 0;
+  // A state that cannot be asked together with the filters is not applied, and it is said.
+  const applied = chosen && withState(url, chosen) ? chosen : undefined;
+  const notApplied = chosen && !applied ? chosen.label : null;
+  const withoutState = new URLSearchParams(address);
+  for (const key of ['state', 'page', 'cursor']) withoutState.delete(key);
   const clearable =
-    Boolean(url.activeSearch) || Boolean(chosen) || Boolean(productName) || Object.keys(url.listFilter).length > 0;
+    Boolean(url.activeSearch) || Boolean(applied) || Boolean(productName) || Object.keys(url.listFilter).length > 0;
   // Each state's own count, asked like the list: its search and filters, one row.
   const stateLinks: ListStateLink[] = [];
   if (states.length > 0 && !badFilter) {
@@ -795,7 +827,7 @@ export default async function EntityList({
       for (const key of ['state', 'lowStock', 'page', 'cursor']) query.delete(key);
       if (state) query.set('state', state.id);
       if (keepsViewOut) query.set('filters', 'none');
-      const chosenId = url.lowStock ? (states.find((s) => s.lowStock)?.id ?? '') : (chosen?.id ?? '');
+      const chosenId = url.lowStock ? (states.find((s) => s.lowStock)?.id ?? '') : (applied?.id ?? '');
       stateLinks.push({
         id: state?.id ?? 'all',
         label: state?.label ?? 'Todos',
@@ -824,6 +856,9 @@ export default async function EntityList({
     canDelete,
     lowStock: url.lowStock,
     productName,
+    stateNotApplied: notApplied
+      ? { label: notApplied, href: `/sellium/${slug}${withoutState.size > 0 ? `?${withoutState}` : ''}` }
+      : null,
     importHref:
       profile?.imports && grants.includes(IMPORT_GRANT) ? `/sellium/${slug}/import` : null,
   };
@@ -919,7 +954,7 @@ export default async function EntityList({
             grants={grants}
             objectKey={objectKey}
             objectLabels={objectLabels}
-            filtered={Boolean(productName) || url.lowStock || Boolean(chosen) || Boolean(url.activeSearch) || Object.keys(url.listFilter).length > 0}
+            filtered={Boolean(productName) || url.lowStock || Boolean(applied) || Boolean(url.activeSearch) || Object.keys(url.listFilter).length > 0}
             // Leaving the address clears them; a saved view's own filters are told to stay out.
             clearHref={clearable ? `/sellium/${slug}${viewFilters ? '?filters=none' : ''}` : null}
           />
@@ -950,7 +985,7 @@ export default async function EntityList({
                 };
               })}
               rows={result.items.map((record) => {
-                const summary = cardSummary(objectKey, record, readableFields, lookupOptions);
+                const summary = cardSummary(objectKey, record, readableFields, cardOptions);
                 const title = String(record.data?.[nameColumn?.apiName ?? 'Name'] ?? '');
                 return {
                   record,

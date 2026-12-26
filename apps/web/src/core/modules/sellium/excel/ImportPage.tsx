@@ -27,7 +27,8 @@ import { WORDS, type ImportObject } from './words';
 type View =
   | { at: 'file' }
   | { at: 'loading' }
-  | { at: 'load-failed'; message: string }
+  /** `id`: the load «Reintentar» opens, with what was writing it. */
+  | { at: 'load-failed'; message: string; id: string; what?: 'save' | 'undo' }
   | { at: 'load' }
   | { at: 'saving' }
   | { at: 'undoing' }
@@ -123,6 +124,7 @@ export default function ImportPage({ object }: { object: ImportObject }) {
         remember(null);
         setView({
           at: 'load-failed',
+          id,
           message: `Esa carga ya no está y no podemos saber cómo terminó. Mirá la lista de ${words.many} antes de volver a subir el archivo.`,
         });
         return;
@@ -137,28 +139,38 @@ export default function ImportPage({ object }: { object: ImportObject }) {
     [settle, wait, words],
   );
 
-  const open = useCallback(async () => {
-    if (!first.load) return;
-    setView({ at: 'loading' });
-    try {
-      const dto = await imports.get(first.load);
-      if (first.saving && dto.status === 'draft') {
-        setLoad(dto);
-        void check(dto.id, 'save');
-      } else if (first.undoing && dto.status === 'saved') {
-        setLoad(dto);
-        void check(dto.id, 'undo');
-      } else {
-        show(dto, first.step);
+  const open = useCallback(
+    async (id: string, at: Step, what?: 'save' | 'undo') => {
+      try {
+        const dto = await imports.get(id);
+        if (what === 'save' && dto.status === 'draft') {
+          setLoad(dto);
+          void check(dto.id, what);
+        } else if (what === 'undo' && dto.status === 'saved') {
+          setLoad(dto);
+          void check(dto.id, what);
+        } else {
+          show(dto, at);
+        }
+      } catch (error) {
+        if (isInProgress(error)) {
+          wait(id, what);
+          return;
+        }
+        setView({ at: 'load-failed', id, what, message: userMessage(error, 'No pudimos abrir la carga. Probá de nuevo.') });
       }
-    } catch (error) {
-      if (isInProgress(error)) {
-        wait(first.load, first.saving ? 'save' : first.undoing ? 'undo' : undefined);
-        return;
-      }
-      setView({ at: 'load-failed', message: userMessage(error, 'No pudimos abrir la carga. Probá de nuevo.') });
-    }
-  }, [first, show, check, wait]);
+    },
+    [show, check, wait],
+  );
+
+  const opened = useRef(false);
+  useEffect(() => {
+    if (!allowed || opened.current) return;
+    opened.current = true;
+    // Every state it sets comes after the server answered.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (first.load) void open(first.load, first.step, first.saving ? 'save' : first.undoing ? 'undo' : undefined);
+  }, [allowed, first, open]);
 
   // Asked while it is being written; leaving the page stops it.
   useEffect(() => {
@@ -177,7 +189,7 @@ export default function ImportPage({ object }: { object: ImportObject }) {
         // Still running, busy or unreachable: ask again. Any other refusal is final.
         const final = error instanceof ImportError && !error.lost && !isInProgress(error) && !isTryAgain(error);
         if (final) {
-          setView({ at: 'load-failed', message: userMessage(error, 'No pudimos abrir la carga. Probá de nuevo.') });
+          setView({ at: 'load-failed', id, what, message: userMessage(error, 'No pudimos abrir la carga. Probá de nuevo.') });
           return;
         }
       }
@@ -190,13 +202,6 @@ export default function ImportPage({ object }: { object: ImportObject }) {
       clearTimeout(timer);
     };
   }, [view, settle]);
-
-  const opened = useRef(false);
-  useEffect(() => {
-    if (!allowed || opened.current) return;
-    opened.current = true;
-    void open();
-  }, [allowed, open]);
 
   // Nobody answered yet: asked again on its own, too.
   const waiting = view.at === 'checking' && view.asked ? view.step : null;
@@ -323,7 +328,10 @@ export default function ImportPage({ object }: { object: ImportObject }) {
       {view.at === 'loading' ? <Working title="Abriendo la carga…" /> : null}
       {view.at === 'load-failed' ? (
         <Notice title={view.message}>
-          <button type="button" className={BUTTON} onClick={() => void open()}>
+          <button type="button" className={BUTTON} onClick={() => {
+              setView({ at: 'loading' });
+              void open(view.id, step, view.what);
+            }}>
             Reintentar
           </button>
           <button type="button" className={PRIMARY} onClick={restart}>

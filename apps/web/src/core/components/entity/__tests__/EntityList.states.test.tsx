@@ -199,3 +199,20 @@ describe('a row', () => {
     expect(screen.getByRole('link', { name: 'Ana' }).closest('td')!.textContent).toBe('Ana30-7000-1');
   });
 });
+
+describe('a state that cannot be added to the filters', () => {
+  it('is said, and the list, the counts, the export and the buttons show every state', async () => {
+    const filters = { 'filter[status]': 'inactivo', 'filter[status__in]': 'inactivo' };
+    await show('Product', 'products', PRODUCT, { ...filters, state: 'activo' });
+    expect(screen.getByRole('status').textContent).toContain('No se pudo sumar «Activos» a tus filtros: se ven todos los estados.');
+    expect(listRecords.mock.calls[0][0].filter).toEqual({ status: 'inactivo', status__in: 'inactivo' });
+    expect(exported().get('filter[status]')).toBe('inactivo');
+    expect(states().filter((s) => s.getAttribute('aria-current')).map((s) => s.textContent)).toEqual([expect.stringMatching(/^Todos/)]);
+    expect(screen.getByRole('link', { name: 'Quitar el estado' }).getAttribute('href')).not.toContain('state=');
+  });
+
+  it('says nothing when the state is applied', async () => {
+    await show('Product', 'products', PRODUCT, { state: 'activo' });
+    expect(screen.queryByText(/No se pudo sumar/)).toBeNull();
+  });
+});

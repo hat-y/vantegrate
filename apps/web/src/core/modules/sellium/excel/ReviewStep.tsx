@@ -69,9 +69,14 @@ export default function ReviewStep({
   // Which rows are shown first is chosen once: by what the first answer holds.
   const chose = useRef(false);
 
+  // An answer that arrives after a newer question says nothing.
+  const asked = useRef(0);
+
   const read = useCallback(async () => {
+    const mine = ++asked.current;
     try {
       const answer = await imports.review(load.id, filter, page);
+      if (mine !== asked.current) return;
       setError(null);
       if (!chose.current) {
         chose.current = true;
@@ -82,8 +87,15 @@ export default function ReviewStep({
           return;
         }
       }
+      // Rows that were corrected may have taken the last page with them.
+      const last = Math.max(1, Math.ceil(answer.totalRows / answer.pageSize));
+      if (page > last) {
+        setPage(last);
+        return;
+      }
       setReview(answer);
     } catch (failed) {
+      if (mine !== asked.current) return;
       if (isInProgress(failed)) {
         waitFor.current();
         return;

@@ -114,3 +114,13 @@ describe('a record on a phone', () => {
     expect(within(card).queryAllByRole('term')).toEqual([]);
   });
 });
+
+describe('the card with other columns', () => {
+  it('still says the category and the customer', async () => {
+    lookups.mockImplementation(async (fields: Array<{ apiName: string }>) =>
+      Object.fromEntries(fields.filter((f) => f.apiName === 'familyId').map((f) => [f.apiName, [{ value: 'c1', label: 'Pinturas' }]])),
+    );
+    const card = await show('Product', PRODUCT, product('p1'), { fields: 'priceCents' });
+    expect(within(card).getByTestId('list-card-meta').textContent).toBe('BRV-001 · Pinturas');
+  });
+});
