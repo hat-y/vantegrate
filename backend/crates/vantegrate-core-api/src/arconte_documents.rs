@@ -28,7 +28,8 @@ use vantegrate_core_storage::{ObjectKey, ObjectStore, Scope};
 use vantegrate_core_store::TenantTx;
 use vantegrate_core_store::arconte_documents::{
     ArconteDocumentFilter, ArconteDocumentRow, ArconteDocumentSort, ArconteLineRow,
-    ArcontePurchasePriceRow, ArconteSettingsRow, PatchValue, STUCK_PROCESSING_MINUTES,
+    ArcontePurchasePriceRow, ArconteReadingRow, ArconteSettingsRow, PatchValue,
+    STUCK_PROCESSING_MINUTES,
 };
 use vantegrate_core_store::setup_audit::SetupAuditEntry;
 use vantegrate_core_types::FieldError;
@@ -36,9 +37,9 @@ use vantegrate_core_types::arconte_documents::{
     ArconteDocument, ArconteDocumentCounts, ArconteDocumentLine, ArconteDocumentList,
     ArconteDocumentState, ArconteDocumentStates, ArconteDocumentStatesRequest,
     ArconteDocumentSummary, ArconteDuplicate, ArconteExportRequest, ArconteInsights,
-    ArconteInsightsSlice, ArcontePurchasePrice, ArcontePurchasePrices, ArconteSettings,
-    ArconteSeverity, COUNTED_STATUSES, DOCUMENT_TYPES, EXPORT_FORMATS, SOURCES, STATES_LIMIT,
-    STATUSES, UPLOAD_BODY_LIMIT,
+    ArconteInsightsSlice, ArcontePurchasePrice, ArcontePurchasePrices, ArconteReadField,
+    ArconteReading, ArconteSettings, ArconteSeverity, COUNTED_STATUSES, DOCUMENT_TYPES,
+    EXPORT_FORMATS, SOURCES, STATES_LIMIT, STATUSES, UPLOAD_BODY_LIMIT,
 };
 use vantegrate_core_types::grants::{
     Action, ResourceType, TOOL_ARCONTE_SCREEN_APPROVE, TOOL_ARCONTE_SCREEN_EXPORT,
@@ -72,6 +73,7 @@ pub fn routes() -> Router<AppState> {
                 .delete(delete_document),
         )
         .route("/documents/{id}/file", get(get_document_file))
+        .route("/documents/{id}/readings", get(get_document_readings))
         .route("/documents/{id}/approve", post(approve_document))
         .route("/documents/{id}/reprocess", post(reprocess_document))
         .route("/documents/{id}/void", post(void_document))
@@ -277,7 +279,7 @@ fn list_of<T: serde::de::DeserializeOwned>(text: &str) -> Vec<T> {
         .collect()
 }
 
-fn line_dto(l: ArconteLineRow) -> ArconteDocumentLine {
+pub(crate) fn line_dto(l: ArconteLineRow) -> ArconteDocumentLine {
     ArconteDocumentLine {
         line_number: l.line_number,
         code: l.code,
@@ -1551,6 +1553,50 @@ async fn get_document_file(
         object.bytes,
     )
         .into_response())
+}
+
+/// A kept reading as this principal may read it: the values and the lines follow the same field
+/// permissions as the document.
+fn reading_dto(p: &Principal, r: ArconteReadingRow) -> Result<ArconteReading, ApiError> {
+    let mut fields: Vec<ArconteReadField> =
+        serde_json::from_str(&r.fields).map_err(|e| ApiError::internal(&e))?;
+    fields.retain(|f| field_allowed(p, &f.field, Action::Read));
+    let lines = if field_allowed(p, LINES_FIELD, Action::Read) {
+        Some(serde_json::from_str(&r.lines).map_err(|e| ApiError::internal(&e))?)
+    } else {
+        None
+    };
+    Ok(ArconteReading {
+        id: r.id.to_string(),
+        kind: r.kind,
+        model: r.model,
+        prompt_version: r.prompt_version,
+        fields,
+        lines,
+        created_at: iso(r.created_at),
+    })
+}
+
+/// `GET /documents/{id}/readings`: what the AI read, oldest first, whatever was corrected or read
+/// again later. Same gate as the detail; empty for a document nobody could read or read before
+/// migration 0099.
+async fn get_document_readings(
+    State(state): State<AppState>,
+    ArconteAccess(principal): ArconteAccess,
+    Path(id): Path<String>,
+) -> Result<Json<Vec<ArconteReading>>, ApiError> {
+    require(&principal, Cap::Read)?;
+    let id = doc_id(&id)?;
+    let mut tx = begin(&state, &principal.tenant).await?;
+    tx.find_arconte_document(id, false)
+        .await
+        .map_err(|e| internal(&e))?
+        .ok_or_else(not_found)?;
+    let rows = tx.arconte_readings(id).await.map_err(|e| internal(&e))?;
+    rows.into_iter()
+        .map(|r| reading_dto(&principal, r))
+        .collect::<Result<Vec<_>, _>>()
+        .map(Json)
 }
 
 // ── Edit ───────────────────────────────────────────────────────────────────────────────────────

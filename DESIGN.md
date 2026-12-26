@@ -47,7 +47,7 @@ Inspirado en [Material Design 3](https://m3.material.io/foundations/layout/layou
 
 ## 5. Páginas de Setup
 Toda página de Configuración se arma con las piezas de `apps/web/src/core/setup/components/ui`, sin variantes propias (lo controla `core/setup/__tests__/uiConsistency.test.ts`):
-- **Menú:** 248 px, siempre visible en la computadora y sin buscador: Resumen, Personas y acceso, Empresa, Integraciones y Aplicaciones (con su Resumen, Sellium, Arconte y VantiOS), con íconos en azul y dorado y las marcas de las apps.
+- **Menú:** 248 px, siempre visible en la computadora y sin buscador: Resumen, Personas y acceso, Empresa, Integraciones, Aplicaciones (con su Resumen, Sellium, Arconte y VantiOS) y Laboratorio (solo con su permiso), con íconos en azul y dorado y las marcas de las apps.
 - **Un solo buscador:** el del encabezado. En Configuración dice «Buscar en Configuración», muestra primero los ajustes que la persona puede abrir y se abre también con «/».
 - **Inicio:** en la computadora, `/setup` es «Resumen de la empresa» (bloque azul, «Para revisar», «Entraste hace poco», Personas y Aplicaciones); `/setup/aplicaciones` es el de las apps. En el celular, `/setup` es la lista de áreas con «Buscar un ajuste» y el resumen vive en `/setup/resumen`. Cada caja carga, falla (con «Reintentar») u omite por sí sola; un número que falló nunca es un cero.
 - **Encabezado:** `SetupPageHeader`. No hay migas: en el celular se muestra «‹ área» para volver; en la computadora alcanza con el menú, salvo en un detalle, que vuelve a su lista.

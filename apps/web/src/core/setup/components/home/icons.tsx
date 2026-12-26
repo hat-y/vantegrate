@@ -39,6 +39,12 @@ const AREAS: Record<string, React.ReactNode> = {
       <rect className="text-vantios-arc" x="14" y="3" width="7" height="7" rx="1.5" />
     </>
   ),
+  laboratorio: (
+    <>
+      <path d="M9 3h6M10 3v6l-5.5 9.5A1.7 1.7 0 0 0 6 21h12a1.7 1.7 0 0 0 1.5-2.5L14 9V3" />
+      <path className="text-vantios-arc" d="M7.5 15h9" />
+    </>
+  ),
   resumen: (
     <>
       <path d="M5 20v-7h3v7zM16 20V4h3v16z" />

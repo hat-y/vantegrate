@@ -16,7 +16,7 @@ csv.workspace = true
 encoding_rs.workspace = true
 zip.workspace = true
 miniz_oxide = { version = "0.8", default-features = false, features = ["with-alloc"] }
-chrono.workspace = true
+chrono = { workspace = true, features = ["serde"] }
 hmac.workspace = true
 mail-parser.workspace = true
 sha2.workspace = true
@@ -26,7 +26,7 @@ serde_json.workspace = true
 rustls.workspace = true
 rustls-pki-types.workspace = true
 thiserror.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["process"] }
 tokio-rustls.workspace = true
 tokio-stream = "0.1"
 tower-http.workspace = true
@@ -41,6 +41,7 @@ vantegrate-core-storage.workspace = true
 vantegrate-core-store.workspace = true
 vantegrate-core-metadata.workspace = true
 vantegrate-core-outbound.workspace = true
+vantegrate-core-qr.workspace = true
 vantegrate-core-types.workspace = true
 rust_xlsxwriter = { version = "0.105.0", default-features = false }
 

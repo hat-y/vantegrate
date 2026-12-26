@@ -158,6 +158,35 @@ pub struct ArconteDuplicate {
     pub currency: Option<String>,
 }
 
+/// One value of a reading, by the API name of the field.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArconteReadField {
+    pub field: String,
+    pub value: String,
+    /// What the model said, 0 to 100; `null` for the data it gives without one (type, letter).
+    pub confidence: Option<i32>,
+}
+
+/// What a model read in a document, before any correction (`GET /documents/{id}/readings`).
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArconteReading {
+    pub id: String,
+    /// `first` (it fills the document) or `control` (the second reading of a doubtful one).
+    pub kind: String,
+    pub model: String,
+    /// Two readings with the same value were made with the same prompt.
+    pub prompt_version: String,
+    /// Only the values it found, without the fields the caller may not read.
+    pub fields: Vec<ArconteReadField>,
+    /// `null` when the caller may not read the lines.
+    pub lines: Option<Vec<ArconteDocumentLine>>,
+    pub created_at: String,
+}
+
 /// A document. `lines` is only present in the detail (`GET /documents/{id}` and the actions).
 #[typeshare]
 #[derive(Debug, Clone, PartialEq, Serialize)]

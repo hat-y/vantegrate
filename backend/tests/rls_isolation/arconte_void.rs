@@ -277,7 +277,7 @@ async fn no_writer_of_the_store_changes_a_voided_document() {
     );
     assert!(!tx.fail_arconte_reading(id, "tarde").await.unwrap());
     assert!(
-        !tx.save_arconte_assessment(id, "validated", "[]", "[]", 0)
+        !tx.save_arconte_assessment(id, "validated", "[]", "[]", 0, None)
             .await
             .unwrap()
     );

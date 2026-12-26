@@ -20,6 +20,7 @@ Branch `feat/sellium-excel` from `main` 73eb7d4a, worktree /private/tmp/vantegra
 - [x] T5 (4f40e452) (S3, S4) the web shows the doubtful numbers and the «try again in a moment» of a busy company. Route: worker.
 - [x] T6 (fc010d9e) touches to the look of Sellium, WITHOUT changing its structure (header, app bar, menu, tabs, place of things). Approved («Okey»): a state that is not a process as a label beside the name instead of the full band; blue instead of green in the console; no help line about editing; and a better hover in the views of the console. Route: worker.
 - [x] T7 before publishing: «Consola» twice in the app bar; seven e2e specs that also fail with main's web (list-controls ×2, orders-currency, orders-lifecycle ×2, orders, record-links): defect or old spec. Route: worker.
+- [ ] T8 the web follows a load that is being saved (`IMPORT_IN_PROGRESS`), last verification and whole gates over the merge with main.
 
 ## Log
 - L1 Owner, verbatim: «Eso estaría bastante bueno, porque si vienen empresas que ya tienen su propio Excel, pueden exportar en Excel o en CSV o en lo que sea. […] Creo que dejarlo a la vista. […] O cuando pongan un nuevo pedido, que sea o exportar en CSV o exportar en Excel. […] También me di cuenta de una cosa, es que en el "practi Customer" y todos estos son distintos al que tiene mesa de entrada, que es la parte de Arconte.»
@@ -33,3 +34,4 @@ Branch `feat/sellium-excel` from `main` 73eb7d4a, worktree /private/tmp/vantegra
 - L9 Owner about the three directions of `design/sellium-nuevo/`: «Pero para estas cambiando todo literalmente, eso no deberia pasar, por que hicite eso?». Rejected: they changed the structure and he had asked for a more professional look. Nothing of them was built.
 - L10 Owner, after the before/after over the real screens: «Okey en el sellium cnosole, las vistas no me gusta mucho el hover que tienen».
 - L11 Second independent verification (b5b8383a): the two blockers of L5 are closed, writes at the same time never left two products with one SKU nor half a load, rows equal the ones of the form. One new blocker (S4, S5): the second click of a confirm or an undo gets «No se guardó nada» while the first is still saving and then succeeds.
+- L12 The false «No se guardó nada» of a second click is fixed (the load is claimed; a repeat waits 3 s or answers 409 `IMPORT_IN_PROGRESS`). origin/main b4dfdc34 merged (Laboratorio, fiscal QR; migrations 0099, 0100 and 0102 are theirs, 0103 and 0104 ours; the other session takes 0105). `vantios_writes` and `vantios_orders_stats` get 600 s (lesson 7).

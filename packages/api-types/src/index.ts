@@ -595,6 +595,29 @@ export interface ArcontePurchasePrices {
 	lines: ArcontePurchasePrice[];
 }
 
+/** One value of a reading, by the API name of the field. */
+export interface ArconteReadField {
+	field: string;
+	value: string;
+	/** What the model said, 0 to 100; `null` for the data it gives without one (type, letter). */
+	confidence?: number;
+}
+
+/** What a model read in a document, before any correction (`GET /documents/{id}/readings`). */
+export interface ArconteReading {
+	id: string;
+	/** `first` (it fills the document) or `control` (the second reading of a doubtful one). */
+	kind: string;
+	model: string;
+	/** Two readings with the same value were made with the same prompt. */
+	promptVersion: string;
+	/** Only the values it found, without the fields the caller may not read. */
+	fields: ArconteReadField[];
+	/** `null` when the caller may not read the lines. */
+	lines?: ArconteDocumentLine[];
+	createdAt: string;
+}
+
 /** A stored per-model result (`RunResultRowSchema`, plus `error`). */
 export interface ArconteRunResultRow {
 	resultId: string;
@@ -1971,6 +1994,27 @@ export interface InviteUserResponse {
 	expiresAt?: string;
 	/** `false` when the user was created without sending the invitation; omitted when it went out. */
 	invitationSent: boolean;
+}
+
+/** The agents that run inside Vantegrate. */
+export enum LabAgentKey {
+	Vantios = "vantios",
+	ArconteReading = "arconte-reading",
+	ChatSummary = "chat-summary",
+}
+
+/** A model an agent uses today, by its OpenRouter id. */
+export interface LabAgentModelDto {
+	model: string;
+	/** `arconte` or `sellium` when it is used only inside that app; absent when everywhere. */
+	app?: string;
+}
+
+/** One agent of the company. */
+export interface LabAgentDto {
+	key: LabAgentKey;
+	/** Empty when the server has none configured. */
+	models: LabAgentModelDto[];
 }
 
 /** Response (200) of `POST /api/v1/auth/login-as/exit`. */
