@@ -77,12 +77,15 @@ impl TenantTx {
         sheets: &str,
         setup: &str,
     ) -> Result<ImportRow, StoreError> {
-        Ok(sqlx::query_as(&format!(
+        Ok(sqlx::query_as(
             "INSERT INTO sellium_imports \
              (id, tenant_id, user_id, object, file_name, sheets, setup, expires_at) \
              VALUES ($1, $2, $3, $4, $5, $6::text::jsonb, $7::text::jsonb, \
-                     now() + interval '24 hours') RETURNING {COLS}"
-        ))
+                     now() + interval '24 hours') \
+             RETURNING id, user_id, object, file_name, status, '[]' AS sheets, \
+               setup::text AS setup, result::text AS result, \
+               undo_result::text AS undo_result, expires_at",
+        )
         .bind(new_id())
         .bind(self.tenant_id)
         .bind(user)

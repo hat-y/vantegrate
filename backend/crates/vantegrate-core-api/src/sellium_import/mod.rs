@@ -11,6 +11,7 @@ mod read;
 mod save;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::time::Duration;
 
 use axum::Json;
 use axum::Router;
@@ -20,6 +21,7 @@ use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, patch, post};
 use serde::{Deserialize, Serialize};
+use tokio::sync::{Semaphore, SemaphorePermit};
 use uuid::Uuid;
 use vantegrate_core_store::TenantTx;
 use vantegrate_core_store::sellium_imports::ImportRow;
@@ -55,6 +57,23 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/imports/{id}/problems", get(problems::problems))
         .route("/imports/{id}/confirm", post(save::confirm))
         .route("/imports/{id}/undo", post(save::undo))
+}
+
+/// Imports worked on at once: each holds a whole file in memory, and there is one CPU.
+static READING: Semaphore = Semaphore::const_new(2);
+const TURN_WAIT: Duration = Duration::from_secs(5);
+
+/// A turn to work on a file, taken before the database so a waiter holds no connection.
+async fn turn() -> Result<SemaphorePermit<'static>, ApiError> {
+    match tokio::time::timeout(TURN_WAIT, READING.acquire()).await {
+        Ok(Ok(permit)) => Ok(permit),
+        _ => Err(refused(
+            StatusCode::SERVICE_UNAVAILABLE,
+            crate::error::code::BUSY,
+            "Se están leyendo otros archivos en este momento. Probá de nuevo en unos segundos. \
+             No se guardó nada.",
+        )),
+    }
 }
 
 fn refused(status: StatusCode, code: &'static str, detail: impl Into<String>) -> ApiError {
@@ -112,8 +131,14 @@ async fn load(
         .await
         .map_err(|e| internal(&e))?
         .ok_or_else(not_found)?;
+    // Up to tens of megabytes: off the request threads.
+    let raw = row.sheets.clone();
+    let sheets = tokio::task::spawn_blocking(move || serde_json::from_str::<Vec<Sheet>>(&raw))
+        .await
+        .map_err(|e| ApiError::internal(&e))?
+        .map_err(|e| ApiError::internal(&e))?;
     Ok(Loaded {
-        sheets: parse_stored(&row.sheets)?,
+        sheets,
         setup: parse_stored(&row.setup)?,
         row,
     })
@@ -306,6 +331,7 @@ async fn create(
     body: Bytes,
 ) -> Result<Response, ApiError> {
     gate(&principal)?;
+    let _turn = turn().await?;
     let boundary = headers
         .get(header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
@@ -381,6 +407,7 @@ async fn read_one(
     Path(id): Path<String>,
 ) -> Result<Json<ImportDto>, ApiError> {
     gate(&principal)?;
+    let _turn = turn().await?;
     let mut tx = begin(&state, &principal.tenant).await?;
     let loaded = load(&mut tx, &principal, &id, false).await?;
     let context = plan::context(&mut tx, &principal, &loaded.row.object).await?;
@@ -395,6 +422,7 @@ async fn set_up(
     body: Bytes,
 ) -> Result<Json<ImportDto>, ApiError> {
     gate(&principal)?;
+    let _turn = turn().await?;
     let request: ImportSetupRequest = crate::auth::parse_json(&body)?;
     let mut tx = begin(&state, &principal.tenant).await?;
     let mut loaded = load(&mut tx, &principal, &id, true).await?;
@@ -507,6 +535,7 @@ async fn review(
     Query(query): Query<ReviewQuery>,
 ) -> Result<Json<ImportReviewDto>, ApiError> {
     gate(&principal)?;
+    let _turn = turn().await?;
     let filter = match query.filter.as_deref() {
         None | Some("all") => None,
         Some("problems") => Some("problem"),
@@ -532,6 +561,7 @@ async fn correct(
     body: Bytes,
 ) -> Result<Json<ImportReviewDto>, ApiError> {
     gate(&principal)?;
+    let _turn = turn().await?;
     let request: ImportRowRequest = crate::auth::parse_json(&body)?;
     let mut tx = begin(&state, &principal.tenant).await?;
     let mut loaded = load(&mut tx, &principal, &id, true).await?;

@@ -3587,6 +3587,7 @@ dependencies = [
  "encoding_rs",
  "hmac 0.12.1",
  "reqwest",
+ "rust_xlsxwriter",
  "rustls",
  "rustls-pki-types",
  "serde_json",

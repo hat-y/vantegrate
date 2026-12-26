@@ -104,6 +104,7 @@ pub(super) async fn problems(
     Query(query): Query<FileQuery>,
 ) -> Result<Response, ApiError> {
     gate(&principal)?;
+    let _turn = super::turn().await?;
     let format = FileFormat::parse(query.format.as_deref().unwrap_or("xlsx"))
         .ok_or_else(|| invalid("El formato tiene que ser xlsx o csv."))?;
     let mut tx = begin(&state, &principal.tenant).await?;

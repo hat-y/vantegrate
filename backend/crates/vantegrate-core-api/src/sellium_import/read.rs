@@ -19,6 +19,12 @@ pub(crate) const MAX_COLUMNS: usize = 100;
 const MAX_SHEETS: usize = 20;
 /// Longest text of one cell, in characters.
 const MAX_CELL_CHARS: usize = 5_000;
+/// What all the sheets of a file may hold together, padding included, and the text of them. A
+/// few bytes can name one long text millions of times.
+const MAX_CELLS: usize = 1_100_000;
+const MAX_TEXT_BYTES: usize = 24 * 1024 * 1024;
+/// Rows walked to fill merged blocks.
+const MAX_MERGE_STEPS: usize = 2_000_000;
 /// What a workbook may unpack to.
 const MAX_UNPACKED_BYTES: u64 = 80 * 1024 * 1024;
 const MAX_ENTRIES: usize = 2_000;
@@ -70,6 +76,39 @@ fn protected() -> ReadError {
         "El archivo tiene contraseña. Abrilo en Excel, quitale la contraseña (Archivo → \
          Proteger libro), guardalo y volvé a subirlo. No se guardó nada.",
     )
+}
+
+fn too_much() -> ReadError {
+    fail(
+        "FILE_TOO_LARGE",
+        "El archivo tiene demasiados datos para leerlo: se traen hasta 10.000 filas, 100 \
+         columnas, un millón de celdas y 24 MB de texto. Partilo en varios. No se guardó nada.",
+    )
+}
+
+/// What is left of [`MAX_CELLS`] and [`MAX_TEXT_BYTES`].
+struct Budget {
+    cells: usize,
+    text: usize,
+}
+
+impl Budget {
+    fn new() -> Self {
+        Self {
+            cells: MAX_CELLS,
+            text: MAX_TEXT_BYTES,
+        }
+    }
+
+    fn take(&mut self, cells: usize, text: usize) -> Result<(), ReadError> {
+        self.cells = self.cells.checked_sub(cells).ok_or_else(too_much)?;
+        self.text = self.text.checked_sub(text).ok_or_else(too_much)?;
+        Ok(())
+    }
+}
+
+fn weight(value: &Value) -> usize {
+    value.as_str().map_or(0, str::len)
 }
 
 fn too_big() -> ReadError {
@@ -143,41 +182,42 @@ fn check_unpacked(bytes: &[u8]) -> Result<(), ReadError> {
 /// The rows being gathered from cells that come one by one.
 #[derive(Default)]
 struct Grid {
-    rows: std::collections::BTreeMap<u32, std::collections::BTreeMap<u32, Value>>,
+    rows: std::collections::BTreeMap<u32, Vec<Value>>,
     over: bool,
 }
 
 impl Grid {
     /// `row` and `col` from 0.
-    fn put(&mut self, row: u32, col: u32, value: Value) {
+    fn put(
+        &mut self,
+        budget: &mut Budget,
+        row: u32,
+        col: u32,
+        value: Value,
+    ) -> Result<(), ReadError> {
         if value.is_null() || self.over {
-            return;
+            return Ok(());
         }
         if col as usize >= MAX_COLUMNS
             || (!self.rows.contains_key(&row) && self.rows.len() >= MAX_ROWS + HEADER_WINDOW)
         {
             self.over = true;
             self.rows.clear();
-            return;
+            return Ok(());
         }
-        self.rows.entry(row).or_default().insert(col, value);
+        write_cell(
+            self.rows.entry(row).or_default(),
+            budget,
+            col as usize,
+            value,
+        )
     }
 
     fn sheet(self, name: String) -> Sheet {
         let rows = self
             .rows
             .into_iter()
-            .map(|(n, cells)| {
-                let width = cells.keys().next_back().map_or(0, |c| *c as usize + 1);
-                let mut out = vec![Value::Null; width];
-                for (c, v) in cells {
-                    out[c as usize] = v;
-                }
-                Row {
-                    n: n + 1,
-                    cells: out,
-                }
-            })
+            .map(|(n, cells)| Row { n: n + 1, cells })
             .collect();
         Sheet {
             name,
@@ -185,6 +225,20 @@ impl Grid {
             over: self.over,
         }
     }
+}
+
+fn write_cell(
+    cells: &mut Vec<Value>,
+    budget: &mut Budget,
+    col: usize,
+    value: Value,
+) -> Result<(), ReadError> {
+    budget.take((col + 1).saturating_sub(cells.len()), weight(&value))?;
+    if cells.len() <= col {
+        cells.resize(col + 1, Value::Null);
+    }
+    cells[col] = value;
+    Ok(())
 }
 
 fn text_value(raw: &str) -> Value {
@@ -257,13 +311,15 @@ fn read_xlsx(bytes: &[u8]) -> Result<Vec<Sheet>, ReadError> {
         return Err(too_many_sheets(names.len()));
     }
     let mut out = Vec::new();
+    let mut budget = Budget::new();
+    let mut steps = MAX_MERGE_STEPS;
     for name in names {
         let mut grid = Grid::default();
         match book.worksheet_cells_reader(&name) {
             Ok(mut cells) => {
                 while let Some(cell) = cells.next_cell().map_err(xlsx_error)? {
                     let (row, col) = cell.get_position();
-                    grid.put(row, col, cell_value(cell.get_value()));
+                    grid.put(&mut budget, row, col, cell_value(cell.get_value()))?;
                     if grid.over {
                         break;
                     }
@@ -276,7 +332,7 @@ fn read_xlsx(bytes: &[u8]) -> Result<Vec<Sheet>, ReadError> {
         // A merged block says its value in every cell it covers.
         if !grid.over {
             for area in book.merge_cells_by_sheet_name(&name).map_err(xlsx_error)? {
-                fill_merged(&mut grid, area.start, area.end);
+                fill_merged(&mut grid, &mut budget, &mut steps, area.start, area.end)?;
             }
         }
         out.push(grid.sheet(name));
@@ -286,18 +342,27 @@ fn read_xlsx(bytes: &[u8]) -> Result<Vec<Sheet>, ReadError> {
 
 /// Repeats the value of a merged block down its column, only on rows that already hold something.
 /// A title merged across columns stays one cell.
-fn fill_merged(grid: &mut Grid, start: (u32, u32), end: (u32, u32)) {
-    let Some(value) = grid
-        .rows
-        .get(&start.0)
-        .and_then(|r| r.get(&start.1))
-        .cloned()
-    else {
-        return;
+fn fill_merged(
+    grid: &mut Grid,
+    budget: &mut Budget,
+    steps: &mut usize,
+    start: (u32, u32),
+    end: (u32, u32),
+) -> Result<(), ReadError> {
+    let col = start.1 as usize;
+    let Some(value) = grid.rows.get(&start.0).and_then(|r| r.get(col)).cloned() else {
+        return Ok(());
     };
-    for (_, cells) in grid.rows.range_mut(start.0..=end.0.max(start.0)) {
-        cells.entry(start.1).or_insert_with(|| value.clone());
+    if value.is_null() {
+        return Ok(());
     }
+    for (_, cells) in grid.rows.range_mut(start.0..=end.0.max(start.0)) {
+        *steps = steps.checked_sub(1).ok_or_else(too_much)?;
+        if cells.get(col).is_none_or(Value::is_null) {
+            write_cell(cells, budget, col, value.clone())?;
+        }
+    }
+    Ok(())
 }
 
 fn too_many_sheets(n: usize) -> ReadError {
@@ -311,6 +376,87 @@ fn too_many_sheets(n: usize) -> ReadError {
 }
 
 // ── xls ────────────────────────────────────────────────────────────────────────────────────────
+
+/// Reads the shared string table across its records.
+struct Cursor8<'a> {
+    records: &'a [&'a [u8]],
+    record: usize,
+    at: usize,
+}
+
+impl Cursor8<'_> {
+    /// The record ended: what follows is in the next one.
+    fn ended(&self) -> bool {
+        self.records
+            .get(self.record)
+            .is_some_and(|r| self.at >= r.len())
+    }
+
+    fn byte(&mut self) -> Option<u8> {
+        while self.at >= self.records.get(self.record)?.len() {
+            self.record += 1;
+            self.at = 0;
+        }
+        self.at += 1;
+        self.records[self.record].get(self.at - 1).copied()
+    }
+
+    fn word(&mut self) -> Option<u16> {
+        Some(u16::from_le_bytes([self.byte()?, self.byte()?]))
+    }
+
+    /// The most bytes of text the next string takes, and moves past it.
+    fn string(&mut self) -> Option<usize> {
+        let chars = usize::from(self.word()?);
+        let flags = self.byte()?;
+        let mut wide = flags & 0x01 != 0;
+        let runs = match flags & 0x08 {
+            0 => 0,
+            _ => usize::from(self.word()?),
+        };
+        let extra = match flags & 0x04 {
+            0 => 0,
+            _ => usize::from(self.word()?) | usize::from(self.word()?) << 16,
+        };
+        let mut bytes = 0;
+        for _ in 0..chars {
+            // A text cut by a record goes on behind a new byte saying its width.
+            if self.ended() {
+                self.record += 1;
+                self.at = 0;
+                wide = self.byte()? & 0x01 != 0;
+            }
+            self.at += if wide { 2 } else { 1 };
+            bytes += if wide { 3 } else { 2 };
+        }
+        for _ in 0..(runs * 4).saturating_add(extra).min(MAX_FILE_BYTES) {
+            self.byte()?;
+        }
+        Some(bytes)
+    }
+}
+
+/// The most bytes each shared text of an `.xls` can take.
+fn shared_lengths(records: &[&[u8]]) -> Vec<usize> {
+    let Some(count) = records.first().and_then(|r| r.get(4..8)) else {
+        return Vec::new();
+    };
+    let count = u32::from_le_bytes([count[0], count[1], count[2], count[3]]) as usize;
+    // The first eight bytes are the two counts.
+    let mut cursor = Cursor8 {
+        records,
+        record: 0,
+        at: 8,
+    };
+    let mut out = Vec::new();
+    while out.len() < count.min(MAX_FILE_BYTES / 3) {
+        match cursor.string() {
+            Some(bytes) => out.push(bytes),
+            None => break,
+        }
+    }
+    out
+}
 
 /// Walks the records of the workbook stream and bounds the rectangle its cells span, before the
 /// reader builds it.
@@ -328,6 +474,10 @@ fn check_xls_area(bytes: &[u8]) -> Result<(), ReadError> {
         .and_then(|s| s.take(MAX_FILE_BYTES as u64).read_to_end(&mut stream))
         .map_err(|_| damaged())?;
     let mut at = 0;
+    // The shared texts and what the cells that name them would copy.
+    let mut table: Vec<&[u8]> = Vec::new();
+    let mut lengths: Vec<usize> = Vec::new();
+    let mut copied = 0usize;
     let mut total = 0u64;
     let mut sheets = 0usize;
     // (first row, last row, first column, last column) of the sheet being read.
@@ -344,6 +494,9 @@ fn check_xls_area(bytes: &[u8]) -> Result<(), ReadError> {
         at += 4 + len;
         let word = |i: usize| body.get(i..i + 2).map(|b| u16::from_le_bytes([b[0], b[1]]));
         match kind {
+            // SST, and the CONTINUE records that carry the rest of it.
+            0x00FC => table.push(body),
+            0x003C if !table.is_empty() && lengths.is_empty() => table.push(body),
             0x002F => return Err(protected()),
             0x0085 => sheets += 1,
             0x000A => total = total.saturating_add(area(span.take())),
@@ -352,6 +505,20 @@ fn check_xls_area(bytes: &[u8]) -> Result<(), ReadError> {
                 let (Some(row), Some(col)) = (word(0), word(2)) else {
                     continue;
                 };
+                if kind == 0x00FD {
+                    if lengths.is_empty() {
+                        lengths = shared_lengths(&table);
+                    }
+                    let index = body
+                        .get(6..10)
+                        .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize);
+                    // A text that cannot be measured counts as the longest one.
+                    let length = index.and_then(|i| lengths.get(i).copied());
+                    copied = copied.saturating_add(length.unwrap_or(usize::from(u16::MAX)));
+                    if copied > MAX_TEXT_BYTES {
+                        return Err(too_much());
+                    }
+                }
                 let last = if kind == 0x00BD {
                     len.checked_sub(2).and_then(word).unwrap_or(col).max(col)
                 } else {
@@ -381,6 +548,8 @@ fn read_xls(bytes: &[u8]) -> Result<Vec<Sheet>, ReadError> {
         _ => damaged(),
     })?;
     let mut out = Vec::new();
+    let mut budget = Budget::new();
+    let mut steps = MAX_MERGE_STEPS;
     for name in book.sheet_names() {
         let Ok(range) = book.worksheet_range(&name) else {
             continue;
@@ -388,14 +557,15 @@ fn read_xls(bytes: &[u8]) -> Result<Vec<Sheet>, ReadError> {
         let (top, left) = range.start().unwrap_or((0, 0));
         let mut grid = Grid::default();
         for (row, col, cell) in range.used_cells() {
-            grid.put(top + row as u32, left + col as u32, data_value(cell));
+            let (row, col) = (top + row as u32, left + col as u32);
+            grid.put(&mut budget, row, col, data_value(cell))?;
             if grid.over {
                 break;
             }
         }
         if !grid.over {
             for area in book.merge_cells_by_sheet_name(&name).unwrap_or_default() {
-                fill_merged(&mut grid, area.start, area.end);
+                fill_merged(&mut grid, &mut budget, &mut steps, area.start, area.end)?;
             }
         }
         out.push(grid.sheet(name));
@@ -479,6 +649,7 @@ fn read_csv(bytes: &[u8]) -> Result<Sheet, ReadError> {
     let mut reader = records(text, named.unwrap_or_else(|| delimiter(text)));
     // The reader's own line count lags behind a CRLF and skips blank lines: count them here.
     let (mut at, mut row) = (0usize, 0u32);
+    let mut budget = Budget::new();
     for record in reader.records() {
         let record = record.map_err(|_| damaged())?;
         let mut start = record.position().map_or(0, |p| p.byte() as usize);
@@ -490,7 +661,7 @@ fn read_csv(bytes: &[u8]) -> Result<Sheet, ReadError> {
         at = start.max(at);
         for (col, raw) in record.iter().enumerate() {
             let col = u32::try_from(col).unwrap_or(u32::MAX);
-            grid.put(row, col, text_value(unquoted(raw.trim())));
+            grid.put(&mut budget, row, col, text_value(unquoted(raw.trim())))?;
         }
         if grid.over {
             break;

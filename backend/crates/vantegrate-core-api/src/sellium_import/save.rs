@@ -180,6 +180,7 @@ pub(super) async fn confirm(
 ) -> Result<Json<ImportDto>, ApiError> {
     gate(&principal)?;
     let request: ImportConfirmRequest = crate::auth::parse_json(&body)?;
+    let _turn = super::turn().await?;
     let mut tx = begin(&state, &principal.tenant).await?;
     // Declared after the transaction starts, which itself waits as usual.
     let _large = state.store.large_write(&principal.tenant);
@@ -438,6 +439,7 @@ pub(super) async fn undo(
     Path(id): Path<String>,
 ) -> Result<Json<ImportDto>, ApiError> {
     gate(&principal)?;
+    let _turn = super::turn().await?;
     let mut tx = begin(&state, &principal.tenant).await?;
     let _large = state.store.large_write(&principal.tenant);
     let mut loaded: Loaded = load(&mut tx, &principal, &id, true).await?;

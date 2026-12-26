@@ -7,7 +7,7 @@ use reqwest::Method;
 use serde_json::{Value, json};
 
 use crate::import::{IMPORTS, load_csv, review};
-use crate::{Res, admin, create, get, send, tag};
+use crate::{Res, admin, call, create, get, send, tag};
 
 /// The longest anybody else may take while a load is written. The aim is 2 s; the rest is the
 /// slack of a debug build on a loaded runner.
@@ -201,6 +201,33 @@ async fn a_code_taken_during_the_save_ends_with_one_product() {
             res.body
         );
     }
+}
+
+/// A file whose few bytes unpack to hundreds of megabytes of text.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL"]
+async fn a_small_file_that_repeats_one_long_text_is_refused_at_once() {
+    let token = admin().await;
+    let mut book = rust_xlsxwriter::Workbook::new();
+    let sheet = book.add_worksheet();
+    let long = "x".repeat(5_000);
+    for row in 0..1_000 {
+        for col in 0..100 {
+            sheet.write_string(row, col, &long).unwrap();
+        }
+    }
+    let bytes = book.save_to_buffer().unwrap();
+    assert!(bytes.len() < 1024 * 1024);
+    let body = crate::import::upload_body("Product", "a.xlsx", &bytes);
+    let at = Instant::now();
+    let res = call(Method::POST, IMPORTS, &token, Some(body)).await;
+    assert_eq!(
+        (res.status, res.body["code"].as_str()),
+        (413, Some("FILE_TOO_LARGE")),
+        "{}",
+        res.body
+    );
+    assert!(at.elapsed() < BOUND, "{:?}", at.elapsed());
 }
 
 /// Whoever meets a row a load is after waits little and is told to try again, never a generic

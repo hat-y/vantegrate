@@ -187,3 +187,43 @@ fn an_encrypted_xlsx_is_told_apart() {
     let bytes = file.into_inner().into_inner();
     assert_eq!(read("a.xlsx", &bytes).unwrap_err().code, "FILE_PASSWORD");
 }
+
+/// One long shared text named by thousands of cells.
+#[test]
+fn an_xls_that_repeats_a_long_text_is_refused() {
+    let mut sst = Vec::new();
+    sst.extend_from_slice(&1u32.to_le_bytes());
+    sst.extend_from_slice(&1u32.to_le_bytes());
+    sst.extend_from_slice(&8_000u16.to_le_bytes());
+    sst.push(0);
+    sst.extend_from_slice(&[b'a'; 8_000]);
+    let cells: Vec<(u16, u16)> = (0..200)
+        .flat_map(|r| (0..20).map(move |c| (r, c)))
+        .collect();
+    let mut globals = Vec::new();
+    bof(&mut globals, 0x0005);
+    record(&mut globals, 0x00FC, &sst);
+    let mut bound = vec![0; 6];
+    bound.extend_from_slice(&[1, 0, b'A']);
+    let offset = (globals.len() + 4 + bound.len() + 4) as u32;
+    bound[..4].copy_from_slice(&offset.to_le_bytes());
+    record(&mut globals, 0x0085, &bound);
+    record(&mut globals, 0x000A, &[]);
+    bof(&mut globals, 0x0010);
+    for (row, col) in cells {
+        let mut body = Vec::new();
+        body.extend_from_slice(&row.to_le_bytes());
+        body.extend_from_slice(&col.to_le_bytes());
+        body.extend_from_slice(&[0; 6]);
+        record(&mut globals, 0x00FD, &body);
+    }
+    record(&mut globals, 0x000A, &[]);
+    let mut file = cfb::CompoundFile::create(Cursor::new(Vec::new())).unwrap();
+    file.create_stream("/Workbook")
+        .unwrap()
+        .write_all(&globals)
+        .unwrap();
+    file.flush().unwrap();
+    let bytes = file.into_inner().into_inner();
+    assert_eq!(read("a.xls", &bytes).unwrap_err().code, "FILE_TOO_LARGE");
+}
