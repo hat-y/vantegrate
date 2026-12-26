@@ -81,9 +81,16 @@ test.describe('orders', () => {
 
       // Visited tabs stay mounted (hidden): act only on what is visible.
       await page.goto(tenantUrl('bravik', `/sellium/orders/${order.id}`));
-      await page.getByRole('button', { name: 'Confirmar', exact: true }).click();
-      await expect(page.locator('[data-testid="order-action-error"]:visible')).toBeVisible();
-      await expect(page.getByRole('button', { name: 'Confirmar', exact: true })).toBeVisible();
+      // The page says what is short and does not let it be confirmed.
+      const confirm = page.getByRole('button', { name: 'Confirmar', exact: true });
+      await expect(page.getByText('Falta stock para confirmar').filter({ visible: true })).toBeVisible();
+      await expect(page.getByText('pediste 5 y hay 1').filter({ visible: true })).toBeVisible();
+      await expect(confirm).toBeDisabled();
+
+      // And the server refuses it too, whatever the page offers.
+      const refused = await bff(page, 'bravik', 'POST', `/api/orders/${order.id}/actions/confirm`);
+      expect(refused.status()).toBe(409);
+      expect(((await refused.json()) as { code: string }).code).toBe('STOCK_INSUFFICIENT');
 
       const res = await bff(page, 'bravik', 'GET', `/api/objects/Order/records/${order.id}`);
       expect(((await res.json()) as { data: { status: string } }).data.status).toBe('borrador');

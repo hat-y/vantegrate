@@ -84,7 +84,13 @@ test.describe('links between records of an app the person does not have', () => 
       await allowed.page.goto(orderUrl);
       await expect(allowed.page.locator('[data-testid="entity-detail-header"]:visible')).toBeVisible();
       await openReferences(allowed.page);
-      await allowed.page.getByRole('main').getByRole('link', { name: new RegExp(customerName) }).click();
+      // The customer is said twice, in the key data and in «Relacionados»: both are links to it.
+      const links = allowed.page.getByRole('main').getByRole('link', { name: new RegExp(customerName) });
+      await expect(links).toHaveCount(2);
+      for (const link of await links.all()) {
+        await expect(link).toHaveAttribute('href', `/sellium/customers/${customer.id}`);
+      }
+      await allowed.page.getByRole('tabpanel', { name: /^Relacionados/ }).getByRole('link', { name: new RegExp(customerName) }).click();
       await expect(allowed.page).toHaveURL(tenantUrl('bravik', `/sellium/customers/${customer.id}`));
       await expect(allowed.page.getByRole('heading', { name: customerName })).toBeVisible();
       await allowed.context.close();

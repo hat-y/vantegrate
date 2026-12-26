@@ -35,6 +35,8 @@
   --color-primary: var(--palette-primary);
   --color-primary-strong: var(--palette-primary-strong);
   --color-primary-soft: var(--palette-primary-soft);
+  /* Under the pointer: the blue of the tokens, very light. The navy at low opacity reads grey. */
+  --color-hover-tint: color-mix(in srgb, var(--color-status-info) 9%, var(--color-surface));
   --color-secondary: #f59e0b;        /* amber — rating, priority marker (status accent, not brand primary) */
   --color-deep-navy: #060A2A;        /* brand-deep, dark-mode-ready highlight */
   /* VantiOS FAB. The mark comes from the brand kit: ink #0B105D, arc #FCA811. */

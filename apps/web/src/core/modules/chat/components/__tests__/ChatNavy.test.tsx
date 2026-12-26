@@ -80,7 +80,10 @@ describe('the views of the console', () => {
     show();
     const chosen = view('Todas, 5').className;
     const other = view('Mías, 0').className;
-    expect(other).toMatch(/hover:bg-primary\/\d+/);
+    // A tint that reads blue (the navy at low opacity reads grey), made from the tokens.
+    expect(other).toContain('hover:bg-hover-tint');
+    const css = readFileSync(join(CHAT, '../../design-system/sellium.css'), 'utf8');
+    expect(css).toMatch(/--color-hover-tint: color-mix\(in srgb, var\(--color-status-info\) \d+%, var\(--color-surface\)\);/);
     expect(other).toContain('hover:text-primary');
     expect(other).toContain('duration-150');
     expect(other).toContain('motion-reduce:transition-none');

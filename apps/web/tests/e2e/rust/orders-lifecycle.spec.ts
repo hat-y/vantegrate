@@ -50,28 +50,26 @@ test.describe('orders: form and status actions', () => {
       await page.goto(tenantUrl('bravik', '/sellium/orders'));
       await expect(page.getByRole('heading', { name: 'Pedidos' })).toBeVisible();
       await page.locator('[data-testid="create-entity-button"]:visible').click();
-      const dialog = page.getByRole('dialog', { name: /Crear/ });
+      const dialog = page.getByRole('dialog', { name: 'Nuevo pedido' });
       await expect(dialog).toBeVisible();
 
-      const nameInput = dialog.locator('#field-Name');
-      if ((await nameInput.count()) > 0) await nameInput.fill(unique('E2E Pedido form'));
-
-      // The customer combobox is the only one outside the line editor.
-      await dialog.locator('input[role="combobox"]:not([data-testid="order-line-row-0"] *)').fill(customerName);
+      await dialog.getByRole('combobox', { name: /^Cliente/ }).fill(customerName);
       await page.getByRole('option', { name: customerName }).click();
 
-      const line0 = dialog.getByTestId('order-line-row-0');
-      await line0.locator('input[role="combobox"]').fill(productA);
-      await page.getByRole('option', { name: productA }).click();
-      await line0.locator('input[type="number"]').fill('2');
-      await line0.locator('input[type="number"]').press('Enter');
-
-      await dialog.getByTestId('order-line-add').click();
-      const line1 = dialog.getByTestId('order-line-row-1');
-      await line1.locator('input[role="combobox"]').fill(productB);
-      await page.getByRole('option', { name: productB }).click();
-      await line1.locator('input[type="number"]').fill('3');
-      await line1.locator('input[type="number"]').press('Enter');
+      // One box adds the products; each line then says its own quantity and subtotal.
+      const add = dialog.getByRole('combobox', { name: 'Agregar un producto' });
+      for (const [product, qty] of [
+        [productA, '2'],
+        [productB, '3'],
+      ]) {
+        await add.fill(product);
+        await page.getByRole('option', { name: new RegExp(product) }).click();
+        const quantity = dialog.getByRole('textbox', { name: `Cantidad de ${product}` });
+        await quantity.fill(qty);
+        await quantity.blur();
+      }
+      await expect(dialog.getByTestId('order-line-row-1')).toBeVisible();
+      await expect(dialog.getByTestId('order-lines-total')).toHaveText('$ 34,00');
 
       await dialog.getByTestId('entity-form-submit').click();
       await expect(dialog).toBeHidden();
@@ -125,7 +123,12 @@ test.describe('orders: form and status actions', () => {
       await expect(page.locator('[data-testid="entity-detail-header"]:visible')).toBeVisible();
 
       await action(page, 'cancel').click();
-      await expect(page.getByText('Cancelado — sin pasos siguientes.')).toBeVisible();
+      // It asks first, and nothing changes until it is answered.
+      const question = page.getByRole('dialog', { name: /^¿Cancelar ORD-/ });
+      await expect(question).toBeVisible();
+      expect(await orderStatus(page, order.id)).toBe('borrador');
+      await question.getByRole('button', { name: 'Cancelar pedido' }).click();
+      await expect(page.getByText('Cancelado — sin pasos siguientes').filter({ visible: true })).toBeVisible();
       await expect(page.locator('[data-testid="order-status-actions"]:visible')).toHaveCount(0);
       expect(await orderStatus(page, order.id)).toBe('cancelado');
     } finally {
