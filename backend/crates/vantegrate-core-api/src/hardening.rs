@@ -48,6 +48,11 @@ where
 pub const ARCONTE_PROCESS_PATH: &str = "/api/v1/arconte/process";
 const ARCONTE_PROCESS_DEADLINE: Duration = Duration::from_secs(330);
 
+/// `POST /api/v1/admin/lab/arconte/read`: a document in base64, and the wait for its models.
+fn is_lab_read(req: &Request) -> bool {
+    req.method() == Method::POST && req.uri().path() == crate::agent_lab_try::READ_PATH
+}
+
 fn is_arconte_process(req: &Request) -> bool {
     req.method() == Method::POST && req.uri().path() == ARCONTE_PROCESS_PATH
 }
@@ -130,7 +135,7 @@ fn body_limit_for(req: &Request, limits: &Limits) -> usize {
         limits
             .max_body_bytes
             .max(vantegrate_core_types::email_mailbox::INBOUND_EMAIL_BODY_LIMIT)
-    } else if is_arconte_process(req) {
+    } else if is_arconte_process(req) || is_lab_read(req) {
         limits.max_body_bytes.max(PROCESS_BODY_LIMIT)
     } else if is_media_upload(req) {
         limits.max_body_bytes.max(MEDIA_UPLOAD_BODY_LIMIT)
@@ -154,17 +159,23 @@ fn body_limit_for(req: &Request, limits: &Limits) -> usize {
 /// The model gateway answers when the provider does: above its own total timeout.
 const AGENT_LLM_DEADLINE: Duration = Duration::from_secs(150);
 
-/// Handler deadline (408), longer only for the Arconte fan-out and the model gateway.
-async fn enforce_deadline(State(limits): State<Limits>, req: Request, next: Next) -> Response {
-    let deadline = if is_arconte_process(&req) {
+/// How long the handler of this request may take: the global limit, longer only for what waits for
+/// a model or writes a whole file.
+fn deadline_for(req: &Request, limits: &Limits) -> Duration {
+    if is_arconte_process(req) || is_lab_read(req) {
         limits.request_timeout.max(ARCONTE_PROCESS_DEADLINE)
-    } else if is_import_save(&req) {
+    } else if is_import_save(req) {
         limits.request_timeout.max(IMPORT_SAVE_DEADLINE)
     } else if req.uri().path() == crate::agent_llm::PATH {
         limits.request_timeout.max(AGENT_LLM_DEADLINE)
     } else {
         limits.request_timeout
-    };
+    }
+}
+
+/// Handler deadline (408).
+async fn enforce_deadline(State(limits): State<Limits>, req: Request, next: Next) -> Response {
+    let deadline = deadline_for(&req, &limits);
     match tokio::time::timeout(deadline, next.run(req)).await {
         Ok(res) => res,
         Err(_) => ApiError::from_status(StatusCode::REQUEST_TIMEOUT).into_response(),
@@ -215,4 +226,27 @@ fn panic_response(payload: Box<dyn Any + Send + 'static>) -> Response {
         .unwrap_or_else(|| "non-string panic payload".into());
     tracing::error!(panic = %message, "handler panicked");
     ApiError::from_status(StatusCode::INTERNAL_SERVER_ERROR).into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_test_of_the_laboratory_waits_for_its_models_and_takes_a_whole_document() {
+        let limits = Limits::default();
+        let to = |method: Method, path: &str| {
+            Request::builder()
+                .method(method)
+                .uri(path)
+                .body(axum::body::Body::empty())
+                .unwrap()
+        };
+        let read = to(Method::POST, "/api/v1/admin/lab/arconte/read");
+        assert!(deadline_for(&read, &limits) > crate::arconte::MAX_PROCESS_TIMEOUT);
+        assert_eq!(body_limit_for(&read, &limits), PROCESS_BODY_LIMIT);
+        let settings = to(Method::PUT, "/api/v1/admin/lab/settings");
+        assert_eq!(deadline_for(&settings, &limits), limits.request_timeout);
+        assert_eq!(body_limit_for(&settings, &limits), limits.max_body_bytes);
+    }
 }

@@ -53,6 +53,12 @@ pub mod code {
     pub const PERMISSION_SET_NOT_FOUND: &str = "PERMISSION_SET_NOT_FOUND";
     /// The write would leave the tenant without an active user holding `setup:manage` (S26).
     pub const LAST_SETUP_MANAGER: &str = "LAST_SETUP_MANAGER";
+    /// The tests of the Laboratory reached their monthly cap (Laboratorio → Ajustes).
+    pub const LAB_CAP_REACHED: &str = "LAB_CAP_REACHED";
+    /// Another test of the Laboratory is running for the company.
+    pub const LAB_BUSY: &str = "LAB_BUSY";
+    /// The key chosen to pay the tests of the Laboratory is gone or cannot be opened.
+    pub const LAB_KEY_UNAVAILABLE: &str = "LAB_KEY_UNAVAILABLE";
     /// The write would hand out a tool only Vantegrate's people give (`PLATFORM_TOOLS`), or take
     /// over the account of a person who holds it, and the caller does not hold it.
     pub const PLATFORM_PERMISSION: &str = "PLATFORM_PERMISSION";

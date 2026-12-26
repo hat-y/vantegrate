@@ -18,6 +18,7 @@ mod onboarding;
 mod assessment;
 mod credentials;
 mod fiscal_code;
+mod lab;
 mod reading;
 mod readings;
 mod stub;

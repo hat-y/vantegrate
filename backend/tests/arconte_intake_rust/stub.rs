@@ -180,6 +180,7 @@ async fn serve(mut stream: TcpStream) -> std::io::Result<()> {
 fn completion(content: &str, model: &str) -> (u16, String) {
     let body = json!({
         "model": model,
+        "provider": "Stub Provider",
         "choices": [{"message": {"role": "assistant", "content": content}}],
         "usage": {"prompt_tokens": 100, "completion_tokens": 50, "cost": 0.001}
     });

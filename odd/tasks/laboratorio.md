@@ -15,6 +15,8 @@ Orden acordado con el dueño: A1 primero, después L1. Push y PR, solo con su pe
 - **S8** «El gasto aparte y Ajustes → General. Las filas de prueba no suman al consumo ni al tope del cliente.» «Una prueba no mueve el consumo ni el tope del cliente. Con el tope del Laboratorio agotado, el cliente sigue igual.»
 - **S9** Regla 9 de `AGENTS.md`: «cada llamada a un modelo (agente nuevo, flujo de n8n, resumen, voz, prueba) deja una fila en `ai_usage_ledger` con su app, puesta por el servidor, y su costo.»
 - **S10** Laboratorio → Ajustes: tope del mes (inicial US$ 40), aviso (80 %), clave con la que se paga y lo gastado este mes. La clave: la misma que usa la empresa, o una de Credenciales externas. Si la elegida ya no existe, se dice; nunca se cambia sola.
+- **S11** «Probar Arconte. Subir un documento, elegir modelo, ver los datos, el costo y la demora. Comparar con el que está en uso. Guardar qué proveedor respondió, si n8n lo informa.» «Leer no crea ni modifica ningún documento de Arconte.»
+- **S12** Al llegar al tope de Ajustes, no se prueba. Paga la clave de Ajustes; si no se puede usar, se dice y no se usa otra. Todo lo que gastó queda en el libro como `lab_test`, aunque la persona cierre la página.
 
 ## Tasks
 
@@ -24,6 +26,8 @@ Orden acordado con el dueño: A1 primero, después L1. Push y PR, solo con su pe
 - [ ] **P1** (S7) El Laboratorio lo da solo quien lo tiene. Rama `fix/lab-grant-vantegrate-only`. Riesgo: item 2 y 3 (permisos; código compartido por todas las escrituras de permisos).
 - [ ] **L2a** (S8, S9) Migración `0106`: gasto de pruebas en el libro, oculto para el resto, y `lab_settings`. API de Ajustes. Rama `feat/agent-lab-budget`. Riesgo: item 1 y 3 (migración; el libro lo suman todos los topes).
 - [ ] **L2b** (S10) Página Laboratorio → Ajustes.
+- [ ] **L3a** (S11, S12) `POST /api/v1/admin/lab/arconte/read` y `GET /api/v1/admin/lab/models`. Rama `feat/agent-lab-try-arconte`. Riesgo: item 2 (la clave que paga).
+- [ ] **L3b** (S11) Página Probar de Lectura de facturas.
 
 ## Log
 
@@ -56,3 +60,8 @@ Orden acordado con el dueño: A1 primero, después L1. Push y PR, solo con su pe
 - **L27** Alcance: el freno de las pruebas y la clave se aplican en L3, que es la primera que corre algo. Los modelos que se ofrecen van con L3; el máximo por prueba y «Cómo se decide», con L5.
 - **L28** En rojo: sin la política, US$ 5.000 de pruebas frenaban Arconte, Sellium y VantiOS; con ella ninguna cifra cambia. La pantalla se vio con datos en 1440, 1280 y 390, cumple las reglas de diseño, y guarda contra el backend real.
 - **L29** Verificador de L2: S8 bien. S10 fallaba: la lista ofrecía cualquier clave `bearer`, incluidas las de WhatsApp. Ahora solo las que empiezan con `openrouter-`. Además, un mes sin costos informados se veía como US$ 0,00. Las dos pruebas fallaron antes del arreglo.
+- **L30** L2 en producción el 26 de diciembre (#156, `26983a8a`).
+- **L31** «Dale» (L3).
+- **L32** Alcance: se elige del catálogo de OpenRouter, así que la lista corta de «Qué modelos se ofrecen» pasa a L6, que es donde se arman pruebas. El proveedor que respondió se muestra; se guarda recién con los intentos de L5, porque hoy no hay dónde. Versiones y prompt, con L11. La relectura de control no se hace: se compara una lectura contra otra.
+- **L33** En rojo: las 7 pruebas de `arconte_intake_rust::lab` (la ruta no existía). En verde las 7. La pantalla se recorrió con dos modelos simulados, imagen y PDF, en 1440 y 390: el gasto fue al Laboratorio y el consumo del cliente quedó igual. Al mirarla se corrigió que decía «leyeron lo mismo» sin comparar los renglones.
+- **L34** Verificador de L3, con todo corregido y probado: la ruta tenía el límite general de 1 MB y 30 s (un archivo de 4 MB daba error, y una lectura lenta se cortaba y se cobraba igual); una llamada sin respuesta útil no quedaba en el libro; varias pruebas a la vez pasaban el tope; se podía mandar un documento a un modelo fuera de la lista; y dos renglones podían verse iguales y figurar distintos. **Regla para la próxima ruta con archivos o esperas largas:** sumarla en `hardening.rs`. Queda: si el servidor se reinicia en medio de una lectura, ese gasto se pierde.
