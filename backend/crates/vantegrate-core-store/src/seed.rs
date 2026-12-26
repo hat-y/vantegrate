@@ -1009,7 +1009,7 @@ fn grants_of(strings: &[String]) -> Vec<Grant> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vantegrate_core_types::grants::all_tools;
+    use vantegrate_core_types::grants::{PLATFORM_TOOLS, all_tools};
 
     fn write(root: &Path, dir: &str, text: &str) {
         std::fs::create_dir_all(root.join(dir)).unwrap();
@@ -1766,6 +1766,8 @@ mod tests {
         // What `step_grant` returns: the three TOOL_SELLIUM_ORDERS_ constants.
         ("api/src/orders.rs", "grant", 1),
         ("api/src/vantios/actions_catalog.rs", "grant", 1),
+        // `opens_platform_tools`: the entries of `PLATFORM_TOOLS`, checked with the scan.
+        ("api/src/permission_sets.rs", "tool", 1),
         // The parser of `tool.<name>:execute`.
         ("types/src/grants.rs", "r", 1),
     ];
@@ -2023,6 +2025,7 @@ mod tests {
         let all = all_tools();
         let unique: BTreeSet<_> = all.iter().collect();
         assert_eq!(unique.len(), all.len(), "no tool twice");
+        assert!(PLATFORM_TOOLS.iter().all(|t| all.contains(t)));
         let (missing, seen) = tool_gaps(&files);
         assert!(seen >= 40, "the scan found only {seen} tools");
         assert!(missing.is_empty(), "add to all_tools(): {missing:?}");
