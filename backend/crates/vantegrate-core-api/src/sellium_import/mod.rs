@@ -4,7 +4,7 @@
 //! load back. Every route takes `tool.sellium-import:execute` and, per row and field, the
 //! permissions of the form. A load is its creator's only.
 
-mod columns;
+pub(crate) mod columns;
 mod plan;
 mod problems;
 mod read;

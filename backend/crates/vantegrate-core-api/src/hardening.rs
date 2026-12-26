@@ -53,6 +53,16 @@ fn is_lab_read(req: &Request) -> bool {
     req.method() == Method::POST && req.uri().path() == crate::agent_lab_try::READ_PATH
 }
 
+/// `POST /api/v1/admin/lab/cases`: a document in base64.
+fn is_lab_case_create(req: &Request) -> bool {
+    req.method() == Method::POST && req.uri().path() == crate::agent_lab_cases::PATH
+}
+
+/// Bringing documents to the Laboratory copies up to 20 files.
+fn is_lab_case_copy(req: &Request) -> bool {
+    req.method() == Method::POST && req.uri().path() == crate::agent_lab_cases::FROM_DOCUMENTS_PATH
+}
+
 fn is_arconte_process(req: &Request) -> bool {
     req.method() == Method::POST && req.uri().path() == ARCONTE_PROCESS_PATH
 }
@@ -135,7 +145,7 @@ fn body_limit_for(req: &Request, limits: &Limits) -> usize {
         limits
             .max_body_bytes
             .max(vantegrate_core_types::email_mailbox::INBOUND_EMAIL_BODY_LIMIT)
-    } else if is_arconte_process(req) || is_lab_read(req) {
+    } else if is_arconte_process(req) || is_lab_read(req) || is_lab_case_create(req) {
         limits.max_body_bytes.max(PROCESS_BODY_LIMIT)
     } else if is_media_upload(req) {
         limits.max_body_bytes.max(MEDIA_UPLOAD_BODY_LIMIT)
@@ -164,7 +174,7 @@ const AGENT_LLM_DEADLINE: Duration = Duration::from_secs(150);
 fn deadline_for(req: &Request, limits: &Limits) -> Duration {
     if is_arconte_process(req) || is_lab_read(req) {
         limits.request_timeout.max(ARCONTE_PROCESS_DEADLINE)
-    } else if is_import_save(req) {
+    } else if is_import_save(req) || is_lab_case_copy(req) {
         limits.request_timeout.max(IMPORT_SAVE_DEADLINE)
     } else if req.uri().path() == crate::agent_llm::PATH {
         limits.request_timeout.max(AGENT_LLM_DEADLINE)
@@ -231,6 +241,26 @@ fn panic_response(payload: Box<dyn Any + Send + 'static>) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_case_takes_a_whole_document_and_bringing_documents_waits_for_its_copies() {
+        let limits = Limits::default();
+        let post = |path: &str| {
+            Request::builder()
+                .method(Method::POST)
+                .uri(path)
+                .body(axum::body::Body::empty())
+                .unwrap()
+        };
+        let create = post("/api/v1/admin/lab/cases");
+        assert_eq!(body_limit_for(&create, &limits), PROCESS_BODY_LIMIT);
+        let copy = post("/api/v1/admin/lab/cases/from-documents");
+        assert_eq!(deadline_for(&copy, &limits), IMPORT_SAVE_DEADLINE);
+        assert_eq!(body_limit_for(&copy, &limits), limits.max_body_bytes);
+        let delete = post("/api/v1/admin/lab/cases/delete");
+        assert_eq!(body_limit_for(&delete, &limits), limits.max_body_bytes);
+        assert_eq!(deadline_for(&delete, &limits), limits.request_timeout);
+    }
 
     #[test]
     fn a_test_of_the_laboratory_waits_for_its_models_and_takes_a_whole_document() {

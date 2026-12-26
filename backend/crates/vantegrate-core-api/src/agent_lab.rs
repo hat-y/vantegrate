@@ -3,7 +3,7 @@
 //!
 //! `GET`/`PUT /settings` (L2): what the tests may cost and which key pays them.
 //!
-//! Trying an agent is in `agent_lab_try` (L3).
+//! Trying an agent is in `agent_lab_try` (L3), the cases of documents in `agent_lab_cases` (L4a).
 //!
 //! Gate: `tool.agent-lab:execute`, on its own.
 
@@ -36,6 +36,7 @@ pub fn routes() -> Router<AppState> {
         .route("/agents", get(agents))
         .route("/settings", get(read_settings).put(write_settings))
         .merge(crate::agent_lab_try::routes())
+        .merge(crate::agent_lab_cases::routes())
 }
 
 /// The model of an agent that uses the same one everywhere.
