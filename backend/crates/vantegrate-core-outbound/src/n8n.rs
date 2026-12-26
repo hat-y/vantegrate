@@ -39,14 +39,12 @@ impl N8nClient {
             target: Target::N8n,
             reason: "request body is not serializable",
         })?;
-        // No credentials: n8n has no auth on its side (`chat.routes.ts:113`), the secret is the
-        // webhook URL itself.
         let (status, raw) = self
             .transport
             .post_json(
                 Target::N8n,
                 &self.config.webhook_url,
-                None,
+                self.config.token.as_ref(),
                 payload,
                 timeout,
             )

@@ -151,12 +151,17 @@ fn body_limit_for(req: &Request, limits: &Limits) -> usize {
     }
 }
 
-/// Handler deadline (408), longer only for the Arconte fan-out.
+/// The model gateway answers when the provider does: above its own total timeout.
+const AGENT_LLM_DEADLINE: Duration = Duration::from_secs(150);
+
+/// Handler deadline (408), longer only for the Arconte fan-out and the model gateway.
 async fn enforce_deadline(State(limits): State<Limits>, req: Request, next: Next) -> Response {
     let deadline = if is_arconte_process(&req) {
         limits.request_timeout.max(ARCONTE_PROCESS_DEADLINE)
     } else if is_import_save(&req) {
         limits.request_timeout.max(IMPORT_SAVE_DEADLINE)
+    } else if req.uri().path() == crate::agent_llm::PATH {
+        limits.request_timeout.max(AGENT_LLM_DEADLINE)
     } else {
         limits.request_timeout
     };

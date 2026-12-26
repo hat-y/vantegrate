@@ -19,6 +19,8 @@ fn limiter() -> AbuseLimiter {
         vantios_runs_max: 3,
         vantios_uploads_max: 2,
         vantios_voice_max: 1,
+        agent_window: Duration::from_secs(60),
+        agent_llm_max: 1,
         ..AbuseLimits::default()
     })
 }

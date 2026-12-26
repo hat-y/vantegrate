@@ -993,6 +993,38 @@ export interface ChatAssignRequestDto {
 	group?: string;
 }
 
+/** A published assistant of the company. */
+export interface ChatAssistantBotDto {
+	botId: string;
+	name: string;
+}
+
+/** The chosen person, with what they can load today. */
+export interface ChatAssistantPersonDto {
+	id: string;
+	name: string;
+	active: boolean;
+	canCreateCustomers: boolean;
+	canCreateOrders: boolean;
+}
+
+/** A person the assistant may act as. */
+export interface ChatAssistantPersonOptionDto {
+	id: string;
+	name: string;
+}
+
+export interface ChatAssistantDto {
+	/** Nobody chosen when absent. */
+	person?: ChatAssistantPersonDto;
+	/** The assistant chosen, if any. */
+	botId?: string;
+	/** The one that attends: the chosen one while it stays published, else the latest published. */
+	attendingBotId?: string;
+	people: ChatAssistantPersonOptionDto[];
+	bots: ChatAssistantBotDto[];
+}
+
 /** Whether the contact of a conversation is blocked. */
 export interface ChatBlockStateDto {
 	blocked: boolean;
@@ -2759,6 +2791,12 @@ export interface UpdateBotEnvironmentRequest {
 export interface UpdateChannelLineRequest {
 	displayName?: string;
 	isActive?: boolean;
+}
+
+/** `PUT .../chat-assistant`: both members replace what was saved; `null` or absent means none. */
+export interface UpdateChatAssistantRequest {
+	userId?: string;
+	botId?: string;
 }
 
 /** Body of `PUT /api/v1/admin/settings/company`. */

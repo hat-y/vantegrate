@@ -86,6 +86,20 @@ impl TenantTx {
         Ok(spent >= i64::from(cap.cap_cents) * 10_000)
     }
 
+    /// Whether a model call of the assistant's turn `turn` is already in the ledger. The time bound
+    /// is the index's; a turn never lasts that long.
+    pub async fn ai_chat_turn_recorded(&mut self, turn: Uuid) -> Result<bool, StoreError> {
+        Ok(sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ai_usage_ledger WHERE tenant_id = $1 \
+                 AND created_at > clock_timestamp() - interval '1 day' \
+                 AND run_id = $2 AND source IN ('chat_bot', 'assistant_test'))",
+        )
+        .bind(self.tenant_id)
+        .bind(turn)
+        .fetch_one(&mut **self)
+        .await?)
+    }
+
     pub async fn ai_app_cap(&mut self, app: &str) -> Result<Option<AiAppCap>, StoreError> {
         Ok(sqlx::query_as(
             "SELECT cap_cents, warn_at_percent, on_limit FROM ai_app_caps WHERE app = $1",

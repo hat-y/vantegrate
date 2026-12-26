@@ -45,7 +45,8 @@ código, corre con los permisos de quien mira la página.
 
 Si mandar un pedido no cuesta nada y procesarlo cuesta mucho, alguien puede tirar el sistema o hacernos gastar.
 
-- **Límites por persona o por visitante**, según qué se protege: ingreso, webhooks y VantiOS.
+- **Límites por persona o por visitante**, según qué se protege: ingreso, webhooks, VantiOS y las llamadas al
+  modelo del asistente (por conversación).
 - **Un pedido con firma válida no se rechaza ni espera por los falsos de otros.** Si no, el límite sería el arma
   del atacante.
 - **El trabajo depende del tamaño real de lo recibido**, no de lo que el archivo dice tener. Una foto puede

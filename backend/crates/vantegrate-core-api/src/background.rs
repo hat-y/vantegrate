@@ -9,6 +9,7 @@ use vantegrate_core_storage::Storage;
 use vantegrate_core_store::Store;
 use vantegrate_core_store::secrets::SecretKeys;
 
+use crate::chat_bot::TurnSettings;
 use crate::chat_dispatch::{DispatchConfig, Dispatcher};
 
 pub fn runner(
@@ -16,10 +17,11 @@ pub fn runner(
     outbound: Outbound,
     storage: Storage,
     keys: Option<Arc<SecretKeys>>,
+    turns: TurnSettings,
 ) -> JobRunner {
     let runner = JobRunner::new(store, RunnerConfig::default());
     // Chat bot (T63): one n8n call per debounced burst of inbound messages.
-    let runner = crate::chat_bot::register(runner, outbound.clone());
+    let runner = crate::chat_bot::register(runner, outbound.clone(), Arc::new(turns));
     // Arconte reading (T7 of arconte-os): one OpenRouter call per uploaded or reprocessed document.
     let runner =
         crate::arconte_reading::register(runner, outbound.clone(), storage.clone(), keys.clone());

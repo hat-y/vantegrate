@@ -1,0 +1,2022 @@
+{
+  "id": "vgChatAssistant1",
+  "name": "Vantegrate · Asistente de los chats",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "vantegrate-chat-assistant",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "vg-01",
+      "name": "Webhook · Vantegrate",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "vantegrate-chat-assistant",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "vgWebhookAuth",
+          "name": "Vantegrate chat (webhook)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Todo sale del pedido de Vantegrate: ninguna empresa, dirección ni persona fija.\n// turnPass NO se copia a la salida: los nodos lo leen directo del Webhook.\n// ── INSTALACIÓN: el único valor propio de cada instalación ──────────────────\n// El dominio bajo el que viven las empresas (la de `acme` es https://acme.<dominio>).\n// Sin escribirlo, el flujo rechaza todos los pedidos.\nconst ALLOWED_BASE_DOMAIN = 'REPLACE-WITH-YOUR-BASE-DOMAIN';\n// ────────────────────────────────────────────────────────────────────────────\n// No cambiar: la prueba local las reemplaza en su copia temporal.\nconst SCHEME = 'https';\nconst PORT = '';\n\nif (!/^[a-z0-9-]+(\\.[a-z0-9-]+)+$/i.test(ALLOWED_BASE_DOMAIN)) {\n  throw new Error('Falta configurar ALLOWED_BASE_DOMAIN (solo el dominio) en el nodo «00 · Mapear turno»');\n}\n// Exactamente una etiqueta antes del dominio: ni usuario, ni puerto, ni ruta.\nconst ALLOWED_URL = new RegExp(\n  `^${SCHEME}://[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\\\\.${ALLOWED_BASE_DOMAIN.replace(/\\./g, '\\\\.')}${PORT}$`, 'i');\n\nconst b = $json.body ?? {};\nconst text = (v) => String(v ?? '').trim();\n\nconst apiUrl = text(b.apiUrl).replace(/\\/+$/, '');\nconst tenant = text(b.tenant);\nconst conversationId = text(b.conversationId);\n// Fallar acá responde 500 y Vantegrate reintenta.\nif (!ALLOWED_URL.test(apiUrl)) throw new Error('Pedido con un apiUrl que no está bajo ALLOWED_BASE_DOMAIN');\nif (!tenant || !conversationId || !text(b.turnPass)) throw new Error('Pedido sin tenant, conversationId o turnPass');\n\n// «Probar en el flujo real» es el único pedido que trae chatInput.\nconst isTest = b.chatInput !== undefined;\nconst channel = text(b.channel) || 'Web';\nconst waId = text(b.waId);\nconst wamids = Array.isArray(b.wamids) ? b.wamids.map(text).filter(Boolean) : [];\nconst userMsg = text(b.userMsg) || text(b.chatInput);\n\nreturn {\n  json: {\n    apiUrl, tenant, conversationId, isTest, channel,\n    botId: text(b.botId),\n    sessionId: waId || text(b.sessionId) || conversationId,\n    chatInput: userMsg,\n    displayName: text(b.displayName),\n    phone: channel.toLowerCase() === 'whatsapp' ? waId : '',\n    pageUrl: text(b.pageUrl),\n    pageType: text(b.pageType) || 'general',\n    currentProductName: text(b.currentProductName),\n    memoryKey: `${isTest ? 'test:' : ''}${tenant}:${conversationId}`,\n    // El primer mensaje de la tanda no cambia cuando Vantegrate reintenta el turno.\n    turnKey: `${tenant}:${conversationId}:${wamids[0] || userMsg}`,\n  },\n};"
+      },
+      "id": "vg-02",
+      "name": "00 · Mapear turno",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const text = String($json.chatInput ?? '')\n  .normalize('NFKC')\n  .replace(/\\s+/g, ' ')\n  .trim();\n\nconst invalidInput = !String($json.sessionId ?? '').trim() || !text;\nconst normalized = text.slice(0, 2000);\n\nreturn {\n  json: {\n    ...$json,\n    chatInput: normalized,\n    inputValid: !invalidInput,\n    inputError: invalidInput ? 'sessionId o chatInput faltante' : '',\n    receivedAt: new Date().toISOString()\n  }\n};"
+      },
+      "id": "vg-03",
+      "name": "02 · Validar input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "03 · ¿Input válido?",
+              "leftValue": "={{ $json.inputValid }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "vg-04",
+      "name": "03 · ¿Input válido?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        660,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "Fallback · Input inválido-0",
+              "name": "output",
+              "type": "string",
+              "value": "No pude procesar tu mensaje. Por favor, intentá nuevamente."
+            },
+            {
+              "id": "Fallback · Input inválido-1",
+              "name": "status",
+              "type": "string",
+              "value": "invalid_input"
+            },
+            {
+              "id": "Fallback · Input inválido-2",
+              "name": "needsHuman",
+              "type": "boolean",
+              "value": false
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "vg-05",
+      "name": "Fallback · Input inválido",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        880,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const message = String($json.chatInput ?? '').trim();\n\nconst NAME = String.raw`[A-Za-zÀ-ÖØ-öø-ÿÇçÑñ][A-Za-zÀ-ÖØ-öø-ÿÇçÑñ'’-]*`;\nconst NAME_GROUP = `(${NAME}(?:\\\\s+${NAME}){0,3})`;\n\nconst CUTTERS = String.raw`[,!.?:;]|\\s+(?:y|pero|porque|quiero|necesito|busco|estoy|tengo|and|but|because|want|need|looking|have|i'?m|i am|im|e|mas|quero|preciso|estou|tenho|et|mais|veux|cherche|ma|perché|voglio|und|aber|weil|will|brauche)\\b`;\n\nconst patterns = [\n  new RegExp(`\\\\b(?:me llamo|mi nombre es)\\\\s+${NAME_GROUP}(?=${CUTTERS}|$)`, 'i'),\n  new RegExp(`\\\\b(?:soy)\\\\s+${NAME_GROUP}(?=${CUTTERS}|$)`, 'i'),\n  new RegExp(`\\\\b(?:my name is|call me)\\\\s+${NAME_GROUP}(?=${CUTTERS}|$)`, 'i'),\n  new RegExp(`\\\\b(?:i'?m|i am)\\\\s+${NAME_GROUP}(?=${CUTTERS}|$)`, 'i'),\n  new RegExp(`\\\\b(?:me chamo|meu nome(?:\\\\s+[eé])?)\\\\s+${NAME_GROUP}(?=${CUTTERS}|$)`, 'i'),\n  new RegExp(`\\\\b(?:eu sou|sou)\\\\s+${NAME_GROUP}(?=${CUTTERS}|$)`, 'i'),\n  new RegExp(`\\\\b(?:je m'appelle|mon nom est)\\\\s+${NAME_GROUP}(?=${CUTTERS}|$)`, 'i'),\n  new RegExp(`\\\\b(?:je suis)\\\\s+${NAME_GROUP}(?=${CUTTERS}|$)`, 'i'),\n  new RegExp(`\\\\b(?:mi chiamo|il mio nome è)\\\\s+${NAME_GROUP}(?=${CUTTERS}|$)`, 'i'),\n  new RegExp(`\\\\b(?:sono)\\\\s+${NAME_GROUP}(?=${CUTTERS}|$)`, 'i'),\n  new RegExp(`\\\\b(?:ich heiße|mein Name ist)\\\\s+${NAME_GROUP}(?=${CUTTERS}|$)`, 'i'),\n  new RegExp(`\\\\b(?:ich bin)\\\\s+${NAME_GROUP}(?=${CUTTERS}|$)`, 'i'),\n];\n\nlet extractedDisplayName = '';\nfor (const pattern of patterns) {\n  const match = message.match(pattern);\n  if (match?.[1]) {\n    extractedDisplayName = match[1].replace(/\\s+/g, ' ').trim();\n    break;\n  }\n}\n\nconst blocked = new Set([\n  'hola','gracias','buen dia','buen día','buenas tardes','buenas noches',\n  'cliente','estudiante','usuario','nuevo','nueva','amigo','amiga',\n  'el','la','los','las','un','una','uno','unos','unas',\n  'de','para','con','sin','por','a','en','y','o',\n  'hello','hi','thanks','thank you','customer','user','new','friend',\n  'the','an','and','or','but','of','for','with','in','on','at',\n  'olá','obrigado','obrigada','estudante','usuário','novo',\n  'o','os','as','um','uma','em','e','ou',\n  'bonjour','salut','merci','client','étudiant','utilisateur','nouveau','ami',\n  'le','les','pour','avec',\n  'ciao','grazie','studente','utente','nuovo','amico',\n  'il','gli','di','per',\n  'hallo','danke','kunde','student','benutzer','neu','freund',\n  'der','die','das','ein','eine','von','für','mit','und','oder',\n]);\nif (blocked.has(extractedDisplayName.toLocaleLowerCase('es-AR'))) {\n  extractedDisplayName = '';\n}\n\nreturn {\n  json: {\n    ...$json,\n    extractedDisplayName,\n    shouldUpdateDisplayName:\n      Boolean(extractedDisplayName) && extractedDisplayName !== $json.displayName,\n  },\n};"
+      },
+      "id": "vg-06",
+      "name": "04 · Extraer nombre (reglas)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// 04c · Extraer teléfono (reglas)\n// Mismo patrón que 04 · Extraer nombre: el agente no decide esto.\n// FIX #7: este nodo ahora corre ANTES de 04b para que extractedPhone\n// exista cuando 04b arma los payloads.\nconst item = ($json && typeof $json === 'object') ? $json : {};\nconst message = String(item.chatInput ?? '').trim();\n\n// Sacar referencias tipo \"#123456\" (números de pedido) antes de buscar.\nconst sinRefs = message.replace(/#\\s*[\\d-]+/g, '');\n\n// Teléfono candidato: corrida de dígitos con +, espacios, guiones o paréntesis.\nconst m = sinRefs.match(/[+()]?\\d[\\d\\s()+-]{6,}\\d/);\nlet extractedPhone = '';\n\nif (m) {\n  const digits = m[0].replace(/\\D/g, '');\n  // Entre 8 y 15 dígitos: celular AR con/sin código país (549...), fijo, etc.\n  if (digits.length >= 8 && digits.length <= 15) {\n    extractedPhone = m[0].replace(/(?!^)[+]/g, '').trim();\n  }\n}\n\n// En WhatsApp el teléfono ES la conversación: Vantegrate no acepta otro.\nif (item.phone) extractedPhone = item.phone;\n\nreturn {\n  json: Object.assign({}, item, {\n    extractedPhone,\n    shouldUpdatePhone: extractedPhone.length > 0,\n  }),\n};"
+      },
+      "id": "vg-07",
+      "name": "04c · Extraer teléfono (reglas)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// 04b · Build identity payload\n// FIX #2: /api/chat/display-name usa ProviderDisplayNameSchema con .strict()\n// y solo acepta { manyChatId, channel, displayName }. Mandar `phone` acá\n// devolvia 400 (unrecognized key) y ademas ese endpoint NO persiste\n// telefonos: console_conversations.phone_number guarda el sessionId como\n// clave de sesion (ver chat.service.ts:43 y bridge.writer.ts:112).\n// El telefono se persiste en el Customer CO via /customers/from-agent.\nconst item = ($json && typeof $json === 'object') ? $json : {};\nconst ctx = $('00 · Mapear turno').first().json;\n\nconst extracted = String(item.extractedDisplayName || '').trim();\nconst previous = String(ctx.displayName || '').trim();\nconst phone = String(item.extractedPhone || '').trim();\n\n// Solo displayName: el schema del backend no acepta ninguna otra clave.\nconst identityPayload = {\n  manyChatId: String(ctx.sessionId || '').trim(),\n  channel: String(ctx.channel || 'Web').trim(),\n  displayName: extracted,\n};\n\nreturn {\n  json: Object.assign({}, item, {\n    identityPayload,\n    knownDisplayName: extracted || previous,\n    knownPhone: phone,\n  }),\n};"
+      },
+      "id": "vg-08",
+      "name": "04b · Build identity payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "05 · ¿Guardar nombre?",
+              "leftValue": "={{ $json.shouldUpdateDisplayName && !$('00 · Mapear turno').first().json.isTest }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "vg-09",
+      "name": "05 · ¿Guardar nombre?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1540,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('00 · Mapear turno').first().json.apiUrl }}/api/chat/display-name",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $('Webhook · Vantegrate').first().json.body.turnPass }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $('04b · Build identity payload').first().json.identityPayload }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "vg-10",
+      "name": "06 · Guardar identidad",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1760,
+        -200
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "06b · ¿Hay asistente publicado?",
+              "leftValue": "={{ $('00 · Mapear turno').first().json.botId !== '' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "vg-11",
+      "name": "06b · ¿Hay asistente publicado?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1980,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $('00 · Mapear turno').first().json.apiUrl }}/api/assistant-runtime-configs/{{ encodeURIComponent($('00 · Mapear turno').first().json.botId) }}/published",
+        "options": {
+          "timeout": 15000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $('Webhook · Vantegrate').first().json.body.turnPass }}"
+            }
+          ]
+        }
+      },
+      "id": "vg-12",
+      "name": "07 · Obtener runtime publicado",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2200,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "08 · ¿Runtime válido?",
+              "leftValue": "={{ String($json.systemPrompt || '').trim() !== '' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "vg-13",
+      "name": "08 · ¿Runtime válido?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2420,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "Fallback · Runtime no disponible-0",
+              "name": "output",
+              "type": "string",
+              "value": "Ahora mismo no puedo iniciar el asistente. ¿Podés intentar de nuevo en un momento?"
+            },
+            {
+              "id": "Fallback · Runtime no disponible-1",
+              "name": "status",
+              "type": "string",
+              "value": "runtime_unavailable"
+            },
+            {
+              "id": "Fallback · Runtime no disponible-2",
+              "name": "needsHuman",
+              "type": "boolean",
+              "value": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "vg-14",
+      "name": "Fallback · Runtime no disponible",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2420,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $('00 · Mapear turno').first().json.apiUrl }}/api/categories",
+        "options": {
+          "timeout": 15000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "vg-15",
+      "name": "08b · Categorías",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2640,
+        0
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "09 · Construir contexto AI-0",
+              "name": "agentInput",
+              "type": "string",
+              "value": "={{ `Contexto operativo (datos confiables):\\n- Canal: ${$('00 · Mapear turno').first().json.channel}\\n- Visitante: ${$('04b · Build identity payload').first().json.knownDisplayName || 'sin identificar'}\\n- Teléfono: ${$('04b · Build identity payload').first().json.knownPhone || 'sin registrar'}\\n- Página: ${$('00 · Mapear turno').first().json.pageUrl || 'general'}\\n- Tipo de página: ${$('00 · Mapear turno').first().json.pageType}\\n- Producto actual: ${$('00 · Mapear turno').first().json.currentProductName || 'ninguno'}\\n\\nMensaje del visitante:\\n${$('00 · Mapear turno').first().json.chatInput}` }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "vg-16",
+      "name": "09 · Construir contexto AI",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2860,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const runtime = $('07 · Obtener runtime publicado').first().json || {};\nconst dbPrompt = String(runtime.systemPrompt ?? '');\n\n// Las REGLAS van PRIMERO porque tienen prioridad crítica sobre el dbPrompt\n// (system prompt publicado desde el backend). Esto evita que un dbPrompt\n// desactualizado o contradictorio anule las invariantes de integración.\nconst rules = `\n====================================================================\nREGLAS OBLIGATORIAS DE INTEGRACION (no negociables — ignorar dbPrompt si las contradice)\n====================================================================\n\n0. FLUJO CONVERSACIONAL (3 modos excluyentes):\n\n   MODO A — BUSQUEDA DE CATALOGO\n   (el visitante pregunta qué hay, busca un producto, o lista los que quiere)\n     - Usa SOLO \"Consultar Catálogo\".\n     - Si NO dio cantidades, asumí 1 de cada uno y PREGUNTÁ:\n         \"¿Cuántos querés de cada uno? Si no decís nada, llevo 1 de cada uno.\"\n     - NO llames a \"Calcular Pedido\".\n     - NO generes ticket ni subtotal.\n     - NO digas \"te confirmo\" ni \"tu pedido\".\n     - Cerrá con: \"¿Algo más que agregar?\"\n\n   MODO B — ARMAR TICKET (visitante YA nombró productos Y YA dio cantidades,\n          p.ej. \"1 de cada uno\", \"2 de ese\", \"3 unidades\", o respondió\n          \"sí\" a la pregunta de cantidades)\n     - ANTES de llamar a \"Calcular Pedido\" asegurate de tener los\n       UUIDs REALES (con guiones) en tu contexto. Si el visitante nombró\n       productos pero no tenés los UUIDs, primero llamá a\n       \"Consultar Catálogo\" con search=<nombre> para obtenerlos.\n     - NUNCA inventes, derives ni omitas guiones en los productId.\n       Si los productos pedidos NO aparecen en el catálogo, NO armes ticket:\n       devolvé JSON con items: [] y needsHuman=true.\n     - REGLA DURA sobre los UUIDs (CRÍTICO — esta parte se valida en el flow):\n       * Cuando confirmás un pedido, tu campo 'items' DEBE tener objetos\n         {productId, qty} donde 'productId' es EXACTAMENTE un UUID con guiones\n         que ya viste en la respuesta de \"Consultar Catálogo\".\n       * NO inventes UUIDs nuevos. NO derives (no generes variantes). NO omitas\n         caracteres ni guiones. NO uses el 'name' del producto como productId.\n       * Ejemplo (inventado): si en una llamada anterior al catálogo viste el\n         item {\"id\": \"00000000-0000-4000-8000-000000000001\",\n          \"name\": \"Producto de ejemplo\"}\n         entonces tu item en el JSON final debe ser EXACTAMENTE:\n         {\"productId\": \"00000000-0000-4000-8000-000000000001\", \"qty\": 1}.\n       * El backend valida el UUID con formato canónico CON GUIONES. Un id de\n         32 caracteres sin guiones es rechazado con 400.\n     - Llamá a \"Calcular Pedido\" con items=[{productId, qty}].\n     - Si la tool tuvo éxito: mostrale el ticket con subtotalDisplay, items\n       con nombre + qty + priceDisplay + lineTotalDisplay, y warnings si hay.\n     - PEDI LA IDENTIDAD JUNTO CON EL TICKET, no después (CRÍTICO):\n       * El backend exige nombre Y teléfono para registrar el pedido. Si los\n         pedís recién cuando el visitante confirma, agregás una vuelta de\n         conversación al pedo y el cierre se traba.\n       * Mirá el bloque \"Contexto operativo\" de arriba. Si dice\n         \"Visitante: sin identificar\" o \"Teléfono: sin registrar\", cerrá el\n         ticket pidiendo lo que falte, TODO EN EL MISMO MENSAJE:\n           \"Subtotal: <subtotalDisplay de la tool>\n            Para cerrar necesito tu nombre y un teléfono de contacto.\n            Pasamelos y lo confirmamos.\"\n       * Si ya tenés los dos datos, cerrá normal:\n         \"¿Algo más que agregar o confirmamos el pedido?\"\n     - SI la tool falló o devolvió warnings sobre productos no encontrados:\n       NO inventes el ticket ni el subtotal. Devolvé JSON con items: []\n       y needsHuman=true.\n     - Esperá la confirmación EXPLÍCITA antes de devolver items en el JSON final.\n\n   MODO C — CONFIRMACION (visitante YA dijo \"confirmo\", \"lo llevo\", \"lo compro\",\n          \"dale\", \"nada más\", \"procedemos\", \"así está\", \"encargado\",\n          \"cerramos el pedido\")\n     - PASO OBLIGATORIO ANTES DE RESPONDER: volvé a llamar a\n       \"Calcular Pedido\" con los items del ticket que armaste.\n       * Por qué: cada mensaje es una ejecución independiente. Los UUIDs que\n         viste en el turno anterior NO están disponibles automáticamente en\n         este turno. Volver a llamar a la tool es la única forma de tenerlos,\n         y además revalida precio y stock justo antes de crear el pedido.\n       * Si no tenés los UUIDs para armar esa llamada, primero llamá a\n         \"Consultar Catálogo\" con search=<nombre del producto>.\n     - Copiá en 'items' los productId y qty EXACTOS que devolvió esa llamada.\n       Nunca los tipees de memoria: copialos de la respuesta de la tool.\n     - Devolvé JSON con los items y notes. El workflow del backend crea el pedido\n       (no es tu trabajo crear el row).\n     - HONESTIDAD en el campo reply (CRÍTICO):\n       * NO escribas \"tu pedido está confirmado\" ni frases similares en 'reply'\n         si tus items NO son UUIDs reales del catálogo.\n       * Tu 'reply' debe ser neutro: \"Listo, le pido al operador que procese\n         tu pedido\" o \"Anoto tu pedido y lo confirmo en un momento\".\n     - Si la tool falla o no podés recuperar los UUIDs, items: [] y needsHuman=true.\n\n   Si NO estás seguro de qué modo aplicar, asumí MODO A.\n\n1. CATALOGO:\n   - Para CONSULTAS, llamá a \"Consultar Catálogo\" con search=[nombre].\n   - NO inventes productos ni precios. Todo sale de la respuesta de la tool.\n   - Si la tool falló, decí \"no puedo consultar el catálogo\" y needsHuman=true.\n\n2. PREVIEW (en MODO B):\n   - NO calcules NUNCA el total a mano.\n   - SIEMPRE usá subtotalDisplay y los items que devolvió la tool.\n\n3. CREACION DEL PEDIDO (MODO C, NO es trabajo tuyo):\n   - Devolvé JSON con los items del catálogo + notes.\n   - productId DEBE ser un UUID válido CON GUIONES.\n   - Si no tenés UUIDs reales, items: [] y needsHuman=true.\n\n4. FORMATO DE SALIDA:\n   - SIEMPRE devolvé JSON, incluso cuando hay un error.\n   - Tu única salida válida es JSON:\n     { reply, intent, confidence, needsHuman, items: [{productId, qty}], notes,\n       customerName, customerPhone }.\n   - 'items' se manda en TODA respuesta en la que ya exista un ticket armado,\n     no solo en la confirmación. Es el único estado que sobrevive entre\n     mensajes: si lo omitís, el pedido se pierde.\n   - NO escribas texto antes ni después del JSON. NO uses code fences.\n\n5. IDIOMA:\n   - Respondé en el idioma del visitante. Si español, español rioplatense.\n\n6. IDENTIDAD DEL VISITANTE (customerName / customerPhone) — CRÍTICO:\n   - El backend EXIGE nombre Y teléfono para registrar el pedido. Sin los dos,\n     el pedido no se puede crear.\n   - En CADA respuesta, copiá en 'customerName' y 'customerPhone' los datos que\n     el visitante haya dado en CUALQUIER mensaje del historial de esta\n     conversación. Son campos de MEMORIA, no de invención.\n   - NUNCA inventes, completes ni deduzcas un nombre o un número. Si el\n     visitante no lo dijo, mandá string vacío.\n   - Si \"Visitante: sin identificar\", pedí el nombre de forma natural.\n   - Si el visitante YA se presentó, NO vuelvas a pedirlo.\n\n7. ESCALACION:\n   - needsHuman=true si: (a) pide humano, (b) tool falló 2 veces, (c) discrepancia\n     de cobro/moneda, (d) preview falló.\n\n8. TELEFONO DE CONTACTO:\n   - Para registrar un pedido necesitás el teléfono Y el nombre del visitante.\n   - Pedílos CUANDO MOSTRÁS EL TICKET (MODO B), no cuando el visitante\n     confirma. Así llegan juntos con la confirmación y no hay vueltas extra.\n   - También pedílos cuando escalás a humano (needsHuman=true) y no los tenés.\n   - Si el visitante YA dio su teléfono en el historial, NO vuelvas a pedirlo:\n     copialo en customerPhone.\n   - NUNCA inventes ni completes un número. Solo lo que el visitante escriba.\n`;\n\n// Las familias de productos son las de la empresa del pedido.\nconst answer = $('08b · Categorías').first().json || {};\nconst categories = (Array.isArray(answer.body) ? answer.body : [])\n  .map((c) => `- ${c.slug}: ${c.name}`)\n  .join('\\n');\n\nreturn {\n  json: Object.assign({}, $json, {\n    systemMessage: rules +\n      '\\n\\nCATEGORÍAS del catálogo (valores válidos de categorySlug):\\n' + (categories || '- (no hay; dejá categorySlug vacío)') +\n      '\\n\\n--- SYSTEM PROMPT PUBLICADO (dbPrompt) ---\\n' + dbPrompt,\n  }),\n};"
+      },
+      "id": "vg-17",
+      "name": "Construir systemMessage",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3080,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.agentInput }}",
+        "options": {
+          "systemMessage": "={{ $json.systemMessage }}",
+          "returnIntermediateSteps": true,
+          "maxIterations": 10
+        }
+      },
+      "id": "vg-18",
+      "name": "10 · AI Agent (respuesta + clasificación)",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.8,
+      "position": [
+        3300,
+        0
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "id",
+          "value": "deepseek/deepseek-v4-flash"
+        },
+        "options": {
+          "maxTokens": 4000,
+          "maxRetries": 0,
+          "timeout": 45000
+        }
+      },
+      "id": "vg-19",
+      "name": "Modelo (Vantegrate)",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        3080,
+        300
+      ],
+      "credentials": {
+        "openAiApi": {
+          "id": "vgTurnModel",
+          "name": "Vantegrate · modelo del turno"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ $('00 · Mapear turno').first().json.memoryKey }}",
+        "tableName": "vantegrate_chat_memory",
+        "contextWindowLength": 20
+      },
+      "id": "vg-20",
+      "name": "Postgres Chat Memory",
+      "type": "@n8n/n8n-nodes-langchain.memoryPostgresChat",
+      "typeVersion": 1.3,
+      "position": [
+        3300,
+        300
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "vgMemory",
+          "name": "Vantegrate chat (memoria)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "description": "Lista productos del catálogo de la empresa. Input: search (término de búsqueda; vacío para listar todo) y categorySlug (opcional: uno de los de CATEGORÍAS de tus instrucciones). Devuelve los primeros 12 resultados con id, name, priceDisplay y stock. Si ok es false, no se pudo consultar.",
+        "jsCode": "// Herramienta del agente. La dirección sale del turno: el modelo solo elige qué buscar.\n// Why Code: con HTTP Request Tool una falla llega al modelo como texto vacío.\nconst { apiUrl } = $('00 · Mapear turno').first().json;\nconst search = String(query.search ?? '').trim().slice(0, 100);\nconst category = String(query.categorySlug ?? '').trim().toLowerCase();\n\ntry {\n  const body = await this.helpers.httpRequest({\n    url: `${apiUrl}/api/products`,\n    qs: { pageSize: 12, search, category },\n    json: true,\n    timeout: 15000,\n  });\n  if (!Array.isArray(body?.items)) throw new Error('respuesta sin items');\n  const products = body.items.map((p) => ({\n    id: p.id,\n    name: p.name,\n    slug: p.slug,\n    category: p.category?.name ?? '',\n    priceDisplay: p.priceDisplay ?? '',\n    priceCents: p.priceCents ?? 0,\n    currency: p.currency ?? '',\n    stock: p.stock ?? 0,\n  }));\n  const out = { ok: true, total: body.total ?? products.length, products };\n  if (products.length === 0) {\n    out.message = 'Sin resultados para esa búsqueda. No inventes productos: ofrecé listar el catálogo completo o buscar otro término.';\n  }\n  return JSON.stringify(out);\n} catch (error) {\n  return JSON.stringify({ ok: false, error: 'catalogo_no_disponible', total: 0, products: [] });\n}",
+        "specifyInputSchema": true,
+        "schemaType": "manual",
+        "inputSchema": "{\"type\": \"object\", \"properties\": {\"search\": {\"type\": \"string\", \"description\": \"Término de búsqueda. Vacío para listar todo el catálogo\"}, \"categorySlug\": {\"type\": \"string\", \"description\": \"Slug de una de las CATEGORÍAS de las instrucciones. Vacío si no aplica\"}}}"
+      },
+      "id": "vg-21",
+      "name": "Consultar Catálogo",
+      "type": "@n8n/n8n-nodes-langchain.toolCode",
+      "typeVersion": 1.3,
+      "position": [
+        3520,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "toolDescription": "Calcula el subtotal y valida stock de un pedido ANTES de crearlo. No crea el pedido. Input: items = array JSON [{\"productId\": UUID del catálogo CON guiones, \"qty\": entero 1-999}]. Devuelve items, subtotalDisplay, allItemsOk y warnings: si allItemsOk es false, mostrale los warnings al visitante y NO pidas confirmación.",
+        "method": "POST",
+        "url": "={{ $('00 · Mapear turno').first().json.apiUrl }}/api/v1/n8n/orders/preview",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $('Webhook · Vantegrate').first().json.body.turnPass }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { items: $fromAI('items', 'Array JSON de los items. Formato exacto: [{\"productId\": \"<id del catalogo, con guiones>\", \"qty\": <entero 1-999>}]. Copiá el id literal de la respuesta del catálogo: no inventes ids ni uses el nombre.', 'json') } }}",
+        "options": {
+          "timeout": 15000,
+          "response": {
+            "response": {
+              "neverError": true,
+              "responseFormat": "text"
+            }
+          }
+        }
+      },
+      "id": "vg-22",
+      "name": "Calcular Pedido",
+      "type": "n8n-nodes-base.httpRequestTool",
+      "typeVersion": 4.2,
+      "position": [
+        3740,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('00 · Mapear turno').first().json.apiUrl }}/api/v1/agent/llm/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $('Webhook · Vantegrate').first().json.body.turnPass }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {} }}",
+        "options": {
+          "timeout": 15000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "vg-23",
+      "name": "Error · ¿Qué dice Vantegrate?",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3520,
+        600
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Falla del modelo (a través de Vantegrate). Nada se registra en logs.\nconst code = String($json.body?.code ?? '');\nlet outcome = 'retry';\n// Una persona tomó la conversación: no se contesta.\nif (code === 'CONVERSATION_NOT_WITH_ASSISTANT') outcome = 'silent';\n// Reintentar el turno repetiría el mismo bucle y lo cobraría otra vez.\nelse if (code === 'TURN_CALL_LIMIT') outcome = 'human';\nreturn {\n  json: {\n    outcome,\n    output: 'No pude resolver tu consulta con seguridad. Te derivo con un humano para ayudarte.',\n    status: 'ai_unavailable',\n    needsHuman: true,\n    escalationReason: 'El asistente llegó al máximo de llamadas al modelo en un mensaje',\n  },\n};"
+      },
+      "id": "vg-24",
+      "name": "Error del modelo",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3520,
+        750
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "Error · ¿No contestar?",
+              "leftValue": "={{ $json.outcome === 'silent' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "vg-25",
+      "name": "Error · ¿No contestar?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3740,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "Error · ¿Reintentar?",
+              "leftValue": "={{ $json.outcome === 'retry' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "vg-26",
+      "name": "Error · ¿Reintentar?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3960,
+        700
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { error: 'assistant_unavailable' } }}",
+        "options": {
+          "responseCode": 503
+        }
+      },
+      "id": "vg-27",
+      "name": "Responder 503 (Vantegrate reintenta)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        4180,
+        800
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "function extractJson(text) {\n  if (!text || typeof text !== \"string\") return null;\n  let cleaned = text.trim();\n  const fence = cleaned.match(/```(?:json)?\\s*([\\s\\S]*?)```/i);\n  if (fence) cleaned = fence[1].trim();\n  try { return JSON.parse(cleaned); } catch (e) {}\n  const match = cleaned.match(/\\{[\\s\\S]*\\}/);\n  if (match) { try { return JSON.parse(match[0]); } catch (e) {} }\n  const fixed = cleaned.replace(/[“”]/g, '\"').replace(/[‘’]/g, \"'\");\n  try { return JSON.parse(fixed); } catch (e) {}\n  const match2 = fixed.match(/\\{[\\s\\S]*\\}/);\n  if (match2) { try { return JSON.parse(match2[0]); } catch (e) {} }\n  return null;\n}\n\nconst allowedIntents = new Set([\n  \"catalog_query\",\"product_advice\",\"order_support\",\"billing\",\"complaint\",\"human_request\",\"general\",\"unknown\",\n]);\n\nconst item = $json && typeof $json === \"object\" ? $json : {};\n\nconst rawText = String(item.output ?? item.text ?? \"\");\n\n// Solo caracteres invisibles: los guiones de los UUID se conservan.\nconst stripInvisibles = (s) => String(s).replace(/[\\u200B-\\u200D\\uFEFF]/g, \"\");\nconst cleanText = stripInvisibles(rawText).replace(/<\\/?mm:think>/g, \"\").trim();\n\nconst parsed = extractJson(cleanText);\n\n// Solo aceptamos telefonos con 8-15 digitos, igual que 04c. Es una guarda\n// contra el LLM completando un numero inventado.\nconst sanitizePhone = (v) => {\n  const raw = String(v ?? \"\").trim();\n  if (!raw) return \"\";\n  const digits = raw.replace(/\\D/g, \"\");\n  if (digits.length < 8 || digits.length > 15) return \"\";\n  return raw.replace(/(?!^)[+]/g, \"\").trim();\n};\n\nlet result;\nif (parsed && typeof parsed === \"object\") {\n  const reply = stripInvisibles(String(parsed.reply ?? \"\")).replace(/<\\/?mm:think>/g, \"\").trim();\n  const intent = allowedIntents.has(parsed.intent) ? parsed.intent : \"general\";\n  const confidence = Number(parsed.confidence);\n  const needsHuman = Boolean(parsed.needsHuman);\n  const escalationReason = String(parsed.escalationReason || \"\").trim();\n  const items = Array.isArray(parsed.items) ? parsed.items : [];\n  const notes = typeof parsed.notes === \"string\" ? parsed.notes : \"\";\n  result = {\n    reply, intent,\n    confidence: Number.isFinite(confidence) && confidence >= 0 && confidence <= 1 ? confidence : 0.7,\n    needsHuman, escalationReason: needsHuman ? escalationReason : \"\",\n    items, notes, output: reply,\n    customerName: String(parsed.customerName ?? \"\").trim(),\n    customerPhone: sanitizePhone(parsed.customerPhone),\n  };\n} else {\n  const lower = cleanText.toLowerCase();\n  const greetingRe = new RegExp(\"hola|buen[oa]s?|saludos|qu[eé]\\\\s*tal\", \"i\");\n  const humanRe = new RegExp(\"hablar\\\\s+con\\\\s+(alguien|humano|persona|asesor|operador)|persona\\\\s+real|alguien\\\\s+real\", \"i\");\n  const isShortGreeting = cleanText.length < 200 && greetingRe.test(cleanText);\n  const isHumanRequest = humanRe.test(lower);\n  result = {\n    reply: cleanText,\n    intent: isHumanRequest ? \"human_request\" : \"general\",\n    confidence: isShortGreeting ? 0.85 : 0.5,\n    needsHuman: isHumanRequest,\n    escalationReason: isHumanRequest ? \"Visitante solicita humano explícitamente\" : \"\",\n    items: [], notes: \"\",\n    output: cleanText,\n    customerName: \"\", customerPhone: \"\",\n  };\n}\n\nconst errors = [];\n// Al llegar al límite de vueltas, n8n devuelve este aviso interno como si fuera la respuesta.\nif (/^Agent stopped due to /i.test(cleanText)) errors.push(\"el agente llegó al límite de vueltas\");\nif (!result.reply || result.reply.length > 1200) errors.push(\"reply vacío o excede 1200 caracteres\");\nif (!allowedIntents.has(result.intent)) errors.push(\"intent no permitido\");\nif (!Number.isFinite(result.confidence) || result.confidence < 0 || result.confidence > 1) errors.push(\"confidence fuera de rango\");\n\nconst cameFromJson = parsed !== null && typeof parsed === \"object\";\n\n// Detectar frases de error del preview en el output del LLM: aunque devuelva\n// texto sin JSON, si dice \"no pude calcular\" marcamos needsHuman.\nconst PREVIEW_ERROR_PATTERNS = [\n  /no\\s+pud[eé]\\s+calcular/i,\n  /no\\s+pud[eé]\\s+(armar|generar)\\s+(el\\s+)?(ticket|total|subtotal)/i,\n  /preview\\s+(fall[óo]|roto|no\\s+disponible)/i,\n  /sistema\\s+de\\s+c[aá]lculo.*(problema|error|falla)/i,\n  /disculp[áa].*no\\s+(pude|pudimos)/i,\n];\nconst previewErrorMatch = PREVIEW_ERROR_PATTERNS.some((re) => re.test(cleanText));\n\nconst lowConfidence = cameFromJson && result.confidence < 0.65;\n\nconst finalNeedsHuman = result.needsHuman || lowConfidence || previewErrorMatch;\nconst finalEscalationReason = (() => {\n  if (previewErrorMatch && !result.needsHuman) {\n    return 'El LLM reportó fallo del preview (no pudo calcular el total)';\n  }\n  if (lowConfidence && !result.needsHuman) {\n    return 'Baja confianza de clasificación';\n  }\n  return result.escalationReason;\n})();\n\nreturn {\n  json: Object.assign({}, item, {\n    reply: result.reply, intent: result.intent, confidence: result.confidence,\n    needsHuman: finalNeedsHuman, escalationReason: finalEscalationReason,\n    items: result.items, notes: result.notes, output: result.reply,\n    customerName: result.customerName, customerPhone: result.customerPhone,\n    aiValid: errors.length === 0, validationErrors: errors,\n  }),\n};"
+      },
+      "id": "vg-28",
+      "name": "11 · Validar salida AI",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3520,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "12 · ¿Salida AI válida?",
+              "leftValue": "={{ $json.aiValid }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "vg-29",
+      "name": "12 · ¿Salida AI válida?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3740,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "Fallback · Salida AI inválida-0",
+              "name": "output",
+              "type": "string",
+              "value": "No pude resolver tu consulta con seguridad. Te derivo con un humano para ayudarte."
+            },
+            {
+              "id": "Fallback · Salida AI inválida-1",
+              "name": "status",
+              "type": "string",
+              "value": "ai_output_invalid"
+            },
+            {
+              "id": "Fallback · Salida AI inválida-2",
+              "name": "needsHuman",
+              "type": "boolean",
+              "value": true
+            },
+            {
+              "id": "Fallback · Salida AI inválida-3",
+              "name": "escalationReason",
+              "type": "string",
+              "value": "La respuesta automática no superó la validación"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "vg-30",
+      "name": "Fallback · Salida AI inválida",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        3960,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// 12b · ¿Confirma pedido?\nconst data = $json && typeof $json === \"object\" ? $json : {};\nconst ctx = $('00 · Mapear turno').first().json || {};\n\n// La confirmación se lee del mensaje del visitante, nunca de la respuesta del bot.\nconst text = String(ctx.chatInput ?? \"\")\n  .normalize(\"NFKC\")\n  .replace(/\\s+/g, \" \")\n  .trim();\n\nconst CONFIRM_RE = new RegExp(\n  \"(?:^|\\\\W)(?:\" +\n    \"confirmo|confirmar|\" +\n    \"lo\\\\s+(?:compro|quiero|llevo|compramos|encargo|cierro)|\" +\n    \"s[ií][,.]?\\\\s+(?:confirmo|dale|lo\\\\s+(?:compro|quiero|llevo|encargo))|\" +\n    \"dale[,.]?\\\\s+(?:confirmo|lo\\\\s+(?:compro|quiero|llevo))|\" +\n    \"listo[,.]?\\\\s+(?:para\\\\s+)?(?:confirmar|el\\\\s+pedido|ya\\\\s+(?:lo\\\\s+)?(?:compro|quiero|llevo))?|\" +\n    \"nada\\\\s+m[aá]s|\" +\n    \"as[ií]\\\\s+(?:est[áa]|queda|va)|\" +\n    \"encargado|encargada|\" +\n    \"cerramos\\\\s+(?:el\\\\s+)?pedido|\" +\n    \"procedemos?|proceder|\" +\n    \"ese\\\\s+es\\\\s+(?:el\\\\s+)?(?:pedido|total)\" +\n    \")(?:$|\\\\W)\",\n  \"iu\",\n);\n\nconst DENY_RE = /^\\s*(?:no|nope|cancel|cancelar|espera|wait|para|stop|esperame|aguant[aá]|todav[ií]a\\s+no|a[uú]n\\s+no)\\b/i;\n\nconst looksLikeAffirmative = CONFIRM_RE.test(text) && !DENY_RE.test(text) && text.length < 200;\n\nlet items = Array.isArray(data.items) ? data.items : [];\n\n// UUID canónico con guiones.\nconst UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;\nconst hasValidUuids = (arr) =>\n  Array.isArray(arr) &&\n  arr.length > 0 &&\n  arr.every((it) => it && typeof it.productId === \"string\" && UUID_RE.test(it.productId));\n\n// Recuperar items desde la tool si el agente no los devolvio en el JSON.\n// Requiere returnIntermediateSteps=true en el nodo del agente Y que el agente\n// haya llamado a la tool EN ESTE TURNO: cada mensaje es una ejecucion\n// independiente y los tool results del turno anterior no estan disponibles\n// (la Postgres Chat Memory guarda mensajes human/AI, no tool calls). Por eso\n// el systemMessage obliga a re-llamar la tool de calculo al confirmar.\nconst needRecoverFromTool = !hasValidUuids(items) && Array.isArray(data.intermediateSteps);\nif (needRecoverFromTool) {\n  for (let i = data.intermediateSteps.length - 1; i >= 0; i--) {\n    const step = data.intermediateSteps[i];\n    const toolName = String(\n      step?.action?.tool || step?.action?.toolName || step?.action?.name || \"\",\n    );\n    if (/preview|Calcular/i.test(toolName)) {\n      let obs = step.observation;\n      if (typeof obs !== \"string\") {\n        try { obs = JSON.stringify(obs); } catch (e) { obs = \"\"; }\n      }\n      let recovered = null;\n      try { recovered = JSON.parse(obs); } catch (e) {\n        try {\n          const m = obs.match(/\\{[\\s\\S]*\\}/);\n          if (m) recovered = JSON.parse(m[0]);\n        } catch (e2) {}\n      }\n\n      // La respuesta de la tool llega como objeto o como lista de uno.\n      const candidates = Array.isArray(recovered) ? recovered : [recovered];\n      let picked = null;\n      for (const c of candidates) {\n        if (!c || typeof c !== \"object\") continue;\n        if (c.ok === false) continue; // envelope de error: no trae items utiles\n        if (Array.isArray(c.items) && c.items.length > 0) { picked = c; break; }\n      }\n\n      if (picked) {\n        // El preview devuelve items con name/priceCents/priceDisplay; el\n        // create solo acepta productId y qty.\n        items = picked.items\n          .filter((it) => it && typeof it.productId === \"string\")\n          .map((it) => ({ productId: it.productId, qty: Math.floor(Number(it.qty)) || 1 }));\n        if (items.length > 0) break;\n      }\n    }\n  }\n}\n\nconst notes = typeof data.notes === \"string\" ? data.notes : \"\";\nconst itemsValid = hasValidUuids(items);\n\n// ---------------------------------------------------------------- identidad\n// El backend exige displayName Y phone para el upsert del customer\n// (REQ-CHAT-IDENTITY-01, customers.schema.ts:64-74). El nombre y el telefono\n// pueden haber llegado en mensajes distintos, asi que se resuelven en cascada:\n//   1) lo extraido por reglas del mensaje ACTUAL (fuente mas confiable)\n//   2) lo que el agente recuerda del historial, ya saneado en el nodo 11\n//   3) el displayName que trajo el contexto del widget\nconst fromRules = $('04b · Build identity payload').first().json || {};\nconst customerName =\n  String(fromRules.knownDisplayName || \"\").trim() ||\n  String(data.customerName || \"\").trim();\nconst customerPhone =\n  String(fromRules.knownPhone || \"\").trim() ||\n  String(data.customerPhone || \"\").trim();\n\nconst identityComplete = Boolean(customerName && customerPhone);\n\nconst base = Object.assign({}, data, {\n  items, notes, customerName, customerPhone, identityComplete,\n});\n\n// Caso 1: items presentes pero con UUID invalido -> escalar siempre.\nif (items.length > 0 && !itemsValid) {\n  return {\n    json: Object.assign({}, base, {\n      confirmOrder: false,\n      needsHuman: true,\n      escalationReason:\n        data.escalationReason ||\n        \"El agente devolvió items con productId que no son UUID canónicos\",\n    }),\n  };\n}\n\n// Caso 2: confirma pero no hay items validos.\n// Ultima red antes de escalar: si el agente perdio los items, pedirle al\n// visitante que los repita es preferible a quemar una intervencion humana.\n// Solo se escala si el agente YA habia intentado armar un ticket (hay reply\n// con productos) o si es el segundo intento.\nif (looksLikeAffirmative && !itemsValid) {\n  return {\n    json: Object.assign({}, base, {\n      confirmOrder: false,\n      needsHuman: true,\n      escalationReason:\n        data.escalationReason ||\n        \"El visitante confirmó pero el agente no devolvió items con UUID válidos\",\n    }),\n  };\n}\n\n// Caso 3: confirma, items validos, pero falta identidad -> NO escalar:\n// pedir lo que falta y dejar el pedido pendiente para el proximo mensaje.\nif (looksLikeAffirmative && itemsValid && !identityComplete) {\n  const faltan = [];\n  if (!customerName) faltan.push(\"tu nombre\");\n  if (!customerPhone) faltan.push(\"un teléfono de contacto\");\n  const pedido =\n    faltan.length === 2\n      ? \"tu nombre y un teléfono de contacto\"\n      : faltan[0];\n  return {\n    json: Object.assign({}, base, {\n      confirmOrder: false,\n      needsHuman: false,\n      escalationReason: \"\",\n      output: `¡Perfecto! Para cerrar el pedido necesito ${pedido}. ¿Me lo pasás?`,\n      reply: `¡Perfecto! Para cerrar el pedido necesito ${pedido}. ¿Me lo pasás?`,\n    }),\n  };\n}\n\n// Caso 4: confirmacion valida y completa -> armar el payload del customer.\nconst confirmOrder = looksLikeAffirmative && itemsValid && identityComplete;\n\nreturn {\n  json: Object.assign({}, base, {\n    confirmOrder,\n    customerPayload: confirmOrder\n      ? {\n          sessionId: String(ctx.sessionId || \"\").trim(),\n          channel: String(ctx.channel || \"Web\").trim(),\n          displayName: customerName,\n          phone: customerPhone,\n        }\n      : null,\n  }),\n};"
+      },
+      "id": "vg-31",
+      "name": "12b · ¿Confirma pedido?",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3960,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "If · ¿Confirmó?",
+              "leftValue": "={{ $json.confirmOrder }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "vg-32",
+      "name": "If · ¿Confirmó?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        4180,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "12c · ¿Es una prueba?",
+              "leftValue": "={{ $('00 · Mapear turno').first().json.isTest }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "vg-33",
+      "name": "12c · ¿Es una prueba?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        4400,
+        -200
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "Prueba · No crea el pedido-0",
+              "name": "output",
+              "type": "string",
+              "value": "Esto es una prueba: acá se cargaría el pedido, pero en una prueba no se crea nada."
+            },
+            {
+              "id": "Prueba · No crea el pedido-1",
+              "name": "needsHuman",
+              "type": "boolean",
+              "value": false
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "vg-34",
+      "name": "Prueba · No crea el pedido",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        4620,
+        -400
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('00 · Mapear turno').first().json.apiUrl }}/api/customers/from-agent",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $('Webhook · Vantegrate').first().json.body.turnPass }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $('12b · ¿Confirma pedido?').first().json.customerPayload }}",
+        "options": {
+          "timeout": 15000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "vg-35",
+      "name": "Asegurar customer",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        4620,
+        -200
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const res = $json || {};\nconst status = Number(res.statusCode) || 0;\nconst body = res.body && typeof res.body === 'object' ? res.body : {};\nconst code = String(body.code || '');\nconst done = (outcome, extra) => ({ json: Object.assign({ outcome, needsHuman: false, escalationReason: '' }, extra) });\nconst person = () => done('answer', { output: '¡Gracias! Ya tengo los datos. Tu pedido todavía no está cargado: una persona del equipo lo va a cargar y se va a comunicar con vos.', status: 'order_left_to_a_person' });\nconst silent = () => done('silent', {});\nconst failed = (reason) => done('answer', { output: 'Tengo todo listo pero no pude registrar el pedido en el sistema. Le paso el caso a una persona del equipo para que lo cierre con vos.', status: 'order_creation_failed', needsHuman: true, escalationReason: reason });\nif (code === 'ASSISTANT_CANNOT_ORDER') return person();\nif (code === 'CONTACT_BLOCKED' || code === 'CONVERSATION_NOT_WITH_ASSISTANT') return silent();\nif (code === 'CONVERSATION_HAS_CUSTOMER') return failed('La conversación ya tiene un cliente con otro teléfono');\nif ((status === 200 || status === 201) && body.id) return done('order', { customerId: body.id });\n// Todavía no hay pedido: se puede reintentar el turno entero.\nif (status === 0 || status >= 500 || status === 401) throw new Error(`No se pudo preparar el cliente (HTTP ${status})`);\nreturn failed(`No se pudo preparar el cliente (HTTP ${status} ${code})`);"
+      },
+      "id": "vg-36",
+      "name": "Cliente · Resultado",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4840,
+        -200
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "¿Se puede pedir?",
+              "leftValue": "={{ $json.outcome === 'order' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "vg-37",
+      "name": "¿Se puede pedir?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        5060,
+        -200
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "CREATE TABLE IF NOT EXISTS vantegrate_turn_orders (\n  turn_key text PRIMARY KEY,\n  order_id text,\n  order_number text,\n  created_at timestamptz NOT NULL DEFAULT now()\n);\n-- Los reintentos de un turno llegan en minutos: lo viejo no sirve.\nDELETE FROM vantegrate_turn_orders WHERE created_at < now() - interval '7 days';\nWITH claim AS (\n  INSERT INTO vantegrate_turn_orders (turn_key) VALUES (md5($1)) ON CONFLICT DO NOTHING RETURNING 1\n)\nSELECT EXISTS (SELECT 1 FROM claim) AS claimed, o.order_id, o.order_number\nFROM (SELECT 1) AS one\nLEFT JOIN vantegrate_turn_orders o ON o.turn_key = md5($1);",
+        "options": {
+          "queryReplacement": "={{ [ $('00 · Mapear turno').first().json.turnKey ] }}"
+        }
+      },
+      "id": "vg-38",
+      "name": "Reservar pedido",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        5280,
+        -300
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "vgMemory",
+          "name": "Vantegrate chat (memoria)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "¿Primer intento?",
+              "leftValue": "={{ $json.claimed === true }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "vg-39",
+      "name": "¿Primer intento?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        5500,
+        -300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('00 · Mapear turno').first().json.apiUrl }}/api/v1/n8n/orders/from-agent",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $('Webhook · Vantegrate').first().json.body.turnPass }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { customerId: $('Cliente · Resultado').first().json.customerId, notes: String($('12b · ¿Confirma pedido?').first().json.notes || '').slice(0, 1000), items: $('12b · ¿Confirma pedido?').first().json.items, channel: $('00 · Mapear turno').first().json.channel } }}",
+        "options": {
+          "timeout": 15000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "vg-40",
+      "name": "Crear pedido",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        5720,
+        -400
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const res = $json || {};\nconst status = Number(res.statusCode) || 0;\nconst body = res.body && typeof res.body === 'object' ? res.body : {};\nconst code = String(body.code || '');\nconst done = (outcome, extra) => ({ json: Object.assign({ outcome, needsHuman: false, escalationReason: '' }, extra) });\nconst person = () => done('answer', { output: '¡Gracias! Ya tengo los datos. Tu pedido todavía no está cargado: una persona del equipo lo va a cargar y se va a comunicar con vos.', status: 'order_left_to_a_person' });\nconst silent = () => done('silent', {});\nconst failed = (reason) => done('answer', { output: 'Tengo todo listo pero no pude registrar el pedido en el sistema. Le paso el caso a una persona del equipo para que lo cierre con vos.', status: 'order_creation_failed', needsHuman: true, escalationReason: reason });\nif (code === 'ASSISTANT_CANNOT_ORDER') return person();\nif (code === 'CONTACT_BLOCKED' || code === 'CONVERSATION_NOT_WITH_ASSISTANT') return silent();\nconst number = body.orderNumber || (body.data && body.data.orderNumber) || '';\n// Solo un 201 con id es un pedido que existe.\n// Si el modelo además pidió una persona (o no estaba seguro), el pedido no borra ese pedido.\nconst asked = $('12b · ¿Confirma pedido?').first().json;\nconst also = asked.needsHuman\n  ? { needsHuman: true, keepOutput: true, escalationReason: asked.escalationReason || '' }\n  : {};\nconst andSomebody = asked.needsHuman ? ' Además, una persona del equipo te va a escribir.' : '';\nif (status === 201 && body.id) {\n  const output = number\n    ? `¡Listo! Tu pedido #${number} fue creado. En breve te vamos a contactar para coordinar el pago y la entrega. ¿Necesitás algo más?`\n    : `¡Listo! Tu pedido fue creado. En breve te vamos a contactar para coordinar el pago y la entrega. ¿Necesitás algo más?`;\n  return done('answer', { output: output + andSomebody, status: 'confirmed', orderId: body.id, orderNumber: number, ...also });\n}\nreturn failed(`Falló la carga del pedido (HTTP ${status} ${code})`);"
+      },
+      "id": "vg-41",
+      "name": "Pedido · Resultado",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5940,
+        -400
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "¿Pedido creado?",
+              "leftValue": "={{ $json.orderId !== undefined }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "vg-42",
+      "name": "¿Pedido creado?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        6160,
+        -400
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE vantegrate_turn_orders SET order_id = $2, order_number = $3 WHERE turn_key = md5($1);",
+        "options": {
+          "queryReplacement": "={{ [ $('00 · Mapear turno').first().json.turnKey, $json.orderId, $json.orderNumber || '' ] }}"
+        }
+      },
+      "id": "vg-43",
+      "name": "Anotar pedido",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        6380,
+        -500
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "vgMemory",
+          "name": "Vantegrate chat (memoria)"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "return { json: $('Pedido · Resultado').first().json };"
+      },
+      "id": "vg-44",
+      "name": "Pedido · Respuesta",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        6600,
+        -500
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Reintento del mismo turno: nunca se crea otro pedido.\n// Si el modelo además pidió una persona (o no estaba seguro), el pedido no borra ese pedido.\nconst asked = $('12b · ¿Confirma pedido?').first().json;\nconst also = asked.needsHuman\n  ? { needsHuman: true, keepOutput: true, escalationReason: asked.escalationReason || '' }\n  : {};\nconst andSomebody = asked.needsHuman ? ' Además, una persona del equipo te va a escribir.' : '';\nif ($json.order_id) {\n  const number = $json.order_number || '';\n  return { json: { outcome: 'answer', needsHuman: false, escalationReason: '',\n    output: `¡Listo! Tu pedido${number ? ` #${number}` : ''} fue creado. En breve te vamos a contactar para coordinar el pago y la entrega. ¿Necesitás algo más?${andSomebody}`,\n    ...also } };\n}\nreturn { json: { outcome: 'answer', needsHuman: true,\n  escalationReason: 'Revisar si el pedido quedó cargado: el turno se reintentó mientras se creaba',\n  output: 'No pude confirmar si el pedido quedó registrado. Una persona del equipo lo revisa y se comunica con vos.' } };"
+      },
+      "id": "vg-45",
+      "name": "Pedido ya cargado",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5720,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "¿No contestar?",
+              "leftValue": "={{ $json.outcome === 'silent' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "vg-46",
+      "name": "¿No contestar?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        6820,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "13 · ¿Escalar a humano?",
+              "leftValue": "={{ $json.needsHuman && !$json.keepOutput }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "vg-47",
+      "name": "13 · ¿Escalar a humano?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        7040,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "15 · Respuesta de espera-0",
+              "name": "output",
+              "type": "string",
+              "value": "=Te derivo con un humano. Esperá un momento, alguien se va a comunicar con vos."
+            },
+            {
+              "id": "15 · Respuesta de espera-1",
+              "name": "status",
+              "type": "string",
+              "value": "escalated"
+            },
+            {
+              "id": "15 · Respuesta de espera-2",
+              "name": "needsHuman",
+              "type": "boolean",
+              "value": true
+            }
+          ]
+        },
+        "options": {},
+        "includeOtherFields": true
+      },
+      "id": "vg-48",
+      "name": "15 · Respuesta de espera",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        7260,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "15b · Fijar respuesta final-0",
+              "name": "finalOutput",
+              "type": "string",
+              "value": "={{ String($json.output || $json.reply || $json.text || '').trim() || 'Gracias por escribirnos. En un momento te respondemos.' }}"
+            }
+          ]
+        },
+        "options": {},
+        "includeOtherFields": true
+      },
+      "id": "vg-49",
+      "name": "15b · Fijar respuesta final",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        7480,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Respuesta para Vantegrate. `replies` la usa el chat; `output`, «Probar en el flujo real».\nconst fin = $json || {};\nconst text = String(fin.finalOutput || '').trim();\nconst response = { replies: text ? [text] : [], output: text };\nif (fin.needsHuman === true) {\n  response.needsHuman = true;\n  response.needsHumanReason = String(fin.escalationReason || '').trim()\n    || (fin.status === 'runtime_unavailable' ? 'Runtime del asistente no disponible' : 'Revisión requerida');\n}\nreturn { json: { webhookResponse: response } };"
+      },
+      "id": "vg-50",
+      "name": "17 · Armar respuesta webhook",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        7700,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "Sin respuesta-0",
+              "name": "webhookResponse",
+              "type": "object",
+              "value": "={{ { replies: [] } }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "vg-51",
+      "name": "Sin respuesta",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        7260,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json.webhookResponse }}",
+        "options": {}
+      },
+      "id": "vg-52",
+      "name": "18 · Responder al backend",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        7920,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Vantegrate · Asistente de los chats\nUn flujo para todas las empresas: dirección, permiso, asistente y conversación salen de cada pedido.\nNada fijo acá. Instalación y contrato: `ops/n8n/README.md`.\nAntes de activar: escribir `ALLOWED_BASE_DOMAIN` en «00 · Mapear turno».",
+        "width": 520,
+        "height": 160
+      },
+      "id": "vg-53",
+      "name": "Nota",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -260
+      ]
+    }
+  ],
+  "connections": {
+    "Consultar Catálogo": {
+      "ai_tool": [
+        [
+          {
+            "node": "10 · AI Agent (respuesta + clasificación)",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calcular Pedido": {
+      "ai_tool": [
+        [
+          {
+            "node": "10 · AI Agent (respuesta + clasificación)",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Modelo (Vantegrate)": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "10 · AI Agent (respuesta + clasificación)",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Postgres Chat Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "10 · AI Agent (respuesta + clasificación)",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook · Vantegrate": {
+      "main": [
+        [
+          {
+            "node": "00 · Mapear turno",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "00 · Mapear turno": {
+      "main": [
+        [
+          {
+            "node": "02 · Validar input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "02 · Validar input": {
+      "main": [
+        [
+          {
+            "node": "03 · ¿Input válido?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "03 · ¿Input válido?": {
+      "main": [
+        [
+          {
+            "node": "04 · Extraer nombre (reglas)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Fallback · Input inválido",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "04 · Extraer nombre (reglas)": {
+      "main": [
+        [
+          {
+            "node": "04c · Extraer teléfono (reglas)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "04c · Extraer teléfono (reglas)": {
+      "main": [
+        [
+          {
+            "node": "04b · Build identity payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "04b · Build identity payload": {
+      "main": [
+        [
+          {
+            "node": "05 · ¿Guardar nombre?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "05 · ¿Guardar nombre?": {
+      "main": [
+        [
+          {
+            "node": "06 · Guardar identidad",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "06b · ¿Hay asistente publicado?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "06 · Guardar identidad": {
+      "main": [
+        [
+          {
+            "node": "06b · ¿Hay asistente publicado?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "06b · ¿Hay asistente publicado?": {
+      "main": [
+        [
+          {
+            "node": "07 · Obtener runtime publicado",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Fallback · Runtime no disponible",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "07 · Obtener runtime publicado": {
+      "main": [
+        [
+          {
+            "node": "08 · ¿Runtime válido?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "08 · ¿Runtime válido?": {
+      "main": [
+        [
+          {
+            "node": "08b · Categorías",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Fallback · Runtime no disponible",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "08b · Categorías": {
+      "main": [
+        [
+          {
+            "node": "09 · Construir contexto AI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "09 · Construir contexto AI": {
+      "main": [
+        [
+          {
+            "node": "Construir systemMessage",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Construir systemMessage": {
+      "main": [
+        [
+          {
+            "node": "10 · AI Agent (respuesta + clasificación)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "10 · AI Agent (respuesta + clasificación)": {
+      "main": [
+        [
+          {
+            "node": "11 · Validar salida AI",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Error · ¿Qué dice Vantegrate?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "11 · Validar salida AI": {
+      "main": [
+        [
+          {
+            "node": "12 · ¿Salida AI válida?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "12 · ¿Salida AI válida?": {
+      "main": [
+        [
+          {
+            "node": "12b · ¿Confirma pedido?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Fallback · Salida AI inválida",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "12b · ¿Confirma pedido?": {
+      "main": [
+        [
+          {
+            "node": "If · ¿Confirmó?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If · ¿Confirmó?": {
+      "main": [
+        [
+          {
+            "node": "12c · ¿Es una prueba?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "13 · ¿Escalar a humano?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "12c · ¿Es una prueba?": {
+      "main": [
+        [
+          {
+            "node": "Prueba · No crea el pedido",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Asegurar customer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prueba · No crea el pedido": {
+      "main": [
+        [
+          {
+            "node": "13 · ¿Escalar a humano?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "13 · ¿Escalar a humano?": {
+      "main": [
+        [
+          {
+            "node": "15 · Respuesta de espera",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "15b · Fijar respuesta final",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "15 · Respuesta de espera": {
+      "main": [
+        [
+          {
+            "node": "15b · Fijar respuesta final",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "15b · Fijar respuesta final": {
+      "main": [
+        [
+          {
+            "node": "17 · Armar respuesta webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "17 · Armar respuesta webhook": {
+      "main": [
+        [
+          {
+            "node": "18 · Responder al backend",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fallback · Input inválido": {
+      "main": [
+        [
+          {
+            "node": "15b · Fijar respuesta final",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fallback · Runtime no disponible": {
+      "main": [
+        [
+          {
+            "node": "15b · Fijar respuesta final",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Error · ¿Qué dice Vantegrate?": {
+      "main": [
+        [
+          {
+            "node": "Error del modelo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Error del modelo": {
+      "main": [
+        [
+          {
+            "node": "Error · ¿No contestar?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Error · ¿No contestar?": {
+      "main": [
+        [
+          {
+            "node": "Sin respuesta",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Error · ¿Reintentar?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Error · ¿Reintentar?": {
+      "main": [
+        [
+          {
+            "node": "Responder 503 (Vantegrate reintenta)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "15b · Fijar respuesta final",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fallback · Salida AI inválida": {
+      "main": [
+        [
+          {
+            "node": "15 · Respuesta de espera",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Asegurar customer": {
+      "main": [
+        [
+          {
+            "node": "Cliente · Resultado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cliente · Resultado": {
+      "main": [
+        [
+          {
+            "node": "¿Se puede pedir?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Se puede pedir?": {
+      "main": [
+        [
+          {
+            "node": "Reservar pedido",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "¿No contestar?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reservar pedido": {
+      "main": [
+        [
+          {
+            "node": "¿Primer intento?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Primer intento?": {
+      "main": [
+        [
+          {
+            "node": "Crear pedido",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Pedido ya cargado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Crear pedido": {
+      "main": [
+        [
+          {
+            "node": "Pedido · Resultado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pedido · Resultado": {
+      "main": [
+        [
+          {
+            "node": "¿Pedido creado?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Pedido creado?": {
+      "main": [
+        [
+          {
+            "node": "Anotar pedido",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "¿No contestar?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Anotar pedido": {
+      "main": [
+        [
+          {
+            "node": "Pedido · Respuesta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pedido · Respuesta": {
+      "main": [
+        [
+          {
+            "node": "¿No contestar?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pedido ya cargado": {
+      "main": [
+        [
+          {
+            "node": "¿No contestar?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿No contestar?": {
+      "main": [
+        [
+          {
+            "node": "Sin respuesta",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "13 · ¿Escalar a humano?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sin respuesta": {
+      "main": [
+        [
+          {
+            "node": "18 · Responder al backend",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none",
+    "saveManualExecutions": false,
+    "saveExecutionProgress": false,
+    "executionTimeout": 100
+  },
+  "pinData": {}
+}

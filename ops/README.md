@@ -77,7 +77,7 @@ All names are in `ops/compose/docker-compose.prod.yml`; real values only in `/op
 
 Required: `CORE_API_IMAGE` (written by CD), `POSTGRES_PASSWORD`, `VANTEGRATE_MIGRATOR_PASSWORD`, `VANTEGRATE_APP_PASSWORD`, `DATABASE_URL` (role `vantegrate_app`), `MIGRATION_DATABASE_URL` (role `vantegrate_migrator`), `JWT_SECRET` (>= 32 chars; shared with whatever else verifies the tokens), `BASE_DOMAIN` (bare domain, no scheme/port).
 
-Optional: `TRUSTED_PROXIES` (set it to the CIDR of the edge network, which covers Caddy and the web; otherwise all users share one rate-limit bucket), `CORS_ALLOWED_ORIGINS` (comma-separated exact origins, e.g. `https://braviktools.vantegrateos.com`, allowed to call the public catalog and web chat from a browser; unset = no CORS, see ADR D69), `N8N_PROVIDER_TOKEN`, `N8N_PROVIDER_HMAC_KEY`, `CHANNEL_SECRETS_KEY` (+ `_KEY_ID`, `_PREVIOUS_KEYS` for rotation), `N8N_WEBHOOK_URL`, `CHAT_OPENROUTER_*` (Arconte reads documents with them: without `CHAT_OPENROUTER_KEY` reading is off; a company's own credential replaces only the key), `META_GRAPH_BASE_URL` (https), `STORAGE_S3_*`, plus the tuning knobs (limits, timeouts, `CHAT_*`, `WEB_CHAT_*`) whose defaults are already in the compose. `SEED_PASSWORD` / `SEED_TENANTS_DIR` belong to `seed-dev` and are never set in production.
+Optional: `TRUSTED_PROXIES` (set it to the CIDR of the edge network, which covers Caddy and the web; otherwise all users share one rate-limit bucket), `CORS_ALLOWED_ORIGINS` (comma-separated exact origins, e.g. `https://braviktools.vantegrateos.com`, allowed to call the public catalog and web chat from a browser; unset = no CORS, see ADR D69), `N8N_PROVIDER_TOKEN`, `N8N_PROVIDER_HMAC_KEY`, `CHANNEL_SECRETS_KEY` (+ `_KEY_ID`, `_PREVIOUS_KEYS` for rotation), `N8N_WEBHOOK_URL`, `N8N_WEBHOOK_TOKEN` (sent as `Authorization: Bearer` on every call to the chat flow; set the same value in the flow's webhook credential, and add it to `vars.env` by hand: `configure-env` does not write it), `CHAT_OPENROUTER_*` (Arconte reads documents with them: without `CHAT_OPENROUTER_KEY` reading is off; a company's own credential replaces only the key), `META_GRAPH_BASE_URL` (https), `STORAGE_S3_*`, plus the tuning knobs (limits, timeouts, `CHAT_*`, `WEB_CHAT_*`) whose defaults are already in the compose. `SEED_PASSWORD` / `SEED_TENANTS_DIR` belong to `seed-dev` and are never set in production.
 
 GitHub secrets (create them in this repository; same names and values as braviktools-back): `OCIR_REGION`, `OCIR_NAMESPACE`, `OCIR_USERNAME`, `OCIR_AUTH_TOKEN`, `VM_HOST`, `VM_USER`, `SSH_PRIVATE_KEY`. Optional variables: `IMAGE_NAME`, `BACKEND_PUBLIC_HOST`. Runtime secrets are not stored in GitHub.
 
@@ -87,6 +87,7 @@ Generation (hex keeps the DB passwords URL-safe for `DATABASE_URL`):
 openssl rand -hex 32      # JWT_SECRET
 openssl rand -hex 32      # N8N_PROVIDER_TOKEN (>= 20 chars required by the gate)
 openssl rand -hex 32      # N8N_PROVIDER_HMAC_KEY (hex, 32+ chars; leave unset to run bearer-only)
+openssl rand -hex 32      # N8N_WEBHOOK_TOKEN (>= 20 chars; optional)
 openssl rand -base64 32   # CHANNEL_SECRETS_KEY (base64 of exactly 32 bytes; losing it makes stored channel credentials unreadable)
 openssl rand -hex 24      # POSTGRES_PASSWORD, VANTEGRATE_MIGRATOR_PASSWORD, VANTEGRATE_APP_PASSWORD (one run each)
 ```
@@ -107,6 +108,8 @@ Counters live in the API process: **every budget is per instance** (two instance
 | `VANTIOS_RUNS_MAX` | 20 | VantiOS messages per tenant and person, on top of the monthly budget |
 | `VANTIOS_UPLOADS_MAX` | 30 | VantiOS file uploads per tenant and person |
 | `VANTIOS_VOICE_MAX` | 15 | Voice notes transcribed per tenant and person |
+| `AGENT_LLM_RATE_WINDOW_SECS` | 60 | Window of the one below |
+| `AGENT_LLM_RATE_MAX` | 60 | Model calls of the chat assistant per tenant and conversation (`/api/v1/agent/llm/chat/completions`) |
 
 Fixed, not configurable: a person may ask for 5 email-change links per hour (request and resend together).
 
@@ -117,6 +120,22 @@ Origin check (no setting): a POST, PUT, PATCH or DELETE without an `Authorizatio
 ## User sessions
 
 The API records, per sign-in, a short device label and the client address (IPv6 cut to its /64), and deletes what nobody has used for 90 days (daily job). The address is the real one only when the web server and Caddy are in `TRUSTED_PROXIES`.
+
+## Chat flow webhook key (`N8N_WEBHOOK_TOKEN`)
+
+The order matters: the flow must never demand a key Vantegrate is not sending yet.
+
+To require it:
+
+1. Add `N8N_WEBHOOK_TOKEN` to `vars.env` on the VM by hand and recreate the API. It now sends
+   `Authorization: Bearer <token>`; a flow that does not ask for it ignores the header.
+2. Send one chat message and check the flow received the header.
+3. Only then make the webhook node of the flow require it (Header Auth credential with the same value).
+
+To go back, the other way round:
+
+1. Stop requiring it in n8n.
+2. Only then remove the variable from `vars.env` (or roll the API back to a version that does not send it).
 
 ## Rollback
 

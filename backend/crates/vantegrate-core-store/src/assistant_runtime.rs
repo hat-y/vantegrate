@@ -141,6 +141,18 @@ impl TenantTx {
         raw.map(AssistantConfigRow::try_from).transpose()
     }
 
+    /// `(bot, assistant name)` of every published assistant, the latest published first.
+    pub async fn published_assistant_bots(&mut self) -> Result<Vec<(String, String)>, StoreError> {
+        Ok(sqlx::query_as(
+            "SELECT bot_id, COALESCE(NULLIF(assistant_config->'identity'->>'name', ''), bot_id) \
+             FROM assistant_runtime_configs WHERE tenant_id = $1 AND status = 'published' \
+             ORDER BY published_at DESC NULLS LAST, bot_id",
+        )
+        .bind(self.tenant_id)
+        .fetch_all(&mut **self)
+        .await?)
+    }
+
     /// Every version of a bot, oldest first.
     pub async fn list_assistant_configs(
         &mut self,

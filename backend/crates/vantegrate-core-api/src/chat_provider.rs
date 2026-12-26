@@ -1,7 +1,7 @@
 //! n8n chat tools kept at their legacy paths (T63, S35, ADR-0001 D55): `POST|PATCH
 //! /api/chat/display-name` and `/api/chat/needs-human`, port of braviktools-back
-//! `chat.routes.ts:296-354`. Behind [`ProviderAuth`] (D42), tenant from the Host like every other
-//! route, and the `sellium-chat` licence (403 first). The conversation is found by session key:
+//! `chat.routes.ts:296-354`. Behind a turn pass or the provider gate ([`AgentAuth`]; a pass only
+//! reaches its own conversation), tenant from the Host like every other route, and the `sellium-chat` licence (403 first). The conversation is found by session key:
 //! `manyChatId` (the name TS kept; here the WhatsApp waId, or the widget's session id) + `channel`
 //! (default `Web`). WhatsApp ids go through the same normalization as the webhook, so the agent
 //! may send the number with or without the 9. The TS `POST /api/chat/messages` provider branch is
@@ -13,18 +13,18 @@ use axum::routing::post;
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use vantegrate_core_store::TenantContext;
-use vantegrate_core_store::chat::ChatChannel;
+use vantegrate_core_store::chat::{ChatChannel, ChatConversation};
+use vantegrate_core_store::{TenantContext, TenantTx};
 use vantegrate_core_types::FieldError;
 use vantegrate_core_types::chat::MAX_DISPLAY_NAME_CHARS;
 
+use crate::agent_auth::{AgentAuth, lock_for_write, other_conversation};
 use crate::app::AppState;
 use crate::chat_bot::flag_needs_human;
 use crate::error::{ApiError, code};
 use crate::meta_webhook::normalize_wa_id;
 use crate::modules::{ModuleRequirement, SelliumChat, require_module};
 use crate::permission_sets::{begin, internal};
-use crate::provider_auth::ProviderAuth;
 
 const MAX_KEY_CHARS: usize = 200;
 const MAX_SUMMARY_CHARS: usize = 2000;
@@ -111,6 +111,27 @@ fn session_key(channel: ChatChannel, many_chat_id: &str) -> String {
     }
 }
 
+/// The conversation the body names. With a pass it can only be the pass's own, and naming any
+/// other (existing or not) is the same 403.
+async fn named_conversation(
+    tx: &mut TenantTx,
+    auth: &AgentAuth,
+    channel: ChatChannel,
+    key: &str,
+) -> Result<ChatConversation, ApiError> {
+    let key = session_key(channel, key);
+    if let Some(pass) = &auth.turn {
+        let own = lock_for_write(tx, pass).await?;
+        if (own.channel.as_str(), own.session_key.as_str()) != (channel.as_str(), key.as_str()) {
+            return Err(other_conversation());
+        }
+    }
+    tx.find_chat_conversation_by_session(channel, &key)
+        .await
+        .map_err(|e| internal(&e))?
+        .ok_or_else(conversation_not_found)
+}
+
 fn conversation_not_found() -> ApiError {
     ApiError::new(
         StatusCode::NOT_FOUND,
@@ -122,12 +143,12 @@ fn conversation_not_found() -> ApiError {
 async fn display_name(
     State(state): State<AppState>,
     Extension(tenant): Extension<TenantContext>,
-    auth: ProviderAuth,
+    auth: AgentAuth,
 ) -> Result<Json<Value>, ApiError> {
     let mut tx = begin(&state, &tenant).await?;
     let modules = tx.tenant_modules().await.map_err(|e| internal(&e))?;
     require_module(&modules, SelliumChat::KEY)?;
-    let body: DisplayNameBody = auth.json()?;
+    let body: DisplayNameBody = auth.call.json()?;
     let mut errors = Vec::new();
     let name = bounded(
         &body.display_name,
@@ -145,11 +166,7 @@ async fn display_name(
     if !errors.is_empty() {
         return Err(ApiError::validation(errors));
     }
-    let conversation = tx
-        .find_chat_conversation_by_session(channel, &session_key(channel, &key))
-        .await
-        .map_err(|e| internal(&e))?
-        .ok_or_else(conversation_not_found)?;
+    let conversation = named_conversation(&mut tx, &auth, channel, &key).await?;
     tx.set_chat_display_name(conversation.id, &name)
         .await
         .map_err(|e| internal(&e))?;
@@ -160,12 +177,12 @@ async fn display_name(
 async fn needs_human(
     State(state): State<AppState>,
     Extension(tenant): Extension<TenantContext>,
-    auth: ProviderAuth,
+    auth: AgentAuth,
 ) -> Result<Json<Value>, ApiError> {
     let mut tx = begin(&state, &tenant).await?;
     let modules = tx.tenant_modules().await.map_err(|e| internal(&e))?;
     require_module(&modules, SelliumChat::KEY)?;
-    let body: NeedsHumanBody = auth.json()?;
+    let body: NeedsHumanBody = auth.call.json()?;
     let mut errors = Vec::new();
     let reason = bounded(
         &body.error_summary,
@@ -195,11 +212,7 @@ async fn needs_human(
     if !errors.is_empty() {
         return Err(ApiError::validation(errors));
     }
-    let conversation = tx
-        .find_chat_conversation_by_session(channel, &session_key(channel, &key))
-        .await
-        .map_err(|e| internal(&e))?
-        .ok_or_else(conversation_not_found)?;
+    let conversation = named_conversation(&mut tx, &auth, channel, &key).await?;
     flag_needs_human(&mut tx, conversation.id, &reason).await?;
     tx.commit().await.map_err(|e| internal(&e))?;
     Ok(Json(
