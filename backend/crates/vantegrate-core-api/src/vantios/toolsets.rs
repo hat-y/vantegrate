@@ -68,7 +68,7 @@ impl ToolsetId {
         match self {
             Self::Core => "menú, base de conocimiento y gráficos",
             Self::Arconte => "documentos, facturas, precios de compra y análisis de Arconte",
-            Self::Sellium => "panel de Sellium, ventas y pedidos",
+            Self::Sellium => "panel de Sellium, ventas, pedidos y traer desde un Excel",
             Self::Console => "consola de chat y conversaciones",
             Self::Records => "objetos, campos y registros de tablas personalizadas o del sistema",
             Self::Users => "consulta y alta de usuarios de la organización",

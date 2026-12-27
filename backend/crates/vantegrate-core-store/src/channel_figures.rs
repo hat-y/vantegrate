@@ -1,5 +1,5 @@
 //! What happened on each channel line (S31). A customer message counts for the line recorded on it
-//! (migration 0111), else for the line of its chat. There is one chat per customer (S28), so a
+//! (migration 0113), else for the line of its chat. There is one chat per customer (S28), so a
 //! reply answers the chat on every line, whichever number it left from. Every statement is scoped to the tenant by `$1` and by RLS.
 
 use chrono::{DateTime, Utc};

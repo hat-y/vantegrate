@@ -3,6 +3,7 @@
 import type {
   ImportConfirmRequest,
   ImportDto,
+  ImportListDto,
   ImportReviewDto,
   ImportRowRequest,
   ImportSetupRequest,
@@ -72,6 +73,7 @@ export const imports = {
     form.append('file', file);
     return call<ImportDto>('', { method: 'POST', body: form });
   },
+  list: (object: string) => call<ImportListDto>(`?object=${object}`),
   get: (id: string) => call<ImportDto>(at(id)),
   setUp: (id: string, change: ImportSetupRequest) => send<ImportDto>('PATCH', at(id), change),
   review: (id: string, filter: string, page: number) =>

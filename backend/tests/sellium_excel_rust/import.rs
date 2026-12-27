@@ -3,7 +3,9 @@
 use reqwest::Method;
 use serde_json::{Value, json};
 
-use crate::{HOST, Res, admin, call, create, env, get, send, setup_user, sheet, tag, texts};
+use crate::{
+    HOST, Res, admin, call, create, env, get, raw_http, send, setup_user, sheet, tag, texts,
+};
 
 pub(crate) const IMPORTS: &str = "/api/v1/sellium/imports";
 
@@ -40,7 +42,7 @@ pub(crate) async fn review(token: &str, id: &str) -> Value {
     res.body
 }
 
-async fn confirm(token: &str, id: &str, extra: Value) -> Res {
+pub(crate) async fn confirm(token: &str, id: &str, extra: Value) -> Res {
     let summary = review(token, id).await["summary"].clone();
     let mut body = json!({ "expectedNew": summary["new"], "expectedUpdate": summary["update"] });
     for (k, v) in extra.as_object().unwrap() {
@@ -55,7 +57,7 @@ async fn confirm(token: &str, id: &str, extra: Value) -> Res {
     .await
 }
 
-async fn undo(token: &str, id: &str) -> Res {
+pub(crate) async fn undo(token: &str, id: &str) -> Res {
     send(
         Method::POST,
         &format!("{IMPORTS}/{id}/undo"),
@@ -142,14 +144,20 @@ async fn a_file_of_any_layout_is_reviewed_first_and_saved_once() {
             .contains("No se guardó nada")
     );
 
-    // Two clicks at once: one load.
+    // Two clicks at once: one load. The second waits 3 s for the first and then says it is still
+    // being saved, so on a slow machine it may get that; asked again, it answers what was saved.
     let extra = json!({ "leaveOutProblems": true, "expectedNew": 1, "expectedUpdate": 1 });
     let path = format!("{IMPORTS}/{id}/confirm");
     let (a, b) = tokio::join!(
         send(Method::POST, &path, &token, extra.clone()),
         send(Method::POST, &path, &token, extra.clone())
     );
-    for res in [&a, &b] {
+    let later = send(Method::POST, &path, &token, extra.clone()).await;
+    let (waited, saved): (Vec<&Res>, Vec<&Res>) = [&a, &b]
+        .into_iter()
+        .partition(|res| res.body["code"] == "IMPORT_IN_PROGRESS");
+    assert!(waited.len() < 2, "nobody saved it: {}", a.body);
+    for res in saved.into_iter().chain([&later]) {
         assert_eq!(res.status, 200, "{}", res.body);
         assert_eq!(res.body["status"], "saved");
         let result = &res.body["result"];
@@ -470,11 +478,9 @@ async fn bringing_in_needs_its_grant_and_the_permissions_of_the_form() {
 async fn a_file_that_cannot_be_taken_says_why_and_what_to_do() {
     let token = admin().await;
     let big = vec![b'a'; 10 * 1024 * 1024 + 1];
-    let huge = vec![b'a'; 11 * 1024 * 1024];
     let many = format!("sku;nombre\n{}", "1;a\n".repeat(10_001));
     for (bytes, status, code) in [
         (big.as_slice(), 413, "FILE_TOO_LARGE"),
-        (huge.as_slice(), 413, "PAYLOAD_TOO_LARGE"),
         (b"PK\x03\x04nada".as_slice(), 422, "FILE_UNREADABLE"),
         (b"".as_slice(), 422, "FILE_EMPTY"),
     ] {
@@ -486,6 +492,23 @@ async fn a_file_that_cannot_be_taken_says_why_and_what_to_do() {
             res.body
         );
     }
+    // Refused by its declared size, unread: sending the bytes would race with the server closing.
+    let res = raw_http::exchange(
+        format!(
+            "POST {IMPORTS} HTTP/1.1\r\nHost: {HOST}\r\nAuthorization: Bearer {token}\r\n\
+             Content-Type: multipart/form-data; boundary=XyZ\r\nContent-Length: {}\r\n\
+             Connection: close\r\n\r\n",
+            11 * 1024 * 1024
+        )
+        .as_bytes(),
+    )
+    .await;
+    assert_eq!(
+        (res.status, res.json()["code"].as_str()),
+        (413, Some("PAYLOAD_TOO_LARGE")),
+        "{}",
+        res.text()
+    );
     let id = load_csv(&token, "Product", &many).await;
     let res = get(&format!("{IMPORTS}/{id}/review"), &token).await;
     assert_eq!(res.body["code"], "SHEET_TOO_LARGE", "{}", res.body);

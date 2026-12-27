@@ -1049,15 +1049,15 @@ async fn migration_0081_aborts_when_another_credential_already_uses_the_key() {
     // Rolled back on drop.
 }
 
-// ── Migration 0111: the channels grant and the line of a message ───────────────────────────────
+// ── Migration 0113: the channels grant and the line of a message ───────────────────────────────
 
 #[tokio::test]
 #[ignore = "requires RLS_DATABASE_URL and RLS_MIGRATOR_DATABASE_URL"]
-async fn migration_0111_keeps_the_channels_of_who_has_setup_manage_and_no_one_else() {
-    let backfill = include_str!("../../migrations/0111_sellium_channels_grant.sql")
+async fn migration_0113_keeps_the_channels_of_who_has_setup_manage_and_no_one_else() {
+    let backfill = include_str!("../../migrations/0113_sellium_channels_grant.sql")
         .split("-- @backfill\n")
         .nth(1)
-        .expect("marker in migration 0111");
+        .expect("marker in migration 0113");
     let migrator = migrator_pool(1).await;
     let mut tx = migrator.begin().await.unwrap();
     let tenant = Uuid::now_v7();

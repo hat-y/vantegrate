@@ -53,6 +53,16 @@ fn is_lab_read(req: &Request) -> bool {
     req.method() == Method::POST && req.uri().path() == crate::agent_lab_try::READ_PATH
 }
 
+/// `POST /api/v1/admin/lab/cases`: a document in base64.
+fn is_lab_case_create(req: &Request) -> bool {
+    req.method() == Method::POST && req.uri().path() == crate::agent_lab_cases::PATH
+}
+
+/// Bringing documents to the Laboratory copies up to 20 files.
+fn is_lab_case_copy(req: &Request) -> bool {
+    req.method() == Method::POST && req.uri().path() == crate::agent_lab_cases::FROM_DOCUMENTS_PATH
+}
+
 fn is_arconte_process(req: &Request) -> bool {
     req.method() == Method::POST && req.uri().path() == ARCONTE_PROCESS_PATH
 }
@@ -112,14 +122,18 @@ fn is_import_upload(req: &Request) -> bool {
     req.method() == Method::POST && req.uri().path() == "/api/v1/sellium/imports"
 }
 
-/// Saving or undoing a load writes thousands of records in one transaction.
+/// Saving or undoing a load writes thousands of records in one transaction. Confirming an action
+/// of VantiOS can be that save.
 fn is_import_save(req: &Request) -> bool {
+    let path = req.uri().path();
     req.method() == Method::POST
-        && req
-            .uri()
-            .path()
+        && (path
             .strip_prefix("/api/v1/sellium/imports/")
             .is_some_and(|rest| rest.ends_with("/confirm") || rest.ends_with("/undo"))
+            || path
+                .strip_prefix("/api/v1/ai/actions/")
+                .and_then(|rest| rest.strip_suffix("/confirm"))
+                .is_some_and(|id| !id.contains('/')))
 }
 
 const IMPORT_SAVE_DEADLINE: Duration = Duration::from_secs(180);
@@ -135,7 +149,7 @@ fn body_limit_for(req: &Request, limits: &Limits) -> usize {
         limits
             .max_body_bytes
             .max(vantegrate_core_types::email_mailbox::INBOUND_EMAIL_BODY_LIMIT)
-    } else if is_arconte_process(req) || is_lab_read(req) {
+    } else if is_arconte_process(req) || is_lab_read(req) || is_lab_case_create(req) {
         limits.max_body_bytes.max(PROCESS_BODY_LIMIT)
     } else if is_media_upload(req) {
         limits.max_body_bytes.max(MEDIA_UPLOAD_BODY_LIMIT)
@@ -176,7 +190,7 @@ pub(crate) const CHANNEL_OPERATION_DEADLINE: Duration = Duration::from_secs(90);
 fn deadline_for(req: &Request, limits: &Limits) -> Duration {
     if is_arconte_process(req) || is_lab_read(req) {
         limits.request_timeout.max(ARCONTE_PROCESS_DEADLINE)
-    } else if is_import_save(req) {
+    } else if is_import_save(req) || is_lab_case_copy(req) {
         limits.request_timeout.max(IMPORT_SAVE_DEADLINE)
     } else if is_channel_operation(req) {
         limits.request_timeout.max(CHANNEL_OPERATION_DEADLINE)
@@ -245,6 +259,49 @@ fn panic_response(payload: Box<dyn Any + Send + 'static>) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn confirming_an_action_of_vantios_waits_like_the_save_of_the_screen() {
+        let limits = Limits::default();
+        let request = |method: Method, path: &str| {
+            Request::builder()
+                .method(method)
+                .uri(path)
+                .body(axum::body::Body::empty())
+                .unwrap()
+        };
+        let of = |method: Method, path: &str| deadline_for(&request(method, path), &limits);
+        let screen = of(Method::POST, "/api/v1/sellium/imports/x/confirm");
+        assert_eq!(screen, IMPORT_SAVE_DEADLINE);
+        assert_eq!(of(Method::POST, "/api/v1/ai/actions/x/confirm"), screen);
+        for (method, path) in [
+            (Method::POST, "/api/v1/ai/actions/x/reject"),
+            (Method::GET, "/api/v1/ai/actions/x/confirm"),
+            (Method::POST, "/api/v1/ai/actions/x/y/confirm"),
+        ] {
+            assert_eq!(of(method, path), limits.request_timeout, "{path}");
+        }
+    }
+
+    #[test]
+    fn a_case_takes_a_whole_document_and_bringing_documents_waits_for_its_copies() {
+        let limits = Limits::default();
+        let post = |path: &str| {
+            Request::builder()
+                .method(Method::POST)
+                .uri(path)
+                .body(axum::body::Body::empty())
+                .unwrap()
+        };
+        let create = post("/api/v1/admin/lab/cases");
+        assert_eq!(body_limit_for(&create, &limits), PROCESS_BODY_LIMIT);
+        let copy = post("/api/v1/admin/lab/cases/from-documents");
+        assert_eq!(deadline_for(&copy, &limits), IMPORT_SAVE_DEADLINE);
+        assert_eq!(body_limit_for(&copy, &limits), limits.max_body_bytes);
+        let delete = post("/api/v1/admin/lab/cases/delete");
+        assert_eq!(body_limit_for(&delete, &limits), limits.max_body_bytes);
+        assert_eq!(deadline_for(&delete, &limits), limits.request_timeout);
+    }
 
     #[test]
     fn a_test_of_the_laboratory_waits_for_its_models_and_takes_a_whole_document() {

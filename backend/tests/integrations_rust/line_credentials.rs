@@ -1,4 +1,4 @@
-//! Account id and credential references of a line (S27, migration 0108).
+//! Account id and credential references of a line (S27, migration 0110).
 
 use super::*;
 

@@ -6,10 +6,11 @@ import type { VantiosThreadDetailDto } from '@vantegrate/api-types';
 import { resetNavigationStore, seedNavigationForTests } from '@/core/navigation/navigationStore';
 import { createNavApp } from '@/core/navigation/createNavApp';
 
-vi.mock('next/navigation', () => ({ usePathname: () => '/arconte/mesa' }));
+vi.mock('next/navigation', () => ({ usePathname: () => '/arconte/mesa', useRouter: () => ({ refresh: vi.fn() }) }));
 
 import { VantiosChat } from '../VantiosChat';
 import { formatSize, validateFile } from '../attachments';
+import { errorText } from '@/core/lib/errors/userError';
 import { messagesFromThread } from '../useVantiosChat';
 
 const enc = new TextEncoder();
@@ -347,6 +348,25 @@ describe('helpers', () => {
     expect(validateFile({ name: 'a.gif', size: 10 }, 1)).toMatch(/no se puede adjuntar/);
     expect(validateFile({ name: 'sin-extension', size: 10 }, 1)).toMatch(/no se puede adjuntar/);
     expect(validateFile({ name: 'vacio.txt', size: 0 }, 1)).toBe('«vacio.txt» está vacío.');
+  });
+
+  it('takes Excel and CSV, offers them in the picker and says how to save an old Excel', async () => {
+    expect(validateFile({ name: 'lista.XLSX', size: 10 }, 1)).toBeNull();
+    expect(validateFile({ name: 'lista.csv', size: 10 }, 1)).toBeNull();
+    expect(validateFile({ name: 'lista.xls', size: 10 }, 1)).toBe(
+      '«lista.xls» es del formato viejo (.xls). Abrilo, guardalo como .xlsx y volvé a adjuntarlo.',
+    );
+    expect(validateFile({ name: 'a.exe', size: 10 }, 1)).toMatch(/Excel \(\.xlsx\), CSV/);
+    // The server's own words for an old Excel reach the screen.
+    const detail =
+      'Este Excel es del formato viejo (.xls). Abrilo, guardalo como .xlsx y volvé a subirlo. No se guardó nada.';
+    expect(errorText({ status: 415, code: 'VANTIOS_ATTACHMENT_TYPE', detail })).toBe(detail);
+    render(<VantiosChat username="Lucía" />);
+    await openPanel();
+    await waitFor(() => expect(attachButton()).not.toBeNull());
+    const offered = picker().accept.split(',');
+    expect(offered).toContain('.xlsx');
+    expect(offered).toContain('.csv');
   });
 
   it('shows the files of a stored conversation with their message', () => {

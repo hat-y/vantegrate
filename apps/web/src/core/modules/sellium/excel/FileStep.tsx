@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Upload } from 'lucide-react';
 import type { ImportDto } from '@vantegrate/api-types';
 import { userMessage } from '@/core/lib/errors/userError';
@@ -17,6 +17,14 @@ export default function FileStep({ object, onLoaded }: { object: ImportObject; o
   // `again`: refused only because something else was being saved.
   const [failed, setFailed] = useState<{ file: string; message: string; again?: File } | null>(null);
   const [over, setOver] = useState(false);
+  // An earlier load can be opened while a file is read: the answer of the file no longer counts.
+  const shown = useRef(false);
+  useEffect(() => {
+    shown.current = true;
+    return () => {
+      shown.current = false;
+    };
+  }, []);
 
   const take = async (file: File | undefined) => {
     if (!file || reading) return;
@@ -30,7 +38,8 @@ export default function FileStep({ object, onLoaded }: { object: ImportObject; o
     }
     setReading(file.name);
     try {
-      onLoaded(await imports.upload(object, file));
+      const load = await imports.upload(object, file);
+      if (shown.current) onLoaded(load);
     } catch (error) {
       // Uploading only reads the file: whatever happened, nothing was saved.
       setFailed({

@@ -15,7 +15,7 @@ use typeshare::typeshare;
 /// "see consumption" are execute grants of their own tool, like the chat console tools).
 /// `vantios` opens and uses the chat at all; it gates every `/api/v1/ai/*` route.
 pub const TOOL_VANTIOS: &str = "vantios";
-/// Attach files to a message (S8 of vantios-knowledge): images, PDF, Word and plain text. Needs
+/// Attach files to a message (S8 of vantios-knowledge): images, PDF, Word, spreadsheets and plain text. Needs
 /// the tenant setting `attachments_enabled` too.
 pub const TOOL_ATTACHMENTS: &str = "vantios-attachments";
 /// Send voice notes (S8 of vantios-knowledge): the audio is transcribed once and discarded. Needs
@@ -91,8 +91,10 @@ pub const TOOL_ORDERS_DELIVER: &str = "vantios-orders-deliver";
 /// Creating an order with its products and changing the products of a draft, one grant.
 pub const TOOL_ORDERS_WRITE: &str = "vantios-orders-write";
 pub const TOOL_USERS_CREATE: &str = "vantios-users-create";
+/// Bringing products or customers in from an attached spreadsheet.
+pub const TOOL_VANTIOS_IMPORT: &str = "vantios-sellium-import";
 /// Every action grant, in the order of the actions catalogue.
-pub const VANTIOS_ACTION_TOOLS: [&str; 20] = [
+pub const VANTIOS_ACTION_TOOLS: [&str; 21] = [
     TOOL_ARCONTE_APPROVE,
     TOOL_ARCONTE_REPROCESS,
     TOOL_ARCONTE_EXPORT,
@@ -112,6 +114,7 @@ pub const VANTIOS_ACTION_TOOLS: [&str; 20] = [
     TOOL_ORDERS_SHIP,
     TOOL_ORDERS_DELIVER,
     TOOL_ORDERS_WRITE,
+    TOOL_VANTIOS_IMPORT,
     TOOL_USERS_CREATE,
 ];
 
@@ -384,6 +387,15 @@ pub struct VantiosCardLineDto {
     pub subtotal: Option<String>,
 }
 
+/// A link of a card, inside the app.
+#[typeshare]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosCardLinkDto {
+    pub label: String,
+    pub href: String,
+}
+
 /// A proposal in parts, to be read at a glance. The `summary` text says the same for who only
 /// reads text.
 #[typeshare]
@@ -405,6 +417,12 @@ pub struct VantiosCardDto {
     pub notices: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fields: Vec<VantiosCardFieldDto>,
+    /// Cards of the same thing: a later one takes the place of the earlier.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+    /// The screen where the proposal can be looked at before confirming.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<VantiosCardLinkDto>,
 }
 
 /// What confirming or rejecting a pending action answers.
@@ -1754,7 +1772,7 @@ mod tests {
             let grant = parse_permission(&format!("tool.{key}:execute")).expect(key);
             assert_eq!(grant.resource_key, key);
         }
-        assert_eq!(seen.len(), 20);
+        assert_eq!(seen.len(), 21);
     }
 
     #[test]

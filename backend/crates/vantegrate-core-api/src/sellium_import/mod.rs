@@ -4,11 +4,18 @@
 //! load back. Every route takes `tool.sellium-import:execute` and, per row and field, the
 //! permissions of the form. A load is its creator's only.
 
-mod columns;
+mod assistant;
+pub(crate) mod columns;
 mod plan;
 mod problems;
 mod read;
 mod save;
+
+pub(crate) use assistant::{
+    Change, Latest, Proposal, Refused, Screen, TOOL, bringable, commit_save,
+    correct as correct_load, latest, outline, propose, resolve_field, save_proposed,
+};
+pub(crate) use read::{OLD_FORMAT, is_csv, is_old_excel};
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -29,8 +36,8 @@ use vantegrate_core_store::TenantTx;
 use vantegrate_core_store::sellium_imports::ImportRow;
 use vantegrate_core_types::grants::{Action, ResourceType, TOOL_SELLIUM_IMPORT};
 use vantegrate_core_types::sellium_import::{
-    ImportColumnDto, ImportDto, ImportResultDto, ImportReviewDto, ImportRowRequest,
-    ImportSetupRequest, ImportSheetDto, ImportTargetDto, ImportUndoDto,
+    ImportColumnDto, ImportDto, ImportListDto, ImportListItemDto, ImportResultDto, ImportReviewDto,
+    ImportRowRequest, ImportSetupRequest, ImportSheetDto, ImportTargetDto, ImportUndoDto,
 };
 
 use self::columns::TargetKind;
@@ -38,6 +45,7 @@ use self::plan::{CUSTOMER, Context, PRODUCT, Plan, SKIP, Setup, UPDATE};
 use self::read::{MAX_FILE_BYTES, MAX_ROWS, Sheet};
 use crate::app::AppState;
 use crate::capability::Principal;
+use crate::custom_objects::load_by_api_name;
 use crate::error::ApiError;
 use crate::permission_sets::{begin, internal};
 
@@ -53,7 +61,9 @@ pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route(
             "/imports",
-            post(create).layer(DefaultBodyLimit::max(UPLOAD_BODY_LIMIT)),
+            post(create)
+                .layer(DefaultBodyLimit::max(UPLOAD_BODY_LIMIT))
+                .get(list),
         )
         .route("/imports/{id}", get(read_one).patch(set_up))
         .route("/imports/{id}/review", get(review))
@@ -68,10 +78,10 @@ static READING: Semaphore = Semaphore::const_new(2);
 const TURN_WAIT: Duration = Duration::from_secs(5);
 
 /// One of the places of [`READING`], shared by whoever is still working on the file.
-type Turn = Arc<SemaphorePermit<'static>>;
+pub(crate) type Turn = Arc<SemaphorePermit<'static>>;
 
 /// A turn to work on a file, taken before the database so a waiter holds no connection.
-async fn turn() -> Result<Turn, ApiError> {
+pub(crate) async fn turn() -> Result<Turn, ApiError> {
     match tokio::time::timeout(TURN_WAIT, READING.acquire()).await {
         Ok(Ok(permit)) => Ok(Arc::new(permit)),
         _ => Err(refused(
@@ -145,7 +155,7 @@ async fn turn_for(state: &AppState, principal: &Principal, raw_id: &str) -> Resu
 
 /// The transaction that will save or undo a load, alone on it until it ends. A second request
 /// waits a little, holding no connection meanwhile.
-async fn claim(
+pub(crate) async fn claim(
     state: &AppState,
     principal: &Principal,
     raw_id: &str,
@@ -205,6 +215,13 @@ fn gate(principal: &Principal) -> Result<(), ApiError> {
                  administra los permisos «Traer registros desde un archivo». No se guardó nada.",
             )
         })
+}
+
+/// The object a request names, among those a file can bring.
+fn importable(object: Option<&str>) -> Result<&str, ApiError> {
+    object
+        .filter(|o| [PRODUCT, CUSTOMER].contains(o))
+        .ok_or_else(|| invalid("Solo se traen productos y clientes."))
 }
 
 fn not_found() -> ApiError {
@@ -454,22 +471,37 @@ async fn create(
     let object = parts
         .iter()
         .find(|p| p.name == "object")
-        .and_then(|p| std::str::from_utf8(p.data).ok())
-        .filter(|o| [PRODUCT, CUSTOMER].contains(o))
-        .ok_or_else(|| invalid("Solo se traen productos y clientes."))?
-        .to_string();
+        .and_then(|p| std::str::from_utf8(p.data).ok());
+    let object = importable(object)?.to_string();
     let file = parts
         .iter()
         .find(|p| p.name == "file")
         .ok_or_else(|| invalid("Falta el archivo. No se guardó nada."))?;
     let file_name = file_name_of(file.filename.as_deref().unwrap_or_default());
 
-    // Permissions first; the connection is not held while the file is read.
+    let sheets = read_file(
+        &state,
+        &principal,
+        &object,
+        &file_name,
+        file.data.to_vec(),
+        &turn,
+    )
+    .await?;
+
     let mut tx = begin(&state, &principal.tenant).await?;
-    plan::context(&mut tx, &principal, &object).await?;
-    drop(tx);
-    let (name, bytes) = (file_name.clone(), file.data.to_vec());
-    let sheets = off_thread(&turn, move |gone| read::read_while(&name, &bytes, gone))
+    let as_screen = (UPDATE, None);
+    let (loaded, context) =
+        new_draft(&mut tx, &principal, &object, &file_name, sheets, as_screen).await?;
+    let body = dto(&loaded, Some(&context))?;
+    tx.commit().await.map_err(|e| internal(&e))?;
+    Ok((StatusCode::CREATED, Json(body)).into_response())
+}
+
+/// The sheets of a file, read within `turn`, with why it cannot be read said to the person.
+async fn sheets_of(turn: &Turn, name: &str, bytes: Vec<u8>) -> Result<Vec<Sheet>, ApiError> {
+    let name = name.to_string();
+    off_thread(turn, move |gone| read::read_while(&name, &bytes, gone))
         .await
         // A reader that gives up on a broken file is that file's problem.
         .map_err(|_| {
@@ -486,22 +518,49 @@ async fn create(
                 _ => StatusCode::UNPROCESSABLE_ENTITY,
             };
             refused(status, e.code, e.message)
-        })?;
+        })
+}
 
-    let mut tx = begin(&state, &principal.tenant).await?;
-    let context = plan::context(&mut tx, &principal, &object).await?;
+/// [`sheets_of`] after the permissions of the object: the connection is not held while the file
+/// is read.
+async fn read_file(
+    state: &AppState,
+    principal: &Principal,
+    object: &str,
+    name: &str,
+    bytes: Vec<u8>,
+    turn: &Turn,
+) -> Result<Vec<Sheet>, ApiError> {
+    let mut tx = begin(state, &principal.tenant).await?;
+    plan::context(&mut tx, principal, object).await?;
+    drop(tx);
+    sheets_of(turn, name, bytes).await
+}
+
+/// A new draft of the person with its columns recognised, in the caller's transaction.
+async fn new_draft(
+    tx: &mut TenantTx,
+    principal: &Principal,
+    object: &str,
+    file_name: &str,
+    sheets: Vec<Sheet>,
+    (on_existing, of_chat): (&str, Option<(Uuid, Uuid)>),
+) -> Result<(Loaded, Context), ApiError> {
+    let context = plan::context(tx, principal, object).await?;
     let index = sheets
         .iter()
         .position(|s| s.rows.len() > 1)
         .or_else(|| sheets.iter().position(|s| !s.rows.is_empty()))
         .unwrap_or(0);
-    let setup = recognised(&context, &sheets, index, None);
+    let mut setup = recognised(&context, &sheets, index, None);
+    setup.on_existing = on_existing.into();
+    (setup.thread, setup.attachment) = of_chat.unzip();
     tx.purge_expired_imports().await.map_err(|e| internal(&e))?;
     let row = tx
         .insert_import(
             principal.user.id,
-            &object,
-            &file_name,
+            object,
+            file_name,
             &stored(&sheets)?,
             &stored(&setup)?,
         )
@@ -510,10 +569,49 @@ async fn create(
     tx.prune_import_drafts(principal.user.id, MAX_DRAFTS)
         .await
         .map_err(|e| internal(&e))?;
-    let loaded = Loaded { row, sheets, setup };
-    let body = dto(&loaded, Some(&context))?;
-    tx.commit().await.map_err(|e| internal(&e))?;
-    Ok((StatusCode::CREATED, Json(body)).into_response())
+    Ok((Loaded { row, sheets, setup }, context))
+}
+
+#[derive(Debug, Deserialize)]
+struct ListQuery {
+    object: Option<String>,
+}
+
+/// The person's finished loads of an object. No file is read: no turn is taken.
+async fn list(
+    State(state): State<AppState>,
+    principal: Principal,
+    Query(query): Query<ListQuery>,
+) -> Result<Json<ImportListDto>, ApiError> {
+    gate(&principal)?;
+    let object = importable(query.object.as_deref())?;
+    let mut tx = begin(&state, &principal.tenant).await?;
+    let found = load_by_api_name(&mut tx, object).await?;
+    if !found.is_active || !crate::records::may_read(&principal, &found) {
+        return Err(ApiError::forbidden(
+            "Para ver estas cargas necesitás ver este objeto.",
+        ));
+    }
+    let rows = tx
+        .finished_imports(principal.user.id, object)
+        .await
+        .map_err(|e| internal(&e))?;
+    let items = rows
+        .into_iter()
+        .map(|row| {
+            let result: ImportResultDto = parse_stored(&row.result)?;
+            Ok(ImportListItemDto {
+                id: row.id.to_string(),
+                file_name: row.file_name,
+                status: row.status,
+                saved_at: result.saved_at,
+                expires_at: row.expires_at.to_rfc3339(),
+                created: result.created,
+                updated: result.updated,
+            })
+        })
+        .collect::<Result<_, ApiError>>()?;
+    Ok(Json(ImportListDto { items }))
 }
 
 async fn read_one(
@@ -556,8 +654,11 @@ async fn set_up(
         index != loaded.setup.sheet || header_row.is_some_and(|h| h != loaded.setup.header_row);
     if moved {
         let on_existing = loaded.setup.on_existing.clone();
+        // The rows the chat could change were those of the sheet as it was: none now.
+        let (thread, attachment) = (loaded.setup.thread, loaded.setup.attachment);
         loaded.setup = recognised(&context, &loaded.sheets, index, header_row);
         loaded.setup.on_existing = on_existing;
+        (loaded.setup.thread, loaded.setup.attachment) = (thread, attachment);
     }
     if let Some(mapping) = request.mapping {
         let width = plan::titles(&loaded.sheets[index], loaded.setup.header_row).len();
@@ -672,6 +773,44 @@ async fn review(
     })))
 }
 
+/// The correction of a row: values by field, and whether it is left out.
+fn change_row(
+    setup: &mut Setup,
+    context: &Context,
+    n: u32,
+    values: BTreeMap<String, Option<String>>,
+    left_out: Option<bool>,
+) -> Result<(), ApiError> {
+    for (field, value) in values {
+        if context.target(&field).is_none() {
+            return Err(invalid(format!(
+                "El campo «{field}» no existe o no podés escribirlo."
+            )));
+        }
+        if value
+            .as_ref()
+            .is_some_and(|v| v.chars().count() > MAX_CORRECTION_CHARS || v.contains('\0'))
+        {
+            return Err(invalid("Ese texto es demasiado largo."));
+        }
+        setup
+            .recent
+            .retain(|(row, known)| (*row, known) != (n, &field));
+        setup.recent.push((n, field.clone()));
+        setup.corrections.entry(n).or_default().insert(field, value);
+    }
+    match left_out {
+        Some(true) => {
+            setup.left_out.insert(n);
+        }
+        Some(false) => {
+            setup.left_out.remove(&n);
+        }
+        None => {}
+    }
+    Ok(())
+}
+
 /// Corrects one row or leaves it out; answers that row and the new figures.
 async fn correct(
     State(state): State<AppState>,
@@ -698,34 +837,13 @@ async fn correct(
             )
         })?;
     let context = plan::context(&mut tx, &principal, &loaded.row.object).await?;
-    for (field, value) in request.values.unwrap_or_default() {
-        if context.target(&field).is_none() {
-            return Err(invalid(format!(
-                "El campo «{field}» no existe o no podés escribirlo."
-            )));
-        }
-        if value
-            .as_ref()
-            .is_some_and(|v| v.chars().count() > MAX_CORRECTION_CHARS || v.contains('\0'))
-        {
-            return Err(invalid("Ese texto es demasiado largo."));
-        }
-        loaded
-            .setup
-            .corrections
-            .entry(n)
-            .or_default()
-            .insert(field, value);
-    }
-    match request.left_out {
-        Some(true) => {
-            loaded.setup.left_out.insert(n);
-        }
-        Some(false) => {
-            loaded.setup.left_out.remove(&n);
-        }
-        None => {}
-    }
+    change_row(
+        &mut loaded.setup,
+        &context,
+        n,
+        request.values.unwrap_or_default(),
+        request.left_out,
+    )?;
     tx.set_import_setup(loaded.row.id, &stored(&loaded.setup)?)
         .await
         .map_err(|e| internal(&e))?;

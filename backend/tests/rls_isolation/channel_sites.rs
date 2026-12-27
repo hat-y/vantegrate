@@ -1,4 +1,4 @@
-//! The authorized sites of a web chat line (migration 0112) force RLS and belong to the company of
+//! The authorized sites of a web chat line (migration 0114) force RLS and belong to the company of
 //! their line.
 
 use sqlx::Row;

@@ -149,7 +149,7 @@ grants = [
     "tool.vantios-records-update:execute", "tool.vantios-records-delete:execute",
     "tool.vantios-records-restore:execute", "tool.vantios-orders-confirm:execute",
     "tool.vantios-orders-cancel:execute", "tool.vantios-orders-rollback:execute",
-    "tool.vantios-orders-ship:execute", "tool.vantios-orders-deliver:execute", "tool.vantios-orders-write:execute",
+    "tool.vantios-orders-ship:execute", "tool.vantios-orders-deliver:execute", "tool.vantios-orders-write:execute", "tool.vantios-sellium-import:execute",
     "tool.vantios-users-create:execute",
     "tool.sellium-export:execute", "tool.sellium-import:execute", "tool.sellium-channels:execute",
     "tool.sellium-stock-adjust:execute",

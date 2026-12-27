@@ -1772,7 +1772,53 @@ fn current(r: &ArconteDocumentRow, api: &str) -> Option<String> {
     }
 }
 
-fn parse_lines(v: &Value, f: &mut Fields) -> Option<Vec<ArconteLineRow>> {
+/// One field written as text, checked and normalised like a PATCH of a document: `Some(None)` =
+/// blank; `None` = refused (at `pointer`) or `api` is no field.
+pub(crate) fn field_value(
+    api: &str,
+    value: Option<&str>,
+    pointer: &str,
+    f: &mut Fields,
+) -> Option<Option<String>> {
+    let Some(spec) = FIELDS.iter().find(|s| s.api == api) else {
+        f.reject(pointer, "Ese dato no existe.");
+        return None;
+    };
+    let Some(text) = value.map(str::trim).filter(|t| !t.is_empty()) else {
+        return Some(None);
+    };
+    let json = match (spec.kind, text) {
+        (Kind::Bool, "true" | "false") => Value::Bool(text == "true"),
+        _ => Value::String(text.to_string()),
+    };
+    Some(match parse_value(spec, &json, pointer, f)? {
+        PatchValue::Text(t) => t,
+        PatchValue::Numeric(n) => n,
+        PatchValue::Bool(b) => Some(b.to_string()),
+        PatchValue::Date(d) => day(d),
+    })
+}
+
+/// The values of a document as it is now, as text, by field.
+pub(crate) fn final_values(r: &ArconteDocumentRow) -> Vec<(&'static str, Option<String>)> {
+    FIELDS
+        .iter()
+        .map(|s| {
+            let value = match s.api {
+                // As stored (`1210.00`), not the canonical form used to compare.
+                "netAmount" => r.net_amount.clone(),
+                "nonTaxedAmount" => r.non_taxed_amount.clone(),
+                "vatAmount" => r.vat_amount.clone(),
+                "perceptionsAmount" => r.perceptions_amount.clone(),
+                "totalAmount" => r.total_amount.clone(),
+                api => current(r, api),
+            };
+            (s.api, value)
+        })
+        .collect()
+}
+
+pub(crate) fn parse_lines(v: &Value, f: &mut Fields) -> Option<Vec<ArconteLineRow>> {
     let Some(items) = v.as_array() else {
         f.reject("/lines", "Los renglones deben ser una lista.");
         return None;

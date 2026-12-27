@@ -117,7 +117,7 @@ async fn a_line_set_up_by_hand_before_stays_working_until_there_is_evidence() {
     let t = admin(&h).await;
     let id = whatsapp(&h, &t).await;
     assert_eq!(line(&h, &t, &id).await["state"], "pending", "a new line");
-    // As migration 0109 leaves every line that already existed.
+    // As migration 0111 leaves every line that already existed.
     sqlx::query("UPDATE channel_lines SET predates_connect = true WHERE id = $1::uuid")
         .bind(&id)
         .execute(&sql().await)

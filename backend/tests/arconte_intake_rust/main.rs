@@ -19,6 +19,7 @@ mod assessment;
 mod credentials;
 mod fiscal_code;
 mod lab;
+mod lab_cases;
 mod reading;
 mod readings;
 mod stub;

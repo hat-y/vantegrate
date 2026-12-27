@@ -63,7 +63,7 @@ pub struct ChannelLine {
     pub key_rejected_at: Option<DateTime<Utc>>,
     /// That key changed and Meta has not accepted it since.
     pub key_unproven: bool,
-    /// Existed before lines were connected from here (migration 0109).
+    /// Existed before lines were connected from here (migration 0111).
     pub predates_connect: bool,
     /// `assistant` or `people`.
     pub responder: String,

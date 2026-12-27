@@ -42,25 +42,27 @@ fn steps_sql() -> &'static str {
         .expect("markers in migration 0095")
 }
 
-/// The export and import grants of Sellium (migrations 0103 and 0104).
-fn excel_sql() -> [&'static str; 2] {
+/// The export and import grants of Sellium (migrations 0103 and 0104) and the import through
+/// VantiOS (0108).
+fn excel_sql() -> [&'static str; 3] {
     [
         include_str!("../../migrations/0103_sellium_export_grant.sql"),
         include_str!("../../migrations/0104_sellium_imports.sql"),
+        include_str!("../../migrations/0108_vantios_sellium_import.sql"),
     ]
     .map(|sql| {
         sql.split("-- @backfill\n")
             .nth(1)
-            .expect("marker in migrations 0103 and 0104")
+            .expect("marker in migrations 0103, 0104 and 0108")
     })
 }
 
-/// The channels grant (migration 0111): its grants only, not its columns and indexes.
+/// The channels grant (migration 0113): its grants only, not its columns and indexes.
 fn channels_sql() -> &'static str {
-    include_str!("../../migrations/0111_sellium_channels_grant.sql")
+    include_str!("../../migrations/0113_sellium_channels_grant.sql")
         .split("-- @backfill\n")
         .nth(1)
-        .expect("marker in migration 0111")
+        .expect("marker in migration 0113")
 }
 
 fn laboratory_sql() -> &'static str {
@@ -277,7 +279,7 @@ async fn migration_0084_gives_every_grant_to_the_administrator_set_of_each_tenan
     let keeper = insert_set(&mut tx, globex, &[("tab", "arconte.process", 128)]).await;
 
     for round in 0..2 {
-        let [export, import] = excel_sql();
+        let [export, import, vantios_import] = excel_sql();
         for sql in [
             backfill_sql(),
             void_sql(),
@@ -286,6 +288,7 @@ async fn migration_0084_gives_every_grant_to_the_administrator_set_of_each_tenan
             laboratory_sql(),
             export,
             import,
+            vantios_import,
             channels_sql(),
         ] {
             sqlx::raw_sql(sql).execute(&mut *tx).await.unwrap();
@@ -309,7 +312,7 @@ async fn migration_0084_gives_every_grant_to_the_administrator_set_of_each_tenan
                 ("setup/setup".to_string(), 512),
                 ("tool/sellium-channels".to_string(), 1024),
             ]),
-            "round {round}: holding setup:manage gives only the channels of 0111; the retired tab goes"
+            "round {round}: holding setup:manage gives only the channels of 0113; the retired tab goes"
         );
         assert_eq!(
             grants_of(&mut tx, globex, keeper).await,

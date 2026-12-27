@@ -1,4 +1,4 @@
-//! Web chat channels (S32, migration 0112): the line a public key names and the hosts it may
+//! Web chat channels (S32, migration 0114): the line a public key names and the hosts it may
 //! appear on.
 
 use serde_json::json;

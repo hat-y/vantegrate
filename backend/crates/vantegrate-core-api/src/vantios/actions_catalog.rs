@@ -11,14 +11,16 @@ use crate::orders::{OrderAction, step_grant};
 use vantegrate_core_types::chat::{
     TOOL_CLOSE, TOOL_RETURN_CONTROL, TOOL_TAKE_CONTROL, TOOL_TRANSFER,
 };
-use vantegrate_core_types::grants::{Action, CapabilitySet, Grant, ResourceType, SETUP_KEY};
+use vantegrate_core_types::grants::{
+    Action, CapabilitySet, Grant, ResourceType, SETUP_KEY, TOOL_SELLIUM_IMPORT,
+};
 use vantegrate_core_types::vantios::{
     TOOL_ARCONTE_APPROVE, TOOL_ARCONTE_EDIT_FIELDS, TOOL_ARCONTE_EXPORT, TOOL_ARCONTE_REPROCESS,
     TOOL_CONSOLE_ASSIGN, TOOL_CONSOLE_CLOSE, TOOL_CONSOLE_REOPEN, TOOL_CONSOLE_RETURN_CONTROL,
     TOOL_CONSOLE_TAKE_CONTROL, TOOL_ORDERS_CANCEL, TOOL_ORDERS_CONFIRM, TOOL_ORDERS_DELIVER,
     TOOL_ORDERS_ROLLBACK, TOOL_ORDERS_SHIP, TOOL_ORDERS_WRITE, TOOL_RECORDS_CREATE,
     TOOL_RECORDS_DELETE, TOOL_RECORDS_RESTORE, TOOL_RECORDS_UPDATE, TOOL_USERS_CREATE,
-    VantiosActionGroup,
+    TOOL_VANTIOS_IMPORT, VantiosActionGroup,
 };
 
 /// What the REST route of the screen asks of the person.
@@ -167,7 +169,7 @@ const B: VantiosActionGroup = VantiosActionGroup::B;
 const C: VantiosActionGroup = VantiosActionGroup::C;
 
 /// Every action, in the order Setup lists them (by app).
-pub(crate) const CATALOG: [ActionSpec; 20] = [
+pub(crate) const CATALOG: [ActionSpec; 21] = [
     ActionSpec {
         key: "arconte.approve_doc",
         grant: TOOL_ARCONTE_APPROVE,
@@ -382,6 +384,17 @@ pub(crate) const CATALOG: [ActionSpec; 20] = [
         risk_note: "El pedido queda en borrador y no descuenta stock; sus productos se pueden volver a cambiar.",
     },
     ActionSpec {
+        key: "sellium.import",
+        grant: TOOL_VANTIOS_IMPORT,
+        app: "sellium",
+        label: "Traer productos y clientes de un Excel",
+        description: "Revisa un Excel o CSV adjuntado al chat y, al confirmar, lo guarda igual que la pantalla, con «Deshacer la carga». Pide además el permiso de traer registros desde un archivo y el de crear o editar.",
+        group: C,
+        capability: cap(ResourceType::Tool, TOOL_SELLIUM_IMPORT, Action::Execute),
+        reversible: true,
+        risk_note: "Crea y actualiza muchos registros de una vez; se puede deshacer desde la carga.",
+    },
+    ActionSpec {
         key: "users.create",
         grant: TOOL_USERS_CREATE,
         app: "users",
@@ -437,7 +450,7 @@ mod tests {
     #[test]
     fn the_catalogue_has_all_actions_with_unique_keys_and_apps() {
         let keys: BTreeSet<&str> = CATALOG.iter().map(|a| a.key).collect();
-        assert_eq!(keys.len(), 20);
+        assert_eq!(keys.len(), 21);
         for a in &CATALOG {
             assert!(a.key.starts_with(&format!("{}.", a.app)), "{}", a.key);
             assert!(!a.label.is_empty() && !a.description.is_empty() && !a.risk_note.is_empty());
@@ -462,7 +475,7 @@ mod tests {
         let grants: Vec<&str> = CATALOG.iter().map(|a| a.grant).collect();
         assert_eq!(grants, VANTIOS_ACTION_TOOLS, "same keys, same order");
         let unique: BTreeSet<&str> = grants.iter().copied().collect();
-        assert_eq!(unique.len(), 20);
+        assert_eq!(unique.len(), 21);
         for a in &CATALOG {
             assert!(
                 a.grant.starts_with(&format!("vantios-{}-", a.app)),

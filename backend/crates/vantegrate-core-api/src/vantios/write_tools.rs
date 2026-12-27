@@ -10,6 +10,7 @@
 
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
+use vantegrate_core_metadata::builtin;
 use vantegrate_core_metadata::records::payload_key;
 use vantegrate_core_store::TenantTx;
 use vantegrate_core_store::chat::ChatConversation;
@@ -25,12 +26,13 @@ use vantegrate_core_types::vantios::{VantiosCardDto, VantiosCardFieldDto, Vantio
 
 use super::actions::{WriteDone, format_money, write_allowed};
 use super::actions_catalog;
+use super::attachment_files::Kind;
 use super::tools::{
     APPROVE_DOC, DbTools, Failed, PENDING_TTL_MINUTES, record_url_for, users_setup_url_for,
     uuid_arg,
 };
 use super::turn::{ConfirmRequest, ToolOutput};
-use super::{described, model_values};
+use super::{attachments, described, model_values};
 use crate::arconte_documents::{
     Expected, export_in_tx, field_allowed, parse_patch, patch_in_tx, preview_patch,
     reprocess_in_tx, reprocessable, require_all_fields_readable,
@@ -39,6 +41,7 @@ use crate::capability::Principal;
 use crate::chat_console::{
     AssignInput, assign_in_tx, ensure_in_scope, hitl_in_tx, is_live, set_closed_in_tx,
 };
+use crate::custom_fields::field_list;
 use crate::custom_objects::{load_by_api_name, object_not_found};
 use crate::error::ApiError;
 use crate::modules::console_licence;
@@ -52,6 +55,7 @@ use crate::records::{
     create_in_tx, preview_create_in_tx, preview_update_in_tx, soft_delete_or_restore_in_tx,
     update_in_tx,
 };
+use crate::sellium_import::{Change, Latest, Proposal, Refused, Screen, resolve_field};
 use crate::validation::MAX_DISPLAY_NAME_CHARS;
 
 pub const REPROCESS_DOC: &str = "arconte.reprocess_doc";
@@ -73,9 +77,10 @@ pub const SHIP_ORDER: &str = "orders.ship";
 pub const DELIVER_ORDER: &str = "orders.deliver";
 pub const WRITE_ORDER: &str = "orders.write";
 pub const CREATE_USER: &str = "users.create";
+pub const IMPORT_FILE: &str = crate::sellium_import::TOOL;
 
 /// Every write tool VantiOS can propose today, in the order the catalogue offers them.
-pub(super) const WRITE_KEYS: [&str; 20] = [
+pub(super) const WRITE_KEYS: [&str; 21] = [
     APPROVE_DOC,
     REPROCESS_DOC,
     EXPORT_DOCS,
@@ -96,6 +101,7 @@ pub(super) const WRITE_KEYS: [&str; 20] = [
     DELIVER_ORDER,
     WRITE_ORDER,
     CREATE_USER,
+    IMPORT_FILE,
 ];
 
 /// Most documents one export proposal may name.
@@ -128,6 +134,7 @@ pub fn label(tool: &str) -> Option<&'static str> {
         DELIVER_ORDER => "Preparando la entrega del pedido...",
         CREATE_USER => "Preparando la creación del usuario...",
         WRITE_ORDER => "Preparando el pedido...",
+        IMPORT_FILE => "Revisando el archivo...",
         _ => return None,
     })
 }
@@ -257,6 +264,20 @@ pub(super) fn definition(tool: &str) -> Option<(&'static str, Value)> {
                 "id": {"type": "string", "description": "UUID del registro."},
             }, "required": ["object", "id"]}),
         ),
+        IMPORT_FILE => (
+            "Propone traer productos o clientes desde un Excel o CSV que la persona adjuntó en esta conversación. Revisa el archivo y dice cuántos son nuevos, cuántos se actualizan y cuántas filas tienen problemas; no necesitás ver sus filas. Si hay filas con problemas, decí cuáles son y por qué, y ofrecé corregirlas antes de aprobar. No guarda nada: la persona tiene que confirmarlo en pantalla. Para ver o deshacer una carga ya guardada, aunque sea de otra conversación, no uses esta herramienta: la persona entra a la lista de Productos o Clientes, «Nuevo», «Muchos, desde un Excel o CSV», y ahí están sus «Cargas anteriores» de los últimos 30 días. No digas que no hay ninguna: no las ves. Para corregir, mandá `corrections` sobre la revisión hecha en esta conversación: solo lo que la persona diga o acepte, y solo filas con problemas. Si pregunta cómo arreglar una fila, proponé un valor sacado de lo que dice esa fila y preguntá «¿la corrijo así?» antes de hacerlo; no inventes un precio, un stock ni un código que no esté en la fila: pedíselo. Volver a llamarla sobre un archivo que ya revisaste en esta conversación sigue con esa revisión y con lo corregido, no empieza de nuevo; para ver las filas con problemas sin cambiar nada, mandá `corrections` vacío. Para empezar de cero, la persona tiene que adjuntar el archivo otra vez. Cada corrección es un valor para un campo o dejar la fila afuera, nunca las dos cosas. Un «sí» de la persona solo acepta un valor concreto que propusiste para esa fila y ese campo en tu mensaje anterior, tomado o convertido de lo que dice esa fila («doce» → 12); un ejemplo nunca es una propuesta; si la fila no tiene el valor, volvé a pedirlo. Después de la primera lista respondé corto: qué cambió, cuántas quedan y que tiene que aprobar la tarjeta nueva.",
+            json!({"type": "object", "properties": {
+                "object": {"type": "string", "enum": ["Product", "Customer"], "description": "Qué trae el archivo, según sus títulos: productos o clientes. Si no se entiende, preguntá."},
+                "file": {"type": "string", "description": "Nombre del archivo adjunto; si falta, la planilla más nueva."},
+                "on_existing": {"type": "string", "enum": ["update", "skip"], "description": "Qué hacer con los que ya existen: actualizarlos (por defecto) o dejarlos como están. Sobre un archivo ya revisado, mandalo solo si la persona lo pide."},
+                "corrections": {"type": "array", "maxItems": MAX_CHANGES, "description": "Cambios que la persona pidió o aceptó en filas de la revisión.", "items": {"type": "object", "properties": {
+                    "row": {"type": "integer", "description": "Número de fila, como lo dice la revisión."},
+                    "field": {"type": "string", "description": "Campo del sistema, por su etiqueta."},
+                    "value": {"type": "string", "description": "Valor nuevo, como se escribiría en la celda; vacío la vacía."},
+                    "leave_out": {"type": "boolean", "description": "true deja la fila afuera."},
+                }, "required": ["row"]}},
+            }, "required": ["object"]}),
+        ),
         CREATE_USER => (
             "Propone crear un usuario de la organización (con contraseña pendiente de definir). No lo crea: la persona tiene que confirmarlo en pantalla.",
             json!({"type": "object", "properties": {
@@ -268,6 +289,32 @@ pub(super) fn definition(tool: &str) -> Option<(&'static str, Value)> {
         ),
         _ => return None,
     })
+}
+
+/// The result of a call that left an action waiting for the person.
+fn waiting(
+    tool: &str,
+    pending_action_id: Uuid,
+    title: String,
+    summary: String,
+    card: Option<VantiosCardDto>,
+    content: String,
+) -> ToolOutput {
+    ToolOutput {
+        status: VantiosToolStatus::Ok,
+        summary: "Esperando tu confirmación".into(),
+        content,
+        sources: Vec::new(),
+        confirm: Some(Box::new(ConfirmRequest {
+            pending_action_id: pending_action_id.to_string(),
+            tool: tool.to_string(),
+            title,
+            summary,
+            card: card.map(Box::new),
+        })),
+        visual_report: None,
+        activate_tools: Vec::new(),
+    }
 }
 
 /// What a proposal stores and shows.
@@ -424,6 +471,18 @@ impl DbTools {
             WRITE_ORDER => Some(self.draft_order_create(args).await?),
             _ => None,
         };
+        // A load reads a file and stores its own card, so it manages its own transactions.
+        if tool == IMPORT_FILE {
+            let proposal = self.propose_import(args).await?;
+            return Ok(waiting(
+                tool,
+                proposal.pending_action_id,
+                proposal.title,
+                proposal.summary,
+                Some(proposal.card),
+                proposal.told,
+            ));
+        }
         let args = &self.with_lookups(tool, args).await?;
         let mut tx = begin(&self.state, &self.principal.tenant).await?;
         let draft = match tool {
@@ -478,23 +537,17 @@ impl DbTools {
         } else {
             spec.label
         };
-        Ok(ToolOutput {
-            status: VantiosToolStatus::Ok,
-            summary: "Esperando tu confirmación".into(),
-            content: format!(
-                "La acción «{shown}» NO se ejecutó: quedó pendiente hasta que el usuario la confirme en pantalla. Avisale que tiene que confirmarla y no la repitas."
-            ),
-            sources: Vec::new(),
-            confirm: Some(Box::new(ConfirmRequest {
-                pending_action_id: pending_action_id.to_string(),
-                tool: tool.to_string(),
-                title: draft.title,
-                summary: draft.summary,
-                card: draft.card.map(Box::new),
-            })),
-            visual_report: None,
-            activate_tools: Vec::new(),
-        })
+        let content = format!(
+            "La acción «{shown}» NO se ejecutó: quedó pendiente hasta que el usuario la confirme en pantalla. Avisale que tiene que confirmarla y no la repitas."
+        );
+        Ok(waiting(
+            tool,
+            pending_action_id,
+            draft.title,
+            draft.summary,
+            draft.card,
+            content,
+        ))
     }
 
     /// The arguments of a create or edit with every looked-up record named by the person resolved
@@ -545,6 +598,216 @@ impl DbTools {
     fn is_order(&self, args: &Value) -> bool {
         self.object_name(args)
             .is_ok_and(|name| name == crate::orders::ORDER)
+    }
+
+    /// The load of a spreadsheet this person attached to this conversation, or the draft made
+    /// of it with the corrections the person asked for. It stores its own waiting action. File
+    /// and draft are found here: no id comes from the model.
+    async fn propose_import(&self, args: &Value) -> Result<Proposal, Failed> {
+        let word = |key: &str| args.get(key).and_then(Value::as_str).map(str::trim);
+        let object = word("object")
+            .filter(|o| ["Product", "Customer"].contains(o))
+            .ok_or_else(|| Failed::new("Decí si el archivo trae productos o clientes."))?;
+        let changes = changes_of(args)?;
+        let on_existing = word("on_existing").filter(|s| !s.is_empty());
+        if on_existing.is_some_and(|s| !["update", "skip"].contains(&s)) {
+            return Err(Failed::new(
+                "Con los que ya existen: actualizarlos o dejarlos.",
+            ));
+        }
+        let named = word("file")
+            .filter(|s| !s.is_empty())
+            .map(str::to_lowercase);
+        let mut tx = begin(&self.state, &self.principal.tenant).await?;
+        let found = tx
+            .list_ai_attachments_of_thread(self.thread_id)
+            .await
+            .map_err(|e| ApiError::internal(&e))?
+            .into_iter()
+            .rfind(|f| {
+                f.user_id == self.principal.user.id
+                    && f.kind == Kind::Sheet.as_str()
+                    && named
+                        .as_ref()
+                        .is_none_or(|n| f.file_name.to_lowercase() == *n)
+            });
+        let nav = navigation_for(&mut tx, &self.principal).await?;
+        drop(tx);
+        let slug = import_screen(&nav, object);
+        // A live draft of this very file and object is what every call goes on with, so what
+        // was corrected is never lost: starting again takes the file attached again.
+        let latest = match &found {
+            Some(file) => {
+                crate::sellium_import::latest(
+                    &self.state,
+                    &self.principal,
+                    self.thread_id,
+                    file.id,
+                    object,
+                )
+                .await?
+            }
+            None => Latest::Missing,
+        };
+        let changes = changes.unwrap_or_default();
+        match (latest, &found) {
+            (Latest::Draft(id), Some(file)) => {
+                return crate::sellium_import::correct_load(
+                    &self.state,
+                    &self.principal,
+                    id,
+                    &changes,
+                    on_existing,
+                    self.screen(&slug, file.id),
+                )
+                .await
+                .map_err(import_failure);
+            }
+            (Latest::Saved, _) if !changes.is_empty() => {
+                return Err(Failed::new(
+                    "Esa carga ya se guardó: desde el chat no se corrige. No se cambió nada.",
+                ));
+            }
+            _ if !changes.is_empty() => {
+                return Err(Failed::new(
+                    "No hay una revisión abierta de ese archivo en esta conversación. Pedile que lo revise primero. No se cambió nada.",
+                ));
+            }
+            _ => {}
+        }
+        let Some(row) = found else {
+            return Err(Failed::new(
+                "No encontré esa planilla entre las que la persona adjuntó en esta conversación. Pedile que adjunte el Excel (.xlsx) o CSV.",
+            ));
+        };
+        let attachment = row.id;
+        let Some(file) = attachments::load(&self.state, &self.principal, vec![row])
+            .await?
+            .pop()
+        else {
+            return Err(Failed::new("No pude leer ese archivo."));
+        };
+        let turn = crate::sellium_import::turn()
+            .await
+            .map_err(|e| Failed::new(&e.detail))?;
+        crate::sellium_import::propose(
+            &self.state,
+            &self.principal,
+            object,
+            &file.row.file_name,
+            file.bytes,
+            on_existing,
+            self.screen(&slug, attachment),
+            &turn,
+        )
+        .await
+        .map_err(import_failure)
+    }
+
+    /// The arguments of an import as they are kept: only those of its schema, each field of a
+    /// correction by its key. A name that is not a field, and its value, are not kept: the rule
+    /// of hidden fields could not place them.
+    pub(super) async fn keyed_corrections(&self, args: &Value) -> Value {
+        const UNKNOWN: &str = "(campo no reconocido)";
+        const INVALID: &str = "(no válido)";
+        let Some(said) = args.as_object() else {
+            return json!("(argumentos no válidos)");
+        };
+        let one_of = |v: &Value, known: [&str; 2]| {
+            v.as_str()
+                .filter(|s| known.contains(&s.trim()))
+                .map_or_else(|| json!(INVALID), |_| v.clone())
+        };
+        let mut kept = Map::new();
+        for (key, value) in said {
+            match key.as_str() {
+                "object" => kept.insert(key.clone(), one_of(value, ["Product", "Customer"])),
+                "on_existing" => kept.insert(key.clone(), one_of(value, ["update", "skip"])),
+                "file" if value.is_string() => kept.insert(key.clone(), value.clone()),
+                _ => None,
+            };
+        }
+        let Some(corrections) = said.get("corrections").filter(|c| !c.is_null()) else {
+            return Value::Object(kept);
+        };
+        let Some(corrections) = corrections.as_array() else {
+            kept.insert("corrections".into(), json!(INVALID));
+            return Value::Object(kept);
+        };
+        let fields = self.import_fields(said.get("object")).await;
+        let list: Vec<Value> = corrections
+            .iter()
+            .map(|item| {
+                let mut out = Map::new();
+                let row = item
+                    .get("row")
+                    .and_then(|r| r.as_u64().or_else(|| r.as_str()?.trim().parse().ok()));
+                if let Some(row) = row {
+                    out.insert("row".into(), json!(row));
+                }
+                if let Some(leave_out) = item.get("leave_out").and_then(Value::as_bool) {
+                    out.insert("leave_out".into(), json!(leave_out));
+                }
+                let written = item.get("field").and_then(Value::as_str);
+                let key = written.and_then(|w| {
+                    resolve_field(fields.iter().map(|(k, l)| (k.as_str(), l.as_str())), w)
+                });
+                let value = item.get("value");
+                if let Some(key) = key {
+                    out.insert("field".into(), json!(key));
+                    if let Some(v) = value.filter(|v| !v.is_object() && !v.is_array()) {
+                        out.insert("value".into(), v.clone());
+                    }
+                } else {
+                    if written.is_some() {
+                        out.insert("field".into(), json!(UNKNOWN));
+                    }
+                    if value.is_some() {
+                        out.insert("value".into(), json!(UNKNOWN));
+                    }
+                }
+                Value::Object(out)
+            })
+            .collect();
+        kept.insert("corrections".into(), Value::Array(list));
+        Value::Object(kept)
+    }
+
+    /// `(key, label)` of every field of the object a call names, or of both; none when they
+    /// cannot be read, so no value is kept.
+    async fn import_fields(&self, object: Option<&Value>) -> Vec<(String, String)> {
+        let named = object.and_then(Value::as_str);
+        let objects: Vec<&str> = ["Product", "Customer"]
+            .into_iter()
+            .filter(|o| named.is_none_or(|n| n != "Product" && n != "Customer" || n == *o))
+            .collect();
+        let read = async {
+            let mut tx = begin(&self.state, &self.principal.tenant).await?;
+            let mut out = Vec::new();
+            for api_name in objects {
+                let object = load_by_api_name(&mut tx, api_name).await?;
+                let mut fields = field_list(&mut tx, &object, false).await?.items;
+                for field in &mut fields {
+                    builtin::present(&object.api_name, field);
+                    out.push((
+                        payload_key(&field.api_name).to_string(),
+                        field.label.clone(),
+                    ));
+                }
+            }
+            Ok::<_, ApiError>(out)
+        };
+        read.await.unwrap_or_default()
+    }
+
+    fn screen<'a>(&'a self, slug: &'a str, attachment: Uuid) -> Screen<'a> {
+        Screen {
+            slug,
+            delimiter: &self.delimiter,
+            thread: self.thread_id,
+            attachment,
+            expires_at: chrono::Utc::now() + chrono::Duration::minutes(PENDING_TTL_MINUTES),
+        }
     }
 
     async fn draft_approval(&self, tx: &mut TenantTx, args: &Value) -> Result<Draft, Failed> {
@@ -1391,6 +1654,83 @@ async fn navigation_for(
 ) -> Result<NavigationDto, ApiError> {
     let rows = tx.navigation_rows().await.map_err(|e| internal(&e))?;
     Ok(crate::navigation::assemble_navigation(&rows, principal))
+}
+
+/// The most rows one call may correct.
+const MAX_CHANGES: usize = 50;
+
+/// The `corrections` of a call; `None` when it does not say any.
+fn changes_of(args: &Value) -> Result<Option<Vec<Change>>, Failed> {
+    let list = match args.get("corrections") {
+        None | Some(Value::Null) => return Ok(None),
+        Some(Value::Array(list)) if list.len() <= MAX_CHANGES => list,
+        Some(_) => {
+            return Err(Failed::new(
+                "`corrections` debe ser una lista de hasta 50 cambios. No se cambió nada.",
+            ));
+        }
+    };
+    list.iter()
+        .map(|item| {
+            let row = item
+                .get("row")
+                .and_then(|r| r.as_u64().or_else(|| r.as_str()?.trim().parse().ok()))
+                .and_then(|r| u32::try_from(r).ok())
+                .ok_or_else(|| {
+                    Failed::new("Cada corrección necesita el número de fila. No se cambió nada.")
+                })?;
+            Ok(Change {
+                row,
+                field: item
+                    .get("field")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|f| !f.is_empty())
+                    .map(str::to_string),
+                value: item.get("value").and_then(|v| match v {
+                    // With nothing to empty, a null is no value.
+                    Value::Null if item.get("field").is_none() || item["leave_out"] == true => None,
+                    Value::Null => Some(String::new()),
+                    Value::String(s) => Some(s.clone()),
+                    other => Some(other.to_string()),
+                }),
+                leave_out: item.get("leave_out").and_then(Value::as_bool),
+            })
+        })
+        .collect::<Result<_, _>>()
+        .map(Some)
+}
+
+fn import_failure(refused: Refused) -> Failed {
+    match refused {
+        Refused::Nothing { why, rows } => Failed::told(&why, &rows),
+        Refused::Rejected(why) => Failed::told("No se cambió nada.", &format!(" {why}")),
+        Refused::Failed(e) if e.status == axum::http::StatusCode::FORBIDDEN => {
+            Failed::new(&e.detail)
+        }
+        // What is said of a file may name its sheets: fenced, like any stored text.
+        Refused::Failed(e) if e.status.as_u16() < 500 || e.code == crate::error::code::BUSY => {
+            Failed::with_data("No pude traer ese archivo.", e.detail)
+        }
+        Refused::Failed(e) => Failed::from(e),
+    }
+}
+
+/// The tab of Sellium that holds the object: where its import screen is.
+pub(super) fn import_screen(nav: &NavigationDto, object: &str) -> String {
+    nav.apps
+        .iter()
+        .filter(|a| a.slug == "sellium")
+        .flat_map(|a| &a.tabs)
+        .find(|t| t.object_api_name.as_deref() == Some(object))
+        .map_or_else(|| format!("{}s", object.to_lowercase()), |t| t.slug.clone())
+}
+
+pub(super) async fn navigation_of(
+    tx: &mut TenantTx,
+    principal: &Principal,
+) -> Result<NavigationDto, ApiError> {
+    navigation_for(tx, principal).await
 }
 
 /// Runs a confirmed write of this module as the caller, inside the confirming transaction. The

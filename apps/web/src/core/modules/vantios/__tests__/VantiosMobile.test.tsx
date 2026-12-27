@@ -5,7 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { resetNavigationStore, seedNavigationForTests } from '@/core/navigation/navigationStore';
 import { createNavApp } from '@/core/navigation/createNavApp';
 
-vi.mock('next/navigation', () => ({ usePathname: () => '/arconte/mesa' }));
+vi.mock('next/navigation', () => ({ usePathname: () => '/arconte/mesa', useRouter: () => ({ refresh: vi.fn() }) }));
 
 import { VantiosChat } from '../VantiosChat';
 

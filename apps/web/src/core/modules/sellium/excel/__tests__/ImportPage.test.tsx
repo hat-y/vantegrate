@@ -47,14 +47,15 @@ const lost = new TypeError('failed to fetch');
 beforeEach(() => {
   router.refresh.mockReset();
   calls = [];
-  answers = { 'GET /l1': draft, 'GET /l1/review': review, 'PATCH /l1': draft };
+  answers = { 'GET /': { items: [] }, 'GET /l1': draft, 'GET /l1/review': review, 'PATCH /l1': draft };
   permissions.current = new Set(['tool.sellium-import:execute', 'products:read', 'products:create', 'products:edit']);
   window.history.replaceState(null, '', '/sellium/products/import');
   global.fetch = vi.fn(async (input: string, init?: RequestInit) => {
     const url = new URL(input, 'http://x');
     const method = init?.method ?? 'GET';
     const path = url.pathname.replace('/api/sellium/imports', '') || '/';
-    calls.push({ method, url: path + url.search, body: typeof init?.body === 'string' ? JSON.parse(init.body) : init?.body });
+    // The list of earlier loads is read on its own: the steps of a load are what is counted.
+    if (!(method === 'GET' && path === '/')) calls.push({ method, url: path + url.search, body: typeof init?.body === 'string' ? JSON.parse(init.body) : init?.body });
     let answer = answers[`${method} ${path}`];
     if (Array.isArray(answer)) answer = answer.length > 1 ? answer.shift() : answer[0];
     if (answer instanceof Promise) answer = await answer;
@@ -674,5 +675,73 @@ describe('the pages of the review', () => {
     });
     expect(screen.queryByRole('button', { name: 'Corregir la fila 99' })).toBeNull();
     expect(screen.getAllByRole('button', { name: 'Corregir la fila 80' }).length).toBeGreaterThan(0);
+  });
+});
+
+describe('earlier loads', () => {
+  const item = { id: 'l1', fileName: 'Lista de precios.xlsx', status: 'saved', savedAt: '2026-12-25T15:05:00Z', expiresAt: '2027-01-24T15:05:00Z', created: 1102, updated: 1 };
+  const undone = { ...item, id: 'l0', fileName: 'vieja.csv', status: 'undone', created: 1, updated: 0 };
+  const section = () => screen.findByRole('region', { name: 'Cargas anteriores' });
+
+  it('lists them under the file and «Ver» opens that one with its undo', async () => {
+    answers['GET /'] = { items: [item, undone] };
+    answers['GET /l1'] = saved;
+    open();
+    const list = await section();
+    expect(list.textContent).toContain('Tus cargas de productos de los últimos 30 días.');
+    const [first, second] = within(list).getAllByRole('listitem');
+    expect(first.textContent).toContain('Lista de precios.xlsx');
+    expect(first.textContent).toMatch(/25\/12\/2026,? 12:05/);
+    expect(first.textContent).toContain('1.102 nuevos, 1 actualizado');
+    expect(first.textContent).not.toContain('Deshecha');
+    expect(second.textContent).toContain('1 nuevo, 0 actualizados');
+    expect(second.textContent).toContain('Deshecha');
+    fireEvent.click(within(first).getByRole('button', { name: /^Ver Lista de precios\.xlsx/ }));
+    expect(await screen.findByRole('button', { name: 'Deshacer la carga' })).toBeTruthy();
+    expect(window.location.search).toBe('?load=l1');
+    expect(screen.queryByRole('region', { name: 'Cargas anteriores' })).toBeNull();
+  });
+
+  it('shows nothing without loads', async () => {
+    const answered = vi.fn();
+    answers['GET /'] = { get items() { answered(); return []; } };
+    open();
+    await waitFor(() => expect(answered).toHaveBeenCalled());
+    expect(screen.queryByText('Cargas anteriores')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('a list that cannot be read still lets the person choose a file, and can be retried', async () => {
+    answers['GET /'] = [new Problem(500, {}), { items: [item] }];
+    answers['POST /'] = draft;
+    open();
+    expect((await screen.findByRole('alert')).textContent).toContain('No pudimos leer tus cargas anteriores');
+    fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
+    expect((await section()).textContent).toContain('Lista de precios.xlsx');
+    expect(screen.queryByRole('alert')).toBeNull();
+    pick();
+    expect(await screen.findByRole('heading', { name: 'Decinos qué es cada columna' })).toBeTruthy();
+  });
+
+  it('is read again when the file is asked for again', async () => {
+    answers['GET /'] = { items: [undone] };
+    answers['GET /l1'] = { ...saved, status: 'undone', undo: { deleted: 1, restored: 0, leftAlone: [] } };
+    open('?load=l1');
+    fireEvent.click(await screen.findByRole('button', { name: 'Traer otro archivo' }));
+    expect((await section()).textContent).toContain('vieja.csv');
+  });
+
+  it('a file still being read does not take over the load that was opened', async () => {
+    let answer: (v: unknown) => void = () => {};
+    answers['POST /'] = new Promise((resolve) => (answer = resolve));
+    answers['GET /'] = { items: [item] };
+    answers['GET /l1'] = saved;
+    open();
+    pick();
+    fireEvent.click(await screen.findByRole('button', { name: /^Ver / }));
+    await screen.findByRole('button', { name: 'Deshacer la carga' });
+    await act(async () => answer({ ...draft, id: 'l2' }));
+    expect(window.location.search).toBe('?load=l1');
+    expect(screen.getByRole('button', { name: 'Deshacer la carga' })).toBeTruthy();
   });
 });

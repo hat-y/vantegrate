@@ -22,6 +22,16 @@ pub struct ImportRow {
     pub expires_at: DateTime<Utc>,
 }
 
+/// A finished load as listed: never its sheets.
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct FinishedImport {
+    pub id: Uuid,
+    pub file_name: String,
+    pub status: String,
+    pub result: String,
+    pub expires_at: DateTime<Utc>,
+}
+
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct ImportRecord {
     pub record_id: Uuid,
@@ -146,10 +156,62 @@ impl TenantTx {
         .await?)
     }
 
+    /// The person's saved or undone loads of an object that can still be opened, newest saved
+    /// first: `expires_at` is set by the save alone, always the same time after it.
+    pub async fn finished_imports(
+        &mut self,
+        user: Uuid,
+        object: &str,
+    ) -> Result<Vec<FinishedImport>, StoreError> {
+        Ok(sqlx::query_as(
+            "SELECT id, file_name, status, result::text AS result, expires_at \
+             FROM sellium_imports \
+             WHERE user_id = $1 AND object = $2 AND status IN ('saved', 'undone') \
+                   AND expires_at >= now() \
+             ORDER BY expires_at DESC, id DESC LIMIT 100",
+        )
+        .bind(user)
+        .bind(object)
+        .fetch_all(&mut **self)
+        .await?)
+    }
+
     pub async fn set_import_setup(&mut self, id: Uuid, setup: &str) -> Result<(), StoreError> {
         sqlx::query("UPDATE sellium_imports SET setup = $2::text::jsonb WHERE id = $1")
             .bind(id)
             .bind(setup)
+            .execute(&mut **self)
+            .await?;
+        Ok(())
+    }
+
+    /// The person's newest load of one attachment and object made in a conversation:
+    /// `(id, status, expired)`.
+    pub async fn latest_thread_import(
+        &mut self,
+        user: Uuid,
+        thread: Uuid,
+        attachment: Uuid,
+        object: &str,
+    ) -> Result<Option<(Uuid, String, bool)>, StoreError> {
+        Ok(sqlx::query_as(
+            "SELECT id, status, expires_at < now() FROM sellium_imports \
+             WHERE user_id = $1 AND setup ->> 'thread' = $2 AND setup ->> 'attachment' = $3 \
+               AND object = $4 ORDER BY id DESC LIMIT 1",
+        )
+        .bind(user)
+        .bind(thread.to_string())
+        .bind(attachment.to_string())
+        .bind(object)
+        .fetch_optional(&mut **self)
+        .await?)
+    }
+
+    /// Alone, until the transaction ends, at making and cancelling the cards of the loads of a
+    /// conversation.
+    pub async fn lock_thread_imports(&mut self, thread: Uuid) -> Result<(), StoreError> {
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+            .bind(format!("vantios-import-cards:{}:{thread}", self.tenant_id))
             .execute(&mut **self)
             .await?;
         Ok(())

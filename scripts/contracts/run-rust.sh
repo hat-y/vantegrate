@@ -522,7 +522,7 @@ echo "[rust] vantios_rust (VantiOS chat turn: tool then text streamed in order a
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 LIMITS_BASE_URL="http://$HOST:$LIMITS_PORT" OPENROUTER_STUB_ADDR="$HOST:$OPENROUTER_STUB_PORT" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
-  perl -e 'alarm 300; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test vantios_rust -- --ignored --test-threads=1 \
+  perl -e 'alarm 600; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test vantios_rust -- --ignored --test-threads=1 \
     --skip writes:: --skip orders:: --skip stats:: --skip knowledge:: --skip permissions:: --skip attachments:: --skip voice:: --skip setup:: --skip conversations::
 fi
 # vantios_rust is split by module (lesson 7: the whole suite took ~212 s locally, 70% of its alarm,
@@ -659,11 +659,11 @@ CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
 fi
 
 if step arconte_intake_rust; then
-echo "[rust] arconte_intake_rust (Arconte upload intake + reading job: per-file limits, capability, tenant isolation, direct reading with each company's key, failures, reprocess, control re-reading)"
+echo "[rust] arconte_intake_rust (Arconte upload intake + reading job: per-file limits, capability, tenant isolation, direct reading with each company's key, failures, reprocess, control re-reading; the Laboratory's tests and cases of documents)"
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 OPENROUTER_STUB_ADDR="$HOST:$OPENROUTER_STUB_PORT" OLD_WEBHOOK_ADDR="$HOST:$OLD_WEBHOOK_PORT" SERVER_LOG="$SERVER_LOG" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
-  perl -e 'alarm 600; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test arconte_intake_rust -- --ignored --test-threads=1
+  perl -e 'alarm 900; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test arconte_intake_rust -- --ignored --test-threads=1
 fi
 
 if step arconte_console_rust; then
@@ -723,7 +723,7 @@ CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
 fi
 
 if step agent_lab_rust; then
-echo "[rust] agent_lab_rust (Laboratory: its own grant, agents of the contracted modules, the model in use per tenant)"
+echo "[rust] agent_lab_rust (Laboratory: its own grant, agents of the contracted modules, the model in use per tenant, the gates of the cases)"
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
   perl -e 'alarm 120; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test agent_lab_rust -- --ignored --test-threads=1

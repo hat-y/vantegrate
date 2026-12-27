@@ -1,13 +1,16 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type {
+  VantiosCardDto,
   VantiosEvent,
   VantiosRunContext,
   VantiosThreadDetailDto,
   VantiosVisualReportDto,
 } from '@vantegrate/api-types';
-import type { ChatAttachment, ChatFeedback, ChatVoice, ChatMessage, FeedbackReasonKey, RunFailure, StepStatus, ToolStep } from './chatTypes';
+import type { ChatAttachment, ChatFeedback, ChatVoice, ChatMessage, FeedbackReasonKey, PendingConfirm, RunFailure, StepStatus, ToolStep } from './chatTypes';
+import { errorText } from '@/core/lib/errors/userError';
 import { RunHttpError, resumeRun, startRun, type RunCursor } from './runStream';
 
 const THREAD_KEY = 'vantios-thread';
@@ -34,6 +37,26 @@ function assistantMessage(id: string): ChatMessage {
 function isAbort(err: unknown): boolean {
   return err instanceof DOMException && err.name === 'AbortError';
 }
+
+/** The load of a card of an import, from its link to the review. */
+function loadOf(card?: VantiosCardDto): string | null {
+  return /[?&]load=([^&]+)/.exec(card?.link?.href ?? '')?.[1] ?? null;
+}
+
+/** A card still waiting that `next` takes the place of: same file and object, or same load. */
+function replaceable(confirm: PendingConfirm, next: VantiosCardDto): boolean {
+  const { kind } = confirm.state;
+  if (confirm.tool !== 'sellium.import' || (kind !== 'pending' && kind !== 'failed')) return false;
+  const { card } = confirm;
+  return (
+    (!!next.group && card?.group === next.group) ||
+    (!!loadOf(next) && loadOf(card) === loadOf(next))
+  );
+}
+
+/** A load that answered nothing may have been saved. */
+const LOAD_ANSWER_LOST =
+  'No sabemos si se guardó. Tocá «Aprobar» de nuevo: si ya está guardada, no se carga dos veces.';
 
 export function messagesFromThread(detail: VantiosThreadDetailDto): ChatMessage[] {
   return detail.messages
@@ -92,8 +115,10 @@ export function useVantiosChat(getContext: () => VantiosRunContext | null) {
   /** Server id of each live answer, learnt from its first text delta (what 👍/👎 is sent to). */
   const serverIdsRef = useRef(new Map<string, string>());
   const frameRef = useRef<number | null>(null);
+  const router = useRouter();
   const messagesRef = useRef<ChatMessage[]>([]);
-  useEffect(() => {
+  // Before paint: a click on a card just drawn reads the messages that hold it.
+  useLayoutEffect(() => {
     messagesRef.current = messages;
   });
   const contextRef = useRef(getContext);
@@ -162,6 +187,16 @@ export function useVantiosChat(getContext: () => VantiosRunContext | null) {
         case 'ACTION_CONFIRM_REQUIRED': {
           flush();
           const d = event.data;
+          const next = d.tool === 'sellium.import' ? d.card : undefined;
+          if (next) {
+            setMessages((list) =>
+              list.map((m) =>
+                m.id !== aid && m.confirm && replaceable(m.confirm, next)
+                  ? { ...m, confirm: { ...m.confirm, state: { kind: 'replaced' } } }
+                  : m,
+              ),
+            );
+          }
           patch(aid, (m) => ({
             ...m,
             confirm: {
@@ -336,6 +371,11 @@ export function useVantiosChat(getContext: () => VantiosRunContext | null) {
       const set = (state: NonNullable<ChatMessage['confirm']>['state']) =>
         patch(aid, (m) => (m.confirm ? { ...m, confirm: { ...m.confirm, state } } : m));
       set({ kind: 'working' });
+      // A load writes by the hundred and is refused for reasons the person can act on.
+      const loading =
+        decision === 'confirm' &&
+        messagesRef.current.find((m) => m.id === aid)?.confirm?.tool === 'sellium.import';
+      const failed = loading ? LOAD_ANSWER_LOST : 'No se pudo completar la acción. Probá de nuevo.';
       try {
         const res = await fetch(`/api/ai/actions/${encodeURIComponent(actionId)}/${decision}`, {
           method: 'POST',
@@ -346,24 +386,49 @@ export function useVantiosChat(getContext: () => VantiosRunContext | null) {
               ? { kind: 'confirmed', at: new Date().toISOString() }
               : { kind: 'rejected' },
           );
+          // The list behind the panel is from before the load. Not for the other actions: a
+          // refresh drops an edit in progress of the record on screen.
+          if (loading) router.refresh();
+          return;
+        }
+        const problem = (await res.json().catch(() => null)) as {
+          code?: string;
+          detail?: string;
+        } | null;
+        const code = problem?.code ?? '';
+        if (
+          loading &&
+          code !== 'AI_ACTION_NOT_PENDING' &&
+          (res.status !== 404 || code.startsWith('IMPORT_'))
+        ) {
+          // The action is still waiting: the buttons stay. A refusal says why; only a time-out
+          // or a failure that says nothing leaves the save in doubt.
+          const timedOut = res.status === 408 || res.status === 504;
+          set({
+            kind: 'failed',
+            message: timedOut
+              ? LOAD_ANSWER_LOST
+              : errorText({
+                  status: res.status,
+                  code,
+                  detail: problem?.detail,
+                  fallback: res.status >= 500 ? LOAD_ANSWER_LOST : 'No se pudo completar la acción.',
+                }),
+          });
         } else if (res.status === 404) {
           set({ kind: 'gone', message: 'Esta acción ya no está disponible.' });
         } else if (res.status === 409) {
           // Changed data: the server says what changed; the other conflicts are a decided action.
-          const problem = (await res.json().catch(() => null)) as {
-            code?: string;
-            detail?: string;
-          } | null;
           const stale = problem?.code === 'AI_ACTION_STALE' ? problem.detail : undefined;
           set({ kind: 'gone', message: stale ?? 'Esta acción ya se resolvió o venció.' });
         } else {
-          set({ kind: 'failed', message: 'No se pudo completar la acción. Probá de nuevo.' });
+          set({ kind: 'failed', message: failed });
         }
       } catch {
-        set({ kind: 'failed', message: 'No se pudo completar la acción. Probá de nuevo.' });
+        set({ kind: 'failed', message: failed });
       }
     },
-    [patch],
+    [patch, router],
   );
 
   /**
