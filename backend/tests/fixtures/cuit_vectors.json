@@ -1,0 +1,13 @@
+[
+  { "taxId": "30-71234567-1", "fault": null },
+  { "taxId": "30712345671", "fault": null },
+  { "taxId": "30-36151743-8", "fault": null },
+  { "taxId": "30000000090", "fault": null },
+  { "taxId": "30-36151743-1", "fault": "wrongDigit", "expected": 8, "printed": 1 },
+  { "taxId": "30-71234567-9", "fault": "wrongDigit", "expected": 1, "printed": 9 },
+  { "taxId": "30000000091", "fault": "wrongDigit", "expected": 0, "printed": 1 },
+  { "taxId": "30-00000004-0", "fault": "noValidDigit" },
+  { "taxId": "30-7123456-7", "fault": "length", "digits": 10 },
+  { "taxId": "307123456711", "fault": "length", "digits": 12 },
+  { "taxId": "sin datos", "fault": "length", "digits": 0 }
+]

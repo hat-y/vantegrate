@@ -5,7 +5,7 @@
 //! permissions of the form. A load is its creator's only.
 
 mod assistant;
-mod columns;
+pub(crate) mod columns;
 mod plan;
 mod problems;
 mod read;

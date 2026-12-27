@@ -20,6 +20,7 @@ Nothing is pushed or deployed without the owner's word.
 - [x] T3b corrections of L7. Route: the same worker.
 - [x] T5 (S7, S8) corrections and advice in the chat. No migration, no new grant. Route: the same worker.
 - [x] T5b rules R1-R7. Route: the same worker.
+- [ ] T7 (R8) and main merged. Route: the same worker.
 - [x] T6 verification of T5 and a talk with the real model. Route: gentle-ai-verify, then inline.
 - [x] T4 independent verification of T2 and T3 (migration, grants, writes by the thousand), browser walk, `check.sh`, contracts. Route: gentle-ai-verify.
 
@@ -53,6 +54,8 @@ Nothing is pushed or deployed without the owner's word.
 - R6 A field name is resolved to its key before anything is stored, and what is stored in the trace is the key: the rule of hidden fields sees the same field the import does, however it was written.
 - R7 The reasons told to the model carry no example value (no «como 12», «como 1.234,50», «como 31/12/2026»); they say the format in words. The description says: a «sí» accepts only a concrete value VantiOS proposed for that row and field in its previous message, taken or converted from what that row says («doce» → 12); an example is never a proposal; if the row does not hold it, ask for it again. After the first list, answer short: what changed and how many are left.
 
+- R8 A call for an attachment and object that already have a live draft of VantiOS in the conversation goes on with that draft, with `corrections` or without them, applying `on_existing` if it comes: what the person corrected is never lost in silence. Starting again needs the file attached again, or no live draft (saved, undone, expired). (L21)
+
 ## Log
 - L1 Owner, 2026-12-26, after «Primero haría **Cargas anteriores** […] ¿Arranco por ahí y después sigo con VantiOS?», verbatim: «Si seria eso». Before, verbatim: «Por cierto esto le agregaste permisos sets ? Para que Vanti en algun momento pueda usarlos?»
 - L2 Decisions: the list lives in the import page and not in a new screen (one place, reached from «Nuevo → Muchos, desde un Excel o CSV»). VantiOS brings in; exporting through VantiOS was not proposed and stays out.
@@ -74,3 +77,4 @@ Nothing is pushed or deployed without the owner's word.
 - L18 R1-R7 built, one test per rule at least (RED seen but for the unit test of R7); core 671, vantios_a 118, vantios_b 244, vantios_c 62, web 5559. If the sheet or the titles are changed in the screen, the chat no longer changes rows of that draft.
 - L19 Verified again (7da93594): the six blockers fixed, no way found to save what the card did not show, no deadlock and no double load in 36 concurrent rounds. Talk with the real model: «doce» → 12 and «$ 3.200 c/u» → 3200 proposed, asked and corrected on «si, corregilos asi»; what the file does not say was asked for, not invented; «si, dale» without a proposed value asks again. To close: losing `categories:create` is said as a permission; a good row displaced by a correction is named first on the card; a value under an unknown key of the call is not stored. Accepted: the same file attached twice gives two cards; the texts around an old draft or a moved title row.
 - L20 The three closings of L19 built, each with its test (RED seen).
+- L21 `check.sh` in green over 20a180d9. Native review of the corrections approved, four advisories: (R3-001) a second review without `corrections` started again and lost them in silence, now R8; (R3-003) a correction with a value and `leave_out` but no field is refused; the other two are accepted (L17) or were tried by the verifier («Estamos guardando otros datos»). main def2c3c7 merged: 0107 is in it, ours stays 0108.

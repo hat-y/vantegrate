@@ -137,7 +137,8 @@ enum TaxIdFault {
     },
 }
 
-/// Check digit (modulo 11) of a CUIT / CUIL: 11 digits, dashes and spaces ignored.
+/// Check digit (modulo 11) of a CUIT / CUIL: 11 digits, dashes and spaces ignored. The web repeats
+/// it (`core/lib/cuit.ts`); `backend/tests/fixtures/cuit_vectors.json` keeps both the same.
 fn tax_id_fault(tax_id: &str) -> Option<TaxIdFault> {
     let digits: Vec<u32> = tax_id.chars().filter_map(|c| c.to_digit(10)).collect();
     if digits.len() != 11 {
@@ -1196,6 +1197,28 @@ mod tests {
         assert!(!valid_tax_id("3071234567"), "10 digits");
         assert!(!valid_tax_id("307123456711"), "12 digits");
         assert!(!valid_tax_id(""));
+    }
+
+    #[test]
+    fn a_cuit_fails_here_for_the_same_reason_as_in_the_web() {
+        let vectors: Vec<Value> =
+            serde_json::from_str(include_str!("../../../tests/fixtures/cuit_vectors.json"))
+                .unwrap();
+        assert!(!vectors.is_empty());
+        for v in vectors {
+            let number = |key: &str| v[key].as_u64().unwrap();
+            let expected = match v["fault"].as_str() {
+                None => None,
+                Some("length") => Some(TaxIdFault::Length(number("digits") as usize)),
+                Some("noValidDigit") => Some(TaxIdFault::NoValidDigit),
+                Some("wrongDigit") => Some(TaxIdFault::WrongDigit {
+                    expected: number("expected") as u32,
+                    printed: number("printed") as u32,
+                }),
+                Some(other) => panic!("unknown fault {other}"),
+            };
+            assert_eq!(tax_id_fault(v["taxId"].as_str().unwrap()), expected, "{v}");
+        }
     }
 
     #[test]
