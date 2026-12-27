@@ -44,6 +44,9 @@ pub struct ChannelLineDto {
     pub responder: String,
     /// `pending` (not connected or not proven yet), `working` or `rejected` (Meta refused the key).
     pub state: String,
+    /// The line is on and its connection got no answer from Meta: it may already receive.
+    #[serde(rename = "connectionUnconfirmed")]
+    pub connection_unconfirmed: bool,
     /// The number customers see, as Meta reported it.
     #[typeshare(serialized_as = "Option<Option<String>>")]
     #[serde(rename = "customerPhone")]
@@ -232,9 +235,8 @@ pub struct ChannelStepDto {
     pub step: String,
     /// `ok`, `failed` or `pending` (not reached, or not happened yet).
     pub result: String,
-    /// A [`ChannelStepReason`].
     #[typeshare(serialized_as = "Option<Option<ChannelStepReason>>")]
-    pub reason: Option<String>,
+    pub reason: Option<ChannelStepReason>,
 }
 
 /// `POST .../lines/{id}/connect`, `/test` and `/disconnect`.

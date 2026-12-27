@@ -65,6 +65,8 @@ pub struct ChannelLine {
     pub predates_connect: bool,
     /// `assistant` or `people`.
     pub responder: String,
+    /// The last connection got no answer from Meta and nothing has settled it since.
+    pub connection_unconfirmed: bool,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -79,11 +81,13 @@ pub struct LineConnection<'a> {
     pub forget: bool,
     /// Meta holds our address for this number.
     pub connected: bool,
+    /// Meta may or may not have applied the change.
+    pub unconfirmed: bool,
 }
 
 const LINE_COLUMNS: &str = "id, channel, provider, external_line_id, display_name, is_active, \
     account_id, access_token_credential, app_secret_credential, customer_phone, verified_name, \
-    connected_at, first_message_at, key_unproven, predates_connect, responder, created_at, updated_at, \
+    connected_at, first_message_at, key_unproven, predates_connect, responder, connection_unconfirmed, created_at, updated_at, \
     (SELECT c.rejected_at FROM external_credentials c \
        WHERE c.tenant_id = channel_lines.tenant_id AND channel_lines.channel = 'Whatsapp' \
          AND c.provider = COALESCE(channel_lines.access_token_credential, 'meta_cloud_access_token') \
@@ -439,6 +443,8 @@ impl TenantTx {
                  WHEN $7 THEN COALESCE(connected_at, clock_timestamp()) ELSE connected_at END, \
                first_message_at = CASE WHEN $6 THEN NULL ELSE first_message_at END, \
                predates_connect = predates_connect AND NOT ($6 OR $7), \
+               connection_unconfirmed = \
+                 CASE WHEN $8 THEN true WHEN $6 OR $7 THEN false ELSE connection_unconfirmed END, \
                updated_at = clock_timestamp() \
              WHERE id = $1 AND operation_id = $2",
         )
@@ -449,6 +455,7 @@ impl TenantTx {
         .bind(change.verified_name)
         .bind(change.forget)
         .bind(change.connected)
+        .bind(change.unconfirmed)
         .execute(&mut **self)
         .await?;
         Ok(())
@@ -508,7 +515,8 @@ impl TenantTx {
         .execute(&mut **self)
         .await?;
         sqlx::query(
-            "UPDATE channel_lines SET first_message_at = clock_timestamp() \
+            "UPDATE channel_lines SET first_message_at = clock_timestamp(), \
+               connection_unconfirmed = false \
              WHERE id = $1 AND is_active AND first_message_at IS NULL",
         )
         .bind(id)

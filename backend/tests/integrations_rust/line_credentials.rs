@@ -200,7 +200,7 @@ async fn credential_row(key: &str) -> String {
 
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, CONTRACT_USERNAME, CONTRACT_PASSWORD"]
-async fn naming_a_credential_needs_the_credentials_tool_and_clearing_it_does_not() {
+async fn naming_or_clearing_a_key_and_turning_a_line_on_or_off_need_the_credentials_tool() {
     let h = host("acme");
     let t = admin(&h).await;
     let setup =
@@ -221,7 +221,7 @@ async fn naming_a_credential_needs_the_credentials_tool_and_clearing_it_does_not
         body[field] = json!(key);
         body
     };
-    let line = create_line(&h, &setup, &phone_id(), "FAKE no reference").await;
+    let line = create_line(&h, &t, &phone_id(), "FAKE no reference").await;
     line.assert_status(201);
     let id = line.body["id"].as_str().unwrap().to_string();
     let patch = format!("{BASE}/lines/{id}");
@@ -248,19 +248,36 @@ async fn naming_a_credential_needs_the_credentials_tool_and_clearing_it_does_not
     call(Method::PATCH, &h, &patch, Some(&allowed), Some(body))
         .await
         .assert_status(200);
-    // Without the tool: other members, and clearing, as before.
+    let (named, audit1) = (line_of(&list(&h, &t).await, &id), audit("acme").await.len());
+    // Removing a key, or turning the line off or on, changes what it receives and answers.
     for body in [
-        json!({ "displayName": "FAKE renamed", "accountId": "123" }),
-        json!({ "accessTokenCredential": null, "appSecretCredential": null }),
+        json!({ "appSecretCredential": null, "displayName": "FAKE changed" }),
+        json!({ "accessTokenCredential": null }),
+        json!({ "isActive": false }),
+        json!({ "isActive": true }),
     ] {
         call(Method::PATCH, &h, &patch, Some(&setup), Some(body))
             .await
+            .assert_problem(403, "FORBIDDEN");
+    }
+    assert_eq!(line_of(&list(&h, &t).await, &id), named, "nothing written");
+    assert_eq!(audit("acme").await.len(), audit1, "nothing audited");
+    // Without the tool: the other members, as before.
+    let body = json!({ "displayName": "FAKE renamed", "accountId": "123" });
+    call(Method::PATCH, &h, &patch, Some(&setup), Some(body))
+        .await
+        .assert_status(200);
+    for body in [
+        json!({ "isActive": false }),
+        json!({ "accessTokenCredential": null, "appSecretCredential": null }),
+    ] {
+        call(Method::PATCH, &h, &patch, Some(&allowed), Some(body))
+            .await
             .assert_status(200);
     }
-    assert_eq!(
-        line_of(&list(&h, &t).await, &id)["appSecretCredential"],
-        Value::Null
-    );
+    let cleared = line_of(&list(&h, &t).await, &id);
+    assert_eq!(cleared["appSecretCredential"], Value::Null);
+    assert_eq!(cleared["isActive"], false);
 }
 
 #[tokio::test]

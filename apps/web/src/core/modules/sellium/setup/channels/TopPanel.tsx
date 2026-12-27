@@ -24,6 +24,7 @@ export function TopPanel({
   canUseKeys,
   onConnect,
   onChangeKey,
+  onTest,
 }: {
   channel: Channel;
   company: CompanyKeys;
@@ -31,6 +32,7 @@ export function TopPanel({
   /** Opens what is missing first, else asks before connecting. */
   onConnect: () => void;
   onChangeKey: () => void;
+  onTest: () => void;
 }) {
   const copy = useCopy();
   const state = channelState(channel);
@@ -50,6 +52,12 @@ export function TopPanel({
       return {
         subtitle: 'Meta rechazó la clave: no puede contestar hasta que elijas otra.',
         action: button('Cambiar la clave', onChangeKey, !canUseKeys),
+      };
+    }
+    if (state === 'unconfirmed') {
+      return {
+        subtitle: 'La conexión quedó sin confirmar: puede que los mensajes ya estén llegando.',
+        action: button('Probar conexión', onTest, !canUseKeys),
       };
     }
     if (state === 'working') {

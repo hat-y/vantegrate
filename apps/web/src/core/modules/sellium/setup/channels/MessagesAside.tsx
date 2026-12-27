@@ -10,7 +10,7 @@ import Modal from '@/core/components/ui/Modal';
 import { briefInstant, shortInstant } from '@/core/setup/components/emailMailboxes/shared';
 import { CellText, SetupRow, SetupRowCard, SetupRows, setupBtn } from '@/core/setup/components/ui';
 import { LoadFailure } from '@/core/setup/components/ui/LoadFailure';
-import { channelMessagesQueryKey, fetchChannelMessages } from '@/core/setup/channels/client';
+import { CHANNEL_MESSAGES_MAX, channelMessagesQueryKey, fetchChannelMessages } from '@/core/setup/channels/client';
 import type { Channel } from './model';
 
 const RECENT = 3;
@@ -125,7 +125,7 @@ export function MessagesAside({ channel, canRead }: { channel: Channel; canRead:
           onClose={() => setAll(false)}
           size="lg"
           title="Últimos mensajes"
-          description={`Lo que llegó a «${channel.displayName}» y quién contestó.`}
+          description={`Los más recientes de «${channel.displayName}», hasta ${CHANNEL_MESSAGES_MAX}, y quién contestó.`}
           mobileSheet
           footer={
             <div className="flex justify-end">

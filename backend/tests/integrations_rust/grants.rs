@@ -1,4 +1,4 @@
-//! `tool.sellium-channels:execute` (S31): on top of `setup:manage` and the Sellium chat licence.
+//! `tool.sellium-channels:execute` (S31): on top of `setup:manage` and a channels licence.
 
 use super::*;
 
@@ -80,9 +80,11 @@ async fn managing_channels_needs_setup_and_its_own_grant_and_messages_the_consol
         ],
         "counts and a time: no name and no text"
     );
-    create_line(&h, &manager, &phone_id(), "FAKE by manager")
+    let rename = json!({ "displayName": "FAKE by manager" });
+    let path = format!("{BASE}/lines/{id}");
+    call(Method::PATCH, &h, &path, Some(&manager), Some(rename))
         .await
-        .assert_status(201);
+        .assert_status(200);
     let res = call(Method::GET, &h, &messages, Some(&manager), None).await;
     res.assert_problem(403, "FORBIDDEN");
     assert!(res.body.get("messages").is_none());
@@ -118,4 +120,43 @@ async fn managing_channels_needs_setup_and_its_own_grant_and_messages_the_consol
         .await
         .assert_problem(400, "VALIDATION_ERROR");
     }
+}
+
+/// A new line is active: with the company's app secret stored it receives from that moment on.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, CONTRACT_USERNAME, CONTRACT_PASSWORD"]
+async fn creating_a_line_that_could_receive_needs_the_credentials_tool() {
+    let h = host("globex");
+    let t = admin(&h).await;
+    let manager = credentials::user_with(&h, &t, &["setup:manage", CHANNELS_GRANT]).await;
+    let pool = sql().await;
+    sqlx::query(
+        "DELETE FROM external_credentials \
+         WHERE tenant_id = $1 AND provider = 'meta_cloud_app_secret'",
+    )
+    .bind(tenant_id(&pool, "globex").await)
+    .execute(&pool)
+    .await
+    .unwrap();
+    // No secret to check a signature with: it cannot receive.
+    create_line(&h, &manager, &phone_id(), "FAKE cannot receive")
+        .await
+        .assert_status(201);
+
+    let body = json!({ "value": "FAKE-company-secret-1234" });
+    let path = format!("{BASE}/credentials/app_secret");
+    call(Method::PUT, &h, &path, Some(&t), Some(body))
+        .await
+        .assert_status(200);
+    let (before, audits) = (list(&h, &t).await["lines"].clone(), audit("globex").await);
+    create_line(&h, &manager, &phone_id(), "FAKE would receive")
+        .await
+        .assert_problem(403, "FORBIDDEN");
+    assert_eq!(list(&h, &t).await["lines"], before, "nothing written");
+    assert_eq!(audit("globex").await, audits, "nothing audited");
+    let keeper =
+        credentials::user_with(&h, &t, &["setup:manage", CHANNELS_GRANT, CREDENTIAL]).await;
+    create_line(&h, &keeper, &phone_id(), "FAKE by keeper")
+        .await
+        .assert_status(201);
 }

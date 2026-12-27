@@ -1,7 +1,7 @@
 //! `/api/v1/admin/integrations/channels` (T69, S39, ADR-0001 D53): the provider lines of the
 //! tenant and the write-only credentials of the Meta Cloud API. Every route needs the
-//! `sellium-chat` licence, `setup:manage` and `tool.sellium-channels:execute` (401 without a
-//! session, 403 without any of them); writing a credential also needs
+//! `sellium-chat` or the `arconte` licence, `setup:manage` and `tool.sellium-channels:execute`
+//! (401 without a session, 403 without any of them); writing a credential also needs
 //! `tool.external-credentials:execute` (AGENTS.md rule 8): the values are `external_credentials`
 //! rows (`meta_cloud_access_token`, `meta_cloud_app_secret`, `meta_cloud_verify_token`, migration
 //! 0081), so this route is a thin wrapper over that store.
@@ -9,7 +9,7 @@
 //! | Route | Success | Errors |
 //! |---|---|---|
 //! | `GET /` | 200 `{encryptionEnabled, lines, credentials, figures}` | |
-//! | `GET /lines/{id}/messages` | 200 `{messages}` (also `tool.chat-console-read:execute`) | 400, 403, 404 |
+//! | `GET /lines/{id}/messages` | 200 `{messages}` (also `tool.chat-console-read:execute`; only Arconte: chats with a document) | 400, 403, 404 |
 //! | `POST /lines` | 201 line | 400, 409 `DUPLICATE_CHANNEL_LINE` |
 //! | `PATCH /lines/{id}` | 200 line | 400, 404 `CHANNEL_LINE_NOT_FOUND` |
 //! | `PUT /credentials/{kind}` | 200 `{kind, configured, fingerprint, updatedAt}` | 400, 403, 404, 503 `INTEGRATIONS_NOT_CONFIGURED` |
@@ -20,11 +20,14 @@
 //! last 4 characters. A line is disabled with `isActive: false` (never deleted); its channel and
 //! `externalLineId` are immutable. A line may carry its `accountId` (WABA, digits) and name the
 //! `bearer` external credentials it uses (`accessTokenCredential`, `appSecretCredential`; `null` =
-//! the company's). Naming one also needs `tool.external-credentials:execute`; clearing does not.
-//! Only the keys are stored and returned. A PATCH that changes nothing writes nothing. Without the
+//! the company's). A PATCH naming or clearing one, or carrying `isActive`, also needs
+//! `tool.external-credentials:execute`, and so does creating a line that could receive (it names a
+//! credential, or the company has an app secret: a new line is active). Only the keys are stored
+//! and returned. A PATCH that changes nothing writes nothing. Without the
 //! server's `CHANNEL_SECRETS_KEY` lines still work and credential writes answer 503.
 
 use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 
 use axum::Json;
 use axum::Router;
@@ -57,7 +60,7 @@ use crate::app::AppState;
 use crate::capability::{Principal, Requirement, recheck};
 use crate::error::{ApiError, code};
 use crate::external_credentials::{recheck_grant, require_grant};
-use crate::modules::require_module;
+use crate::modules::console_licence;
 use crate::navigation_admin::parse_members;
 use crate::permission_sets::{begin, internal, iso};
 use crate::validation::Fields;
@@ -94,7 +97,10 @@ impl FromRequestParts<AppState> for ChannelsAccess {
         state: &AppState,
     ) -> Result<Self, Self::Rejection> {
         let principal = Principal::from_request_parts(parts, state).await?;
-        require_module(&principal.modules, SELLIUM_CHAT)?;
+        // Either licence of the console: a company with only Arconte takes invoices by WhatsApp.
+        if console_licence(&principal.modules).is_none() {
+            return Err(ApiError::module_not_licensed(SELLIUM_CHAT));
+        }
         principal.require(ResourceType::Setup, SETUP_KEY, Action::Manage)?;
         principal.require(ResourceType::Tool, TOOL_SELLIUM_CHANNELS, Action::Execute)?;
         Ok(Self { principal })
@@ -113,7 +119,9 @@ pub fn routes() -> Router<AppState> {
 
 pub(crate) fn render_line(l: ChannelLine) -> ChannelLineDto {
     let state = l.state().to_string();
+    let connection_unconfirmed = l.is_active && l.connection_unconfirmed && state == "pending";
     ChannelLineDto {
+        connection_unconfirmed,
         responder: l.responder,
         state,
         customer_phone: l.customer_phone,
@@ -213,10 +221,27 @@ async fn line_messages(
     {
         return Err(not_found());
     }
-    let rows = tx
-        .channel_line_messages(id, limit)
+    // The console's rule (L19): only Arconte sees the chats that carry a document. Those are
+    // picked from the newest the server ever gives.
+    let scoped = console_licence(&access.principal.modules).is_some_and(|l| l.arconte_only);
+    let mut rows = tx
+        .channel_line_messages(id, if scoped { MESSAGES_MAX } else { limit })
         .await
         .map_err(|e| internal(&e))?;
+    if scoped {
+        let mut documented = HashMap::new();
+        for row in &rows {
+            if let Entry::Vacant(seen) = documented.entry(row.conversation_id) {
+                let has = tx
+                    .conversation_has_arconte_documents(row.conversation_id)
+                    .await
+                    .map_err(|e| internal(&e))?;
+                seen.insert(has);
+            }
+        }
+        rows.retain(|r| documented[&r.conversation_id]);
+        rows.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
+    }
     Ok(Json(ChannelMessagesDto {
         messages: rows
             .into_iter()
@@ -312,7 +337,7 @@ fn line_write_error(e: StoreError) -> ApiError {
     ApiError::validation(vec![unusable_credential(pointer)])
 }
 
-/// Before a line starts naming a credential: the grant again inside the transaction, and the lock
+/// Before a write that needs the credentials grant: the grant again inside the transaction, and the lock
 /// that keeps the credential's type from changing under the check.
 async fn guard_reference_write(tx: &mut TenantTx, actor: Uuid) -> Result<(), ApiError> {
     recheck_grant(tx, actor).await?;
@@ -377,7 +402,15 @@ async fn create_line(
     f.finish()?;
     let mut tx = begin(&state, &guard.principal.tenant).await?;
     recheck::<SelliumChannels>(&mut tx, guard.principal.user.id).await?;
-    if names_credential {
+    // A new line is active: with a secret to check signatures with, it receives at once.
+    let receives = names_credential
+        || tx
+            .channel_credential_statuses(PROVIDER_META_CLOUD)
+            .await
+            .map_err(|e| internal(&e))?
+            .iter()
+            .any(|s| s.kind == "app_secret");
+    if receives {
         guard_reference_write(&mut tx, guard.principal.user.id).await?;
     }
     check_references(
@@ -456,8 +489,11 @@ async fn update_line(
     let token = req.access_token_credential.as_ref().map(Option::as_deref);
     let secret = req.app_secret_credential.as_ref().map(Option::as_deref);
     check_account_id(&mut f, account.flatten());
-    let names_credential = token.flatten().is_some() || secret.flatten().is_some();
-    if names_credential {
+    // What the line receives and answers with, or whether it does: clearing included.
+    let touches_keys = ["accessTokenCredential", "appSecretCredential", "isActive"]
+        .iter()
+        .any(|member| map.contains_key(*member));
+    if touches_keys {
         require_grant(&guard.principal.capabilities)?;
     }
     f.finish()?;
@@ -466,7 +502,7 @@ async fn update_line(
     };
     let mut tx = begin(&state, &guard.principal.tenant).await?;
     recheck::<SelliumChannels>(&mut tx, guard.principal.user.id).await?;
-    if names_credential {
+    if touches_keys {
         guard_reference_write(&mut tx, guard.principal.user.id).await?;
     }
     check_references(&mut tx, token.flatten(), secret.flatten()).await?;

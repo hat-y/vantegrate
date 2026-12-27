@@ -84,6 +84,12 @@ describe('channels BFF -> Rust /api/v1/admin/integrations/channels', () => {
     expect(upstream()).toEqual([]);
   });
 
+  it('asks Rust for as many messages as were asked for, and nothing else', async () => {
+    const url = 'http://localhost:3000/api/setup/channels/lines/l1/messages?limit=50&x=1';
+    await msgs.GET(new Request(url) as never, ctx('l1'));
+    expect(upstream()[0]!.url).toBe(`${BASE}/lines/l1/messages?limit=50`);
+  });
+
   it('relays no other operation and keeps an id from leaving its route', async () => {
     expect((await operate.POST(req('POST'), ctx('l1', 'credentials'))).status).toBe(404);
     expect(upstream()).toEqual([]);

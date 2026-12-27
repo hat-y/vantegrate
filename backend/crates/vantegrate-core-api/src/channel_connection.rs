@@ -42,7 +42,7 @@ use vantegrate_core_store::secrets::SecretKeys;
 use vantegrate_core_store::{TenantContext, TenantTx, new_id};
 use vantegrate_core_types::FieldError;
 use vantegrate_core_types::channel_integrations::{
-    ChannelManualDto, ChannelOperationDto, ChannelStepDto,
+    ChannelManualDto, ChannelOperationDto, ChannelStepDto, ChannelStepReason as Reason,
 };
 
 use crate::app::AppState;
@@ -122,7 +122,7 @@ struct Held {
     /// The line as it was when the operation took it.
     line: ChannelLine,
     address: Option<String>,
-    token: Result<Secret, &'static str>,
+    token: Result<Secret, Reason>,
     has_app_secret: bool,
     /// The verification word: the stored one (connect) or the new one (manual).
     word: Option<Secret>,
@@ -132,12 +132,12 @@ struct Held {
     key_rejected: Option<bool>,
 }
 
-fn unreadable(e: CredentialsError) -> Result<&'static str, ApiError> {
+fn unreadable(e: CredentialsError) -> Result<Reason, ApiError> {
     match e {
         CredentialsError::Store(e) => Err(internal(&e)),
         CredentialsError::Secrets(e) => {
             tracing::error!(error = %e, "channel connection: a credential cannot be opened");
-            Ok("credential_unreadable")
+            Ok(Reason::CredentialUnreadable)
         }
     }
 }
@@ -234,7 +234,7 @@ async fn take(
     let named = line.access_token_credential.as_deref();
     let token = match tx.load_line_secret(&keys, named, "access_token").await {
         Ok(Some(token)) => Ok(Secret::new(token.expose())),
-        Ok(None) => Err("key_missing"),
+        Ok(None) => Err(Reason::KeyMissing),
         Err(e) => Err(unreadable(e)?),
     };
     let named = line.app_secret_credential.as_deref();
@@ -299,13 +299,13 @@ async fn take(
 }
 
 /// A step that did not pass; the ones after it stay `pending`.
-struct Failed(&'static str, &'static str);
+struct Failed(&'static str, Reason);
 
 impl Held {
-    fn mark(&mut self, step: &str, result: &str, reason: Option<&str>) {
+    fn mark(&mut self, step: &str, result: &str, reason: Option<Reason>) {
         if let Some(s) = self.steps.iter_mut().find(|s| s.step == step) {
             s.result = result.into();
-            s.reason = reason.map(str::to_string);
+            s.reason = reason;
         }
     }
 
@@ -318,10 +318,10 @@ impl Held {
             }
             Err(e) if e.is_key_rejected() => {
                 self.key_rejected = Some(true);
-                Err(Failed(step, "key_rejected"))
+                Err(Failed(step, Reason::KeyRejected))
             }
-            Err(e) if e.is_retryable() => Err(Failed(step, "unavailable")),
-            Err(_) => Err(Failed(step, "refused")),
+            Err(e) if e.is_retryable() => Err(Failed(step, Reason::Unavailable)),
+            Err(_) => Err(Failed(step, Reason::Refused)),
         }
     }
 
@@ -367,10 +367,10 @@ impl Held {
         let number = self.met("key", answer)?;
         self.mark("key", "ok", None);
         let account = self.line.account_id.clone();
-        let account = account.ok_or(Failed("number", "no_account"))?;
+        let account = account.ok_or(Failed("number", Reason::NoAccount))?;
         let answer = bounded(meta.account_has_number(&account, &phone, &token)).await;
         if !self.met("number", answer)? {
-            return Err(Failed("number", "number_not_in_account"));
+            return Err(Failed("number", Reason::NumberNotInAccount));
         }
         self.mark("number", "ok", None);
         Ok((token, account, number))
@@ -379,13 +379,13 @@ impl Held {
     async fn connect(&mut self) -> Result<Result<(), Failed>, ApiError> {
         // Without these Meta would be given an address that cannot work: it is not called.
         let Some(address) = self.address.clone() else {
-            return Ok(Err(Failed("address", "no_public_address")));
+            return Ok(Err(Failed("address", Reason::NoPublicAddress)));
         };
         if let Err(reason) = &self.token {
-            return Ok(Err(Failed("key", reason)));
+            return Ok(Err(Failed("key", *reason)));
         }
         if !self.has_app_secret {
-            return Ok(Err(Failed("address", "no_app_secret")));
+            return Ok(Err(Failed("address", Reason::NoAppSecret)));
         }
         let (token, account, number) = match self.check_key_and_number().await {
             Ok(found) => found,
@@ -393,7 +393,7 @@ impl Held {
         };
         let meta = self.state.outbound.meta().clone();
         let Some(word) = self.word.clone() else {
-            return Ok(Err(Failed("address", "credential_unreadable")));
+            return Ok(Err(Failed("address", Reason::CredentialUnreadable)));
         };
         // On before Meta is told anything: it may send here from that moment on.
         let on = LineConnection {
@@ -442,10 +442,11 @@ impl Held {
             if !matches!(self.met(step, read), Ok(true)) {
                 let unproven = LineConnection {
                     forget: true,
+                    unconfirmed: true,
                     ..Default::default()
                 };
                 self.write(&unproven).await?;
-                return Ok(Err(Failed(step, "unconfirmed")));
+                return Ok(Err(Failed(step, Reason::Unconfirmed)));
             }
         } else if let Err(failed) = self.met(step, answer) {
             let back = LineConnection {
@@ -464,7 +465,7 @@ impl Held {
             self.mark("firstMessage", "ok", None);
         }
         let Some(address) = self.address.clone() else {
-            return Ok(Err(Failed("address", "no_public_address")));
+            return Ok(Err(Failed("address", Reason::NoPublicAddress)));
         };
         let (token, account, number) = match self.check_key_and_number().await {
             Ok(found) => found,
@@ -488,14 +489,14 @@ impl Held {
             Err(failed) => return Ok(Err(failed)),
         };
         let found = if !subscribed {
-            Err(Failed("subscription", "not_subscribed"))
+            Err(Failed("subscription", Reason::NotSubscribed))
         } else {
             self.mark("subscription", "ok", None);
             if number.callback.as_deref() == Some(&address) {
                 self.mark("address", "ok", None);
                 Ok(())
             } else {
-                Err(Failed("address", "not_ours"))
+                Err(Failed("address", Reason::NotOurs))
             }
         };
         // Evidence either way: events come here, or they do not.
@@ -513,13 +514,13 @@ impl Held {
         self.mark("line", "ok", None);
         let token = self.token.clone().map_err(|r| Failed("address", r))?;
         let address = self.address.clone();
-        let address = address.ok_or(Failed("address", "no_public_address"))?;
+        let address = address.ok_or(Failed("address", Reason::NoPublicAddress))?;
         let meta = self.state.outbound.meta().clone();
         let phone = self.line.external_line_id.clone();
         let answer = bounded(meta.phone_number(&phone, &token)).await;
         let number = self.met("address", answer)?;
         if number.own_callback.as_deref() != Some(&address) {
-            self.mark("address", "ok", Some("not_ours"));
+            self.mark("address", "ok", Some(Reason::NotOurs));
             return Ok(());
         }
         let answer = bounded(meta.set_number_callback(&phone, None, &token)).await;
@@ -527,7 +528,7 @@ impl Held {
             let read = bounded(meta.phone_number(&phone, &token)).await;
             let returned = read.is_ok_and(|n| n.own_callback.as_deref() != Some(&address));
             if !returned {
-                return Err(Failed("address", "unconfirmed"));
+                return Err(Failed("address", Reason::Unconfirmed));
             }
         } else {
             self.met("address", answer)?;

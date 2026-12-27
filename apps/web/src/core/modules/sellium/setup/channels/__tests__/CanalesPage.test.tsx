@@ -46,6 +46,7 @@ const line = (over: Partial<ChannelLineDto> = {}): ChannelLineDto => ({
   appSecretCredential: null,
   responder: 'assistant',
   state: 'working',
+  connectionUnconfirmed: false,
   customerPhone: '+54 9 341 555-0142',
   createdAt: '2026-12-01T12:00:00Z',
   updatedAt: '2026-12-01T12:00:00Z',
@@ -104,7 +105,7 @@ beforeEach(() => {
       if (reply) return reply();
       if (url === '/api/setup/channels') return json(listBody());
       if (url === '/api/setup/external-credentials') return json({ credentials: CREDENTIALS });
-      if (url.endsWith('/messages')) {
+      if (url.includes('/messages')) {
         return json({
           messages: [
             { id: 'm1', conversationId: 'c1', sender: 'Lucía', text: '¿Tienen stock?', at: '2026-12-20T15:30:00Z', answeredBy: 'person' },
@@ -327,6 +328,17 @@ describe('Canales: connecting', () => {
     await openChannel('Postventa');
     press(/^Conexión/);
     press('Conectarlo a mano', await dialog('Probar conexión'));
+    // The same warning as before connecting; nothing is created until it is accepted.
+    let warning = await dialog('Conectarlo a mano');
+    expect(warning.textContent).toContain('Si otro sistema usa este número, va a dejar de recibir sus mensajes.');
+    expect(warning.textContent).not.toContain('palabra-unica-123');
+    press('Cancelar', warning);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(posts('/manual')).toHaveLength(0);
+    press(/^Conexión/);
+    press('Conectarlo a mano', await dialog('Probar conexión'));
+    warning = await dialog('Conectarlo a mano');
+    press('Continuar', warning);
     const box = await dialog('Conectarlo a mano');
     expect(await within(box).findByText('palabra-unica-123')).toBeTruthy();
     expect(box.textContent).toContain('La palabra se muestra una sola vez');
@@ -337,7 +349,42 @@ describe('Canales: connecting', () => {
   });
 });
 
+describe('Canales: an unconfirmed connection', () => {
+  const unconfirmed = () => line({ ...PENDING, connectionUnconfirmed: true });
+
+  it('keeps being said in the list and on the page, with the test at hand', async () => {
+    lines = [unconfirmed()];
+    replies[operationUrl('test')] = answer([step('firstMessage', 'pending')], unconfirmed());
+    renderPage();
+    const table = await screen.findByRole('table');
+    expect(table.textContent).toContain('Sin confirmar');
+    expect(table.textContent).not.toContain('Falta conectar');
+    await openChannel('Postventa');
+    expect(screen.getByText(/La conexión quedó sin confirmar: puede que los mensajes ya estén llegando/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Conectar' })).toBeNull();
+    press('Probar conexión');
+    expect(await dialog('Probar conexión')).toBeTruthy();
+    expect(posts('/test')).toHaveLength(1);
+  });
+
+  it('cannot be tested without the credentials grant', async () => {
+    lines = [unconfirmed()];
+    renderPage({ canUseKeys: false });
+    await openChannel('Postventa');
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Probar conexión' }).disabled).toBe(true);
+  });
+});
+
 describe('Canales: keys and permissions', () => {
+  it('says why a new channel cannot be created without the credentials grant when it would receive', async () => {
+    renderPage({ canUseKeys: false });
+    await screen.findByText('Todavía no hay canales');
+    press('Nuevo canal');
+    const box = await dialog('Nuevo canal');
+    expect(box.textContent).toContain('necesitás permiso sobre las credenciales externas');
+    expect(within(box).getByRole<HTMLButtonElement>('button', { name: 'Crear canal' }).disabled).toBe(true);
+  });
+
   it('offers only one-secret stored credentials, says who shares the key, and sends only its name', async () => {
     lines = [line(), line({ id: 'l2', displayName: 'Postventa', externalLineId: '999' })];
     renderPage();
@@ -402,12 +449,24 @@ describe('Canales: messages and disconnecting', () => {
     expect(screen.getByRole('region', { name: 'Qué pasó este mes' }).textContent).toContain('Contestó el asistente');
   });
 
+  it('«Ver todos» shows the latest ones, asking for as many as the server gives', async () => {
+    lines = [line()];
+    renderPage();
+    await openChannel();
+    press('Ver todos', await screen.findByRole('region', { name: 'Últimos mensajes' }));
+    const box = await dialog('Últimos mensajes');
+    expect(box.textContent).toContain('Los más recientes de «Ventas», hasta 50');
+    expect(calls.filter((c) => c.url.includes('/messages')).map((c) => c.url)).toEqual([
+      '/api/setup/channels/lines/l1/messages?limit=50',
+    ]);
+  });
+
   it('without console access does not ask for them', async () => {
     lines = [line()];
     renderPage({ canReadMessages: false });
     await openChannel();
     expect(screen.getByText('Para verlos necesitás acceso a la consola de chat.')).toBeTruthy();
-    expect(calls.some((c) => c.url.endsWith('/messages'))).toBe(false);
+    expect(calls.some((c) => c.url.includes('/messages'))).toBe(false);
   });
 
   it.each([

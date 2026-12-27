@@ -93,6 +93,7 @@ const SORTERS: Record<string, (c: Channel) => string> = {
 /** The words of `?estado=` and `?orden=`. */
 const STATE_WORDS: Record<string, ChannelState> = {
   'no-contesta': 'rejected',
+  'sin-confirmar': 'unconfirmed',
   'falta-conectar': 'pending',
   funcionando: 'working',
   desconectado: 'off',

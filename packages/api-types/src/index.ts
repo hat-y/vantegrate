@@ -1002,6 +1002,8 @@ export interface ChannelLineDto {
 	responder: string;
 	/** `pending` (not connected or not proven yet), `working` or `rejected` (Meta refused the key). */
 	state: string;
+	/** The line is on and its connection got no answer from Meta: it may already receive. */
+	connectionUnconfirmed: boolean;
 	/** The number customers see, as Meta reported it. */
 	customerPhone?: string | null;
 	verifiedName?: string | null;
@@ -1076,7 +1078,6 @@ export interface ChannelStepDto {
 	step: string;
 	/** `ok`, `failed` or `pending` (not reached, or not happened yet). */
 	result: string;
-	/** A [`ChannelStepReason`]. */
 	reason?: ChannelStepReason | null;
 }
 

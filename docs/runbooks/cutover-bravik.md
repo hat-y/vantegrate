@@ -394,9 +394,11 @@ TS sigue vivo (no apagarlo hasta pasada la ventana de monitoreo).
 
 ### 9. Meta (WhatsApp Cloud API)
 
-La configuración de canales **solo existe como API** de administración (no hay pantalla en el front
-todavía): `/api/v1/admin/integrations/channels` (requiere `setup:manage`, `tool.sellium-channels:execute`
-y la licencia `sellium-chat`). Con `TOKEN` del admin y
+Los canales se administran en Configuración → Sellium → Canales, o por la API
+`/api/v1/admin/integrations/channels` (requiere `setup:manage`, `tool.sellium-channels:execute` y la
+licencia `sellium-chat` o `arconte`; una empresa solo con Arconte no tiene la página y usa la API). Con
+claves cargadas, crear una línea, encenderla o apagarla pide además `tool.external-credentials:execute`.
+Con `TOKEN` del admin y
 `B=https://bravik.my.vantegrateos.com`:
 
 - [ ] **9.1 Línea (`phone_number_id`).**

@@ -823,6 +823,7 @@ async fn an_answer_that_is_lost_never_leaves_meta_sending_to_a_line_that_is_off(
     let answer = line.run("connect").await;
     assert_eq!(steps(&answer), CONNECTED);
     assert_eq!(answer["line"]["state"], "working");
+    assert_eq!(answer["line"]["connectionUnconfirmed"], false);
     assert!(receives(&line).await);
     line.heal();
 
@@ -836,10 +837,12 @@ async fn an_answer_that_is_lost_never_leaves_meta_sending_to_a_line_that_is_off(
     );
     assert_eq!(answer["line"]["isActive"], true);
     assert_eq!(answer["line"]["state"], "pending");
+    assert_eq!(answer["line"]["connectionUnconfirmed"], true);
     assert!(receives(&line).await);
     line.heal();
     // A test that finds everything right proves it, reading only.
-    line.run("disconnect").await;
+    let off = line.run("disconnect").await;
+    assert_eq!(off["line"]["connectionUnconfirmed"], false);
     line.fault("POST {phone}", Fault::Hang);
     line.run("connect").await;
     line.heal();
@@ -848,6 +851,7 @@ async fn an_answer_that_is_lost_never_leaves_meta_sending_to_a_line_that_is_off(
     let answer = line.run("test").await;
     assert_eq!(answer["line"]["isActive"], true);
     assert_eq!(answer["line"]["state"], "working");
+    assert_eq!(answer["line"]["connectionUnconfirmed"], false);
     assert_eq!(line.writes().len(), writes);
 
     // The subscription's answer lost: it is read back and the connection goes on.
@@ -867,7 +871,12 @@ async fn an_answer_that_is_lost_never_leaves_meta_sending_to_a_line_that_is_off(
     );
     assert_eq!(answer["line"]["isActive"], true);
     assert_eq!(answer["line"]["state"], "pending");
+    assert_eq!(answer["line"]["connectionUnconfirmed"], true);
     line.heal();
+    // A test that finds it is not there settles the doubt: it is just not connected.
+    let answer = line.run("test").await;
+    assert_eq!(answer["line"]["state"], "pending");
+    assert_eq!(answer["line"]["connectionUnconfirmed"], false);
     line.retire().await;
 }
 

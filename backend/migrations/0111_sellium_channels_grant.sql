@@ -2,11 +2,22 @@
 -- the company, on top of `setup:manage`; and the line each customer message arrived through, which
 -- the figures of a channel are counted from.
 --
--- Locks: every statement runs in one transaction. ADD COLUMN takes ACCESS EXCLUSIVE on
--- `console_messages` without rewriting it and holds it until the commit. The constraint is NOT
--- VALID: the column is all NULL, so there is nothing to scan and new rows are still checked (it
--- also takes SHARE ROW EXCLUSIVE on `channel_lines`). Each index reads its whole table once: the
--- time of the migration is two scans (messages, conversations), during which the chat waits.
+-- It also adds the mark of a connection left unconfirmed, which the page keeps saying.
+--
+-- Locks: every statement runs in one transaction and each lock is held until the commit. All three
+-- tables are locked first, in the order the inbound webhook writes them (the chat, its message,
+-- the line), so a message arriving meanwhile waits instead of deadlocking with the migration.
+-- `lock_timeout` keeps a long transaction from queueing the whole chat behind this one: the
+-- migration fails instead and is run again. Neither ADD COLUMN rewrites a table. The constraint is
+-- NOT VALID: the column is all NULL, so there is nothing to scan and new rows are still checked.
+-- Each index reads its whole table once: the time of the migration is two scans (messages,
+-- conversations), during which the chat waits.
+SET LOCAL lock_timeout = '5s';
+LOCK TABLE console_conversations, console_messages, channel_lines IN ACCESS EXCLUSIVE MODE;
+
+-- A change Meta neither answered nor showed when read back: the line receives, not proven.
+ALTER TABLE channel_lines ADD COLUMN connection_unconfirmed BOOLEAN NOT NULL DEFAULT FALSE;
+GRANT UPDATE (connection_unconfirmed) ON channel_lines TO vantegrate_app;
 
 -- The line the message arrived through. NULL = stored before this migration, or a message that did
 -- not come through a line: it counts for the line of its chat. Written once, by the webhook.

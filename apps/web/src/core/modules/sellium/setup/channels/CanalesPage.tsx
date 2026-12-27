@@ -205,6 +205,7 @@ export function CanalesPage({
 
       {creating ? (
         <CreateChannelModal
+          needsKeys={!canUseKeys && company.appSecret}
           onClose={() => setCreating(false)}
           onCreated={(created) => {
             openChannel(created.id);

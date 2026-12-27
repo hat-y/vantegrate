@@ -39,12 +39,16 @@ import { TopPanel } from './TopPanel';
 type ChannelWindow =
   | 'operation'
   | 'confirmConnect'
+  | 'confirmManual'
   | 'manual'
   | 'ids'
   | 'accessKey'
   | 'appSecret'
   | 'responder'
   | 'name';
+
+/** Said before anything that points the number here. */
+const OTHER_SYSTEM = 'Si otro sistema usa este número, va a dejar de recibir sus mensajes.';
 
 /** The page of one channel. Its settings are changed in windows. */
 export function ChannelDetail({
@@ -121,6 +125,7 @@ export function ChannelDetail({
         canUseKeys={canUseKeys && !operation.isPending}
         onConnect={connect}
         onChangeKey={() => setOpen('accessKey')}
+        onTest={() => run('test')}
       />
 
       <SetupColumns aside={<MessagesAside channel={channel} canRead={canReadMessages} />}>
@@ -192,8 +197,19 @@ export function ChannelDetail({
         onConfirm={() => run('connect')}
         title={`Conectar «${channel.displayName}»`}
         description="Antes de conectar."
-        message="Si otro sistema usa este número, va a dejar de recibir sus mensajes."
+        message={OTHER_SYSTEM}
         confirmLabel="Conectar"
+        cancelLabel="Cancelar"
+      />
+      <ConfirmDialog
+        open={open === 'confirmManual'}
+        onClose={close}
+        onCancel={close}
+        onConfirm={byHand}
+        title="Conectarlo a mano"
+        description="Antes de conectar."
+        message={OTHER_SYSTEM}
+        confirmLabel="Continuar"
         cancelLabel="Cancelar"
       />
       {open === 'operation' && operation.variables ? (
@@ -204,7 +220,7 @@ export function ChannelDetail({
           result={operation.data}
           error={operation.error}
           onRetry={() => run('test')}
-          onManual={byHand}
+          onManual={() => setOpen('confirmManual')}
           onClose={close}
         />
       ) : null}

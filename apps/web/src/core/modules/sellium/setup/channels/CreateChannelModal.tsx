@@ -10,9 +10,12 @@ import { lineChanged } from './ChannelWindows';
 const SOON = ['Chat web', 'Email', 'Instagram', 'TikTok'];
 
 export function CreateChannelModal({
+  needsKeys,
   onClose,
   onCreated,
 }: {
+  /** A new channel would receive with the company's keys, and this person may not use them. */
+  needsKeys: boolean;
   onClose: () => void;
   onCreated: (created: ChannelLineDto) => void;
 }) {
@@ -37,7 +40,7 @@ export function CreateChannelModal({
 
   const submit = (event: React.FormEvent) => {
     event.preventDefault();
-    if (create.isPending) return;
+    if (needsKeys || create.isPending) return;
     const next = {
       name: name.trim() ? undefined : 'El nombre es obligatorio.',
       phoneId: /^\d{1,100}$/.test(phoneId.trim()) ? undefined : 'Son solo números.',
@@ -59,13 +62,19 @@ export function CreateChannelModal({
           <button type="button" className={setupBtn} onClick={close} disabled={create.isPending}>
             Cancelar
           </button>
-          <button type="submit" form={formId} className={setupBtnPrimary} disabled={create.isPending}>
+          <button type="submit" form={formId} className={setupBtnPrimary} disabled={needsKeys || create.isPending}>
             {create.isPending ? 'Creando…' : 'Crear canal'}
           </button>
         </>
       )}
     >
       <form id={formId} onSubmit={submit} noValidate className="space-y-4 py-1">
+        {needsKeys ? (
+          <p role="status" className="rounded-lg border border-status-info/25 bg-status-info-soft p-3 text-sm text-text-main">
+            Un canal nuevo empezaría a recibir con las claves de la empresa: para crearlo necesitás permiso sobre las
+            credenciales externas.
+          </p>
+        ) : null}
         <SetupField id={`${formId}-name`} label="Nombre" error={nameError}>
           {(aria) => (
             <input

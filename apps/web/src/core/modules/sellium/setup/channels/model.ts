@@ -48,11 +48,12 @@ export const RESPONDER_LABELS: Record<Responder, string> = {
 };
 export const responderLabel = (c: ChannelLineDto) => RESPONDER_LABELS[c.responder as Responder] ?? c.responder;
 
-export type ChannelState = 'rejected' | 'pending' | 'working' | 'off';
+export type ChannelState = 'rejected' | 'unconfirmed' | 'pending' | 'working' | 'off';
 
 /** Listed in the order a list shows them: what needs a person first. */
 export const CHANNEL_STATES: Record<ChannelState, { label: string; status: StatusBadgeStatus }> = {
   rejected: { label: 'No puede contestar', status: 'danger' },
+  unconfirmed: { label: 'Sin confirmar', status: 'warning' },
   pending: { label: 'Falta conectar', status: 'warning' },
   working: { label: 'Funcionando', status: 'primary' },
   off: { label: 'Desconectado', status: 'neutral' },
@@ -60,7 +61,8 @@ export const CHANNEL_STATES: Record<ChannelState, { label: string; status: Statu
 
 export const channelState = (c: ChannelLineDto): ChannelState => {
   if (!c.isActive) return 'off';
-  return c.state === 'working' || c.state === 'rejected' ? c.state : 'pending';
+  if (c.state === 'working' || c.state === 'rejected') return c.state;
+  return c.connectionUnconfirmed ? 'unconfirmed' : 'pending';
 };
 
 /** What is left to load before a WhatsApp channel can be connected, in the order it is loaded. */

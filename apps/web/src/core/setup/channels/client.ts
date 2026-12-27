@@ -75,8 +75,10 @@ async function request<T>(url: string, method: string, body?: unknown): Promise<
 }
 
 export const fetchChannels = () => request<ChannelIntegrationsDto>(URL_BASE, 'GET');
+/** The most the server gives of the latest messages of a line. */
+export const CHANNEL_MESSAGES_MAX = 50;
 export const fetchChannelMessages = async (id: string): Promise<ChannelMessageDto[]> =>
-  (await request<ChannelMessagesDto>(`${lineUrl(id)}/messages`, 'GET')).messages;
+  (await request<ChannelMessagesDto>(`${lineUrl(id)}/messages?limit=${CHANNEL_MESSAGES_MAX}`, 'GET')).messages;
 export const createChannel = (input: CreateChannelLineRequest) =>
   request<ChannelLineDto>(`${URL_BASE}/lines`, 'POST', input);
 /** Only the KEY of a credential travels, never a secret. */
