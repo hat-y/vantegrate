@@ -218,6 +218,12 @@ impl Dispatcher {
             } else {
                 self.deliver(row, target, access, &mut key_answer).await
             };
+            if let Err(e) = self.record(tenant, row, &verdict).await {
+                // The lease expires and the row is claimed again: nothing is lost.
+                tracing::error!(tenant = %tenant.slug(), outbound = %row.id, error = %e,
+                    "chat dispatcher: recording the outcome failed");
+            }
+            // After the outcome: a crash here must not send the message again.
             if let Some((credential, rejected)) = key_answer
                 && let Err(e) = self
                     .record_key(tenant, credential.as_deref(), claimed_at, rejected)
@@ -225,11 +231,6 @@ impl Dispatcher {
             {
                 tracing::error!(tenant = %tenant.slug(), credential = ?credential, error = %e,
                     "chat dispatcher: recording the key state failed");
-            }
-            if let Err(e) = self.record(tenant, row, &verdict).await {
-                // The lease expires and the row is claimed again: nothing is lost.
-                tracing::error!(tenant = %tenant.slug(), outbound = %row.id, error = %e,
-                    "chat dispatcher: recording the outcome failed");
             }
         }
         rows.len()

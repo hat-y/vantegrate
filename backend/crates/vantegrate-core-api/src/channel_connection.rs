@@ -309,8 +309,21 @@ impl Held {
         }
     }
 
+    /// Meta's status and code, never its text: it can repeat what was sent.
+    fn log_refusal(&self, step: &str, e: &MetaError) {
+        let (status, code) = match e {
+            MetaError::Permanent { status, code, .. } => (Some(*status), *code),
+            MetaError::Retryable(_) => (None, None),
+        };
+        tracing::warn!(event = "channel.connection.refused", tenant = %self.tenant.slug(),
+            line = %self.id, step, status, code, retryable = e.is_retryable());
+    }
+
     /// The step's outcome, and what the answer says about the key.
     fn met<T>(&mut self, step: &'static str, answer: Result<T, MetaError>) -> Result<T, Failed> {
+        if let Err(e) = &answer {
+            self.log_refusal(step, e);
+        }
         match answer {
             Ok(value) => {
                 self.key_rejected = Some(false);
@@ -437,7 +450,10 @@ impl Held {
         answer: Result<(), MetaError>,
         applied: impl Future<Output = Result<bool, MetaError>>,
     ) -> Result<Result<(), Failed>, ApiError> {
-        if answer.as_ref().is_err_and(MetaError::is_retryable) {
+        if let Err(e) = answer.as_ref()
+            && e.is_retryable()
+        {
+            self.log_refusal(step, e);
             let read = bounded(applied).await;
             if !matches!(self.met(step, read), Ok(true)) {
                 let unproven = LineConnection {
@@ -524,7 +540,10 @@ impl Held {
             return Ok(());
         }
         let answer = bounded(meta.set_number_callback(&phone, None, &token)).await;
-        if answer.as_ref().is_err_and(MetaError::is_retryable) {
+        if let Err(e) = answer.as_ref()
+            && e.is_retryable()
+        {
+            self.log_refusal("address", e);
             let read = bounded(meta.phone_number(&phone, &token)).await;
             let returned = read.is_ok_and(|n| n.own_callback.as_deref() != Some(&address));
             if !returned {
