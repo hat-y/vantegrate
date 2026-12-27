@@ -94,6 +94,28 @@ impl TenantTx {
         Ok(month)
     }
 
+    /// The median `(input, output)` tokens of the document readings `model` has done, the tests of
+    /// the Laboratory among them.
+    pub async fn lab_median_reading_tokens(
+        &mut self,
+        model: &str,
+    ) -> Result<Option<(i64, i64)>, StoreError> {
+        self.show_lab_rows("on").await?;
+        let found: (Option<i64>, Option<i64>) = sqlx::query_as(
+            "SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY tokens_in)::int8, \
+                    percentile_cont(0.5) WITHIN GROUP (ORDER BY tokens_out)::int8 \
+             FROM ai_usage_ledger \
+             WHERE tenant_id = $1 AND model = $2 AND tokens_in > 0 \
+               AND source IN ('arconte_read', 'arconte_test', 'lab_test') AND spend_app = 'arconte'",
+        )
+        .bind(self.tenant_id)
+        .bind(model)
+        .fetch_one(&mut **self)
+        .await?;
+        self.show_lab_rows("off").await?;
+        Ok(found.0.zip(found.1))
+    }
+
     async fn show_lab_rows(&mut self, on: &str) -> Result<(), StoreError> {
         sqlx::query("SELECT set_config('app.ai_lab', $1, true)")
             .bind(on)

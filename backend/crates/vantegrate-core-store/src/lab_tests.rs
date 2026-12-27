@@ -12,8 +12,14 @@ use crate::{StoreError, TenantTx, new_id};
 pub struct LabTestRow {
     pub id: Uuid,
     pub used_model: String,
+    /// The first model tried.
     pub tried_model: String,
+    /// The second and third.
+    pub more_models: Vec<String>,
     pub case_group: String,
+    /// `failed` or `chosen` when the cases are not a whole group.
+    pub picked: Option<String>,
+    pub from_test: Option<Uuid>,
     pub max_cost_cents: i32,
     /// What the test copied of the settings, as JSON.
     pub settings: String,
@@ -25,6 +31,16 @@ pub struct LabTestRow {
     pub created_by: Uuid,
     pub created_at: DateTime<Utc>,
     pub finished_at: Option<DateTime<Utc>>,
+}
+
+impl LabTestRow {
+    /// The models tried, in the order asked: a reading's `candidate` is its place here.
+    pub fn models(&self) -> Vec<&str> {
+        std::iter::once(&self.tried_model)
+            .chain(&self.more_models)
+            .map(String::as_str)
+            .collect()
+    }
 }
 
 /// What the trials of a test add up to.
@@ -57,6 +73,8 @@ pub struct LabTrialRow {
     pub id: Uuid,
     pub case_id: Uuid,
     pub tried: bool,
+    /// Which of the models tried; 0 for the one in use.
+    pub candidate: i16,
     pub number: i32,
     pub state: String,
     pub refusals: i16,
@@ -79,8 +97,11 @@ pub struct LabTrialRow {
 pub struct NewLabTest<'a> {
     pub id: Uuid,
     pub used_model: &'a str,
-    pub tried_model: &'a str,
+    /// One to three.
+    pub models: &'a [String],
     pub case_group: &'a str,
+    pub picked: Option<&'a str>,
+    pub from_test: Option<Uuid>,
     pub max_cost_cents: i32,
     pub settings: &'a str,
     pub actor: Uuid,
@@ -107,8 +128,8 @@ pub struct LabTrialEnd {
     pub cost_micro_usd: Option<i64>,
 }
 
-const TEST: &str = "SELECT id, used_model, tried_model, case_group, max_cost_cents, \
-    settings::text AS settings, status, stop_requested_at, verdict, reason, \
+const TEST: &str = "SELECT id, used_model, tried_model, more_models, case_group, picked, \
+    from_test, max_cost_cents, settings::text AS settings, status, stop_requested_at, verdict, reason, \
     result::text AS result, created_by, created_at, finished_at FROM lab_tests WHERE tenant_id = $1";
 
 impl TenantTx {
@@ -169,80 +190,154 @@ impl TenantTx {
     pub async fn insert_lab_test(&mut self, t: &NewLabTest<'_>) -> Result<(), StoreError> {
         sqlx::query(
             "INSERT INTO lab_tests (id, tenant_id, used_model, tried_model, case_group, \
-               max_cost_cents, settings, created_by) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7::text::jsonb, $8)",
+               max_cost_cents, settings, created_by, more_models, picked, from_test) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7::text::jsonb, $8, $9, $10, $11)",
         )
         .bind(t.id)
         .bind(self.tenant_id)
         .bind(t.used_model)
-        .bind(t.tried_model)
+        .bind(t.models.first())
         .bind(t.case_group)
         .bind(t.max_cost_cents)
         .bind(t.settings)
         .bind(t.actor)
+        .bind(t.models.get(1..).unwrap_or_default())
+        .bind(t.picked)
+        .bind(t.from_test)
         .execute(&mut **self)
         .await?;
         Ok(())
     }
 
-    /// Copies the live cases of a group into the test, oldest first, and returns their ids.
-    pub async fn copy_lab_cases(
+    /// `(id, what groups its copies)` of the live cases of a group, or of the ids given; an
+    /// unknown or deleted id is not there.
+    pub async fn lab_selected_cases(
         &mut self,
-        test: Uuid,
-        group: &str,
-    ) -> Result<Vec<Uuid>, StoreError> {
+        group: Option<&str>,
+        ids: Option<&[Uuid]>,
+    ) -> Result<Vec<(Uuid, String)>, StoreError> {
+        Ok(sqlx::query_as(
+            "SELECT c.id, COALESCE(c.invoice_key, c.id::text) \
+             FROM lab_cases c JOIN lab_case_suppliers s \
+               ON s.tenant_id = c.tenant_id AND s.id = c.supplier_id \
+             WHERE c.tenant_id = $1 AND c.deleted_at IS NULL \
+               AND ($2::text IS NULL OR s.case_group = $2) \
+               AND ($3::uuid[] IS NULL OR c.id = ANY($3))",
+        )
+        .bind(self.tenant_id)
+        .bind(group)
+        .bind(ids.map(<[Uuid]>::to_vec))
+        .fetch_all(&mut **self)
+        .await?)
+    }
+
+    /// The cases of a test that failed something that counts in some reading of some version.
+    pub async fn failed_lab_cases(&mut self, test: Uuid) -> Result<Vec<Uuid>, StoreError> {
         Ok(sqlx::query_scalar(
+            "SELECT DISTINCT case_id FROM lab_trials \
+             WHERE tenant_id = $1 AND test_id = $2 AND state = 'done' AND NOT passed",
+        )
+        .bind(self.tenant_id)
+        .bind(test)
+        .fetch_all(&mut **self)
+        .await?)
+    }
+
+    /// Copies the live cases of `ids` into the test, oldest first.
+    pub async fn copy_lab_cases(&mut self, test: Uuid, ids: &[Uuid]) -> Result<(), StoreError> {
+        sqlx::query(
             "INSERT INTO lab_test_cases (tenant_id, test_id, case_id, position, invoice, severe, \
                fields, lines, object_id, file_name, content_type) \
              SELECT c.tenant_id, $2, c.id, row_number() OVER (ORDER BY c.created_at, c.id), \
                COALESCE(c.invoice_key, c.id::text), c.severe, c.fields, c.lines, c.object_id, \
                c.file_name, c.content_type \
-             FROM lab_cases c JOIN lab_case_suppliers s \
-               ON s.tenant_id = c.tenant_id AND s.id = c.supplier_id \
-             WHERE c.tenant_id = $1 AND c.deleted_at IS NULL AND s.case_group = $3 \
-             RETURNING case_id",
+             FROM lab_cases c \
+             WHERE c.tenant_id = $1 AND c.deleted_at IS NULL AND c.id = ANY($3)",
         )
         .bind(self.tenant_id)
         .bind(test)
-        .bind(group)
-        .fetch_all(&mut **self)
-        .await?)
+        .bind(ids.to_vec())
+        .execute(&mut **self)
+        .await?;
+        Ok(())
     }
 
-    /// Readings `numbers` of each of `cases`, by both versions.
+    /// Readings `numbers` of each `(case, tried, candidate)`.
     pub async fn insert_lab_trials(
         &mut self,
         test: Uuid,
-        cases: &[Uuid],
+        readers: &[(Uuid, bool, i16)],
         numbers: std::ops::RangeInclusive<i32>,
     ) -> Result<(), StoreError> {
-        let (mut ids, mut of, mut tried, mut number) =
-            (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-        for case in cases {
+        let (mut ids, mut of, mut tried, mut candidate, mut number) =
+            (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        for (case, is_tried, model) in readers {
             for n in numbers.clone() {
-                for version in [false, true] {
-                    ids.push(new_id());
-                    of.push(*case);
-                    tried.push(version);
-                    number.push(n);
-                }
+                ids.push(new_id());
+                of.push(*case);
+                tried.push(*is_tried);
+                candidate.push(*model);
+                number.push(n);
             }
         }
         sqlx::query(
-            "INSERT INTO lab_trials (id, tenant_id, test_id, case_id, tried, number) \
-             SELECT t.id, $1, $2, t.case_id, t.tried, t.number \
-             FROM unnest($3::uuid[], $4::uuid[], $5::bool[], $6::int[]) \
-               AS t (id, case_id, tried, number)",
+            "INSERT INTO lab_trials (id, tenant_id, test_id, case_id, tried, candidate, number) \
+             SELECT t.id, $1, $2, t.case_id, t.tried, t.candidate, t.number \
+             FROM unnest($3::uuid[], $4::uuid[], $5::bool[], $6::int2[], $7::int[]) \
+               AS t (id, case_id, tried, candidate, number)",
         )
         .bind(self.tenant_id)
         .bind(test)
         .bind(ids)
         .bind(of)
         .bind(tried)
+        .bind(candidate)
         .bind(number)
         .execute(&mut **self)
         .await?;
         Ok(())
+    }
+
+    /// Puts a `running` reading whose file could not be got back to wait, without counting a
+    /// refusal; `false` once that has gone on for `grace_secs`.
+    pub async fn defer_lab_trial(&mut self, id: Uuid, grace_secs: i32) -> Result<bool, StoreError> {
+        let n = sqlx::query(
+            "UPDATE lab_trials SET state = 'pending', \
+               file_since = COALESCE(file_since, clock_timestamp()), \
+               not_before = clock_timestamp() + make_interval(secs => LEAST(GREATEST( \
+                 EXTRACT(EPOCH FROM clock_timestamp() - COALESCE(file_since, clock_timestamp())), \
+                 5), 30)::float8) \
+             WHERE tenant_id = $1 AND id = $2 AND state = 'running' \
+               AND COALESCE(file_since, clock_timestamp()) \
+                 > clock_timestamp() - make_interval(secs => $3)",
+        )
+        .bind(self.tenant_id)
+        .bind(id)
+        .bind(f64::from(grace_secs))
+        .execute(&mut **self)
+        .await?
+        .rows_affected();
+        Ok(n == 1)
+    }
+
+    /// The median cost of the readings `model` has done in the tests of the company, of the ones
+    /// that said it.
+    pub async fn lab_median_reading_cost(
+        &mut self,
+        model: &str,
+    ) -> Result<Option<i64>, StoreError> {
+        Ok(sqlx::query_scalar(
+            "SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY r.cost_micro_usd)::int8 \
+             FROM lab_trials r JOIN lab_tests t ON t.tenant_id = r.tenant_id AND t.id = r.test_id \
+             WHERE r.tenant_id = $1 AND r.cost_micro_usd IS NOT NULL AND $2 = \
+               CASE WHEN NOT r.tried THEN t.used_model \
+                    WHEN r.candidate = 0 THEN t.tried_model \
+                    ELSE t.more_models[r.candidate] END",
+        )
+        .bind(self.tenant_id)
+        .bind(model)
+        .fetch_one(&mut **self)
+        .await?)
     }
 
     pub async fn lab_test_cases(&mut self, test: Uuid) -> Result<Vec<LabTestCaseRow>, StoreError> {
@@ -265,7 +360,7 @@ impl TenantTx {
         case: Option<Uuid>,
     ) -> Result<Vec<LabTrialRow>, StoreError> {
         Ok(sqlx::query_as(
-            "SELECT r.id, r.case_id, r.tried, r.number, r.state, r.refusals, \
+            "SELECT r.id, r.case_id, r.tried, r.candidate, r.number, r.state, r.refusals, \
                r.not_before <= clock_timestamp() AS due, r.passed, r.serious, r.silent, \
                r.sent_to_review, r.failed::text AS failed, r.fields::text AS fields, \
                r.lines::text AS lines, r.error, r.provider, r.latency_ms, r.charged, \
@@ -273,7 +368,7 @@ impl TenantTx {
              FROM lab_trials r JOIN lab_test_cases c \
                ON c.tenant_id = r.tenant_id AND c.test_id = r.test_id AND c.case_id = r.case_id \
              WHERE r.tenant_id = $1 AND r.test_id = $2 AND ($3::uuid IS NULL OR r.case_id = $3) \
-             ORDER BY c.position, r.number, r.tried",
+             ORDER BY c.position, r.number, r.tried, r.candidate",
         )
         .bind(self.tenant_id)
         .bind(test)

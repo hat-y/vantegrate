@@ -673,7 +673,7 @@ echo "[rust] lab_tests_rust (Laboratory tests: three readings by each version, c
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 OPENROUTER_STUB_ADDR="$HOST:$OPENROUTER_STUB_PORT" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
-  perl -e 'alarm 600; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test lab_tests_rust -- --ignored --test-threads=1
+  perl -e 'alarm 900; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test lab_tests_rust -- --ignored --test-threads=1
 fi
 
 if step arconte_console_rust; then

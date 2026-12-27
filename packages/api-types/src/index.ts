@@ -2253,6 +2253,101 @@ export interface LabFieldFailuresDto {
 	onlyInforms: boolean;
 }
 
+/** Where a cost per reading comes from. */
+export enum LabCostSource {
+	/** The median of the readings of that model in tests of the company. */
+	History = "history",
+	/** The catalogue's price over the median tokens of the readings of the model in use. */
+	Catalog = "catalog",
+}
+
+/** What one model of the estimate would read and cost. */
+export interface LabModelEstimateDto {
+	model: string;
+	/** The one in use; a control asked for is another row with `false`. */
+	inUse: boolean;
+	readings: number;
+	/** `null`, and `source` too: nobody knows. */
+	costPerReadingMicroUsd?: number;
+	source?: LabCostSource;
+}
+
+export enum LabVerdict {
+	Better = "better",
+	Worse = "worse",
+	NoDifference = "no-difference",
+	Undecided = "undecided",
+}
+
+/** Why the verdict is that one; the first that applies in the order of S29. */
+export enum LabVerdictReason {
+	/** Worse: a serious failure, confirmed. */
+	SeriousFailure = "serious-failure",
+	/** Worse: it loses clearly more invoices than it wins. */
+	LosesMore = "loses-more",
+	/**
+	 * Undecided: the cases were picked (the ones that failed, or by hand), which changes the
+	 * result. A confirmed serious failure is still `worse`.
+	 */
+	PickedCases = "picked-cases",
+	/** Undecided: the key that pays stopped working before it finished; see Ajustes. */
+	KeyUnavailable = "key-unavailable",
+	/** Undecided: the cases are the ones to improve. */
+	ImproveGroup = "improve-group",
+	/** Undecided: it did not finish. */
+	NotFinished = "not-finished",
+	/** Undecided: too many readings that never came. */
+	ConnectionErrors = "connection-errors",
+	/** Undecided: fewer than 30 comparable invoices. */
+	FewInvoices = "few-invoices",
+	/** Better: it wins clearly more invoices than it loses. */
+	WinsMore = "wins-more",
+	/** Better: the same quality, for less money or time. */
+	Cheaper = "cheaper",
+	/** No difference: a serious failure that was not confirmed has to be looked at. */
+	SeriousToReview = "serious-to-review",
+	/** No difference: nothing else can be said. */
+	NotProven = "not-proven",
+}
+
+/** What one version did. */
+export interface LabVersionResultDto {
+	model: string;
+	/** Comparable invoices that passed every time. */
+	passed: number;
+	/** Readings of the first three rounds that came, and the ones that never came. */
+	readings: number;
+	connectionErrors: number;
+	/** Readings that Arconte would send to a person. */
+	sentToReview: number;
+	/** Readings with a serious datum wrong that nobody would review. */
+	silentErrors: number;
+	/** Invoices with a silent error, and up to how many of 1,000 it could really be (95 %). */
+	silentInvoices: number;
+	silentUpperPerMille: number;
+	/** `null` when some reading has no known cost. */
+	medianCostMicroUsd?: number;
+	medianLatencyMs?: number;
+	/** The slowest 5 % takes this or more. */
+	slowLatencyMs?: number;
+}
+
+/** One model tried against the one in use. */
+export interface LabModelResultDto {
+	model: string;
+	verdict: LabVerdict;
+	reason: LabVerdictReason;
+	/** Invoices both could be compared on, and the ones that changed. */
+	comparable: number;
+	won: number;
+	lost: number;
+	/** The one in use, over the invoices comparable with this model. */
+	used: LabVersionResultDto;
+	tried: LabVersionResultDto;
+	/** Only the data that failed some time, the most failed first. */
+	fields: LabFieldFailuresDto[];
+}
+
 /** Body of `POST /api/v1/admin/lab/arconte/read`. */
 export interface LabReadRequest {
 	/** The document: a PDF, JPEG, PNG or WebP. */
@@ -2314,6 +2409,16 @@ export interface LabSettingsPageDto {
 	unknownCostUses: number;
 }
 
+/** What one model tried did with one case. */
+export interface LabTestCaseModelDto {
+	model: string;
+	passed: number;
+	read: number;
+	failed: string[];
+	/** As `seriousConfirmed` of the case. */
+	seriousConfirmed?: boolean;
+}
+
 /** A case of a test. */
 export interface LabTestCaseDto {
 	/** Of the case in the test; the case itself may have been changed or deleted since. */
@@ -2328,10 +2433,13 @@ export interface LabTestCaseDto {
 	/** Readings that passed and that came, of the first three rounds. */
 	usedPassed: number;
 	usedRead: number;
+	/** What failed in some reading of the one in use, by field. */
+	usedFailed: string[];
+	/** The models tried, in the order of the result. */
+	models: LabTestCaseModelDto[];
+	/** Of `triedModel`, for a web that knows one model. */
 	triedPassed: number;
 	triedRead: number;
-	/** What failed in some reading of each version, by field. */
-	usedFailed: string[];
 	triedFailed: string[];
 	/**
 	 * `true`: the new one failed something serious more than the one in use, confirmed. `false`:
@@ -2342,6 +2450,9 @@ export interface LabTestCaseDto {
 
 /** One reading of a case. */
 export interface LabTrialDto {
+	/** Who read it. */
+	model: string;
+	/** `false`: the one in use. */
 	tried: boolean;
 	/** From 1; past 3 it is a confirmation. */
 	number: number;
@@ -2366,64 +2477,67 @@ export interface LabTestCaseDetailDto {
 	trials: LabTrialDto[];
 }
 
-/** Body of `POST /api/v1/admin/lab/tests` (201 `LabTestDto`). */
+/**
+ * Body of `POST /api/v1/admin/lab/tests` (201 `LabTestDto`). Exactly one of `group`, `fromTestId`
+ * and `caseIds` says which cases.
+ */
 export interface LabTestCreateRequest {
-	/** The OpenRouter id of the model to try; it may be the one in use. */
-	model: string;
-	group: LabCaseGroup;
+	/** One to three different OpenRouter ids; one may be the model in use (a control). */
+	models?: string[];
+	/** One model, as the first version asked; not read when `models` is there. */
+	model?: string;
+	group?: LabCaseGroup;
+	/** An ended test: the live cases that failed something that counts in any of its readings. */
+	fromTestId?: string;
+	/** Up to 500 case ids; unknown and deleted ones are not counted. */
+	caseIds?: string[];
 	/** At most what Ajustes allows per test. */
 	maxCostCents: number;
+}
+
+/** One model of a test in the list. */
+export interface LabTestModelDto {
+	model: string;
+	/** Against the one in use; `null` while it runs. */
+	verdict?: LabVerdict;
+	reason?: LabVerdictReason;
+}
+
+/** Which cases a test reads. */
+export enum LabTestCasesFrom {
+	/** Every live case of one group. */
+	Group = "group",
+	/** The ones that failed something in an ended test. */
+	Failed = "failed",
+	/** Picked by hand. */
+	Chosen = "chosen",
 }
 
 export enum LabTestStatus {
 	Running = "running",
 	/** Everything was read. */
 	Finished = "finished",
-	/** A person stopped it. */
+	/** A person stopped it, or its key stopped working (`reason` says which). */
 	Stopped = "stopped",
 	/** It reached its maximum, or the cap of the month. */
 	CapReached = "cap-reached",
-}
-
-export enum LabVerdict {
-	Better = "better",
-	Worse = "worse",
-	NoDifference = "no-difference",
-	Undecided = "undecided",
-}
-
-/** Why the verdict is that one; the first that applies in the order of S29. */
-export enum LabVerdictReason {
-	/** Worse: a serious failure, confirmed. */
-	SeriousFailure = "serious-failure",
-	/** Worse: it loses clearly more invoices than it wins. */
-	LosesMore = "loses-more",
-	/** Undecided: the cases are the ones to improve. */
-	ImproveGroup = "improve-group",
-	/** Undecided: it did not finish. */
-	NotFinished = "not-finished",
-	/** Undecided: too many readings that never came. */
-	ConnectionErrors = "connection-errors",
-	/** Undecided: fewer than 30 comparable invoices. */
-	FewInvoices = "few-invoices",
-	/** Better: it wins clearly more invoices than it loses. */
-	WinsMore = "wins-more",
-	/** Better: the same quality, for less money or time. */
-	Cheaper = "cheaper",
-	/** No difference: a serious failure that was not confirmed has to be looked at. */
-	SeriousToReview = "serious-to-review",
-	/** No difference: nothing else can be said. */
-	NotProven = "not-proven",
 }
 
 /** A row of the list of tests. */
 export interface LabTestDto {
 	id: string;
 	usedModel: string;
+	/** The models tried. Once ended: the ones that are better first, then by invoices passed. */
+	models: LabTestModelDto[];
+	/** The first model asked and its verdict, for a web that knows one model. */
 	triedModel: string;
-	group: LabCaseGroup;
+	casesFrom: LabTestCasesFrom;
+	/** Only when `casesFrom` is `group`. */
+	group?: LabCaseGroup;
+	/** Only when `casesFrom` is `failed`. */
+	fromTestId?: string;
 	status: LabTestStatus;
-	/** `null` while it runs. */
+	/** Of `triedModel`. */
 	verdict?: LabVerdict;
 	reason?: LabVerdictReason;
 	cases: number;
@@ -2439,43 +2553,62 @@ export interface LabTestDto {
 	finishedAt?: string;
 }
 
-/** What one version did. */
-export interface LabVersionResultDto {
-	model: string;
-	/** Comparable invoices that passed every time. */
-	passed: number;
-	/** Readings of the first three rounds that came, and the ones that never came. */
-	readings: number;
-	connectionErrors: number;
-	/** Readings that Arconte would send to a person. */
-	sentToReview: number;
-	/** Readings with a serious datum wrong that nobody would review. */
-	silentErrors: number;
-	/** Invoices with a silent error, and up to how many of 1,000 it could really be (95 %). */
-	silentInvoices: number;
-	silentUpperPerMille: number;
-	/** `null` when some reading has no known cost. */
-	medianCostMicroUsd?: number;
-	medianLatencyMs?: number;
-	/** The slowest 5 % takes this or more. */
-	slowLatencyMs?: number;
-}
-
-/** The result; `null` parts are not known until the test ends. */
+/** The result; `results` and the parts below it are empty until the test ends. */
 export interface LabTestDetailDto {
 	summary: LabTestDto;
-	/** Invoices both could be compared on, and the ones that changed. */
+	/** Points of quality the test accepted to risk. */
+	marginPoints: number;
+	/**
+	 * One per model tried: the ones that are better first, then by invoices passed. The better
+	 * ones were not compared with each other.
+	 */
+	results: LabModelResultDto[];
+	/** The cases some version fails: first the ones some model loses, then the ones it wins. */
+	cases: LabTestCaseDto[];
+	/** The result of `triedModel`, for a web that knows one model. */
 	comparable: number;
 	won: number;
 	lost: number;
-	/** Points of quality the test accepted to risk. */
-	marginPoints: number;
 	used?: LabVersionResultDto;
 	tried?: LabVersionResultDto;
-	/** Only the data that failed some time, the most failed first. */
 	fields: LabFieldFailuresDto[];
-	/** First the ones the new version loses, then the ones it wins, then the rest that fail. */
-	cases: LabTestCaseDto[];
+}
+
+/**
+ * What a test would do before it starts. It does not count the confirmations of a serious
+ * failure, which only the readings can tell.
+ */
+export interface LabTestEstimateDto {
+	cases: number;
+	invoices: number;
+	readings: number;
+	/** `null` when the cost of some model is not known. */
+	costMicroUsd?: number;
+	/** The one in use first, then the models asked. */
+	models: LabModelEstimateDto[];
+	/** The estimate passes the maximum asked; the test may be started all the same. */
+	overMaximum: boolean;
+	/** It passes what is left of the month, or nothing is left. */
+	overMonth: boolean;
+	monthLeftMicroUsd: number;
+	/**
+	 * Comparable invoices without which no model can be recommended for being cheaper, even
+	 * losing none: more models need more.
+	 */
+	invoicesForCheaper: number;
+}
+
+/**
+ * Body of `POST /api/v1/admin/lab/tests/estimate` (200 `LabTestEstimateDto`): the same as to
+ * create, while the form is filled. Nothing is stored or spent.
+ */
+export interface LabTestEstimateRequest {
+	models: string[];
+	group?: LabCaseGroup;
+	fromTestId?: string;
+	caseIds?: string[];
+	/** Without it, `overMaximum` is `false`. */
+	maxCostCents?: number;
 }
 
 /** `GET /api/v1/admin/lab/tests`: the 50 newest. */

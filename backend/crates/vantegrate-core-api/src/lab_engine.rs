@@ -10,7 +10,7 @@
 //! What a test does next is decided holding its row, which stopping it holds too: once a stop is
 //! committed no reading starts.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -28,7 +28,8 @@ use vantegrate_core_store::secrets::SecretKeys;
 use vantegrate_core_store::vantios::AiUsageEntry;
 use vantegrate_core_store::{Store, StoreError, TenantContext, TenantTx};
 use vantegrate_core_types::agent_lab_tests::{
-    LAB_TEST_CONFIRMATIONS, LAB_TEST_READINGS, LabFieldFailuresDto, LabVersionResultDto,
+    LAB_TEST_CONFIRMATIONS, LAB_TEST_READINGS, LabFieldFailuresDto, LabVerdict, LabVerdictReason,
+    LabVersionResultDto,
 };
 use vantegrate_core_types::arconte_documents::ArconteDocumentLine;
 use vantegrate_core_types::modules::ARCONTE;
@@ -76,14 +77,26 @@ pub(crate) struct Snapshot {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct StoredResult {
+    /// The ones that are better first, then by invoices passed.
+    pub models: Vec<StoredModel>,
+    /// The cases that fail something, in the order they are shown.
+    pub cases: Vec<StoredCase>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct StoredModel {
+    /// Its `candidate` in the readings.
+    pub candidate: i16,
+    pub model: String,
+    pub verdict: LabVerdict,
+    pub reason: LabVerdictReason,
     pub comparable: i32,
     pub won: i32,
     pub lost: i32,
     pub used: LabVersionResultDto,
     pub tried: LabVersionResultDto,
     pub fields: Vec<LabFieldFailuresDto>,
-    /// The cases that fail something, in the order they are shown.
-    pub cases: Vec<StoredCase>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -91,9 +104,84 @@ pub(crate) struct StoredResult {
 pub(crate) struct StoredCase {
     pub id: Uuid,
     pub used: CaseTally,
-    pub tried: CaseTally,
+    /// One per model, in the order of `models`.
+    pub models: Vec<StoredTried>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct StoredTried {
+    pub tally: CaseTally,
     /// Set when it had to be confirmed: whether it was.
     pub serious_confirmed: Option<bool>,
+}
+
+/// What the first version stored of a test of one model; still written by it while a deploy lasts.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OneModelResult {
+    comparable: i32,
+    won: i32,
+    lost: i32,
+    used: LabVersionResultDto,
+    tried: LabVersionResultDto,
+    fields: Vec<LabFieldFailuresDto>,
+    cases: Vec<OneModelCase>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OneModelCase {
+    id: Uuid,
+    used: CaseTally,
+    tried: CaseTally,
+    serious_confirmed: Option<bool>,
+}
+
+/// An enum of the contract from the word it is stored as.
+pub(crate) fn word<T: serde::de::DeserializeOwned>(text: &str) -> Result<T, Error> {
+    Ok(serde_json::from_value(json!(text))?)
+}
+
+/// The stored result of a test; `None` while it runs.
+pub(crate) fn result_of(test: &LabTestRow) -> Result<Option<StoredResult>, Error> {
+    let Some(text) = &test.result else {
+        return Ok(None);
+    };
+    let value: Value = serde_json::from_str(text)?;
+    if value.get("models").is_some() {
+        return Ok(Some(serde_json::from_value(value)?));
+    }
+    let old: OneModelResult = serde_json::from_value(value)?;
+    let (Some(verdict), Some(reason)) = (&test.verdict, &test.reason) else {
+        return Ok(None);
+    };
+    Ok(Some(StoredResult {
+        models: vec![StoredModel {
+            candidate: 0,
+            model: test.tried_model.clone(),
+            verdict: word(verdict)?,
+            reason: word(reason)?,
+            comparable: old.comparable,
+            won: old.won,
+            lost: old.lost,
+            used: old.used,
+            tried: old.tried,
+            fields: old.fields,
+        }],
+        cases: old
+            .cases
+            .into_iter()
+            .map(|c| StoredCase {
+                id: c.id,
+                used: c.used,
+                models: vec![StoredTried {
+                    tally: c.tried,
+                    serious_confirmed: c.serious_confirmed,
+                }],
+            })
+            .collect(),
+    }))
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -161,10 +249,12 @@ fn measured(row: &LabTrialRow) -> Result<Trial, Error> {
     })
 }
 
-/// The readings of each case, as the decision takes them, in the order of `cases`.
+/// The readings of each case by the one in use and by the model `candidate`, as the decision takes
+/// them, in the order of `cases`.
 pub(crate) fn evidence(
     cases: &[LabTestCaseRow],
     trials: &[LabTrialRow],
+    candidate: i16,
 ) -> Result<Vec<Case>, Error> {
     let mut out: Vec<Case> = cases
         .iter()
@@ -177,6 +267,9 @@ pub(crate) fn evidence(
         .collect();
     let at: HashMap<Uuid, usize> = cases.iter().map(|c| c.case_id).zip(0..).collect();
     for row in trials {
+        if row.tried && row.candidate != candidate {
+            continue;
+        }
         if let Some(case) = at.get(&row.case_id).and_then(|i| out.get_mut(*i)) {
             let side = if row.tried {
                 &mut case.tried
@@ -189,59 +282,126 @@ pub(crate) fn evidence(
     Ok(out)
 }
 
-/// The cases still owed their confirmations, once the first rounds ended.
-fn to_confirm(cases: &[LabTestCaseRow], trials: &[LabTrialRow]) -> Result<Vec<Uuid>, Error> {
+fn candidate_numbers(test: &LabTestRow) -> impl Iterator<Item = i16> {
+    (0i16..).take(test.models().len())
+}
+
+/// Who still owes the confirmations, once the first rounds ended: each model reads its own
+/// candidates, and the one in use reads each of them once.
+fn to_confirm(
+    test: &LabTestRow,
+    cases: &[LabTestCaseRow],
+    trials: &[LabTrialRow],
+) -> Result<Vec<(Uuid, bool, i16)>, Error> {
     let pending = trials.iter().any(|t| t.state == "pending");
     if pending || trials.iter().any(|t| t.number > LAB_TEST_READINGS) {
         return Ok(Vec::new());
     }
-    let found = lab_deciding::candidates(&evidence(cases, trials)?);
-    Ok(found.into_iter().map(|i| cases[i].case_id).collect())
+    let mut out = Vec::new();
+    let mut used = BTreeSet::new();
+    for candidate in candidate_numbers(test) {
+        for i in lab_deciding::candidates(&evidence(cases, trials, candidate)?) {
+            out.push((cases[i].case_id, true, candidate));
+            used.insert(cases[i].case_id);
+        }
+    }
+    out.extend(used.into_iter().map(|case| (case, false, 0)));
+    Ok(out)
 }
 
-/// Ends the test with its verdict and result, from the readings as they are.
-async fn conclude(tx: &mut TenantTx, test: &LabTestRow, status: &str) -> Result<(), Error> {
+/// Ends the test with its verdicts and result, from the readings as they are. `cut` is why it did
+/// not finish, when that is told apart.
+async fn conclude(
+    tx: &mut TenantTx,
+    test: &LabTestRow,
+    status: &str,
+    cut: Option<LabVerdictReason>,
+) -> Result<(), Error> {
     let cases = tx.lab_test_cases(test.id).await?;
     let trials = tx.lab_trials(test.id, None).await?;
     let snapshot: Snapshot = stored(&test.settings)?;
-    let evidence = evidence(&cases, &trials)?;
-    let decision = lab_deciding::decide(
-        &evidence,
-        lab_deciding::Rules {
-            improve_group: test.case_group == "improve",
-            finished: status == "finished",
-            margin_points: snapshot.margin_points,
-        },
-    );
-    let shown = decision
-        .shown
-        .iter()
+    let rules = lab_deciding::Rules {
+        improve_group: test.picked.is_none() && test.case_group == "improve",
+        finished: status == "finished",
+        margin_points: snapshot.margin_points,
+        picked: test.picked.is_some(),
+        models: test.models().len(),
+    };
+    let mut decided = Vec::new();
+    for (candidate, model) in candidate_numbers(test).zip(test.models()) {
+        let evidence = evidence(&cases, &trials, candidate)?;
+        let decision = lab_deciding::decide(&evidence, rules);
+        decided.push((candidate, model.to_string(), evidence, decision));
+    }
+    let mut shown: Vec<usize> = decided.iter().flat_map(|d| d.3.shown.clone()).collect();
+    shown.sort_unstable();
+    shown.dedup();
+    shown.sort_by_key(|i| {
+        let invoice = &cases[*i].invoice;
+        (
+            !decided.iter().any(|d| d.3.lost_invoices.contains(invoice)),
+            !decided.iter().any(|d| d.3.won_invoices.contains(invoice)),
+        )
+    });
+    let reason_of = |reason| match cut {
+        Some(cut) if reason == LabVerdictReason::NotFinished => cut,
+        _ => reason,
+    };
+    // The row of the test keeps the verdict of the first model asked.
+    let first = decided
+        .first()
+        .map(|d| (d.3.verdict, reason_of(d.3.reason)))
+        .ok_or_else(|| Error::Other("a test without models".into()))?;
+    // S38: the better ones first, then by invoices passed; they are not compared with each other.
+    decided.sort_by_key(|d| (d.3.verdict != LabVerdict::Better, -d.3.tried.passed));
+    let shown = shown
+        .into_iter()
         .map(|i| StoredCase {
-            id: cases[*i].case_id,
-            used: lab_deciding::tally(&evidence[*i].used),
-            tried: lab_deciding::tally(&evidence[*i].tried),
-            serious_confirmed: decision
-                .serious
+            id: cases[i].case_id,
+            used: decided
+                .first()
+                .map(|d| lab_deciding::tally(&d.2[i].used))
+                .unwrap_or_default(),
+            models: decided
                 .iter()
-                .find(|(case, _)| case == i)
-                .map(|(_, proven)| *proven),
+                .map(|(_, _, evidence, decision)| StoredTried {
+                    tally: lab_deciding::tally(&evidence[i].tried),
+                    serious_confirmed: decision
+                        .serious
+                        .iter()
+                        .find(|(case, _)| *case == i)
+                        .map(|(_, proven)| *proven),
+                })
+                .collect(),
         })
         .collect();
-    let (mut used, mut tried) = (decision.used, decision.tried);
-    used.model.clone_from(&test.used_model);
-    tried.model.clone_from(&test.tried_model);
+    let models = decided
+        .into_iter()
+        .map(|(candidate, model, _, decision)| {
+            let (mut used, mut tried) = (decision.used, decision.tried);
+            used.model.clone_from(&test.used_model);
+            tried.model.clone_from(&model);
+            StoredModel {
+                candidate,
+                model,
+                verdict: decision.verdict,
+                reason: reason_of(decision.reason),
+                comparable: decision.comparable,
+                won: decision.won,
+                lost: decision.lost,
+                used,
+                tried,
+                fields: decision.fields,
+            }
+        })
+        .collect();
     let result = StoredResult {
-        comparable: decision.comparable,
-        won: decision.won,
-        lost: decision.lost,
-        used,
-        tried,
-        fields: decision.fields,
+        models,
         cases: shown,
     };
     let text = |v: Value| v.as_str().unwrap_or_default().to_string();
-    let verdict = text(serde_json::to_value(decision.verdict)?);
-    let reason = text(serde_json::to_value(decision.reason)?);
+    let verdict = text(serde_json::to_value(first.0)?);
+    let reason = text(serde_json::to_value(first.1)?);
     let result = serde_json::to_string(&result)?;
     tx.finish_lab_test(test.id, status, &verdict, &reason, &result)
         .await?;
@@ -256,9 +416,9 @@ pub(crate) async fn stop_now(tx: &mut TenantTx, test: &LabTestRow) -> Result<boo
         return Ok(false);
     }
     let cases = tx.lab_test_cases(test.id).await?;
-    let left =
-        trials.iter().any(|t| t.state == "pending") || !to_confirm(&cases, &trials)?.is_empty();
-    conclude(tx, test, if left { "stopped" } else { "finished" }).await?;
+    let left = trials.iter().any(|t| t.state == "pending")
+        || !to_confirm(test, &cases, &trials)?.is_empty();
+    conclude(tx, test, if left { "stopped" } else { "finished" }, None).await?;
     Ok(true)
 }
 
@@ -306,14 +466,20 @@ async fn handle(ctx: JobContext, server: &Server) -> Result<(), JobError> {
         let Some(slice) = take(&store, &tenant, server, test).await? else {
             return Ok(());
         };
-        read(&store, &tenant, server, slice).await?;
+        let key_refused = read(&store, &tenant, server, slice).await?;
         let mut tx = store.begin_tenant(&tenant).await?;
         let running = tx
             .lock_lab_test(test)
             .await?
-            .is_some_and(|t| t.status == "running");
-        if running && !tx.group_has_job(QUEUE, &test.to_string(), true).await? {
-            enqueue(&mut tx, test, Duration::ZERO).await?;
+            .filter(|t| t.status == "running");
+        if let Some(running) = running {
+            if key_refused {
+                bury(&mut tx, &running).await?;
+                let cut = Some(LabVerdictReason::KeyUnavailable);
+                conclude(&mut tx, &running, "stopped", cut).await?;
+            } else if !tx.group_has_job(QUEUE, &test.to_string(), true).await? {
+                enqueue(&mut tx, test, Duration::ZERO).await?;
+            }
         }
         tx.commit().await?;
         Ok::<_, Error>(())
@@ -334,11 +500,11 @@ struct Slice {
     payer: Payer,
 }
 
-fn model_of(test: &LabTestRow, tried: bool) -> &str {
-    if tried {
-        &test.tried_model
-    } else {
-        &test.used_model
+fn model_of<'a>(test: &'a LabTestRow, trial: &LabTrialRow) -> &'a str {
+    let candidate = usize::try_from(trial.candidate).unwrap_or_default();
+    match test.models().get(candidate) {
+        Some(model) if trial.tried => model,
+        _ => &test.used_model,
     }
 }
 
@@ -356,7 +522,7 @@ async fn bury(tx: &mut TenantTx, test: &LabTestRow) -> Result<(), StoreError> {
             ..Default::default()
         };
         if tx.end_lab_trial(trial.id, &end).await? {
-            let call = Call::failed(model_of(test, trial.tried));
+            let call = Call::failed(model_of(test, &trial));
             let entry = Spend::lab_test(ARCONTE, test.created_by).processing(&call.processing);
             tx.insert_ai_usage(&entry).await?;
         }
@@ -364,22 +530,26 @@ async fn bury(tx: &mut TenantTx, test: &LabTestRow) -> Result<(), StoreError> {
     Ok(())
 }
 
-/// The account that pays this slice; `Ok(None)` when the test cannot go on for lack of money
-/// (`cap-reached`) or of a key (`stopped`).
+/// How a test ends: its status, and why when that is told apart.
+type End = (&'static str, Option<LabVerdictReason>);
+
+const CAPPED: End = ("cap-reached", None);
+
+/// The account that pays this slice, or how the test ends for lack of money or of a key.
 async fn pays(
     tx: &mut TenantTx,
     server: &Server,
     test: &LabTestRow,
     spent: i64,
-) -> Result<Result<Payer, &'static str>, Error> {
+) -> Result<Result<Payer, End>, Error> {
     let failed = |e: ApiError| Error::Other(e.detail);
     let settings = tx.lab_settings().await?;
     if spent >= i64::from(test.max_cost_cents) * 10_000 {
-        return Ok(Err("cap-reached"));
+        return Ok(Err(CAPPED));
     }
     match crate::agent_lab_try::ensure_open(tx, &settings, ASSUMED_COST_MICRO_USD).await {
         Ok(()) => {}
-        Err(e) if e.code == code::LAB_CAP_REACHED => return Ok(Err("cap-reached")),
+        Err(e) if e.code == code::LAB_CAP_REACHED => return Ok(Err(CAPPED)),
         Err(e) => return Err(failed(e)),
     }
     let keys = server.keys.as_deref();
@@ -394,7 +564,7 @@ async fn pays(
             .contains(&e.code) =>
         {
             tracing::warn!(event = "lab.test.no_key", test = %test.id, code = %e.code);
-            Ok(Err("stopped"))
+            Ok(Err(("stopped", Some(LabVerdictReason::KeyUnavailable))))
         }
         Err(e) => Err(failed(e)),
     }
@@ -418,7 +588,7 @@ async fn take(
     bury(&mut tx, &test).await?;
     let cases = tx.lab_test_cases(id).await?;
     let mut trials = tx.lab_trials(id, None).await?;
-    let confirm = to_confirm(&cases, &trials)?;
+    let confirm = to_confirm(&test, &cases, &trials)?;
     let left = !confirm.is_empty() || trials.iter().any(|t| t.state == "pending");
     let spent = trials
         .iter()
@@ -429,16 +599,16 @@ async fn take(
         })
         .sum();
     let payer = if !left {
-        Err("finished")
+        Err(("finished", None))
     } else if test.stop_requested_at.is_some() {
-        Err("stopped")
+        Err(("stopped", None))
     } else {
         pays(&mut tx, server, &test, spent).await?
     };
     let payer = match payer {
         Ok(payer) => payer,
-        Err(status) => {
-            conclude(&mut tx, &test, status).await?;
+        Err((status, cut)) => {
+            conclude(&mut tx, &test, status, cut).await?;
             tx.commit().await?;
             return Ok(None);
         }
@@ -498,6 +668,20 @@ async fn file_of(
     })
 }
 
+/// How long a file that cannot be got is waited for before its reading spends its tries (S42).
+const FILE_GRACE_SECS: i32 = 300;
+
+/// Why a reading cannot be asked.
+#[derive(Debug, Clone, Copy)]
+enum Unready {
+    /// The object storage did not give the file.
+    File,
+    /// What its fiscal code said could not be saved.
+    Code,
+}
+
+type Files = HashMap<Uuid, Result<String, Unready>>;
+
 /// Not charged: tried again later, a few times; `why` is told when it is given up.
 fn refused(trial: &LabTrialRow, why: &str) -> LabTrialEnd {
     let refusals = trial.refusals + 1;
@@ -523,6 +707,15 @@ fn ended(
     call: Call,
 ) -> Result<(LabTrialEnd, Option<AiUsageEntry>), Error> {
     let charged = call.billed || call.unsettled;
+    if !charged && call.key_refused {
+        // Not the reading's fault: it stays to be read, and the test ends.
+        let end = LabTrialEnd {
+            state: "pending",
+            refusals: trial.refusals,
+            ..Default::default()
+        };
+        return Ok((end, None));
+    }
     if !charged && call.read.is_err() {
         return Ok((refused(trial, NO_ANSWER), None));
     }
@@ -594,22 +787,23 @@ async fn keep(
     tx.commit().await
 }
 
-/// The file of each case of the slice in base64, with its fiscal code read once; `None` when either
-/// could not be got.
+/// The file of each case of the slice in base64, with its fiscal code read once.
 async fn prepare(
     store: &Store,
     tenant: &TenantContext,
     storage: &Storage,
     slice: &mut Slice,
-) -> HashMap<Uuid, Option<String>> {
+) -> Files {
     let code_on = feature_on(&slice.snapshot.features, "FiscalCode");
     let mut files = HashMap::new();
     for case in &mut slice.cases {
         if !slice.trials.iter().any(|t| t.case_id == case.case_id) {
             continue;
         }
-        let mut bytes = file_of(store, tenant, storage, case).await;
-        if let Some(file) = &bytes
+        let mut bytes = file_of(store, tenant, storage, case)
+            .await
+            .ok_or(Unready::File);
+        if let Ok(file) = &bytes
             && code_on
             && case.fiscal_status.is_none()
         {
@@ -634,7 +828,7 @@ async fn prepare(
                 }
                 Err(e) => {
                     tracing::warn!(event = "lab.test.code", case = %case.case_id, error = %e);
-                    bytes = None;
+                    bytes = Err(Unready::Code);
                 }
             }
         }
@@ -645,12 +839,13 @@ async fn prepare(
 }
 
 /// Marks `running` the readings about to be asked, unless the test was stopped or ended meanwhile,
-/// and returns them. One whose file is not ready counts as refused: nothing was called.
+/// and returns them. One whose file is not ready goes back to wait or counts as refused: nothing
+/// was called.
 async fn start(
     store: &Store,
     tenant: &TenantContext,
     slice: &Slice,
-    files: &HashMap<Uuid, Option<String>>,
+    files: &Files,
 ) -> Result<Vec<Uuid>, StoreError> {
     let mut tx = store.begin_tenant(tenant).await?;
     let test = tx.lock_lab_test(slice.test.id).await?;
@@ -660,23 +855,33 @@ async fn start(
     let ids: Vec<Uuid> = slice.trials.iter().map(|t| t.id).collect();
     let mut started = tx.start_lab_trials(&ids).await?;
     for trial in &slice.trials {
-        let ready = files.get(&trial.case_id).is_some_and(Option::is_some);
-        if !ready && started.contains(&trial.id) {
-            tx.end_lab_trial(trial.id, &refused(trial, NO_FILE)).await?;
-            started.retain(|id| *id != trial.id);
+        let unready = match files.get(&trial.case_id) {
+            Some(Ok(_)) => continue,
+            Some(Err(why)) => *why,
+            None => Unready::File,
+        };
+        if !started.contains(&trial.id) {
+            continue;
         }
+        let waits = matches!(unready, Unready::File)
+            && tx.defer_lab_trial(trial.id, FILE_GRACE_SECS).await?;
+        if !waits {
+            tx.end_lab_trial(trial.id, &refused(trial, NO_FILE)).await?;
+        }
+        started.retain(|id| *id != trial.id);
     }
     tx.commit().await?;
     Ok(started)
 }
 
-/// Gets the files ready, asks the models at the same time and writes each answer as it comes.
+/// Gets the files ready, asks the models at the same time and writes each answer as it comes;
+/// `true` when the key that pays stopped working.
 async fn read(
     store: &Store,
     tenant: &TenantContext,
     server: &Server,
     mut slice: Slice,
-) -> Result<(), Error> {
+) -> Result<bool, Error> {
     let seconds = u64::try_from(slice.snapshot.timeout_sec)
         .unwrap_or(0)
         .max(1);
@@ -686,16 +891,17 @@ async fn read(
     let mut calls = JoinSet::new();
     for (i, trial) in slice.trials.iter().enumerate() {
         let case = slice.cases.iter().find(|c| c.case_id == trial.case_id);
-        let file = files.get(&trial.case_id).cloned().flatten();
+        let file = files.get(&trial.case_id).and_then(|f| f.clone().ok());
         let (Some(case), Some(base64), true) = (case, file, started.contains(&trial.id)) else {
             continue;
         };
         let payer = slice.payer.clone();
         let mime = case.content_type.clone();
-        let model = model_of(&slice.test, trial.tried).to_string();
+        let model = model_of(&slice.test, trial).to_string();
         calls.spawn(async move { (i, try_model(&payer, base64, mime, timeout, &model).await) });
     }
     let mut failure = None;
+    let mut key_refused = false;
     // A call whose task died stays `running`: the next slice writes it off.
     while let Some(joined) = calls.join_next().await {
         let Ok((i, call)) = joined else {
@@ -706,6 +912,7 @@ async fn read(
         let Some(case) = slice.cases.iter().find(|c| c.case_id == trial.case_id) else {
             continue;
         };
+        key_refused |= call.key_refused && !call.billed && !call.unsettled;
         let written = match ended(&slice, case, trial, call) {
             Ok((end, entry)) => keep(store, tenant, trial.id, &end, entry.as_ref()).await,
             Err(e) => {
@@ -717,5 +924,5 @@ async fn read(
             failure = Some(e.into());
         }
     }
-    failure.map_or(Ok(()), Err)
+    failure.map_or(Ok(key_refused), Err)
 }

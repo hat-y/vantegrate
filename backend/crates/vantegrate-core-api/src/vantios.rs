@@ -24,7 +24,7 @@ mod model_values;
 pub(crate) mod models;
 mod order_proposals;
 mod playground;
-mod pricing;
+pub(crate) mod pricing;
 mod redact;
 pub mod retention;
 mod review;
