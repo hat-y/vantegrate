@@ -5,7 +5,8 @@ use super::*;
 const SETTINGS: &str = "/api/v1/admin/lab/settings";
 
 fn settings(cap: i64, warn: i64, credential: Value) -> Value {
-    json!({ "monthlyCapCents": cap, "warnAtPercent": warn, "credential": credential })
+    json!({ "monthlyCapCents": cap, "warnAtPercent": warn, "credential": credential,
+        "maxTestCents": 500, "marginPoints": 10 })
 }
 
 impl Tenant {
@@ -42,6 +43,13 @@ impl Tenant {
         .await
         .unwrap()
     }
+}
+
+/// The defaults with one of the two limits of a test changed.
+fn with(key: &str, value: i64) -> Value {
+    let mut body = settings(1, 80, Value::Null);
+    body[key] = json!(value);
+    body
 }
 
 #[tokio::test]
@@ -84,8 +92,16 @@ async fn they_start_at_forty_dollars_and_keep_what_is_saved_in_that_company() {
     t.save(&token, mine.clone()).await.ok();
     assert_eq!(
         t.audits().await,
-        [(Some(settings(4000, 80, Value::Null)), Some(mine))]
+        [(Some(settings(4000, 80, Value::Null)), Some(mine.clone()))]
     );
+    // The most a test may cost and the quality risked (S32), at their bounds.
+    for (cents, points) in [(10, 1), (100_000, 20)] {
+        let mut bounds = mine.clone();
+        bounds["maxTestCents"] = json!(cents);
+        bounds["marginPoints"] = json!(points);
+        assert_eq!(t.save(&token, bounds.clone()).await.ok(), &bounds);
+        assert_eq!(t.get(&token, SETTINGS).await.ok()["settings"], bounds);
+    }
 }
 
 #[tokio::test]
@@ -99,6 +115,10 @@ async fn a_bad_value_is_refused_at_its_field_and_nothing_is_saved() {
         (settings(1, 0, Value::Null), "/warnAtPercent"),
         (settings(1, 101, Value::Null), "/warnAtPercent"),
         (settings(1, 80, json!("nobody")), "/credential"),
+        (with("maxTestCents", 9), "/maxTestCents"),
+        (with("maxTestCents", 100_001), "/maxTestCents"),
+        (with("marginPoints", 0), "/marginPoints"),
+        (with("marginPoints", 21), "/marginPoints"),
     ] {
         let res = t.save(&token, body.clone()).await;
         res.refused(400, "VALIDATION_ERROR");

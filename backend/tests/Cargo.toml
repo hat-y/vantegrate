@@ -373,6 +373,13 @@ path = "sellium_panel_rust/main.rs"
 name = "ai_usage_rust"
 path = "ai_usage_rust/main.rs"
 
+# Tests of the Laboratory (laboratorio L5b): `/api/v1/admin/lab/tests` and the `lab.tests` queue of
+# the main server against the stand-in OpenRouter of this process (OPENROUTER_STUB_ADDR), MinIO
+# behind it (TENANCY_BASE_URL + TENANCY_ADMIN_DATABASE_URL). Serial: one stand-in, one queue.
+[[test]]
+name = "lab_tests_rust"
+path = "lab_tests_rust/main.rs"
+
 # Sellium and Excel (sellium-excel): export of the lists as xlsx/CSV and the import of products and
 # customers (read, recognise, review, save, undo) over HTTP (TENANCY_BASE_URL +
 # TENANCY_ADMIN_DATABASE_URL); serial, the tenants are shared.

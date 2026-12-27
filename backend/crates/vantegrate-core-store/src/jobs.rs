@@ -153,20 +153,59 @@ impl crate::Store {
 impl TenantTx {
     /// Enqueues a plain job.
     pub async fn enqueue_job(&mut self, j: &NewJob<'_>) -> Result<Job, StoreError> {
+        self.insert_job(j, None, j.payload.to_string()).await
+    }
+
+    /// A job of a group: [`Self::claim_jobs`] never runs two of one group at once. Its payload is
+    /// an array of one item, like every job with a group.
+    pub async fn enqueue_grouped_job(
+        &mut self,
+        j: &NewJob<'_>,
+        group: &str,
+    ) -> Result<Job, StoreError> {
+        let payload = Value::Array(vec![j.payload.clone()]).to_string();
+        self.insert_job(j, Some(group), payload).await
+    }
+
+    async fn insert_job(
+        &mut self,
+        j: &NewJob<'_>,
+        group: Option<&str>,
+        payload: String,
+    ) -> Result<Job, StoreError> {
         let row = sqlx::query(&format!(
-            "INSERT INTO jobs (id, tenant_id, queue, payload, run_at, max_attempts) \
-             VALUES ($1, $2, $3, $4::text::jsonb, clock_timestamp() + make_interval(secs => $5), $6) \
+            "INSERT INTO jobs (id, tenant_id, queue, payload, run_at, max_attempts, dedupe_key) \
+             VALUES ($1, $2, $3, $4::text::jsonb, clock_timestamp() + make_interval(secs => $5), $6, $7) \
              RETURNING {COLUMNS}"
         ))
         .bind(new_id())
         .bind(self.tenant_id)
         .bind(j.queue)
-        .bind(j.payload.to_string())
+        .bind(payload)
         .bind(secs(j.delay))
         .bind(j.max_attempts)
+        .bind(group)
         .fetch_one(&mut **self)
         .await?;
         job_from_row(&row)
+    }
+
+    /// Whether a job of this group waits (`pending_only`) or waits or runs.
+    pub async fn group_has_job(
+        &mut self,
+        queue: &str,
+        group: &str,
+        pending_only: bool,
+    ) -> Result<bool, StoreError> {
+        Ok(sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM jobs WHERE queue = $1 AND dedupe_key = $2 \
+               AND (state = 'pending' OR (state = 'running' AND NOT $3)))",
+        )
+        .bind(queue)
+        .bind(group)
+        .bind(pending_only)
+        .fetch_one(&mut **self)
+        .await?)
     }
 
     /// Enqueues a plain job unless the tenant's queue already has one pending or running, or one

@@ -94,6 +94,8 @@ POST   /api/v1/admin/lab/cases/from-documents grant tool.agent-lab, arconte_docu
 POST   /api/v1/admin/lab/cases/group grant tool.agent-lab
 POST   /api/v1/admin/lab/cases/delete grant tool.agent-lab
 POST   /api/v1/admin/lab/cases/restore grant tool.agent-lab
+POST   /api/v1/admin/lab/tests grant tool.agent-lab
+POST   /api/v1/admin/lab/tests/{id}/stop grant tool.agent-lab
 PUT    /api/v1/admin/settings/company grant setup:manage
 POST   /api/v1/admin/settings/company/logo grant setup:manage
 DELETE /api/v1/admin/settings/company/logo grant setup:manage

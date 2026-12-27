@@ -13,7 +13,7 @@ vi.mock('next/navigation', () => ({
 }));
 
 const PAGE: LabSettingsPageDto = {
-  settings: { monthlyCapCents: 4000, warnAtPercent: 80 },
+  settings: { monthlyCapCents: 4000, warnAtPercent: 80, maxTestCents: 500, marginPoints: 10 },
   credentials: [{ provider: 'openrouter-lab', label: 'OpenRouter pruebas' }],
   costMicroUsd: 14_000_000,
   unknownCostUses: 0,
@@ -84,16 +84,32 @@ describe('Laboratorio › Ajustes', () => {
     await type('Clave de OpenRouter', 'openrouter-lab');
     save();
     expect(await screen.findByText('Guardaste los ajustes del Laboratorio.')).toBeTruthy();
-    expect(puts).toEqual([{ monthlyCapCents: 125_050, warnAtPercent: 70, credential: 'openrouter-lab' }]);
+    expect(puts).toEqual([
+      { monthlyCapCents: 125_050, warnAtPercent: 70, credential: 'openrouter-lab', maxTestCents: 500, marginPoints: 10 },
+    ]);
     expect(await screen.findByRole('heading', { name: 'US$ 14,00 de US$ 1.250,50' })).toBeTruthy();
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Guardar cambios' })).toBeNull());
+  });
+
+  it('sends the maximum per test in cents and the points of quality', async () => {
+    const puts = open(PAGE);
+    expect((await field('Máximo por prueba (US$)')).value).toBe('5,00');
+    expect((await field('Calidad que se acepta arriesgar (puntos)')).value).toBe('10');
+    await type('Máximo por prueba (US$)', '2,5');
+    await type('Calidad que se acepta arriesgar (puntos)', '20');
+    save();
+    await waitFor(() => expect(puts).toEqual([
+      { monthlyCapCents: 4000, warnAtPercent: 80, credential: null, maxTestCents: 250, marginPoints: 20 },
+    ]));
   });
 
   it('going back to the key of the company is sent as null', async () => {
     const puts = open({ ...PAGE, settings: { ...PAGE.settings, credential: 'openrouter-lab' } });
     await type('Clave de OpenRouter', '');
     save();
-    await waitFor(() => expect(puts).toEqual([{ monthlyCapCents: 4000, warnAtPercent: 80, credential: null }]));
+    await waitFor(() => expect(puts).toEqual([
+      { monthlyCapCents: 4000, warnAtPercent: 80, credential: null, maxTestCents: 500, marginPoints: 10 },
+    ]));
   });
 
   it.each([
@@ -101,6 +117,11 @@ describe('Laboratorio › Ajustes', () => {
     ['Tope del mes (US$)', '10.000,01', 'El tope puede ser de hasta US$ 10.000,00.'],
     ['Avisar al llegar a (%)', '0', 'Ingresá un número entero entre 1 y 100.'],
     ['Avisar al llegar a (%)', '80,5', 'Ingresá un número entero entre 1 y 100.'],
+    ['Máximo por prueba (US$)', 'mucho', 'Ingresá un monto válido, por ejemplo 5,00.'],
+    ['Máximo por prueba (US$)', '0,09', 'Tiene que estar entre US$ 0,10 y US$ 1.000,00.'],
+    ['Máximo por prueba (US$)', '1.000,01', 'Tiene que estar entre US$ 0,10 y US$ 1.000,00.'],
+    ['Calidad que se acepta arriesgar (puntos)', '0', 'Ingresá un número entero entre 1 y 20.'],
+    ['Calidad que se acepta arriesgar (puntos)', '21', 'Ingresá un número entero entre 1 y 20.'],
   ])('%s refuses «%s» without asking the server', async (label, value, message) => {
     const puts = open(PAGE);
     await type(label, value);

@@ -507,7 +507,7 @@ fn text_of_ref(v: &Value) -> Option<String> {
 }
 
 impl Reading {
-    fn value(&self, api: &str) -> Option<&str> {
+    pub(crate) fn value(&self, api: &str) -> Option<&str> {
         self.fields.get(api).and_then(|f| f.value.as_deref())
     }
 

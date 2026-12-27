@@ -24,6 +24,7 @@ mod field_index;
 mod jobs;
 mod lab_cases;
 mod lab_spend;
+mod lab_tests;
 mod login_as;
 mod modules;
 mod navigation;
@@ -732,6 +733,9 @@ async fn migrator_is_not_privileged_but_owns_the_schema() {
             "lab_case_suppliers",
             "lab_cases",
             "lab_settings",
+            "lab_test_cases",
+            "lab_tests",
+            "lab_trials",
             "login_as_sessions",
             "meta_apps",
             "meta_tabs",
