@@ -539,6 +539,19 @@ describe('Laboratorio › Pruebas', () => {
     expect(screen.queryByRole('table', { name: 'Lecturas de confirmación' })).toBeNull();
   });
 
+  it('a confirmation that could not be understood is an error that repeated, never a clean one', async () => {
+    at('&vista=pruebas&prueba=t1&caso=c1');
+    const trials = invoice.trials.map((t) => {
+      if (t.number <= 3) return t;
+      return t.tried
+        ? { ...t, passed: false, fields: [], failed: ['totalAmount'], error: 'La lectura no devolvió los datos.' }
+        : { ...t, passed: true, failed: [] };
+    });
+    open({ 'GET /tests/t1/cases/c1': () => ({ body: { ...invoice, trials } }) });
+    expect(await screen.findByText(/^A prueba, lectura \d+: La lectura no devolvió los datos\.$/)).toBeTruthy();
+    expect(screen.queryByText('El error no se repitió.')).toBeNull();
+  });
+
   it('shows no document when the case was deleted, and still what it had to say', async () => {
     at('&vista=pruebas&prueba=t1&caso=c1');
     open({ 'GET /tests/t1/cases/c1': () => ({ body: invoice }) });

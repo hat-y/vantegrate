@@ -17,11 +17,11 @@ export const REASON_TEXT: Record<`${LabVerdictReason}`, (margin: number) => stri
   'not-finished': () =>
     'La prueba se cortó antes de terminar y no alcanza para decidir. Lo que quedó sin leer no cuenta como falla.',
   'connection-errors': () =>
-    'Demasiadas lecturas no llegaron por errores de conexión. Probá de nuevo más tarde.',
+    'Demasiadas lecturas no se pudieron hacer, y con las que quedaron no se puede decidir. Probá de nuevo.',
   'few-invoices': () =>
     'Se pudieron comparar menos de 30 facturas, y con tan pocas no se puede recomendar un cambio.',
   'wins-more': () =>
-    'El modelo probado lee bien bastantes más facturas que el de hoy, y no dejó errores graves para mirar.',
+    'El modelo probado lee bien bastantes más facturas que el de hoy, y no sumó errores graves.',
   'cheaper': (margin) =>
     `Sale más barato o tarda menos, y no lee peor de lo que aceptás arriesgar (${margin} de cada 100 facturas).`,
   'serious-to-review': () =>

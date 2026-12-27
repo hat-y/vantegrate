@@ -145,6 +145,21 @@ function LineSets({ detail, trials }: { detail: LabTestCaseDetailDto; trials: La
   );
 }
 
+/** The readings with nothing to compare, and why. */
+function NotRead({ trials }: { trials: LabTrialDto[] }) {
+  const missing = trials.filter((t) => !came(t));
+  if (missing.length === 0) return null;
+  return (
+    <ul className="space-y-1 text-sm text-status-danger">
+      {missing.map((t) => (
+        <li key={`${t.tried}-${t.number}`}>
+          {`${t.tried ? 'A prueba' : 'El de hoy'}, lectura ${t.number}: ${t.error ?? 'Sin leer.'}`}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** What failed in the ten further readings; the rest was as expected. */
 function Confirmations({ detail, trials }: { detail: LabTestCaseDetailDto; trials: LabTrialDto[] }) {
   const failed = new Set(trials.filter(came).flatMap((t) => t.failed));
@@ -152,7 +167,7 @@ function Confirmations({ detail, trials }: { detail: LabTestCaseDetailDto; trial
   const label = 'Lecturas de confirmación';
   return (
     <SetupSection id="confirmacion" title={label} hint="Para ver si el error grave se repite.">
-      {failed.size === 0 && trials.some(came) ? (
+      {trials.length > 0 && trials.every((t) => came(t) && t.passed) ? (
         <p className="text-sm text-text-main">El error no se repitió.</p>
       ) : null}
       {[...failed].some((field) => field !== 'lines') ? (
@@ -161,6 +176,7 @@ function Confirmations({ detail, trials }: { detail: LabTestCaseDetailDto; trial
       {wrongLines > 0 ? (
         <p className="text-sm text-text-main">{`Renglones mal en ${wrongLines} de ${trials.filter(came).length} lecturas.`}</p>
       ) : null}
+      <NotRead trials={trials} />
     </SetupSection>
   );
 }
@@ -207,7 +223,6 @@ export function LabTestCase({ testId, caseId }: { testId: string; caseId: string
   }
   const rounds = detail.trials.filter((t) => t.number <= ROUNDS);
   const confirmations = detail.trials.filter((t) => t.number > ROUNDS);
-  const missing = detail.trials.filter((t) => !came(t));
   const c = detail.summary;
   return (
     <>
@@ -216,15 +231,7 @@ export function LabTestCase({ testId, caseId }: { testId: string; caseId: string
       </p>
       <SetupSection id="lecturas" title="Las tres lecturas">
         <Compared label="Las tres lecturas" detail={detail} trials={rounds} />
-        {missing.length > 0 ? (
-          <ul className="space-y-1 text-sm text-status-danger">
-            {missing.map((t) => (
-              <li key={`${t.tried}-${t.number}`}>
-                {`${t.tried ? 'A prueba' : 'El de hoy'}, lectura ${t.number}: ${t.error ?? 'Sin leer.'}`}
-              </li>
-            ))}
-          </ul>
-        ) : null}
+        <NotRead trials={rounds} />
       </SetupSection>
       <Document caseId={caseId} />
       <LineSets detail={detail} trials={rounds.filter(came)} />
