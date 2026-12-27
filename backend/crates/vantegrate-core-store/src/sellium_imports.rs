@@ -65,6 +65,25 @@ impl MatchKey {
     }
 }
 
+/// The letters two names may differ in and still be the same one; what `FOLD_FROM` has beyond
+/// `FOLD_TO` (combining accents) is dropped. The database and [`name_key`] share them.
+const FOLD_FROM: &str =
+    "ÁÀÄÂÃÉÈËÊÍÌÏÎÓÒÖÔÕÚÙÜÛÑáàäâãéèëêíìïîóòöôõúùüûñ\u{a0}\u{300}\u{301}\u{302}\u{303}\u{308}";
+const FOLD_TO: &str = "aaaaaeeeeiiiiooooouuuunaaaaaeeeeiiiiooooouuuun ";
+
+/// A name as two are compared: capitals, accents and extra spaces do not count.
+pub fn name_key(raw: &str) -> String {
+    let folded: String = raw
+        .to_lowercase()
+        .chars()
+        .filter_map(|c| match FOLD_FROM.chars().position(|f| f == c) {
+            Some(at) => FOLD_TO.chars().nth(at),
+            None => Some(c),
+        })
+        .collect();
+    folded.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 /// A record that has the value asked for at position `at`.
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct Matched {
@@ -418,6 +437,52 @@ impl TenantTx {
         .bind(owd)
         .fetch_all(&mut **self)
         .await?)
+    }
+
+    /// The live records of the object named like each of `names` (see [`name_key`]), at most two
+    /// of each: enough to tell one from several. One set query, whatever the number of names.
+    pub async fn match_names(
+        &mut self,
+        object_id: Uuid,
+        names: &[String],
+        read: Visibility,
+        write: Visibility,
+    ) -> Result<Vec<Matched>, StoreError> {
+        let key = |text: &str| {
+            format!("btrim(regexp_replace(translate(lower({text}), $9, $10), '\\s+', ' ', 'g'))")
+        };
+        let (asked, held) = (key("k.v"), key("r.data ->> 'Name'"));
+        let (readable, writable) = (Visibility::sql(3, 4, 5), Visibility::sql(6, 7, 8));
+        let (ru, rw, ro) = read.args();
+        let (wu, ww, wo) = write.args();
+        let sql = format!(
+            "WITH asked AS MATERIALIZED (SELECT k.at - 1 AS at, {asked} AS name \
+                    FROM unnest($2::text[]) WITH ORDINALITY AS k(v, at)) \
+             SELECT at, id, data, readable, writable FROM ( \
+               SELECT a.at, r.id, r.data::text AS data, {readable} AS readable, \
+                      {writable} AS writable, \
+                      row_number() OVER (PARTITION BY a.at ORDER BY r.created_at, r.id) AS nth \
+               FROM custom_object_records r JOIN asked a ON a.name = {held} \
+               WHERE r.object_id = $1 AND r.deleted_at IS NULL) named \
+             WHERE nth <= 2 ORDER BY at, nth"
+        );
+        sqlx::query("SET LOCAL jit = off")
+            .execute(&mut **self)
+            .await?;
+        Ok(sqlx::query_as(&sql)
+            .persistent(false)
+            .bind(object_id)
+            .bind(names)
+            .bind(ru)
+            .bind(rw)
+            .bind(ro)
+            .bind(wu)
+            .bind(ww)
+            .bind(wo)
+            .bind(FOLD_FROM)
+            .bind(FOLD_TO)
+            .fetch_all(&mut **self)
+            .await?)
     }
 
     /// Does a live record of the object point at `target` through the field `key`?

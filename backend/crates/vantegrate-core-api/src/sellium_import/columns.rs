@@ -199,6 +199,17 @@ pub(crate) fn recognise(
     out
 }
 
+/// Text of the file without zero-width and direction characters, which show as nothing or
+/// reorder what is read next to them.
+pub(crate) fn visible(text: &str) -> String {
+    text.chars()
+        .filter(|c| {
+            !matches!(c, '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{feff}'
+                | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}')
+        })
+        .collect()
+}
+
 /// The text of a stored cell.
 pub(crate) fn text_of(cell: &Value) -> String {
     match cell {
