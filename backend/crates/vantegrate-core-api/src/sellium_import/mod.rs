@@ -29,8 +29,8 @@ use vantegrate_core_store::TenantTx;
 use vantegrate_core_store::sellium_imports::ImportRow;
 use vantegrate_core_types::grants::{Action, ResourceType, TOOL_SELLIUM_IMPORT};
 use vantegrate_core_types::sellium_import::{
-    ImportColumnDto, ImportDto, ImportResultDto, ImportReviewDto, ImportRowRequest,
-    ImportSetupRequest, ImportSheetDto, ImportTargetDto, ImportUndoDto,
+    ImportColumnDto, ImportDto, ImportListDto, ImportListItemDto, ImportResultDto, ImportReviewDto,
+    ImportRowRequest, ImportSetupRequest, ImportSheetDto, ImportTargetDto, ImportUndoDto,
 };
 
 use self::columns::TargetKind;
@@ -38,6 +38,7 @@ use self::plan::{CUSTOMER, Context, PRODUCT, Plan, SKIP, Setup, UPDATE};
 use self::read::{MAX_FILE_BYTES, MAX_ROWS, Sheet};
 use crate::app::AppState;
 use crate::capability::Principal;
+use crate::custom_objects::load_by_api_name;
 use crate::error::ApiError;
 use crate::permission_sets::{begin, internal};
 
@@ -53,7 +54,9 @@ pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route(
             "/imports",
-            post(create).layer(DefaultBodyLimit::max(UPLOAD_BODY_LIMIT)),
+            post(create)
+                .layer(DefaultBodyLimit::max(UPLOAD_BODY_LIMIT))
+                .get(list),
         )
         .route("/imports/{id}", get(read_one).patch(set_up))
         .route("/imports/{id}/review", get(review))
@@ -205,6 +208,13 @@ fn gate(principal: &Principal) -> Result<(), ApiError> {
                  administra los permisos «Traer registros desde un archivo». No se guardó nada.",
             )
         })
+}
+
+/// The object a request names, among those a file can bring.
+fn importable(object: Option<&str>) -> Result<&str, ApiError> {
+    object
+        .filter(|o| [PRODUCT, CUSTOMER].contains(o))
+        .ok_or_else(|| invalid("Solo se traen productos y clientes."))
 }
 
 fn not_found() -> ApiError {
@@ -454,10 +464,8 @@ async fn create(
     let object = parts
         .iter()
         .find(|p| p.name == "object")
-        .and_then(|p| std::str::from_utf8(p.data).ok())
-        .filter(|o| [PRODUCT, CUSTOMER].contains(o))
-        .ok_or_else(|| invalid("Solo se traen productos y clientes."))?
-        .to_string();
+        .and_then(|p| std::str::from_utf8(p.data).ok());
+    let object = importable(object)?.to_string();
     let file = parts
         .iter()
         .find(|p| p.name == "file")
@@ -514,6 +522,48 @@ async fn create(
     let body = dto(&loaded, Some(&context))?;
     tx.commit().await.map_err(|e| internal(&e))?;
     Ok((StatusCode::CREATED, Json(body)).into_response())
+}
+
+#[derive(Debug, Deserialize)]
+struct ListQuery {
+    object: Option<String>,
+}
+
+/// The person's finished loads of an object. No file is read: no turn is taken.
+async fn list(
+    State(state): State<AppState>,
+    principal: Principal,
+    Query(query): Query<ListQuery>,
+) -> Result<Json<ImportListDto>, ApiError> {
+    gate(&principal)?;
+    let object = importable(query.object.as_deref())?;
+    let mut tx = begin(&state, &principal.tenant).await?;
+    let found = load_by_api_name(&mut tx, object).await?;
+    if !found.is_active || !crate::records::may_read(&principal, &found) {
+        return Err(ApiError::forbidden(
+            "Para ver estas cargas necesitás ver este objeto.",
+        ));
+    }
+    let rows = tx
+        .finished_imports(principal.user.id, object)
+        .await
+        .map_err(|e| internal(&e))?;
+    let items = rows
+        .into_iter()
+        .map(|row| {
+            let result: ImportResultDto = parse_stored(&row.result)?;
+            Ok(ImportListItemDto {
+                id: row.id.to_string(),
+                file_name: row.file_name,
+                status: row.status,
+                saved_at: result.saved_at,
+                expires_at: row.expires_at.to_rfc3339(),
+                created: result.created,
+                updated: result.updated,
+            })
+        })
+        .collect::<Result<_, ApiError>>()?;
+    Ok(Json(ImportListDto { items }))
 }
 
 async fn read_one(

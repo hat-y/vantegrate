@@ -19,6 +19,7 @@ import { imports, ImportError, isInProgress, isTryAgain } from './client';
 import ColumnsStep from './ColumnsStep';
 import DoneStep from './DoneStep';
 import FileStep from './FileStep';
+import RecentLoads from './RecentLoads';
 import ReviewStep, { type ConfirmFigures, type SaveFailure } from './ReviewStep';
 import Steps from './Steps';
 import { BUTTON, Notice, PRIMARY, Working } from './parts';
@@ -232,6 +233,12 @@ export default function ImportPage({ object }: { object: ImportObject }) {
     setView({ at: 'file' });
   };
 
+  const openEarlier = (id: string) => {
+    setFailure(null);
+    setView({ at: 'loading' });
+    void open(id, 'review');
+  };
+
   const save = async (figures: ConfirmFigures) => {
     if (!load || busy.current) return;
     busy.current = true;
@@ -330,7 +337,12 @@ export default function ImportPage({ object }: { object: ImportObject }) {
       {/* Opened on a load being written, the step is not known. */}
       {view.at === 'waiting' && !load ? null : <Steps current={current} />}
 
-      {view.at === 'file' ? <FileStep object={object} onLoaded={(dto) => show(dto, 'columns')} /> : null}
+      {view.at === 'file' ? (
+        <>
+          <FileStep object={object} onLoaded={(dto) => show(dto, 'columns')} />
+          <RecentLoads object={object} onOpen={openEarlier} />
+        </>
+      ) : null}
       {view.at === 'loading' ? <Working title="Abriendo la carga…" /> : null}
       {view.at === 'load-failed' ? (
         <Notice title={view.message}>

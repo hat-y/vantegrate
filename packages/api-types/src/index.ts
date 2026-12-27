@@ -1898,6 +1898,23 @@ export interface ImportDto {
 	undo?: ImportUndoDto;
 }
 
+/** One finished load of the person, as listed. It can be opened until `expiresAt`. */
+export interface ImportListItemDto {
+	id: string;
+	fileName: string;
+	/** `saved` or `undone`. */
+	status: string;
+	savedAt: string;
+	expiresAt: string;
+	created: number;
+	updated: number;
+}
+
+/** `GET …/imports?object=`: newest saved first, at most 100. */
+export interface ImportListDto {
+	items: ImportListItemDto[];
+}
+
 /** One problem of a row: which column, what it says and how to fix it. */
 export interface ImportProblemDto {
 	field?: string;
