@@ -152,8 +152,8 @@ Las redirecciones van en `core/setup/redirects.ts`. Al juntar pantallas, cada pa
   - [x] T31c (S31) **API de Canales con su permiso y la pantalla conectada** (el prototipo de T32 deja los datos de ejemplo). · Risk: items 2 y 3
   - [x] T31d1 (S32) **Chat web: servidor.** Migración 0114. · worker + verificador · Risk: items 1, 2 y 3 · implementada, en verificación
   - [x] T31d2 (S32) **Chat web: la burbuja y su página** (marco aislado y un cargador chico, sin librerías nuevas); el usuario la ve antes de cerrarla. · Risk: item 2 · hecha; falta el visto del usuario
-  - [ ] T31d1b (S32, L112) **Ajustes del chat web**: cupo que no deja afuera a nadie, canal desconectado, nombres engañosos, límite de lectura, sin logo ajeno. · worker + verificador · Risk: item 2
-  - [ ] T31d3 (S32, S26) **Chat web en la pantalla de Canales**, como en el prototipo aprobado: sitios autorizados, código en su caja clara, pasos para instalarlo. · Risk: none
+  - [x] T31d1b (S32, L112) **Ajustes del chat web**: cupo que no deja afuera a nadie, canal desconectado, nombres engañosos, límite de lectura, sin logo ajeno. · worker + verificador · Risk: item 2 · d38402a3, 2e05721c, 1c51425b
+  - [x] T31d3 (S32, S26) **Chat web en la pantalla de Canales**, como en el prototipo aprobado: sitios autorizados, código en su caja clara, pasos para instalarlo. · Risk: none · 0ca81ce7
   - [ ] T31e **Prueba con un número real de prueba de Meta** (lo consigue el usuario).
 
 ## Log
@@ -294,3 +294,4 @@ Las redirecciones van en `core/setup/redirects.ts`. Al juntar pantallas, cada pa
 - L115 (lección 12, 2026-12-27): `main` ya tenía la 0108 (carga de VantiOS) y la sesión del Laboratorio va a necesitar la 0109: las migraciones de Canales pasan de 0108–0112 a **0110–0114** (los números de arriba ya están cambiados). Una base local que aplicó las viejas se recrea. L114 corregido en 2e05721c.
 - L116 (evidencia, 2026-12-27): el verificador reprodujo un mensaje que desaparecía sin aviso (mismo texto que uno viejo, historial sin cargar y dos envíos fallidos). Corregido con prueba: lo que no se confirma vuelve a verse con «Reintentar». El resto de L114, bien.
 - L117 (evidencia, 2026-12-27): tras el reinicio de la Mac, el worktree es `.claude/worktrees/sellium-channels`. Arreglo rehecho y probado: un rechazo de Meta al conectar deja en el log su estado y su código, nunca su texto; el resultado de un envío se guarda antes que el estado de la clave. Formato, clippy, 866 pruebas y los shards chat (259) y core (693) en 0. Una corrida de core se cortó porque OrbStack se reinició; se repitió entera.
+- L118 (evidencia, 2026-12-27): conjunto probado sobre 96ac919e, de a un paso por vez: los seis shards de contratos en 0 (records 361, vantios_a 118, vantios_b 269, vantios_c 67, más chat y core de L117), tipos y lint sin errores, 5712 pruebas web con `TZ=UTC`. Falta: el visto del usuario a la burbuja (T31d2), la revisión por partes antes del PR, `TRUSTED_PROXIES` en la VM antes de publicar y T31e.
