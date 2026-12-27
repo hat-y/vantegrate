@@ -621,3 +621,29 @@ async fn a_message_with_a_sheet_goes_on_while_both_reading_turns_are_taken() {
     .await;
     assert!(t.action.is_some(), "{}", t.told);
 }
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn the_model_is_told_twenty_rows_with_problems_and_never_the_value_of_the_cell() {
+    let (token, thread) = ready(&without("categories:create")).await;
+    let tag = word("rows");
+    let mut file = "Nombre,SKU,Precio,Categoría\n".to_string();
+    for i in 0..23 {
+        file.push_str(&format!("Celda {tag} {i},{tag}-{i},10,Secreta {tag}\n"));
+    }
+    file.push_str(&format!("Buena {tag},{tag}-ok,10,\n"));
+    attach(&token, &thread, "lista.csv", file.as_bytes()).await;
+    let t = propose(&token, &thread, json!({ "object": "Product" })).await;
+    assert!(t.action.is_some(), "{}", t.told);
+    assert!(
+        t.told
+            .contains("Ese valor no existe y la persona no lo puede crear."),
+        "{}",
+        t.told
+    );
+    assert_eq!(t.told.matches("- Fila ").count(), 20, "{}", t.told);
+    assert!(t.told.contains("- Y 3 filas más."), "{}", t.told);
+    for secret in [tag.as_str(), "Secreta", "Celda"] {
+        assert!(!t.told.contains(secret), "{secret}: {}", t.told);
+    }
+}
