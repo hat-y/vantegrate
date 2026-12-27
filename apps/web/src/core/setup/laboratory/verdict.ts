@@ -21,11 +21,11 @@ export const REASON_TEXT: Record<`${LabVerdictReason}`, (margin: number) => stri
   'few-invoices': () =>
     'Se pudieron comparar menos de 30 facturas, y con tan pocas no se puede recomendar un cambio.',
   'wins-more': () =>
-    'El modelo probado lee bien bastantes más facturas que el de hoy, y no sumó errores graves.',
+    'El modelo probado lee bien bastantes más facturas que el de hoy.',
   'cheaper': (margin) =>
     `Sale más barato o tarda menos, y no lee peor de lo que aceptás arriesgar (${margin} de cada 100 facturas).`,
   'serious-to-review': () =>
-    'El modelo probado falló un dato grave que el de hoy no. Al repetir no se confirmó: miralo antes de cambiar. No quiere decir que sean iguales.',
+    'El modelo probado erró datos graves más veces que el de hoy, pero no alcanza para confirmarlo. Mirá esas facturas antes de cambiar.',
   'not-proven': () =>
     'Con estas facturas no se pudo comprobar que uno sea mejor que el otro. No quiere decir que sean iguales.',
 };

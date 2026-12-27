@@ -444,9 +444,9 @@ describe('Laboratorio › Pruebas', () => {
     'not-finished': 'La prueba se cortó antes de terminar y no alcanza para decidir. Lo que quedó sin leer no cuenta como falla.',
     'connection-errors': 'Demasiadas lecturas no se pudieron hacer, y con las que quedaron no se puede decidir. Probá de nuevo.',
     'few-invoices': 'Se pudieron comparar menos de 30 facturas, y con tan pocas no se puede recomendar un cambio.',
-    'wins-more': 'El modelo probado lee bien bastantes más facturas que el de hoy, y no sumó errores graves.',
+    'wins-more': 'El modelo probado lee bien bastantes más facturas que el de hoy.',
     cheaper: 'Sale más barato o tarda menos, y no lee peor de lo que aceptás arriesgar (10 de cada 100 facturas).',
-    'serious-to-review': 'El modelo probado falló un dato grave que el de hoy no. Al repetir no se confirmó: miralo antes de cambiar. No quiere decir que sean iguales.',
+    'serious-to-review': 'El modelo probado erró datos graves más veces que el de hoy, pero no alcanza para confirmarlo. Mirá esas facturas antes de cambiar.',
     'not-proven': 'Con estas facturas no se pudo comprobar que uno sea mejor que el otro. No quiere decir que sean iguales.',
   };
 
@@ -537,6 +537,18 @@ describe('Laboratorio › Pruebas', () => {
     open({ 'GET /tests/t1/cases/c1': () => ({ body: { ...invoice, trials } }) });
     expect(await screen.findByText('El error no se repitió.')).toBeTruthy();
     expect(screen.queryByRole('table', { name: 'Lecturas de confirmación' })).toBeNull();
+  });
+
+  it('says of each version in how many confirmations the lines were wrong', async () => {
+    at('&vista=pruebas&prueba=t1&caso=c1');
+    const [base] = invoice.trials;
+    const trials = [4, 5].flatMap((number) => [
+      { ...base, number, tried: false, passed: true, failed: [], error: undefined },
+      { ...base, number, tried: true, passed: number === 5, failed: number === 4 ? ['lines'] : [], error: undefined },
+    ]);
+    open({ 'GET /tests/t1/cases/c1': () => ({ body: { ...invoice, trials: [...invoice.trials.slice(0, 1), ...trials] } }) });
+    expect(await screen.findByText('A prueba: renglones mal en 1 de 2 lecturas.')).toBeTruthy();
+    expect(screen.queryByText(/^El de hoy: renglones mal/)).toBeNull();
   });
 
   it('a confirmation that could not be understood is an error that repeated, never a clean one', async () => {

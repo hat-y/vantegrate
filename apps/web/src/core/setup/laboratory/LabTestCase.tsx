@@ -163,7 +163,6 @@ function NotRead({ trials }: { trials: LabTrialDto[] }) {
 /** What failed in the ten further readings; the rest was as expected. */
 function Confirmations({ detail, trials }: { detail: LabTestCaseDetailDto; trials: LabTrialDto[] }) {
   const failed = new Set(trials.filter(came).flatMap((t) => t.failed));
-  const wrongLines = trials.filter((t) => came(t) && t.failed.includes('lines')).length;
   const label = 'Lecturas de confirmación';
   return (
     <SetupSection id="confirmacion" title={label} hint="Para ver si el error grave se repite.">
@@ -173,9 +172,15 @@ function Confirmations({ detail, trials }: { detail: LabTestCaseDetailDto; trial
       {[...failed].some((field) => field !== 'lines') ? (
         <Compared label={label} detail={detail} trials={trials} onlyFailed />
       ) : null}
-      {wrongLines > 0 ? (
-        <p className="text-sm text-text-main">{`Renglones mal en ${wrongLines} de ${trials.filter(came).length} lecturas.`}</p>
-      ) : null}
+      {[false, true].map((tried) => {
+        const read = trials.filter((t) => came(t) && t.tried === tried);
+        const wrong = read.filter((t) => t.failed.includes('lines')).length;
+        return wrong > 0 ? (
+          <p key={String(tried)} className="text-sm text-text-main">
+            {`${tried ? 'A prueba' : 'El de hoy'}: renglones mal en ${wrong} de ${read.length} lecturas.`}
+          </p>
+        ) : null;
+      })}
       <NotRead trials={trials} />
     </SetupSection>
   );
