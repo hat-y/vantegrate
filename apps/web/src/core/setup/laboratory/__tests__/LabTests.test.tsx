@@ -527,7 +527,16 @@ describe('Laboratorio › Pruebas', () => {
     expect(screen.getByText('A prueba, lectura 3: El modelo no contestó.')).toBeTruthy();
     const confirmations = screen.getByRole('table', { name: 'Lecturas de confirmación' });
     expect(rowText(confirmations, /Total/)).toBe('Total$ 100,00$ 100,00$ 700,00 · mal');
+    expect(within(confirmations).getAllByRole('row')).toHaveLength(2);
     expect((await screen.findByTitle('Documento a.pdf')).getAttribute('src')).toBe('/api/setup/lab/cases/c1/file');
+  });
+
+  it('of the confirmations shows only what failed, and says when nothing did', async () => {
+    at('&vista=pruebas&prueba=t1&caso=c1');
+    const trials = invoice.trials.map((t) => (t.number > 3 ? { ...t, passed: true, failed: [] } : t));
+    open({ 'GET /tests/t1/cases/c1': () => ({ body: { ...invoice, trials } }) });
+    expect(await screen.findByText('El error no se repitió.')).toBeTruthy();
+    expect(screen.queryByRole('table', { name: 'Lecturas de confirmación' })).toBeNull();
   });
 
   it('shows no document when the case was deleted, and still what it had to say', async () => {

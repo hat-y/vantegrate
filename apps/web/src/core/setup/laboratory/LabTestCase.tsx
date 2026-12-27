@@ -52,7 +52,17 @@ function answersOf(trials: LabTrialDto[], field: string, shown: (value: string |
   return [...answers.values()];
 }
 
-function Compared({ label, detail, trials }: { label: string; detail: LabTestCaseDetailDto; trials: LabTrialDto[] }) {
+function Compared({
+  label,
+  detail,
+  trials,
+  onlyFailed,
+}: {
+  label: string;
+  detail: LabTestCaseDetailDto;
+  trials: LabTrialDto[];
+  onlyFailed?: boolean;
+}) {
   const read = trials.filter(came);
   const currency = valueOf(detail.expected, 'currency');
   const show = (field: string, absent: string) => (value: string | undefined) =>
@@ -79,7 +89,7 @@ function Compared({ label, detail, trials }: { label: string; detail: LabTestCas
   };
   return (
     <DataTable
-      rows={rowsOf(detail.expected, read)}
+      rows={rowsOf(detail.expected, read).filter((row) => row.failed || !onlyFailed)}
       rowKey={(row) => row.field}
       ariaLabel={label}
       columns={[
@@ -131,6 +141,26 @@ function LineSets({ detail, trials }: { detail: LabTestCaseDetailDto; trials: La
           </div>
         ))}
       </div>
+    </SetupSection>
+  );
+}
+
+/** What failed in the ten further readings; the rest was as expected. */
+function Confirmations({ detail, trials }: { detail: LabTestCaseDetailDto; trials: LabTrialDto[] }) {
+  const failed = new Set(trials.filter(came).flatMap((t) => t.failed));
+  const wrongLines = trials.filter((t) => came(t) && t.failed.includes('lines')).length;
+  const label = 'Lecturas de confirmación';
+  return (
+    <SetupSection id="confirmacion" title={label} hint="Para ver si el error grave se repite.">
+      {failed.size === 0 && trials.some(came) ? (
+        <p className="text-sm text-text-main">El error no se repitió.</p>
+      ) : null}
+      {[...failed].some((field) => field !== 'lines') ? (
+        <Compared label={label} detail={detail} trials={trials} onlyFailed />
+      ) : null}
+      {wrongLines > 0 ? (
+        <p className="text-sm text-text-main">{`Renglones mal en ${wrongLines} de ${trials.filter(came).length} lecturas.`}</p>
+      ) : null}
     </SetupSection>
   );
 }
@@ -196,13 +226,9 @@ export function LabTestCase({ testId, caseId }: { testId: string; caseId: string
           </ul>
         ) : null}
       </SetupSection>
-      <LineSets detail={detail} trials={rounds.filter(came)} />
-      {confirmations.length > 0 ? (
-        <SetupSection id="confirmacion" title="Lecturas de confirmación" hint="Para ver si el error grave se repite.">
-          <Compared label="Lecturas de confirmación" detail={detail} trials={confirmations} />
-        </SetupSection>
-      ) : null}
       <Document caseId={caseId} />
+      <LineSets detail={detail} trials={rounds.filter(came)} />
+      {confirmations.length > 0 ? <Confirmations detail={detail} trials={confirmations} /> : null}
     </>
   );
 }

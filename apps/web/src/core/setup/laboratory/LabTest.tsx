@@ -43,7 +43,7 @@ function Running({ detail }: { detail: LabTestDetailDto }) {
       <p className="text-sm font-semibold text-text-main">{progressOf(test)}</p>
       <progress
         aria-label="Avance de la prueba"
-        className="h-2 w-full accent-primary"
+        className="h-2 w-full appearance-none overflow-hidden rounded-full bg-surface-alt [&::-moz-progress-bar]:bg-primary [&::-webkit-progress-bar]:bg-surface-alt [&::-webkit-progress-value]:bg-primary"
         value={test.readingsDone}
         max={test.readingsTotal}
       />

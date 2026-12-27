@@ -73,7 +73,7 @@ export function LabTestsList({ onOpen }: { onOpen: (id: string) => void }) {
       align: 'right',
       cell: (t) => <span className="whitespace-normal">{formatSpent(t.costMicroUsd, t.unknownCosts)}</span>,
     },
-    { key: 'result', header: 'Resultado', minWidth: 200, cell: (t) => <ResultChip test={t} /> },
+    { key: 'result', header: 'Resultado', minWidth: 250, cell: (t) => <ResultChip test={t} /> },
   ];
 
   if (list.isError && !list.data) {
