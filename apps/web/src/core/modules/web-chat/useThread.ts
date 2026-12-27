@@ -18,6 +18,8 @@ export interface Pending {
   name: string;
   /** How many messages had been read when it was first sent. */
   after: number;
+  /** Its lost answer was already asked about again. */
+  settled?: boolean;
 }
 
 /** What ends the conversation, for good or until the visitor starts again. */
@@ -44,8 +46,6 @@ export function useThread(
   const cursor = useRef<string | null>(null);
   const activity = useRef<number | null>(null);
   const current = useRef(sessionId);
-  /** Lost answers already asked about again. */
-  const settled = useRef(new Set<string>());
   const reading = useRef<Promise<boolean | null> | null>(null);
 
   const touch = (at: number) => {
@@ -148,7 +148,8 @@ export function useThread(
   const claimed = new Set(pending.map((p) => p.serverId));
   const inHistory = new Set<string>();
   for (const p of pending) {
-    if (p.serverId || (p.state === 'failed' && p.failure !== 'network')) continue;
+    // Still unconfirmed after asking again: it stays in sight with its «Reintentar».
+    if (p.serverId || (p.state === 'failed' && (p.settled || p.failure !== 'network'))) continue;
     const found = messages
       .slice(p.after)
       .find((m) => m.author === 'client' && m.content === p.text && !claimed.has(m.id));
@@ -160,9 +161,11 @@ export function useThread(
   // The same Idempotency-Key answers which message it was, without storing it twice.
   useEffect(() => {
     for (const p of pending) {
-      if (p.state !== 'failed' || !inHistory.has(p.id) || settled.current.has(p.id)) continue;
-      settled.current.add(p.id);
-      void deliver(p);
+      if (p.state !== 'failed' || !inHistory.has(p.id)) continue;
+      queueMicrotask(() => {
+        patch(p.id, { state: 'sending', failure: undefined, settled: true });
+        void deliver(p);
+      });
     }
   });
 

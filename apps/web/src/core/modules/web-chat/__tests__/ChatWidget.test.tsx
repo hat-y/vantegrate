@@ -297,6 +297,25 @@ describe('a lost answer and the limits', () => {
     expect(sends).toHaveLength(1);
   });
 
+  it('never hides a message that could not be confirmed, even next to an older one with the same words', async () => {
+    window.localStorage.setItem('vg-chat:web_a', JSON.stringify({ sessionId: 's', name: 'Ana', seenId: null }));
+    vi.mocked(fetch).mockImplementationOnce(async () => json(503, {}));
+    replies = [lost, lost, accepted];
+    widget();
+    await openChat();
+    write('hola');
+    await screen.findByRole('button', { name: 'Reintentar' });
+    history = [message('old', 'hola')];
+    await poll();
+    await waitFor(() => expect(sends).toHaveLength(2));
+    await waitFor(() => expect(screen.getAllByText('hola')).toHaveLength(2));
+    fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
+    await waitFor(() => expect(sends).toHaveLength(3));
+    expect(new Set(sends.map((x) => x.idempotency)).size).toBe(1);
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Reintentar' })).toBeNull());
+    expect(screen.getAllByText('hola')).toHaveLength(2);
+  });
+
   it.each([
     ['2400', 'No podemos recibir tu mensaje por ahora. Probá de nuevo en un rato, en unos 40 minutos.'],
     ['61', 'No podemos recibir tu mensaje por ahora. Probá de nuevo en un rato, en unos 2 minutos.'],
