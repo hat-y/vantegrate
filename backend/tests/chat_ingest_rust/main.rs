@@ -28,6 +28,8 @@ mod connection;
 mod external_credential;
 mod lines;
 mod openrouter;
+#[path = "../common/raw_http.rs"]
+mod raw_http;
 mod responder;
 mod restart;
 mod statuses;

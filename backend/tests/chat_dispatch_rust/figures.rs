@@ -11,6 +11,7 @@ fn month_start() -> DateTime<Utc> {
         .unwrap()
 }
 
+/// Only people answer on it: the stand-in assistant would answer a chat while a test counts.
 async fn line(token: &str) -> (String, String) {
     let external = unique("pn");
     let body =
@@ -18,7 +19,18 @@ async fn line(token: &str) -> (String, String) {
     let path = format!("{CHANNELS}/lines");
     let res = api(Method::POST, ACME, &path, Some(token), Some(body)).await;
     res.assert_status(201);
-    (res.body["id"].as_str().unwrap().to_string(), external)
+    let id = res.body["id"].as_str().unwrap().to_string();
+    let people = Some(json!({ "responder": "people" }));
+    api(
+        Method::PATCH,
+        ACME,
+        &format!("{path}/{id}"),
+        Some(token),
+        people,
+    )
+    .await
+    .assert_status(200);
+    (id, external)
 }
 
 /// A customer's text through Meta's webhook; returns the chat.
