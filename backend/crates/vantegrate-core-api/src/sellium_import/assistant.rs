@@ -24,6 +24,8 @@ use crate::permission_sets::{begin, internal};
 
 /// What the card names of a long list.
 const SHOWN_ROWS: usize = 5;
+/// What the model is told of them, to say them to the person.
+const TOLD_ROWS: usize = 20;
 const SHOWN_CATEGORIES: usize = 10;
 const NAME_CHARS: usize = 60;
 const SUMMARY_CHARS: usize = 1900;
@@ -129,14 +131,17 @@ pub(crate) struct Proposal {
     pub title: String,
     pub summary: String,
     pub card: VantiosCardDto,
-    /// What the model hears: figures only.
+    /// What the model hears: figures, and which rows are left out and why. Never a cell.
     pub told: String,
 }
 
 /// Why there is nothing to propose.
 pub(crate) enum Refused {
-    /// Every row is there already or has a problem: figures and the platform's own words.
-    Nothing(String),
+    /// Every row is there already or has a problem: figures, and the rows as [`left_out_rows`].
+    Nothing {
+        why: String,
+        rows: String,
+    },
     Failed(ApiError),
 }
 
@@ -153,6 +158,46 @@ fn figures(s: &ImportSummaryDto) -> String {
          {left_out} filas con problemas que quedan afuera",
         s.new, s.update, s.unchanged, s.skipped
     )
+}
+
+/// The rows with problems for the model: number, the system's label of the field and the reason in
+/// the platform's words, without the value of the cell, and where the person corrects them.
+fn left_out_rows(plan: &Plan, context: &Context, review: &str) -> String {
+    let bad: Vec<_> = plan.rows.iter().filter(|r| r.act == Act::Problem).collect();
+    if bad.is_empty() {
+        return String::new();
+    }
+    let mut out = String::from("\nFilas que quedan afuera, con su motivo:");
+    for row in bad.iter().take(TOLD_ROWS) {
+        let reasons: Vec<String> = row
+            .problems
+            .iter()
+            .map(|p| {
+                let label = p
+                    .field
+                    .as_deref()
+                    .and_then(|f| context.target(f))
+                    .map_or("Fila", |t| t.label.as_str());
+                // The only reason that repeats the cell is the one of an unknown category.
+                let value = p.value.trim();
+                let reason = if !value.is_empty() && p.message.contains(&format!("«{value}»")) {
+                    "Ese valor no existe y la persona no lo puede crear."
+                } else {
+                    p.message.as_str()
+                };
+                format!("{label}: {reason}")
+            })
+            .collect();
+        out.push_str(&format!("\n- Fila {}, {}", row.n, reasons.join(" ")));
+    }
+    if bad.len() > TOLD_ROWS {
+        out.push_str(&format!("\n- Y {} filas más.", bad.len() - TOLD_ROWS));
+    }
+    out.push_str(&format!(
+        "\nDecile a la persona cada una de esas filas con su motivo; no digas solo cuántas son. \
+         Ofrecele corregirlas en [Revisar en la pantalla]({review}), donde también se guarda."
+    ));
+    out
 }
 
 fn field(name: &str, value: impl Into<String>) -> VantiosCardFieldDto {
@@ -264,10 +309,11 @@ pub(crate) async fn propose(
     let on_existing = on_existing.unwrap_or(UPDATE);
     let (loaded, _) = new_draft(&mut tx, principal, object, file_name, sheets, on_existing).await?;
     let sheet = chosen(&loaded)?.name.clone();
-    let (_, plan) = planned(&mut tx, principal, &loaded).await?;
+    let (context, plan) = planned(&mut tx, principal, &loaded).await?;
     let summary = plan.summary();
+    let review = format!("/sellium/{slug}/import?load={}&step=review", loaded.row.id);
+    let rows = left_out_rows(&plan, &context, &review);
     if summary.new + summary.update == 0 {
-        // Dropped without a commit: no draft is left.
         let mut why = format!(
             "No hay nada para guardar: {}. No se propuso ni se guardó nada.",
             figures(&summary)
@@ -276,7 +322,11 @@ pub(crate) async fn propose(
             why.push(' ');
             why.push_str(problem);
         }
-        return Err(Refused::Nothing(why));
+        // The draft stays only when there is something to correct in it.
+        if summary.problems > 0 {
+            tx.commit().await.map_err(|e| internal(&e))?;
+        }
+        return Err(Refused::Nothing { why, rows });
     }
     let (mut card, shown) = card_of(&plan, object, file_name);
     if loaded.sheets.len() > 1 {
@@ -286,7 +336,7 @@ pub(crate) async fn propose(
     let id = loaded.row.id;
     card.link = Some(VantiosCardLinkDto {
         label: "Revisar en la pantalla".into(),
-        href: format!("/sellium/{slug}/import?load={id}&step=review"),
+        href: review,
     });
     let summary_text = card
         .fields
@@ -314,8 +364,13 @@ pub(crate) async fn propose(
     let told = format!(
         "Revisión del archivo: {}; {categories} categorías por crear. La carga NO se guardó: \
          quedó pendiente hasta que la persona la confirme en pantalla. Avisale que tiene que \
-         confirmarla y no la repitas.",
-        figures(&summary)
+         confirmarla y no la repitas.{}",
+        figures(&summary),
+        if rows.is_empty() {
+            rows
+        } else {
+            rows + " Si no las corrige y aprueba la tarjeta, se guarda el resto y esas quedan afuera."
+        }
     );
     tx.commit().await.map_err(|e| internal(&e))?;
     Ok(Proposal {

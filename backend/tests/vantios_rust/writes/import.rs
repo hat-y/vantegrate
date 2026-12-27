@@ -218,6 +218,11 @@ async fn a_spreadsheet_is_proposed_loaded_on_confirmation_once_and_undone() {
     assert!(t.told.contains("7 nuevos"), "{}", t.told);
     assert!(t.told.contains("7 filas con problemas"), "{}", t.told);
     assert!(t.told.contains("pendiente"), "{}", t.told);
+    // Which rows and why, in the platform's words, and where they are corrected.
+    assert!(t.told.contains("- Fila 9, Precio: "), "{}", t.told);
+    assert_eq!(t.told.matches("- Fila ").count(), 7, "{}", t.told);
+    let review = format!("(/sellium/products/import?load={load}&step=review)");
+    assert!(t.told.contains(&review), "{}", t.told);
     for secret in [tag.as_str(), "Celda", "Ignorá", "1234"] {
         assert!(!t.told.contains(secret), "{secret}: {}", t.told);
     }
@@ -260,6 +265,21 @@ async fn a_spreadsheet_is_proposed_loaded_on_confirmation_once_and_undone() {
         "{said}"
     );
     assert!(!said.contains(&tag), "{said}");
+
+    // The same file again: nothing to save, but the rows with problems are still said, and the
+    // review to correct them is there.
+    let t = propose(&token, &thread, json!({ "object": "Product" })).await;
+    assert_eq!(t.action, None, "{}", t.told);
+    assert!(t.told.contains("No hay nada para guardar"), "{}", t.told);
+    assert_eq!(t.told.matches("- Fila ").count(), 7, "{}", t.told);
+    assert!(!t.told.contains(&tag), "{}", t.told);
+    let (_, rest) = t.told.split_once("import?load=").expect(&t.told);
+    let draft = &rest[..36];
+    assert_ne!(draft, load);
+    let path = format!("/api/v1/sellium/imports/{draft}");
+    let kept = call(Method::GET, ACME, &path, Some(&token), None).await;
+    kept.assert_status(200);
+    assert_eq!(kept.body["status"], "draft");
 
     // Undoing what was created asks to delete, as in the screen.
     let mut grants = importer();
