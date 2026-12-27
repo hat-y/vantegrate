@@ -444,6 +444,8 @@ todavía): `/api/v1/admin/integrations/channels` (requiere `setup:manage`). Con 
   solo para ese número (el token necesita `whatsapp_business_messaging` y `whatsapp_business_management`);
   `.../test` repite las comprobaciones sin cambiar nada y `.../disconnect` devuelve la dirección de la app.
   Los avisos de plantillas no siguen el desvío por número.
+  Para que en un número contesten solo personas: `PATCH .../lines/<ID>` con `{"responder":"people"}`
+  (`assistant` es el valor por defecto).
 - [ ] **9.5 `META_GRAPH_BASE_URL`** en `vars.env` = `https://graph.facebook.com/v25.0` (solo https; un
   `http://` hace fallar el arranque). Tras cambiarlo: `$C up -d --no-deps core-api`.
 

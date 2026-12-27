@@ -139,11 +139,11 @@ async fn a_lines_events_are_accepted_only_with_that_lines_secret() {
 }
 
 /// Posts a `failed` status for `wamid`, claiming `line` and signed with `secret`.
-async fn fail(line: &str, wamid: &str, secret: &str) {
+async fn fail(line: &str, wamid: &str, secret: &str, expected: u16) {
     let status = json!([{ "id": wamid, "status": "failed", "errors": [{ "code": 1 }] }]);
     let payload = envelope(line, json!([]), json!([]), status);
     let res = post_event(ACME, &payload, secret).await;
-    assert!(matches!(res.status.as_u16(), 200 | 401), "{}", res.text);
+    res.assert_status(expected);
 }
 
 #[tokio::test]
@@ -168,7 +168,7 @@ async fn a_status_applies_only_to_a_chat_of_the_line_that_signed_it() {
 
     // Nothing recorded and one active line.
     let (row, id) = sent_row(ACME, None, None).await;
-    fail(&first, &id, &company).await;
+    fail(&first, &id, &company, 200).await;
     assert_eq!(outbox_status(row).await, "failed");
 
     let (key, secret) = (unique("app_s_"), unique("fake-app-secret-s-"));
@@ -177,17 +177,17 @@ async fn a_status_applies_only_to_a_chat_of_the_line_that_signed_it() {
 
     // A reply of the second line, signed with the first line's secret and claiming it.
     let (row, id) = sent_row(ACME, Some(&first), Some(&second)).await;
-    fail(&first, &id, &company).await;
+    fail(&first, &id, &company, 200).await;
     assert_eq!(outbox_status(row).await, "sent");
-    fail(&second, &id, &secret).await;
+    fail(&second, &id, &secret, 200).await;
     assert_eq!(outbox_status(row).await, "failed");
 
     // A reply queued before lines were recorded: any of the company's lines could have sent it, so
     // its status is not lost when the chat has since moved.
     let (row, id) = sent_row(ACME, Some(&second), None).await;
-    fail(&first, &id, "no-such-secret-at-all").await;
+    fail(&first, &id, "no-such-secret-at-all", 401).await;
     assert_eq!(outbox_status(row).await, "sent");
-    fail(&first, &id, &company).await;
+    fail(&first, &id, &company, 200).await;
     assert_eq!(outbox_status(row).await, "failed");
 
     unlink(ACME, &t, &second_id).await;

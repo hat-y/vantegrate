@@ -972,6 +972,8 @@ export interface ChannelLineDto {
 	accessTokenCredential?: string | null;
 	/** Key of the external credential used as app secret; `null` = the company's. */
 	appSecretCredential?: string | null;
+	/** `assistant` or `people` (the assistant does not answer: the chat waits for a person). */
+	responder: string;
 	/** `pending` (not connected), `working` or `rejected` (Meta refused the key). */
 	state: string;
 	/** The number customers see, as Meta reported it. */
@@ -2903,6 +2905,7 @@ export interface UpdateChannelLineRequest {
 	accountId?: string | null;
 	accessTokenCredential?: string | null;
 	appSecretCredential?: string | null;
+	responder?: string;
 }
 
 /** `PUT .../chat-assistant`: both members replace what was saved; `null` or absent means none. */

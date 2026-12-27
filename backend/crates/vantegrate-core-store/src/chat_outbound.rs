@@ -13,7 +13,7 @@ use chrono::{DateTime, Utc};
 use sqlx::FromRow;
 use uuid::Uuid;
 
-use crate::channel_integrations::only_whatsapp_line;
+use crate::channel_integrations::{ChannelLine, only_whatsapp_line};
 use crate::chat::{ChatChannel, ChatMessage, MESSAGE_COLS, NewMessage};
 use crate::{StoreError, TenantTx, new_id};
 
@@ -37,6 +37,21 @@ const OUTBOUND_COLS: &str = "id, conversation_id, message_id, channel, status, a
 pub const MAX_BACKOFF_SECS: f64 = 3600.0;
 
 impl TenantTx {
+    /// The line a WhatsApp reply queued now leaves from: the conversation's, else the only active
+    /// one.
+    pub async fn chat_reply_line(
+        &mut self,
+        conversation_id: Uuid,
+    ) -> Result<Option<ChannelLine>, StoreError> {
+        let conversation = self.find_chat_conversation(conversation_id).await?;
+        let recorded = conversation.and_then(|c| c.channel_line_id);
+        let lines = self.list_channel_lines().await?;
+        Ok(match recorded {
+            Some(id) => lines.into_iter().find(|l| l.id == id),
+            None => only_whatsapp_line(&lines).ok().cloned(),
+        })
+    }
+
     /// Queues `message_id` for delivery on `channel`, due at `now`. A WhatsApp row records the line
     /// it leaves from: the conversation's, else the only active one. One row per message: queueing
     /// twice returns the existing row. Call it in the transaction that inserted the message.
@@ -47,15 +62,10 @@ impl TenantTx {
         channel: ChatChannel,
         now: DateTime<Utc>,
     ) -> Result<ChatOutbound, StoreError> {
-        let mut line = None;
-        if channel == ChatChannel::Whatsapp {
-            let conversation = self.find_chat_conversation(conversation_id).await?;
-            line = conversation.and_then(|c| c.channel_line_id);
-            if line.is_none() {
-                let lines = self.list_channel_lines().await?;
-                line = only_whatsapp_line(&lines).ok().map(|l| l.id);
-            }
-        }
+        let line = match channel {
+            ChatChannel::Whatsapp => self.chat_reply_line(conversation_id).await?.map(|l| l.id),
+            _ => None,
+        };
         let inserted: Option<ChatOutbound> = sqlx::query_as(&format!(
             "INSERT INTO chat_outbound_messages (id, tenant_id, conversation_id, message_id, \
                 channel, next_attempt_at, created_at, updated_at, channel_line_id) \

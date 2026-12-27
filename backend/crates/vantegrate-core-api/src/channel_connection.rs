@@ -46,7 +46,7 @@ use crate::error::{ApiError, code};
 use crate::external_credentials::{recheck_grant, require_grant};
 use crate::permission_sets::{begin, internal};
 
-const LINE_BUSY: &str = "CHANNEL_LINE_BUSY";
+pub(crate) const LINE_BUSY: &str = "CHANNEL_LINE_BUSY";
 const NO_PUBLIC_ADDRESS: &str = "NO_PUBLIC_ADDRESS";
 
 pub fn routes() -> Router<AppState> {
@@ -191,7 +191,7 @@ async fn take(
     let lease_for = state.config.outbound.meta.timeout * 10 + Duration::from_secs(30);
     let lease = new_id();
     if !tx
-        .claim_channel_line(id, lease, lease_for.as_secs_f64())
+        .claim_channel_line(id, lease, lease_for.as_secs_f64(), kind != Operation::Test)
         .await
         .map_err(|e| internal(&e))?
     {
@@ -392,7 +392,12 @@ impl Held {
         };
         self.write(&seen).await?;
         let meta = self.state.outbound.meta().clone();
-        let answer = meta.has_subscribed_app(&account, &token).await;
+        let answer = meta.app_id(&token).await;
+        let app = match self.met("subscription", answer) {
+            Ok(app) => app,
+            Err(failed) => return Ok(Err(failed)),
+        };
+        let answer = meta.is_app_subscribed(&account, &app, &token).await;
         let subscribed = match self.met("subscription", answer) {
             Ok(subscribed) => subscribed,
             Err(failed) => return Ok(Err(failed)),

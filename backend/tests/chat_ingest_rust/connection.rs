@@ -41,6 +41,8 @@ struct Meta {
     faults: HashMap<String, Fault>,
     accounts: HashMap<String, String>,
     subscribed: HashSet<String>,
+    /// Accounts another app is subscribed to.
+    others: HashSet<String>,
     /// Own address of each number.
     addresses: HashMap<String, String>,
 }
@@ -159,12 +161,18 @@ async fn answer(method: &str, path: &str, body: &Value) -> (u16, Value) {
             state.subscribed.insert(account.to_string());
             return ok;
         }
-        let data = if state.subscribed.contains(account) {
-            json!([{ "whatsapp_business_api_data": { "id": "1" } }])
-        } else {
-            json!([])
-        };
+        let app = |id: &str| json!({ "whatsapp_business_api_data": { "id": id } });
+        let mut data = Vec::new();
+        if state.others.contains(account) {
+            data.push(app("APP-OTHER"));
+        }
+        if state.subscribed.contains(account) {
+            data.push(app("APP-OURS"));
+        }
         return (200, json!({ "data": data }));
+    }
+    if path == "app" {
+        return (200, json!({ "id": "APP-OURS" }));
     }
     if method == "GET" {
         let own = meta().addresses.get(path).cloned();
@@ -558,6 +566,13 @@ async fn testing_changes_nothing_in_meta_and_says_whether_events_come_here() {
         "key:ok number:ok subscription:failed/not_subscribed address:pending firstMessage:pending"
     );
     assert_eq!(answer["line"]["state"], "pending");
+    // Somebody else's app is not ours.
+    meta().others.insert(line.account.clone());
+    let answer = line.run("test").await;
+    assert_eq!(
+        steps(&answer),
+        "key:ok number:ok subscription:failed/not_subscribed address:pending firstMessage:pending"
+    );
     meta().subscribed.insert(line.account.clone());
     let answer = line.run("test").await;
     assert_eq!(
@@ -680,6 +695,40 @@ async fn one_operation_at_a_time_on_a_line() {
     assert_eq!(line.listed().await["isActive"], true);
     let answer = line.run("disconnect").await;
     assert_eq!(steps(&answer), "line:ok address:ok");
+    line.retire().await;
+}
+
+#[tokio::test]
+#[ignore = "requires the contract harness (SERVER_BIN, APP_DATABASE_URL, RESTART_ADDR)"]
+async fn what_an_operation_depends_on_cannot_be_edited_while_it_runs() {
+    let _stage = stage().await;
+    let line = Line::new(ACME).await;
+    line.fault("POST {account}/subscribed_apps", Fault::Slow);
+    let path = format!("{CHANNELS}/lines/{}", line.id);
+    let patch = |body: Value| api(Method::PATCH, ACME, &path, Some(&line.admin), Some(body));
+    let meanwhile = async {
+        wait_until("the operation to reach Meta", 10, || async {
+            !line.calls().is_empty()
+        })
+        .await;
+        for body in [
+            json!({ "accountId": "123" }),
+            json!({ "accessTokenCredential": null }),
+            json!({ "isActive": false }),
+        ] {
+            let res = patch(body).await;
+            res.assert_status(409);
+            assert_eq!(res.json()["code"], "CHANNEL_LINE_BUSY");
+        }
+        // Nothing the operation reads: a name, who answers, or a value that stays.
+        let same = json!({ "displayName": "Otro", "responder": "people", "isActive": true,
+            "accountId": line.account });
+        patch(same).await.assert_status(200);
+    };
+    let (answer, ()) = tokio::join!(line.run("connect"), meanwhile);
+    assert_eq!(steps(&answer), CONNECTED);
+    assert_eq!(answer["line"]["responder"], "people");
+    patch(json!({ "isActive": false })).await.assert_status(200);
     line.retire().await;
 }
 

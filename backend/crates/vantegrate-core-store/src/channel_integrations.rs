@@ -60,6 +60,8 @@ pub struct ChannelLine {
     pub key_rejected_at: Option<DateTime<Utc>>,
     /// Existed before lines were connected from here (migration 0109).
     pub predates_connect: bool,
+    /// `assistant` or `people`.
+    pub responder: String,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -78,7 +80,7 @@ pub struct LineConnection<'a> {
 
 const LINE_COLUMNS: &str = "id, channel, provider, external_line_id, display_name, is_active, \
     account_id, access_token_credential, app_secret_credential, customer_phone, verified_name, \
-    connected_at, first_message_at, key_rejected_at, predates_connect, created_at, updated_at";
+    connected_at, first_message_at, key_rejected_at, predates_connect, responder, created_at, updated_at";
 
 impl ChannelLine {
     /// Whether it can talk to Meta.
@@ -132,6 +134,7 @@ fn snapshot(l: &ChannelLine) -> serde_json::Value {
         "accountId": l.account_id,
         "accessTokenCredential": l.access_token_credential,
         "appSecretCredential": l.app_secret_credential,
+        "responder": l.responder,
     })
 }
 
@@ -161,6 +164,7 @@ pub struct LineChanges<'a> {
     pub account_id: Option<Option<&'a str>>,
     pub access_token_credential: Option<Option<&'a str>>,
     pub app_secret_credential: Option<Option<&'a str>>,
+    pub responder: Option<&'a str>,
 }
 
 /// What the admin may know about a stored credential.
@@ -294,11 +298,13 @@ impl TenantTx {
         let secret = changes
             .app_secret_credential
             .unwrap_or(before.app_secret_credential.as_deref());
+        let responder = changes.responder.unwrap_or(&before.responder);
         if name == before.display_name
             && active == before.is_active
             && account == before.account_id.as_deref()
             && token == before.access_token_credential.as_deref()
             && secret == before.app_secret_credential.as_deref()
+            && responder == before.responder
         {
             return Ok(Some(before));
         }
@@ -309,6 +315,7 @@ impl TenantTx {
                  THEN NULL ELSE key_rejected_at END, \
                key_checked_at = CASE WHEN access_token_credential IS DISTINCT FROM $5 \
                  THEN $7 ELSE key_checked_at END, \
+               responder = $8, \
                updated_at = clock_timestamp() WHERE id = $1 RETURNING {LINE_COLUMNS}"
         ))
         .bind(id)
@@ -318,6 +325,7 @@ impl TenantTx {
         .bind(token)
         .bind(secret)
         .bind(Utc::now())
+        .bind(responder)
         .fetch_one(&mut **self)
         .await?;
         let (old, new) = (snapshot(&before), snapshot(&after));
@@ -350,18 +358,50 @@ impl TenantTx {
         id: Uuid,
         operation: Uuid,
         seconds: f64,
+        blocks_edits: bool,
     ) -> Result<bool, StoreError> {
         let done = sqlx::query(
-            "UPDATE channel_lines SET operation_id = $2, \
+            "UPDATE channel_lines SET operation_id = $2, operation_blocks_edits = $4, \
                operation_until = clock_timestamp() + make_interval(secs => $3) \
              WHERE id = $1 AND (operation_until IS NULL OR operation_until < clock_timestamp())",
         )
         .bind(id)
         .bind(operation)
         .bind(seconds)
+        .bind(blocks_edits)
         .execute(&mut **self)
         .await?;
         Ok(done.rows_affected() == 1)
+    }
+
+    /// Whether an operation holds the line that edits of what it reads must wait for. Call it
+    /// after [`Self::lock_channel_integrations`], the lock a claim takes.
+    pub async fn channel_line_held(&mut self, id: Uuid) -> Result<bool, StoreError> {
+        Ok(sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM channel_lines WHERE id = $1 \
+               AND operation_blocks_edits AND operation_until > clock_timestamp())",
+        )
+        .bind(id)
+        .fetch_one(&mut **self)
+        .await?)
+    }
+
+    /// Whether the line of the customer's last message is attended only by people. The line stays
+    /// share-locked until the transaction ends, so a change of who answers commits after what this
+    /// decision writes.
+    pub async fn chat_waits_for_people(
+        &mut self,
+        conversation_id: Uuid,
+    ) -> Result<bool, StoreError> {
+        let responder: Option<String> = sqlx::query_scalar(
+            "SELECT l.responder FROM channel_lines l JOIN console_conversations c \
+               ON c.channel_line_id = l.id AND c.tenant_id = l.tenant_id \
+             WHERE c.id = $1 FOR SHARE OF l",
+        )
+        .bind(conversation_id)
+        .fetch_optional(&mut **self)
+        .await?;
+        Ok(responder.as_deref() == Some("people"))
     }
 
     pub async fn release_channel_line(

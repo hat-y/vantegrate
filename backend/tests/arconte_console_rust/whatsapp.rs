@@ -334,6 +334,50 @@ async fn a_whatsapp_document_stopped_by_arcontes_cap_is_kept_and_handed_to_a_per
 
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, OPENROUTER_STUB_ADDR and META_STUB_ADDR"]
+async fn a_line_attended_only_by_people_still_takes_invoices_and_acknowledges_them() {
+    configure(json!({"WhatsAppIntake": true, "WhatsAppReply": true})).await;
+    let line = new_line().await;
+    let t = admin(ACME).await;
+    let id: Uuid = sqlx::query_scalar("SELECT id FROM channel_lines WHERE external_line_id = $1")
+        .bind(&line)
+        .fetch_one(&sql().await)
+        .await
+        .unwrap();
+    let body = json!({ "responder": "people" });
+    api(
+        Method::PATCH,
+        ACME,
+        &format!("{CHANNELS}/lines/{id}"),
+        Some(&t),
+        Some(body),
+    )
+    .await
+    .ok(200);
+    let (from, media) = (wa_id(), unique("media."));
+    media_stub::register(&media, "application/pdf", pdf(&unique("people-")));
+    let message = document_message(&from, &unique("wamid."), &media, "application/pdf", "a.pdf");
+    deliver(&line, &from, message).await.ok(200);
+    let conversation = conversation_id(&from).await;
+    wait_document(conversation).await;
+    let found = wait_replies(conversation, 1).await;
+    assert!(
+        found[0].0.starts_with("Recibimos tu factura"),
+        "{}",
+        found[0].0
+    );
+    let waits: bool = sqlx::query_scalar(
+        "SELECT needs_human_intervention FROM console_conversations WHERE id = $1",
+    )
+    .bind(conversation)
+    .fetch_one(&sql().await)
+    .await
+    .unwrap();
+    assert!(waits);
+    reset_settings().await;
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, OPENROUTER_STUB_ADDR and META_STUB_ADDR"]
 async fn a_file_is_downloaded_with_the_token_of_the_line_it_came_in_by() {
     configure(json!({"WhatsAppIntake": true})).await;
     let line = new_line().await;

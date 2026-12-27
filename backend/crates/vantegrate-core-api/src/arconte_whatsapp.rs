@@ -30,6 +30,7 @@ use vantegrate_core_jobs::{JobContext, JobError, JobRunner};
 use vantegrate_core_outbound::{MetaError, Outbound, Secret};
 use vantegrate_core_storage::Storage;
 use vantegrate_core_store::arconte_console::ArconteReplyContext;
+use vantegrate_core_store::channel_integrations::CredentialsError;
 use vantegrate_core_store::chat::{MessageSource, NewMessage};
 use vantegrate_core_store::jobs::NewJob;
 use vantegrate_core_store::secrets::SecretKeys;
@@ -59,6 +60,15 @@ pub const READ_FAILED_REPLY: &str =
 /// Told to the operators when a received file is given up for lack of its credential.
 const FILE_NOT_FETCHED: &str =
     "No se pudo descargar un archivo recibido por WhatsApp. Revisá la credencial del canal.";
+/// The same when the credential is not what failed.
+const FILE_LOST: &str = "No se pudo descargar un archivo recibido por WhatsApp. Pedile al cliente que lo mande de nuevo.";
+
+fn fetch_note(cause: &CredentialsError) -> &'static str {
+    match cause {
+        CredentialsError::Secrets(_) => FILE_NOT_FETCHED,
+        CredentialsError::Store(_) => FILE_LOST,
+    }
+}
 
 /// The media block of an inbound message.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -206,7 +216,10 @@ async fn handle(
                 credential = named.unwrap_or("meta_cloud_access_token"), error = %e);
             // No more retries: the file is not coming, so a person has to see it on the chat.
             if job.attempts >= job.max_attempts {
-                flag_needs_human(&mut tx, work.conversation, FILE_NOT_FETCHED)
+                // A new transaction: a failed query leaves the other one unusable.
+                drop(tx);
+                let mut tx = store.begin_tenant(&tenant).await?;
+                flag_needs_human(&mut tx, work.conversation, fetch_note(&e))
                     .await
                     .map_err(|_| JobError("the chat could not be flagged".into()))?;
                 tx.commit().await?;
@@ -444,6 +457,15 @@ mod tests {
             reply_text(&remito),
             "Recibimos tu remito 0004-00012345. Lo estamos revisando."
         );
+    }
+
+    #[test]
+    fn a_file_not_fetched_blames_the_credential_only_when_it_is_the_cause() {
+        use vantegrate_core_store::secrets::SecretsError;
+        let secret = CredentialsError::Secrets(SecretsError::Open);
+        assert!(fetch_note(&secret).contains("credencial"));
+        let store = CredentialsError::Store(StoreError::InvalidEmail);
+        assert!(!fetch_note(&store).contains("credencial"));
     }
 
     #[test]

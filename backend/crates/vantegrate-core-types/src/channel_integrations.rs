@@ -9,6 +9,9 @@ use crate::groups::present;
 /// The channels a line can serve (mirrors the CHECK of migration 0027 and the chat channels).
 pub const CHANNELS: [&str; 4] = ["Whatsapp", "Instagram", "TikTok", "Web"];
 
+/// Who answers the customers of a line.
+pub const RESPONDERS: [&str; 2] = ["assistant", "people"];
+
 /// A provider line (for Meta Cloud API: one WhatsApp `phone_number_id`).
 #[typeshare]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -37,6 +40,8 @@ pub struct ChannelLineDto {
     #[typeshare(serialized_as = "Option<Option<String>>")]
     #[serde(rename = "appSecretCredential")]
     pub app_secret_credential: Option<String>,
+    /// `assistant` or `people` (the assistant does not answer: the chat waits for a person).
+    pub responder: String,
     /// `pending` (not connected), `working` or `rejected` (Meta refused the key).
     pub state: String,
     /// The number customers see, as Meta reported it.
@@ -124,6 +129,8 @@ pub struct UpdateChannelLineRequest {
     pub access_token_credential: Option<Option<String>>,
     #[serde(default, rename = "appSecretCredential", deserialize_with = "present")]
     pub app_secret_credential: Option<Option<String>>,
+    #[serde(default)]
+    pub responder: Option<String>,
 }
 
 /// `PUT .../credentials/{kind}` body: `{ "value": "<the credential>" }`. Not `Debug`.

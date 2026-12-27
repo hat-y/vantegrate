@@ -28,6 +28,7 @@ mod connection;
 mod external_credential;
 mod lines;
 mod openrouter;
+mod responder;
 mod restart;
 mod statuses;
 mod stub;

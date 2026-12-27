@@ -39,7 +39,7 @@ use vantegrate_core_store::{StoreError, TenantTx};
 use vantegrate_core_types::FieldError;
 use vantegrate_core_types::channel_integrations::{
     CHANNELS, ChannelCredentialStatusDto, ChannelIntegrationsDto, ChannelLineDto,
-    CreateChannelLineRequest, UpdateChannelLineRequest,
+    CreateChannelLineRequest, RESPONDERS, UpdateChannelLineRequest,
 };
 
 use crate::app::AppState;
@@ -70,6 +70,7 @@ pub fn routes() -> Router<AppState> {
 pub(crate) fn render_line(l: ChannelLine) -> ChannelLineDto {
     let state = l.state().to_string();
     ChannelLineDto {
+        responder: l.responder,
         state,
         customer_phone: l.customer_phone,
         verified_name: l.verified_name,
@@ -272,7 +273,7 @@ async fn update_line(
     Path(id): Path<String>,
     body: Bytes,
 ) -> Result<Json<ChannelLineDto>, ApiError> {
-    let mut members = vec!["displayName", "isActive"];
+    let mut members = vec!["displayName", "isActive", "responder"];
     members.extend(REFERENCE_MEMBERS);
     let (req, map): (UpdateChannelLineRequest, _) = parse_members(
         &body,
@@ -299,6 +300,15 @@ async fn update_line(
         "/displayName",
         "displayName must be text",
     );
+    f.check(
+        map.get("responder").is_none()
+            || req
+                .responder
+                .as_deref()
+                .is_some_and(|r| RESPONDERS.contains(&r)),
+        "/responder",
+        &format!("responder must be one of {}", RESPONDERS.join(", ")),
+    );
     let account = req.account_id.as_ref().map(Option::as_deref);
     let token = req.access_token_credential.as_ref().map(Option::as_deref);
     let secret = req.app_secret_credential.as_ref().map(Option::as_deref);
@@ -316,12 +326,29 @@ async fn update_line(
         guard_reference_write(&mut tx, guard.principal.user.id).await?;
     }
     check_references(&mut tx, token.flatten(), secret.flatten()).await?;
+    // Under the lock a claim takes: an operation cannot start between this and the write.
+    tx.lock_channel_integrations()
+        .await
+        .map_err(|e| internal(&e))?;
+    if tx.channel_line_held(id).await.map_err(|e| internal(&e))?
+        && let Some(line) = tx.channel_line(id).await.map_err(|e| internal(&e))?
+        && (req.is_active.is_some_and(|v| v != line.is_active)
+            || account.is_some_and(|v| v != line.account_id.as_deref())
+            || token.is_some_and(|v| v != line.access_token_credential.as_deref())
+            || secret.is_some_and(|v| v != line.app_secret_credential.as_deref()))
+    {
+        return Err(ApiError::conflict(
+            crate::channel_connection::LINE_BUSY,
+            "Ya hay una operación en curso para este canal",
+        ));
+    }
     let changes = LineChanges {
         display_name: req.display_name.as_deref().map(str::trim),
         is_active: req.is_active,
         account_id: account,
         access_token_credential: token,
         app_secret_credential: secret,
+        responder: req.responder.as_deref(),
     };
     let Some(line) = tx
         .update_channel_line(id, &changes, guard.principal.user.id)

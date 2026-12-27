@@ -248,18 +248,33 @@ impl MetaCloudClient {
         Ok(false)
     }
 
-    /// Whether any app is subscribed to the account's events.
-    pub async fn has_subscribed_app(
+    /// The id of the app the token belongs to (`GET {base}/app`).
+    pub async fn app_id(&self, access_token: &Secret) -> Result<String, MetaError> {
+        let url = self.url(&["app"], &[])?;
+        let body = self.read(&url, access_token).await?;
+        body.get("id")
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .ok_or(MetaError::Permanent {
+                status: 200,
+                code: None,
+                title: "Meta answered without an app id".into(),
+            })
+    }
+
+    /// Whether the app `app_id` is subscribed to the account's events.
+    pub async fn is_app_subscribed(
         &self,
         account_id: &str,
+        app_id: &str,
         access_token: &Secret,
     ) -> Result<bool, MetaError> {
         let url = self.url(&[account_id, "subscribed_apps"], &[])?;
         let body = self.read(&url, access_token).await?;
-        Ok(body
-            .get("data")
-            .and_then(Value::as_array)
-            .is_some_and(|d| !d.is_empty()))
+        Ok(body.get("data").and_then(Value::as_array).is_some_and(|d| {
+            d.iter()
+                .any(|a| a["whatsapp_business_api_data"]["id"] == app_id)
+        }))
     }
 
     /// Subscribes the token's app to the account's events.
