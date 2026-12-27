@@ -33,7 +33,7 @@ import { LabCasesList } from './LabCasesList';
 import { LabNewCase, type CaseSeed } from './LabNewCase';
 import { AGENTS_HREF, LABORATORY_SETUP_SECTION, SETTINGS_HREF, TRY_ARCONTE } from './section';
 import { CASES_HREF, useLabUrl } from './useLabUrl';
-import { fieldLabel, formatValue } from './values';
+import { fieldLabel, formatValue, warningOf } from './values';
 
 const NOT_READ = 'No lo leyó';
 
@@ -74,12 +74,15 @@ function shownValue(reading: LabReadingDto, field: string): string {
   return formatValue(field, value, valueIn(reading, 'currency'));
 }
 
+const warningIn = (reading: LabReadingDto, field: string) =>
+  warningOf(field, valueIn(reading, field), valueIn(reading, 'supplierForeign') === 'true');
+
 /** Two readings, both with data: otherwise there is nothing to compare. */
 const areComparable = (results: LabReadingDto[]) => results.length > 1 && results.every((r) => !r.error);
 
-type Row = { field: string; label: string; differs: boolean };
+type Row = { field: string; label: string; differs: boolean; warned: boolean };
 
-/** Every datum somebody read: first what differs, then the order of the review screen. */
+/** Every datum somebody read: first what differs or cannot be, then the order of the review screen. */
 function rowsOf(results: LabReadingDto[]): Row[] {
   const comparable = areComparable(results);
   const rows = ARCONTE_FIELDS.filter(({ apiName }) => results.some((r) => valueIn(r, apiName) !== undefined)).map(
@@ -87,9 +90,11 @@ function rowsOf(results: LabReadingDto[]): Row[] {
       field: apiName,
       label: fieldLabel(apiName, label),
       differs: comparable && new Set(results.map((r) => valueIn(r, apiName))).size > 1,
+      warned: results.some((r) => warningIn(r, apiName) !== undefined),
     }),
   );
-  return [...rows.filter((r) => r.differs), ...rows.filter((r) => !r.differs)];
+  const first = (r: Row) => r.differs || r.warned;
+  return [...rows.filter(first), ...rows.filter((r) => !first(r))];
 }
 
 /** The rest of what a line says: two lines can differ only in this. */
@@ -126,10 +131,17 @@ function Lines({ reading }: { reading: LabReadingDto }) {
 }
 
 function summary(results: LabReadingDto[], rows: Row[]): string | undefined {
-  if (!areComparable(results)) return undefined;
   const differences = rows.filter((r) => r.differs).length;
-  if (differences === 0) return 'Los dos leyeron lo mismo';
-  return `${differences} ${differences === 1 ? 'dato distinto' : 'datos distintos'}`;
+  const warned = rows.filter((r) => r.warned).length;
+  const compared =
+    differences === 0
+      ? 'Los dos leyeron lo mismo'
+      : `${differences} ${differences === 1 ? 'dato distinto' : 'datos distintos'}`;
+  const parts = [
+    areComparable(results) ? compared : null,
+    warned > 0 ? `${warned} ${warned === 1 ? 'dato' : 'datos'} para revisar` : null,
+  ];
+  return parts.filter(Boolean).join(' · ') || undefined;
 }
 
 function Results({
@@ -167,7 +179,15 @@ function Results({
         key: reading.model,
         header: short(reading),
         minWidth: 200,
-        cell: (row) => shownValue(reading, row.field),
+        cell: (row) => {
+          const warning = warningIn(reading, row.field);
+          return (
+            <div className="whitespace-normal">
+              {shownValue(reading, row.field)}
+              {warning ? <span className="block text-sm font-medium text-status-warning">{warning}</span> : null}
+            </div>
+          );
+        },
       }),
     ),
   ];
@@ -206,7 +226,15 @@ function Results({
               <SetupRowCard
                 dense
                 title={row.differs ? `${row.label} · Distinto` : row.label}
-                lines={readings.map((r) => `${short(r)}: ${shownValue(r, row.field)}`)}
+                lines={readings.map((r) => {
+                  const warning = warningIn(r, row.field);
+                  return (
+                    <React.Fragment key={r.model}>
+                      {`${short(r)}: ${shownValue(r, row.field)}`}
+                      {warning ? <span className="block font-medium text-status-warning">{warning}</span> : null}
+                    </React.Fragment>
+                  );
+                })}
               />
             )}
           />

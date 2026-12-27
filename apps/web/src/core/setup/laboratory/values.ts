@@ -1,5 +1,6 @@
 import { DOCUMENT_TYPE_LABEL } from '@/core/modules/arconte/lib/contract';
 import { formatMoney, isoToDmy } from '@/core/modules/arconte/lib/format';
+import { cuitProblem } from '@/core/lib/cuit';
 import { ARCONTE_FIELDS } from '@/core/setup/permissions/arconteFields';
 
 export const AMOUNTS = ['netAmount', 'nonTaxedAmount', 'vatAmount', 'perceptionsAmount', 'totalAmount'];
@@ -14,6 +15,12 @@ export const DATA_FIELDS = ARCONTE_FIELDS.filter(({ apiName }) => apiName !== 'l
 }));
 
 export const fieldLabel = labelled;
+
+/** What is wrong with a value by itself; it may be printed like that, so it never stops anything. */
+export function warningOf(field: string, value: string | undefined | null, foreign: boolean): string | undefined {
+  if (!value?.trim() || (field !== 'buyerTaxId' && (field !== 'supplierTaxId' || foreign))) return undefined;
+  return cuitProblem(value) ?? undefined;
+}
 
 /** A value as a person reads it. */
 export function formatValue(field: string, value: string, currency: string | undefined | null): string {
