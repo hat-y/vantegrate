@@ -1,4 +1,4 @@
-//! The tests of the Laboratory (L5b, migration 0108). Whoever decides what a test does next, or
+//! The tests of the Laboratory (L5b, migration 0109). Whoever decides what a test does next, or
 //! ends it, holds the row of the test ([`TenantTx::lock_lab_test`]); a reading is written only
 //! while it is still `running`, so it is written once.
 

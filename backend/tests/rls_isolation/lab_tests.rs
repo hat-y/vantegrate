@@ -1,4 +1,4 @@
-//! `lab_tests`, `lab_test_cases` and `lab_trials` (laboratorio L5b, migration 0108): forced RLS
+//! `lab_tests`, `lab_test_cases` and `lab_trials` (laboratorio L5b, migration 0109): forced RLS
 //! with the policy pair, minimum grants, one running test per company, a reading written once.
 
 use super::*;

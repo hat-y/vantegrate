@@ -55,7 +55,7 @@ Orden acordado con el dueño: A1 primero, después L1. Push y PR, solo con su pe
 - [x] **L4a** (S13-S19) Migración `0107`, `lab_case_suppliers` y `lab_cases`, API `/api/v1/admin/lab/cases`. Rama `feat/agent-lab-cases`. Riesgo: item 1 y 2 (guarda documentos de clientes; permisos).
 - [x] **L4b** (S13, S15, S17, S20) Pestaña Casos: lista, caso nuevo, desde documentos, corregir, grupo, eliminar y recuperar.
 - [x] **L5a** (S26-S31, S34) Corregir una lectura y decidir: funciones puras y simulación. Rama `feat/agent-lab-engine`.
-- [x] **L5b** (S22-S25, S32) Migración `0108`, motor y API `/api/v1/admin/lab/tests`. Riesgo: item 1 y 4 (guarda lecturas de clientes; concurrencia y gasto).
+- [x] **L5b** (S22-S25, S32) Migración `0109`, motor y API `/api/v1/admin/lab/tests`. Riesgo: item 1 y 4 (guarda lecturas de clientes; concurrencia y gasto).
 - [x] **L5c** (S32, S33) Pestaña Pruebas, resultado y Ajustes.
 
 ## Log
@@ -115,3 +115,4 @@ Orden acordado con el dueño: A1 primero, después L1. Push y PR, solo con su pe
 - **L53** Corregido lo de L52, cada cosa con una prueba que fallaba antes. Con costo y demora variables, dos versiones iguales salen «Conviene» 0,05 % como máximo; «No conviene» por error, 3,45 % como máximo. Con 30 facturas, una versión 60 % más barata se encuentra entre 56 y 100 % de las veces, según cuánto varíe. No se simularon facturas que siempre tardan o cuestan más que otras.
 - **L54** Segunda verificación (`11064537`): sin bloqueos. Ninguna muerte del servidor, en ningún paso, repitió ni perdió una lectura. Con el error de cualquier factura frenando «Conviene» aunque no se repitiera, un modelo igual de bueno y 60 % más barato salía «Conviene» 5 % de las veces con 100 facturas; y si la actual también fallaba grave en una factura, que la nueva fallara más no se miraba. Se cambia S28: con 100 facturas, 69 %; con dos versiones iguales, «No conviene» 3,9 % y «Conviene» 0,8 % como máximo.
 - **L55** S28 nueva, en el código: con 100 facturas y 1 % de fallas, un modelo igual y 60 % más barato sale «Conviene» 67 % de las veces (antes 5 %). Con dos versiones iguales y de 30 a 150 facturas, «No conviene» 3,9 % y «Conviene» 1,05 % como máximo.
+- **L56** `main` sumó #161 y #162 (Sellium) con otra migración `0108`: la de las pruebas pasa a `0109` (lección 12) y se une `main` en la rama.
