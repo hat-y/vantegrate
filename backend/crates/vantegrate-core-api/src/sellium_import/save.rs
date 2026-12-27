@@ -297,6 +297,9 @@ pub(super) async fn save_in_tx(
         || summary.update != request.expected_update
         || shown.is_some_and(|s| s.categories != new_categories)
     {
+        if let Some(shown) = shown {
+            super::assistant::lost_behind_figures(&context, principal, shown)?;
+        }
         return Err(ApiError::conflict(
             "IMPORT_REVIEW_CHANGED",
             "Los datos cambiaron desde que los revisaste. Mirá de nuevo la revisión y volvé a \

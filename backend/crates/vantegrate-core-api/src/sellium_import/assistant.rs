@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 use vantegrate_core_store::TenantTx;
-use vantegrate_core_types::grants::Action;
+use vantegrate_core_types::grants::{Action, ResourceType, TOOL_SELLIUM_STOCK_ADJUST};
 use vantegrate_core_types::sellium_import::{
     ImportCategoryDto, ImportConfirmRequest, ImportSummaryDto,
 };
@@ -197,6 +197,21 @@ fn cause_of(plan: &Plan, setup: &Setup, n: u32) -> Option<u32> {
         .map(|(m, _)| *m)
 }
 
+/// The rows with problems, those a correction broke first: the person did not have them to fix.
+fn problem_rows<'a>(plan: &'a Plan, setup: &Setup) -> Vec<&'a plan::Planned> {
+    let mut rows: Vec<&plan::Planned> =
+        plan.rows.iter().filter(|r| r.act == Act::Problem).collect();
+    rows.sort_by_key(|r| broken_by(plan, setup, r.n).is_none());
+    rows
+}
+
+/// The correction that gave a problem to a row the file did not have wrong.
+fn broken_by(plan: &Plan, setup: &Setup, n: u32) -> Option<u32> {
+    (!setup.open.contains(&n))
+        .then(|| cause_of(plan, setup, n))
+        .flatten()
+}
+
 /// Why a row the file did not have wrong is not opened to the chat.
 fn closed(plan: &Plan, setup: &Setup, n: u32) -> String {
     match cause_of(plan, setup, n) {
@@ -219,7 +234,7 @@ fn left_out_rows(
     review: &str,
     delimiter: &str,
 ) -> String {
-    let bad: Vec<_> = plan.rows.iter().filter(|r| r.act == Act::Problem).collect();
+    let bad = problem_rows(plan, setup);
     if bad.is_empty() {
         return String::new();
     }
@@ -406,6 +421,38 @@ fn state_of(context: &Context, setup: &Setup) -> Value {
     })
 }
 
+/// A permission to create categories or to adjust stock does not change what the card rests on,
+/// only which rows can be written: said when the figures no longer match.
+pub(super) fn lost_behind_figures(
+    context: &Context,
+    principal: &Principal,
+    shown: &Shown<'_>,
+) -> Result<(), ApiError> {
+    if (shown.categories > 0 && !context.can_create_categories)
+        || (shown.draft["adjustStock"] == true && !may_adjust_stock(principal))
+    {
+        return Err(permission_lost());
+    }
+    Ok(())
+}
+
+fn may_adjust_stock(principal: &Principal) -> bool {
+    principal
+        .require(
+            ResourceType::Tool,
+            TOOL_SELLIUM_STOCK_ADJUST,
+            Action::Execute,
+        )
+        .is_ok()
+}
+
+fn permission_lost() -> ApiError {
+    ApiError::forbidden(
+        "Te quitaron un permiso desde que se revisó el archivo. No se guardó nada: pedile a \
+         VantiOS que lo revise de nuevo.",
+    )
+}
+
 /// Refuses when the draft or the permissions are not those of the card that is approved.
 pub(super) fn as_shown(context: &Context, setup: &Setup, shown: &Value) -> Result<(), ApiError> {
     let now = writable(context);
@@ -418,12 +465,13 @@ pub(super) fn as_shown(context: &Context, setup: &Setup, shown: &Value) -> Resul
         || (shown["create"] == true && !context.can_create)
         || (shown["edit"] == true && !context.can_edit);
     if lost {
-        return Err(ApiError::forbidden(
-            "Te quitaron un permiso desde que se revisó el archivo. No se guardó nada: pedile a \
-             VantiOS que lo revise de nuevo.",
-        ));
+        return Err(permission_lost());
     }
-    if state_of(context, setup) != *shown {
+    let now = state_of(context, setup);
+    if ["fingerprint", "writable", "create", "edit"]
+        .iter()
+        .any(|key| now[*key] != shown[*key])
+    {
         return Err(ApiError::conflict(
             "IMPORT_REVIEW_CHANGED",
             "La carga cambió desde la tarjeta. No se guardó nada.",
@@ -470,16 +518,17 @@ fn card_of(
         );
     }
     fields.extend(changes_of(context, loaded, &mut shown)?);
-    let bad: Vec<_> = plan.rows.iter().filter(|r| r.act == Act::Problem).collect();
+    let bad = problem_rows(plan, &loaded.setup);
     for row in bad.iter().take(SHOWN_ROWS) {
         let Some(problem) = row.problems.first() else {
             continue;
         };
         shown.extend(problem.field.clone());
-        fields.push(field(
-            &format!("Fila {}", row.n),
-            format!("{}: {}", clip(&problem.column, 40), problem.message),
-        ));
+        let mut why = format!("{}: {}", clip(&problem.column, 40), problem.message);
+        if let Some(m) = broken_by(plan, &loaded.setup, row.n) {
+            why.push_str(&format!(" Quedó así por la corrección de la fila {m}."));
+        }
+        fields.push(field(&format!("Fila {}", row.n), why));
     }
     if bad.len() > SHOWN_ROWS {
         fields.push(field(
@@ -633,6 +682,13 @@ async fn proposal_of(
     });
     if categories > 0 {
         payload["categories"] = json!({ "object": CATEGORY });
+    }
+    let writes_stock = plan
+        .rows
+        .iter()
+        .any(|r| r.act == Act::Update && r.input.contains_key("stock"));
+    if writes_stock && may_adjust_stock(principal) {
+        payload["draft"]["adjustStock"] = json!(true);
     }
     let words = if object == PRODUCT {
         "productos"
@@ -800,9 +856,9 @@ fn apply(
                 .iter()
                 .map(|t| (t.key.as_str(), t.label.as_str()));
             match (resolve_field(fields, said), &change.value) {
+                // The name is not repeated: it may carry a value, and the answer is kept.
                 (None, _) => wrong.push(format!(
-                    "«{}» no es un campo del sistema que puedas escribir.",
-                    clip(said, NAME_CHARS)
+                    "En la fila {n}, ese nombre no es un campo del sistema que puedas escribir."
                 )),
                 (Some(_), Some(value)) if value.chars().count() > MAX_VALUE_CHARS => {
                     in_screen = true;

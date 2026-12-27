@@ -704,47 +704,66 @@ impl DbTools {
         .map_err(import_failure)
     }
 
-    /// The arguments of an import as they are kept: each field of a correction by its key, and
-    /// no value of one that is not a field, which the rule of hidden fields could not place.
+    /// The arguments of an import as they are kept: only those of its schema, each field of a
+    /// correction by its key. A name that is not a field, and its value, are not kept: the rule
+    /// of hidden fields could not place them.
     pub(super) async fn keyed_corrections(&self, args: &Value) -> Value {
         const UNKNOWN: &str = "(campo no reconocido)";
+        const INVALID: &str = "(no válido)";
         let Some(said) = args.as_object() else {
             return json!("(argumentos no válidos)");
         };
-        let mut kept = said.clone();
+        let one_of = |v: &Value, known: [&str; 2]| {
+            v.as_str()
+                .filter(|s| known.contains(&s.trim()))
+                .map_or_else(|| json!(INVALID), |_| v.clone())
+        };
+        let mut kept = Map::new();
+        for (key, value) in said {
+            match key.as_str() {
+                "object" => kept.insert(key.clone(), one_of(value, ["Product", "Customer"])),
+                "on_existing" => kept.insert(key.clone(), one_of(value, ["update", "skip"])),
+                "file" if value.is_string() => kept.insert(key.clone(), value.clone()),
+                _ => None,
+            };
+        }
         let Some(corrections) = said.get("corrections").filter(|c| !c.is_null()) else {
+            return Value::Object(kept);
+        };
+        let Some(corrections) = corrections.as_array() else {
+            kept.insert("corrections".into(), json!(INVALID));
             return Value::Object(kept);
         };
         let fields = self.import_fields(said.get("object")).await;
         let list: Vec<Value> = corrections
-            .as_array()
-            .into_iter()
-            .flatten()
+            .iter()
             .map(|item| {
                 let mut out = Map::new();
-                for key in ["row", "leave_out"] {
-                    if let Some(v) = item.get(key) {
-                        out.insert(key.into(), v.clone());
-                    }
+                let row = item
+                    .get("row")
+                    .and_then(|r| r.as_u64().or_else(|| r.as_str()?.trim().parse().ok()));
+                if let Some(row) = row {
+                    out.insert("row".into(), json!(row));
+                }
+                if let Some(leave_out) = item.get("leave_out").and_then(Value::as_bool) {
+                    out.insert("leave_out".into(), json!(leave_out));
                 }
                 let written = item.get("field").and_then(Value::as_str);
                 let key = written.and_then(|w| {
                     resolve_field(fields.iter().map(|(k, l)| (k.as_str(), l.as_str())), w)
                 });
-                match (key, written) {
-                    (Some(key), _) => {
-                        out.insert("field".into(), json!(key));
-                        if let Some(v) = item.get("value") {
-                            out.insert("value".into(), v.clone());
-                        }
+                let value = item.get("value");
+                if let Some(key) = key {
+                    out.insert("field".into(), json!(key));
+                    if let Some(v) = value.filter(|v| !v.is_object() && !v.is_array()) {
+                        out.insert("value".into(), v.clone());
                     }
-                    (None, written) => {
-                        if let Some(written) = written {
-                            out.insert("field".into(), json!(written));
-                        }
-                        if item.get("value").is_some() {
-                            out.insert("value".into(), json!(UNKNOWN));
-                        }
+                } else {
+                    if written.is_some() {
+                        out.insert("field".into(), json!(UNKNOWN));
+                    }
+                    if value.is_some() {
+                        out.insert("value".into(), json!(UNKNOWN));
                     }
                 }
                 Value::Object(out)

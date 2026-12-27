@@ -330,7 +330,10 @@ async fn each_permission_is_needed_to_propose_and_again_to_confirm() {
     }
     // The category the card named cannot be created without its own permission.
     set_grants(&token, &without("categories:create")).await;
-    assert_eq!(confirm(&token, &action).await.status, 409);
+    let refused = confirm(&token, &action).await;
+    refused.assert_status(403);
+    let detail = refused.body["detail"].as_str().unwrap();
+    assert!(detail.contains("permiso"), "{detail}");
     assert_eq!(pending_status(&action).await, "pending");
     assert_eq!((products(&tag).await, categories(&tag).await), (0, 0));
 
@@ -901,7 +904,7 @@ async fn a_refused_correction_changes_nothing_and_says_which() {
         ),
         (
             json!({ "row": 5, "field": "Color", "value": "rojo" }),
-            "«Color» no es un campo",
+            "En la fila 5, ese nombre no es un campo",
         ),
         (json!({ "row": 5 }), "qué cambiar en la fila 5"),
     ] {
@@ -1466,4 +1469,90 @@ async fn the_model_hears_the_format_in_words_and_the_card_keeps_its_examples() {
         "{}",
         t.card
     );
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn losing_the_stock_permission_after_the_card_is_said_as_a_permission() {
+    let mut grants = importer();
+    grants.extend(["products.stock:edit", "tool.sellium-stock-adjust:execute"].map(str::to_string));
+    let (token, thread) = ready(&grants).await;
+    let tag = word("stock");
+    let file = |stock: u32| format!("Nombre,SKU,Stock\nUno,{tag}-1,{stock}\n");
+    attach(&token, &thread, "antes.csv", file(5).as_bytes()).await;
+    let t = propose(&token, &thread, json!({ "object": "Product" })).await;
+    confirm(&token, &t.action.expect("a card"))
+        .await
+        .assert_status(200);
+    attach(&token, &thread, "despues.csv", file(9).as_bytes()).await;
+    let t = propose(&token, &thread, json!({ "object": "Product" })).await;
+    let action = t.action.clone().unwrap_or_else(|| panic!("{}", t.told));
+    grants.retain(|g| g != "tool.sellium-stock-adjust:execute");
+    set_grants(&token, &grants).await;
+    let refused = confirm(&token, &action).await;
+    refused.assert_status(403);
+    let detail = refused.body["detail"].as_str().unwrap();
+    assert!(detail.contains("permiso"), "{detail}");
+    assert_eq!(pending_status(&action).await, "pending");
+}
+
+/// L19: the row a correction broke is the one the person must not miss.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn a_row_broken_by_a_correction_comes_first_whatever_the_caps() {
+    let (token, thread) = ready(&importer()).await;
+    let tag = word("first-broken");
+    let mut file = "Nombre,SKU,Precio\n".to_string();
+    for i in 2..23 {
+        file.push_str(&format!("Mala,{tag}-{i},x\n"));
+    }
+    file.push_str(&format!("Buena,{tag}-good,10\nLista,{tag}-ready,10\n"));
+    attach(&token, &thread, "lista.csv", file.as_bytes()).await;
+    propose(&token, &thread, json!({ "object": "Product" })).await;
+    let repeat = json!([{ "row": 2, "field": "SKU", "value": format!("{tag}-good") }]);
+    let t = correct(&token, &thread, repeat).await;
+    let first = t.card["fields"]
+        .as_array()
+        .expect("a card")
+        .iter()
+        .find(|f| {
+            let name = f["name"].as_str().unwrap();
+            name.starts_with("Fila ") && !name.contains('·')
+        })
+        .unwrap()
+        .clone();
+    assert_eq!(first["name"], "Fila 23", "{}", t.card);
+    let why = first["value"].as_str().unwrap();
+    assert!(why.contains("corrección de la fila 2"), "{why}");
+    let told = &t.told[t.told.find("- Fila ").expect(&t.told)..];
+    assert!(told.starts_with("- Fila 23, "), "{}", t.told);
+}
+
+/// L19: nothing outside the schema, and no name that is not a field, reaches the trace.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn what_is_not_an_argument_or_a_field_is_not_kept_in_the_trace() {
+    let p = proposed("junk").await;
+    for args in [
+        json!({ "object": "Product", "precio": "87654", "corrections": [] }),
+        json!({ "object": "precio=87654", "on_existing": "precio=87654",
+                "corrections": [{ "row": "precio=87654", "precio": "87654" }] }),
+        json!({ "object": "Product",
+                "corrections": [{ "row": 4, "field": "precio=87654", "value": "1" }] }),
+        json!({ "object": "Product",
+                "corrections": [{ "row": 4, "field": "Costo 87654", "value": "87654" }] }),
+    ] {
+        propose(&p.token, &p.thread, args).await;
+    }
+    let kept: Vec<(String, String)> =
+        sqlx::query_as("SELECT arguments::text, result FROM ai_tool_calls WHERE thread_id = $1")
+            .bind(Uuid::parse_str(&p.thread).unwrap())
+            .fetch_all(&sql().await)
+            .await
+            .unwrap();
+    assert!(kept.len() >= 5, "{kept:?}");
+    for (arguments, result) in kept {
+        assert!(!arguments.contains("87654"), "{arguments}");
+        assert!(!result.contains("87654"), "{result}");
+    }
 }
