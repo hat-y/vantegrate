@@ -49,6 +49,10 @@ pub struct LabSettingsDto {
     /// be present: leaving it out is an error, not a change of key.
     #[serde(deserialize_with = "Option::deserialize")]
     pub credential: Option<String>,
+    /// The most one test may cost (10..=100000).
+    pub max_test_cents: i32,
+    /// Points of quality accepted to risk for a cheaper model (1..=20).
+    pub margin_points: i32,
 }
 
 /// A key that can pay the tests; never its secret.

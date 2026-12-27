@@ -2242,6 +2242,17 @@ export interface LabCredentialDto {
 	label: string;
 }
 
+/** How often a datum failed, over the readings of a version. */
+export interface LabFieldFailuresDto {
+	/** A key of the fields of Arconte's documents, or `lines`. */
+	field: string;
+	used: number;
+	tried: number;
+	serious: boolean;
+	/** Failing it does not make a reading fail. */
+	onlyInforms: boolean;
+}
+
 /** Body of `POST /api/v1/admin/lab/arconte/read`. */
 export interface LabReadRequest {
 	/** The document: a PDF, JPEG, PNG or WebP. */
@@ -2286,6 +2297,10 @@ export interface LabSettingsDto {
 	 * be present: leaving it out is an error, not a change of key.
 	 */
 	credential?: string;
+	/** The most one test may cost (10..=100000). */
+	maxTestCents: number;
+	/** Points of quality accepted to risk for a cheaper model (1..=20). */
+	marginPoints: number;
 }
 
 /** `GET /api/v1/admin/lab/settings`. */
@@ -2297,6 +2312,175 @@ export interface LabSettingsPageDto {
 	costMicroUsd: number;
 	/** Tests that came without a cost: they add nothing to `costMicroUsd`. */
 	unknownCostUses: number;
+}
+
+/** A case of a test. */
+export interface LabTestCaseDto {
+	/** Of the case in the test; the case itself may have been changed or deleted since. */
+	id: string;
+	fileName: string;
+	supplierName?: string;
+	documentType?: string;
+	letter?: string;
+	pointOfSale?: string;
+	documentNumber?: string;
+	severe: boolean;
+	/** Readings that passed and that came, of the first three rounds. */
+	usedPassed: number;
+	usedRead: number;
+	triedPassed: number;
+	triedRead: number;
+	/** What failed in some reading of each version, by field. */
+	usedFailed: string[];
+	triedFailed: string[];
+	/**
+	 * `true`: the new one failed something serious more than the one in use, confirmed. `false`:
+	 * not confirmed, and it has to be looked at. `null`: it did not, or it did not happen again.
+	 */
+	seriousConfirmed?: boolean;
+}
+
+/** One reading of a case. */
+export interface LabTrialDto {
+	tried: boolean;
+	/** From 1; past 3 it is a confirmation. */
+	number: number;
+	/** `null` until it ends. */
+	passed?: boolean;
+	fields: ArconteReadField[];
+	lines: ArconteDocumentLine[];
+	/** What failed, by field. */
+	failed: string[];
+	sentToReview?: boolean;
+	/** Why there is no reading, for the person. */
+	error?: string;
+	provider?: string;
+}
+
+/** `GET /api/v1/admin/lab/tests/{id}/cases/{caseId}`. */
+export interface LabTestCaseDetailDto {
+	summary: LabTestCaseDto;
+	/** What it had to be when the test started; a datum the paper does not say is left out. */
+	expected: ArconteReadField[];
+	expectedLines: ArconteDocumentLine[];
+	trials: LabTrialDto[];
+}
+
+/** Body of `POST /api/v1/admin/lab/tests` (201 `LabTestDto`). */
+export interface LabTestCreateRequest {
+	/** The OpenRouter id of the model to try; it may be the one in use. */
+	model: string;
+	group: LabCaseGroup;
+	/** At most what Ajustes allows per test. */
+	maxCostCents: number;
+}
+
+export enum LabTestStatus {
+	Running = "running",
+	/** Everything was read. */
+	Finished = "finished",
+	/** A person stopped it. */
+	Stopped = "stopped",
+	/** It reached its maximum, or the cap of the month. */
+	CapReached = "cap-reached",
+}
+
+export enum LabVerdict {
+	Better = "better",
+	Worse = "worse",
+	NoDifference = "no-difference",
+	Undecided = "undecided",
+}
+
+/** Why the verdict is that one; the first that applies in the order of S29. */
+export enum LabVerdictReason {
+	/** Worse: a serious failure, confirmed. */
+	SeriousFailure = "serious-failure",
+	/** Worse: it loses clearly more invoices than it wins. */
+	LosesMore = "loses-more",
+	/** Undecided: the cases are the ones to improve. */
+	ImproveGroup = "improve-group",
+	/** Undecided: it did not finish. */
+	NotFinished = "not-finished",
+	/** Undecided: too many readings that never came. */
+	ConnectionErrors = "connection-errors",
+	/** Undecided: fewer than 30 comparable invoices. */
+	FewInvoices = "few-invoices",
+	/** Better: it wins clearly more invoices than it loses. */
+	WinsMore = "wins-more",
+	/** Better: the same quality, for less money or time. */
+	Cheaper = "cheaper",
+	/** No difference: a serious failure that was not confirmed has to be looked at. */
+	SeriousToReview = "serious-to-review",
+	/** No difference: nothing else can be said. */
+	NotProven = "not-proven",
+}
+
+/** A row of the list of tests. */
+export interface LabTestDto {
+	id: string;
+	usedModel: string;
+	triedModel: string;
+	group: LabCaseGroup;
+	status: LabTestStatus;
+	/** `null` while it runs. */
+	verdict?: LabVerdict;
+	reason?: LabVerdictReason;
+	cases: number;
+	invoices: number;
+	/** Readings that ended, of the ones to be done so far; the confirmations add to both. */
+	readingsDone: number;
+	readingsTotal: number;
+	costMicroUsd: number;
+	/** Readings whose cost nobody reported. */
+	unknownCosts: number;
+	maxCostCents: number;
+	createdAt: string;
+	finishedAt?: string;
+}
+
+/** What one version did. */
+export interface LabVersionResultDto {
+	model: string;
+	/** Comparable invoices that passed every time. */
+	passed: number;
+	/** Readings of the first three rounds that came, and the ones that never came. */
+	readings: number;
+	connectionErrors: number;
+	/** Readings that Arconte would send to a person. */
+	sentToReview: number;
+	/** Readings with a serious datum wrong that nobody would review. */
+	silentErrors: number;
+	/** Invoices with a silent error, and up to how many of 1,000 it could really be (95 %). */
+	silentInvoices: number;
+	silentUpperPerMille: number;
+	/** `null` when some reading has no known cost. */
+	medianCostMicroUsd?: number;
+	medianLatencyMs?: number;
+	/** The slowest 5 % takes this or more. */
+	slowLatencyMs?: number;
+}
+
+/** The result; `null` parts are not known until the test ends. */
+export interface LabTestDetailDto {
+	summary: LabTestDto;
+	/** Invoices both could be compared on, and the ones that changed. */
+	comparable: number;
+	won: number;
+	lost: number;
+	/** Points of quality the test accepted to risk. */
+	marginPoints: number;
+	used?: LabVersionResultDto;
+	tried?: LabVersionResultDto;
+	/** Only the data that failed some time, the most failed first. */
+	fields: LabFieldFailuresDto[];
+	/** First the ones the new version loses, then the ones it wins, then the rest that fail. */
+	cases: LabTestCaseDto[];
+}
+
+/** `GET /api/v1/admin/lab/tests`: the 50 newest. */
+export interface LabTestListDto {
+	tests: LabTestDto[];
 }
 
 /** Response (200) of `POST /api/v1/auth/login-as/exit`. */

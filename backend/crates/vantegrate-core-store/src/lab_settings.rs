@@ -12,6 +12,10 @@ pub struct LabSettings {
     pub warn_at_percent: i16,
     /// `provider` of the external credential that pays; `None` = the key the company uses.
     pub credential: Option<String>,
+    /// The most one test may cost.
+    pub max_test_cents: i32,
+    /// Points of quality accepted to risk for a cheaper model.
+    pub margin_points: i16,
 }
 
 impl Default for LabSettings {
@@ -20,6 +24,8 @@ impl Default for LabSettings {
             monthly_cap_cents: 4_000,
             warn_at_percent: 80,
             credential: None,
+            max_test_cents: 500,
+            margin_points: 10,
         }
     }
 }
@@ -35,8 +41,8 @@ pub struct LabMonth {
 impl TenantTx {
     pub async fn lab_settings(&mut self) -> Result<LabSettings, StoreError> {
         let saved = sqlx::query_as(
-            "SELECT monthly_cap_cents, warn_at_percent, credential FROM lab_settings \
-             WHERE tenant_id = $1",
+            "SELECT monthly_cap_cents, warn_at_percent, credential, max_test_cents, margin_points \
+             FROM lab_settings WHERE tenant_id = $1",
         )
         .bind(self.tenant_id)
         .fetch_optional(&mut **self)
@@ -51,10 +57,11 @@ impl TenantTx {
     ) -> Result<(), StoreError> {
         sqlx::query(
             "INSERT INTO lab_settings (tenant_id, monthly_cap_cents, warn_at_percent, credential, \
-                 updated_by) VALUES ($1, $2, $3, $4, $5) \
+                 updated_by, max_test_cents, margin_points) VALUES ($1, $2, $3, $4, $5, $6, $7) \
              ON CONFLICT (tenant_id) DO UPDATE SET \
                  monthly_cap_cents = EXCLUDED.monthly_cap_cents, \
                  warn_at_percent = EXCLUDED.warn_at_percent, credential = EXCLUDED.credential, \
+                 max_test_cents = EXCLUDED.max_test_cents, margin_points = EXCLUDED.margin_points, \
                  updated_by = EXCLUDED.updated_by, updated_at = clock_timestamp()",
         )
         .bind(self.tenant_id)
@@ -62,6 +69,8 @@ impl TenantTx {
         .bind(settings.warn_at_percent)
         .bind(&settings.credential)
         .bind(updated_by)
+        .bind(settings.max_test_cents)
+        .bind(settings.margin_points)
         .execute(&mut **self)
         .await?;
         Ok(())

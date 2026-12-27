@@ -24,13 +24,16 @@ import {
   useUnsavedChangesGuard,
 } from '@/core/setup/components/ui';
 import { LoadFailure } from '@/core/setup/components/ui/LoadFailure';
+import { SETTINGS_KEY as QUERY_KEY } from './api';
 import { LABORATORY_SETUP_SECTION } from './section';
 
 const PAGE = LABORATORY_SETUP_SECTION.items.find((item) => item.ID === 'ajustes')!;
 const URL = '/api/setup/lab/settings';
-const QUERY_KEY = ['setup', 'lab', 'settings'] as const;
-/** The bound of the API. */
+/** The bounds of the API. */
 const MAX_CAP_CENTS = 1_000_000;
+const MIN_TEST_CENTS = 10;
+const MAX_TEST_CENTS = 100_000;
+const MAX_MARGIN = 20;
 const GONE = 'La clave elegida ya no está en Credenciales externas. Elegí otra.';
 
 /** The generated type drops the `null` the API answers and asks for. */
@@ -43,13 +46,15 @@ async function request<T>(init?: RequestInit): Promise<T> {
 }
 
 /** What the person typed; `credential` is '' for the key of the company. */
-type Draft = { cap: string; warnAt: string; credential: string };
-type Pointer = '/monthlyCapCents' | '/warnAtPercent' | '/credential';
+type Draft = { cap: string; warnAt: string; credential: string; maxTest: string; margin: string };
+type Pointer = '/monthlyCapCents' | '/warnAtPercent' | '/credential' | '/maxTestCents' | '/marginPoints';
 
 const draftOf = (saved: LabSettingsDto): Draft => ({
   cap: formatCents(saved.monthlyCapCents),
   warnAt: String(saved.warnAtPercent),
   credential: saved.credential ?? '',
+  maxTest: formatCents(saved.maxTestCents),
+  margin: String(saved.marginPoints),
 });
 
 function read(draft: Draft): { next: LabSettings; errors: Partial<Record<Pointer, string>> } {
@@ -59,7 +64,22 @@ function read(draft: Draft): { next: LabSettings; errors: Partial<Record<Pointer
   else if (cents > MAX_CAP_CENTS) errors['/monthlyCapCents'] = `El tope puede ser de hasta ${formatUsd(MAX_CAP_CENTS)}.`;
   const warnAt = /^\d{1,3}$/.test(draft.warnAt.trim()) ? Number(draft.warnAt) : 0;
   if (warnAt < 1 || warnAt > 100) errors['/warnAtPercent'] = 'Ingresá un número entero entre 1 y 100.';
-  return { next: { monthlyCapCents: cents ?? 0, warnAtPercent: warnAt, credential: draft.credential || null }, errors };
+  const maxTest = parseCents(draft.maxTest);
+  if (maxTest === null) errors['/maxTestCents'] = 'Ingresá un monto válido, por ejemplo 5,00.';
+  else if (maxTest < MIN_TEST_CENTS || maxTest > MAX_TEST_CENTS)
+    errors['/maxTestCents'] = `Tiene que estar entre ${formatUsd(MIN_TEST_CENTS)} y ${formatUsd(MAX_TEST_CENTS)}.`;
+  const margin = /^\d{1,2}$/.test(draft.margin.trim()) ? Number(draft.margin) : 0;
+  if (margin < 1 || margin > MAX_MARGIN) errors['/marginPoints'] = `Ingresá un número entero entre 1 y ${MAX_MARGIN}.`;
+  return {
+    next: {
+      monthlyCapCents: cents ?? 0,
+      warnAtPercent: warnAt,
+      credential: draft.credential || null,
+      maxTestCents: maxTest ?? 0,
+      marginPoints: margin,
+    },
+    errors,
+  };
 }
 
 /** The month of the tests against its cap. */
@@ -165,6 +185,41 @@ function SettingsForm({ data }: { data: LabSettingsPageDto }) {
                 value={shown.warnAt}
                 disabled={saving}
                 onChange={(e) => change({ warnAt: e.target.value }, '/warnAtPercent')}
+                className={`${setupInput} tabular-nums`}
+              />
+            )}
+          </SetupField>
+        </div>
+      </SetupSection>
+      <SetupSection id="prueba" layout="split" title="Cada prueba">
+        <div className="grid items-start gap-4 sm:grid-cols-2">
+          <SetupField id="lab-max-test" label="Máximo por prueba (US$)" error={errors['/maxTestCents']}>
+            {(aria) => (
+              <input
+                {...aria}
+                type="text"
+                inputMode="decimal"
+                value={shown.maxTest}
+                disabled={saving}
+                onChange={(e) => change({ maxTest: e.target.value }, '/maxTestCents')}
+                className={`${setupInput} tabular-nums`}
+              />
+            )}
+          </SetupField>
+          <SetupField
+            id="lab-margin"
+            label="Calidad que se acepta arriesgar (puntos)"
+            hint="De 1 a 20: cuántas facturas de cada 100 se pueden leer peor a cambio de gastar o tardar menos."
+            error={errors['/marginPoints']}
+          >
+            {(aria) => (
+              <input
+                {...aria}
+                type="text"
+                inputMode="numeric"
+                value={shown.margin}
+                disabled={saving}
+                onChange={(e) => change({ margin: e.target.value }, '/marginPoints')}
                 className={`${setupInput} tabular-nums`}
               />
             )}
