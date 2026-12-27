@@ -17,9 +17,10 @@ use axum::{Json, Router};
 use base64::Engine;
 use chrono::Utc;
 use uuid::Uuid;
-use vantegrate_core_outbound::document_mime;
+use vantegrate_core_outbound::{Outbound, document_mime};
 use vantegrate_core_store::TenantTx;
 use vantegrate_core_store::lab_settings::LabSettings;
+use vantegrate_core_store::secrets::SecretKeys;
 use vantegrate_core_types::FieldError;
 use vantegrate_core_types::agent_lab::{LabReadRequest, LabReadResponse, LabReadingDto};
 use vantegrate_core_types::arconte::{MAX_MODEL_CHARS, PROCESS_BODY_LIMIT};
@@ -35,7 +36,7 @@ use crate::arconte_reading::{Call, given, lines_of, try_model};
 use crate::auth::parse_json;
 use crate::capability::Principal;
 use crate::error::{ApiError, code};
-use crate::external_credentials::{Payer, openrouter_for, payer_with};
+use crate::external_credentials::{Payer, openrouter_client_for, payer_with};
 use crate::permission_sets::{begin, internal};
 use crate::vantios::models::{ModelList, load_with_images};
 use crate::vantios::seconds_until_next_month;
@@ -114,34 +115,44 @@ fn validate(req: &LabReadRequest) -> Result<(), ApiError> {
 }
 
 /// 429 `LAB_CAP_REACHED` once the tests of the month cost what Ajustes allows. The company's caps
-/// are not asked: a test does not count for them.
-async fn ensure_open(tx: &mut TenantTx, settings: &LabSettings) -> Result<(), ApiError> {
+/// are not asked: a test does not count for them. `per_unknown` is what a use without a cost counts;
+/// when some does, the refusal says so.
+pub(crate) async fn ensure_open(
+    tx: &mut TenantTx,
+    settings: &LabSettings,
+    per_unknown: i64,
+) -> Result<(), ApiError> {
     let month = tx.lab_month().await.map_err(|e| internal(&e))?;
-    if month.cost_micro_usd < i64::from(settings.monthly_cap_cents) * 10_000 {
+    let spent = month.cost_micro_usd + month.unknown_cost_uses * per_unknown;
+    if spent < i64::from(settings.monthly_cap_cents) * 10_000 {
         return Ok(());
     }
-    let mut e = ApiError::new(
-        StatusCode::TOO_MANY_REQUESTS,
-        code::LAB_CAP_REACHED,
-        "Se llegó al tope mensual de pruebas del Laboratorio. Lo podés cambiar en Laboratorio, Ajustes.",
-    );
+    let mut detail = "Se llegó al tope mensual de pruebas del Laboratorio. Lo podés cambiar en Laboratorio, Ajustes.".to_string();
+    if per_unknown > 0 && month.unknown_cost_uses > 0 {
+        let cents = per_unknown / 10_000;
+        detail.push_str(&format!(
+            " Para este tope, las lecturas sin costo informado cuentan como US$ 0,{cents:02} cada una."
+        ));
+    }
+    let mut e = ApiError::new(StatusCode::TOO_MANY_REQUESTS, code::LAB_CAP_REACHED, detail);
     e.retry_after = Some(seconds_until_next_month(Utc::now()));
     Err(e)
 }
 
 /// Whose account pays: the key chosen in Ajustes, else the one the company uses. A chosen key that
 /// cannot be used stops the test (409): another one never takes its place.
-async fn payer(
-    state: &AppState,
+pub(crate) async fn payer(
+    outbound: &Outbound,
+    keys: Option<&SecretKeys>,
     tx: &mut TenantTx,
     settings: &LabSettings,
 ) -> Result<Payer, ApiError> {
     let Some(chosen) = &settings.credential else {
-        return Ok(openrouter_for(state, tx).await?.payer()?);
+        return openrouter_client_for(outbound, keys, tx).await;
     };
     let offered = crate::agent_lab::keys(tx).await?;
     if offered.iter().any(|c| c.provider == *chosen)
-        && let Some(payer) = payer_with(state, tx, chosen).await?
+        && let Some(payer) = payer_with(outbound, keys, tx, chosen).await?
     {
         return Ok(payer);
     }
@@ -153,7 +164,7 @@ async fn payer(
 
 /// A document goes only to a model of the list, or to the one Arconte already uses. While the
 /// catalogue cannot be fetched there is no list to compare with.
-fn offered(list: &ModelList, model: &str, used: &str) -> bool {
+pub(crate) fn offered(list: &ModelList, model: &str, used: &str) -> bool {
     model == used || list.source == VantiosModelSource::Fallback || list.contains(model)
 }
 
@@ -194,8 +205,9 @@ async fn read(
     let list = load_with_images(&state).await;
     let mut tx = begin(&state, &principal.tenant).await?;
     let settings = tx.lab_settings().await.map_err(|e| internal(&e))?;
-    ensure_open(&mut tx, &settings).await?;
-    let payer = payer(&state, &mut tx, &settings).await?;
+    ensure_open(&mut tx, &settings, 0).await?;
+    let keys = state.config.channel_keys.as_deref();
+    let payer = payer(&state.outbound, keys, &mut tx, &settings).await?;
     let arconte = tx
         .find_arconte_settings()
         .await

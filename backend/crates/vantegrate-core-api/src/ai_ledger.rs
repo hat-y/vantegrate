@@ -66,6 +66,8 @@ impl Spend {
             .filter(|m| !m.is_empty())
             .unwrap_or(UNKNOWN_MODEL)
             .chars()
+            // The database refuses a NUL, and the whole row would be lost.
+            .filter(|c| *c != '\0')
             .take(MAX_MODEL_CHARS)
             .collect();
         AiUsageEntry {

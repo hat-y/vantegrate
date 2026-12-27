@@ -87,7 +87,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/cases/{id}/file", get(file))
 }
 
-fn gate(p: &Principal) -> Result<(), ApiError> {
+pub(crate) fn gate(p: &Principal) -> Result<(), ApiError> {
     p.require(ResourceType::Tool, TOOL_AGENT_LAB, Action::Execute)?;
     if !p.modules.iter().any(|m| m == ARCONTE) {
         return Err(ApiError::module_not_licensed(ARCONTE));
@@ -106,7 +106,7 @@ fn require_documents(p: &Principal) -> Result<(), ApiError> {
 }
 
 /// The company's turn to write its cases, with the grant read again inside it.
-async fn writing(tx: &mut TenantTx, principal: &Principal) -> Result<(), ApiError> {
+pub(crate) async fn writing(tx: &mut TenantTx, principal: &Principal) -> Result<(), ApiError> {
     tx.lock_lab_cases().await.map_err(|e| internal(&e))?;
     let held = tx
         .effective_capabilities(principal.user.id)
@@ -178,7 +178,7 @@ async fn ensure_room(tx: &mut TenantTx, sha256: &str) -> Result<(), ApiError> {
 // ── Values ─────────────────────────────────────────────────────────────────────────────────────
 
 /// What a document should give: every field of Arconte but the lines, which go apart.
-type Values = BTreeMap<String, Option<String>>;
+pub(crate) type Values = BTreeMap<String, Option<String>>;
 
 fn names() -> impl Iterator<Item = &'static str> {
     FIELD_KEYS.into_iter().filter(|f| *f != LINES)
@@ -257,7 +257,7 @@ fn checked_reading(reading: LabCaseReading) -> Result<LabCaseReading, ApiError> 
 }
 
 /// A value in the form two writings of the same datum share.
-fn comparable(field: &str, value: Option<&str>) -> Option<String> {
+pub(crate) fn comparable(field: &str, value: Option<&str>) -> Option<String> {
     let value = value.map(str::trim).filter(|v| !v.is_empty());
     if field == "supplierForeign" {
         return Some((value == Some("true")).to_string());

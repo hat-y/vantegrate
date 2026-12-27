@@ -65,6 +65,10 @@ pub mod code {
     pub const LAB_CASE_CHANGED: &str = "LAB_CASE_CHANGED";
     /// The key chosen to pay the tests of the Laboratory is gone or cannot be opened.
     pub const LAB_KEY_UNAVAILABLE: &str = "LAB_KEY_UNAVAILABLE";
+    /// The company already has a test of the Laboratory running.
+    pub const LAB_TEST_RUNNING: &str = "LAB_TEST_RUNNING";
+    /// There is no case in the group a test was asked over.
+    pub const LAB_NO_CASES: &str = "LAB_NO_CASES";
     /// The write would hand out a tool only Vantegrate's people give (`PLATFORM_TOOLS`), or take
     /// over the account of a person who holds it, and the caller does not hold it.
     pub const PLATFORM_PERMISSION: &str = "PLATFORM_PERMISSION";

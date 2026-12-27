@@ -524,19 +524,18 @@ pub(crate) async fn openrouter_client_for(
 /// The client that pays with the OpenRouter key stored as `provider`, and only with it: `None` when
 /// there is none or it cannot be opened.
 pub(crate) async fn payer_with(
-    state: &AppState,
+    outbound: &Outbound,
+    keys: Option<&SecretKeys>,
     tx: &mut TenantTx,
     provider: &str,
 ) -> Result<Option<Payer>, ApiError> {
-    let Some(keys) = state.config.channel_keys.as_deref() else {
+    let Some(keys) = keys else {
         return Ok(None);
     };
     match tx.load_external_credential(keys, provider).await {
         Ok(None) => Ok(None),
         Ok(Some(key)) => Ok(Some(Payer {
-            client: state
-                .outbound
-                .openrouter_with_key(&Secret::new(key.expose()))?,
+            client: outbound.openrouter_with_key(&Secret::new(key.expose()))?,
             own: true,
         })),
         Err(CredentialsError::Secrets(_)) => {

@@ -1,6 +1,7 @@
 //! Shared contract types (DTOs) used by the API and, via generated bindings, by clients.
 
 pub mod agent_lab;
+pub mod agent_lab_tests;
 pub mod ai_usage;
 pub mod arconte;
 pub mod arconte_console;

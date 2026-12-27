@@ -14,10 +14,14 @@ function subscribe(listener: () => void) {
   };
 }
 
+export type LabView = 'probar' | 'casos' | 'pruebas';
+
 export const CASES_HREF = `${tryHref(TRY_ARCONTE)}&vista=casos`;
+export const TESTS_HREF = `${tryHref(TRY_ARCONTE)}&vista=pruebas`;
+export const testHref = (id: string) => `${TESTS_HREF}&prueba=${encodeURIComponent(id)}`;
 
 /**
- * Which tab and case the page of the agent shows, from its address. Changed with the history API,
+ * Which tab, case and test the page of the agent shows, from its address. Changed with the history API,
  * which the router of Next follows: the page is not loaded again and «Atrás» works.
  */
 export function useLabUrl() {
@@ -28,17 +32,20 @@ export function useLabUrl() {
     () => '',
   );
   const params = new URLSearchParams(search);
-  const go = useCallback((view: 'probar' | 'casos', caso?: string, replace = false) => {
+  const go = useCallback((view: LabView, caso?: string, replace = false, prueba?: string) => {
     const next = new URLSearchParams({ agente: TRY_ARCONTE });
-    if (view === 'casos') next.set('vista', view);
+    if (view !== 'probar') next.set('vista', view);
+    if (prueba) next.set('prueba', prueba);
     if (caso) next.set('caso', caso);
     const href = `${window.location.pathname}?${next.toString()}`;
     window.history[replace ? 'replaceState' : 'pushState'](null, '', href);
     window.dispatchEvent(new Event(CHANGED));
   }, []);
+  const asked = params.get('vista');
   return {
-    view: params.get('vista') === 'casos' ? ('casos' as const) : ('probar' as const),
+    view: (asked === 'casos' || asked === 'pruebas' ? asked : 'probar') as LabView,
     caso: params.get('caso'),
+    prueba: params.get('prueba'),
     go,
   };
 }

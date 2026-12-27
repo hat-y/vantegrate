@@ -132,6 +132,8 @@ async fn the_settings_of_the_laboratory_stay_in_their_company() {
         monthly_cap_cents: 0,
         warn_at_percent: 50,
         credential: Some("openrouter-lab".into()),
+        max_test_cents: 25,
+        margin_points: 3,
     };
     tx.put_lab_settings(&mine, user).await.unwrap();
     assert_eq!(tx.lab_settings().await.unwrap(), mine);

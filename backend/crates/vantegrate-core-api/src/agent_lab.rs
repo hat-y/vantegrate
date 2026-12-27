@@ -3,7 +3,8 @@
 //!
 //! `GET`/`PUT /settings` (L2): what the tests may cost and which key pays them.
 //!
-//! Trying an agent is in `agent_lab_try` (L3), the cases of documents in `agent_lab_cases` (L4a).
+//! Trying an agent is in `agent_lab_try` (L3), the cases of documents in `agent_lab_cases` (L4a),
+//! the tests in `agent_lab_tests` (L5b).
 //!
 //! Gate: `tool.agent-lab:execute`, on its own.
 
@@ -37,6 +38,7 @@ pub fn routes() -> Router<AppState> {
         .route("/settings", get(read_settings).put(write_settings))
         .merge(crate::agent_lab_try::routes())
         .merge(crate::agent_lab_cases::routes())
+        .merge(crate::agent_lab_tests::routes())
 }
 
 /// The model of an agent that uses the same one everywhere.
@@ -119,12 +121,15 @@ async fn agents(
 
 /// The most a month of tests can be allowed (US$ 10.000), the bound of the column.
 const MAX_CAP_CENTS: i32 = 1_000_000;
+const MAX_TEST_CENTS: i32 = 100_000;
 
 fn settings_dto(s: &LabSettings) -> LabSettingsDto {
     LabSettingsDto {
         monthly_cap_cents: s.monthly_cap_cents,
         warn_at_percent: u8::try_from(s.warn_at_percent).unwrap_or(100),
         credential: s.credential.clone(),
+        max_test_cents: s.max_test_cents,
+        margin_points: i32::from(s.margin_points),
     }
 }
 
@@ -215,6 +220,18 @@ async fn write_settings(
             "Esa clave ya no está en Credenciales externas. Elegí otra.",
         );
     }
+    if !(10..=MAX_TEST_CENTS).contains(&next.max_test_cents) {
+        refuse(
+            "/maxTestCents",
+            "El máximo por prueba debe estar entre US$ 0,10 y US$ 1.000.",
+        );
+    }
+    if !(1..=20).contains(&next.margin_points) {
+        refuse(
+            "/marginPoints",
+            "La calidad que se acepta arriesgar va de 1 a 20 puntos.",
+        );
+    }
     if !errors.is_empty() {
         return Err(ApiError::validation(errors));
     }
@@ -224,6 +241,8 @@ async fn write_settings(
             monthly_cap_cents: next.monthly_cap_cents,
             warn_at_percent: i16::from(next.warn_at_percent),
             credential: next.credential.clone(),
+            max_test_cents: next.max_test_cents,
+            margin_points: i16::try_from(next.margin_points).unwrap_or(10),
         };
         tx.put_lab_settings(&row, actor)
             .await
