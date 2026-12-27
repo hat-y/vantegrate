@@ -35,7 +35,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use tokio::sync::watch;
 use tokio::task::JoinSet;
 use uuid::Uuid;
@@ -102,6 +102,7 @@ pub enum Verdict {
 type MetaAccess = Result<MetaLine, String>;
 
 struct MetaLine {
+    line_id: Uuid,
     phone_number_id: String,
     token: Secret,
 }
@@ -192,6 +193,8 @@ impl Dispatcher {
 
     /// Claim (committed), deliver, record, for one tenant. Returns the rows claimed.
     async fn drain_tenant(&self, tenant: &TenantContext) -> usize {
+        // What Meta says about a key read in this claim is dated here.
+        let claimed_at = Utc::now();
         let (rows, targets, access, blocked) = match self.claim(tenant).await {
             Ok(c) => c,
             Err(e) => {
@@ -202,13 +205,20 @@ impl Dispatcher {
         for row in &rows {
             let target = targets.iter().find(|t| t.message_id == row.message_id);
             let access = access.get(&row.message_id);
+            let mut key_answer = None;
             let verdict = if target
                 .is_some_and(|t| blocked.contains(&(row.channel.clone(), t.session_key.clone())))
             {
                 Verdict::Dead(CONTACT_BLOCKED.into())
             } else {
-                self.deliver(row, target, access).await
+                self.deliver(row, target, access, &mut key_answer).await
             };
+            if let Some((line, rejected)) = key_answer
+                && let Err(e) = self.record_key(tenant, line, claimed_at, rejected).await
+            {
+                tracing::error!(tenant = %tenant.slug(), line = %line, error = %e,
+                    "chat dispatcher: recording the key state failed");
+            }
             if let Err(e) = self.record(tenant, row, &verdict).await {
                 // The lease expires and the row is claimed again: nothing is lost.
                 tracing::error!(tenant = %tenant.slug(), outbound = %row.id, error = %e,
@@ -282,6 +292,7 @@ impl Dispatcher {
         Ok(
             match tx.load_line_secret(keys, named, "access_token").await {
                 Ok(Some(token)) => Ok(MetaLine {
+                    line_id: line.id,
                     phone_number_id: line.external_line_id.clone(),
                     token: Secret::new(token.expose()),
                 }),
@@ -302,11 +313,12 @@ impl Dispatcher {
         row: &ChatOutbound,
         target: Option<&DeliveryTarget>,
         access: Option<&MetaAccess>,
+        key_answer: &mut Option<(Uuid, bool)>,
     ) -> Verdict {
         match row.channel.as_str() {
             // The widget reads the history: stored is delivered.
             "Web" => Verdict::Sent(None),
-            "Whatsapp" => self.send_whatsapp(target, access).await,
+            "Whatsapp" => self.send_whatsapp(target, access, key_answer).await,
             _ => Verdict::Dead(UNSUPPORTED_CHANNEL.into()),
         }
     }
@@ -315,6 +327,7 @@ impl Dispatcher {
         &self,
         target: Option<&DeliveryTarget>,
         access: Option<&MetaAccess>,
+        key_answer: &mut Option<(Uuid, bool)>,
     ) -> Verdict {
         let (Some(target), Some(access)) = (target, access) else {
             return Verdict::Dead(MESSAGE_GONE.into());
@@ -341,8 +354,14 @@ impl Dispatcher {
                 .send_text(&line.phone_number_id, to, bubble, &line.token)
                 .await
             {
-                Ok(id) => wamid = Some(id),
+                Ok(id) => {
+                    *key_answer = Some((line.line_id, false));
+                    wamid = Some(id);
+                }
                 Err(e) => {
+                    if e.is_key_rejected() {
+                        *key_answer = Some((line.line_id, true));
+                    }
                     if index > 0 {
                         tracing::warn!(
                             bubble = index + 1,
@@ -355,6 +374,18 @@ impl Dispatcher {
             }
         }
         Verdict::Sent(wamid)
+    }
+
+    async fn record_key(
+        &self,
+        tenant: &TenantContext,
+        line: Uuid,
+        at: DateTime<Utc>,
+        rejected: bool,
+    ) -> Result<(), StoreError> {
+        let mut tx = self.store.begin_tenant(tenant).await?;
+        tx.record_channel_line_key(line, at, rejected).await?;
+        tx.commit().await
     }
 
     async fn record(

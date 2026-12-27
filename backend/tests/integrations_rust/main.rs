@@ -10,6 +10,7 @@
 #[path = "../common/onboarding.rs"]
 mod onboarding;
 
+mod connection;
 mod credentials;
 mod line_credentials;
 mod lines;

@@ -151,6 +151,17 @@ impl TenantTx {
         .bind(actor)
         .fetch_one(&mut **self)
         .await?;
+        // A new value: what Meta said about the old one no longer holds for the lines using it.
+        sqlx::query(
+            "UPDATE channel_lines SET key_rejected_at = NULL, key_checked_at = $3 \
+             WHERE tenant_id = $1 AND (access_token_credential = $2 \
+               OR (access_token_credential IS NULL AND $2 = 'meta_cloud_access_token'))",
+        )
+        .bind(self.tenant_id)
+        .bind(input.provider)
+        .bind(Utc::now())
+        .execute(&mut **self)
+        .await?;
         let before = before.map(|b| json!({ "label": b.label, "last4": b.last4 }));
         let after = json!({ "label": input.label, "last4": last4 });
         self.insert_setup_audit(&SetupAuditEntry {

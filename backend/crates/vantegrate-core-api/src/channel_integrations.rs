@@ -11,6 +11,7 @@
 //! | `POST /lines` | 201 line | 400, 409 `DUPLICATE_CHANNEL_LINE` |
 //! | `PATCH /lines/{id}` | 200 line | 400, 404 `CHANNEL_LINE_NOT_FOUND` |
 //! | `PUT /credentials/{kind}` | 200 `{kind, configured, fingerprint, updatedAt}` | 400, 403, 404, 503 `INTEGRATIONS_NOT_CONFIGURED` |
+//! | `POST /lines/{id}/connect`, `test`, `disconnect`, `manual` | see [`crate::channel_connection`] | |
 //!
 //! `kind` is `access_token`, `app_secret` or `verify_token`. A credential is write-only: no
 //! response, audit row or log line ever carries its value; the API shows `configured` and the
@@ -63,10 +64,17 @@ pub fn routes() -> Router<AppState> {
         .route("/lines", axum::routing::post(create_line))
         .route("/lines/{id}", patch(update_line))
         .route("/credentials/{kind}", put(put_credential))
+        .merge(crate::channel_connection::routes())
 }
 
-fn render_line(l: ChannelLine) -> ChannelLineDto {
+pub(crate) fn render_line(l: ChannelLine) -> ChannelLineDto {
+    let state = l.state().to_string();
     ChannelLineDto {
+        state,
+        customer_phone: l.customer_phone,
+        verified_name: l.verified_name,
+        connected_at: l.connected_at.map(iso),
+        key_rejected_at: l.key_rejected_at.map(iso),
         id: l.id.to_string(),
         channel: l.channel,
         provider: l.provider,
@@ -326,7 +334,7 @@ async fn update_line(
     Ok(Json(render_line(line)))
 }
 
-fn not_found() -> ApiError {
+pub(crate) fn not_found() -> ApiError {
     ApiError::new(
         StatusCode::NOT_FOUND,
         code::CHANNEL_LINE_NOT_FOUND,

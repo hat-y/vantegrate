@@ -37,6 +37,21 @@ pub struct ChannelLineDto {
     #[typeshare(serialized_as = "Option<Option<String>>")]
     #[serde(rename = "appSecretCredential")]
     pub app_secret_credential: Option<String>,
+    /// `pending` (not connected), `working` or `rejected` (Meta refused the key).
+    pub state: String,
+    /// The number customers see, as Meta reported it.
+    #[typeshare(serialized_as = "Option<Option<String>>")]
+    #[serde(rename = "customerPhone")]
+    pub customer_phone: Option<String>,
+    #[typeshare(serialized_as = "Option<Option<String>>")]
+    #[serde(rename = "verifiedName")]
+    pub verified_name: Option<String>,
+    #[typeshare(serialized_as = "Option<Option<String>>")]
+    #[serde(rename = "connectedAt")]
+    pub connected_at: Option<String>,
+    #[typeshare(serialized_as = "Option<Option<String>>")]
+    #[serde(rename = "keyRejectedAt")]
+    pub key_rejected_at: Option<String>,
     #[serde(rename = "createdAt")]
     pub created_at: String,
     #[serde(rename = "updatedAt")]
@@ -117,6 +132,39 @@ pub struct UpdateChannelLineRequest {
 pub struct PutChannelCredentialRequest {
     #[serde(default)]
     pub value: String,
+}
+
+/// One step of an operation with Meta.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ChannelStepDto {
+    /// `key`, `number`, `subscription`, `address`, `firstMessage` or `line`.
+    pub step: String,
+    /// `ok`, `failed` or `pending` (not reached, or not happened yet).
+    pub result: String,
+    /// `key_missing`, `credential_unreadable`, `key_rejected`, `no_account`,
+    /// `number_not_in_account`, `not_subscribed`, `no_public_address`, `no_app_secret`,
+    /// `not_ours`, `refused` or `unavailable`.
+    #[typeshare(serialized_as = "Option<Option<String>>")]
+    pub reason: Option<String>,
+}
+
+/// `POST .../lines/{id}/connect`, `/test` and `/disconnect`.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ChannelOperationDto {
+    pub steps: Vec<ChannelStepDto>,
+    pub line: ChannelLineDto,
+}
+
+/// `POST .../lines/{id}/manual`: what to type in Meta's panel. The word is shown only here.
+#[typeshare]
+#[derive(Clone, Serialize)]
+pub struct ChannelManualDto {
+    pub address: String,
+    #[serde(rename = "verifyToken")]
+    pub verify_token: String,
+    pub line: ChannelLineDto,
 }
 
 #[cfg(test)]

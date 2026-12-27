@@ -52,17 +52,54 @@ pub struct ChannelLine {
     pub access_token_credential: Option<String>,
     /// `external_credentials` key; `None` = the tenant's `meta_cloud_app_secret`.
     pub app_secret_credential: Option<String>,
+    /// The number and name customers see, as Meta last reported them.
+    pub customer_phone: Option<String>,
+    pub verified_name: Option<String>,
+    pub connected_at: Option<DateTime<Utc>>,
+    pub first_message_at: Option<DateTime<Utc>>,
+    pub key_rejected_at: Option<DateTime<Utc>>,
+    /// Existed before lines were connected from here (migration 0109).
+    pub predates_connect: bool,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
 
+/// What an operation on a line leaves behind; `Default` changes nothing.
+#[derive(Debug, Default)]
+pub struct LineConnection<'a> {
+    pub is_active: Option<bool>,
+    pub customer_phone: Option<&'a str>,
+    pub verified_name: Option<&'a str>,
+    /// Forget what said the line was working.
+    pub forget: bool,
+    /// Meta holds our address for this number.
+    pub connected: bool,
+}
+
 const LINE_COLUMNS: &str = "id, channel, provider, external_line_id, display_name, is_active, \
-    account_id, access_token_credential, app_secret_credential, created_at, updated_at";
+    account_id, access_token_credential, app_secret_credential, customer_phone, verified_name, \
+    connected_at, first_message_at, key_rejected_at, predates_connect, created_at, updated_at";
 
 impl ChannelLine {
     /// Whether it can talk to Meta.
     pub fn sends_meta(&self) -> bool {
         self.provider == PROVIDER_META_CLOUD && self.is_active
+    }
+
+    /// `pending` (not connected), `working` or `rejected` (Meta refused the key).
+    pub fn state(&self) -> &'static str {
+        if !self.is_active {
+            "pending"
+        } else if self.key_rejected_at.is_some() {
+            "rejected"
+        } else if self.predates_connect
+            || self.connected_at.is_some()
+            || self.first_message_at.is_some()
+        {
+            "working"
+        } else {
+            "pending"
+        }
     }
 }
 
@@ -268,6 +305,10 @@ impl TenantTx {
         let after: ChannelLine = sqlx::query_as(&format!(
             "UPDATE channel_lines SET display_name = $2, is_active = $3, account_id = $4, \
                access_token_credential = $5, app_secret_credential = $6, \
+               key_rejected_at = CASE WHEN access_token_credential IS DISTINCT FROM $5 \
+                 THEN NULL ELSE key_rejected_at END, \
+               key_checked_at = CASE WHEN access_token_credential IS DISTINCT FROM $5 \
+                 THEN $7 ELSE key_checked_at END, \
                updated_at = clock_timestamp() WHERE id = $1 RETURNING {LINE_COLUMNS}"
         ))
         .bind(id)
@@ -276,6 +317,7 @@ impl TenantTx {
         .bind(account)
         .bind(token)
         .bind(secret)
+        .bind(Utc::now())
         .fetch_one(&mut **self)
         .await?;
         let (old, new) = (snapshot(&before), snapshot(&after));
@@ -290,6 +332,135 @@ impl TenantTx {
         })
         .await?;
         Ok(Some(after))
+    }
+
+    pub async fn channel_line(&mut self, id: Uuid) -> Result<Option<ChannelLine>, StoreError> {
+        Ok(sqlx::query_as(&format!(
+            "SELECT {LINE_COLUMNS} FROM channel_lines WHERE id = $1"
+        ))
+        .bind(id)
+        .fetch_optional(&mut **self)
+        .await?)
+    }
+
+    /// Takes the line for one operation; `false` while another one holds it. It lapses after
+    /// `seconds`, so a process that dies does not keep the line.
+    pub async fn claim_channel_line(
+        &mut self,
+        id: Uuid,
+        operation: Uuid,
+        seconds: f64,
+    ) -> Result<bool, StoreError> {
+        let done = sqlx::query(
+            "UPDATE channel_lines SET operation_id = $2, \
+               operation_until = clock_timestamp() + make_interval(secs => $3) \
+             WHERE id = $1 AND (operation_until IS NULL OR operation_until < clock_timestamp())",
+        )
+        .bind(id)
+        .bind(operation)
+        .bind(seconds)
+        .execute(&mut **self)
+        .await?;
+        Ok(done.rows_affected() == 1)
+    }
+
+    pub async fn release_channel_line(
+        &mut self,
+        id: Uuid,
+        operation: Uuid,
+    ) -> Result<(), StoreError> {
+        sqlx::query(
+            "UPDATE channel_lines SET operation_id = NULL, operation_until = NULL \
+             WHERE id = $1 AND operation_id = $2",
+        )
+        .bind(id)
+        .bind(operation)
+        .execute(&mut **self)
+        .await?;
+        Ok(())
+    }
+
+    /// Writes nothing once another operation holds the line.
+    pub async fn set_channel_line_connection(
+        &mut self,
+        id: Uuid,
+        operation: Uuid,
+        change: &LineConnection<'_>,
+    ) -> Result<(), StoreError> {
+        sqlx::query(
+            "UPDATE channel_lines SET is_active = COALESCE($3, is_active), \
+               customer_phone = COALESCE($4, customer_phone), \
+               verified_name = COALESCE($5, verified_name), \
+               connected_at = CASE WHEN $6 THEN NULL \
+                 WHEN $7 THEN COALESCE(connected_at, clock_timestamp()) ELSE connected_at END, \
+               first_message_at = CASE WHEN $6 THEN NULL ELSE first_message_at END, \
+               predates_connect = predates_connect AND NOT ($6 OR $7), \
+               updated_at = clock_timestamp() \
+             WHERE id = $1 AND operation_id = $2",
+        )
+        .bind(id)
+        .bind(operation)
+        .bind(change.is_active)
+        .bind(change.customer_phone)
+        .bind(change.verified_name)
+        .bind(change.forget)
+        .bind(change.connected)
+        .execute(&mut **self)
+        .await?;
+        Ok(())
+    }
+
+    /// What Meta said about the line's access key in a call whose key was read at `at`. An answer
+    /// older than the newest one, or than a change of the key, changes nothing.
+    pub async fn record_channel_line_key(
+        &mut self,
+        id: Uuid,
+        at: DateTime<Utc>,
+        rejected: bool,
+    ) -> Result<(), StoreError> {
+        sqlx::query(
+            "UPDATE channel_lines SET key_checked_at = $2, \
+               key_rejected_at = CASE WHEN $3 THEN COALESCE(key_rejected_at, $2) END \
+             WHERE id = $1 AND (key_checked_at IS NULL OR key_checked_at <= $2)",
+        )
+        .bind(id)
+        .bind(at)
+        .bind(rejected)
+        .execute(&mut **self)
+        .await?;
+        Ok(())
+    }
+
+    /// A message of a customer reached the line.
+    pub async fn record_channel_line_message(&mut self, id: Uuid) -> Result<(), StoreError> {
+        sqlx::query(
+            "UPDATE channel_lines SET first_message_at = clock_timestamp() \
+             WHERE id = $1 AND is_active AND first_message_at IS NULL",
+        )
+        .bind(id)
+        .execute(&mut **self)
+        .await?;
+        Ok(())
+    }
+
+    /// One audit row for an operation with Meta; `after` holds results, never a secret.
+    pub async fn audit_channel_line(
+        &mut self,
+        id: Uuid,
+        action: &str,
+        after: &serde_json::Value,
+        actor: Uuid,
+    ) -> Result<(), StoreError> {
+        self.insert_setup_audit(&SetupAuditEntry {
+            actor,
+            action,
+            section: SECTION,
+            target_type: "channel_line",
+            target_key: &id.to_string(),
+            before: None,
+            after: Some(after),
+        })
+        .await
     }
 
     /// Which credentials the tenant stored for `provider` (kind + last 4; never a value). They live

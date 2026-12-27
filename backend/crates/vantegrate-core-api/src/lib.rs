@@ -23,6 +23,7 @@ pub mod background;
 mod bulk_records;
 pub mod capability;
 pub mod catalog;
+pub mod channel_connection;
 pub mod channel_integrations;
 pub mod chat_assistant;
 pub mod chat_bot;

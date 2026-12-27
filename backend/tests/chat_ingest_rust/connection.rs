@@ -1,0 +1,726 @@
+//! Connecting, testing and disconnecting a line with Meta (S29). The server is the test's own: it
+//! has a public HTTPS address and talks to the stand-in for Meta served below, which, like Meta,
+//! calls that address back before accepting it.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::{Mutex, OnceLock};
+
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
+
+use super::restart::Server;
+use super::*;
+
+const PUBLIC: &str = "https://{slug}.example.test";
+const APP_ADDRESS: &str = "https://app.example.test/hook";
+const PHONE: &str = "+54 9 11 5555-0000";
+const NAME: &str = "Comercio de prueba";
+
+#[derive(Clone, Copy)]
+enum Fault {
+    KeyRejected,
+    Down,
+    Refused,
+    /// Longer than the server's `META_TIMEOUT_MS`.
+    Hang,
+    /// Within it: the operation is still running while the test does something else.
+    Slow,
+}
+
+#[derive(Clone)]
+struct Call {
+    request: String,
+    authorization: String,
+    body: Value,
+}
+
+#[derive(Default)]
+struct Meta {
+    calls: Vec<Call>,
+    /// By `"METHOD path"`.
+    faults: HashMap<String, Fault>,
+    accounts: HashMap<String, String>,
+    subscribed: HashSet<String>,
+    /// Own address of each number.
+    addresses: HashMap<String, String>,
+}
+
+fn meta() -> std::sync::MutexGuard<'static, Meta> {
+    static META: OnceLock<Mutex<Meta>> = OnceLock::new();
+    META.get_or_init(Mutex::default).lock().unwrap()
+}
+
+/// Serves the stand-in once per process; returns its base URL.
+fn graph() -> String {
+    static URL: OnceLock<String> = OnceLock::new();
+    URL.get_or_init(|| {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/v25.0", listener.local_addr().unwrap());
+        listener.set_nonblocking(true).unwrap();
+        std::thread::spawn(move || {
+            let rt = tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(2)
+                .enable_all()
+                .build()
+                .unwrap();
+            rt.block_on(async move {
+                let listener = TcpListener::from_std(listener).unwrap();
+                while let Ok((stream, _)) = listener.accept().await {
+                    tokio::spawn(serve(stream));
+                }
+            });
+        });
+        url
+    })
+    .clone()
+}
+
+async fn serve(mut stream: TcpStream) {
+    let mut buf = Vec::new();
+    let mut chunk = [0u8; 4096];
+    let (head, body) = loop {
+        let n = stream.read(&mut chunk).await.unwrap_or(0);
+        if n == 0 {
+            return;
+        }
+        buf.extend_from_slice(&chunk[..n]);
+        let Some(end) = buf.windows(4).position(|w| w == b"\r\n\r\n") else {
+            continue;
+        };
+        let head = String::from_utf8_lossy(&buf[..end]).to_string();
+        let length: usize = header_of(&head, "content-length")
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0);
+        if buf.len() >= end + 4 + length {
+            break (head, buf[end + 4..].to_vec());
+        }
+    };
+    let mut words = head.split_whitespace();
+    let method = words.next().unwrap_or_default().to_string();
+    let target = words.next().unwrap_or_default();
+    let path = target.split('?').next().unwrap_or_default();
+    let path = path.trim_start_matches("/v25.0/").to_string();
+    let request = format!("{method} {path}");
+    let body: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+    let fault = {
+        let mut state = meta();
+        state.calls.push(Call {
+            request: request.clone(),
+            authorization: header_of(&head, "authorization").unwrap_or_default(),
+            body: body.clone(),
+        });
+        state.faults.get(&request).copied()
+    };
+    let error = |status: u16, code: i64| {
+        let e = json!({ "error": { "message": "META-RAW-TEXT", "code": code } });
+        (status, e)
+    };
+    let (status, reply) = match fault {
+        Some(Fault::KeyRejected) => error(401, 190),
+        Some(Fault::Down) => error(500, 1),
+        Some(Fault::Refused) => error(400, 100),
+        Some(Fault::Hang) => {
+            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+            error(500, 1)
+        }
+        other => {
+            if matches!(other, Some(Fault::Slow)) {
+                tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
+            }
+            answer(&method, &path, &body).await
+        }
+    };
+    let text = reply.to_string();
+    let reply = format!(
+        "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}",
+        text.len()
+    );
+    let _ = stream.write_all(reply.as_bytes()).await;
+    let _ = stream.shutdown().await;
+}
+
+fn header_of(head: &str, name: &str) -> Option<String> {
+    head.lines().find_map(|l| {
+        let (k, v) = l.split_once(':')?;
+        k.eq_ignore_ascii_case(name).then(|| v.trim().to_string())
+    })
+}
+
+async fn answer(method: &str, path: &str, body: &Value) -> (u16, Value) {
+    let ok = (200, json!({ "success": true }));
+    if let Some(account) = path.strip_suffix("/phone_numbers") {
+        let number = meta().accounts.get(account).cloned();
+        let data: Vec<Value> = number.into_iter().map(|id| json!({ "id": id })).collect();
+        return (200, json!({ "data": data }));
+    }
+    if let Some(account) = path.strip_suffix("/subscribed_apps") {
+        let mut state = meta();
+        if method == "POST" {
+            state.subscribed.insert(account.to_string());
+            return ok;
+        }
+        let data = if state.subscribed.contains(account) {
+            json!([{ "whatsapp_business_api_data": { "id": "1" } }])
+        } else {
+            json!([])
+        };
+        return (200, json!({ "data": data }));
+    }
+    if method == "GET" {
+        let own = meta().addresses.get(path).cloned();
+        let mut hooks = json!({ "application": APP_ADDRESS });
+        if let Some(own) = own {
+            hooks["phone_number"] = own.into();
+        }
+        let info = json!({ "display_phone_number": PHONE, "verified_name": NAME,
+            "webhook_configuration": hooks });
+        return (200, info);
+    }
+    let address = body["webhook_configuration"]["override_callback_uri"]
+        .as_str()
+        .unwrap_or_default();
+    if address.is_empty() {
+        meta().addresses.remove(path);
+        return ok;
+    }
+    let word = body["webhook_configuration"]["verify_token"]
+        .as_str()
+        .unwrap_or_default();
+    if !subscribes(address, word).await {
+        return (
+            400,
+            json!({ "error": { "message": "callback", "code": 100 } }),
+        );
+    }
+    meta()
+        .addresses
+        .insert(path.to_string(), address.to_string());
+    ok
+}
+
+/// Meta's check of a callback address, sent to the server under test.
+async fn subscribes(address: &str, word: &str) -> bool {
+    let path = address.splitn(4, '/').nth(3).unwrap_or_default();
+    let url = format!(
+        "http://{}/{path}?hub.mode=subscribe&hub.verify_token={word}&hub.challenge=chal42",
+        env("RESTART_ADDR")
+    );
+    match reqwest::get(url).await {
+        Ok(res) => res.status().is_success() && res.text().await.unwrap_or_default() == "chal42",
+        Err(_) => false,
+    }
+}
+
+struct Stage {
+    _server: Server,
+    log: std::path::PathBuf,
+}
+
+async fn stage() -> Stage {
+    ensure_credentials().await;
+    let log = std::env::temp_dir().join(unique("connection-log-"));
+    let mut command = Server::webhook(1000);
+    command
+        .env("PUBLIC_WEB_URL_TEMPLATE", PUBLIC)
+        .env("META_GRAPH_BASE_URL", graph())
+        .env("META_TIMEOUT_MS", "2000")
+        .stdout(std::fs::File::create(&log).unwrap());
+    let server = Server::spawn(command).await;
+    Stage {
+        _server: server,
+        log,
+    }
+}
+
+impl Drop for Stage {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.log);
+    }
+}
+
+struct Line {
+    host: &'static str,
+    admin: String,
+    id: String,
+    phone: String,
+    account: String,
+    secret: String,
+}
+
+impl Line {
+    /// A line with its own account and access token, known to the stand-in.
+    async fn new(host: &'static str) -> Self {
+        let admin = admin(host).await;
+        let digits = || (Uuid::now_v7().as_u128() % 10u128.pow(14)).to_string();
+        let (phone, account) = (format!("7{}", digits()), format!("8{}", digits()));
+        let key = unique("wa_connect_");
+        let secret = format!("FAKE-access-{}", unique("v"));
+        let path = format!("/api/v1/admin/external-credentials/{key}");
+        let body = json!({ "secret": secret });
+        api(Method::PUT, host, &path, Some(&admin), Some(body))
+            .await
+            .assert_status(200);
+        let body = json!({ "channel": "Whatsapp", "externalLineId": phone, "displayName": "Connect",
+            "accountId": account, "accessTokenCredential": key });
+        let path = format!("{CHANNELS}/lines");
+        let res = api(Method::POST, host, &path, Some(&admin), Some(body)).await;
+        res.assert_status(201);
+        assert_eq!(res.json()["state"], "pending", "nothing says it works yet");
+        meta().accounts.insert(account.clone(), phone.clone());
+        let id = res.json()["id"].as_str().unwrap().to_string();
+        Self {
+            host,
+            admin,
+            id,
+            phone,
+            account,
+            secret,
+        }
+    }
+
+    async fn post(&self, operation: &str) -> Res {
+        let path = format!("{CHANNELS}/lines/{}/{operation}", self.id);
+        let headers = [("authorization", format!("Bearer {}", self.admin))];
+        let base = format!("http://{}", env("RESTART_ADDR"));
+        request(&base, Method::POST, self.host, &path, &headers, None).await
+    }
+
+    /// The operation's answer, checked for secrets.
+    async fn run(&self, operation: &str) -> Value {
+        let res = self.post(operation).await;
+        res.assert_status(200);
+        for hidden in [self.secret.as_str(), &verify_token(self.host), "META-RAW"] {
+            assert!(!res.text.contains(hidden), "{}", res.text);
+        }
+        res.json()
+    }
+
+    async fn listed(&self) -> Value {
+        let res = api(Method::GET, self.host, CHANNELS, Some(&self.admin), None).await;
+        let lines = res.json()["lines"].as_array().unwrap().clone();
+        lines.into_iter().find(|l| l["id"] == self.id).unwrap()
+    }
+
+    fn address(&self) -> String {
+        let slug = slug(self.host);
+        format!("https://{slug}.example.test/webhooks/meta/{slug}")
+    }
+
+    fn fault(&self, request: &str, fault: Fault) {
+        let request = request
+            .replace("{phone}", &self.phone)
+            .replace("{account}", &self.account);
+        meta().faults.insert(request, fault);
+    }
+
+    fn heal(&self) {
+        meta()
+            .faults
+            .retain(|k, _| !k.contains(&self.phone) && !k.contains(&self.account));
+    }
+
+    /// Calls Meta received for this line, as `"METHOD path"` with placeholders.
+    fn calls(&self) -> Vec<Call> {
+        meta()
+            .calls
+            .iter()
+            .filter(|c| c.request.contains(&self.phone) || c.request.contains(&self.account))
+            .cloned()
+            .map(|mut c| {
+                c.request = c
+                    .request
+                    .replace(&self.phone, "{phone}")
+                    .replace(&self.account, "{account}");
+                c
+            })
+            .collect()
+    }
+
+    fn writes(&self) -> Vec<String> {
+        self.calls()
+            .into_iter()
+            .filter(|c| c.request.starts_with("POST"))
+            .map(|c| c.request)
+            .collect()
+    }
+
+    async fn audit(&self) -> Vec<(String, String)> {
+        sqlx::query_as(
+            "SELECT action, after::text FROM setup_audit_trail \
+             WHERE target_key = $1 AND action NOT IN ('create', 'update') ORDER BY created_at, id",
+        )
+        .bind(&self.id)
+        .fetch_all(&sql().await)
+        .await
+        .unwrap()
+    }
+
+    /// Other suites delete every credential of a tenant, so no line may keep naming one.
+    async fn retire(&self) {
+        let path = format!("{CHANNELS}/lines/{}", self.id);
+        let body = json!({ "accessTokenCredential": null, "isActive": false });
+        api(
+            Method::PATCH,
+            self.host,
+            &path,
+            Some(&self.admin),
+            Some(body),
+        )
+        .await
+        .assert_status(200);
+    }
+}
+
+/// `key:ok number:failed/number_not_in_account ...`
+fn steps(answer: &Value) -> String {
+    let steps = answer["steps"].as_array().unwrap();
+    let one = |s: &Value| {
+        let text = |k: &str| s[k].as_str().unwrap().to_string();
+        match s["reason"].as_str() {
+            Some(reason) => format!("{}:{}/{reason}", text("step"), text("result")),
+            None => format!("{}:{}", text("step"), text("result")),
+        }
+    };
+    steps.iter().map(one).collect::<Vec<_>>().join(" ")
+}
+
+const CONNECTED: &str = "key:ok number:ok subscription:ok address:ok";
+
+#[tokio::test]
+#[ignore = "requires the contract harness (SERVER_BIN, APP_DATABASE_URL, RESTART_ADDR)"]
+async fn connecting_checks_in_order_and_gives_meta_the_address_of_that_number_only() {
+    let stage = stage().await;
+    let line = Line::new(ACME).await;
+
+    let answer = line.run("connect").await;
+    assert_eq!(steps(&answer), CONNECTED);
+    assert_eq!(answer["line"]["state"], "working");
+    assert_eq!(answer["line"]["customerPhone"], PHONE);
+    assert_eq!(answer["line"]["verifiedName"], NAME);
+    assert!(answer["line"]["connectedAt"].is_string());
+    assert_eq!(line.listed().await, answer["line"]);
+
+    let calls = line.calls();
+    let requests: Vec<&str> = calls.iter().map(|c| c.request.as_str()).collect();
+    assert_eq!(
+        requests,
+        [
+            "GET {phone}",
+            "GET {account}/phone_numbers",
+            "POST {account}/subscribed_apps",
+            "POST {phone}"
+        ]
+    );
+    let bearer = format!("Bearer {}", line.secret);
+    assert!(calls.iter().all(|c| c.authorization == bearer));
+    assert_eq!(calls[2].body, Value::Null, "the subscription has no body");
+    let given = &calls[3].body["webhook_configuration"];
+    assert_eq!(given["override_callback_uri"], line.address());
+    assert_eq!(given["verify_token"], verify_token(ACME));
+
+    let audit = line.audit().await;
+    assert_eq!(audit.len(), 1);
+    assert_eq!(audit[0].0, "connect");
+    let log = std::fs::read_to_string(&stage.log).unwrap();
+    for hidden in [line.secret.as_str(), &verify_token(ACME)] {
+        assert!(!audit[0].1.contains(hidden), "{}", audit[0].1);
+        assert!(!log.contains(hidden));
+    }
+    line.retire().await;
+}
+
+#[tokio::test]
+#[ignore = "requires the contract harness (SERVER_BIN, APP_DATABASE_URL, RESTART_ADDR)"]
+async fn connecting_stops_at_the_first_failure_and_says_which() {
+    let _stage = stage().await;
+    let cases = [
+        (
+            "GET {phone}",
+            Fault::KeyRejected,
+            "key:failed/key_rejected number:pending subscription:pending address:pending",
+        ),
+        (
+            "GET {phone}",
+            Fault::Refused,
+            "key:failed/refused number:pending subscription:pending address:pending",
+        ),
+        (
+            "GET {account}/phone_numbers",
+            Fault::Down,
+            "key:ok number:failed/unavailable subscription:pending address:pending",
+        ),
+        (
+            "POST {account}/subscribed_apps",
+            Fault::Refused,
+            "key:ok number:ok subscription:failed/refused address:pending",
+        ),
+        (
+            "POST {phone}",
+            Fault::Refused,
+            "key:ok number:ok subscription:ok address:failed/refused",
+        ),
+        (
+            "POST {phone}",
+            Fault::Hang,
+            "key:ok number:ok subscription:ok address:failed/unavailable",
+        ),
+    ];
+    for (at, fault, expected) in cases {
+        let line = Line::new(ACME).await;
+        line.fault(at, fault);
+        let answer = line.run("connect").await;
+        assert_eq!(steps(&answer), expected);
+        assert_eq!(line.calls().last().unwrap().request, at, "nothing after it");
+        let state = match fault {
+            Fault::KeyRejected => "rejected",
+            _ => "pending",
+        };
+        assert_eq!(answer["line"]["state"], state, "{expected}");
+        assert_eq!(answer["line"]["isActive"], true, "as it was");
+        // Healed, the same line connects and nothing is left of the failure.
+        line.heal();
+        let again = line.run("connect").await;
+        assert_eq!(steps(&again), CONNECTED);
+        assert_eq!(again["line"]["state"], "working");
+        assert_eq!(again["line"]["keyRejectedAt"], Value::Null);
+        line.retire().await;
+    }
+
+    let line = Line::new(ACME).await;
+    meta().accounts.remove(&line.account);
+    let answer = line.run("connect").await;
+    assert_eq!(
+        steps(&answer),
+        "key:ok number:failed/number_not_in_account subscription:pending address:pending"
+    );
+    assert_eq!(line.writes(), Vec::<String>::new());
+    line.retire().await;
+}
+
+#[tokio::test]
+#[ignore = "requires the contract harness (SERVER_BIN, APP_DATABASE_URL, RESTART_ADDR)"]
+async fn a_company_without_a_word_or_an_app_secret() {
+    let _stage = stage().await;
+    let line = Line::new(GLOBEX).await;
+    let pool = sql().await;
+    let tenant = tenant_id(&pool, GLOBEX).await;
+    let forget = |kind: &'static str| {
+        sqlx::query("DELETE FROM external_credentials WHERE tenant_id = $1 AND provider = $2")
+            .bind(tenant)
+            .bind(kind)
+            .execute(&pool)
+    };
+    let restore = |kind: &'static str, value: String| {
+        let (admin, path) = (&line.admin, format!("{CHANNELS}/credentials/{kind}"));
+        async move {
+            let body = Some(json!({ "value": value }));
+            api(Method::PUT, GLOBEX, &path, Some(admin), body)
+                .await
+                .assert_status(200);
+        }
+    };
+
+    // Without the app secret every message would be refused: Meta is not touched.
+    forget("meta_cloud_app_secret").await.unwrap();
+    let answer = line.run("connect").await;
+    assert_eq!(
+        steps(&answer),
+        "key:pending number:pending subscription:pending address:failed/no_app_secret"
+    );
+    assert!(line.calls().is_empty());
+    restore("app_secret", app_secret(GLOBEX)).await;
+
+    // The word is created before Meta gets the address: the stand-in's check of it passes.
+    forget("meta_cloud_verify_token").await.unwrap();
+    let res = line.post("connect").await;
+    res.assert_status(200);
+    assert_eq!(steps(&res.json()), CONNECTED);
+    let calls = line.calls();
+    let word = calls.last().unwrap().body["webhook_configuration"]["verify_token"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(word.len() >= 32 && word != verify_token(GLOBEX));
+    assert!(!res.text.contains(&word), "{}", res.text);
+    restore("verify_token", verify_token(GLOBEX)).await;
+    line.retire().await;
+}
+
+#[tokio::test]
+#[ignore = "requires the contract harness (SERVER_BIN, APP_DATABASE_URL, RESTART_ADDR)"]
+async fn testing_changes_nothing_in_meta_and_says_whether_events_come_here() {
+    let _stage = stage().await;
+    let line = Line::new(ACME).await;
+
+    let answer = line.run("test").await;
+    assert_eq!(
+        steps(&answer),
+        "key:ok number:ok subscription:failed/not_subscribed address:pending firstMessage:pending"
+    );
+    assert_eq!(answer["line"]["state"], "pending");
+    meta().subscribed.insert(line.account.clone());
+    let answer = line.run("test").await;
+    assert_eq!(
+        steps(&answer),
+        "key:ok number:ok subscription:ok address:failed/not_ours firstMessage:pending"
+    );
+    assert_eq!(answer["line"]["state"], "pending");
+    assert_eq!(answer["line"]["customerPhone"], PHONE);
+
+    meta().addresses.insert(line.phone.clone(), line.address());
+    let answer = line.run("test").await;
+    let ready = "key:ok number:ok subscription:ok address:ok firstMessage";
+    assert_eq!(steps(&answer), format!("{ready}:pending"));
+    assert_eq!(answer["line"]["state"], "working");
+    deliver(
+        ACME,
+        &inbound(&line.phone, &wa_id(), &wamid(), "hola", "Cliente"),
+    )
+    .await
+    .assert_status(200);
+    let answer = line.run("test").await;
+    assert_eq!(steps(&answer), format!("{ready}:ok"));
+    assert_eq!(line.writes(), Vec::<String>::new(), "reading only");
+
+    // Meta refusing the key marks the line, and a later success clears it.
+    line.fault("GET {phone}", Fault::KeyRejected);
+    let answer = line.run("test").await;
+    assert_eq!(answer["line"]["state"], "rejected");
+    line.heal();
+    line.fault("GET {phone}", Fault::Down);
+    let answer = line.run("test").await;
+    assert_eq!(
+        answer["line"]["state"], "rejected",
+        "Meta down says nothing"
+    );
+    line.heal();
+    assert_eq!(line.run("test").await["line"]["state"], "working");
+    assert!(
+        line.audit()
+            .await
+            .iter()
+            .all(|(action, _)| action == "test")
+    );
+    line.retire().await;
+}
+
+#[tokio::test]
+#[ignore = "requires the contract harness (SERVER_BIN, APP_DATABASE_URL, RESTART_ADDR)"]
+async fn disconnecting_turns_the_line_off_and_returns_only_our_address() {
+    let _stage = stage().await;
+    let line = Line::new(ACME).await;
+    line.run("connect").await;
+
+    let answer = line.run("disconnect").await;
+    assert_eq!(steps(&answer), "line:ok address:ok");
+    assert_eq!(answer["line"]["isActive"], false);
+    assert_eq!(answer["line"]["state"], "pending");
+    let returned = line.calls().pop().unwrap();
+    assert_eq!(returned.request, "POST {phone}");
+    assert_eq!(
+        returned.body,
+        json!({ "webhook_configuration": { "override_callback_uri": "" } })
+    );
+    assert!(!meta().addresses.contains_key(&line.phone));
+
+    let again = line.run("connect").await;
+    assert_eq!(steps(&again), CONNECTED);
+    assert_eq!(again["line"]["isActive"], true);
+    assert_eq!(again["line"]["state"], "working");
+
+    // Meta failing still leaves the line off, and says the address stayed.
+    line.fault("POST {phone}", Fault::Down);
+    let answer = line.run("disconnect").await;
+    assert_eq!(steps(&answer), "line:ok address:failed/unavailable");
+    assert_eq!(answer["line"]["isActive"], false);
+    line.heal();
+
+    // An address that is not ours is left alone.
+    let other = "https://elsewhere.example.test/hook";
+    meta().addresses.insert(line.phone.clone(), other.into());
+    let writes = line.writes().len();
+    let answer = line.run("disconnect").await;
+    assert_eq!(steps(&answer), "line:ok address:ok/not_ours");
+    assert_eq!(line.writes().len(), writes);
+    let actions: Vec<String> = line.audit().await.into_iter().map(|a| a.0).collect();
+    assert_eq!(
+        actions,
+        [
+            "connect",
+            "disconnect",
+            "connect",
+            "disconnect",
+            "disconnect"
+        ]
+    );
+    line.retire().await;
+}
+
+#[tokio::test]
+#[ignore = "requires the contract harness (SERVER_BIN, APP_DATABASE_URL, RESTART_ADDR)"]
+async fn one_operation_at_a_time_on_a_line() {
+    let _stage = stage().await;
+    let line = Line::new(ACME).await;
+    line.fault("POST {account}/subscribed_apps", Fault::Slow);
+
+    let second = async {
+        wait_until("the first one to reach Meta", 10, || async {
+            !line.calls().is_empty()
+        })
+        .await;
+        (line.post("connect").await, line.post("disconnect").await)
+    };
+    let (first, (connect, disconnect)) = tokio::join!(line.run("connect"), second);
+    assert_eq!(steps(&first), CONNECTED);
+    for refused in [connect, disconnect] {
+        refused.assert_status(409);
+        assert_eq!(refused.json()["code"], "CHANNEL_LINE_BUSY");
+    }
+    assert_eq!(line.writes().len(), 2, "one operation's writes");
+    assert_eq!(line.listed().await["isActive"], true);
+    let answer = line.run("disconnect").await;
+    assert_eq!(steps(&answer), "line:ok address:ok");
+    line.retire().await;
+}
+
+#[tokio::test]
+#[ignore = "requires the contract harness (SERVER_BIN, APP_DATABASE_URL, RESTART_ADDR)"]
+async fn connecting_by_hand_shows_a_new_word_once() {
+    let stage = stage().await;
+    let line = Line::new(ACME).await;
+    line.run("disconnect").await;
+
+    let res = line.post("manual").await;
+    res.assert_status(200);
+    let answer = res.json();
+    assert_eq!(answer["address"], line.address());
+    let word = answer["verifyToken"].as_str().unwrap();
+    assert!(word.len() >= 32 && word != verify_token(ACME), "{word}");
+    assert_eq!(answer["line"]["isActive"], true);
+    assert_eq!(answer["line"]["state"], "pending");
+    assert!(subscribes(&line.address(), word).await);
+    assert!(!subscribes(&line.address(), &verify_token(ACME)).await);
+
+    let listing = api(Method::GET, ACME, CHANNELS, Some(&line.admin), None).await;
+    let audit = line.audit().await;
+    assert_eq!(audit.last().unwrap().0, "manual_setup");
+    let log = std::fs::read_to_string(&stage.log).unwrap();
+    assert!(!listing.text.contains(word) && !log.contains(word));
+    assert!(audit.iter().all(|(_, after)| !after.contains(word)));
+
+    // The first message is what shows it worked.
+    deliver(
+        ACME,
+        &inbound(&line.phone, &wa_id(), &wamid(), "hola", "Cliente"),
+    )
+    .await
+    .assert_status(200);
+    assert_eq!(line.listed().await["state"], "working");
+
+    let path = format!("{CHANNELS}/credentials/verify_token");
+    let body = json!({ "value": verify_token(ACME) });
+    api(Method::PUT, ACME, &path, Some(&line.admin), Some(body))
+        .await
+        .assert_status(200);
+    line.retire().await;
+}

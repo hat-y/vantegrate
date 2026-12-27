@@ -159,6 +159,18 @@ fn body_limit_for(req: &Request, limits: &Limits) -> usize {
 /// The model gateway answers when the provider does: above its own total timeout.
 const AGENT_LLM_DEADLINE: Duration = Duration::from_secs(150);
 
+/// Connecting, testing or disconnecting a channel: several calls to Meta, one after another.
+fn is_channel_operation(req: &Request) -> bool {
+    req.method() == Method::POST
+        && req
+            .uri()
+            .path()
+            .strip_prefix("/api/v1/admin/integrations/channels/lines/")
+            .is_some_and(|rest| rest.contains('/'))
+}
+
+const CHANNEL_OPERATION_DEADLINE: Duration = Duration::from_secs(90);
+
 /// How long the handler of this request may take: the global limit, longer only for what waits for
 /// a model or writes a whole file.
 fn deadline_for(req: &Request, limits: &Limits) -> Duration {
@@ -166,6 +178,8 @@ fn deadline_for(req: &Request, limits: &Limits) -> Duration {
         limits.request_timeout.max(ARCONTE_PROCESS_DEADLINE)
     } else if is_import_save(req) {
         limits.request_timeout.max(IMPORT_SAVE_DEADLINE)
+    } else if is_channel_operation(req) {
+        limits.request_timeout.max(CHANNEL_OPERATION_DEADLINE)
     } else if req.uri().path() == crate::agent_llm::PATH {
         limits.request_timeout.max(AGENT_LLM_DEADLINE)
     } else {

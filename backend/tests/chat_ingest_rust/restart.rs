@@ -39,7 +39,7 @@ impl Server {
         Self::spawn(command).await
     }
 
-    fn webhook(failures: u32) -> Command {
+    pub(crate) fn webhook(failures: u32) -> Command {
         let mut command = Self::command();
         command
             // The fake master key `run-rust.sh` gives the servers.
@@ -77,7 +77,7 @@ impl Server {
         command
     }
 
-    async fn spawn(mut command: Command) -> Self {
+    pub(crate) async fn spawn(mut command: Command) -> Self {
         let server = Self(command.spawn().expect("start the server"));
         wait_until("the server", 30, || async {
             reqwest::get(format!("http://{}/readyz", env("RESTART_ADDR")))

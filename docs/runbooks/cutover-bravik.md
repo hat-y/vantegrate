@@ -439,6 +439,11 @@ todavía): `/api/v1/admin/integrations/channels` (requiere `setup:manage`). Con 
   Un token incorrecto da 403. Luego mandar un WhatsApp al número: aparece en la consola (conversación
   nueva, canal Whatsapp) y el bot responde (la respuesta sale por el backend; ver `$C logs core-api` si
   no).
+  **Desde el servidor (S29), en vez del panel:** con el WABA cargado en la línea, `POST
+  $B/api/v1/admin/integrations/channels/lines/<ID>/connect` suscribe la cuenta y le da a Meta la dirección
+  solo para ese número (el token necesita `whatsapp_business_messaging` y `whatsapp_business_management`);
+  `.../test` repite las comprobaciones sin cambiar nada y `.../disconnect` devuelve la dirección de la app.
+  Los avisos de plantillas no siguen el desvío por número.
 - [ ] **9.5 `META_GRAPH_BASE_URL`** en `vars.env` = `https://graph.facebook.com/v25.0` (solo https; un
   `http://` hace fallar el arranque). Tras cambiarlo: `$C up -d --no-deps core-api`.
 

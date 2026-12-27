@@ -972,6 +972,13 @@ export interface ChannelLineDto {
 	accessTokenCredential?: string | null;
 	/** Key of the external credential used as app secret; `null` = the company's. */
 	appSecretCredential?: string | null;
+	/** `pending` (not connected), `working` or `rejected` (Meta refused the key). */
+	state: string;
+	/** The number customers see, as Meta reported it. */
+	customerPhone?: string | null;
+	verifiedName?: string | null;
+	connectedAt?: string | null;
+	keyRejectedAt?: string | null;
 	createdAt: string;
 	updatedAt: string;
 }
@@ -986,6 +993,33 @@ export interface ChannelIntegrationsDto {
 	lines: ChannelLineDto[];
 	/** One entry per kind, always all three, for the `meta_cloud` provider. */
 	credentials: ChannelCredentialStatusDto[];
+}
+
+/** `POST .../lines/{id}/manual`: what to type in Meta's panel. The word is shown only here. */
+export interface ChannelManualDto {
+	address: string;
+	verifyToken: string;
+	line: ChannelLineDto;
+}
+
+/** One step of an operation with Meta. */
+export interface ChannelStepDto {
+	/** `key`, `number`, `subscription`, `address`, `firstMessage` or `line`. */
+	step: string;
+	/** `ok`, `failed` or `pending` (not reached, or not happened yet). */
+	result: string;
+	/**
+	 * `key_missing`, `credential_unreadable`, `key_rejected`, `no_account`,
+	 * `number_not_in_account`, `not_subscribed`, `no_public_address`, `no_app_secret`,
+	 * `not_ours`, `refused` or `unavailable`.
+	 */
+	reason?: string | null;
+}
+
+/** `POST .../lines/{id}/connect`, `/test` and `/disconnect`. */
+export interface ChannelOperationDto {
+	steps: ChannelStepDto[];
+	line: ChannelLineDto;
 }
 
 /**
