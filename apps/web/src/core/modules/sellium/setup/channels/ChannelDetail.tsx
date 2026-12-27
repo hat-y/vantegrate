@@ -2,9 +2,11 @@
 
 import React, { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Trash2 } from 'lucide-react';
+import { Plug, Trash2 } from 'lucide-react';
 import { ConfirmDialog } from '@/core/components/ui/ConfirmDialog';
 import StatusBadge from '@/core/components/ui/StatusBadge';
+import { useToast } from '@/core/components/ui/Toast';
+import { readableSite } from '@/core/setup/channels/sites';
 import {
   SetupColumns,
   SetupGroup,
@@ -14,8 +16,10 @@ import {
 } from '@/core/setup/components/ui';
 import {
   CHANNELS_QUERY_KEY,
+  channelErrorMessage,
   connectByHand,
   runChannelOperation,
+  updateChannel,
   type ChannelOperation,
 } from '@/core/setup/channels/client';
 import { MetaIdsModal, MetaKeyModal, credentialLabel, useCredentials } from './MetaWindows';
@@ -26,6 +30,7 @@ import {
   CHANNELS_HREF,
   CHANNEL_STATES,
   channelState,
+  isWeb,
   isWhatsApp,
   missingForWhatsApp,
   responderLabel,
@@ -34,6 +39,8 @@ import {
   type CompanyKeys,
 } from './model';
 import { ManualModal, OperationModal } from './TestWindows';
+import { useChannelSites } from './useSites';
+import { ColorModal, DomainsModal, InstallModal, Snippet, WebCheckModal } from './WebWindows';
 import { TopPanel } from './TopPanel';
 
 type ChannelWindow =
@@ -45,7 +52,11 @@ type ChannelWindow =
   | 'accessKey'
   | 'appSecret'
   | 'responder'
-  | 'name';
+  | 'name'
+  | 'check'
+  | 'sites'
+  | 'install'
+  | 'color';
 
 /** Said before anything that points the number here. */
 const OTHER_SYSTEM = 'Si otro sistema usa este número, va a dejar de recibir sus mensajes.';
@@ -70,10 +81,15 @@ export function ChannelDetail({
 }) {
   const client = useQueryClient();
   const [open, setOpen] = useState<ChannelWindow | null>(null);
-  const credentials = useCredentials(canUseKeys);
+  const { toast } = useToast();
+  const web = isWeb(channel);
+  const whatsApp = isWhatsApp(channel);
+  // A web chat names no credential.
+  const credentials = useCredentials(canUseKeys && whatsApp);
+  const sitesQuery = useChannelSites(channel.id, web);
+  const sites = sitesQuery.data?.sites;
   const current = channelState(channel);
   const state = CHANNEL_STATES[current];
-  const whatsApp = isWhatsApp(channel);
   const connection = current === 'rejected' ? 'Meta rechazó la clave' : state.label;
 
   // The answers are kept by the page, not by the window, and reach the list even if it is left.
@@ -89,6 +105,26 @@ export function ChannelDetail({
     onSuccess: (result) => lineChanged(client, result.line),
     onError: () => void client.invalidateQueries({ queryKey: CHANNELS_QUERY_KEY }),
   });
+  const turnOn = useMutation({
+    mutationFn: () => updateChannel(channel.id, { isActive: true }),
+    onSuccess: (line) => {
+      lineChanged(client, line);
+      toast({ title: 'Canal conectado.', type: 'success' });
+    },
+    onError: (err: unknown) => toast({ title: channelErrorMessage(err), type: 'error' }),
+  });
+  const reconnect = () => {
+    if (!turnOn.isPending) turnOn.mutate();
+  };
+  const openSites = () => {
+    if (sites) setOpen('sites');
+    else void sitesQuery.refetch();
+  };
+  const sitesValue = sites
+    ? sites.map(readableSite).join(', ') || 'Sin cargar'
+    : sitesQuery.isError
+      ? 'No se pudieron cargar'
+      : 'Cargando…';
   const run = (op: Exclude<ChannelOperation, 'disconnect'>) => {
     setOpen('operation');
     if (!operation.isPending) operation.mutate(op);
@@ -121,6 +157,9 @@ export function ChannelDetail({
       />
       <TopPanel
         channel={channel}
+        sites={sites ?? []}
+        onAddSite={openSites}
+        onTurnOn={turnOn.isPending ? undefined : reconnect}
         company={company}
         canUseKeys={canUseKeys && !operation.isPending}
         onConnect={connect}
@@ -132,9 +171,16 @@ export function ChannelDetail({
         <SetupGroup
           id="channel-state"
           title="Estado"
-          hint={whatsApp ? 'Cómo está la conexión con WhatsApp.' : 'Cómo está el canal.'}
+          hint={
+            whatsApp ? 'Cómo está la conexión con WhatsApp.' : web ? 'Cómo está el chat en tu sitio.' : 'Cómo está el canal.'
+          }
         >
-          <SetupValueRow label="Conexión" onClick={whatsApp && canUseKeys ? () => run('test') : undefined}>
+          <SetupValueRow
+            label="Conexión"
+            onClick={
+              web && sites ? () => setOpen('check') : whatsApp && canUseKeys ? () => run('test') : undefined
+            }
+          >
             {connection}
           </SetupValueRow>
         </SetupGroup>
@@ -160,8 +206,39 @@ export function ChannelDetail({
             )}
           </SetupGroup>
         ) : null}
+        {web ? (
+          <>
+            <SetupGroup id="channel-where" title="Dónde aparece" hint="En qué sitios se puede usar el chat.">
+              <SetupValueRow label="Sitios autorizados" onClick={openSites}>
+                {sitesValue}
+              </SetupValueRow>
+            </SetupGroup>
+            <SetupGroup id="channel-code" title="Código para tu sitio" hint="Se pega una sola vez y el chat aparece.">
+              <Snippet channel={channel} />
+              <SetupValueRow label="Cómo instalarlo" onClick={() => setOpen('install')}>
+                Ver los pasos
+              </SetupValueRow>
+            </SetupGroup>
+            <SetupGroup id="channel-look" title="Cómo se ve" hint="El color del chat en tu sitio.">
+              <SetupValueRow label="Color" onClick={() => setOpen('color')}>
+                {channel.accentColor ? (
+                  <span className="inline-flex items-center gap-2">
+                    <span
+                      aria-hidden="true"
+                      className="size-4 rounded-full border border-border-subtle"
+                      style={{ background: channel.accentColor }}
+                    />
+                    {channel.accentColor}
+                  </span>
+                ) : (
+                  'El de Vantegrate'
+                )}
+              </SetupValueRow>
+            </SetupGroup>
+          </>
+        ) : null}
         <SetupGroup id="channel-responder" title="Quién contesta" hint="Quién le responde a tus clientes.">
-          <SetupValueRow label="Responde" onClick={whatsApp ? () => setOpen('responder') : undefined}>
+          <SetupValueRow label="Responde" onClick={whatsApp || web ? () => setOpen('responder') : undefined}>
             {responderLabel(channel)}
           </SetupValueRow>
           <SetupValueRow label="Asistente del chat" href={ASSISTANT_HREF}>
@@ -172,20 +249,28 @@ export function ChannelDetail({
           <SetupValueRow label="Nombre" onClick={() => setOpen('name')}>
             {channel.displayName}
           </SetupValueRow>
-          {whatsApp ? null : <SetupValueRow label="Tipo">{typeLabel(channel)}</SetupValueRow>}
+          {whatsApp || web ? null : <SetupValueRow label="Tipo">{typeLabel(channel)}</SetupValueRow>}
         </SetupGroup>
-        {whatsApp && current !== 'off' ? (
+        {web && current === 'off' ? (
+          <button type="button" className={`${setupBtn} max-sm:w-full`} onClick={reconnect} disabled={turnOn.isPending}>
+            <Plug className="size-4" aria-hidden="true" />
+            {turnOn.isPending ? 'Conectando…' : 'Conectar canal'}
+          </button>
+        ) : null}
+        {(whatsApp || web) && current !== 'off' ? (
           <div className="space-y-2">
             <button
               type="button"
               className={`${setupBtn} text-status-danger hover:bg-status-danger-soft max-sm:w-full`}
               onClick={onDisconnect}
-              disabled={!canUseKeys || disconnecting}
+              disabled={(whatsApp && !canUseKeys) || disconnecting}
             >
               <Trash2 className="size-4" aria-hidden="true" />
               {disconnecting ? 'Desconectando…' : 'Desconectar canal'}
             </button>
-            <p className="text-sm text-text-muted">Las conversaciones y las claves se conservan.</p>
+            <p className="text-sm text-text-muted">
+              {web ? 'Las conversaciones se conservan.' : 'Las conversaciones y las claves se conservan.'}
+            </p>
           </div>
         ) : null}
       </SetupColumns>
@@ -243,6 +328,19 @@ export function ChannelDetail({
       ) : null}
       {open === 'responder' ? <ResponderModal channel={channel} onClose={close} /> : null}
       {open === 'name' ? <NameModal channel={channel} onClose={close} /> : null}
+      {open === 'check' && sites ? (
+        <WebCheckModal
+          channel={channel}
+          sites={sites}
+          onRetry={() =>
+            Promise.all([sitesQuery.refetch(), client.invalidateQueries({ queryKey: CHANNELS_QUERY_KEY })])
+          }
+          onClose={close}
+        />
+      ) : null}
+      {open === 'sites' && sites ? <DomainsModal channel={channel} saved={sites} onClose={close} /> : null}
+      {open === 'install' ? <InstallModal channel={channel} onClose={close} /> : null}
+      {open === 'color' ? <ColorModal channel={channel} onClose={close} /> : null}
     </div>
   );
 }

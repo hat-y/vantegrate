@@ -14,12 +14,13 @@ import {
   channelErrorMessage,
   fetchChannels,
   runChannelOperation,
+  updateChannel,
 } from '@/core/setup/channels/client';
 import { ChannelDetail } from './ChannelDetail';
 import { ChannelList } from './ChannelList';
 import { CreateChannelModal } from './CreateChannelModal';
 import { lineChanged } from './ChannelWindows';
-import { companyKeys, withFigures, type Channel } from './model';
+import { companyKeys, isWeb, withFigures, type Channel } from './model';
 import { reasonText } from './TestWindows';
 
 const CHANNEL_PARAM = 'canal';
@@ -75,7 +76,11 @@ export function CanalesPage({
   const selected = selectedId ? (channels.find((c) => c.id === selectedId) ?? null) : null;
 
   const disconnect = useMutation({
-    mutationFn: (id: string) => runChannelOperation(id, 'disconnect'),
+    // A web chat has nothing to undo in Meta: it is only turned off.
+    mutationFn: async (channel: Channel) =>
+      isWeb(channel)
+        ? { line: await updateChannel(channel.id, { isActive: false }), steps: [] }
+        : runChannelOperation(channel.id, 'disconnect'),
     onSuccess: ({ line, steps }) => {
       lineChanged(client, line);
       const address = steps.find((s) => s.step === 'address');
@@ -102,12 +107,16 @@ export function CanalesPage({
         onClose={() => setRemoving(null)}
         onCancel={() => setRemoving(null)}
         onConfirm={() => {
-          if (removing && !disconnect.isPending) disconnect.mutate(removing.id);
+          if (removing && !disconnect.isPending) disconnect.mutate(removing);
           setRemoving(null);
         }}
         title={`Desconectar «${removing?.displayName ?? ''}»`}
         description="El canal deja de recibir mensajes."
-        message={`El canal «${removing?.displayName ?? ''}» deja de recibir y enviar. Queda en la lista como «Desconectado» y lo podés volver a conectar. Las conversaciones y las claves se conservan.`}
+        message={
+          removing && isWeb(removing)
+            ? `El chat deja de aparecer en tu sitio. «${removing.displayName}» queda en la lista como «Desconectado» y lo podés volver a conectar. Las conversaciones se conservan.`
+            : `El canal «${removing?.displayName ?? ''}» deja de recibir y enviar. Queda en la lista como «Desconectado» y lo podés volver a conectar. Las conversaciones y las claves se conservan.`
+        }
         confirmLabel="Desconectar"
         cancelLabel="Cancelar"
         destructive
@@ -143,7 +152,7 @@ export function CanalesPage({
           company={company}
           canUseKeys={canUseKeys}
           canReadMessages={canReadMessages}
-          disconnecting={disconnect.isPending && disconnect.variables === selected.id}
+          disconnecting={disconnect.isPending && disconnect.variables?.id === selected.id}
           onDisconnect={() => setRemoving(selected)}
         />
         {windows}
@@ -196,7 +205,7 @@ export function CanalesPage({
         <SetupEmpty
           icon={MessagesSquare}
           title="Todavía no hay canales"
-          description="Conectá WhatsApp: lo que te escriban entra a Sellium."
+          description="Conectá WhatsApp o sumá un chat a tu sitio: lo que te escriban entra a Sellium."
           action={newButton(setupBtn)}
         />
       ) : (

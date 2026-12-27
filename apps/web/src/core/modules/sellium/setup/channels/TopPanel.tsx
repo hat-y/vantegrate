@@ -5,10 +5,13 @@ import { shortInstant } from '@/core/setup/components/emailMailboxes/shared';
 import { SetupPanel, SetupPanelFacts, setupPanelBtnMain } from '@/core/setup/components/ui';
 import { ChannelGlyph } from './ChannelIcon';
 import {
+  NO_SITE,
   channelState,
+  isWeb,
   isWhatsApp,
   missingForWhatsApp,
   responderLabel,
+  siteAddress,
   typeLabel,
   type Channel,
   type CompanyKeys,
@@ -20,13 +23,21 @@ const list = new Intl.ListFormat('es-AR');
 /** The navy panel of a channel: what it is and how it is doing, with the one thing to do next. */
 export function TopPanel({
   channel,
+  sites,
   company,
   canUseKeys,
+  onAddSite,
+  onTurnOn,
   onConnect,
   onChangeKey,
   onTest,
 }: {
   channel: Channel;
+  /** Of a web chat; empty while they are read. */
+  sites: string[];
+  onAddSite: () => void;
+  /** Turns a disconnected web chat on again. */
+  onTurnOn?: () => void;
   company: CompanyKeys;
   canUseKeys: boolean;
   /** Opens what is missing first, else asks before connecting. */
@@ -37,6 +48,7 @@ export function TopPanel({
   const copy = useCopy();
   const state = channelState(channel);
   const phone = channel.customerPhone ?? '';
+  const address = isWeb(channel) ? siteAddress(sites) : phone;
 
   const button = (label: string, onClick: () => void, disabled = false) => (
     <button type="button" className={`${setupPanelBtnMain} max-sm:w-full`} onClick={onClick} disabled={disabled}>
@@ -45,6 +57,16 @@ export function TopPanel({
   );
 
   const next = (() => {
+    if (isWeb(channel)) {
+      if (state === 'off') {
+        return {
+          subtitle: 'Está desconectado: el chat no aparece en tu sitio.',
+          action: button('Conectar', () => onTurnOn?.(), !onTurnOn),
+        };
+      }
+      if (state === 'working') return { subtitle: typeLabel(channel), action: undefined };
+      return { subtitle: `${NO_SITE}.`, action: button('Conectar', onAddSite) };
+    }
     if (!isWhatsApp(channel)) {
       return { subtitle: 'Todavía no se puede configurar desde acá.', action: undefined };
     }
@@ -90,7 +112,7 @@ export function TopPanel({
 
   return (
     <div className="[overflow-wrap:anywhere]">
-      <SetupPanel id="channel-summary" icon={<ChannelGlyph channel={channel.channel} className="size-6 text-primary" />} title={phone || typeLabel(channel)} {...next}>
+      <SetupPanel id="channel-summary" icon={<ChannelGlyph channel={channel.channel} className="size-6 text-primary" />} title={address || typeLabel(channel)} {...next}>
         <SetupPanelFacts facts={facts} />
       </SetupPanel>
     </div>

@@ -4,6 +4,7 @@ import type {
   ChannelLineDto,
 } from '@vantegrate/api-types';
 import type { StatusBadgeStatus } from '@/core/components/ui/StatusBadge';
+import { readableSite } from '@/core/setup/channels/sites';
 
 export const CHANNELS_HREF = '/setup/sellium/canales';
 export const ASSISTANT_HREF = '/setup/agentes/general';
@@ -38,6 +39,17 @@ export const KEY_FIELDS = {
 } as const;
 
 export const isWhatsApp = (c: ChannelLineDto) => c.channel === 'Whatsapp';
+export const isWeb = (c: ChannelLineDto) => c.channel === 'Web';
+
+export const NO_SITE = 'Falta agregar tu sitio';
+
+/** The first site of a web chat, readable, and how many more there are. */
+export const siteAddress = (sites: string[]) =>
+  sites.length ? `${readableSite(sites[0]!)}${sites.length > 1 ? ` +${sites.length - 1}` : ''}` : '';
+
+/** The line a company pastes in its site. The host is the one this screen is served from: its own. */
+export const chatSnippet = (c: ChannelLineDto) =>
+  `<script src="${window.location.origin}/chat-web.js" data-canal="${c.externalLineId}" async></script>`;
 
 const TYPE_LABELS: Record<string, string> = { Whatsapp: 'WhatsApp', Web: 'Chat web' };
 export const typeLabel = (c: ChannelLineDto) => TYPE_LABELS[c.channel] ?? c.channel;

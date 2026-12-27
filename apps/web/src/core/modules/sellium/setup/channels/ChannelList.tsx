@@ -16,15 +16,20 @@ import {
 import { useUrlParams, useUrlSort, writeUrl } from '@/core/setup/useUrlState';
 import {
   CHANNEL_STATES,
+  NO_SITE,
   channelState,
+  chatSnippet,
+  isWeb,
   isWhatsApp,
   responderLabel,
+  siteAddress,
   typeLabel,
   type Channel,
   type ChannelState,
 } from './model';
 import { ChannelIcon } from './ChannelIcon';
 import { useCopy } from './useCopy';
+import { useSitesByLine } from './useSites';
 
 type Actions = {
   canUseKeys: boolean;
@@ -32,29 +37,46 @@ type Actions = {
   onRemove: (channel: Channel) => void;
 };
 
-const address = (c: Channel) => c.customerPhone ?? '';
+type Sites = ReturnType<typeof useSitesByLine>;
+
+/** The number or the first site: what tells one channel from another. */
+const address = (c: Channel, sites: Sites) =>
+  isWeb(c) ? siteAddress(sites.get(c.id)?.sites ?? []) : (c.customerPhone ?? '');
+
+/** What stands for the address while there is none. */
+function noAddress(c: Channel, sites: Sites) {
+  if (!isWeb(c)) return 'Sin conectar';
+  const read = sites.get(c.id);
+  if (read?.sites) return NO_SITE;
+  return read?.failed ? 'No se pudo cargar el sitio' : 'Cargando…';
+}
 const lastText = (c: Channel) =>
   c.figures.lastCustomerMessageAt ? shortInstant(c.figures.lastCustomerMessageAt) : 'Nunca';
 
-function Menu({ channel, canUseKeys, onOpen, onRemove }: { channel: Channel } & Actions) {
+function Menu({ channel, sites, canUseKeys, onOpen, onRemove }: { channel: Channel; sites: Sites } & Actions) {
   const copy = useCopy();
+  const web = isWeb(channel);
   return (
     <SetupRowMenu
       label={channel.displayName}
       items={[
         { label: 'Abrir', icon: FolderOpen, onSelect: () => onOpen(channel.id) },
         {
-          label: 'Copiar el número',
+          label: web ? 'Copiar el código' : 'Copiar el número',
           icon: Copy,
-          onSelect: () => void copy(address(channel), 'Número copiado.'),
-          disabled: !address(channel),
+          onSelect: () =>
+            void copy(
+              web ? chatSnippet(channel) : address(channel, sites),
+              web ? 'Código copiado.' : 'Número copiado.',
+            ),
+          disabled: !address(channel, sites),
         },
         {
           label: 'Desconectar canal',
           icon: Trash2,
           onSelect: () => onRemove(channel),
           danger: true,
-          disabled: !canUseKeys || !isWhatsApp(channel) || !channel.isActive,
+          disabled: !channel.isActive || (!web && (!canUseKeys || !isWhatsApp(channel))),
         },
       ]}
     />
@@ -111,6 +133,7 @@ export function ChannelList({ channels, ...actions }: { channels: Channel[] } & 
   const setState = (next: string) =>
     writeUrl({ estado: Object.keys(STATE_WORDS).find((word) => STATE_WORDS[word] === next) ?? null });
   const [sort, setSort] = useUrlSort(SORT_WORDS);
+  const sites = useSitesByLine(channels.filter(isWeb).map((c) => c.id));
   const sortKey = sort?.key;
   const sortDirection = sort?.direction;
 
@@ -119,7 +142,7 @@ export function ChannelList({ channels, ...actions }: { channels: Channel[] } & 
     const found = channels.filter(
       (c) =>
         (!state || channelState(c) === state) &&
-        (!needle || `${c.displayName} ${address(c)}`.toLowerCase().includes(needle)),
+        (!needle || `${c.displayName} ${c.customerPhone ?? ''}`.toLowerCase().includes(needle)),
     );
     const rank = (c: Channel) => STATE_ORDER.indexOf(channelState(c));
     if (!sortKey) return found.sort((a, b) => rank(a) - rank(b));
@@ -137,10 +160,11 @@ export function ChannelList({ channels, ...actions }: { channels: Channel[] } & 
       cell: (c) => (
         <div className="flex items-center gap-3">
           <ChannelIcon channel={c.channel} />
-          <div className="min-w-0">
+          {/* A site is longer than a number: its column does not squeeze it away. */}
+          <div className={isWeb(c) ? 'min-w-48' : 'min-w-0'}>
             <Name channel={c} onOpen={onOpen} className="!text-primary" />
-            <span title={address(c)} className="block truncate text-text-muted">
-              {address(c) || 'Sin conectar'}
+            <span title={address(c, sites)} className="block truncate text-text-muted">
+              {address(c, sites) || noAddress(c, sites)}
             </span>
           </div>
         </div>
@@ -182,7 +206,7 @@ export function ChannelList({ channels, ...actions }: { channels: Channel[] } & 
       headerNode: <span className="sr-only">Acciones</span>,
       align: 'right',
       width: 76,
-      cell: (c) => <Menu channel={c} {...actions} />,
+      cell: (c) => <Menu channel={c} sites={sites} {...actions} />,
     },
   ];
 
@@ -229,11 +253,11 @@ export function ChannelList({ channels, ...actions }: { channels: Channel[] } & 
             leading={<ChannelIcon channel={c.channel} />}
             title={<Name channel={c} onOpen={onOpen} />}
             lines={[
-              [typeLabel(c), address(c)].filter(Boolean).join(' · '),
+              [typeLabel(c), address(c, sites) || (isWeb(c) ? noAddress(c, sites) : '')].filter(Boolean).join(' · '),
               `${responderLabel(c)} · ${lastText(c)}`,
               <State key="state" channel={c} />,
             ]}
-            aside={<Menu channel={c} {...actions} />}
+            aside={<Menu channel={c} sites={sites} {...actions} />}
           />
         )}
       />

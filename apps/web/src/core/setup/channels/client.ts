@@ -5,6 +5,7 @@ import type {
   ChannelMessageDto,
   ChannelMessagesDto,
   ChannelOperationDto,
+  ChannelSitesDto,
   CreateChannelLineRequest,
   UpdateChannelLineRequest,
 } from '@vantegrate/api-types';
@@ -13,6 +14,9 @@ import { BackendError, parseProblem, safeFieldDetail, type ProblemBody } from '@
 export const CHANNELS_QUERY_KEY = ['setup', 'channels'] as const;
 /** Apart from the list: a change of a channel does not move its messages. */
 export const channelMessagesQueryKey = (id: string) => ['setup', 'channel-messages', id] as const;
+
+/** The sites of a web chat: the list of channels does not carry them. */
+export const channelSitesQueryKey = (id: string) => ['setup', 'channel-sites', id] as const;
 
 const URL_BASE = '/api/setup/channels';
 const lineUrl = (id: string) => `${URL_BASE}/lines/${encodeURIComponent(id)}`;
@@ -84,6 +88,11 @@ export const createChannel = (input: CreateChannelLineRequest) =>
 /** Only the KEY of a credential travels, never a secret. */
 export const updateChannel = (id: string, input: UpdateChannelLineRequest) =>
   request<ChannelLineDto>(lineUrl(id), 'PATCH', input);
+
+export const fetchChannelSites = (id: string) => request<ChannelSitesDto>(`${lineUrl(id)}/sites`, 'GET');
+/** The whole list, bare hosts: an empty one removes every site. */
+export const replaceChannelSites = (id: string, sites: string[]) =>
+  request<ChannelSitesDto>(`${lineUrl(id)}/sites`, 'PUT', { sites });
 
 export type ChannelOperation = 'connect' | 'test' | 'disconnect';
 export const runChannelOperation = (id: string, operation: ChannelOperation) =>

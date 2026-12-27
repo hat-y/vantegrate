@@ -31,8 +31,9 @@ export function lineChanged(client: QueryClient, line: ChannelLineDto) {
 }
 
 /** A window that changes a channel: «Cancelar» and «Guardar cambios», asking before dropping a draft. */
-export function ChannelForm({
+export function ChannelForm<T = UpdateChannelLineRequest>({
   channelId,
+  send,
   title,
   description,
   dirty,
@@ -41,12 +42,14 @@ export function ChannelForm({
   children,
 }: {
   channelId: string;
+  /** How the change is saved; a PATCH of the channel unless said otherwise. */
+  send?: (input: T) => Promise<ChannelLineDto>;
   title: string;
   description: string;
   dirty: boolean;
   onClose: () => void;
   /** What to send; `null` keeps the window open (the form shows why). */
-  changes: () => UpdateChannelLineRequest | null;
+  changes: () => T | null;
   /** `errors` holds what the server rejected, by JSON pointer. */
   children: (errors: Record<string, string>) => React.ReactNode;
 }) {
@@ -54,7 +57,8 @@ export function ChannelForm({
   const { toast } = useToast();
   const client = useQueryClient();
   const save = useMutation({
-    mutationFn: (input: UpdateChannelLineRequest) => updateChannel(channelId, input),
+    mutationFn: (input: T) =>
+      send ? send(input) : updateChannel(channelId, input as UpdateChannelLineRequest),
     onSuccess: (line) => {
       lineChanged(client, line);
       toast({ title: 'Cambios guardados.', type: 'success' });
@@ -91,7 +95,7 @@ export function ChannelForm({
           event.preventDefault();
           if (save.isPending) return;
           const input = changes();
-          if (input) save.mutate(input);
+          if (input !== null) save.mutate(input);
         }}
       >
         {children(errors)}

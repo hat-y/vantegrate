@@ -204,14 +204,14 @@ describe('Canales: the list', () => {
     expect(screen.getByText(/No encontramos ese canal/)).toBeTruthy();
   });
 
-  it('creates a WhatsApp channel with its number identifier; the other types are not offered yet', async () => {
+  it('creates a WhatsApp channel with its number identifier; the types still to come are not offered', async () => {
     renderPage();
     await screen.findByText('Todavía no hay canales');
     press('Nuevo canal');
     const box = await dialog('Nuevo canal');
     const options = within(box).getAllByRole<HTMLOptionElement>('option');
-    expect(options.filter((o) => !o.disabled).map((o) => o.textContent)).toEqual(['WhatsApp']);
-    expect(options.map((o) => o.textContent)).toContain('Chat web (próximamente)');
+    expect(options.filter((o) => !o.disabled).map((o) => o.textContent)).toEqual(['WhatsApp', 'Chat web']);
+    expect(options.map((o) => o.textContent)).toContain('Email (próximamente)');
 
     press('Crear canal', box);
     expect(within(box).getByText('El nombre es obligatorio.')).toBeTruthy();
