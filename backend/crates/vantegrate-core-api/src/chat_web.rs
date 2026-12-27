@@ -19,25 +19,41 @@
 //! console (`since` = `latestCursor` of the previous answer). The session id is the only
 //! credential: it must be unguessable (the widget uses a UUID). An unknown session is an empty
 //! page (200), indistinguishable from a session without messages, so ids cannot be probed.
+//!
+//! **A web channel** (S32) sends its public key as `channelKey` (in the body, and in the query of
+//! the read); without it everything above stays as it was (Bravik's widget). With it:
+//!
+//! * `GET /api/chat/channel?channelKey=` answers `{brand, sites, open}` for the page that shows the
+//!   chat, which builds its `frame-ancestors` from `sites`.
+//! * An unknown key, another company's, a disconnected channel or a missing licence are one answer:
+//!   404 `CHAT_NOT_AVAILABLE`. A channel without sites is not open: it takes no message.
+//! * The session id is a UUID (v4 or v7); the first message carries the visitor's name.
+//! * The conversation belongs to the channel it started on: another key, or no key, cannot write
+//!   it (409 `CHAT_SESSION_UNAVAILABLE`) and reads it as an unknown session.
+//! * New conversations are bounded per channel and per address (429).
 
 use std::time::Instant;
 
 use axum::body::Bytes;
 use axum::extract::{Extension, Query, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
 use chrono::{SecondsFormat, Utc};
 use serde::Deserialize;
 use serde_json::json;
 use uuid::Uuid;
-use vantegrate_core_store::TenantContext;
+use vantegrate_core_store::channel_integrations::ChannelLine;
 use vantegrate_core_store::chat::{ChatChannel, ChatMessage, MessageSource, NewMessage};
+use vantegrate_core_store::{TenantContext, TenantTx};
 use vantegrate_core_types::FieldError;
 use vantegrate_core_types::chat::{
     MAX_DISPLAY_NAME_CHARS, MAX_IDEMPOTENCY_KEY_CHARS, MAX_MESSAGE_CHARS, MAX_WEB_SESSION_CHARS,
-    WebChatMessageDto, WebChatMessagesDto, WebChatSendDto,
+    MAX_WEB_VISITOR_NAME_CHARS, WebChatChannelDto, WebChatMessageDto, WebChatMessagesDto,
+    WebChatSendDto,
 };
+use vantegrate_core_types::settings::PublicBrandDto;
 
 use crate::app::AppState;
 use crate::auth::{ClientIp, parse_json};
@@ -51,11 +67,20 @@ use crate::web_chat_limit::Limited;
 const IDEMPOTENCY_HEADER: &str = "idempotency-key";
 const DEFAULT_PAGE: i64 = 100;
 const MAX_PAGE: i64 = 200;
+/// Longest channel key the database can hold.
+const MAX_CHANNEL_KEY_CHARS: usize = 100;
+const SESSION_UNAVAILABLE: &str = "CHAT_SESSION_UNAVAILABLE";
+const CHANNEL_CACHE_CONTROL: &str = "public, max-age=60";
 
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/chat/send", axum::routing::post(send))
         .route("/api/chat/messages", get(messages))
+}
+
+/// What only the company's own chat page calls: no CORS.
+pub fn page_routes() -> Router<AppState> {
+    Router::new().route("/api/chat/channel", get(channel))
 }
 
 fn field(pointer: &str, detail: impl Into<String>) -> FieldError {
@@ -77,6 +102,7 @@ struct SendBody {
     channel: Option<String>,
     chat_input: String,
     display_name: Option<String>,
+    channel_key: Option<String>,
 }
 
 /// The validated send request.
@@ -85,6 +111,7 @@ struct Send {
     session_id: String,
     text: String,
     display_name: Option<String>,
+    channel_key: Option<String>,
 }
 
 fn clean_session(raw: &str, pointer: &str, errors: &mut Vec<FieldError>) {
@@ -99,11 +126,32 @@ fn clean_session(raw: &str, pointer: &str, errors: &mut Vec<FieldError>) {
     }
 }
 
+/// With a channel key the session id must be one nobody can guess: a random or time-random UUID.
+fn strong_session(raw: &str, pointer: &str, errors: &mut Vec<FieldError>) {
+    let strong = raw.len() == 36
+        && Uuid::parse_str(raw).is_ok_and(|id| matches!(id.get_version_num(), 4 | 7));
+    if !strong {
+        errors.push(field(pointer, "must be a UUID (version 4 or 7)"));
+    }
+}
+
+/// A visitor's name shows in the console and may reach other places: no markup and no characters
+/// that reorder the text around them.
+fn plain_name(name: &str) -> bool {
+    !name.chars().any(|c| {
+        matches!(c, '<' | '>' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+    })
+}
+
 /// Field rules of the send body. Text is trimmed; empty or over [`MAX_MESSAGE_CHARS`] is a 400
 /// (the webhook truncates, a visitor must be told).
 fn validate_send(body: SendBody) -> Result<Send, ApiError> {
     let mut errors = Vec::new();
     clean_session(&body.session_id, "/sessionId", &mut errors);
+    let keyed = body.channel_key.is_some();
+    if keyed && errors.is_empty() {
+        strong_session(&body.session_id, "/sessionId", &mut errors);
+    }
     if body.channel.as_deref().is_some_and(|c| c != "Web") {
         errors.push(field("/channel", "must be Web"));
     }
@@ -120,13 +168,20 @@ fn validate_send(body: SendBody) -> Result<Send, ApiError> {
     let display_name = body.display_name.map(|n| n.trim().to_string());
     if let Some(name) = &display_name {
         let len = name.chars().count();
-        if len == 0 || len > MAX_DISPLAY_NAME_CHARS {
+        let max = if keyed {
+            MAX_WEB_VISITOR_NAME_CHARS
+        } else {
+            MAX_DISPLAY_NAME_CHARS
+        };
+        if len == 0 || len > max {
             errors.push(field(
                 "/displayName",
-                format!("must be 1 to {MAX_DISPLAY_NAME_CHARS} characters"),
+                format!("must be 1 to {max} characters"),
             ));
         } else if name.chars().any(char::is_control) {
             errors.push(field("/displayName", "must not contain control characters"));
+        } else if keyed && !plain_name(name) {
+            errors.push(field("/displayName", "must be plain text"));
         }
     }
     if !errors.is_empty() {
@@ -136,6 +191,7 @@ fn validate_send(body: SendBody) -> Result<Send, ApiError> {
         session_id: body.session_id,
         text,
         display_name,
+        channel_key: body.channel_key,
     })
 }
 
@@ -164,6 +220,82 @@ fn external_id(headers: &HeaderMap) -> Result<String, ApiError> {
     Ok(key.to_string())
 }
 
+/// The one answer for every key that opens nothing.
+fn not_available() -> ApiError {
+    ApiError::new(
+        StatusCode::NOT_FOUND,
+        "CHAT_NOT_AVAILABLE",
+        "El chat no está disponible",
+    )
+}
+
+fn session_unavailable() -> ApiError {
+    ApiError::conflict(
+        SESSION_UNAVAILABLE,
+        "Esta conversación no puede seguir desde este chat.",
+    )
+}
+
+/// The connected channel `key` names, for a company that holds the chat licence.
+async fn keyed_line(tx: &mut TenantTx, key: &str) -> Result<ChannelLine, ApiError> {
+    let modules = tx.tenant_modules().await.map_err(|e| internal(&e))?;
+    let plain = key
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'));
+    if require_module(&modules, SelliumChat::KEY).is_err()
+        || !plain
+        || key.len() > MAX_CHANNEL_KEY_CHARS
+    {
+        return Err(not_available());
+    }
+    tx.web_chat_line(key)
+        .await
+        .map_err(|e| internal(&e))?
+        .ok_or_else(not_available)
+}
+
+async fn channel_page(
+    state: &AppState,
+    tenant: &TenantContext,
+    key: &str,
+) -> Result<WebChatChannelDto, ApiError> {
+    let mut tx = begin(state, tenant).await?;
+    let line = keyed_line(&mut tx, key).await?;
+    let sites = tx.channel_sites(line.id).await.map_err(|e| internal(&e))?;
+    let profile = tx.company_profile().await.map_err(|e| internal(&e))?;
+    Ok(WebChatChannelDto {
+        brand: PublicBrandDto {
+            name: profile.display_name,
+            slug: profile.slug,
+            has_logo: profile.has_logo,
+            logo_version: profile.logo_version,
+            logo_width: profile.logo_width,
+            logo_height: profile.logo_height,
+        },
+        open: !sites.is_empty(),
+        sites,
+    })
+}
+
+async fn channel(
+    State(state): State<AppState>,
+    Extension(tenant): Extension<TenantContext>,
+    Query(pairs): Query<Vec<(String, String)>>,
+) -> Response {
+    let key = pairs
+        .iter()
+        .find(|(k, _)| k == "channelKey")
+        .map_or("", |(_, v)| v.as_str());
+    let (mut response, cache) = match channel_page(&state, &tenant, key).await {
+        Ok(page) => (Json(page).into_response(), CHANNEL_CACHE_CONTROL),
+        Err(e) => (e.into_response(), "no-store"),
+    };
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static(cache));
+    response
+}
+
 async fn send(
     State(state): State<AppState>,
     Extension(tenant): Extension<TenantContext>,
@@ -181,8 +313,20 @@ async fn send(
         .map_err(limited)?;
 
     let mut tx = begin(&state, &tenant).await?;
-    let modules = tx.tenant_modules().await.map_err(|e| internal(&e))?;
-    require_module(&modules, SelliumChat::KEY)?;
+    let line = match &request.channel_key {
+        None => {
+            let modules = tx.tenant_modules().await.map_err(|e| internal(&e))?;
+            require_module(&modules, SelliumChat::KEY)?;
+            None
+        }
+        Some(key) => {
+            let line = keyed_line(&mut tx, key).await?;
+            if !line.has_sites {
+                return Err(not_available());
+            }
+            Some(line.id)
+        }
+    };
     if tx
         .chat_contact_is_blocked(ChatChannel::Web.as_str(), &request.session_id)
         .await
@@ -194,10 +338,30 @@ async fn send(
         ));
     }
     let now = Utc::now();
-    let (conversation, _) = tx
+    let (conversation, opened) = tx
         .find_or_create_chat_conversation(ChatChannel::Web, &request.session_id, None, None, now)
         .await
         .map_err(|e| internal(&e))?;
+    // A conversation stays on the channel it started on; dropping the transaction undoes the
+    // touch above.
+    match line {
+        Some(line) if opened => {
+            if request.display_name.is_none() {
+                return Err(ApiError::validation(vec![field(
+                    "/displayName",
+                    "is required to start the conversation",
+                )]));
+            }
+            limiter
+                .check_new_conversation(line, ip, Instant::now())
+                .map_err(limited)?;
+            tx.set_chat_conversation_line(conversation.id, line, now)
+                .await
+                .map_err(|e| internal(&e))?;
+        }
+        _ if conversation.channel_line_id != line => return Err(session_unavailable()),
+        _ => {}
+    }
     // The visitor's name only fills a missing one: an operator's rename is kept.
     if let (None, Some(name)) = (&conversation.display_name, &request.display_name) {
         tx.set_chat_display_name(conversation.id, name)
@@ -209,7 +373,10 @@ async fn send(
         is_inbound: true,
         is_agent_message: false,
         is_human_message: false,
-        display_name: request.display_name.clone(),
+        // On a channel the visitor gives the name once: the conversation keeps it.
+        display_name: line
+            .and(conversation.display_name.clone())
+            .or_else(|| request.display_name.clone()),
         sent_date: now,
         source: MessageSource::Channel,
     };
@@ -223,6 +390,11 @@ async fn send(
         )));
     };
     let human = if created {
+        if let Some(line) = line {
+            tx.record_channel_line_message(line, message.id)
+                .await
+                .map_err(|e| internal(&e))?;
+        }
         tx.apply_chat_folder_rules(conversation.id)
             .await
             .map_err(|e| internal(&e))?;
@@ -287,6 +459,10 @@ async fn messages(
     let mut errors = Vec::new();
     let session = params.get(&["sessionId"])?.unwrap_or_default().to_string();
     clean_session(&session, "/sessionId", &mut errors);
+    let key = params.get(&["channelKey"])?;
+    if key.is_some() && errors.is_empty() {
+        strong_session(&session, "/sessionId", &mut errors);
+    }
     if !errors.is_empty() {
         return Err(ApiError::validation(errors));
     }
@@ -303,12 +479,19 @@ async fn messages(
         .map_err(limited)?;
 
     let mut tx = begin(&state, &tenant).await?;
-    let modules = tx.tenant_modules().await.map_err(|e| internal(&e))?;
-    require_module(&modules, SelliumChat::KEY)?;
+    let line = match key {
+        None => {
+            let modules = tx.tenant_modules().await.map_err(|e| internal(&e))?;
+            require_module(&modules, SelliumChat::KEY)?;
+            None
+        }
+        Some(key) => Some(keyed_line(&mut tx, key).await?.id),
+    };
     let conversation = tx
         .find_chat_conversation_by_session(ChatChannel::Web, &session)
         .await
-        .map_err(|e| internal(&e))?;
+        .map_err(|e| internal(&e))?
+        .filter(|c| c.channel_line_id == line);
     let Some(conversation) = conversation else {
         return Ok(Json(WebChatMessagesDto {
             messages: Vec::new(),
@@ -344,6 +527,7 @@ mod tests {
             channel: Some("Web".into()),
             chat_input: text.into(),
             display_name: None,
+            channel_key: None,
         }
     }
 
@@ -364,7 +548,8 @@ mod tests {
             Send {
                 session_id: "sess-1".into(),
                 text: "hola".into(),
-                display_name: Some("Ana".into())
+                display_name: Some("Ana".into()),
+                channel_key: None
             }
         );
         let mut b = body("s", "x");

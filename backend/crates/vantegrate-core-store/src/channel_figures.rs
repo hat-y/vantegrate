@@ -15,6 +15,13 @@ macro_rules! arrived {
     };
 }
 
+macro_rules! documented {
+    () => {
+        "(NOT $4 OR EXISTS (SELECT 1 FROM arconte_documents d \
+          WHERE d.tenant_id = $1 AND d.conversation_id = c.id AND d.deleted_at IS NULL))"
+    };
+}
+
 /// Per line, the chats of `[$2, $3)` and who answered them. Public SQL, as in `chat_month`, so a
 /// test can EXPLAIN exactly what runs.
 pub const CHANNEL_MONTH_SQL: &str = concat!(
@@ -75,7 +82,8 @@ LEFT JOIN LATERAL ( \
 ) u ON true \
 WHERE l.tenant_id = $1";
 
-/// The `$3` newest customer messages of the line `$2`, found as in [`CHANNEL_LAST_SQL`].
+/// The `$3` newest customer messages of the line `$2`, found as in [`CHANNEL_LAST_SQL`]; with
+/// `$4`, only those of chats that carry a document.
 pub const CHANNEL_MESSAGES_SQL: &str = concat!(
     "\
 WITH recorded AS ( \
@@ -83,6 +91,9 @@ WITH recorded AS ( \
   JOIN console_conversations c \
     ON c.tenant_id = $1 AND c.id = m.conversation_id AND c.deleted_at IS NULL \
   WHERE m.tenant_id = $1 AND m.channel_line_id = $2 AND m.is_inbound AND m.deleted_at IS NULL \
+    AND ",
+    documented!(),
+    " \
   ORDER BY m.sent_date DESC, m.id DESC LIMIT $3 \
 ), oldest AS ( \
   SELECT CASE WHEN count(*) = $3 THEN min(sent_date) ELSE '-infinity' END AS at FROM recorded \
@@ -91,6 +102,9 @@ WITH recorded AS ( \
   JOIN console_conversations c \
     ON c.tenant_id = $1 AND c.channel_line_id = $2 AND c.deleted_at IS NULL \
    AND c.last_message_date >= oldest.at \
+   AND ",
+    documented!(),
+    " \
   CROSS JOIN LATERAL ( \
     SELECT m.id, m.conversation_id, m.text, m.sent_date FROM console_messages m \
     WHERE m.tenant_id = $1 AND m.conversation_id = c.id AND m.is_inbound \
@@ -172,11 +186,13 @@ impl TenantTx {
         &mut self,
         line_id: Uuid,
         limit: i64,
+        documented_only: bool,
     ) -> Result<Vec<LineMessageRow>, StoreError> {
         Ok(sqlx::query_as(CHANNEL_MESSAGES_SQL)
             .bind(self.tenant_id)
             .bind(line_id)
             .bind(limit)
+            .bind(documented_only)
             .fetch_all(&mut **self)
             .await?)
     }

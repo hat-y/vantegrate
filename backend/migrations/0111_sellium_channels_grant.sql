@@ -6,7 +6,10 @@
 --
 -- Locks: every statement runs in one transaction and each lock is held until the commit. All three
 -- tables are locked first, in the order the inbound webhook writes them (the chat, its message,
--- the line), so a message arriving meanwhile waits instead of deadlocking with the migration.
+-- the line), so a message arriving meanwhile waits instead of deadlocking with the migration. The
+-- outbound dispatcher reads messages before chats, so it can still deadlock with this lock:
+-- Postgres then aborts one of the two, and either the dispatcher does its round again on the next
+-- one or the migration fails and is run again.
 -- `lock_timeout` keeps a long transaction from queueing the whole chat behind this one: the
 -- migration fails instead and is run again. Neither ADD COLUMN rewrites a table. The constraint is
 -- NOT VALID: the column is all NULL, so there is nothing to scan and new rows are still checked.

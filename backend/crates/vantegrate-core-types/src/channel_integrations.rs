@@ -12,16 +12,17 @@ pub const CHANNELS: [&str; 4] = ["Whatsapp", "Instagram", "TikTok", "Web"];
 /// Who answers the customers of a line.
 pub const RESPONDERS: [&str; 2] = ["assistant", "people"];
 
-/// A provider line (for Meta Cloud API: one WhatsApp `phone_number_id`).
+/// A line of a channel: one WhatsApp `phone_number_id`, or one web chat.
 #[typeshare]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ChannelLineDto {
     pub id: String,
     /// `Whatsapp`, `Instagram`, `TikTok` or `Web`.
     pub channel: String,
-    /// `meta_cloud`.
+    /// `meta_cloud` or `web`.
     pub provider: String,
-    /// The provider's id of the line (Meta `phone_number_id`). Immutable.
+    /// The provider's id of the line (Meta `phone_number_id`). For `web`, the public channel key
+    /// the server made: it goes in the snippet and is not a secret. Immutable.
     #[serde(rename = "externalLineId")]
     pub external_line_id: String,
     #[serde(rename = "displayName")]
@@ -43,6 +44,7 @@ pub struct ChannelLineDto {
     /// `assistant` or `people` (the assistant does not answer: the chat waits for a person).
     pub responder: String,
     /// `pending` (not connected or not proven yet), `working` or `rejected` (Meta refused the key).
+    /// A web chat works while it is on and has an authorized site.
     pub state: String,
     /// The line is on and its connection got no answer from Meta: it may already receive.
     #[serde(rename = "connectionUnconfirmed")]
@@ -152,7 +154,8 @@ pub struct ChannelMessagesDto {
     pub messages: Vec<ChannelMessageDto>,
 }
 
-/// `POST /api/v1/admin/integrations/channels/lines` body.
+/// `POST /api/v1/admin/integrations/channels/lines` body. A `Web` line takes `channel` and
+/// `displayName` only.
 #[typeshare]
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct CreateChannelLineRequest {
@@ -197,6 +200,27 @@ pub struct UpdateChannelLineRequest {
     pub app_secret_credential: Option<Option<String>>,
     #[serde(default)]
     pub responder: Option<String>,
+}
+
+/// Most hosts one web chat line may appear on.
+pub const MAX_CHANNEL_SITES: usize = 20;
+
+/// `PUT .../lines/{id}/sites` body: the whole list. Bare host names (no scheme, port, path or
+/// wildcard); an international name goes in its punycode form (`xn--`).
+#[typeshare]
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct ReplaceChannelSitesRequest {
+    #[serde(default)]
+    pub sites: Vec<String>,
+}
+
+/// `GET` and `PUT .../lines/{id}/sites`: the hosts, lower case and sorted, and the line they belong
+/// to (its `state` follows from them).
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ChannelSitesDto {
+    pub sites: Vec<String>,
+    pub line: ChannelLineDto,
 }
 
 /// `PUT .../credentials/{kind}` body: `{ "value": "<the credential>" }`. Not `Debug`.

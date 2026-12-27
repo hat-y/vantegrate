@@ -1,5 +1,5 @@
-//! Channel integrations (T69, migration 0027, ADR-0001 D53): the provider lines of a tenant and
-//! its provider credentials. Line changes append one `setup_audit_trail` row in the change's own
+//! Channel integrations (T69, migration 0027, ADR-0001 D53): the lines of a tenant and its
+//! provider credentials. Line changes append one `setup_audit_trail` row in the change's own
 //! transaction. The credentials are NOT stored here any more (AGENTS.md rule 8, migration 0081):
 //! they are `external_credentials` rows (`meta_cloud_access_token`, ...) and their audit is that
 //! table's (label and last 4, never the value or the ciphertext).
@@ -18,11 +18,13 @@ use crate::secrets::{ChannelSecret, SecretKeys, SecretsError};
 use crate::setup_audit::SetupAuditEntry;
 use crate::{Store, StoreError, TenantTx, new_id};
 
-/// The only provider so far: WhatsApp through the Meta Cloud API (S39).
+/// WhatsApp through the Meta Cloud API (S39).
 pub const PROVIDER_META_CLOUD: &str = "meta_cloud";
+/// The web chat of the company (S32): its own, with no credential.
+pub const PROVIDER_WEB: &str = "web";
 /// Credential kinds a provider can hold (mirrors the CHECK of migration 0027).
 pub const SECRET_KINDS: [&str; 3] = ["access_token", "app_secret", "verify_token"];
-const SECTION: &str = "channel_integrations";
+pub(crate) const SECTION: &str = "channel_integrations";
 
 #[derive(Debug, thiserror::Error)]
 pub enum CredentialsError {
@@ -65,6 +67,8 @@ pub struct ChannelLine {
     pub predates_connect: bool,
     /// `assistant` or `people`.
     pub responder: String,
+    /// A web chat line with at least one authorized site.
+    pub has_sites: bool,
     /// The last connection got no answer from Meta and nothing has settled it since.
     pub connection_unconfirmed: bool,
     pub created_at: DateTime<Utc>,
@@ -85,13 +89,16 @@ pub struct LineConnection<'a> {
     pub unconfirmed: bool,
 }
 
-const LINE_COLUMNS: &str = "id, channel, provider, external_line_id, display_name, is_active, \
+pub(crate) const LINE_COLUMNS: &str = "id, channel, provider, external_line_id, display_name, is_active, \
     account_id, access_token_credential, app_secret_credential, customer_phone, verified_name, \
     connected_at, first_message_at, key_unproven, predates_connect, responder, connection_unconfirmed, created_at, updated_at, \
     (SELECT c.rejected_at FROM external_credentials c \
        WHERE c.tenant_id = channel_lines.tenant_id AND channel_lines.channel = 'Whatsapp' \
          AND c.provider = COALESCE(channel_lines.access_token_credential, 'meta_cloud_access_token') \
-    ) AS key_rejected_at";
+    ) AS key_rejected_at, \
+    EXISTS (SELECT 1 FROM channel_line_sites s \
+       WHERE s.tenant_id = channel_lines.tenant_id AND s.line_id = channel_lines.id \
+    ) AS has_sites";
 
 impl ChannelLine {
     /// Whether it can talk to Meta.
@@ -99,10 +106,13 @@ impl ChannelLine {
         self.provider == PROVIDER_META_CLOUD && self.is_active
     }
 
-    /// `pending` (not connected), `working` or `rejected` (Meta refused the key).
+    /// `pending` (not connected), `working` or `rejected` (Meta refused the key). A web chat
+    /// works while it is on and has a site to appear on.
     pub fn state(&self) -> &'static str {
         if !self.is_active {
             "pending"
+        } else if self.provider == PROVIDER_WEB {
+            if self.has_sites { "working" } else { "pending" }
         } else if self.key_rejected_at.is_some() {
             "rejected"
         } else if !(self.key_unproven && self.channel == "Whatsapp")
@@ -243,7 +253,7 @@ impl TenantTx {
         .await?)
     }
 
-    /// Creates a line of the Meta Cloud provider and audits it. Inputs are validated by the
+    /// Creates a line and audits it: of provider `web` for the web chat, else of the Meta Cloud. Inputs are validated by the
     /// caller (the CHECKs are the backstop).
     pub async fn create_channel_line(
         &mut self,
@@ -258,7 +268,11 @@ impl TenantTx {
         .bind(new_id())
         .bind(self.tenant_id)
         .bind(new.channel)
-        .bind(PROVIDER_META_CLOUD)
+        .bind(if new.channel == "Web" {
+            PROVIDER_WEB
+        } else {
+            PROVIDER_META_CLOUD
+        })
         .bind(new.external_line_id)
         .bind(new.display_name)
         .bind(new.account_id)

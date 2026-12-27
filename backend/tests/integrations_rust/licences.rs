@@ -118,11 +118,21 @@ async fn either_licence_manages_the_channels_and_none_does_not() {
     let line: Uuid = id.parse().unwrap();
     chat("globex", line, "with a document", true).await;
     chat("globex", line, "plain chat", false).await;
+    // A line whose documented chat is older than the newest 50 messages.
+    let other = create_line(&h, &t, &phone_id(), "FAKE busy licence").await;
+    other.assert_status(201);
+    let busy = other.body["id"].as_str().unwrap().to_string();
+    let busy_line: Uuid = busy.parse().unwrap();
+    chat("globex", busy_line, "old, with a document", true).await;
+    for _ in 0..50 {
+        chat("globex", busy_line, "newer plain chat", false).await;
+    }
 
     let had = license("globex", &["arconte".to_string()]).await;
     let arconte = managed(&h, &t, &id).await;
     let arconte_all = latest(&h, &t, &id, "").await;
     let arconte_one = latest(&h, &t, &id, "?limit=1").await;
+    let arconte_busy = latest(&h, &t, &busy, "").await;
     license("globex", &["sellium-chat".to_string()]).await;
     let sellium = managed(&h, &t, &id).await;
     let sellium_all = latest(&h, &t, &id, "").await;
@@ -140,6 +150,7 @@ async fn either_licence_manages_the_channels_and_none_does_not() {
         "as its console shows"
     );
     assert_eq!(texts(&arconte_one), ["with a document"]);
+    assert_eq!(texts(&arconte_busy), ["old, with a document"]);
     assert_eq!(texts(&sellium_all), ["plain chat", "with a document"]);
     for (_, res) in &none {
         res.assert_problem(403, "MODULE_NOT_LICENSED");

@@ -121,6 +121,7 @@ pub fn router(state: AppState) -> Router {
     let legacy = Router::new()
         .merge(crate::assistant_runtime::routes())
         .merge(public_cors)
+        .merge(crate::chat_web::page_routes())
         .merge(crate::customers_agent::routes())
         .merge(crate::chat_console::routes())
         .merge(crate::chat_folders_admin::routes())

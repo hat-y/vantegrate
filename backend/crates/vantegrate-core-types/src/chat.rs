@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use typeshare::typeshare;
 
 use crate::arconte_console::{ArconteConsoleCounts, ArconteLatestDocument};
+use crate::settings::PublicBrandDto;
 
 /// Tool keys of the console. The TS permissions `chat:{read,send,take_control,return_control}`
 /// became tools granted with `:execute` (a tool has one action; adding actions needs a
@@ -472,6 +473,8 @@ pub struct ChatFolderRuleDto {
 /// Longest widget session id, in characters: the `session_key` column is `VARCHAR(100)` (TS allowed 200;
 /// a widget session is a UUID, 36).
 pub const MAX_WEB_SESSION_CHARS: usize = 100;
+/// Longest name a visitor of a web channel gives.
+pub const MAX_WEB_VISITOR_NAME_CHARS: usize = 80;
 /// Longest `Idempotency-Key` of `POST /api/chat/send`, in characters.
 pub const MAX_IDEMPOTENCY_KEY_CHARS: usize = 200;
 
@@ -491,6 +494,18 @@ pub struct WebChatSendDto {
     /// A person has the conversation: no bot reply is coming, an operator will answer.
     #[serde(rename = "humanInTheLoop")]
     pub human_in_the_loop: bool,
+}
+
+/// `GET /api/chat/channel?channelKey=`: what the page of a web chat needs, public.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct WebChatChannelDto {
+    /// The company as its sign-in page shows it.
+    pub brand: PublicBrandDto,
+    /// The hosts the chat may appear on (`frame-ancestors`).
+    pub sites: Vec<String>,
+    /// Whether it takes messages: it has at least one site.
+    pub open: bool,
 }
 
 /// One message of the public web chat. No internal ids of the console beyond the message id.

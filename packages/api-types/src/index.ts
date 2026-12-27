@@ -981,14 +981,17 @@ export interface ChannelFiguresDto {
 	unanswered: number;
 }
 
-/** A provider line (for Meta Cloud API: one WhatsApp `phone_number_id`). */
+/** A line of a channel: one WhatsApp `phone_number_id`, or one web chat. */
 export interface ChannelLineDto {
 	id: string;
 	/** `Whatsapp`, `Instagram`, `TikTok` or `Web`. */
 	channel: string;
-	/** `meta_cloud`. */
+	/** `meta_cloud` or `web`. */
 	provider: string;
-	/** The provider's id of the line (Meta `phone_number_id`). Immutable. */
+	/**
+	 * The provider's id of the line (Meta `phone_number_id`). For `web`, the public channel key
+	 * the server made: it goes in the snippet and is not a secret. Immutable.
+	 */
 	externalLineId: string;
 	displayName: string;
 	isActive: boolean;
@@ -1000,7 +1003,10 @@ export interface ChannelLineDto {
 	appSecretCredential?: string | null;
 	/** `assistant` or `people` (the assistant does not answer: the chat waits for a person). */
 	responder: string;
-	/** `pending` (not connected or not proven yet), `working` or `rejected` (Meta refused the key). */
+	/**
+	 * `pending` (not connected or not proven yet), `working` or `rejected` (Meta refused the key).
+	 * A web chat works while it is on and has an authorized site.
+	 */
 	state: string;
 	/** The line is on and its connection got no answer from Meta: it may already receive. */
 	connectionUnconfirmed: boolean;
@@ -1084,6 +1090,15 @@ export interface ChannelStepDto {
 /** `POST .../lines/{id}/connect`, `/test` and `/disconnect`. */
 export interface ChannelOperationDto {
 	steps: ChannelStepDto[];
+	line: ChannelLineDto;
+}
+
+/**
+ * `GET` and `PUT .../lines/{id}/sites`: the hosts, lower case and sorted, and the line they belong
+ * to (its `state` follows from them).
+ */
+export interface ChannelSitesDto {
+	sites: string[];
 	line: ChannelLineDto;
 }
 
@@ -1530,7 +1545,10 @@ export interface CreateAssistantConfigRequest {
 	assistantConfig: AssistantConfig;
 }
 
-/** `POST /api/v1/admin/integrations/channels/lines` body. */
+/**
+ * `POST /api/v1/admin/integrations/channels/lines` body. A `Web` line takes `channel` and
+ * `displayName` only.
+ */
 export interface CreateChannelLineRequest {
 	channel?: string;
 	externalLineId?: string;
@@ -2737,6 +2755,14 @@ export interface RenameRoleRequest {
  */
 export interface ReorderRequest {
 	slugs?: string[];
+}
+
+/**
+ * `PUT .../lines/{id}/sites` body: the whole list. Bare host names (no scheme, port, path or
+ * wildcard); an international name goes in its punycode form (`xn--`).
+ */
+export interface ReplaceChannelSitesRequest {
+	sites?: string[];
 }
 
 /** `POST /api/v1/auth/password/reset` request: spends the link and sets the password (`204`). */
@@ -4089,6 +4115,16 @@ export interface ViewWriteRequest {
 	is_default?: boolean;
 	/** `true` when a person asked for this write; a view they saved only takes such writes. */
 	saved_by_person?: boolean;
+}
+
+/** `GET /api/chat/channel?channelKey=`: what the page of a web chat needs, public. */
+export interface WebChatChannelDto {
+	/** The company as its sign-in page shows it. */
+	brand: PublicBrandDto;
+	/** The hosts the chat may appear on (`frame-ancestors`). */
+	sites: string[];
+	/** Whether it takes messages: it has at least one site. */
+	open: boolean;
 }
 
 /** One message of the public web chat. No internal ids of the console beyond the message id. */

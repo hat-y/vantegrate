@@ -10,7 +10,11 @@ async fn whatsapp(host: &str, token: &str) -> String {
 }
 
 async fn created(host: &str, token: &str, channel: &str) -> String {
-    let body = json!({ "channel": channel, "externalLineId": phone_id(), "displayName": "FAKE" });
+    let mut body = json!({ "channel": channel, "displayName": "FAKE" });
+    // A web chat line takes a name only.
+    if channel != "Web" {
+        body["externalLineId"] = json!(phone_id());
+    }
     let res = call(
         Method::POST,
         host,

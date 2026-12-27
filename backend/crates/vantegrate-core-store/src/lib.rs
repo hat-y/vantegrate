@@ -10,6 +10,7 @@ pub mod auth;
 pub mod catalog;
 pub mod channel_figures;
 pub mod channel_integrations;
+pub mod channel_sites;
 pub mod chat;
 pub mod chat_assign;
 pub mod chat_block;

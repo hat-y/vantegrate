@@ -180,7 +180,11 @@ async fn the_channel_figures_and_messages_never_read_all_the_messages() {
         ("last", sqlx::query(&last).bind(t.id), "channel_line_id ="),
         (
             "messages",
-            sqlx::query(&messages).bind(t.id).bind(line).bind(20_i64),
+            sqlx::query(&messages)
+                .bind(t.id)
+                .bind(line)
+                .bind(20_i64)
+                .bind(false),
             "channel_line_id =",
         ),
     ] {

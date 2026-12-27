@@ -1115,16 +1115,16 @@ async fn saving_the_company_token_does_not_change_a_web_line() {
     ensure_credentials().await;
     let admin = admin(ACME).await;
     let path = format!("{CHANNELS}/lines");
-    let body = json!({ "channel": "Web", "externalLineId": unique("web"), "displayName": "Web" });
+    let body = json!({ "channel": "Web", "displayName": "Web" });
     let res = api(Method::POST, ACME, &path, Some(&admin), Some(body)).await;
     res.assert_status(201);
     let id = res.json()["id"].as_str().unwrap().to_string();
-    // A line from before lines were connected from here shows as working.
-    sqlx::query("UPDATE channel_lines SET predates_connect = true WHERE id = $1::uuid")
-        .bind(&id)
-        .execute(&sql().await)
+    // A web chat works once it has a site to appear on.
+    let sites = format!("{path}/{id}/sites");
+    let body = Some(json!({ "sites": ["shop.example.com"] }));
+    api(Method::PUT, ACME, &sites, Some(&admin), body)
         .await
-        .unwrap();
+        .assert_status(200);
     let state = || async {
         let res = api(Method::GET, ACME, CHANNELS, Some(&admin), None).await;
         let lines = res.json()["lines"].as_array().unwrap().clone();

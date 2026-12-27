@@ -136,3 +136,75 @@ async fn reads_are_limited_per_ip_and_per_session_and_never_create_anything() {
     // another session from a fresh address still reads
     read_as(&fresh_ip(), &session()).await.assert_status(200);
 }
+
+/// New conversations of one web channel from one address in an hour, and from all of them.
+const NEW_PER_ADDRESS: usize = 30;
+const NEW_PER_CHANNEL: usize = 300;
+
+fn with_key(key: &str, session: &str) -> Value {
+    json!({ "sessionId": session, "chatInput": "SILENT nuevo", "channelKey": key,
+            "displayName": "Ana" })
+}
+
+/// A web channel nobody else uses, attended by people so no bot job is queued.
+async fn quiet_line() -> keyed::WebLine {
+    let token = admin(ACME).await;
+    let line = keyed::web_line(ACME, &token).await;
+    let path = format!("/api/v1/admin/integrations/channels/lines/{}", line.id);
+    api(
+        Method::PATCH,
+        ACME,
+        &path,
+        &token,
+        Some(json!({ "responder": "people" })),
+    )
+    .await
+    .assert_status(200);
+    line
+}
+
+fn assert_new_limited(res: &Res) {
+    res.assert_problem(429, "RATE_LIMITED");
+    let secs: u64 = res.retry_after.as_deref().unwrap().parse().unwrap();
+    assert!((1..=3600).contains(&secs), "Retry-After {secs}");
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn one_address_opens_a_bounded_number_of_conversations_on_a_channel() {
+    let line = quiet_line().await;
+    let first = session();
+    for i in 0..NEW_PER_ADDRESS {
+        let s = if i == 0 { first.clone() } else { session() };
+        keyed::post(ACME, &with_key(&line.key, &s))
+            .await
+            .assert_status(202);
+    }
+    let refused = session();
+    assert_new_limited(&keyed::post(ACME, &with_key(&line.key, &refused)).await);
+    assert!(conversations(ACME, &refused).await.is_empty());
+    // A conversation that already exists is not a new one.
+    keyed::post(ACME, &with_key(&line.key, &first))
+        .await
+        .assert_status(202);
+    let other = quiet_line().await;
+    keyed::post(ACME, &with_key(&other.key, &session()))
+        .await
+        .assert_status(202);
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, LIMITS_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn a_channel_takes_a_bounded_number_of_new_conversations_an_hour() {
+    let line = quiet_line().await;
+    let open = |s: String| {
+        let body = with_key(&line.key, &s);
+        async move { send_to(&limits(), ACME, &body, &from(&fresh_ip())).await }
+    };
+    for _ in 0..NEW_PER_CHANNEL {
+        open(session()).await.assert_status(202);
+    }
+    let refused = session();
+    assert_new_limited(&open(refused.clone()).await);
+    assert!(conversations(ACME, &refused).await.is_empty());
+}

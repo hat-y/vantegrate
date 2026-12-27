@@ -8,12 +8,17 @@
 //! Defaults (per [`WebChatLimits::default`]): send 30 per IP and 10 per session per 60 s window;
 //! read 120 per IP and 30 per session per 60 s window (the widget polls every 5 s = 12 per
 //! minute per open tab; the IP budget leaves room for an office behind one NAT).
+//!
+//! A web channel (S32) also bounds the conversations it opens per hour: 30 from one address and
+//! 300 in all. An address over its own budget does not spend the channel's.
 
 use std::collections::HashMap;
 use std::hash::Hash;
 use std::net::IpAddr;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
+
+use uuid::Uuid;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WebChatLimits {
@@ -38,6 +43,13 @@ impl Default for WebChatLimits {
         }
     }
 }
+
+/// The window of the budgets of new conversations.
+pub const NEW_WINDOW: Duration = Duration::from_secs(3600);
+/// New conversations of one channel from one address per [`NEW_WINDOW`].
+pub const NEW_PER_ADDRESS: u32 = 30;
+/// New conversations of one channel per [`NEW_WINDOW`].
+pub const NEW_PER_CHANNEL: u32 = 300;
 
 /// Refused; the caller may retry after this many seconds (at least one).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -96,6 +108,8 @@ struct State {
     send_sessions: Windows<(String, String)>,
     read_ips: Windows<IpAddr>,
     read_sessions: Windows<(String, String)>,
+    new_from: Windows<(Uuid, IpAddr)>,
+    new_on: Windows<Uuid>,
 }
 
 pub struct WebChatLimiter {
@@ -112,6 +126,8 @@ impl WebChatLimiter {
                 send_sessions: Windows::new(n),
                 read_ips: Windows::new(n),
                 read_sessions: Windows::new(n),
+                new_from: Windows::new(n),
+                new_on: Windows::new(n),
             }),
             limits,
         }
@@ -141,6 +157,20 @@ impl WebChatLimiter {
         self.state()
             .send_sessions
             .hit(&key, l.send_session_max, l.window, now)
+    }
+
+    /// One more conversation opened on the channel `line` from `ip`.
+    pub fn check_new_conversation(
+        &self,
+        line: Uuid,
+        ip: IpAddr,
+        now: Instant,
+    ) -> Result<(), Limited> {
+        let mut state = self.state();
+        state
+            .new_from
+            .hit(&(line, ip), NEW_PER_ADDRESS, NEW_WINDOW, now)?;
+        state.new_on.hit(&line, NEW_PER_CHANNEL, NEW_WINDOW, now)
     }
 
     pub fn check_read_ip(&self, ip: IpAddr, now: Instant) -> Result<(), Limited> {
@@ -214,6 +244,33 @@ mod tests {
         let ip: IpAddr = "10.0.0.2".parse().unwrap();
         assert!(l.check_send_ip(ip, t).is_ok());
         assert!(l.check_read_ip(ip, t).is_ok());
+    }
+
+    #[test]
+    fn a_refused_address_does_not_spend_the_channel_and_both_windows_reopen() {
+        let l = limiter(1, 1_000);
+        let t = Instant::now();
+        let line = Uuid::from_u128(1);
+        let ip = |n: u32| IpAddr::from(std::net::Ipv4Addr::from(n));
+        for _ in 0..NEW_PER_ADDRESS {
+            assert!(l.check_new_conversation(line, ip(1), t).is_ok());
+        }
+        for _ in 0..NEW_PER_CHANNEL {
+            let e = l.check_new_conversation(line, ip(1), t).unwrap_err();
+            assert_eq!(e.retry_after_secs, 3600);
+        }
+        for n in NEW_PER_ADDRESS..NEW_PER_CHANNEL {
+            assert!(l.check_new_conversation(line, ip(n + 1), t).is_ok());
+        }
+        assert!(l.check_new_conversation(line, ip(9_999), t).is_err());
+        assert!(
+            l.check_new_conversation(Uuid::from_u128(2), ip(1), t)
+                .is_ok()
+        );
+        assert!(
+            l.check_new_conversation(line, ip(1), t + NEW_WINDOW)
+                .is_ok()
+        );
     }
 
     #[test]

@@ -14,6 +14,12 @@
 //! | `PATCH /lines/{id}` | 200 line | 400, 404 `CHANNEL_LINE_NOT_FOUND` |
 //! | `PUT /credentials/{kind}` | 200 `{kind, configured, fingerprint, updatedAt}` | 400, 403, 404, 503 `INTEGRATIONS_NOT_CONFIGURED` |
 //! | `POST /lines/{id}/connect`, `test`, `disconnect`, `manual` | see [`crate::channel_connection`] | |
+//! | `GET`, `PUT /lines/{id}/sites` | 200 `{sites, line}` (web chat lines) | 400, 403, 404 |
+//!
+//! A `Web` line (S32) takes `channel` and `displayName` only: the server makes its public key
+//! (`externalLineId`, provider `web`). It holds no credential, so the channels grant is enough to
+//! create it, turn it off and on (`isActive`) and choose who answers; `accountId` and the
+//! credential references are refused on it, and the operations with Meta answer 400.
 //!
 //! `kind` is `access_token`, `app_secret` or `verify_token`. A credential is write-only: no
 //! response, audit row or log line ever carries its value; the API shows `configured` and the
@@ -27,7 +33,6 @@
 //! server's `CHANNEL_SECRETS_KEY` lines still work and credential writes answer 503.
 
 use std::collections::HashMap;
-use std::collections::hash_map::Entry;
 
 use axum::Json;
 use axum::Router;
@@ -40,16 +45,18 @@ use axum::routing::{get, patch, put};
 use chrono::Utc;
 use serde_json::Value;
 use uuid::Uuid;
+use vantegrate_core_auth::new_link_token;
 use vantegrate_core_store::channel_integrations::{
     ChannelLine, CreateLine, CredentialStatus, LineChanges, NewChannelLine, PROVIDER_META_CLOUD,
-    SECRET_KINDS,
+    PROVIDER_WEB, SECRET_KINDS,
 };
 use vantegrate_core_store::vantios::{month_start, next_month_start};
 use vantegrate_core_store::{StoreError, TenantTx};
 use vantegrate_core_types::FieldError;
 use vantegrate_core_types::channel_integrations::{
     CHANNELS, ChannelCredentialStatusDto, ChannelFiguresDto, ChannelIntegrationsDto,
-    ChannelLineDto, ChannelMessageDto, ChannelMessagesDto, CreateChannelLineRequest, RESPONDERS,
+    ChannelLineDto, ChannelMessageDto, ChannelMessagesDto, ChannelSitesDto,
+    CreateChannelLineRequest, MAX_CHANNEL_SITES, RESPONDERS, ReplaceChannelSitesRequest,
     UpdateChannelLineRequest,
 };
 use vantegrate_core_types::chat::TOOL_READ;
@@ -113,6 +120,7 @@ pub fn routes() -> Router<AppState> {
         .route("/lines", axum::routing::post(create_line))
         .route("/lines/{id}", patch(update_line))
         .route("/lines/{id}/messages", get(line_messages))
+        .route("/lines/{id}/sites", get(read_sites).put(replace_sites))
         .route("/credentials/{kind}", put(put_credential))
         .merge(crate::channel_connection::routes())
 }
@@ -221,27 +229,12 @@ async fn line_messages(
     {
         return Err(not_found());
     }
-    // The console's rule (L19): only Arconte sees the chats that carry a document. Those are
-    // picked from the newest the server ever gives.
+    // The console's rule (L19): only Arconte sees the chats that carry a document.
     let scoped = console_licence(&access.principal.modules).is_some_and(|l| l.arconte_only);
-    let mut rows = tx
-        .channel_line_messages(id, if scoped { MESSAGES_MAX } else { limit })
+    let rows = tx
+        .channel_line_messages(id, limit, scoped)
         .await
         .map_err(|e| internal(&e))?;
-    if scoped {
-        let mut documented = HashMap::new();
-        for row in &rows {
-            if let Entry::Vacant(seen) = documented.entry(row.conversation_id) {
-                let has = tx
-                    .conversation_has_arconte_documents(row.conversation_id)
-                    .await
-                    .map_err(|e| internal(&e))?;
-                seen.insert(has);
-            }
-        }
-        rows.retain(|r| documented[&r.conversation_id]);
-        rows.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
-    }
     Ok(Json(ChannelMessagesDto {
         messages: rows
             .into_iter()
@@ -380,20 +373,31 @@ async fn create_line(
 ) -> Result<Response, ApiError> {
     let mut members = vec!["channel", "externalLineId", "displayName"];
     members.extend(REFERENCE_MEMBERS);
-    let (req, _): (CreateChannelLineRequest, _) = parse_members(&body, &members, &[])?;
+    let (req, sent): (CreateChannelLineRequest, _) = parse_members(&body, &members, &[])?;
+    let web = req.channel == "Web";
     let mut f = Fields::new();
     f.check(
         CHANNELS.contains(&req.channel.as_str()),
         "/channel",
         &format!("channel must be one of {}", CHANNELS.join(", ")),
     );
-    f.check(
-        valid_line_id(&req.external_line_id),
-        "/externalLineId",
-        "externalLineId is required: 1-100 letters, digits, '.', '_' or '-' (Meta phone_number_id)",
-    );
+    if web {
+        for member in std::iter::once("externalLineId").chain(REFERENCE_MEMBERS) {
+            f.check(
+                !sent.contains_key(member),
+                &format!("/{member}"),
+                "Un chat web solo lleva un nombre",
+            );
+        }
+    } else {
+        f.check(
+            valid_line_id(&req.external_line_id),
+            "/externalLineId",
+            "externalLineId is required: 1-100 letters, digits, '.', '_' or '-' (Meta phone_number_id)",
+        );
+    }
     let names_credential =
-        req.access_token_credential.is_some() || req.app_secret_credential.is_some();
+        !web && (req.access_token_credential.is_some() || req.app_secret_credential.is_some());
     if names_credential {
         require_grant(&guard.principal.capabilities)?;
     }
@@ -402,14 +406,16 @@ async fn create_line(
     f.finish()?;
     let mut tx = begin(&state, &guard.principal.tenant).await?;
     recheck::<SelliumChannels>(&mut tx, guard.principal.user.id).await?;
-    // A new line is active: with a secret to check signatures with, it receives at once.
+    // A new line is active: with a secret to check signatures with, it receives at once. A web
+    // chat holds no credential and takes messages only once it has a site.
     let receives = names_credential
-        || tx
-            .channel_credential_statuses(PROVIDER_META_CLOUD)
-            .await
-            .map_err(|e| internal(&e))?
-            .iter()
-            .any(|s| s.kind == "app_secret");
+        || !web
+            && tx
+                .channel_credential_statuses(PROVIDER_META_CLOUD)
+                .await
+                .map_err(|e| internal(&e))?
+                .iter()
+                .any(|s| s.kind == "app_secret");
     if receives {
         guard_reference_write(&mut tx, guard.principal.user.id).await?;
     }
@@ -419,9 +425,11 @@ async fn create_line(
         req.app_secret_credential.as_deref(),
     )
     .await?;
+    // Public, so only unguessable enough that nobody meets another company's by chance.
+    let key = web.then(|| format!("web_{}", new_link_token()));
     let new = NewChannelLine {
         channel: &req.channel,
-        external_line_id: &req.external_line_id,
+        external_line_id: key.as_deref().unwrap_or(&req.external_line_id),
         display_name: req.display_name.trim(),
         account_id: req.account_id.as_deref(),
         access_token_credential: req.access_token_credential.as_deref(),
@@ -485,14 +493,35 @@ async fn update_line(
         "/responder",
         &format!("responder must be one of {}", RESPONDERS.join(", ")),
     );
+    // A line never changes its provider, so reading it before the write decides nothing stale.
+    let web = match Uuid::parse_str(&id) {
+        Ok(id) => begin(&state, &guard.principal.tenant)
+            .await?
+            .channel_line(id)
+            .await
+            .map_err(|e| internal(&e))?
+            .is_some_and(|l| l.provider == PROVIDER_WEB),
+        Err(_) => false,
+    };
+    if web {
+        for member in REFERENCE_MEMBERS {
+            f.check(
+                !map.contains_key(member),
+                &format!("/{member}"),
+                "Un chat web no usa cuenta ni claves",
+            );
+        }
+    }
     let account = req.account_id.as_ref().map(Option::as_deref);
     let token = req.access_token_credential.as_ref().map(Option::as_deref);
     let secret = req.app_secret_credential.as_ref().map(Option::as_deref);
     check_account_id(&mut f, account.flatten());
     // What the line receives and answers with, or whether it does: clearing included.
-    let touches_keys = ["accessTokenCredential", "appSecretCredential", "isActive"]
-        .iter()
-        .any(|member| map.contains_key(*member));
+    // A web chat holds none: the channels grant is enough for it.
+    let touches_keys = !web
+        && ["accessTokenCredential", "appSecretCredential", "isActive"]
+            .iter()
+            .any(|member| map.contains_key(*member));
     if touches_keys {
         require_grant(&guard.principal.capabilities)?;
     }
@@ -511,10 +540,14 @@ async fn update_line(
         .await
         .map_err(|e| internal(&e))?;
     let current = tx.channel_line(id).await.map_err(|e| internal(&e))?;
-    if req.responder.is_some() && current.as_ref().is_some_and(|l| l.channel != "Whatsapp") {
+    if req.responder.is_some()
+        && current
+            .as_ref()
+            .is_some_and(|l| l.channel != "Whatsapp" && l.provider != PROVIDER_WEB)
+    {
         return Err(ApiError::validation(vec![FieldError {
             pointer: "/responder".into(),
-            detail: "Por ahora solo un canal de WhatsApp elige quién contesta".into(),
+            detail: "Solo un canal de WhatsApp o un chat web elige quién contesta".into(),
         }]));
     }
     if tx.channel_line_held(id).await.map_err(|e| internal(&e))?
@@ -546,6 +579,121 @@ async fn update_line(
     };
     tx.commit().await.map_err(|e| internal(&e))?;
     Ok(Json(render_line(line)))
+}
+
+/// A bare host name, lower case: what a `frame-ancestors` source may safely be. No scheme, port,
+/// path, wildcard, address or `localhost`; an international name in its punycode form.
+fn site_host(raw: &str) -> Option<String> {
+    let host = raw.trim();
+    // ASCII first: lowercasing must not turn a look-alike letter into a plain one.
+    if !host.is_ascii() || host.len() > 253 {
+        return None;
+    }
+    let host = host.to_ascii_lowercase();
+    let labels: Vec<&str> = host.split('.').collect();
+    let label = |l: &&str| {
+        (1..=63).contains(&l.len())
+            && l.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+            && !l.starts_with('-')
+            && !l.ends_with('-')
+    };
+    let top = labels.last()?;
+    // A numeric or hexadecimal last label is how an address is written.
+    let named = top.starts_with("xn--") || top.bytes().all(|b| b.is_ascii_alphabetic());
+    (labels.len() > 1 && labels.iter().all(label) && named && *top != "localhost").then_some(host)
+}
+
+/// The validated hosts, sorted and without repeats.
+fn site_hosts(sent: &[String]) -> Result<Vec<String>, ApiError> {
+    let mut f = Fields::new();
+    f.check(
+        sent.len() <= MAX_CHANNEL_SITES,
+        "/sites",
+        &format!("Hasta {MAX_CHANNEL_SITES} sitios"),
+    );
+    let mut hosts = Vec::new();
+    for (i, raw) in sent.iter().enumerate().take(MAX_CHANNEL_SITES) {
+        match site_host(raw) {
+            Some(host) => hosts.push(host),
+            None => {
+                f.check(
+                    false,
+                    &format!("/sites/{i}"),
+                    "Escribí solo el dominio, como tienda.com.ar (sin https://, barra, puerto ni *; \
+                     uno con acentos o ñ, en su forma xn--)",
+                );
+            }
+        }
+    }
+    f.finish()?;
+    hosts.sort();
+    hosts.dedup();
+    Ok(hosts)
+}
+
+/// The web chat line of `id`, or why it has no sites.
+async fn web_line(tx: &mut TenantTx, id: Uuid) -> Result<ChannelLine, ApiError> {
+    let line = tx
+        .channel_line(id)
+        .await
+        .map_err(|e| internal(&e))?
+        .ok_or_else(not_found)?;
+    if line.provider != PROVIDER_WEB {
+        return Err(ApiError::validation(vec![FieldError {
+            pointer: String::new(),
+            detail: "Solo un chat web lleva sitios autorizados".into(),
+        }]));
+    }
+    Ok(line)
+}
+
+async fn read_sites(
+    State(state): State<AppState>,
+    access: ChannelsAccess,
+    Path(id): Path<String>,
+) -> Result<Json<ChannelSitesDto>, ApiError> {
+    let id = Uuid::parse_str(&id).map_err(|_| not_found())?;
+    let mut tx = begin(&state, &access.principal.tenant).await?;
+    let line = web_line(&mut tx, id).await?;
+    let sites = tx.channel_sites(id).await.map_err(|e| internal(&e))?;
+    Ok(Json(ChannelSitesDto {
+        sites,
+        line: render_line(line),
+    }))
+}
+
+async fn replace_sites(
+    State(state): State<AppState>,
+    guard: ChannelsAccess,
+    Path(id): Path<String>,
+    body: Bytes,
+) -> Result<Json<ChannelSitesDto>, ApiError> {
+    let (req, map): (ReplaceChannelSitesRequest, _) = parse_members(&body, &["sites"], &[])?;
+    // Absent is not «none»: an empty list is how every site is removed.
+    if !map.contains_key("sites") {
+        return Err(ApiError::validation(vec![FieldError {
+            pointer: "/sites".into(),
+            detail: "sites is required".into(),
+        }]));
+    }
+    let hosts = site_hosts(&req.sites)?;
+    let id = Uuid::parse_str(&id).map_err(|_| not_found())?;
+    let actor = guard.principal.user.id;
+    let mut tx = begin(&state, &guard.principal.tenant).await?;
+    recheck::<SelliumChannels>(&mut tx, actor).await?;
+    tx.lock_channel_integrations()
+        .await
+        .map_err(|e| internal(&e))?;
+    web_line(&mut tx, id).await?;
+    tx.replace_channel_sites(id, &hosts, actor)
+        .await
+        .map_err(|e| internal(&e))?;
+    let line = web_line(&mut tx, id).await?;
+    tx.commit().await.map_err(|e| internal(&e))?;
+    Ok(Json(ChannelSitesDto {
+        sites: hosts,
+        line: render_line(line),
+    }))
 }
 
 pub(crate) fn not_found() -> ApiError {
@@ -668,6 +816,33 @@ mod tests {
         }
         let max = format!(r#"{{"value":"{}"}}"#, "x".repeat(MAX_CREDENTIAL_BYTES));
         assert!(parse_credential(&body(&max)).is_ok());
+    }
+
+    #[test]
+    fn a_site_is_a_bare_host_name_and_never_an_address() {
+        for (raw, host) in [
+            (" Tienda.COM.ar ", "tienda.com.ar"),
+            ("a-b.example.shop", "a-b.example.shop"),
+            ("xn--and-6ma2c.xn--p1ai", "xn--and-6ma2c.xn--p1ai"),
+        ] {
+            assert_eq!(site_host(raw).as_deref(), Some(host));
+        }
+        let long = format!("{}.com", "a".repeat(64));
+        for bad in [
+            "com",
+            "a..com",
+            ".a.com",
+            "1.2.3.4",
+            "1.2.3.0x4",
+            "a.com'",
+            "a.com;x",
+            "a_b.com",
+            "K.com\u{212a}",
+            "\u{212a}.com",
+            long.as_str(),
+        ] {
+            assert_eq!(site_host(bad), None, "{bad:?}");
+        }
     }
 
     #[test]

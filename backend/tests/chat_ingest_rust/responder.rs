@@ -105,11 +105,19 @@ async fn who_answers_is_changed_through_the_line_and_audited() {
 #[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
 async fn only_a_whatsapp_line_chooses_who_answers() {
     let t = admin(ACME).await;
-    let body = json!({ "channel": "Web", "externalLineId": unique("web"), "displayName": "Web" });
-    let path = format!("{CHANNELS}/lines");
-    let made = api(Method::POST, ACME, &path, Some(&t), Some(body)).await;
-    made.assert_status(201);
-    let id = made.json()["id"].as_str().unwrap().to_string();
+    // A web line from before web chats had a key: nothing is received by it.
+    let id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO channel_lines (id, tenant_id, channel, provider, external_line_id, \
+            display_name) \
+         SELECT $1, id, 'Web', 'meta_cloud', $2, 'Web' FROM tenants WHERE slug = 'acme'",
+    )
+    .bind(id)
+    .bind(unique("web"))
+    .execute(&sql().await)
+    .await
+    .unwrap();
+    let id = id.to_string();
     for responder in ["people", "assistant"] {
         let res = patch(&t, &id, json!({ "responder": responder })).await;
         res.assert_status(400);
