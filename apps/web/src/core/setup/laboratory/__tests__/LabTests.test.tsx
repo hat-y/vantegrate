@@ -234,7 +234,7 @@ describe('Laboratorio › Pruebas', () => {
     await within(table).findAllByText('GPT Mini');
     const rows = within(table).getAllByRole('row').slice(1).map((r) => r.textContent);
     expect(rows[0]).toContain('En curso · 84 de 180 lecturas');
-    expect(rows[1]).toBe('GPT MiniContra Gemini LiteReservados20/12/2026180US$ 0,42Conviene');
+    expect(rows[1]).toBe('GPT MiniContra Gemini LiteConvieneReservados20/12/2026180US$ 0,42');
     expect(rows[2]).toContain('Para mejorar');
     expect(rows[2]).toContain('Sin costo informado');
     expect(rows[2]).not.toContain('US$ 0,00');
