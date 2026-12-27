@@ -813,3 +813,74 @@ fn a_much_cheaper_version_is_found() {
         assert!(better >= least, "{noise:?}: {better}");
     }
 }
+
+#[test]
+fn an_error_is_not_cleared_with_confirmations_that_were_lost() {
+    let lost = |trials: &mut Vec<Trial>, from: usize| {
+        for t in &mut trials[from..] {
+            *t = trial(t.number, R::Lost, 500, 1000);
+        }
+    };
+    let mut cases = good(1);
+    cases[0].tried = readings([R::Serious; 3]);
+    confirm(&mut cases[0], R::Pass, R::Pass);
+    assert_eq!(decide(&cases, RULES).serious, [], "ten clean readings");
+    lost(&mut cases[0].tried, 4);
+    assert_eq!(decide(&cases, RULES).serious, [(0, false)], "one of ten");
+
+    // Three of three that came were serious; four of ten of the one in use.
+    slips(&mut cases[0].tried, 1);
+    for (n, t) in (4..7).zip(&mut cases[0].tried[3..6]) {
+        *t = trial(n, R::Serious, 500, 1000);
+    }
+    for (n, t) in (4..8).zip(&mut cases[0].used[3..7]) {
+        *t = trial(n, R::Serious, 500, 1000);
+    }
+    assert_eq!(decide(&cases, RULES).serious, [(0, false)]);
+}
+
+#[test]
+fn an_invoice_the_new_one_did_not_finish_is_no_candidate() {
+    let mut cases = good(1);
+    cases[0].tried = readings([R::Serious, R::Serious, R::Lost]);
+    assert!(candidates(&cases).is_empty());
+}
+
+#[test]
+fn as_often_in_the_ten_is_not_confirmed_even_when_the_whole_test_is() {
+    let mut cases = good(2);
+    for c in &mut cases {
+        c.tried = readings([R::Serious; 3]);
+    }
+    confirm(&mut cases[0], R::Pass, R::Serious);
+    confirm(&mut cases[1], R::Pass, R::Pass);
+    slips(&mut cases[1].used, 1);
+    slips(&mut cases[1].tried, 1);
+    assert_eq!(decide(&cases, RULES).serious, [(0, true)]);
+}
+
+#[test]
+fn a_clean_copy_is_not_to_look_at_while_its_confirmations_are_unread() {
+    let mut cases = good(1);
+    cases[0].tried = readings([R::Serious; 3]);
+    cases.push(case(0, GOOD, GOOD));
+    let stopped = Rules {
+        finished: false,
+        ..RULES
+    };
+    assert_eq!(decide(&cases, stopped).serious, [(0, false)]);
+}
+
+#[test]
+fn nothing_is_confirmed_while_the_confirmations_of_a_candidate_are_unread() {
+    let mut cases = good(2);
+    for c in &mut cases {
+        c.tried = readings([R::Serious; 3]);
+    }
+    confirm(&mut cases[0], R::Pass, R::Serious);
+    let stopped = Rules {
+        finished: false,
+        ..RULES
+    };
+    assert_eq!(decide(&cases, stopped).serious, [(0, false), (1, false)]);
+}

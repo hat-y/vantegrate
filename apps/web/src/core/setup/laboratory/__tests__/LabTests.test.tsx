@@ -438,7 +438,7 @@ describe('Laboratorio › Pruebas', () => {
   });
 
   const SENTENCES: Record<string, string> = {
-    'serious-failure': 'El modelo probado se equivoca en datos graves más que el de hoy. Se confirmó leyendo esas facturas varias veces más.',
+    'serious-failure': 'En algunas facturas, el modelo probado se equivoca en datos graves más que el de hoy. Se confirmó leyéndolas varias veces más.',
     'loses-more': 'El modelo probado falla en bastantes más facturas de las que mejora.',
     'improve-group': 'Se usaron las facturas «Para mejorar»: sirven para ver qué falla. Para decidir, probá con las reservadas.',
     'not-finished': 'La prueba se cortó antes de terminar y no alcanza para decidir. Lo que quedó sin leer no cuenta como falla.',
@@ -446,7 +446,7 @@ describe('Laboratorio › Pruebas', () => {
     'few-invoices': 'Se pudieron comparar menos de 30 facturas, y con tan pocas no se puede recomendar un cambio.',
     'wins-more': 'El modelo probado lee bien bastantes más facturas que el de hoy.',
     cheaper: 'Sale más barato o tarda menos, y no lee peor de lo que aceptás arriesgar (10 de cada 100 facturas).',
-    'serious-to-review': 'El modelo probado erró datos graves más veces que el de hoy, pero no alcanza para confirmarlo. Mirá esas facturas antes de cambiar.',
+    'serious-to-review': 'En algunas facturas, el modelo probado tuvo errores graves más veces que el de hoy, pero no alcanza para confirmarlo. Miralas antes de cambiar.',
     'not-proven': 'Con estas facturas no se pudo comprobar que uno sea mejor que el otro. No quiere decir que sean iguales.',
   };
 

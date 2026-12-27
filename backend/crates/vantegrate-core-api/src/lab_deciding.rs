@@ -199,7 +199,8 @@ type Again = ((usize, usize), (usize, usize));
 
 /// The candidates that count against the new version, and whether each is confirmed: by one exact
 /// test over all of them together. When it does not prove it, each invoice is looked at: where the
-/// new one did not fail more times than the one in use in the ten, it is left out.
+/// new one did not fail more times than the one in use in the ten, it is left out. Fewer than ten
+/// clear nothing: what was lost could have failed.
 fn confirmed(cases: &[Case]) -> Vec<(usize, bool)> {
     let again: Vec<(usize, Option<Again>)> = candidates(cases)
         .into_iter()
@@ -214,6 +215,12 @@ fn confirmed(cases: &[Case]) -> Vec<(usize, bool)> {
         .map(|(_, both)| both.map(|(t, u)| (t.0, u.0, t.1, u.1)))
         .collect();
     let proven = strata.is_some_and(|s| stratified_tail(&s) <= ALPHA);
+    let whole = |(t, u): Again| t.1.min(u.1) >= LAB_TEST_CONFIRMATIONS as usize;
+    let with_losses: BTreeSet<&str> = again
+        .iter()
+        .filter(|(_, both)| both.is_some_and(|b| !whole(b)))
+        .map(|(i, _)| cases[*i].invoice.as_str())
+        .collect();
     // Per invoice, over its copies: `None` while some confirmation is still to be read.
     let mut totals: BTreeMap<&str, Option<Again>> = BTreeMap::new();
     for (i, both) in &again {
@@ -232,10 +239,12 @@ fn confirmed(cases: &[Case]) -> Vec<(usize, bool)> {
                 return Some((i, true));
             }
             let stays = match totals.get(case.invoice.as_str()).copied().flatten() {
-                // Cleared only when the new one was read again and did not fail more.
                 Some((t, u)) => {
-                    let repeated = t.0 > u.0 || t.1 == 0;
-                    repeated && both.is_some_and(|(t, u)| t.0 > u.0 || t.1 == 0)
+                    let losses = with_losses.contains(case.invoice.as_str());
+                    (losses || t.0 > u.0)
+                        && both.is_some_and(|b| {
+                            b.0.0 > b.1.0 || (!whole(b) && failed_more_at_first(case))
+                        })
                 }
                 None => failed_more_at_first(case),
             };

@@ -10,7 +10,7 @@ export const VERDICT_LABEL: Record<`${LabVerdict}`, string> = {
 /** One sentence per reason; `margin` is the points of quality the test accepted to risk. */
 export const REASON_TEXT: Record<`${LabVerdictReason}`, (margin: number) => string> = {
   'serious-failure': () =>
-    'El modelo probado se equivoca en datos graves más que el de hoy. Se confirmó leyendo esas facturas varias veces más.',
+    'En algunas facturas, el modelo probado se equivoca en datos graves más que el de hoy. Se confirmó leyéndolas varias veces más.',
   'loses-more': () => 'El modelo probado falla en bastantes más facturas de las que mejora.',
   'improve-group': () =>
     'Se usaron las facturas «Para mejorar»: sirven para ver qué falla. Para decidir, probá con las reservadas.',
@@ -25,7 +25,7 @@ export const REASON_TEXT: Record<`${LabVerdictReason}`, (margin: number) => stri
   'cheaper': (margin) =>
     `Sale más barato o tarda menos, y no lee peor de lo que aceptás arriesgar (${margin} de cada 100 facturas).`,
   'serious-to-review': () =>
-    'El modelo probado erró datos graves más veces que el de hoy, pero no alcanza para confirmarlo. Mirá esas facturas antes de cambiar.',
+    'En algunas facturas, el modelo probado tuvo errores graves más veces que el de hoy, pero no alcanza para confirmarlo. Miralas antes de cambiar.',
   'not-proven': () =>
     'Con estas facturas no se pudo comprobar que uno sea mejor que el otro. No quiere decir que sean iguales.',
 };
