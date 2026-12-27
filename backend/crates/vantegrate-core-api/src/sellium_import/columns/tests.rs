@@ -226,3 +226,18 @@ fn a_reason_for_the_model_holds_no_example_value() {
     let money = parse(&target("x", TargetKind::Money), "x", Decimals::Comma, false);
     assert!(money.unwrap_err().contains("como 1.234,50"));
 }
+
+#[test]
+fn every_character_that_shows_as_nothing_is_stripped_and_a_line_break_is_not() {
+    let hidden = "\u{e0041}\u{e007f}\u{fe00}\u{fe0f}\u{e0100}\u{e01ef}\u{ad}\u{34f}\u{61c}\
+                  \u{115f}\u{1160}\u{17b4}\u{17b5}\u{180b}\u{180f}\u{3164}\u{ffa0}\u{7}\u{1b}\u{9f}";
+    for c in hidden.chars() {
+        assert_eq!(
+            super::visible(&format!("a{c}b")),
+            "ab",
+            "{:x}",
+            u32::from(c)
+        );
+    }
+    assert_eq!(super::visible("Precio\nde lista\tñ"), "Precio\nde lista\tñ");
+}

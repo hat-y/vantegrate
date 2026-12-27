@@ -304,6 +304,21 @@ fn left_out_rows(
     if bad.is_empty() {
         return String::new();
     }
+    if !setup.lost.is_empty() {
+        let labels: Vec<String> = setup
+            .lost
+            .iter()
+            .filter_map(|key| context.target(key))
+            .map(|t| format!("«{}»", t.label))
+            .collect();
+        return format!(
+            "\nHay {} filas con problemas porque ninguna columna es {}, que es obligatorio. Mientras \
+             tanto no se muestran ni se cambian desde el chat: decile a la persona que elija qué \
+             columna es, acá o en [Revisar en la pantalla]({review}).",
+            bad.len(),
+            labels.join(", ")
+        );
+    }
     let may =
         |key: &str| field_allowed(&principal.capabilities, &context.object, key, Action::Read);
     let mut block = String::new();
@@ -341,7 +356,12 @@ fn left_out_rows(
             })
             .collect();
         block.push_str(&format!("- Fila {}, {}\n", row.n, reasons.join(" ")));
-        if setup.open.contains(&row.n) {
+        if setup.untold.contains(&row.n) {
+            block.push_str(
+                "  Lo que dice no se muestra: quedó así al cambiar las columnas; se ve en la \
+                 pantalla.\n",
+            );
+        } else if setup.open.contains(&row.n) {
             block.push_str(&format!("  Dice: {}\n", values.join(" | ")));
         } else {
             block.push_str(&format!("  {}\n", closed(plan, setup, row.n)));
@@ -1173,6 +1193,55 @@ impl Notes {
     }
 }
 
+/// The columns a title asked for names: those written that way, or else those that normalise to
+/// it. More than one is nobody's.
+fn columns_named(shown: &[(u32, String)], asked: &str) -> Vec<u32> {
+    let written = |title: &str| columns::visible(title).trim().to_string();
+    let named = |matches: &dyn Fn(&str) -> bool| -> Vec<u32> {
+        shown
+            .iter()
+            .filter(|(_, title)| matches(title))
+            .map(|(index, _)| *index)
+            .collect()
+    };
+    let exact = named(&|title| written(title) == written(asked) || title_text(title) == asked);
+    if !exact.is_empty() {
+        return exact;
+    }
+    let key = |title: &str| {
+        let title = columns::visible(title);
+        match columns::normalize(&title) {
+            known if known.is_empty() => title.trim().to_lowercase(),
+            known => known,
+        }
+    };
+    named(&|title| key(title) == key(asked))
+}
+
+/// The required fields that had a column when the rows were opened, or since, and have none now.
+fn lost_required(
+    required: &[&str],
+    had: &[&BTreeMap<u32, String>],
+    lost: &BTreeSet<String>,
+    now: &BTreeMap<u32, String>,
+) -> BTreeSet<String> {
+    let had_one =
+        |field: &str| lost.contains(field) || had.iter().any(|m| m.values().any(|f| f == field));
+    required
+        .iter()
+        .filter(|field| had_one(field) && !now.values().any(|f| f == **field))
+        .map(|field| (*field).to_string())
+        .collect()
+}
+
+/// Whether what the rows that a change of columns just made wrong say is kept from the model: a
+/// column or a field may have been put where it does not belong, and those rows were good (S5).
+/// It is told only when every column the titles named is still the same field (something was
+/// only added) and not every good row turned wrong.
+fn withheld(newly: usize, good_before: usize, only_added: bool) -> bool {
+    !only_added || (newly >= 2 && newly == good_before)
+}
+
 /// Puts the columns the person named on their fields, all or none. Answers which columns
 /// stopped being one.
 fn assign(
@@ -1184,13 +1253,6 @@ fn assign(
     let sheet = chosen(loaded)?;
     let header_row = loaded.setup.header_row;
     let shown = shown_columns(sheet, header_row);
-    let key = |title: &str| {
-        let title = columns::visible(title);
-        match columns::normalize(&title) {
-            known if known.is_empty() => title.trim().to_lowercase(),
-            known => known,
-        }
-    };
     // A title asked for comes from the model: fenced, like the ones of the file.
     let named = |title: &str| wrap_untrusted(delimiter, "título", &clip(title, NAME_CHARS));
     let fields = context
@@ -1200,13 +1262,7 @@ fn assign(
     let mut wrong = Vec::new();
     let mut checked: Vec<(u32, Option<String>)> = Vec::new();
     for asked in assigns {
-        let matching: Vec<u32> = shown
-            .iter()
-            .filter(|(_, title)| {
-                key(title) == key(&asked.title) || title_text(title) == asked.title
-            })
-            .map(|(index, _)| *index)
-            .collect();
+        let matching = columns_named(&shown, &asked.title);
         let [column] = matching[..] else {
             wrong.push(if matching.is_empty() {
                 format!(
@@ -1310,7 +1366,32 @@ async fn reopen(
         .filter(|r| r.act == Act::Problem)
         .map(|r| r.n)
         .collect();
+    // Rows a change of columns made wrong: see [`withheld`].
+    let sheet = chosen(loaded)?;
+    let header_row = loaded.setup.header_row;
+    let mapping = &loaded.setup.mapping;
+    let changed = loaded
+        .setup
+        .open_for
+        .as_ref()
+        .is_none_or(|(before, _)| before != mapping);
+    let newly: BTreeSet<u32> = open.difference(&loaded.setup.open).copied().collect();
+    let good_before = plan.rows.len().saturating_sub(loaded.setup.open.len());
+    let titles = plan::titles(sheet, header_row);
+    let only_added = columns::recognise(&context.object.api_name, &titles, &context.targets)
+        .iter()
+        .zip(0u32..)
+        .all(|(field, column)| {
+            field
+                .as_ref()
+                .is_none_or(|field| mapping.get(&column) == Some(field))
+        });
+    let hide = changed && withheld(newly.len(), good_before, only_added);
     let setup = &mut loaded.setup;
+    setup.untold.retain(|n| open.contains(n));
+    if hide {
+        setup.untold.extend(newly);
+    }
     let (mut dropped, mut returned) = (Vec::new(), Vec::new());
     for n in setup.open.difference(&open) {
         if setup.corrections.remove(n).is_some() {
@@ -1335,6 +1416,13 @@ fn apply(
     changes: &[Change],
     review: &str,
 ) -> Result<(), Refused> {
+    if !loaded.setup.lost.is_empty() && !changes.is_empty() {
+        return Err(Refused::Rejected(format!(
+            "Falta la columna de un campo obligatorio: mientras tanto las filas no se cambian \
+             desde el chat. No se cambió nada. Elegí qué columna es, acá o en \
+             [Revisar en la pantalla]({review})."
+        )));
+    }
     let sheet = chosen(loaded)?;
     let mut wrong = Vec::new();
     let mut in_screen = false;
@@ -1491,6 +1579,17 @@ pub(crate) async fn correct(
         notes.moved = assign(&mut loaded, &context, assigns, screen.delimiter)?;
     }
     let now = (loaded.setup.mapping.clone(), loaded.setup.match_by_name);
+    let required: Vec<&str> = context
+        .targets
+        .iter()
+        .filter(|t| t.required)
+        .map(|t| t.key.as_str())
+        .collect();
+    let opened_with = loaded.setup.open_for.as_ref().map(|(mapping, _)| mapping);
+    let had: Vec<_> = opened_with.into_iter().chain([&was.0]).collect();
+    let lost = lost_required(&required, &had, &loaded.setup.lost, &now.0);
+    let lost_changed = lost != loaded.setup.lost;
+    loaded.setup.lost = lost;
     // Changed by this call, or in the screen since the rows were opened.
     let stale = loaded.setup.open_for.as_ref().is_some_and(|f| *f != now);
     if was != now {
@@ -1514,7 +1613,7 @@ pub(crate) async fn correct(
              seguí en la revisión: [Revisar en la pantalla]({review})."
         )));
     }
-    if made == Made::Corrected || !notes.dropped.is_empty() || !notes.returned.is_empty() {
+    if made == Made::Corrected || stale || lost_changed {
         tx.set_import_setup(id, &stored(&loaded.setup)?)
             .await
             .map_err(|e| internal(&e))?;
@@ -1600,7 +1699,8 @@ pub(crate) async fn commit_save(tx: TenantTx) -> Result<(), ApiError> {
 
 #[cfg(test)]
 mod tests {
-    use super::{tellable, title_text};
+    use super::{columns_named, lost_required, tellable, title_text, withheld};
+    use std::collections::{BTreeMap, BTreeSet};
 
     fn told(fields: &[&str], row: &[&str]) -> bool {
         let found: Vec<Option<String>> = row
@@ -1641,5 +1741,43 @@ mod tests {
     fn a_title_is_told_without_zero_width_or_direction_characters() {
         let title = "\u{feff}Ob\u{200b}s\u{202e} \u{2066}x\u{2069}\u{200f}";
         assert_eq!(title_text(title), "Obs x");
+    }
+
+    #[test]
+    fn a_title_written_as_asked_is_taken_before_those_that_only_normalise_to_it() {
+        let shown: Vec<(u32, String)> = ["Ref $", "Ref %", "Obs", "Obs"]
+            .iter()
+            .zip(0..)
+            .map(|(t, i)| (i, (*t).to_string()))
+            .collect();
+        assert_eq!(columns_named(&shown, "Ref %"), [1]);
+        assert_eq!(columns_named(&shown, "Ref $"), [0]);
+        assert_eq!(columns_named(&shown, "ref"), [0, 1]);
+        assert_eq!(columns_named(&shown, "Obs"), [2, 3]);
+        assert_eq!(columns_named(&shown, "OBS"), [2, 3]);
+    }
+
+    #[test]
+    fn a_required_field_left_without_its_column_is_remembered_until_it_has_one() {
+        let map = |fields: &[&str]| -> BTreeMap<u32, String> {
+            (0..).zip(fields.iter().map(|f| (*f).to_string())).collect()
+        };
+        let (with, without) = (map(&["Name", "sku"]), map(&["sku"]));
+        let none = BTreeSet::new();
+        let lost = lost_required(&["Name"], &[&with], &none, &without);
+        assert_eq!(lost, BTreeSet::from(["Name".to_string()]));
+        assert_eq!(lost_required(&["Name"], &[&without], &lost, &without), lost);
+        assert!(lost_required(&["Name"], &[&without], &lost, &with).is_empty());
+        // One that never had a column was not taken away, and another field is not required.
+        assert!(lost_required(&["Name"], &[&without], &none, &without).is_empty());
+        assert!(lost_required(&["Name"], &[&with], &none, &map(&["Name"])).is_empty());
+    }
+
+    #[test]
+    fn rows_made_wrong_by_columns_are_told_only_when_the_change_just_adds_and_not_to_all() {
+        assert!(!withheld(1, 3, true));
+        assert!(!withheld(1, 1, true));
+        assert!(withheld(3, 3, true));
+        assert!(withheld(1, 3, false));
     }
 }

@@ -2560,3 +2560,120 @@ async fn long_titles_do_not_push_the_problem_rows_out_of_the_summary() {
     let columns = t.summary.find(LEFT).expect(&t.summary);
     assert!(row < columns, "{}", t.summary);
 }
+
+// ── What a change of columns may tell (S5) ─────────────────────────────────────────────────────
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn leaving_the_name_column_out_opens_and_tells_no_row() {
+    let (token, thread) = ready(&importer()).await;
+    let tag = word("noname");
+    let text = format!("Nombre,SKU,Precio\nBuena {tag},{tag}-1,10\nMala {tag},{tag}-2,x\n");
+    attach(&token, &thread, "lista.csv", text.as_bytes()).await;
+    propose(&token, &thread, json!({ "object": "Product" })).await;
+
+    let t = assign(&token, &thread, json!([{ "title": "Nombre", "field": "" }])).await;
+    assert!(t.told.contains("2 filas con problemas"), "{}", t.told);
+    assert!(t.told.contains("ninguna columna es «Nombre»"), "{}", t.told);
+    for cell in ["Buena", "Mala", &tag, "Dice:"] {
+        assert!(!t.told.contains(cell), "{cell}: {}", t.told);
+    }
+    let t = correct(&token, &thread, json!([{ "row": 2, "leave_out": true }])).await;
+    assert!(t.told.contains("No se cambió nada"), "{}", t.told);
+    for cell in ["Buena", &tag] {
+        assert!(!t.told.contains(cell), "{cell}: {}", t.told);
+    }
+
+    // Back on its column, the row the file had wrong is told again, and only that one.
+    let columns = json!([{ "title": "Nombre", "field": "Nombre" }]);
+    let t = assign(&token, &thread, columns).await;
+    assert!(t.told.contains(&format!("Mala {tag}")), "{}", t.told);
+    assert!(!t.told.contains("Buena"), "{}", t.told);
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn a_field_moved_to_another_column_does_not_tell_the_rows_it_made_wrong() {
+    let (token, thread) = ready(&importer()).await;
+    let tag = word("moveoff");
+    let text = format!(
+        "Nombre,SKU,Precio,Obs\nBuena {tag},{tag}-1,10,hola{tag}\nOtra {tag},{tag}-2,20,\n\
+         Mala {tag},{tag}-3,x,chau\n"
+    );
+    attach(&token, &thread, "lista.csv", text.as_bytes()).await;
+    propose(&token, &thread, json!({ "object": "Product" })).await;
+    let t = assign(
+        &token,
+        &thread,
+        json!([{ "title": "Obs", "field": "Precio" }]),
+    )
+    .await;
+    for t in [t, correct(&token, &thread, json!([])).await] {
+        assert!(t.told.contains("Fila 2"), "{}", t.told);
+        assert!(t.told.contains(&format!("Mala {tag}")), "{}", t.told);
+        for cell in [format!("Buena {tag}"), format!("hola{tag}")] {
+            assert!(!t.told.contains(&cell), "{cell}: {}", t.told);
+        }
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn a_column_that_makes_every_good_row_wrong_does_not_tell_them() {
+    let mut grants = importer();
+    grants.push("products.stock:edit".into());
+    let (token, thread) = ready(&grants).await;
+    let tag = word("allbad");
+    let text = format!("Nombre,Obs\nUno {tag},hola\nDos {tag},chau\n");
+    attach(&token, &thread, "lista.csv", text.as_bytes()).await;
+    propose(&token, &thread, json!({ "object": "Product" })).await;
+    let t = assign(
+        &token,
+        &thread,
+        json!([{ "title": "Obs", "field": "Stock" }]),
+    )
+    .await;
+    assert!(t.told.contains("Fila 2"), "{}", t.told);
+    for cell in ["hola", "chau", &tag, "Dice:"] {
+        assert!(!t.told.contains(cell), "{cell}: {}", t.told);
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn the_rows_wrong_with_a_newly_assigned_code_are_told() {
+    let (token, thread) = ready(&importer()).await;
+    let tag = word("newcode");
+    let text = format!(
+        "Nombre,Ref. interna,Precio\nUno {tag},{tag}-1,1\nDos {tag},{tag}-1,2\n\
+         Tres {tag},{tag}-3,3\n"
+    );
+    attach(&token, &thread, "lista.csv", text.as_bytes()).await;
+    propose(&token, &thread, json!({ "object": "Product" })).await;
+    let columns = json!([{ "title": "Ref. interna", "field": "SKU" }]);
+    let t = assign(&token, &thread, columns).await;
+    let inside = fences(&t.told).0;
+    assert!(inside.contains("Dice:"), "{}", t.told);
+    assert!(inside.contains(&format!("Dos {tag}")), "{}", t.told);
+    assert!(!t.told.contains(&format!("Tres {tag}")), "{}", t.told);
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn a_title_that_differs_only_in_a_symbol_is_taken_as_written() {
+    let (token, thread) = ready(&importer()).await;
+    let tag = word("symbol");
+    let text = format!("Nombre,Ref $,Ref %\nUno {tag},{tag}-1,x\n");
+    attach(&token, &thread, "lista.csv", text.as_bytes()).await;
+    propose(&token, &thread, json!({ "object": "Product" })).await;
+    let t = assign(&token, &thread, json!([{ "title": "ref", "field": "SKU" }])).await;
+    assert!(t.told.contains("más de una columna"), "{}", t.told);
+    let t = assign(
+        &token,
+        &thread,
+        json!([{ "title": "Ref $", "field": "SKU" }]),
+    )
+    .await;
+    let mine = Some("Ref $ → SKU".to_string());
+    assert_eq!(value(&t.card, MINE), mine, "{}", t.told);
+}

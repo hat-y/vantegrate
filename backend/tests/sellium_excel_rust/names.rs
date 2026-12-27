@@ -229,6 +229,67 @@ async fn the_choice_stays_through_another_sheet_another_title_row_and_reopening(
 }
 
 #[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL"]
+async fn a_name_that_differs_only_in_the_n_with_tilde_is_neither_updated_nor_created() {
+    let token = admin().await;
+    let t = tag();
+    // Two older similar names must not hide the one written the same way.
+    for name in ["Mono", "Mono", "Moño", "Caña"] {
+        let data = json!({ "Name": format!("{name} {t}"), "priceCents": 100, "currency": "ARS" });
+        create(&token, "Product", data).await;
+    }
+    let csv = format!("nombre;precio\nCana {t};2\nPena {t};1\nPeña {t};1\n");
+    let id = load_csv(&token, "Product", &csv).await;
+    by_name(&token, &id).await;
+    let reviewed = review(&token, &id).await;
+    assert_eq!(figures(&reviewed), [0, 0, 0, 3], "{reviewed}");
+    let said = messages(&reviewed);
+    let similar = format!("nombre parecido («Caña {t}»)");
+    assert!(said[0].contains(&similar), "{reviewed}");
+    assert!(
+        said[1].contains("La fila 4 tiene un nombre parecido"),
+        "{reviewed}"
+    );
+    assert!(
+        said[2].contains("La fila 3 tiene un nombre parecido"),
+        "{reviewed}"
+    );
+
+    for name in ["CAÑA", "Can\u{303}a", "Moño"] {
+        let csv = format!("nombre;precio\n{name} {t};3\n");
+        let id = load_csv(&token, "Product", &csv).await;
+        by_name(&token, &id).await;
+        let reviewed = review(&token, &id).await;
+        assert_eq!(figures(&reviewed), [0, 1, 0, 0], "{name}: {reviewed}");
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL"]
+async fn a_similar_name_of_a_product_not_seen_is_not_said() {
+    let token = admin().await;
+    let t = tag();
+    create(&token, "Product", json!({ "Name": format!("Caña {t}") })).await;
+    let grants = [
+        "tool.sellium-import:execute",
+        "products:read",
+        "products:create",
+        "products.Name:edit",
+    ];
+    let person = setup_user::user_with(HOST, &token, &grants).await;
+    let id = load_csv(&person.token, "Product", &format!("nombre\nCana {t}\n")).await;
+    by_name(&person.token, &id).await;
+    let reviewed = review(&person.token, &id).await;
+    assert_eq!(figures(&reviewed), [0, 0, 0, 1], "{reviewed}");
+    let said = messages(&reviewed);
+    assert!(
+        said[0].contains("nombre parecido que no podés ver"),
+        "{reviewed}"
+    );
+    assert!(!said[0].contains("Caña"), "{reviewed}");
+}
+
+#[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL"]
 async fn ten_thousand_rows_are_looked_up_by_name_in_seconds() {
     let token = admin().await;

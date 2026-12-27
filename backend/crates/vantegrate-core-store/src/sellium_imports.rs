@@ -66,15 +66,19 @@ impl MatchKey {
 }
 
 /// The letters two names may differ in and still be the same one; what `FOLD_FROM` has beyond
-/// `FOLD_TO` (combining accents) is dropped. The database and [`name_key`] share them.
+/// `FOLD_TO` (combining accents) is dropped. The database and [`name_key`] share them. «ñ» is a
+/// letter of its own, not an «n» with an accent: only its capital is folded.
 const FOLD_FROM: &str =
-    "ÁÀÄÂÃÉÈËÊÍÌÏÎÓÒÖÔÕÚÙÜÛÑáàäâãéèëêíìïîóòöôõúùüûñ\u{a0}\u{300}\u{301}\u{302}\u{303}\u{308}";
-const FOLD_TO: &str = "aaaaaeeeeiiiiooooouuuunaaaaaeeeeiiiiooooouuuun ";
+    "ÁÀÄÂÃÉÈËÊÍÌÏÎÓÒÖÔÕÚÙÜÛÑáàäâãéèëêíìïîóòöôõúùüû\u{a0}\u{300}\u{301}\u{302}\u{303}\u{308}";
+const FOLD_TO: &str = "aaaaaeeeeiiiiooooouuuuñaaaaaeeeeiiiiooooouuuu ";
+/// «ñ» written as two characters, made one before anything is folded.
+const DECOMPOSED_ENIE: &str = "n\u{303}";
 
 /// A name as two are compared: capitals, accents and extra spaces do not count.
 pub fn name_key(raw: &str) -> String {
     let folded: String = raw
         .to_lowercase()
+        .replace(DECOMPOSED_ENIE, "ñ")
         .chars()
         .filter_map(|c| match FOLD_FROM.chars().position(|f| f == c) {
             Some(at) => FOLD_TO.chars().nth(at),
@@ -82,6 +86,11 @@ pub fn name_key(raw: &str) -> String {
         })
         .collect();
     folded.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Two names with the same one of these may be the same, but only [`name_key`] says so.
+pub fn similar_name_key(raw: &str) -> String {
+    name_key(raw).replace('ñ', "n")
 }
 
 /// A record that has the value asked for at position `at`.
@@ -92,6 +101,9 @@ pub struct Matched {
     pub data: String,
     pub readable: bool,
     pub writable: bool,
+    /// Looked up by name: it is the same one, not only a similar one. See [`similar_name_key`].
+    #[sqlx(default)]
+    pub exact: bool,
 }
 
 const COLS: &str = "id, user_id, object, file_name, status, sheets::text AS sheets, \
@@ -439,8 +451,9 @@ impl TenantTx {
         .await?)
     }
 
-    /// The live records of the object named like each of `names` (see [`name_key`]), at most two
-    /// of each: enough to tell one from several. One set query, whatever the number of names.
+    /// The live records of the object named like each of `names`, or similarly (see
+    /// [`similar_name_key`]), at most two of each kind: enough to tell one from several. One set
+    /// query, whatever the number of names.
     pub async fn match_names(
         &mut self,
         object_id: Uuid,
@@ -449,7 +462,10 @@ impl TenantTx {
         write: Visibility,
     ) -> Result<Vec<Matched>, StoreError> {
         let key = |text: &str| {
-            format!("btrim(regexp_replace(translate(lower({text}), $9, $10), '\\s+', ' ', 'g'))")
+            format!(
+                "btrim(regexp_replace(translate(replace(lower({text}), $11, 'ñ'), $9, $10), \
+                 '\\s+', ' ', 'g'))"
+            )
         };
         let (asked, held) = (key("k.v"), key("r.data ->> 'Name'"));
         let (readable, writable) = (Visibility::sql(3, 4, 5), Visibility::sql(6, 7, 8));
@@ -457,13 +473,17 @@ impl TenantTx {
         let (wu, ww, wo) = write.args();
         let sql = format!(
             "WITH asked AS MATERIALIZED (SELECT k.at - 1 AS at, {asked} AS name \
-                    FROM unnest($2::text[]) WITH ORDINALITY AS k(v, at)) \
-             SELECT at, id, data, readable, writable FROM ( \
+                    FROM unnest($2::text[]) WITH ORDINALITY AS k(v, at)), \
+                  held AS MATERIALIZED (SELECT r.*, {held} AS name \
+                    FROM custom_object_records r \
+                    WHERE r.object_id = $1 AND r.deleted_at IS NULL) \
+             SELECT at, id, data, readable, writable, exact FROM ( \
                SELECT a.at, r.id, r.data::text AS data, {readable} AS readable, \
-                      {writable} AS writable, \
-                      row_number() OVER (PARTITION BY a.at ORDER BY r.created_at, r.id) AS nth \
-               FROM custom_object_records r JOIN asked a ON a.name = {held} \
-               WHERE r.object_id = $1 AND r.deleted_at IS NULL) named \
+                      {writable} AS writable, a.name = r.name AS exact, \
+                      row_number() OVER (PARTITION BY a.at, a.name = r.name \
+                                         ORDER BY r.created_at, r.id) AS nth \
+               FROM held r JOIN asked a \
+                 ON translate(a.name, 'ñ', 'n') = translate(r.name, 'ñ', 'n')) named \
              WHERE nth <= 2 ORDER BY at, nth"
         );
         sqlx::query("SET LOCAL jit = off")
@@ -481,6 +501,7 @@ impl TenantTx {
             .bind(wo)
             .bind(FOLD_FROM)
             .bind(FOLD_TO)
+            .bind(DECOMPOSED_ENIE)
             .fetch_all(&mut **self)
             .await?)
     }
@@ -509,5 +530,19 @@ impl TenantTx {
             .execute(&mut **self)
             .await?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::name_key;
+
+    #[test]
+    fn a_name_keeps_its_n_with_tilde_however_it_is_written() {
+        assert_ne!(name_key("Cana"), name_key("Caña"));
+        assert_eq!(name_key("CAÑA"), name_key("caña"));
+        assert_eq!(name_key("Can\u{303}a"), name_key("Caña"));
+        assert_eq!(name_key("CAN\u{303}A"), name_key("Caña"));
+        assert_eq!(name_key("  Café  Molído "), "cafe molido");
     }
 }

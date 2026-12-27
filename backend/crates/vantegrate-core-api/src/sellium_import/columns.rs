@@ -199,13 +199,20 @@ pub(crate) fn recognise(
     out
 }
 
-/// Text of the file without zero-width and direction characters, which show as nothing or
-/// reorder what is read next to them.
+/// Text of the file without what shows as nothing or reorders what is read next to it: control
+/// characters other than spaces and line breaks, zero-width and direction marks, fillers,
+/// variation selectors and tags.
 pub(crate) fn visible(text: &str) -> String {
     text.chars()
         .filter(|c| {
-            !matches!(c, '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{feff}'
-                | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}')
+            !(c.is_control() && !c.is_whitespace())
+                && !matches!(c,
+                    '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}'..='\u{1160}'
+                    | '\u{17b4}'..='\u{17b5}' | '\u{180b}'..='\u{180f}'
+                    | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}'
+                    | '\u{2060}'..='\u{2069}' | '\u{3164}' | '\u{fe00}'..='\u{fe0f}'
+                    | '\u{feff}' | '\u{ffa0}' | '\u{e0000}'..='\u{e007f}'
+                    | '\u{e0100}'..='\u{e01ef}')
         })
         .collect()
 }
