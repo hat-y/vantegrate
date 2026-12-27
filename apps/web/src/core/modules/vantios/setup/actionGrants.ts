@@ -43,7 +43,7 @@ export const VANTIOS_SETTING_GRANTS: ReadonlyArray<{ grantKey: string; label: st
     grantKey: 'tool.vantios-attachments:execute',
     label: 'Adjuntar archivos',
     description:
-      'Adjuntar imágenes, PDF, Word y texto a un mensaje de VantiOS. Funciona solo si la organización permite adjuntos en Ajustes',
+      'Adjuntar imágenes, PDF, Word, Excel, CSV y texto a un mensaje de VantiOS. Funciona solo si la organización permite adjuntos en Ajustes',
   },
   {
     grantKey: 'tool.vantios-voice:execute',

@@ -3232,6 +3232,12 @@ export interface VantiosCardFieldDto {
 	value: string;
 }
 
+/** A link of a card, inside the app. */
+export interface VantiosCardLinkDto {
+	label: string;
+	href: string;
+}
+
 /**
  * A proposal in parts, to be read at a glance. The `summary` text says the same for who only
  * reads text.
@@ -3245,6 +3251,10 @@ export interface VantiosCardDto {
 	total?: string;
 	notices?: string[];
 	fields?: VantiosCardFieldDto[];
+	/** Cards of the same thing: a later one takes the place of the earlier. */
+	group?: string;
+	/** The screen where the proposal can be looked at before confirming. */
+	link?: VantiosCardLinkDto;
 }
 
 /**

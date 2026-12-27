@@ -323,9 +323,44 @@ fn plain_number(raw: &str, style: Decimals) -> Option<(String, Option<&'static s
 const MAX_CENTS: i64 = 999_999_999_999_999;
 const MAX_DIGITS: usize = 15;
 const TOO_BIG: &str = "Es un número demasiado grande: revisalo.";
+const MONEY: &str = "Escribí un importe, como 1.234,50: solo el número, con hasta dos decimales.";
+const DECIMALS: &str = "Tiene más de dos decimales: redondealo, como 1.234,50.";
+const COUNT: &str = "Escribí un número entero, como 12.";
+const NUMBER: &str = "Escribí un número, como 12 o 3,5.";
+const DATE: &str = "Escribí una fecha, como 31/12/2026.";
+const LINK: &str = "Escribí una dirección que empiece con http:// o https://.";
+pub(crate) const EMAIL_REASON: &str = "Escribí un correo válido, como nombre@dominio.com.";
+
+/// Each reason that shows an example, in words: a model takes an example for a proposal.
+const IN_WORDS: [(&str, &str); 7] = [
+    (
+        MONEY,
+        "Escribí un importe: solo el número, con hasta dos decimales.",
+    ),
+    (DECIMALS, "Tiene más de dos decimales: redondealo."),
+    (COUNT, "Escribí un número entero."),
+    (NUMBER, "Escribí un número."),
+    (DATE, "Escribí una fecha, con día, mes y año."),
+    (
+        LINK,
+        "Escribí una dirección web completa, que empiece con el protocolo.",
+    ),
+    (
+        EMAIL_REASON,
+        "Escribí un correo válido, con su arroba y su dominio.",
+    ),
+];
+
+/// The reason as the model is told it. The screen and the card keep their own text.
+pub(crate) fn in_words(reason: &str) -> &str {
+    IN_WORDS
+        .iter()
+        .find(|(said, _)| *said == reason)
+        .map_or(reason, |(_, words)| words)
+}
 
 fn too_many_decimals() -> String {
-    "Tiene más de dos decimales: redondealo, como 1.234,50.".into()
+    DECIMALS.into()
 }
 
 /// Cents of a plain decimal, exactly. `stored` is a number cell of a workbook, which carries the
@@ -500,10 +535,7 @@ pub(crate) fn parse(
     match target.kind {
         TargetKind::Text | TargetKind::Category => plain(Value::String(raw.to_string())),
         TargetKind::Money => {
-            let (number, currency) = plain_number(raw, style).ok_or_else(|| {
-                "Escribí un importe, como 1.234,50: solo el número, con hasta dos decimales."
-                    .to_string()
-            })?;
+            let (number, currency) = plain_number(raw, style).ok_or_else(|| MONEY.to_string())?;
             let cents = cents(&number, stored)?;
             if cents < 0 {
                 return Err("No puede ser un número negativo.".into());
@@ -516,8 +548,8 @@ pub(crate) fn parse(
         TargetKind::Count | TargetKind::Number => {
             let (number, _) = plain_number(raw, style).ok_or_else(|| {
                 match target.kind {
-                    TargetKind::Count => "Escribí un número entero, como 12.",
-                    _ => "Escribí un número, como 12 o 3,5.",
+                    TargetKind::Count => COUNT,
+                    _ => NUMBER,
                 }
                 .to_string()
             })?;
@@ -547,7 +579,7 @@ pub(crate) fn parse(
                 value: Value::String(d.to_string()),
                 currency: None,
             })
-            .ok_or_else(|| "Escribí una fecha, como 31/12/2026.".to_string()),
+            .ok_or_else(|| DATE.to_string()),
         TargetKind::Boolean => match normalize(raw).as_str() {
             "si" | "s" | "verdadero" | "true" | "1" | "x" => plain(Value::Bool(true)),
             "no" | "n" | "falso" | "false" | "0" => plain(Value::Bool(false)),
@@ -575,7 +607,7 @@ pub(crate) fn spanish(message: &str) -> String {
     } else if rule.starts_with("must be an integer") {
         "Escribí un número entero, sin decimales.".into()
     } else if rule.starts_with("must be an http") {
-        "Escribí una dirección que empiece con http:// o https://.".into()
+        LINK.into()
     } else {
         "No cumple el formato que pide este campo.".into()
     }

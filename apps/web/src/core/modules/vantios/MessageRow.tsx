@@ -217,7 +217,14 @@ function ConfirmCard({
       <div className="vantios-confirm-body">
         <h3>{confirm.title}</h3>
         {confirm.card ? (
-          <ProposalCard card={confirm.card} />
+          <ProposalCard
+            card={confirm.card}
+            linkLabel={
+              confirm.tool === 'sellium.import' && state.kind === 'confirmed'
+                ? 'Ver la carga y deshacerla'
+                : undefined
+            }
+          />
         ) : (
           <p className="vantios-confirm-summary">{keepAmounts(confirm.summary)}</p>
         )}
@@ -232,6 +239,10 @@ function ConfirmCard({
         ) : state.kind === 'rejected' ? (
           <p className="vantios-done vantios-done-n" role="status">
             Cancelado. No se aprobó nada.
+          </p>
+        ) : state.kind === 'replaced' ? (
+          <p className="vantios-done vantios-done-n" role="status">
+            Reemplazada por la tarjeta corregida de más abajo.
           </p>
         ) : state.kind === 'gone' ? (
           <p className="vantios-deny" role="status">

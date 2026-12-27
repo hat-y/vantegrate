@@ -39,14 +39,14 @@ const BUSY: &str = "Hay otra carga guardándose en este momento. Esperá unos se
                     nuevo.";
 
 /// Adds what is certain to a busy answer of the request that holds the load: it did nothing.
-fn certain(mut e: ApiError, nothing: &str) -> ApiError {
+pub(super) fn certain(mut e: ApiError, nothing: &str) -> ApiError {
     if e.code == crate::error::code::BUSY || e.code == "IMPORT_BUSY" {
         e.detail = format!("{} {nothing}", e.detail);
     }
     e
 }
 
-const NOT_SAVED: &str = "No se guardó nada.";
+pub(super) const NOT_SAVED: &str = "No se guardó nada.";
 const NOT_UNDONE: &str = "No se deshizo nada.";
 
 /// `text` as a sentence, to be followed by another.
@@ -130,7 +130,7 @@ async fn take_turn(tx: &mut TenantTx) -> Result<(), ApiError> {
     }
 }
 
-async fn commit(tx: TenantTx) -> Result<(), ApiError> {
+pub(super) async fn commit(tx: TenantTx) -> Result<(), ApiError> {
     tx.commit().await.map_err(|e| {
         tracing::error!(error = %e, "committing a load");
         refused(
@@ -245,18 +245,61 @@ async fn save_load(
     request: &ImportConfirmRequest,
     turn: &Turn,
 ) -> Result<ImportDto, ApiError> {
-    let mut loaded = load(&mut tx, principal, id, true, turn).await?;
+    let saved = save_in_tx(&mut tx, principal, id, request, None, turn).await?;
+    if !saved.earlier {
+        commit(tx).await?;
+    }
+    Ok(saved.load)
+}
+
+/// What a card showed of a draft beyond the figures the screen also sends.
+pub(super) struct Shown<'a> {
+    pub categories: u32,
+    pub draft: &'a Value,
+}
+
+/// A saved load; `earlier` when it already was and nothing was written now.
+pub(super) struct Saved {
+    pub load: ImportDto,
+    pub earlier: bool,
+}
+
+/// Saves a claimed load in the caller's transaction, which the caller commits.
+/// `shown` is for a caller that showed a card: what the card said must still hold. The screen
+/// sends no such thing.
+pub(super) async fn save_in_tx(
+    tx: &mut TenantTx,
+    principal: &Principal,
+    id: &str,
+    request: &ImportConfirmRequest,
+    shown: Option<&Shown<'_>>,
+    turn: &Turn,
+) -> Result<Saved, ApiError> {
+    let mut loaded = load(tx, principal, id, true, turn).await?;
     if loaded.row.status == "saved" {
-        return dto(&loaded, None);
+        return Ok(Saved {
+            load: dto(&loaded, None)?,
+            earlier: true,
+        });
     }
     require_draft(&loaded)?;
-    take_turn(&mut tx).await?;
+    take_turn(tx).await?;
     // Checked again, with what there is now.
     let sheet = chosen(&loaded)?;
-    let context = plan::context(&mut tx, principal, &loaded.row.object).await?;
-    let plan = plan::build(&mut tx, principal, &context, sheet, &loaded.setup).await?;
+    let context = plan::context(tx, principal, &loaded.row.object).await?;
+    if let Some(shown) = shown {
+        super::assistant::as_shown(&context, &loaded.setup, shown.draft)?;
+    }
+    let plan = plan::build(tx, principal, &context, sheet, &loaded.setup).await?;
     let summary = plan.summary();
-    if summary.new != request.expected_new || summary.update != request.expected_update {
+    let new_categories = plan.new_categories().len() as u32;
+    if summary.new != request.expected_new
+        || summary.update != request.expected_update
+        || shown.is_some_and(|s| s.categories != new_categories)
+    {
+        if let Some(shown) = shown {
+            super::assistant::lost_behind_figures(&context, principal, shown)?;
+        }
         return Err(ApiError::conflict(
             "IMPORT_REVIEW_CHANGED",
             "Los datos cambiaron desde que los revisaste. Mirá de nuevo la revisión y volvé a \
@@ -274,7 +317,6 @@ async fn save_load(
             ),
         ));
     }
-    let new_categories = plan.new_categories().len() as u32;
     if new_categories > 0 && !request.create_categories {
         return Err(refused(
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -293,15 +335,15 @@ async fn save_load(
     let left_out = report(sheet, &loaded.setup, &context, &plan);
     let api_name = context.object.api_name.clone();
     let mut journal = Vec::new();
-    let categories = create_categories(&mut tx, principal, &plan.rows, &mut journal).await?;
+    let categories = create_categories(tx, principal, &plan.rows, &mut journal).await?;
     let (creates, updates) = writes_of(plan.rows, &categories);
     let to_update = updates.len() as u32;
     // Everything above only read. From here on rows are locked, in sets and for seconds.
-    let mut written = create_many(&mut tx, principal, &api_name, creates)
+    let mut written = create_many(tx, principal, &api_name, creates)
         .await
         .map_err(row_failed)?;
     let created = written.len() as u32;
-    let updated = update_many(&mut tx, principal, &api_name, updates, false)
+    let updated = update_many(tx, principal, &api_name, updates, false)
         .await
         .map_err(row_failed)?
         .written;
@@ -333,15 +375,16 @@ async fn save_load(
         .await
         .map_err(|e| internal(&e))?;
     // Last: the codes of the products stay locked until the commit.
-    check_written(&mut tx, &api_name, &written)
+    check_written(tx, &api_name, &written)
         .await
         .map_err(row_failed)?;
     loaded.row.status = "saved".into();
     loaded.row.result = Some(stored(&result)?);
     loaded.sheets = Vec::new();
-    let out = dto(&loaded, Some(&context))?;
-    commit(tx).await?;
-    Ok(out)
+    Ok(Saved {
+        load: dto(&loaded, Some(&context))?,
+        earlier: false,
+    })
 }
 
 fn parse_map(raw: &str) -> Map<String, Value> {

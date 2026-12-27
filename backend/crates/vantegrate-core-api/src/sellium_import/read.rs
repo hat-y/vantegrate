@@ -240,12 +240,30 @@ fn holds_name(bytes: &[u8], name: &str) -> bool {
     bytes.windows(wanted.len()).any(|w| w == wanted)
 }
 
+/// What is said of an `.xls`.
+pub(crate) const OLD_FORMAT: &str = "Este Excel es del formato viejo (.xls). Abrilo, guardalo como .xlsx y volvé a subirlo. \
+     No se guardó nada.";
+
 fn old_format() -> ReadError {
-    fail(
-        "FILE_UNSUPPORTED",
-        "Este Excel es del formato viejo (.xls). Abrilo, guardalo como .xlsx y volvé a \
-         subirlo. No se guardó nada.",
-    )
+    fail("FILE_UNSUPPORTED", OLD_FORMAT)
+}
+
+/// The old binary workbook, by its name or its content.
+pub(crate) fn is_old_excel(file_name: &str, bytes: &[u8]) -> bool {
+    file_name.to_lowercase().ends_with(".xls")
+        || bytes.starts_with(&CFB_MAGIC)
+            && (holds_name(bytes, "Workbook\0") || holds_name(bytes, "Book\0"))
+}
+
+/// Text that the reader would take as a CSV: no other kind of document and no binary.
+pub(crate) fn is_csv(bytes: &[u8]) -> bool {
+    !bytes.starts_with(&CFB_MAGIC)
+        && decode(bytes).is_ok_and(|text| {
+            !foreign(&text)
+                && text
+                    .chars()
+                    .all(|c| !c.is_ascii_control() || matches!(c, '\t' | '\n' | '\r'))
+        })
 }
 
 fn unsupported() -> ReadError {

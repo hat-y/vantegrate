@@ -522,7 +522,7 @@ echo "[rust] vantios_rust (VantiOS chat turn: tool then text streamed in order a
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 LIMITS_BASE_URL="http://$HOST:$LIMITS_PORT" OPENROUTER_STUB_ADDR="$HOST:$OPENROUTER_STUB_PORT" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
-  perl -e 'alarm 300; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test vantios_rust -- --ignored --test-threads=1 \
+  perl -e 'alarm 600; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test vantios_rust -- --ignored --test-threads=1 \
     --skip writes:: --skip orders:: --skip stats:: --skip knowledge:: --skip permissions:: --skip attachments:: --skip voice:: --skip setup:: --skip conversations::
 fi
 # vantios_rust is split by module (lesson 7: the whole suite took ~212 s locally, 70% of its alarm,

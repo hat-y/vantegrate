@@ -285,6 +285,14 @@ impl ToolExecutor for DbTools {
             .then(|| super::write_tools::order_door(&self.principal))
     }
 
+    async fn stored_arguments(&mut self, tool: &str, args: &Value) -> Value {
+        if tool == super::write_tools::IMPORT_FILE {
+            self.keyed_corrections(args).await
+        } else {
+            args.clone()
+        }
+    }
+
     async fn execute(&mut self, tool: &str, args: &Value) -> ToolOutput {
         if tool == ENABLE_TOOLS {
             return match self.enable_toolset(args) {
@@ -357,6 +365,7 @@ pub(super) struct Failed {
     summary: String,
     /// Stored text the model needs with the refusal: handed to it fenced, as every result.
     data: Option<String>,
+    more: String,
 }
 
 impl Failed {
@@ -364,12 +373,21 @@ impl Failed {
         Self {
             summary: summary.to_string(),
             data: None,
+            more: String::new(),
         }
     }
 
     pub(super) fn with_data(summary: &str, data: String) -> Self {
         Self {
             data: Some(data),
+            ..Self::new(summary)
+        }
+    }
+
+    /// More of the platform's own words for the model, kept out of the line the person sees.
+    pub(super) fn told(summary: &str, more: &str) -> Self {
+        Self {
+            more: more.to_string(),
             ..Self::new(summary)
         }
     }
@@ -393,7 +411,7 @@ impl Failed {
     pub(super) fn output(self) -> ToolOutput {
         ToolOutput {
             status: VantiosToolStatus::Error,
-            content: format!("Error de la herramienta: {}", self.summary),
+            content: format!("Error de la herramienta: {}{}", self.summary, self.more),
             summary: self.summary,
             sources: Vec::new(),
             confirm: None,

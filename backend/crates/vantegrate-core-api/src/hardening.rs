@@ -122,14 +122,18 @@ fn is_import_upload(req: &Request) -> bool {
     req.method() == Method::POST && req.uri().path() == "/api/v1/sellium/imports"
 }
 
-/// Saving or undoing a load writes thousands of records in one transaction.
+/// Saving or undoing a load writes thousands of records in one transaction. Confirming an action
+/// of VantiOS can be that save.
 fn is_import_save(req: &Request) -> bool {
+    let path = req.uri().path();
     req.method() == Method::POST
-        && req
-            .uri()
-            .path()
+        && (path
             .strip_prefix("/api/v1/sellium/imports/")
             .is_some_and(|rest| rest.ends_with("/confirm") || rest.ends_with("/undo"))
+            || path
+                .strip_prefix("/api/v1/ai/actions/")
+                .and_then(|rest| rest.strip_suffix("/confirm"))
+                .is_some_and(|id| !id.contains('/')))
 }
 
 const IMPORT_SAVE_DEADLINE: Duration = Duration::from_secs(180);
@@ -241,6 +245,29 @@ fn panic_response(payload: Box<dyn Any + Send + 'static>) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn confirming_an_action_of_vantios_waits_like_the_save_of_the_screen() {
+        let limits = Limits::default();
+        let request = |method: Method, path: &str| {
+            Request::builder()
+                .method(method)
+                .uri(path)
+                .body(axum::body::Body::empty())
+                .unwrap()
+        };
+        let of = |method: Method, path: &str| deadline_for(&request(method, path), &limits);
+        let screen = of(Method::POST, "/api/v1/sellium/imports/x/confirm");
+        assert_eq!(screen, IMPORT_SAVE_DEADLINE);
+        assert_eq!(of(Method::POST, "/api/v1/ai/actions/x/confirm"), screen);
+        for (method, path) in [
+            (Method::POST, "/api/v1/ai/actions/x/reject"),
+            (Method::GET, "/api/v1/ai/actions/x/confirm"),
+            (Method::POST, "/api/v1/ai/actions/x/y/confirm"),
+        ] {
+            assert_eq!(of(method, path), limits.request_timeout, "{path}");
+        }
+    }
 
     #[test]
     fn a_case_takes_a_whole_document_and_bringing_documents_waits_for_its_copies() {

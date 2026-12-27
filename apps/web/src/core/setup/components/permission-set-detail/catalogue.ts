@@ -95,6 +95,7 @@ const VANTIOS_GROUPS: Record<string, string> = {
   console: 'Acciones en la consola',
   records: 'Acciones en registros',
   orders: 'Acciones en pedidos',
+  sellium: 'Acciones en Sellium',
   users: 'Acciones en usuarios',
 };
 
