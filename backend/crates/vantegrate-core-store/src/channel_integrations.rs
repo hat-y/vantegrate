@@ -67,6 +67,8 @@ pub struct ChannelLine {
     pub predates_connect: bool,
     /// `assistant` or `people`.
     pub responder: String,
+    /// The colour of a web chat line; `None` = the platform's.
+    pub accent_color: Option<String>,
     /// A web chat line with at least one authorized site.
     pub has_sites: bool,
     /// The last connection got no answer from Meta and nothing has settled it since.
@@ -91,7 +93,7 @@ pub struct LineConnection<'a> {
 
 pub(crate) const LINE_COLUMNS: &str = "id, channel, provider, external_line_id, display_name, is_active, \
     account_id, access_token_credential, app_secret_credential, customer_phone, verified_name, \
-    connected_at, first_message_at, key_unproven, predates_connect, responder, connection_unconfirmed, created_at, updated_at, \
+    connected_at, first_message_at, key_unproven, predates_connect, responder, accent_color, connection_unconfirmed, created_at, updated_at, \
     (SELECT c.rejected_at FROM external_credentials c \
        WHERE c.tenant_id = channel_lines.tenant_id AND channel_lines.channel = 'Whatsapp' \
          AND c.provider = COALESCE(channel_lines.access_token_credential, 'meta_cloud_access_token') \
@@ -147,7 +149,7 @@ pub fn only_whatsapp_line(lines: &[ChannelLine]) -> Result<&ChannelLine, NoOnlyL
 }
 
 fn snapshot(l: &ChannelLine) -> serde_json::Value {
-    json!({
+    let mut all = json!({
         "channel": l.channel,
         "provider": l.provider,
         "externalLineId": l.external_line_id,
@@ -157,7 +159,11 @@ fn snapshot(l: &ChannelLine) -> serde_json::Value {
         "accessTokenCredential": l.access_token_credential,
         "appSecretCredential": l.app_secret_credential,
         "responder": l.responder,
-    })
+    });
+    if l.provider == PROVIDER_WEB {
+        all["accentColor"] = json!(l.accent_color);
+    }
+    all
 }
 
 pub struct NewChannelLine<'a> {
@@ -187,6 +193,8 @@ pub struct LineChanges<'a> {
     pub access_token_credential: Option<Option<&'a str>>,
     pub app_secret_credential: Option<Option<&'a str>>,
     pub responder: Option<&'a str>,
+    /// The inner `None` goes back to the platform's colour. Web chat lines only.
+    pub accent_color: Option<Option<&'a str>>,
 }
 
 /// What the admin may know about a stored credential.
@@ -325,12 +333,16 @@ impl TenantTx {
             .app_secret_credential
             .unwrap_or(before.app_secret_credential.as_deref());
         let responder = changes.responder.unwrap_or(&before.responder);
+        let accent = changes
+            .accent_color
+            .unwrap_or(before.accent_color.as_deref());
         if name == before.display_name
             && active == before.is_active
             && account == before.account_id.as_deref()
             && token == before.access_token_credential.as_deref()
             && secret == before.app_secret_credential.as_deref()
             && responder == before.responder
+            && accent == before.accent_color.as_deref()
         {
             return Ok(Some(before));
         }
@@ -338,7 +350,7 @@ impl TenantTx {
             "UPDATE channel_lines SET display_name = $2, is_active = $3, account_id = $4, \
                access_token_credential = $5, app_secret_credential = $6, \
                key_unproven = key_unproven OR access_token_credential IS DISTINCT FROM $5, \
-               responder = $7, \
+               responder = $7, accent_color = $8, \
                updated_at = clock_timestamp() WHERE id = $1 RETURNING {LINE_COLUMNS}"
         ))
         .bind(id)
@@ -348,6 +360,7 @@ impl TenantTx {
         .bind(token)
         .bind(secret)
         .bind(responder)
+        .bind(accent)
         .fetch_one(&mut **self)
         .await?;
         let (old, new) = (snapshot(&before), snapshot(&after));

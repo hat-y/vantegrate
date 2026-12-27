@@ -506,6 +506,10 @@ pub struct WebChatChannelDto {
     pub sites: Vec<String>,
     /// Whether it takes messages: it has at least one site.
     pub open: bool,
+    /// The colour the company chose, `#rrggbb`; `null` = the platform's.
+    #[typeshare(serialized_as = "Option<Option<String>>")]
+    #[serde(rename = "accentColor")]
+    pub accent_color: Option<String>,
 }
 
 /// One message of the public web chat. No internal ids of the console beyond the message id.

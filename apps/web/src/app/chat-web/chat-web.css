@@ -1,0 +1,12 @@
+/* The page lives in a frame over another site: only the chat paints. */
+html,
+body {
+  background: transparent !important;
+  color-scheme: light;
+  overflow: hidden;
+}
+
+/* The development indicator of `next dev` would cover the bubble. */
+nextjs-portal {
+  display: none;
+}

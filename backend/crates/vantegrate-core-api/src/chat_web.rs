@@ -23,7 +23,7 @@
 //! **A web channel** (S32) sends its public key as `channelKey` (in the body, and in the query of
 //! the read); without it everything above stays as it was (Bravik's widget). With it:
 //!
-//! * `GET /api/chat/channel?channelKey=` answers `{brand, sites, open}` for the page that shows the
+//! * `GET /api/chat/channel?channelKey=` answers `{brand, sites, open, accentColor}` for the page that shows the
 //!   chat, which builds its `frame-ancestors` from `sites`.
 //! * An unknown key, another company's, a disconnected channel or a missing licence are one answer:
 //!   404 `CHAT_NOT_AVAILABLE`. A channel without sites is not open: it takes no message.
@@ -274,6 +274,7 @@ async fn channel_page(
         },
         open: !sites.is_empty(),
         sites,
+        accent_color: line.accent_color,
     })
 }
 

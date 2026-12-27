@@ -1,7 +1,8 @@
 -- S32: web chat channels. A line of provider `web` is a chat the company shows on its own sites: its
 -- `external_line_id` is a public key the server makes (not a secret), it holds no credential, and it
 -- may appear only on the hosts of `channel_line_sites`. Web lines of the Meta provider created
--- before this migration keep it and stay as they were.
+-- before this migration keep it and stay as they were. A web line may have its own colour
+-- (`accent_color`); without one the chat uses the platform's.
 SET LOCAL lock_timeout = '5s';
 
 ALTER TABLE channel_lines
@@ -10,6 +11,12 @@ ALTER TABLE channel_lines
     ADD CONSTRAINT channel_lines_web_check CHECK (
         provider <> 'web' OR (channel = 'Web' AND account_id IS NULL
             AND access_token_credential IS NULL AND app_secret_credential IS NULL));
+
+ALTER TABLE channel_lines
+    ADD COLUMN accent_color TEXT,
+    ADD CONSTRAINT channel_lines_accent_color_check CHECK (
+        accent_color IS NULL OR (provider = 'web' AND accent_color ~ '^#[0-9a-f]{6}$'));
+GRANT UPDATE (accent_color) ON channel_lines TO vantegrate_app;
 
 -- Bare lower-case host names: they are written into a `frame-ancestors` policy.
 CREATE TABLE channel_line_sites (

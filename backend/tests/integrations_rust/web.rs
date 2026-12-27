@@ -254,3 +254,71 @@ async fn the_channels_grant_is_enough_for_a_web_channel() {
         .await
         .assert_problem(403, "FORBIDDEN");
 }
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, CONTRACT_USERNAME, CONTRACT_PASSWORD"]
+async fn a_web_channel_may_have_its_own_colour() {
+    let h = host("acme");
+    let t = admin(&h).await;
+    let line = web(&h, &t).await;
+    let id = line["id"].as_str().unwrap();
+    assert_eq!(line["accentColor"], Value::Null);
+
+    let res = patch(&h, &t, id, json!({ "accentColor": "#0A7c5A" })).await;
+    res.assert_status(200);
+    assert_eq!(res.body["accentColor"], "#0a7c5a");
+    let rows = audit("acme").await;
+    let (action, _, before, after) = rows.last().unwrap();
+    assert_eq!(action, "update");
+    let value = |raw: &str| serde_json::from_str::<Value>(raw).unwrap()["accentColor"].clone();
+    assert_eq!(
+        (value(before), value(after)),
+        (Value::Null, json!("#0a7c5a"))
+    );
+
+    // The same colour changes nothing, and another member leaves it.
+    patch(&h, &t, id, json!({ "accentColor": "#0a7c5a" }))
+        .await
+        .assert_status(200);
+    assert_eq!(audit("acme").await.len(), rows.len());
+    let res = patch(&h, &t, id, json!({ "displayName": "Otro" })).await;
+    assert_eq!(res.body["accentColor"], "#0a7c5a");
+
+    let before = list(&h, &t).await["lines"].clone();
+    for bad in [
+        json!("0a7c5a"),
+        json!("#abc"),
+        json!("#0a7c5a80"),
+        json!("red"),
+        json!("#0a7c5g"),
+        json!(""),
+        json!(5),
+    ] {
+        let res = patch(&h, &t, id, json!({ "accentColor": bad })).await;
+        res.assert_status(400);
+    }
+    let whatsapp = create_line(&h, &t, &phone_id(), "FAKE").await;
+    let other = whatsapp.body["id"].as_str().unwrap();
+    let res = patch(&h, &t, other, json!({ "accentColor": "#0a7c5a" })).await;
+    res.assert_problem(400, "VALIDATION_ERROR");
+    assert_eq!(pointers(&res), ["/accentColor"]);
+    let after = list(&h, &t).await["lines"].clone();
+    assert_eq!(
+        after.as_array().unwrap().len(),
+        before.as_array().unwrap().len() + 1
+    );
+    let mine = |lines: &Value| {
+        lines
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|l| l["id"] == id)
+            .cloned()
+            .unwrap()
+    };
+    assert_eq!(mine(&after), mine(&before), "nothing changed");
+
+    let res = patch(&h, &t, id, json!({ "accentColor": null })).await;
+    res.assert_status(200);
+    assert_eq!(res.body["accentColor"], Value::Null);
+}

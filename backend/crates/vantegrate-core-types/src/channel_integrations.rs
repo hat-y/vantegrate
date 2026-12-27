@@ -43,6 +43,10 @@ pub struct ChannelLineDto {
     pub app_secret_credential: Option<String>,
     /// `assistant` or `people` (the assistant does not answer: the chat waits for a person).
     pub responder: String,
+    /// The colour of a web chat, `#rrggbb` in lower case; `null` = the platform's.
+    #[typeshare(serialized_as = "Option<Option<String>>")]
+    #[serde(rename = "accentColor")]
+    pub accent_color: Option<String>,
     /// `pending` (not connected or not proven yet), `working` or `rejected` (Meta refused the key).
     /// A web chat works while it is on and has an authorized site.
     pub state: String,
@@ -200,6 +204,10 @@ pub struct UpdateChannelLineRequest {
     pub app_secret_credential: Option<Option<String>>,
     #[serde(default)]
     pub responder: Option<String>,
+    /// Web chat lines only; `null` goes back to the platform's colour.
+    #[typeshare(serialized_as = "Option<Option<String>>")]
+    #[serde(default, rename = "accentColor", deserialize_with = "present")]
+    pub accent_color: Option<Option<String>>,
 }
 
 /// Most hosts one web chat line may appear on.

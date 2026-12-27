@@ -18,7 +18,8 @@
 //!
 //! A `Web` line (S32) takes `channel` and `displayName` only: the server makes its public key
 //! (`externalLineId`, provider `web`). It holds no credential, so the channels grant is enough to
-//! create it, turn it off and on (`isActive`) and choose who answers; `accountId` and the
+//! create it, turn it off and on (`isActive`), choose who answers and its `accentColor` (`#rrggbb`,
+//! `null` = the platform's; web lines only); `accountId` and the
 //! credential references are refused on it, and the operations with Meta answer 400.
 //!
 //! `kind` is `access_token`, `app_secret` or `verify_token`. A credential is write-only: no
@@ -131,6 +132,7 @@ pub(crate) fn render_line(l: ChannelLine) -> ChannelLineDto {
     ChannelLineDto {
         connection_unconfirmed,
         responder: l.responder,
+        accent_color: l.accent_color,
         state,
         customer_phone: l.customer_phone,
         verified_name: l.verified_name,
@@ -297,6 +299,12 @@ fn check_display_name(f: &mut Fields, name: &str) {
         );
 }
 
+/// `#rrggbb`, lower case.
+fn hex_colour(raw: &str) -> bool {
+    raw.strip_prefix('#')
+        .is_some_and(|h| h.len() == 6 && h.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
+}
+
 fn check_account_id(f: &mut Fields, id: Option<&str>) {
     f.check(
         id.is_none_or(|id| {
@@ -457,7 +465,7 @@ async fn update_line(
     Path(id): Path<String>,
     body: Bytes,
 ) -> Result<Json<ChannelLineDto>, ApiError> {
-    let mut members = vec!["displayName", "isActive", "responder"];
+    let mut members = vec!["displayName", "isActive", "responder", "accentColor"];
     members.extend(REFERENCE_MEMBERS);
     let (req, map): (UpdateChannelLineRequest, _) = parse_members(
         &body,
@@ -512,6 +520,20 @@ async fn update_line(
             );
         }
     }
+    f.check(
+        web || !map.contains_key("accentColor"),
+        "/accentColor",
+        "Solo un chat web tiene color",
+    );
+    let accent = req
+        .accent_color
+        .as_ref()
+        .map(|c| c.as_deref().map(str::to_ascii_lowercase));
+    f.check(
+        accent.iter().flatten().all(|c| hex_colour(c)),
+        "/accentColor",
+        "El color se escribe como #rrggbb",
+    );
     let account = req.account_id.as_ref().map(Option::as_deref);
     let token = req.access_token_credential.as_ref().map(Option::as_deref);
     let secret = req.app_secret_credential.as_ref().map(Option::as_deref);
@@ -569,6 +591,7 @@ async fn update_line(
         access_token_credential: token,
         app_secret_credential: secret,
         responder: req.responder.as_deref(),
+        accent_color: accent.as_ref().map(Option::as_deref),
     };
     let Some(line) = tx
         .update_channel_line(id, &changes, guard.principal.user.id)

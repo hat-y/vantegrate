@@ -127,13 +127,18 @@ async fn the_page_reads_the_company_and_the_sites_by_key_on_the_company_host_onl
     assert_eq!(cache, "public, max-age=60");
     assert_eq!(
         body,
-        json!({ "brand": brand, "sites": ["shop.example.com"], "open": true }),
+        json!({ "brand": brand, "sites": ["shop.example.com"], "open": true, "accentColor": null }),
         "the public brand and nothing wider, never the line or its key"
     );
     sites(ACME, &token, &line, &[]).await;
     let (status, _, body) = page(ACME, &line.key).await;
     assert_eq!(status, 200);
-    assert_eq!(body, json!({ "brand": brand, "sites": [], "open": false }));
+    assert_eq!(
+        body,
+        json!({ "brand": brand, "sites": [], "open": false, "accentColor": null })
+    );
+    patch(ACME, &token, &line, json!({ "accentColor": "#0A7C5A" })).await;
+    assert_eq!(page(ACME, &line.key).await.2["accentColor"], "#0a7c5a");
     // A closed chat takes no message; what was already said can still be read.
     post(ACME, &keyed(&line.key, &session(), "SILENT x", Some("Ana")))
         .await

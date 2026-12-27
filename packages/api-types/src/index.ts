@@ -1003,6 +1003,8 @@ export interface ChannelLineDto {
 	appSecretCredential?: string | null;
 	/** `assistant` or `people` (the assistant does not answer: the chat waits for a person). */
 	responder: string;
+	/** The colour of a web chat, `#rrggbb` in lower case; `null` = the platform's. */
+	accentColor?: string | null;
 	/**
 	 * `pending` (not connected or not proven yet), `working` or `rejected` (Meta refused the key).
 	 * A web chat works while it is on and has an authorized site.
@@ -2995,6 +2997,8 @@ export interface UpdateChannelLineRequest {
 	accessTokenCredential?: string | null;
 	appSecretCredential?: string | null;
 	responder?: string;
+	/** Web chat lines only; `null` goes back to the platform's colour. */
+	accentColor?: string | null;
 }
 
 /** `PUT .../chat-assistant`: both members replace what was saved; `null` or absent means none. */
@@ -4125,6 +4129,8 @@ export interface WebChatChannelDto {
 	sites: string[];
 	/** Whether it takes messages: it has at least one site. */
 	open: boolean;
+	/** The colour the company chose, `#rrggbb`; `null` = the platform's. */
+	accentColor?: string | null;
 }
 
 /** One message of the public web chat. No internal ids of the console beyond the message id. */
