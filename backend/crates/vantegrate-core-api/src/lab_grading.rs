@@ -66,7 +66,8 @@ fn failure(field: &str, kind: Kind, serious: bool, only_informs: bool) -> Failur
     Failure {
         field: field.to_string(),
         kind,
-        serious: (serious || kind == Kind::Invented) && !only_informs,
+        // Lines are never serious: after a missed one, the rest move up and look made up.
+        serious: field != LINES && (serious || kind == Kind::Invented) && !only_informs,
         only_informs,
     }
 }

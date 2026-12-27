@@ -2,8 +2,9 @@
 //! at the same time, then the job of the next slice. The jobs of a test share a group, so two of its
 //! slices never run at once.
 //!
-//! A reading is `running`, and committed, before its model is called; how it ended and what it cost
-//! are written together, only while it is still `running`. A slice that finds a `running` reading
+//! A reading is `running`, and committed, right before its model is called: the file and its fiscal
+//! code are ready by then. How it ended and what it cost are written together, only while it is
+//! still `running`. A slice that finds a `running` reading
 //! knows that whoever called is gone: it is not asked again and its cost is unknown.
 //!
 //! What a test does next is decided holding its row, which stopping it holds too: once a stop is
@@ -51,6 +52,9 @@ const MAX_REFUSALS: i16 = 3;
 /// Wait after a refusal, times the refusals so far.
 const RETRY_SECS: i32 = 5;
 const JOB_ATTEMPTS: i32 = 5;
+/// What a reading without a reported cost counts against the maximum of its test and the cap of the
+/// month (US$ 0,05), or a model that never says its cost would never be stopped.
+pub(crate) const ASSUMED_COST_MICRO_USD: i64 = 50_000;
 
 const NO_ANSWER: &str = "No hubo respuesta del modelo: cuenta como error de conexión.";
 const CUT: &str = "La lectura se cortó antes de guardarse y no se vuelve a pedir.";
@@ -119,6 +123,10 @@ async fn enqueue(tx: &mut TenantTx, test: Uuid, delay: Duration) -> Result<(), S
 /// Enqueues the next slice of a running test that has no job waiting nor running: its job may have
 /// died. Holding the test, requests sent together enqueue one.
 pub(crate) async fn ensure_job(tx: &mut TenantTx, test: Uuid) -> Result<(), StoreError> {
+    // Looked at again once the test is held: this only spares the lock while its job lives.
+    if tx.group_has_job(QUEUE, &test.to_string(), false).await? {
+        return Ok(());
+    }
     let running = tx
         .lock_lab_test(test)
         .await?
@@ -316,7 +324,7 @@ async fn handle(ctx: JobContext, server: &Server) -> Result<(), JobError> {
     })
 }
 
-/// The readings of one slice, already marked `running`.
+/// The readings of one slice, still `pending`.
 struct Slice {
     test: LabTestRow,
     snapshot: Snapshot,
@@ -368,7 +376,7 @@ async fn pays(
     if spent >= i64::from(test.max_cost_cents) * 10_000 {
         return Ok(Err("cap-reached"));
     }
-    match crate::agent_lab_try::ensure_open(tx, &settings).await {
+    match crate::agent_lab_try::ensure_open(tx, &settings, ASSUMED_COST_MICRO_USD).await {
         Ok(()) => {}
         Err(e) if e.code == code::LAB_CAP_REACHED => return Ok(Err("cap-reached")),
         Err(e) => return Err(failed(e)),
@@ -411,7 +419,14 @@ async fn take(
     let mut trials = tx.lab_trials(id, None).await?;
     let confirm = to_confirm(&cases, &trials)?;
     let left = !confirm.is_empty() || trials.iter().any(|t| t.state == "pending");
-    let spent = trials.iter().filter_map(|t| t.cost_micro_usd).sum();
+    let spent = trials
+        .iter()
+        .map(|t| match t.cost_micro_usd {
+            Some(cost) => cost,
+            None if t.charged => ASSUMED_COST_MICRO_USD,
+            None => 0,
+        })
+        .sum();
     let payer = if !left {
         Err("finished")
     } else if test.stop_requested_at.is_some() {
@@ -442,8 +457,6 @@ async fn take(
         tx.commit().await?;
         return Ok(None);
     }
-    let ids: Vec<Uuid> = trials.iter().map(|t| t.id).collect();
-    tx.start_lab_trials(&ids).await?;
     tx.commit().await?;
     let snapshot = stored(&test.settings)?;
     Ok(Some(Slice {
@@ -516,7 +529,8 @@ fn ended(
     let mut end = LabTrialEnd {
         state: "done",
         refusals: trial.refusals,
-        provider: call.provider,
+        // The database refuses a NUL, and what the call cost would be lost with it.
+        provider: call.provider.map(|p| p.replace('\0', "")),
         latency_ms: call.processing.latencia_ms,
         charged: true,
         cost_micro_usd: entry.cost_known.then_some(entry.cost_micro_usd),
@@ -579,8 +593,83 @@ async fn keep(
     tx.commit().await
 }
 
-/// Reads the file and its fiscal code once per case, asks the models at the same time and writes
-/// each answer as it comes.
+/// The file of each case of the slice in base64, with its fiscal code read once; `None` when either
+/// could not be got.
+async fn prepare(
+    store: &Store,
+    tenant: &TenantContext,
+    storage: &Storage,
+    slice: &mut Slice,
+) -> HashMap<Uuid, Option<String>> {
+    let code_on = feature_on(&slice.snapshot.features, "FiscalCode");
+    let mut files = HashMap::new();
+    for case in &mut slice.cases {
+        if !slice.trials.iter().any(|t| t.case_id == case.case_id) {
+            continue;
+        }
+        let mut bytes = file_of(store, tenant, storage, case).await;
+        if let Some(file) = &bytes
+            && code_on
+            && case.fiscal_status.is_none()
+        {
+            let found = fiscal_code::find(file, &case.content_type).await;
+            let codes = found.stored();
+            let kept = async {
+                let mut tx = store.begin_tenant(tenant).await?;
+                tx.set_lab_test_case_code(
+                    slice.test.id,
+                    case.case_id,
+                    found.status(),
+                    codes.as_deref(),
+                )
+                .await?;
+                tx.commit().await
+            }
+            .await;
+            match kept {
+                Ok(()) => {
+                    case.fiscal_status = Some(found.status().to_string());
+                    case.fiscal_codes = codes;
+                }
+                Err(e) => {
+                    tracing::warn!(event = "lab.test.code", case = %case.case_id, error = %e);
+                    bytes = None;
+                }
+            }
+        }
+        let base64 = bytes.map(|b| base64::engine::general_purpose::STANDARD.encode(b));
+        files.insert(case.case_id, base64);
+    }
+    files
+}
+
+/// Marks `running` the readings about to be asked, unless the test was stopped or ended meanwhile,
+/// and returns them. One whose file is not ready counts as refused: nothing was called.
+async fn start(
+    store: &Store,
+    tenant: &TenantContext,
+    slice: &Slice,
+    files: &HashMap<Uuid, Option<String>>,
+) -> Result<Vec<Uuid>, StoreError> {
+    let mut tx = store.begin_tenant(tenant).await?;
+    let test = tx.lock_lab_test(slice.test.id).await?;
+    if !test.is_some_and(|t| t.status == "running" && t.stop_requested_at.is_none()) {
+        return Ok(Vec::new());
+    }
+    let ids: Vec<Uuid> = slice.trials.iter().map(|t| t.id).collect();
+    let mut started = tx.start_lab_trials(&ids).await?;
+    for trial in &slice.trials {
+        let ready = files.get(&trial.case_id).is_some_and(Option::is_some);
+        if !ready && started.contains(&trial.id) {
+            tx.end_lab_trial(trial.id, &refused(trial)).await?;
+            started.retain(|id| *id != trial.id);
+        }
+    }
+    tx.commit().await?;
+    Ok(started)
+}
+
+/// Gets the files ready, asks the models at the same time and writes each answer as it comes.
 async fn read(
     store: &Store,
     tenant: &TenantContext,
@@ -591,39 +680,13 @@ async fn read(
         .unwrap_or(0)
         .max(1);
     let timeout = Duration::from_secs(seconds).min(MAX_PROCESS_TIMEOUT);
-    let code_on = feature_on(&slice.snapshot.features, "FiscalCode");
-    let mut files: HashMap<Uuid, Option<String>> = HashMap::new();
-    for case in &mut slice.cases {
-        if !slice.trials.iter().any(|t| t.case_id == case.case_id) {
-            continue;
-        }
-        let bytes = file_of(store, tenant, &server.storage, case).await;
-        if let Some(bytes) = &bytes
-            && code_on
-            && case.fiscal_status.is_none()
-        {
-            let found = fiscal_code::find(bytes, &case.content_type).await;
-            case.fiscal_status = Some(found.status().to_string());
-            case.fiscal_codes = found.stored();
-            let mut tx = store.begin_tenant(tenant).await?;
-            tx.set_lab_test_case_code(
-                slice.test.id,
-                case.case_id,
-                found.status(),
-                case.fiscal_codes.as_deref(),
-            )
-            .await?;
-            tx.commit().await?;
-        }
-        let base64 = bytes.map(|b| base64::engine::general_purpose::STANDARD.encode(b));
-        files.insert(case.case_id, base64);
-    }
+    let files = prepare(store, tenant, &server.storage, &mut slice).await;
+    let started = start(store, tenant, &slice, &files).await?;
     let mut calls = JoinSet::new();
     for (i, trial) in slice.trials.iter().enumerate() {
         let case = slice.cases.iter().find(|c| c.case_id == trial.case_id);
         let file = files.get(&trial.case_id).cloned().flatten();
-        let (Some(case), Some(base64)) = (case, file) else {
-            keep(store, tenant, trial.id, &refused(trial), None).await?;
+        let (Some(case), Some(base64), true) = (case, file, started.contains(&trial.id)) else {
             continue;
         };
         let payer = slice.payer.clone();

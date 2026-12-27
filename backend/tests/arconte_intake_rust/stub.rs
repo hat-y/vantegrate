@@ -13,7 +13,7 @@
 //! - `read/badtotal`: `read/good` with a total of 1300 (the parts add up to 1210), confidence 95;
 //! - `read/low`: the same document with every confidence at 70 and the number at 60;
 //! - `hold/good` answers `read/good` once `release(true)` is called; `dear/good` is `read/good`
-//!   costing US$ 0,05;
+//!   costing US$ 0,05; `nocost/good` says no cost; `nul/good` puts NULs in the provider's names;
 //! - `ctrl/agree`: a control reading: same values as `read/low` except the total (1200.00), the
 //!   number rated 95, the date rated 95;
 //! - `fence/json`, `fence/plain`: `read/good` inside a ``` fence, with and without the word `json`;
@@ -297,6 +297,16 @@ async fn answer(body: &Value) -> (u16, String) {
                 tokio::time::sleep(Duration::from_millis(50)).await;
             }
             ok(good(), model)
+        }
+        // A reading whose cost the provider does not say.
+        "nocost/good" => {
+            let (status, text) = ok(good(), model);
+            (status, text.replace(",\"cost\":0.001", ""))
+        }
+        // NUL characters in the names the provider gives.
+        "nul/good" => {
+            let (status, text) = ok(good(), "nul\u{0}model");
+            (status, text.replace("Stub Provider", "Stub\\u0000Provider"))
         }
         // A reading that costs US$ 0,05.
         "dear/good" => {

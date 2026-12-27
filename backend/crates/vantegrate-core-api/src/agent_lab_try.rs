@@ -115,10 +115,15 @@ fn validate(req: &LabReadRequest) -> Result<(), ApiError> {
 }
 
 /// 429 `LAB_CAP_REACHED` once the tests of the month cost what Ajustes allows. The company's caps
-/// are not asked: a test does not count for them.
-pub(crate) async fn ensure_open(tx: &mut TenantTx, settings: &LabSettings) -> Result<(), ApiError> {
+/// are not asked: a test does not count for them. `per_unknown` is what a use without a cost counts.
+pub(crate) async fn ensure_open(
+    tx: &mut TenantTx,
+    settings: &LabSettings,
+    per_unknown: i64,
+) -> Result<(), ApiError> {
     let month = tx.lab_month().await.map_err(|e| internal(&e))?;
-    if month.cost_micro_usd < i64::from(settings.monthly_cap_cents) * 10_000 {
+    let spent = month.cost_micro_usd + month.unknown_cost_uses * per_unknown;
+    if spent < i64::from(settings.monthly_cap_cents) * 10_000 {
         return Ok(());
     }
     let mut e = ApiError::new(
@@ -196,7 +201,7 @@ async fn read(
     let list = load_with_images(&state).await;
     let mut tx = begin(&state, &principal.tenant).await?;
     let settings = tx.lab_settings().await.map_err(|e| internal(&e))?;
-    ensure_open(&mut tx, &settings).await?;
+    ensure_open(&mut tx, &settings, 0).await?;
     let keys = state.config.channel_keys.as_deref();
     let payer = payer(&state.outbound, keys, &mut tx, &settings).await?;
     let arconte = tx

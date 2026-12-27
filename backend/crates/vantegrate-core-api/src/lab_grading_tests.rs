@@ -176,12 +176,27 @@ fn lines_count_by_number_quantity_price_vat_and_amount_and_the_rest_informs() {
         assert_eq!(failures(&g), [("lines", Kind::Wrong, false, true)], "{key}");
         assert!(g.passed());
     }
-    // Lines, or a figure of a line, that the paper does not have.
+    // Lines, or a figure of a line, that the paper does not have: they count, never as serious.
     let g = grade(&expected(), &[], &perfect(), &lines());
-    assert_eq!(failures(&g), [("lines", Kind::Invented, true, false)]);
+    assert_eq!(failures(&g), [("lines", Kind::Invented, false, false)]);
     let no_rate = read_lines(|l| l[0]["vatRate"] = json!(null));
     let g = grade(&expected(), &no_rate, &perfect(), &lines());
-    assert_eq!(failures(&g), [("lines", Kind::Invented, true, false)]);
+    assert_eq!(failures(&g), [("lines", Kind::Invented, false, false)]);
+    assert!(!g.passed() && !g.serious());
+}
+
+/// The ones after a missed line move up and would look made up.
+#[test]
+fn a_missed_line_is_not_an_invented_datum() {
+    let two = read_lines(|l| {
+        let mut second = l[0].clone();
+        second["vatRate"] = json!(null);
+        l.insert(0, second);
+    });
+    // The paper: a line without a rate, then one with it. The reading misses the first.
+    let g = grade(&expected(), &two, &perfect(), &lines());
+    assert_eq!(failures(&g), [("lines", Kind::Invented, false, false)]);
+    assert!(!g.passed() && !g.serious());
 }
 
 #[test]

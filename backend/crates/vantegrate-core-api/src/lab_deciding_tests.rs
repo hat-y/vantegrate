@@ -136,11 +136,11 @@ fn an_invoice_with_a_reading_that_never_came_is_not_compared() {
 }
 
 #[test]
-fn a_serious_failure_is_confirmed_only_where_the_one_in_use_passed_the_invoice() {
+fn a_serious_failure_is_confirmed_only_where_the_one_in_use_had_none() {
     let serious = [R::Serious, R::Pass, R::Pass];
     let mut cases = good(3);
     cases[0].tried = readings(serious);
-    cases[1].used = readings(BAD);
+    cases[1].used = readings([R::Pass, R::Serious, R::Pass]);
     cases[1].tried = readings(serious);
     cases[2].severe = true;
     cases[2].tried = readings([R::Fail, R::Pass, R::Pass]);
@@ -149,8 +149,10 @@ fn a_serious_failure_is_confirmed_only_where_the_one_in_use_passed_the_invoice()
         [0, 2],
         "a marked case fails seriously with any datum"
     );
-    // A copy the one in use failed takes the invoice out.
+    // A copy the one in use failed seriously takes the invoice out; a minor failure does not.
     cases.push(case(0, BAD, GOOD));
+    assert_eq!(candidates(&cases), [0, 2]);
+    cases[3].used = readings([R::Serious, R::Pass, R::Pass]);
     assert_eq!(candidates(&cases), [2]);
 }
 
@@ -267,11 +269,19 @@ fn cheaper_with_the_same_quality_is_better() {
         said(&with(500, 1000), tight),
         (NoDifference, Why::NotProven)
     );
-    // With a cost nobody knows, money is not looked at; time still is.
+    // With a cost nobody knows, the rule is not used.
     let mut unknown = with(500, 1000);
     unknown[0].used[0].unknown_cost = true;
     unknown[0].used[0].cost_micro_usd = None;
     assert_eq!(said(&unknown, RULES), (NoDifference, Why::NotProven));
+    // Nor time: it could turn out dearer.
+    let mut unknown_and_quicker = with(1000, 500);
+    unknown_and_quicker[0].tried[0].unknown_cost = true;
+    unknown_and_quicker[0].tried[0].cost_micro_usd = None;
+    assert_eq!(
+        said(&unknown_and_quicker, RULES),
+        (NoDifference, Why::NotProven)
+    );
     assert_eq!(decide(&unknown, RULES).used.median_cost_micro_usd, None);
 }
 
@@ -285,6 +295,122 @@ fn a_serious_failure_that_was_not_confirmed_blocks_better() {
     confirm(&mut cases[0], R::Pass, R::Pass);
     assert_eq!(said(&cases, RULES), (NoDifference, Why::SeriousToReview));
     assert_eq!(decide(&cases, RULES).serious, [(0, false)]);
+}
+
+/// A minor slip of the one in use must not hide what the new one gets seriously wrong there.
+#[test]
+fn a_serious_failure_where_the_one_in_use_slipped_on_a_minor_datum_is_never_better() {
+    let mut cases = good(33);
+    for c in cases.iter_mut().take(3) {
+        c.used = readings([R::Fail, R::Pass, R::Pass]);
+        c.tried = readings([R::Serious; 3]);
+    }
+    for c in cases.iter_mut().skip(3).take(10) {
+        c.used = readings(BAD);
+    }
+    assert_eq!(candidates(&cases), [0, 1, 2]);
+    assert_eq!(said(&cases, RULES), (NoDifference, Why::SeriousToReview));
+    let mut passing = cases.clone();
+    for c in passing.iter_mut().take(3) {
+        confirm(c, R::Pass, R::Pass);
+    }
+    assert_eq!(said(&passing, RULES), (NoDifference, Why::SeriousToReview));
+    for c in cases.iter_mut().take(3) {
+        confirm(c, R::Pass, R::Serious);
+    }
+    assert_eq!(said(&cases, RULES), (Worse, Why::SeriousFailure));
+}
+
+/// Without a finish, the invoices lost so far say nothing: who stops chose when.
+#[test]
+fn losing_is_said_only_of_a_finished_test() {
+    let mut cases = good(40);
+    for c in cases.iter_mut().take(8) {
+        c.tried = readings(BAD);
+    }
+    assert_eq!(said(&cases, RULES), (Worse, Why::LosesMore));
+    let stopped = Rules {
+        finished: false,
+        ..RULES
+    };
+    assert_eq!(said(&cases, stopped), (Undecided, Why::NotFinished));
+}
+
+#[test]
+fn an_invoice_counts_only_when_all_its_copies_were_read() {
+    let mut cases = good(3);
+    for (used_lost, tried_lost) in [(true, false), (false, true)] {
+        let mut copy = case(0, GOOD, GOOD);
+        if used_lost {
+            copy.used[1].outcome = Outcome::Lost;
+        }
+        if tried_lost {
+            copy.tried[1].outcome = Outcome::Open;
+        }
+        cases.push(copy);
+        let d = decide(&cases, RULES);
+        assert_eq!((d.comparable, d.used.passed, d.tried.passed), (2, 2, 2));
+        cases.pop();
+    }
+    cases.push(case(0, GOOD, GOOD));
+    assert_eq!(decide(&cases, RULES).comparable, 3);
+}
+
+/// A case with the cost and the time of each of the three readings of each version.
+fn measured(invoice: usize, used: [(i64, i32); 3], tried: [(i64, i32); 3]) -> Case {
+    let of = |r: [(i64, i32); 3]| {
+        (1..)
+            .zip(r)
+            .map(|(n, (cost, latency))| trial(n, R::Pass, cost, latency))
+            .collect()
+    };
+    Case {
+        invoice: invoice.to_string(),
+        severe: false,
+        used: of(used),
+        tried: of(tried),
+    }
+}
+
+/// S30: with two speeds, a few more quick readings on one side move the median from one to the
+/// other.
+#[test]
+fn equal_versions_with_two_speeds_are_not_told_apart() {
+    let (slow, fast) = ((1000, 4000), (1000, 1000));
+    let (quick, late) = ([slow, fast, fast], [fast, slow, slow]);
+    let mut cases: Vec<Case> = (0..15).map(|i| measured(i, late, quick)).collect();
+    cases.extend((15..29).map(|i| measured(i, quick, late)));
+    cases.push(measured(29, [slow; 3], [fast, fast, slow]));
+    let d = decide(&cases, RULES);
+    // 46 quick readings of 90 against 43, and 16 invoices quicker of 30.
+    assert_eq!(d.used.median_latency_ms, Some(4000));
+    assert_eq!(d.tried.median_latency_ms, Some(1000));
+    assert_eq!(said(&cases, RULES), (NoDifference, Why::NotProven));
+}
+
+/// More invoices have to drop than not, told apart from chance, for each measure.
+#[test]
+fn a_median_that_falls_is_cheaper_only_when_most_invoices_fall() {
+    let (dear, cheap) = ([(1000, 1000); 3], [(500, 1000); 3]);
+    let with = |fall: usize| {
+        let cases: Vec<Case> = (0..30)
+            .map(|i| measured(i, dear, if i < fall { cheap } else { dear }))
+            .collect();
+        said(&cases, RULES)
+    };
+    // P(at least 22 of 30) = 0.0081; at least 21 of 30 = 0.0214, above 0.0125.
+    assert_eq!(with(22), (Better, Why::Cheaper));
+    assert_eq!(with(21), (NoDifference, Why::NotProven));
+    let slower: Vec<Case> = (0..30)
+        .map(|i| {
+            measured(
+                i,
+                [(1000, 4000); 3],
+                [(1000, if i < 22 { 1000 } else { 4000 }); 3],
+            )
+        })
+        .collect();
+    assert_eq!(said(&slower, RULES), (Better, Why::Cheaper));
 }
 
 #[test]
@@ -446,4 +572,117 @@ fn a_version_broken_on_purpose_is_worse() {
         worse += u32::from(run(&mut random, &rates).0 == Worse);
     }
     assert!(worse >= 495, "{worse} of 500");
+}
+
+// ── S30/S34: the same versions, with cost and time that vary ─────────────────────────────────
+
+/// How the cost and the time of one reading vary.
+#[derive(Clone, Copy, Debug)]
+enum Noise {
+    /// Two values, the low one with this probability.
+    Two(f64),
+    /// Log-normal with this sigma.
+    Long(f64),
+}
+
+impl Random {
+    fn value(&mut self, noise: Noise, typical: f64) -> f64 {
+        match noise {
+            Noise::Two(low) => typical * if self.unit() < low { 1.0 } else { 3.0 },
+            Noise::Long(sigma) => {
+                let (a, b) = (1.0 - self.unit(), self.unit());
+                let normal = (-2.0 * a.ln()).sqrt() * (std::f64::consts::TAU * b).cos();
+                typical * (sigma * normal).exp()
+            }
+        }
+    }
+
+    /// Three readings; `slips` is how often one fails a minor datum. `price` scales the cost.
+    fn noisy(&mut self, noise: Noise, price: f64, slips: f64) -> Vec<Trial> {
+        (1..=3)
+            .map(|n| {
+                let r = if self.unit() < slips {
+                    R::Fail
+                } else {
+                    R::Pass
+                };
+                let cost = self.value(noise, 10_000.0 * price) as i64;
+                let latency = self.value(noise, 2_000.0) as i32;
+                trial(n, r, cost, latency)
+            })
+            .collect()
+    }
+}
+
+/// Shares (%) of `Better` and `Worse` of `runs` tests over `invoices` comparable ones, every fifth
+/// with two copies, plus some with a reading that never came.
+fn noisy_tests(
+    random: &mut Random,
+    noise: Noise,
+    (price, slips): (f64, f64),
+    invoices: usize,
+    runs: u32,
+) -> (f64, f64) {
+    let (mut better, mut worse) = (0u32, 0u32);
+    for _ in 0..runs {
+        let lossy = invoices / 20;
+        let mut cases = Vec::new();
+        for i in 0..invoices + lossy {
+            for _ in 0..(1 + usize::from(i % 5 == 0)) {
+                let mut case = Case {
+                    invoice: i.to_string(),
+                    severe: false,
+                    used: random.noisy(noise, 1.0, slips),
+                    tried: random.noisy(noise, price, slips),
+                };
+                if i >= invoices {
+                    case.tried[0] = trial(1, R::Lost, 0, 0);
+                }
+                cases.push(case);
+            }
+        }
+        match said(&cases, RULES).0 {
+            Better => better += 1,
+            Worse => worse += 1,
+            _ => {}
+        }
+    }
+    let share = |n: u32| f64::from(n) * 100.0 / f64::from(runs);
+    (share(better), share(worse))
+}
+
+const NOISES: [Noise; 4] = [
+    Noise::Two(0.5),
+    Noise::Two(0.4),
+    Noise::Long(0.3),
+    Noise::Long(1.0),
+];
+
+#[test]
+fn equal_versions_with_cost_and_time_that_vary_are_not_told_apart() {
+    let mut random = Random(30);
+    let mut wrong = Vec::new();
+    for noise in NOISES {
+        for invoices in [30, 50, 150] {
+            let runs = if invoices == 150 { 500 } else { 2000 };
+            // One reading in a thousand slips: more would hide the cheaper rule behind the margin.
+            let (better, worse) = noisy_tests(&mut random, noise, (1.0, 0.001), invoices, runs);
+            println!("{noise:?}, {invoices} invoices: better {better:.2} %, worse {worse:.2} %");
+            if better >= 5.0 || worse >= 5.0 {
+                wrong.push(format!("{noise:?} {invoices}: {better} {worse}"));
+            }
+        }
+    }
+    assert_eq!(wrong, Vec::<String>::new());
+}
+
+/// The rule still finds a model that costs 60 % less, noise of both measures and all.
+#[test]
+fn a_much_cheaper_version_is_found() {
+    let mut random = Random(31);
+    for (noise, least) in NOISES.into_iter().zip([50.0, 50.0, 50.0, 50.0]) {
+        let (better, _) = noisy_tests(&mut random, noise, (0.4, 0.0), 30, 1000);
+        println!("{noise:?}, 60 % cheaper, 30 invoices: found {better:.1} %");
+        assert!(better >= least, "{noise:?}: {better}");
+    }
 }

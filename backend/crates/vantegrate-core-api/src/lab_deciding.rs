@@ -11,6 +11,8 @@ use crate::lab_grading::Failure;
 
 /// One-tail level of every test of the decision.
 const ALPHA: f64 = 0.025;
+/// Half of it for each of cost and time: either one is enough to say «cheaper».
+const CHEAPER_ALPHA: f64 = ALPHA / 2.0;
 
 /// A reading that came.
 #[derive(Debug, Clone, Default)]
@@ -118,21 +120,26 @@ fn invoices(cases: &[Case]) -> BTreeMap<&str, Vec<&Case>> {
     out
 }
 
-/// The cases the new version failed seriously in an invoice the one in use passed every time.
+fn failed_seriously(case: &Case, trials: &[Trial]) -> bool {
+    first_rounds(trials).any(|t| matches!(&t.outcome, Outcome::Read(m) if serious(case, m)))
+}
+
+/// The cases the new version failed seriously in an invoice where the one in use, having read all
+/// of it, failed nothing serious.
 pub(crate) fn candidates(cases: &[Case]) -> Vec<usize> {
-    let passed: BTreeSet<&str> = invoices(cases)
+    let clean: BTreeSet<&str> = invoices(cases)
         .into_iter()
-        .filter(|(_, copies)| copies.iter().all(|c| passed_every_time(&c.used)))
+        .filter(|(_, copies)| {
+            copies
+                .iter()
+                .all(|c| complete(&c.used) && !failed_seriously(c, &c.used))
+        })
         .map(|(invoice, _)| invoice)
         .collect();
     cases
         .iter()
         .enumerate()
-        .filter(|(_, c)| {
-            passed.contains(c.invoice.as_str())
-                && first_rounds(&c.tried)
-                    .any(|t| matches!(&t.outcome, Outcome::Read(m) if serious(c, m)))
-        })
+        .filter(|(_, c)| clean.contains(c.invoice.as_str()) && failed_seriously(c, &c.tried))
         .map(|(i, _)| i)
         .collect()
 }
@@ -260,18 +267,62 @@ fn version(cases: &[Case], compared: &[Vec<&Case>], tried: bool) -> LabVersionRe
     out
 }
 
-/// A fifth less money or time, and the other not a fifth more. A cost or a time nobody knows is
-/// not looked at.
-fn cheaper(used: &LabVersionResultDto, tried: &LabVersionResultDto) -> bool {
-    let both = |a: Option<i64>, b: Option<i64>| a.zip(b).filter(|(a, _)| *a > 0);
-    let cost = both(used.median_cost_micro_usd, tried.median_cost_micro_usd);
-    let time = both(
-        used.median_latency_ms.map(i64::from),
-        tried.median_latency_ms.map(i64::from),
-    );
-    let less = |v: Option<(i64, i64)>| v.is_some_and(|(used, tried)| tried * 100 <= used * 80);
-    let more = |v: Option<(i64, i64)>| v.is_some_and(|(used, tried)| tried * 100 >= used * 120);
-    (less(cost) && !more(time)) || (less(time) && !more(cost))
+/// The mean of a measure over the first readings of every copy of an invoice, as `(sum, readings)`.
+fn invoice_mean(copies: &[&Case], tried: bool, measure: fn(&Trial) -> Option<i64>) -> (i128, i128) {
+    copies
+        .iter()
+        .flat_map(|c| first_rounds(if tried { &c.tried } else { &c.used }))
+        .filter_map(measure)
+        .fold((0, 0), |(sum, n), v| (sum + i128::from(v), n + 1))
+}
+
+/// Whether a measure is a fifth lower: its median, and in more invoices than chance would give
+/// (sign test over each invoice's mean).
+fn lower(
+    compared: &[Vec<&Case>],
+    medians: Option<(i64, i64)>,
+    measure: fn(&Trial) -> Option<i64>,
+) -> bool {
+    let median_falls = medians.is_some_and(|(used, tried)| used > 0 && tried * 100 <= used * 80);
+    let falls = compared
+        .iter()
+        .filter(|copies| {
+            let (used, n) = invoice_mean(copies, false, measure);
+            let (tried, m) = invoice_mean(copies, true, measure);
+            used > 0 && m > 0 && tried * n * 100 <= used * m * 80
+        })
+        .count();
+    median_falls && sign_tail(count(falls), count(compared.len())) <= CHEAPER_ALPHA
+}
+
+/// Cheaper or quicker by a fifth, and the other measure's median not a fifth higher. With a cost
+/// nobody knows in either version the rule is not used at all: it could turn out dearer.
+fn cheaper(
+    cases: &[Case],
+    compared: &[Vec<&Case>],
+    used: &LabVersionResultDto,
+    tried: &LabVersionResultDto,
+) -> bool {
+    let unknown = cases
+        .iter()
+        .any(|c| c.used.iter().chain(&c.tried).any(|t| t.unknown_cost));
+    if unknown {
+        return false;
+    }
+    let cost = used.median_cost_micro_usd.zip(tried.median_cost_micro_usd);
+    let time = used
+        .median_latency_ms
+        .map(i64::from)
+        .zip(tried.median_latency_ms.map(i64::from));
+    let higher = |m: Option<(i64, i64)>| {
+        m.is_some_and(|(used, tried)| used > 0 && tried * 100 >= used * 120)
+    };
+    let latency = |t: &Trial| match &t.outcome {
+        Outcome::Read(m) => m.latency_ms.map(i64::from),
+        _ => None,
+    };
+    (lower(compared, cost, |t| t.cost_micro_usd) && !higher(time))
+        || (lower(compared, time, latency) && !higher(cost))
 }
 
 fn fields(cases: &[Case]) -> Vec<LabFieldFailuresDto> {
@@ -365,7 +416,7 @@ pub(crate) fn decide(cases: &[Case], rules: Rules) -> Decision {
     } else if clearly(won_n, lost_n) {
         (Better, Why::WinsMore)
     } else if upper_bound(lost_n, comparable) <= f64::from(rules.margin_points) / 100.0
-        && cheaper(&used, &tried)
+        && cheaper(cases, &compared, &used, &tried)
     {
         (Better, Why::Cheaper)
     } else {

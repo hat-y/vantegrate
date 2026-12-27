@@ -295,16 +295,16 @@ impl TenantTx {
         .await?)
     }
 
-    pub async fn start_lab_trials(&mut self, ids: &[Uuid]) -> Result<(), StoreError> {
-        sqlx::query(
+    /// Marks `running` the ones still `pending`, and returns those.
+    pub async fn start_lab_trials(&mut self, ids: &[Uuid]) -> Result<Vec<Uuid>, StoreError> {
+        Ok(sqlx::query_scalar(
             "UPDATE lab_trials SET state = 'running' \
-             WHERE tenant_id = $1 AND id = ANY($2) AND state = 'pending'",
+             WHERE tenant_id = $1 AND id = ANY($2) AND state = 'pending' RETURNING id",
         )
         .bind(self.tenant_id)
         .bind(ids.to_vec())
-        .execute(&mut **self)
-        .await?;
-        Ok(())
+        .fetch_all(&mut **self)
+        .await?)
     }
 
     /// Writes how a `running` reading ended; `false` when it is not running any more.

@@ -54,9 +54,9 @@ Orden acordado con el dueño: A1 primero, después L1. Push y PR, solo con su pe
 - [x] **L3b** (S11) Página Probar de Lectura de facturas.
 - [x] **L4a** (S13-S19) Migración `0107`, `lab_case_suppliers` y `lab_cases`, API `/api/v1/admin/lab/cases`. Rama `feat/agent-lab-cases`. Riesgo: item 1 y 2 (guarda documentos de clientes; permisos).
 - [x] **L4b** (S13, S15, S17, S20) Pestaña Casos: lista, caso nuevo, desde documentos, corregir, grupo, eliminar y recuperar.
-- [ ] **L5a** (S26-S31, S34) Corregir una lectura y decidir: funciones puras y simulación. Rama `feat/agent-lab-engine`.
-- [ ] **L5b** (S22-S25, S32) Migración `0108`, motor y API `/api/v1/admin/lab/tests`. Riesgo: item 1 y 4 (guarda lecturas de clientes; concurrencia y gasto).
-- [ ] **L5c** (S32, S33) Pestaña Pruebas, resultado y Ajustes.
+- [x] **L5a** (S26-S31, S34) Corregir una lectura y decidir: funciones puras y simulación. Rama `feat/agent-lab-engine`.
+- [x] **L5b** (S22-S25, S32) Migración `0108`, motor y API `/api/v1/admin/lab/tests`. Riesgo: item 1 y 4 (guarda lecturas de clientes; concurrencia y gasto).
+- [x] **L5c** (S32, S33) Pestaña Pruebas, resultado y Ajustes.
 
 ## Log
 
@@ -112,3 +112,4 @@ Orden acordado con el dueño: A1 primero, después L1. Push y PR, solo con su pe
 - **L50** Recomienda solo con el grupo «Reservados»; una falla grave confirmada se dice en cualquiera de los dos. Los datos de texto que no se pagan ni identifican la factura informan y no deciden.
 - **L51** Recorrido con modelos simulados, 33 facturas, en 1440 y 390: roto a propósito y error silencioso, «No conviene»; igual y barato, «Conviene»; una falla que no se repite, «Sin diferencia comprobada» y para mirar; el de hoy contra sí mismo, sin diferencia; frenada, «Todavía no se puede decidir». Las lecturas pedidas dieron la cuenta exacta (732 del modelo de hoy).
 - **L52** Verificador de L5 (`5e1af3f5`): matar el servidor a mitad de una tanda, dos servidores y frenar en carrera, bien: ninguna lectura repetida. Bloqueo: dos versiones iguales salían «Conviene» por demora hasta 22 % de las veces, porque S30 comparaba medianas sin mirar cuánto varían y la simulación usaba demoras fijas. Se cambian S25, S26, S28, S30 y S34. Aceptado: quitar el permiso o el módulo no frena una prueba que ya corre; si un servidor pierde su turno estando vivo, esas lecturas quedan con costo desconocido; el tope puede pasarse en una tanda de cuatro.
+- **L53** Corregido lo de L52, cada cosa con una prueba que fallaba antes. Con costo y demora variables, dos versiones iguales salen «Conviene» 0,05 % como máximo; «No conviene» por error, 3,45 % como máximo. Con 30 facturas, una versión 60 % más barata se encuentra entre 56 y 100 % de las veces, según cuánto varíe. No se simularon facturas que siempre tardan o cuestan más que otras.

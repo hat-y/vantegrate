@@ -402,10 +402,22 @@ async fn what_changes_while_it_runs_changes_nothing_in_it() {
     let company = Company::new().await;
     let case = company.case(15).await;
     company.reserve(&[&case]).await;
+    // The stand-in is 95 sure: it starts under 99, so every reading goes to a person.
+    let threshold = "UPDATE arconte_settings SET confidence_threshold = $2 WHERE tenant_id = $1";
+    let set = async |value: i32| {
+        sqlx::query(threshold)
+            .bind(company.id)
+            .bind(value)
+            .execute(&company.pool)
+            .await
+            .unwrap();
+    };
+    set(99).await;
     stub::release(false);
     let tried = company.model("hold/good").await;
     let id = company.start(&tried).await;
     asked(&case, 4).await;
+    set(50).await;
 
     let path = format!("{CASES}/{}", case.id);
     let revision = company.get(&path).await.ok(200)["revision"].clone();
@@ -438,6 +450,11 @@ async fn what_changes_while_it_runs_changes_nothing_in_it() {
     assert_eq!(done["summary"]["usedModel"], "read/good");
     assert_eq!(calls(&case, "read/good"), 3);
     assert_eq!(done["marginPoints"], 10);
+    // The stand-in is 95 sure: under 99 every reading would go to a person.
+    assert_eq!(
+        done["tried"]["sentToReview"], 3,
+        "the threshold it started with"
+    );
     assert_eq!(
         (&done["used"]["passed"], &done["tried"]["passed"]),
         (&json!(1), &json!(1))
@@ -501,4 +518,165 @@ async fn stopping_with_nothing_being_read_ends_it_at_once() {
         )
     );
     assert_eq!(stub::requests_for(&case.file).len(), 6);
+}
+
+async fn month_cap(company: &Company, cents: i32) {
+    let body = json!({ "monthlyCapCents": cents, "warnAtPercent": 80, "credential": null,
+        "maxTestCents": 500, "marginPoints": 10 });
+    company
+        .call(Method::PUT, SETTINGS, Some(&company.token), Some(body))
+        .await
+        .ok(200);
+}
+
+/// S25: for the two limits a reading without a cost counts as US$ 0,05; it is still shown unknown.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, OPENROUTER_STUB_ADDR and MinIO"]
+async fn a_model_that_never_says_its_cost_is_stopped_by_the_maximum() {
+    let company = Company::new().await;
+    let cases = [company.case(31).await, company.case(32).await];
+    company.reserve(&[&cases[0], &cases[1]]).await;
+    let tried = company.model("nocost/good").await;
+    let out = company.create(&tried, "reserved", 10).await;
+    let id = out.ok(201)["id"].as_str().unwrap().to_string();
+    let done = company.ended(&id).await;
+
+    assert_eq!(done["summary"]["status"], "cap-reached");
+    assert_eq!(readings(&done), (4, 12));
+    assert_eq!(
+        (
+            &done["summary"]["costMicroUsd"],
+            &done["summary"]["unknownCosts"]
+        ),
+        (&json!(2000), &json!(2))
+    );
+    assert_eq!(done["tried"]["medianCostMicroUsd"], Value::Null);
+
+    // The month counts them too, when a test starts: 2 known thousandths and 2 assumed five cents.
+    month_cap(&company, 10).await;
+    company
+        .create(&tried, "reserved", 500)
+        .await
+        .refused(429, "LAB_CAP_REACHED");
+    // Trying one document is as before: only what was said counts.
+    let body = json!({ "base64": "JVBERi0xLjQK", "mime": "application/pdf",
+        "model": "read/good", "compare": false });
+    company
+        .post("/api/v1/admin/lab/arconte/read", body)
+        .await
+        .ok(200);
+}
+
+/// S25: the cap of the month stops a running test before its next slice.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, OPENROUTER_STUB_ADDR and MinIO"]
+async fn the_cap_of_the_month_stops_a_running_test() {
+    let company = Company::new().await;
+    let cases = [company.case(33).await, company.case(34).await];
+    company.reserve(&[&cases[0], &cases[1]]).await;
+    month_cap(&company, 10).await;
+    let tried = company.model("dear/good").await;
+    let id = company.start(&tried).await;
+    let done = company.ended(&id).await;
+    assert_eq!(done["summary"]["status"], "cap-reached");
+    assert_eq!(readings(&done), (4, 12));
+}
+
+/// S24: opening the detail is enough to resume a test whose job died.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, OPENROUTER_STUB_ADDR and MinIO"]
+async fn opening_the_detail_resumes_a_test_whose_job_died() {
+    let company = Company::new().await;
+    let case = company.case(35).await;
+    company.reserve(&[&case]).await;
+    let tried = company.model("fail/429").await;
+    let id = company.start(&tried).await;
+    // Only the refusals are left, waiting for their delayed job.
+    let waiting = "SELECT count(*) FROM jobs WHERE tenant_id = $1 AND queue = 'lab.tests' \
+                   AND state = 'pending' AND run_at > now() + interval '1 second'";
+    let running = "SELECT count(*) FROM jobs WHERE tenant_id = $1 AND queue = 'lab.tests' \
+                   AND state = 'running'";
+    asked(&case, 6).await;
+    for _ in 0..50 {
+        if company.count(waiting).await == 1 && company.count(running).await == 0 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    let dead = sqlx::query(
+        "UPDATE jobs SET state = 'done' \
+         WHERE tenant_id = $1 AND queue = 'lab.tests' AND state = 'pending'",
+    )
+    .bind(company.id)
+    .execute(&company.pool)
+    .await
+    .unwrap();
+    assert_eq!(dead.rows_affected(), 1);
+    let done = company.ended(&id).await;
+    assert_eq!(done["summary"]["status"], "finished");
+    assert_eq!(calls(&case, &tried), 9);
+}
+
+/// S24: what fails before the model is called is retried a few times and costs nothing.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, OPENROUTER_STUB_ADDR and MinIO"]
+async fn a_fiscal_code_that_cannot_be_kept_spends_nothing() {
+    let company = Company::new().await;
+    let case = company.case(36).await;
+    company.reserve(&[&case]).await;
+    let name = format!("lab_code_fails_{}", company.id.simple());
+    for sql in [
+        format!(
+            "CREATE FUNCTION {name}() RETURNS trigger LANGUAGE plpgsql AS \
+             $$ BEGIN RAISE EXCEPTION 'no room for the code'; END $$"
+        ),
+        format!(
+            "CREATE TRIGGER {name} BEFORE UPDATE ON lab_test_cases FOR EACH ROW \
+             WHEN (NEW.tenant_id = '{}') EXECUTE FUNCTION {name}()",
+            company.id
+        ),
+    ] {
+        sqlx::query(&sql).execute(&company.pool).await.unwrap();
+    }
+    let id = company.start("read/good").await;
+    let done = company.ended(&id).await;
+    for sql in [
+        format!("DROP TRIGGER {name} ON lab_test_cases"),
+        format!("DROP FUNCTION {name}()"),
+    ] {
+        sqlx::query(&sql).execute(&company.pool).await.unwrap();
+    }
+
+    assert_eq!(stub::requests_for(&case.file).len(), 0);
+    assert!(company.ledger().await.is_empty());
+    assert_eq!(readings(&done), (6, 6));
+    assert_eq!(done["summary"]["unknownCosts"], 0);
+    assert_eq!(done["tried"]["connectionErrors"], 3);
+    let refusals = "SELECT sum(refusals)::bigint FROM lab_trials WHERE tenant_id = $1";
+    assert_eq!(company.count(refusals).await, 18, "three tries each");
+}
+
+/// A NUL from the provider cannot be stored; what the call cost still is.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, OPENROUTER_STUB_ADDR and MinIO"]
+async fn a_nul_in_the_names_of_the_provider_does_not_lose_the_cost() {
+    let company = Company::new().await;
+    let case = company.case(37).await;
+    company.reserve(&[&case]).await;
+    let tried = company.model("nul/good").await;
+    let id = company.start(&tried).await;
+    let done = company.ended(&id).await;
+
+    assert_eq!(
+        (
+            &done["summary"]["costMicroUsd"],
+            &done["summary"]["unknownCosts"]
+        ),
+        (&json!(6000), &json!(0))
+    );
+    let ledger = company.ledger().await;
+    assert_eq!(ledger.len(), 6);
+    assert!(ledger.iter().all(|r| (r.0, r.1) == (1000, true)));
+    let detail = company.trials_of(&id, &case).await;
+    assert_eq!(detail["trials"][1]["provider"], "StubProvider");
 }

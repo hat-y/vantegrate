@@ -34,7 +34,7 @@ use crate::auth::parse_json;
 use crate::capability::Principal;
 use crate::error::{ApiError, code};
 use crate::lab_deciding::{self, CaseTally};
-use crate::lab_engine::{self, Snapshot, StoredResult};
+use crate::lab_engine::{self, ASSUMED_COST_MICRO_USD, Snapshot, StoredResult};
 use crate::permission_sets::{begin, internal};
 use crate::vantios::models::load_with_images;
 
@@ -241,7 +241,7 @@ async fn create(
             ),
         ));
     }
-    ensure_open(&mut tx, &settings).await?;
+    ensure_open(&mut tx, &settings, ASSUMED_COST_MICRO_USD).await?;
     let keys = state.config.channel_keys.as_deref();
     payer(&state.outbound, keys, &mut tx, &settings).await?;
     let snapshot = Snapshot {
@@ -346,7 +346,8 @@ async fn stop(
     Ok(Json(out))
 }
 
-/// `GET /tests/{id}`: the stored result; its parts are empty while the test runs.
+/// `GET /tests/{id}`: the stored result; its parts are empty while the test runs. A running test
+/// whose job died is put back in the queue.
 async fn read(
     State(state): State<AppState>,
     principal: Principal,
@@ -386,6 +387,12 @@ async fn read(
         out.used = Some(result.used);
         out.tried = Some(result.tried);
         out.fields = result.fields;
+    }
+    if row.status == "running" {
+        lab_engine::ensure_job(&mut tx, row.id)
+            .await
+            .map_err(|e| ApiError::internal(&e))?;
+        tx.commit().await.map_err(|e| internal(&e))?;
     }
     Ok(Json(out))
 }
