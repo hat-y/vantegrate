@@ -1,0 +1,35 @@
+# Any Excel: columns, products without a code, sheets, categories
+
+Follows `odd/tasks/sellium-loads.md`; its S1-S8 and R1-R8 still hold. Branch `feat/sellium-columns` from `main` 9d105986.
+Two deliveries: T1-T2, then T3-T4. Nothing is pushed or deployed without the owner's word.
+
+## Specs
+- S1 «Avisar qué columnas no se van a cargar, y ofrecerte elegir a dónde va cada una: «"Ref. interna", ¿es el SKU?».» In the chat, the card and the answer say every column left out; the person can say which field it is.
+- S2 «Avisar si los productos no tienen SKU, y ofrecer buscarlos por nombre para no duplicar.» In the chat and in the screen.
+- S3 «Elegir la hoja y separar clientes de productos, con una tarjeta para cada uno.» And: it stops and asks when the file does not look like what was asked, before any card.
+- S4 «Cargar categorías solas», in the screen and in the chat, with the same permissions, review and undo.
+- S5 For S1 the model is told the titles of the columns it did not recognise («Hoy no los ve; no son las filas, pero es un poco más de información que sale del archivo», accepted by the owner, L2). Rows without problems never.
+
+## Tasks
+- [ ] T1 (S1, S5) columns. Route: worker.
+- [ ] T2 (S2) products without a code. Route: the same worker, after T1.
+- [ ] T3 (S3) sheets, and asking when it does not match. Route: worker, second delivery.
+- [ ] T4 (S4) categories alone. Route: worker, second delivery.
+- [ ] T5 independent verification and a talk with the real model, per delivery.
+
+## Design of T1
+- For each sheet and kind, when at least one field is recognised in the row of titles, the model is also told the titles nobody took: as written, clipped to 60 characters, at most 30, inside the fence of untrusted text. With nothing recognised no text of the sheet is told (a sheet without titles would give its first row): F1 and L6 of the earlier file stay closed.
+- `sellium.import` takes `columns`: a list of `{ title, field }`, `field` empty to leave the column out. The title is one of the sheet, compared normalised; one that is not there, or that two columns share, is refused by name and nothing changes. It works on the live draft like `corrections` (R2, R8), with the function of the screen for the mapping: a field goes to one column, the previous one is left out and that is said.
+- After a change of columns, the rows open to the chat (R1) are those with a problem in the file as it came WITH the new columns. A correction on a row that is no longer open is dropped and said: otherwise a wrong column could open a good row, change it and close it again.
+- The card always says «Columnas que no se cargan» with their titles, and each column the person assigned («Ref. interna → SKU»). They are part of what is approved (R4 already compares the columns).
+- The description of the tool: say which columns are left out; ask what they are when they could be a field of the system; assign only what the person says or accepts. When the system has no such field, say that the data is not loaded and that a field can be created in Configuración.
+
+## Design of T2
+- What finds an existing record today does not change by itself. New choice of a load, `match_by_name` (off unless the person chooses it), only for products and only for rows without a code: the existing product with the same name, compared normalised, is the one of that row. Two existing ones with that name, or two rows of the file with it, are a problem of the row that says so; nothing is guessed. Same visibility and permissions as the look-up by code.
+- The screen offers it where it asks what to do with the existing ones, only when some product row has no code or no column is the code. The chat takes it as `match_by_name`.
+- The card and the review say how many products come without a code, and that bringing the same file again would create them twice unless they are looked for by name. For customers without identification nor e-mail, only the notice.
+- 10.000 rows stay within seconds: one set look-up, not one per row.
+
+## Log
+- L1 Owner, 2026-12-27, verbatim: «Por cierto como sabe que son productos lo que carga? Esto te hablo del modelo, mira si le pasaba un excel de clientes o de categorias? o de ambas? podria hacerlo?» and «Y si el excel tiene todo junto es capaz de separarlo? En caso de que no tenga no se SKU o algo dque n o tengamos nostoros pero si ellos, es capaz de entenderlo?»
+- L2 Proposed the four points of S1-S4 in that order, saying that S1 shows the model the titles it does not recognise; asked «¿Hago las cuatro, o empiezo por la 1 y la 2?», verbatim: «Dale». Taken as the four, in order, in two deliveries.
