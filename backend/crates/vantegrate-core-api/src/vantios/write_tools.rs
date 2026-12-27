@@ -265,11 +265,11 @@ pub(super) fn definition(tool: &str) -> Option<(&'static str, Value)> {
             }, "required": ["object", "id"]}),
         ),
         IMPORT_FILE => (
-            "Propone traer productos o clientes desde un Excel o CSV que la persona adjuntó en esta conversación. Revisa el archivo y dice cuántos son nuevos, cuántos se actualizan y cuántas filas tienen problemas; no necesitás ver sus filas. Si hay filas con problemas, decí cuáles son y por qué, y ofrecé corregirlas antes de aprobar. No guarda nada: la persona tiene que confirmarlo en pantalla. Para ver o deshacer una carga ya guardada, aunque sea de otra conversación, no uses esta herramienta: la persona entra a la lista de Productos o Clientes, «Nuevo», «Muchos, desde un Excel o CSV», y ahí están sus «Cargas anteriores» de los últimos 30 días. No digas que no hay ninguna: no las ves. Para corregir, mandá `corrections` sobre la revisión hecha en esta conversación: solo lo que la persona diga o acepte, y solo filas con problemas. Si pregunta cómo arreglar una fila, proponé un valor sacado de lo que dice esa fila y preguntá «¿la corrijo así?» antes de hacerlo; no inventes un precio, un stock ni un código que no esté en la fila: pedíselo. Para volver a ver las filas con problemas sin cambiar nada, mandá `corrections` vacío. Un «sí» de la persona solo acepta un valor concreto que propusiste para esa fila y ese campo en tu mensaje anterior, tomado o convertido de lo que dice esa fila («doce» → 12); un ejemplo nunca es una propuesta; si la fila no tiene el valor, volvé a pedirlo. Después de la primera lista respondé corto: qué cambió, cuántas quedan y que tiene que aprobar la tarjeta nueva.",
+            "Propone traer productos o clientes desde un Excel o CSV que la persona adjuntó en esta conversación. Revisa el archivo y dice cuántos son nuevos, cuántos se actualizan y cuántas filas tienen problemas; no necesitás ver sus filas. Si hay filas con problemas, decí cuáles son y por qué, y ofrecé corregirlas antes de aprobar. No guarda nada: la persona tiene que confirmarlo en pantalla. Para ver o deshacer una carga ya guardada, aunque sea de otra conversación, no uses esta herramienta: la persona entra a la lista de Productos o Clientes, «Nuevo», «Muchos, desde un Excel o CSV», y ahí están sus «Cargas anteriores» de los últimos 30 días. No digas que no hay ninguna: no las ves. Para corregir, mandá `corrections` sobre la revisión hecha en esta conversación: solo lo que la persona diga o acepte, y solo filas con problemas. Si pregunta cómo arreglar una fila, proponé un valor sacado de lo que dice esa fila y preguntá «¿la corrijo así?» antes de hacerlo; no inventes un precio, un stock ni un código que no esté en la fila: pedíselo. Volver a llamarla sobre un archivo que ya revisaste en esta conversación sigue con esa revisión y con lo corregido, no empieza de nuevo; para ver las filas con problemas sin cambiar nada, mandá `corrections` vacío. Para empezar de cero, la persona tiene que adjuntar el archivo otra vez. Cada corrección es un valor para un campo o dejar la fila afuera, nunca las dos cosas. Un «sí» de la persona solo acepta un valor concreto que propusiste para esa fila y ese campo en tu mensaje anterior, tomado o convertido de lo que dice esa fila («doce» → 12); un ejemplo nunca es una propuesta; si la fila no tiene el valor, volvé a pedirlo. Después de la primera lista respondé corto: qué cambió, cuántas quedan y que tiene que aprobar la tarjeta nueva.",
             json!({"type": "object", "properties": {
                 "object": {"type": "string", "enum": ["Product", "Customer"], "description": "Qué trae el archivo, según sus títulos: productos o clientes. Si no se entiende, preguntá."},
                 "file": {"type": "string", "description": "Nombre del archivo adjunto; si falta, la planilla más nueva."},
-                "on_existing": {"type": "string", "enum": ["update", "skip"], "description": "Qué hacer con los que ya existen: actualizarlos (por defecto) o dejarlos como están."},
+                "on_existing": {"type": "string", "enum": ["update", "skip"], "description": "Qué hacer con los que ya existen: actualizarlos (por defecto) o dejarlos como están. Sobre un archivo ya revisado, mandalo solo si la persona lo pide."},
                 "corrections": {"type": "array", "maxItems": MAX_CHANGES, "description": "Cambios que la persona pidió o aceptó en filas de la revisión.", "items": {"type": "object", "properties": {
                     "row": {"type": "integer", "description": "Número de fila, como lo dice la revisión."},
                     "field": {"type": "string", "description": "Campo del sistema, por su etiqueta."},
@@ -634,46 +634,46 @@ impl DbTools {
         let nav = navigation_for(&mut tx, &self.principal).await?;
         drop(tx);
         let slug = import_screen(&nav, object);
-        // Corrections, or an empty list to look again, work on the draft of this very file.
-        if let Some(changes) = &changes {
-            let latest = match &found {
-                Some(file) => {
-                    crate::sellium_import::latest(
-                        &self.state,
-                        &self.principal,
-                        self.thread_id,
-                        file.id,
-                        object,
-                    )
-                    .await?
-                }
-                None => Latest::Missing,
-            };
-            match (latest, &found) {
-                (Latest::Draft(id), Some(file)) => {
-                    return crate::sellium_import::correct_load(
-                        &self.state,
-                        &self.principal,
-                        id,
-                        changes,
-                        on_existing,
-                        self.screen(&slug, file.id),
-                    )
-                    .await
-                    .map_err(import_failure);
-                }
-                (Latest::Saved, _) if !changes.is_empty() => {
-                    return Err(Failed::new(
-                        "Esa carga ya se guardó: desde el chat no se corrige. No se cambió nada.",
-                    ));
-                }
-                _ if !changes.is_empty() => {
-                    return Err(Failed::new(
-                        "No hay una revisión abierta de ese archivo en esta conversación. Pedile que lo revise primero. No se cambió nada.",
-                    ));
-                }
-                _ => {}
+        // A live draft of this very file and object is what every call goes on with, so what
+        // was corrected is never lost: starting again takes the file attached again.
+        let latest = match &found {
+            Some(file) => {
+                crate::sellium_import::latest(
+                    &self.state,
+                    &self.principal,
+                    self.thread_id,
+                    file.id,
+                    object,
+                )
+                .await?
             }
+            None => Latest::Missing,
+        };
+        let changes = changes.unwrap_or_default();
+        match (latest, &found) {
+            (Latest::Draft(id), Some(file)) => {
+                return crate::sellium_import::correct_load(
+                    &self.state,
+                    &self.principal,
+                    id,
+                    &changes,
+                    on_existing,
+                    self.screen(&slug, file.id),
+                )
+                .await
+                .map_err(import_failure);
+            }
+            (Latest::Saved, _) if !changes.is_empty() => {
+                return Err(Failed::new(
+                    "Esa carga ya se guardó: desde el chat no se corrige. No se cambió nada.",
+                ));
+            }
+            _ if !changes.is_empty() => {
+                return Err(Failed::new(
+                    "No hay una revisión abierta de ese archivo en esta conversación. Pedile que lo revise primero. No se cambió nada.",
+                ));
+            }
+            _ => {}
         }
         let Some(row) = found else {
             return Err(Failed::new(
@@ -1687,10 +1687,12 @@ fn changes_of(args: &Value) -> Result<Option<Vec<Change>>, Failed> {
                     .map(str::trim)
                     .filter(|f| !f.is_empty())
                     .map(str::to_string),
-                value: item.get("value").map(|v| match v {
-                    Value::Null => String::new(),
-                    Value::String(s) => s.clone(),
-                    other => other.to_string(),
+                value: item.get("value").and_then(|v| match v {
+                    // With nothing to empty, a null is no value.
+                    Value::Null if item.get("field").is_none() || item["leave_out"] == true => None,
+                    Value::Null => Some(String::new()),
+                    Value::String(s) => Some(s.clone()),
+                    other => Some(other.to_string()),
                 }),
                 leave_out: item.get("leave_out").and_then(Value::as_bool),
             })

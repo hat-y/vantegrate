@@ -20,7 +20,7 @@ Nothing is pushed or deployed without the owner's word.
 - [x] T3b corrections of L7. Route: the same worker.
 - [x] T5 (S7, S8) corrections and advice in the chat. No migration, no new grant. Route: the same worker.
 - [x] T5b rules R1-R7. Route: the same worker.
-- [ ] T7 (R8) and main merged. Route: the same worker.
+- [x] T7 (R8) and main merged. Route: the same worker.
 - [x] T6 verification of T5 and a talk with the real model. Route: gentle-ai-verify, then inline.
 - [x] T4 independent verification of T2 and T3 (migration, grants, writes by the thousand), browser walk, `check.sh`, contracts. Route: gentle-ai-verify.
 
@@ -78,3 +78,4 @@ Nothing is pushed or deployed without the owner's word.
 - L19 Verified again (7da93594): the six blockers fixed, no way found to save what the card did not show, no deadlock and no double load in 36 concurrent rounds. Talk with the real model: «doce» → 12 and «$ 3.200 c/u» → 3200 proposed, asked and corrected on «si, corregilos asi»; what the file does not say was asked for, not invented; «si, dale» without a proposed value asks again. To close: losing `categories:create` is said as a permission; a good row displaced by a correction is named first on the card; a value under an unknown key of the call is not stored. Accepted: the same file attached twice gives two cards; the texts around an old draft or a moved title row.
 - L20 The three closings of L19 built, each with its test (RED seen).
 - L21 `check.sh` in green over 20a180d9. Native review of the corrections approved, four advisories: (R3-001) a second review without `corrections` started again and lost them in silence, now R8; (R3-003) a correction with a value and `leave_out` but no field is refused; the other two are accepted (L17) or were tried by the verifier («Estamos guardando otros datos»). main def2c3c7 merged: 0107 is in it, ours stays 0108.
+- L22 R8 built (RED seen); core 673, records 360, vantios_a 118, vantios_b 266, vantios_c 67 over the merge with main.

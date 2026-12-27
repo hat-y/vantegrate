@@ -1556,3 +1556,99 @@ async fn what_is_not_an_argument_or_a_field_is_not_kept_in_the_trace() {
         assert!(!result.contains("87654"), "{result}");
     }
 }
+
+/// R8: a call without `corrections` goes on with the live draft of that file and object.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn a_review_again_goes_on_with_the_draft_until_it_is_saved_or_the_file_comes_again() {
+    let p = proposed("goes-on").await;
+    let fix = json!([{ "row": 4, "field": "Precio", "value": "30" }]);
+    correct(&p.token, &p.thread, fix.clone()).await;
+    let again = json!({ "object": "Product", "on_existing": "skip" });
+    let t = propose(&p.token, &p.thread, again).await;
+    let action = t.action.clone().unwrap_or_else(|| panic!("{}", t.told));
+    assert_eq!(load_of(&t.card), p.load);
+    assert_eq!(
+        card_field(&t.card, "Fila 4 · Precio"),
+        change("treinta", "30")
+    );
+    let setup = setup_of(&p.load).await;
+    assert_eq!(setup["on_existing"], "skip");
+    assert_eq!(setup["corrections"]["4"]["priceCents"], "30");
+    assert_eq!(waiting_cards(&p.thread).await, 1);
+    confirm(&p.token, &action).await.assert_status(200);
+    assert_eq!(price(&p.tag, 3).await.as_deref(), Some("3000"));
+
+    // Saved: the next call reviews the file anew.
+    let t = propose(&p.token, &p.thread, json!({ "object": "Product" })).await;
+    assert!(!t.told.contains("ya se guardó"), "{}", t.told);
+    let (_, rest) = t.told.split_once("import?load=").expect(&t.told);
+    let second = rest[..36].to_string();
+    assert_ne!(second, p.load);
+    assert!(
+        setup_of(&second).await["corrections"]
+            .as_object()
+            .is_none_or(serde_json::Map::is_empty)
+    );
+
+    // Undone too: that second review is saved, undone, and asked for again.
+    let dearer = json!([{ "row": 4, "field": "Precio", "value": "35" }]);
+    let t = correct(&p.token, &p.thread, dearer).await;
+    confirm(&p.token, &t.action.expect("a card"))
+        .await
+        .assert_status(200);
+    let mut grants = importer();
+    grants.push("products:delete".to_string());
+    set_grants(&p.token, &grants).await;
+    api(&p.token, &format!("{second}/undo"), None)
+        .await
+        .assert_status(200);
+    // With nothing new to save there is no card: the review is linked in what the model is told.
+    let t = propose(&p.token, &p.thread, json!({ "object": "Product" })).await;
+    let third = review_of(&t);
+    assert_ne!(third, second);
+
+    // The same file attached again starts a new review, without what was corrected.
+    correct(&p.token, &p.thread, fix).await;
+    assert_eq!(
+        setup_of(&third).await["corrections"]["4"]["priceCents"],
+        "30"
+    );
+    attach(&p.token, &p.thread, "lista.csv", two_bad(&p.tag).as_bytes()).await;
+    let t = propose(&p.token, &p.thread, json!({ "object": "Product" })).await;
+    let fourth = review_of(&t);
+    assert_ne!(fourth, third);
+    assert!(
+        setup_of(&fourth).await["corrections"]
+            .as_object()
+            .is_none_or(serde_json::Map::is_empty)
+    );
+}
+
+/// The load a turn links to, on its card or in what the model was told.
+fn review_of(t: &Turn) -> String {
+    if t.action.is_some() {
+        return load_of(&t.card);
+    }
+    let (_, rest) = t.told.split_once("import?load=").expect(&t.told);
+    rest[..36].to_string()
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn a_value_with_leave_out_or_without_a_field_is_refused() {
+    let p = proposed("mixed").await;
+    let before = setup_of(&p.load).await;
+    for bad in [
+        json!({ "row": 4, "field": "Precio", "value": "30", "leave_out": true }),
+        json!({ "row": 4, "value": "30", "leave_out": true }),
+        json!({ "row": 4, "value": "30", "leave_out": false }),
+        json!({ "row": 4, "value": "30" }),
+    ] {
+        let t = correct(&p.token, &p.thread, json!([bad])).await;
+        assert_eq!(t.action, None, "{bad}: {}", t.told);
+        assert!(t.told.contains("No se cambió nada"), "{bad}: {}", t.told);
+        assert_eq!(setup_of(&p.load).await, before, "{bad}");
+        assert_eq!(pending_status(&p.action).await, "pending", "{bad}");
+    }
+}

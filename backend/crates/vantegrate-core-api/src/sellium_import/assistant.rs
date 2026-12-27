@@ -849,6 +849,16 @@ fn apply(
             wrong.push(closed(plan, &loaded.setup, n));
             continue;
         }
+        if change.value.is_some() && change.field.is_none() {
+            wrong.push(format!("Falta decir qué campo cambiar en la fila {n}."));
+            continue;
+        }
+        if change.value.is_some() && change.leave_out == Some(true) {
+            wrong.push(format!(
+                "En la fila {n} se cambia un valor o se deja afuera, no las dos cosas."
+            ));
+            continue;
+        }
         let mut values = BTreeMap::new();
         if let Some(said) = &change.field {
             let fields = context
