@@ -12,6 +12,8 @@
 //!   different files are never duplicates of each other;
 //! - `read/badtotal`: `read/good` with a total of 1300 (the parts add up to 1210), confidence 95;
 //! - `read/low`: the same document with every confidence at 70 and the number at 60;
+//! - `hold/good` answers `read/good` once `release(true)` is called; `dear/good` is `read/good`
+//!   costing US$ 0,05;
 //! - `ctrl/agree`: a control reading: same values as `read/low` except the total (1200.00), the
 //!   number rated 95, the date rated 95;
 //! - `fence/json`, `fence/plain`: `read/good` inside a ``` fence, with and without the word `json`;
@@ -21,7 +23,7 @@
 //!   (JSON without `campos`).
 
 use std::net::TcpListener as StdListener;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
@@ -48,6 +50,13 @@ pub(crate) fn behaves(id: &str, behavior: &str) {
     aliases.push((id.to_string(), behavior.to_string()));
 }
 static OLD_WEBHOOK: AtomicUsize = AtomicUsize::new(0);
+static RELEASED: AtomicBool = AtomicBool::new(false);
+
+/// Whether the calls to `hold/good` wait: they do from `release(false)` until `release(true)`.
+#[allow(dead_code)] // the stand-in is shared by suites that hold nothing
+pub(crate) fn release(open: bool) {
+    RELEASED.store(open, Ordering::SeqCst);
+}
 
 /// Requests received whose decoded file is exactly `file`, oldest first: `model`, `prompt`, `mime`,
 /// `base64`, `authorization` and the whole `body`.
@@ -283,6 +292,17 @@ async fn answer(body: &Value) -> (u16, String) {
         .map(|(_, behavior)| behavior.clone());
     match behavior.as_deref().unwrap_or(model) {
         "read/good" => ok(good(), model),
+        "hold/good" => {
+            while !RELEASED.load(Ordering::SeqCst) {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            ok(good(), model)
+        }
+        // A reading that costs US$ 0,05.
+        "dear/good" => {
+            let (status, text) = ok(good(), model);
+            (status, text.replace("\"cost\":0.001", "\"cost\":0.05"))
+        }
         "read/badtotal" => ok(invoice(95, &id, 95, ("2026-06-18", 95), json!(1300)), model),
         "read/low" => ok(invoice(70, &id, 60, ("2026-06-18", 70), json!(1210)), model),
         "ctrl/agree" => ok(invoice(70, &id, 95, ("18/06/2026", 95), json!(1200)), model),

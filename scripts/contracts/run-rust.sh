@@ -42,7 +42,8 @@ SHARD_chat=(chat_console_rust chat_folders_rust chat_ingest_rust chat_summary_ru
 SHARD_vantios_a=(vantios_base vantios_writes_confirm vantios_setup_conversations)
 SHARD_vantios_c=(vantios_writes vantios_orders_stats)
 SHARD_vantios_b=(vantios_permissions vantios_knowledge vantios_attachments vantios_voice arconte_rust
-  arconte_documents_rust arconte_intake_rust arconte_console_rust email_intake_rust email_imap_rust)
+  arconte_documents_rust arconte_intake_rust arconte_console_rust email_intake_rust email_imap_rust
+  lab_tests_rust)
 
 if [[ "${CONTRACT_SHARD_LIST:-}" == 1 ]]; then printf '%s\n' "${SHARD_NAMES[@]}"; exit 0; fi
 
@@ -664,6 +665,15 @@ TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 OPENROUTER_STUB_ADDR="$HOST:$OPENROUTER_STUB_PORT" OLD_WEBHOOK_ADDR="$HOST:$OLD_WEBHOOK_PORT" SERVER_LOG="$SERVER_LOG" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
   perl -e 'alarm 900; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test arconte_intake_rust -- --ignored --test-threads=1
+fi
+
+if step lab_tests_rust; then
+echo "[rust] lab_tests_rust (Laboratory tests: three readings by each version, confirmations, maximum, stop, a slice that died, the test's own copy, one at a time, isolation)"
+# Only the main server has OpenRouter and object storage, so only it runs the lab.tests queue.
+TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
+OPENROUTER_STUB_ADDR="$HOST:$OPENROUTER_STUB_PORT" \
+CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
+  perl -e 'alarm 600; exec @ARGV' cargo test --locked -p vantegrate-integration-tests --test lab_tests_rust -- --ignored --test-threads=1
 fi
 
 if step arconte_console_rust; then

@@ -63,7 +63,8 @@ async fn lab_rows() -> Vec<(String, String, i64, bool)> {
 }
 
 async fn save(t: &str, cap: i64, credential: Value) {
-    let body = json!({ "monthlyCapCents": cap, "warnAtPercent": 80, "credential": credential });
+    let body = json!({ "monthlyCapCents": cap, "warnAtPercent": 80, "credential": credential,
+        "maxTestCents": 500, "marginPoints": 10 });
     raw(Method::PUT, ACME, SETTINGS, Some(t), Some(body))
         .await
         .ok(200);
