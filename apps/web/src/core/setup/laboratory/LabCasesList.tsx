@@ -6,23 +6,16 @@ import type { LabCaseDto, LabCaseGroup } from '@vantegrate/api-types';
 import { ConfirmDialog } from '@/core/components/ui/ConfirmDialog';
 import DataTable, { type DataTableColumn } from '@/core/components/ui/DataTable';
 import { userMessage } from '@/core/lib/errors/userError';
-import { DOCUMENT_TYPE_LABEL } from '@/core/modules/arconte/lib/contract';
 import { fold, formatMoney, isoToDmy } from '@/core/modules/arconte/lib/format';
 import { SetupFilter, SetupList, SetupRowCard, SetupSearch, setupBtn, setupRowLink } from '@/core/setup/components/ui';
 import { LoadFailure } from '@/core/setup/components/ui/LoadFailure';
 import { CASES_KEY, cases } from './api';
 import { GROUP_LABEL, GroupModal, movedToo, othersMoved } from './GroupModal';
+import { voucherOf } from './values';
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 const nameOf = (c: LabCaseDto) => c.supplierName || c.supplierTaxId || c.fileName;
-
-function voucherOf(c: LabCaseDto): string {
-  const number = [c.pointOfSale, c.documentNumber].filter(Boolean).join('-');
-  return [c.documentType ? (DOCUMENT_TYPE_LABEL[c.documentType] ?? c.documentType) : null, c.letter, number]
-    .filter(Boolean)
-    .join(' ');
-}
 
 const correctedOf = ({ corrected }: LabCaseDto) =>
   typeof corrected !== 'number' ? 'Sin lectura' : corrected === 0 ? 'Nada' : plural(corrected, 'dato', 'datos');

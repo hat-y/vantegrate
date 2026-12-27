@@ -9,6 +9,13 @@ import type {
   LabCaseReading,
   LabReadResponse,
   LabReadingDto,
+  LabSettingsPageDto,
+  LabTestCaseDetailDto,
+  LabTestCreateRequest,
+  LabTestDetailDto,
+  LabTestDto,
+  LabTestListDto,
+  VantiosModelCatalogDto,
 } from '@vantegrate/api-types';
 import { AdminApiError, parseError } from '@/core/modules/vantios/setup/adminClient';
 import { userMessage } from '@/core/lib/errors/userError';
@@ -54,6 +61,28 @@ export const cases = {
   fromDocuments: (documentIds: string[]) =>
     call<LabCaseFromDocumentsResponse>(`${CASES}/from-documents`, 'POST', { documentIds, severe: false }),
 };
+
+export const models = () => call<VantiosModelCatalogDto>('/api/setup/lab/models');
+export const MODELS_KEY = ['setup', 'lab', 'models'] as const;
+
+export const SETTINGS_KEY = ['setup', 'lab', 'settings'] as const;
+export const settingsPage = () => call<LabSettingsPageDto>('/api/setup/lab/settings');
+
+const TESTS = '/api/setup/lab/tests';
+export const TESTS_KEY = ['setup', 'lab', 'tests'] as const;
+const testUrl = (id: string) => `${TESTS}/${encodeURIComponent(id)}`;
+
+export const tests = {
+  list: () => call<LabTestListDto>(TESTS),
+  create: (body: LabTestCreateRequest) => call<LabTestDto>(TESTS, 'POST', body),
+  get: (id: string) => call<LabTestDetailDto>(testUrl(id)),
+  stop: (id: string) => call<LabTestDto>(`${testUrl(id)}/stop`, 'POST'),
+  invoice: (id: string, caseId: string) =>
+    call<LabTestCaseDetailDto>(`${testUrl(id)}/cases/${encodeURIComponent(caseId)}`),
+};
+
+/** How often a running test is asked about. */
+export const POLL_MS = 3000;
 
 /** One document read by one model or two; it costs money. */
 export async function readDocument(file: File, model: string, compare: boolean): Promise<LabReadingDto[]> {
