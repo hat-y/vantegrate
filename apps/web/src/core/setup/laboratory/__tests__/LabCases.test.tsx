@@ -243,6 +243,19 @@ describe('Laboratorio › un caso', () => {
     ).toBeTruthy();
   });
 
+  it('a CUIT that cannot be is said while it is written, and can be saved', async () => {
+    const { posts } = open({ 'PATCH /cases/c1': () => ({ body: detail({ revision: 5 }) }) });
+    await type('CUIT del cliente', '30-36151743-1');
+    expect(screen.getByText('CUIT inválido: revisá los dígitos en la factura.')).toBeTruthy();
+    expect((await input('CUIT del cliente')).getAttribute('aria-describedby')).toMatch(/warning/);
+    await type('CUIT del cliente', '30-36151743-8');
+    expect(screen.queryByText(/CUIT inválido/)).toBeNull();
+    await type('CUIT del cliente', '30-36151743-1');
+    await click('Guardar cambios');
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(posts()[0].body).toEqual({ revision: 4, fields: [{ field: 'buyerTaxId', value: '30-36151743-1' }] });
+  });
+
   it('an emptied datum is sent as null', async () => {
     const { posts } = open({ 'PATCH /cases/c1': () => ({ body: detail() }) });
     await type('CAE', '');

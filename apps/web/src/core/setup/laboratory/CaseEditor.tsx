@@ -12,7 +12,7 @@ import {
   setupInput,
 } from '@/core/setup/components/ui';
 import type { CaseDraft } from './caseDraft';
-import { AMOUNTS, DATA_FIELDS, DATES, formatValue } from './values';
+import { AMOUNTS, DATA_FIELDS, DATES, formatValue, warningOf } from './values';
 
 const same = (value: string) => ({ value, label: value });
 const OPTIONS: Record<string, { value: string; label: string }[]> = {
@@ -34,9 +34,10 @@ function Field({ field, label, draft, disabled }: { field: string; label: string
     : read === null
       ? 'Corregido. No lo leyó'
       : `Corregido. Leyó ${formatValue(field, read, draft.data.read?.currency)}`;
+  const warning = warningOf(field, value, draft.text('supplierForeign') === 'true');
   const options = OPTIONS[field];
   return (
-    <SetupField id={id} label={label} hint={note} error={draft.errors[`/fields/${field}`] || undefined}>
+    <SetupField id={id} label={label} hint={note} warning={warning} error={draft.errors[`/fields/${field}`] || undefined}>
       {(aria) =>
         options ? (
           <select
