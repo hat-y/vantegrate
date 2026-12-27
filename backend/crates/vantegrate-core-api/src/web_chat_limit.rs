@@ -9,8 +9,11 @@
 //! read 120 per IP and 30 per session per 60 s window (the widget polls every 5 s = 12 per
 //! minute per open tab; the IP budget leaves room for an office behind one NAT).
 //!
-//! A web channel (S32) also bounds the conversations it opens per hour: 30 from one address and
-//! 300 in all. An address over its own budget does not spend the channel's.
+//! A web channel (S32) also bounds, per hour: the conversations one address opens (10; an address
+//! over it does not spend the channel's), the new conversations the assistant takes (300: past
+//! them they wait for a person), the new conversations at all (2000), the messages one
+//! conversation sends to the assistant (60: past them it waits for a person) and, per address and
+//! window like reading, the public read of the channel.
 
 use std::collections::HashMap;
 use std::hash::Hash;
@@ -47,9 +50,20 @@ impl Default for WebChatLimits {
 /// The window of the budgets of new conversations.
 pub const NEW_WINDOW: Duration = Duration::from_secs(3600);
 /// New conversations of one channel from one address per [`NEW_WINDOW`].
-pub const NEW_PER_ADDRESS: u32 = 30;
-/// New conversations of one channel per [`NEW_WINDOW`].
-pub const NEW_PER_CHANNEL: u32 = 300;
+pub const NEW_PER_ADDRESS: u32 = 10;
+/// New conversations of one channel per [`NEW_WINDOW`] that the assistant takes.
+pub const NEW_ASSISTED_PER_CHANNEL: u32 = 300;
+/// New conversations of one channel per [`NEW_WINDOW`], at all.
+pub const NEW_PER_CHANNEL: u32 = 2000;
+/// Messages of one conversation per [`NEW_WINDOW`] that go to the assistant.
+pub const ASSISTED_MESSAGES: u32 = 60;
+
+/// Who takes a new conversation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Admission {
+    Assistant,
+    People,
+}
 
 /// Refused; the caller may retry after this many seconds (at least one).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -70,8 +84,9 @@ impl<K: Hash + Eq + Clone> Windows<K> {
         }
     }
 
-    /// Counts one event of `key`; `Err` when it is over `max` in the live window.
-    fn hit(&mut self, key: &K, max: u32, window: Duration, now: Instant) -> Result<(), Limited> {
+    /// Counts one event of `key` and returns how many the live window holds; `Err` when that is
+    /// over `max`.
+    fn hit(&mut self, key: &K, max: u32, window: Duration, now: Instant) -> Result<u32, Limited> {
         let live = |start: Instant| now.saturating_duration_since(start) < window;
         let (start, count) = match self.map.get(key).copied() {
             Some((start, count)) if live(start) => (start, count.saturating_add(1)),
@@ -99,7 +114,7 @@ impl<K: Hash + Eq + Clone> Windows<K> {
                 retry_after_secs: secs.max(1),
             });
         }
-        Ok(())
+        Ok(count)
     }
 }
 
@@ -110,6 +125,8 @@ struct State {
     read_sessions: Windows<(String, String)>,
     new_from: Windows<(Uuid, IpAddr)>,
     new_on: Windows<Uuid>,
+    assisted: Windows<Uuid>,
+    page_ips: Windows<IpAddr>,
 }
 
 pub struct WebChatLimiter {
@@ -128,6 +145,8 @@ impl WebChatLimiter {
                 read_sessions: Windows::new(n),
                 new_from: Windows::new(n),
                 new_on: Windows::new(n),
+                assisted: Windows::new(n),
+                page_ips: Windows::new(n),
             }),
             limits,
         }
@@ -143,7 +162,10 @@ impl WebChatLimiter {
 
     pub fn check_send_ip(&self, ip: IpAddr, now: Instant) -> Result<(), Limited> {
         let l = &self.limits;
-        self.state().send_ips.hit(&ip, l.send_ip_max, l.window, now)
+        self.state()
+            .send_ips
+            .hit(&ip, l.send_ip_max, l.window, now)?;
+        Ok(())
     }
 
     pub fn check_send_session(
@@ -156,7 +178,8 @@ impl WebChatLimiter {
         let key = (tenant.to_string(), session.to_string());
         self.state()
             .send_sessions
-            .hit(&key, l.send_session_max, l.window, now)
+            .hit(&key, l.send_session_max, l.window, now)?;
+        Ok(())
     }
 
     /// One more conversation opened on the channel `line` from `ip`.
@@ -165,17 +188,48 @@ impl WebChatLimiter {
         line: Uuid,
         ip: IpAddr,
         now: Instant,
-    ) -> Result<(), Limited> {
+    ) -> Result<Admission, Limited> {
         let mut state = self.state();
         state
             .new_from
             .hit(&(line, ip), NEW_PER_ADDRESS, NEW_WINDOW, now)?;
-        state.new_on.hit(&line, NEW_PER_CHANNEL, NEW_WINDOW, now)
+        let count = state.new_on.hit(&line, NEW_PER_CHANNEL, NEW_WINDOW, now)?;
+        Ok(if count > NEW_ASSISTED_PER_CHANNEL {
+            Admission::People
+        } else {
+            Admission::Assistant
+        })
+    }
+
+    /// One more message of `conversation` for the assistant; `false` when it has to wait for a
+    /// person. The budget then starts over: a person may hand the conversation back.
+    pub fn check_assisted_message(&self, conversation: Uuid, now: Instant) -> bool {
+        let mut state = self.state();
+        let within = state
+            .assisted
+            .hit(&conversation, ASSISTED_MESSAGES, NEW_WINDOW, now)
+            .is_ok();
+        if !within {
+            state.assisted.map.remove(&conversation);
+        }
+        within
+    }
+
+    /// The public read of a channel, with the budget of reading messages but its own count.
+    pub fn check_page_ip(&self, ip: IpAddr, now: Instant) -> Result<(), Limited> {
+        let l = &self.limits;
+        self.state()
+            .page_ips
+            .hit(&ip, l.read_ip_max, l.window, now)?;
+        Ok(())
     }
 
     pub fn check_read_ip(&self, ip: IpAddr, now: Instant) -> Result<(), Limited> {
         let l = &self.limits;
-        self.state().read_ips.hit(&ip, l.read_ip_max, l.window, now)
+        self.state()
+            .read_ips
+            .hit(&ip, l.read_ip_max, l.window, now)?;
+        Ok(())
     }
 
     pub fn check_read_session(
@@ -188,7 +242,8 @@ impl WebChatLimiter {
         let key = (tenant.to_string(), session.to_string());
         self.state()
             .read_sessions
-            .hit(&key, l.read_session_max, l.window, now)
+            .hit(&key, l.read_session_max, l.window, now)?;
+        Ok(())
     }
 }
 
@@ -248,29 +303,54 @@ mod tests {
 
     #[test]
     fn a_refused_address_does_not_spend_the_channel_and_both_windows_reopen() {
-        let l = limiter(1, 1_000);
+        let l = limiter(1, 10_000);
         let t = Instant::now();
         let line = Uuid::from_u128(1);
         let ip = |n: u32| IpAddr::from(std::net::Ipv4Addr::from(n));
         for _ in 0..NEW_PER_ADDRESS {
-            assert!(l.check_new_conversation(line, ip(1), t).is_ok());
+            assert_eq!(
+                l.check_new_conversation(line, ip(1), t),
+                Ok(Admission::Assistant)
+            );
         }
         for _ in 0..NEW_PER_CHANNEL {
             let e = l.check_new_conversation(line, ip(1), t).unwrap_err();
             assert_eq!(e.retry_after_secs, 3600);
         }
         for n in NEW_PER_ADDRESS..NEW_PER_CHANNEL {
-            assert!(l.check_new_conversation(line, ip(n + 1), t).is_ok());
+            let taken = if n < NEW_ASSISTED_PER_CHANNEL {
+                Admission::Assistant
+            } else {
+                Admission::People
+            };
+            assert_eq!(
+                l.check_new_conversation(line, ip(n + 1), t),
+                Ok(taken),
+                "{n}"
+            );
         }
         assert!(l.check_new_conversation(line, ip(9_999), t).is_err());
         assert!(
             l.check_new_conversation(Uuid::from_u128(2), ip(1), t)
                 .is_ok()
         );
-        assert!(
-            l.check_new_conversation(line, ip(1), t + NEW_WINDOW)
-                .is_ok()
+        assert_eq!(
+            l.check_new_conversation(line, ip(1), t + NEW_WINDOW),
+            Ok(Admission::Assistant)
         );
+    }
+
+    #[test]
+    fn a_conversation_has_its_messages_for_the_assistant_and_starts_over_after_waiting() {
+        let l = limiter(1, 10);
+        let t = Instant::now();
+        let conversation = Uuid::from_u128(1);
+        for _ in 0..ASSISTED_MESSAGES {
+            assert!(l.check_assisted_message(conversation, t));
+        }
+        assert!(!l.check_assisted_message(conversation, t));
+        assert!(l.check_assisted_message(conversation, t));
+        assert!(l.check_assisted_message(Uuid::from_u128(2), t));
     }
 
     #[test]

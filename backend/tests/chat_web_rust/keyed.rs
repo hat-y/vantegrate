@@ -181,6 +181,13 @@ async fn a_visitor_gives_a_name_once_and_the_chat_counts_for_its_channel() {
         Some("<b>Ana</b>"),
         Some("Ana\u{202e}"),
         Some(&long),
+        Some("a\u{61c}b"),
+        Some("a\u{2028}b"),
+        Some("a\u{2029}b"),
+        Some("\u{200b}"),
+        Some("\u{3164}"),
+        Some("\u{200d}\u{fe0f}"),
+        Some("a\u{e0041}"),
     ] {
         let res = post(ACME, &keyed(&line.key, &s, "SILENT hola", name)).await;
         res.assert_problem(400, "VALIDATION_ERROR");
@@ -259,6 +266,16 @@ async fn a_visitor_gives_a_name_once_and_the_chat_counts_for_its_channel() {
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and CHAT_STUB_ADDR"]
 async fn each_web_channel_has_its_own_responder() {
+    // Real names stay: accents, apostrophes, emoji joined by ZWJ.
+    let real = web_line(ACME, &admin(ACME).await).await;
+    for name in ["José Núñez", "D’Angelo O'Brien", "👩\u{200d}💻 Zoë", "李"] {
+        post(
+            ACME,
+            &keyed(&real.key, &session(), "SILENT hola", Some(name)),
+        )
+        .await
+        .assert_status(202);
+    }
     stub::ensure();
     let token = admin(ACME).await;
     let (bot, people) = (web_line(ACME, &token).await, web_line(ACME, &token).await);

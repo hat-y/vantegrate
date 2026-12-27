@@ -2,7 +2,7 @@
 // S32: the script a company pastes on its site.
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const SOURCE = readFileSync(path.resolve(__dirname, '../../../../../public/chat-web.js'), 'utf8');
 const CHAT = 'https://acme.example.com';
@@ -13,6 +13,7 @@ function paste(channel: string | null) {
   if (channel !== null) script.setAttribute('data-canal', channel);
   Object.defineProperty(document, 'currentScript', { configurable: true, value: script });
   new Function(SOURCE)();
+  vi.runAllTimers();
 }
 const frames = () => [...document.querySelectorAll('iframe')];
 const say = (data: unknown, origin = CHAT, source: unknown = frames()[0]?.contentWindow) => {
@@ -20,7 +21,13 @@ const say = (data: unknown, origin = CHAT, source: unknown = frames()[0]?.conten
 };
 const chat = (type: string) => ({ source: 'vantegrate-chat', type });
 
+beforeEach(() => {
+  vi.useFakeTimers();
+});
 afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   frames().forEach((f) => f.remove());
   delete (window as unknown as { __vantegrateChat?: unknown }).__vantegrateChat;
 });
@@ -37,6 +44,21 @@ describe('chat loader', () => {
     expect(frame.title).toBe('Chat');
     expect(Object.keys(window).filter((k) => !before.has(k))).toEqual(['__vantegrateChat']);
     expect(document.cookie).toBe('');
+  });
+
+  it('waits for the page to load and the browser to be idle before adding the frame', () => {
+    const state = vi.spyOn(document, 'readyState', 'get').mockReturnValue('loading');
+    const idle: (() => void)[] = [];
+    vi.stubGlobal('requestIdleCallback', (run: () => void) => idle.push(run));
+    paste('web_abc');
+    paste('web_abc');
+    expect(frames()).toHaveLength(0);
+    expect(idle).toHaveLength(0);
+    state.mockReturnValue('complete');
+    window.dispatchEvent(new Event('load'));
+    expect(frames()).toHaveLength(0);
+    idle.forEach((run) => run());
+    expect(frames()).toHaveLength(1);
   });
 
   it('does nothing without a well formed channel', () => {

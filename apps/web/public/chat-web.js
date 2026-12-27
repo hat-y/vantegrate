@@ -1,5 +1,6 @@
 /* Vantegrate web chat. Paste: <script src="https://HOST/chat-web.js" data-canal="KEY" async></script>
-   It adds one frame and talks to it. It reads nothing of the page and keeps nothing on it. */
+   It adds one frame, once the page has loaded and the browser is idle, and talks to it. It reads
+   nothing of the page and keeps nothing on it. */
 (function () {
   var script = document.currentScript;
   var channel = script && script.getAttribute('data-canal');
@@ -62,7 +63,7 @@
 
   window.addEventListener('message', function (event) {
     var data = event.data;
-    if (event.origin !== chat || event.source !== frame.contentWindow) return;
+    if (event.origin !== chat || !frame.contentWindow || event.source !== frame.contentWindow) return;
     if (!data || data.source !== 'vantegrate-chat') return;
     if (data.type === 'ready') ready = true;
     else if (ready && (data.type === 'open' || data.type === 'closed')) open = data.type === 'open';
@@ -84,5 +85,14 @@
   set({ all: 'initial' });
   layout();
   // On the root element: a page that redraws its body keeps the chat.
-  document.documentElement.appendChild(frame);
+  function add() {
+    document.documentElement.appendChild(frame);
+  }
+  // The chat never slows the page that shows it: its frame loads after everything else.
+  function addWhenIdle() {
+    if (window.requestIdleCallback) window.requestIdleCallback(add, { timeout: 5000 });
+    else window.setTimeout(add, 200);
+  }
+  if (document.readyState === 'complete') addWhenIdle();
+  else window.addEventListener('load', addWhenIdle, { once: true });
 })();

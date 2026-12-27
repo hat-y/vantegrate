@@ -30,7 +30,10 @@
 //! * The session id is a UUID (v4 or v7); the first message carries the visitor's name.
 //! * The conversation belongs to the channel it started on: another key, or no key, cannot write
 //!   it (409 `CHAT_SESSION_UNAVAILABLE`) and reads it as an unknown session.
-//! * New conversations are bounded per channel and per address (429).
+//! * New conversations are bounded per channel and per address (429). Past the channel's threshold
+//!   they are taken but wait for a person, and so does a conversation that sends the assistant
+//!   too many messages (see [`crate::web_chat_limit`]).
+//! * The read of the channel is bounded per address (429).
 
 use std::time::Instant;
 
@@ -57,12 +60,12 @@ use vantegrate_core_types::settings::PublicBrandDto;
 
 use crate::app::AppState;
 use crate::auth::{ClientIp, parse_json};
-use crate::chat_bot::{human_has_it, route_inbound};
+use crate::chat_bot::{flag_needs_human, human_has_it, route_inbound};
 use crate::chat_console::{Params, decode_message_cursor, encode_message_cursor};
 use crate::error::{ApiError, code};
 use crate::modules::{ModuleRequirement, SelliumChat, require_module};
 use crate::permission_sets::{begin, internal};
-use crate::web_chat_limit::Limited;
+use crate::web_chat_limit::{Admission, Limited};
 
 const IDEMPOTENCY_HEADER: &str = "idempotency-key";
 const DEFAULT_PAGE: i64 = 100;
@@ -71,6 +74,10 @@ const MAX_PAGE: i64 = 200;
 const MAX_CHANNEL_KEY_CHARS: usize = 100;
 const SESSION_UNAVAILABLE: &str = "CHAT_SESSION_UNAVAILABLE";
 const CHANNEL_CACHE_CONTROL: &str = "public, max-age=60";
+/// Why a chat opened past the channel's threshold waits.
+const SURGE_REASON: &str = "Llegaron muchos chats nuevos en una hora: este espera a una persona";
+/// Why a chat that wrote too much for the assistant waits.
+const MANY_MESSAGES_REASON: &str = "Mandó muchos mensajes en una hora: espera a una persona";
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -135,12 +142,27 @@ fn strong_session(raw: &str, pointer: &str, errors: &mut Vec<FieldError>) {
     }
 }
 
-/// A visitor's name shows in the console and may reach other places: no markup and no characters
-/// that reorder the text around them.
+/// Characters that draw nothing (Unicode `Default_Ignorable_Code_Point`, and the blank Braille
+/// pattern).
+fn invisible(c: char) -> bool {
+    matches!(c,
+        '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}'..='\u{1160}' | '\u{17b4}'..='\u{17b5}'
+        | '\u{180b}'..='\u{180f}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}'
+        | '\u{2060}'..='\u{206f}' | '\u{2800}' | '\u{3164}' | '\u{fe00}'..='\u{fe0f}' | '\u{feff}'
+        | '\u{ffa0}' | '\u{fff0}'..='\u{fff8}' | '\u{1bca0}'..='\u{1bca3}'
+        | '\u{1d173}'..='\u{1d17a}' | '\u{e0000}'..='\u{e0fff}')
+}
+
+/// A visitor's name shows in the console and may reach other places: something to see, no markup,
+/// and no characters that reorder or break the text around them or hide in it. The page repeats
+/// these rules (`web-chat/name.ts`).
 fn plain_name(name: &str) -> bool {
-    !name.chars().any(|c| {
-        matches!(c, '<' | '>' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
-    })
+    let refused = |c: char| {
+        matches!(c,
+            '<' | '>' | '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{2028}' | '\u{2029}'
+            | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{e0000}'..='\u{e007f}')
+    };
+    !name.chars().any(refused) && name.chars().any(|c| !c.is_whitespace() && !invisible(c))
 }
 
 /// Field rules of the send body. Text is trimmed; empty or over [`MAX_MESSAGE_CHARS`] is a 400
@@ -281,13 +303,18 @@ async fn channel_page(
 async fn channel(
     State(state): State<AppState>,
     Extension(tenant): Extension<TenantContext>,
+    ClientIp(ip): ClientIp,
     Query(pairs): Query<Vec<(String, String)>>,
 ) -> Response {
     let key = pairs
         .iter()
         .find(|(k, _)| k == "channelKey")
         .map_or("", |(_, v)| v.as_str());
-    let (mut response, cache) = match channel_page(&state, &tenant, key).await {
+    let page = match state.web_chat_limiter.check_page_ip(ip, Instant::now()) {
+        Ok(()) => channel_page(&state, &tenant, key).await,
+        Err(l) => Err(limited(l)),
+    };
+    let (mut response, cache) = match page {
         Ok(page) => (Json(page).into_response(), CHANNEL_CACHE_CONTROL),
         Err(e) => (e.into_response(), "no-store"),
     };
@@ -345,6 +372,7 @@ async fn send(
         .map_err(|e| internal(&e))?;
     // A conversation stays on the channel it started on; dropping the transaction undoes the
     // touch above.
+    let mut admission = Admission::Assistant;
     match line {
         Some(line) if opened => {
             if request.display_name.is_none() {
@@ -353,7 +381,7 @@ async fn send(
                     "is required to start the conversation",
                 )]));
             }
-            limiter
+            admission = limiter
                 .check_new_conversation(line, ip, Instant::now())
                 .map_err(limited)?;
             tx.set_chat_conversation_line(conversation.id, line, now)
@@ -399,6 +427,9 @@ async fn send(
         tx.apply_chat_folder_rules(conversation.id)
             .await
             .map_err(|e| internal(&e))?;
+        if line.is_some() {
+            wait_for_a_person_over_budget(&state, &mut tx, conversation.id, admission).await?;
+        }
         route_inbound(
             &state,
             &mut tx,
@@ -428,6 +459,40 @@ async fn send(
             human_in_the_loop: human,
         }),
     ))
+}
+
+/// A chat the assistant would answer, but that is over a budget of its channel, waits for a person
+/// like one of a channel attended by people: [`route_inbound`] then enqueues nothing.
+async fn wait_for_a_person_over_budget(
+    state: &AppState,
+    tx: &mut TenantTx,
+    conversation_id: Uuid,
+    admission: Admission,
+) -> Result<(), ApiError> {
+    let current = tx
+        .find_chat_conversation(conversation_id)
+        .await
+        .map_err(|e| internal(&e))?;
+    if current.is_none_or(|c| human_has_it(&c))
+        || tx
+            .chat_waits_for_people(conversation_id)
+            .await
+            .map_err(|e| internal(&e))?
+    {
+        return Ok(());
+    }
+    let reason = if admission == Admission::People {
+        SURGE_REASON
+    } else if state
+        .web_chat_limiter
+        .check_assisted_message(conversation_id, Instant::now())
+    {
+        return Ok(());
+    } else {
+        MANY_MESSAGES_REASON
+    };
+    flag_needs_human(tx, conversation_id, reason).await?;
+    Ok(())
 }
 
 fn message_dto(session_id: &str, m: ChatMessage) -> WebChatMessageDto {
@@ -584,6 +649,31 @@ mod tests {
             h.insert(IDEMPOTENCY_HEADER, HeaderValue::from_str(v).unwrap());
         }
         h
+    }
+
+    #[test]
+    fn names_that_hide_or_reorder_are_refused_and_real_ones_are_not() {
+        for bad in [
+            "a\u{61c}b",
+            "a\u{2028}b",
+            "a\u{2029}b",
+            "a\u{202e}b",
+            "\u{200b}",
+            "\u{3164}",
+            "\u{ffa0}\u{200d} \u{fe0f}",
+            "a\u{e0041}",
+        ] {
+            assert!(!plain_name(bad), "{bad:?}");
+        }
+        for good in [
+            "José Núñez",
+            "D’Angelo O'Brien",
+            "👩\u{200d}💻",
+            "❤\u{fe0f}",
+            "李",
+        ] {
+            assert!(plain_name(good), "{good:?}");
+        }
     }
 
     #[test]

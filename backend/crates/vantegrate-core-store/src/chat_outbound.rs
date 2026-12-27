@@ -52,6 +52,22 @@ impl TenantTx {
         })
     }
 
+    /// Whether the conversation came by a web chat channel (S32) that is disconnected now: its
+    /// visitor cannot read anything. A web chat without a channel line never is.
+    pub async fn chat_web_line_is_off(
+        &mut self,
+        conversation_id: Uuid,
+    ) -> Result<bool, StoreError> {
+        Ok(sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM console_conversations c JOIN channel_lines l \
+               ON l.id = c.channel_line_id AND l.tenant_id = c.tenant_id \
+             WHERE c.id = $1 AND c.channel = 'Web' AND NOT l.is_active)",
+        )
+        .bind(conversation_id)
+        .fetch_one(&mut **self)
+        .await?)
+    }
+
     /// Queues `message_id` for delivery on `channel`, due at `now`. A WhatsApp row records the line
     /// it leaves from: the conversation's, else the only active one. One row per message: queueing
     /// twice returns the existing row. Call it in the transaction that inserted the message.

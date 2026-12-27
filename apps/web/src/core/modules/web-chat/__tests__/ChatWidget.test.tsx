@@ -82,6 +82,27 @@ describe('chat widget', () => {
     expect(screen.queryByLabelText('Tu nombre')).toBeNull();
   });
 
+  it.each([
+    ['a\u{61c}b'],
+    ['a\u{2028}b'],
+    ['\u{200b}'],
+    ['\u{3164}'],
+    ['a\u{e0041}'],
+  ])('does not take %j as a name and says why', async (name) => {
+    widget();
+    await openChat();
+    giveName(name);
+    expect(screen.getByRole('alert').textContent).toBe('Escribí tu nombre con letras que se vean, sin caracteres ocultos.');
+    expect(screen.queryByLabelText('Tu mensaje')).toBeNull();
+  });
+
+  it.each([['José Núñez'], ["D’Angelo O'Brien"], ['👩\u{200d}💻 Zoë']])('takes the real name %j', async (name) => {
+    widget();
+    await openChat();
+    giveName(name);
+    expect(screen.getByLabelText('Tu mensaje')).toBeTruthy();
+  });
+
   it('keeps a failed message and retries it with the same Idempotency-Key', async () => {
     replies = [() => json(502, {}), accepted];
     widget();

@@ -20,7 +20,8 @@
 //! `channel_line_id`; the conversation's for a row without one) with that line's access token (its own credential, else the tenant's); an
 //! inactive line never sends through another one. A conversation with no recorded line uses the
 //! tenant's line only when exactly one WhatsApp line is active. To the customer's original Meta number (`subscriber_id`, falling back to the normalized session key);
-//! `Web` -> marked `sent` at once (the widget reads the history); anything else -> `dead`
+//! `Web` -> marked `sent` at once (the widget reads the history), `dead` when its web chat channel
+//! is disconnected (nobody can read it; the retry route sends it once reconnected); anything else -> `dead`
 //! (`channel not supported`). Missing integration, line or token -> `failed` with a clear
 //! `last_error` and backoff (an admin can fix it; the row keeps retrying until `MAX_ATTEMPTS`).
 //! A text over 4096 characters is split in bubbles sent one after another; the row keeps the LAST
@@ -59,6 +60,7 @@ const LINE_INACTIVE: &str = "the WhatsApp line of the conversation is not active
 const LINE_UNKNOWN: &str = "the conversation has no recorded WhatsApp line and several are active";
 const BAD_CREDENTIALS: &str = "the stored Meta credentials cannot be opened";
 const NO_TOKEN: &str = "no Meta access token is configured";
+const WEB_DISCONNECTED: &str = "the web chat channel is disconnected";
 const UNSUPPORTED_CHANNEL: &str = "channel not supported";
 const MESSAGE_GONE: &str = "the message no longer exists";
 const MESSAGE_EMPTY: &str = "the message is empty";
@@ -196,7 +198,7 @@ impl Dispatcher {
     async fn drain_tenant(&self, tenant: &TenantContext) -> usize {
         // What Meta says about a key read in this claim is dated here.
         let claimed_at = Utc::now();
-        let (rows, targets, access, blocked) = match self.claim(tenant).await {
+        let (rows, targets, access, blocked, unreachable) = match self.claim(tenant).await {
             Ok(c) => c,
             Err(e) => {
                 tracing::error!(tenant = %tenant.slug(), error = %e, "chat dispatcher: claim failed");
@@ -211,6 +213,8 @@ impl Dispatcher {
                 .is_some_and(|t| blocked.contains(&(row.channel.clone(), t.session_key.clone())))
             {
                 Verdict::Dead(CONTACT_BLOCKED.into())
+            } else if unreachable.contains(&row.message_id) {
+                Verdict::Dead(WEB_DISCONNECTED.into())
             } else {
                 self.deliver(row, target, access, &mut key_answer).await
             };
@@ -240,6 +244,7 @@ impl Dispatcher {
             Vec<DeliveryTarget>,
             HashMap<Uuid, MetaAccess>,
             HashSet<(String, String)>,
+            HashSet<Uuid>,
         ),
         StoreError,
     > {
@@ -259,6 +264,12 @@ impl Dispatcher {
             .await?
             .into_iter()
             .collect();
+        let mut unreachable = HashSet::new();
+        for row in rows.iter().filter(|r| r.channel == "Web") {
+            if tx.chat_web_line_is_off(row.conversation_id).await? {
+                unreachable.insert(row.message_id);
+            }
+        }
         let mut access = HashMap::new();
         if rows.iter().any(|r| r.channel == "Whatsapp") {
             let lines = tx.list_channel_lines().await?;
@@ -268,7 +279,7 @@ impl Dispatcher {
             }
         }
         tx.commit().await?;
-        Ok((rows, targets, access, blocked))
+        Ok((rows, targets, access, blocked, unreachable))
     }
 
     async fn meta_access(
@@ -441,6 +452,7 @@ pub(crate) fn delivery_error(stored: &str) -> &'static str {
         NO_TOKEN | BAD_CREDENTIALS | NO_INTEGRATIONS => {
             "La integración de WhatsApp no está configurada."
         }
+        WEB_DISCONNECTED => "El chat web está desconectado.",
         UNSUPPORTED_CHANNEL => "Este canal no admite envíos.",
         MESSAGE_GONE => "El mensaje ya no existe.",
         MESSAGE_EMPTY => "El mensaje está vacío.",
@@ -486,6 +498,10 @@ mod tests {
                 UNSET,
             ),
             ("channel not supported", "Este canal no admite envíos."),
+            (
+                "the web chat channel is disconnected",
+                "El chat web está desconectado.",
+            ),
             ("the message no longer exists", "El mensaje ya no existe."),
             ("the message is empty", "El mensaje está vacío."),
             ("Meta answered HTTP 500", FAILED),

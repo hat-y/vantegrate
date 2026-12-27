@@ -1518,6 +1518,21 @@ pub(crate) async fn hitl_in_tx(
     one_conversation_dto(tx, id, principal.user.id).await
 }
 
+/// A web chat whose channel was disconnected: its visitor cannot read an answer.
+async fn refuse_on_a_disconnected_web_line(tx: &mut TenantTx, id: Uuid) -> Result<(), ApiError> {
+    if tx
+        .chat_web_line_is_off(id)
+        .await
+        .map_err(|e| internal(&e))?
+    {
+        return Err(conflict(
+            "CHANNEL_DISCONNECTED",
+            "El chat web está desconectado: la persona no puede ver la respuesta. Volvé a conectar el canal para responder.",
+        ));
+    }
+    Ok(())
+}
+
 /// Operator reply: stores a `human` message and queues it for the channel in one transaction
 /// (the dispatcher delivers it, T66). Needs human control; replying assigns an unassigned
 /// conversation to the replier (Sellium) and never takes it from another operator.
@@ -1576,6 +1591,7 @@ async fn send_message(
             "El contacto está bloqueado.",
         ));
     }
+    refuse_on_a_disconnected_web_line(&mut tx, id).await?;
     if !current.is_human_in_the_loop {
         return Err(conflict(
             code::HUMAN_CONTROL_REQUIRED,
@@ -1646,6 +1662,7 @@ async fn retry_message(
         .await
         .map_err(|e| internal(&e))?
         .ok_or_else(conversation_not_found)?;
+    refuse_on_a_disconnected_web_line(&mut tx, id).await?;
     match tx
         .retry_chat_outbound(id, message_id, Utc::now())
         .await

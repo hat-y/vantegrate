@@ -9,6 +9,7 @@ import type { CSSProperties, FormEvent, KeyboardEvent } from 'react';
 import { MessageCircle, SendHorizontal, X } from 'lucide-react';
 import { textOn } from './color';
 import { linkParts } from './links';
+import { nameProblemOf } from './name';
 import { isAllowedParent } from './parent';
 import { openVisitorStore, randomId, type Visitor } from './storage';
 import { useThread, type Pending } from './useThread';
@@ -122,7 +123,7 @@ function Chat({ channelKey, company, logoUrl, accentColor, parent }: ChatWidgetP
   const thread = useThread(channelKey, visitor?.sessionId ?? null, open, (text) => {
     setDraft(text);
     setNaming(true);
-    setNameProblem('Escribí tu nombre sin símbolos como < o >.');
+    setNameProblem(nameProblemOf(visitor?.name ?? '') ?? FAILURES.name);
   });
   const asksName = !visitor || naming;
 
@@ -205,8 +206,9 @@ function Chat({ channelKey, company, logoUrl, accentColor, parent }: ChatWidgetP
   const start = (event: FormEvent) => {
     event.preventDefault();
     const name = nameDraft.trim();
-    if (!name || /[<>]/.test(name)) {
-      setNameProblem(name ? 'Escribí tu nombre sin símbolos como < o >.' : 'Escribí tu nombre para empezar.');
+    const problem = name ? nameProblemOf(name) : 'Escribí tu nombre para empezar.';
+    if (problem) {
+      setNameProblem(problem);
       return;
     }
     setNameProblem('');
