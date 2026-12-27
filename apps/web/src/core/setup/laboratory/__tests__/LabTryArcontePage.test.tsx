@@ -151,6 +151,28 @@ describe('Laboratorio › Probar la lectura de facturas', () => {
     expect(screen.queryByText('Distinto')).toBeNull();
   });
 
+  it('a CUIT that cannot be is said, above all when both read the same', async () => {
+    const wrong = { ...SAME, supplierTaxId: '30-71234567-1', buyerTaxId: '30-36151743-1' };
+    open(() => ({ body: { results: [reading({}, wrong), reading({ model: OTHER, inUse: false }, wrong)] } }));
+    await choose(file());
+    await pick(OTHER);
+    fireEvent.click(go());
+    expect(await screen.findByText('Los dos leyeron lo mismo · 1 dato para revisar')).toBeTruthy();
+    const [, first, second] = screen.getAllByRole('row');
+    expect(within(first).getAllByText('CUIT inválido: revisá los dígitos en la factura.')).toHaveLength(2);
+    expect(within(first).getByRole('rowheader').textContent).toBe('CUIT del cliente');
+    expect(within(second).queryByText(/CUIT inválido/)).toBeNull();
+  });
+
+  it('the identification of a foreign supplier is no CUIT', async () => {
+    const foreign = { ...SAME, supplierForeign: 'true', supplierTaxId: '99-4690650' };
+    open(() => ({ body: { results: [reading({}, foreign)] } }));
+    await choose(file());
+    fireEvent.click(go());
+    expect(await screen.findByText('99-4690650')).toBeTruthy();
+    expect(screen.queryByText(/CUIT inválido/)).toBeNull();
+  });
+
   it('with the model in use, or without comparing, only one is asked', async () => {
     const sent = open(() => ({ body: { results: [BOTH[0]] } }));
     await choose(file());

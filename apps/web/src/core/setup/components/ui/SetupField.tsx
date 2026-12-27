@@ -7,12 +7,15 @@ export function SetupField({
   id,
   label,
   hint,
+  warning,
   error,
   children,
 }: {
   id: string;
   label: string;
   hint?: string;
+  /** Something to look at that does not stop anything. */
+  warning?: string;
   error?: string;
   children: (aria: {
     id: string;
@@ -21,7 +24,7 @@ export function SetupField({
   }) => React.ReactNode;
 }) {
   const describedBy =
-    [hint ? `${id}-hint` : '', error ? `${id}-error` : ''].filter(Boolean).join(' ') || undefined;
+    [hint ? `${id}-hint` : '', warning ? `${id}-warning` : '', error ? `${id}-error` : ''].filter(Boolean).join(' ') || undefined;
   return (
     <div className="space-y-1">
       <label htmlFor={id} className="block text-sm font-semibold text-text-main">
@@ -31,6 +34,11 @@ export function SetupField({
       {hint ? (
         <p id={`${id}-hint`} className="max-w-[56ch] text-sm text-text-muted">
           {hint}
+        </p>
+      ) : null}
+      {warning ? (
+        <p id={`${id}-warning`} className="max-w-[56ch] text-sm font-medium text-status-warning">
+          {warning}
         </p>
       ) : null}
       {error ? (

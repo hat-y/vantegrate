@@ -116,3 +116,233 @@ pub struct LabReadResponse {
     /// The model in use first, when it was asked.
     pub results: Vec<LabReadingDto>,
 }
+
+/// Live cases a company may have.
+pub const MAX_LAB_CASES: i64 = 500;
+/// Documents of Arconte that become cases in one request.
+pub const MAX_LAB_CASE_DOCUMENTS: usize = 20;
+
+/// What the cases of a supplier are for. All the cases of one supplier share it.
+#[typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum LabCaseGroup {
+    /// «Para mejorar»: they can be looked at while the agent is changed.
+    Improve,
+    /// «Reservados»: they only decide.
+    Reserved,
+}
+
+/// Where a case came from.
+#[typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum LabCaseOrigin {
+    Upload,
+    Document,
+}
+
+/// A row of the list of cases.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LabCaseDto {
+    pub id: String,
+    pub file_name: String,
+    /// The values the document should give; `null` when the paper does not say it.
+    pub supplier_name: Option<String>,
+    pub supplier_tax_id: Option<String>,
+    pub document_type: Option<String>,
+    pub letter: Option<String>,
+    pub point_of_sale: Option<String>,
+    pub document_number: Option<String>,
+    pub issue_date: Option<String>,
+    pub currency: Option<String>,
+    pub total_amount: Option<String>,
+    pub group: LabCaseGroup,
+    /// Failing it is serious.
+    pub severe: bool,
+    pub origin: LabCaseOrigin,
+    /// Live cases of the same invoice, this one included.
+    pub copies: i32,
+    /// Data whose right value is not what the model read; `null` when no reading is known.
+    pub corrected: Option<i32>,
+    pub created_at: String,
+    /// Set only in the list of deleted ones.
+    pub deleted_at: Option<String>,
+}
+
+/// `GET /api/v1/admin/lab/cases`; with `?deleted=true`, the deleted ones.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LabCaseListDto {
+    /// Newest first.
+    pub cases: Vec<LabCaseDto>,
+    /// Live invoices of each group; the copies of an invoice count as one.
+    pub improve_invoices: i32,
+    pub reserved_invoices: i32,
+}
+
+/// A datum of a case.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LabCaseFieldDto {
+    /// A key of the fields of Arconte's documents, never `lines`.
+    pub field: String,
+    /// What it should be; `null` when the paper does not say it.
+    pub value: Option<String>,
+    /// What the model read; `null` when it gave nothing or no reading is known.
+    pub read: Option<String>,
+}
+
+/// `GET /api/v1/admin/lab/cases/{id}`, and what creating or changing one answers.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LabCaseDetailDto {
+    pub summary: LabCaseDto,
+    pub content_type: String,
+    /// Every field, in the order of the review screen.
+    pub fields: Vec<LabCaseFieldDto>,
+    pub lines: Vec<ArconteDocumentLine>,
+    /// The model that read it; `null` when no reading is known.
+    pub read_model: Option<String>,
+    pub read_lines: Vec<ArconteDocumentLine>,
+    /// Goes back in `LabCasePatchRequest`.
+    pub revision: i32,
+    /// Other cases whose group changed with this write, being of the same supplier; 0 when only read.
+    pub also_moved: i32,
+}
+
+/// The right value of a datum.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LabCaseValue {
+    pub field: String,
+    /// `null` = the paper does not say it. It must be present.
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub value: Option<String>,
+}
+
+/// What a model read, as `LabReadingDto` gave it.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LabCaseReading {
+    pub model: String,
+    pub fields: Vec<ArconteReadField>,
+    pub lines: Vec<ArconteDocumentLine>,
+}
+
+/// Body of `POST /api/v1/admin/lab/cases` (201 `LabCaseDetailDto`).
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LabCaseCreateRequest {
+    /// The document: a PDF, JPEG, PNG or WebP.
+    pub base64: String,
+    pub file_name: String,
+    pub severe: bool,
+    /// A field left out is `null`.
+    pub fields: Vec<LabCaseValue>,
+    pub lines: Vec<ArconteDocumentLine>,
+    pub reading: Option<LabCaseReading>,
+}
+
+/// Body of `PATCH /api/v1/admin/lab/cases/{id}` (200 `LabCaseDetailDto`): only what changes.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LabCasePatchRequest {
+    /// The one that was shown; 409 `LAB_CASE_CHANGED` when somebody changed the case since.
+    pub revision: i32,
+    pub fields: Option<Vec<LabCaseValue>>,
+    pub lines: Option<Vec<ArconteDocumentLine>>,
+    pub severe: Option<bool>,
+}
+
+/// An approved document of Arconte that is not a case yet.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LabCaseCandidateDto {
+    pub id: String,
+    pub file_name: String,
+    pub supplier_name: Option<String>,
+    pub document_type: Option<String>,
+    pub letter: Option<String>,
+    pub point_of_sale: Option<String>,
+    pub document_number: Option<String>,
+    pub issue_date: Option<String>,
+    pub currency: Option<String>,
+    pub total_amount: Option<String>,
+}
+
+/// `GET /api/v1/admin/lab/cases/documents?q=`: the 50 newest that match supplier, number or file.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LabCaseCandidatesDto {
+    pub documents: Vec<LabCaseCandidateDto>,
+}
+
+/// Body of `POST /api/v1/admin/lab/cases/from-documents`.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LabCaseFromDocumentsRequest {
+    pub document_ids: Vec<String>,
+    pub severe: bool,
+}
+
+/// A document that did not become a case.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LabCaseSkippedDto {
+    pub document_id: String,
+    /// Why, for the person.
+    pub reason: String,
+}
+
+/// Response (200) of `POST /api/v1/admin/lab/cases/from-documents`.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LabCaseFromDocumentsResponse {
+    pub created: i32,
+    pub skipped: Vec<LabCaseSkippedDto>,
+    /// Cases that were already there and whose group changed, being of the same supplier.
+    pub also_moved: i32,
+}
+
+/// Body of `POST /api/v1/admin/lab/cases/delete` and `/restore`.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LabCaseIdsRequest {
+    pub ids: Vec<String>,
+}
+
+/// Body of `POST /api/v1/admin/lab/cases/group`.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LabCaseGroupRequest {
+    pub ids: Vec<String>,
+    pub group: LabCaseGroup,
+}
+
+/// What an action over several cases did.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LabCaseActionDto {
+    /// Cases that changed, among the ones asked.
+    pub changed: i32,
+    /// Others whose group changed with them, being of the same supplier.
+    pub also_changed: i32,
+}

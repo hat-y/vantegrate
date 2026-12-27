@@ -124,7 +124,7 @@ fn validation(detail: &str) -> ApiError {
 }
 
 /// Best effort: an object without a row is logged with its key so an operator can reap it.
-async fn delete_quietly(storage: &Storage, scope: &Scope, key: &ObjectKey) {
+pub(crate) async fn delete_quietly(storage: &Storage, scope: &Scope, key: &ObjectKey) {
     if let Err(e) = storage.delete(scope, key).await {
         tracing::warn!(error = %e, object_key = %key, "could not delete an arconte object after a failed upload");
     }
