@@ -12,6 +12,9 @@ export const REASON_TEXT: Record<`${LabVerdictReason}`, (margin: number) => stri
   'serious-failure': () =>
     'En algunas facturas, el modelo probado se equivoca en datos graves más que el de hoy. Se confirmó leyéndolas varias veces más.',
   'loses-more': () => 'El modelo probado falla en bastantes más facturas de las que mejora.',
+  'picked-cases': () =>
+    'Se probó con facturas elegidas, y elegirlas cambia el resultado: sirve para ver qué falla. Para decidir, probá con las reservadas.',
+  'key-unavailable': () => 'La clave que paga las pruebas dejó de funcionar y la prueba se cortó antes de terminar.',
   'improve-group': () =>
     'Se usaron las facturas «Para mejorar»: sirven para ver qué falla. Para decidir, probá con las reservadas.',
   'not-finished': () =>
@@ -31,6 +34,22 @@ export const REASON_TEXT: Record<`${LabVerdictReason}`, (margin: number) => stri
 };
 
 export const TEST_GROUP_LABEL: Record<string, string> = { improve: 'Para mejorar', reserved: 'Reservados' };
+
+/** Which cases a test read, as the list says it. */
+export const casesLabel = (test: LabTestDto) =>
+  test.casesFrom === 'failed'
+    ? 'Las que fallaron'
+    : test.casesFrom === 'chosen'
+      ? 'Elegidas'
+      : TEST_GROUP_LABEL[test.group!];
+
+/** The same, over the result. */
+export const casesHeadline = (test: LabTestDto) =>
+  test.casesFrom === 'failed'
+    ? 'facturas que habían fallado'
+    : test.casesFrom === 'chosen'
+      ? 'facturas elegidas'
+      : `facturas «${TEST_GROUP_LABEL[test.group!]}»`;
 
 /** A verdict comes exactly when the status stops being `running`. */
 export const isRunning = (test: LabTestDto) => !test.verdict;

@@ -14,6 +14,8 @@ import type {
   LabTestCreateRequest,
   LabTestDetailDto,
   LabTestDto,
+  LabTestEstimateDto,
+  LabTestEstimateRequest,
   LabTestListDto,
   VantiosModelCatalogDto,
 } from '@vantegrate/api-types';
@@ -75,6 +77,7 @@ const testUrl = (id: string) => `${TESTS}/${encodeURIComponent(id)}`;
 export const tests = {
   list: () => call<LabTestListDto>(TESTS),
   create: (body: LabTestCreateRequest) => call<LabTestDto>(TESTS, 'POST', body),
+  estimate: (body: LabTestEstimateRequest) => call<LabTestEstimateDto>(`${TESTS}/estimate`, 'POST', body),
   get: (id: string) => call<LabTestDetailDto>(testUrl(id)),
   stop: (id: string) => call<LabTestDto>(`${testUrl(id)}/stop`, 'POST'),
   invoice: (id: string, caseId: string) =>

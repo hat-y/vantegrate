@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { LabVerdictReason } from '@vantegrate/api-types';
-import type { LabTestCaseDto, LabTestDetailDto, LabTestDto, LabTrialDto, LabVersionResultDto } from '@vantegrate/api-types';
+import type { LabTestCaseDto, LabTestEstimateDto, LabTestDetailDto, LabTestDto, LabTrialDto, LabVersionResultDto } from '@vantegrate/api-types';
 import { LabTryArcontePage } from '../LabTryArcontePage';
 
 vi.mock('next/navigation', () => ({
@@ -17,8 +17,11 @@ const USED = 'google/gemini-3.1-flash-lite';
 const TRIED = 'openai/gpt-mini';
 const at = (query: string) => window.history.replaceState(null, '', `${PATH}?agente=arconte-reading${query}`);
 
+/** What the server adds to a test of one model, unless the test says otherwise. */
+const withModels = (t: LabTestDto): LabTestDto =>
+  Object.assign({ casesFrom: 'group', models: [{ model: t.triedModel, verdict: t.verdict, reason: t.reason }] }, t);
 const test_ = (over: Partial<LabTestDto> = {}): LabTestDto =>
-  ({
+  withModels({
     id: 't1',
     usedModel: USED,
     triedModel: TRIED,
@@ -35,7 +38,7 @@ const test_ = (over: Partial<LabTestDto> = {}): LabTestDto =>
     maxCostCents: 500,
     createdAt: '2026-12-20T15:00:00Z',
     ...over,
-  }) as LabTestDto;
+  } as LabTestDto);
 const running = (over: Partial<LabTestDto> = {}) =>
   test_({ status: 'running' as never, verdict: undefined, reason: undefined, readingsDone: 84, ...over });
 
@@ -54,7 +57,8 @@ const version = (over: Partial<LabVersionResultDto> = {}): LabVersionResultDto =
   ...over,
 });
 
-const testCase = (over: Partial<LabTestCaseDto> = {}): LabTestCaseDto => ({
+const testCase = (over: Partial<LabTestCaseDto> = {}): LabTestCaseDto => {
+  const c = {
   id: 'c1',
   fileName: 'a.pdf',
   supplierName: 'Corralón Norte',
@@ -70,9 +74,14 @@ const testCase = (over: Partial<LabTestCaseDto> = {}): LabTestCaseDto => ({
   usedFailed: [],
   triedFailed: ['totalAmount', 'cae'],
   ...over,
-});
+  } as LabTestCaseDto;
+  const { triedPassed: passed, triedRead: read, triedFailed: failed, seriousConfirmed } = c;
+  return { ...c, models: over.models ?? [{ model: TRIED, passed, read, failed, seriousConfirmed }] };
+};
 
-const result = (over: Partial<LabTestDetailDto> = {}): LabTestDetailDto => ({
+/** As the server: one result per model, and the fields of the first one repeated for an old web. */
+const result = (over: Partial<LabTestDetailDto> = {}): LabTestDetailDto => {
+  const d = {
   summary: test_(),
   comparable: 30,
   won: 5,
@@ -91,9 +100,15 @@ const result = (over: Partial<LabTestDetailDto> = {}): LabTestDetailDto => ({
     testCase({ id: 'c3', supplierName: 'Maderas Este', usedPassed: 1, triedPassed: 2, usedFailed: ['lines'], triedFailed: ['lines'] }),
   ],
   ...over,
-});
+  } as LabTestDetailDto;
+  const { comparable, won, lost, used, tried, fields } = d;
+  const { triedModel: model, verdict, reason } = d.summary;
+  const one = verdict ? [{ model, verdict, reason: reason!, comparable, won, lost, used: used!, tried: tried!, fields }] : [];
+  return { ...d, results: over.results ?? one };
+};
 
 const trial = (tried: boolean, number: number, total: string, over: Partial<LabTrialDto> = {}): LabTrialDto => ({
+  model: tried ? TRIED : USED,
   tried,
   number,
   passed: total === '100.00',
@@ -143,9 +158,40 @@ const caseList = (improve: number, reserved: number) => ({
 
 type Sent = { method: string; url: string; body?: Record<string, unknown> };
 type Reply = { status?: number; body: unknown };
-function open(routes: Record<string, (sent: Sent) => Reply> = {}) {
+type Route = (sent: Sent) => Reply | Promise<Reply>;
+const estimate = (over: Partial<LabTestEstimateDto> = {}): LabTestEstimateDto => ({
+  cases: 30,
+  invoices: 30,
+  readings: 180,
+  costMicroUsd: 850_000,
+  models: [],
+  overMaximum: false,
+  overMonth: false,
+  monthLeftMicroUsd: 40_000_000,
+  invoicesForCheaper: 30,
+  ...over,
+});
+/** The server's counting over the cases of `GET /cases`. */
+const counted = (body: Record<string, unknown>, list: ReturnType<typeof caseList>) => {
+  const models = body.models as string[];
+  const cases = Array.isArray(body.caseIds)
+    ? body.caseIds.length
+    : list.cases.filter((c) => c.group === (body.group ?? 'reserved')).length;
+  return estimate({
+    cases,
+    invoices: cases,
+    readings: cases * (models.length + 1) * 3,
+    models: [USED, ...models].map((model, i) => ({ model, inUse: i === 0, readings: cases * 3 })),
+    invoicesForCheaper: models.length === 3 ? 39 : 30,
+  });
+};
+function open(routes: Record<string, Route> = {}) {
   const sent: Sent[] = [];
-  const all: Record<string, (s: Sent) => Reply> = {
+  const all: Record<string, Route> = {
+    'POST /tests/estimate': async (s) => {
+      const list = (await all['GET /cases'](s)).body as ReturnType<typeof caseList>;
+      return { body: counted(s.body!, list) };
+    },
     'GET /agents': () => ({ body: [{ key: 'arconte-reading', models: [{ model: USED }] }] }),
     'GET /models': () => ({
       body: {
@@ -172,7 +218,7 @@ function open(routes: Record<string, (sent: Sent) => Reply> = {}) {
     sent.push(call);
     const route = all[`${call.method} ${call.url}`] ?? all[`${call.method} ${call.url.split('?')[0]}`];
     if (!route) return new Response('{"code":"NOT_FOUND"}', { status: 404 });
-    const reply = route(call);
+    const reply = await route(call);
     return new Response(JSON.stringify(reply.body), { status: reply.status ?? 200 });
   });
   render(
@@ -182,7 +228,9 @@ function open(routes: Record<string, (sent: Sent) => Reply> = {}) {
   );
   return {
     sent,
-    posts: () => sent.filter((s) => s.method !== 'GET'),
+    /** What writes or spends; the estimate does neither. */
+    posts: () => sent.filter((s) => s.method !== 'GET' && s.url !== '/tests/estimate'),
+    estimates: () => sent.filter((s) => s.url === '/tests/estimate').map((s) => s.body),
     gets: (url: string) => sent.filter((s) => s.method === 'GET' && s.url === url).length,
   };
 }
@@ -293,7 +341,7 @@ describe('Laboratorio › Pruebas', () => {
     ).toBeTruthy();
     await type('Facturas', 'improve');
     expect(modal.getByText('Con las de «Para mejorar» vas a ver qué falla, pero no se puede recomendar un cambio.')).toBeTruthy();
-    expect(modal.getByText(/Va a hacer 240 lecturas/)).toBeTruthy();
+    expect(await modal.findByText(/Va a hacer 240 lecturas/)).toBeTruthy();
   });
 
   it('says nothing about that with 30 reserved invoices', async () => {
@@ -448,6 +496,8 @@ describe('Laboratorio › Pruebas', () => {
     cheaper: 'Sale más barato o tarda menos, y no lee peor de lo que aceptás arriesgar (10 de cada 100 facturas).',
     'serious-to-review': 'En algunas facturas, el modelo probado tuvo errores graves más veces que el de hoy, pero no alcanza para confirmarlo. Miralas antes de cambiar.',
     'not-proven': 'Con estas facturas no se pudo comprobar que uno sea mejor que el otro. No quiere decir que sean iguales.',
+    'picked-cases': 'Se probó con facturas elegidas, y elegirlas cambia el resultado: sirve para ver qué falla. Para decidir, probá con las reservadas.',
+    'key-unavailable': 'La clave que paga las pruebas dejó de funcionar y la prueba se cortó antes de terminar.',
   };
 
   it.each(Object.values(LabVerdictReason))('says why: %s', async (reason) => {
@@ -569,5 +619,405 @@ describe('Laboratorio › Pruebas', () => {
     open({ 'GET /tests/t1/cases/c1': () => ({ body: invoice }) });
     await screen.findByRole('table', { name: 'Las tres lecturas' });
     expect(screen.queryByTitle('Documento a.pdf')).toBeNull();
+  });
+});
+
+const THIRD = 'anthropic/claude-haiku';
+const FOURTH = 'meta/llama';
+const catalogue = () => ({
+  body: {
+    source: 'openrouter',
+    fetchedAt: '2026-12-26T00:00:00Z',
+    models: [
+      [USED, 'Gemini Lite'],
+      [TRIED, 'GPT Mini'],
+      [THIRD, 'Claude Haiku'],
+      [FOURTH, 'Llama'],
+    ].map(([id, name]) => ({ id, name, inputPriceDisplay: 'US$ 0,10', outputPriceDisplay: 'US$ 0,40' })),
+  },
+});
+const choose = async (label: string, value: string) => {
+  await screen.findAllByRole('option', { name: /Claude Haiku/ });
+  await type(label, value);
+};
+const startIt = async (modal: ReturnType<typeof within>) => {
+  await modal.findByText(/Va a hacer/);
+  fireEvent.click(modal.getByRole('button', { name: 'Empezar prueba' }));
+};
+const created = () => ({ status: 201, body: running() });
+const optionsOf = async (label: string) =>
+  [...(await screen.findByLabelText<HTMLSelectElement>(label)).options].map((o) => o.value).filter(Boolean);
+
+describe('Laboratorio › Nueva prueba con varios modelos y otros casos', () => {
+  it('sends up to three different models in the order chosen', async () => {
+    const { posts } = open({ 'GET /models': catalogue, 'POST /tests': created });
+    const modal = await newTest();
+    expect(modal.queryByRole('button', { name: /^Quitar/ })).toBeNull();
+    await choose('Modelo a probar', THIRD);
+    fireEvent.click(modal.getByRole('button', { name: 'Agregar otro modelo' }));
+    expect(await optionsOf('Segundo modelo')).toEqual([USED, TRIED, FOURTH]);
+    await choose('Segundo modelo', TRIED);
+    fireEvent.click(modal.getByRole('button', { name: 'Agregar otro modelo' }));
+    await choose('Tercer modelo', FOURTH);
+    expect(modal.queryByRole('button', { name: 'Agregar otro modelo' })).toBeNull();
+    expect(await optionsOf('Modelo a probar')).toEqual([USED, THIRD]);
+    await startIt(modal);
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(posts()[0].body).toEqual({ models: [THIRD, TRIED, FOURTH], group: 'reserved', maxCostCents: 500 });
+  });
+
+  it('removes a model that was added', async () => {
+    const { posts } = open({ 'GET /models': catalogue, 'POST /tests': created });
+    const modal = await newTest();
+    await choose('Modelo a probar', THIRD);
+    fireEvent.click(modal.getByRole('button', { name: 'Agregar otro modelo' }));
+    await choose('Segundo modelo', TRIED);
+    fireEvent.click(modal.getByRole('button', { name: 'Quitar el primer modelo' }));
+    expect(modal.queryByLabelText('Segundo modelo')).toBeNull();
+    expect((await input('Modelo a probar')).value).toBe(TRIED);
+    await startIt(modal);
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(posts()[0].body).toEqual({ model: TRIED, group: 'reserved', maxCostCents: 500 });
+  });
+
+  it.each([
+    ['reserved', { group: 'reserved' }],
+    ['improve', { group: 'improve' }],
+    ['failed', { fromTestId: 't8' }],
+  ])('for «%s» sends its field and only that one', async (kind, field) => {
+    const tests = [running({ id: 't9' }), test_({ id: 't8' })];
+    const { posts, estimates } = open({ 'GET /tests': () => ({ body: { tests: [tests[1]] } }), 'POST /tests': created });
+    const modal = await newTest();
+    await pickModel();
+    await type('Facturas', kind);
+    if (kind === 'failed') {
+      expect(modal.getByRole<HTMLButtonElement>('button', { name: 'Empezar prueba' }).disabled).toBe(true);
+      await type('Prueba', 't8');
+    }
+    await waitFor(() => expect(estimates().at(-1)).toEqual({ models: [TRIED], ...field, maxCostCents: 500 }));
+    await startIt(modal);
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(posts()[0].body).toEqual({ model: TRIED, ...field, maxCostCents: 500 });
+  });
+
+  it('offers only the ended tests to take the failed ones from', async () => {
+    open({ 'GET /tests': () => ({ body: { tests: [running({ id: 't9' }), test_({ id: 't8' })] } }) });
+    await screen.findByText(/En curso/);
+    await newTest();
+    await type('Facturas', 'failed');
+    expect(await optionsOf('Prueba')).toEqual(['t8']);
+    expect(screen.getByRole('option', { name: '20/12/2026 · GPT Mini' })).toBeTruthy();
+  });
+
+  it('opens from Casos with the ones chosen there, and sends only their ids', async () => {
+    at('&vista=casos');
+    const { posts } = open({
+      'GET /cases': () => ({
+        body: {
+          cases: ['k1', 'k2', 'k3'].map((id) => ({ id, group: 'improve', fileName: `${id}.pdf`, supplierName: id, copies: 1 })),
+          improveInvoices: 3,
+          reservedInvoices: 0,
+        },
+      }),
+      'POST /tests': created,
+    });
+    const table = await screen.findByRole('table', { name: 'Casos' });
+    fireEvent.click(await within(table).findByRole('checkbox', { name: 'Elegir k3' }));
+    fireEvent.click(within(table).getByRole('checkbox', { name: 'Elegir k1' }));
+    await click('Probar estos');
+    const modal = within(await dialog());
+    expect((await input('Facturas')).value).toBe('chosen');
+    expect(modal.getByRole('option', { name: 'Los 2 elegidos en Casos' })).toBeTruthy();
+    await pickModel();
+    expect(
+      await modal.findByText('Con las facturas que elegiste vas a ver qué falla, pero no se puede recomendar un cambio.'),
+    ).toBeTruthy();
+    await startIt(modal);
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(posts()[0].body).toEqual({ model: TRIED, caseIds: ['k1', 'k3'], maxCostCents: 500 });
+    expect(window.location.search).toContain('vista=pruebas&prueba=t1');
+  });
+
+  it('says the failed ones cannot recommend a change either', async () => {
+    open({ 'GET /tests': () => ({ body: { tests: [test_({ id: 't8' })] } }) });
+    const modal = await newTest();
+    await type('Facturas', 'failed');
+    expect(
+      await modal.findByText('Con las facturas que fallaron vas a ver qué falla, pero no se puede recomendar un cambio.'),
+    ).toBeTruthy();
+  });
+
+  it('says when no case of the failed ones is left, and does not start', async () => {
+    open({
+      'GET /tests': () => ({ body: { tests: [test_({ id: 't8' })] } }),
+      'POST /tests/estimate': () => ({ body: estimate({ cases: 0, invoices: 0, readings: 0, costMicroUsd: 0 }) }),
+    });
+    const modal = await newTest();
+    await pickModel();
+    await type('Facturas', 'failed');
+    await type('Prueba', 't8');
+    expect(await modal.findByText('No queda ningún caso de los que fallaron en esa prueba.')).toBeTruthy();
+    expect(modal.getByRole<HTMLButtonElement>('button', { name: 'Empezar prueba' }).disabled).toBe(true);
+  });
+
+  const rowsFor = (n: number) => Array.from({ length: n }, (_, i) => ({ model: `m${i}`, inUse: i === 0, readings: 90 }));
+
+  it('says how many invoices a cheaper one needs with that many models', async () => {
+    open({ 'GET /models': catalogue, 'GET /cases': () => ({ body: caseList(0, 32) }) });
+    const modal = await newTest();
+    await choose('Modelo a probar', THIRD);
+    await modal.findByText(/Va a hacer 192/);
+    expect(modal.queryByText(/por ser más barato/)).toBeNull();
+    fireEvent.click(modal.getByRole('button', { name: 'Agregar otro modelo' }));
+    await choose('Segundo modelo', TRIED);
+    fireEvent.click(modal.getByRole('button', { name: 'Agregar otro modelo' }));
+    await choose('Tercer modelo', FOURTH);
+    expect(
+      await modal.findByText('Con 32 facturas y 3 modelos no se puede recomendar ninguno por ser más barato: hacen falta 39.'),
+    ).toBeTruthy();
+  });
+
+  it('says how many it needs with one model too', async () => {
+    open({ 'POST /tests/estimate': () => ({ body: estimate({ invoices: 32, invoicesForCheaper: 59, models: rowsFor(2) }) }) });
+    const modal = await newTest();
+    await pickModel();
+    expect(
+      await modal.findByText('Con 32 facturas no se puede recomendar un modelo por ser más barato: hacen falta 59.'),
+    ).toBeTruthy();
+  });
+
+  it('says what it will likely cost, only once there is a model to try', async () => {
+    open({ 'POST /tests/estimate': () => ({ body: estimate({ models: rowsFor(2) }) }) });
+    const modal = await newTest();
+    await modal.findByText(/Va a hacer 180/);
+    expect(modal.queryByText(/US\$ 0,85/)).toBeNull();
+    await pickModel();
+    expect(await modal.findByText('Entre los dos modelos, unos US$ 0,85. Sin contar las confirmaciones.')).toBeTruthy();
+    expect(modal.queryByText(/Pasa /)).toBeNull();
+  });
+
+  it('says that nobody knows the cost', async () => {
+    open({ 'POST /tests/estimate': () => ({ body: estimate({ costMicroUsd: undefined, models: rowsFor(2) }) }) });
+    const modal = await newTest();
+    await pickModel();
+    expect(await modal.findByText('No se sabe cuánto va a costar.')).toBeTruthy();
+    expect(modal.queryByText(/US\$ 0,00/)).toBeNull();
+  });
+
+  it.each([
+    [{ overMaximum: true }, 'Pasa el máximo: se va a frenar antes de terminar. Podés empezarla igual.'],
+    [
+      { overMonth: true, monthLeftMicroUsd: 500_000 },
+      'Pasa lo que queda del mes (US$ 0,50): se va a frenar antes de terminar. Podés empezarla igual.',
+    ],
+  ])('warns when it passes %o and can still start', async (over, warning) => {
+    const { posts } = open({
+      'POST /tests/estimate': () => ({ body: estimate({ ...over, models: rowsFor(3) }) }),
+      'POST /tests': created,
+    });
+    const modal = await newTest();
+    await pickModel();
+    expect(await modal.findByText(warning)).toBeTruthy();
+    expect(modal.getByText('Entre los tres modelos, unos US$ 0,85. Sin contar las confirmaciones.')).toBeTruthy();
+    await startIt(modal);
+    await waitFor(() => expect(posts()).toHaveLength(1));
+  });
+
+  it('never lets an old answer of the estimate replace a newer one', async () => {
+    let answerOld: (reply: Reply) => void = () => undefined;
+    const { estimates } = open({
+      'POST /tests/estimate': (s) =>
+        s.body!.group === 'reserved'
+          ? new Promise<Reply>((done) => (answerOld = done))
+          : { body: estimate({ readings: 24 }) },
+    });
+    const modal = await newTest();
+    await waitFor(() => expect(estimates().length).toBeGreaterThan(0));
+    await type('Facturas', 'improve');
+    await modal.findByText(/Va a hacer 24 lecturas/);
+    answerOld({ body: estimate({ readings: 999 }) });
+    await new Promise((done) => setTimeout(done, 50));
+    expect(modal.queryByText(/999/)).toBeNull();
+    expect(modal.getByText(/Va a hacer 24 lecturas/)).toBeTruthy();
+  });
+
+  it('asks once for a maximum typed letter by letter', async () => {
+    const { estimates } = open();
+    const modal = await newTest();
+    await pickModel();
+    await waitFor(() => expect(estimates().at(-1)).toMatchObject({ models: [TRIED], maxCostCents: 500 }));
+    const before = estimates().length;
+    for (const value of ['1', '12', '12,5']) await type('Máximo (US$)', value);
+    await waitFor(() => expect(estimates().at(-1)).toMatchObject({ maxCostCents: 1250 }));
+    expect(estimates()).toHaveLength(before + 1);
+    expect(modal.getByRole('button', { name: 'Empezar prueba' })).toBeTruthy();
+  });
+
+  it('says when the estimate cannot be worked out, and can ask again', async () => {
+    let fail = true;
+    open({
+      'POST /tests/estimate': () => (fail ? { status: 500, body: {} } : { body: estimate() }),
+    });
+    const modal = await newTest();
+    expect(await modal.findByText('No se pudo calcular cuánto va a llevar.')).toBeTruthy();
+    fail = false;
+    fireEvent.click(modal.getByRole('button', { name: 'Reintentar' }));
+    expect(await modal.findByText(/Va a hacer 180/)).toBeTruthy();
+  });
+});
+
+const three = [
+  { model: THIRD, verdict: 'better', reason: 'cheaper', passed: 29, failedTotal: 1 },
+  { model: TRIED, verdict: 'better', reason: 'wins-more', passed: 28, failedTotal: 4 },
+  { model: FOURTH, verdict: 'worse', reason: 'loses-more', passed: 20, failedTotal: 9 },
+];
+const threeSummary = test_({
+  triedModel: THIRD,
+  models: three.map(({ model, verdict, reason }) => ({ model, verdict, reason }) as never),
+});
+const threeResult = () =>
+  result({
+    summary: threeSummary,
+    results: three.map((m, i) => ({
+      model: m.model,
+      verdict: m.verdict as never,
+      reason: m.reason as never,
+      comparable: 30,
+      won: 5 - i,
+      lost: i,
+      used: version(),
+      tried: version({ model: m.model, passed: m.passed }),
+      fields: [{ field: 'totalAmount', used: 0, tried: m.failedTotal, serious: true, onlyInforms: false }],
+    })),
+    cases: [
+      testCase({
+        models: [
+          { model: THIRD, passed: 3, read: 3, failed: [] },
+          { model: TRIED, passed: 1, read: 3, failed: ['cae'], seriousConfirmed: false },
+          { model: FOURTH, passed: 0, read: 3, failed: ['totalAmount'], seriousConfirmed: true },
+        ],
+      }),
+    ],
+  });
+
+describe('Laboratorio › una prueba de tres modelos', () => {
+  it('lists the models with the result of each', async () => {
+    open({ 'GET /models': catalogue, 'GET /tests': () => ({ body: { tests: [threeSummary] } }) });
+    const table = await screen.findByRole('table', { name: 'Pruebas' });
+    await within(table).findByText('Claude Haiku');
+    const results = within(within(table).getAllByRole('row')[1]).getAllByRole('listitem');
+    expect(results.map((li) => li.textContent)).toEqual([
+      'Claude HaikuConviene',
+      'GPT MiniConviene',
+      'LlamaNo conviene',
+    ]);
+    fireEvent.click(within(table).getByRole('button', { name: '3 modelos' }));
+    expect(window.location.search).toContain('prueba=t1');
+  });
+
+  it('names all of them while it runs', async () => {
+    const summary = { ...threeSummary, ...running({ models: three.map(({ model }) => ({ model })) }) };
+    open({ 'GET /models': catalogue, 'GET /tests': () => ({ body: { tests: [summary] } }) });
+    const table = await screen.findByRole('table', { name: 'Pruebas' });
+    expect(await within(table).findByRole('button', { name: 'Claude Haiku, GPT Mini, Llama' })).toBeTruthy();
+    expect(within(table).getByText('En curso · 84 de 180 lecturas')).toBeTruthy();
+  });
+
+  it('says the verdict of each with its sentence, in the order given, and that the better ones were not compared', async () => {
+    at('&vista=pruebas&prueba=t1');
+    open({ 'GET /models': catalogue, 'GET /tests/t1': () => ({ body: threeResult() }) });
+    const verdicts = await screen.findByRole('list', { name: 'Resultado de cada modelo' });
+    await within(verdicts).findByText('Claude Haiku: Conviene');
+    expect(within(verdicts).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      'Claude Haiku: ConvieneSale más barato o tarda menos, y no lee peor de lo que aceptás arriesgar (10 de cada 100 facturas).',
+      'GPT Mini: ConvieneEl modelo probado lee bien bastantes más facturas que el de hoy.',
+      'Llama: No convieneEl modelo probado falla en bastantes más facturas de las que mejora.',
+    ]);
+    expect(screen.getByText('Los que convienen no se compararon entre sí.')).toBeTruthy();
+  });
+
+  it('does not say that when only one is better', async () => {
+    at('&vista=pruebas&prueba=t1');
+    const all = threeResult();
+    all.results[1].verdict = 'worse' as never;
+    open({ 'GET /models': catalogue, 'GET /tests/t1': () => ({ body: all }) });
+    await screen.findByRole('list', { name: 'Resultado de cada modelo' });
+    expect(screen.queryByText('Los que convienen no se compararon entre sí.')).toBeNull();
+  });
+
+  it('puts one column for the one in use and one per model, with the data that fail and the invoices', async () => {
+    at('&vista=pruebas&prueba=t1');
+    open({ 'GET /models': catalogue, 'GET /tests/t1': () => ({ body: threeResult() }) });
+    const table = await screen.findByRole('table', { name: 'Los modelos' });
+    await within(table).findByRole('columnheader', { name: 'Claude Haiku' });
+    expect(within(table).getAllByRole('columnheader').map((c) => c.textContent)).toEqual([
+      'Medida',
+      'El de hoy',
+      'Claude Haiku',
+      'GPT Mini',
+      'Llama',
+    ]);
+    expect(rowText(table, /Facturas que pasan/)).toBe('Facturas que pasan27 de 3029 de 3028 de 3020 de 30');
+    expect(rowText(screen.getByRole('table', { name: 'Datos que fallan' }), /Total/)).toBe('TotalGrave0149');
+    const invoices = screen.getByRole('table', { name: 'Facturas con fallas' });
+    const row = rowText(invoices, /Corralón/);
+    expect(row).toContain('GPT Mini: La pierdePara mirar');
+    expect(row).toContain('Llama: La pierdeFalla grave confirmada');
+    expect(row).toContain('GPT Mini: CAE · Llama: Total');
+    expect(row).toContain('Pasó: el de hoy 3 de 3 · Claude Haiku 3 de 3 · GPT Mini 1 de 3 · Llama 0 de 3');
+    expect(screen.getByText(/GPT Mini: de 30 comparadas, pierde 1 y gana 4\./)).toBeTruthy();
+  });
+
+  it('says what the one in use did against each model when it differs', async () => {
+    at('&vista=pruebas&prueba=t1');
+    const all = threeResult();
+    all.results[2] = { ...all.results[2], comparable: 28, used: version({ passed: 25 }) };
+    open({ 'GET /models': catalogue, 'GET /tests/t1': () => ({ body: all }) });
+    const table = await screen.findByRole('table', { name: 'Los modelos' });
+    await within(table).findByRole('columnheader', { name: 'Llama' });
+    expect(rowText(table, /Facturas que pasan/)).toBe(
+      'Facturas que pasan27 de 30 (contra Claude Haiku y GPT Mini)25 de 28 (contra Llama)29 de 3028 de 3020 de 28',
+    );
+  });
+
+  it('shows of an invoice the readings of each model', async () => {
+    at('&vista=pruebas&prueba=t1&caso=c1');
+    const models = [THIRD, TRIED, FOURTH];
+    const totals = ['100.00', '900.00', '700.00'];
+    const trials = [
+      trial(false, 1, '100.00'),
+      ...models.map((model, i) => trial(true, 1, totals[i], { model })),
+      trial(true, 2, '100.00', { model: FOURTH, passed: undefined, failed: [], error: 'El modelo no contestó.' }),
+    ];
+    const summary = testCase({ models: models.map((model) => ({ model, passed: 1, read: 1, failed: [] })) });
+    open({ 'GET /models': catalogue, 'GET /tests/t1/cases/c1': () => ({ body: { ...invoice, summary, trials } }) });
+    const table = await screen.findByRole('table', { name: 'Las tres lecturas' });
+    await within(table).findByRole('columnheader', { name: 'Claude Haiku' });
+    expect(rowText(table, /Total/)).toBe('Total$ 100,00$ 100,00$ 100,00$ 900,00 · mal$ 700,00 · mal');
+    expect(screen.getByText('Llama, lectura 2: El modelo no contestó.')).toBeTruthy();
+  });
+
+  it('leads to Ajustes when the key stopped working', async () => {
+    at('&vista=pruebas&prueba=t1');
+    const summary = test_({ status: 'stopped' as never, verdict: 'undecided' as never, reason: 'key-unavailable' as never });
+    open({ 'GET /tests/t1': () => ({ body: result({ summary }) }) });
+    expect((await screen.findByRole('link', { name: 'Ir a Ajustes' })).getAttribute('href')).toBe(
+      '/setup/laboratorio/ajustes',
+    );
+  });
+
+  it.each([
+    ['chosen', 'Resultado · facturas elegidas', 'Elegidas'],
+    ['failed', 'Resultado · facturas que habían fallado', 'Las que fallaron'],
+  ])('says which cases a test of «%s» ones read', async (casesFrom, eyebrow, cell) => {
+    const summary = test_({ casesFrom: casesFrom as never, group: undefined });
+    open({
+      'GET /tests': () => ({ body: { tests: [summary] } }),
+      'GET /tests/t1': () => ({ body: result({ summary }) }),
+    });
+    const table = await screen.findByRole('table', { name: 'Pruebas' });
+    expect(within(table).getByRole('cell', { name: cell })).toBeTruthy();
+    fireEvent.click(await within(table).findByRole('button', { name: 'GPT Mini' }));
+    expect(await screen.findByText(eyebrow)).toBeTruthy();
   });
 });

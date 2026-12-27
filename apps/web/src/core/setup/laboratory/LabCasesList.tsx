@@ -29,10 +29,12 @@ export function LabCasesList({
   notice,
   onNotice,
   onOpen,
+  onTry,
 }: {
   notice: string | null;
   onNotice: (next: string | null) => void;
   onOpen: (id: string) => void;
+  onTry: (ids: string[]) => void;
 }) {
   const id = useId();
   const client = useQueryClient();
@@ -190,6 +192,9 @@ export function LabCasesList({
                 <span className="mr-auto text-sm font-semibold text-text-main">
                   {plural(ids.length, 'elegido', 'elegidos')}
                 </span>
+                <button type="button" className={setupBtn} onClick={() => onTry(ids)}>
+                  Probar estos
+                </button>
                 <button
                   type="button"
                   className={setupBtn}

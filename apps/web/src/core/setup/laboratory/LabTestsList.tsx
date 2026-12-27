@@ -11,7 +11,7 @@ import { LoadFailure } from '@/core/setup/components/ui/LoadFailure';
 import { POLL_MS, TESTS_KEY, tests } from './api';
 import { useModelName } from './useModelName';
 import { formatSpent } from './values';
-import { isRunning, progressOf, TEST_GROUP_LABEL, VERDICT_LABEL } from './verdict';
+import { casesLabel, isRunning, progressOf, VERDICT_LABEL } from './verdict';
 
 const CHIP_TONE: Record<string, string> = {
   better: 'border-status-success/30 bg-status-success-soft text-status-success',
@@ -19,11 +19,27 @@ const CHIP_TONE: Record<string, string> = {
 };
 const PLAIN_TONE = 'border-border-subtle bg-surface-alt text-text-main';
 
-function ResultChip({ test }: { test: LabTestDto }) {
+const chipStyle = (verdict: string | undefined) =>
+  `inline-block rounded-full border px-2 py-0.5 text-xs font-semibold ${CHIP_TONE[verdict ?? ''] ?? PLAIN_TONE}`;
+
+/** Several models have each their own result; one, or a running test, has a single chip. */
+const severalEnded = (test: LabTestDto) => !isRunning(test) && test.models.length > 1;
+
+function ResultChip({ test, nameOf }: { test: LabTestDto; nameOf: (id: string) => string }) {
+  if (severalEnded(test)) {
+    return (
+      <ul className="space-y-1 whitespace-normal">
+        {test.models.map((m) => (
+          <li key={m.model} className="flex flex-wrap items-center gap-x-2">
+            <span className="[overflow-wrap:anywhere]">{nameOf(m.model)}</span>
+            {m.verdict ? <span className={chipStyle(m.verdict)}>{VERDICT_LABEL[m.verdict]}</span> : null}
+          </li>
+        ))}
+      </ul>
+    );
+  }
   return (
-    <span
-      className={`inline-block rounded-full border px-2 py-0.5 text-xs font-semibold ${CHIP_TONE[test.verdict ?? ''] ?? PLAIN_TONE}`}
-    >
+    <span className={chipStyle(test.verdict)}>
       {test.verdict ? VERDICT_LABEL[test.verdict] : `En curso · ${progressOf(test)}`}
     </span>
   );
@@ -46,7 +62,7 @@ export function LabTestsList({ onOpen }: { onOpen: (id: string) => void }) {
 
   const title = (t: LabTestDto) => (
     <button type="button" className={setupRowLink} onClick={() => onOpen(t.id)}>
-      {nameOf(t.triedModel)}
+      {severalEnded(t) ? `${t.models.length} modelos` : t.models.map((m) => nameOf(m.model)).join(', ')}
     </button>
   );
   const against = (t: LabTestDto) => `Contra ${nameOf(t.usedModel)}`;
@@ -63,8 +79,8 @@ export function LabTestsList({ onOpen }: { onOpen: (id: string) => void }) {
         </div>
       ),
     },
-    { key: 'result', header: 'Resultado', width: 250, cell: (t) => <ResultChip test={t} /> },
-    { key: 'group', header: 'Facturas', width: 130, cell: (t) => TEST_GROUP_LABEL[t.group] },
+    { key: 'result', header: 'Resultado', width: 250, cell: (t) => <ResultChip test={t} nameOf={nameOf} /> },
+    { key: 'group', header: 'Facturas', width: 130, cell: casesLabel },
     { key: 'when', header: 'Cuándo', width: 120, cell: (t) => formatBusinessDate(t.createdAt) },
     { key: 'readings', header: 'Lecturas', width: 110, align: 'right', cell: (t) => t.readingsDone },
     {
@@ -99,9 +115,9 @@ export function LabTestsList({ onOpen }: { onOpen: (id: string) => void }) {
               title={title(t)}
               lines={[
                 against(t),
-                `${TEST_GROUP_LABEL[t.group]} · ${formatBusinessDate(t.createdAt)}`,
+                `${casesLabel(t)} · ${formatBusinessDate(t.createdAt)}`,
                 `${t.readingsDone} lecturas · ${formatSpent(t.costMicroUsd, t.unknownCosts)}`,
-                <ResultChip key="result" test={t} />,
+                <ResultChip key="result" test={t} nameOf={nameOf} />,
               ]}
             />
           )}
