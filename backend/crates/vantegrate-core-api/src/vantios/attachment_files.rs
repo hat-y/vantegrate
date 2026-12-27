@@ -4,7 +4,7 @@
 //! The type comes from the BYTES (magic numbers), never from the file name or the declared media
 //! type; the extension only has to agree with what the bytes are, so a `.png` that is a PDF, or a
 //! `.pdf` that is a script, is refused. Accepted: PNG, JPEG, WebP (images), PDF, Word `.docx` and
-//! plain text `.txt` / `.md`.
+//! plain text `.txt` / `.md`, and spreadsheets `.xlsx` / `.csv`.
 //!
 //! `.docx` is a zip of XML. This workspace has no zip or XML dependency to spend on it, so the
 //! reader here is deliberately small and strict: it reads the zip central directory, takes the one
@@ -13,6 +13,7 @@
 //! and any other compression method are refused.
 
 use crate::media_image::{Sniffed, sniff};
+use crate::sellium_import::{is_csv, is_old_excel};
 
 /// Largest `word/document.xml` we inflate. Real documents are far smaller; a bomb stops here.
 const DOCX_XML_LIMIT: usize = 32 * 1024 * 1024;
@@ -26,9 +27,11 @@ pub const PDF: &str = "application/pdf";
 pub const DOCX: &str = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 pub const TXT: &str = "text/plain";
 pub const MARKDOWN: &str = "text/markdown";
+pub const XLSX: &str = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+pub const CSV: &str = "text/csv";
 
 /// Every media type an attachment can be stored as.
-pub const CONTENT_TYPES: [&str; 7] = [PNG, JPEG, WEBP, PDF, DOCX, TXT, MARKDOWN];
+pub const CONTENT_TYPES: [&str; 9] = [PNG, JPEG, WEBP, PDF, DOCX, TXT, MARKDOWN, XLSX, CSV];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -36,6 +39,7 @@ pub enum Kind {
     Pdf,
     Docx,
     Text,
+    Sheet,
 }
 
 impl Kind {
@@ -46,6 +50,7 @@ impl Kind {
             Self::Pdf => "pdf",
             Self::Docx => "docx",
             Self::Text => "text",
+            Self::Sheet => "sheet",
         }
     }
 }
@@ -62,6 +67,8 @@ pub enum Refusal {
     Unsupported,
     /// The bytes are an accepted format but the file name says another one.
     ExtensionMismatch,
+    /// The old binary Excel.
+    OldExcel,
 }
 
 fn extension(file_name: &str) -> String {
@@ -94,6 +101,9 @@ pub fn detect(file_name: &str, bytes: &[u8]) -> Result<Detected, Refusal> {
     if bytes.is_empty() {
         return Err(Refusal::Unsupported);
     }
+    if is_old_excel(file_name, bytes) {
+        return Err(Refusal::OldExcel);
+    }
     match sniff(bytes) {
         Sniffed::Image(info) => {
             return match info.content_type {
@@ -113,9 +123,14 @@ pub fn detect(file_name: &str, bytes: &[u8]) -> Result<Detected, Refusal> {
     if bytes.starts_with(b"PK\x03\x04") {
         return if docx_xml(bytes).is_some() {
             answer(Kind::Docx, DOCX, &["docx"])
+        } else if zip_entry(bytes, b"xl/workbook.xml").is_some() {
+            answer(Kind::Sheet, XLSX, &["xlsx"])
         } else {
             Err(Refusal::Unsupported)
         };
+    }
+    if ext == "csv" && is_csv(bytes) {
+        return answer(Kind::Sheet, CSV, &["csv"]);
     }
     if matches!(ext.as_str(), "txt" | "md") && plain_text(bytes).is_some() {
         let content_type = if ext == "md" { MARKDOWN } else { TXT };
@@ -163,9 +178,8 @@ fn u32_at(b: &[u8], at: usize) -> Option<usize> {
     usize::try_from(u32::from_le_bytes(b.get(at..at + 4)?.try_into().ok()?)).ok()
 }
 
-/// The inflated `word/document.xml` of a zip, `None` when there is no such entry or the archive
-/// is not one we read.
-fn docx_xml(zip: &[u8]) -> Option<Vec<u8>> {
+/// Where the central directory record of the entry `wanted` starts.
+fn zip_entry(zip: &[u8], wanted: &[u8]) -> Option<usize> {
     let tail_from = zip.len().saturating_sub(ZIP_EOCD_SEARCH);
     let eocd = (tail_from..zip.len().checked_sub(21)?)
         .rev()
@@ -176,42 +190,41 @@ fn docx_xml(zip: &[u8]) -> Option<Vec<u8>> {
         if zip.get(at..at + 4)? != b"PK\x01\x02" {
             return None;
         }
-        let flags = u16_at(zip, at + 8)?;
-        let method = u16_at(zip, at + 10)?;
-        let compressed = u32_at(zip, at + 20)?;
-        let size = u32_at(zip, at + 24)?;
         let name_len = u16_at(zip, at + 28)?;
-        let extra_len = u16_at(zip, at + 30)?;
-        let comment_len = u16_at(zip, at + 32)?;
-        let local = u32_at(zip, at + 42)?;
-        let name = zip.get(at + 46..at + 46 + name_len)?;
-        at += 46 + name_len + extra_len + comment_len;
-        if name != b"word/document.xml" {
-            continue;
+        if zip.get(at + 46..at + 46 + name_len)? == wanted {
+            return Some(at);
         }
-        // Zip64 sizes and encrypted entries are not read.
-        if flags & 1 != 0
-            || compressed == 0xFFFF_FFFF
-            || size == 0xFFFF_FFFF
-            || local == 0xFFFF_FFFF
-        {
-            return None;
-        }
-        if size > DOCX_XML_LIMIT {
-            return None;
-        }
-        if zip.get(local..local + 4)? != b"PK\x03\x04" {
-            return None;
-        }
-        let start = local + 30 + u16_at(zip, local + 26)? + u16_at(zip, local + 28)?;
-        let data = zip.get(start..start.checked_add(compressed)?)?;
-        return match method {
-            0 => (data.len() == size).then(|| data.to_vec()),
-            8 => inflate(data, DOCX_XML_LIMIT),
-            _ => None,
-        };
+        at += 46 + name_len + u16_at(zip, at + 30)? + u16_at(zip, at + 32)?;
     }
     None
+}
+
+/// The inflated `word/document.xml` of a zip, `None` when there is no such entry or the archive
+/// is not one we read.
+fn docx_xml(zip: &[u8]) -> Option<Vec<u8>> {
+    let at = zip_entry(zip, b"word/document.xml")?;
+    let flags = u16_at(zip, at + 8)?;
+    let method = u16_at(zip, at + 10)?;
+    let compressed = u32_at(zip, at + 20)?;
+    let size = u32_at(zip, at + 24)?;
+    let local = u32_at(zip, at + 42)?;
+    // Zip64 sizes and encrypted entries are not read.
+    if flags & 1 != 0 || compressed == 0xFFFF_FFFF || size == 0xFFFF_FFFF || local == 0xFFFF_FFFF {
+        return None;
+    }
+    if size > DOCX_XML_LIMIT {
+        return None;
+    }
+    if zip.get(local..local + 4)? != b"PK\x03\x04" {
+        return None;
+    }
+    let start = local + 30 + u16_at(zip, local + 26)? + u16_at(zip, local + 28)?;
+    let data = zip.get(start..start.checked_add(compressed)?)?;
+    match method {
+        0 => (data.len() == size).then(|| data.to_vec()),
+        8 => inflate(data, DOCX_XML_LIMIT),
+        _ => None,
+    }
 }
 
 // ── DEFLATE (RFC 1951) ─────────────────────────────────────────────────────────────────────────
@@ -500,7 +513,14 @@ pub(crate) mod tests {
             TXT
         );
         assert_eq!(detect("n.md", b"# t").unwrap().content_type, MARKDOWN);
-        assert_eq!(detect("n.csv", b"a,b"), Err(Refusal::Unsupported));
+        // Spreadsheets: a zip with a workbook, and text for a CSV.
+        let book = zip_with("xl/workbook.xml", 0, b"x", 1);
+        assert_eq!(detect("a.XLSX", &book).unwrap().content_type, XLSX);
+        assert_eq!(detect("a.docx", &book), Err(Refusal::ExtensionMismatch));
+        assert_eq!(detect("n.csv", b"a,b").unwrap().kind, Kind::Sheet);
+        assert_eq!(detect("n.csv", b"Ca\xf1o;1").unwrap().content_type, CSV);
+        assert_eq!(detect("n.csv", b"a\0b"), Err(Refusal::Unsupported));
+        assert_eq!(detect("n.xls", b"a,b"), Err(Refusal::OldExcel));
         assert_eq!(
             detect("n.txt", &[0xff, 0xfe, b'a']),
             Err(Refusal::Unsupported)

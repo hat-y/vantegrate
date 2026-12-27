@@ -89,6 +89,17 @@ pub struct ConfirmRequest {
 pub trait ToolExecutor: Send {
     fn execute(&mut self, tool: &str, args: &Value) -> impl Future<Output = ToolOutput> + Send;
 
+    /// The arguments as they are kept for diagnosis. A tool whose arguments name fields says them
+    /// by their key, so the rule of hidden fields sees what the tool itself understood.
+    fn stored_arguments(
+        &mut self,
+        _tool: &str,
+        args: &Value,
+    ) -> impl Future<Output = Value> + Send {
+        let args = args.clone();
+        async move { args }
+    }
+
     /// What to tell the model about a tool it asked for without being offered it, when there is
     /// more to say than that it cannot use it.
     fn refusal(&self, _tool: &str) -> Option<String> {
@@ -708,10 +719,7 @@ where
     let arguments: Value;
     let output = if !allowed {
         // Refused, but what the model tried to call is exactly what a diagnosis needs to see.
-        arguments = parse_arguments(&call.arguments).map_or_else(
-            |_| Value::String(clip(&call.arguments, MAX_DETAIL_ARGS_CHARS)),
-            |args| detail_arguments(&args),
-        );
+        arguments = kept_arguments(tools, &tool, &call.arguments).await;
         ToolOutput {
             status: VantiosToolStatus::Error,
             summary: "Esa herramienta no está disponible para tu usuario.".to_string(),
@@ -724,11 +732,11 @@ where
     } else {
         match parse_arguments(&call.arguments) {
             Err(output) => {
-                arguments = Value::String(clip(&call.arguments, MAX_DETAIL_ARGS_CHARS));
+                arguments = kept_arguments(tools, &tool, &call.arguments).await;
                 output
             }
             Ok(args) => {
-                arguments = detail_arguments(&args);
+                arguments = kept_arguments(tools, &tool, &call.arguments).await;
                 match guarded(
                     &emitter.tx,
                     input.deadline,
@@ -805,6 +813,17 @@ where
         return Err(End::Cancelled);
     }
     Ok(output.content)
+}
+
+/// What is kept of the arguments a model wrote, parsed or not.
+async fn kept_arguments<T: ToolExecutor>(tools: &mut T, tool: &str, raw: &str) -> Value {
+    match parse_arguments(raw) {
+        Ok(args) => detail_arguments(&tools.stored_arguments(tool, &args).await),
+        Err(_) => {
+            let text = Value::String(clip(raw, MAX_DETAIL_ARGS_CHARS));
+            tools.stored_arguments(tool, &text).await
+        }
+    }
 }
 
 /// The arguments as they are kept for diagnosis: as given when small, else a clipped rendering.

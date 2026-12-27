@@ -14,6 +14,7 @@ mod busy;
 mod export;
 mod import;
 mod keeping;
+mod loads;
 mod side_effects;
 mod values;
 

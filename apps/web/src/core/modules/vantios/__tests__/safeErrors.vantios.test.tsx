@@ -9,7 +9,7 @@ import { VantiosChat } from '../VantiosChat';
 import { SavedArtifactsView } from '../SavedArtifactsView';
 import { HistoryView } from '../Views';
 
-vi.mock('next/navigation', () => ({ usePathname: () => '/arconte/mesa' }));
+vi.mock('next/navigation', () => ({ usePathname: () => '/arconte/mesa', useRouter: () => ({ refresh: vi.fn() }) }));
 
 const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 const offline = () => vi.stubGlobal('fetch', vi.fn(async () => Promise.reject(new TypeError('Failed to fetch'))));

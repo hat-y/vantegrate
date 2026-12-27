@@ -211,3 +211,27 @@ pub struct ImportUndoDto {
     #[serde(rename = "leftAlone")]
     pub left_alone: Vec<ImportLeftAloneDto>,
 }
+
+/// One finished load of the person, as listed. It can be opened until `expiresAt`.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImportListItemDto {
+    pub id: String,
+    #[serde(rename = "fileName")]
+    pub file_name: String,
+    /// `saved` or `undone`.
+    pub status: String,
+    #[serde(rename = "savedAt")]
+    pub saved_at: String,
+    #[serde(rename = "expiresAt")]
+    pub expires_at: String,
+    pub created: u32,
+    pub updated: u32,
+}
+
+/// `GET …/imports?object=`: newest saved first, at most 100.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImportListDto {
+    pub items: Vec<ImportListItemDto>,
+}

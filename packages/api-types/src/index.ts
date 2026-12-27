@@ -1898,6 +1898,23 @@ export interface ImportDto {
 	undo?: ImportUndoDto;
 }
 
+/** One finished load of the person, as listed. It can be opened until `expiresAt`. */
+export interface ImportListItemDto {
+	id: string;
+	fileName: string;
+	/** `saved` or `undone`. */
+	status: string;
+	savedAt: string;
+	expiresAt: string;
+	created: number;
+	updated: number;
+}
+
+/** `GET …/imports?object=`: newest saved first, at most 100. */
+export interface ImportListDto {
+	items: ImportListItemDto[];
+}
+
 /** One problem of a row: which column, what it says and how to fix it. */
 export interface ImportProblemDto {
 	field?: string;
@@ -3399,6 +3416,12 @@ export interface VantiosCardFieldDto {
 	value: string;
 }
 
+/** A link of a card, inside the app. */
+export interface VantiosCardLinkDto {
+	label: string;
+	href: string;
+}
+
 /**
  * A proposal in parts, to be read at a glance. The `summary` text says the same for who only
  * reads text.
@@ -3412,6 +3435,10 @@ export interface VantiosCardDto {
 	total?: string;
 	notices?: string[];
 	fields?: VantiosCardFieldDto[];
+	/** Cards of the same thing: a later one takes the place of the earlier. */
+	group?: string;
+	/** The screen where the proposal can be looked at before confirming. */
+	link?: VantiosCardLinkDto;
 }
 
 /**

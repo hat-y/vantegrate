@@ -109,6 +109,7 @@ const WRITE_TOOLS: &[&str] = &[
     "orders.ship",
     "orders.deliver",
     "users.create",
+    "sellium.import",
 ];
 
 /// Route guard of every `/api/v1/ai/*` endpoint: the tenant holds the `vantios` licence (403
@@ -499,6 +500,8 @@ async fn run(
     }
     let principal = guard.principal;
     let attachment_ids = attachments::parse_ids(req.attachment_ids.as_deref())?;
+    // Spreadsheets take a reading turn, so they are read before the transaction opens.
+    let outlines = attachments::outlines(&state, &principal, id, &attachment_ids).await?;
     let mut tx = begin(&state, &principal.tenant).await?;
     let thread = tx
         .find_ai_thread(id, principal.user.id)
@@ -594,7 +597,7 @@ async fn run(
         }
         loaded
     };
-    let user_message = attachments::user_message(text.clone(), &loaded, &delimiter)?;
+    let user_message = attachments::user_message(text.clone(), &loaded, &outlines, &delimiter)?;
 
     let profile = tx.published_ai_profile().await.map_err(|e| internal(&e))?;
     let role_label = tx

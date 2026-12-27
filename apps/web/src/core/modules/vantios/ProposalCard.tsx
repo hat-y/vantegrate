@@ -1,5 +1,6 @@
 import type { VantiosCardDto, VantiosCardLineDto } from '@vantegrate/api-types';
 import { TriangleAlert } from 'lucide-react';
+import Link from 'next/link';
 
 const CHANGES: Record<string, string> = {
   added: 'Se agrega',
@@ -29,7 +30,7 @@ function Line({ line }: { line: VantiosCardLineDto }) {
 }
 
 /** A proposal in parts, to be read at a glance: who, what, how much, what is short and the rest. */
-export function ProposalCard({ card }: { card: VantiosCardDto }) {
+export function ProposalCard({ card, linkLabel }: { card: VantiosCardDto; linkLabel?: string }) {
   return (
     <div className="vantios-card">
       {card.subject ? <p className="vantios-card-subject">{card.subject}</p> : null}
@@ -77,6 +78,11 @@ export function ProposalCard({ card }: { card: VantiosCardDto }) {
             </div>
           ))}
         </dl>
+      ) : null}
+      {card.link ? (
+        <Link href={card.link.href} className="vantios-card-link">
+          {linkLabel ?? card.link.label}
+        </Link>
       ) : null}
     </div>
   );

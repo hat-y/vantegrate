@@ -6,7 +6,7 @@ import { resetNavigationStore, seedNavigationForTests } from '@/core/navigation/
 import { createNavApp } from '@/core/navigation/createNavApp';
 
 const route = vi.hoisted(() => ({ path: '/arconte/mesa' }));
-vi.mock('next/navigation', () => ({ usePathname: () => route.path }));
+vi.mock('next/navigation', () => ({ usePathname: () => route.path, useRouter: () => ({ refresh: vi.fn() }) }));
 
 import { VantiosChat } from '../VantiosChat';
 import { PREFS_KEY } from '../prefs';
