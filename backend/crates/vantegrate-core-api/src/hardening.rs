@@ -169,7 +169,7 @@ fn is_channel_operation(req: &Request) -> bool {
             .is_some_and(|rest| rest.contains('/'))
 }
 
-const CHANNEL_OPERATION_DEADLINE: Duration = Duration::from_secs(90);
+pub(crate) const CHANNEL_OPERATION_DEADLINE: Duration = Duration::from_secs(90);
 
 /// How long the handler of this request may take: the global limit, longer only for what waits for
 /// a model or writes a whole file.

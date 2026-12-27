@@ -23,6 +23,7 @@ const SECTION: &str = "external_credentials";
 const TARGET_TYPE: &str = "external_credential";
 /// The `kind` of the associated data of the ciphertext (the `provider` is the credential's own).
 const AAD_KIND: &str = "api_key";
+const AAD_PREVIOUS: &str = "previous";
 
 /// What the administrator may know about a stored credential.
 #[derive(Debug, Clone, PartialEq, Eq, FromRow)]
@@ -124,16 +125,18 @@ impl TenantTx {
         let status: ExternalCredentialStatus = sqlx::query_as(&format!(
             "INSERT INTO external_credentials \
                (tenant_id, provider, label, auth_type, header_name, username, base_url, \
-                ciphertext, nonce, key_id, last4, validated_at, created_by, updated_by) \
+                ciphertext, nonce, key_id, last4, validated_at, created_by, updated_by, checked_at) \
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, \
-                     CASE WHEN $12 THEN clock_timestamp() ELSE NULL END, $13, $13) \
+                     CASE WHEN $12 THEN clock_timestamp() ELSE NULL END, $13, $13, $14) \
              ON CONFLICT (tenant_id, provider) DO UPDATE SET \
                label = EXCLUDED.label, auth_type = EXCLUDED.auth_type, \
                header_name = EXCLUDED.header_name, username = EXCLUDED.username, \
                base_url = EXCLUDED.base_url, ciphertext = EXCLUDED.ciphertext, \
                nonce = EXCLUDED.nonce, key_id = EXCLUDED.key_id, last4 = EXCLUDED.last4, \
                validated_at = EXCLUDED.validated_at, updated_at = clock_timestamp(), \
-               updated_by = EXCLUDED.updated_by, seal_provider = NULL, seal_kind = NULL \
+               updated_by = EXCLUDED.updated_by, seal_provider = NULL, seal_kind = NULL, \
+               rejected_at = NULL, checked_at = EXCLUDED.checked_at, previous_ciphertext = NULL, \
+               previous_nonce = NULL, previous_key_id = NULL, previous_until = NULL \
              RETURNING {STATUS_COLUMNS}"
         ))
         .bind(self.tenant_id)
@@ -149,17 +152,15 @@ impl TenantTx {
         .bind(&last4)
         .bind(input.validated)
         .bind(actor)
+        .bind(Utc::now())
         .fetch_one(&mut **self)
         .await?;
-        // A new value: what Meta said about the old one no longer holds for the lines using it.
+        // A new value is not proven by what the old one did.
         sqlx::query(
-            "UPDATE channel_lines SET key_rejected_at = NULL, key_checked_at = $3 \
-             WHERE tenant_id = $1 AND (access_token_credential = $2 \
-               OR (access_token_credential IS NULL AND $2 = 'meta_cloud_access_token'))",
+            "UPDATE channel_lines SET key_unproven = true \
+             WHERE COALESCE(access_token_credential, 'meta_cloud_access_token') = $1",
         )
-        .bind(self.tenant_id)
         .bind(input.provider)
-        .bind(Utc::now())
         .execute(&mut **self)
         .await?;
         let before = before.map(|b| json!({ "label": b.label, "last4": b.last4 }));
@@ -175,6 +176,59 @@ impl TenantTx {
         })
         .await?;
         Ok(status)
+    }
+
+    /// Keeps the value `provider` had before its last write, to be accepted for one hour more.
+    pub async fn keep_previous_secret(
+        &mut self,
+        keys: &SecretKeys,
+        provider: &str,
+        secret: &str,
+    ) -> Result<(), CredentialsError> {
+        let sealed = keys.seal(self.tenant_id, provider, AAD_PREVIOUS, secret)?;
+        sqlx::query(
+            "UPDATE external_credentials SET previous_ciphertext = $3, previous_nonce = $4, \
+               previous_key_id = $5, previous_until = clock_timestamp() + interval '1 hour' \
+             WHERE tenant_id = $1 AND provider = $2",
+        )
+        .bind(self.tenant_id)
+        .bind(provider)
+        .bind(&sealed.ciphertext)
+        .bind(&sealed.nonce)
+        .bind(&sealed.key_id)
+        .execute(&mut **self)
+        .await?;
+        Ok(())
+    }
+
+    /// The previous value of `provider` while it is still accepted.
+    pub async fn load_previous_secret(
+        &mut self,
+        keys: &SecretKeys,
+        provider: &str,
+    ) -> Result<Option<ChannelSecret>, CredentialsError> {
+        let row: Option<(Vec<u8>, Vec<u8>, String)> = sqlx::query_as(
+            "SELECT previous_ciphertext, previous_nonce, previous_key_id FROM external_credentials \
+             WHERE tenant_id = $1 AND provider = $2 AND previous_until > clock_timestamp()",
+        )
+        .bind(self.tenant_id)
+        .bind(provider)
+        .fetch_optional(&mut **self)
+        .await?;
+        let Some((ciphertext, nonce, key_id)) = row else {
+            return Ok(None);
+        };
+        let sealed = Sealed {
+            ciphertext,
+            nonce,
+            key_id,
+        };
+        Ok(Some(keys.open(
+            self.tenant_id,
+            provider,
+            AAD_PREVIOUS,
+            &sealed,
+        )?))
     }
 
     /// Removes the credential of `provider`. Returns whether there was one; removing nothing

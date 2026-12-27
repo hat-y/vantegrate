@@ -361,6 +361,7 @@ async fn tenant_credentials(
     Option<(
         TenantContext,
         vantegrate_core_store::channel_integrations::ChannelCredentials,
+        Option<vantegrate_core_store::secrets::ChannelSecret>,
     )>,
     ApiError,
 > {
@@ -380,7 +381,11 @@ async fn tenant_credentials(
         .load_channel_credentials(&keys, PROVIDER_META_CLOUD)
         .await
         .map_err(|e| ApiError::internal(&e))?;
-    Ok(Some((tenant, credentials)))
+    let previous = tx
+        .load_previous_secret(&keys, "meta_cloud_verify_token")
+        .await
+        .map_err(|e| ApiError::internal(&e))?;
+    Ok(Some((tenant, credentials, previous)))
 }
 
 async fn verify(
@@ -394,15 +399,16 @@ async fn verify(
         .filter(|c| !c.is_empty() && c.chars().count() <= MAX_CHALLENGE_CHARS);
     let check = async {
         let found = tenant_credentials(&state, &slug).await?;
-        let stored = found.and_then(|(_, c)| c.verify_token);
+        let (stored, previous) =
+            found.map_or((None, None), |(_, c, previous)| (c.verify_token, previous));
         let given = query.get("hub.verify_token");
         // Always compare, even with nothing stored, so the timing does not tell the cases apart.
-        let matches = secrets_equal(
-            given.map_or("", String::as_str),
-            stored.as_ref().map_or("\u{0}", |s| s.expose()),
-        );
+        let matches = [&stored, &previous].map(|word| {
+            let expected = word.as_ref().map_or("\u{0}", |s| s.expose());
+            secrets_equal(given.map_or("", String::as_str), expected) && word.is_some()
+        });
         let subscribes = query.get("hub.mode").map(String::as_str) == Some("subscribe");
-        let ok = matches && stored.is_some() && given.is_some() && subscribes;
+        let ok = matches.contains(&true) && given.is_some() && subscribes;
         Ok(challenge.filter(|_| ok))
     };
     let challenge = state

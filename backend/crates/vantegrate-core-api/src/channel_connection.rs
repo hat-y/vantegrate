@@ -15,6 +15,11 @@
 //!
 //! No transaction is open during a call to Meta: the line is leased, and the operation runs in its
 //! own task so a caller that goes away does not leave it half done.
+//!
+//! The line receives before Meta is told anything, so a lost answer or a process that dies never
+//! leaves Meta sending to a line that is off. A change without an answer is read back: there, it is
+//! done; otherwise it is `unconfirmed` and the line stays on, not `working`. Only a refusal puts
+//! the line back as it was.
 
 use std::future::Future;
 use std::time::Duration;
@@ -44,10 +49,20 @@ use crate::capability::{RequireCapability, SetupManage};
 use crate::channel_integrations::{not_found, render_line};
 use crate::error::{ApiError, code};
 use crate::external_credentials::{recheck_grant, require_grant};
+use crate::hardening::CHANNEL_OPERATION_DEADLINE;
 use crate::permission_sets::{begin, internal};
 
 pub(crate) const LINE_BUSY: &str = "CHANNEL_LINE_BUSY";
 const NO_PUBLIC_ADDRESS: &str = "NO_PUBLIC_ADDRESS";
+/// Longest wait for one call to Meta, whatever `META_TIMEOUT_MS` says: an operation makes at most
+/// eight, and all of them fit inside the request's deadline.
+const CALL_LIMIT: Duration = Duration::from_secs(CHANNEL_OPERATION_DEADLINE.as_secs() / 9);
+
+async fn bounded<T>(call: impl Future<Output = Result<T, MetaError>>) -> Result<T, MetaError> {
+    tokio::time::timeout(CALL_LIMIT, call)
+        .await
+        .unwrap_or_else(|_| Err(MetaError::Retryable("Meta timed out".into())))
+}
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -133,18 +148,31 @@ async fn verification_word(
     actor: Uuid,
     replace: bool,
 ) -> Result<Option<Secret>, ApiError> {
-    if !replace {
-        let key = external_key(PROVIDER_META_CLOUD, "verify_token");
-        match tx.load_external_credential(keys, &key).await {
-            Ok(Some(word)) => return Ok(Some(Secret::new(word.expose()))),
-            Ok(None) => {}
-            Err(e) => return unreadable(e).map(|_| None),
+    let key = external_key(PROVIDER_META_CLOUD, "verify_token");
+    let stored = match tx.load_external_credential(keys, &key).await {
+        Ok(stored) => stored,
+        // One that cannot be opened is replaced by a manual setup.
+        Err(e) => {
+            unreadable(e)?;
+            if !replace {
+                return Ok(None);
+            }
+            None
         }
+    };
+    if let Some(word) = stored.as_ref().filter(|_| !replace) {
+        return Ok(Some(Secret::new(word.expose())));
     }
     let word = new_link_token();
     tx.put_channel_credential(keys, PROVIDER_META_CLOUD, "verify_token", &word, actor)
         .await
         .map_err(|e| ApiError::internal(&e))?;
+    // Another line may be waiting for the word shown before to be typed in Meta's panel.
+    if let Some(previous) = stored {
+        tx.keep_previous_secret(keys, &key, previous.expose())
+            .await
+            .map_err(|e| ApiError::internal(&e))?;
+    }
     Ok(Some(Secret::new(word)))
 }
 
@@ -188,7 +216,7 @@ async fn take(
         ));
     }
     // Longer than every call to Meta an operation can make.
-    let lease_for = state.config.outbound.meta.timeout * 10 + Duration::from_secs(30);
+    let lease_for = CHANNEL_OPERATION_DEADLINE + Duration::from_secs(30);
     let lease = new_id();
     if !tx
         .claim_channel_line(id, lease, lease_for.as_secs_f64(), kind != Operation::Test)
@@ -308,12 +336,12 @@ impl Held {
         let token = self.token.clone().map_err(|reason| Failed("key", reason))?;
         let meta = self.state.outbound.meta().clone();
         let phone = self.line.external_line_id.clone();
-        let answer = meta.phone_number(&phone, &token).await;
+        let answer = bounded(meta.phone_number(&phone, &token)).await;
         let number = self.met("key", answer)?;
         self.mark("key", "ok", None);
         let account = self.line.account_id.clone();
         let account = account.ok_or(Failed("number", "no_account"))?;
-        let answer = meta.account_has_number(&account, &phone, &token).await;
+        let answer = bounded(meta.account_has_number(&account, &phone, &token)).await;
         if !self.met("number", answer)? {
             return Err(Failed("number", "number_not_in_account"));
         }
@@ -337,33 +365,33 @@ impl Held {
             Err(failed) => return Ok(Err(failed)),
         };
         let meta = self.state.outbound.meta().clone();
-        let answer = meta.subscribe_app(&account, &token).await;
-        if let Err(failed) = self.met("subscription", answer) {
-            return Ok(Err(failed));
-        }
-        self.mark("subscription", "ok", None);
         let Some(word) = self.word.clone() else {
             return Ok(Err(Failed("address", "credential_unreadable")));
         };
-        // On before Meta has the address: its first messages arrive right after it accepts it.
+        // On before Meta is told anything: it may send here from that moment on.
         let on = LineConnection {
             is_active: Some(true),
             ..Default::default()
         };
         self.write(&on).await?;
-        let phone = &self.line.external_line_id.clone();
-        let answer = meta
-            .set_number_callback(phone, Some((&address, &word)), &token)
-            .await;
-        if let Err(failed) = self.met("address", answer) {
-            let back = LineConnection {
-                is_active: Some(self.line.is_active),
-                ..Default::default()
-            };
-            self.write(&back).await?;
+        let answer = bounded(meta.subscribe_app(&account, &token)).await;
+        let subscribed = async {
+            let app = meta.app_id(&token).await?;
+            meta.is_app_subscribed(&account, &app, &token).await
+        };
+        if let Err(failed) = self.settle("subscription", answer, subscribed).await? {
             return Ok(Err(failed));
         }
-        self.mark("address", "ok", None);
+        let phone = self.line.external_line_id.clone();
+        let call = meta.set_number_callback(&phone, Some((&address, &word)), &token);
+        let answer = bounded(call).await;
+        let ours = async {
+            let number = meta.phone_number(&phone, &token).await?;
+            Ok(number.callback.as_deref() == Some(address.as_str()))
+        };
+        if let Err(failed) = self.settle("address", answer, ours).await? {
+            return Ok(Err(failed));
+        }
         let connected = LineConnection {
             customer_phone: number.display_phone_number.as_deref(),
             verified_name: number.verified_name.as_deref(),
@@ -371,6 +399,36 @@ impl Held {
             ..Default::default()
         };
         self.write(&connected).await?;
+        Ok(Ok(()))
+    }
+
+    /// Meta's answer to a change. Without one, `applied` reads it back; only a refusal puts the
+    /// line back as it was.
+    async fn settle(
+        &mut self,
+        step: &'static str,
+        answer: Result<(), MetaError>,
+        applied: impl Future<Output = Result<bool, MetaError>>,
+    ) -> Result<Result<(), Failed>, ApiError> {
+        if answer.as_ref().is_err_and(MetaError::is_retryable) {
+            let read = bounded(applied).await;
+            if !matches!(self.met(step, read), Ok(true)) {
+                let unproven = LineConnection {
+                    forget: true,
+                    ..Default::default()
+                };
+                self.write(&unproven).await?;
+                return Ok(Err(Failed(step, "unconfirmed")));
+            }
+        } else if let Err(failed) = self.met(step, answer) {
+            let back = LineConnection {
+                is_active: Some(self.line.is_active),
+                ..Default::default()
+            };
+            self.write(&back).await?;
+            return Ok(Err(failed));
+        }
+        self.mark(step, "ok", None);
         Ok(Ok(()))
     }
 
@@ -392,12 +450,12 @@ impl Held {
         };
         self.write(&seen).await?;
         let meta = self.state.outbound.meta().clone();
-        let answer = meta.app_id(&token).await;
+        let answer = bounded(meta.app_id(&token)).await;
         let app = match self.met("subscription", answer) {
             Ok(app) => app,
             Err(failed) => return Ok(Err(failed)),
         };
-        let answer = meta.is_app_subscribed(&account, &app, &token).await;
+        let answer = bounded(meta.is_app_subscribed(&account, &app, &token)).await;
         let subscribed = match self.met("subscription", answer) {
             Ok(subscribed) => subscribed,
             Err(failed) => return Ok(Err(failed)),
@@ -431,14 +489,22 @@ impl Held {
         let address = address.ok_or(Failed("address", "no_public_address"))?;
         let meta = self.state.outbound.meta().clone();
         let phone = self.line.external_line_id.clone();
-        let answer = meta.phone_number(&phone, &token).await;
+        let answer = bounded(meta.phone_number(&phone, &token)).await;
         let number = self.met("address", answer)?;
         if number.own_callback.as_deref() != Some(&address) {
             self.mark("address", "ok", Some("not_ours"));
             return Ok(());
         }
-        let answer = meta.set_number_callback(&phone, None, &token).await;
-        self.met("address", answer)?;
+        let answer = bounded(meta.set_number_callback(&phone, None, &token)).await;
+        if answer.as_ref().is_err_and(MetaError::is_retryable) {
+            let read = bounded(meta.phone_number(&phone, &token)).await;
+            let returned = read.is_ok_and(|n| n.own_callback.as_deref() != Some(&address));
+            if !returned {
+                return Err(Failed("address", "unconfirmed"));
+            }
+        } else {
+            self.met("address", answer)?;
+        }
         self.mark("address", "ok", None);
         Ok(())
     }
@@ -460,7 +526,8 @@ impl Held {
     async fn finish(self) -> Result<ChannelOperationDto, ApiError> {
         let mut tx = begin(&self.state, &self.tenant).await?;
         if let Some(rejected) = self.key_rejected {
-            tx.record_channel_line_key(self.id, self.read_at, rejected)
+            let named = self.line.access_token_credential.as_deref();
+            tx.record_channel_key(named, self.read_at, rejected)
                 .await
                 .map_err(|e| internal(&e))?;
         }

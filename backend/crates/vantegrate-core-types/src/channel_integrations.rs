@@ -42,7 +42,7 @@ pub struct ChannelLineDto {
     pub app_secret_credential: Option<String>,
     /// `assistant` or `people` (the assistant does not answer: the chat waits for a person).
     pub responder: String,
-    /// `pending` (not connected), `working` or `rejected` (Meta refused the key).
+    /// `pending` (not connected or not proven yet), `working` or `rejected` (Meta refused the key).
     pub state: String,
     /// The number customers see, as Meta reported it.
     #[typeshare(serialized_as = "Option<Option<String>>")]
@@ -151,7 +151,8 @@ pub struct ChannelStepDto {
     pub result: String,
     /// `key_missing`, `credential_unreadable`, `key_rejected`, `no_account`,
     /// `number_not_in_account`, `not_subscribed`, `no_public_address`, `no_app_secret`,
-    /// `not_ours`, `refused` or `unavailable`.
+    /// `not_ours`, `refused`, `unavailable` or `unconfirmed` (no answer to a change and reading
+    /// it back did not show it).
     #[typeshare(serialized_as = "Option<Option<String>>")]
     pub reason: Option<String>,
 }

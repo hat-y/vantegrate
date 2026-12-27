@@ -974,7 +974,7 @@ export interface ChannelLineDto {
 	appSecretCredential?: string | null;
 	/** `assistant` or `people` (the assistant does not answer: the chat waits for a person). */
 	responder: string;
-	/** `pending` (not connected), `working` or `rejected` (Meta refused the key). */
+	/** `pending` (not connected or not proven yet), `working` or `rejected` (Meta refused the key). */
 	state: string;
 	/** The number customers see, as Meta reported it. */
 	customerPhone?: string | null;
@@ -1013,7 +1013,8 @@ export interface ChannelStepDto {
 	/**
 	 * `key_missing`, `credential_unreadable`, `key_rejected`, `no_account`,
 	 * `number_not_in_account`, `not_subscribed`, `no_public_address`, `no_app_secret`,
-	 * `not_ours`, `refused` or `unavailable`.
+	 * `not_ours`, `refused`, `unavailable` or `unconfirmed` (no answer to a change and reading
+	 * it back did not show it).
 	 */
 	reason?: string | null;
 }

@@ -50,6 +50,20 @@ async fn a_refused_key_marks_the_line_until_it_works_again() {
     put_credential(ACME, "access_token", &access_token(ACME)).await;
     assert_eq!(line(&external).await["keyRejectedAt"], Value::Null);
 
+    // A line that was working is not shown so with a new key until a reply leaves with it.
+    sqlx::query("UPDATE channel_lines SET predates_connect = true WHERE external_line_id = $1")
+        .bind(&external)
+        .execute(&sql().await)
+        .await
+        .unwrap();
+    assert_eq!(line(&external).await["state"], "pending");
+    send(conversation, "", "sent").await;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while line(&external).await["state"] != "working" {
+        assert!(std::time::Instant::now() < deadline, "never proven");
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+
     // A refusal of the old key that arrives after the change does not mark the new one.
     let tag = unique("late");
     reply(ACME, conversation, &format!("{tag} META_HOLD META_190"))

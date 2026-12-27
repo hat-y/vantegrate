@@ -330,8 +330,15 @@ async fn update_line(
     tx.lock_channel_integrations()
         .await
         .map_err(|e| internal(&e))?;
+    let current = tx.channel_line(id).await.map_err(|e| internal(&e))?;
+    if req.responder.is_some() && current.as_ref().is_some_and(|l| l.channel != "Whatsapp") {
+        return Err(ApiError::validation(vec![FieldError {
+            pointer: "/responder".into(),
+            detail: "Por ahora solo un canal de WhatsApp elige quién contesta".into(),
+        }]));
+    }
     if tx.channel_line_held(id).await.map_err(|e| internal(&e))?
-        && let Some(line) = tx.channel_line(id).await.map_err(|e| internal(&e))?
+        && let Some(line) = current
         && (req.is_active.is_some_and(|v| v != line.is_active)
             || account.is_some_and(|v| v != line.account_id.as_deref())
             || token.is_some_and(|v| v != line.access_token_credential.as_deref())

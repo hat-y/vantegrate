@@ -57,7 +57,10 @@ pub struct ChannelLine {
     pub verified_name: Option<String>,
     pub connected_at: Option<DateTime<Utc>>,
     pub first_message_at: Option<DateTime<Utc>>,
+    /// When Meta refused the access key the line uses.
     pub key_rejected_at: Option<DateTime<Utc>>,
+    /// That key changed and Meta has not accepted it since.
+    pub key_unproven: bool,
     /// Existed before lines were connected from here (migration 0109).
     pub predates_connect: bool,
     /// `assistant` or `people`.
@@ -80,7 +83,11 @@ pub struct LineConnection<'a> {
 
 const LINE_COLUMNS: &str = "id, channel, provider, external_line_id, display_name, is_active, \
     account_id, access_token_credential, app_secret_credential, customer_phone, verified_name, \
-    connected_at, first_message_at, key_rejected_at, predates_connect, responder, created_at, updated_at";
+    connected_at, first_message_at, key_unproven, predates_connect, responder, created_at, updated_at, \
+    (SELECT c.rejected_at FROM external_credentials c \
+       WHERE c.tenant_id = channel_lines.tenant_id AND channel_lines.channel = 'Whatsapp' \
+         AND c.provider = COALESCE(channel_lines.access_token_credential, 'meta_cloud_access_token') \
+    ) AS key_rejected_at";
 
 impl ChannelLine {
     /// Whether it can talk to Meta.
@@ -94,9 +101,10 @@ impl ChannelLine {
             "pending"
         } else if self.key_rejected_at.is_some() {
             "rejected"
-        } else if self.predates_connect
-            || self.connected_at.is_some()
-            || self.first_message_at.is_some()
+        } else if !self.key_unproven
+            && (self.predates_connect
+                || self.connected_at.is_some()
+                || self.first_message_at.is_some())
         {
             "working"
         } else {
@@ -311,11 +319,8 @@ impl TenantTx {
         let after: ChannelLine = sqlx::query_as(&format!(
             "UPDATE channel_lines SET display_name = $2, is_active = $3, account_id = $4, \
                access_token_credential = $5, app_secret_credential = $6, \
-               key_rejected_at = CASE WHEN access_token_credential IS DISTINCT FROM $5 \
-                 THEN NULL ELSE key_rejected_at END, \
-               key_checked_at = CASE WHEN access_token_credential IS DISTINCT FROM $5 \
-                 THEN $7 ELSE key_checked_at END, \
-               responder = $8, \
+               key_unproven = key_unproven OR access_token_credential IS DISTINCT FROM $5, \
+               responder = $7, \
                updated_at = clock_timestamp() WHERE id = $1 RETURNING {LINE_COLUMNS}"
         ))
         .bind(id)
@@ -324,7 +329,6 @@ impl TenantTx {
         .bind(account)
         .bind(token)
         .bind(secret)
-        .bind(Utc::now())
         .bind(responder)
         .fetch_one(&mut **self)
         .await?;
@@ -450,24 +454,41 @@ impl TenantTx {
         Ok(())
     }
 
-    /// What Meta said about the line's access key in a call whose key was read at `at`. An answer
-    /// older than the newest one, or than a change of the key, changes nothing.
-    pub async fn record_channel_line_key(
+    /// What Meta said about the access key a line names (`None`: the company's) in a call whose
+    /// key was read at `at`. It holds for every line using that key; an answer older than the
+    /// newest one, or than a change of the key, changes nothing.
+    pub async fn record_channel_key(
         &mut self,
-        id: Uuid,
+        named: Option<&str>,
         at: DateTime<Utc>,
         rejected: bool,
     ) -> Result<(), StoreError> {
-        sqlx::query(
-            "UPDATE channel_lines SET key_checked_at = $2, \
-               key_rejected_at = CASE WHEN $3 THEN COALESCE(key_rejected_at, $2) END \
-             WHERE id = $1 AND (key_checked_at IS NULL OR key_checked_at <= $2)",
+        let key = named.map_or_else(
+            || external_key(PROVIDER_META_CLOUD, "access_token"),
+            str::to_string,
+        );
+        let newest = sqlx::query(
+            "UPDATE external_credentials SET checked_at = $3, \
+               rejected_at = CASE WHEN $4 THEN COALESCE(rejected_at, $3) END \
+             WHERE tenant_id = $1 AND provider = $2 AND (checked_at IS NULL OR checked_at <= $3)",
         )
-        .bind(id)
+        .bind(self.tenant_id)
+        .bind(&key)
         .bind(at)
         .bind(rejected)
         .execute(&mut **self)
-        .await?;
+        .await?
+        .rows_affected()
+            == 1;
+        if newest && !rejected {
+            sqlx::query(
+                "UPDATE channel_lines SET key_unproven = false WHERE key_unproven \
+                   AND COALESCE(access_token_credential, 'meta_cloud_access_token') = $1",
+            )
+            .bind(&key)
+            .execute(&mut **self)
+            .await?;
+        }
         Ok(())
     }
 

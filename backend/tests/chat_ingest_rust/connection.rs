@@ -25,6 +25,12 @@ enum Fault {
     Hang,
     /// Within it: the operation is still running while the test does something else.
     Slow,
+    /// Meta does what was asked and its answer arrives too late.
+    Lost,
+    /// Longer than any call may take, whatever `META_TIMEOUT_MS` says.
+    Stall,
+    /// A refusal with this error code that is not about the key.
+    Code(i64),
 }
 
 #[derive(Clone)]
@@ -121,9 +127,19 @@ async fn serve(mut stream: TcpStream) {
         Some(Fault::KeyRejected) => error(401, 190),
         Some(Fault::Down) => error(500, 1),
         Some(Fault::Refused) => error(400, 100),
+        Some(Fault::Code(code)) => error(403, code),
         Some(Fault::Hang) => {
             tokio::time::sleep(std::time::Duration::from_secs(5)).await;
             error(500, 1)
+        }
+        Some(Fault::Stall) => {
+            tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+            error(500, 1)
+        }
+        Some(Fault::Lost) => {
+            let answered = answer(&method, &path, &body).await;
+            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+            answered
         }
         other => {
             if matches!(other, Some(Fault::Slow)) {
@@ -225,13 +241,18 @@ struct Stage {
 }
 
 async fn stage() -> Stage {
+    stage_waiting(2000).await
+}
+
+/// A server whose calls to Meta time out after `millis`.
+async fn stage_waiting(millis: u32) -> Stage {
     ensure_credentials().await;
     let log = std::env::temp_dir().join(unique("connection-log-"));
     let mut command = Server::webhook(1000);
     command
         .env("PUBLIC_WEB_URL_TEMPLATE", PUBLIC)
         .env("META_GRAPH_BASE_URL", graph())
-        .env("META_TIMEOUT_MS", "2000")
+        .env("META_TIMEOUT_MS", millis.to_string())
         .stdout(std::fs::File::create(&log).unwrap());
     let server = Server::spawn(command).await;
     Stage {
@@ -470,7 +491,7 @@ async fn connecting_stops_at_the_first_failure_and_says_which() {
         (
             "POST {phone}",
             Fault::Hang,
-            "key:ok number:ok subscription:ok address:failed/unavailable",
+            "key:ok number:ok subscription:ok address:failed/unconfirmed",
         ),
     ];
     for (at, fault, expected) in cases {
@@ -478,7 +499,9 @@ async fn connecting_stops_at_the_first_failure_and_says_which() {
         line.fault(at, fault);
         let answer = line.run("connect").await;
         assert_eq!(steps(&answer), expected);
-        assert_eq!(line.calls().last().unwrap().request, at, "nothing after it");
+        if !matches!(fault, Fault::Hang) {
+            assert_eq!(line.calls().last().unwrap().request, at, "nothing after it");
+        }
         let state = match fault {
             Fault::KeyRejected => "rejected",
             _ => "pending",
@@ -646,7 +669,7 @@ async fn disconnecting_turns_the_line_off_and_returns_only_our_address() {
     // Meta failing still leaves the line off, and says the address stayed.
     line.fault("POST {phone}", Fault::Down);
     let answer = line.run("disconnect").await;
-    assert_eq!(steps(&answer), "line:ok address:failed/unavailable");
+    assert_eq!(steps(&answer), "line:ok address:failed/unconfirmed");
     assert_eq!(answer["line"]["isActive"], false);
     line.heal();
 
@@ -748,7 +771,8 @@ async fn connecting_by_hand_shows_a_new_word_once() {
     assert_eq!(answer["line"]["isActive"], true);
     assert_eq!(answer["line"]["state"], "pending");
     assert!(subscribes(&line.address(), word).await);
-    assert!(!subscribes(&line.address(), &verify_token(ACME)).await);
+    let other = "not-the-word-of-anybody";
+    assert!(!subscribes(&line.address(), other).await);
 
     let listing = api(Method::GET, ACME, CHANNELS, Some(&line.admin), None).await;
     let audit = line.audit().await;
@@ -772,4 +796,273 @@ async fn connecting_by_hand_shows_a_new_word_once() {
         .await
         .assert_status(200);
     line.retire().await;
+}
+
+/// Delivers a customer's message to the line; whether it was stored.
+async fn receives(line: &Line) -> bool {
+    let wa = wa_id();
+    deliver(
+        line.host,
+        &inbound(&line.phone, &wa, &wamid(), "hola", "Cliente"),
+    )
+    .await
+    .assert_status(200);
+    conversation_count(line.host, &wa).await == 1
+}
+
+#[tokio::test]
+#[ignore = "requires the contract harness (SERVER_BIN, APP_DATABASE_URL, RESTART_ADDR)"]
+async fn an_answer_that_is_lost_never_leaves_meta_sending_to_a_line_that_is_off() {
+    let _stage = stage().await;
+    let line = Line::new(ACME).await;
+    line.run("connect").await;
+
+    // Meta applied the address: reading it back says so.
+    line.run("disconnect").await;
+    line.fault("POST {phone}", Fault::Lost);
+    let answer = line.run("connect").await;
+    assert_eq!(steps(&answer), CONNECTED);
+    assert_eq!(answer["line"]["state"], "working");
+    assert!(receives(&line).await);
+    line.heal();
+
+    // Neither the answer nor the reading back: on, not proven, and said so.
+    line.run("disconnect").await;
+    line.fault("POST {phone}", Fault::Hang);
+    let answer = line.run("connect").await;
+    assert_eq!(
+        steps(&answer),
+        "key:ok number:ok subscription:ok address:failed/unconfirmed"
+    );
+    assert_eq!(answer["line"]["isActive"], true);
+    assert_eq!(answer["line"]["state"], "pending");
+    assert!(receives(&line).await);
+    line.heal();
+    // A test that finds everything right proves it, reading only.
+    line.run("disconnect").await;
+    line.fault("POST {phone}", Fault::Hang);
+    line.run("connect").await;
+    line.heal();
+    meta().addresses.insert(line.phone.clone(), line.address());
+    let writes = line.writes().len();
+    let answer = line.run("test").await;
+    assert_eq!(answer["line"]["isActive"], true);
+    assert_eq!(answer["line"]["state"], "working");
+    assert_eq!(line.writes().len(), writes);
+
+    // The subscription's answer lost: it is read back and the connection goes on.
+    line.run("disconnect").await;
+    line.fault("POST {account}/subscribed_apps", Fault::Lost);
+    let answer = line.run("connect").await;
+    assert_eq!(steps(&answer), CONNECTED);
+    line.heal();
+    // Lost and not there: the line stays on.
+    line.run("disconnect").await;
+    meta().subscribed.remove(&line.account);
+    line.fault("POST {account}/subscribed_apps", Fault::Down);
+    let answer = line.run("connect").await;
+    assert_eq!(
+        steps(&answer),
+        "key:ok number:ok subscription:failed/unconfirmed address:pending"
+    );
+    assert_eq!(answer["line"]["isActive"], true);
+    assert_eq!(answer["line"]["state"], "pending");
+    line.heal();
+    line.retire().await;
+}
+
+#[tokio::test]
+#[ignore = "requires the contract harness (SERVER_BIN, APP_DATABASE_URL, RESTART_ADDR)"]
+async fn a_line_disconnected_on_purpose_stays_off() {
+    let _stage = stage().await;
+    let line = Line::new(ACME).await;
+    line.run("connect").await;
+
+    // The address was returned although the answer was lost.
+    line.fault("POST {phone}", Fault::Lost);
+    let answer = line.run("disconnect").await;
+    assert_eq!(steps(&answer), "line:ok address:ok");
+    line.heal();
+
+    line.run("connect").await;
+    line.fault("POST {phone}", Fault::Down);
+    let answer = line.run("disconnect").await;
+    assert_eq!(steps(&answer), "line:ok address:failed/unconfirmed");
+    assert_eq!(answer["line"]["isActive"], false);
+    line.heal();
+    // Meta still points here and everything checks out: it is off all the same.
+    let answer = line.run("test").await;
+    assert_eq!(answer["line"]["isActive"], false);
+    assert_eq!(answer["line"]["state"], "pending");
+    assert!(!receives(&line).await);
+
+    // A connect Meta refuses leaves it as it was.
+    for at in ["POST {account}/subscribed_apps", "POST {phone}"] {
+        line.fault(at, Fault::Refused);
+        assert_eq!(line.run("connect").await["line"]["isActive"], false, "{at}");
+        line.heal();
+    }
+    line.retire().await;
+}
+
+#[tokio::test]
+#[ignore = "requires the contract harness (SERVER_BIN, APP_DATABASE_URL, RESTART_ADDR)"]
+async fn a_server_that_dies_mid_operation_leaves_the_line_on_and_its_lease_lapses() {
+    for at in ["POST {account}/subscribed_apps", "POST {phone}"] {
+        let first = stage().await;
+        let line = Line::new(ACME).await;
+        line.run("disconnect").await;
+        line.fault(at, Fault::Stall);
+        let path = format!(
+            "http://{}{CHANNELS}/lines/{}/connect",
+            env("RESTART_ADDR"),
+            line.id
+        );
+        let call = reqwest::Client::new()
+            .post(path)
+            .header("host", line.host)
+            .bearer_auth(&line.admin)
+            .send();
+        let pending = tokio::spawn(call);
+        let reached = line.calls().len();
+        wait_until("the call to stall", 20, || async {
+            let calls = line.calls();
+            calls.len() > reached && calls.last().unwrap().request == at
+        })
+        .await;
+        drop(first);
+        assert!(pending.await.unwrap().is_err(), "the server died");
+        line.heal();
+        assert_eq!(line.listed().await["isActive"], true, "{at}");
+        assert!(receives(&line).await, "{at}");
+
+        let _second = stage().await;
+        let busy = line.post("connect").await;
+        busy.assert_status(409);
+        sqlx::query(
+            "UPDATE channel_lines SET operation_until = now() - interval '1 second' \
+             WHERE id = $1::uuid",
+        )
+        .bind(&line.id)
+        .execute(&sql().await)
+        .await
+        .unwrap();
+        assert_eq!(steps(&line.run("connect").await), CONNECTED);
+        line.retire().await;
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires the contract harness (SERVER_BIN, APP_DATABASE_URL, RESTART_ADDR)"]
+async fn a_call_to_meta_is_bounded_whatever_the_configured_timeout_is() {
+    let _stage = stage_waiting(60_000).await;
+    let line = Line::new(ACME).await;
+    line.fault("GET {phone}", Fault::Stall);
+    let started = std::time::Instant::now();
+    let answer = line.run("connect").await;
+    assert!(started.elapsed().as_secs() < 20, "{:?}", started.elapsed());
+    assert_eq!(answer["steps"][0]["reason"], "unavailable");
+    line.heal();
+    line.retire().await;
+}
+
+#[tokio::test]
+#[ignore = "requires the contract harness (SERVER_BIN, APP_DATABASE_URL, RESTART_ADDR)"]
+async fn what_meta_says_of_a_key_holds_for_every_line_that_uses_it() {
+    let _stage = stage().await;
+    let first = Line::new(ACME).await;
+    let second = Line::new(ACME).await;
+    // Both on the first line's credential.
+    let key = first.listed().await["accessTokenCredential"].clone();
+    let path = format!("{CHANNELS}/lines/{}", second.id);
+    let body = json!({ "accessTokenCredential": key });
+    api(Method::PATCH, ACME, &path, Some(&first.admin), Some(body))
+        .await
+        .assert_status(200);
+    first.run("connect").await;
+    second.run("connect").await;
+
+    // Permissions of the key are not the key.
+    for code in [10, 200] {
+        first.fault("GET {phone}", Fault::Code(code));
+        let answer = first.run("test").await;
+        assert_eq!(answer["steps"][0]["reason"], "refused");
+        assert_eq!(answer["line"]["state"], "working", "{code}");
+        first.heal();
+    }
+
+    first.fault("GET {phone}", Fault::KeyRejected);
+    first.run("test").await;
+    assert_eq!(second.listed().await["state"], "rejected");
+    first.heal();
+    second.run("test").await;
+    assert_eq!(first.listed().await["state"], "working");
+
+    // A new value proves nothing until Meta accepts it.
+    let credential = format!(
+        "/api/v1/admin/external-credentials/{}",
+        key.as_str().unwrap()
+    );
+    let body = json!({ "secret": first.secret });
+    api(
+        Method::PUT,
+        ACME,
+        &credential,
+        Some(&first.admin),
+        Some(body),
+    )
+    .await
+    .assert_status(200);
+    for line in [&first, &second] {
+        assert_eq!(line.listed().await["state"], "pending");
+    }
+    first.run("test").await;
+    assert_eq!(second.listed().await["state"], "working");
+
+    // Nor does choosing another credential: the company's, here.
+    let body = json!({ "accessTokenCredential": null });
+    let res = api(Method::PATCH, ACME, &path, Some(&first.admin), Some(body)).await;
+    res.assert_status(200);
+    assert_eq!(res.json()["state"], "pending");
+    second.run("test").await;
+    assert_eq!(second.listed().await["state"], "working");
+    for line in [&second, &first] {
+        line.retire().await;
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires the contract harness (SERVER_BIN, APP_DATABASE_URL, RESTART_ADDR)"]
+async fn the_word_shown_before_the_newest_one_works_for_an_hour() {
+    let _stage = stage().await;
+    let (a, b) = (Line::new(ACME).await, Line::new(ACME).await);
+    let word = async |line: &Line| {
+        let res = line.post("manual").await;
+        res.assert_status(200);
+        res.json()["verifyToken"].as_str().unwrap().to_string()
+    };
+    let (first, second) = (word(&a).await, word(&b).await);
+    assert!(subscribes(&a.address(), &first).await);
+    assert!(subscribes(&b.address(), &second).await);
+    let expired = sqlx::query(
+        "UPDATE external_credentials SET previous_until = now() - interval '1 second' \
+         WHERE provider = 'meta_cloud_verify_token' AND previous_until > now() \
+           AND previous_until <= now() + interval '1 hour' AND tenant_id = $1",
+    )
+    .bind(tenant_id(&sql().await, ACME).await)
+    .execute(&sql().await)
+    .await
+    .unwrap();
+    assert_eq!(expired.rows_affected(), 1);
+    assert!(!subscribes(&a.address(), &first).await);
+    assert!(subscribes(&b.address(), &second).await);
+
+    let path = format!("{CHANNELS}/credentials/verify_token");
+    let body = json!({ "value": verify_token(ACME) });
+    api(Method::PUT, ACME, &path, Some(&a.admin), Some(body))
+        .await
+        .assert_status(200);
+    assert!(!subscribes(&a.address(), &second).await, "set by hand");
+    a.retire().await;
+    b.retire().await;
 }

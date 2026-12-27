@@ -103,6 +103,25 @@ async fn who_answers_is_changed_through_the_line_and_audited() {
 
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn only_a_whatsapp_line_chooses_who_answers() {
+    let t = admin(ACME).await;
+    let body = json!({ "channel": "Web", "externalLineId": unique("web"), "displayName": "Web" });
+    let path = format!("{CHANNELS}/lines");
+    let made = api(Method::POST, ACME, &path, Some(&t), Some(body)).await;
+    made.assert_status(201);
+    let id = made.json()["id"].as_str().unwrap().to_string();
+    for responder in ["people", "assistant"] {
+        let res = patch(&t, &id, json!({ "responder": responder })).await;
+        res.assert_status(400);
+        assert_eq!(res.json()["errors"][0]["pointer"], "/responder");
+    }
+    let res = patch(&t, &id, json!({ "displayName": "Web 2" })).await;
+    res.assert_status(200);
+    assert_eq!(res.json()["responder"], "assistant");
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
 async fn on_a_people_line_the_chat_waits_for_a_person_and_cannot_be_given_back() {
     let t = admin(ACME).await;
     let (_, people_line) = people(&t).await;

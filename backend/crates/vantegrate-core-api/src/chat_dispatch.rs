@@ -102,7 +102,8 @@ pub enum Verdict {
 type MetaAccess = Result<MetaLine, String>;
 
 struct MetaLine {
-    line_id: Uuid,
+    /// The access key the line names (`None`: the company's).
+    credential: Option<String>,
     phone_number_id: String,
     token: Secret,
 }
@@ -213,10 +214,12 @@ impl Dispatcher {
             } else {
                 self.deliver(row, target, access, &mut key_answer).await
             };
-            if let Some((line, rejected)) = key_answer
-                && let Err(e) = self.record_key(tenant, line, claimed_at, rejected).await
+            if let Some((credential, rejected)) = key_answer
+                && let Err(e) = self
+                    .record_key(tenant, credential.as_deref(), claimed_at, rejected)
+                    .await
             {
-                tracing::error!(tenant = %tenant.slug(), line = %line, error = %e,
+                tracing::error!(tenant = %tenant.slug(), credential = ?credential, error = %e,
                     "chat dispatcher: recording the key state failed");
             }
             if let Err(e) = self.record(tenant, row, &verdict).await {
@@ -292,7 +295,7 @@ impl Dispatcher {
         Ok(
             match tx.load_line_secret(keys, named, "access_token").await {
                 Ok(Some(token)) => Ok(MetaLine {
-                    line_id: line.id,
+                    credential: line.access_token_credential.clone(),
                     phone_number_id: line.external_line_id.clone(),
                     token: Secret::new(token.expose()),
                 }),
@@ -313,7 +316,7 @@ impl Dispatcher {
         row: &ChatOutbound,
         target: Option<&DeliveryTarget>,
         access: Option<&MetaAccess>,
-        key_answer: &mut Option<(Uuid, bool)>,
+        key_answer: &mut Option<(Option<String>, bool)>,
     ) -> Verdict {
         match row.channel.as_str() {
             // The widget reads the history: stored is delivered.
@@ -327,7 +330,7 @@ impl Dispatcher {
         &self,
         target: Option<&DeliveryTarget>,
         access: Option<&MetaAccess>,
-        key_answer: &mut Option<(Uuid, bool)>,
+        key_answer: &mut Option<(Option<String>, bool)>,
     ) -> Verdict {
         let (Some(target), Some(access)) = (target, access) else {
             return Verdict::Dead(MESSAGE_GONE.into());
@@ -355,12 +358,12 @@ impl Dispatcher {
                 .await
             {
                 Ok(id) => {
-                    *key_answer = Some((line.line_id, false));
+                    *key_answer = Some((line.credential.clone(), false));
                     wamid = Some(id);
                 }
                 Err(e) => {
                     if e.is_key_rejected() {
-                        *key_answer = Some((line.line_id, true));
+                        *key_answer = Some((line.credential.clone(), true));
                     }
                     if index > 0 {
                         tracing::warn!(
@@ -379,12 +382,12 @@ impl Dispatcher {
     async fn record_key(
         &self,
         tenant: &TenantContext,
-        line: Uuid,
+        credential: Option<&str>,
         at: DateTime<Utc>,
         rejected: bool,
     ) -> Result<(), StoreError> {
         let mut tx = self.store.begin_tenant(tenant).await?;
-        tx.record_channel_line_key(line, at, rejected).await?;
+        tx.record_channel_key(credential, at, rejected).await?;
         tx.commit().await
     }
 
