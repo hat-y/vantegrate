@@ -11,7 +11,10 @@ mod problems;
 mod read;
 mod save;
 
-pub(crate) use assistant::{Refused, bringable, commit_save, outline, propose, save_proposed};
+pub(crate) use assistant::{
+    Change, Latest, Proposal, Refused, Screen, TOOL, bringable, commit_save,
+    correct as correct_load, latest, outline, propose, save_proposed,
+};
 pub(crate) use read::{OLD_FORMAT, is_csv, is_old_excel};
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -487,8 +490,9 @@ async fn create(
     .await?;
 
     let mut tx = begin(&state, &principal.tenant).await?;
+    let as_screen = (UPDATE, None);
     let (loaded, context) =
-        new_draft(&mut tx, &principal, &object, &file_name, sheets, UPDATE).await?;
+        new_draft(&mut tx, &principal, &object, &file_name, sheets, as_screen).await?;
     let body = dto(&loaded, Some(&context))?;
     tx.commit().await.map_err(|e| internal(&e))?;
     Ok((StatusCode::CREATED, Json(body)).into_response())
@@ -540,7 +544,7 @@ async fn new_draft(
     object: &str,
     file_name: &str,
     sheets: Vec<Sheet>,
-    on_existing: &str,
+    (on_existing, thread): (&str, Option<Uuid>),
 ) -> Result<(Loaded, Context), ApiError> {
     let context = plan::context(tx, principal, object).await?;
     let index = sheets
@@ -550,6 +554,7 @@ async fn new_draft(
         .unwrap_or(0);
     let mut setup = recognised(&context, &sheets, index, None);
     setup.on_existing = on_existing.into();
+    setup.thread = thread;
     tx.purge_expired_imports().await.map_err(|e| internal(&e))?;
     let row = tx
         .insert_import(
@@ -649,8 +654,10 @@ async fn set_up(
         index != loaded.setup.sheet || header_row.is_some_and(|h| h != loaded.setup.header_row);
     if moved {
         let on_existing = loaded.setup.on_existing.clone();
+        let thread = loaded.setup.thread;
         loaded.setup = recognised(&context, &loaded.sheets, index, header_row);
         loaded.setup.on_existing = on_existing;
+        loaded.setup.thread = thread;
     }
     if let Some(mapping) = request.mapping {
         let width = plan::titles(&loaded.sheets[index], loaded.setup.header_row).len();
@@ -765,6 +772,40 @@ async fn review(
     })))
 }
 
+/// The correction of a row: values by field, and whether it is left out.
+fn change_row(
+    setup: &mut Setup,
+    context: &Context,
+    n: u32,
+    values: BTreeMap<String, Option<String>>,
+    left_out: Option<bool>,
+) -> Result<(), ApiError> {
+    for (field, value) in values {
+        if context.target(&field).is_none() {
+            return Err(invalid(format!(
+                "El campo «{field}» no existe o no podés escribirlo."
+            )));
+        }
+        if value
+            .as_ref()
+            .is_some_and(|v| v.chars().count() > MAX_CORRECTION_CHARS || v.contains('\0'))
+        {
+            return Err(invalid("Ese texto es demasiado largo."));
+        }
+        setup.corrections.entry(n).or_default().insert(field, value);
+    }
+    match left_out {
+        Some(true) => {
+            setup.left_out.insert(n);
+        }
+        Some(false) => {
+            setup.left_out.remove(&n);
+        }
+        None => {}
+    }
+    Ok(())
+}
+
 /// Corrects one row or leaves it out; answers that row and the new figures.
 async fn correct(
     State(state): State<AppState>,
@@ -791,34 +832,13 @@ async fn correct(
             )
         })?;
     let context = plan::context(&mut tx, &principal, &loaded.row.object).await?;
-    for (field, value) in request.values.unwrap_or_default() {
-        if context.target(&field).is_none() {
-            return Err(invalid(format!(
-                "El campo «{field}» no existe o no podés escribirlo."
-            )));
-        }
-        if value
-            .as_ref()
-            .is_some_and(|v| v.chars().count() > MAX_CORRECTION_CHARS || v.contains('\0'))
-        {
-            return Err(invalid("Ese texto es demasiado largo."));
-        }
-        loaded
-            .setup
-            .corrections
-            .entry(n)
-            .or_default()
-            .insert(field, value);
-    }
-    match request.left_out {
-        Some(true) => {
-            loaded.setup.left_out.insert(n);
-        }
-        Some(false) => {
-            loaded.setup.left_out.remove(&n);
-        }
-        None => {}
-    }
+    change_row(
+        &mut loaded.setup,
+        &context,
+        n,
+        request.values.unwrap_or_default(),
+        request.left_out,
+    )?;
     tx.set_import_setup(loaded.row.id, &stored(&loaded.setup)?)
         .await
         .map_err(|e| internal(&e))?;

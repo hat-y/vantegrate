@@ -185,6 +185,24 @@ impl TenantTx {
         Ok(())
     }
 
+    /// The person's newest load made in a conversation: `(id, object, file name, status,
+    /// expired)`.
+    pub async fn latest_thread_import(
+        &mut self,
+        user: Uuid,
+        thread: Uuid,
+    ) -> Result<Option<(Uuid, String, String, String, bool)>, StoreError> {
+        Ok(sqlx::query_as(
+            "SELECT id, object, file_name, status, expires_at < now() FROM sellium_imports \
+             WHERE user_id = $1 AND setup ->> 'thread' = $2 \
+             ORDER BY created_at DESC, id DESC LIMIT 1",
+        )
+        .bind(user)
+        .bind(thread.to_string())
+        .fetch_optional(&mut **self)
+        .await?)
+    }
+
     /// The load is saved: the sheets are dropped and it can be undone for 30 days.
     pub async fn set_import_saved(&mut self, id: Uuid, result: &str) -> Result<(), StoreError> {
         sqlx::query(

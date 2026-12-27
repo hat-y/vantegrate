@@ -30,6 +30,8 @@ struct HiddenObject {
     closed: bool,
     /// How a field the reader may not read shows up in stored text: as a key or as its label.
     needles: Vec<String>,
+    /// How a correction of an import asks for one, lowercased: the model writes it its own way.
+    asked: Vec<String>,
 }
 
 pub(super) struct Reader {
@@ -55,6 +57,7 @@ impl Reader {
                 }
             }
             let mut needles = Vec::new();
+            let mut asked = Vec::new();
             for field in &fields {
                 let key = payload_key(&field.api_name);
                 if !closed && field_allowed(&principal.capabilities, &object, key, Action::Read) {
@@ -65,6 +68,9 @@ impl Reader {
                 }
                 needles.push(format!("\"name\":\"{}\"", field.label));
                 needles.push(format!("{}: ", field.label));
+                for name in [key, field.label.as_str()] {
+                    asked.push(format!("\"field\":\"{name}\"").to_lowercase());
+                }
             }
             if object.api_name == "Product" {
                 prices = !closed
@@ -74,6 +80,7 @@ impl Reader {
                 api_name: object.api_name,
                 closed,
                 needles,
+                asked,
             });
         }
         let arconte = FIELD_KEYS
@@ -93,7 +100,8 @@ impl Reader {
             return !self.arconte;
         }
         let order_tool = tool.starts_with("orders.");
-        if !order_tool && !tool.starts_with("records.") && tool != "sellium.import" {
+        let import = tool == "sellium.import";
+        if !order_tool && !tool.starts_with("records.") && !import {
             return false;
         }
         let names = |api: &str| {
@@ -112,17 +120,28 @@ impl Reader {
         {
             return true;
         }
+        // A call that names no object may be about either.
+        let unnamed = import && !names("Product") && !names("Customer");
+        let lower: Vec<String> = if import {
+            pieces.iter().map(|p| p.to_lowercase()).collect()
+        } else {
+            Vec::new()
+        };
         self.objects
             .iter()
             .filter(|o| {
                 names(&o.api_name)
                     || (order && [ORDER, "Product", "Customer"].contains(&o.api_name.as_str()))
+                    || (unnamed && ["Product", "Customer"].contains(&o.api_name.as_str()))
             })
             .any(|o| {
                 o.closed
                     || o.needles
                         .iter()
                         .any(|n| pieces.iter().any(|p| p.contains(n.as_str())))
+                    || o.asked
+                        .iter()
+                        .any(|n| lower.iter().any(|p| p.contains(n.as_str())))
             })
     }
 }

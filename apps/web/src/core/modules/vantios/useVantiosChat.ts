@@ -8,7 +8,7 @@ import type {
   VantiosThreadDetailDto,
   VantiosVisualReportDto,
 } from '@vantegrate/api-types';
-import type { ChatAttachment, ChatFeedback, ChatVoice, ChatMessage, FeedbackReasonKey, RunFailure, StepStatus, ToolStep } from './chatTypes';
+import type { ChatAttachment, ChatFeedback, ChatVoice, ChatMessage, FeedbackReasonKey, PendingConfirm, RunFailure, StepStatus, ToolStep } from './chatTypes';
 import { errorText } from '@/core/lib/errors/userError';
 import { RunHttpError, resumeRun, startRun, type RunCursor } from './runStream';
 
@@ -35,6 +35,20 @@ function assistantMessage(id: string): ChatMessage {
 
 function isAbort(err: unknown): boolean {
   return err instanceof DOMException && err.name === 'AbortError';
+}
+
+/** The load of a card of an import, from its link to the review. */
+function loadOf(tool: string, href?: string): string | null {
+  return tool === 'sellium.import' ? (/[?&]load=([^&]+)/.exec(href ?? '')?.[1] ?? null) : null;
+}
+
+/** A card of that load still waiting for an answer. */
+function replaceable(confirm: PendingConfirm, load: string): boolean {
+  const { kind } = confirm.state;
+  return (
+    (kind === 'pending' || kind === 'failed') &&
+    loadOf(confirm.tool, confirm.card?.link?.href) === load
+  );
 }
 
 /** A load that answered nothing may have been saved. */
@@ -170,6 +184,16 @@ export function useVantiosChat(getContext: () => VantiosRunContext | null) {
         case 'ACTION_CONFIRM_REQUIRED': {
           flush();
           const d = event.data;
+          const load = loadOf(d.tool, d.card?.link?.href);
+          if (load) {
+            setMessages((list) =>
+              list.map((m) =>
+                m.id !== aid && m.confirm && replaceable(m.confirm, load)
+                  ? { ...m, confirm: { ...m.confirm, state: { kind: 'replaced' } } }
+                  : m,
+              ),
+            );
+          }
           patch(aid, (m) => ({
             ...m,
             confirm: {

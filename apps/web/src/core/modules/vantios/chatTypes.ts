@@ -19,6 +19,8 @@ export type ConfirmState =
   | { kind: 'rejected' }
   /** 404 / 409: the action is gone, expired or already resolved; no buttons. */
   | { kind: 'gone'; message: string }
+  /** A corrected card of the same load came after it: the server cancelled this one. */
+  | { kind: 'replaced' }
   /** Any other failure: the buttons stay so the person can try again. */
   | { kind: 'failed'; message: string };
 

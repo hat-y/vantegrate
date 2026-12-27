@@ -240,6 +240,10 @@ function ConfirmCard({
           <p className="vantios-done vantios-done-n" role="status">
             Cancelado. No se aprobó nada.
           </p>
+        ) : state.kind === 'replaced' ? (
+          <p className="vantios-done vantios-done-n" role="status">
+            Reemplazada por la tarjeta corregida de más abajo.
+          </p>
         ) : state.kind === 'gone' ? (
           <p className="vantios-deny" role="status">
             {state.message}

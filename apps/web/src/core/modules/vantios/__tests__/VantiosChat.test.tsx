@@ -630,6 +630,60 @@ describe('VantiosChat, a load from an Excel', () => {
     expect((await within(card).findByRole('alert')).textContent).toMatch(/^No sabemos si se guardó/);
   });
 
+  it('shows each correction as it was and as it is now', async () => {
+    const card = await proposed({
+      ...clean,
+      fields: [...clean.fields, { name: 'Fila 4 · Precio', before: 'treinta', value: '30' }],
+    });
+    const term = within(card).getByText('Fila 4 · Precio');
+    expect(term.parentElement?.querySelector('dd')?.textContent).toBe('treinta → 30');
+  });
+
+  async function twoCards(second: Record<string, unknown>) {
+    render(<VantiosChat username="Lucía" />);
+    await openPanel();
+    const cards: Array<[string, string, Record<string, unknown>]> = [
+      ['act-1', 'Traé los productos', clean],
+      ['act-2', 'La fila 4 es 30', { ...clean, ...second }],
+    ];
+    for (const [id, said, card] of cards) {
+      const live = queueStream();
+      await ask(said);
+      live.push(
+        frame(1, 'ACTION_CONFIRM_REQUIRED', {
+          pending_action_id: id,
+          tool: 'sellium.import',
+          title: 'Traer productos desde un Excel',
+          summary: 'texto',
+          card,
+        }),
+      );
+      live.push(frame(2, 'RUN_FINISHED', { message_id: id, model: 'x', latency_ms: 1 }));
+      live.close();
+      await waitFor(() =>
+        expect(screen.getAllByRole('region', { name: 'Confirmar acción' })).toHaveLength(
+          id === 'act-1' ? 1 : 2,
+        ),
+      );
+    }
+    return screen.getAllByRole('region', { name: 'Confirmar acción' });
+  }
+
+  it('says the earlier card was replaced by the corrected one', async () => {
+    const [first, second] = await twoCards({});
+    expect(within(first!).queryByRole('button', { name: 'Aprobar' })).toBeNull();
+    expect(within(first!).getByRole('status').textContent).toBe(
+      'Reemplazada por la tarjeta corregida de más abajo.',
+    );
+    expect(within(second!).getByRole('button', { name: 'Aprobar' })).toBeTruthy();
+  });
+
+  it('leaves the card of another load as it was', async () => {
+    const other = { link: { ...link, href: '/sellium/products/import?load=l2&step=review' } };
+    const [first] = await twoCards(other);
+    expect(within(first!).getByRole('button', { name: 'Aprobar' })).toBeTruthy();
+  });
+
   it('never says nothing was saved when the answer is lost', async () => {
     actionStatus = 504;
     const card = await proposed(clean);

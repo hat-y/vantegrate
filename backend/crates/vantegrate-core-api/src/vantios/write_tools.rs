@@ -53,7 +53,7 @@ use crate::records::{
     create_in_tx, preview_create_in_tx, preview_update_in_tx, soft_delete_or_restore_in_tx,
     update_in_tx,
 };
-use crate::sellium_import::Refused;
+use crate::sellium_import::{Change, Latest, Proposal, Refused, Screen};
 use crate::validation::MAX_DISPLAY_NAME_CHARS;
 
 pub const REPROCESS_DOC: &str = "arconte.reprocess_doc";
@@ -75,7 +75,7 @@ pub const SHIP_ORDER: &str = "orders.ship";
 pub const DELIVER_ORDER: &str = "orders.deliver";
 pub const WRITE_ORDER: &str = "orders.write";
 pub const CREATE_USER: &str = "users.create";
-pub const IMPORT_FILE: &str = "sellium.import";
+pub const IMPORT_FILE: &str = crate::sellium_import::TOOL;
 
 /// Every write tool VantiOS can propose today, in the order the catalogue offers them.
 pub(super) const WRITE_KEYS: [&str; 21] = [
@@ -263,11 +263,17 @@ pub(super) fn definition(tool: &str) -> Option<(&'static str, Value)> {
             }, "required": ["object", "id"]}),
         ),
         IMPORT_FILE => (
-            "Propone traer productos o clientes desde un Excel o CSV que la persona adjuntó en esta conversación. Revisa el archivo y dice cuántos son nuevos, cuántos se actualizan y cuántas filas tienen problemas; no necesitás ver sus filas. Si hay filas con problemas, decí cuáles son y por qué, y ofrecé corregirlas antes de aprobar. No guarda nada: la persona tiene que confirmarlo en pantalla. Para ver o deshacer una carga ya guardada, aunque sea de otra conversación, no uses esta herramienta: la persona entra a la lista de Productos o Clientes, «Nuevo», «Muchos, desde un Excel o CSV», y ahí están sus «Cargas anteriores» de los últimos 30 días. No digas que no hay ninguna: no las ves.",
+            "Propone traer productos o clientes desde un Excel o CSV que la persona adjuntó en esta conversación. Revisa el archivo y dice cuántos son nuevos, cuántos se actualizan y cuántas filas tienen problemas; no necesitás ver sus filas. Si hay filas con problemas, decí cuáles son y por qué, y ofrecé corregirlas antes de aprobar. No guarda nada: la persona tiene que confirmarlo en pantalla. Para ver o deshacer una carga ya guardada, aunque sea de otra conversación, no uses esta herramienta: la persona entra a la lista de Productos o Clientes, «Nuevo», «Muchos, desde un Excel o CSV», y ahí están sus «Cargas anteriores» de los últimos 30 días. No digas que no hay ninguna: no las ves. Para corregir, mandá `corrections` sobre la revisión hecha en esta conversación: solo lo que la persona diga o acepte, y solo filas con problemas. Si pregunta cómo arreglar una fila, proponé un valor sacado de lo que dice esa fila y preguntá «¿la corrijo así?» antes de hacerlo; no inventes un precio, un stock ni un código que no esté en la fila: pedíselo. Para volver a ver las filas con problemas sin cambiar nada, mandá `corrections` vacío. Después de corregir, contá qué cambió y que tiene que aprobar la tarjeta nueva.",
             json!({"type": "object", "properties": {
                 "object": {"type": "string", "enum": ["Product", "Customer"], "description": "Qué trae el archivo, según sus títulos: productos o clientes. Si no se entiende, preguntá."},
                 "file": {"type": "string", "description": "Nombre del archivo adjunto; si falta, la planilla más nueva."},
                 "on_existing": {"type": "string", "enum": ["update", "skip"], "description": "Qué hacer con los que ya existen: actualizarlos (por defecto) o dejarlos como están."},
+                "corrections": {"type": "array", "maxItems": MAX_CHANGES, "description": "Cambios que la persona pidió o aceptó en filas de la revisión.", "items": {"type": "object", "properties": {
+                    "row": {"type": "integer", "description": "Número de fila, como lo dice la revisión."},
+                    "field": {"type": "string", "description": "Campo del sistema, por su etiqueta."},
+                    "value": {"type": "string", "description": "Valor nuevo, como se escribiría en la celda; vacío la vacía."},
+                    "leave_out": {"type": "boolean", "description": "true deja la fila afuera."},
+                }, "required": ["row"]}},
             }, "required": ["object"]}),
         ),
         CREATE_USER => (
@@ -572,13 +578,24 @@ impl DbTools {
             .is_ok_and(|name| name == crate::orders::ORDER)
     }
 
-    /// The load of a spreadsheet this person attached to this conversation, and what the model
-    /// is told of it. The file is found here: no id comes from the model.
+    /// The load of a spreadsheet this person attached to this conversation, or the draft made
+    /// of it with the corrections the person asked for, and what the model is told. File and
+    /// draft are found here: no id comes from the model.
     async fn draft_import(&self, args: &Value) -> Result<(Draft, String), Failed> {
         let word = |key: &str| args.get(key).and_then(Value::as_str).map(str::trim);
-        let object = word("object")
-            .filter(|o| ["Product", "Customer"].contains(o))
-            .ok_or_else(|| Failed::new("Decí si el archivo trae productos o clientes."))?;
+        let object = word("object").filter(|o| ["Product", "Customer"].contains(o));
+        let changes = changes_of(args)?;
+        if let Some(changes) = changes.as_deref().filter(|c| !c.is_empty()) {
+            return match self.latest_load().await? {
+                Latest::Draft { id, object, .. } => self.correct_import(id, &object, changes).await,
+                Latest::Saved => Err(Failed::new(
+                    "Esa carga ya se guardó: desde el chat no se corrige. No se cambió nada.",
+                )),
+                Latest::Missing => Err(Failed::new(
+                    "No hay una revisión abierta en esta conversación. Pedile que revise el archivo de nuevo. No se cambió nada.",
+                )),
+            };
+        }
         let on_existing = word("on_existing").filter(|s| !s.is_empty());
         if on_existing.is_some_and(|s| !["update", "skip"].contains(&s)) {
             return Err(Failed::new(
@@ -603,6 +620,20 @@ impl DbTools {
             });
         let nav = navigation_for(&mut tx, &self.principal).await?;
         drop(tx);
+        // An empty list looks again at the draft of that same file, keeping its corrections.
+        if changes.is_some()
+            && let Latest::Draft {
+                id,
+                object: drafted,
+                file_name,
+            } = self.latest_load().await?
+            && object.is_none_or(|o| o == drafted)
+            && found.as_ref().is_some_and(|f| f.file_name == file_name)
+        {
+            return self.correct_import(id, &drafted, &[]).await;
+        }
+        let object =
+            object.ok_or_else(|| Failed::new("Decí si el archivo trae productos o clientes."))?;
         let Some(row) = found else {
             return Err(Failed::new(
                 "No encontré esa planilla entre las que la persona adjuntó en esta conversación. Pedile que adjunte el Excel (.xlsx) o CSV.",
@@ -617,37 +648,54 @@ impl DbTools {
         let turn = crate::sellium_import::turn()
             .await
             .map_err(|e| Failed::new(&e.detail))?;
+        let slug = import_screen(&nav, object);
         let proposal = crate::sellium_import::propose(
             &self.state,
             &self.principal,
             object,
-            &import_screen(&nav, object),
             &file.row.file_name,
             file.bytes,
             on_existing,
+            self.screen(&slug),
             &turn,
         )
         .await
-        .map_err(|refused| match refused {
-            Refused::Nothing { why, rows } => Failed::told(&why, &rows),
-            Refused::Failed(e) if e.status == axum::http::StatusCode::FORBIDDEN => {
-                Failed::new(&e.detail)
-            }
-            // What is said of a file may name its sheets: fenced, like any stored text.
-            Refused::Failed(e) if e.status.as_u16() < 500 || e.code == crate::error::code::BUSY => {
-                Failed::with_data("No pude traer ese archivo.", e.detail)
-            }
-            Refused::Failed(e) => Failed::from(e),
-        })?;
-        Ok((
-            Draft {
-                payload: proposal.payload,
-                title: proposal.title,
-                summary: proposal.summary,
-                card: Some(proposal.card),
-            },
-            proposal.told,
-        ))
+        .map_err(import_failure)?;
+        Ok(drafted(proposal))
+    }
+
+    fn screen<'a>(&'a self, slug: &'a str) -> Screen<'a> {
+        Screen {
+            slug,
+            delimiter: &self.delimiter,
+            thread: self.thread_id,
+        }
+    }
+
+    async fn latest_load(&self) -> Result<Latest, ApiError> {
+        crate::sellium_import::latest(&self.state, &self.principal, self.thread_id).await
+    }
+
+    async fn correct_import(
+        &self,
+        id: Uuid,
+        object: &str,
+        changes: &[Change],
+    ) -> Result<(Draft, String), Failed> {
+        let mut tx = begin(&self.state, &self.principal.tenant).await?;
+        let nav = navigation_for(&mut tx, &self.principal).await?;
+        drop(tx);
+        let slug = import_screen(&nav, object);
+        let proposal = crate::sellium_import::correct_load(
+            &self.state,
+            &self.principal,
+            id,
+            changes,
+            self.screen(&slug),
+        )
+        .await
+        .map_err(import_failure)?;
+        Ok(drafted(proposal))
     }
 
     async fn draft_approval(&self, tx: &mut TenantTx, args: &Value) -> Result<Draft, Failed> {
@@ -1494,6 +1542,76 @@ async fn navigation_for(
 ) -> Result<NavigationDto, ApiError> {
     let rows = tx.navigation_rows().await.map_err(|e| internal(&e))?;
     Ok(crate::navigation::assemble_navigation(&rows, principal))
+}
+
+/// The most rows one call may correct.
+const MAX_CHANGES: usize = 50;
+
+/// The `corrections` of a call; `None` when it does not say any.
+fn changes_of(args: &Value) -> Result<Option<Vec<Change>>, Failed> {
+    let list = match args.get("corrections") {
+        None | Some(Value::Null) => return Ok(None),
+        Some(Value::Array(list)) if list.len() <= MAX_CHANGES => list,
+        Some(_) => {
+            return Err(Failed::new(
+                "`corrections` debe ser una lista de hasta 50 cambios. No se cambió nada.",
+            ));
+        }
+    };
+    list.iter()
+        .map(|item| {
+            let row = item
+                .get("row")
+                .and_then(|r| r.as_u64().or_else(|| r.as_str()?.trim().parse().ok()))
+                .and_then(|r| u32::try_from(r).ok())
+                .ok_or_else(|| {
+                    Failed::new("Cada corrección necesita el número de fila. No se cambió nada.")
+                })?;
+            Ok(Change {
+                row,
+                field: item
+                    .get("field")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|f| !f.is_empty())
+                    .map(str::to_string),
+                value: item.get("value").map(|v| match v {
+                    Value::Null => String::new(),
+                    Value::String(s) => s.clone(),
+                    other => other.to_string(),
+                }),
+                leave_out: item.get("leave_out").and_then(Value::as_bool),
+            })
+        })
+        .collect::<Result<_, _>>()
+        .map(Some)
+}
+
+fn drafted(proposal: Proposal) -> (Draft, String) {
+    (
+        Draft {
+            payload: proposal.payload,
+            title: proposal.title,
+            summary: proposal.summary,
+            card: Some(proposal.card),
+        },
+        proposal.told,
+    )
+}
+
+fn import_failure(refused: Refused) -> Failed {
+    match refused {
+        Refused::Nothing { why, rows } => Failed::told(&why, &rows),
+        Refused::Rejected(why) => Failed::told("No se cambió nada.", &format!(" {why}")),
+        Refused::Failed(e) if e.status == axum::http::StatusCode::FORBIDDEN => {
+            Failed::new(&e.detail)
+        }
+        // What is said of a file may name its sheets: fenced, like any stored text.
+        Refused::Failed(e) if e.status.as_u16() < 500 || e.code == crate::error::code::BUSY => {
+            Failed::with_data("No pude traer ese archivo.", e.detail)
+        }
+        Refused::Failed(e) => Failed::from(e),
+    }
 }
 
 /// The tab of Sellium that holds the object: where its import screen is.

@@ -54,6 +54,9 @@ pub(crate) struct Setup {
     pub corrections: BTreeMap<u32, BTreeMap<String, Option<String>>>,
     #[serde(default)]
     pub left_out: BTreeSet<u32>,
+    /// The conversation of VantiOS that made the draft.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread: Option<Uuid>,
 }
 
 /// What the person may do with the object, and what its fields are to them.
