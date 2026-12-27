@@ -745,3 +745,47 @@ describe('earlier loads', () => {
     expect(screen.getByRole('button', { name: 'Deshacer la carga' })).toBeTruthy();
   });
 });
+
+describe('products without a code', () => {
+  const choice = () => screen.queryByRole('checkbox', { name: 'Buscar por nombre los productos sin código' });
+
+  it('offers to look them up by name only when some row may have none', async () => {
+    open('?load=l1&step=columns');
+    await screen.findByRole('heading', { name: 'Decinos qué es cada columna' });
+    expect(choice()).toBeNull();
+    cleanup();
+    answers['GET /l1'] = { ...draft, matchByNameApplies: true };
+    open('?load=l1&step=columns');
+    await screen.findByRole('heading', { name: 'Decinos qué es cada columna' });
+    const box = choice() as HTMLInputElement;
+    expect(box.checked).toBe(false);
+    expect(document.getElementById(box.getAttribute('aria-describedby')!)?.textContent).toContain('mismo nombre');
+    fireEvent.click(box);
+    await waitFor(() => expect(times('PATCH', '/l1')).toBe(1));
+    expect(calls.at(-1)!.body).toEqual({ matchByName: true });
+  });
+
+  it('says in the review how many come without a code and what bringing them again would do', async () => {
+    answers['GET /l1/review'] = { ...review, withoutCode: 12 };
+    open('?load=l1&step=review');
+    await confirmButton();
+    expect(screen.getByText('12 productos vienen sin código (SKU). Si traés este archivo otra vez, se crean repetidos, salvo que los busques por nombre.')).toBeTruthy();
+    cleanup();
+    answers['GET /l1'] = { ...draft, matchByName: true, matchByNameApplies: true };
+    answers['GET /l1/review'] = { ...review, withoutCode: 1 };
+    open('?load=l1&step=review');
+    await confirmButton();
+    expect(screen.getByText('1 producto viene sin código (SKU): se busca por nombre.')).toBeTruthy();
+  });
+
+  it('tells how many customers without identification nor e-mail would be repeated, with no choice by name', async () => {
+    answers['GET /l1'] = { ...draft, object: 'Customer' };
+    answers['GET /l1/review'] = { ...review, withoutCode: 2 };
+    permissions.current = new Set(['tool.sellium-import:execute', 'customers:read', 'customers:create', 'customers:edit']);
+    window.history.replaceState(null, '', '/sellium/customers/import?load=l1&step=review');
+    render(<ImportPage object="Customer" />);
+    await screen.findByRole('button', { name: 'Traer 1.245 clientes' });
+    expect(screen.getByText('2 clientes vienen sin identificación ni correo. Si traés este archivo otra vez, se crean repetidos.')).toBeTruthy();
+    expect(choice()).toBeNull();
+  });
+});

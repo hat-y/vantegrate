@@ -1201,6 +1201,12 @@
 .vantios-card-fields dt {
   padding-top: 2px;
 }
+/* A title of the file without spaces breaks instead of widening a phone. */
+.vantios-card-fields dt,
+.vantios-card-fields dd {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .vantios-btn {
   display: inline-flex;
   flex: 1;
