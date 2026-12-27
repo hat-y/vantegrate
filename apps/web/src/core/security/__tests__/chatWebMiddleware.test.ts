@@ -36,6 +36,21 @@ describe('chat page headers', () => {
     expect(res.headers.get('x-middleware-request-content-security-policy')).toBe(policy(res));
   });
 
+  it('hands the page the one channel it read, and drops one the visitor sends', async () => {
+    const header = 'x-vantegrate-chat-channel';
+    load.mockResolvedValue(channel(['tienda.com']));
+    const res = await call('/chat-web/web_abc', { headers: { [header]: 'forged' } });
+    const handed = res.headers.get(`x-middleware-request-${header}`) ?? '';
+    expect(JSON.parse(decodeURIComponent(handed))).toEqual(channel(['tienda.com']));
+    expect(load).toHaveBeenCalledTimes(1);
+    load.mockResolvedValue(null);
+    for (const path of ['/chat-web/web_abc', '/inicio']) {
+      const other = await call(path, { headers: { [header]: 'forged', cookie: 'vantegrate_session=s' } });
+      expect(other.headers.get(`x-middleware-request-${header}`), path).toBeNull();
+      expect(other.headers.get('x-middleware-override-headers')?.split(','), path).not.toContain(header);
+    }
+  });
+
   it('adds plain http and any port only in development', async () => {
     vi.stubEnv('NODE_ENV', 'development');
     load.mockResolvedValue(channel(['tienda.localhost']));

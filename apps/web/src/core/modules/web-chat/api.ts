@@ -5,6 +5,12 @@ export type Failure = 'closed' | 'blocked' | 'session' | 'busy' | 'name' | 'refu
 
 const TIMEOUT_MS = 20_000;
 
+interface Refusal {
+  failure: Failure;
+  /** Seconds, when the API said. */
+  retryAfter?: number;
+}
+
 async function failureOf(res: Response): Promise<Failure> {
   const problem = (await res.json().catch(() => null)) as
     | { code?: string; errors?: { pointer?: string }[] }
@@ -17,7 +23,7 @@ async function failureOf(res: Response): Promise<Failure> {
   return res.status === 400 ? 'refused' : 'network';
 }
 
-async function request<T>(url: string, init: RequestInit): Promise<{ data: T } | { failure: Failure }> {
+async function request<T>(url: string, init: RequestInit): Promise<{ data: T } | Refusal> {
   try {
     const res = await fetch(url, {
       ...init,
@@ -25,7 +31,10 @@ async function request<T>(url: string, init: RequestInit): Promise<{ data: T } |
       cache: 'no-store',
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
-    if (!res.ok) return { failure: await failureOf(res) };
+    if (!res.ok) {
+      const retryAfter = Number(res.headers.get('retry-after')) || undefined;
+      return { failure: await failureOf(res), retryAfter };
+    }
     return { data: (await res.json()) as T };
   } catch {
     return { failure: 'network' };

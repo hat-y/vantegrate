@@ -20,10 +20,13 @@ function parse(raw: string | null): Visitor | null {
 export function openVisitorStore(channelKey: string) {
   const name = `vg-chat:${channelKey}`;
   let memory: Visitor | null = null;
+  let blocked = false;
   return {
+    key: name,
+    /** What any tab of this browser stored last. */
     read(): Visitor | null {
       try {
-        return parse(window.localStorage.getItem(name)) ?? memory;
+        return blocked ? memory : parse(window.localStorage.getItem(name));
       } catch {
         return memory;
       }
@@ -33,7 +36,15 @@ export function openVisitorStore(channelKey: string) {
       try {
         window.localStorage.setItem(name, JSON.stringify(visitor));
       } catch {
-        // Blocked: memory holds it.
+        blocked = true;
+      }
+    },
+    forget(): void {
+      memory = null;
+      try {
+        window.localStorage.removeItem(name);
+      } catch {
+        // Blocked: there was nothing stored.
       }
     },
   };

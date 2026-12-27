@@ -44,7 +44,11 @@ código, corre con los permisos de quien mira la página.
   que no abre nada responde una página vacía que nadie puede enmarcar. Para que aparezca, la CSP del sitio del
   cliente tiene que permitir la dirección de la empresa en `script-src` y `frame-src`. El código de la página
   del cliente solo habla con el chat para decir «abierto», «cerrado» y si es un celular.
-  Código: `apps/web/public/chat-web.js`, `core/security/chatWeb.ts`, `middleware.ts`.
+  La web le pide el canal a la API una vez por carga y reutiliza la respuesta 10 segundos (por empresa y
+  canal): **un sitio que se quita de la lista puede seguir mostrando el chat hasta 10 segundos**, o hasta un
+  minuto mientras la API no responda o esté limitando. Un canal desconocido o cerrado nunca se guarda.
+  Código: `apps/web/public/chat-web.js`, `core/security/chatWeb.ts`, `core/modules/web-chat/loadChannel.ts`,
+  `middleware.ts`.
 - **HSTS:** en producción el navegador usa siempre la conexión cifrada.
 - **Código:** `apps/web/src/core/security/{csp,headers,cspReport}.ts`.
 

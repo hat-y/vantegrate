@@ -4,7 +4,7 @@ import { passwordChangeRedirect } from '@/core/auth/passwordGate';
 import { publicRedirectUrl } from '@/core/auth/publicRedirect';
 import { PASSWORD_CHANGE_COOKIE } from '@/core/auth/session-cookie';
 import { loadChatChannel } from '@/core/modules/web-chat/loadChannel';
-import { CHAT_API_PATHS, CHAT_PAGE_PREFIX, chatPagePolicy, frameAncestors, isChannelKey } from '@/core/security/chatWeb';
+import { CHAT_API_PATHS, CHAT_CHANNEL_HEADER, CHAT_PAGE_PREFIX, chatPagePolicy, frameAncestors, isChannelKey } from '@/core/security/chatWeb';
 import { CSP_HEADER, CSP_REPORT_PATH, contentSecurityPolicy } from '@/core/security/csp';
 import { refuseForeignChange } from '@/core/security/origin';
 
@@ -35,6 +35,9 @@ async function chatPage(req: NextRequest) {
   const forwarded = new Headers(req.headers);
   forwarded.delete(CSP_HEADER);
   forwarded.set('content-security-policy', csp);
+  // Never the visitor's own: the page trusts this one.
+  forwarded.delete(CHAT_CHANNEL_HEADER);
+  if (channel) forwarded.set(CHAT_CHANNEL_HEADER, encodeURIComponent(JSON.stringify(channel)));
   const response = NextResponse.next({ request: { headers: forwarded } });
   response.headers.set('Content-Security-Policy', csp);
   return response;
@@ -132,6 +135,7 @@ export function middleware(req: NextRequest): NextResponse | Promise<NextRespons
 
   // Server components read the requested path to come back after a refresh.
   const forwarded = new Headers(req.headers);
+  forwarded.delete(CHAT_CHANNEL_HEADER);
   forwarded.set('x-vantegrate-path', `${pathname}${req.nextUrl.search}`);
   if (pathname.startsWith('/api/')) return NextResponse.next({ request: { headers: forwarded } });
 

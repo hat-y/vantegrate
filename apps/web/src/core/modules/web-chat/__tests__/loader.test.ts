@@ -13,7 +13,7 @@ function paste(channel: string | null) {
   if (channel !== null) script.setAttribute('data-canal', channel);
   Object.defineProperty(document, 'currentScript', { configurable: true, value: script });
   new Function(SOURCE)();
-  vi.runAllTimers();
+  vi.advanceTimersByTime(1000);
 }
 const frames = () => [...document.querySelectorAll('iframe')];
 const say = (data: unknown, origin = CHAT, source: unknown = frames()[0]?.contentWindow) => {
@@ -79,6 +79,31 @@ describe('chat loader', () => {
     expect(frame.style.visibility).toBe('visible');
     expect(frame.style.width).toBe('60px');
     expect(frame.style.getPropertyPriority('width')).toBe('important');
+  });
+
+  it('loads the frame again, twice at most, while the chat page never says ready', () => {
+    paste('web_abc');
+    const seen = [frames()[0].contentWindow];
+    for (const wait of [15_000, 60_000, 600_000]) {
+      vi.advanceTimersByTime(wait);
+      expect(frames()).toHaveLength(1);
+      seen.push(frames()[0].contentWindow);
+    }
+    expect(new Set(seen).size).toBe(3);
+    say(chat('ready'));
+    expect(frames()[0].style.visibility).toBe('visible');
+  });
+
+  it('leaves a ready frame alone', () => {
+    paste('web_abc');
+    say(chat('ready'));
+    const first = frames()[0].contentWindow;
+    vi.advanceTimersByTime(600_000);
+    expect(frames()[0].contentWindow).toBe(first);
+  });
+
+  it('brings no colour of its own', () => {
+    expect(SOURCE).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/i);
   });
 
   it('grows when the chat opens and goes back to the bubble when it closes', () => {

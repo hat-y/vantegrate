@@ -8,6 +8,8 @@ import { CSP_REPORT_PATH } from './csp';
 export const CHAT_PAGE_PREFIX = '/chat-web/';
 /** The public chat API. Caddy sends it to the API; `next dev` relays it (next.config.ts). */
 export const CHAT_API_PATHS = ['/api/chat/channel', '/api/chat/send', '/api/chat/messages'];
+/** How the middleware hands the page the channel it read: the API is asked once per page load. */
+export const CHAT_CHANNEL_HEADER = 'x-vantegrate-chat-channel';
 const CHANNEL_KEY = /^[A-Za-z0-9_-]{1,100}$/;
 
 export const isChannelKey = (value: string) => CHANNEL_KEY.test(value);

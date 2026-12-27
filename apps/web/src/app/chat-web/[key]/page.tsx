@@ -5,16 +5,18 @@
  */
 import type { Metadata } from 'next';
 import { headers } from 'next/headers';
+import type { WebChatChannelDto } from '@vantegrate/api-types';
 import { ChatWidget } from '@/core/modules/web-chat/ChatWidget';
-import { loadChatChannel } from '@/core/modules/web-chat/loadChannel';
-import { isChannelKey } from '@/core/security/chatWeb';
+import { CHAT_CHANNEL_HEADER } from '@/core/security/chatWeb';
 import '../chat-web.css';
 
 export const metadata: Metadata = { title: 'Chat', robots: { index: false, follow: false } };
 
 export default async function ChatWebPage({ params }: { params: Promise<{ key: string }> }) {
   const { key } = await params;
-  const channel = isChannelKey(key) ? await loadChatChannel(await headers(), key) : null;
+  // Read by the middleware for this same request (it also built `frame-ancestors` from it).
+  const handed = (await headers()).get(CHAT_CHANNEL_HEADER);
+  const channel = handed ? (JSON.parse(decodeURIComponent(handed)) as WebChatChannelDto) : null;
   if (!channel?.open) return null;
   return (
     <ChatWidget

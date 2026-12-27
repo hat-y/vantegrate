@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // S32: the chat a visitor uses inside the frame.
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ChatWidget } from '../ChatWidget';
 
@@ -163,5 +163,158 @@ describe('chat widget', () => {
     await openChat();
     fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
     expect(screen.queryByRole('button', { name: /mensaje nuevo/ })).toBeNull();
+  });
+});
+
+const stored = () => JSON.parse(window.localStorage.getItem('vg-chat:web_a') ?? 'null') as { sessionId: string; name: string } | null;
+const otherTab = () => act(() => void window.dispatchEvent(new StorageEvent('storage', { key: 'vg-chat:web_a' })));
+const poll = () => act(async () => void document.dispatchEvent(new Event('visibilitychange')));
+const message = (id: string, content: string) => ({ id, author: 'client', content, createdAt: new Date().toISOString() });
+const tab = () => {
+  const { container } = widget();
+  const q = within(container);
+  return {
+    q,
+    open: () => fireEvent.click(q.getByRole('button', { name: /Abrir el chat/ })),
+    name: (value: string) => {
+      fireEvent.change(q.getByLabelText('Tu nombre'), { target: { value } });
+      fireEvent.click(q.getByRole('button', { name: 'Empezar' }));
+    },
+    write: (text: string) => {
+      fireEvent.change(q.getByLabelText('Tu mensaje'), { target: { value: text } });
+      fireEvent.keyDown(q.getByLabelText('Tu mensaje'), { key: 'Enter' });
+    },
+  };
+};
+
+describe('two tabs', () => {
+  it('opened before the name was given, joins the same conversation without asking', async () => {
+    const a = tab();
+    const b = tab();
+    a.open();
+    a.name('Ana');
+    a.write('hola');
+    await waitFor(() => expect(sends).toHaveLength(1));
+    const { sessionId } = stored()!;
+    b.open();
+    expect(b.q.queryByLabelText('Tu nombre')).toBeNull();
+    expect(stored()).toMatchObject({ sessionId, name: 'Ana' });
+  });
+
+  it('never overwrites the session when both had already asked for the name', async () => {
+    const a = tab();
+    const b = tab();
+    a.open();
+    b.open();
+    a.name('Ana');
+    const { sessionId } = stored()!;
+    b.name('Beto');
+    expect(stored()).toMatchObject({ sessionId, name: 'Ana' });
+    b.write('hola');
+    await waitFor(() => expect(sends).toHaveLength(1));
+    expect(sends[0].body).toMatchObject({ sessionId, displayName: 'Ana' });
+  });
+
+  it('follows what the other tab stores, and sends with the session that stayed', async () => {
+    const a = tab();
+    a.open();
+    window.localStorage.setItem('vg-chat:web_a', JSON.stringify({ sessionId: 'first', name: 'Ana', seenId: null }));
+    otherTab();
+    expect(a.q.queryByLabelText('Tu nombre')).toBeNull();
+    // Both wrote at once: the last one stored wins, here before its event arrives.
+    window.localStorage.setItem('vg-chat:web_a', JSON.stringify({ sessionId: 'last', name: 'Bo', seenId: null }));
+    a.write('hola');
+    await waitFor(() => expect(sends).toHaveLength(1));
+    expect(sends[0].body).toMatchObject({ sessionId: 'last', displayName: 'Bo' });
+    window.localStorage.removeItem('vg-chat:web_a');
+    otherTab();
+    expect(a.q.getByLabelText('Tu nombre')).toBeTruthy();
+    expect(a.q.queryByText('hola')).toBeNull();
+  });
+});
+
+describe('a shared computer', () => {
+  it('forgets the name and the session of this browser and starts over', async () => {
+    widget();
+    await openChat();
+    giveName();
+    write('hola');
+    await waitFor(() => expect(sends).toHaveLength(1));
+    const before = stored()!.sessionId;
+    fireEvent.click(screen.getByRole('button', { name: 'No soy Ana' }));
+    expect(stored()).toBeNull();
+    expect((screen.getByLabelText('Tu nombre') as HTMLInputElement).value).toBe('');
+    giveName('Bo');
+    expect(screen.queryByText('hola')).toBeNull();
+    expect(stored()!.sessionId).not.toBe(before);
+  });
+});
+
+describe('a lost answer and the limits', () => {
+  const lost = () => {
+    throw new TypeError('lost');
+  };
+
+  it('shows the message once and settles it with the same Idempotency-Key', async () => {
+    replies = [lost, accepted];
+    widget();
+    await openChat();
+    giveName();
+    write('hola');
+    await screen.findByRole('button', { name: 'Reintentar' });
+    history = [message('m1', 'hola')];
+    await poll();
+    await waitFor(() => expect(sends).toHaveLength(2));
+    expect(sends[1].idempotency).toBe(sends[0].idempotency);
+    expect(screen.getAllByText('hola')).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: 'Reintentar' })).toBeNull();
+  });
+
+  it('shows it once while the answer is still on its way', async () => {
+    widget();
+    await openChat();
+    giveName();
+    await poll();
+    vi.mocked(fetch).mockImplementationOnce(() => new Promise<Response>(() => {}));
+    write('hola');
+    history = [message('m1', 'hola')];
+    await poll();
+    await waitFor(() => expect(screen.queryByText('Enviando…')).toBeNull());
+    expect(screen.getAllByText('hola')).toHaveLength(1);
+  });
+
+  it('does not take an earlier message with the same words for the failed one', async () => {
+    window.localStorage.setItem('vg-chat:web_a', JSON.stringify({ sessionId: 's', name: 'Ana', seenId: null }));
+    history = [message('old', 'hola')];
+    replies = [lost];
+    widget();
+    await openChat();
+    await screen.findByText('hola');
+    write('hola');
+    await screen.findByRole('button', { name: 'Reintentar' });
+    await poll();
+    expect(screen.getAllByText('hola')).toHaveLength(2);
+    expect(sends).toHaveLength(1);
+  });
+
+  it.each([
+    ['2400', 'No podemos recibir tu mensaje por ahora. Probá de nuevo en un rato, en unos 40 minutos.'],
+    ['61', 'No podemos recibir tu mensaje por ahora. Probá de nuevo en un rato, en unos 2 minutos.'],
+    ['60', 'Mandaste muchos mensajes seguidos. Esperá un momento y reintentá.'],
+  ])('says when to try again after Retry-After %s', async (seconds, words) => {
+    replies = [() => new Response('{}', { status: 429, headers: { 'Retry-After': seconds } })];
+    widget();
+    await openChat();
+    giveName();
+    write('hola');
+    expect(await screen.findByText(words)).toBeTruthy();
+  });
+
+  it('keeps the list of messages a list inside the live log', async () => {
+    widget();
+    await openChat();
+    giveName();
+    const log = screen.getByRole('log', { name: 'Mensajes' });
+    expect(within(log).getByRole('list')).toBeTruthy();
   });
 });

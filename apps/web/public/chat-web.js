@@ -52,7 +52,8 @@
       styles['max-width'] = 'calc(100% - 40px)';
       styles['max-height'] = 'calc(100% - 40px)';
       styles['border-radius'] = open ? '12px' : '50%';
-      styles['box-shadow'] = '0 8px 28px rgba(15, 23, 42, 0.22)';
+      // The browser's own ink: the site's colours cannot reach it and the loader has none of ours.
+      styles['box-shadow'] = '0 8px 28px color-mix(in srgb, CanvasText 22%, transparent)';
     }
     set(styles);
   }
@@ -85,8 +86,18 @@
   set({ all: 'initial' });
   layout();
   // On the root element: a page that redraws its body keeps the chat.
+  // A chat page that never says it is ready (the server was busy just then) is loaded again,
+  // twice, and then left hidden until the visitor's next page.
+  var retries = [15000, 60000];
   function add() {
     document.documentElement.appendChild(frame);
+    if (retries.length) {
+      window.setTimeout(function () {
+        if (ready) return;
+        frame.remove();
+        add();
+      }, retries.shift());
+    }
   }
   // The chat never slows the page that shows it: its frame loads after everything else.
   function addWhenIdle() {

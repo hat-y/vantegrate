@@ -337,6 +337,19 @@ TS sigue vivo (no apagarlo hasta pasada la ventana de monitoreo).
      API la usa solo si quien llama está en `TRUSTED_PROXIES`. Por eso ahí va la red `vantegrate_default`
      completa (Caddy **y** la web), no solo la dirección de Caddy: con la web afuera, todos los que entran por
      la página comparten `LOGIN_RATE_IP_MAX_ATTEMPTS`. Caddy reemplaza lo que mande el visitante.
+  8. **Antes de publicar el chat web:** `TRUSTED_PROXIES` tiene que cubrir al contenedor de la web. La página del
+     chat le pide los datos del canal a la API a través de la web; si la API no confía en ese contenedor, todos
+     los visitantes cuentan como una sola dirección (120 lecturas por minuto) y el chat deja de aparecer con
+     tráfico. Para comprobarlo en la VM (no imprime secretos):
+
+     ```sh
+     sudo grep '^TRUSTED_PROXIES=' /opt/vantegrate-core/vars.env
+     $C ps -q web | xargs sudo docker inspect --format '{{range $n, $v := .NetworkSettings.Networks}}{{$n}} {{$v.IPAddress}}{{println}}{{end}}'
+     sudo docker network inspect vantegrate_default --format '{{range .IPAM.Config}}{{.Subnet}}{{end}}'
+     ```
+
+     La IP de la web en `vantegrate_default` (la red por la que llama a la API) tiene que caer dentro de alguno
+     de los rangos de `TRUSTED_PROXIES`. Si no, cargar la subred que muestra el último comando y recrear la API.
 
 
 - [ ] **7.1 Rama.** Mergear/desplegar la rama `feat/async-web-chat` de `braviktools-front` (commits

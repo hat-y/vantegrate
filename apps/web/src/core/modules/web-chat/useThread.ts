@@ -13,6 +13,11 @@ export interface Pending {
   state: 'sending' | 'sent' | 'failed';
   serverId?: string;
   failure?: Failure;
+  retryAfter?: number;
+  session: string;
+  name: string;
+  /** How many messages had been read when it was first sent. */
+  after: number;
 }
 
 /** What ends the conversation, for good or until the visitor starts again. */
@@ -39,6 +44,8 @@ export function useThread(
   const cursor = useRef<string | null>(null);
   const activity = useRef<number | null>(null);
   const current = useRef(sessionId);
+  /** Lost answers already asked about again. */
+  const settled = useRef(new Set<string>());
   const reading = useRef<Promise<boolean | null> | null>(null);
 
   const touch = (at: number) => {
@@ -117,9 +124,10 @@ export function useThread(
   const patch = (id: string, change: Partial<Pending>) =>
     setPending((all) => all.map((p) => (p.id === id ? { ...p, ...change } : p)));
 
-  const deliver = async (session: string, name: string, item: Pick<Pending, 'id' | 'text'>) => {
+  const deliver = async (item: Pick<Pending, 'id' | 'text' | 'session' | 'name'>) => {
+    const { session } = item;
     current.current = session;
-    const result = await sendMessage(channelKey, session, name, item.text, item.id);
+    const result = await sendMessage(channelKey, session, item.name, item.text, item.id);
     if (current.current !== session) return;
     if ('data' in result) {
       touch(Date.now());
@@ -131,26 +139,57 @@ export function useThread(
       onNameRefused(item.text);
     } else {
       if (isStop(result.failure)) setStop(result.failure);
-      patch(item.id, { state: 'failed', failure: result.failure });
+      patch(item.id, { state: 'failed', failure: result.failure, retryAfter: result.retryAfter });
     }
   };
 
+  // A message whose answer is not here can already be in the history that was read: one of the
+  // visitor's own, with the same words, that arrived after it was sent and no other send claims.
+  const claimed = new Set(pending.map((p) => p.serverId));
+  const inHistory = new Set<string>();
+  for (const p of pending) {
+    if (p.serverId || (p.state === 'failed' && p.failure !== 'network')) continue;
+    const found = messages
+      .slice(p.after)
+      .find((m) => m.author === 'client' && m.content === p.text && !claimed.has(m.id));
+    if (!found) continue;
+    claimed.add(found.id);
+    inHistory.add(p.id);
+  }
+
+  // The same Idempotency-Key answers which message it was, without storing it twice.
+  useEffect(() => {
+    for (const p of pending) {
+      if (p.state !== 'failed' || !inHistory.has(p.id) || settled.current.has(p.id)) continue;
+      settled.current.add(p.id);
+      void deliver(p);
+    }
+  });
+
   return {
     messages,
-    /** Sent from here and not read back yet. */
-    pending: pending.filter((p) => !messages.some((m) => m.id === p.serverId)),
+    /** Sent from here and not in the history yet. */
+    pending: pending.filter((p) => !inHistory.has(p.id) && !messages.some((m) => m.id === p.serverId)),
     stop,
     loadFailed,
     waitsForPerson,
     reload: () => setWake((n) => n + 1),
     send(session: string, name: string, text: string) {
-      const item: Pending = { id: randomId(), text, at: new Date().toISOString(), state: 'sending' };
+      const item: Pending = {
+        id: randomId(),
+        text,
+        at: new Date().toISOString(),
+        state: 'sending',
+        session,
+        name,
+        after: messages.length,
+      };
       setPending((all) => [...all, item]);
-      void deliver(session, name, item);
+      void deliver(item);
     },
-    retry(session: string, name: string, item: Pending) {
+    retry(item: Pending) {
       patch(item.id, { state: 'sending', failure: undefined });
-      void deliver(session, name, item);
+      void deliver(item);
     },
     reset() {
       cursor.current = null;
@@ -159,6 +198,7 @@ export function useThread(
       setMessages([]);
       setPending([]);
       setStop(null);
+      setLoadFailed(false);
       setWaitsForPerson(false);
     },
   };

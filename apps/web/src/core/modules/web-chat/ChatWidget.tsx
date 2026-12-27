@@ -4,7 +4,7 @@
  * The bubble and the chat panel of the public web chat (S32). It runs in a frame on the company's
  * site: it talks to that page only to say that it is ready and whether it is open.
  */
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { CSSProperties, FormEvent, KeyboardEvent } from 'react';
 import { MessageCircle, SendHorizontal, X } from 'lucide-react';
 import { textOn } from './color';
@@ -58,6 +58,12 @@ const FAILURES: Record<Failure, string> = {
   refused: 'No pudimos aceptar este mensaje. Cambialo y mandalo de nuevo.',
   network: 'No se envió. Revisá tu conexión.',
 };
+
+/** The hourly limits of the API take much longer than a moment: they say how long. */
+function busyText(retryAfter = 0): string {
+  if (retryAfter <= 60) return FAILURES.busy;
+  return `No podemos recibir tu mensaje por ahora. Probá de nuevo en un rato, en unos ${Math.ceil(retryAfter / 60)} minutos.`;
+}
 
 const clock = new Intl.DateTimeFormat('es-AR', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 const day = new Intl.DateTimeFormat('es-AR', { day: '2-digit', month: '2-digit' });
@@ -127,6 +133,34 @@ function Chat({ channelKey, company, logoUrl, accentColor, parent }: ChatWidgetP
   });
   const asksName = !visitor || naming;
 
+  /** Takes what this browser has stored: another tab may have named the visitor or forgotten it. */
+  const adopt = (next: Visitor | null) => {
+    if (visitor && visitor.sessionId !== next?.sessionId) {
+      thread.reset();
+      setDraft('');
+      setNameDraft('');
+      setNaming(false);
+    }
+    setVisitor(next);
+  };
+  const latestAdopt = useRef(adopt);
+  useLayoutEffect(() => {
+    latestAdopt.current = adopt;
+  });
+  useEffect(() => {
+    const changed = (event: StorageEvent) => {
+      if (event.key === null || event.key === store.key) latestAdopt.current(store.read());
+    };
+    window.addEventListener('storage', changed);
+    return () => window.removeEventListener('storage', changed);
+  }, [store]);
+
+  const markSeen = (id: string) => {
+    const kept = store.read();
+    if (!visitor || kept?.sessionId !== visitor.sessionId) return;
+    save({ ...kept, seenId: id });
+  };
+
   const panel = useRef<HTMLDivElement>(null);
   const bubble = useRef<HTMLButtonElement>(null);
   const nameBox = useRef<HTMLInputElement>(null);
@@ -167,10 +201,14 @@ function Chat({ channelKey, company, logoUrl, accentColor, parent }: ChatWidgetP
     if (box) box.scrollTop = box.scrollHeight;
   }, [open, grown]);
 
-  // What is on screen is seen: stored at once, so a reload does not mark it again.
+  // What is on screen is seen: stored at once, so a reload does not mark it again. Only over the
+  // same session, and only when this tab reads something: two open tabs must not answer each other.
+  const sessionId = visitor?.sessionId;
   useEffect(() => {
-    if (open && visitor && lastId) store.write({ ...visitor, seenId: lastId });
-  }, [open, lastId, visitor, store]);
+    if (!open || !sessionId || !lastId) return;
+    const kept = store.read();
+    if (kept?.sessionId === sessionId) store.write({ ...kept, seenId: lastId });
+  }, [open, lastId, sessionId, store]);
 
   const seen = thread.messages.findIndex((m) => m.id === visitor?.seenId);
   const unread = !open && thread.messages.slice(seen + 1).some((m) => m.author !== 'client');
@@ -181,7 +219,7 @@ function Chat({ channelKey, company, logoUrl, accentColor, parent }: ChatWidgetP
   } as CSSProperties;
 
   const close = () => {
-    if (visitor && lastId) save({ ...visitor, seenId: lastId });
+    if (lastId) markSeen(lastId);
     setOpen(false);
   };
 
@@ -191,7 +229,10 @@ function Chat({ channelKey, company, logoUrl, accentColor, parent }: ChatWidgetP
         ref={bubble}
         type="button"
         style={theme}
-        onClick={() => setOpen(true)}
+        onClick={() => {
+          adopt(store.read());
+          setOpen(true);
+        }}
         aria-label={unread ? `Abrir el chat con ${company}: tenés un mensaje nuevo` : `Abrir el chat con ${company}`}
         className={`fixed inset-0 flex cursor-pointer items-center justify-center rounded-full ${ON_ACCENT} ${ACCENT_EDGE} ${FOCUS_ON_ACCENT}`}
       >
@@ -212,16 +253,28 @@ function Chat({ channelKey, company, logoUrl, accentColor, parent }: ChatWidgetP
       return;
     }
     setNameProblem('');
+    const kept = store.read();
+    // Named in another tab meanwhile: that conversation is this one.
+    if (kept && !naming) return adopt(kept);
     setNaming(false);
-    save({ sessionId: visitor?.sessionId ?? randomId(), seenId: visitor?.seenId ?? null, name });
+    save({ sessionId: kept?.sessionId ?? randomId(), seenId: kept?.seenId ?? null, name });
   };
 
   const submit = () => {
     const text = draft.trim();
     if (!text || !visitor || thread.stop) return;
-    thread.send(visitor.sessionId, visitor.name, text);
+    // Two tabs that named at once: the one stored last is everybody's.
+    const who = store.read() ?? visitor;
+    if (who.sessionId !== visitor.sessionId) adopt(who);
+    thread.send(who.sessionId, who.name, text);
     setDraft('');
     messageBox.current?.focus();
+  };
+
+  /** Someone else's turn on this computer: this browser forgets, the company keeps its history. */
+  const notMe = () => {
+    store.forget();
+    adopt(null);
   };
 
   const startAgain = () => {
@@ -246,7 +299,10 @@ function Chat({ channelKey, company, logoUrl, accentColor, parent }: ChatWidgetP
   };
 
   // Why the whole chat stopped is said once, below.
-  const failureText = (p: Pending) => (thread.stop ? 'No se envió.' : FAILURES[p.failure ?? 'network']);
+  const failureText = (p: Pending) => {
+    if (thread.stop) return 'No se envió.';
+    return p.failure === 'busy' ? busyText(p.retryAfter) : FAILURES[p.failure ?? 'network'];
+  };
   const canRetry = (p: Pending) => !thread.stop && p.failure !== 'refused';
 
   return (
@@ -304,44 +360,54 @@ function Chat({ channelKey, company, logoUrl, accentColor, parent }: ChatWidgetP
       ) : (
         <>
           <div ref={list} className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4">
-            <p className="mb-3 text-sm text-text-muted">Hola, {visitor.name}. Escribinos tu consulta.</p>
-            <ul role="log" aria-live="polite" aria-relevant="additions" aria-label="Mensajes" className="flex flex-col gap-3">
-              {thread.messages.map((m) => (
-                <Bubble
-                  key={m.id}
-                  own={m.author === 'client'}
-                  author={m.author === 'client' ? 'Vos' : m.author === 'bot' ? 'Asistente' : company}
-                  at={m.createdAt}
-                >
-                  {m.content}
-                </Bubble>
-              ))}
-              {thread.pending.map((p) => (
-                <li key={p.id} className="flex flex-col items-end gap-1">
-                  <p className={`max-w-[85%] whitespace-pre-wrap break-words rounded-xl px-3 py-2 text-base ${ON_ACCENT}`}>
-                    <Text>{p.text}</Text>
-                  </p>
-                  {p.state === 'failed' ? (
-                    <span className="flex flex-wrap items-center justify-end gap-x-2 text-sm text-status-danger">
-                      {failureText(p)}
-                      {canRetry(p) && (
-                        <button
-                          type="button"
-                          onClick={() => visitor && thread.retry(visitor.sessionId, visitor.name, p)}
-                          className={`min-h-11 cursor-pointer px-1 font-semibold underline sm:min-h-6 ${FOCUS}`}
-                        >
-                          Reintentar
-                        </button>
-                      )}
-                    </span>
-                  ) : (
-                    <span className="text-xs text-text-muted">
-                      {p.state === 'sending' ? 'Enviando…' : <time dateTime={p.at}>{when(p.at)}</time>}
-                    </span>
-                  )}
-                </li>
-              ))}
-            </ul>
+            <p className="text-sm text-text-muted">Hola, {visitor.name}. Escribinos tu consulta.</p>
+            <button
+              type="button"
+              onClick={notMe}
+              className={`mb-3 min-h-11 cursor-pointer text-sm text-text-muted underline sm:min-h-6 ${FOCUS}`}
+            >
+              No soy {visitor.name}
+            </button>
+            {/* The log wraps the list: the role on the list itself would take its items away. */}
+            <div role="log" aria-live="polite" aria-relevant="additions" aria-label="Mensajes">
+              <ul className="flex flex-col gap-3">
+                {thread.messages.map((m) => (
+                  <Bubble
+                    key={m.id}
+                    own={m.author === 'client'}
+                    author={m.author === 'client' ? 'Vos' : m.author === 'bot' ? 'Asistente' : company}
+                    at={m.createdAt}
+                  >
+                    {m.content}
+                  </Bubble>
+                ))}
+                {thread.pending.map((p) => (
+                  <li key={p.id} className="flex flex-col items-end gap-1">
+                    <p className={`max-w-[85%] whitespace-pre-wrap break-words rounded-xl px-3 py-2 text-base ${ON_ACCENT}`}>
+                      <Text>{p.text}</Text>
+                    </p>
+                    {p.state === 'failed' ? (
+                      <span className="flex flex-wrap items-center justify-end gap-x-2 text-sm text-status-danger">
+                        {failureText(p)}
+                        {canRetry(p) && (
+                          <button
+                            type="button"
+                            onClick={() => thread.retry(p)}
+                            className={`min-h-11 cursor-pointer px-1 font-semibold underline sm:min-h-6 ${FOCUS}`}
+                          >
+                            Reintentar
+                          </button>
+                        )}
+                      </span>
+                    ) : (
+                      <span className="text-xs text-text-muted">
+                        {p.state === 'sending' ? 'Enviando…' : <time dateTime={p.at}>{when(p.at)}</time>}
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
             <div role="status" className="mt-3 flex flex-col gap-2 text-sm text-text-muted">
               {thread.waitsForPerson && !thread.stop && (
                 <p>Te va a responder una persona. Podés cerrar el chat y volver después.</p>
