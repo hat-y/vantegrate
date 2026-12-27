@@ -19,7 +19,7 @@ Nothing is pushed or deployed without the owner's word.
 - [x] T3 (S3-S5) action `sellium.import` of VantiOS: propose, confirm, link to undo. Same migration for the grant. Route: worker, after T2.
 - [x] T3b corrections of L7. Route: the same worker.
 - [x] T5 (S7, S8) corrections and advice in the chat. No migration, no new grant. Route: the same worker.
-- [ ] T5b rules R1-R7. Route: the same worker.
+- [x] T5b rules R1-R7. Route: the same worker.
 - [ ] T6 verification of T5 and a talk with the real model. Route: gentle-ai-verify, then inline.
 - [x] T4 independent verification of T2 and T3 (migration, grants, writes by the thousand), browser walk, `check.sh`, contracts. Route: gentle-ai-verify.
 
@@ -71,3 +71,4 @@ Nothing is pushed or deployed without the owner's word.
 - L15 Owner, verbatim: «Me gustaria que corrija solo si es que el usuario lo dice y si el usuario le dice que quiere corregirlo de tal manera que lo haga, en caso que el usuario quiera tener algun consejo de como arreglarla que le diga el asistente como sse podria corregir, que le ofreezca si quiere que le corrija asi y si el usuario dice que si que lo corrija». Asked what the model may see to advise (only the wrong cell, the whole row with the error, or nothing), he chose «La fila completa que tiene el error».
 - L16 T5 built (RED and GREEN; core, vantios_a, vantios_c, web 5558). Addition to the design: tool results are not kept between messages, so `corrections: []` means «show the current draft again, change nothing», to be able to advise later without losing what was corrected.
 - L17 Verification of T5 (d909f0cb): six blockers with tests, and the talk with the real model found another. A good row could be opened by repeating its code in another one; `corrections` worked on a draft of another file or object; `on_existing` was lost; the card cut long values and hid corrections after the twentieth; two corrections at once left two cards; approving after an edit in the screen saved what the card did not say; a field written another way escaped the rule of hidden fields. Real model: told «un número entero, como 12», it proposed that and took «si, dale» as 12. Answer: R1-R7. Accepted: the stored card keeps the values before and after of the corrected cells; if a correction leaves nothing to save, the panel shows the earlier card with its buttons and approving says it was already resolved.
+- L18 R1-R7 built, one test per rule at least (RED seen but for the unit test of R7); core 671, vantios_a 118, vantios_b 244, vantios_c 62, web 5559. If the sheet or the titles are changed in the screen, the chat no longer changes rows of that draft.

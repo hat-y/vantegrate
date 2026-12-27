@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type {
+  VantiosCardDto,
   VantiosEvent,
   VantiosRunContext,
   VantiosThreadDetailDto,
@@ -38,16 +39,18 @@ function isAbort(err: unknown): boolean {
 }
 
 /** The load of a card of an import, from its link to the review. */
-function loadOf(tool: string, href?: string): string | null {
-  return tool === 'sellium.import' ? (/[?&]load=([^&]+)/.exec(href ?? '')?.[1] ?? null) : null;
+function loadOf(card?: VantiosCardDto): string | null {
+  return /[?&]load=([^&]+)/.exec(card?.link?.href ?? '')?.[1] ?? null;
 }
 
-/** A card of that load still waiting for an answer. */
-function replaceable(confirm: PendingConfirm, load: string): boolean {
+/** A card still waiting that `next` takes the place of: same file and object, or same load. */
+function replaceable(confirm: PendingConfirm, next: VantiosCardDto): boolean {
   const { kind } = confirm.state;
+  if (confirm.tool !== 'sellium.import' || (kind !== 'pending' && kind !== 'failed')) return false;
+  const { card } = confirm;
   return (
-    (kind === 'pending' || kind === 'failed') &&
-    loadOf(confirm.tool, confirm.card?.link?.href) === load
+    (!!next.group && card?.group === next.group) ||
+    (!!loadOf(next) && loadOf(card) === loadOf(next))
   );
 }
 
@@ -184,11 +187,11 @@ export function useVantiosChat(getContext: () => VantiosRunContext | null) {
         case 'ACTION_CONFIRM_REQUIRED': {
           flush();
           const d = event.data;
-          const load = loadOf(d.tool, d.card?.link?.href);
-          if (load) {
+          const next = d.tool === 'sellium.import' ? d.card : undefined;
+          if (next) {
             setMessages((list) =>
               list.map((m) =>
-                m.id !== aid && m.confirm && replaceable(m.confirm, load)
+                m.id !== aid && m.confirm && replaceable(m.confirm, next)
                   ? { ...m, confirm: { ...m.confirm, state: { kind: 'replaced' } } }
                   : m,
               ),

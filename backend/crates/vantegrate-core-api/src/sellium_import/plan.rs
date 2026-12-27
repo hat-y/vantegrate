@@ -54,9 +54,17 @@ pub(crate) struct Setup {
     pub corrections: BTreeMap<u32, BTreeMap<String, Option<String>>>,
     #[serde(default)]
     pub left_out: BTreeSet<u32>,
-    /// The conversation of VantiOS that made the draft.
+    /// The conversation of VantiOS that made the draft, and the file it came from.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thread: Option<Uuid>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attachment: Option<Uuid>,
+    /// The rows with a problem in the file as it came: the ones the chat may change.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub open: BTreeSet<u32>,
+    /// The corrected cells, the last one changed at the end.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub recent: Vec<(u32, String)>,
 }
 
 /// What the person may do with the object, and what its fields are to them.
@@ -361,7 +369,7 @@ impl Plan {
 }
 
 /// A value as two rows are compared for being the same record (migration 0090).
-fn comparable(field: &str, raw: &str) -> Option<String> {
+pub(super) fn comparable(field: &str, raw: &str) -> Option<String> {
     let out = if field == IDENTIFICATION {
         let out: String = raw
             .to_lowercase()
@@ -931,11 +939,7 @@ fn plan_row(
             .and_then(Value::as_str)
             .is_some_and(|e| !crate::duplicates::looks_like_email(e.trim()))
     {
-        problems.push(named.problem(
-            &out.texts,
-            EMAIL,
-            "Escribí un correo válido, como nombre@dominio.com.",
-        ));
+        problems.push(named.problem(&out.texts, EMAIL, columns::EMAIL_REASON));
     }
     if !problems.is_empty() {
         out.act = Act::Problem;

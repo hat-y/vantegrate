@@ -417,6 +417,9 @@ pub struct VantiosCardDto {
     pub notices: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fields: Vec<VantiosCardFieldDto>,
+    /// Cards of the same thing: a later one takes the place of the earlier.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
     /// The screen where the proposal can be looked at before confirming.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub link: Option<VantiosCardLinkDto>,

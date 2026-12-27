@@ -92,6 +92,10 @@ struct ReadOnly<T> {
 }
 
 impl<T: ToolExecutor> ToolExecutor for ReadOnly<T> {
+    async fn stored_arguments(&mut self, tool: &str, args: &Value) -> Value {
+        self.inner.stored_arguments(tool, args).await
+    }
+
     async fn execute(&mut self, tool: &str, args: &Value) -> ToolOutput {
         if is_write_tool(tool) || !self.allowed.iter().any(|a| a == tool) {
             let summary = "No tenés acceso a esa herramienta.".to_string();

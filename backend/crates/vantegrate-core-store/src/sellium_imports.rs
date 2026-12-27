@@ -185,22 +185,36 @@ impl TenantTx {
         Ok(())
     }
 
-    /// The person's newest load made in a conversation: `(id, object, file name, status,
-    /// expired)`.
+    /// The person's newest load of one attachment and object made in a conversation:
+    /// `(id, status, expired)`.
     pub async fn latest_thread_import(
         &mut self,
         user: Uuid,
         thread: Uuid,
-    ) -> Result<Option<(Uuid, String, String, String, bool)>, StoreError> {
+        attachment: Uuid,
+        object: &str,
+    ) -> Result<Option<(Uuid, String, bool)>, StoreError> {
         Ok(sqlx::query_as(
-            "SELECT id, object, file_name, status, expires_at < now() FROM sellium_imports \
-             WHERE user_id = $1 AND setup ->> 'thread' = $2 \
-             ORDER BY created_at DESC, id DESC LIMIT 1",
+            "SELECT id, status, expires_at < now() FROM sellium_imports \
+             WHERE user_id = $1 AND setup ->> 'thread' = $2 AND setup ->> 'attachment' = $3 \
+               AND object = $4 ORDER BY id DESC LIMIT 1",
         )
         .bind(user)
         .bind(thread.to_string())
+        .bind(attachment.to_string())
+        .bind(object)
         .fetch_optional(&mut **self)
         .await?)
+    }
+
+    /// Alone, until the transaction ends, at making and cancelling the cards of the loads of a
+    /// conversation.
+    pub async fn lock_thread_imports(&mut self, thread: Uuid) -> Result<(), StoreError> {
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+            .bind(format!("vantios-import-cards:{}:{thread}", self.tenant_id))
+            .execute(&mut **self)
+            .await?;
+        Ok(())
     }
 
     /// The load is saved: the sheets are dropped and it can be undone for 30 days.

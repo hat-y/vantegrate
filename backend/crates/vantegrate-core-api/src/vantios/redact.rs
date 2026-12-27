@@ -123,7 +123,11 @@ impl Reader {
         // A call that names no object may be about either.
         let unnamed = import && !names("Product") && !names("Customer");
         let lower: Vec<String> = if import {
-            pieces.iter().map(|p| p.to_lowercase()).collect()
+            // Long arguments are kept as a text, with its quotes escaped.
+            pieces
+                .iter()
+                .map(|p| p.to_lowercase().replace("\\\"", "\""))
+                .collect()
         } else {
             Vec::new()
         };

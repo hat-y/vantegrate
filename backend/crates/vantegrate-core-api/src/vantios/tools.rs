@@ -285,6 +285,14 @@ impl ToolExecutor for DbTools {
             .then(|| super::write_tools::order_door(&self.principal))
     }
 
+    async fn stored_arguments(&mut self, tool: &str, args: &Value) -> Value {
+        if tool == super::write_tools::IMPORT_FILE {
+            self.keyed_corrections(args).await
+        } else {
+            args.clone()
+        }
+    }
+
     async fn execute(&mut self, tool: &str, args: &Value) -> ToolOutput {
         if tool == ENABLE_TOOLS {
             return match self.enable_toolset(args) {

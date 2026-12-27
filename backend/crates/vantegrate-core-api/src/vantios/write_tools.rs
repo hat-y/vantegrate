@@ -10,6 +10,7 @@
 
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
+use vantegrate_core_metadata::builtin;
 use vantegrate_core_metadata::records::payload_key;
 use vantegrate_core_store::TenantTx;
 use vantegrate_core_store::chat::ChatConversation;
@@ -40,6 +41,7 @@ use crate::capability::Principal;
 use crate::chat_console::{
     AssignInput, assign_in_tx, ensure_in_scope, hitl_in_tx, is_live, set_closed_in_tx,
 };
+use crate::custom_fields::field_list;
 use crate::custom_objects::{load_by_api_name, object_not_found};
 use crate::error::ApiError;
 use crate::modules::console_licence;
@@ -53,7 +55,7 @@ use crate::records::{
     create_in_tx, preview_create_in_tx, preview_update_in_tx, soft_delete_or_restore_in_tx,
     update_in_tx,
 };
-use crate::sellium_import::{Change, Latest, Proposal, Refused, Screen};
+use crate::sellium_import::{Change, Latest, Proposal, Refused, Screen, resolve_field};
 use crate::validation::MAX_DISPLAY_NAME_CHARS;
 
 pub const REPROCESS_DOC: &str = "arconte.reprocess_doc";
@@ -263,7 +265,7 @@ pub(super) fn definition(tool: &str) -> Option<(&'static str, Value)> {
             }, "required": ["object", "id"]}),
         ),
         IMPORT_FILE => (
-            "Propone traer productos o clientes desde un Excel o CSV que la persona adjuntó en esta conversación. Revisa el archivo y dice cuántos son nuevos, cuántos se actualizan y cuántas filas tienen problemas; no necesitás ver sus filas. Si hay filas con problemas, decí cuáles son y por qué, y ofrecé corregirlas antes de aprobar. No guarda nada: la persona tiene que confirmarlo en pantalla. Para ver o deshacer una carga ya guardada, aunque sea de otra conversación, no uses esta herramienta: la persona entra a la lista de Productos o Clientes, «Nuevo», «Muchos, desde un Excel o CSV», y ahí están sus «Cargas anteriores» de los últimos 30 días. No digas que no hay ninguna: no las ves. Para corregir, mandá `corrections` sobre la revisión hecha en esta conversación: solo lo que la persona diga o acepte, y solo filas con problemas. Si pregunta cómo arreglar una fila, proponé un valor sacado de lo que dice esa fila y preguntá «¿la corrijo así?» antes de hacerlo; no inventes un precio, un stock ni un código que no esté en la fila: pedíselo. Para volver a ver las filas con problemas sin cambiar nada, mandá `corrections` vacío. Después de corregir, contá qué cambió y que tiene que aprobar la tarjeta nueva.",
+            "Propone traer productos o clientes desde un Excel o CSV que la persona adjuntó en esta conversación. Revisa el archivo y dice cuántos son nuevos, cuántos se actualizan y cuántas filas tienen problemas; no necesitás ver sus filas. Si hay filas con problemas, decí cuáles son y por qué, y ofrecé corregirlas antes de aprobar. No guarda nada: la persona tiene que confirmarlo en pantalla. Para ver o deshacer una carga ya guardada, aunque sea de otra conversación, no uses esta herramienta: la persona entra a la lista de Productos o Clientes, «Nuevo», «Muchos, desde un Excel o CSV», y ahí están sus «Cargas anteriores» de los últimos 30 días. No digas que no hay ninguna: no las ves. Para corregir, mandá `corrections` sobre la revisión hecha en esta conversación: solo lo que la persona diga o acepte, y solo filas con problemas. Si pregunta cómo arreglar una fila, proponé un valor sacado de lo que dice esa fila y preguntá «¿la corrijo así?» antes de hacerlo; no inventes un precio, un stock ni un código que no esté en la fila: pedíselo. Para volver a ver las filas con problemas sin cambiar nada, mandá `corrections` vacío. Un «sí» de la persona solo acepta un valor concreto que propusiste para esa fila y ese campo en tu mensaje anterior, tomado o convertido de lo que dice esa fila («doce» → 12); un ejemplo nunca es una propuesta; si la fila no tiene el valor, volvé a pedirlo. Después de la primera lista respondé corto: qué cambió, cuántas quedan y que tiene que aprobar la tarjeta nueva.",
             json!({"type": "object", "properties": {
                 "object": {"type": "string", "enum": ["Product", "Customer"], "description": "Qué trae el archivo, según sus títulos: productos o clientes. Si no se entiende, preguntá."},
                 "file": {"type": "string", "description": "Nombre del archivo adjunto; si falta, la planilla más nueva."},
@@ -287,6 +289,32 @@ pub(super) fn definition(tool: &str) -> Option<(&'static str, Value)> {
         ),
         _ => return None,
     })
+}
+
+/// The result of a call that left an action waiting for the person.
+fn waiting(
+    tool: &str,
+    pending_action_id: Uuid,
+    title: String,
+    summary: String,
+    card: Option<VantiosCardDto>,
+    content: String,
+) -> ToolOutput {
+    ToolOutput {
+        status: VantiosToolStatus::Ok,
+        summary: "Esperando tu confirmación".into(),
+        content,
+        sources: Vec::new(),
+        confirm: Some(Box::new(ConfirmRequest {
+            pending_action_id: pending_action_id.to_string(),
+            tool: tool.to_string(),
+            title,
+            summary,
+            card: card.map(Box::new),
+        })),
+        visual_report: None,
+        activate_tools: Vec::new(),
+    }
 }
 
 /// What a proposal stores and shows.
@@ -443,16 +471,18 @@ impl DbTools {
             WRITE_ORDER => Some(self.draft_order_create(args).await?),
             _ => None,
         };
-        // It reads a file within a reading turn, so it manages its own transactions too.
-        let mut told = None;
-        let order = match tool {
-            IMPORT_FILE => {
-                let (draft, figures) = self.draft_import(args).await?;
-                told = Some(figures);
-                Some(draft)
-            }
-            _ => order,
-        };
+        // A load reads a file and stores its own card, so it manages its own transactions.
+        if tool == IMPORT_FILE {
+            let proposal = self.propose_import(args).await?;
+            return Ok(waiting(
+                tool,
+                proposal.pending_action_id,
+                proposal.title,
+                proposal.summary,
+                Some(proposal.card),
+                proposal.told,
+            ));
+        }
         let args = &self.with_lookups(tool, args).await?;
         let mut tx = begin(&self.state, &self.principal.tenant).await?;
         let draft = match tool {
@@ -507,25 +537,17 @@ impl DbTools {
         } else {
             spec.label
         };
-        Ok(ToolOutput {
-            status: VantiosToolStatus::Ok,
-            summary: "Esperando tu confirmación".into(),
-            content: told.unwrap_or_else(|| {
-                format!(
-                    "La acción «{shown}» NO se ejecutó: quedó pendiente hasta que el usuario la confirme en pantalla. Avisale que tiene que confirmarla y no la repitas."
-                )
-            }),
-            sources: Vec::new(),
-            confirm: Some(Box::new(ConfirmRequest {
-                pending_action_id: pending_action_id.to_string(),
-                tool: tool.to_string(),
-                title: draft.title,
-                summary: draft.summary,
-                card: draft.card.map(Box::new),
-            })),
-            visual_report: None,
-            activate_tools: Vec::new(),
-        })
+        let content = format!(
+            "La acción «{shown}» NO se ejecutó: quedó pendiente hasta que el usuario la confirme en pantalla. Avisale que tiene que confirmarla y no la repitas."
+        );
+        Ok(waiting(
+            tool,
+            pending_action_id,
+            draft.title,
+            draft.summary,
+            draft.card,
+            content,
+        ))
     }
 
     /// The arguments of a create or edit with every looked-up record named by the person resolved
@@ -579,23 +601,14 @@ impl DbTools {
     }
 
     /// The load of a spreadsheet this person attached to this conversation, or the draft made
-    /// of it with the corrections the person asked for, and what the model is told. File and
-    /// draft are found here: no id comes from the model.
-    async fn draft_import(&self, args: &Value) -> Result<(Draft, String), Failed> {
+    /// of it with the corrections the person asked for. It stores its own waiting action. File
+    /// and draft are found here: no id comes from the model.
+    async fn propose_import(&self, args: &Value) -> Result<Proposal, Failed> {
         let word = |key: &str| args.get(key).and_then(Value::as_str).map(str::trim);
-        let object = word("object").filter(|o| ["Product", "Customer"].contains(o));
+        let object = word("object")
+            .filter(|o| ["Product", "Customer"].contains(o))
+            .ok_or_else(|| Failed::new("Decí si el archivo trae productos o clientes."))?;
         let changes = changes_of(args)?;
-        if let Some(changes) = changes.as_deref().filter(|c| !c.is_empty()) {
-            return match self.latest_load().await? {
-                Latest::Draft { id, object, .. } => self.correct_import(id, &object, changes).await,
-                Latest::Saved => Err(Failed::new(
-                    "Esa carga ya se guardó: desde el chat no se corrige. No se cambió nada.",
-                )),
-                Latest::Missing => Err(Failed::new(
-                    "No hay una revisión abierta en esta conversación. Pedile que revise el archivo de nuevo. No se cambió nada.",
-                )),
-            };
-        }
         let on_existing = word("on_existing").filter(|s| !s.is_empty());
         if on_existing.is_some_and(|s| !["update", "skip"].contains(&s)) {
             return Err(Failed::new(
@@ -620,25 +633,54 @@ impl DbTools {
             });
         let nav = navigation_for(&mut tx, &self.principal).await?;
         drop(tx);
-        // An empty list looks again at the draft of that same file, keeping its corrections.
-        if changes.is_some()
-            && let Latest::Draft {
-                id,
-                object: drafted,
-                file_name,
-            } = self.latest_load().await?
-            && object.is_none_or(|o| o == drafted)
-            && found.as_ref().is_some_and(|f| f.file_name == file_name)
-        {
-            return self.correct_import(id, &drafted, &[]).await;
+        let slug = import_screen(&nav, object);
+        // Corrections, or an empty list to look again, work on the draft of this very file.
+        if let Some(changes) = &changes {
+            let latest = match &found {
+                Some(file) => {
+                    crate::sellium_import::latest(
+                        &self.state,
+                        &self.principal,
+                        self.thread_id,
+                        file.id,
+                        object,
+                    )
+                    .await?
+                }
+                None => Latest::Missing,
+            };
+            match (latest, &found) {
+                (Latest::Draft(id), Some(file)) => {
+                    return crate::sellium_import::correct_load(
+                        &self.state,
+                        &self.principal,
+                        id,
+                        changes,
+                        on_existing,
+                        self.screen(&slug, file.id),
+                    )
+                    .await
+                    .map_err(import_failure);
+                }
+                (Latest::Saved, _) if !changes.is_empty() => {
+                    return Err(Failed::new(
+                        "Esa carga ya se guardó: desde el chat no se corrige. No se cambió nada.",
+                    ));
+                }
+                _ if !changes.is_empty() => {
+                    return Err(Failed::new(
+                        "No hay una revisión abierta de ese archivo en esta conversación. Pedile que lo revise primero. No se cambió nada.",
+                    ));
+                }
+                _ => {}
+            }
         }
-        let object =
-            object.ok_or_else(|| Failed::new("Decí si el archivo trae productos o clientes."))?;
         let Some(row) = found else {
             return Err(Failed::new(
                 "No encontré esa planilla entre las que la persona adjuntó en esta conversación. Pedile que adjunte el Excel (.xlsx) o CSV.",
             ));
         };
+        let attachment = row.id;
         let Some(file) = attachments::load(&self.state, &self.principal, vec![row])
             .await?
             .pop()
@@ -648,54 +690,105 @@ impl DbTools {
         let turn = crate::sellium_import::turn()
             .await
             .map_err(|e| Failed::new(&e.detail))?;
-        let slug = import_screen(&nav, object);
-        let proposal = crate::sellium_import::propose(
+        crate::sellium_import::propose(
             &self.state,
             &self.principal,
             object,
             &file.row.file_name,
             file.bytes,
             on_existing,
-            self.screen(&slug),
+            self.screen(&slug, attachment),
             &turn,
         )
         .await
-        .map_err(import_failure)?;
-        Ok(drafted(proposal))
+        .map_err(import_failure)
     }
 
-    fn screen<'a>(&'a self, slug: &'a str) -> Screen<'a> {
+    /// The arguments of an import as they are kept: each field of a correction by its key, and
+    /// no value of one that is not a field, which the rule of hidden fields could not place.
+    pub(super) async fn keyed_corrections(&self, args: &Value) -> Value {
+        const UNKNOWN: &str = "(campo no reconocido)";
+        let Some(said) = args.as_object() else {
+            return json!("(argumentos no válidos)");
+        };
+        let mut kept = said.clone();
+        let Some(corrections) = said.get("corrections").filter(|c| !c.is_null()) else {
+            return Value::Object(kept);
+        };
+        let fields = self.import_fields(said.get("object")).await;
+        let list: Vec<Value> = corrections
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|item| {
+                let mut out = Map::new();
+                for key in ["row", "leave_out"] {
+                    if let Some(v) = item.get(key) {
+                        out.insert(key.into(), v.clone());
+                    }
+                }
+                let written = item.get("field").and_then(Value::as_str);
+                let key = written.and_then(|w| {
+                    resolve_field(fields.iter().map(|(k, l)| (k.as_str(), l.as_str())), w)
+                });
+                match (key, written) {
+                    (Some(key), _) => {
+                        out.insert("field".into(), json!(key));
+                        if let Some(v) = item.get("value") {
+                            out.insert("value".into(), v.clone());
+                        }
+                    }
+                    (None, written) => {
+                        if let Some(written) = written {
+                            out.insert("field".into(), json!(written));
+                        }
+                        if item.get("value").is_some() {
+                            out.insert("value".into(), json!(UNKNOWN));
+                        }
+                    }
+                }
+                Value::Object(out)
+            })
+            .collect();
+        kept.insert("corrections".into(), Value::Array(list));
+        Value::Object(kept)
+    }
+
+    /// `(key, label)` of every field of the object a call names, or of both; none when they
+    /// cannot be read, so no value is kept.
+    async fn import_fields(&self, object: Option<&Value>) -> Vec<(String, String)> {
+        let named = object.and_then(Value::as_str);
+        let objects: Vec<&str> = ["Product", "Customer"]
+            .into_iter()
+            .filter(|o| named.is_none_or(|n| n != "Product" && n != "Customer" || n == *o))
+            .collect();
+        let read = async {
+            let mut tx = begin(&self.state, &self.principal.tenant).await?;
+            let mut out = Vec::new();
+            for api_name in objects {
+                let object = load_by_api_name(&mut tx, api_name).await?;
+                let mut fields = field_list(&mut tx, &object, false).await?.items;
+                for field in &mut fields {
+                    builtin::present(&object.api_name, field);
+                    out.push((
+                        payload_key(&field.api_name).to_string(),
+                        field.label.clone(),
+                    ));
+                }
+            }
+            Ok::<_, ApiError>(out)
+        };
+        read.await.unwrap_or_default()
+    }
+
+    fn screen<'a>(&'a self, slug: &'a str, attachment: Uuid) -> Screen<'a> {
         Screen {
             slug,
             delimiter: &self.delimiter,
             thread: self.thread_id,
+            attachment,
+            expires_at: chrono::Utc::now() + chrono::Duration::minutes(PENDING_TTL_MINUTES),
         }
-    }
-
-    async fn latest_load(&self) -> Result<Latest, ApiError> {
-        crate::sellium_import::latest(&self.state, &self.principal, self.thread_id).await
-    }
-
-    async fn correct_import(
-        &self,
-        id: Uuid,
-        object: &str,
-        changes: &[Change],
-    ) -> Result<(Draft, String), Failed> {
-        let mut tx = begin(&self.state, &self.principal.tenant).await?;
-        let nav = navigation_for(&mut tx, &self.principal).await?;
-        drop(tx);
-        let slug = import_screen(&nav, object);
-        let proposal = crate::sellium_import::correct_load(
-            &self.state,
-            &self.principal,
-            id,
-            changes,
-            self.screen(&slug),
-        )
-        .await
-        .map_err(import_failure)?;
-        Ok(drafted(proposal))
     }
 
     async fn draft_approval(&self, tx: &mut TenantTx, args: &Value) -> Result<Draft, Failed> {
@@ -1585,18 +1678,6 @@ fn changes_of(args: &Value) -> Result<Option<Vec<Change>>, Failed> {
         })
         .collect::<Result<_, _>>()
         .map(Some)
-}
-
-fn drafted(proposal: Proposal) -> (Draft, String) {
-    (
-        Draft {
-            payload: proposal.payload,
-            title: proposal.title,
-            summary: proposal.summary,
-            card: Some(proposal.card),
-        },
-        proposal.told,
-    )
 }
 
 fn import_failure(refused: Refused) -> Failed {

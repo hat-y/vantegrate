@@ -252,6 +252,12 @@ async fn save_load(
     Ok(saved.load)
 }
 
+/// What a card showed of a draft beyond the figures the screen also sends.
+pub(super) struct Shown<'a> {
+    pub categories: u32,
+    pub draft: &'a Value,
+}
+
 /// A saved load; `earlier` when it already was and nothing was written now.
 pub(super) struct Saved {
     pub load: ImportDto,
@@ -259,14 +265,14 @@ pub(super) struct Saved {
 }
 
 /// Saves a claimed load in the caller's transaction, which the caller commits.
-/// `expected_categories` is for a caller that showed how many would be created; the screen sends
-/// no such figure.
+/// `shown` is for a caller that showed a card: what the card said must still hold. The screen
+/// sends no such thing.
 pub(super) async fn save_in_tx(
     tx: &mut TenantTx,
     principal: &Principal,
     id: &str,
     request: &ImportConfirmRequest,
-    expected_categories: Option<u32>,
+    shown: Option<&Shown<'_>>,
     turn: &Turn,
 ) -> Result<Saved, ApiError> {
     let mut loaded = load(tx, principal, id, true, turn).await?;
@@ -281,12 +287,15 @@ pub(super) async fn save_in_tx(
     // Checked again, with what there is now.
     let sheet = chosen(&loaded)?;
     let context = plan::context(tx, principal, &loaded.row.object).await?;
+    if let Some(shown) = shown {
+        super::assistant::as_shown(&context, &loaded.setup, shown.draft)?;
+    }
     let plan = plan::build(tx, principal, &context, sheet, &loaded.setup).await?;
     let summary = plan.summary();
     let new_categories = plan.new_categories().len() as u32;
     if summary.new != request.expected_new
         || summary.update != request.expected_update
-        || expected_categories.is_some_and(|n| n != new_categories)
+        || shown.is_some_and(|s| s.categories != new_categories)
     {
         return Err(ApiError::conflict(
             "IMPORT_REVIEW_CHANGED",

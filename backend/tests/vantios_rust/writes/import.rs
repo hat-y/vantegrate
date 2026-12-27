@@ -1081,3 +1081,389 @@ async fn a_reviewer_never_reads_the_value_of_a_correction_of_a_field_they_may_no
         assert_eq!(calls.contains("8765"), sees, "{calls}");
     }
 }
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn a_good_row_is_not_unlocked_by_repeating_its_code_in_an_earlier_row() {
+    let p = proposed("unlock").await;
+    let thread = new_thread(&env("TENANCY_BASE_URL"), ACME, &p.token, None).await;
+    let tag = word("unl");
+    let file = format!("Nombre,SKU,Precio\nMala,{tag}-bad,treinta\nBuena,{tag}-good,100\n");
+    attach(&p.token, &thread, "lista.csv", file.as_bytes()).await;
+    propose(&p.token, &thread, json!({ "object": "Product" })).await;
+    correct(
+        &p.token,
+        &thread,
+        json!([{ "row": 2, "field": "SKU", "value": format!("{tag}-good") }]),
+    )
+    .await;
+    let t = correct(
+        &p.token,
+        &thread,
+        json!([{ "row": 3, "field": "Precio", "value": "1" }]),
+    )
+    .await;
+    assert!(t.told.contains("desde el chat no se cambia"), "{}", t.told);
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn an_empty_list_never_reviews_an_older_file_of_the_same_name() {
+    let (token, thread) = ready(&importer()).await;
+    let tag = word("again");
+    let old = format!("Nombre,SKU,Precio\nUno,{tag}-1,10\n");
+    let new = format!("Nombre,SKU,Precio\nUno,{tag}-1,99\nDos,{tag}-2,20\n");
+    attach(&token, &thread, "lista.csv", old.as_bytes()).await;
+    propose(&token, &thread, json!({ "object": "Product" })).await;
+    attach(&token, &thread, "lista.csv", new.as_bytes()).await;
+    let t = propose(
+        &token,
+        &thread,
+        json!({ "object": "Product", "corrections": [] }),
+    )
+    .await;
+    assert_eq!(value(&t.card, "Nuevos"), Some("2".into()), "{}", t.card);
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn corrections_that_name_another_file_change_nothing() {
+    let p = proposed("other-file").await;
+    let before = setup_of(&p.load).await;
+    let args = json!({ "object": "Customer", "file": "clientes.csv",
+        "corrections": [{ "row": 4, "field": "Nombre", "value": "Otro" }] });
+    let t = propose(&p.token, &p.thread, args).await;
+    assert_eq!(t.action, None, "{}", t.told);
+    assert_eq!(setup_of(&p.load).await, before);
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn on_existing_is_kept_when_it_comes_with_a_correction() {
+    let p = proposed("skip").await;
+    let args = json!({ "object": "Product", "on_existing": "skip",
+        "corrections": [{ "row": 4, "field": "Precio", "value": "30" }] });
+    propose(&p.token, &p.thread, args).await;
+    assert_eq!(setup_of(&p.load).await["on_existing"], "skip");
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn the_card_shows_every_correction_whole() {
+    let (token, thread) = ready(&importer()).await;
+    let tag = word("whole");
+    let mut file = "Nombre,SKU,Precio\n".to_string();
+    for i in 0..30 {
+        file.push_str(&format!("N{i},{tag}-{i},x\n"));
+    }
+    attach(&token, &thread, "lista.csv", file.as_bytes()).await;
+    propose(&token, &thread, json!({ "object": "Product" })).await;
+    let long = format!("{} FINAL", "a".repeat(80));
+    let mut changes = vec![json!({ "row": 2, "field": "Nombre", "value": long })];
+    changes.extend((2..32).map(|row| json!({ "row": row, "field": "Precio", "value": "10" })));
+    let t = correct(&token, &thread, json!(changes)).await;
+    assert_eq!(value(&t.card, "Fila 2 · Nombre"), Some(long), "{}", t.card);
+    assert!(value(&t.card, "Fila 31 · Precio").is_some(), "{}", t.card);
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn two_corrections_at_once_leave_one_card_to_approve() {
+    let p = proposed("race").await;
+    let path = format!("/api/v1/ai/actions/{}/reject", p.action);
+    call(Method::POST, ACME, &path, Some(&p.token), None)
+        .await
+        .assert_status(200);
+    let pool = sql().await;
+    let mut lock = pool.begin().await.unwrap();
+    sqlx::query("LOCK TABLE ai_pending_actions IN SHARE MODE")
+        .execute(&mut *lock)
+        .await
+        .unwrap();
+    let fix = |v: &str| json!([{ "row": 4, "field": "Precio", "value": v }]);
+    let pause = |ms| tokio::time::sleep(std::time::Duration::from_millis(ms));
+    let (_, _, ()) = tokio::join!(
+        correct(&p.token, &p.thread, fix("11")),
+        async {
+            pause(1500).await;
+            correct(&p.token, &p.thread, fix("22")).await
+        },
+        async {
+            pause(3000).await;
+            lock.commit().await.unwrap();
+        }
+    );
+    let waiting: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM ai_pending_actions WHERE thread_id = $1 AND status = 'pending'",
+    )
+    .bind(Uuid::parse_str(&p.thread).unwrap())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(waiting, 1);
+}
+
+// ── R1-R7 (L17) ────────────────────────────────────────────────────────────────────────────────
+
+async fn waiting_cards(thread: &str) -> i64 {
+    sqlx::query_scalar(
+        "SELECT count(*) FROM ai_pending_actions WHERE thread_id = $1 AND status = 'pending'",
+    )
+    .bind(Uuid::parse_str(thread).unwrap())
+    .fetch_one(&sql().await)
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn a_row_repeated_by_a_correction_names_it_and_the_wrong_row_can_still_be_fixed() {
+    let (token, thread) = ready(&importer()).await;
+    let tag = word("cause");
+    let file =
+        format!("Nombre,SKU,Precio\nMala {tag},{tag}-bad,treinta\nIntacta {tag},{tag}-good,4321\n");
+    attach(&token, &thread, "lista.csv", file.as_bytes()).await;
+    propose(&token, &thread, json!({ "object": "Product" })).await;
+    let repeat = json!([{ "row": 2, "field": "SKU", "value": format!("{tag}-good") }]);
+    let t = correct(&token, &thread, repeat).await;
+    // The row the correction broke is named with its cause, and nothing it says is told.
+    assert!(
+        t.told.contains("por la corrección de la fila 2"),
+        "{}",
+        t.told
+    );
+    assert!(!t.told.contains("4321"), "{}", t.told);
+    let t = correct(
+        &token,
+        &thread,
+        json!([{ "row": 3, "field": "Precio", "value": "1" }]),
+    )
+    .await;
+    assert_eq!(t.action, None, "{}", t.told);
+    assert!(
+        t.told.contains("por la corrección de la fila 2"),
+        "{}",
+        t.told
+    );
+    let t = correct(
+        &token,
+        &thread,
+        json!([{ "row": 2, "field": "SKU", "value": format!("{tag}-bad") },
+               { "row": 2, "field": "Precio", "value": "30" }]),
+    )
+    .await;
+    assert_eq!(value(&t.card, "Nuevos"), Some("2".into()), "{}", t.card);
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn each_file_and_object_is_corrected_in_its_own_review() {
+    let mut grants = importer();
+    grants
+        .extend(["customers:read", "customers:create", "customers.Name:edit"].map(str::to_string));
+    let (token, thread) = ready(&grants).await;
+    let tag = word("two");
+    let goods = format!("Nombre,SKU,Precio\nUno,{tag}-1,10\nDos,{tag}-2,x\n");
+    attach(&token, &thread, "productos.csv", goods.as_bytes()).await;
+    let t = propose(&token, &thread, json!({ "object": "Product" })).await;
+    let (first, load) = (t.action.clone().unwrap(), load_of(&t.card));
+    let people = format!("Nombre\nCliente {tag}\n");
+    attach(&token, &thread, "clientes.csv", people.as_bytes()).await;
+    let t = propose(&token, &thread, json!({ "object": "Customer" })).await;
+    let customers = t.action.clone().unwrap_or_else(|| panic!("{}", t.told));
+    let before = setup_of(&load).await;
+    let fix = json!([{ "row": 3, "field": "Precio", "value": "20" }]);
+
+    // The newest sheet is the customers one: without the file's name there is nothing to fix.
+    let t = correct(&token, &thread, fix.clone()).await;
+    assert_eq!(t.action, None, "{}", t.told);
+    assert!(t.told.contains("No hay una revisión abierta"), "{}", t.told);
+    let args = json!({ "object": "Customer", "file": "productos.csv", "corrections": fix });
+    let t = propose(&token, &thread, args).await;
+    assert_eq!(t.action, None, "{}", t.told);
+    assert_eq!(setup_of(&load).await, before);
+
+    let args = json!({ "object": "Product", "file": "productos.csv", "corrections": fix });
+    let t = propose(&token, &thread, args).await;
+    assert!(t.action.is_some(), "{}", t.told);
+    assert_eq!(pending_status(&first).await, "rejected");
+    assert_eq!(pending_status(&customers).await, "pending");
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn a_card_is_approved_only_while_the_draft_and_the_fields_are_what_it_showed() {
+    let p = proposed("shown").await;
+    let path = format!("/api/v1/sellium/imports/{}/rows/2", p.load);
+    let body = json!({ "values": { "Name": "Otro nombre" } });
+    call(Method::PATCH, ACME, &path, Some(&p.token), Some(body))
+        .await
+        .assert_status(200);
+    let refused = confirm(&p.token, &p.action).await;
+    refused.assert_status(409);
+    assert_eq!(
+        refused.body["code"], "IMPORT_REVIEW_CHANGED",
+        "{}",
+        refused.body
+    );
+    assert_eq!(products(&p.tag).await, 0);
+
+    let t = correct(&p.token, &p.thread, json!([])).await;
+    let action = t.action.clone().unwrap_or_else(|| panic!("{}", t.told));
+    set_grants(&p.token, &without("products.priceCents:edit")).await;
+    let refused = confirm(&p.token, &action).await;
+    refused.assert_status(403);
+    let detail = refused.body["detail"].as_str().unwrap();
+    assert!(detail.contains("permiso"), "{detail}");
+    assert_eq!(products(&p.tag).await, 0);
+    assert_eq!(pending_status(&action).await, "pending");
+
+    // A card stored before this rule asks to review again.
+    set_grants(&p.token, &importer()).await;
+    let old: Uuid = sqlx::query_scalar(
+        "INSERT INTO ai_pending_actions (id, tenant_id, thread_id, user_id, tool_name, payload, \
+             title, summary, expires_at) \
+         SELECT gen_random_uuid(), tenant_id, thread_id, user_id, tool_name, payload - 'draft', \
+             title, summary, expires_at FROM ai_pending_actions WHERE id = $1 RETURNING id",
+    )
+    .bind(Uuid::parse_str(&action).unwrap())
+    .fetch_one(&sql().await)
+    .await
+    .unwrap();
+    let refused = confirm(&p.token, &old.to_string()).await;
+    refused.assert_status(409);
+    let detail = refused.body["detail"].as_str().unwrap();
+    assert!(detail.contains("revise el archivo de nuevo"), "{detail}");
+    assert_eq!(products(&p.tag).await, 0);
+    confirm(&p.token, &action).await.assert_status(200);
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn what_a_card_could_not_show_whole_is_corrected_in_the_screen() {
+    let (token, thread) = ready(&importer()).await;
+    let tag = word("much");
+    let mut file = "Nombre,SKU,Precio\n".to_string();
+    for i in 0..51 {
+        file.push_str(&format!("N{i},{tag}-{i},x\n"));
+    }
+    attach(&token, &thread, "lista.csv", file.as_bytes()).await;
+    propose(&token, &thread, json!({ "object": "Product" })).await;
+    let many = |field: &str, value: &str, rows: std::ops::Range<u32>| {
+        Value::Array(
+            rows.map(|row| json!({ "row": row, "field": field, "value": value }))
+                .collect(),
+        )
+    };
+    // One row ready to save, so there is a card; its name is as long as a card takes.
+    let ready_row = json!([
+        { "row": 2, "field": "Nombre", "value": "a".repeat(200) },
+        { "row": 2, "field": "Precio", "value": "10" },
+    ]);
+    let t = correct(&token, &thread, ready_row).await;
+    let load = load_of(&t.card);
+    let before = setup_of(&load).await;
+    let link = format!("(/sellium/products/import?load={load}&step=review)");
+    let t = correct(&token, &thread, many("Nombre", &"a".repeat(201), 3..4)).await;
+    assert_eq!(t.action, None, "{}", t.told);
+    assert!(t.told.contains(&link), "{}", t.told);
+    assert_eq!(setup_of(&load).await, before);
+
+    // 100 cells are taken; one more is not.
+    correct(&token, &thread, many("Nombre", "Uno", 2..52)).await;
+    correct(&token, &thread, many("Nombre", "Uno", 52..53)).await;
+    let t = correct(&token, &thread, many("Precio", "10", 2..51)).await;
+    let action = t.action.clone().unwrap_or_else(|| panic!("{}", t.told));
+    let before = setup_of(&load).await;
+    let t = correct(&token, &thread, many("Precio", "10", 51..52)).await;
+    assert_eq!(t.action, None, "{}", t.told);
+    assert!(t.told.contains(&link), "{}", t.told);
+    assert_eq!(setup_of(&load).await, before);
+    assert_eq!(pending_status(&action).await, "pending");
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn a_review_again_or_beside_a_correction_leaves_one_card() {
+    let p = proposed("one").await;
+    let t = propose(&p.token, &p.thread, json!({ "object": "Product" })).await;
+    let second = t.action.clone().unwrap_or_else(|| panic!("{}", t.told));
+    assert_eq!(pending_status(&p.action).await, "rejected");
+    assert_eq!(waiting_cards(&p.thread).await, 1);
+
+    let pool = sql().await;
+    let mut lock = pool.begin().await.unwrap();
+    sqlx::query("LOCK TABLE ai_pending_actions IN SHARE MODE")
+        .execute(&mut *lock)
+        .await
+        .unwrap();
+    let pause = |ms| tokio::time::sleep(std::time::Duration::from_millis(ms));
+    let fix = json!([{ "row": 4, "field": "Precio", "value": "30" }]);
+    tokio::join!(
+        propose(&p.token, &p.thread, json!({ "object": "Product" })),
+        async {
+            pause(1500).await;
+            correct(&p.token, &p.thread, fix).await
+        },
+        async {
+            pause(3000).await;
+            lock.commit().await.unwrap();
+        }
+    );
+    assert_eq!(pending_status(&second).await, "rejected");
+    assert_eq!(waiting_cards(&p.thread).await, 1);
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn a_field_written_any_way_is_stored_as_its_key_and_hidden_like_it() {
+    let (token, _) = ready(&importer()).await;
+    for (written, key, grant) in [
+        ("precio.", "priceCents", "products.priceCents:read"),
+        ("_precio", "priceCents", "products.priceCents:read"),
+        ("price cents", "priceCents", "products.priceCents:read"),
+        ("PRECIO ", "priceCents", "products.priceCents:read"),
+        ("categoria", "familyId", "products.familyId:read"),
+    ] {
+        let thread = new_thread(&env("TENANCY_BASE_URL"), ACME, &token, None).await;
+        correct(
+            &token,
+            &thread,
+            json!([{ "row": 2, "field": written, "value": "8765" }]),
+        )
+        .await;
+        let path = format!("/api/v1/admin/vantios/conversations/{thread}");
+        for (extra, sees) in [(None, false), (Some(grant), true)] {
+            let grants: Vec<String> = ["tool.vantios-conversations:execute", "products:read"]
+                .into_iter()
+                .chain(extra)
+                .map(String::from)
+                .collect();
+            let reviewer = user_with(&grants).await;
+            let detail = call(Method::GET, ACME, &path, Some(&reviewer), None).await;
+            detail.assert_status(200);
+            let calls = &detail.body["turns"][0]["toolCalls"];
+            assert_eq!(
+                calls.to_string().contains("8765"),
+                sees,
+                "{written}: {calls}"
+            );
+            if sees {
+                assert_eq!(calls[0]["arguments"]["corrections"][0]["field"], key);
+            }
+        }
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn the_model_hears_the_format_in_words_and_the_card_keeps_its_examples() {
+    let p = proposed("words").await;
+    let t = propose(&p.token, &p.thread, json!({ "object": "Product" })).await;
+    assert!(t.told.contains("Escribí un importe"), "{}", t.told);
+    assert!(!t.told.contains("1.234"), "{}", t.told);
+    assert!(
+        value(&t.card, "Fila 4").unwrap().contains("como 1.234,50"),
+        "{}",
+        t.card
+    );
+}

@@ -13,7 +13,7 @@ mod save;
 
 pub(crate) use assistant::{
     Change, Latest, Proposal, Refused, Screen, TOOL, bringable, commit_save,
-    correct as correct_load, latest, outline, propose, save_proposed,
+    correct as correct_load, latest, outline, propose, resolve_field, save_proposed,
 };
 pub(crate) use read::{OLD_FORMAT, is_csv, is_old_excel};
 
@@ -544,7 +544,7 @@ async fn new_draft(
     object: &str,
     file_name: &str,
     sheets: Vec<Sheet>,
-    (on_existing, thread): (&str, Option<Uuid>),
+    (on_existing, of_chat): (&str, Option<(Uuid, Uuid)>),
 ) -> Result<(Loaded, Context), ApiError> {
     let context = plan::context(tx, principal, object).await?;
     let index = sheets
@@ -554,7 +554,7 @@ async fn new_draft(
         .unwrap_or(0);
     let mut setup = recognised(&context, &sheets, index, None);
     setup.on_existing = on_existing.into();
-    setup.thread = thread;
+    (setup.thread, setup.attachment) = of_chat.unzip();
     tx.purge_expired_imports().await.map_err(|e| internal(&e))?;
     let row = tx
         .insert_import(
@@ -654,10 +654,11 @@ async fn set_up(
         index != loaded.setup.sheet || header_row.is_some_and(|h| h != loaded.setup.header_row);
     if moved {
         let on_existing = loaded.setup.on_existing.clone();
-        let thread = loaded.setup.thread;
+        // The rows the chat could change were those of the sheet as it was: none now.
+        let (thread, attachment) = (loaded.setup.thread, loaded.setup.attachment);
         loaded.setup = recognised(&context, &loaded.sheets, index, header_row);
         loaded.setup.on_existing = on_existing;
-        loaded.setup.thread = thread;
+        (loaded.setup.thread, loaded.setup.attachment) = (thread, attachment);
     }
     if let Some(mapping) = request.mapping {
         let width = plan::titles(&loaded.sheets[index], loaded.setup.header_row).len();
@@ -792,6 +793,10 @@ fn change_row(
         {
             return Err(invalid("Ese texto es demasiado largo."));
         }
+        setup
+            .recent
+            .retain(|(row, known)| (*row, known) != (n, &field));
+        setup.recent.push((n, field.clone()));
         setup.corrections.entry(n).or_default().insert(field, value);
     }
     match left_out {

@@ -3081,6 +3081,8 @@ export interface VantiosCardDto {
 	total?: string;
 	notices?: string[];
 	fields?: VantiosCardFieldDto[];
+	/** Cards of the same thing: a later one takes the place of the earlier. */
+	group?: string;
 	/** The screen where the proposal can be looked at before confirming. */
 	link?: VantiosCardLinkDto;
 }

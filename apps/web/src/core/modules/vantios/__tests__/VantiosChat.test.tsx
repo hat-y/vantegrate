@@ -684,6 +684,37 @@ describe('VantiosChat, a load from an Excel', () => {
     expect(within(first!).getByRole('button', { name: 'Aprobar' })).toBeTruthy();
   });
 
+  it('says a new review of the same file and object replaced the card', async () => {
+    render(<VantiosChat username="Lucía" />);
+    await openPanel();
+    for (const [id, said, load] of [
+      ['act-1', 'Traé los productos', 'l1'],
+      ['act-2', 'Revisalo de nuevo', 'l2'],
+    ] as const) {
+      const live = queueStream();
+      await ask(said);
+      const href = `/sellium/products/import?load=${load}&step=review`;
+      live.push(
+        frame(1, 'ACTION_CONFIRM_REQUIRED', {
+          pending_action_id: id,
+          tool: 'sellium.import',
+          title: 'Traer productos desde un Excel',
+          summary: 'texto',
+          card: { ...clean, link: { ...link, href }, group: 'file-1:Product' },
+        }),
+      );
+      live.push(frame(2, 'RUN_FINISHED', { message_id: id, model: 'x', latency_ms: 1 }));
+      live.close();
+      await waitFor(() =>
+        expect(screen.getAllByRole('region', { name: 'Confirmar acción' })).toHaveLength(
+          id === 'act-1' ? 1 : 2,
+        ),
+      );
+    }
+    const [first] = screen.getAllByRole('region', { name: 'Confirmar acción' });
+    expect(within(first!).queryByRole('button', { name: 'Aprobar' })).toBeNull();
+  });
+
   it('never says nothing was saved when the answer is lost', async () => {
     actionStatus = 504;
     const card = await proposed(clean);

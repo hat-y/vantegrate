@@ -189,3 +189,40 @@ fn a_whole_number_is_not_explained_with_a_decimal_example() {
         assert_eq!(said.contains("3,5"), decimal, "{said}");
     }
 }
+
+/// R7: what the model is told names the format in words; the screen keeps its example.
+#[test]
+fn a_reason_for_the_model_holds_no_example_value() {
+    let kinds = [
+        TargetKind::Money,
+        TargetKind::Count,
+        TargetKind::Number,
+        TargetKind::Date,
+        TargetKind::Boolean,
+    ];
+    let mut said: Vec<String> = kinds
+        .into_iter()
+        .map(|kind| parse(&target("x", kind), "varios", Decimals::Comma, false).unwrap_err())
+        .collect();
+    said.push(
+        parse(
+            &target("x", TargetKind::Money),
+            "1,234",
+            Decimals::Comma,
+            false,
+        )
+        .unwrap_err(),
+    );
+    said.push(spanish("Name: must be an http(s) URL"));
+    said.push(EMAIL_REASON.to_string());
+    for reason in said {
+        let words = in_words(&reason);
+        for example in ["como ", "1.234", "31/12", "12", "3,5", "nombre@", "http://"] {
+            assert!(!words.contains(example), "{reason} -> {words}");
+        }
+        assert!(!words.is_empty());
+    }
+    // The screen's own texts stay.
+    let money = parse(&target("x", TargetKind::Money), "x", Decimals::Comma, false);
+    assert!(money.unwrap_err().contains("como 1.234,50"));
+}
