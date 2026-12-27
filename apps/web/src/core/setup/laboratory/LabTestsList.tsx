@@ -63,17 +63,17 @@ export function LabTestsList({ onOpen }: { onOpen: (id: string) => void }) {
         </div>
       ),
     },
-    { key: 'group', header: 'Facturas', minWidth: 120, cell: (t) => TEST_GROUP_LABEL[t.group] },
-    { key: 'when', header: 'Cuándo', minWidth: 110, cell: (t) => formatBusinessDate(t.createdAt) },
-    { key: 'readings', header: 'Lecturas', minWidth: 90, align: 'right', cell: (t) => t.readingsDone },
+    { key: 'group', header: 'Facturas', width: 130, cell: (t) => TEST_GROUP_LABEL[t.group] },
+    { key: 'when', header: 'Cuándo', width: 120, cell: (t) => formatBusinessDate(t.createdAt) },
+    { key: 'readings', header: 'Lecturas', width: 110, align: 'right', cell: (t) => t.readingsDone },
     {
       key: 'cost',
       header: 'Costo',
-      minWidth: 110,
+      width: 130,
       align: 'right',
       cell: (t) => <span className="whitespace-normal">{formatSpent(t.costMicroUsd, t.unknownCosts)}</span>,
     },
-    { key: 'result', header: 'Resultado', minWidth: 250, cell: (t) => <ResultChip test={t} /> },
+    { key: 'result', header: 'Resultado', width: 250, cell: (t) => <ResultChip test={t} /> },
   ];
 
   if (list.isError && !list.data) {
