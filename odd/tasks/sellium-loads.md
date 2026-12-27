@@ -10,12 +10,16 @@ Nothing is pushed or deployed without the owner's word.
 - S4 VantiOS needs two permissions: «el de la acción de VantiOS **y** el de la pantalla. Así, VantiOS nunca puede hacer algo que esa persona no podría hacer a mano, y podés dejar que alguien cargue Excel sin que lo haga por VantiOS.» Own grant, plus `tool.sellium-import:execute` and create/edit of the object and its fields.
 - S5 VantiOS uses «esos mismos pasos y controles» of the import: reading, review, save all or nothing, and undo; no second path that writes.
 - S6 (L14) VantiOS says which rows have problems and why, and offers to correct them, before anything is approved; also when there is nothing to save.
+- S7 VantiOS corrects rows in the chat: «que corrija solo si es que el usuario lo dice y si el usuario le dice que quiere corregirlo de tal manera que lo haga».
+- S8 VantiOS advises: «en caso que el usuario quiera tener algun consejo de como arreglarla que le diga el asistente como sse podria corregir, que le ofreezca si quiere que le corrija asi y si el usuario dice que si que lo corrija». To advise, it sees the whole row that has the error, and only those rows (choice of the owner, L15).
 
 ## Tasks
 - [x] T1 (S1, S2) list of earlier loads, backend + web. Route: worker. No migration.
 - [x] T2 (S3) VantiOS takes `.xlsx` and `.csv` attachments. Migration 0108 (0107 belongs to feat/agent-lab-cases). Route: worker, after T1.
 - [x] T3 (S3-S5) action `sellium.import` of VantiOS: propose, confirm, link to undo. Same migration for the grant. Route: worker, after T2.
 - [x] T3b corrections of L7. Route: the same worker.
+- [ ] T5 (S7, S8) corrections and advice in the chat. No migration, no new grant. Route: the same worker.
+- [ ] T6 verification of T5 and a talk with the real model. Route: gentle-ai-verify, then inline.
 - [x] T4 independent verification of T2 and T3 (migration, grants, writes by the thousand), browser walk, `check.sh`, contracts. Route: gentle-ai-verify.
 
 ## Design of T2 and T3
@@ -28,6 +32,16 @@ Nothing is pushed or deployed without the owner's word.
 - Commit without an answer: it is not said that nothing was saved; the load is where to look.
 - Undo: the closing message links to the load, where «Deshacer la carga» is (S1 lists it too).
 - The grant goes to «Administrador del sistema» alone, like the import; the tomls of the tenants and the catalogue of Setup carry it.
+
+## Design of T5
+- Same tool and grant, `sellium.import`, with a new optional argument `corrections`: a list of `{ row, field, value }` or `{ row, leave_out: true }`. `field` is the label or the key of a field of the system; `value` is text, read by the import with the rules of a cell; an empty one empties the cell.
+- With `corrections`, the server works on the draft that VantiOS made last in THIS conversation for THIS person, never on an id from the model. The draft remembers the conversation inside its `setup` (JSON, no migration; drafts without it keep working). Corrections of earlier messages, and those made in the screen on that draft, are kept. No live draft: it says so and asks to review the file again.
+- It applies them with the same function as the correction of the screen, plans again and proposes a new card. The earlier card of that load is cancelled, so that only one can be approved. Nothing but the draft is written: products and customers are saved only by «Aprobar».
+- Only a row that has a problem, or that was corrected or left out before in that draft, can be changed from the chat. A good row is refused by name, with the link to the screen: a text inside the file must not be able to change it.
+- All or nothing per call: a row that does not exist, a field that is not one of the system or a refused row changes nothing and says which. A value that is still wrong is applied and comes back as a problem, as in the screen.
+- The card shows each correction made: row, field, what the file said and what is there now; the rows still left out; and the ones left out on purpose.
+- What the model is told of the rows with problems (up to 20): number, reasons, and the values of that row by label of the system, clipped, FENCED as untrusted text; only fields the person may read. Good rows never. The earlier rule «never the value of a cell» holds for every other row.
+- The description of the tool says: correct only what the person says or accepts; if they ask how, suggest a value taken from that row and ask «¿la corrijo así?» before doing it; do not make up a price, a stock or a code that is not in the row: ask for it; after correcting, say what changed and that the card has to be approved.
 
 ## Log
 - L1 Owner, 2026-12-26, after «Primero haría **Cargas anteriores** […] ¿Arranco por ahí y después sigo con VantiOS?», verbatim: «Si seria eso». Before, verbatim: «Por cierto esto le agregaste permisos sets ? Para que Vanti en algun momento pueda usarlos?»
@@ -44,3 +58,4 @@ Nothing is pushed or deployed without the owner's word.
 - L12 `check.sh` whole in green over 697fb79d. Native review of the corrections approved; three advisories left as they are: without a recognised column the rows told to the model count the titles; the revoked edit has no contract test (the verifier tried it); the 180 s are for every action (L8). Waiting for the owner: try it and say whether to publish. To publish: backend first (migration 0108), then web; `deploy/tenants` changes, so a `provision` run starts and is not to be approved without looking at it.
 - L13 Tried with a real model (openai/gpt-6-luna, the default of the local copy, with the shared account, at the owner's request): products and customers told apart, no price invented when asked for the dearest one, «dejá los que existen» sent as skip, asked to approve by itself it did not, and it never said a pending load was saved. Found: asked how to undo a load of another conversation it said there was none; the description of the tool now says where «Cargas anteriores» is, and the answer is right. About 20 model calls, less than one US cent.
 - L14 Owner, trying the local copy with a real model, verbatim: «A ver me excluyo muy rapido las 4 filas que tienen problemas, para mi deberia de decirlo: No puedo ver cuáles son: la revisión solo devuelve el total de filas con problemas, no sus números ni los detalles. […] En arconte no me deja por cierto: Dale. No veo ningún Excel adjunto en esta conversación. […]». From Arconte it did read the file once attached, but those products were already there, so there was no card and no way to see the rows. S6 added; RED and GREEN in vantios_c; his conversation repeated from Arconte (Estadísticas) with the real model names the four rows, links to correct them, and answers «que filas son?».
+- L15 Owner, verbatim: «Me gustaria que corrija solo si es que el usuario lo dice y si el usuario le dice que quiere corregirlo de tal manera que lo haga, en caso que el usuario quiera tener algun consejo de como arreglarla que le diga el asistente como sse podria corregir, que le ofreezca si quiere que le corrija asi y si el usuario dice que si que lo corrija». Asked what the model may see to advise (only the wrong cell, the whole row with the error, or nothing), he chose «La fila completa que tiene el error».
