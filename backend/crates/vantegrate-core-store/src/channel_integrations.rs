@@ -101,7 +101,7 @@ impl ChannelLine {
             "pending"
         } else if self.key_rejected_at.is_some() {
             "rejected"
-        } else if !self.key_unproven
+        } else if !(self.key_unproven && self.channel == "Whatsapp")
             && (self.predates_connect
                 || self.connected_at.is_some()
                 || self.first_message_at.is_some())
@@ -492,8 +492,21 @@ impl TenantTx {
         Ok(())
     }
 
-    /// A message of a customer reached the line.
-    pub async fn record_channel_line_message(&mut self, id: Uuid) -> Result<(), StoreError> {
+    /// A message of a customer reached the line: the message keeps it (once, whether or not the
+    /// chat moved to it).
+    pub async fn record_channel_line_message(
+        &mut self,
+        id: Uuid,
+        message_id: Uuid,
+    ) -> Result<(), StoreError> {
+        sqlx::query(
+            "UPDATE console_messages SET channel_line_id = $2 \
+             WHERE id = $1 AND channel_line_id IS NULL",
+        )
+        .bind(message_id)
+        .bind(id)
+        .execute(&mut **self)
+        .await?;
         sqlx::query(
             "UPDATE channel_lines SET first_message_at = clock_timestamp() \
              WHERE id = $1 AND is_active AND first_message_at IS NULL",

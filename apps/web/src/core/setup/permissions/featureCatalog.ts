@@ -86,6 +86,8 @@ export const ARCONTE_SETTINGS_GRANT = 'tool.arconte-settings:execute';
 
 /** Writes the chat folders and their rules (Setup › Sellium › Carpetas y reglas). */
 export const CHAT_FOLDERS_GRANT = 'tool.chat-folders:execute';
+/** See and change the channels of the company (Setup › Sellium › Canales). */
+export const SELLIUM_CHANNELS_GRANT = 'tool.sellium-channels:execute';
 /** Writes the bot environment of the organization (Setup). */
 export const BOT_ENVIRONMENT_GRANT = 'tool.bot-environment:execute';
 /** Writes the configuration of the chat assistant: drafts, publish, archive, personality. */
@@ -187,6 +189,14 @@ export const APP_LEVEL_ACTIONS: ReadonlyArray<AppActionDef> = [
     label: 'Ajustar stock',
     hint: 'Suma, resta o corrige las unidades de un producto, con su motivo o editando su stock. Pide poder editar productos.',
     sensitive: false,
+    dependsOn: [],
+  },
+  {
+    appName: 'sellium',
+    key: SELLIUM_CHANNELS_GRANT,
+    label: 'Canales',
+    hint: 'Ve por dónde escriben los clientes y agrega o cambia esos canales. Además hace falta «Administrar Configuración»; las claves piden «Credenciales externas» y ver los mensajes, el permiso de la consola.',
+    sensitive: true,
     dependsOn: [],
   },
   {

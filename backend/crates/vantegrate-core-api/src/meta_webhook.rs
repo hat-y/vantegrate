@@ -708,7 +708,7 @@ async fn store_inbound(
         tx.set_chat_conversation_line(conversation.id, line_id, sent)
             .await
             .map_err(|e| internal(&e))?;
-        tx.record_channel_line_message(line_id)
+        tx.record_channel_line_message(line_id, message.id)
             .await
             .map_err(|e| internal(&e))?;
     }

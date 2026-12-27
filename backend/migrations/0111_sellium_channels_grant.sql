@@ -1,0 +1,53 @@
+-- Canales (S31): `tool.sellium-channels:execute` (execute, 1024) to see and change the channels of
+-- the company, on top of `setup:manage`; and the line each customer message arrived through, which
+-- the figures of a channel are counted from.
+--
+-- Locks: every statement runs in one transaction. ADD COLUMN takes ACCESS EXCLUSIVE on
+-- `console_messages` without rewriting it and holds it until the commit. The constraint is NOT
+-- VALID: the column is all NULL, so there is nothing to scan and new rows are still checked (it
+-- also takes SHARE ROW EXCLUSIVE on `channel_lines`). Each index reads its whole table once: the
+-- time of the migration is two scans (messages, conversations), during which the chat waits.
+
+-- The line the message arrived through. NULL = stored before this migration, or a message that did
+-- not come through a line: it counts for the line of its chat. Written once, by the webhook.
+ALTER TABLE console_messages
+    ADD COLUMN channel_line_id UUID,
+    ADD CONSTRAINT console_messages_line_fk
+        FOREIGN KEY (channel_line_id, tenant_id) REFERENCES channel_lines (id, tenant_id)
+        ON DELETE SET NULL (channel_line_id) NOT VALID;
+GRANT UPDATE (channel_line_id) ON console_messages TO vantegrate_app;
+
+-- The latest customer messages of a line.
+CREATE INDEX console_messages_line_inbound_idx
+    ON console_messages (tenant_id, channel_line_id, sent_date DESC, id DESC)
+    WHERE is_inbound AND deleted_at IS NULL AND channel_line_id IS NOT NULL;
+-- The chats of a line, newest first (for the messages with no line of their own).
+CREATE INDEX console_conversations_line_idx
+    ON console_conversations (tenant_id, channel_line_id, last_message_date DESC)
+    WHERE deleted_at IS NULL AND channel_line_id IS NOT NULL;
+
+-- Who managed channels with `setup:manage` keeps doing it (as 0082), and «Administrador del
+-- sistema» holds every tool. Idempotent, one tenant at a time.
+
+-- @backfill
+DO $$
+DECLARE
+    t uuid;
+BEGIN
+    FOR t IN SELECT id FROM tenants LOOP
+        PERFORM set_config('app.tenant_id', t::text, true);
+        INSERT INTO permission_set_grants
+            (id, tenant_id, permission_set_id, resource_type, resource_key, actions_mask)
+        SELECT public.gen_uuid_v7(), s.tenant_id, s.id, 'tool', 'sellium-channels', 1024
+        FROM permission_sets s
+        WHERE s.tenant_id = t AND EXISTS (
+            SELECT 1 FROM permission_set_grants m
+            WHERE m.permission_set_id = s.id AND m.tenant_id = s.tenant_id
+              AND m.resource_type = 'setup' AND m.resource_key = 'setup'
+              AND (m.actions_mask & 512) = 512)
+        ON CONFLICT (permission_set_id, resource_type, resource_key) DO NOTHING;
+        PERFORM grant_system_administrator(
+            t, ARRAY['sellium-channels'], ARRAY[]::text[], true);
+    END LOOP;
+    PERFORM set_config('app.tenant_id', '', true);
+END $$;

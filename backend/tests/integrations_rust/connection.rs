@@ -39,7 +39,8 @@ async fn connecting_needs_both_grants_and_a_line_of_the_company() {
     let (h, hg) = (host("acme"), host("globex"));
     let (t, tg) = (admin(&h).await, admin(&hg).await);
     let id = whatsapp(&h, &t).await;
-    let manager = credentials::user_with(&h, &t, &["setup:manage"]).await;
+    let manager =
+        credentials::user_with(&h, &t, &["setup:manage", "tool.sellium-channels:execute"]).await;
     let keeper = credentials::user_with(&h, &t, &["tool.external-credentials:execute"]).await;
     let before = line(&h, &t, &id).await;
     for operation in OPERATIONS {

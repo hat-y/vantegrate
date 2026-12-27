@@ -1,6 +1,7 @@
 //! Connecting a WhatsApp line with Meta (S29), under
-//! `/api/v1/admin/integrations/channels/lines/{id}`. Every route needs `setup:manage` and
-//! `tool.external-credentials:execute`: each one uses or creates a credential.
+//! `/api/v1/admin/integrations/channels/lines/{id}`. Every route needs what managing channels needs
+//! ([`crate::channel_integrations`]) and `tool.external-credentials:execute`: each one uses or
+//! creates a credential.
 //!
 //! | Route | Success | What it does |
 //! |---|---|---|
@@ -45,8 +46,8 @@ use vantegrate_core_types::channel_integrations::{
 };
 
 use crate::app::AppState;
-use crate::capability::{RequireCapability, SetupManage};
-use crate::channel_integrations::{not_found, render_line};
+use crate::capability::recheck;
+use crate::channel_integrations::{ChannelsAccess, SelliumChannels, not_found, render_line};
 use crate::error::{ApiError, code};
 use crate::external_credentials::{recheck_grant, require_grant};
 use crate::hardening::CHANNEL_OPERATION_DEADLINE;
@@ -193,6 +194,7 @@ async fn take(
     let id = Uuid::parse_str(id).map_err(|_| not_found())?;
     let address = public_address(&state, &tenant);
     let mut tx = begin(&state, &tenant).await?;
+    recheck::<SelliumChannels>(&mut tx, actor).await?;
     recheck_grant(&mut tx, actor).await?;
     // Before the line's row, the order every writer of lines follows.
     tx.lock_channel_integrations()
@@ -328,6 +330,31 @@ impl Held {
         tx.set_channel_line_connection(self.id, self.lease, change)
             .await
             .map_err(|e| internal(&e))?;
+        tx.commit().await.map_err(|e| internal(&e))
+    }
+
+    /// As [`Self::write`], for what a test found: a test holds no edit off, so what it saw says
+    /// nothing about a line that was turned off or changed since it started.
+    async fn write_if_unchanged(&self, change: &LineConnection<'_>) -> Result<(), ApiError> {
+        let mut tx = begin(&self.state, &self.tenant).await?;
+        // The lock of every edit: none lands between this reading and the write.
+        tx.lock_channel_integrations()
+            .await
+            .map_err(|e| internal(&e))?;
+        let now = tx.channel_line(self.id).await.map_err(|e| internal(&e))?;
+        let read = |l: &ChannelLine| {
+            (
+                l.is_active,
+                l.account_id.clone(),
+                l.access_token_credential.clone(),
+                l.app_secret_credential.clone(),
+            )
+        };
+        if now.is_some_and(|now| read(&now) == read(&self.line)) {
+            tx.set_channel_line_connection(self.id, self.lease, change)
+                .await
+                .map_err(|e| internal(&e))?;
+        }
         tx.commit().await.map_err(|e| internal(&e))
     }
 
@@ -477,7 +504,7 @@ impl Held {
             forget: found.is_err(),
             ..Default::default()
         };
-        self.write(&evidence).await?;
+        self.write_if_unchanged(&evidence).await?;
         Ok(found)
     }
 
@@ -565,7 +592,7 @@ async fn detached<T: Send + 'static>(
 
 async fn operate(
     state: AppState,
-    guard: RequireCapability<SetupManage>,
+    guard: ChannelsAccess,
     kind: Operation,
     id: String,
 ) -> Result<(ChannelOperationDto, Option<(String, Secret)>), ApiError> {
@@ -585,7 +612,7 @@ async fn operate(
 
 async fn connect(
     State(state): State<AppState>,
-    guard: RequireCapability<SetupManage>,
+    guard: ChannelsAccess,
     Path(id): Path<String>,
 ) -> Result<Json<ChannelOperationDto>, ApiError> {
     let (done, _) = operate(state, guard, Operation::Connect, id).await?;
@@ -594,7 +621,7 @@ async fn connect(
 
 async fn test(
     State(state): State<AppState>,
-    guard: RequireCapability<SetupManage>,
+    guard: ChannelsAccess,
     Path(id): Path<String>,
 ) -> Result<Json<ChannelOperationDto>, ApiError> {
     let (done, _) = operate(state, guard, Operation::Test, id).await?;
@@ -603,7 +630,7 @@ async fn test(
 
 async fn disconnect(
     State(state): State<AppState>,
-    guard: RequireCapability<SetupManage>,
+    guard: ChannelsAccess,
     Path(id): Path<String>,
 ) -> Result<Json<ChannelOperationDto>, ApiError> {
     let (done, _) = operate(state, guard, Operation::Disconnect, id).await?;
@@ -612,7 +639,7 @@ async fn disconnect(
 
 async fn manual(
     State(state): State<AppState>,
-    guard: RequireCapability<SetupManage>,
+    guard: ChannelsAccess,
     Path(id): Path<String>,
 ) -> Result<impl IntoResponse, ApiError> {
     let (done, manual) = operate(state, guard, Operation::Manual, id).await?;

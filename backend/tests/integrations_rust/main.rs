@@ -12,6 +12,7 @@ mod onboarding;
 
 mod connection;
 mod credentials;
+mod grants;
 mod line_credentials;
 mod lines;
 

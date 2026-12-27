@@ -203,8 +203,14 @@ async fn credential_row(key: &str) -> String {
 async fn naming_a_credential_needs_the_credentials_tool_and_clearing_it_does_not() {
     let h = host("acme");
     let t = admin(&h).await;
-    let setup = super::credentials::user_with(&h, &t, &["setup:manage"]).await;
-    let both = ["setup:manage", "tool.external-credentials:execute"];
+    let setup =
+        super::credentials::user_with(&h, &t, &["setup:manage", "tool.sellium-channels:execute"])
+            .await;
+    let both = [
+        "setup:manage",
+        "tool.sellium-channels:execute",
+        "tool.external-credentials:execute",
+    ];
     let allowed = super::credentials::user_with(&h, &t, &both).await;
     let key = unique("wa_perm_");
     credential(&h, &t, &key, json!({ "secret": "FAKE-perm-1234" })).await;

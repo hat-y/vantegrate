@@ -55,6 +55,14 @@ fn excel_sql() -> [&'static str; 2] {
     })
 }
 
+/// The channels grant (migration 0111): its grants only, not its columns and indexes.
+fn channels_sql() -> &'static str {
+    include_str!("../../migrations/0111_sellium_channels_grant.sql")
+        .split("-- @backfill\n")
+        .nth(1)
+        .expect("marker in migration 0111")
+}
+
 fn laboratory_sql() -> &'static str {
     include_str!("../../migrations/0100_agent_lab_grant.sql")
         .split("-- @backfill\n")
@@ -278,6 +286,7 @@ async fn migration_0084_gives_every_grant_to_the_administrator_set_of_each_tenan
             laboratory_sql(),
             export,
             import,
+            channels_sql(),
         ] {
             sqlx::raw_sql(sql).execute(&mut *tx).await.unwrap();
         }
@@ -296,8 +305,11 @@ async fn migration_0084_gives_every_grant_to_the_administrator_set_of_each_tenan
         );
         assert_eq!(
             grants_of(&mut tx, acme, manager).await,
-            Grants::from([("setup/setup".to_string(), 512)]),
-            "round {round}: holding setup:manage gives nothing; the retired tab goes"
+            Grants::from([
+                ("setup/setup".to_string(), 512),
+                ("tool/sellium-channels".to_string(), 1024),
+            ]),
+            "round {round}: holding setup:manage gives only the channels of 0111; the retired tab goes"
         );
         assert_eq!(
             grants_of(&mut tx, globex, keeper).await,

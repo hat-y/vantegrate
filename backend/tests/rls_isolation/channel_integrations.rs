@@ -1048,3 +1048,115 @@ async fn migration_0081_aborts_when_another_credential_already_uses_the_key() {
     assert_eq!(kept, vec![9u8; 30], "the existing credential is untouched");
     // Rolled back on drop.
 }
+
+// ── Migration 0111: the channels grant and the line of a message ───────────────────────────────
+
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL and RLS_MIGRATOR_DATABASE_URL"]
+async fn migration_0111_keeps_the_channels_of_who_has_setup_manage_and_no_one_else() {
+    let backfill = include_str!("../../migrations/0111_sellium_channels_grant.sql")
+        .split("-- @backfill\n")
+        .nth(1)
+        .expect("marker in migration 0111");
+    let migrator = migrator_pool(1).await;
+    let mut tx = migrator.begin().await.unwrap();
+    let tenant = Uuid::now_v7();
+    sqlx::query("INSERT INTO tenants (id, slug, name) VALUES ($1, $2, 'Channels')")
+        .bind(tenant)
+        .bind(format!("c{}", &tenant.simple().to_string()[20..]))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    super::vantios_grants::enter_tenant(&mut tx, tenant).await;
+    for (key, kind, resource, mask) in [
+        ("manager", "setup", "setup", 512),
+        ("keeper", "tool", "external-credentials", 1024),
+    ] {
+        let set = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO permission_sets (id, tenant_id, key, label) VALUES ($1, $2, $3, $3)",
+        )
+        .bind(set)
+        .bind(tenant)
+        .bind(key)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO permission_set_grants (id, tenant_id, permission_set_id, resource_type, \
+             resource_key, actions_mask) VALUES ($1, $2, $3, $4, $5, $6)",
+        )
+        .bind(Uuid::now_v7())
+        .bind(tenant)
+        .bind(set)
+        .bind(kind)
+        .bind(resource)
+        .bind(mask)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    for round in 0..2 {
+        sqlx::raw_sql(backfill).execute(&mut *tx).await.unwrap();
+        super::vantios_grants::enter_tenant(&mut tx, tenant).await;
+        let holders: Vec<String> = sqlx::query_scalar(
+            "SELECT s.key FROM permission_sets s JOIN permission_set_grants g \
+               ON g.permission_set_id = s.id AND g.tenant_id = s.tenant_id \
+             WHERE s.tenant_id = $1 AND g.resource_type = 'tool' \
+               AND g.resource_key = 'sellium-channels' AND g.actions_mask = 1024",
+        )
+        .bind(tenant)
+        .fetch_all(&mut *tx)
+        .await
+        .unwrap();
+        assert_eq!(holders, ["manager"], "round {round}");
+    }
+    // Rolled back on drop.
+}
+
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL and RLS_MIGRATOR_DATABASE_URL"]
+async fn a_message_cannot_name_the_line_of_another_company() {
+    let pool = migrator_pool(1).await;
+    let (acme, globex) = (
+        tenant_id(&pool, "acme").await,
+        tenant_id(&pool, "globex").await,
+    );
+    let mut tx = pool.begin().await.unwrap();
+    super::vantios_grants::enter_tenant(&mut tx, globex).await;
+    let foreign = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO channel_lines (id, tenant_id, channel, provider, external_line_id, display_name) \
+         VALUES ($1, $2, 'Whatsapp', 'meta_cloud', $3, 'FAKE')",
+    )
+    .bind(foreign)
+    .bind(globex)
+    .bind(line_id())
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    super::vantios_grants::enter_tenant(&mut tx, acme).await;
+    let chat = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO console_conversations (id, tenant_id, channel, session_key) \
+         VALUES ($1, $2, 'Whatsapp', $3)",
+    )
+    .bind(chat)
+    .bind(acme)
+    .bind(line_id())
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    let err = sqlx::query(
+        "INSERT INTO console_messages (id, tenant_id, conversation_id, text, is_inbound, sent_date, \
+            source, channel_line_id) VALUES ($1, $2, $3, 'x', true, now(), 'channel', $4)",
+    )
+    .bind(Uuid::now_v7())
+    .bind(acme)
+    .bind(chat)
+    .bind(foreign)
+    .execute(&mut *tx)
+    .await
+    .unwrap_err();
+    assert_eq!(sqlstate(&err).as_deref(), Some("23503"), "{err}");
+}

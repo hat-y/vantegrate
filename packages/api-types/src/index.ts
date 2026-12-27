@@ -955,6 +955,32 @@ export interface ChannelCredentialStatusDto {
 	updatedAt?: string;
 }
 
+/**
+ * What happened on one line. It holds counts and a time only: no name and no text.
+ * 
+ * A customer message counts for the line it arrived through; one with no line of its own (stored
+ * before lines were recorded) counts for the line of its chat today. Messages and chats that were
+ * deleted do not count. The month is the Buenos Aires calendar month, the one of the other
+ * summaries (every company uses that time zone).
+ * 
+ * * `lastCustomerMessageAt`: the newest customer message of the line, of any time.
+ * * `conversationsThisMonth`: chats in which a customer message of the month counts for the line.
+ * A chat that used two numbers counts once on each, never twice on one.
+ * * The other three split those chats, by the answers sent from this line since the first of
+ * those messages (an answer whose delivery failed is not one): `answeredByPerson` when a person
+ * answered, `answeredByAssistant` when only the assistant (or an automatic reply) did, and
+ * `unanswered` otherwise. An answer counts for the line it left from; one with no line recorded
+ * counts for the line of the chat today.
+ */
+export interface ChannelFiguresDto {
+	lineId: string;
+	lastCustomerMessageAt?: string | null;
+	conversationsThisMonth: number;
+	answeredByAssistant: number;
+	answeredByPerson: number;
+	unanswered: number;
+}
+
 /** A provider line (for Meta Cloud API: one WhatsApp `phone_number_id`). */
 export interface ChannelLineDto {
 	id: string;
@@ -995,6 +1021,8 @@ export interface ChannelIntegrationsDto {
 	lines: ChannelLineDto[];
 	/** One entry per kind, always all three, for the `meta_cloud` provider. */
 	credentials: ChannelCredentialStatusDto[];
+	/** One entry per line, in the order of `lines`. */
+	figures: ChannelFiguresDto[];
 }
 
 /** `POST .../lines/{id}/manual`: what to type in Meta's panel. The word is shown only here. */
@@ -1002,6 +1030,27 @@ export interface ChannelManualDto {
 	address: string;
 	verifyToken: string;
 	line: ChannelLineDto;
+}
+
+/** One customer message of a line. */
+export interface ChannelMessageDto {
+	id: string;
+	conversationId: string;
+	/** The name of the chat in the console, else the customer's number. */
+	sender: string;
+	/** The first 200 characters. */
+	text: string;
+	at: string;
+	/**
+	 * `assistant` or `person`: who sent the first answer after it from this line; `null` while
+	 * there is none.
+	 */
+	answeredBy?: string | null;
+}
+
+/** `GET .../lines/{id}/messages?limit=` (1-50, default 20): newest first. */
+export interface ChannelMessagesDto {
+	messages: ChannelMessageDto[];
 }
 
 /** One step of an operation with Meta. */

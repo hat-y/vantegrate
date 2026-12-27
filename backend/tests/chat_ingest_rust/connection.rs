@@ -1066,3 +1066,70 @@ async fn the_word_shown_before_the_newest_one_works_for_an_hour() {
     a.retire().await;
     b.retire().await;
 }
+
+#[tokio::test]
+#[ignore = "requires the contract harness (SERVER_BIN, APP_DATABASE_URL, RESTART_ADDR)"]
+async fn a_line_turned_off_or_changed_during_a_test_records_no_connection() {
+    let _stage = stage().await;
+    for change in [json!({ "isActive": false }), json!({ "accountId": "123" })] {
+        let line = Line::new(ACME).await;
+        assert_eq!(steps(&line.run("connect").await), CONNECTED);
+        sqlx::query("UPDATE channel_lines SET connected_at = NULL WHERE id = $1::uuid")
+            .bind(&line.id)
+            .execute(&sql().await)
+            .await
+            .unwrap();
+        meta().calls.clear();
+        line.fault("GET {phone}", Fault::Slow);
+        let path = format!("{CHANNELS}/lines/{}", line.id);
+        let meanwhile = async {
+            wait_until("the test to reach Meta", 10, || async {
+                !line.calls().is_empty()
+            })
+            .await;
+            let body = Some(change.clone());
+            api(Method::PATCH, ACME, &path, Some(&line.admin), body)
+                .await
+                .assert_status(200);
+        };
+        let (answer, ()) = tokio::join!(line.run("test"), meanwhile);
+        assert_eq!(answer["line"]["connectedAt"], Value::Null, "{change}");
+        assert_eq!(line.listed().await["connectedAt"], Value::Null, "{change}");
+        line.heal();
+        line.retire().await;
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires the contract harness (SERVER_BIN, APP_DATABASE_URL, RESTART_ADDR)"]
+async fn saving_the_company_token_does_not_change_a_web_line() {
+    ensure_credentials().await;
+    let admin = admin(ACME).await;
+    let path = format!("{CHANNELS}/lines");
+    let body = json!({ "channel": "Web", "externalLineId": unique("web"), "displayName": "Web" });
+    let res = api(Method::POST, ACME, &path, Some(&admin), Some(body)).await;
+    res.assert_status(201);
+    let id = res.json()["id"].as_str().unwrap().to_string();
+    // A line from before lines were connected from here shows as working.
+    sqlx::query("UPDATE channel_lines SET predates_connect = true WHERE id = $1::uuid")
+        .bind(&id)
+        .execute(&sql().await)
+        .await
+        .unwrap();
+    let state = || async {
+        let res = api(Method::GET, ACME, CHANNELS, Some(&admin), None).await;
+        let lines = res.json()["lines"].as_array().unwrap().clone();
+        lines.into_iter().find(|l| l["id"] == id).unwrap()["state"].clone()
+    };
+    assert_eq!(state().await, "working");
+    let token = format!("{CHANNELS}/credentials/access_token");
+    let body = json!({ "value": format!("FAKE-company-{}", unique("v")) });
+    let saved = api(Method::PUT, ACME, &token, Some(&admin), Some(body)).await;
+    saved.assert_status(200);
+    assert_eq!(state().await, "working");
+    let line = format!("{path}/{id}");
+    let body = Some(json!({ "isActive": false }));
+    api(Method::PATCH, ACME, &line, Some(&admin), body)
+        .await
+        .assert_status(200);
+}

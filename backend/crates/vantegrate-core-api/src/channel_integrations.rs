@@ -1,13 +1,15 @@
 //! `/api/v1/admin/integrations/channels` (T69, S39, ADR-0001 D53): the provider lines of the
-//! tenant and the write-only credentials of the Meta Cloud API. Every route needs `setup:manage`
-//! (401 without a session, 403 without the capability); writing a credential also needs
+//! tenant and the write-only credentials of the Meta Cloud API. Every route needs the
+//! `sellium-chat` licence, `setup:manage` and `tool.sellium-channels:execute` (401 without a
+//! session, 403 without any of them); writing a credential also needs
 //! `tool.external-credentials:execute` (AGENTS.md rule 8): the values are `external_credentials`
 //! rows (`meta_cloud_access_token`, `meta_cloud_app_secret`, `meta_cloud_verify_token`, migration
 //! 0081), so this route is a thin wrapper over that store.
 //!
 //! | Route | Success | Errors |
 //! |---|---|---|
-//! | `GET /` | 200 `{encryptionEnabled, lines, credentials}` | |
+//! | `GET /` | 200 `{encryptionEnabled, lines, credentials, figures}` | |
+//! | `GET /lines/{id}/messages` | 200 `{messages}` (also `tool.chat-console-read:execute`) | 400, 403, 404 |
 //! | `POST /lines` | 201 line | 400, 409 `DUPLICATE_CHANNEL_LINE` |
 //! | `PATCH /lines/{id}` | 200 line | 400, 404 `CHANNEL_LINE_NOT_FOUND` |
 //! | `PUT /credentials/{kind}` | 200 `{kind, configured, fingerprint, updatedAt}` | 400, 403, 404, 503 `INTEGRATIONS_NOT_CONFIGURED` |
@@ -22,30 +24,40 @@
 //! Only the keys are stored and returned. A PATCH that changes nothing writes nothing. Without the
 //! server's `CHANNEL_SECRETS_KEY` lines still work and credential writes answer 503.
 
+use std::collections::HashMap;
+
 use axum::Json;
 use axum::Router;
 use axum::body::Bytes;
-use axum::extract::{Path, State};
+use axum::extract::{FromRequestParts, Path, Query, State};
 use axum::http::StatusCode;
+use axum::http::request::Parts;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, patch, put};
+use chrono::Utc;
 use serde_json::Value;
 use uuid::Uuid;
 use vantegrate_core_store::channel_integrations::{
     ChannelLine, CreateLine, CredentialStatus, LineChanges, NewChannelLine, PROVIDER_META_CLOUD,
     SECRET_KINDS,
 };
+use vantegrate_core_store::vantios::{month_start, next_month_start};
 use vantegrate_core_store::{StoreError, TenantTx};
 use vantegrate_core_types::FieldError;
 use vantegrate_core_types::channel_integrations::{
-    CHANNELS, ChannelCredentialStatusDto, ChannelIntegrationsDto, ChannelLineDto,
-    CreateChannelLineRequest, RESPONDERS, UpdateChannelLineRequest,
+    CHANNELS, ChannelCredentialStatusDto, ChannelFiguresDto, ChannelIntegrationsDto,
+    ChannelLineDto, ChannelMessageDto, ChannelMessagesDto, CreateChannelLineRequest, RESPONDERS,
+    UpdateChannelLineRequest,
 };
+use vantegrate_core_types::chat::TOOL_READ;
+use vantegrate_core_types::grants::{Action, ResourceType, SETUP_KEY, TOOL_SELLIUM_CHANNELS};
+use vantegrate_core_types::modules::SELLIUM_CHAT;
 
 use crate::app::AppState;
-use crate::capability::{Principal, RequireCapability, SetupManage};
+use crate::capability::{Principal, Requirement, recheck};
 use crate::error::{ApiError, code};
 use crate::external_credentials::{recheck_grant, require_grant};
+use crate::modules::require_module;
 use crate::navigation_admin::parse_members;
 use crate::permission_sets::{begin, internal, iso};
 use crate::validation::Fields;
@@ -57,12 +69,44 @@ const REFERENCE_MEMBERS: [&str; 3] = ["accountId", "accessTokenCredential", "app
 const MIN_CREDENTIAL_BYTES: usize = 8;
 /// Largest accepted credential; the ciphertext CHECK of migration 0027 allows exactly this + 16.
 const MAX_CREDENTIAL_BYTES: usize = 4096;
+const MESSAGES_DEFAULT: i64 = 20;
+const MESSAGES_MAX: i64 = 50;
+
+/// `tool.sellium-channels:execute`, besides `setup:manage`.
+pub(crate) struct SelliumChannels;
+
+impl Requirement for SelliumChannels {
+    const RESOURCE_TYPE: ResourceType = ResourceType::Tool;
+    const KEY: &'static str = TOOL_SELLIUM_CHANNELS;
+    const ACTION: Action = Action::Execute;
+}
+
+/// Who may see and change the channels: the licence, Setup and the grant, in that order.
+pub(crate) struct ChannelsAccess {
+    pub principal: Principal,
+}
+
+impl FromRequestParts<AppState> for ChannelsAccess {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
+        let principal = Principal::from_request_parts(parts, state).await?;
+        require_module(&principal.modules, SELLIUM_CHAT)?;
+        principal.require(ResourceType::Setup, SETUP_KEY, Action::Manage)?;
+        principal.require(ResourceType::Tool, TOOL_SELLIUM_CHANNELS, Action::Execute)?;
+        Ok(Self { principal })
+    }
+}
 
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/", get(list))
         .route("/lines", axum::routing::post(create_line))
         .route("/lines/{id}", patch(update_line))
+        .route("/lines/{id}/messages", get(line_messages))
         .route("/credentials/{kind}", put(put_credential))
         .merge(crate::channel_connection::routes())
 }
@@ -99,17 +143,115 @@ fn render_status(kind: &str, stored: Option<&CredentialStatus>) -> ChannelCreden
     }
 }
 
+/// The figures of every line, with two statements however many there are.
+async fn figures(
+    tx: &mut TenantTx,
+    lines: &[ChannelLine],
+) -> Result<Vec<ChannelFiguresDto>, ApiError> {
+    let now = Utc::now();
+    let month = tx
+        .channel_line_month(month_start(now), next_month_start(now))
+        .await
+        .map_err(|e| internal(&e))?;
+    let last = tx
+        .channel_line_last_messages()
+        .await
+        .map_err(|e| internal(&e))?;
+    let count = |n: i64| u32::try_from(n.max(0)).unwrap_or(u32::MAX);
+    let month: HashMap<Uuid, _> = month.into_iter().map(|r| (r.line_id, r)).collect();
+    let last: HashMap<Uuid, _> = last.into_iter().map(|r| (r.line_id, r.at)).collect();
+    Ok(lines
+        .iter()
+        .map(|line| {
+            let row = month.get(&line.id);
+            let (all, person, assistant) = row.map_or((0, 0, 0), |r| {
+                (r.conversations, r.by_person, r.by_assistant)
+            });
+            ChannelFiguresDto {
+                line_id: line.id.to_string(),
+                last_customer_message_at: last.get(&line.id).copied().flatten().map(iso),
+                conversations_this_month: count(all),
+                answered_by_assistant: count(assistant),
+                answered_by_person: count(person),
+                unanswered: count(all - person - assistant),
+            }
+        })
+        .collect())
+}
+
+/// The latest customer messages of one line, for who may also read the console. The console shows
+/// every chat that is not deleted to whoever holds its read tool, and so does this.
+async fn line_messages(
+    State(state): State<AppState>,
+    access: ChannelsAccess,
+    Path(id): Path<String>,
+    Query(pairs): Query<Vec<(String, String)>>,
+) -> Result<Json<ChannelMessagesDto>, ApiError> {
+    access
+        .principal
+        .require(ResourceType::Tool, TOOL_READ, Action::Execute)?;
+    let limit = match pairs.iter().find(|(k, _)| k == "limit") {
+        None => MESSAGES_DEFAULT,
+        Some((_, raw)) => raw
+            .parse()
+            .ok()
+            .filter(|n| (1..=MESSAGES_MAX).contains(n))
+            .ok_or_else(|| {
+                ApiError::validation(vec![FieldError {
+                    pointer: "/limit".into(),
+                    detail: format!("limit must be 1-{MESSAGES_MAX}"),
+                }])
+            })?,
+    };
+    let id = Uuid::parse_str(&id).map_err(|_| not_found())?;
+    let mut tx = begin(&state, &access.principal.tenant).await?;
+    if tx
+        .channel_line(id)
+        .await
+        .map_err(|e| internal(&e))?
+        .is_none()
+    {
+        return Err(not_found());
+    }
+    let rows = tx
+        .channel_line_messages(id, limit)
+        .await
+        .map_err(|e| internal(&e))?;
+    Ok(Json(ChannelMessagesDto {
+        messages: rows
+            .into_iter()
+            .map(|r| ChannelMessageDto {
+                id: r.id.to_string(),
+                conversation_id: r.conversation_id.to_string(),
+                sender: r.sender,
+                text: r.text,
+                at: iso(r.sent_date),
+                answered_by: r.answer_source.map(|source| {
+                    let who = if source == "human" {
+                        "person"
+                    } else {
+                        "assistant"
+                    };
+                    who.to_string()
+                }),
+            })
+            .collect(),
+    }))
+}
+
 async fn list(
     State(state): State<AppState>,
-    guard: RequireCapability<SetupManage>,
+    access: ChannelsAccess,
 ) -> Result<Json<ChannelIntegrationsDto>, ApiError> {
-    let mut tx = begin(&state, &guard.principal.tenant).await?;
+    let mut tx = begin(&state, &access.principal.tenant).await?;
     let lines = tx.list_channel_lines().await.map_err(|e| internal(&e))?;
     let stored = tx
         .channel_credential_statuses(PROVIDER_META_CLOUD)
         .await
         .map_err(|e| internal(&e))?;
+    let figures = figures(&mut tx, &lines).await?;
     Ok(Json(ChannelIntegrationsDto {
+        figures,
         encryption_enabled: state.config.channel_keys.is_some(),
         lines: lines.into_iter().map(render_line).collect(),
         credentials: SECRET_KINDS
@@ -208,7 +350,7 @@ async fn check_references(
 
 async fn create_line(
     State(state): State<AppState>,
-    guard: RequireCapability<SetupManage>,
+    guard: ChannelsAccess,
     body: Bytes,
 ) -> Result<Response, ApiError> {
     let mut members = vec!["channel", "externalLineId", "displayName"];
@@ -234,6 +376,7 @@ async fn create_line(
     check_account_id(&mut f, req.account_id.as_deref());
     f.finish()?;
     let mut tx = begin(&state, &guard.principal.tenant).await?;
+    recheck::<SelliumChannels>(&mut tx, guard.principal.user.id).await?;
     if names_credential {
         guard_reference_write(&mut tx, guard.principal.user.id).await?;
     }
@@ -269,7 +412,7 @@ async fn create_line(
 
 async fn update_line(
     State(state): State<AppState>,
-    guard: RequireCapability<SetupManage>,
+    guard: ChannelsAccess,
     Path(id): Path<String>,
     body: Bytes,
 ) -> Result<Json<ChannelLineDto>, ApiError> {
@@ -322,6 +465,7 @@ async fn update_line(
         return Err(not_found());
     };
     let mut tx = begin(&state, &guard.principal.tenant).await?;
+    recheck::<SelliumChannels>(&mut tx, guard.principal.user.id).await?;
     if names_credential {
         guard_reference_write(&mut tx, guard.principal.user.id).await?;
     }
@@ -415,7 +559,7 @@ fn parse_credential(body: &Bytes) -> Result<String, ApiError> {
 
 async fn put_credential(
     State(state): State<AppState>,
-    guard: RequireCapability<SetupManage>,
+    guard: ChannelsAccess,
     Path(kind): Path<String>,
     body: Bytes,
 ) -> Result<Json<ChannelCredentialStatusDto>, ApiError> {
@@ -433,6 +577,7 @@ async fn put_credential(
         ));
     };
     let mut tx = begin(&state, &guard.principal.tenant).await?;
+    recheck::<SelliumChannels>(&mut tx, guard.principal.user.id).await?;
     recheck_grant(&mut tx, guard.principal.user.id).await?;
     let status = tx
         .put_channel_credential(

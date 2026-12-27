@@ -87,6 +87,66 @@ pub struct ChannelIntegrationsDto {
     pub lines: Vec<ChannelLineDto>,
     /// One entry per kind, always all three, for the `meta_cloud` provider.
     pub credentials: Vec<ChannelCredentialStatusDto>,
+    /// One entry per line, in the order of `lines`.
+    pub figures: Vec<ChannelFiguresDto>,
+}
+
+/// What happened on one line. It holds counts and a time only: no name and no text.
+///
+/// A customer message counts for the line it arrived through; one with no line of its own (stored
+/// before lines were recorded) counts for the line of its chat today. Messages and chats that were
+/// deleted do not count. The month is the Buenos Aires calendar month, the one of the other
+/// summaries (every company uses that time zone).
+///
+/// * `lastCustomerMessageAt`: the newest customer message of the line, of any time.
+/// * `conversationsThisMonth`: chats in which a customer message of the month counts for the line.
+///   A chat that used two numbers counts once on each, never twice on one.
+/// * The other three split those chats, by the answers sent from this line since the first of
+///   those messages (an answer whose delivery failed is not one): `answeredByPerson` when a person
+///   answered, `answeredByAssistant` when only the assistant (or an automatic reply) did, and
+///   `unanswered` otherwise. An answer counts for the line it left from; one with no line recorded
+///   counts for the line of the chat today.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ChannelFiguresDto {
+    #[serde(rename = "lineId")]
+    pub line_id: String,
+    #[typeshare(serialized_as = "Option<Option<String>>")]
+    #[serde(rename = "lastCustomerMessageAt")]
+    pub last_customer_message_at: Option<String>,
+    #[serde(rename = "conversationsThisMonth")]
+    pub conversations_this_month: u32,
+    #[serde(rename = "answeredByAssistant")]
+    pub answered_by_assistant: u32,
+    #[serde(rename = "answeredByPerson")]
+    pub answered_by_person: u32,
+    pub unanswered: u32,
+}
+
+/// One customer message of a line.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ChannelMessageDto {
+    pub id: String,
+    #[serde(rename = "conversationId")]
+    pub conversation_id: String,
+    /// The name of the chat in the console, else the customer's number.
+    pub sender: String,
+    /// The first 200 characters.
+    pub text: String,
+    pub at: String,
+    /// `assistant` or `person`: who sent the first answer after it from this line; `null` while
+    /// there is none.
+    #[typeshare(serialized_as = "Option<Option<String>>")]
+    #[serde(rename = "answeredBy")]
+    pub answered_by: Option<String>,
+}
+
+/// `GET .../lines/{id}/messages?limit=` (1-50, default 20): newest first.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ChannelMessagesDto {
+    pub messages: Vec<ChannelMessageDto>,
 }
 
 /// `POST /api/v1/admin/integrations/channels/lines` body.

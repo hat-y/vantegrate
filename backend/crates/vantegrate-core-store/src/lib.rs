@@ -8,6 +8,7 @@ pub mod arconte_documents;
 pub mod assistant_runtime;
 pub mod auth;
 pub mod catalog;
+pub mod channel_figures;
 pub mod channel_integrations;
 pub mod chat;
 pub mod chat_assign;
