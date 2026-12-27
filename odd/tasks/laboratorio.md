@@ -42,6 +42,15 @@ Orden acordado con el dueño: A1 primero, después L1. Push y PR, solo con su pe
 - **S33** Pantalla: pestaña «Pruebas» en Lectura de facturas. Lista, «Nueva prueba» (modelo, grupo, máximo; dice cuántas lecturas va a hacer), la prueba corriendo con su avance y «Frenar», y el resultado: qué conviene y por qué, las dos versiones lado a lado, los datos que más fallan, y las facturas que cambiaron con lo que leyó cada una.
 - **S34** Controles: en miles de corridas simuladas con dos versiones iguales, «Conviene» y «No conviene» salen por error menos del 5 % cada uno, con aciertos por lectura de 80 a 99 % y mezclados. «Una versión rota a propósito da "No conviene".» La simulación varía también costo y demora (parejos, de a dos valores y con cola larga) y mezcla copias e intentos `failed`. Quedan 10 corridas reales de la versión en uso contra sí misma, con los casos cargados.
 
+- **S35** «Armar la prueba. Uno o varios modelos, casos todos / los que fallan / por tema, repeticiones, máximo, aviso si no alcanza. Resultado con una fila por modelo, y más exigencia cuantos más modelos.» «La versión en uso corre una sola vez aunque haya tres modelos.»
+- **S36** De uno a tres modelos por prueba, distintos entre sí; uno puede ser el que está en uso (control). El de hoy lee cada caso 3 veces en total, no por modelo. Si un error grave se confirma (S28), el de hoy lee ese caso 10 veces más una sola vez, aunque sea candidato de varios modelos; cada modelo relee solo sus candidatos. Las repeticiones siguen fijas (S23): poder cambiarlas invalidaría S34.
+- **S37** Cada modelo tiene su propio resultado contra el de hoy, con S26 a S31. Con `k` modelos, cada límite de error se divide por `k` (falla grave, signos y ahorro), y el margen de S30 usa confianza `1 - 0,05/k`. El control de S34 pasa a ser de toda la prueba: con el de hoy repetido como uno, dos o tres modelos, que alguno salga «Conviene» o «No conviene» por error, menos del 5 % cada uno.
+- **S38** Si más de un modelo sale «Conviene», se muestran todos, sin elegir un ganador: entre ellos no se compararon. Primero los que convienen, después por facturas que pasan.
+- **S39** Casos: todos los del grupo; los que fallaron en una prueba terminada, que se elige; o los elegidos a mano en Casos («Probar estos», hasta 500). «Por tema» queda para cuando los casos tengan tema. Con casos elegidos o los que fallaron nunca se recomienda: «Todavía no se puede decidir», porque elegirlos cambia el resultado. Una falla grave confirmada se dice igual. Si se eligen de los dos grupos, vale lo mismo.
+- **S40** Antes de empezar se dice cuántas lecturas son y cuánto puede costar. Costo por lectura de un modelo: la mediana de sus lecturas con costo en pruebas de la empresa; si no hay, el precio del catálogo por los tokens medianos de las lecturas del modelo de hoy; si no hay, «No se sabe cuánto va a costar». Con aviso si la estimación pasa el máximo o lo que queda del mes: se puede empezar igual. No suma las confirmaciones, y lo dice.
+- **S41** Las pruebas ya guardadas de L5 se siguen viendo igual: una prueba de un modelo.
+- **S42** Pendientes de L59 que entran acá: si la clave deja de servir a mitad de una prueba, el resultado lo dice y manda a Ajustes; y un corte del almacenamiento no gasta los reintentos de una lectura hasta pasados unos 5 minutos.
+
 ## Tasks
 
 - [x] **A1** (S1-S3) Tabla `arconte_readings`, escrita al leer, y `GET /arconte/documents/{id}/readings`. Riesgo: item 1 y 2 (datos que no se recuperan, permisos por campo).
@@ -57,6 +66,8 @@ Orden acordado con el dueño: A1 primero, después L1. Push y PR, solo con su pe
 - [x] **L5a** (S26-S31, S34) Corregir una lectura y decidir: funciones puras y simulación. Rama `feat/agent-lab-engine`.
 - [x] **L5b** (S22-S25, S32) Migración `0109`, motor y API `/api/v1/admin/lab/tests`. Riesgo: item 1 y 4 (guarda lecturas de clientes; concurrencia y gasto).
 - [x] **L5c** (S32, S33) Pestaña Pruebas, resultado y Ajustes.
+- [ ] **L6a** (S35-S42) Servidor: varios modelos, casos, estimación, contrato y migración. Rama `feat/agent-lab-models`. Riesgo: item 1 y 4 (migra pruebas guardadas; gasto y concurrencia).
+- [ ] **L6b** (S35-S42) Pantalla. Después de L6a, nunca a la vez.
 
 ## Log
 
@@ -119,3 +130,6 @@ Orden acordado con el dueño: A1 primero, después L1. Push y PR, solo con su pe
 - **L57** La Mac se reinició: sin pérdidas, la carpeta pasa a `.claude/worktrees/agent-lab-engine`. «No corras compilaciones ni suites en paralelo.» Sobre `62d44724`, todo en verde de a una: 5.633 pruebas web, las del servidor y las 57 suites de contratos.
 - **L58** Tercera verificación (`62d44724`): S28 cumple, sin bloqueos; 17 variantes rotas a propósito. Corregido: con lecturas de confirmación perdidas un error grave podía darse por aclarado, y dos frases decían «más que el de hoy» de toda la prueba cuando vale para algunas facturas. Medido: un modelo 60 % más barato que falla grave siempre en una factura nunca sale «Conviene»; uno que falla en una factura 1 de cada 10 veces sale «Conviene» entre 26 y 84 %, porque las tres primeras lecturas no lo ven.
 - **L59** Revisión nativa, en partes con el mismo contenido: motor y API, aprobados; tablas, notas y decisión, aprobadas (el primer trozo no compilaba solo porque el corte dejó afuera sus declaraciones; con ellas, sí). La pantalla es de riesgo medio. Para después, sin urgencia: si la clave deja de servir a mitad de una prueba, la pantalla dice «se cortó» y no que hay que arreglar la clave; un corte del almacenamiento de más de 15 segundos deja lecturas sin hacer; guardar Ajustes desde una pestaña abierta antes del despliegue pide recargar.
+- **L60** L5 en producción el 27 de diciembre (#163, `7ce59488`).
+- **L61** «segui» (L6), después de avisar que convenía hacer antes una prueba real de L5. Se avanza; si esa prueba encuentra algo, se corrige antes de publicar L6.
+- **L62** Decisiones: dividir el error por la cantidad de modelos en vez de Holm, porque es más simple de comprobar y el margen de calidad no es un valor p. Con 30 facturas y sin perder ninguna, el ahorro de 3 modelos a la vez no alcanza (hacen falta 39): la pantalla lo dice antes de empezar.
