@@ -1,6 +1,9 @@
 -- S29: what connecting a line with Meta found, and the lease that keeps one operation per line.
 -- Lines that already existed were set up by hand in Meta's panel: `predates_connect` keeps them
 -- shown as working until a test, a disconnect or a manual setup gives evidence either way.
+-- As in 0113: a long transaction makes this fail and run again, never queue the chat behind it.
+SET LOCAL lock_timeout = '5s';
+
 ALTER TABLE channel_lines
     ADD COLUMN customer_phone TEXT,
     ADD COLUMN verified_name TEXT,
