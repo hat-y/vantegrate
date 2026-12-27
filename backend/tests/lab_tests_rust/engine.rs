@@ -247,6 +247,9 @@ async fn a_refusal_is_asked_three_times_and_a_charged_nonsense_is_all_wrong() {
     assert!(done["fields"].as_array().unwrap().len() > 10);
 }
 
+/// What the 429 of the cap adds when readings without a cost count in it.
+const ASSUMED: &str = "US$ 0,05 cada una";
+
 /// S25, S29: the maximum of the test stops it, and what was not read is not a failure.
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, OPENROUTER_STUB_ADDR and MinIO"]
@@ -281,10 +284,9 @@ async fn at_the_maximum_it_stops_and_what_was_not_read_is_not_a_failure() {
         .call(Method::PUT, SETTINGS, Some(&company.token), Some(cap))
         .await
         .ok(200);
-    company
-        .create(&tried, "reserved", 500)
-        .await
-        .refused(429, "LAB_CAP_REACHED");
+    let refused = company.create(&tried, "reserved", 500).await;
+    let detail = refused.refused(429, "LAB_CAP_REACHED")["detail"].clone();
+    assert!(!detail.as_str().unwrap().contains(ASSUMED), "{detail}");
 }
 
 /// S22, S25: a person stops it; what was being read is kept and nothing new starts.
@@ -554,10 +556,9 @@ async fn a_model_that_never_says_its_cost_is_stopped_by_the_maximum() {
 
     // The month counts them too, when a test starts: 2 known thousandths and 2 assumed five cents.
     month_cap(&company, 10).await;
-    company
-        .create(&tried, "reserved", 500)
-        .await
-        .refused(429, "LAB_CAP_REACHED");
+    let refused = company.create(&tried, "reserved", 500).await;
+    let detail = refused.refused(429, "LAB_CAP_REACHED")["detail"].clone();
+    assert!(detail.as_str().unwrap().contains(ASSUMED), "{detail}");
     // Trying one document is as before: only what was said counts.
     let body = json!({ "base64": "JVBERi0xLjQK", "mime": "application/pdf",
         "model": "read/good", "compare": false });
@@ -652,6 +653,11 @@ async fn a_fiscal_code_that_cannot_be_kept_spends_nothing() {
     assert_eq!(readings(&done), (6, 6));
     assert_eq!(done["summary"]["unknownCosts"], 0);
     assert_eq!(done["tried"]["connectionErrors"], 3);
+    let detail = company.trials_of(&id, &case).await;
+    assert_eq!(
+        detail["trials"][0]["error"],
+        "No se pudo abrir el archivo de esta factura."
+    );
     let refusals = "SELECT sum(refusals)::bigint FROM lab_trials WHERE tenant_id = $1";
     assert_eq!(company.count(refusals).await, 18, "three tries each");
 }
@@ -679,4 +685,95 @@ async fn a_nul_in_the_names_of_the_provider_does_not_lose_the_cost() {
     assert!(ledger.iter().all(|r| (r.0, r.1) == (1000, true)));
     let detail = company.trials_of(&id, &case).await;
     assert_eq!(detail["trials"][1]["provider"], "StubProvider");
+}
+
+/// S25: a reading without a cost counts in the cap of the month also while a test runs.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, OPENROUTER_STUB_ADDR and MinIO"]
+async fn a_running_test_counts_what_has_no_cost_in_the_cap_of_the_month() {
+    let company = Company::new().await;
+    let cases = [company.case(38).await, company.case(39).await];
+    company.reserve(&[&cases[0], &cases[1]]).await;
+    month_cap(&company, 10).await;
+    let tried = company.model("nocost/good").await;
+    let id = company.start(&tried).await;
+    let done = company.ended(&id).await;
+    assert_eq!(done["summary"]["status"], "cap-reached");
+    assert_eq!(readings(&done), (4, 12));
+}
+
+/// S25: stopped while a slice gets its files ready, no model is called. The slice is held where it
+/// saves the fiscal code, by a lock this test takes.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, OPENROUTER_STUB_ADDR and MinIO"]
+async fn stopping_while_the_files_are_got_ready_calls_no_model() {
+    let company = Company::new().await;
+    let case = company.case(40).await;
+    company.reserve(&[&case]).await;
+    let name = format!("lab_hold_{}", company.id.simple());
+    let key = i32::from_be_bytes(company.id.as_bytes()[12..].try_into().unwrap()) & i32::MAX;
+    let mut holder = company.pool.acquire().await.unwrap();
+    sqlx::query("SELECT pg_advisory_lock(4242, $1)")
+        .bind(key)
+        .execute(&mut *holder)
+        .await
+        .unwrap();
+    for sql in [
+        format!(
+            "CREATE FUNCTION {name}() RETURNS trigger LANGUAGE plpgsql AS \
+             $$ BEGIN PERFORM pg_advisory_xact_lock(4242, {key}); RETURN NEW; END $$"
+        ),
+        format!(
+            "CREATE TRIGGER {name} BEFORE UPDATE ON lab_test_cases FOR EACH ROW \
+             WHEN (NEW.tenant_id = '{}') EXECUTE FUNCTION {name}()",
+            company.id
+        ),
+    ] {
+        sqlx::query(&sql).execute(&company.pool).await.unwrap();
+    }
+    let id = company.start("read/good").await;
+    let held = "SELECT count(*) FROM pg_locks \
+                WHERE locktype = 'advisory' AND classid = 4242 AND objid::int = $1 AND NOT granted";
+    let waiting = async || -> i64 {
+        sqlx::query_scalar(held)
+            .bind(key)
+            .fetch_one(&company.pool)
+            .await
+            .unwrap()
+    };
+    for _ in 0..200 {
+        if waiting().await == 1 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert_eq!(waiting().await, 1, "the slice is getting its files ready");
+    let out = company.post(&format!("{TESTS}/{id}/stop"), json!({})).await;
+    assert_eq!(out.ok(200)["status"], "stopped");
+    sqlx::query("SELECT pg_advisory_unlock(4242, $1)")
+        .bind(key)
+        .execute(&mut *holder)
+        .await
+        .unwrap();
+    // The slice is over once its job is.
+    let jobs = "SELECT count(*) FROM jobs WHERE tenant_id = $1 AND queue = 'lab.tests' \
+                AND state IN ('pending', 'running')";
+    for _ in 0..200 {
+        if company.count(jobs).await == 0 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert_eq!(company.count(jobs).await, 0);
+    for sql in [
+        format!("DROP TRIGGER {name} ON lab_test_cases"),
+        format!("DROP FUNCTION {name}()"),
+    ] {
+        sqlx::query(&sql).execute(&company.pool).await.unwrap();
+    }
+
+    assert_eq!(stub::requests_for(&case.file).len(), 0);
+    assert!(company.ledger().await.is_empty());
+    let running = "SELECT count(*) FROM lab_trials WHERE tenant_id = $1 AND state = 'running'";
+    assert_eq!(company.count(running).await, 0);
 }

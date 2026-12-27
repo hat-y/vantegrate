@@ -136,7 +136,7 @@ fn an_invoice_with_a_reading_that_never_came_is_not_compared() {
 }
 
 #[test]
-fn a_serious_failure_is_confirmed_only_where_the_one_in_use_had_none() {
+fn a_candidate_is_where_the_new_one_failed_seriously_more_readings() {
     let serious = [R::Serious, R::Pass, R::Pass];
     let mut cases = good(3);
     cases[0].tried = readings(serious);
@@ -149,9 +149,10 @@ fn a_serious_failure_is_confirmed_only_where_the_one_in_use_had_none() {
         [0, 2],
         "a marked case fails seriously with any datum"
     );
-    // A copy the one in use failed seriously takes the invoice out; a minor failure does not.
+    // Every copy of a candidate invoice is read again. A copy the one in use failed seriously as
+    // often takes the invoice out; a minor failure does not.
     cases.push(case(0, BAD, GOOD));
-    assert_eq!(candidates(&cases), [0, 2]);
+    assert_eq!(candidates(&cases), [0, 2, 3]);
     cases[3].used = readings([R::Serious, R::Pass, R::Pass]);
     assert_eq!(candidates(&cases), [2]);
 }
@@ -285,21 +286,121 @@ fn cheaper_with_the_same_quality_is_better() {
     assert_eq!(decide(&unknown, RULES).used.median_cost_micro_usd, None);
 }
 
-#[test]
-fn a_serious_failure_that_was_not_confirmed_blocks_better() {
-    let mut cases = good(40);
+/// Fifty invoices with a version that costs half.
+fn half_price() -> Vec<Case> {
+    let mut cases = good(50);
     for t in cases.iter_mut().flat_map(|c| c.tried.iter_mut()) {
         t.cost_micro_usd = Some(500);
     }
+    cases
+}
+
+/// The `n`th confirmation of a version failing seriously.
+fn slips(trials: &mut [Trial], n: usize) {
+    trials[2 + n] = trial(trials[2 + n].number, R::Serious, 500, 1000);
+}
+
+#[test]
+fn an_error_of_the_one_in_use_too_does_not_hide_a_worse_one() {
+    let mut cases = good(2);
+    cases[0].used = readings([R::Serious, R::Pass, R::Pass]);
+    cases[0].tried = readings([R::Serious; 3]);
+    assert_eq!(candidates(&cases), [0]);
+    confirm(&mut cases[0], R::Pass, R::Serious);
+    assert_eq!(said(&cases, RULES), (Worse, Why::SeriousFailure));
+}
+
+#[test]
+fn an_error_that_does_not_happen_again_stops_nothing() {
+    let mut cases = half_price();
+    cases[0].tried = readings([R::Serious, R::Pass, R::Pass]);
+    assert_eq!(
+        decide(&cases, RULES).serious,
+        [(0, false)],
+        "not read again yet"
+    );
+    confirm(&mut cases[0], R::Pass, R::Pass);
+    assert_eq!(said(&cases, RULES), (Better, Why::Cheaper));
+    assert!(decide(&cases, RULES).serious.is_empty());
+    // As many times as the one in use is not more.
+    slips(&mut cases[0].tried, 1);
+    slips(&mut cases[0].used, 4);
+    assert_eq!(said(&cases, RULES), (Better, Why::Cheaper));
+}
+
+#[test]
+fn an_error_that_happens_again_has_to_be_looked_at() {
+    let mut cases = half_price();
     cases[0].tried = readings([R::Serious, R::Pass, R::Pass]);
     confirm(&mut cases[0], R::Pass, R::Pass);
+    slips(&mut cases[0].tried, 7);
     assert_eq!(said(&cases, RULES), (NoDifference, Why::SeriousToReview));
     assert_eq!(decide(&cases, RULES).serious, [(0, false)]);
 }
 
+#[test]
+fn an_error_whose_confirmations_did_not_end_has_to_be_looked_at() {
+    let mut cases = half_price();
+    cases[0].tried = readings([R::Serious, R::Pass, R::Pass]);
+    confirm(&mut cases[0], R::Pass, R::Pass);
+    cases[0].used[12].outcome = Outcome::Open;
+    let stopped = Rules {
+        finished: false,
+        ..RULES
+    };
+    assert_eq!(decide(&cases, stopped).serious, [(0, false)]);
+    // Nor can it be cleared by readings that never came.
+    for t in cases[0].tried.iter_mut().skip(3) {
+        t.outcome = Outcome::Lost;
+    }
+    cases[0].used[12] = trial(13, R::Pass, 1000, 1000);
+    assert_eq!(decide(&cases, RULES).serious, [(0, false)]);
+}
+
+#[test]
+fn the_copies_of_an_invoice_are_told_apart_and_cleared_together() {
+    let slip = [R::Serious, R::Pass, R::Pass];
+    let mut cases = half_price();
+    cases[0].used = readings(slip);
+    cases.push(case(0, GOOD, slip));
+    assert!(candidates(&cases).is_empty(), "one reading of each");
+    cases[50].tried = readings([R::Serious, R::Serious, R::Pass]);
+    assert_eq!(candidates(&cases), [0, 50]);
+    confirm(&mut cases[0], R::Pass, R::Pass);
+    confirm(&mut cases[50], R::Pass, R::Pass);
+    slips(&mut cases[0].used, 1);
+    slips(&mut cases[50].tried, 1);
+    assert!(
+        decide(&cases, RULES).serious.is_empty(),
+        "once each in the invoice"
+    );
+    slips(&mut cases[50].tried, 2);
+    assert_eq!(decide(&cases, RULES).serious, [(50, false)]);
+}
+
+#[test]
+fn an_invoice_the_one_in_use_did_not_finish_is_no_candidate() {
+    let mut cases = good(1);
+    cases[0].used[0].outcome = Outcome::Lost;
+    cases[0].tried = readings([R::Serious; 3]);
+    assert!(candidates(&cases).is_empty());
+}
+
+/// S30: each invoice got cheaper on average, and the reading in the middle did not.
+#[test]
+fn a_median_that_does_not_fall_is_not_cheaper() {
+    let cases: Vec<Case> = (0..30)
+        .map(|i| {
+            let used = [(1000, 1000), (1000, 1000), (5000, 1000)];
+            measured(i, used, [(1000, 1000); 3])
+        })
+        .collect();
+    assert_eq!(said(&cases, RULES), (NoDifference, Why::NotProven));
+}
+
 /// A minor slip of the one in use must not hide what the new one gets seriously wrong there.
 #[test]
-fn a_serious_failure_where_the_one_in_use_slipped_on_a_minor_datum_is_never_better() {
+fn a_serious_failure_where_the_one_in_use_slipped_on_a_minor_datum_is_looked_at() {
     let mut cases = good(33);
     for c in cases.iter_mut().take(3) {
         c.used = readings([R::Fail, R::Pass, R::Pass]);
@@ -310,11 +411,12 @@ fn a_serious_failure_where_the_one_in_use_slipped_on_a_minor_datum_is_never_bett
     }
     assert_eq!(candidates(&cases), [0, 1, 2]);
     assert_eq!(said(&cases, RULES), (NoDifference, Why::SeriousToReview));
+    // When none of it happens again, it was chance.
     let mut passing = cases.clone();
     for c in passing.iter_mut().take(3) {
         confirm(c, R::Pass, R::Pass);
     }
-    assert_eq!(said(&passing, RULES), (NoDifference, Why::SeriousToReview));
+    assert_eq!(said(&passing, RULES), (Better, Why::WinsMore));
     for c in cases.iter_mut().take(3) {
         confirm(c, R::Pass, R::Serious);
     }
@@ -502,6 +604,15 @@ impl Random {
 
 /// One whole test as the engine runs it: three rounds, then ten more of the candidates.
 fn run(random: &mut Random, rates: &[(f64, f64)]) -> (LabVerdict, LabVerdictReason) {
+    run_at_price(random, rates, 1000)
+}
+
+/// [`run`] with the cost of each reading of the version tried; the one in use costs 1000.
+fn run_at_price(
+    random: &mut Random,
+    rates: &[(f64, f64)],
+    price: i64,
+) -> (LabVerdict, LabVerdictReason) {
     let mut cases: Vec<Case> = rates
         .iter()
         .enumerate()
@@ -520,6 +631,9 @@ fn run(random: &mut Random, rates: &[(f64, f64)]) -> (LabVerdict, LabVerdictReas
             cases[i].tried.push(tried);
         }
     }
+    for t in cases.iter_mut().flat_map(|c| c.tried.iter_mut()) {
+        t.cost_micro_usd = Some(price);
+    }
     said(&cases, RULES)
 }
 
@@ -529,7 +643,7 @@ const RUNS: u32 = 2000;
 #[test]
 fn two_equal_versions_are_told_apart_less_than_one_in_twenty_times() {
     let mut random = Random(20_261_231);
-    for invoices in [30usize, 50] {
+    for invoices in [30usize, 50, 100, 150] {
         for level in 0..=RATES.len() {
             let (mut better, mut worse) = (0u32, 0u32);
             for _ in 0..RUNS {
@@ -558,6 +672,19 @@ fn two_equal_versions_are_told_apart_less_than_one_in_twenty_times() {
             );
         }
     }
+}
+
+/// An error by chance now and then, in both alike, must not hide that one costs much less.
+#[test]
+fn a_much_cheaper_version_that_slips_as_often_is_recommended() {
+    let mut random = Random(32);
+    let rates = vec![(0.01, 0.01); 100];
+    let better = (0..RUNS)
+        .filter(|_| run_at_price(&mut random, &rates, 400).0 == Better)
+        .count();
+    let share = better as f64 * 100.0 / f64::from(RUNS);
+    println!("100 invoices, failure 0.01, 60 % cheaper: better {share:.1} %");
+    assert!(share >= 60.0, "{share}");
 }
 
 #[test]

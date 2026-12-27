@@ -86,7 +86,7 @@ pub(crate) struct Decision {
     pub fields: Vec<LabFieldFailuresDto>,
     /// Indexes of the cases that fail something: the ones lost first, then won, then the rest.
     pub shown: Vec<usize>,
-    /// Indexes of the cases that had to be confirmed, and whether each was.
+    /// Indexes of the cases whose serious failure was confirmed (`true`) or has to be looked at.
     pub serious: Vec<(usize, bool)>,
 }
 
@@ -120,26 +120,40 @@ fn invoices(cases: &[Case]) -> BTreeMap<&str, Vec<&Case>> {
     out
 }
 
-fn failed_seriously(case: &Case, trials: &[Trial]) -> bool {
-    first_rounds(trials).any(|t| matches!(&t.outcome, Outcome::Read(m) if serious(case, m)))
+/// Readings of the first rounds that failed seriously.
+fn serious_readings(case: &Case, trials: &[Trial]) -> usize {
+    first_rounds(trials)
+        .filter(|t| matches!(&t.outcome, Outcome::Read(m) if serious(case, m)))
+        .count()
 }
 
-/// The cases the new version failed seriously in an invoice where the one in use, having read all
-/// of it, failed nothing serious.
+fn failed_more_at_first(case: &Case) -> bool {
+    serious_readings(case, &case.tried) > serious_readings(case, &case.used)
+}
+
+/// Every copy of the invoices, read whole by both, where the new version had more readings with a
+/// serious failure than the one in use.
 pub(crate) fn candidates(cases: &[Case]) -> Vec<usize> {
-    let clean: BTreeSet<&str> = invoices(cases)
+    let found: BTreeSet<&str> = invoices(cases)
         .into_iter()
         .filter(|(_, copies)| {
-            copies
+            let of = |tried: bool| -> usize {
+                copies
+                    .iter()
+                    .map(|c| serious_readings(c, if tried { &c.tried } else { &c.used }))
+                    .sum()
+            };
+            let whole = copies
                 .iter()
-                .all(|c| complete(&c.used) && !failed_seriously(c, &c.used))
+                .all(|c| complete(&c.used) && complete(&c.tried));
+            whole && of(true) > of(false)
         })
         .map(|(invoice, _)| invoice)
         .collect();
     cases
         .iter()
         .enumerate()
-        .filter(|(_, c)| clean.contains(c.invoice.as_str()) && failed_seriously(c, &c.tried))
+        .filter(|(_, c)| found.contains(c.invoice.as_str()))
         .map(|(i, _)| i)
         .collect()
 }
@@ -180,23 +194,53 @@ fn confirmations(case: &Case, trials: &[Trial]) -> Option<(usize, usize)> {
     (ended >= LAB_TEST_CONFIRMATIONS).then_some((failed, read))
 }
 
-/// The candidates and whether each is confirmed: one exact test over all of them together.
+/// `(serious failures, readings)` of the tried one and of the one in use in the ten.
+type Again = ((usize, usize), (usize, usize));
+
+/// The candidates that count against the new version, and whether each is confirmed: by one exact
+/// test over all of them together. When it does not prove it, each invoice is looked at: where the
+/// new one did not fail more times than the one in use in the ten, it is left out.
 fn confirmed(cases: &[Case]) -> Vec<(usize, bool)> {
-    let found = candidates(cases);
-    let strata: Vec<_> = found
-        .iter()
+    let again: Vec<(usize, Option<Again>)> = candidates(cases)
+        .into_iter()
         .map(|i| {
-            let c = &cases[*i];
-            let (tried, used) = (confirmations(c, &c.tried)?, confirmations(c, &c.used)?);
-            Some((tried.0, used.0, tried.1, used.1))
+            let c = &cases[i];
+            let both = confirmations(c, &c.tried).zip(confirmations(c, &c.used));
+            (i, both)
         })
         .collect();
-    let all: Option<Vec<_>> = strata.iter().copied().collect();
-    let proven = all.is_some_and(|s| stratified_tail(&s) <= ALPHA);
-    found
+    let strata: Option<Vec<_>> = again
+        .iter()
+        .map(|(_, both)| both.map(|(t, u)| (t.0, u.0, t.1, u.1)))
+        .collect();
+    let proven = strata.is_some_and(|s| stratified_tail(&s) <= ALPHA);
+    // Per invoice, over its copies: `None` while some confirmation is still to be read.
+    let mut totals: BTreeMap<&str, Option<Again>> = BTreeMap::new();
+    for (i, both) in &again {
+        let total = totals
+            .entry(&cases[*i].invoice)
+            .or_insert(Some(((0, 0), (0, 0))));
+        *total = total
+            .zip(*both)
+            .map(|((t, u), (a, b))| ((t.0 + a.0, t.1 + a.1), (u.0 + b.0, u.1 + b.1)));
+    }
+    again
         .into_iter()
-        .zip(strata)
-        .map(|(i, s)| (i, proven && s.is_some_and(|(a, b, n, m)| a * m > b * n)))
+        .filter_map(|(i, both)| {
+            let case = &cases[i];
+            if proven && both.is_some_and(|(t, u)| t.0 * u.1 > u.0 * t.1) {
+                return Some((i, true));
+            }
+            let stays = match totals.get(case.invoice.as_str()).copied().flatten() {
+                // Cleared only when the new one was read again and did not fail more.
+                Some((t, u)) => {
+                    let repeated = t.0 > u.0 || t.1 == 0;
+                    repeated && both.is_some_and(|(t, u)| t.0 > u.0 || t.1 == 0)
+                }
+                None => failed_more_at_first(case),
+            };
+            stays.then_some((i, false))
+        })
         .collect()
 }
 

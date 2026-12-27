@@ -57,6 +57,7 @@ const JOB_ATTEMPTS: i32 = 5;
 pub(crate) const ASSUMED_COST_MICRO_USD: i64 = 50_000;
 
 const NO_ANSWER: &str = "No hubo respuesta del modelo: cuenta como error de conexión.";
+const NO_FILE: &str = "No se pudo abrir el archivo de esta factura.";
 const CUT: &str = "La lectura se cortó antes de guardarse y no se vuelve a pedir.";
 const NOT_UNDERSTOOD: &str = "La respuesta del modelo no se entendió: cuenta como mal leída.";
 
@@ -497,8 +498,8 @@ async fn file_of(
     })
 }
 
-/// Asked without being charged: asked again later, a few times.
-fn refused(trial: &LabTrialRow) -> LabTrialEnd {
+/// Not charged: tried again later, a few times; `why` is told when it is given up.
+fn refused(trial: &LabTrialRow, why: &str) -> LabTrialEnd {
     let refusals = trial.refusals + 1;
     let again = refusals < MAX_REFUSALS;
     LabTrialEnd {
@@ -509,7 +510,7 @@ fn refused(trial: &LabTrialRow) -> LabTrialEnd {
         } else {
             0
         },
-        error: (!again).then(|| NO_ANSWER.to_string()),
+        error: (!again).then(|| why.to_string()),
         ..Default::default()
     }
 }
@@ -523,7 +524,7 @@ fn ended(
 ) -> Result<(LabTrialEnd, Option<AiUsageEntry>), Error> {
     let charged = call.billed || call.unsettled;
     if !charged && call.read.is_err() {
-        return Ok((refused(trial), None));
+        return Ok((refused(trial, NO_ANSWER), None));
     }
     let entry = Spend::lab_test(ARCONTE, slice.test.created_by).processing(&call.processing);
     let mut end = LabTrialEnd {
@@ -661,7 +662,7 @@ async fn start(
     for trial in &slice.trials {
         let ready = files.get(&trial.case_id).is_some_and(Option::is_some);
         if !ready && started.contains(&trial.id) {
-            tx.end_lab_trial(trial.id, &refused(trial)).await?;
+            tx.end_lab_trial(trial.id, &refused(trial, NO_FILE)).await?;
             started.retain(|id| *id != trial.id);
         }
     }

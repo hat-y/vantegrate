@@ -115,7 +115,8 @@ fn validate(req: &LabReadRequest) -> Result<(), ApiError> {
 }
 
 /// 429 `LAB_CAP_REACHED` once the tests of the month cost what Ajustes allows. The company's caps
-/// are not asked: a test does not count for them. `per_unknown` is what a use without a cost counts.
+/// are not asked: a test does not count for them. `per_unknown` is what a use without a cost counts;
+/// when some does, the refusal says so.
 pub(crate) async fn ensure_open(
     tx: &mut TenantTx,
     settings: &LabSettings,
@@ -126,11 +127,14 @@ pub(crate) async fn ensure_open(
     if spent < i64::from(settings.monthly_cap_cents) * 10_000 {
         return Ok(());
     }
-    let mut e = ApiError::new(
-        StatusCode::TOO_MANY_REQUESTS,
-        code::LAB_CAP_REACHED,
-        "Se llegó al tope mensual de pruebas del Laboratorio. Lo podés cambiar en Laboratorio, Ajustes.",
-    );
+    let mut detail = "Se llegó al tope mensual de pruebas del Laboratorio. Lo podés cambiar en Laboratorio, Ajustes.".to_string();
+    if per_unknown > 0 && month.unknown_cost_uses > 0 {
+        let cents = per_unknown / 10_000;
+        detail.push_str(&format!(
+            " Para este tope, las lecturas sin costo informado cuentan como US$ 0,{cents:02} cada una."
+        ));
+    }
+    let mut e = ApiError::new(StatusCode::TOO_MANY_REQUESTS, code::LAB_CAP_REACHED, detail);
     e.retry_after = Some(seconds_until_next_month(Utc::now()));
     Err(e)
 }
