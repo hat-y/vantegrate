@@ -63,6 +63,7 @@ export function LabTestsList({ onOpen }: { onOpen: (id: string) => void }) {
         </div>
       ),
     },
+    { key: 'result', header: 'Resultado', width: 250, cell: (t) => <ResultChip test={t} /> },
     { key: 'group', header: 'Facturas', width: 130, cell: (t) => TEST_GROUP_LABEL[t.group] },
     { key: 'when', header: 'Cuándo', width: 120, cell: (t) => formatBusinessDate(t.createdAt) },
     { key: 'readings', header: 'Lecturas', width: 110, align: 'right', cell: (t) => t.readingsDone },
@@ -73,7 +74,6 @@ export function LabTestsList({ onOpen }: { onOpen: (id: string) => void }) {
       align: 'right',
       cell: (t) => <span className="whitespace-normal">{formatSpent(t.costMicroUsd, t.unknownCosts)}</span>,
     },
-    { key: 'result', header: 'Resultado', width: 250, cell: (t) => <ResultChip test={t} /> },
   ];
 
   if (list.isError && !list.data) {
