@@ -173,7 +173,8 @@ pub struct LabTestCaseDto {
     /// What failed in some reading of each version, by field.
     pub used_failed: Vec<String>,
     pub tried_failed: Vec<String>,
-    /// The new one failed something serious here: `null` when not, else whether it was confirmed.
+    /// `true`: the new one failed something serious more than the one in use, confirmed. `false`:
+    /// not confirmed, and it has to be looked at. `null`: it did not, or it did not happen again.
     pub serious_confirmed: Option<bool>,
 }
 
