@@ -73,7 +73,7 @@ pub(crate) struct Setup {
     /// opens nor tells any row.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub lost: BTreeSet<String>,
-    /// Rows with a problem only since a change of columns: what they say is not told.
+    /// Rows with a problem only since a change of the chat: what they say is not told.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub untold: BTreeSet<u32>,
     /// The corrected cells, the last one changed at the end.

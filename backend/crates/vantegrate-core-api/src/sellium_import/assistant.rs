@@ -358,8 +358,8 @@ fn left_out_rows(
         block.push_str(&format!("- Fila {}, {}\n", row.n, reasons.join(" ")));
         if setup.untold.contains(&row.n) {
             block.push_str(
-                "  Lo que dice no se muestra: quedó así al cambiar las columnas; se ve en la \
-                 pantalla.\n",
+                "  Lo que dice no se muestra: en el archivo no estaba mal, quedó así por un \
+                 cambio de columnas o al buscar por nombre. Se ve en la pantalla.\n",
             );
         } else if setup.open.contains(&row.n) {
             block.push_str(&format!("  Dice: {}\n", values.join(" | ")));
@@ -1234,14 +1234,6 @@ fn lost_required(
         .collect()
 }
 
-/// Whether what the rows that a change of columns just made wrong say is kept from the model: a
-/// column or a field may have been put where it does not belong, and those rows were good (S5).
-/// It is told only when every column the titles named is still the same field (something was
-/// only added) and not every good row turned wrong.
-fn withheld(newly: usize, good_before: usize, only_added: bool) -> bool {
-    !only_added || (newly >= 2 && newly == good_before)
-}
-
 /// Puts the columns the person named on their fields, all or none. Answers which columns
 /// stopped being one.
 fn assign(
@@ -1366,32 +1358,12 @@ async fn reopen(
         .filter(|r| r.act == Act::Problem)
         .map(|r| r.n)
         .collect();
-    // Rows a change of columns made wrong: see [`withheld`].
-    let sheet = chosen(loaded)?;
-    let header_row = loaded.setup.header_row;
-    let mapping = &loaded.setup.mapping;
-    let changed = loaded
-        .setup
-        .open_for
-        .as_ref()
-        .is_none_or(|(before, _)| before != mapping);
-    let newly: BTreeSet<u32> = open.difference(&loaded.setup.open).copied().collect();
-    let good_before = plan.rows.len().saturating_sub(loaded.setup.open.len());
-    let titles = plan::titles(sheet, header_row);
-    let only_added = columns::recognise(&context.object.api_name, &titles, &context.targets)
-        .iter()
-        .zip(0u32..)
-        .all(|(field, column)| {
-            field
-                .as_ref()
-                .is_none_or(|field| mapping.get(&column) == Some(field))
-        });
-    let hide = changed && withheld(newly.len(), good_before, only_added);
+    // A row that was good and a change of the chat made wrong is told without what it says: a
+    // column in the wrong place would tell the good rows of the file (S5).
+    let newly: Vec<u32> = open.difference(&loaded.setup.open).copied().collect();
     let setup = &mut loaded.setup;
     setup.untold.retain(|n| open.contains(n));
-    if hide {
-        setup.untold.extend(newly);
-    }
+    setup.untold.extend(newly);
     let (mut dropped, mut returned) = (Vec::new(), Vec::new());
     for n in setup.open.difference(&open) {
         if setup.corrections.remove(n).is_some() {
@@ -1699,7 +1671,7 @@ pub(crate) async fn commit_save(tx: TenantTx) -> Result<(), ApiError> {
 
 #[cfg(test)]
 mod tests {
-    use super::{columns_named, lost_required, tellable, title_text, withheld};
+    use super::{columns_named, lost_required, tellable, title_text};
     use std::collections::{BTreeMap, BTreeSet};
 
     fn told(fields: &[&str], row: &[&str]) -> bool {
@@ -1771,13 +1743,5 @@ mod tests {
         // One that never had a column was not taken away, and another field is not required.
         assert!(lost_required(&["Name"], &[&without], &none, &without).is_empty());
         assert!(lost_required(&["Name"], &[&with], &none, &map(&["Name"])).is_empty());
-    }
-
-    #[test]
-    fn rows_made_wrong_by_columns_are_told_only_when_the_change_just_adds_and_not_to_all() {
-        assert!(!withheld(1, 3, true));
-        assert!(!withheld(1, 1, true));
-        assert!(withheld(3, 3, true));
-        assert!(withheld(1, 3, false));
     }
 }

@@ -2641,7 +2641,7 @@ async fn a_column_that_makes_every_good_row_wrong_does_not_tell_them() {
 
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
-async fn the_rows_wrong_with_a_newly_assigned_code_are_told() {
+async fn the_rows_wrong_with_a_newly_assigned_code_are_told_by_number_and_can_be_corrected() {
     let (token, thread) = ready(&importer()).await;
     let tag = word("newcode");
     let text = format!(
@@ -2652,10 +2652,31 @@ async fn the_rows_wrong_with_a_newly_assigned_code_are_told() {
     propose(&token, &thread, json!({ "object": "Product" })).await;
     let columns = json!([{ "title": "Ref. interna", "field": "SKU" }]);
     let t = assign(&token, &thread, columns).await;
-    let inside = fences(&t.told).0;
-    assert!(inside.contains("Dice:"), "{}", t.told);
-    assert!(inside.contains(&format!("Dos {tag}")), "{}", t.told);
-    assert!(!t.told.contains(&format!("Tres {tag}")), "{}", t.told);
+    assert!(t.told.contains("Fila 3"), "{}", t.told);
+    for cell in ["Dice:", &tag] {
+        assert!(!t.told.contains(cell), "{cell}: {}", t.told);
+    }
+    let sku = format!("{tag}-2");
+    let fix = json!([{ "row": 3, "field": "SKU", "value": sku }]);
+    let t = correct(&token, &thread, fix).await;
+    assert!(t.action.is_some(), "{}", t.told);
+    assert!(!t.told.contains(&format!("Dos {tag}")), "{}", t.told);
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn rows_that_only_looking_up_by_name_makes_wrong_are_told_by_number() {
+    let (token, thread) = ready(&importer()).await;
+    let tag = word("samename");
+    let text = format!("Nombre,Precio\nIgual {tag},10\nIgual {tag},20\n");
+    attach(&token, &thread, "lista.csv", text.as_bytes()).await;
+    propose(&token, &thread, json!({ "object": "Product" })).await;
+    let by_name = json!({ "object": "Product", "match_by_name": true });
+    let t = propose(&token, &thread, by_name).await;
+    assert!(t.told.contains("Fila 3"), "{}", t.told);
+    for cell in ["Dice:", &tag] {
+        assert!(!t.told.contains(cell), "{cell}: {}", t.told);
+    }
 }
 
 #[tokio::test]
