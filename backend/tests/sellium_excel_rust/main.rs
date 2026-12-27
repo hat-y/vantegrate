@@ -4,6 +4,8 @@
 
 #[path = "../common/onboarding.rs"]
 mod onboarding;
+#[path = "../common/raw_http.rs"]
+mod raw_http;
 #[path = "../common/setup_user.rs"]
 mod setup_user;
 

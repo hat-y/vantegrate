@@ -2049,6 +2049,176 @@ export interface LabAgentDto {
 	models: LabAgentModelDto[];
 }
 
+/** What an action over several cases did. */
+export interface LabCaseActionDto {
+	/** Cases that changed, among the ones asked. */
+	changed: number;
+	/** Others whose group changed with them, being of the same supplier. */
+	alsoChanged: number;
+}
+
+/** An approved document of Arconte that is not a case yet. */
+export interface LabCaseCandidateDto {
+	id: string;
+	fileName: string;
+	supplierName?: string;
+	documentType?: string;
+	letter?: string;
+	pointOfSale?: string;
+	documentNumber?: string;
+	issueDate?: string;
+	currency?: string;
+	totalAmount?: string;
+}
+
+/** `GET /api/v1/admin/lab/cases/documents?q=`: the 50 newest that match supplier, number or file. */
+export interface LabCaseCandidatesDto {
+	documents: LabCaseCandidateDto[];
+}
+
+/** The right value of a datum. */
+export interface LabCaseValue {
+	field: string;
+	/** `null` = the paper does not say it. It must be present. */
+	value?: string;
+}
+
+/** What a model read, as `LabReadingDto` gave it. */
+export interface LabCaseReading {
+	model: string;
+	fields: ArconteReadField[];
+	lines: ArconteDocumentLine[];
+}
+
+/** Body of `POST /api/v1/admin/lab/cases` (201 `LabCaseDetailDto`). */
+export interface LabCaseCreateRequest {
+	/** The document: a PDF, JPEG, PNG or WebP. */
+	base64: string;
+	fileName: string;
+	severe: boolean;
+	/** A field left out is `null`. */
+	fields: LabCaseValue[];
+	lines: ArconteDocumentLine[];
+	reading?: LabCaseReading;
+}
+
+/** What the cases of a supplier are for. All the cases of one supplier share it. */
+export enum LabCaseGroup {
+	/** «Para mejorar»: they can be looked at while the agent is changed. */
+	Improve = "improve",
+	/** «Reservados»: they only decide. */
+	Reserved = "reserved",
+}
+
+/** Where a case came from. */
+export enum LabCaseOrigin {
+	Upload = "upload",
+	Document = "document",
+}
+
+/** A row of the list of cases. */
+export interface LabCaseDto {
+	id: string;
+	fileName: string;
+	/** The values the document should give; `null` when the paper does not say it. */
+	supplierName?: string;
+	supplierTaxId?: string;
+	documentType?: string;
+	letter?: string;
+	pointOfSale?: string;
+	documentNumber?: string;
+	issueDate?: string;
+	currency?: string;
+	totalAmount?: string;
+	group: LabCaseGroup;
+	/** Failing it is serious. */
+	severe: boolean;
+	origin: LabCaseOrigin;
+	/** Live cases of the same invoice, this one included. */
+	copies: number;
+	/** Data whose right value is not what the model read; `null` when no reading is known. */
+	corrected?: number;
+	createdAt: string;
+	/** Set only in the list of deleted ones. */
+	deletedAt?: string;
+}
+
+/** A datum of a case. */
+export interface LabCaseFieldDto {
+	/** A key of the fields of Arconte's documents, never `lines`. */
+	field: string;
+	/** What it should be; `null` when the paper does not say it. */
+	value?: string;
+	/** What the model read; `null` when it gave nothing or no reading is known. */
+	read?: string;
+}
+
+/** `GET /api/v1/admin/lab/cases/{id}`, and what creating or changing one answers. */
+export interface LabCaseDetailDto {
+	summary: LabCaseDto;
+	contentType: string;
+	/** Every field, in the order of the review screen. */
+	fields: LabCaseFieldDto[];
+	lines: ArconteDocumentLine[];
+	/** The model that read it; `null` when no reading is known. */
+	readModel?: string;
+	readLines: ArconteDocumentLine[];
+	/** Goes back in `LabCasePatchRequest`. */
+	revision: number;
+	/** Other cases whose group changed with this write, being of the same supplier; 0 when only read. */
+	alsoMoved: number;
+}
+
+/** Body of `POST /api/v1/admin/lab/cases/from-documents`. */
+export interface LabCaseFromDocumentsRequest {
+	documentIds: string[];
+	severe: boolean;
+}
+
+/** A document that did not become a case. */
+export interface LabCaseSkippedDto {
+	documentId: string;
+	/** Why, for the person. */
+	reason: string;
+}
+
+/** Response (200) of `POST /api/v1/admin/lab/cases/from-documents`. */
+export interface LabCaseFromDocumentsResponse {
+	created: number;
+	skipped: LabCaseSkippedDto[];
+	/** Cases that were already there and whose group changed, being of the same supplier. */
+	alsoMoved: number;
+}
+
+/** Body of `POST /api/v1/admin/lab/cases/group`. */
+export interface LabCaseGroupRequest {
+	ids: string[];
+	group: LabCaseGroup;
+}
+
+/** Body of `POST /api/v1/admin/lab/cases/delete` and `/restore`. */
+export interface LabCaseIdsRequest {
+	ids: string[];
+}
+
+/** `GET /api/v1/admin/lab/cases`; with `?deleted=true`, the deleted ones. */
+export interface LabCaseListDto {
+	/** Newest first. */
+	cases: LabCaseDto[];
+	/** Live invoices of each group; the copies of an invoice count as one. */
+	improveInvoices: number;
+	reservedInvoices: number;
+}
+
+/** Body of `PATCH /api/v1/admin/lab/cases/{id}` (200 `LabCaseDetailDto`): only what changes. */
+export interface LabCasePatchRequest {
+	/** The one that was shown; 409 `LAB_CASE_CHANGED` when somebody changed the case since. */
+	revision: number;
+	fields?: LabCaseValue[];
+	lines?: ArconteDocumentLine[];
+	severe?: boolean;
+}
+
 /** A key that can pay the tests; never its secret. */
 export interface LabCredentialDto {
 	provider: string;

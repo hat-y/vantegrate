@@ -57,6 +57,12 @@ pub mod code {
     pub const LAB_CAP_REACHED: &str = "LAB_CAP_REACHED";
     /// Another test of the Laboratory is running for the company.
     pub const LAB_BUSY: &str = "LAB_BUSY";
+    /// A live case of the Laboratory already holds this exact file.
+    pub const LAB_CASE_DUPLICATE: &str = "LAB_CASE_DUPLICATE";
+    /// The company has as many cases as it may keep.
+    pub const LAB_CASES_FULL: &str = "LAB_CASES_FULL";
+    /// Somebody changed the case since it was shown.
+    pub const LAB_CASE_CHANGED: &str = "LAB_CASE_CHANGED";
     /// The key chosen to pay the tests of the Laboratory is gone or cannot be opened.
     pub const LAB_KEY_UNAVAILABLE: &str = "LAB_KEY_UNAVAILABLE";
     /// The write would hand out a tool only Vantegrate's people give (`PLATFORM_TOOLS`), or take
