@@ -195,7 +195,7 @@ export const APP_LEVEL_ACTIONS: ReadonlyArray<AppActionDef> = [
     appName: 'sellium',
     key: SELLIUM_CHANNELS_GRANT,
     label: 'Canales',
-    hint: 'Ve por dónde escriben los clientes y agrega o cambia esos canales. Además hace falta «Administrar Configuración»; las claves piden «Credenciales externas» y ver los mensajes, el permiso de la consola.',
+    hint: 'Ve por dónde escriben los clientes y agrega o cambia esos canales. Las claves piden «Credenciales externas» y ver los mensajes, el permiso de la consola. Además hace falta «Administrar Configuración».',
     sensitive: true,
     dependsOn: [],
   },

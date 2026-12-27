@@ -1,0 +1,122 @@
+'use client';
+
+import React, { useId, useState } from 'react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import type { ChannelLineDto } from '@vantegrate/api-types';
+import { DraftModal, SetupField, setupBtn, setupBtnPrimary, setupInput } from '@/core/setup/components/ui';
+import { ChannelApiError, channelErrorMessage, createChannel } from '@/core/setup/channels/client';
+import { lineChanged } from './ChannelWindows';
+
+const SOON = ['Chat web', 'Email', 'Instagram', 'TikTok'];
+
+export function CreateChannelModal({
+  onClose,
+  onCreated,
+}: {
+  onClose: () => void;
+  onCreated: (created: ChannelLineDto) => void;
+}) {
+  const formId = useId();
+  const client = useQueryClient();
+  const [name, setName] = useState('');
+  const [phoneId, setPhoneId] = useState('');
+  const [missing, setMissing] = useState<{ name?: string; phoneId?: string }>({});
+  const create = useMutation({
+    mutationFn: () =>
+      createChannel({ channel: 'Whatsapp', displayName: name.trim(), externalLineId: phoneId.trim() }),
+    onSuccess: (line) => {
+      lineChanged(client, line);
+      onCreated(line);
+    },
+  });
+  const error = create.error instanceof ChannelApiError ? create.error : null;
+  const duplicate = error?.code === 'DUPLICATE_CHANNEL_LINE';
+  const nameError = missing.name ?? error?.fields['/displayName'];
+  const phoneError =
+    missing.phoneId ?? (duplicate ? channelErrorMessage(error) : error?.fields['/externalLineId']);
+
+  const submit = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (create.isPending) return;
+    const next = {
+      name: name.trim() ? undefined : 'El nombre es obligatorio.',
+      phoneId: /^\d{1,100}$/.test(phoneId.trim()) ? undefined : 'Son solo números.',
+    };
+    setMissing(next);
+    if (!next.name && !next.phoneId) create.mutate();
+  };
+
+  return (
+    <DraftModal
+      dirty={Boolean(name || phoneId) && !create.isPending}
+      onClose={() => {
+        if (!create.isPending) onClose();
+      }}
+      title="Nuevo canal"
+      description="Un lugar por donde tus clientes te escriben."
+      footer={(close) => (
+        <>
+          <button type="button" className={setupBtn} onClick={close} disabled={create.isPending}>
+            Cancelar
+          </button>
+          <button type="submit" form={formId} className={setupBtnPrimary} disabled={create.isPending}>
+            {create.isPending ? 'Creando…' : 'Crear canal'}
+          </button>
+        </>
+      )}
+    >
+      <form id={formId} onSubmit={submit} noValidate className="space-y-4 py-1">
+        <SetupField id={`${formId}-name`} label="Nombre" error={nameError}>
+          {(aria) => (
+            <input
+              {...aria}
+              type="text"
+              autoComplete="off"
+              maxLength={120}
+              value={name}
+              placeholder="Ej.: Ventas Rosario"
+              onChange={(e) => setName(e.target.value)}
+              className={setupInput}
+            />
+          )}
+        </SetupField>
+        <SetupField id={`${formId}-type`} label="Tipo">
+          {(aria) => (
+            <select {...aria} defaultValue="Whatsapp" className={setupInput}>
+              <option value="Whatsapp">WhatsApp</option>
+              {SOON.map((label) => (
+                <option key={label} disabled>
+                  {label} (próximamente)
+                </option>
+              ))}
+            </select>
+          )}
+        </SetupField>
+        <SetupField
+          id={`${formId}-phone`}
+          label="Identificador del número"
+          hint="En Meta: WhatsApp, «Configuración de la API», debajo del número."
+          error={phoneError}
+        >
+          {(aria) => (
+            <input
+              {...aria}
+              type="text"
+              inputMode="numeric"
+              autoComplete="off"
+              maxLength={100}
+              value={phoneId}
+              onChange={(e) => setPhoneId(e.target.value)}
+              className={`${setupInput} tabular-nums`}
+            />
+          )}
+        </SetupField>
+        {create.isError && !nameError && !phoneError ? (
+          <p role="alert" className="text-sm font-semibold text-status-danger">
+            {channelErrorMessage(create.error)}
+          </p>
+        ) : null}
+      </form>
+    </DraftModal>
+  );
+}

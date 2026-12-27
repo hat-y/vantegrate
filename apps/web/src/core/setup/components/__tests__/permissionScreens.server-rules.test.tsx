@@ -224,7 +224,7 @@ describe('the phrase of a closed app', () => {
 describe('actions that also need Configuración', () => {
   it('call it by the name of its switch', () => {
     const also = APP_LEVEL_ACTIONS.filter((a) => a.hint.includes('Además hace falta'));
-    expect(also).toHaveLength(3);
+    expect(also).toHaveLength(4);
     for (const action of also) expect(action.hint).toMatch(/Además hace falta «Administrar Configuración»\.$/);
   });
 });

@@ -101,11 +101,11 @@ pub struct ChannelIntegrationsDto {
 /// * `lastCustomerMessageAt`: the newest customer message of the line, of any time.
 /// * `conversationsThisMonth`: chats in which a customer message of the month counts for the line.
 ///   A chat that used two numbers counts once on each, never twice on one.
-/// * The other three split those chats, by the answers sent from this line since the first of
-///   those messages (an answer whose delivery failed is not one): `answeredByPerson` when a person
-///   answered, `answeredByAssistant` when only the assistant (or an automatic reply) did, and
-///   `unanswered` otherwise. An answer counts for the line it left from; one with no line recorded
-///   counts for the line of the chat today.
+/// * The other three split those chats, by the answers since the first of those messages (an
+///   answer whose delivery failed is not one): `answeredByPerson` when a person answered,
+///   `answeredByAssistant` when only the assistant (or an automatic reply) did, and `unanswered`
+///   when nobody did. There is one chat per customer, so an answer counts whichever number it left
+///   from: a chat answered from another number is not waiting on this one.
 #[typeshare]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ChannelFiguresDto {
@@ -135,8 +135,8 @@ pub struct ChannelMessageDto {
     /// The first 200 characters.
     pub text: String,
     pub at: String,
-    /// `assistant` or `person`: who sent the first answer after it from this line; `null` while
-    /// there is none.
+    /// `assistant` or `person`: who sent the first answer after it, from whichever number; `null`
+    /// while there is none.
     #[typeshare(serialized_as = "Option<Option<String>>")]
     #[serde(rename = "answeredBy")]
     pub answered_by: Option<String>,
@@ -179,14 +179,17 @@ pub struct UpdateChannelLineRequest {
     pub display_name: Option<String>,
     #[serde(default, rename = "isActive")]
     pub is_active: Option<bool>,
+    #[typeshare(serialized_as = "Option<Option<String>>")]
     #[serde(default, rename = "accountId", deserialize_with = "present")]
     pub account_id: Option<Option<String>>,
+    #[typeshare(serialized_as = "Option<Option<String>>")]
     #[serde(
         default,
         rename = "accessTokenCredential",
         deserialize_with = "present"
     )]
     pub access_token_credential: Option<Option<String>>,
+    #[typeshare(serialized_as = "Option<Option<String>>")]
     #[serde(default, rename = "appSecretCredential", deserialize_with = "present")]
     pub app_secret_credential: Option<Option<String>>,
     #[serde(default)]
@@ -201,6 +204,26 @@ pub struct PutChannelCredentialRequest {
     pub value: String,
 }
 
+/// Why a step of an operation with Meta did not pass. A screen must have a text for each.
+#[typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChannelStepReason {
+    KeyMissing,
+    CredentialUnreadable,
+    KeyRejected,
+    NoAccount,
+    NumberNotInAccount,
+    NotSubscribed,
+    NoPublicAddress,
+    NoAppSecret,
+    NotOurs,
+    Refused,
+    Unavailable,
+    /// No answer to a change and reading it back did not show it.
+    Unconfirmed,
+}
+
 /// One step of an operation with Meta.
 #[typeshare]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -209,11 +232,8 @@ pub struct ChannelStepDto {
     pub step: String,
     /// `ok`, `failed` or `pending` (not reached, or not happened yet).
     pub result: String,
-    /// `key_missing`, `credential_unreadable`, `key_rejected`, `no_account`,
-    /// `number_not_in_account`, `not_subscribed`, `no_public_address`, `no_app_secret`,
-    /// `not_ours`, `refused`, `unavailable` or `unconfirmed` (no answer to a change and reading
-    /// it back did not show it).
-    #[typeshare(serialized_as = "Option<Option<String>>")]
+    /// A [`ChannelStepReason`].
+    #[typeshare(serialized_as = "Option<Option<ChannelStepReason>>")]
     pub reason: Option<String>,
 }
 

@@ -122,15 +122,18 @@ async fn one_customer_on_two_numbers_counts_once_in_each_and_the_past_does_not_m
     assert_eq!(last(&before), Some(at(50).timestamp()));
 
     // The customer moves to the other number: the first one keeps what happened on it.
+    // Written after that reply: Meta's time is in whole seconds, so a second is let pass.
+    tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
+    let moved = Utc::now();
     let switch = unique("wamid.b1");
-    assert_eq!(inbound(&pb, &from, &switch, "tres", now).await, chat);
+    assert_eq!(inbound(&pb, &from, &switch, "tres", moved).await, chat);
     assert_eq!(figures(&t, &a).await, before);
     let on_b = figures(&t, &b).await;
     assert_eq!(counts(&on_b), (1, 0, 0, 1));
-    assert_eq!(last(&on_b), Some(now.timestamp()));
+    assert_eq!(last(&on_b), Some(moved.timestamp()));
 
     // Meta delivering the same message again, even naming the other number, changes nothing.
-    inbound(&pa, &from, &switch, "tres", now).await;
+    inbound(&pa, &from, &switch, "tres", moved).await;
     assert_eq!(figures(&t, &a).await, before);
     assert_eq!(figures(&t, &b).await, on_b);
 
@@ -227,4 +230,29 @@ async fn the_month_is_the_buenos_aires_one_and_messages_without_a_line_follow_th
         .await
         .unwrap();
     assert_eq!(counts(&figures(&t, &a).await), (2, 0, 0, 2));
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, META_STUB_ADDR and TENANCY_ADMIN_DATABASE_URL"]
+async fn an_answer_from_the_other_number_answers_the_chat_on_both() {
+    ensure_setup().await;
+    let t = admin(ACME).await;
+    disable_lines(ACME, &t).await;
+    let ((a, pa), (b, pb)) = (line(&t).await, line(&t).await);
+    let from = wa_id();
+    let now = Utc::now();
+    let at = |secs: i64| now - chrono::Duration::seconds(secs);
+    let chat = inbound(&pa, &from, &unique("wamid.x1"), "por A", at(30)).await;
+    assert_eq!(
+        inbound(&pb, &from, &unique("wamid.x2"), "por B", at(20)).await,
+        chat
+    );
+    assert_eq!(counts(&figures(&t, &a).await), (1, 0, 0, 1));
+
+    // The reply leaves from the chat's number (B): nobody is left waiting on A either.
+    person_answer(chat).await;
+    assert_eq!(counts(&figures(&t, &a).await), (1, 0, 1, 0));
+    assert_eq!(counts(&figures(&t, &b).await), (1, 0, 1, 0));
+    assert_eq!(messages(&t, &a, "").await[0]["answeredBy"], "person");
+    assert_eq!(messages(&t, &b, "").await[0]["answeredBy"], "person");
 }

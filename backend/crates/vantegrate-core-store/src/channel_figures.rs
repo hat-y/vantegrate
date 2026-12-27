@@ -1,6 +1,6 @@
 //! What happened on each channel line (S31). A customer message counts for the line recorded on it
-//! (migration 0111), else for the line of its chat; a reply for the line it was queued for, else
-//! the chat's. Every statement is scoped to the tenant by `$1` and by RLS.
+//! (migration 0111), else for the line of its chat. There is one chat per customer (S28), so a
+//! reply answers the chat on every line, whichever number it left from. Every statement is scoped to the tenant by `$1` and by RLS.
 
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
@@ -12,14 +12,6 @@ macro_rules! arrived {
     () => {
         "NOT EXISTS (SELECT 1 FROM chat_outbound_messages f \
                      WHERE f.tenant_id = $1 AND f.message_id = m.id AND f.status IN ('dead', 'failed'))"
-    };
-}
-
-/// The line the reply `m` of the chat `c` left from.
-macro_rules! reply_line {
-    () => {
-        "COALESCE((SELECT o.channel_line_id FROM chat_outbound_messages o \
-                   WHERE o.tenant_id = $1 AND o.message_id = m.id), c.channel_line_id)"
     };
 }
 
@@ -47,8 +39,6 @@ WITH asked AS ( \
     WHERE m.tenant_id = $1 AND m.conversation_id = a.conversation_id AND NOT m.is_inbound \
       AND m.deleted_at IS NULL AND m.source IN ('bot', 'human', 'arconte') \
       AND m.sent_date >= a.asked AND ",
-    reply_line!(),
-    " = a.line_id AND ",
     arrived!(),
     " \
   ) r ON true \
@@ -121,8 +111,6 @@ LEFT JOIN LATERAL ( \
   WHERE m.tenant_id = $1 AND m.conversation_id = n.conversation_id AND NOT m.is_inbound \
     AND m.deleted_at IS NULL AND m.source IN ('bot', 'human', 'arconte') \
     AND m.sent_date >= n.sent_date AND ",
-    reply_line!(),
-    " = $2 AND ",
     arrived!(),
     " \
   ORDER BY m.sent_date, m.id LIMIT 1 \

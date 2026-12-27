@@ -966,11 +966,11 @@ export interface ChannelCredentialStatusDto {
  * * `lastCustomerMessageAt`: the newest customer message of the line, of any time.
  * * `conversationsThisMonth`: chats in which a customer message of the month counts for the line.
  * A chat that used two numbers counts once on each, never twice on one.
- * * The other three split those chats, by the answers sent from this line since the first of
- * those messages (an answer whose delivery failed is not one): `answeredByPerson` when a person
- * answered, `answeredByAssistant` when only the assistant (or an automatic reply) did, and
- * `unanswered` otherwise. An answer counts for the line it left from; one with no line recorded
- * counts for the line of the chat today.
+ * * The other three split those chats, by the answers since the first of those messages (an
+ * answer whose delivery failed is not one): `answeredByPerson` when a person answered,
+ * `answeredByAssistant` when only the assistant (or an automatic reply) did, and `unanswered`
+ * when nobody did. There is one chat per customer, so an answer counts whichever number it left
+ * from: a chat answered from another number is not waiting on this one.
  */
 export interface ChannelFiguresDto {
 	lineId: string;
@@ -1042,8 +1042,8 @@ export interface ChannelMessageDto {
 	text: string;
 	at: string;
 	/**
-	 * `assistant` or `person`: who sent the first answer after it from this line; `null` while
-	 * there is none.
+	 * `assistant` or `person`: who sent the first answer after it, from whichever number; `null`
+	 * while there is none.
 	 */
 	answeredBy?: string | null;
 }
@@ -1053,19 +1053,31 @@ export interface ChannelMessagesDto {
 	messages: ChannelMessageDto[];
 }
 
+/** Why a step of an operation with Meta did not pass. A screen must have a text for each. */
+export enum ChannelStepReason {
+	KeyMissing = "key_missing",
+	CredentialUnreadable = "credential_unreadable",
+	KeyRejected = "key_rejected",
+	NoAccount = "no_account",
+	NumberNotInAccount = "number_not_in_account",
+	NotSubscribed = "not_subscribed",
+	NoPublicAddress = "no_public_address",
+	NoAppSecret = "no_app_secret",
+	NotOurs = "not_ours",
+	Refused = "refused",
+	Unavailable = "unavailable",
+	/** No answer to a change and reading it back did not show it. */
+	Unconfirmed = "unconfirmed",
+}
+
 /** One step of an operation with Meta. */
 export interface ChannelStepDto {
 	/** `key`, `number`, `subscription`, `address`, `firstMessage` or `line`. */
 	step: string;
 	/** `ok`, `failed` or `pending` (not reached, or not happened yet). */
 	result: string;
-	/**
-	 * `key_missing`, `credential_unreadable`, `key_rejected`, `no_account`,
-	 * `number_not_in_account`, `not_subscribed`, `no_public_address`, `no_app_secret`,
-	 * `not_ours`, `refused`, `unavailable` or `unconfirmed` (no answer to a change and reading
-	 * it back did not show it).
-	 */
-	reason?: string | null;
+	/** A [`ChannelStepReason`]. */
+	reason?: ChannelStepReason | null;
 }
 
 /** `POST .../lines/{id}/connect`, `/test` and `/disconnect`. */
