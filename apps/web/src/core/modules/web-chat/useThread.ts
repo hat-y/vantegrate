@@ -74,6 +74,7 @@ export function useThread(
       if (fresh.length) {
         added = true;
         fresh.forEach((m) => touch(Date.parse(m.createdAt)));
+        if (fresh.some((m) => m.author === 'human')) setWaitsForPerson(false);
         setMessages((old) => {
           const known = new Set(old.map((m) => m.id));
           const news = fresh.filter((m) => !known.has(m.id));

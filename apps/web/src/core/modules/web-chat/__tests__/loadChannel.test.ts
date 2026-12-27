@@ -41,8 +41,12 @@ describe('reading the channel', () => {
       expect(api).toHaveBeenCalledTimes(3);
       vi.advanceTimersByTime(120_000);
       answers = [failing, failing, failing];
+      const warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
       expect(await load()).toBeNull();
+      expect(warned.mock.calls).toEqual([['[web-chat] channel not read: its chat stays hidden']]);
       expect(await load()).toEqual(channel('Acme'));
+      expect(warned).toHaveBeenCalledTimes(1);
+      warned.mockRestore();
     },
   );
 

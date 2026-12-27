@@ -284,6 +284,27 @@ mod tests {
     }
 
     #[test]
+    fn only_an_operation_on_a_channel_waits_for_meta() {
+        let limits = Limits::default();
+        let of = |method: Method, path: &str| {
+            let path = format!("/api/v1/admin/integrations/channels{path}");
+            let request = Request::builder().method(method).uri(path);
+            deadline_for(&request.body(axum::body::Body::empty()).unwrap(), &limits)
+        };
+        for operation in ["connect", "test", "disconnect"] {
+            let path = format!("/lines/x/{operation}");
+            assert_eq!(of(Method::POST, &path), CHANNEL_OPERATION_DEADLINE);
+        }
+        for (method, path) in [
+            (Method::POST, "/lines"),
+            (Method::PATCH, "/lines/x"),
+            (Method::GET, "/lines/x/messages"),
+        ] {
+            assert_eq!(of(method, path), limits.request_timeout, "{path}");
+        }
+    }
+
+    #[test]
     fn a_case_takes_a_whole_document_and_bringing_documents_waits_for_its_copies() {
         let limits = Limits::default();
         let post = |path: &str| {

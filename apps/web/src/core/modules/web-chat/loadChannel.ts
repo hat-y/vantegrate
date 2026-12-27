@@ -43,6 +43,7 @@ export async function loadChatChannel(source: Headers, key: string): Promise<Web
     await new Promise((resolve) => setTimeout(resolve, wait));
     channel = await ask(source, key);
   }
+  if (channel === undefined) console.warn('[web-chat] channel not read: its chat stays hidden');
   if (id && channel !== undefined) {
     cache.delete(id);
     if (channel) {

@@ -82,6 +82,19 @@ describe('chat widget', () => {
     expect(screen.queryByLabelText('Tu nombre')).toBeNull();
   });
 
+  it('stops saying a person will answer once a person did', async () => {
+    widget();
+    await openChat();
+    giveName();
+    replies = [() => json(202, { messageId: 'm1', conversationId: 'c', status: 'queued', humanInTheLoop: true })];
+    write('hola');
+    await screen.findByText(/Te va a responder una persona/);
+    history = [{ id: 'h1', author: 'human', content: 'Buenas', createdAt: new Date().toISOString() }];
+    fireEvent(document, new Event('visibilitychange'));
+    await screen.findByText('Buenas');
+    expect(screen.queryByText(/Te va a responder una persona/)).toBeNull();
+  });
+
   it.each([
     ['a\u{61c}b'],
     ['a\u{2028}b'],
