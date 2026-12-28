@@ -23,12 +23,13 @@ fn fits(asked: &Found, other: &Found) -> bool {
 }
 
 /// Whether the kind asked fits a sheet with what another kind reads in it. Categories have rules
-/// of their own: only a sheet with a column for their name can be a list of them, and the column
-/// of each product's category is not one.
+/// of their own: a name and a description are of any kind, so only a sheet with their order too
+/// looks like a list of them, and the column of each product's category is not their name.
 fn fits_beside(asked: &Bringable, own: &Found, other_kind: &Bringable, other: &Found) -> bool {
     let name = |found: &Found| found.iter().position(|f| f.as_deref() == Some("Name"));
     let is_category = |kind: &Bringable| kind.context.object.api_name == CATEGORY;
-    if is_category(other_kind) && name(other).is_none() {
+    let has = |key: &str| other.iter().any(|f| f.as_deref() == Some(key));
+    if is_category(other_kind) && !(has("Name") && has("displayOrder")) {
         return true;
     }
     let refers = |at: usize| {

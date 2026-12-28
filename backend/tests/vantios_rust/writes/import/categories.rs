@@ -60,7 +60,7 @@ async fn categories_are_proposed_saved_once_and_undone() {
     let action = t.action.clone().unwrap_or_else(|| panic!("{}", t.told));
     assert_eq!(t.title, "Traer categorías desde un Excel");
     assert_eq!(t.card["subject"], "Categorías");
-    assert_eq!(value(&t.card, "Nuevos"), Some("2".into()));
+    assert_eq!(value(&t.card, "Nuevas"), Some("2".into()));
     assert_eq!(value(&t.card, "Filas que quedan afuera"), Some("1".into()));
     assert_eq!(value(&t.card, "Categorías que se crean"), None);
     assert!(!notices(&t.card).contains("código"), "{}", t.card);
@@ -193,6 +193,16 @@ async fn a_sheet_of_something_else_is_asked_about_before_loading_categories_and_
         let t = propose(&token, &thread, json!({ "object": object })).await;
         assert!(t.action.is_some(), "{object}: {}", t.told);
     }
+    // Without an order, a name and a description may be of anything: customers are not stopped.
+    let mut grants = wide();
+    grants.push("customers:view_all".into());
+    let (token, thread) = ready(&grants).await;
+    let tag = word("catcust");
+    let text = format!("Nombre,Detalle\nX {tag},a\n");
+    attach(&token, &thread, "lista.csv", text.as_bytes()).await;
+    let t = propose(&token, &thread, json!({ "object": "Customer" })).await;
+    assert!(!t.told.contains("parece de"), "{}", t.told);
+    assert!(t.action.is_some(), "{}", t.told);
     // Who may not bring categories never hears of them.
     let (token, thread) = ready(&without("categories:read")).await;
     let tag = word("catnone");

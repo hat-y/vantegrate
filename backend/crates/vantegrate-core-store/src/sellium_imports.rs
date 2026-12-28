@@ -533,10 +533,9 @@ impl TenantTx {
         targets: &[Uuid],
     ) -> Result<Vec<Uuid>, StoreError> {
         Ok(sqlx::query_scalar(
-            "SELECT k.id FROM unnest($3::uuid[]) AS k(id) WHERE EXISTS ( \
-               SELECT 1 FROM custom_object_records r WHERE r.object_id = $1 \
-               AND r.deleted_at IS NULL \
-               AND r.data @> jsonb_build_object($2::text, k.id::text))",
+            "SELECT DISTINCT k.id FROM custom_object_records r \
+             JOIN unnest($3::uuid[]) AS k(id) ON r.data ->> $2 = k.id::text \
+             WHERE r.object_id = $1 AND r.deleted_at IS NULL",
         )
         .bind(object_id)
         .bind(key)

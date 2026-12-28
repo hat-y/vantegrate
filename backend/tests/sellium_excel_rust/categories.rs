@@ -1,6 +1,8 @@
 //! Categories alone from a file (sellium-any-excel S4): the existing one is the one of the same
 //! name, the slug is the server's and undo leaves what was changed or is used.
 
+use std::time::Instant;
+
 use reqwest::Method;
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
@@ -347,4 +349,84 @@ async fn a_category_of_another_company_is_nobodys_here() {
         .unwrap();
     assert_eq!(res.status().as_u16(), 404);
     assert!(Uuid::parse_str(made["id"].as_str().unwrap()).is_ok());
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL"]
+async fn undo_takes_away_a_description_the_category_did_not_have() {
+    let token = admin().await;
+    let t = tag();
+    create(&token, "Category", json!({ "Name": format!("Jardin {t}") })).await;
+    let before = named(&token, &format!("Jardin {t}"), &t).await;
+    let csv = format!("nombre;descripcion;orden\nJardin {t};Plantas;4\n");
+    let id = load_csv(&token, "Category", &csv).await;
+    let res = confirm(&token, &id, json!({})).await;
+    assert_eq!(res.status, 200, "{}", res.body);
+    let during = named(&token, &format!("Jardin {t}"), &t).await;
+    assert_eq!(during["description"], "Plantas");
+    let res = undo(&token, &id).await;
+    assert_eq!(res.status, 200, "{}", res.body);
+    assert_eq!(named(&token, &format!("Jardin {t}"), &t).await, before);
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL"]
+async fn an_order_that_is_not_one_is_a_problem_of_its_row() {
+    let token = admin().await;
+    let t = tag();
+    let csv = format!("nombre;orden\nA {t};-1\nB {t};uno\nC {t};3\n");
+    let id = load_csv(&token, "Category", &csv).await;
+    let reviewed = review(&token, &id).await;
+    assert_eq!(figures(&reviewed), [1, 0, 0, 2], "{reviewed}");
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL"]
+async fn ten_thousand_categories_beside_ten_thousand_products_are_undone_in_seconds() {
+    let token = admin().await;
+    let t = tag();
+    let family = create(&token, "Category", json!({ "Name": format!("Otra {t}") })).await;
+    let first = create(
+        &token,
+        "Product",
+        json!({ "Name": format!("Mucho {t} 0"), "familyId": family }),
+    )
+    .await;
+    let pool = sqlx::PgPool::connect(&env("TENANCY_ADMIN_DATABASE_URL"))
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO custom_object_records (id, tenant_id, object_id, data, owner_id) \
+         SELECT gen_random_uuid(), tenant_id, object_id, \
+                data || jsonb_build_object('Name', 'Mucho ' || $2 || ' ' || g), owner_id \
+         FROM custom_object_records, generate_series(1, 9999) g WHERE id = $1",
+    )
+    .bind(Uuid::parse_str(&first).unwrap())
+    .bind(&t)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let mut csv = String::from("nombre\n");
+    for g in 0..10_000 {
+        csv.push_str(&format!("Rubro {t} {g}\n"));
+    }
+    let id = load_csv(&token, "Category", &csv).await;
+    let start = Instant::now();
+    let saved = confirm(&token, &id, json!({})).await;
+    let saving = start.elapsed();
+    let start = Instant::now();
+    let undone = undo(&token, &id).await;
+    let undoing = start.elapsed();
+    for sql in [
+        "DELETE FROM product_stock WHERE product_id IN (SELECT id FROM custom_object_records \
+         WHERE data ->> 'Name' LIKE 'Mucho ' || $1 || ' %')",
+        "DELETE FROM custom_object_records WHERE data ->> 'Name' LIKE 'Mucho ' || $1 || ' %'",
+    ] {
+        sqlx::query(sql).bind(&t).execute(&pool).await.unwrap();
+    }
+    println!("10.000 categories: saved in {saving:?}, undone in {undoing:?}");
+    assert_eq!(saved.status, 200, "{}", saved.body);
+    assert_eq!(undone.status, 200, "{}", undone.body);
+    assert_eq!(undone.body["undo"]["deleted"], 10_000, "{}", undone.body["undo"]);
+    assert!(undoing.as_secs() < 30, "{undoing:?}");
 }

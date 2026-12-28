@@ -741,7 +741,14 @@ fn card_of(
     let summary = plan.summary();
     let mut fields = vec![
         field("Archivo", clip(file_name, 200)),
-        field("Nuevos", summary.new.to_string()),
+        field(
+            if object == CATEGORY {
+                "Nuevas"
+            } else {
+                "Nuevos"
+            },
+            summary.new.to_string(),
+        ),
         field("Se actualizan", summary.update.to_string()),
     ];
     let left_out = summary.problems + summary.left_out;
