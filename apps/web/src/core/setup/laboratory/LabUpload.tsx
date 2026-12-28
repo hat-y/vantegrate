@@ -108,7 +108,8 @@ export function useUpload() {
     state,
     start: (files: File[]) => {
       if (files.length === 0) return;
-      if (busy.current) {
+      const left = latest.current.missing;
+      if (busy.current || left.length > 0) {
         const total = latest.current.total + files.length;
         if (total > MAX_FILES) {
           tell({
@@ -116,12 +117,16 @@ export function useUpload() {
           });
           return;
         }
+        if (!busy.current) {
+          void send([...left, ...files], { ...latest.current, total });
+          return;
+        }
         queue.current.push(...files);
         tell({ total, refused: null });
         return;
       }
       if (files.length > MAX_FILES) {
-        setState({
+        tell({
           ...EMPTY,
           refused: `Elegiste ${files.length} archivos y se pueden subir hasta ${MAX_FILES} por vez. No se subió ninguno.`,
         });

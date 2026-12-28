@@ -107,6 +107,26 @@ describe('Laboratorio › subir facturas (S44)', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it('after a cut connection, files chosen instead of retrying go with the ones missing', async () => {
+    let cut = true;
+    const { sent } = open({
+      'POST /cases/reviews': (s) => {
+        if (cut && s.body?.fileName === 'f2.pdf') throw new TypeError('Failed to fetch');
+        return { status: 201, body: {} };
+      },
+    });
+    await choose(many(3));
+    expect(await screen.findByText('Se subió 1 de 3.')).toBeTruthy();
+    cut = false;
+    await choose(many(48));
+    expect(screen.getByRole('button', { name: 'Reintentar' })).toBeTruthy();
+    expect(screen.getByText(/Con esos serían 51 archivos/)).toBeTruthy();
+    expect(uploads(sent)).toHaveLength(2);
+    await choose([pdf('nueva.pdf')]);
+    expect(await screen.findByText('Se subieron 4 de 4.')).toBeTruthy();
+    expect(uploads(sent)).toEqual(['f1.pdf', 'f2.pdf', 'f2.pdf', 'f3.pdf', 'nueva.pdf']);
+  });
+
   it('stops when there is no room for more, and names the ones left out', async () => {
     const { sent } = open({
       'POST /cases/reviews': (s) =>
