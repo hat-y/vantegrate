@@ -203,6 +203,13 @@ async fn a_sheet_of_something_else_is_asked_about_before_loading_categories_and_
     let t = propose(&token, &thread, json!({ "object": "Customer" })).await;
     assert!(!t.told.contains("parece de"), "{}", t.told);
     assert!(t.action.is_some(), "{}", t.told);
+    // Nor is a list of categories whose description this person may not write.
+    let (token, thread) = ready(&both()).await;
+    let tag = word("catdesc");
+    let text = format!("Categoría,Descripción\nX {tag},a\n");
+    attach(&token, &thread, "lista.csv", text.as_bytes()).await;
+    let t = propose(&token, &thread, ask()).await;
+    assert!(t.action.is_some(), "{}", t.told);
     // Who may not bring categories never hears of them.
     let (token, thread) = ready(&without("categories:read")).await;
     let tag = word("catnone");

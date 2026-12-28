@@ -10,54 +10,72 @@ use super::{Bringable, columns_named, title_text};
 use crate::sellium_import::columns;
 use crate::vantios_prompt::wrap_untrusted;
 
-/// The field of each column of a sheet as one kind of record reads its titles.
-type Found = [Option<String>];
+/// What one kind of record reads in the titles of a sheet.
+struct Reading {
+    /// The field of each column.
+    fields: Vec<Option<String>>,
+    /// How many of them tell this kind from another.
+    known: usize,
+}
+
+impl Reading {
+    fn name(&self) -> Option<usize> {
+        self.fields
+            .iter()
+            .position(|f| f.as_deref() == Some("Name"))
+    }
+}
+
+/// Titles that name something of every kind, and so say nothing of which one a sheet is.
+const OF_ANY_KIND: [&str; 2] = ["descripcion", "detalle"];
 
 /// Whether a sheet fits the kind asked: it does not when the other kind recognises more fields
 /// in it and the asked one has no column for its name, or both take the name from the same one.
-fn fits(asked: &Found, other: &Found) -> bool {
-    let known = |found: &Found| found.iter().flatten().count();
-    let name = |found: &Found| found.iter().position(|f| f.as_deref() == Some("Name"));
-    let own = name(asked);
-    known(other) <= known(asked) || (own.is_some() && own != name(other))
+fn fits(asked: &Reading, other: &Reading) -> bool {
+    let own = asked.name();
+    other.known <= asked.known || (own.is_some() && own != other.name())
 }
 
 /// Whether the kind asked fits a sheet with what another kind reads in it. Categories have rules
-/// of their own: a name and a description are of any kind, so only a sheet with their order too
-/// looks like a list of them, and the column of each product's category is not their name.
-fn fits_beside(asked: &Bringable, own: &Found, other_kind: &Bringable, other: &Found) -> bool {
-    let name = |found: &Found| found.iter().position(|f| f.as_deref() == Some("Name"));
+/// of their own: a sheet looks like a list of them only with a column for their name and one for
+/// their order, and the column of each product's category is not their name.
+fn fits_beside(asked: &Bringable, own: &Reading, other_kind: &Bringable, other: &Reading) -> bool {
     let is_category = |kind: &Bringable| kind.context.object.api_name == CATEGORY;
-    let has = |key: &str| other.iter().any(|f| f.as_deref() == Some(key));
+    let has = |key: &str| other.fields.iter().any(|f| f.as_deref() == Some(key));
     if is_category(other_kind) && !(has("Name") && has("displayOrder")) {
         return true;
     }
     let refers = |at: usize| {
-        let field = other.get(at).and_then(Option::as_deref);
+        let field = other.fields.get(at).and_then(Option::as_deref);
         field
             .and_then(|key| other_kind.context.target(key))
             .is_some_and(|t| t.kind == TargetKind::Category)
     };
-    if is_category(asked) && name(own).is_some_and(refers) {
-        return other.iter().flatten().count() <= own.iter().flatten().count();
+    if is_category(asked) && own.name().is_some_and(refers) {
+        return other.known <= own.known;
     }
     fits(own, other)
 }
 
 /// Whether a sheet is told as one of this kind too: it has its name and looks like no other.
 pub(super) fn listed(kinds: &[Bringable], kind: &Bringable, sheet: &Sheet) -> bool {
-    found(kind, sheet)
-        .iter()
-        .any(|f| f.as_deref() == Some("Name"))
-        && looks_like(kinds, kind, sheet).is_none()
+    found(kind, sheet).name().is_some() && looks_like(kinds, kind, sheet).is_none()
 }
 
 /// The field of each column, under the row this kind takes for the titles.
-fn found(kind: &Bringable, sheet: &Sheet) -> Vec<Option<String>> {
+fn found(kind: &Bringable, sheet: &Sheet) -> Reading {
     let object = kind.context.object.api_name.as_str();
     let header = plan::detect_header(object, sheet, &kind.context.targets);
     let titles = plan::titles(sheet, header);
-    columns::recognise(object, &titles, &kind.context.targets)
+    let fields = columns::recognise(object, &titles, &kind.context.targets);
+    let known = titles
+        .iter()
+        .zip(&fields)
+        .filter(|(title, field)| {
+            field.is_some() && !OF_ANY_KIND.contains(&columns::normalize(title).as_str())
+        })
+        .count();
+    Reading { fields, known }
 }
 
 /// The rows under the titles; a sheet too large to be taken holds none.
@@ -77,11 +95,11 @@ fn looks_like(kinds: &[Bringable], asked: &Bringable, sheet: &Sheet) -> Option<S
         .filter(|(kind, other)| !fits_beside(asked, &own, kind, other))
         // Of two that know as many of its columns, categories are not the one said.
         .max_by_key(|(kind, other)| {
-            let known = other.iter().flatten().count();
-            (known, kind.context.object.api_name != CATEGORY)
+            (other.known, kind.context.object.api_name != CATEGORY)
         })
         .map(|(kind, other)| {
             let labels: Vec<&str> = other
+                .fields
                 .iter()
                 .flatten()
                 .filter_map(|field| kind.context.target(field))
@@ -167,7 +185,7 @@ pub(super) fn choose(
     // that it is of another one.
     let known = |i: &usize| {
         let sheet = &sheets[*i];
-        found(asked, sheet).iter().any(Option::is_some) || looks_like(kinds, asked, sheet).is_some()
+        found(asked, sheet).fields.iter().any(Option::is_some) || looks_like(kinds, asked, sheet).is_some()
     };
     if by_name.is_none() && with_rows.iter().any(known) {
         with_rows.retain(known);
@@ -228,13 +246,15 @@ pub(super) fn choose(
 
 #[cfg(test)]
 mod tests {
-    use super::fits;
+    use super::{Reading, fits};
 
-    fn found(fields: &[&str]) -> Vec<Option<String>> {
-        fields
+    fn found(names: &[&str]) -> Reading {
+        let fields: Vec<_> = names
             .iter()
             .map(|f| (!f.is_empty()).then(|| (*f).to_string()))
-            .collect()
+            .collect();
+        let known = fields.iter().flatten().count();
+        Reading { fields, known }
     }
 
     #[test]

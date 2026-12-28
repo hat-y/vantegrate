@@ -130,8 +130,8 @@ async fn an_existing_category_can_be_left_and_one_in_the_bin_is_not_it() {
     create(&token, "Category", json!({ "Name": format!("Queda {t}") })).await;
     let gone = create(&token, "Category", json!({ "Name": format!("Ida {t}") })).await;
     let res = send(
-        Method::DELETE,
-        &format!("{RECORDS}/{gone}"),
+        Method::POST,
+        &format!("{RECORDS}/{gone}/delete"),
         &token,
         json!({}),
     )
@@ -214,8 +214,8 @@ async fn undo_leaves_and_says_a_category_that_changed_or_has_products() {
         json!({ "Name": format!("Q {t}"), "familyId": id_of("En papelera") }),
     )
     .await;
-    let path = format!("/api/v1/objects/Product/records/{trashed}");
-    let gone = send(Method::DELETE, &path, &token, json!({})).await;
+    let path = format!("/api/v1/objects/Product/records/{trashed}/delete");
+    let gone = send(Method::POST, &path, &token, json!({})).await;
     assert!(gone.status < 300, "{}", gone.body);
     let path = format!("{RECORDS}/{}", id_of("Cambiada"));
     let changed = send(
@@ -291,7 +291,12 @@ async fn categories_ask_the_import_and_their_own_permissions() {
             [1, 0, 0, 1],
         ),
     ] {
-        let person = setup_user::user_with(HOST, &token, &without(&[missing])).await;
+        let mut grants = without(&[missing]);
+        if missing == "categories:create" {
+            // The one that exists is of somebody else.
+            grants.push("categories:modify_all");
+        }
+        let person = setup_user::user_with(HOST, &token, &grants).await;
         let id = load_csv(&person.token, "Category", &csv).await;
         let reviewed = review(&person.token, &id).await;
         assert_eq!(figures(&reviewed), expected, "{missing}: {reviewed}");
