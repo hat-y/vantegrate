@@ -12,7 +12,7 @@ mod read;
 mod save;
 
 pub(crate) use assistant::{
-    Asked, Assign, Change, Latest, Proposal, Refused, Screen, TOOL, bringable, commit_save,
+    Asked, Assign, Change, Latest, Proposal, Refused, Screen, TOOL, Wanted, bringable, commit_save,
     correct as correct_load, latest, outline, propose, resolve_field, save_proposed,
 };
 pub(crate) use read::{OLD_FORMAT, is_csv, is_old_excel};
@@ -304,7 +304,10 @@ fn chosen(loaded: &Loaded) -> Result<&Sheet, ApiError> {
             format!(
                 "La hoja «{}» tiene más de 10.000 filas o más de 100 columnas. Partila en varios \
                  archivos y subilos de a uno. No se guardó nada.",
-                sheet.name
+                columns::visible(&sheet.name)
+                    .chars()
+                    .take(60)
+                    .collect::<String>()
             ),
         ));
     }
@@ -542,7 +545,7 @@ async fn create(
     .await?;
 
     let mut tx = begin(&state, &principal.tenant).await?;
-    let as_screen = (UPDATE, false, None);
+    let as_screen = (default_sheet(&sheets), UPDATE, false, None);
     let (loaded, context) =
         new_draft(&mut tx, &principal, &object, &file_name, sheets, as_screen).await?;
     let body = dto(&loaded, Some(&context))?;
@@ -589,6 +592,15 @@ async fn read_file(
     sheets_of(turn, name, bytes).await
 }
 
+/// The sheet taken when nobody says which: the first one with more than a line.
+fn default_sheet(sheets: &[Sheet]) -> usize {
+    sheets
+        .iter()
+        .position(|s| s.rows.len() > 1)
+        .or_else(|| sheets.iter().position(|s| !s.rows.is_empty()))
+        .unwrap_or(0)
+}
+
 /// A new draft of the person with its columns recognised, in the caller's transaction.
 async fn new_draft(
     tx: &mut TenantTx,
@@ -596,14 +608,9 @@ async fn new_draft(
     object: &str,
     file_name: &str,
     sheets: Vec<Sheet>,
-    (on_existing, match_by_name, of_chat): (&str, bool, Option<(Uuid, Uuid)>),
+    (index, on_existing, match_by_name, of_chat): (usize, &str, bool, Option<(Uuid, Uuid)>),
 ) -> Result<(Loaded, Context), ApiError> {
     let context = plan::context(tx, principal, object).await?;
-    let index = sheets
-        .iter()
-        .position(|s| s.rows.len() > 1)
-        .or_else(|| sheets.iter().position(|s| !s.rows.is_empty()))
-        .unwrap_or(0);
     let mut setup = recognised(&context, &sheets, index, None);
     setup.on_existing = on_existing.into();
     setup.match_by_name = match_by_name;
