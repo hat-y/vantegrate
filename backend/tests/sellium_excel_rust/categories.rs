@@ -427,6 +427,10 @@ async fn ten_thousand_categories_beside_ten_thousand_products_are_undone_in_seco
     println!("10.000 categories: saved in {saving:?}, undone in {undoing:?}");
     assert_eq!(saved.status, 200, "{}", saved.body);
     assert_eq!(undone.status, 200, "{}", undone.body);
-    assert_eq!(undone.body["undo"]["deleted"], 10_000, "{}", undone.body["undo"]);
+    assert_eq!(
+        undone.body["undo"]["deleted"], 10_000,
+        "{}",
+        undone.body["undo"]
+    );
     assert!(undoing.as_secs() < 30, "{undoing:?}");
 }
