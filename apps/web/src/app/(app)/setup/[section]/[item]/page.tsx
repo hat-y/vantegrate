@@ -2,6 +2,8 @@ import { notFound, redirect } from 'next/navigation';
 import { Suspense } from 'react';
 import { canChooseVantiosModels, fetchMe, requireSetupManage } from '@/core/auth/me';
 import { setupSectionsFor } from '@/core/setup/sections';
+import { EXTERNAL_CREDENTIALS_PERMISSION } from '@/core/setup/administracionSection';
+import { CHAT_READ_PERMISSION } from '@/core/setup/queryKeys';
 import ArconteSetupPage from '@/core/modules/arconte/components/ArconteSetupPage';
 import { isArconteSetupView } from '@/core/modules/arconte/lib/setupViews';
 import { legacySetupRedirect } from '@/core/setup/redirects';
@@ -28,6 +30,7 @@ import { VantiosAppModelsPage } from '@/core/modules/vantios/setup/VantiosAppMod
 import { VantiosSummaryPage } from '@/core/modules/vantios/setup/VantiosSummaryPage';
 import { VantiosGeneralModelPage } from '@/core/modules/vantios/setup/VantiosGeneralModelPage';
 import { SelliumSummaryPage } from '@/core/modules/sellium/setup/SelliumSummaryPage';
+import { CanalesPage } from '@/core/modules/sellium/setup/channels/CanalesPage';
 import { ArconteSummaryPage } from '@/core/modules/arconte/setup/ArconteSummaryPage';
 import { VantiosUsagePage } from '@/core/modules/vantios/setup/VantiosUsagePage';
 import { VantiosConversationsPage } from '@/core/modules/vantios/setup/VantiosConversationsPage';
@@ -145,6 +148,16 @@ export default async function SetupItemPage({
 
   if (knownSection.ID === 'sellium' && knownItem.ID === 'resumen') {
     return <SelliumSummaryPage />;
+  }
+
+  if (knownSection.ID === 'sellium' && knownItem.ID === 'canales') {
+    const permissions = me.kind === 'ok' ? me.user.permissions : [];
+    return (
+      <CanalesPage
+        canUseKeys={permissions.includes(EXTERNAL_CREDENTIALS_PERMISSION)}
+        canReadMessages={permissions.includes(CHAT_READ_PERMISSION)}
+      />
+    );
   }
 
   if (knownSection.ID === 'arconte' && knownItem.ID === 'resumen') {

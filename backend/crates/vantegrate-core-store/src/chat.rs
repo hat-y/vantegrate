@@ -979,6 +979,44 @@ impl TenantTx {
         Ok(conversation)
     }
 
+    /// Ends a wait that asked for a person for `reason` while nobody has taken the chat (not
+    /// controlled, not assigned). Whether it ended.
+    pub async fn end_chat_wait(
+        &mut self,
+        conversation_id: Uuid,
+        reason: &str,
+    ) -> Result<bool, StoreError> {
+        let done = sqlx::query(
+            "UPDATE console_conversations SET needs_human_intervention = false, \
+                escalation_reason = NULL, updated_at = clock_timestamp() \
+             WHERE id = $1 AND deleted_at IS NULL AND needs_human_intervention \
+               AND NOT is_human_in_the_loop AND assigned_user_id IS NULL \
+               AND escalation_reason = $2",
+        )
+        .bind(conversation_id)
+        .bind(reason)
+        .execute(&mut **self)
+        .await?;
+        if done.rows_affected() == 0 {
+            return Ok(false);
+        }
+        let external_id = Uuid::now_v7().to_string();
+        self.record_chat_event(&NewEvent {
+            conversation_id,
+            related_message_id: None,
+            event_type: "InterventionDismissed",
+            event_detail: Some(reason),
+            actor: None,
+            rating: None,
+            previous_value: Some("NeedsHumanIntervention"),
+            new_value: Some("AgentControl"),
+            source: EventSource::Agent,
+            external_id: &external_id,
+        })
+        .await?;
+        Ok(true)
+    }
+
     /// Renames the contact. Metadata, not activity: `last_message_date` stays. Whether anything
     /// matched.
     pub async fn set_chat_display_name(

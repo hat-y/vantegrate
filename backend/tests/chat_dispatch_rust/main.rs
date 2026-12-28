@@ -16,6 +16,9 @@
 mod onboarding;
 
 mod delivery;
+mod figures;
+mod key_state;
+mod lines;
 mod meta_stub;
 mod receipts;
 mod rules;

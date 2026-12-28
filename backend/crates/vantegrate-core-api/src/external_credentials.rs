@@ -8,6 +8,9 @@
 //!   key, or Basic auth with optional base URL. Referenced strictly by identifier so secrets never
 //!   enter LLM prompts or plaintext logs.
 //!
+//! A credential a channel line names cannot be removed nor stop being `bearer` (409
+//! `CREDENTIAL_IN_USE`).
+//!
 //! `/api/v1/admin/external-credentials` requires `tool.external-credentials:execute`
 //! ([`TOOL_EXTERNAL_CREDENTIALS`]; 403 `FORBIDDEN`), re-checked inside the write transaction.
 
@@ -23,12 +26,12 @@ use vantegrate_core_outbound::{
     KeyCheck, MIN_API_KEY_LEN, OpenRouterClient, OpenRouterEmbedder, OpenRouterProvider,
     OpenRouterTranscriber, Outbound, OutboundError, Secret,
 };
-use vantegrate_core_store::TenantTx;
 use vantegrate_core_store::channel_integrations::CredentialsError;
 use vantegrate_core_store::external_credentials::{
     ExternalCredentialInput, ExternalCredentialStatus,
 };
 use vantegrate_core_store::secrets::SecretKeys;
+use vantegrate_core_store::{StoreError, TenantTx};
 use vantegrate_core_types::FieldError;
 use vantegrate_core_types::external_credentials::{
     AUTH_TYPE_BASIC, AUTH_TYPE_BEARER, AUTH_TYPE_HEADER, ExternalCredentialDto,
@@ -52,6 +55,7 @@ const MAX_BASE_URL_CHARS: usize = 255;
 pub const CREDENTIAL_INVALID: &str = "CREDENTIAL_INVALID";
 pub const CREDENTIALS_NOT_CONFIGURED: &str = "CREDENTIALS_NOT_CONFIGURED";
 pub const CREDENTIAL_UNREADABLE: &str = "CREDENTIAL_UNREADABLE";
+pub const CREDENTIAL_IN_USE: &str = "CREDENTIAL_IN_USE";
 
 const ALLOWED_FIELDS: [&str; 6] = [
     "secret",
@@ -397,6 +401,26 @@ async fn list(
     }))
 }
 
+/// A channel line needs its credential to stay a `bearer` one.
+async fn refuse_if_a_line_names(tx: &mut TenantTx, provider: &str) -> Result<(), ApiError> {
+    tx.lock_channel_integrations()
+        .await
+        .map_err(|e| internal(&e))?;
+    let lines = tx.list_channel_lines().await.map_err(|e| internal(&e))?;
+    let named = lines.iter().any(|l| {
+        [&l.access_token_credential, &l.app_secret_credential]
+            .iter()
+            .any(|c| c.as_deref() == Some(provider))
+    });
+    if named {
+        return Err(ApiError::conflict(
+            CREDENTIAL_IN_USE,
+            "Un canal de WhatsApp usa esta credencial y necesita que siga siendo de tipo bearer. Cambiá la del canal antes.",
+        ));
+    }
+    Ok(())
+}
+
 async fn write(
     State(state): State<AppState>,
     principal: Principal,
@@ -425,6 +449,9 @@ async fn write(
     let actor = principal.user.id;
     let mut tx = begin(&state, &principal.tenant).await?;
     recheck_grant(&mut tx, actor).await?;
+    if parsed.auth_type != AUTH_TYPE_BEARER {
+        refuse_if_a_line_names(&mut tx, &provider).await?;
+    }
     let status = tx
         .put_external_credential_full(
             &keys,
@@ -463,7 +490,19 @@ async fn remove(
     recheck_grant(&mut tx, actor).await?;
     tx.delete_external_credential(&provider, actor)
         .await
-        .map_err(|e| internal(&e))?;
+        .map_err(|e| match &e {
+            StoreError::Db(db)
+                if db
+                    .as_database_error()
+                    .is_some_and(|d| d.is_foreign_key_violation()) =>
+            {
+                ApiError::conflict(
+                    CREDENTIAL_IN_USE,
+                    "Un canal de WhatsApp usa esta credencial. Cambiá la del canal antes de quitarla.",
+                )
+            }
+            _ => internal(&e),
+        })?;
     tx.commit().await.map_err(|e| internal(&e))?;
     Ok(Json(dto_removed(&provider)))
 }

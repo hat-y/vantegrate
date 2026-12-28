@@ -190,13 +190,17 @@ async fn a_valid_signature_with_a_body_that_is_not_meta_json_is_200_and_stores_n
 async fn a_body_over_the_limit_is_413() {
     ensure_credentials().await;
     let body = vec![b' '; 1024 * 1024 + 1];
-    let res = post_raw(
-        ACME,
-        body.clone(),
-        Some(signature(&app_secret(ACME), &body)),
-    )
-    .await;
-    assert_eq!(res.status.as_u16(), 413, "{}", res.text);
+    // Declared and not sent: the server answers from the length alone and closes, which can cut a
+    // client that is still writing before it reads the answer.
+    let head = format!(
+        "POST /webhooks/meta/{} HTTP/1.1\r\nHost: {ACME}\r\nContent-Type: application/json\r\n\
+         X-Hub-Signature-256: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        slug(ACME),
+        signature(&app_secret(ACME), &body),
+        body.len()
+    );
+    let res = raw_http::exchange(head.as_bytes()).await;
+    assert_eq!(res.status, 413, "{}", res.text());
 }
 
 #[tokio::test]
