@@ -66,7 +66,9 @@ type Reply = { status?: number; body: unknown };
 function open(routes: Record<string, (sent: Sent) => Reply> = {}) {
   const sent: Sent[] = [];
   const all: Record<string, (s: Sent) => Reply> = {
+    'GET /api/auth/me': () => ({ body: { user: { permissions: ['tool.agent-lab:execute', 'tool.agent-lab-run:execute', 'tool.agent-lab-settings:execute'] } } }),
     'GET /agents': () => ({ body: [{ key: 'arconte-reading', models: [{ model: USED }] }] }),
+    'GET /cases/reviews': () => ({ body: { reviews: [], reading: 0, toReview: 0 } }),
     'GET /models': () => ({ body: { source: 'openrouter', fetchedAt: '2026-12-26T00:00:00Z', models: [] } }),
     'GET /cases': () => ({ body: LIST }),
     'GET /cases/c1': () => ({ body: detail() }),

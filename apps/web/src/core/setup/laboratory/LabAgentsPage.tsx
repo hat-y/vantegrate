@@ -9,6 +9,7 @@ import DataTable, { type DataTableColumn } from '@/core/components/ui/DataTable'
 import { AppMark, type SetupAppId } from '@/core/setup/components/home/icons';
 import { SetupEmpty, SetupList, SetupPageHeader, SetupRowCard, setupBtn } from '@/core/setup/components/ui';
 import { LoadFailure } from '@/core/setup/components/ui/LoadFailure';
+import { useLabGrants } from './grants';
 import { LABORATORY_SETUP_SECTION, TRY_ARCONTE, tryHref } from './section';
 
 const [PAGE] = LABORATORY_SETUP_SECTION.items;
@@ -31,11 +32,14 @@ const known = (agent: LabAgentDto) => agent.key in AGENTS;
 
 /** Only the reading of invoices can be tried so far. */
 function TryLink({ agent }: { agent: LabAgentDto['key'] }) {
-  return agent === TRY_ARCONTE ? (
-    <Link href={tryHref(agent)} aria-label={`Probar ${AGENTS[agent].name}`} className={setupBtn}>
-      Probar
+  const { run, loading } = useLabGrants();
+  if (agent !== TRY_ARCONTE || loading) return null;
+  const { name } = AGENTS[agent];
+  return (
+    <Link href={tryHref(agent)} aria-label={run ? `Probar ${name}` : `Ver casos de ${name}`} className={setupBtn}>
+      {run ? 'Probar' : 'Casos'}
     </Link>
-  ) : null;
+  );
 }
 
 const COLUMNS: DataTableColumn<LabAgentDto>[] = [
@@ -55,7 +59,7 @@ const COLUMNS: DataTableColumn<LabAgentDto>[] = [
   { key: 'model', header: 'Modelo en uso', minWidth: 240,
     cell: (agent) => modelLines(agent).map((line) => <span key={line} className="block">{line}</span>),
   },
-  { key: 'try', header: 'Probar', width: 120, align: 'right', cell: ({ key }) => <TryLink agent={key} /> },
+  { key: 'try', header: 'Abrir', width: 120, align: 'right', cell: ({ key }) => <TryLink agent={key} /> },
 ];
 
 export const AGENTS_QUERY_KEY = ['setup', 'lab', 'agents'] as const;

@@ -37,11 +37,12 @@ export function useLabUrl() {
     window.dispatchEvent(new Event(CHANGED));
   }, [routed]);
   const params = new URLSearchParams(search);
-  const go = useCallback((view: LabView, caso?: string, replace = false, prueba?: string) => {
+  const go = useCallback((view: LabView, caso?: string, replace = false, prueba?: string, revisar?: string) => {
     const next = new URLSearchParams({ agente: TRY_ARCONTE });
     if (view !== 'probar') next.set('vista', view);
     if (prueba) next.set('prueba', prueba);
     if (caso) next.set('caso', caso);
+    if (revisar) next.set('revisar', revisar);
     const href = `${window.location.pathname}?${next.toString()}`;
     window.history[replace ? 'replaceState' : 'pushState'](null, '', href);
     window.dispatchEvent(new Event(CHANGED));
@@ -51,6 +52,8 @@ export function useLabUrl() {
     view: (asked === 'casos' || asked === 'pruebas' ? asked : 'probar') as LabView,
     caso: params.get('caso'),
     prueba: params.get('prueba'),
+    /** The case waiting for a person. */
+    revisar: params.get('revisar'),
     go,
   };
 }

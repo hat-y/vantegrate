@@ -15,6 +15,7 @@ vi.mock('next/navigation', () => ({
 function open(...replies: { status?: number; body: unknown }[]) {
   const asked: string[] = [];
   vi.stubGlobal('fetch', async (input: string) => {
+    if (input === '/api/auth/me') return new Response(JSON.stringify({ user: { permissions: ['tool.agent-lab:execute', 'tool.agent-lab-run:execute', 'tool.agent-lab-settings:execute'] } }));
     asked.push(String(input));
     const reply = replies.length > 1 ? replies.shift()! : replies[0];
     return new Response(JSON.stringify(reply.body), { status: reply.status ?? 200 });
@@ -43,6 +44,7 @@ describe('Laboratorio › Agentes', () => {
       ],
     });
     const table = await screen.findByRole('table', { name: 'Agentes' });
+    await within(table).findByRole('link', { name: 'Probar Lectura de facturas' });
     const rows = within(table).getAllByRole('row').slice(1);
     expect(rows.map((r) => r.textContent)).toEqual([
       'VantiOSVantiOSEn Arconte: m/aEn Sellium: m/s',
@@ -50,7 +52,7 @@ describe('Laboratorio › Agentes', () => {
       'Resumen de conversacionesSelliumSin modelo configurado',
     ]);
     expect(asked).toEqual(['/api/setup/lab/agents']);
-    expect(within(table).getByRole('link', { name: 'Probar Lectura de facturas' }).getAttribute('href')).toBe(
+    expect((await within(table).findByRole('link', { name: 'Probar Lectura de facturas' })).getAttribute('href')).toBe(
       '/setup/laboratorio/agentes?agente=arconte-reading',
     );
   });

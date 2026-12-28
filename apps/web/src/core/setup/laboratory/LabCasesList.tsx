@@ -9,8 +9,9 @@ import { userMessage } from '@/core/lib/errors/userError';
 import { fold, formatMoney, isoToDmy } from '@/core/modules/arconte/lib/format';
 import { SetupFilter, SetupList, SetupRowCard, SetupSearch, setupBtn, setupRowLink } from '@/core/setup/components/ui';
 import { LoadFailure } from '@/core/setup/components/ui/LoadFailure';
-import { CASES_KEY, cases } from './api';
-import { GROUP_LABEL, GroupModal, movedToo, othersMoved } from './GroupModal';
+import { CASES_KEY, cases, reviews } from './api';
+import { GROUP_LABEL, GroupHelp, GroupModal, movedToo, othersMoved } from './GroupModal';
+import { PendingReviews } from './PendingReviews';
 import { voucherOf } from './values';
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -29,12 +30,15 @@ export function LabCasesList({
   notice,
   onNotice,
   onOpen,
+  onReview,
   onTry,
 }: {
   notice: string | null;
   onNotice: (next: string | null) => void;
   onOpen: (id: string) => void;
-  onTry: (ids: string[]) => void;
+  onReview: (id: string) => void;
+  /** Absent for who may not call a model. */
+  onTry?: (ids: string[]) => void;
 }) {
   const id = useId();
   const client = useQueryClient();
@@ -81,6 +85,12 @@ export function LabCasesList({
       const now = await cases.get(c.id).catch(() => null);
       const where = now ? ` en «${GROUP_LABEL[now.summary.group]}»` : '';
       return `Caso recuperado${where}.${othersMoved(alsoChanged)}`;
+    });
+
+  const restoreReview = (reviewId: string) =>
+    act.mutate(async () => {
+      const { changed } = await reviews.restore([reviewId]);
+      return changed === 0 ? 'Ese caso ya no está en Eliminados.' : 'Recuperado en «Por revisar».';
     });
 
   const title = (c: LabCaseDto) => (
@@ -134,7 +144,13 @@ export function LabCasesList({
 
   return (
     <div className="space-y-3">
-      {invoices && !deleted ? <p className="text-sm font-semibold text-text-main">{invoices}</p> : null}
+      <PendingReviews deleted={deleted} busy={act.isPending} onOpen={onReview} onRestore={restoreReview} />
+      {invoices && !deleted ? (
+        <div className="space-y-1">
+          <p className="text-sm font-semibold text-text-main">{invoices}</p>
+          <GroupHelp />
+        </div>
+      ) : null}
       {notice ? (
         <p role="status" className="text-sm text-text-main">
           {notice}
@@ -192,9 +208,11 @@ export function LabCasesList({
                 <span className="mr-auto text-sm font-semibold text-text-main">
                   {plural(ids.length, 'elegido', 'elegidos')}
                 </span>
-                <button type="button" className={setupBtn} onClick={() => onTry(ids)}>
-                  Probar estos
-                </button>
+                {onTry ? (
+                  <button type="button" className={setupBtn} onClick={() => onTry(ids)}>
+                    Probar estos
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   className={setupBtn}

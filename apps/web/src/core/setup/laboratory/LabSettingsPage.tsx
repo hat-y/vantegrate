@@ -25,6 +25,7 @@ import {
 } from '@/core/setup/components/ui';
 import { LoadFailure } from '@/core/setup/components/ui/LoadFailure';
 import { SETTINGS_KEY as QUERY_KEY } from './api';
+import { useLabGrants } from './grants';
 import { LABORATORY_SETUP_SECTION } from './section';
 
 const PAGE = LABORATORY_SETUP_SECTION.items.find((item) => item.ID === 'ajustes')!;
@@ -110,7 +111,7 @@ function MonthPanel({ data }: { data: LabSettingsPageDto }) {
   );
 }
 
-function SettingsForm({ data }: { data: LabSettingsPageDto }) {
+function SettingsForm({ data, readOnly }: { data: LabSettingsPageDto; readOnly: boolean }) {
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const saved = draftOf(data.settings);
@@ -170,7 +171,7 @@ function SettingsForm({ data }: { data: LabSettingsPageDto }) {
                 type="text"
                 inputMode="decimal"
                 value={shown.cap}
-                disabled={saving}
+                disabled={saving || readOnly}
                 onChange={(e) => change({ cap: e.target.value }, '/monthlyCapCents')}
                 className={`${setupInput} tabular-nums`}
               />
@@ -183,7 +184,7 @@ function SettingsForm({ data }: { data: LabSettingsPageDto }) {
                 type="text"
                 inputMode="numeric"
                 value={shown.warnAt}
-                disabled={saving}
+                disabled={saving || readOnly}
                 onChange={(e) => change({ warnAt: e.target.value }, '/warnAtPercent')}
                 className={`${setupInput} tabular-nums`}
               />
@@ -200,7 +201,7 @@ function SettingsForm({ data }: { data: LabSettingsPageDto }) {
                 type="text"
                 inputMode="decimal"
                 value={shown.maxTest}
-                disabled={saving}
+                disabled={saving || readOnly}
                 onChange={(e) => change({ maxTest: e.target.value }, '/maxTestCents')}
                 className={`${setupInput} tabular-nums`}
               />
@@ -218,7 +219,7 @@ function SettingsForm({ data }: { data: LabSettingsPageDto }) {
                 type="text"
                 inputMode="numeric"
                 value={shown.margin}
-                disabled={saving}
+                disabled={saving || readOnly}
                 onChange={(e) => change({ margin: e.target.value }, '/marginPoints')}
                 className={`${setupInput} tabular-nums`}
               />
@@ -230,14 +231,18 @@ function SettingsForm({ data }: { data: LabSettingsPageDto }) {
         <SetupField
           id="lab-key"
           label="Clave de OpenRouter"
-          hint="Para usar otra, cargala con un nombre que empiece con «OpenRouter», por ejemplo «OpenRouter pruebas»."
+          hint={
+            readOnly
+              ? undefined
+              : 'Para usar otra, cargala con un nombre que empiece con «OpenRouter», por ejemplo «OpenRouter pruebas».'
+          }
           error={errors['/credential'] ?? (gone ? GONE : undefined)}
         >
           {(aria) => (
             <select
               {...aria}
               value={shown.credential}
-              disabled={saving}
+              disabled={saving || readOnly}
               onChange={(e) => change({ credential: e.target.value }, '/credential')}
               className={setupInput}
             >
@@ -255,12 +260,14 @@ function SettingsForm({ data }: { data: LabSettingsPageDto }) {
             </select>
           )}
         </SetupField>
-        <Link
-          href={CREDENTIALS_HREF}
-          className="inline-flex min-h-11 items-center text-sm font-semibold text-primary underline underline-offset-4 sm:min-h-6"
-        >
-          Cargar una clave en Credenciales externas
-        </Link>
+        {readOnly ? null : (
+          <Link
+            href={CREDENTIALS_HREF}
+            className="inline-flex min-h-11 items-center text-sm font-semibold text-primary underline underline-offset-4 sm:min-h-6"
+          >
+            Cargar una clave en Credenciales externas
+          </Link>
+        )}
       </SetupSection>
       <SaveBar
         dirty={dirty}
@@ -288,6 +295,7 @@ function SettingsForm({ data }: { data: LabSettingsPageDto }) {
 
 export function LabSettingsPage() {
   const page = useQuery({ queryKey: QUERY_KEY, queryFn: () => request<LabSettingsPageDto>(), retry: false });
+  const grants = useLabGrants();
   return (
     <div className="space-y-5">
       <SetupPageHeader
@@ -302,7 +310,14 @@ export function LabSettingsPage() {
       {page.data ? (
         <>
           <MonthPanel data={page.data} />
-          <SettingsForm data={page.data} />
+          {grants.loading ? null : grants.error ? (
+            <p role="alert" className="text-sm font-medium text-status-danger">
+              {grants.error}
+            </p>
+          ) : grants.settings ? null : (
+            <p className="text-sm font-semibold text-text-main">Solo lectura: no tenés permiso para cambiar estos ajustes.</p>
+          )}
+          <SettingsForm data={page.data} readOnly={!grants.settings} />
         </>
       ) : page.isError ? (
         <LoadFailure
