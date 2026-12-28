@@ -1,4 +1,4 @@
-//! Migration 0110 over a database that already holds a test of the first version in each state.
+//! Migration 0116 over a database that already holds a test of the first version in each state.
 
 use std::borrow::Cow;
 
