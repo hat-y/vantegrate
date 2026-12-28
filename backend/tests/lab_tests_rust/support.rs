@@ -15,6 +15,9 @@ pub const TESTS: &str = "/api/v1/admin/lab/tests";
 pub const CASES: &str = "/api/v1/admin/lab/cases";
 pub const SETTINGS: &str = "/api/v1/admin/lab/settings";
 pub const LAB: &str = "tool.agent-lab:execute";
+pub const RUN: &str = "tool.agent-lab-run:execute";
+pub const SET: &str = "tool.agent-lab-settings:execute";
+pub const REVIEWS: &str = "/api/v1/admin/lab/cases/reviews";
 pub const CUIT: &str = "30712345671";
 
 pub fn env(name: &str) -> String {
@@ -69,7 +72,7 @@ impl Company {
         .execute(&company.pool)
         .await
         .unwrap();
-        company.token = company.user(&[LAB]).await;
+        company.token = company.user(&[LAB, RUN, SET]).await;
         company
     }
 

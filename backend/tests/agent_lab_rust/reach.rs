@@ -8,6 +8,11 @@ const GROUPS: &str = "/api/v1/permission-set-groups";
 const MUTING: &str = "/api/v1/muting-permission-sets";
 const PEOPLE: &str = "/api/v1/admin/users";
 const GRANT: &str = "tool.agent-lab:execute";
+/// The other two tools of the Laboratory (L7a, S47): handed out by the same rule, each on its own.
+const OTHERS: [&str; 2] = [
+    "tool.agent-lab-run:execute",
+    "tool.agent-lab-settings:execute",
+];
 const REFUSED: &str = "PLATFORM_PERMISSION";
 
 fn of(user: Uuid, kind: &str, key: &str) -> String {
@@ -337,4 +342,26 @@ async fn an_administrator_without_it_cannot_extend_a_group_membership() {
     c.does(&c.holder, Method::POST, &membership, until).await;
     let forever = json!({ "expirationDate": null });
     c.refuses(Method::PATCH, &membership, forever).await;
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn running_and_settings_are_handed_out_only_by_who_has_each() {
+    let c = Company::new().await;
+    // The holder of the first one only is no better than the administrator for the others.
+    let vantegrate = c.t.manager(&[LAB, RUN, SET]).await;
+    for (i, grant) in OTHERS.into_iter().enumerate() {
+        let set = json!({ "key": format!("other-{i}"), "label": "O", "grants": [grant] });
+        for who in [&c.admin, &c.holder] {
+            let res = c.send(who, Method::POST, SETS, set.clone()).await;
+            res.refused(403, REFUSED);
+        }
+        c.does(&vantegrate, Method::POST, SETS, set).await;
+        let mine = of(c.person.0, "permission-sets", &format!("other-{i}"));
+        for who in [&c.admin, &c.holder] {
+            let res = c.send(who, Method::POST, &mine, json!({})).await;
+            res.refused(403, REFUSED);
+        }
+        c.does(&vantegrate, Method::POST, &mine, json!({})).await;
+    }
 }

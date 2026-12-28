@@ -6,7 +6,8 @@
 //! Trying an agent is in `agent_lab_try` (L3), the cases of documents in `agent_lab_cases` (L4a),
 //! the tests in `agent_lab_tests` (L5b).
 //!
-//! Gate: `tool.agent-lab:execute`, on its own.
+//! Gate: `tool.agent-lab:execute`, on its own. What calls a model also asks
+//! `tool.agent-lab-run:execute`, and changing the settings `tool.agent-lab-settings:execute`.
 
 use axum::body::Bytes;
 use axum::extract::State;
@@ -22,7 +23,9 @@ use vantegrate_core_types::agent_lab::{
     LabSettingsPageDto,
 };
 use vantegrate_core_types::external_credentials::PROVIDER_OPENROUTER;
-use vantegrate_core_types::grants::{Action, ResourceType, TOOL_AGENT_LAB};
+use vantegrate_core_types::grants::{
+    Action, ResourceType, TOOL_AGENT_LAB, TOOL_AGENT_LAB_SETTINGS,
+};
 use vantegrate_core_types::modules::{ARCONTE, SELLIUM_CHAT, SELLIUM_ORDERS, VANTIOS};
 
 use crate::app::AppState;
@@ -38,6 +41,7 @@ pub fn routes() -> Router<AppState> {
         .route("/settings", get(read_settings).put(write_settings))
         .merge(crate::agent_lab_try::routes())
         .merge(crate::agent_lab_cases::routes())
+        .merge(crate::agent_lab_reviews::routes())
         .merge(crate::agent_lab_tests::routes())
 }
 
@@ -181,6 +185,7 @@ async fn write_settings(
     body: Bytes,
 ) -> Result<Json<LabSettingsDto>, ApiError> {
     principal.require(ResourceType::Tool, TOOL_AGENT_LAB, Action::Execute)?;
+    principal.require(ResourceType::Tool, TOOL_AGENT_LAB_SETTINGS, Action::Execute)?;
     let next: LabSettingsDto = parse_json(&body)?;
     let actor = principal.user.id;
     let mut tx = begin(&state, &principal.tenant).await?;
@@ -188,7 +193,9 @@ async fn write_settings(
         .effective_capabilities(actor)
         .await
         .map_err(|e| internal(&e))?;
-    if !held.allows(ResourceType::Tool, TOOL_AGENT_LAB, Action::Execute) {
+    if !held.allows(ResourceType::Tool, TOOL_AGENT_LAB, Action::Execute)
+        || !held.allows(ResourceType::Tool, TOOL_AGENT_LAB_SETTINGS, Action::Execute)
+    {
         return Err(ApiError::forbidden(
             "No tenés permiso para cambiar los ajustes del Laboratorio",
         ));

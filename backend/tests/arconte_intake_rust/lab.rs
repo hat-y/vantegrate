@@ -6,6 +6,8 @@ use super::*;
 const READ: &str = "/api/v1/admin/lab/arconte/read";
 const SETTINGS: &str = "/api/v1/admin/lab/settings";
 const LAB: &str = "tool.agent-lab:execute";
+const RUN: &str = "tool.agent-lab-run:execute";
+const SET: &str = "tool.agent-lab-settings:execute";
 const LAB_KEY: &str = "sk-or-v1-laboratory-key-for-tests-0001";
 
 fn body(file: &[u8], model: &str, compare: bool) -> Value {
@@ -86,7 +88,7 @@ async fn start() -> String {
         .execute(&sql().await)
         .await
         .unwrap();
-    user_with(ACME, &[LAB]).await
+    user_with(ACME, &[LAB, RUN, SET]).await
 }
 
 fn value<'a>(result: &'a Value, field: &str) -> &'a Value {
@@ -336,7 +338,7 @@ async fn it_needs_the_grant_the_licence_and_a_readable_document() {
     )
     .await;
     credentials::globex_licence(false).await;
-    let unlicensed = user_with(GLOBEX, &[LAB]).await;
+    let unlicensed = user_with(GLOBEX, &[LAB, RUN]).await;
     let sent = Some(body(&file, "read/good", false));
     let refused = raw(Method::POST, GLOBEX, READ, Some(&unlicensed), sent).await;
     if licensed == 1 {

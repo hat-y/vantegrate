@@ -1,8 +1,9 @@
 //! Laboratorio → Pruebas (S22-S25, S35-S42): `/api/v1/admin/lab/tests`. A test reads some cases
 //! with the model in use and with one to three others; `lab_engine` runs it.
 //!
-//! Gate: `tool.agent-lab:execute` and the Arconte module; every write takes the company's lock of
-//! the cases and reads the grant again. The audit names the models and the group, never a value.
+//! Gate: `tool.agent-lab:execute` and the Arconte module; starting, stopping and estimating also
+//! ask `tool.agent-lab-run:execute`. Every write takes the company's lock of the cases and reads
+//! the grants again. The audit names the models and the group, never a value.
 
 use axum::body::Bytes;
 use axum::extract::{Path, State};
@@ -27,7 +28,7 @@ use vantegrate_core_types::agent_lab_tests::{
 use vantegrate_core_types::arconte::MAX_MODEL_CHARS;
 use vantegrate_core_types::arconte_documents::{ArconteReadField, FIELD_KEYS};
 
-use crate::agent_lab_cases::{Values, gate, writing};
+use crate::agent_lab_cases::{Values, gate, run_gate, running};
 use crate::agent_lab_try::{ensure_open, offered, payer};
 use crate::app::AppState;
 use crate::arconte::{iso, reading_available};
@@ -357,7 +358,7 @@ async fn create(
     principal: Principal,
     body: Bytes,
 ) -> Result<(StatusCode, Json<LabTestDto>), ApiError> {
-    gate(&principal)?;
+    run_gate(&principal)?;
     let req: LabTestCreateRequest = parse_json(&body)?;
     reading_available(&state.outbound)?;
     if !state.storage.is_configured() {
@@ -366,7 +367,7 @@ async fn create(
     let list = load_with_images(&state).await;
     let actor = principal.user.id;
     let mut tx = begin(&state, &principal.tenant).await?;
-    writing(&mut tx, &principal).await?;
+    running(&mut tx, &principal).await?;
     if let Some(running) = tx.running_lab_test().await.map_err(|e| internal(&e))? {
         lab_engine::ensure_job(&mut tx, running)
             .await
@@ -504,7 +505,7 @@ async fn estimate(
     principal: Principal,
     body: Bytes,
 ) -> Result<Json<LabTestEstimateDto>, ApiError> {
-    gate(&principal)?;
+    run_gate(&principal)?;
     let req: LabTestEstimateRequest = parse_json(&body)?;
     let list = load_with_images(&state).await;
     let mut tx = begin(&state, &principal.tenant).await?;
@@ -581,11 +582,11 @@ async fn stop(
     principal: Principal,
     Path(id): Path<String>,
 ) -> Result<Json<LabTestDto>, ApiError> {
-    gate(&principal)?;
+    run_gate(&principal)?;
     let id = Uuid::parse_str(&id).map_err(|_| not_found())?;
     let actor = principal.user.id;
     let mut tx = begin(&state, &principal.tenant).await?;
-    writing(&mut tx, &principal).await?;
+    running(&mut tx, &principal).await?;
     let test = tx
         .lock_lab_test(id)
         .await

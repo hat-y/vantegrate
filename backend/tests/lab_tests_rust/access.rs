@@ -13,7 +13,7 @@ async fn every_route_needs_the_grant_and_the_module() {
     let other = company.user(&["tool.vantios-models:execute"]).await;
     let manager = company.user(&["setup:manage"]).await;
     let unlicensed = Company::bare(&[]).await;
-    let theirs = unlicensed.user(&[LAB]).await;
+    let theirs = unlicensed.user(&[LAB, RUN]).await;
     let id = uuid::Uuid::now_v7();
     let routes = [
         (Method::GET, TESTS.to_string()),

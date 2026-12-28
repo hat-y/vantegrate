@@ -27,6 +27,7 @@ pub mod external_credentials;
 pub mod groups;
 pub mod jobs;
 pub mod lab_cases;
+pub mod lab_reviews;
 pub mod lab_settings;
 pub mod lab_tests;
 pub mod list_records;
