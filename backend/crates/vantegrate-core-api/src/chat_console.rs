@@ -31,6 +31,9 @@
 //! | `POST /conversations/{id}/reopen` | close | 200 conversation (409 `CONVERSATION_NOT_CLOSED`) |
 //! | `POST /conversations/{id}/discard` | dismiss | 200 conversation (409 `NO_INTERVENTION_PENDING`) |
 //!
+//! Giving a chat back to the assistant (returning control, or discarding a request nobody holds)
+//! is 409 `CHANNEL_ATTENDED_BY_PEOPLE` when its line is attended only by people.
+//!
 //! `discard` is Salesforce's "Descartar" (`dismissIntervention`): it clears the pending request for
 //! a person (`needsHumanIntervention`, `escalationReason`) and nothing else; it does not take control.
 //!
@@ -787,6 +790,21 @@ fn conflict(code: &'static str, detail: &str) -> ApiError {
     ApiError::conflict(code, detail)
 }
 
+/// A chat whose last message came by a line attended only by people stays with people (S30).
+async fn refuse_on_a_people_line(tx: &mut TenantTx, id: Uuid) -> Result<(), ApiError> {
+    if tx
+        .chat_waits_for_people(id)
+        .await
+        .map_err(|e| internal(&e))?
+    {
+        return Err(conflict(
+            "CHANNEL_ATTENDED_BY_PEOPLE",
+            "En este canal contestan solo personas: el chat no puede volver al asistente.",
+        ));
+    }
+    Ok(())
+}
+
 // ---- Arconte scope (L19) ------------------------------------------------------------------
 
 /// A tenant with Arconte and no Sellium chat only reaches the conversations that carry a live
@@ -1454,6 +1472,9 @@ pub(crate) async fn hitl_in_tx(
             "the agent already controls this conversation",
         ));
     }
+    if !on {
+        refuse_on_a_people_line(tx, id).await?;
+    }
     tx.set_chat_hitl(id, on, &actor, now)
         .await
         .map_err(|e| internal(&e))?
@@ -1495,6 +1516,21 @@ pub(crate) async fn hitl_in_tx(
         tracing::warn!(conversation = %id, error = %rule_error, "chat folder rules failed after a human-in-the-loop change");
     }
     one_conversation_dto(tx, id, principal.user.id).await
+}
+
+/// A web chat whose channel was disconnected: its visitor cannot read an answer.
+async fn refuse_on_a_disconnected_web_line(tx: &mut TenantTx, id: Uuid) -> Result<(), ApiError> {
+    if tx
+        .chat_web_line_is_off(id)
+        .await
+        .map_err(|e| internal(&e))?
+    {
+        return Err(conflict(
+            "CHANNEL_DISCONNECTED",
+            "El chat web está desconectado: la persona no puede ver la respuesta. Volvé a conectar el canal para responder.",
+        ));
+    }
+    Ok(())
 }
 
 /// Operator reply: stores a `human` message and queues it for the channel in one transaction
@@ -1555,6 +1591,7 @@ async fn send_message(
             "El contacto está bloqueado.",
         ));
     }
+    refuse_on_a_disconnected_web_line(&mut tx, id).await?;
     if !current.is_human_in_the_loop {
         return Err(conflict(
             code::HUMAN_CONTROL_REQUIRED,
@@ -1625,6 +1662,7 @@ async fn retry_message(
         .await
         .map_err(|e| internal(&e))?
         .ok_or_else(conversation_not_found)?;
+    refuse_on_a_disconnected_web_line(&mut tx, id).await?;
     match tx
         .retry_chat_outbound(id, message_id, Utc::now())
         .await
@@ -2135,6 +2173,10 @@ async fn discard_request(
             code::NO_INTERVENTION_PENDING,
             "La conversación no tiene un pedido de intervención humana pendiente",
         ));
+    }
+    // Without a person in control, discarding the request gives the chat back to the assistant.
+    if !current.is_human_in_the_loop {
+        refuse_on_a_people_line(&mut tx, id).await?;
     }
     tx.dismiss_chat_intervention(id, &actor)
         .await

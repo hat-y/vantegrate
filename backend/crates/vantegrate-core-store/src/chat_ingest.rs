@@ -86,6 +86,24 @@ impl TenantTx {
         Ok(Page::from_rows(rows, limit))
     }
 
+    /// Whether `line` may report on the reply with this provider id: it was queued for that line.
+    /// A row without a recorded line was sent before lines were recorded, so any of the tenant's
+    /// lines may have sent it.
+    pub async fn chat_reply_is_of_line(
+        &mut self,
+        provider_message_id: &str,
+        line: Uuid,
+    ) -> Result<bool, StoreError> {
+        Ok(sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM chat_outbound_messages WHERE provider_message_id = $1 \
+               AND (channel_line_id IS NULL OR channel_line_id = $2))",
+        )
+        .bind(provider_message_id)
+        .bind(line)
+        .fetch_one(&mut **self)
+        .await?)
+    }
+
     /// Applies a receipt to the outbox row whose `provider_message_id` is `provider_message_id`.
     /// A `Failed` receipt turns a `sending`/`sent`/`failed` row into `failed` with
     /// `last_error = "<code>: <title>"` and removes it from the retry schedule; a `dead` row and

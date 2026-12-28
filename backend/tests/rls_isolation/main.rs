@@ -12,6 +12,7 @@ mod arconte_void;
 mod assistant_runtime;
 mod audit_order;
 mod channel_integrations;
+mod channel_sites;
 mod chat;
 mod chat_assign;
 mod chat_console_grants;
@@ -711,6 +712,7 @@ async fn migrator_is_not_privileged_but_owns_the_schema() {
             "arconte_settings",
             "assistant_runtime_configs",
             "channel_credentials",
+            "channel_line_sites",
             "channel_lines",
             "chat_blocked_contacts",
             "chat_folder_rules",

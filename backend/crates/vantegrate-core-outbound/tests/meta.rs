@@ -24,6 +24,7 @@ const OK: &str = r#"{"messaging_product":"whatsapp","contacts":[{"input":"549351
 #[derive(Clone, Debug)]
 struct Seen {
     path: String,
+    query: String,
     headers: HeaderMap,
     body: serde_json::Value,
 }
@@ -39,6 +40,7 @@ async fn handle(State(stub): State<Stub>, req: Request) -> Response {
     let bytes = axum::body::to_bytes(body, usize::MAX).await.unwrap();
     stub.seen.lock().unwrap().push(Seen {
         path: parts.uri.path().to_string(),
+        query: parts.uri.query().unwrap_or_default().to_string(),
         headers: parts.headers,
         body: serde_json::from_slice(&bytes).unwrap_or_default(),
     });
@@ -310,4 +312,22 @@ fn every_bubble_fits_and_no_content_is_lost() {
 #[test]
 fn blank_text_has_no_bubbles() {
     assert!(split_bubbles("  \n ").is_empty());
+}
+
+#[tokio::test]
+async fn a_number_is_found_on_a_later_page_of_its_account() {
+    let first =
+        r#"{"data":[{"id":"1"}],"paging":{"cursors":{"after":"CUR"},"next":"https://x.test"}}"#;
+    let last = r#"{"data":[{"id":"2"}],"paging":{"cursors":{"after":"END"}}}"#;
+    for (number, found) in [("2", true), ("3", false)] {
+        let (url, seen) = stub(vec![(StatusCode::OK, first), (StatusCode::OK, last)]).await;
+        let answer = meta(&url, &[])
+            .account_has_number("77", number, &Secret::new(TOKEN))
+            .await;
+        assert_eq!(answer.unwrap(), found);
+        let seen = seen.lock().unwrap();
+        let asked: Vec<_> = seen.iter().map(|s| s.query.contains("after=CUR")).collect();
+        assert_eq!(asked, [false, true]);
+        assert!(seen.iter().all(|s| s.path == "/v25.0/77/phone_numbers"));
+    }
 }

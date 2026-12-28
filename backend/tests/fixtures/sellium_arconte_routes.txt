@@ -99,9 +99,14 @@ POST   /api/v1/admin/lab/tests/{id}/stop grant tool.agent-lab
 PUT    /api/v1/admin/settings/company grant setup:manage
 POST   /api/v1/admin/settings/company/logo grant setup:manage
 DELETE /api/v1/admin/settings/company/logo grant setup:manage
-POST   /api/v1/admin/integrations/channels/lines grant setup:manage
-PATCH  /api/v1/admin/integrations/channels/lines/{id} grant setup:manage
-PUT    /api/v1/admin/integrations/channels/credentials/{kind} grant setup:manage, tool.external-credentials
+POST   /api/v1/admin/integrations/channels/lines grant setup:manage, tool.sellium-channels
+PATCH  /api/v1/admin/integrations/channels/lines/{id} grant setup:manage, tool.sellium-channels
+POST   /api/v1/admin/integrations/channels/lines/{id}/connect grant setup:manage, tool.sellium-channels, tool.external-credentials
+POST   /api/v1/admin/integrations/channels/lines/{id}/test grant setup:manage, tool.sellium-channels, tool.external-credentials
+POST   /api/v1/admin/integrations/channels/lines/{id}/disconnect grant setup:manage, tool.sellium-channels, tool.external-credentials
+POST   /api/v1/admin/integrations/channels/lines/{id}/manual grant setup:manage, tool.sellium-channels, tool.external-credentials
+PUT    /api/v1/admin/integrations/channels/lines/{id}/sites grant setup:manage, tool.sellium-channels
+PUT    /api/v1/admin/integrations/channels/credentials/{kind} grant setup:manage, tool.sellium-channels, tool.external-credentials
 POST   /api/v1/admin/email-mailboxes grant tool.email-mailbox
 PUT    /api/v1/admin/email-mailboxes/{id} grant tool.email-mailbox
 DELETE /api/v1/admin/email-mailboxes/{id} grant tool.email-mailbox
