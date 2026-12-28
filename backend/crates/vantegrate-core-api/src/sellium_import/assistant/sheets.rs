@@ -94,9 +94,7 @@ fn looks_like(kinds: &[Bringable], asked: &Bringable, sheet: &Sheet) -> Option<S
         .map(|kind| (kind, found(kind, sheet)))
         .filter(|(kind, other)| !fits_beside(asked, &own, kind, other))
         // Of two that know as many of its columns, categories are not the one said.
-        .max_by_key(|(kind, other)| {
-            (other.known, kind.context.object.api_name != CATEGORY)
-        })
+        .max_by_key(|(kind, other)| (other.known, kind.context.object.api_name != CATEGORY))
         .map(|(kind, other)| {
             let labels: Vec<&str> = other
                 .fields
@@ -185,7 +183,8 @@ pub(super) fn choose(
     // that it is of another one.
     let known = |i: &usize| {
         let sheet = &sheets[*i];
-        found(asked, sheet).fields.iter().any(Option::is_some) || looks_like(kinds, asked, sheet).is_some()
+        found(asked, sheet).fields.iter().any(Option::is_some)
+            || looks_like(kinds, asked, sheet).is_some()
     };
     if by_name.is_none() && with_rows.iter().any(known) {
         with_rows.retain(known);

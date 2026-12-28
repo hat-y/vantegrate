@@ -69,9 +69,15 @@ async fn categories_are_proposed_saved_once_and_undone() {
     let load = load_id(&t.card);
     assert_eq!(count(&tag).await, 0);
 
-    confirm(&token, &action).await.assert_status(200);
+    let done = confirm(&token, &action).await;
+    done.assert_status(200);
+    assert_eq!(
+        done.body["resultSummary"],
+        "Carga guardada: 2 nuevas y 0 actualizadas."
+    );
     assert_eq!(count(&tag).await, 2);
-    assert!(last_message(&thread).await.contains("2 nuevas"));
+    let said = last_message(&thread).await;
+    assert!(said.contains("/sellium/categories/import?load="), "{said}");
     confirm(&token, &action).await;
     assert_eq!(count(&tag).await, 2);
 
