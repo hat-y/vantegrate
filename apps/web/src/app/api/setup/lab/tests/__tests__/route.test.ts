@@ -14,6 +14,7 @@ vi.mock('next/headers', () => ({
 }));
 
 import * as tests from '../route';
+import { POST as estimate } from '../estimate/route';
 import { GET as one } from '../[id]/route';
 import { POST as stop } from '../[id]/stop/route';
 import { GET as invoice } from '../[id]/cases/[caseId]/route';
@@ -42,6 +43,7 @@ const upstream = () => stub.requests.filter((r) => r.url !== '/api/v1/auth/me').
 const all = () => [
   tests.GET(),
   tests.POST(req('', 'POST')),
+  estimate(req('/estimate', 'POST')),
   one(req('/t'), ctx),
   stop(req('/t/stop', 'POST'), ctx),
   invoice(req('/t/cases/c'), ctx),
@@ -58,12 +60,13 @@ afterEach(async () => {
 it('passes each call to its route of the API and relays the answer', async () => {
   await start(['setup:manage']);
   const answers = await Promise.all(all());
-  expect(answers.map((a) => a.status)).toEqual([409, 409, 409, 409, 409]);
+  expect(answers.map((a) => a.status)).toEqual([409, 409, 409, 409, 409, 409]);
   const base = '/api/v1/admin/lab/tests';
   expect(upstream().sort()).toEqual(
     [
       ['GET', base, ''],
       ['POST', base, BODY],
+      ['POST', `${base}/estimate`, BODY],
       ['GET', `${base}/t%201`, ''],
       ['POST', `${base}/t%201/stop`, ''],
       ['GET', `${base}/t%201/cases/c%202`, ''],
@@ -74,6 +77,6 @@ it('passes each call to its route of the API and relays the answer', async () =>
 it('reaches the API for nobody without the permission', async () => {
   await start([]);
   const answers = await Promise.all(all());
-  expect(answers.map((a) => a.status)).toEqual([403, 403, 403, 403, 403]);
+  expect(answers.map((a) => a.status)).toEqual([403, 403, 403, 403, 403, 403]);
   expect(upstream()).toEqual([]);
 });

@@ -202,9 +202,20 @@ impl Company {
     /// A case of the invoice `number`, expecting what `read/good` reads from its file, with
     /// `change` applied to the values.
     pub async fn case_with(&self, number: u32, severe: bool, change: &[(&str, &str)]) -> Case {
+        self.case_of(number, severe, change, "").await
+    }
+
+    /// [`Company::case_with`] with `markers` for the stand-in in the file.
+    pub async fn case_of(
+        &self,
+        number: u32,
+        severe: bool,
+        change: &[(&str, &str)],
+        markers: &str,
+    ) -> Case {
         let number = format!("{number:08}");
         let file = vantegrate_core_qr::test_util::pdf(
-            &format!("cuit={CUIT} number={number} {}", key("f")),
+            &format!("cuit={CUIT} number={number} {markers} {}", key("f")),
             &[],
         );
         let mut fields = vec![
@@ -277,6 +288,57 @@ impl Company {
         id
     }
 
+    /// `n` different models of the list, each answering like its behavior.
+    pub async fn models(&self, behaviors: &[&str]) -> Vec<String> {
+        let list = self.get("/api/v1/admin/lab/models").await;
+        let ids: Vec<String> = list.ok(200)["models"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| m["id"].as_str().unwrap().to_string())
+            .take(behaviors.len())
+            .collect();
+        assert_eq!(ids.len(), behaviors.len(), "the list is too short");
+        for (id, behavior) in ids.iter().zip(behaviors) {
+            stub::behaves(id, behavior);
+        }
+        ids
+    }
+
+    /// A test of several models over the reserved cases; its id.
+    pub async fn start_many(&self, models: &[String]) -> String {
+        let body = json!({ "models": models, "group": "reserved", "maxCostCents": 500 });
+        let out = self.post(TESTS, body).await;
+        out.ok(201)["id"].as_str().unwrap().to_string()
+    }
+
+    /// Runs what is waiting of the company's tests now, without waiting for its time.
+    pub async fn due_now(&self) {
+        for sql in [
+            "UPDATE lab_trials SET not_before = now() \
+             WHERE tenant_id = $1 AND state = 'pending'",
+            "UPDATE jobs SET run_at = now() \
+             WHERE tenant_id = $1 AND queue = 'lab.tests' AND state = 'pending'",
+        ] {
+            sqlx::query(sql)
+                .bind(self.id)
+                .execute(&self.pool)
+                .await
+                .unwrap();
+        }
+    }
+
+    /// Waits until the count of `sql` (bound to the company) is `n`.
+    pub async fn until(&self, sql: &str, n: i64) {
+        for _ in 0..300 {
+            if self.count(sql).await == n {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        panic!("{} and not {n}: {sql}", self.count(sql).await);
+    }
+
     pub async fn create(&self, model: &str, group: &str, max_cents: i32) -> Res {
         let body = json!({ "model": model, "group": group, "maxCostCents": max_cents });
         self.post(TESTS, body).await
@@ -294,7 +356,7 @@ impl Company {
 
     /// The detail of the test once it ended.
     pub async fn ended(&self, id: &str) -> Value {
-        for _ in 0..600 {
+        for _ in 0..1800 {
             let detail = self.test(id).await;
             if detail["summary"]["status"] != "running" {
                 return detail;

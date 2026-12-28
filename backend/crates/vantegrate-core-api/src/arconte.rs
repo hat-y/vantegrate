@@ -290,6 +290,13 @@ pub(crate) struct Asked {
     pub unsettled: bool,
     /// `result.error` says what happened, more than that the document could not be processed.
     pub explained: bool,
+    /// The provider does not take the key, or its account has no credit (401, 402). 403 is not
+    /// one: it is also how a moderated document is answered.
+    pub key_refused: bool,
+}
+
+fn refuses_key(status: Option<u16>) -> bool {
+    matches!(status, Some(401 | 402))
 }
 
 pub(crate) async fn ask(payer: &Payer, request: &DocumentRequest<'_>, timeout: Duration) -> Asked {
@@ -310,6 +317,7 @@ pub(crate) async fn ask(payer: &Payer, request: &DocumentRequest<'_>, timeout: D
                         | OutboundError::Malformed { .. }
                 ),
                 explained: !matches!(e, OutboundError::Malformed { .. }),
+                key_refused: matches!(&e, OutboundError::Status { status, .. } if refuses_key(Some(*status))),
             }
         }
     }
@@ -371,6 +379,7 @@ fn map_answer(
         unsettled: false,
         billed,
         explained,
+        key_refused: refuses_key(answer.error.and_then(|e| e.status)),
     };
     if let Some(error) = answer.error {
         tracing::warn!(event = "arconte.read.provider", code = ?error.status, model);

@@ -9,6 +9,7 @@ import { LabTryArcontePage } from '../LabTryArcontePage';
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: () => undefined }),
   usePathname: () => '/setup/laboratorio/agentes',
+  useSearchParams: () => new URLSearchParams(window.location.search),
 }));
 
 const USED = 'google/gemini-3.1-flash-lite';

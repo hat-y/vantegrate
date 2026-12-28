@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use super::*;
 
 #[test]
@@ -43,6 +45,8 @@ const RULES: Rules = Rules {
     improve_group: false,
     finished: true,
     margin_points: 10,
+    picked: false,
+    models: 1,
 };
 
 #[derive(Clone, Copy)]
@@ -883,4 +887,269 @@ fn nothing_is_confirmed_while_the_confirmations_of_a_candidate_are_unread() {
         ..RULES
     };
     assert_eq!(decide(&cases, stopped).serious, [(0, false), (1, false)]);
+}
+
+// ── S37: the whole test of one to three models over the same readings of the one in use ──────
+
+/// One whole test as the engine runs it with `tried[j]` = `(failure rate, cost)` of each model: the
+/// one in use reads once for all, confirmations too. The verdict of each model.
+fn run_models(random: &mut Random, used: &[f64], tried: &[(Vec<f64>, i64)]) -> Vec<LabVerdict> {
+    let base: Vec<Vec<Trial>> = used
+        .iter()
+        .map(|rate| (1..=3).map(|n| random.reading(n, *rate)).collect())
+        .collect();
+    let mut models: Vec<Vec<Case>> = tried
+        .iter()
+        .map(|(rates, price)| {
+            rates
+                .iter()
+                .enumerate()
+                .map(|(i, rate)| {
+                    let mut case = Case {
+                        invoice: i.to_string(),
+                        severe: false,
+                        used: base[i].clone(),
+                        tried: (1..=3).map(|n| random.reading(n, *rate)).collect(),
+                    };
+                    for t in &mut case.tried {
+                        t.cost_micro_usd = Some(*price);
+                    }
+                    case
+                })
+                .collect()
+        })
+        .collect();
+    confirm_models(random, used, tried, &mut models);
+    let rules = Rules {
+        models: tried.len(),
+        ..RULES
+    };
+    models.iter().map(|cases| said(cases, rules).0).collect()
+}
+
+fn confirm_models(
+    random: &mut Random,
+    used: &[f64],
+    tried: &[(Vec<f64>, i64)],
+    models: &mut [Vec<Case>],
+) {
+    let owed: Vec<Vec<usize>> = models.iter().map(|cases| candidates(cases)).collect();
+    let shared: BTreeSet<usize> = owed.iter().flatten().copied().collect();
+    for i in shared {
+        let again: Vec<Trial> = (4..14).map(|n| random.reading(n, used[i])).collect();
+        for cases in models.iter_mut() {
+            cases[i].used.extend(again.clone());
+        }
+    }
+    for ((cases, owed), (rates, price)) in models.iter_mut().zip(owed).zip(tried) {
+        for i in owed {
+            for n in 4..14 {
+                let mut trial = random.reading(n, rates[i]);
+                trial.cost_micro_usd = Some(*price);
+                cases[i].tried.push(trial);
+            }
+        }
+    }
+}
+
+/// S37: with the one in use repeated as one, two or three models, some model is told better or
+/// worse by mistake less than one time in twenty.
+#[test]
+fn copies_of_the_one_in_use_are_told_apart_less_than_one_in_twenty_times() {
+    let mut random = Random(20_270_101);
+    let mut wrong = Vec::new();
+    for models in 1..=3 {
+        for invoices in [30usize, 50, 100] {
+            for level in 0..=RATES.len() {
+                let rates: Vec<f64> = (0..invoices)
+                    .map(|i| *RATES.get(level).unwrap_or(&RATES[i % RATES.len()]))
+                    .collect();
+                let tried = vec![(rates.clone(), 1000); models];
+                let (mut better, mut worse) = (0u32, 0u32);
+                for _ in 0..RUNS {
+                    let got = run_models(&mut random, &rates, &tried);
+                    better += u32::from(got.contains(&Better));
+                    worse += u32::from(got.contains(&Worse));
+                }
+                let share = |n: u32| f64::from(n) * 100.0 / f64::from(RUNS);
+                let rate = RATES.get(level).map_or("mixed".into(), |r| r.to_string());
+                println!(
+                    "{models} models, {invoices} invoices, failure {rate}: some better \
+                     {:.2} %, some worse {:.2} %",
+                    share(better),
+                    share(worse)
+                );
+                if share(better) >= 5.0 || share(worse) >= 5.0 {
+                    wrong.push(format!("{models} {invoices} {rate}"));
+                }
+            }
+        }
+    }
+    assert_eq!(wrong, Vec::<String>::new());
+}
+
+/// The same with cost and time that vary, which the models share with the one in use.
+#[test]
+fn copies_with_cost_and_time_that_vary_are_not_told_apart() {
+    let mut random = Random(33);
+    let mut wrong = Vec::new();
+    for noise in NOISES {
+        for invoices in [30usize, 50, 100] {
+            for models in 1..=3 {
+                let runs = if invoices == 100 { 500 } else { 2000 };
+                let (mut better, mut worse) = (0u32, 0u32);
+                for _ in 0..runs {
+                    let base: Vec<Vec<Trial>> = (0..invoices)
+                        .map(|_| random.noisy(noise, 1.0, 0.001))
+                        .collect();
+                    let rules = Rules { models, ..RULES };
+                    let got: Vec<LabVerdict> = (0..models)
+                        .map(|_| {
+                            let cases: Vec<Case> = base
+                                .iter()
+                                .enumerate()
+                                .map(|(i, used)| Case {
+                                    invoice: i.to_string(),
+                                    severe: false,
+                                    used: used.clone(),
+                                    tried: random.noisy(noise, 1.0, 0.001),
+                                })
+                                .collect();
+                            said(&cases, rules).0
+                        })
+                        .collect();
+                    better += u32::from(got.contains(&Better));
+                    worse += u32::from(got.contains(&Worse));
+                }
+                let share = |n: u32| f64::from(n) * 100.0 / f64::from(runs);
+                println!(
+                    "{noise:?}, {models} models, {invoices} invoices: some better {:.2} %, \
+                     some worse {:.2} %",
+                    share(better),
+                    share(worse)
+                );
+                if share(better) >= 5.0 || share(worse) >= 5.0 {
+                    wrong.push(format!("{noise:?} {models} {invoices}"));
+                }
+            }
+        }
+    }
+    assert_eq!(wrong, Vec::<String>::new());
+}
+
+/// Power: one model 60 % cheaper and as good, next to two copies of the one in use, and the same
+/// model alone. One slip in a hundred readings.
+#[test]
+fn one_cheaper_model_among_three_is_found() {
+    let mut random = Random(34);
+    for (invoices, least) in [(50usize, 15.0), (100, 50.0), (150, 50.0)] {
+        let rates = vec![0.01; invoices];
+        let tried = [
+            (rates.clone(), 400),
+            (rates.clone(), 1000),
+            (rates.clone(), 1000),
+        ];
+        let mut found = |tried: &[(Vec<f64>, i64)]| {
+            let n = (0..RUNS)
+                .filter(|_| run_models(&mut random, &rates, tried)[0] == Better)
+                .count();
+            n as f64 * 100.0 / f64::from(RUNS)
+        };
+        let (alone, among_three) = (found(&tried[..1]), found(&tried));
+        println!(
+            "power, {invoices} invoices, 60 % cheaper: alone {alone:.1} %, among three \
+             {among_three:.1} %"
+        );
+        assert!(among_three >= least, "{invoices}: {among_three}");
+    }
+}
+
+/// S37, S40: the fewest invoices that let a cheaper model be recommended grows with the models.
+#[test]
+fn more_models_need_more_invoices_to_recommend_a_cheaper_one() {
+    assert_eq!(invoices_for_cheaper(10, 1), 30);
+    assert_eq!(invoices_for_cheaper(10, 3), 39);
+    assert_eq!(invoices_for_cheaper(5, 1), 59);
+    let mut cases = good(38);
+    for t in cases.iter_mut().flat_map(|c| c.tried.iter_mut()) {
+        t.cost_micro_usd = Some(400);
+    }
+    let three = Rules { models: 3, ..RULES };
+    assert_eq!(said(&cases, RULES), (Better, Why::Cheaper));
+    assert_eq!(said(&cases, three), (NoDifference, Why::NotProven));
+}
+
+/// S37: each model's errors are told at its share: 6 of 6 is enough for one and not for three.
+#[test]
+fn winning_needs_more_with_more_models() {
+    let mut cases = good(30);
+    for c in cases.iter_mut().take(6) {
+        c.used = readings(BAD);
+    }
+    assert_eq!(said(&cases, RULES), (Better, Why::WinsMore));
+    let three = Rules { models: 3, ..RULES };
+    assert_eq!(said(&cases, three), (NoDifference, Why::NotProven));
+}
+
+/// S39: picked cases change the result, so nothing is recommended for or against.
+#[test]
+fn picked_cases_say_only_a_confirmed_serious_failure() {
+    let picked = Rules {
+        picked: true,
+        ..RULES
+    };
+    let mut cases = good(30);
+    for c in cases.iter_mut().take(8) {
+        c.used = readings(BAD);
+    }
+    assert_eq!(said(&cases, picked), (Undecided, Why::PickedCases));
+    let mut cases = good(40);
+    for c in cases.iter_mut().take(8) {
+        c.tried = readings(BAD);
+    }
+    assert_eq!(said(&cases, picked), (Undecided, Why::PickedCases));
+    cases[9].tried = readings([R::Serious; 3]);
+    confirm(&mut cases[9], R::Pass, R::Serious);
+    assert_eq!(said(&cases, picked), (Worse, Why::SeriousFailure));
+}
+
+#[test]
+fn the_saving_limit_is_divided_by_the_models_tried() {
+    let mut cases = good(40);
+    for c in cases.iter_mut().take(28) {
+        for t in &mut c.tried {
+            t.cost_micro_usd = Some(400);
+        }
+    }
+    assert_eq!(said(&cases, RULES), (Better, Why::Cheaper));
+    let three = Rules { models: 3, ..RULES };
+    assert_eq!(said(&cases, three), (NoDifference, Why::NotProven));
+}
+
+/// Fifty invoices of which the model costs half; it failed the first one seriously, so both read it
+/// ten more times.
+fn cheaper_with_a_confirmation_of_its_own() -> Vec<Case> {
+    let mut cases = half_price();
+    cases[0].tried[0] = trial(1, R::Serious, 500, 1000);
+    confirm(&mut cases[0], R::Pass, R::Pass);
+    cases
+}
+
+#[test]
+fn confirmations_made_for_another_model_change_nothing_of_this_one() {
+    let alone = cheaper_with_a_confirmation_of_its_own();
+    // The one in use read the second invoice again for another model: failing, and without a cost.
+    let mut beside = alone.clone();
+    for n in 4..14 {
+        let mut t = trial(n, R::Serious, 9000, 9000);
+        t.unknown_cost = true;
+        t.cost_micro_usd = None;
+        beside[1].used.push(t);
+    }
+    let whole = |cases: &[Case]| format!("{:?}", decide(cases, RULES));
+    assert_eq!(said(&alone, RULES), (Better, Why::Cheaper));
+    assert_eq!(whole(&beside), whole(&alone));
+    // Its own count.
+    beside[0].used[3].unknown_cost = true;
+    assert_eq!(said(&beside, RULES), (NoDifference, Why::NotProven));
 }

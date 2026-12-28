@@ -8,4 +8,6 @@ mod stub;
 
 mod access;
 mod engine;
+mod migration;
+mod models;
 mod support;

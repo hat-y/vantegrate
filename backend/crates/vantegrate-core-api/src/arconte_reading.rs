@@ -744,6 +744,8 @@ pub(crate) struct Call {
     pub billed: bool,
     /// Sent, and nobody knows whether it was charged (`Asked::unsettled`).
     pub unsettled: bool,
+    /// The key that paid stopped working (`Asked::key_refused`).
+    pub key_refused: bool,
     pub provider: Option<String>,
     /// The reading with its untouched answer, or what to tell the person.
     pub read: Result<(Reading, Value), String>,
@@ -756,6 +758,7 @@ impl Call {
             processing: processing_of(None, model, ""),
             billed: false,
             unsettled: true,
+            key_refused: false,
             provider: None,
             read: Err("El servicio de lectura no pudo procesar el documento.".into()),
         }
@@ -786,6 +789,7 @@ async fn call(source: &Source<'_>, model: &str, note: Option<&str>) -> Call {
         processing: asked.result.procesamiento,
         billed: asked.billed,
         unsettled: asked.unsettled,
+        key_refused: asked.key_refused,
         provider: asked.provider,
         read,
     }

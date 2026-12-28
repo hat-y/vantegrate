@@ -21,8 +21,10 @@ async fn every_route_needs_the_grant_and_the_module() {
         (Method::GET, format!("{TESTS}/{id}")),
         (Method::POST, format!("{TESTS}/{id}/stop")),
         (Method::GET, format!("{TESTS}/{id}/cases/{id}")),
+        (Method::POST, format!("{TESTS}/estimate")),
     ];
-    let body = json!({ "model": "read/good", "group": "reserved", "maxCostCents": 100 });
+    let body = json!({ "model": "read/good", "models": ["read/good"], "group": "reserved",
+        "maxCostCents": 100 });
     for (method, path) in routes {
         let send = (method == Method::POST).then(|| body.clone());
         for token in [&other, &manager] {
@@ -89,9 +91,11 @@ async fn two_tests_asked_together_start_one() {
     company.reserve(&[&case]).await;
     stub::release(false);
     let tried = company.model("hold/good").await;
+    // One asks as the first version did and the other as this one does.
+    let body = json!({ "models": [tried], "caseIds": [case.id], "maxCostCents": 500 });
     let (one, two) = tokio::join!(
         company.create(&tried, "reserved", 500),
-        company.create(&tried, "reserved", 500)
+        company.post(TESTS, body)
     );
     let mut answers = [one, two];
     answers.sort_by_key(|r| r.status.as_u16());

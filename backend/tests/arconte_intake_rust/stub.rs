@@ -11,6 +11,9 @@
 //!   known duplicate key); without a marker the number is derived from the file's bytes, so two
 //!   different files are never duplicates of each other;
 //! - `read/badtotal`: `read/good` with a total of 1300 (the parts add up to 1210), confidence 95;
+//! - `read/marked`: `read/good` with the total the file says (`total=<4 digits>`), 1210 without it;
+//!   `read/minor`: `read/good` with another CUIT of the buyer (a datum that counts and is not
+//!   serious);
 //! - `read/low`: the same document with every confidence at 70 and the number at 60;
 //! - `hold/good` answers `read/good` once `release(true)` is called; `dear/good` is `read/good`
 //!   costing US$ 0,05; `nocost/good` says no cost; `nul/good` puts NULs in the provider's names;
@@ -314,6 +317,15 @@ async fn answer(body: &Value) -> (u16, String) {
             (status, text.replace("\"cost\":0.001", "\"cost\":0.05"))
         }
         "read/badtotal" => ok(invoice(95, &id, 95, ("2026-06-18", 95), json!(1300)), model),
+        "read/marked" => {
+            let total = marker(body, "total=", 4).and_then(|t| t.parse::<i64>().ok());
+            let total = json!(total.unwrap_or(1210));
+            ok(invoice(95, &id, 95, ("2026-06-18", 95), total), model)
+        }
+        "read/minor" => {
+            let (status, text) = ok(good(), model);
+            (status, text.replace("30-36151743-8", "30-11111111-8"))
+        }
         "read/low" => ok(invoice(70, &id, 60, ("2026-06-18", 70), json!(1210)), model),
         "ctrl/agree" => ok(invoice(70, &id, 95, ("18/06/2026", 95), json!(1200)), model),
         "fence/json" => completion(&format!("```json\n{}\n```", good()), model),

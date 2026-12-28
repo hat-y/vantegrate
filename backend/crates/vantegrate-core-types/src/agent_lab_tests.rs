@@ -1,5 +1,5 @@
-//! The tests of the Laboratory (`/api/v1/admin/lab/tests`): the model in use against another one,
-//! over the same cases.
+//! The tests of the Laboratory (`/api/v1/admin/lab/tests`): the model in use against one to three
+//! others, over the same cases. The one in use reads once for all of them.
 
 use serde::{Deserialize, Serialize};
 use typeshare::typeshare;
@@ -13,6 +13,10 @@ pub const LAB_TEST_READINGS: i32 = 3;
 pub const LAB_TEST_CONFIRMATIONS: i32 = 10;
 /// Comparable invoices without which nothing is recommended.
 pub const LAB_TEST_MIN_INVOICES: i32 = 30;
+/// Models one test may try.
+pub const LAB_TEST_MODELS: usize = 3;
+/// Cases one test may be asked to read by id.
+pub const LAB_TEST_CHOSEN_CASES: usize = 500;
 
 #[typeshare]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -21,7 +25,7 @@ pub enum LabTestStatus {
     Running,
     /// Everything was read.
     Finished,
-    /// A person stopped it.
+    /// A person stopped it, or its key stopped working (`reason` says which).
     Stopped,
     /// It reached its maximum, or the cap of the month.
     CapReached,
@@ -46,6 +50,11 @@ pub enum LabVerdictReason {
     SeriousFailure,
     /// Worse: it loses clearly more invoices than it wins.
     LosesMore,
+    /// Undecided: the cases were picked (the ones that failed, or by hand), which changes the
+    /// result. A confirmed serious failure is still `worse`.
+    PickedCases,
+    /// Undecided: the key that pays stopped working before it finished; see Ajustes.
+    KeyUnavailable,
     /// Undecided: the cases are the ones to improve.
     ImproveGroup,
     /// Undecided: it did not finish.
@@ -64,16 +73,112 @@ pub enum LabVerdictReason {
     NotProven,
 }
 
-/// Body of `POST /api/v1/admin/lab/tests` (201 `LabTestDto`).
+/// Which cases a test reads.
+#[typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum LabTestCasesFrom {
+    /// Every live case of one group.
+    Group,
+    /// The ones that failed something in an ended test.
+    Failed,
+    /// Picked by hand.
+    Chosen,
+}
+
+/// Body of `POST /api/v1/admin/lab/tests` (201 `LabTestDto`). Exactly one of `group`, `fromTestId`
+/// and `caseIds` says which cases.
 #[typeshare]
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LabTestCreateRequest {
-    /// The OpenRouter id of the model to try; it may be the one in use.
-    pub model: String,
-    pub group: LabCaseGroup,
+    /// One to three different OpenRouter ids; one may be the model in use (a control).
+    pub models: Option<Vec<String>>,
+    /// One model, as the first version asked; not read when `models` is there.
+    pub model: Option<String>,
+    pub group: Option<LabCaseGroup>,
+    /// An ended test: the live cases that failed something that counts in any of its readings.
+    pub from_test_id: Option<String>,
+    /// Up to 500 case ids; unknown and deleted ones are not counted.
+    pub case_ids: Option<Vec<String>>,
     /// At most what Ajustes allows per test.
     pub max_cost_cents: i32,
+}
+
+/// Body of `POST /api/v1/admin/lab/tests/estimate` (200 `LabTestEstimateDto`): the same as to
+/// create, while the form is filled. Nothing is stored or spent.
+#[typeshare]
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LabTestEstimateRequest {
+    pub models: Vec<String>,
+    pub group: Option<LabCaseGroup>,
+    pub from_test_id: Option<String>,
+    pub case_ids: Option<Vec<String>>,
+    /// Without it, `overMaximum` is `false`.
+    pub max_cost_cents: Option<i32>,
+}
+
+/// Where a cost per reading comes from.
+#[typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum LabCostSource {
+    /// The median of the readings of that model in tests of the company.
+    History,
+    /// The catalogue's price over the median tokens of the readings of the model in use.
+    Catalog,
+}
+
+/// What one model of the estimate would read and cost.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LabModelEstimateDto {
+    pub model: String,
+    /// The one in use; a control asked for is another row with `false`.
+    pub in_use: bool,
+    pub readings: i32,
+    /// `null`, and `source` too: nobody knows.
+    #[typeshare(serialized_as = "Option<i32>")]
+    pub cost_per_reading_micro_usd: Option<i64>,
+    pub source: Option<LabCostSource>,
+}
+
+/// What a test would do before it starts. It does not count the confirmations of a serious
+/// failure, which only the readings can tell.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LabTestEstimateDto {
+    pub cases: i32,
+    pub invoices: i32,
+    pub readings: i32,
+    /// `null` when the cost of some model is not known.
+    #[typeshare(serialized_as = "Option<i32>")]
+    pub cost_micro_usd: Option<i64>,
+    /// The one in use first, then the models asked.
+    pub models: Vec<LabModelEstimateDto>,
+    /// The estimate passes the maximum asked; the test may be started all the same.
+    pub over_maximum: bool,
+    /// It passes what is left of the month, or nothing is left.
+    pub over_month: bool,
+    #[typeshare(serialized_as = "i32")]
+    pub month_left_micro_usd: i64,
+    /// Comparable invoices without which no model can be recommended for being cheaper, even
+    /// losing none: more models need more.
+    pub invoices_for_cheaper: i32,
+}
+
+/// One model of a test in the list.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LabTestModelDto {
+    pub model: String,
+    /// Against the one in use; `null` while it runs.
+    pub verdict: Option<LabVerdict>,
+    pub reason: Option<LabVerdictReason>,
 }
 
 /// A row of the list of tests.
@@ -83,10 +188,17 @@ pub struct LabTestCreateRequest {
 pub struct LabTestDto {
     pub id: String,
     pub used_model: String,
+    /// The models tried. Once ended: the ones that are better first, then by invoices passed.
+    pub models: Vec<LabTestModelDto>,
+    /// The first model asked and its verdict, for a web that knows one model.
     pub tried_model: String,
-    pub group: LabCaseGroup,
+    pub cases_from: LabTestCasesFrom,
+    /// Only when `casesFrom` is `group`.
+    pub group: Option<LabCaseGroup>,
+    /// Only when `casesFrom` is `failed`.
+    pub from_test_id: Option<String>,
     pub status: LabTestStatus,
-    /// `null` while it runs.
+    /// Of `triedModel`.
     pub verdict: Option<LabVerdict>,
     pub reason: Option<LabVerdictReason>,
     pub cases: i32,
@@ -151,6 +263,19 @@ pub struct LabVersionResultDto {
     pub slow_latency_ms: Option<i32>,
 }
 
+/// What one model tried did with one case.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LabTestCaseModelDto {
+    pub model: String,
+    pub passed: i32,
+    pub read: i32,
+    pub failed: Vec<String>,
+    /// As `seriousConfirmed` of the case.
+    pub serious_confirmed: Option<bool>,
+}
+
 /// A case of a test.
 #[typeshare]
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -168,34 +293,58 @@ pub struct LabTestCaseDto {
     /// Readings that passed and that came, of the first three rounds.
     pub used_passed: i32,
     pub used_read: i32,
+    /// What failed in some reading of the one in use, by field.
+    pub used_failed: Vec<String>,
+    /// The models tried, in the order of the result.
+    pub models: Vec<LabTestCaseModelDto>,
+    /// Of `triedModel`, for a web that knows one model.
     pub tried_passed: i32,
     pub tried_read: i32,
-    /// What failed in some reading of each version, by field.
-    pub used_failed: Vec<String>,
     pub tried_failed: Vec<String>,
     /// `true`: the new one failed something serious more than the one in use, confirmed. `false`:
     /// not confirmed, and it has to be looked at. `null`: it did not, or it did not happen again.
     pub serious_confirmed: Option<bool>,
 }
 
-/// The result; `null` parts are not known until the test ends.
+/// One model tried against the one in use.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LabModelResultDto {
+    pub model: String,
+    pub verdict: LabVerdict,
+    pub reason: LabVerdictReason,
+    /// Invoices both could be compared on, and the ones that changed.
+    pub comparable: i32,
+    pub won: i32,
+    pub lost: i32,
+    /// The one in use, over the invoices comparable with this model.
+    pub used: LabVersionResultDto,
+    pub tried: LabVersionResultDto,
+    /// Only the data that failed some time, the most failed first.
+    pub fields: Vec<LabFieldFailuresDto>,
+}
+
+/// The result; `results` and the parts below it are empty until the test ends.
 #[typeshare]
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LabTestDetailDto {
     pub summary: LabTestDto,
-    /// Invoices both could be compared on, and the ones that changed.
+    /// Points of quality the test accepted to risk.
+    pub margin_points: i32,
+    /// One per model tried: the ones that are better first, then by invoices passed. The better
+    /// ones were not compared with each other.
+    pub results: Vec<LabModelResultDto>,
+    /// The cases some version fails: first the ones some model loses, then the ones it wins.
+    pub cases: Vec<LabTestCaseDto>,
+    /// The result of `triedModel`, for a web that knows one model.
     pub comparable: i32,
     pub won: i32,
     pub lost: i32,
-    /// Points of quality the test accepted to risk.
-    pub margin_points: i32,
     pub used: Option<LabVersionResultDto>,
     pub tried: Option<LabVersionResultDto>,
-    /// Only the data that failed some time, the most failed first.
     pub fields: Vec<LabFieldFailuresDto>,
-    /// First the ones the new version loses, then the ones it wins, then the rest that fail.
-    pub cases: Vec<LabTestCaseDto>,
 }
 
 /// One reading of a case.
@@ -203,6 +352,9 @@ pub struct LabTestDetailDto {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LabTrialDto {
+    /// Who read it.
+    pub model: String,
+    /// `false`: the one in use.
     pub tried: bool,
     /// From 1; past 3 it is a confirmation.
     pub number: i32,

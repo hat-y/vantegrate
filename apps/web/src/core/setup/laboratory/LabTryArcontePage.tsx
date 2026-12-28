@@ -357,7 +357,8 @@ export function LabTryArcontePage() {
   const [seed, setSeed] = useState<CaseSeed | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [bringing, setBringing] = useState(false);
-  const [starting, setStarting] = useState(false);
+  /** «Nueva prueba»; with `caseIds` when opened from the ones picked in Casos. */
+  const [starting, setStarting] = useState<{ caseIds?: string[] } | null>(null);
   // Once shown it stays, so what was paid to read is still there after looking at the cases.
   const [tried, setTried] = useState(false);
   if (view === 'probar' && !tried) setTried(true);
@@ -405,7 +406,7 @@ export function LabTryArcontePage() {
               </button>
             </>
           ) : used && view === 'pruebas' && !test ? (
-            <button type="button" className={setupBtnPrimary} onClick={() => setStarting(true)}>
+            <button type="button" className={setupBtnPrimary} onClick={() => setStarting({})}>
               Nueva prueba
             </button>
           ) : undefined
@@ -452,13 +453,14 @@ export function LabTryArcontePage() {
           {starting ? (
             <NewTestModal
               used={used}
-              onClose={() => setStarting(false)}
+              caseIds={starting.caseIds}
+              onClose={() => setStarting(null)}
               onOpen={(id) => {
-                setStarting(false);
+                setStarting(null);
                 go('pruebas', undefined, false, id);
               }}
               onCases={() => {
-                setStarting(false);
+                setStarting(null);
                 go('casos');
               }}
             />
@@ -473,7 +475,12 @@ export function LabTryArcontePage() {
               id={setupPanelId('lectura', 'casos')}
               aria-labelledby={setupTabId('lectura', 'casos')}
             >
-              <LabCasesList notice={notice} onNotice={setNotice} onOpen={(id) => go('casos', id)} />
+              <LabCasesList
+                notice={notice}
+                onNotice={setNotice}
+                onOpen={(id) => go('casos', id)}
+                onTry={(caseIds) => setStarting({ caseIds })}
+              />
             </div>
           )}
           {bringing ? <FromDocumentsModal onClose={() => setBringing(false)} /> : null}

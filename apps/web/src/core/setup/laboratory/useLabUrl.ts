@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useSyncExternalStore } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { TRY_ARCONTE, tryHref } from './section';
 
 const CHANGED = 'lab:url';
@@ -25,12 +26,16 @@ export const testHref = (id: string) => `${TESTS_HREF}&prueba=${encodeURICompone
  * which the router of Next follows: the page is not loaded again and «Atrás» works.
  */
 export function useLabUrl() {
-  // Read on every render: a navigation of the router changes the address without telling anyone.
   const search = useSyncExternalStore(
     subscribe,
     () => window.location.search,
     () => '',
   );
+  // A link of the router renders first and writes the address afterwards: read it again then.
+  const routed = useSearchParams()?.toString();
+  useEffect(() => {
+    window.dispatchEvent(new Event(CHANGED));
+  }, [routed]);
   const params = new URLSearchParams(search);
   const go = useCallback((view: LabView, caso?: string, replace = false, prueba?: string) => {
     const next = new URLSearchParams({ agente: TRY_ARCONTE });
