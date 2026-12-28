@@ -76,8 +76,8 @@ Orden acordado con el dueño: A1 primero, después L1. Push y PR, solo con su pe
 - [x] **L5c** (S32, S33) Pestaña Pruebas, resultado y Ajustes.
 - [x] **L6a** (S35-S42) Servidor: varios modelos, casos, estimación, contrato y migración. Rama `feat/agent-lab-models`. Riesgo: item 1 y 4 (migra pruebas guardadas; gasto y concurrencia).
 - [x] **L6b** (S35-S42) Pantalla. Después de L6a, nunca a la vez.
-- [ ] **L7a** (S44-S47) Servidor: casos por revisar, su lectura, permisos y migración. Rama `feat/agent-lab-bulk`. Riesgo: item 1, 2 y 4.
-- [ ] **L7b** (S43-S48) Pantalla. Después de L7a, nunca a la vez.
+- [x] **L7a** (S44-S47) Servidor: casos por revisar, su lectura, permisos y migración. Rama `feat/agent-lab-bulk`. Riesgo: item 1, 2 y 4.
+- [x] **L7b** (S43-S48) Pantalla. Después de L7a, nunca a la vez.
 
 ## Log
 
@@ -151,3 +151,4 @@ Orden acordado con el dueño: A1 primero, después L1. Push y PR, solo con su pe
 - **L68** L6 en producción el 28 de diciembre (`2d71891d`). Primera prueba real del dueño: «Por cierto corri una prueba y funciono.»
 - **L69** Pedido del dueño: «Estaria bueno que al elegir el modelo me deje buscarlo. Tambien al agregar casos me deje poner varios casos al mismo tiempo, o sea varias facturas no? Asi es mucho mas facil. Todo esto tiene permisos sets verdad? Siempre actuamos sobre esa regla de que cada cosa debe tener permisos sets. (…) No entiendo lo de los grupos, tipo que es cambiar grupo para mejorar o reservado que es esa lista.» Eligió «Quedan «Por revisar»» y «Separarlo en tres».
 - **L70** L7a hecho: migración `0117`, rutas `/admin/lab/cases/reviews`. Los casos por revisar van en una tabla propia: así no pueden entrar en pruebas ni totales. Se lee un archivo por empresa a la vez. Confirmar y corregir piden solo el primer permiso; subir y leer de nuevo, también el de probar modelos. La migración alcanza para producción: no hace falta `provision`, que se dispara al mergear por tocar `deploy/tenants` y no se aprueba sin mirarlo.
+- **L71** L7b hecho y recorrido en el navegador. «Una sola vez» de S45 es una lectura pagada: si el modelo rechaza el pedido sin cobrar, se intenta hasta tres veces, como en S24. Queda así: en Eliminados, si solo hay facturas por revisar eliminadas, abajo dice igual «No hay casos eliminados».
