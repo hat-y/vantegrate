@@ -171,6 +171,11 @@ async fn a_sheet_of_something_else_is_asked_about_before_loading_categories_and_
             "parece de clientes",
         ),
         (
+            "Category",
+            "Razón social,CUIT,Correo,Rubro\nX {t},{t}77,{t}@x.com,Y {t}\n",
+            "parece de clientes",
+        ),
+        (
             "Product",
             "Nombre,Descripción,Orden\nX {t},a,1\n",
             "parece de categorías",

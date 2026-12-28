@@ -14,7 +14,7 @@ Two deliveries: T1-T2, then T3-T4. Nothing is pushed or deployed without the own
 - [x] T1 (S1, S5) columns. Route: worker. afba0113, 278cede8, 2986a5dd.
 - [x] T2 (S2) products without a code. Route: the same worker, after T1. afba0113, 885c8b0a, 278cede8.
 - [x] T3 (S3) sheets, and asking when it does not match. Route: worker, second delivery. The commit after 16ceaedc.
-- [ ] T4 (S4) categories alone. Route: worker, second delivery.
+- [x] T4 (S4) categories alone. Route: worker, second delivery. 5914f03b and its fixes.
 - [ ] T5 independent verification and a talk with the real model, per delivery.
 
 ## Design of T1
@@ -61,3 +61,4 @@ Two deliveries: T1-T2, then T3-T4. Nothing is pushed or deployed without the own
 - L12 T3 in green, one step at a time: fmt, clippy, typeshare; unit 911; contracts vantios_c 111, core 683, vantios_b 287, vantios_a 118. No web file changed. Not tried with a real model.
 - L13 First reading of T4 (5914f03b): no blockers. Changed after it: «Nombre, Detalle» asked as customers no longer stops for looking like categories, and the undo of categories looks for the products that use them in one pass. Left: a load of products still takes «Caña» and «Cana» as the same category, as before T4.
 - L14 First run of the contracts of T4: six in red. Three were the tests (the route that deletes a record, and a grant over records of others). Three were the rule of which kind a sheet looks like: «Descripción» and «Detalle» counted as proof of products, so «Rubro, Descripción» asked as categories stopped, and «Nombre, Detalle» asked as customers too. Those titles count for no kind now. Undo of 10.000 categories beside 10.000 products: 0,4 s.
+- L15 T4 in green one step at a time, with `main` merged: unit 919, web 5.777 (1 skipped), contracts core 712, records 361, chat 259, vantios_a 118, vantios_b 290, vantios_c 116. Native review of T4 approved with one warning, fixed after it: a list of customers with «Rubro» asked as categories made a card without asking. Not tried with a real model nor in a browser.

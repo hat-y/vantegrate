@@ -2,7 +2,6 @@
 //! than one can be it, and is asked before any card when a sheet looks like something else.
 //! Nothing of a cell is told: names of sheets (fenced), counts and labels of the system.
 
-use super::super::columns::TargetKind;
 use super::super::default_sheet;
 use super::super::plan::{self, CATEGORY};
 use super::super::read::Sheet;
@@ -38,20 +37,15 @@ fn fits(asked: &Reading, other: &Reading) -> bool {
 
 /// Whether the kind asked fits a sheet with what another kind reads in it. Categories have rules
 /// of their own: a sheet looks like a list of them only with a column for their name and one for
-/// their order, and the column of each product's category is not their name.
+/// their order, and the category each product or customer is of is not a list of them: asked for,
+/// they never win over a kind that knows more of the sheet.
 fn fits_beside(asked: &Bringable, own: &Reading, other_kind: &Bringable, other: &Reading) -> bool {
     let is_category = |kind: &Bringable| kind.context.object.api_name == CATEGORY;
     let has = |key: &str| other.fields.iter().any(|f| f.as_deref() == Some(key));
     if is_category(other_kind) && !(has("Name") && has("displayOrder")) {
         return true;
     }
-    let refers = |at: usize| {
-        let field = other.fields.get(at).and_then(Option::as_deref);
-        field
-            .and_then(|key| other_kind.context.target(key))
-            .is_some_and(|t| t.kind == TargetKind::Category)
-    };
-    if is_category(asked) && own.name().is_some_and(refers) {
+    if is_category(asked) {
         return other.known <= own.known;
     }
     fits(own, other)
