@@ -11,6 +11,7 @@ mod setup_user;
 
 mod again;
 mod busy;
+mod categories;
 mod export;
 mod import;
 mod keeping;

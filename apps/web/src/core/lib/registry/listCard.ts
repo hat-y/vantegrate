@@ -31,7 +31,7 @@ export function cardSummary(
   lookupOptions: Record<string, Array<{ value: string; label: string }>> | undefined,
 ): CardSummary | null {
   const profile = listProfile(objectKey);
-  if (!profile) return null;
+  if (!profile || profile.plainCard) return null;
   const data = (record.data ?? {}) as Record<string, unknown>;
   const byName = new Map(fields.map((f) => [fieldBaseName(f.apiName), f]));
   const covers: string[] = [];

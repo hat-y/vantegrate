@@ -10,10 +10,12 @@ import Link from 'next/link';
 import { ChevronDown, FileDown, FileSpreadsheet, MoreHorizontal, PenLine, Trash2, Upload } from 'lucide-react';
 import CreateEntityButton, { type CreateEntityButtonProps } from '@/core/components/entity/CreateEntityButton';
 import Modal from '@/core/components/ui/Modal';
+import { usePermissions } from '@/core/components/entity/PermissionProvider';
 import { userMessage } from '@/core/lib/errors/userError';
 import { listProfile } from '@/core/lib/registry/listProfiles';
 import ActionMenu, { MENU_BUTTON, MENU_ITEM, MenuText } from './ActionMenu';
 import { downloadFile } from './download';
+import { agree, WORDS, type ImportObject, type ImportWords } from './words';
 
 export interface ListActionsProps extends CreateEntityButtonProps {
   canDelete: boolean;
@@ -27,7 +29,7 @@ type Format = 'xlsx' | 'csv';
 const FORMAT_NAME: Record<Format, string> = { xlsx: 'Excel', csv: 'CSV' };
 
 /** The two ways of creating: one by the form, many from a file. */
-function newMenu(importHref: string, one: string, openForm: () => void) {
+function newMenu(importHref: string, one: string, words: ImportWords, openForm: () => void) {
   return function renderItems(close: () => void) {
     return (
       <>
@@ -41,18 +43,22 @@ function newMenu(importHref: string, one: string, openForm: () => void) {
           }}
         >
           <PenLine className="size-4 shrink-0 text-primary" aria-hidden="true" />
-          <MenuText title={`Un ${one}`} hint="Completar el formulario" />
+          <MenuText title={`${agree(words, 'Un', 'Una')} ${one}`} hint="Completar el formulario" />
         </button>
         <Link role="menuitem" href={importHref} className={MENU_ITEM}>
           <Upload className="size-4 shrink-0 text-primary" aria-hidden="true" />
-          <MenuText title="Muchos, desde un Excel o CSV" hint="Con vista previa antes de guardar" />
+          <MenuText title={`${agree(words, 'Muchos', 'Muchas')}, desde un Excel o CSV`} hint="Con vista previa antes de guardar" />
         </Link>
       </>
     );
   };
 }
 
-export default function ListActions({ canDelete, exportable, importHref, ...create }: ListActionsProps) {
+export default function ListActions({ canDelete, exportable, importHref: offered, ...create }: ListActionsProps) {
+  const { canCreate, canEdit } = usePermissions();
+  // Categories are offered a file only to who may also create or edit them.
+  const importHref = create.objectKey === 'Category' && !canCreate && !canEdit ? null : offered;
+  const words = WORDS[create.objectKey as ImportObject] ?? WORDS.Product;
   const many = listProfile(create.objectKey)?.many ?? 'registros';
   const [preparing, setPreparing] = useState(false);
   const [failed, setFailed] = useState<{ format: Format; message: string } | null>(null);
@@ -141,7 +147,7 @@ export default function ListActions({ canDelete, exportable, importHref, ...crea
               {importHref ? (
                 <Link role="menuitem" href={importHref} className={MENU_ITEM}>
                   <Upload className="size-4 shrink-0 text-primary" aria-hidden="true" />
-                  <MenuText title="Traer de Excel o CSV" hint={`Muchos ${many} de una vez`} />
+                  <MenuText title="Traer de Excel o CSV" hint={`${agree(words, 'Muchos', 'Muchas')} ${many} de una vez`} />
                 </Link>
               ) : null}
               {exportable
@@ -182,7 +188,7 @@ export default function ListActions({ canDelete, exportable, importHref, ...crea
       ) : null}
       <CreateEntityButton
         {...create}
-        menu={importHref ? (openForm) => newMenu(importHref, listProfile(create.objectKey)?.one ?? 'registro', openForm) : undefined}
+        menu={importHref ? (openForm) => newMenu(importHref, listProfile(create.objectKey)?.one ?? 'registro', words, openForm) : undefined}
       />
       <Modal
         open={failed !== null}

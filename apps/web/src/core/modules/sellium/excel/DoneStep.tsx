@@ -7,7 +7,7 @@ import type { ImportDto } from '@vantegrate/api-types';
 import { imports } from './client';
 import { useDownload } from './useDownload';
 import { BUTTON, CARD, Heading, Notice, PRIMARY } from './parts';
-import { count, counted, WORDS, type ImportObject } from './words';
+import { agree, count, counted, WORDS, type ImportObject } from './words';
 
 export default function DoneStep({
   load,
@@ -74,7 +74,7 @@ export default function DoneStep({
             <Heading>{`Listo: se trajeron ${count(result.created + result.updated)} ${words.many}`}</Heading>
             <p className="text-sm text-text-main">
               {[
-                `${count(result.created)} nuevos y ${count(result.updated)} actualizados.`,
+                `${count(result.created)} ${agree(words, 'nuevos', 'nuevas')} y ${count(result.updated)} ${agree(words, 'actualizados', 'actualizadas')}.`,
                 result.unchanged > 0 ? `${count(result.unchanged)} ya estaban igual.` : '',
                 result.skipped > 0 ? `${count(result.skipped)} que ya existían quedaron como estaban.` : '',
                 result.categoriesCreated > 0
@@ -89,7 +89,7 @@ export default function DoneStep({
         ) : null}
         <div className="flex flex-wrap gap-2">
           <Link href={listHref} className={PRIMARY}>
-            {`Ver los ${words.many}`}
+            {`Ver ${agree(words, 'los', 'las')} ${words.many}`}
           </Link>
           {left > 0 ? (
             <button

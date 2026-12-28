@@ -170,6 +170,8 @@ pub(crate) async fn context(
         .await
         .map_err(|e| internal(&e))?;
     crate::records::apply_tenant_currency(tx, &object, &mut fields).await?;
+    // The slug of a category is the server's to write, as in the form: nobody is asked for it.
+    crate::records::server_written(&object, &mut fields);
     let mut categories = None;
     let mut can_create_categories = false;
     if targets.iter().any(|t| t.kind == TargetKind::Category) {
@@ -411,6 +413,8 @@ fn of_value(field: &str, value: Option<&Value>) -> Option<String> {
 fn match_fields(object: &str) -> &'static [(&'static str, MatchKey)] {
     match object {
         PRODUCT => &[(SKU, MatchKey::Sku)],
+        // No code: a category is found by its name (see `by_name`).
+        CATEGORY => &[],
         _ => &[
             (IDENTIFICATION, MatchKey::Identification),
             (EMAIL, MatchKey::Email),
@@ -420,6 +424,9 @@ fn match_fields(object: &str) -> &'static [(&'static str, MatchKey)] {
 
 /// The fields existing records are found by.
 pub(crate) fn matches_by(object: &str) -> Vec<&'static str> {
+    if object == CATEGORY {
+        return vec![NAME];
+    }
     match_fields(object).iter().map(|(f, _)| *f).collect()
 }
 
@@ -573,9 +580,15 @@ fn read_rows(titles: &Titles<'_>, sheet: &Sheet, setup: &Setup) -> Vec<ReadRow> 
 
 type Found = HashMap<&'static str, HashMap<usize, Vec<Matched>>>;
 
+/// Whether some rows of this load are found by their name: categories always.
+fn names_count(context: &Context, setup: &Setup) -> bool {
+    context.object.api_name == CATEGORY
+        || (setup.match_by_name && context.object.api_name == PRODUCT)
+}
+
 /// A row that is found by its name.
 fn by_name(context: &Context, setup: &Setup, row: &ReadRow) -> bool {
-    setup.match_by_name && context.object.api_name == PRODUCT && !row.input.contains_key(SKU)
+    names_count(context, setup) && !row.input.contains_key(SKU)
 }
 
 /// The live records each identifying value of the file names.
@@ -660,25 +673,41 @@ fn data_of(raw: &str) -> Map<String, Value> {
     serde_json::from_str(raw).unwrap_or_default()
 }
 
-type Match<'a> = Result<Option<&'a Matched>, (&'static str, Cow<'static, str>)>;
+/// A category named similarly, by its name only for who may read it.
+fn similar_category(found: &Matched, may_read_name: bool) -> Cow<'static, str> {
+    match named_like(found, may_read_name) {
+        Some(name) => format!(
+            "Hay una categoría con un nombre parecido («{name}»), con ñ donde este tiene n o al \
+             revés: no sé si es la misma. Escribilo igual si es esa o dejá la fila afuera."
+        )
+        .into(),
+        None => "Hay una categoría con un nombre parecido que no podés ver: cambiá el nombre o \
+                 dejá la fila afuera."
+            .into(),
+    }
+}
 
-/// A product named similarly, by its name only for who may read it.
-fn similar_product(found: &Matched, may_read_name: bool) -> Cow<'static, str> {
+/// The name of a record found, clipped, for who may read it.
+fn named_like(found: &Matched, may_read_name: bool) -> Option<String> {
     let name = data_of(&found.data)
         .get(NAME)
         .and_then(Value::as_str)
         .map(|n| n.split_whitespace().collect::<Vec<_>>().join(" "))
-        .filter(|_| found.readable && may_read_name);
-    match name {
-        Some(name) => {
-            let name: String = columns::visible(&name).chars().take(60).collect();
-            format!(
-                "Hay un producto con un nombre parecido («{name}»), con ñ donde este tiene n o al \
+        .filter(|_| found.readable && may_read_name)?;
+    Some(columns::visible(&name).chars().take(60).collect())
+}
+
+type Match<'a> = Result<Option<&'a Matched>, (&'static str, Cow<'static, str>)>;
+
+/// A product named similarly, by its name only for who may read it.
+fn similar_product(found: &Matched, may_read_name: bool) -> Cow<'static, str> {
+    match named_like(found, may_read_name) {
+        Some(name) => format!(
+            "Hay un producto con un nombre parecido («{name}»), con ñ donde este tiene n o al \
                  revés: no sé si es el mismo. Escribilo igual si es ese, poné su código o dejá la \
                  fila afuera."
-            )
-            .into()
-        }
+        )
+        .into(),
         None => "Hay un producto con un nombre parecido que no podés ver: cambiá el nombre o poné \
                  un código."
             .into(),
@@ -700,6 +729,27 @@ fn existing<'a>(
             .map(Vec::as_slice)
             .unwrap_or_default()
     };
+    if context.object.api_name == CATEGORY {
+        let (same, similar): (Vec<&Matched>, Vec<&Matched>) =
+            of(NAME).iter().partition(|m| m.exact);
+        return match same[..] {
+            [] => match similar.first() {
+                None => Ok(None),
+                Some(one) => Err((NAME, similar_category(one, may_read_name))),
+            },
+            [one] if one.readable => Ok(Some(one)),
+            [_] => Err((
+                NAME,
+                "Ya hay una categoría con ese nombre que no podés ver: cambiá el nombre o dejá la \
+                 fila afuera."
+                    .into(),
+            )),
+            _ => Err((
+                NAME,
+                "Hay varias categorías con ese nombre: no sé cuál es. Dejá la fila afuera.".into(),
+            )),
+        };
+    }
     if context.object.api_name == PRODUCT {
         // Only asked of rows without a code: see `look_up`.
         if !row.input.contains_key(SKU) {
@@ -787,7 +837,8 @@ pub(crate) async fn build(
     // other rows already are by their code.
     let mut named_rows: HashMap<String, Vec<(u32, String)>> = HashMap::new();
     let mut taken: HashMap<Uuid, Vec<u32>> = HashMap::new();
-    if setup.match_by_name && context.object.api_name == PRODUCT {
+    let categories = context.object.api_name == CATEGORY;
+    if names_count(context, setup) {
         for (at, row) in read.iter().enumerate() {
             if setup.left_out.contains(&row.n) {
                 continue;
@@ -837,7 +888,8 @@ pub(crate) async fn build(
                 .and_then(|name| named_rows.get(&similar_name_key(name)))
                 .into_iter()
                 .flatten()
-                .filter(|(n, _)| *n != row.n)
+                // Of two categories of one name, the first is taken and the second is said.
+                .filter(|(n, _)| if categories { *n < row.n } else { *n != row.n })
                 .partition(|(_, other)| name.is_some_and(|name| name_key(name) == *other));
             let same_code: &[u32] = match &matched {
                 Ok(Some(m)) => taken.get(&m.id).map_or(&[], Vec::as_slice),
@@ -853,6 +905,13 @@ pub(crate) async fn build(
                 .chain(same_code.iter().copied())
                 .collect();
             let said = match (other, by_code, alike) {
+                (Some((n, _)), ..) if categories => Some(format!(
+                    "Está repetido: ya aparece en la fila {n}. Corregilo o dejá una sola de las dos."
+                )),
+                (None, _, Some((n, _))) if categories => Some(format!(
+                    "La fila {n} tiene un nombre parecido, con ñ donde este tiene n o al revés: no \
+                     sé si es la misma. Dejá una sola."
+                )),
                 (Some((n, _)), ..) => Some(format!(
                     "La fila {n} tiene el mismo nombre: no sé cuál es. Dejá una sola o poné sus códigos."
                 )),
@@ -890,8 +949,10 @@ pub(crate) async fn build(
             }
         }
     }
+    // Categories have no code, so there is nothing to warn of.
     let without_code = rows
         .iter()
+        .filter(|_| !match_fields(&context.object.api_name).is_empty())
         .filter(|r| matches!(r.act, Act::New | Act::Update))
         .filter(|r| {
             match_fields(&context.object.api_name)

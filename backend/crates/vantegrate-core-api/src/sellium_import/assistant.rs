@@ -16,6 +16,8 @@ use vantegrate_core_types::sellium_import::{
 };
 use vantegrate_core_types::vantios::{VantiosCardDto, VantiosCardFieldDto, VantiosCardLinkDto};
 
+mod sheets;
+
 use super::columns;
 use super::plan::{self, Act, CATEGORY, CUSTOMER, Context, PRODUCT, Plan, Setup, UPDATE};
 use super::read::Sheet;
@@ -47,6 +49,9 @@ const NAME_CHARS: usize = 60;
 const TOLD_COLUMNS: usize = 30;
 const SUMMARY_CHARS: usize = 1900;
 const LEFT_OUT_COLUMNS: &str = "Columnas que no se cargan";
+const REPLACED: &str = "La tarjeta anterior de este archivo quedó anulada: vale la nueva.";
+const REPLACED_BY_NONE: &str =
+    "La tarjeta anterior de este archivo quedó anulada y no hay otra: no queda nada para aprobar.";
 
 fn clip(text: &str, max: usize) -> String {
     let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -72,7 +77,8 @@ pub(crate) async fn bringable(
         return Ok(out);
     }
     let mut tx = begin(state, &principal.tenant).await?;
-    for (object, words) in [(PRODUCT, "productos"), (CUSTOMER, "clientes")] {
+    for object in [PRODUCT, CUSTOMER, CATEGORY] {
+        let words = words_of(object);
         match plan::context(&mut tx, principal, object).await {
             Ok(context) => out.push(Bringable { words, context }),
             Err(e) if e.status.is_client_error() => {}
@@ -80,6 +86,15 @@ pub(crate) async fn bringable(
         }
     }
     Ok(out)
+}
+
+/// The records of an object as a sentence names them.
+fn words_of(object: &str) -> &'static str {
+    match object {
+        PRODUCT => "productos",
+        CUSTOMER => "clientes",
+        _ => "categorías",
+    }
 }
 
 /// A title of the file as it is told and shown.
@@ -121,13 +136,17 @@ fn tellable(found: &[Option<String>], row: &[String]) -> bool {
 /// fields the import recognises in it and, only if the row clearly is one of titles, those it
 /// does not recognise. Never a cell under them. The caller fences it.
 fn outline_sheet(sheet: &Sheet, kinds: &[Bringable]) -> String {
-    let name = clip(&sheet.name, NAME_CHARS);
+    let name = title_text(&sheet.name);
     if sheet.over {
         return format!("Hoja «{name}»: más filas o columnas de las que se traen.");
     }
     let rows = sheet.rows.len();
     let recognised: Vec<String> = kinds
         .iter()
+        // A sheet of something else is not told as one of categories too.
+        .filter(|kind| {
+            kind.context.object.api_name != CATEGORY || sheets::listed(kinds, kind, sheet)
+        })
         .filter_map(|kind| {
             let context = &kind.context;
             let object = context.object.api_name.as_str();
@@ -214,6 +233,8 @@ pub(crate) enum Refused {
     },
     /// A correction that cannot be made: nothing changed.
     Rejected(String),
+    /// Something the person has to say before there is a review: nothing was made.
+    Asks(String),
     Failed(ApiError),
 }
 
@@ -720,7 +741,14 @@ fn card_of(
     let summary = plan.summary();
     let mut fields = vec![
         field("Archivo", clip(file_name, 200)),
-        field("Nuevos", summary.new.to_string()),
+        field(
+            if object == CATEGORY {
+                "Nuevas"
+            } else {
+                "Nuevos"
+            },
+            summary.new.to_string(),
+        ),
         field("Se actualizan", summary.update.to_string()),
     ];
     let left_out = summary.problems + summary.left_out;
@@ -777,10 +805,10 @@ fn card_of(
             format!("{} filas más", bad.len() - SHOWN_ROWS),
         ));
     }
-    let subject = if object == PRODUCT {
-        "Productos"
-    } else {
-        "Clientes"
+    let subject = match object {
+        PRODUCT => "Productos",
+        CUSTOMER => "Clientes",
+        _ => "Categorías",
     };
     let card = VantiosCardDto {
         subject: Some(subject.into()),
@@ -847,7 +875,7 @@ async fn proposal_of(
 ) -> Result<Proposal, Refused> {
     let object = loaded.row.object.clone();
     let id = loaded.row.id;
-    let sheet = chosen(&loaded)?.name.clone();
+    let sheet = title_text(&chosen(&loaded)?.name);
     let (context, plan) = planned(&mut tx, principal, &loaded).await?;
     if made == Made::Review {
         loaded.setup.open = plan
@@ -882,8 +910,24 @@ async fn proposal_of(
         extra.push_str(&format!("\n{notice}"));
     }
     extra.push_str(&notes.told(screen.delimiter, columns.tellable, &seen));
+    if made == Made::Review && loaded.sheets.len() > 1 {
+        let name = format!("«{sheet}»");
+        extra.push_str(&format!(
+            "\nHoja revisada:\n{}",
+            wrap_untrusted(screen.delimiter, "hoja del archivo", &name)
+        ));
+    }
     let group = format!("{}:{object}", screen.attachment);
     let cancelled = cancel_cards(&mut tx, principal, screen.thread, &group, id).await?;
+    // A new review takes the place of the card of another one of the same file and object.
+    let replaced =
+        (made == Made::Review && cancelled).then_some(match summary.new + summary.update {
+            0 => REPLACED_BY_NONE,
+            _ => REPLACED,
+        });
+    if let Some(said) = replaced {
+        extra.push_str(&format!("\n{said}"));
+    }
     let done = match made {
         Made::Review => "Revisión del archivo",
         Made::Corrected => {
@@ -906,9 +950,11 @@ async fn proposal_of(
             why.push_str(problem);
         }
         // A new draft stays when there is something to correct in it (a row, or a column that
-        // may be a field), or when it takes the place of one that had a card.
+        // may be a field), when it takes the place of one that had a card, or when the book has
+        // more sheets: what comes next is about this one, not about one reviewed before.
         let may_assign = !columns.left_out.is_empty();
-        if made != Made::Review || summary.problems > 0 || cancelled || may_assign {
+        let of_many = loaded.sheets.len() > 1;
+        if made != Made::Review || summary.problems > 0 || cancelled || may_assign || of_many {
             tx.commit().await.map_err(|e| internal(&e))?;
         }
         return Err(Refused::Nothing {
@@ -918,9 +964,9 @@ async fn proposal_of(
     }
     let (mut card, shown) = card_of(&plan, &context, &loaded, &columns)?;
     card.notices.extend(notes.card());
+    card.notices.extend(replaced.map(str::to_string));
     if loaded.sheets.len() > 1 {
-        card.fields
-            .insert(1, field("Hoja", clip(&sheet, NAME_CHARS)));
+        card.fields.insert(1, field("Hoja", sheet));
     }
     card.group = Some(group.clone());
     card.link = Some(VantiosCardLinkDto {
@@ -962,13 +1008,13 @@ async fn proposal_of(
     if writes_stock && may_adjust_stock(principal) {
         payload["draft"]["adjustStock"] = json!(true);
     }
-    let words = if object == PRODUCT {
-        "productos"
-    } else {
-        "clientes"
+    let words = words_of(&object);
+    let to_create = match object.as_str() {
+        CATEGORY => String::new(),
+        _ => format!("; {categories} categorías por crear"),
     };
     let told = format!(
-        "{done}: {}; {categories} categorías por crear. La carga NO se guardó: quedó pendiente \
+        "{done}: {}{to_create}. La carga NO se guardó: quedó pendiente \
          hasta que la persona la confirme en pantalla. Avisale que tiene que confirmarla y no la \
          repitas.{extra}{}",
         figures(&summary),
@@ -1003,6 +1049,14 @@ async fn proposal_of(
     })
 }
 
+/// The sheet a call names, and whether the person confirmed that it is what was asked although
+/// it does not look like it.
+#[derive(Clone, Copy)]
+pub(crate) struct Wanted<'a> {
+    pub sheet: Option<&'a str>,
+    pub even_so: bool,
+}
+
 /// Reads the file, makes the draft of the screen and plans it. Nothing but the draft is written,
 /// and only when there is something to save or to correct.
 #[allow(clippy::too_many_arguments)]
@@ -1013,15 +1067,26 @@ pub(crate) async fn propose(
     file_name: &str,
     bytes: Vec<u8>,
     (on_existing, match_by_name): (Option<&str>, Option<bool>),
+    wanted: Wanted<'_>,
     screen: Screen<'_>,
     turn: &Turn,
 ) -> Result<Proposal, Refused> {
     let sheets = read_file(state, principal, object, file_name, bytes, turn).await?;
+    let kinds = bringable(state, principal).await?;
+    let index = sheets::choose(
+        &kinds,
+        object,
+        &sheets,
+        (wanted.sheet, wanted.even_so),
+        screen.delimiter,
+    )
+    .map_err(Refused::Asks)?;
     let mut tx = begin(state, &principal.tenant).await?;
     tx.lock_thread_imports(screen.thread)
         .await
         .map_err(|e| internal(&e))?;
     let how = (
+        index,
         on_existing.unwrap_or(UPDATE),
         match_by_name.unwrap_or_default(),
         Some((screen.thread, screen.attachment)),
@@ -1119,6 +1184,7 @@ pub(crate) struct Asked<'a> {
     pub changes: &'a [Change],
     pub on_existing: Option<&'a str>,
     pub match_by_name: Option<bool>,
+    pub sheet: Option<&'a str>,
 }
 
 /// What happened beyond what was asked, to be said.
@@ -1500,18 +1566,20 @@ async fn cancel_cards(
 
 /// Corrects rows of a draft as the screen does and proposes it again; with no changes it only
 /// looks at it again. It holds the claim of the load, so no confirmation saves it meanwhile.
+/// `None` when the call names another sheet than the draft's: that is a new review.
 pub(crate) async fn correct(
     state: &AppState,
     principal: &Principal,
     id: Uuid,
     asked: Asked<'_>,
     screen: Screen<'_>,
-) -> Result<Proposal, Refused> {
+) -> Result<Option<Proposal>, Refused> {
     let Asked {
         columns: assigns,
         changes,
         on_existing,
         match_by_name,
+        sheet,
     } = asked;
     gate(principal)?;
     let (mut tx, turn) = claim(state, principal, &id.to_string()).await?;
@@ -1534,6 +1602,20 @@ pub(crate) async fn correct(
              cambió nada."
                 .into(),
         ));
+    }
+    if let Some(sheet) = sheet {
+        let index =
+            sheets::named(&loaded.sheets, sheet, screen.delimiter).map_err(Refused::Asks)?;
+        if index != loaded.setup.sheet {
+            if !changes.is_empty() || !assigns.is_empty() {
+                return Err(Refused::Rejected(
+                    "Las correcciones y las columnas son de la hoja que está revisada. Para otra \
+                     hoja, primero pedí su revisión sin ellas. No se cambió nada."
+                        .into(),
+                ));
+            }
+            return Ok(None);
+        }
     }
     let review = format!("/sellium/{}/import?load={id}&step=review", screen.slug);
     let mut made = Made::LookedAgain;
@@ -1590,7 +1672,9 @@ pub(crate) async fn correct(
             .await
             .map_err(|e| internal(&e))?;
     }
-    proposal_of(tx, principal, loaded, screen, made, notes).await
+    proposal_of(tx, principal, loaded, screen, made, notes)
+        .await
+        .map(Some)
 }
 
 /// Saves the load of a stored proposal in the confirming transaction, which holds its claim.
@@ -1636,6 +1720,10 @@ pub(crate) async fn save_proposed(
         .map_err(said_in_the_chat)?;
     let summary = match (&saved.load.result, saved.earlier) {
         (_, true) => "Esa carga ya estaba guardada: no se volvió a cargar nada.".to_string(),
+        (Some(r), false) if saved.load.object == CATEGORY => format!(
+            "Carga guardada: {} nuevas y {} actualizadas.",
+            r.created, r.updated
+        ),
         (Some(r), false) => format!(
             "Carga guardada: {} nuevos y {} actualizados.",
             r.created, r.updated

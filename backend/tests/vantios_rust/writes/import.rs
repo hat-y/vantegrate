@@ -6,6 +6,9 @@ use super::super::attachments::{run_with, set_attachments, upload};
 use super::super::*;
 use super::{confirm, pending_status};
 
+mod categories;
+mod sheets;
+
 const OWN: &str = "tool.vantios-sellium-import:execute";
 const SCREEN: &str = "tool.sellium-import:execute";
 const ATTACH: &str = "tool.vantios-attachments:execute";
@@ -2462,7 +2465,8 @@ async fn after_another_sheet_in_the_screen_columns_and_names_do_not_open_its_row
             ("Dos", sheet("Secreta", 2, format!("zz{tag}"))),
         ]);
         attach(&token, &thread, "dos.xlsx", &file).await;
-        let t = propose(&token, &thread, json!({ "object": "Product" })).await;
+        let args = json!({ "object": "Product", "sheet": "Uno" });
+        let t = propose(&token, &thread, args).await;
         let path = format!("/api/v1/sellium/imports/{}", review_of(&t));
         call(
             Method::PATCH,

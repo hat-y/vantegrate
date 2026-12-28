@@ -387,7 +387,7 @@ pub(crate) const CATALOG: [ActionSpec; 21] = [
         key: "sellium.import",
         grant: TOOL_VANTIOS_IMPORT,
         app: "sellium",
-        label: "Traer productos y clientes de un Excel",
+        label: "Traer productos, clientes y categorías de un Excel",
         description: "Revisa un Excel o CSV adjuntado al chat y, al confirmar, lo guarda igual que la pantalla, con «Deshacer la carga». Pide además el permiso de traer registros desde un archivo y el de crear o editar.",
         group: C,
         capability: cap(ResourceType::Tool, TOOL_SELLIUM_IMPORT, Action::Execute),

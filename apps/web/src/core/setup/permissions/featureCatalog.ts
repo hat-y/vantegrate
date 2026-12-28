@@ -235,7 +235,7 @@ export const APP_LEVEL_ACTIONS: ReadonlyArray<AppActionDef> = [
     appName: 'sellium',
     key: 'tool.sellium-import:execute',
     label: 'Traer registros desde un archivo',
-    hint: 'Crea y actualiza muchos productos y clientes desde un Excel o CSV. Pide además poder crearlos o editarlos.',
+    hint: 'Crea y actualiza muchos productos, clientes y categorías desde un Excel o CSV. Pide además poder crearlos o editarlos.',
     sensitive: true,
     dependsOn: [],
   },

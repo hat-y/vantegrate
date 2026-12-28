@@ -789,3 +789,69 @@ describe('products without a code', () => {
     expect(choice()).toBeNull();
   });
 });
+
+describe('categories alone', () => {
+  const columns = [column(0, 'Rubro', 'Herramientas', 'Name'), column(1, 'Detalle', 'De mano', 'description')];
+  const categories = {
+    ...draft, object: 'Category', columns, sheets: [{ name: 'Hoja1', rows: 3, tooLarge: false }],
+    targets: [target('Name', 'Nombre', true), target('description', 'Descripción'), target('displayOrder', 'Orden')],
+  };
+  const reviewed = {
+    summary: { total: 3, new: 2, update: 1, unchanged: 0, skipped: 0, problems: 0, leftOut: 0 },
+    newCategories: [], rows: [{ row: 2, action: 'new', values: { Name: 'Herramientas' }, problems: [] }],
+    page: 1, pageSize: 50, totalRows: 1, problems: [],
+  };
+  const show = (query: string) => {
+    window.history.replaceState(null, '', `/sellium/categories/import${query}`);
+    render(<ImportPage object="Category" />);
+  };
+  beforeEach(() => {
+    permissions.current = new Set(['tool.sellium-import:execute', 'categories:read', 'categories:create']);
+    answers['GET /l1'] = categories;
+    answers['GET /l1/review'] = reviewed;
+  });
+
+  it('is only for who may create or edit categories', () => {
+    permissions.current = new Set(['tool.sellium-import:execute', 'products:create', 'categories:read']);
+    show('');
+    expect(screen.queryByLabelText('Elegir archivo')).toBeNull();
+    expect(screen.getByText('No tenés permiso para traer categorías desde un archivo.')).toBeTruthy();
+  });
+
+  it('uploads them and lists the earlier loads of categories', async () => {
+    answers['GET /'] = { items: [{ id: 'l0', fileName: 'Rubros.csv', status: 'saved', savedAt: '2026-12-25T00:00:00Z', expiresAt: '2027-01-24T00:00:00Z', created: 2, updated: 1 }] };
+    answers['POST /'] = categories;
+    show('');
+    expect(await screen.findByText(/2 nuevas, 1 actualizada/)).toBeTruthy();
+    expect(screen.getByText('Tus cargas de categorías de los últimos 30 días.')).toBeTruthy();
+    pick('rubros.csv');
+    await screen.findByRole('heading', { name: 'Decinos qué es cada columna' });
+    expect((calls[0].body as FormData).get('object')).toBe('Category');
+  });
+
+  it('asks what to do with the ones that exist, by their name', async () => {
+    show('?load=l1&step=columns');
+    expect(await screen.findByText('Si una categoría ya existe en Sellium (por su nombre)')).toBeTruthy();
+    expect(screen.getByRole('radio', { name: 'Actualizar esa categoría con los datos del archivo (una celda vacía no borra nada)' })).toBeTruthy();
+    expect(screen.getByRole('radio', { name: 'Dejarla como está y traer solo las nuevas' })).toBeTruthy();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+  });
+
+  it('reviews them without a code column', async () => {
+    show('?load=l1&step=review');
+    expect(await screen.findByRole('button', { name: 'Traer 3 categorías' })).toBeTruthy();
+    expect(screen.getByText('categorías nuevas')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Nuevas 2' })).toBeTruthy();
+    expect(screen.getAllByText('Es nueva').length).toBeGreaterThan(0);
+    expect(screen.queryByText(/Código/)).toBeNull();
+    expect(screen.queryByText('—')).toBeNull();
+  });
+
+  it('says how the load ended', async () => {
+    answers['GET /l1'] = { ...categories, status: 'saved', result: { ...result, created: 2, updated: 1, leftOut: 0, categoriesCreated: 0 } };
+    show('?load=l1');
+    expect(await screen.findByRole('heading', { name: 'Listo: se trajeron 3 categorías' })).toBeTruthy();
+    expect(screen.getByText('2 nuevas y 1 actualizadas.')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Ver las categorías' }).getAttribute('href')).toBe('/sellium/categories');
+  });
+});

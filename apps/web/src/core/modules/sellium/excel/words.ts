@@ -1,9 +1,23 @@
-export type ImportObject = 'Product' | 'Customer';
+export type ImportObject = 'Product' | 'Customer' | 'Category';
 
-export const WORDS: Record<ImportObject, { many: string; one: string; slug: string; code: string; resource: string }> = {
+export interface ImportWords {
+  many: string;
+  one: string;
+  slug: string;
+  /** The field a row is shown by besides its name; a category has none. */
+  code: string | null;
+  resource: string;
+  feminine?: boolean;
+}
+
+export const WORDS: Record<ImportObject, ImportWords> = {
   Product: { many: 'productos', one: 'producto', slug: 'products', code: 'sku', resource: 'products' },
   Customer: { many: 'clientes', one: 'cliente', slug: 'customers', code: 'identificacion', resource: 'customers' },
+  Category: { many: 'categorías', one: 'categoría', slug: 'categories', code: null, resource: 'categories', feminine: true },
 };
+
+/** The form of a word that agrees with the object: «nuevos», «nuevas». */
+export const agree = (words: ImportWords, masculine: string, feminine: string) => (words.feminine ? feminine : masculine);
 
 export const count = (n: number) => n.toLocaleString('es-AR');
 

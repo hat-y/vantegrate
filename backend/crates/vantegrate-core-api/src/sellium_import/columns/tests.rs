@@ -241,3 +241,31 @@ fn every_character_that_shows_as_nothing_is_stripped_and_a_line_break_is_not() {
     }
     assert_eq!(super::visible("Precio\nde lista\tñ"), "Precio\nde lista\tñ");
 }
+
+#[test]
+fn the_titles_of_a_list_of_categories_are_recognised() {
+    let targets = [
+        target("Name", TargetKind::Text),
+        target("description", TargetKind::Text),
+        target("displayOrder", TargetKind::Number),
+    ];
+    let titles = |t: &[&str]| t.iter().map(ToString::to_string).collect::<Vec<_>>();
+    let got = recognise(
+        "Category",
+        &titles(&["Rubro", "Detalle", "Orden"]),
+        &targets,
+    );
+    let all = [
+        Some("Name".into()),
+        Some("description".into()),
+        Some("displayOrder".into()),
+    ];
+    assert_eq!(got, all);
+    // «Nombre» is the name before a column of another name is; no code, no price.
+    let got = recognise(
+        "Category",
+        &titles(&["Categoría", "Nombre", "SKU", "Precio"]),
+        &targets,
+    );
+    assert_eq!(got, [None, Some("Name".into()), None, None]);
+}

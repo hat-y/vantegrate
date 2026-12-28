@@ -7,7 +7,7 @@ import type { ImportDto, ImportSetupRequest } from '@vantegrate/api-types';
 import { userMessage } from '@/core/lib/errors/userError';
 import { imports, isInProgress, isTryAgain } from './client';
 import { BUTTON, CARD, Heading, INPUT, Notice, PRIMARY } from './parts';
-import { count, counted, targetLabel, WORDS, type ImportObject } from './words';
+import { agree, count, counted, targetLabel, WORDS, type ImportObject } from './words';
 
 export default function ColumnsStep({
   load,
@@ -98,7 +98,7 @@ export default function ColumnsStep({
       {missing.length > 0 ? (
         <Notice
           title={`No encontramos cuál es «${targetLabel(missing[0])}»`}
-          detail={`Elegí la columna de tu archivo que lo tiene. Sin eso no se pueden crear ${words.many} nuevos.`}
+          detail={`Elegí la columna de tu archivo que lo tiene. Sin eso no se pueden crear ${words.many} ${agree(words, 'nuevos', 'nuevas')}.`}
         />
       ) : null}
 
@@ -165,13 +165,19 @@ export default function ColumnsStep({
       </div>
 
       <fieldset className={`${CARD} space-y-2`} disabled={saving}>
-        <legend className="sr-only">{`Con los ${words.many} que ya existen`}</legend>
+        <legend className="sr-only">{`Con ${agree(words, 'los', 'las')} ${words.many} que ya existen`}</legend>
         <p className="text-sm font-semibold text-text-main" aria-hidden="true">
-          {object === 'Product' ? 'Si un código ya existe en Sellium' : 'Si un cliente ya existe en Sellium (por identificación o correo)'}
+          {
+            {
+              Product: 'Si un código ya existe en Sellium',
+              Customer: 'Si un cliente ya existe en Sellium (por identificación o correo)',
+              Category: 'Si una categoría ya existe en Sellium (por su nombre)',
+            }[object]
+          }
         </p>
         {[
-          ['update', `Actualizar ese ${words.one} con los datos del archivo (una celda vacía no borra nada)`],
-          ['skip', 'Dejarlo como está y traer solo los nuevos'],
+          ['update', `Actualizar ${agree(words, 'ese', 'esa')} ${words.one} con los datos del archivo (una celda vacía no borra nada)`],
+          ['skip', agree(words, 'Dejarlo como está y traer solo los nuevos', 'Dejarla como está y traer solo las nuevas')],
         ].map(([value, text]) => (
           <label key={value} className="flex min-h-11 items-center gap-2 text-sm text-text-main sm:min-h-9">
             <input

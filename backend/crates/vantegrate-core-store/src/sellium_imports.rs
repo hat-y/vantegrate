@@ -524,6 +524,26 @@ impl TenantTx {
         .await?)
     }
 
+    /// Those of `targets` some live record of the object points at through the field `key`, in
+    /// one query whatever their number.
+    pub async fn pointed_among(
+        &mut self,
+        object_id: Uuid,
+        key: &str,
+        targets: &[Uuid],
+    ) -> Result<Vec<Uuid>, StoreError> {
+        Ok(sqlx::query_scalar(
+            "SELECT DISTINCT k.id FROM custom_object_records r \
+             JOIN unnest($3::uuid[]) AS k(id) ON r.data ->> $2 = k.id::text \
+             WHERE r.object_id = $1 AND r.deleted_at IS NULL",
+        )
+        .bind(object_id)
+        .bind(key)
+        .bind(targets)
+        .fetch_all(&mut **self)
+        .await?)
+    }
+
     /// Refreshes the planner's picture of the records in the middle of a large write (0104).
     pub async fn refresh_record_statistics(&mut self) -> Result<(), StoreError> {
         sqlx::query("SELECT analyze_imported_records()")

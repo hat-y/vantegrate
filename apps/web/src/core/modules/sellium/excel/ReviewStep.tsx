@@ -10,7 +10,7 @@ import { imports, isInProgress } from './client';
 import { useDownload } from './useDownload';
 import RowCorrection from './RowCorrection';
 import { BUTTON, CARD, Heading, Notice, PRIMARY, Working } from './parts';
-import { count, counted, targetLabel, WORDS, type ImportObject } from './words';
+import { agree, count, counted, targetLabel, WORDS, type ImportObject } from './words';
 
 export interface ConfirmFigures {
   expectedNew: number;
@@ -172,7 +172,8 @@ export default function ReviewStep({
   };
   const blocked = review.problems.length > 0;
   const outside = summary.problems + summary.leftOut;
-  const code = load.targets.find((t) => t.key === words.code);
+  const codeKey = words.code;
+  const code = load.targets.find((t) => t.key === codeKey);
   const codeLabel = code ? targetLabel(code) : 'Código';
   const shownName = (row: ImportRowDto) => row.values.Name || '(sin nombre)';
   /** What is wrong, or what would be done and what of it is worth a look. */
@@ -186,7 +187,7 @@ export default function ReviewStep({
     if (doubts.length === 0) {
       return (
         <span className="text-text-muted">
-          {{ new: 'Es nuevo', update: 'Se actualiza', leftOut: 'La dejaste afuera', unchanged: 'No cambia', skip: 'Ya existe' }[row.action] ?? ''}
+          {{ new: agree(words, 'Es nuevo', 'Es nueva'), update: 'Se actualiza', leftOut: 'La dejaste afuera', unchanged: 'No cambia', skip: 'Ya existe' }[row.action] ?? ''}
         </span>
       );
     }
@@ -214,7 +215,7 @@ export default function ReviewStep({
   const columns: DataTableColumn<ImportRowDto>[] = [
     { key: 'row', header: 'Fila', width: 80, cell: (r) => r.row },
     { key: 'name', header: 'Nombre', minWidth: 180, cell: shownName },
-    { key: 'code', header: codeLabel, width: 140, cell: (r) => r.values[words.code] || '—' },
+    ...(codeKey ? [{ key: 'code', header: codeLabel, width: 140, cell: (r: ImportRowDto) => r.values[codeKey] || '—' }] : []),
     {
       key: 'what',
       header: 'Qué pasa',
@@ -258,7 +259,7 @@ export default function ReviewStep({
 
       <ul className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {[
-          [summary.new, `${words.many} nuevos`],
+          [summary.new, `${words.many} ${agree(words, 'nuevos', 'nuevas')}`],
           [summary.update, 'se actualizan'],
           [summary.problems, 'con problemas'],
           [summary.unchanged + summary.skipped, 'quedan como están'],
@@ -305,7 +306,7 @@ export default function ReviewStep({
               setPage(1);
             }}
           >
-            {`${f.label} ${count(summary[f.of] ?? 0)}`}
+            {`${f.key === 'new' ? agree(words, 'Nuevos', 'Nuevas') : f.label} ${count(summary[f.of] ?? 0)}`}
           </button>
         ))}
         {outside > 0 ? (
@@ -336,7 +337,7 @@ export default function ReviewStep({
           renderMobileCard={(row) => (
             <div className="space-y-2">
               <p className="text-sm font-semibold text-text-main">{`Fila ${row.row} · ${shownName(row)}`}</p>
-              <p className="text-sm text-text-muted">{row.values[words.code]}</p>
+              {codeKey ? <p className="text-sm text-text-muted">{row.values[codeKey]}</p> : null}
               <p className="text-sm">{what(row)}</p>
               {actions(row)}
             </div>
