@@ -34,6 +34,11 @@ import { casesHeadline, isRunning, progressOf, REASON_TEXT, VERDICT_LABEL } from
 const chip = 'inline-block rounded-full border px-2 py-0.5 text-xs font-semibold';
 const SERIOUS = `${chip} border-status-danger/30 bg-status-danger-soft text-status-danger`;
 const PLAIN = `${chip} border-border-subtle bg-surface-alt text-text-main`;
+/** `DataTable` and the row link cut what does not fit; the names here are read whole. */
+const WHOLE = 'whitespace-normal! [overflow-wrap:anywhere]';
+/** In a card the figure follows its label on the same line. */
+const AFTER_LABEL = '[&>div:first-child]:inline';
+const heading = (name: string) => <span className={`block ${WHOLE}`}>{name}</span>;
 
 function Running({ detail }: { detail: LabTestDetailDto }) {
   const client = useQueryClient();
@@ -182,13 +187,14 @@ function Versions({ detail }: { detail: LabTestDetailDto }) {
   ];
   const used = (m: Measure) => <AgainstEach values={results.map((r) => m.of(r.used, r.comparable))} names={names} />;
   const tried = (m: Measure, r: LabModelResultDto) => <Told lines={m.of(r.tried, r.comparable)} />;
-  const minWidth = several ? 160 : 180;
+  const minWidth = several ? 130 : 180;
   const columns: DataTableColumn<Measure>[] = [
-    { key: 'measure', header: 'Medida', minWidth: 200, rowHeader: true, cell: (m) => m.label },
+    { key: 'measure', header: 'Medida', minWidth: several ? 150 : 200, rowHeader: true, cell: (m) => heading(m.label) },
     { key: 'used', header: 'El de hoy', minWidth, cell: used },
     ...results.map((r) => ({
       key: r.model,
       header: triedName(r.model),
+      headerNode: heading(triedName(r.model)),
       minWidth,
       cell: (m: Measure) => tried(m, r),
     })),
@@ -209,9 +215,11 @@ function Versions({ detail }: { detail: LabTestDetailDto }) {
             dense
             title={m.label}
             lines={[
-              <div key="used">El de hoy: {used(m)}</div>,
+              <div key="used" className={AFTER_LABEL}>
+                El de hoy: {used(m)}
+              </div>,
               ...results.map((r) => (
-                <div key={r.model}>
+                <div key={r.model} className={AFTER_LABEL}>
                   {triedName(r.model)}: {tried(m, r)}
                 </div>
               )),
@@ -263,11 +271,12 @@ function FailuresTable({ rows, label, results }: { rows: Failure[]; label: strin
       rowKey={(f) => f.field}
       ariaLabel={label}
       columns={[
-        { key: 'field', header: 'Dato', minWidth: 200, rowHeader: true, cell: name },
-        { key: 'used', header: 'El de hoy', minWidth: 110, align: 'right' as const, cell: used },
+        { key: 'field', header: 'Dato', minWidth: 160, rowHeader: true, cell: name },
+        { key: 'used', header: 'El de hoy', minWidth: 100, align: 'right' as const, cell: used },
         ...results.map((r, index) => ({
           key: r.model,
           header: triedName(r.model),
+          headerNode: heading(triedName(r.model)),
           minWidth: 110,
           align: 'right' as const,
           cell: (f: Failure) => f.tried[index],
@@ -280,7 +289,9 @@ function FailuresTable({ rows, label, results }: { rows: Failure[]; label: strin
           lines={
             results.length > 1
               ? [
-                  <div key="used">El de hoy: {used(f)}</div>,
+                  <div key="used" className={AFTER_LABEL}>
+                    El de hoy: {used(f)}
+                  </div>,
                   ...results.map((r, i) => `${triedName(r.model)}: ${f.tried[i]}`),
                 ]
               : [`El de hoy: ${f.used[0]} · A prueba: ${f.tried[0]}`]
@@ -367,17 +378,22 @@ function Invoices({ detail, onOpen }: { detail: LabTestDetailDto; onOpen: (caseI
   const triedName = useTriedName(detail.summary.usedModel, several);
   if (detail.cases.length === 0) return null;
   const title = (c: LabTestCaseDto) => (
-    <button type="button" className={setupRowLink} onClick={() => onOpen(c.id)}>
+    <button type="button" className={`${setupRowLink} ${WHOLE}`} onClick={() => onOpen(c.id)}>
       {c.supplierName || c.fileName}
     </button>
   );
   const hint = several
-    ? detail.results
-        .map((r) => `${nameOf(r.model)}: de ${r.comparable} comparadas, pierde ${r.lost} y gana ${r.won}.`)
-        .join(' ')
+    ? undefined
     : `De ${detail.comparable} ${detail.comparable === 1 ? 'factura comparada' : 'facturas comparadas'}, pierde ${detail.lost} y gana ${detail.won}.`;
   return (
     <SetupSection id="facturas" title="Facturas con fallas" hint={hint}>
+      {several ? (
+        <ul className="space-y-1 text-sm text-text-muted">
+          {detail.results.map((r) => (
+            <li key={r.model}>{`${nameOf(r.model)}: de ${r.comparable} comparadas, pierde ${r.lost} y gana ${r.won}.`}</li>
+          ))}
+        </ul>
+      ) : null}
       <DataTable
         rows={detail.cases}
         rowKey={(c) => c.id}
@@ -439,10 +455,13 @@ function Verdicts({ detail }: { detail: LabTestDetailDto }) {
   return (
     <>
       <ul aria-label="Resultado de cada modelo" className="mt-5 space-y-3 border-t border-panel-line pt-5">
-        {detail.results.map((r) => (
+        {detail.results.map((r, index) => (
           <li key={r.model}>
             <p className="font-semibold [overflow-wrap:anywhere]">{`${triedName(r.model)}: ${VERDICT_LABEL[r.verdict]}`}</p>
-            <p className="text-sm text-panel-muted">{REASON_TEXT[r.reason](detail.marginPoints)}</p>
+            {/* A sentence shared by results in a row is said once, under the last of them. */}
+            {detail.results[index + 1]?.reason === r.reason ? null : (
+              <p className="text-sm text-panel-muted">{REASON_TEXT[r.reason](detail.marginPoints)}</p>
+            )}
           </li>
         ))}
       </ul>

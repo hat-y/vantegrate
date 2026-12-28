@@ -46,7 +46,16 @@ function useSettled(value: string | null): string | null {
 }
 
 /** What the test will take, under the form. */
-function Estimate({ estimate, priced }: { estimate: LabTestEstimateDto; priced: boolean }) {
+function Estimate({
+  estimate,
+  priced,
+  capped,
+}: {
+  estimate: LabTestEstimateDto;
+  priced: boolean;
+  /** The start was refused for the cap of the month: that is said once, under the form. */
+  capped: boolean;
+}) {
   const cost = estimate.costMicroUsd;
   const warning = 'font-medium text-status-warning';
   return (
@@ -64,7 +73,7 @@ function Estimate({ estimate, priced }: { estimate: LabTestEstimateDto; priced: 
       {priced && estimate.overMaximum ? (
         <p className={warning}>Pasa el máximo: se va a frenar antes de terminar. Podés empezarla igual.</p>
       ) : null}
-      {estimate.monthLeftMicroUsd === 0 ? (
+      {capped ? null : estimate.monthLeftMicroUsd === 0 ? (
         <p className={warning}>
           No queda nada para gastar este mes.{' '}
           <Link href={SETTINGS_HREF} className={linkStyle}>
@@ -367,7 +376,7 @@ export function NewTestModal({
         ) : (
           <div className="space-y-1 text-sm text-text-main">
             {estimate ? (
-              <Estimate estimate={estimate} priced={chosen.length > 0} />
+              <Estimate estimate={estimate} priced={chosen.length > 0} capped={code === 'LAB_CAP_REACHED'} />
             ) : current && found.isError ? null : asked ? (
               <p aria-busy="true" className="text-text-muted">
                 Calculando…

@@ -61,7 +61,7 @@ export function LabTestsList({ onOpen }: { onOpen: (id: string) => void }) {
   const rows = list.data?.tests ?? [];
 
   const title = (t: LabTestDto) => (
-    <button type="button" className={setupRowLink} onClick={() => onOpen(t.id)}>
+    <button type="button" className={`${setupRowLink} whitespace-normal! [overflow-wrap:anywhere]`} onClick={() => onOpen(t.id)}>
       {severalEnded(t) ? `${t.models.length} modelos` : t.models.map((m) => nameOf(m.model)).join(', ')}
     </button>
   );
@@ -70,7 +70,7 @@ export function LabTestsList({ onOpen }: { onOpen: (id: string) => void }) {
     {
       key: 'test',
       header: 'Modelo probado',
-      minWidth: 220,
+      minWidth: 180,
       rowHeader: true,
       cell: (t) => (
         <div className="whitespace-normal">
@@ -79,14 +79,23 @@ export function LabTestsList({ onOpen }: { onOpen: (id: string) => void }) {
         </div>
       ),
     },
-    { key: 'result', header: 'Resultado', width: 250, cell: (t) => <ResultChip test={t} nameOf={nameOf} /> },
-    { key: 'group', header: 'Facturas', width: 130, cell: casesLabel },
-    { key: 'when', header: 'Cuándo', width: 120, cell: (t) => formatBusinessDate(t.createdAt) },
-    { key: 'readings', header: 'Lecturas', width: 110, align: 'right', cell: (t) => t.readingsDone },
+    {
+      key: 'result',
+      header: 'Resultado',
+      width: 200,
+      cell: (t) => (
+        <div className="whitespace-normal">
+          <ResultChip test={t} nameOf={nameOf} />
+        </div>
+      ),
+    },
+    { key: 'group', header: 'Facturas', width: 105, cell: casesLabel },
+    { key: 'when', header: 'Cuándo', width: 100, cell: (t) => formatBusinessDate(t.createdAt) },
+    { key: 'readings', header: 'Lecturas', width: 105, align: 'right', cell: (t) => t.readingsDone },
     {
       key: 'cost',
       header: 'Costo',
-      width: 130,
+      width: 90,
       align: 'right',
       cell: (t) => <span className="whitespace-normal">{formatSpent(t.costMicroUsd, t.unknownCosts)}</span>,
     },

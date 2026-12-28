@@ -20,6 +20,9 @@ import { Lines } from './Lines';
 import { useModelName } from './useModelName';
 import { formatValue, labelOf, NOT_READ, voucherOf } from './values';
 
+/** `DataTable` cuts what does not fit; a datum is read whole. */
+const WHOLE = 'block whitespace-normal! [overflow-wrap:anywhere]';
+
 /** Past these, a reading is a confirmation. */
 const ROUNDS = 3;
 
@@ -101,7 +104,7 @@ function Compared({
         {answers.map((a) => (
           <span
             key={`${a.text}-${a.wrong}`}
-            className={`block [overflow-wrap:anywhere] ${a.wrong ? 'font-semibold text-status-danger' : ''}`}
+            className={`${answers.length > 1 ? 'block' : ''} [overflow-wrap:anywhere] ${a.wrong ? 'font-semibold text-status-danger' : ''}`}
           >
             {a.text}
             {a.wrong ? ' · mal' : ''}
@@ -117,12 +120,13 @@ function Compared({
       rowKey={(row) => row.field}
       ariaLabel={label}
       columns={[
-        { key: 'field', header: 'Dato', minWidth: 160, rowHeader: true, cell: (row) => labelOf(row.field) },
-        { key: 'expected', header: 'Tenía que decir', minWidth: 160, cell: expected },
+        { key: 'field', header: 'Dato', minWidth: versions.length > 2 ? 130 : 160, rowHeader: true, cell: (row) => <span className={WHOLE}>{labelOf(row.field)}</span> },
+        { key: 'expected', header: 'Tenía que decir', headerNode: <span className={WHOLE}>Tenía que decir</span>, minWidth: versions.length > 2 ? 130 : 160, cell: (row) => <span className={WHOLE}>{expected(row)}</span> },
         ...versions.map((v) => ({
           key: v.key,
           header: v.label,
-          minWidth: versions.length > 2 ? 140 : 180,
+          headerNode: <span className="block whitespace-normal! [overflow-wrap:anywhere]">{v.label}</span>,
+          minWidth: versions.length > 2 ? 120 : 180,
           cell: (row: Row) => answered(v, row),
         })),
       ]}
@@ -133,7 +137,7 @@ function Compared({
           lines={[
             `Tenía que decir: ${expected(row)}`,
             ...versions.map((v) => (
-              <div key={v.key}>
+              <div key={v.key} className="[&>div]:inline">
                 {v.label}: {answered(v, row)}
               </div>
             )),

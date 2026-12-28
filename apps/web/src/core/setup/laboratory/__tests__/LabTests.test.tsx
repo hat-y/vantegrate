@@ -1,16 +1,27 @@
 // @vitest-environment jsdom
-import React from 'react';
+import React, { useInsertionEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { LabVerdictReason } from '@vantegrate/api-types';
 import type { LabTestCaseDto, LabTestEstimateDto, LabTestDetailDto, LabTestDto, LabTrialDto, LabVersionResultDto } from '@vantegrate/api-types';
+import { useSearchParams } from 'next/navigation';
 import { LabTryArcontePage } from '../LabTryArcontePage';
 
-vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: () => undefined }),
-  usePathname: () => '/setup/laboratorio/agentes',
-}));
+vi.mock('next/navigation', async () => {
+  const { useSyncExternalStore } = await import('react');
+  const subscribe = (listener: () => void) => {
+    router.listeners.add(listener);
+    return () => router.listeners.delete(listener);
+  };
+  return {
+    useRouter: () => ({ push: () => undefined }),
+    usePathname: () => '/setup/laboratorio/agentes',
+    /** As in Next: only who reads it is rendered again by a navigation of the router. */
+    useSearchParams: () => new URLSearchParams(useSyncExternalStore(subscribe, () => router.query)),
+  };
+});
+const router = vi.hoisted(() => ({ query: '', listeners: new Set<() => void>() }));
 
 const PATH = '/setup/laboratorio/agentes';
 const USED = 'google/gemini-3.1-flash-lite';
@@ -185,6 +196,15 @@ const counted = (body: Record<string, unknown>, list: ReturnType<typeof caseList
     invoicesForCheaper: models.length === 3 ? 39 : 30,
   });
 };
+/** The router of Next writes the address after it rendered the new page. */
+function Address() {
+  const query = useSearchParams().toString();
+  useInsertionEffect(() => {
+    if (query) window.history.pushState(null, '', `${PATH}?${query}`);
+  }, [query]);
+  return null;
+}
+
 function open(routes: Record<string, Route> = {}) {
   const sent: Sent[] = [];
   const all: Record<string, Route> = {
@@ -223,11 +243,18 @@ function open(routes: Record<string, Route> = {}) {
   });
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <Address />
       <LabTryArcontePage />
     </QueryClientProvider>,
   );
   return {
     sent,
+    /** A link of the router to the same page. */
+    follow: (query: string) =>
+      act(() => {
+        router.query = query;
+        router.listeners.forEach((listener) => listener());
+      }),
     /** What writes or spends; the estimate does neither. */
     posts: () => sent.filter((s) => s.method !== 'GET' && s.url !== '/tests/estimate'),
     estimates: () => sent.filter((s) => s.url === '/tests/estimate').map((s) => s.body),
@@ -252,6 +279,7 @@ const rowText = (table: HTMLElement, name: RegExp) => within(table).getByRole('r
 
 beforeEach(() => at('&vista=pruebas'));
 afterEach(() => {
+  router.query = '';
   cleanup();
   vi.useRealTimers();
   focusManager.setFocused(undefined);
@@ -267,6 +295,15 @@ describe('Laboratorio › Pruebas', () => {
     expect(await screen.findByText('Todavía no hay pruebas')).toBeTruthy();
     window.history.back();
     await waitFor(() => expect(screen.getByRole('tab', { name: 'Probar' }).getAttribute('aria-selected')).toBe('true'));
+  });
+
+  it('goes back to the list with the link over the result', async () => {
+    at('&vista=pruebas&prueba=t1');
+    const { follow } = open({ 'GET /tests': () => ({ body: { tests: [test_()] } }) });
+    await screen.findByRole('table', { name: 'Los dos modelos' });
+    follow('agente=arconte-reading&vista=pruebas');
+    expect(await screen.findByRole('table', { name: 'Pruebas' })).toBeTruthy();
+    expect(screen.queryByRole('table', { name: 'Los dos modelos' })).toBeNull();
   });
 
   it('lists each test with its result, and the progress of the one running', async () => {
@@ -362,6 +399,20 @@ describe('Laboratorio › Pruebas', () => {
     expect(modal.getByRole<HTMLButtonElement>('button', { name: 'Empezar prueba' }).disabled).toBe(true);
     fireEvent.click(modal.getByRole('button', { name: 'Verla' }));
     expect(window.location.search).toContain('prueba=t1');
+  });
+
+  it('says only once that nothing is left of the month when the start is refused for that', async () => {
+    open({
+      'POST /tests/estimate': () => ({ body: estimate({ monthLeftMicroUsd: 0, overMonth: true }) }),
+      'POST /tests': () => ({ status: 429, body: { code: 'LAB_CAP_REACHED', detail: 'Se llegó al tope del mes del Laboratorio.' } }),
+    });
+    const modal = await newTest();
+    await pickModel();
+    expect(await modal.findByText(/No queda nada para gastar este mes/)).toBeTruthy();
+    fireEvent.click(modal.getByRole('button', { name: 'Empezar prueba' }));
+    expect(await modal.findByRole('alert')).toBeTruthy();
+    expect(modal.queryByText(/No queda nada para gastar este mes/)).toBeNull();
+    expect(modal.getAllByRole('link', { name: 'Ir a Ajustes' })).toHaveLength(1);
   });
 
   it.each([
@@ -934,6 +985,20 @@ describe('Laboratorio › una prueba de tres modelos', () => {
       'Llama: No convieneEl modelo probado falla en bastantes más facturas de las que mejora.',
     ]);
     expect(screen.getByText('Los que convienen no se compararon entre sí.')).toBeTruthy();
+  });
+
+  it('says once the sentence that several results in a row share', async () => {
+    at('&vista=pruebas&prueba=t1');
+    const all = threeResult();
+    all.results[1].reason = all.results[0].reason;
+    open({ 'GET /models': catalogue, 'GET /tests/t1': () => ({ body: all }) });
+    const verdicts = await screen.findByRole('list', { name: 'Resultado de cada modelo' });
+    await within(verdicts).findByText('Claude Haiku: Conviene');
+    expect(within(verdicts).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      'Claude Haiku: Conviene',
+      'GPT Mini: ConvieneSale más barato o tarda menos, y no lee peor de lo que aceptás arriesgar (10 de cada 100 facturas).',
+      'Llama: No convieneEl modelo probado falla en bastantes más facturas de las que mejora.',
+    ]);
   });
 
   it('does not say that when only one is better', async () => {
