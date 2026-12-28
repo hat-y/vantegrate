@@ -1,0 +1,140 @@
+{
+  "title": "Sellium · Canales",
+  "brief": "Los canales por donde escriben los clientes de una empresa (WhatsApp y chat web), desde Configuración. Ejemplo: Bravik.",
+  "feature": "odd/tasks/setup-vantegrate-look.md",
+  "artboards": [
+    {
+      "file": "01-sin-canales.html",
+      "title": "Canales · sin nada conectado",
+      "tradeoff": "Una frase y una sola acción.",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "02-lista.html",
+      "title": "Canales · lista",
+      "tradeoff": "Lista de Configuración: canal, estado, quién contesta y último mensaje. La fila abre el detalle.",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "19-lista-sin-terminar.html",
+      "title": "Canales · uno sin terminar",
+      "tradeoff": "Lo que se dejó a medias queda en la lista y se abre en el paso donde quedó.",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "03-agregar-canal.html",
+      "title": "Agregar canal",
+      "tradeoff": "Ventana para elegir el tipo: WhatsApp y Chat web; Email, Instagram y TikTok como «Próximamente».",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "04-whatsapp-paso-1.html",
+      "title": "WhatsApp · paso 1, el número",
+      "tradeoff": "Nombre, identificador del número e identificador de la cuenta, con dónde están en Meta.",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "05-whatsapp-paso-2.html",
+      "title": "WhatsApp · paso 2, las claves",
+      "tradeoff": "Clave de acceso con sus dos permisos y secreto de la app, de Credenciales externas.",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "06-whatsapp-paso-3.html",
+      "title": "WhatsApp · paso 3, conectar y probar",
+      "tradeoff": "Nada para pegar: un botón «Conectar» y cuatro comprobaciones. Tocarlo muestra el resultado.",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "07-whatsapp-a-mano.html",
+      "title": "WhatsApp · si no se configura sola",
+      "tradeoff": "Qué falló y cómo hacerlo a mano en Meta.",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "08-detalle-whatsapp.html",
+      "title": "Detalle · WhatsApp conectado",
+      "tradeoff": "Número, claves de este canal y quién contesta.",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "09-clave-rechazada.html",
+      "title": "Detalle · Meta rechazó la clave",
+      "tradeoff": "Qué pasa mientras tanto y qué otro canal usa la misma clave.",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "10-chat-paso-1.html",
+      "title": "Chat web · paso 1, el chat",
+      "tradeoff": "Nombre y sitios donde va a aparecer.",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "11-chat-paso-2.html",
+      "title": "Chat web · paso 2, instalar y probar",
+      "tradeoff": "Código para copiar, instrucciones para quien maneja el sitio y la prueba.",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "12-detalle-chat-web.html",
+      "title": "Detalle · Chat web conectado",
+      "tradeoff": "Sitios, código, quién contesta y último mensaje.",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "13-asistente.html",
+      "title": "Asistente del chat",
+      "tradeoff": "Sin interruptor general: «Contesta en» enlaza cada canal.",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "14-solo-lectura.html",
+      "title": "Canales · solo lectura",
+      "tradeoff": "Se ve todo, no se cambia nada.",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "15-celular-lista.html",
+      "title": "Celular · lista",
+      "tradeoff": "La lista a 390 px.",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "16-celular-agregar-canal.html",
+      "title": "Celular · agregar canal",
+      "tradeoff": "La ventana a 390 px.",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "17-celular-paso-2.html",
+      "title": "Celular · WhatsApp paso 2",
+      "tradeoff": "Las claves a 390 px.",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "18-celular-detalle.html",
+      "title": "Celular · detalle WhatsApp",
+      "tradeoff": "El detalle a 390 px.",
+      "width": 390,
+      "height": 844
+    }
+  ]
+}

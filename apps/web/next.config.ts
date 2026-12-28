@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { CHAT_API_PATHS } from "./src/core/security/chatWeb";
 import { securityHeaders } from "./src/core/security/headers";
 
 const nextConfig: NextConfig = {
@@ -6,6 +7,12 @@ const nextConfig: NextConfig = {
   // Dockerfile expects; run with `node server.js`.
   output: "standalone",
   headers: async () => securityHeaders(process.env.NODE_ENV === "production"),
+  // In production Caddy sends the public chat API straight to the API, so this is for `next dev`
+  // only (a plain rewrite would change the Host, which names the company).
+  rewrites: async () =>
+    process.env.NODE_ENV === "development"
+      ? CHAT_API_PATHS.map((source) => ({ source, destination: source.replace("/api/chat/", "/chat-web/dev-api/") }))
+      : [],
   experimental: {
     // Upgrades come from Dependabot and the advisory check, not from text Next writes in AGENTS.md.
     agentUpgrade: false,

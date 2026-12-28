@@ -173,6 +173,18 @@ fn body_limit_for(req: &Request, limits: &Limits) -> usize {
 /// The model gateway answers when the provider does: above its own total timeout.
 const AGENT_LLM_DEADLINE: Duration = Duration::from_secs(150);
 
+/// Connecting, testing or disconnecting a channel: several calls to Meta, one after another.
+fn is_channel_operation(req: &Request) -> bool {
+    req.method() == Method::POST
+        && req
+            .uri()
+            .path()
+            .strip_prefix("/api/v1/admin/integrations/channels/lines/")
+            .is_some_and(|rest| rest.contains('/'))
+}
+
+pub(crate) const CHANNEL_OPERATION_DEADLINE: Duration = Duration::from_secs(90);
+
 /// How long the handler of this request may take: the global limit, longer only for what waits for
 /// a model or writes a whole file.
 fn deadline_for(req: &Request, limits: &Limits) -> Duration {
@@ -180,6 +192,8 @@ fn deadline_for(req: &Request, limits: &Limits) -> Duration {
         limits.request_timeout.max(ARCONTE_PROCESS_DEADLINE)
     } else if is_import_save(req) || is_lab_case_copy(req) {
         limits.request_timeout.max(IMPORT_SAVE_DEADLINE)
+    } else if is_channel_operation(req) {
+        limits.request_timeout.max(CHANNEL_OPERATION_DEADLINE)
     } else if req.uri().path() == crate::agent_llm::PATH {
         limits.request_timeout.max(AGENT_LLM_DEADLINE)
     } else {
@@ -264,6 +278,27 @@ mod tests {
             (Method::POST, "/api/v1/ai/actions/x/reject"),
             (Method::GET, "/api/v1/ai/actions/x/confirm"),
             (Method::POST, "/api/v1/ai/actions/x/y/confirm"),
+        ] {
+            assert_eq!(of(method, path), limits.request_timeout, "{path}");
+        }
+    }
+
+    #[test]
+    fn only_an_operation_on_a_channel_waits_for_meta() {
+        let limits = Limits::default();
+        let of = |method: Method, path: &str| {
+            let path = format!("/api/v1/admin/integrations/channels{path}");
+            let request = Request::builder().method(method).uri(path);
+            deadline_for(&request.body(axum::body::Body::empty()).unwrap(), &limits)
+        };
+        for operation in ["connect", "test", "disconnect"] {
+            let path = format!("/lines/x/{operation}");
+            assert_eq!(of(Method::POST, &path), CHANNEL_OPERATION_DEADLINE);
+        }
+        for (method, path) in [
+            (Method::POST, "/lines"),
+            (Method::PATCH, "/lines/x"),
+            (Method::GET, "/lines/x/messages"),
         ] {
             assert_eq!(of(method, path), limits.request_timeout, "{path}");
         }

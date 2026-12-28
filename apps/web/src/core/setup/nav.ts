@@ -74,6 +74,7 @@ const APP_NAV: NavGroupSpec[] = [
     LABEL: 'Sellium',
     entries: [
       { ref: 'sellium/resumen' },
+      { ref: 'sellium/canales' },
       {
         ref: 'administracion/carpetas',
         label: 'Carpetas y reglas',

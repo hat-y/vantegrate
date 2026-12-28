@@ -23,9 +23,14 @@ mod agent;
 #[path = "../common/ai_caps.rs"]
 mod ai_caps;
 mod bot;
+mod connection;
 #[path = "../common/external_credential.rs"]
 mod external_credential;
+mod lines;
 mod openrouter;
+#[path = "../common/raw_http.rs"]
+mod raw_http;
+mod responder;
 mod restart;
 mod statuses;
 mod stub;

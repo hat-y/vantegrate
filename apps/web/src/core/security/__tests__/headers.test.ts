@@ -43,6 +43,23 @@ describe('security headers', () => {
   });
 });
 
+describe('the web chat page (S32)', () => {
+  it('is the only route that another site may frame', async () => {
+    const chat = await headersOf('/chat-web/web_abc-1');
+    expect(chat.get('x-frame-options')).toBeNull();
+    // Its frame-ancestors comes from the company's sites, in the middleware.
+    expect(chat.get('content-security-policy')).toBeNull();
+    expect(chat.get('x-content-type-options')).toBe('nosniff');
+    expect(chat.get('referrer-policy')).toBe('strict-origin-when-cross-origin');
+    expect(chat.get('permissions-policy')).toContain('camera=()');
+    for (const url of ['/chat-web', '/chat-web.js', '/chat-webx/a', '/sellium/chat-web/a', '/api/chat/channel']) {
+      const h = await headersOf(url);
+      expect(h.get('x-frame-options'), url).toBe('SAMEORIGIN');
+      expect(h.get('content-security-policy'), url).toBe("frame-ancestors 'self'; base-uri 'self'");
+    }
+  });
+});
+
 const page = async (path: string, headers: Record<string, string> = {}) => {
   const { middleware } = await import('@/middleware');
   return middleware(

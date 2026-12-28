@@ -15,6 +15,8 @@
 #[path = "../common/licence_guard.rs"]
 mod licence_guard;
 
+mod contract;
+mod keyed;
 mod limits;
 mod read;
 mod send;

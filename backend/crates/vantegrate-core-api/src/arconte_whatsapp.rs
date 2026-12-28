@@ -4,7 +4,8 @@
 //! **Intake.** The Meta webhook stores an inbound `image` / `document` message like any other and,
 //! when the tenant has the `arconte` licence and the `WhatsAppIntake` feature on, enqueues an
 //! `arconte.whatsapp_media` job in the SAME transaction (so a stored message always has its job and
-//! a Meta retry never enqueues twice). The job downloads the media with the tenant's Meta token
+//! a Meta retry never enqueues twice). The job downloads the media with the Meta token of the line it
+//! arrived on
 //! ([`vantegrate_core_outbound::MetaCloudClient::download_media`]), judges the bytes like the manual
 //! upload (PDF, JPG, PNG, WEBP, at most 4 MB; the type comes from the bytes), stores the file and
 //! creates the document (`source = whatsapp`, `source_reference = <conversation id>:<message id>`,
@@ -29,7 +30,7 @@ use vantegrate_core_jobs::{JobContext, JobError, JobRunner};
 use vantegrate_core_outbound::{MetaError, Outbound, Secret};
 use vantegrate_core_storage::Storage;
 use vantegrate_core_store::arconte_console::ArconteReplyContext;
-use vantegrate_core_store::channel_integrations::PROVIDER_META_CLOUD;
+use vantegrate_core_store::channel_integrations::CredentialsError;
 use vantegrate_core_store::chat::{MessageSource, NewMessage};
 use vantegrate_core_store::jobs::NewJob;
 use vantegrate_core_store::secrets::SecretKeys;
@@ -39,6 +40,7 @@ use vantegrate_core_types::modules;
 
 use crate::arconte_documents::{feature_on, load_settings};
 use crate::arconte_intake::{Origin, clean_name, judge, store_document};
+use crate::chat_bot::flag_needs_human;
 use crate::error::ApiError;
 use crate::permission_sets::internal;
 
@@ -54,6 +56,19 @@ pub const UNUSABLE_FILE_REPLY: &str = "No pudimos leer el archivo que mandaste. 
 /// Said when the reading failed: a person takes over.
 pub const READ_FAILED_REPLY: &str =
     "No pudimos leer tu documento. Un integrante del equipo lo va a revisar.";
+
+/// Told to the operators when a received file is given up for lack of its credential.
+const FILE_NOT_FETCHED: &str =
+    "No se pudo descargar un archivo recibido por WhatsApp. Revisá la credencial del canal.";
+/// The same when the credential is not what failed.
+const FILE_LOST: &str = "No se pudo descargar un archivo recibido por WhatsApp. Pedile al cliente que lo mande de nuevo.";
+
+fn fetch_note(cause: &CredentialsError) -> &'static str {
+    match cause {
+        CredentialsError::Secrets(_) => FILE_NOT_FETCHED,
+        CredentialsError::Store(_) => FILE_LOST,
+    }
+}
 
 /// The media block of an inbound message.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -80,6 +95,7 @@ pub(crate) async fn enqueue_media(
     tx: &mut TenantTx,
     conversation_id: Uuid,
     message_id: Uuid,
+    line_id: Option<Uuid>,
     media: &MediaRef,
 ) -> Result<bool, ApiError> {
     if !readable_mime(media.mime.as_deref())
@@ -99,6 +115,7 @@ pub(crate) async fn enqueue_media(
         payload: json!({
             "conversationId": conversation_id,
             "messageId": message_id,
+            "lineId": line_id,
             "mediaId": media.id,
             "fileName": media.file_name,
         }),
@@ -133,6 +150,8 @@ pub fn register(
 struct Job {
     conversation: Uuid,
     message: Uuid,
+    /// Absent on jobs queued before lines had credentials.
+    line: Option<Uuid>,
     media_id: String,
     file_name: Option<String>,
 }
@@ -147,6 +166,7 @@ fn parse(payload: &Value) -> Option<Job> {
     Some(Job {
         conversation: id("conversationId")?,
         message: id("messageId")?,
+        line: id("lineId"),
         media_id: payload.get("mediaId")?.as_str()?.to_string(),
         file_name: payload
             .get("fileName")
@@ -184,14 +204,27 @@ async fn handle(
     {
         return Ok(()); // a retry after the document was created
     }
-    let token = match tx
-        .load_channel_credentials(&keys, PROVIDER_META_CLOUD)
-        .await
-    {
-        Ok(c) => c.access_token,
+    let lines = tx.list_channel_lines().await?;
+    let named = lines
+        .iter()
+        .find(|l| Some(l.id) == work.line)
+        .and_then(|l| l.access_token_credential.as_deref());
+    let token = match tx.load_line_secret(&keys, named, "access_token").await {
+        Ok(token) => token,
         Err(e) => {
-            tracing::error!(event = "arconte.whatsapp.credentials", error = %e);
-            None
+            tracing::error!(event = "arconte.whatsapp.credentials", line = ?work.line,
+                credential = named.unwrap_or("meta_cloud_access_token"), error = %e);
+            // No more retries: the file is not coming, so a person has to see it on the chat.
+            if job.attempts >= job.max_attempts {
+                // A new transaction: a failed query leaves the other one unusable.
+                drop(tx);
+                let mut tx = store.begin_tenant(&tenant).await?;
+                flag_needs_human(&mut tx, work.conversation, fetch_note(&e))
+                    .await
+                    .map_err(|_| JobError("the chat could not be flagged".into()))?;
+                tx.commit().await?;
+            }
+            return Err(JobError(e.to_string()));
         }
     };
     drop(tx);
@@ -424,6 +457,15 @@ mod tests {
             reply_text(&remito),
             "Recibimos tu remito 0004-00012345. Lo estamos revisando."
         );
+    }
+
+    #[test]
+    fn a_file_not_fetched_blames_the_credential_only_when_it_is_the_cause() {
+        use vantegrate_core_store::secrets::SecretsError;
+        let secret = CredentialsError::Secrets(SecretsError::Open);
+        assert!(fetch_note(&secret).contains("credencial"));
+        let store = CredentialsError::Store(StoreError::InvalidEmail);
+        assert!(!fetch_note(&store).contains("credencial"));
     }
 
     #[test]

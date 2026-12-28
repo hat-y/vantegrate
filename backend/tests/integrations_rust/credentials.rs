@@ -403,7 +403,7 @@ fn sub_of(token: &str) -> Uuid {
 }
 
 /// A fresh user holding exactly `grants` (e.g. `setup:manage`), and its token.
-async fn user_with(host: &str, admin_token: &str, grants: &[&str]) -> String {
+pub(super) async fn user_with(host: &str, admin_token: &str, grants: &[&str]) -> String {
     let user = plain_user(host, admin_token).await;
     let key = unique("meta-set-");
     let body = json!({ "key": key, "label": "Meta credentials", "grants": grants });
@@ -447,7 +447,7 @@ async fn writing_meta_credentials_needs_the_external_credentials_grant_and_store
     let h = host("acme");
     let t = admin(&h).await;
     // `setup:manage` alone (the old gate) is not enough any more (AGENTS rule 8).
-    let manager = user_with(&h, &t, &["setup:manage"]).await;
+    let manager = user_with(&h, &t, &["setup:manage", "tool.sellium-channels:execute"]).await;
     let value = format!("FAKE-no-grant-{}", unique("n"));
     let (rows, audits) = (
         meta_rows("acme").await,
@@ -474,7 +474,11 @@ async fn writing_meta_credentials_needs_the_external_credentials_grant_and_store
     let granted = user_with(
         &h,
         &t,
-        &["setup:manage", "tool.external-credentials:execute"],
+        &[
+            "setup:manage",
+            "tool.sellium-channels:execute",
+            "tool.external-credentials:execute",
+        ],
     )
     .await;
     call(

@@ -4,6 +4,7 @@ import { setupNavFor } from '../nav';
 import { matchSetupQuickFind } from '../quickFind';
 import { EMAIL_MAILBOX_PERMISSION, EXTERNAL_CREDENTIALS_PERMISSION } from '../administracionSection';
 import { VANTIOS_CONVERSATIONS_PERMISSION, VANTIOS_MODELS_PERMISSION } from '../vantiosSection';
+import { SELLIUM_CHANNELS_GRANT } from '../permissions/featureCatalog';
 import type { SetupSection } from '../types';
 
 const nav = (modules: string[], permissions: string[] = []) =>
@@ -275,6 +276,7 @@ describe('setupNavFor: what each account can reach does not depend on how the me
         [
           EXTERNAL_CREDENTIALS_PERMISSION,
           EMAIL_MAILBOX_PERMISSION,
+          SELLIUM_CHANNELS_GRANT,
           VANTIOS_MODELS_PERMISSION,
           VANTIOS_CONVERSATIONS_PERMISSION,
         ],
@@ -302,6 +304,7 @@ describe('setupNavFor: what each account can reach does not depend on how the me
       '/setup/arconte/lectura',
       '/setup/arconte/modelo-ia',
       '/setup/arconte/resumen',
+      '/setup/sellium/canales',
       '/setup/sellium/consumo',
       '/setup/sellium/modelo-ia',
       '/setup/sellium/resumen',
@@ -321,5 +324,18 @@ describe('setupNavFor: what each account can reach does not depend on how the me
       '/setup/sellium/consumo',
       '/setup/sellium/resumen',
     ]);
+  });
+});
+
+describe('setupNavFor: Canales (S31)', () => {
+  const hrefs = (modules: string[], perms: string[]) =>
+    nav(modules, perms)
+      .flatMap((g) => [...g.items, ...(g.groups ?? []).flatMap((sub) => sub.items)])
+      .map((i) => i.HREF);
+
+  it('needs its grant and the Sellium chat licence', () => {
+    expect(hrefs(['sellium-chat'], [SELLIUM_CHANNELS_GRANT])).toContain('/setup/sellium/canales');
+    expect(hrefs(['sellium-chat'], [])).not.toContain('/setup/sellium/canales');
+    expect(hrefs(['sellium-orders'], [SELLIUM_CHANNELS_GRANT])).not.toContain('/setup/sellium/canales');
   });
 });

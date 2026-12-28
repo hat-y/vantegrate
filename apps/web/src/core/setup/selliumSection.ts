@@ -1,4 +1,5 @@
 import type { SetupSection } from '@/core/setup/types';
+import { SELLIUM_CHANNELS_GRANT } from './permissions/featureCatalog';
 import { VANTIOS_APP_MODELS_ITEM } from './vantiosSection';
 
 /** Licence keys of Sellium: holding either one shows its Setup section. */
@@ -17,6 +18,14 @@ export const SELLIUM_SETUP_SECTION: SetupSection = {
       LABEL: 'Resumen',
       DESCRIPTION: 'Cómo viene el chat: cuántos hay abiertos y quién los resuelve.',
       KEYWORDS: 'sellium estadísticas números chat',
+    },
+    {
+      ID: 'canales',
+      LABEL: 'Canales',
+      DESCRIPTION: 'Por dónde te escriben tus clientes.',
+      KEYWORDS: 'sellium canales whatsapp meta número',
+      REQUIRES_MODULE: 'sellium-chat',
+      REQUIRES_PERMISSION: SELLIUM_CHANNELS_GRANT,
     },
     VANTIOS_APP_MODELS_ITEM,
     {
