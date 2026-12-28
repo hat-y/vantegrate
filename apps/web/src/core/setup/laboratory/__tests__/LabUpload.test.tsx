@@ -115,7 +115,7 @@ describe('Laboratorio › subir facturas (S44)', () => {
           : { status: 409, body: { code: 'LAB_CASES_FULL', detail: 'Ya hay 500 casos.' } },
     });
     await choose(many(3));
-    expect(await screen.findByText('Se subieron 1 de 3.')).toBeTruthy();
+    expect(await screen.findByText('Se subió 1 de 3.')).toBeTruthy();
     expect(uploads(sent)).toEqual(['f1.pdf', 'f2.pdf']);
     expect(skipped()).toEqual(['f2.pdf: Ya hay 500 casos.', 'f3.pdf: Ya hay 500 casos.']);
   });

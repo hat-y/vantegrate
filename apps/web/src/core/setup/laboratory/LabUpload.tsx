@@ -173,7 +173,7 @@ export function UploadStatus({ upload, onRetry }: { upload: Upload; onRetry: () 
       <p role="status" className="font-semibold">
         {running
           ? `Subiendo ${Math.min(done + 1, total)} de ${total}…`
-          : `Se ${uploaded === 1 && total === 1 ? 'subió' : 'subieron'} ${uploaded} de ${total}.`}
+          : `Se ${uploaded === 1 ? 'subió' : 'subieron'} ${uploaded} de ${total}.`}
       </p>
       {stopped ? (
         <>

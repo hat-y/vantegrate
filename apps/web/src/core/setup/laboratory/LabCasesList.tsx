@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useId, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { LabCaseDto, LabCaseGroup } from '@vantegrate/api-types';
 import { ConfirmDialog } from '@/core/components/ui/ConfirmDialog';
@@ -48,6 +48,11 @@ export function LabCasesList({
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const [asking, setAsking] = useState<'group' | 'delete' | null>(null);
   const deleted = shown === 'deleted';
+  // What was done is said above the lists, and whoever acted far below is taken there.
+  const said = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (notice) said.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [notice]);
   const list = useQuery({ queryKey: [...CASES_KEY, deleted], queryFn: () => cases.list(deleted), retry: false });
 
   const rows = (list.data?.cases ?? []).filter(
@@ -144,17 +149,17 @@ export function LabCasesList({
 
   return (
     <div className="space-y-3">
+      {notice ? (
+        <p ref={said} role="status" className="scroll-mt-24 text-sm text-text-main">
+          {notice}
+        </p>
+      ) : null}
       <PendingReviews deleted={deleted} busy={act.isPending} onOpen={onReview} onRestore={restoreReview} />
       {invoices && !deleted ? (
         <div className="space-y-1">
           <p className="text-sm font-semibold text-text-main">{invoices}</p>
           <GroupHelp />
         </div>
-      ) : null}
-      {notice ? (
-        <p role="status" className="text-sm text-text-main">
-          {notice}
-        </p>
       ) : null}
       {failure && !asking ? (
         <p role="alert" className="text-sm font-medium text-status-danger">

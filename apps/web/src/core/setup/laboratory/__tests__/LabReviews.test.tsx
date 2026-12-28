@@ -109,6 +109,45 @@ describe('Laboratorio › Por revisar (S45)', () => {
     expect(window.location.search).not.toContain('revisar');
   });
 
+  it('starts the next one at the top, and brings what was said into sight', async () => {
+    at('&vista=casos&revisar=a');
+    let top = 0;
+    Object.defineProperty(document.documentElement, 'scrollTop', { configurable: true, get: () => top, set: (v) => (top = v) });
+    const shown = vi.fn();
+    Element.prototype.scrollIntoView = function (this: Element) {
+      shown(this.textContent);
+    };
+    open({
+      'GET /cases/reviews/a': () => ({ body: detail('a') }),
+      'GET /cases/reviews/b': () => ({ body: detail('b') }),
+      'POST /cases/reviews/a/confirm': confirmed('b'),
+      'POST /cases/reviews/b/confirm': confirmed(null),
+    });
+    await input('Proveedor');
+    top = 900;
+    await click('Guardar y seguir');
+    await screen.findByTitle('Documento b.pdf');
+    expect(top).toBe(0);
+    await click('Guardar y seguir');
+    await screen.findByText('Caso guardado en «Para mejorar». No quedan más por revisar.');
+    expect(shown).toHaveBeenLastCalledWith('Caso guardado en «Para mejorar». No quedan más por revisar.');
+    delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    delete (document.documentElement as { scrollTop?: number }).scrollTop;
+  });
+
+  it('says what happened above the ones to review, not under them', async () => {
+    open({
+      'GET /cases?deleted=true': () => ({ body: { cases: [], improveInvoices: 0, reservedInvoices: 0 } }),
+      'GET /cases/reviews?deleted=true': () => list(row('a', { deletedAt: '2026-12-21T00:00:00Z' })),
+      'POST /cases/reviews/restore': () => ({ body: { changed: 1, alsoChanged: 0 } }),
+    });
+    fireEvent.change(await screen.findByLabelText('Ver'), { target: { value: 'deleted' } });
+    await click('Recuperar');
+    const said = await screen.findByText('Recuperado en «Por revisar».');
+    const heading = screen.getByRole('heading', { name: 'Por revisar eliminados' });
+    expect(said.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it('says how many are still being read when there is no other ready', async () => {
     at('&vista=casos&revisar=a');
     open({
@@ -242,7 +281,7 @@ describe('Laboratorio › Por revisar (S45)', () => {
 describe('Laboratorio › los grupos (S48)', () => {
   const LINES = [
     'Para mejorar: las mirás para ajustar el agente.',
-    'Reservados: no las uses para ajustar; con estas se decide si conviene cambiar.',
+    'Reservados: no las uses para ajustar; con ellas se decide si conviene cambiar de modelo.',
     'El grupo se asigna solo.',
   ];
 

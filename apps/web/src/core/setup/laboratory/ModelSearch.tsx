@@ -53,6 +53,7 @@ export function ModelSearch({
   const listId = useId();
   const field = useRef<HTMLInputElement>(null);
   const root = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLUListElement>(null);
   /** `null` while closed; `query` is `null` until something is typed. */
   const [open, setOpen] = useState<{ query: string | null; at: number } | null>(null);
   const chosen = choices.find((c) => c.id === value);
@@ -77,6 +78,12 @@ export function ModelSearch({
   useEffect(() => {
     if (open) document.getElementById(`${listId}-${at}`)?.scrollIntoView?.({ block: 'nearest' });
   }, [open, at, listId]);
+
+  // Near the bottom of a page or a window the list opens out of sight: brought whole into it.
+  const opened = !!open;
+  useEffect(() => {
+    if (opened) list.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [opened]);
 
   const show = () =>
     setOpen((now) => now ?? { query: null, at: Math.max(0, choices.findIndex((c) => c.id === value)) });
@@ -132,10 +139,12 @@ export function ModelSearch({
       {open ? (
         <>
           <ul
+            ref={list}
+            hidden={found.length === 0}
             id={listId}
             role="listbox"
             aria-label="Modelos"
-            className="mt-1 max-h-60 overflow-y-auto overscroll-contain rounded-lg border border-border-subtle bg-surface"
+            className="mt-1 max-h-60 scroll-mb-24 overflow-y-auto overscroll-contain rounded-lg border border-border-subtle bg-surface"
           >
             {found.map((c, index) => (
               <li

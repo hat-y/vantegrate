@@ -146,4 +146,15 @@ describe('Laboratorio › elegir un modelo buscándolo (S43)', () => {
     expect(posts()[0].body).toMatchObject({ model: QWEN, compare: true });
     expect([USED, OPENAI]).not.toContain(posts()[0].body?.model);
   });
+
+  it('brings the whole list into sight when it opens', async () => {
+    const shown = vi.fn();
+    Element.prototype.scrollIntoView = function (this: Element) {
+      shown(this.getAttribute('role'));
+    };
+    open();
+    fireEvent.click(await ready());
+    expect(shown).toHaveBeenLastCalledWith('listbox');
+    delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+  });
 });

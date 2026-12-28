@@ -26,7 +26,7 @@ export function GroupHelp() {
   return (
     <div className="max-w-[56ch] space-y-1 text-sm text-text-muted">
       <p>Para mejorar: las mirás para ajustar el agente.</p>
-      <p>Reservados: no las uses para ajustar; con estas se decide si conviene cambiar.</p>
+      <p>Reservados: no las uses para ajustar; con ellas se decide si conviene cambiar de modelo.</p>
       <p>El grupo se asigna solo.</p>
     </div>
   );

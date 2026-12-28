@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useId, useState } from 'react';
+import React, { useId, useState, useLayoutEffect } from 'react';
 import { FolderInput, FilePlus } from 'lucide-react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
@@ -374,6 +374,11 @@ export function LabTryArcontePage() {
   const one = view === 'casos' && !review ? caso : null;
   const test = view === 'pruebas' ? prueba : null;
   const invoice = test ? caso : null;
+  // What opens starts at its top: the page keeps the scroll of what was there before.
+  const opened = review ?? one ?? invoice ?? test;
+  useLayoutEffect(() => {
+    if (opened) document.documentElement.scrollTop = 0;
+  }, [opened]);
   const toList = (message: string | null) => {
     setSeed(null);
     setNotice(message);
