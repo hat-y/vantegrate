@@ -60,6 +60,17 @@ impl MetaError {
         matches!(self, Self::Retryable(_))
     }
 
+    /// Meta does not accept the access token.
+    pub fn is_key_rejected(&self) -> bool {
+        matches!(
+            self,
+            Self::Permanent {
+                code: Some(190),
+                ..
+            } | Self::Permanent { status: 401, .. }
+        )
+    }
+
     /// 131047: the 24 h customer-service window is closed.
     pub fn is_window_closed(&self) -> bool {
         matches!(
@@ -160,6 +171,178 @@ impl MetaCloudClient {
             code,
             title: title.unwrap_or_else(|| format!("HTTP {status}")),
         })
+    }
+}
+
+/// What Meta says about one business phone number.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PhoneNumber {
+    pub display_phone_number: Option<String>,
+    pub verified_name: Option<String>,
+    /// The webhook address set for this number alone.
+    pub own_callback: Option<String>,
+    /// Where its events go: its own address, else the account's, else the app's.
+    pub callback: Option<String>,
+}
+
+/// Pages of an account's numbers read before giving up.
+const MAX_NUMBER_PAGES: usize = 5;
+
+impl MetaCloudClient {
+    /// `GET {base}/{phone_number_id}`.
+    pub async fn phone_number(
+        &self,
+        phone_number_id: &str,
+        access_token: &Secret,
+    ) -> Result<PhoneNumber, MetaError> {
+        const FIELDS: &str = "display_phone_number,verified_name,webhook_configuration";
+        let url = self.url(&[phone_number_id], &[("fields", FIELDS)])?;
+        let body = self.read(&url, access_token).await?;
+        let text = |pointer: &str| {
+            body.pointer(pointer)
+                .and_then(Value::as_str)
+                .filter(|v| !v.is_empty())
+                .map(|v| v.chars().take(MAX_TITLE_CHARS).collect::<String>())
+        };
+        let own_callback = text("/webhook_configuration/phone_number");
+        let callback = own_callback
+            .clone()
+            .or_else(|| text("/webhook_configuration/whatsapp_business_account"))
+            .or_else(|| text("/webhook_configuration/application"));
+        Ok(PhoneNumber {
+            display_phone_number: text("/display_phone_number"),
+            verified_name: text("/verified_name"),
+            own_callback,
+            callback,
+        })
+    }
+
+    /// Whether the number is one of the account's (`GET {base}/{waba_id}/phone_numbers`).
+    pub async fn account_has_number(
+        &self,
+        account_id: &str,
+        phone_number_id: &str,
+        access_token: &Secret,
+    ) -> Result<bool, MetaError> {
+        let mut after = String::new();
+        for _ in 0..MAX_NUMBER_PAGES {
+            let mut query = vec![("fields", "id"), ("limit", "100")];
+            if !after.is_empty() {
+                query.push(("after", &after));
+            }
+            let url = self.url(&[account_id, "phone_numbers"], &query)?;
+            let body = self.read(&url, access_token).await?;
+            let data = body.get("data").and_then(Value::as_array);
+            if data.is_some_and(|d| d.iter().any(|n| n["id"] == phone_number_id)) {
+                return Ok(true);
+            }
+            // Only the cursor is taken: the `next` link is an address Meta chose.
+            match body
+                .pointer("/paging/cursors/after")
+                .and_then(Value::as_str)
+            {
+                Some(next) if body.pointer("/paging/next").is_some() => after = next.into(),
+                _ => break,
+            }
+        }
+        Ok(false)
+    }
+
+    /// The id of the app the token belongs to (`GET {base}/app`).
+    pub async fn app_id(&self, access_token: &Secret) -> Result<String, MetaError> {
+        let url = self.url(&["app"], &[])?;
+        let body = self.read(&url, access_token).await?;
+        body.get("id")
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .ok_or(MetaError::Permanent {
+                status: 200,
+                code: None,
+                title: "Meta answered without an app id".into(),
+            })
+    }
+
+    /// Whether the app `app_id` is subscribed to the account's events.
+    pub async fn is_app_subscribed(
+        &self,
+        account_id: &str,
+        app_id: &str,
+        access_token: &Secret,
+    ) -> Result<bool, MetaError> {
+        let url = self.url(&[account_id, "subscribed_apps"], &[])?;
+        let body = self.read(&url, access_token).await?;
+        Ok(body.get("data").and_then(Value::as_array).is_some_and(|d| {
+            d.iter()
+                .any(|a| a["whatsapp_business_api_data"]["id"] == app_id)
+        }))
+    }
+
+    /// Subscribes the token's app to the account's events.
+    pub async fn subscribe_app(
+        &self,
+        account_id: &str,
+        access_token: &Secret,
+    ) -> Result<(), MetaError> {
+        let url = self.url(&[account_id, "subscribed_apps"], &[])?;
+        self.write(&url, access_token, Vec::new()).await
+    }
+
+    /// Sets the webhook address of this number alone as `(address, verify token)`; `None` removes
+    /// it. Meta calls the address before accepting it.
+    pub async fn set_number_callback(
+        &self,
+        phone_number_id: &str,
+        callback: Option<(&str, &Secret)>,
+        access_token: &Secret,
+    ) -> Result<(), MetaError> {
+        let url = self.url(&[phone_number_id], &[])?;
+        let configuration = match callback {
+            Some((address, verify)) => {
+                json!({ "override_callback_uri": address, "verify_token": verify.expose() })
+            }
+            None => json!({ "override_callback_uri": "" }),
+        };
+        let body = serde_json::to_vec(&json!({ "webhook_configuration": configuration }))
+            .map_err(|_| MetaError::Retryable("request is not serializable".into()))?;
+        self.write(&url, access_token, body).await
+    }
+
+    fn url(&self, segments: &[&str], query: &[(&str, &str)]) -> Result<Url, MetaError> {
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| MetaError::Retryable("Meta base URL cannot hold a path".into()))?
+            .pop_if_empty()
+            .extend(segments);
+        if !query.is_empty() {
+            url.query_pairs_mut().extend_pairs(query);
+        }
+        Ok(url)
+    }
+
+    async fn read(&self, url: &Url, token: &Secret) -> Result<Value, MetaError> {
+        let (status, raw) = self.get(url, token, 1024 * 1024).await?;
+        Self::answer(status, &raw)
+    }
+
+    async fn write(&self, url: &Url, token: &Secret, body: Vec<u8>) -> Result<(), MetaError> {
+        let (status, raw) = self
+            .transport
+            .post_json_any_status(Target::Meta, url, Some(token), body, self.timeout)
+            .await
+            .map_err(|e| match e {
+                OutboundError::Timeout(_) => MetaError::Retryable("Meta timed out".into()),
+                _ => MetaError::Retryable("Meta is unreachable".into()),
+            })?;
+        Self::answer(status, &raw).map(drop)
+    }
+
+    fn answer(status: u16, raw: &[u8]) -> Result<Value, MetaError> {
+        let body: Value = serde_json::from_slice(raw).unwrap_or(Value::Null);
+        if (200..300).contains(&status) {
+            Ok(body)
+        } else {
+            Err(Self::refusal(status, &body))
+        }
     }
 }
 

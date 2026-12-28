@@ -242,6 +242,10 @@ pub const TOOL_SELLIUM_EXPORT: &str = "sellium-export";
 /// and editing them.
 pub const TOOL_SELLIUM_IMPORT: &str = "sellium-import";
 
+/// `tool.sellium-channels:execute` (S31): see and change the channels of the company, on top of
+/// `setup:manage`.
+pub const TOOL_SELLIUM_CHANNELS: &str = "sellium-channels";
+
 /// The steps of an order (sellium-records S19): confirm (and back to draft), ship and deliver,
 /// cancel. Which action asks which is decided next to the order state machine.
 pub const TOOL_SELLIUM_ORDERS_CONFIRM: &str = "sellium-orders-confirm";
@@ -275,6 +279,7 @@ pub fn all_tools() -> Vec<&'static str> {
         TOOL_SELLIUM_STOCK_ADJUST,
         TOOL_SELLIUM_EXPORT,
         TOOL_SELLIUM_IMPORT,
+        TOOL_SELLIUM_CHANNELS,
     ];
     out.extend(ORDER_STEP_TOOLS);
     out.extend(SETUP_WRITE_TOOLS);

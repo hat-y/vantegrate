@@ -1,0 +1,91 @@
+{
+  "title": "Sellium · WhatsApp y quién contesta",
+  "brief": "Conectar el WhatsApp de una empresa y elegir quién contesta, desde Configuración. Ejemplo: Bravik. Una sola dirección con sus estados.",
+  "feature": "odd/tasks/setup-vantegrate-look.md",
+  "artboards": [
+    {
+      "file": "01-sin-conectar.html",
+      "title": "WhatsApp · sin conectar",
+      "tradeoff": "Estado 1: no hay ningún número. Una frase y una sola acción.",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "02-paso-1-numero.html",
+      "title": "Conectar · paso 1, el número",
+      "tradeoff": "Estado 2.1: nombre reconocible e identificador del número, con dónde encontrarlo en Meta. Se puede salir y seguir.",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "03-paso-2-claves.html",
+      "title": "Conectar · paso 2, las claves",
+      "tradeoff": "Estado 2.2: clave de acceso y secreto de la app, elegidos de Credenciales externas o creados ahí.",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "04-paso-3-meta.html",
+      "title": "Conectar · paso 3, pegar en Meta y probar",
+      "tradeoff": "Estado 2.3: dirección y palabra de verificación con Copiar, casilla «messages» y el resultado de cada comprobación (el primer mensaje todavía no llegó).",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "05-conectado.html",
+      "title": "WhatsApp · conectado",
+      "tradeoff": "Estado 3: dos números (uno funcionando, otro en pausa), claves, probar, cambiar clave, pausar y desconectar.",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "06-clave-rechazada.html",
+      "title": "WhatsApp · Meta rechazó la clave",
+      "tradeoff": "Estado 4: qué pasa mientras tanto y la única cosa para hacer.",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "07-quien-contesta.html",
+      "title": "Asistente del chat · quién contesta",
+      "tradeoff": "Estado 5: prendido o apagado (aviso antes de guardar), flujo de Vantegrate no disponible o flujo propio con Probar.",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "08-solo-lectura-whatsapp.html",
+      "title": "WhatsApp · solo lectura",
+      "tradeoff": "Estado 6 en WhatsApp: se ve todo, no se cambia nada.",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "09-solo-lectura-asistente.html",
+      "title": "Asistente del chat · solo lectura",
+      "tradeoff": "Estado 6 en «Quién contesta».",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "10-celular-claves.html",
+      "title": "Celular · paso 2, las claves",
+      "tradeoff": "Estado 2.2 a 390 px.",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "11-celular-conectado.html",
+      "title": "Celular · conectado",
+      "tradeoff": "Estado 3 a 390 px.",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "12-celular-quien-contesta.html",
+      "title": "Celular · quién contesta",
+      "tradeoff": "Estado 5 a 390 px, con el asistente prendido.",
+      "width": 390,
+      "height": 844
+    }
+  ]
+}

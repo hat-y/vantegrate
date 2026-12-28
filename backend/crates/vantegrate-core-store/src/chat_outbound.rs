@@ -13,6 +13,7 @@ use chrono::{DateTime, Utc};
 use sqlx::FromRow;
 use uuid::Uuid;
 
+use crate::channel_integrations::{ChannelLine, only_whatsapp_line};
 use crate::chat::{ChatChannel, ChatMessage, MESSAGE_COLS, NewMessage};
 use crate::{StoreError, TenantTx, new_id};
 
@@ -36,7 +37,39 @@ const OUTBOUND_COLS: &str = "id, conversation_id, message_id, channel, status, a
 pub const MAX_BACKOFF_SECS: f64 = 3600.0;
 
 impl TenantTx {
-    /// Queues `message_id` for delivery on `channel`, due at `now`. One row per message: queueing
+    /// The line a WhatsApp reply queued now leaves from: the conversation's, else the only active
+    /// one.
+    pub async fn chat_reply_line(
+        &mut self,
+        conversation_id: Uuid,
+    ) -> Result<Option<ChannelLine>, StoreError> {
+        let conversation = self.find_chat_conversation(conversation_id).await?;
+        let recorded = conversation.and_then(|c| c.channel_line_id);
+        let lines = self.list_channel_lines().await?;
+        Ok(match recorded {
+            Some(id) => lines.into_iter().find(|l| l.id == id),
+            None => only_whatsapp_line(&lines).ok().cloned(),
+        })
+    }
+
+    /// Whether the conversation came by a web chat channel (S32) that is disconnected now: its
+    /// visitor cannot read anything. A web chat without a channel line never is.
+    pub async fn chat_web_line_is_off(
+        &mut self,
+        conversation_id: Uuid,
+    ) -> Result<bool, StoreError> {
+        Ok(sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM console_conversations c JOIN channel_lines l \
+               ON l.id = c.channel_line_id AND l.tenant_id = c.tenant_id \
+             WHERE c.id = $1 AND c.channel = 'Web' AND NOT l.is_active)",
+        )
+        .bind(conversation_id)
+        .fetch_one(&mut **self)
+        .await?)
+    }
+
+    /// Queues `message_id` for delivery on `channel`, due at `now`. A WhatsApp row records the line
+    /// it leaves from: the conversation's, else the only active one. One row per message: queueing
     /// twice returns the existing row. Call it in the transaction that inserted the message.
     pub async fn enqueue_chat_outbound(
         &mut self,
@@ -45,10 +78,14 @@ impl TenantTx {
         channel: ChatChannel,
         now: DateTime<Utc>,
     ) -> Result<ChatOutbound, StoreError> {
+        let line = match channel {
+            ChatChannel::Whatsapp => self.chat_reply_line(conversation_id).await?.map(|l| l.id),
+            _ => None,
+        };
         let inserted: Option<ChatOutbound> = sqlx::query_as(&format!(
             "INSERT INTO chat_outbound_messages (id, tenant_id, conversation_id, message_id, \
-                channel, next_attempt_at, created_at, updated_at) \
-             VALUES ($1, $2, $3, $4, $5, $6, $6, $6) \
+                channel, next_attempt_at, created_at, updated_at, channel_line_id) \
+             VALUES ($1, $2, $3, $4, $5, $6, $6, $6, $7) \
              ON CONFLICT (message_id) DO NOTHING RETURNING {OUTBOUND_COLS}"
         ))
         .bind(new_id())
@@ -57,6 +94,7 @@ impl TenantTx {
         .bind(message_id)
         .bind(channel.as_str())
         .bind(now)
+        .bind(line)
         .fetch_optional(&mut **self)
         .await?;
         if let Some(row) = inserted {
@@ -191,8 +229,10 @@ impl TenantTx {
         message_ids: &[Uuid],
     ) -> Result<Vec<DeliveryTarget>, StoreError> {
         Ok(sqlx::query_as(
-            "SELECT m.id AS message_id, m.text, c.session_key, c.subscriber_id \
+            "SELECT m.id AS message_id, m.text, c.session_key, c.subscriber_id, \
+                COALESCE(o.channel_line_id, c.channel_line_id) AS channel_line_id \
              FROM console_messages m \
+             LEFT JOIN chat_outbound_messages o ON o.message_id = m.id AND o.tenant_id = m.tenant_id \
              JOIN console_conversations c ON c.id = m.conversation_id AND c.tenant_id = m.tenant_id \
              WHERE m.id = ANY($1)",
         )
@@ -271,6 +311,8 @@ pub struct DeliveryTarget {
     pub session_key: String,
     /// The provider's own id of the customer, as it first wrote it (the original Meta number).
     pub subscriber_id: Option<String>,
+    /// The line the reply was queued for (the conversation's for a row without one).
+    pub channel_line_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

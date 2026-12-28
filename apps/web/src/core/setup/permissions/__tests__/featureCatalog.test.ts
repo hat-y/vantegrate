@@ -174,6 +174,7 @@ describe('featureCatalog', () => {
       ['tool.sellium-orders-dispatch:execute', 'Despachar pedidos', false],
       ['tool.sellium-orders-cancel:execute', 'Cancelar pedidos', true],
       ['tool.sellium-stock-adjust:execute', 'Ajustar stock', false],
+      ['tool.sellium-channels:execute', 'Canales', true],
       ['tool.chat-folders:execute', 'Administrar carpetas y reglas del chat', true],
       ['tool.bot-environment:execute', 'Cambiar el entorno del bot', true],
       ['tool.assistant-runtime:execute', 'Configurar el asistente del chat', true],

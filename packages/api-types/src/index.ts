@@ -955,17 +955,68 @@ export interface ChannelCredentialStatusDto {
 	updatedAt?: string;
 }
 
-/** A provider line (for Meta Cloud API: one WhatsApp `phone_number_id`). */
+/**
+ * What happened on one line. It holds counts and a time only: no name and no text.
+ * 
+ * A customer message counts for the line it arrived through; one with no line of its own (stored
+ * before lines were recorded) counts for the line of its chat today. Messages and chats that were
+ * deleted do not count. The month is the Buenos Aires calendar month, the one of the other
+ * summaries (every company uses that time zone).
+ * 
+ * * `lastCustomerMessageAt`: the newest customer message of the line, of any time.
+ * * `conversationsThisMonth`: chats in which a customer message of the month counts for the line.
+ * A chat that used two numbers counts once on each, never twice on one.
+ * * The other three split those chats, by the answers since the first of those messages (an
+ * answer whose delivery failed is not one): `answeredByPerson` when a person answered,
+ * `answeredByAssistant` when only the assistant (or an automatic reply) did, and `unanswered`
+ * when nobody did. There is one chat per customer, so an answer counts whichever number it left
+ * from: a chat answered from another number is not waiting on this one.
+ */
+export interface ChannelFiguresDto {
+	lineId: string;
+	lastCustomerMessageAt?: string | null;
+	conversationsThisMonth: number;
+	answeredByAssistant: number;
+	answeredByPerson: number;
+	unanswered: number;
+}
+
+/** A line of a channel: one WhatsApp `phone_number_id`, or one web chat. */
 export interface ChannelLineDto {
 	id: string;
 	/** `Whatsapp`, `Instagram`, `TikTok` or `Web`. */
 	channel: string;
-	/** `meta_cloud`. */
+	/** `meta_cloud` or `web`. */
 	provider: string;
-	/** The provider's id of the line (Meta `phone_number_id`). Immutable. */
+	/**
+	 * The provider's id of the line (Meta `phone_number_id`). For `web`, the public channel key
+	 * the server made: it goes in the snippet and is not a secret. Immutable.
+	 */
 	externalLineId: string;
 	displayName: string;
 	isActive: boolean;
+	/** WhatsApp account (WABA) id. */
+	accountId?: string | null;
+	/** Key of the external credential used as access token; `null` = the company's. */
+	accessTokenCredential?: string | null;
+	/** Key of the external credential used as app secret; `null` = the company's. */
+	appSecretCredential?: string | null;
+	/** `assistant` or `people` (the assistant does not answer: the chat waits for a person). */
+	responder: string;
+	/** The colour of a web chat, `#rrggbb` in lower case; `null` = the platform's. */
+	accentColor?: string | null;
+	/**
+	 * `pending` (not connected or not proven yet), `working` or `rejected` (Meta refused the key).
+	 * A web chat works while it is on and has an authorized site.
+	 */
+	state: string;
+	/** The line is on and its connection got no answer from Meta: it may already receive. */
+	connectionUnconfirmed: boolean;
+	/** The number customers see, as Meta reported it. */
+	customerPhone?: string | null;
+	verifiedName?: string | null;
+	connectedAt?: string | null;
+	keyRejectedAt?: string | null;
 	createdAt: string;
 	updatedAt: string;
 }
@@ -980,6 +1031,77 @@ export interface ChannelIntegrationsDto {
 	lines: ChannelLineDto[];
 	/** One entry per kind, always all three, for the `meta_cloud` provider. */
 	credentials: ChannelCredentialStatusDto[];
+	/** One entry per line, in the order of `lines`. */
+	figures: ChannelFiguresDto[];
+}
+
+/** `POST .../lines/{id}/manual`: what to type in Meta's panel. The word is shown only here. */
+export interface ChannelManualDto {
+	address: string;
+	verifyToken: string;
+	line: ChannelLineDto;
+}
+
+/** One customer message of a line. */
+export interface ChannelMessageDto {
+	id: string;
+	conversationId: string;
+	/** The name of the chat in the console, else the customer's number. */
+	sender: string;
+	/** The first 200 characters. */
+	text: string;
+	at: string;
+	/**
+	 * `assistant` or `person`: who sent the first answer after it, from whichever number; `null`
+	 * while there is none.
+	 */
+	answeredBy?: string | null;
+}
+
+/** `GET .../lines/{id}/messages?limit=` (1-50, default 20): newest first. */
+export interface ChannelMessagesDto {
+	messages: ChannelMessageDto[];
+}
+
+/** Why a step of an operation with Meta did not pass. A screen must have a text for each. */
+export enum ChannelStepReason {
+	KeyMissing = "key_missing",
+	CredentialUnreadable = "credential_unreadable",
+	KeyRejected = "key_rejected",
+	NoAccount = "no_account",
+	NumberNotInAccount = "number_not_in_account",
+	NotSubscribed = "not_subscribed",
+	NoPublicAddress = "no_public_address",
+	NoAppSecret = "no_app_secret",
+	NotOurs = "not_ours",
+	Refused = "refused",
+	Unavailable = "unavailable",
+	/** No answer to a change and reading it back did not show it. */
+	Unconfirmed = "unconfirmed",
+}
+
+/** One step of an operation with Meta. */
+export interface ChannelStepDto {
+	/** `key`, `number`, `subscription`, `address`, `firstMessage` or `line`. */
+	step: string;
+	/** `ok`, `failed` or `pending` (not reached, or not happened yet). */
+	result: string;
+	reason?: ChannelStepReason | null;
+}
+
+/** `POST .../lines/{id}/connect`, `/test` and `/disconnect`. */
+export interface ChannelOperationDto {
+	steps: ChannelStepDto[];
+	line: ChannelLineDto;
+}
+
+/**
+ * `GET` and `PUT .../lines/{id}/sites`: the hosts, lower case and sorted, and the line they belong
+ * to (its `state` follows from them).
+ */
+export interface ChannelSitesDto {
+	sites: string[];
+	line: ChannelLineDto;
 }
 
 /**
@@ -1425,11 +1547,17 @@ export interface CreateAssistantConfigRequest {
 	assistantConfig: AssistantConfig;
 }
 
-/** `POST /api/v1/admin/integrations/channels/lines` body. */
+/**
+ * `POST /api/v1/admin/integrations/channels/lines` body. A `Web` line takes `channel` and
+ * `displayName` only.
+ */
 export interface CreateChannelLineRequest {
 	channel?: string;
 	externalLineId?: string;
 	displayName?: string;
+	accountId?: string | null;
+	accessTokenCredential?: string | null;
+	appSecretCredential?: string | null;
 }
 
 /** `POST /api/v1/permission-set-groups` body. */
@@ -3013,6 +3141,14 @@ export interface ReorderRequest {
 	slugs?: string[];
 }
 
+/**
+ * `PUT .../lines/{id}/sites` body: the whole list. Bare host names (no scheme, port, path or
+ * wildcard); an international name goes in its punycode form (`xn--`).
+ */
+export interface ReplaceChannelSitesRequest {
+	sites?: string[];
+}
+
 /** `POST /api/v1/auth/password/reset` request: spends the link and sets the password (`204`). */
 export interface ResetPasswordRequest {
 	token?: string;
@@ -3232,10 +3368,19 @@ export interface UpdateBotEnvironmentRequest {
 	environment: string;
 }
 
-/** `PATCH .../lines/{id}` body: only these two members can change. */
+/**
+ * `PATCH .../lines/{id}` body: only these members can change. `null` clears the account id and
+ * the credential references; an absent member leaves them.
+ */
 export interface UpdateChannelLineRequest {
 	displayName?: string;
 	isActive?: boolean;
+	accountId?: string | null;
+	accessTokenCredential?: string | null;
+	appSecretCredential?: string | null;
+	responder?: string;
+	/** Web chat lines only; `null` goes back to the platform's colour. */
+	accentColor?: string | null;
 }
 
 /** `PUT .../chat-assistant`: both members replace what was saved; `null` or absent means none. */
@@ -4366,6 +4511,18 @@ export interface ViewWriteRequest {
 	is_default?: boolean;
 	/** `true` when a person asked for this write; a view they saved only takes such writes. */
 	saved_by_person?: boolean;
+}
+
+/** `GET /api/chat/channel?channelKey=`: what the page of a web chat needs, public. */
+export interface WebChatChannelDto {
+	/** The company as its sign-in page shows it. */
+	brand: PublicBrandDto;
+	/** The hosts the chat may appear on (`frame-ancestors`). */
+	sites: string[];
+	/** Whether it takes messages: it has at least one site. */
+	open: boolean;
+	/** The colour the company chose, `#rrggbb`; `null` = the platform's. */
+	accentColor?: string | null;
 }
 
 /** One message of the public web chat. No internal ids of the console beyond the message id. */

@@ -2,6 +2,9 @@
 //! the property, never an index name, on a realistic spread that is never committed).
 
 use sqlx::Row;
+use vantegrate_core_store::channel_figures::{
+    CHANNEL_LAST_SQL, CHANNEL_MESSAGES_SQL, CHANNEL_MONTH_SQL,
+};
 use vantegrate_core_store::chat_month::{
     CHAT_ACTIVITY_SQL, CHAT_CLOSING_SQL, CHAT_FIRST_RESPONSE_SQL,
 };
@@ -115,6 +118,93 @@ async fn the_month_queries_never_read_a_whole_table() {
                 "{name} reads all of {table}:\n{plan}"
             );
         }
+    }
+    tx.rollback().await.unwrap();
+}
+
+/// Twenty numbers and 4000 chats over twenty months; a tenth of the messages has no line of its
+/// own, as those stored before lines were recorded.
+const CHANNEL_FIXTURE: &[&str] = &[
+    "INSERT INTO channel_lines (id, tenant_id, channel, provider, external_line_id, display_name) \
+     SELECT gen_random_uuid(), $1, 'Whatsapp', 'meta_cloud', 'plan-' || $1 || '-' || n, 'Plan' \
+     FROM generate_series(1, 20) n",
+    "INSERT INTO console_conversations (id, tenant_id, channel, session_key, channel_line_id, \
+            last_message_date) \
+     SELECT gen_random_uuid(), $1, 'Whatsapp', 'plan-' || n, l.id, \
+            now() - make_interval(days => n % 600) \
+     FROM generate_series(1, 4000) n \
+     JOIN (SELECT id, row_number() OVER (ORDER BY id) AS at FROM channel_lines WHERE tenant_id = $1) l \
+       ON l.at = n % 20 + 1",
+    "INSERT INTO console_messages (id, tenant_id, conversation_id, text, is_inbound, sent_date, \
+            source, channel_line_id) \
+     SELECT gen_random_uuid(), tenant_id, id, 'x', k % 2 = 1, \
+            last_message_date - make_interval(mins => 10 - k), \
+            CASE WHEN k % 2 = 1 THEN 'channel' ELSE 'bot' END, \
+            CASE WHEN k % 2 = 1 AND substr(session_key, 6)::int % 10 <> 0 THEN channel_line_id END \
+     FROM console_conversations, generate_series(1, 6) k WHERE tenant_id = $1",
+];
+
+#[tokio::test]
+#[ignore]
+async fn the_channel_figures_and_messages_never_read_all_the_messages() {
+    let t = Tenant::new(&["sellium-chat"]).await;
+    let mut tx = t.pool.begin().await.unwrap();
+    for statement in CHANNEL_FIXTURE {
+        sqlx::query(statement)
+            .bind(t.id)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    for table in ["channel_lines", "console_conversations", "console_messages"] {
+        sqlx::query(&format!("ANALYZE {table}"))
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    let line: Uuid =
+        sqlx::query_scalar("SELECT id FROM channel_lines WHERE tenant_id = $1 LIMIT 1")
+            .bind(t.id)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    let month = format!("EXPLAIN {CHANNEL_MONTH_SQL}");
+    let last = format!("EXPLAIN {CHANNEL_LAST_SQL}");
+    let messages = format!("EXPLAIN {CHANNEL_MESSAGES_SQL}");
+    for (name, query, bound) in [
+        (
+            "month",
+            sqlx::query(&month).bind(t.id).bind(start()).bind(end()),
+            "sent_date >=",
+        ),
+        ("last", sqlx::query(&last).bind(t.id), "channel_line_id ="),
+        (
+            "messages",
+            sqlx::query(&messages)
+                .bind(t.id)
+                .bind(line)
+                .bind(20_i64)
+                .bind(false),
+            "channel_line_id =",
+        ),
+    ] {
+        let plan: String = query
+            .fetch_all(&mut *tx)
+            .await
+            .unwrap()
+            .iter()
+            .map(|r| r.get::<String, _>(0))
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(
+            plan.lines()
+                .any(|l| l.contains("Index Cond") && l.contains(bound)),
+            "{name} does not look up through an index:\n{plan}"
+        );
+        assert!(
+            !plan.contains("Seq Scan on console_messages"),
+            "{name} reads all the messages:\n{plan}"
+        );
     }
     tx.rollback().await.unwrap();
 }

@@ -10,8 +10,13 @@
 #[path = "../common/onboarding.rs"]
 mod onboarding;
 
+mod connection;
 mod credentials;
+mod grants;
+mod licences;
+mod line_credentials;
 mod lines;
+mod web;
 
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};

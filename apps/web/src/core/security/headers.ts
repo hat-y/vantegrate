@@ -23,18 +23,24 @@ const header = (key: string, value: string) => ({ key, value });
 
 export function securityHeaders(production: boolean) {
   const noReferrer = [header('Referrer-Policy', 'no-referrer')];
+  const common = [
+    header('X-Content-Type-Options', 'nosniff'),
+    header('Referrer-Policy', 'strict-origin-when-cross-origin'),
+    header('Permissions-Policy', PERMISSIONS_POLICY),
+    ...(production ? [header('Strict-Transport-Security', 'max-age=31536000')] : []),
+  ];
   return [
     {
-      source: '/:path*',
+      // Everything but the web chat page, which the company's sites frame.
+      source: '/((?!chat-web/).*)',
       headers: [
-        header('X-Content-Type-Options', 'nosniff'),
         header('X-Frame-Options', 'SAMEORIGIN'),
         header('Content-Security-Policy', "frame-ancestors 'self'; base-uri 'self'"),
-        header('Referrer-Policy', 'strict-origin-when-cross-origin'),
-        header('Permissions-Policy', PERMISSIONS_POLICY),
-        ...(production ? [header('Strict-Transport-Security', 'max-age=31536000')] : []),
+        ...common,
       ],
     },
+    // Its policy, `frame-ancestors` included, is set per channel by the middleware.
+    { source: '/chat-web/:path+', headers: common },
     {
       source: '/api/auth/logout',
       headers: [

@@ -120,6 +120,91 @@ async fn a_web_message_is_marked_sent_without_any_call() {
 
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL, META_STUB_ADDR and TENANCY_ADMIN_DATABASE_URL"]
+async fn a_disconnected_web_channel_takes_no_reply_and_delivers_none() {
+    const DISCONNECTED: &str = "El chat web está desconectado: la persona no puede ver la \
+        respuesta. Volvé a conectar el canal para responder.";
+    let token = admin(ACME).await;
+    let body = json!({ "channel": "Web", "displayName": "FAKE web chat" });
+    let lines = format!("{CHANNELS}/lines");
+    let res = api(Method::POST, ACME, &lines, Some(&token), Some(body)).await;
+    res.assert_status(201);
+    let line: Uuid = res.body["id"].as_str().unwrap().parse().unwrap();
+    let path = format!("{lines}/{line}");
+    let conv = seed_conversation(ACME, "Web", &unique("widget"), None).await;
+    let pool = sql().await;
+    sqlx::query("UPDATE console_conversations SET channel_line_id = $2 WHERE id = $1")
+        .bind(conv)
+        .bind(line)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (_, _, tag) = operator_reply(ACME, conv, "").await;
+    wait_status(conv, &tag, "sent").await;
+
+    let off = json!({ "isActive": false });
+    api(Method::PATCH, ACME, &path, Some(&token), Some(off))
+        .await
+        .assert_status(200);
+    let count = || async {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM console_messages WHERE conversation_id = $1",
+        )
+        .bind(conv)
+        .fetch_one(&sql().await)
+        .await
+        .unwrap()
+    };
+    let before = count().await;
+    let res = reply(ACME, conv, "no llega").await;
+    res.assert_problem(409, "CHANNEL_DISCONNECTED");
+    assert_eq!(res.body["detail"], DISCONNECTED);
+    assert_eq!(count().await, before, "not stored");
+
+    // A reply queued before the channel was disconnected and not delivered yet.
+    let (message, tag) = (Uuid::now_v7(), unique("queued"));
+    let tenant = tenant_id(&pool, ACME).await;
+    sqlx::query(
+        "WITH m AS (INSERT INTO console_messages (id, tenant_id, conversation_id, text, \
+            is_inbound, is_human_message, sent_date, source) \
+            VALUES ($1, $2, $3, $4, false, true, now(), 'human') RETURNING id) \
+         INSERT INTO chat_outbound_messages (id, tenant_id, conversation_id, message_id, \
+            channel, next_attempt_at, created_at, updated_at) \
+         SELECT $5, $2, $3, m.id, 'Web', now(), now(), now() FROM m",
+    )
+    .bind(message)
+    .bind(tenant)
+    .bind(conv)
+    .bind(&tag)
+    .bind(Uuid::now_v7())
+    .execute(&pool)
+    .await
+    .unwrap();
+    let row = wait_status(conv, &tag, "dead").await;
+    assert_eq!(
+        row.last_error.as_deref(),
+        Some("the web chat channel is disconnected")
+    );
+    let id = message.to_string();
+    let dto = message_dto(ACME, conv, &id).await;
+    assert_eq!(dto["deliveryStatus"], "dead");
+    assert_eq!(dto["lastError"], "El chat web está desconectado.");
+    let retry = format!("/api/chat/conversations/{conv}/messages/{id}/retry");
+    api(Method::POST, ACME, &retry, Some(&token), None)
+        .await
+        .assert_problem(409, "CHANNEL_DISCONNECTED");
+
+    let on = json!({ "isActive": true });
+    api(Method::PATCH, ACME, &path, Some(&token), Some(on))
+        .await
+        .assert_status(200);
+    api(Method::POST, ACME, &retry, Some(&token), None)
+        .await
+        .assert_status(200);
+    wait_status(conv, &tag, "sent").await;
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, META_STUB_ADDR and TENANCY_ADMIN_DATABASE_URL"]
 async fn instagram_and_tiktok_are_dead_as_not_supported() {
     fresh_line(ACME).await;
     for channel in ["Instagram", "TikTok"] {

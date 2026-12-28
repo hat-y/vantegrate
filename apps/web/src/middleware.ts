@@ -3,6 +3,8 @@ import type { NextRequest } from 'next/server';
 import { passwordChangeRedirect } from '@/core/auth/passwordGate';
 import { publicRedirectUrl } from '@/core/auth/publicRedirect';
 import { PASSWORD_CHANGE_COOKIE } from '@/core/auth/session-cookie';
+import { loadChatChannel } from '@/core/modules/web-chat/loadChannel';
+import { CHAT_API_PATHS, CHAT_CHANNEL_HEADER, CHAT_PAGE_PREFIX, chatPagePolicy, frameAncestors, isChannelKey } from '@/core/security/chatWeb';
 import { CSP_HEADER, CSP_REPORT_PATH, contentSecurityPolicy } from '@/core/security/csp';
 import { refuseForeignChange } from '@/core/security/origin';
 
@@ -16,13 +18,43 @@ function redirectTo(req: NextRequest, path: string, status: 307 | 308 = 307) {
  */
 const PASSWORD_LINK_PAGES = ['/olvide-contrasena', '/restablecer-contrasena', '/confirmar-email'];
 
-export function middleware(req: NextRequest) {
+/**
+ * The web chat page of a company (S32). Public: it reads no session and redirects nowhere,
+ * whatever cookies the visitor brings.
+ */
+async function chatPage(req: NextRequest) {
+  const { pathname } = req.nextUrl;
+  const key = pathname.startsWith(CHAT_PAGE_PREFIX) ? pathname.slice(CHAT_PAGE_PREFIX.length) : '';
+  const channel = isChannelKey(key) ? await loadChatChannel(req.headers, key) : null;
+  const development = process.env.NODE_ENV === 'development';
+  const csp = chatPagePolicy(
+    btoa(crypto.randomUUID()),
+    development,
+    frameAncestors(channel?.open ? channel.sites : [], development),
+  );
+  const forwarded = new Headers(req.headers);
+  forwarded.delete(CSP_HEADER);
+  forwarded.set('content-security-policy', csp);
+  // Never the visitor's own: the page trusts this one.
+  forwarded.delete(CHAT_CHANNEL_HEADER);
+  if (channel) forwarded.set(CHAT_CHANNEL_HEADER, encodeURIComponent(JSON.stringify(channel)));
+  const response = NextResponse.next({ request: { headers: forwarded } });
+  response.headers.set('Content-Security-Policy', csp);
+  return response;
+}
+
+// Only the web chat page is answered asynchronously (it asks the API for the channel); every
+// other answer is immediate, which is how the rest is typed.
+export function middleware(req: NextRequest): NextResponse;
+export function middleware(req: NextRequest): NextResponse | Promise<NextResponse> {
   const { pathname } = req.nextUrl;
   const sessionToken = req.cookies.get('vantegrate_session')?.value;
 
   // Before anything else: no redirect or asset shortcut may skip it.
   const refused = refuseForeignChange(req, pathname);
   if (refused) return refused;
+
+  if (pathname.toLowerCase().startsWith(CHAT_PAGE_PREFIX)) return chatPage(req);
 
   // ---------------------------------------------------------------------------
   // Legacy URL migration (sellium-product-setup, PR-3 + runtime fix).
@@ -50,7 +82,9 @@ export function middleware(req: NextRequest) {
     pathname.startsWith('/api/health') ||     // Docker HEALTHCHECK inside the container
     pathname.startsWith('/chat/') ||          // kept during migration window
     pathname.startsWith('/sellium/') ||       // Sellium routes (dev bypass)
-    pathname.startsWith('/api/core/');         // BFF proxy to the backend
+    pathname.startsWith('/api/core/') ||       // BFF proxy to the backend
+    // The public chat API: only `next dev` sees it (next.config.ts).
+    (process.env.NODE_ENV === 'development' && CHAT_API_PATHS.includes(pathname));
 
   // Define asset paths to ignore
   const isAsset =
@@ -101,6 +135,7 @@ export function middleware(req: NextRequest) {
 
   // Server components read the requested path to come back after a refresh.
   const forwarded = new Headers(req.headers);
+  forwarded.delete(CHAT_CHANNEL_HEADER);
   forwarded.set('x-vantegrate-path', `${pathname}${req.nextUrl.search}`);
   if (pathname.startsWith('/api/')) return NextResponse.next({ request: { headers: forwarded } });
 
@@ -115,6 +150,8 @@ export function middleware(req: NextRequest) {
 }
 
 export const config = {
+  // Node: the chat page asks the API for its sites with the company's Host.
+  runtime: 'nodejs',
   // Every path but build files: the origin check must reach every API route and server action.
   matcher: ['/((?!_next/static|_next/image|favicon.ico).*)'],
 };

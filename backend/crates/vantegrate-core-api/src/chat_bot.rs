@@ -42,6 +42,9 @@ pub const BOT_DISPLAY_NAME: &str = "AI Agent";
 /// Longest reason kept for a needs-human request.
 const MAX_REASON_CHARS: usize = 2000;
 const DEFAULT_REASON: &str = "El agente solicitó intervención humana";
+/// Why a chat of a line attended only by people waits (S30). It also marks which waits end when
+/// the customer moves to a line the assistant answers.
+const PEOPLE_REASON: &str = "Este canal lo atienden solo personas";
 
 /// Registers the chat bot handler on the runner.
 pub fn register(runner: JobRunner, outbound: Outbound, turns: Arc<TurnSettings>) -> JobRunner {
@@ -152,7 +155,8 @@ pub(crate) fn human_has_it(c: &ChatConversation) -> bool {
 
 /// Routing of one stored inbound message, shared by every channel that enters the hub (the Meta
 /// webhook and the public web chat): when a person has the conversation (HITL or needs-human,
-/// read under the row lock the append took) nothing is enqueued and `true` is returned; otherwise
+/// read under the row lock the append took) or the line it came by is attended only by people,
+/// nothing is enqueued and `true` is returned (the latter also asks for a person); otherwise
 /// the message joins the conversation's debounced `chat.bot` job (`item`: `messageId`, `wamid` =
 /// the message's external id, `text`, `phoneNumberId`) and `false` is returned. The caller
 /// commits.
@@ -166,8 +170,30 @@ pub(crate) async fn route_inbound(
         .find_chat_conversation(conversation_id)
         .await
         .map_err(|e| internal(&e))?;
-    if current.is_none_or(|c| human_has_it(&c)) {
+    let Some(current) = current else {
         return Ok(true);
+    };
+    if tx
+        .chat_waits_for_people(conversation_id)
+        .await
+        .map_err(|e| internal(&e))?
+    {
+        if !human_has_it(&current) {
+            flag_needs_human(tx, conversation_id, PEOPLE_REASON).await?;
+        }
+        return Ok(true);
+    }
+    if human_has_it(&current) {
+        let ended = tx
+            .end_chat_wait(conversation_id, PEOPLE_REASON)
+            .await
+            .map_err(|e| internal(&e))?;
+        if !ended {
+            return Ok(true);
+        }
+        tx.apply_chat_folder_rules(conversation_id)
+            .await
+            .map_err(|e| internal(&e))?;
     }
     tx.enqueue_debounced(&DebouncedItem {
         queue: BOT_QUEUE,
@@ -307,16 +333,24 @@ async fn handle(ctx: JobContext, outbound: Outbound, turns: &TurnSettings) -> Re
         .map_err(|e| fail("assistant setting", e.detail))?;
     let capped = crate::ai_usage::stopped(&mut tx, "sellium").await?;
     let person_marks = tx.chat_person_marks(conversation_id).await?;
+    let for_people = tx.chat_waits_for_people(conversation_id).await?;
+    let reply_line = tx.chat_reply_line(conversation_id).await?;
     drop(tx); // never hold a transaction across the n8n call
     let Some(conversation) = conversation.filter(|c| !human_has_it(c)) else {
         tracing::info!(event = "chat.bot.skipped", tenant = %tenant.slug(), conversation = %conversation_id);
         return Ok(());
     };
+    if for_people {
+        return hand_over(&store, &tenant, conversation_id, PEOPLE_REASON).await;
+    }
     if capped {
         return hand_over(&store, &tenant, conversation_id, CAPPED_REASON).await;
     }
 
     let mut request = bot_request(tenant.slug(), &environment, &conversation, &items);
+    if let Some(line) = reply_line.filter(|_| conversation.channel == "Whatsapp") {
+        request["businessPhoneNumberId"] = line.external_line_id.into();
+    }
     let pass = agent_auth::new_turn(&tenant, conversation_id);
     request["turnPass"] = turn_pass::sign(&pass, turns.secret.expose()).into();
     request["apiUrl"] = turns
@@ -341,6 +375,20 @@ async fn handle(ctx: JobContext, outbound: Outbound, turns: &TurnSettings) -> Re
     let Some(fresh) = tx.lock_chat_conversation(conversation_id).await? else {
         return Ok(());
     };
+    // Asked again where the answer is stored: who answers may have changed while n8n thought.
+    if tx.chat_waits_for_people(conversation_id).await? {
+        if !human_has_it(&fresh)
+            && !tx
+                .chat_contact_is_blocked(&fresh.channel, &fresh.session_key)
+                .await?
+        {
+            flag_needs_human(&mut tx, conversation_id, PEOPLE_REASON)
+                .await
+                .map_err(|e| fail("needs-human", e.detail))?;
+        }
+        tx.commit().await?;
+        return Ok(());
+    }
     // A conversation this same turn handed over, because nobody could load the order, still gets
     // the answer, unless the person already took it up: wrote in it or closed it meanwhile.
     let handover_turn = tx.agent_handover_turn(conversation_id).await? == Some(pass.turn_id);

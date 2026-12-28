@@ -38,6 +38,17 @@ código, corre con los permisos de quien mira la página.
 - **Está en modo aviso:** registra lo que bloquearía (`csp-violation`) y no corta nada. Pasa a bloqueo después
   de revisar los avisos de uso real.
 - **Clickjacking:** otros sitios no pueden mostrar la app adentro de la suya para que toques un botón sin verlo.
+- **La excepción: el chat web de cada empresa** (`/chat-web/<clave del canal>`). Es la única página que otro
+  sitio puede mostrar adentro: su `frame-ancestors` se arma en cada pedido con los sitios que la empresa
+  autorizó (solo `https`), no lleva `X-Frame-Options`, su CSP sí bloquea, no lee ni deja cookies, y una clave
+  que no abre nada responde una página vacía que nadie puede enmarcar. Para que aparezca, la CSP del sitio del
+  cliente tiene que permitir la dirección de la empresa en `script-src` y `frame-src`. El código de la página
+  del cliente solo habla con el chat para decir «abierto», «cerrado» y si es un celular.
+  La web le pide el canal a la API una vez por carga y reutiliza la respuesta 10 segundos (por empresa y
+  canal): **un sitio que se quita de la lista puede seguir mostrando el chat hasta 10 segundos**, o hasta un
+  minuto mientras la API no responda o esté limitando. Un canal desconocido o cerrado nunca se guarda.
+  Código: `apps/web/public/chat-web.js`, `core/security/chatWeb.ts`, `core/modules/web-chat/loadChannel.ts`,
+  `middleware.ts`.
 - **HSTS:** en producción el navegador usa siempre la conexión cifrada.
 - **Código:** `apps/web/src/core/security/{csp,headers,cspReport}.ts`.
 

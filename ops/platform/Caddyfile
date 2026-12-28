@@ -26,7 +26,7 @@
 	tls {
 		on_demand
 	}
-	@rust path /api/v1/* /readyz /livez /webhooks/meta/* /api/chat/send /api/chat/messages /api/chat/needs-human /api/chat/display-name /api/chat/folders/* /api/chat/folder-rules /api/chat/folder-rules/* /api/chat/conversations/*/human-in-the-loop /api/chat/conversations/*/display-name /api/chat/conversations/*/rating /api/chat/conversations/*/folder /api/chat/conversations/*/messages/*/retry /api/products /api/products/* /api/categories /api/customers/from-agent /api/admin/products/* /api/assistant-runtime-configs /api/assistant-runtime-configs/* /api/core/media/*
+	@rust path /api/v1/* /readyz /livez /webhooks/meta/* /api/chat/send /api/chat/messages /api/chat/channel /api/chat/needs-human /api/chat/display-name /api/chat/folders/* /api/chat/folder-rules /api/chat/folder-rules/* /api/chat/conversations/*/human-in-the-loop /api/chat/conversations/*/display-name /api/chat/conversations/*/rating /api/chat/conversations/*/folder /api/chat/conversations/*/messages/*/retry /api/products /api/products/* /api/categories /api/customers/from-agent /api/admin/products/* /api/assistant-runtime-configs /api/assistant-runtime-configs/* /api/core/media/*
 	handle @rust {
 		reverse_proxy core-api:3000
 	}

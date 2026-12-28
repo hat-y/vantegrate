@@ -337,6 +337,19 @@ TS sigue vivo (no apagarlo hasta pasada la ventana de monitoreo).
      API la usa solo si quien llama está en `TRUSTED_PROXIES`. Por eso ahí va la red `vantegrate_default`
      completa (Caddy **y** la web), no solo la dirección de Caddy: con la web afuera, todos los que entran por
      la página comparten `LOGIN_RATE_IP_MAX_ATTEMPTS`. Caddy reemplaza lo que mande el visitante.
+  8. **Antes de publicar el chat web:** `TRUSTED_PROXIES` tiene que cubrir al contenedor de la web. La página del
+     chat le pide los datos del canal a la API a través de la web; si la API no confía en ese contenedor, todos
+     los visitantes cuentan como una sola dirección (120 lecturas por minuto) y el chat deja de aparecer con
+     tráfico. Para comprobarlo en la VM (no imprime secretos):
+
+     ```sh
+     sudo grep '^TRUSTED_PROXIES=' /opt/vantegrate-core/vars.env
+     $C ps -q web | xargs sudo docker inspect --format '{{range $n, $v := .NetworkSettings.Networks}}{{$n}} {{$v.IPAddress}}{{println}}{{end}}'
+     sudo docker network inspect vantegrate_default --format '{{range .IPAM.Config}}{{.Subnet}}{{end}}'
+     ```
+
+     La IP de la web en `vantegrate_default` (la red por la que llama a la API) tiene que caer dentro de alguno
+     de los rangos de `TRUSTED_PROXIES`. Si no, cargar la subred que muestra el último comando y recrear la API.
 
 
 - [ ] **7.1 Rama.** Mergear/desplegar la rama `feat/async-web-chat` de `braviktools-front` (commits
@@ -394,8 +407,11 @@ TS sigue vivo (no apagarlo hasta pasada la ventana de monitoreo).
 
 ### 9. Meta (WhatsApp Cloud API)
 
-La configuración de canales **solo existe como API** de administración (no hay pantalla en el front
-todavía): `/api/v1/admin/integrations/channels` (requiere `setup:manage`). Con `TOKEN` del admin y
+Los canales se administran en Configuración → Sellium → Canales, o por la API
+`/api/v1/admin/integrations/channels` (requiere `setup:manage`, `tool.sellium-channels:execute` y la
+licencia `sellium-chat` o `arconte`; una empresa solo con Arconte no tiene la página y usa la API). Con
+claves cargadas, crear una línea, encenderla o apagarla pide además `tool.external-credentials:execute`.
+Con `TOKEN` del admin y
 `B=https://bravik.my.vantegrateos.com`:
 
 - [ ] **9.1 Línea (`phone_number_id`).**
@@ -405,6 +421,12 @@ todavía): `/api/v1/admin/integrations/channels` (requiere `setup:manage`). Con 
     -d '{"channel":"Whatsapp","externalLineId":"<PHONE_NUMBER_ID>","displayName":"Bravik Tool WhatsApp"}'
   ```
   409 `DUPLICATE_CHANNEL_LINE` = ese número ya está registrado (aquí o en otro tenant).
+  Opcional por línea: `accountId` (identificador de la cuenta de WhatsApp, WABA, solo dígitos),
+  `accessTokenCredential` y `appSecretCredential` (identificador de una credencial `bearer` de
+  Setup > Credenciales externas; sin ellos la línea usa las de 9.2; nombrarlas pide además
+  `tool.external-credentials:execute`, y una credencial en uso no se puede quitar ni cambiar de tipo). Se cambian con `PATCH
+  .../lines/{id}` (`null` vuelve a las de la empresa). Cada respuesta sale por el número del último mensaje del cliente al
+  escribirla (y lo conserva), y un evento solo se acepta si está firmado con el secreto de su línea.
 - [ ] **9.2 Credenciales** (de a una; el valor es de solo escritura, nunca se devuelve):
   ```sh
   curl -sS -X PUT $B/api/v1/admin/integrations/channels/credentials/verify_token  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{"value":"<VERIFY_TOKEN elegido>"}'
@@ -424,7 +446,7 @@ todavía): `/api/v1/admin/integrations/channels` (requiere `setup:manage`). Con 
   - Callback URL: `https://bravik.my.vantegrateos.com/webhooks/meta/bravik`
   - Verify token: el `verify_token` de 9.2
   - Suscribir el campo **`messages`** (incluye mensajes y estados sent/delivered/read/failed)
-  - La firma `X-Hub-Signature-256` se valida con el `app_secret` de 9.2.
+  - La firma `X-Hub-Signature-256` se valida con el secreto de cada línea (el propio, o el `app_secret` de 9.2).
 
   **Verificación:** al guardar, Meta hace un GET de verificación: debe quedar "verificado". A mano:
   ```sh
@@ -433,6 +455,13 @@ todavía): `/api/v1/admin/integrations/channels` (requiere `setup:manage`). Con 
   Un token incorrecto da 403. Luego mandar un WhatsApp al número: aparece en la consola (conversación
   nueva, canal Whatsapp) y el bot responde (la respuesta sale por el backend; ver `$C logs core-api` si
   no).
+  **Desde el servidor (S29), en vez del panel:** con el WABA cargado en la línea, `POST
+  $B/api/v1/admin/integrations/channels/lines/<ID>/connect` suscribe la cuenta y le da a Meta la dirección
+  solo para ese número (el token necesita `whatsapp_business_messaging` y `whatsapp_business_management`);
+  `.../test` repite las comprobaciones sin cambiar nada y `.../disconnect` devuelve la dirección de la app.
+  Los avisos de plantillas no siguen el desvío por número.
+  Para que en un número contesten solo personas: `PATCH .../lines/<ID>` con `{"responder":"people"}`
+  (`assistant` es el valor por defecto).
 - [ ] **9.5 `META_GRAPH_BASE_URL`** en `vars.env` = `https://graph.facebook.com/v25.0` (solo https; un
   `http://` hace fallar el arranque). Tras cambiarlo: `$C up -d --no-deps core-api`.
 
