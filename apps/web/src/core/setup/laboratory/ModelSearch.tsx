@@ -66,10 +66,17 @@ export function ModelSearch({
   const at = Math.min(open?.at ?? 0, found.length - 1);
 
   const under = chosen ? [cut ? shown(chosen) : null, chosen.price].filter(Boolean).join(' · ') : '';
+  const says = !open || left ? value : null;
   useLayoutEffect(() => {
     const el = field.current;
-    if (el && (!open || left)) setCut(el.scrollWidth > el.clientWidth);
-  });
+    if (!el || says === null) return;
+    const measure = () => setCut(el.scrollWidth > el.clientWidth);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const resized = new ResizeObserver(measure);
+    resized.observe(el);
+    return () => resized.disconnect();
+  }, [says, chosen?.name]);
 
   // A press elsewhere, and not the focus leaving: closing before the press lands would move its target.
   useEffect(() => {

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { at, button, click, OPENAI, open, QWEN, USED } from './harness';
 
 vi.mock('next/navigation', () => ({
@@ -181,6 +181,32 @@ describe('Laboratorio › elegir un modelo buscándolo (S43)', () => {
     open();
     await ready();
     expect(screen.getByText('Gemini Lite, el de hoy · US$ 0,10 / 0,40 por millón')).toBeTruthy();
+    vi.restoreAllMocks();
+  });
+
+  it('writes the whole name when the field gets narrower, as on turning a phone', async () => {
+    const watching = new Map<Element, () => void>();
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(private readonly tell: () => void) {}
+        observe(el: Element) {
+          watching.set(el, this.tell);
+        }
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockReturnValue(200);
+    const width = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(200);
+    open();
+    const box = await ready();
+    const whole = 'Gemini Lite, el de hoy · US$ 0,10 / 0,40 por millón';
+    expect(screen.queryByText(whole)).toBeNull();
+    width.mockReturnValue(150);
+    act(() => watching.get(box)?.());
+    expect(screen.getByText(whole)).toBeTruthy();
+    vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
 

@@ -81,13 +81,18 @@ impl TenantTx {
         Ok(())
     }
 
-    /// The ones waiting, or the deleted ones (500 at most), in the order they were uploaded.
+    /// The ones waiting in the order they were uploaded, or the deleted ones, the last uploaded first:
+    /// only the deleted ones can be more than 500.
     pub async fn lab_reviews(&mut self, deleted: bool) -> Result<Vec<LabReviewRow>, StoreError> {
-        let which = if deleted { "IS NOT NULL" } else { "IS NULL" };
+        let (which, order) = if deleted {
+            ("IS NOT NULL", "created_at DESC, id DESC")
+        } else {
+            ("IS NULL", "created_at, id")
+        };
         Ok(sqlx::query_as(&format!(
             "SELECT {COLUMNS} FROM lab_case_reviews \
              WHERE tenant_id = $1 AND case_id IS NULL AND deleted_at {which} \
-             ORDER BY created_at, id LIMIT 500"
+             ORDER BY {order} LIMIT 500"
         ))
         .bind(self.tenant_id)
         .fetch_all(&mut **self)

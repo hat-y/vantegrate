@@ -664,7 +664,10 @@ async fn deleting_and_restoring_one_never_calls_a_model() {
     stub::release(true);
     company.until(QUEUED, 0).await;
     let deleted = company.get(&format!("{REVIEWS}?deleted=true")).await;
-    assert_eq!(deleted.ok(200)["reviews"].as_array().unwrap().len(), 2);
+    // The last one uploaded first: the list is cut at 500.
+    let listed = deleted.ok(200)["reviews"].as_array().unwrap();
+    let ids: Vec<&Value> = listed.iter().map(|r| &r["id"]).collect();
+    assert_eq!(ids, [&json!(two), &json!(one)]);
 
     let out = company.post(&format!("{REVIEWS}/restore"), both).await;
     assert_eq!(out.ok(200)["changed"], 2);
