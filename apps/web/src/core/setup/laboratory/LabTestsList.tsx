@@ -70,7 +70,7 @@ export function LabTestsList({ onOpen }: { onOpen: (id: string) => void }) {
     {
       key: 'test',
       header: 'Modelo probado',
-      minWidth: 180,
+      minWidth: 170,
       rowHeader: true,
       cell: (t) => (
         <div className="whitespace-normal">
@@ -82,7 +82,7 @@ export function LabTestsList({ onOpen }: { onOpen: (id: string) => void }) {
     {
       key: 'result',
       header: 'Resultado',
-      width: 200,
+      width: 205,
       cell: (t) => (
         <div className="whitespace-normal">
           <ResultChip test={t} nameOf={nameOf} />
@@ -91,11 +91,11 @@ export function LabTestsList({ onOpen }: { onOpen: (id: string) => void }) {
     },
     { key: 'group', header: 'Facturas', width: 105, cell: casesLabel },
     { key: 'when', header: 'Cuándo', width: 100, cell: (t) => formatBusinessDate(t.createdAt) },
-    { key: 'readings', header: 'Lecturas', width: 105, align: 'right', cell: (t) => t.readingsDone },
+    { key: 'readings', header: 'Lecturas', width: 100, align: 'right', cell: (t) => t.readingsDone },
     {
       key: 'cost',
       header: 'Costo',
-      width: 90,
+      width: 100,
       align: 'right',
       cell: (t) => <span className="whitespace-normal">{formatSpent(t.costMicroUsd, t.unknownCosts)}</span>,
     },

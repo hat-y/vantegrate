@@ -454,9 +454,10 @@ function Verdicts({ detail }: { detail: LabTestDetailDto }) {
   const triedName = useTriedName(detail.summary.usedModel, true);
   return (
     <>
-      <ul aria-label="Resultado de cada modelo" className="mt-5 space-y-3 border-t border-panel-line pt-5">
+      <ul aria-label="Resultado de cada modelo" className="mt-5 border-t border-panel-line pt-5">
+        {/* Those that share the sentence under them stand together. */}
         {detail.results.map((r, index) => (
-          <li key={r.model}>
+          <li key={r.model} className={index > 0 && detail.results[index - 1].reason !== r.reason ? 'mt-3' : ''}>
             <p className="font-semibold [overflow-wrap:anywhere]">{`${triedName(r.model)}: ${VERDICT_LABEL[r.verdict]}`}</p>
             {/* A sentence shared by results in a row is said once, under the last of them. */}
             {detail.results[index + 1]?.reason === r.reason ? null : (
