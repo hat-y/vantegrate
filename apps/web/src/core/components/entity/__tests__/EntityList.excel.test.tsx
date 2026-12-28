@@ -83,7 +83,14 @@ describe('export and import from a list', () => {
   });
 
   it('other objects get neither', async () => {
-    const props = await show('Category', 'categories', {}, ['category:read', 'category:create', ...grants.slice(2)]);
+    const props = await show('Supplier', 'suppliers', {}, ['suppliers:read', 'suppliers:create', ...grants.slice(2)]);
     expect(props).toMatchObject({ exportable: null, importHref: null });
+  });
+
+  it('categories are brought in from a file and not exported', async () => {
+    const own = ['categories:read', 'categories:create'];
+    const props = await show('Category', 'categories', {}, [...own, ...grants.slice(2)]);
+    expect(props).toMatchObject({ exportable: null, importHref: '/sellium/categories/import' });
+    expect((await show('Category', 'categories', {}, own)).importHref).toBeNull();
   });
 });

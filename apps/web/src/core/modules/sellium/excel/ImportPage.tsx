@@ -23,7 +23,7 @@ import RecentLoads from './RecentLoads';
 import ReviewStep, { type ConfirmFigures, type SaveFailure } from './ReviewStep';
 import Steps from './Steps';
 import { BUTTON, Notice, PRIMARY, Working } from './parts';
-import { WORDS, type ImportObject } from './words';
+import { agree, WORDS, type ImportObject } from './words';
 
 type View =
   | { at: 'file' }
@@ -103,7 +103,7 @@ export default function ImportPage({ object }: { object: ImportObject }) {
       // A draft has nothing saved: whatever was writing it saved nothing.
       if (dto.status === 'draft' && what !== 'undo') {
         setFailure({
-          text: `No se guardó ningún ${words.one}. Tu archivo y tus correcciones siguen acá: podés probar de nuevo.`,
+          text: `No se guardó ${agree(words, 'ningún', 'ninguna')} ${words.one}. Tu archivo y tus correcciones siguen acá: podés probar de nuevo.`,
           retry: true,
         });
       }

@@ -2,8 +2,9 @@
 //! than one can be it, and is asked before any card when a sheet looks like something else.
 //! Nothing of a cell is told: names of sheets (fenced), counts and labels of the system.
 
+use super::super::columns::TargetKind;
 use super::super::default_sheet;
-use super::super::plan;
+use super::super::plan::{self, CATEGORY};
 use super::super::read::Sheet;
 use super::{Bringable, columns_named, title_text};
 use crate::sellium_import::columns;
@@ -19,6 +20,35 @@ fn fits(asked: &Found, other: &Found) -> bool {
     let name = |found: &Found| found.iter().position(|f| f.as_deref() == Some("Name"));
     let own = name(asked);
     known(other) <= known(asked) || (own.is_some() && own != name(other))
+}
+
+/// Whether the kind asked fits a sheet with what another kind reads in it. Categories have rules
+/// of their own: only a sheet with a column for their name can be a list of them, and the column
+/// of each product's category is not one.
+fn fits_beside(asked: &Bringable, own: &Found, other_kind: &Bringable, other: &Found) -> bool {
+    let name = |found: &Found| found.iter().position(|f| f.as_deref() == Some("Name"));
+    let is_category = |kind: &Bringable| kind.context.object.api_name == CATEGORY;
+    if is_category(other_kind) && name(other).is_none() {
+        return true;
+    }
+    let refers = |at: usize| {
+        let field = other.get(at).and_then(Option::as_deref);
+        field
+            .and_then(|key| other_kind.context.target(key))
+            .is_some_and(|t| t.kind == TargetKind::Category)
+    };
+    if is_category(asked) && name(own).is_some_and(refers) {
+        return other.iter().flatten().count() <= own.iter().flatten().count();
+    }
+    fits(own, other)
+}
+
+/// Whether a sheet is told as one of this kind too: it has its name and looks like no other.
+pub(super) fn listed(kinds: &[Bringable], kind: &Bringable, sheet: &Sheet) -> bool {
+    found(kind, sheet)
+        .iter()
+        .any(|f| f.as_deref() == Some("Name"))
+        && looks_like(kinds, kind, sheet).is_none()
 }
 
 /// The field of each column, under the row this kind takes for the titles.
@@ -43,8 +73,12 @@ fn looks_like(kinds: &[Bringable], asked: &Bringable, sheet: &Sheet) -> Option<S
         .iter()
         .filter(|kind| kind.context.object.api_name != asked.context.object.api_name)
         .map(|kind| (kind, found(kind, sheet)))
-        .filter(|(_, other)| !fits(&own, other))
-        .max_by_key(|(_, other)| other.iter().flatten().count())
+        .filter(|(kind, other)| !fits_beside(asked, &own, kind, other))
+        // Of two that know as many of its columns, categories are not the one said.
+        .max_by_key(|(kind, other)| {
+            let known = other.iter().flatten().count();
+            (known, kind.context.object.api_name != CATEGORY)
+        })
         .map(|(kind, other)| {
             let labels: Vec<&str> = other
                 .iter()

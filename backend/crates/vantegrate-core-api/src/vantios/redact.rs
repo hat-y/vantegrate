@@ -121,7 +121,8 @@ impl Reader {
             return true;
         }
         // A call that names no object may be about either.
-        let unnamed = import && !names("Product") && !names("Customer");
+        const IMPORTED: [&str; 3] = ["Product", "Customer", "Category"];
+        let unnamed = import && !IMPORTED.iter().any(|api| names(api));
         let lower: Vec<String> = if import {
             // Long arguments are kept as a text, with its quotes escaped.
             pieces
@@ -136,7 +137,7 @@ impl Reader {
             .filter(|o| {
                 names(&o.api_name)
                     || (order && [ORDER, "Product", "Customer"].contains(&o.api_name.as_str()))
-                    || (unnamed && ["Product", "Customer"].contains(&o.api_name.as_str()))
+                    || (unnamed && IMPORTED.contains(&o.api_name.as_str()))
             })
             .any(|o| {
                 o.closed

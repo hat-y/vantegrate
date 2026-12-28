@@ -77,7 +77,8 @@ pub(crate) async fn bringable(
         return Ok(out);
     }
     let mut tx = begin(state, &principal.tenant).await?;
-    for (object, words) in [(PRODUCT, "productos"), (CUSTOMER, "clientes")] {
+    for object in [PRODUCT, CUSTOMER, CATEGORY] {
+        let words = words_of(object);
         match plan::context(&mut tx, principal, object).await {
             Ok(context) => out.push(Bringable { words, context }),
             Err(e) if e.status.is_client_error() => {}
@@ -85,6 +86,15 @@ pub(crate) async fn bringable(
         }
     }
     Ok(out)
+}
+
+/// The records of an object as a sentence names them.
+fn words_of(object: &str) -> &'static str {
+    match object {
+        PRODUCT => "productos",
+        CUSTOMER => "clientes",
+        _ => "categorías",
+    }
 }
 
 /// A title of the file as it is told and shown.
@@ -133,6 +143,10 @@ fn outline_sheet(sheet: &Sheet, kinds: &[Bringable]) -> String {
     let rows = sheet.rows.len();
     let recognised: Vec<String> = kinds
         .iter()
+        // A sheet of something else is not told as one of categories too.
+        .filter(|kind| {
+            kind.context.object.api_name != CATEGORY || sheets::listed(kinds, kind, sheet)
+        })
         .filter_map(|kind| {
             let context = &kind.context;
             let object = context.object.api_name.as_str();
@@ -784,10 +798,10 @@ fn card_of(
             format!("{} filas más", bad.len() - SHOWN_ROWS),
         ));
     }
-    let subject = if object == PRODUCT {
-        "Productos"
-    } else {
-        "Clientes"
+    let subject = match object {
+        PRODUCT => "Productos",
+        CUSTOMER => "Clientes",
+        _ => "Categorías",
     };
     let card = VantiosCardDto {
         subject: Some(subject.into()),
@@ -987,13 +1001,13 @@ async fn proposal_of(
     if writes_stock && may_adjust_stock(principal) {
         payload["draft"]["adjustStock"] = json!(true);
     }
-    let words = if object == PRODUCT {
-        "productos"
-    } else {
-        "clientes"
+    let words = words_of(&object);
+    let to_create = match object.as_str() {
+        CATEGORY => String::new(),
+        _ => format!("; {categories} categorías por crear"),
     };
     let told = format!(
-        "{done}: {}; {categories} categorías por crear. La carga NO se guardó: quedó pendiente \
+        "{done}: {}{to_create}. La carga NO se guardó: quedó pendiente \
          hasta que la persona la confirme en pantalla. Avisale que tiene que confirmarla y no la \
          repitas.{extra}{}",
         figures(&summary),
@@ -1699,6 +1713,10 @@ pub(crate) async fn save_proposed(
         .map_err(said_in_the_chat)?;
     let summary = match (&saved.load.result, saved.earlier) {
         (_, true) => "Esa carga ya estaba guardada: no se volvió a cargar nada.".to_string(),
+        (Some(r), false) if saved.load.object == CATEGORY => format!(
+            "Carga guardada: {} nuevas y {} actualizadas.",
+            r.created, r.updated
+        ),
         (Some(r), false) => format!(
             "Carga guardada: {} nuevos y {} actualizados.",
             r.created, r.updated

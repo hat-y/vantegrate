@@ -7,7 +7,8 @@ vi.mock('@/core/components/ui/Toast', () => ({ useToast: () => ({ toast: vi.fn()
 vi.mock('@/core/components/entity/EntityFormModal', () => ({
   default: ({ open }: { open: boolean }) => (open ? <div role="dialog" aria-label="Nuevo producto" /> : null),
 }));
-vi.mock('@/core/components/entity/PermissionProvider', () => ({ usePermissions: () => ({ canCreate: true }) }));
+const may = vi.hoisted(() => ({ current: { canCreate: true, canEdit: false } }));
+vi.mock('@/core/components/entity/PermissionProvider', () => ({ usePermissions: () => may.current }));
 const download = vi.fn();
 vi.mock('../download', () => ({ downloadFile: (url: string) => download(url) }));
 
@@ -16,7 +17,10 @@ import ListActions from '../ListActions';
 const props = { objectKey: 'Product', slug: 'products', fields: [], canDelete: true };
 const exportable = { query: 'q=taladro&sort=-createdAt&columns=Name%2Csku', total: 5007 };
 
-beforeEach(() => download.mockReset().mockResolvedValue(undefined));
+beforeEach(() => {
+  download.mockReset().mockResolvedValue(undefined);
+  may.current = { canCreate: true, canEdit: false };
+});
 afterEach(cleanup);
 
 describe('«Exportar»', () => {
@@ -80,5 +84,36 @@ describe('«Nuevo»', () => {
       'Traer de Excel o CSV', 'Exportar a Excel', 'Exportar a CSV', 'Papelera de reciclaje',
     ]);
     vi.unstubAllGlobals();
+  });
+});
+
+describe('categories', () => {
+  const category = { ...props, objectKey: 'Category', slug: 'categories' };
+  const href = '/sellium/categories/import';
+
+  it('offers one by the form or many from a file, in the feminine', () => {
+    render(<ListActions {...category} exportable={null} importHref={href} />);
+    fireEvent.click(screen.getByRole('button', { name: /Nuevo/ }));
+    expect(screen.getByRole('menuitem', { name: /Una categoría/ })).toBeTruthy();
+    expect(screen.getByRole('menuitem', { name: /Muchas, desde un Excel o CSV/ }).getAttribute('href')).toBe(href);
+  });
+
+  it('says on a phone how many at once', () => {
+    render(<ListActions {...category} exportable={null} importHref={href} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Más acciones' }));
+    expect(screen.getByRole('menuitem', { name: /Traer de Excel o CSV/ }).textContent).toContain('Muchas categorías de una vez');
+  });
+
+  it('offers no file to who may neither create nor edit categories', () => {
+    may.current = { canCreate: false, canEdit: false };
+    render(<ListActions {...category} exportable={null} importHref={href} />);
+    expect(screen.queryByRole('button', { name: 'Más acciones' })).toBeNull();
+    expect(screen.queryByRole('link', { name: /Excel/ })).toBeNull();
+  });
+
+  it('offers the file to who may only edit them', () => {
+    may.current = { canCreate: false, canEdit: true };
+    render(<ListActions {...category} exportable={null} importHref={href} />);
+    expect(screen.getByRole('button', { name: 'Más acciones' })).toBeTruthy();
   });
 });

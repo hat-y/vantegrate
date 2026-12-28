@@ -483,6 +483,33 @@ async fn decide<'a>(
     Ok(plan)
 }
 
+const HAS_PRODUCTS: &str = "Todavía tiene productos.";
+
+/// Takes out of what a load of categories would delete those a product uses, and says so.
+async fn keep_used(
+    tx: &mut TenantTx,
+    records: &[ImportRecord],
+    delete: &mut Vec<(Uuid, Map<String, Value>)>,
+    out: &mut ImportUndoDto,
+) -> Result<(), ApiError> {
+    let products = load_by_api_name(tx, plan::PRODUCT).await?;
+    let ids: Vec<Uuid> = delete.iter().map(|(id, _)| *id).collect();
+    let used: HashSet<Uuid> = tx
+        .pointed_among(products.id, "familyId", &ids)
+        .await
+        .map_err(|e| internal(&e))?
+        .into_iter()
+        .collect();
+    out.left_alone.extend(
+        records
+            .iter()
+            .filter(|r| r.action == "created" && used.contains(&r.record_id))
+            .map(|r| left_alone(r, HAS_PRODUCTS)),
+    );
+    delete.retain(|(id, _)| !used.contains(id));
+    Ok(())
+}
+
 /// The categories a load created, when nothing holds them any more.
 async fn undo_categories(
     tx: &mut TenantTx,
@@ -522,8 +549,7 @@ async fn undo_categories(
             .await
             .map_err(|e| internal(&e))?
         {
-            out.left_alone
-                .push(left_alone(record, "Todavía tiene productos."));
+            out.left_alone.push(left_alone(record, HAS_PRODUCTS));
         } else {
             soft_delete_or_restore_in_tx(tx, principal, CATEGORY, row.id, true, None)
                 .await
@@ -586,7 +612,10 @@ async fn undo_load(
         restored: 0,
         left_alone: Vec::new(),
     };
-    let planned = decide(&mut tx, target.id, visibility, &records, &mut out).await?;
+    let mut planned = decide(&mut tx, target.id, visibility, &records, &mut out).await?;
+    if api_name == CATEGORY {
+        keep_used(&mut tx, &records, &mut planned.delete, &mut out).await?;
+    }
     out.deleted += delete_many(&mut tx, principal, &api_name, planned.delete)
         .await
         .map_err(forbidden_undo)?;

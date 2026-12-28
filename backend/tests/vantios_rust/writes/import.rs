@@ -6,6 +6,7 @@ use super::super::attachments::{run_with, set_attachments, upload};
 use super::super::*;
 use super::{confirm, pending_status};
 
+mod categories;
 mod sheets;
 
 const OWN: &str = "tool.vantios-sellium-import:execute";

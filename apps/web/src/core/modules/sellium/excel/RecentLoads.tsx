@@ -8,11 +8,12 @@ import { userMessage } from '@/core/lib/errors/userError';
 import { formatInstant } from '@/core/setup/components/emailMailboxes/shared';
 import { imports } from './client';
 import { BUTTON, CARD, Notice } from './parts';
-import { counted, WORDS, type ImportObject } from './words';
+import { agree, counted, WORDS, type ImportObject } from './words';
 
 export default function RecentLoads({ object, onOpen }: { object: ImportObject; onOpen: (id: string) => void }) {
   const [items, setItems] = useState<ImportListItemDto[]>([]);
   const [failed, setFailed] = useState<string | null>(null);
+  const words = WORDS[object];
 
   const read = useCallback(async () => {
     try {
@@ -45,7 +46,7 @@ export default function RecentLoads({ object, onOpen }: { object: ImportObject; 
       <h2 id="recent-loads" className="font-display text-xl font-semibold text-text-main">
         Cargas anteriores
       </h2>
-      <p className="max-w-[56ch] text-sm text-text-muted">{`Tus cargas de ${WORDS[object].many} de los últimos 30 días.`}</p>
+      <p className="max-w-[56ch] text-sm text-text-muted">{`Tus cargas de ${words.many} de los últimos 30 días.`}</p>
       <ul className="divide-y divide-border-subtle">
         {items.map((item) => {
           const when = formatInstant(item.savedAt);
@@ -54,7 +55,7 @@ export default function RecentLoads({ object, onOpen }: { object: ImportObject; 
               <div className="min-w-0 space-y-1 [overflow-wrap:anywhere]">
                 <p className="text-base font-semibold text-text-main">{item.fileName}</p>
                 <p className="text-sm text-text-muted tabular-nums">
-                  {`${when} · ${counted(item.created, 'nuevo', 'nuevos')}, ${counted(item.updated, 'actualizado', 'actualizados')}`}
+                  {`${when} · ${counted(item.created, agree(words, 'nuevo', 'nueva'), agree(words, 'nuevos', 'nuevas'))}, ${counted(item.updated, agree(words, 'actualizado', 'actualizada'), agree(words, 'actualizados', 'actualizadas'))}`}
                 </p>
                 {item.status === 'undone' ? <p className="text-sm font-semibold text-status-warning">Deshecha</p> : null}
               </div>

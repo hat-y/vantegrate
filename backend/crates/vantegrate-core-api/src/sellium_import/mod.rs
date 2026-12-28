@@ -1,5 +1,5 @@
-//! `/api/v1/sellium/imports` (sellium-excel S2-S6): products and customers from a person's own
-//! file. Upload reads it and recognises its columns; the review says what each row would do;
+//! `/api/v1/sellium/imports` (sellium-excel S2-S6): products, customers and categories from a
+//! person's own file. Upload reads it and recognises its columns; the review says what each row would do;
 //! rows are corrected or left out; `confirm` saves everything or nothing; `undo` takes a saved
 //! load back. Every route takes `tool.sellium-import:execute` and, per row and field, the
 //! permissions of the form. A load is its creator's only.
@@ -41,7 +41,7 @@ use vantegrate_core_types::sellium_import::{
 };
 
 use self::columns::TargetKind;
-use self::plan::{CUSTOMER, Context, PRODUCT, Plan, SKIP, Setup, UPDATE};
+use self::plan::{CATEGORY, CUSTOMER, Context, PRODUCT, Plan, SKIP, Setup, UPDATE};
 use self::read::{MAX_FILE_BYTES, MAX_ROWS, Sheet};
 use crate::app::AppState;
 use crate::capability::Principal;
@@ -220,8 +220,8 @@ fn gate(principal: &Principal) -> Result<(), ApiError> {
 /// The object a request names, among those a file can bring.
 fn importable(object: Option<&str>) -> Result<&str, ApiError> {
     object
-        .filter(|o| [PRODUCT, CUSTOMER].contains(o))
-        .ok_or_else(|| invalid("Solo se traen productos y clientes."))
+        .filter(|o| [PRODUCT, CUSTOMER, CATEGORY].contains(o))
+        .ok_or_else(|| invalid("Solo se traen productos, clientes y categorías."))
 }
 
 fn not_found() -> ApiError {
@@ -507,7 +507,7 @@ fn file_name_of(raw: &str) -> String {
     }
 }
 
-/// `multipart/form-data` with `object` (`Product` or `Customer`) and `file`. 201 with the load.
+/// `multipart/form-data` with `object` (`Product`, `Customer` or `Category`) and `file`. 201 with the load.
 async fn create(
     State(state): State<AppState>,
     principal: Principal,

@@ -41,6 +41,8 @@ export interface ListProfile {
   card: { meta: readonly string[]; figure?: string; everyState?: boolean };
   /** The field written under the name while it is not a column of its own. */
   code?: string;
+  /** The card on a phone stays the one of any list: the profile is not about it. */
+  plainCard?: boolean;
   /** What a cell says instead of its bare value. */
   marks?: Readonly<Record<string, (data: Record<string, unknown>) => ListMark | null>>;
 }
@@ -82,6 +84,15 @@ const PROFILES: Readonly<Record<string, ListProfile>> = {
       },
     ],
     marks: { stock: stockMark },
+  },
+  Category: {
+    one: 'categoría',
+    many: 'categorías',
+    exports: false,
+    imports: true,
+    statusStates: false,
+    card: { meta: [] },
+    plainCard: true,
   },
   Customer: {
     one: 'cliente',

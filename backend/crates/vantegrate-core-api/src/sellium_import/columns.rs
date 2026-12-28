@@ -154,6 +154,18 @@ fn synonyms(object: &str, key: &str) -> &'static [&'static str] {
             "categoria iva",
         ],
         ("Customer", "notas") => &["notas", "observaciones", "comentarios"],
+        // A category has no code: its name says which one it is.
+        ("Category", "Name") => &[
+            "nombre",
+            "categoria",
+            "nombre de la categoria",
+            "nombre de categoria",
+            "rubro",
+            "familia",
+            "name",
+        ],
+        ("Category", "description") => &["descripcion", "detalle"],
+        ("Category", "displayOrder") => &["orden", "posicion"],
         (_, "status") => &["estado"],
         _ => &[],
     }
