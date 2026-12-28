@@ -2022,6 +2022,10 @@ export interface ImportDto {
 	targets: ImportTargetDto[];
 	/** `update` or `skip`. */
 	onExisting: string;
+	/** Products without a code are found by their name; absent when not. */
+	matchByName?: boolean;
+	/** Some product row has no code, so that choice can be offered; absent when not. */
+	matchByNameApplies?: boolean;
 	result?: ImportResultDto;
 	undo?: ImportUndoDto;
 }
@@ -2086,6 +2090,11 @@ export interface ImportReviewDto {
 	totalRows: number;
 	/** What concerns the whole file (a required column that is not mapped). */
 	problems: string[];
+	/**
+	 * New or updated rows without a code (customers: without identification nor e-mail);
+	 * absent when none.
+	 */
+	withoutCode?: number;
 }
 
 /** `PATCH …/imports/{id}/rows/{row}`: a `null` value empties the cell. */
@@ -2103,6 +2112,8 @@ export interface ImportSetupRequest {
 	headerRow?: number;
 	mapping?: Record<string, string | null>;
 	onExisting?: string;
+	/** Products only. */
+	matchByName?: boolean;
 }
 
 /** An Arconte document created (or already existing) from an attachment. */

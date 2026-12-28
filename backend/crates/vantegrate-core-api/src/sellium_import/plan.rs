@@ -3,6 +3,7 @@
 //! (`records::prepare_create` / `prepare_patch`, the e-mail and «Ajustar stock» rules); the save
 //! then writes through the record create and update themselves.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use serde::{Deserialize, Serialize};
@@ -13,7 +14,7 @@ use vantegrate_core_metadata::records::{self, RecordError, RecordField, payload_
 use vantegrate_core_store::TenantTx;
 use vantegrate_core_store::custom_objects::ObjectRow;
 use vantegrate_core_store::records::{AccessMode, Visibility, record_visibility_predicate};
-use vantegrate_core_store::sellium_imports::{MatchKey, Matched};
+use vantegrate_core_store::sellium_imports::{MatchKey, Matched, name_key, similar_name_key};
 use vantegrate_core_types::grants::{Action, ResourceType};
 use vantegrate_core_types::sellium_import::{
     ImportCategoryDto, ImportProblemDto, ImportRowDto, ImportSummaryDto,
@@ -49,6 +50,9 @@ pub(crate) struct Setup {
     /// Column index (from 0) -> field.
     pub mapping: BTreeMap<u32, String>,
     pub on_existing: String,
+    /// Products without a code are the existing one of the same name.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub match_by_name: bool,
     /// Row number -> field -> the corrected text (`None`: emptied).
     #[serde(default)]
     pub corrections: BTreeMap<u32, BTreeMap<String, Option<String>>>,
@@ -62,6 +66,16 @@ pub(crate) struct Setup {
     /// The rows with a problem in the file as it came: the ones the chat may change.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub open: BTreeSet<u32>,
+    /// The columns and the name matching `open` was worked out with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub open_for: Option<(BTreeMap<u32, String>, bool)>,
+    /// Required fields that had a column and were left without: meanwhile the chat neither
+    /// opens nor tells any row.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub lost: BTreeSet<String>,
+    /// Rows with a problem only since a change of the chat: what they say is not told.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub untold: BTreeSet<u32>,
     /// The corrected cells, the last one changed at the end.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub recent: Vec<(u32, String)>,
@@ -304,6 +318,8 @@ pub(crate) struct Planned {
     pub input: Map<String, Value>,
     /// The category to create for it, and the field it goes in.
     pub new_category: Option<(String, String)>,
+    /// The rows it is the same product as, when looked up by name.
+    pub clashes: Vec<u32>,
 }
 
 impl Planned {
@@ -327,6 +343,8 @@ pub(crate) struct Plan {
     pub rows: Vec<Planned>,
     /// What concerns the whole file.
     pub problems: Vec<String>,
+    /// Rows to save that no code, identification or e-mail tells apart.
+    pub without_code: u32,
 }
 
 impl Plan {
@@ -413,6 +431,10 @@ struct ReadRow {
     problems: Vec<ImportProblemDto>,
     /// Saved as said, but for the person to look at.
     warnings: Vec<ImportProblemDto>,
+    /// Its name does not tell which product it is: not being able to create is not why.
+    unsure: bool,
+    /// See [`Planned::clashes`].
+    clashes: Vec<u32>,
 }
 
 struct Titles<'a> {
@@ -506,6 +528,8 @@ fn read_rows(titles: &Titles<'_>, sheet: &Sheet, setup: &Setup) -> Vec<ReadRow> 
                 input: Map::new(),
                 problems: Vec::new(),
                 warnings: Vec::new(),
+                unsure: false,
+                clashes: Vec::new(),
             };
             let mut currency = None;
             for (field, (text, style)) in &cells {
@@ -549,11 +573,17 @@ fn read_rows(titles: &Titles<'_>, sheet: &Sheet, setup: &Setup) -> Vec<ReadRow> 
 
 type Found = HashMap<&'static str, HashMap<usize, Vec<Matched>>>;
 
+/// A row that is found by its name.
+fn by_name(context: &Context, setup: &Setup, row: &ReadRow) -> bool {
+    setup.match_by_name && context.object.api_name == PRODUCT && !row.input.contains_key(SKU)
+}
+
 /// The live records each identifying value of the file names.
 async fn look_up(
     tx: &mut TenantTx,
     principal: &Principal,
     context: &Context,
+    setup: &Setup,
     rows: &[ReadRow],
 ) -> Result<Found, ApiError> {
     let visibility = |mode| -> Visibility {
@@ -589,6 +619,40 @@ async fn look_up(
         }
         out.insert(*field, found);
     }
+    // Each name is asked once, however many rows say it.
+    let mut names: Vec<String> = Vec::new();
+    let mut rows_of: Vec<Vec<usize>> = Vec::new();
+    let mut known: HashMap<String, usize> = HashMap::new();
+    for (i, row) in rows.iter().enumerate() {
+        let name = row.input.get(NAME).and_then(Value::as_str);
+        let Some(name) = name.filter(|_| by_name(context, setup, row)) else {
+            continue;
+        };
+        let at = *known.entry(name_key(name)).or_insert_with(|| {
+            names.push(name.to_string());
+            rows_of.push(Vec::new());
+            names.len() - 1
+        });
+        rows_of[at].push(i);
+    }
+    if !names.is_empty() {
+        let mut found: HashMap<usize, Vec<Matched>> = HashMap::new();
+        for m in tx
+            .match_names(
+                context.object.id,
+                &names,
+                visibility(AccessMode::Read),
+                visibility(AccessMode::Write),
+            )
+            .await
+            .map_err(|e| internal(&e))?
+        {
+            for row in &rows_of[m.at as usize] {
+                found.entry(*row).or_default().push(m.clone());
+            }
+        }
+        out.insert(NAME, found);
+    }
     Ok(out)
 }
 
@@ -596,10 +660,39 @@ fn data_of(raw: &str) -> Map<String, Value> {
     serde_json::from_str(raw).unwrap_or_default()
 }
 
-type Match<'a> = Result<Option<&'a Matched>, (&'static str, &'static str)>;
+type Match<'a> = Result<Option<&'a Matched>, (&'static str, Cow<'static, str>)>;
+
+/// A product named similarly, by its name only for who may read it.
+fn similar_product(found: &Matched, may_read_name: bool) -> Cow<'static, str> {
+    let name = data_of(&found.data)
+        .get(NAME)
+        .and_then(Value::as_str)
+        .map(|n| n.split_whitespace().collect::<Vec<_>>().join(" "))
+        .filter(|_| found.readable && may_read_name);
+    match name {
+        Some(name) => {
+            let name: String = columns::visible(&name).chars().take(60).collect();
+            format!(
+                "Hay un producto con un nombre parecido («{name}»), con ñ donde este tiene n o al \
+                 revés: no sé si es el mismo. Escribilo igual si es ese, poné su código o dejá la \
+                 fila afuera."
+            )
+            .into()
+        }
+        None => "Hay un producto con un nombre parecido que no podés ver: cambiá el nombre o poné \
+                 un código."
+            .into(),
+    }
+}
 
 /// The record a row names, or why it cannot be told.
-fn existing<'a>(context: &Context, row: &ReadRow, at: usize, found: &'a Found) -> Match<'a> {
+fn existing<'a>(
+    context: &Context,
+    row: &ReadRow,
+    at: usize,
+    found: &'a Found,
+    may_read_name: bool,
+) -> Match<'a> {
     let of = |field| {
         found
             .get(field)
@@ -608,16 +701,39 @@ fn existing<'a>(context: &Context, row: &ReadRow, at: usize, found: &'a Found) -
             .unwrap_or_default()
     };
     if context.object.api_name == PRODUCT {
+        // Only asked of rows without a code: see `look_up`.
+        if !row.input.contains_key(SKU) {
+            let (same, similar): (Vec<&Matched>, Vec<&Matched>) =
+                of(NAME).iter().partition(|m| m.exact);
+            return match same[..] {
+                [] => match similar.first() {
+                    None => Ok(None),
+                    Some(one) => Err((NAME, similar_product(one, may_read_name))),
+                },
+                [one] if one.readable => Ok(Some(one)),
+                [_] => Err((
+                    NAME,
+                    "Ya hay un producto con ese nombre que no podés ver: cambiá el nombre o poné un código."
+                        .into(),
+                )),
+                _ => Err((
+                    NAME,
+                    "Hay varios productos con ese nombre: no sé cuál es. Poné su código o dejá la fila afuera."
+                        .into(),
+                )),
+            };
+        }
         return match of(SKU) {
             [] => Ok(None),
             [one] if one.readable => Ok(Some(one)),
             [_] => Err((
                 SKU,
-                "Ese código ya lo tiene un producto que no podés ver: usá otro.",
+                "Ese código ya lo tiene un producto que no podés ver: usá otro.".into(),
             )),
             _ => Err((
                 SKU,
-                "Hay varios productos con ese código: corregí antes el repetido en la lista.",
+                "Hay varios productos con ese código: corregí antes el repetido en la lista."
+                    .into(),
             )),
         };
     }
@@ -642,7 +758,8 @@ fn existing<'a>(context: &Context, row: &ReadRow, at: usize, found: &'a Found) -
         _ => Err((
             field,
             "Hay varios clientes con ese dato: no sé cuál actualizar. Dejá la fila afuera o \
-             corregila.",
+             corregila."
+                .into(),
         )),
     }
 }
@@ -664,7 +781,30 @@ pub(crate) async fn build(
             .collect(),
     };
     let read = read_rows(&named, sheet, setup);
-    let found = look_up(tx, principal, context, &read).await?;
+    let found = look_up(tx, principal, context, setup, &read).await?;
+    let may_read_name = field_allowed(&principal.capabilities, &context.object, NAME, Action::Read);
+    // The rows of each name and of those alike, with the name as compared, and the products
+    // other rows already are by their code.
+    let mut named_rows: HashMap<String, Vec<(u32, String)>> = HashMap::new();
+    let mut taken: HashMap<Uuid, Vec<u32>> = HashMap::new();
+    if setup.match_by_name && context.object.api_name == PRODUCT {
+        for (at, row) in read.iter().enumerate() {
+            if setup.left_out.contains(&row.n) {
+                continue;
+            }
+            if let Some(name) = row.input.get(NAME).and_then(Value::as_str) {
+                named_rows
+                    .entry(similar_name_key(name))
+                    .or_default()
+                    .push((row.n, name_key(name)));
+            }
+            if row.input.contains_key(SKU)
+                && let Ok(Some(matched)) = existing(context, row, at, &found, may_read_name)
+            {
+                taken.entry(matched.id).or_default().push(row.n);
+            }
+        }
+    }
     // The first row of each identifying value: a second one is the same record twice.
     let mut seen: HashMap<(&str, String), u32> = HashMap::new();
     let mut rows = Vec::with_capacity(read.len());
@@ -689,7 +829,52 @@ pub(crate) async fn build(
                 }
             }
         }
-        let matched = existing(context, &row, at, &found);
+        let mut matched = existing(context, &row, at, &found, may_read_name);
+        let named_by = by_name(context, setup, &row);
+        if named_by && !setup.left_out.contains(&row.n) {
+            let name = row.input.get(NAME).and_then(Value::as_str);
+            let (same_name, similar_name): (Vec<_>, Vec<_>) = name
+                .and_then(|name| named_rows.get(&similar_name_key(name)))
+                .into_iter()
+                .flatten()
+                .filter(|(n, _)| *n != row.n)
+                .partition(|(_, other)| name.is_some_and(|name| name_key(name) == *other));
+            let same_code: &[u32] = match &matched {
+                Ok(Some(m)) => taken.get(&m.id).map_or(&[], Vec::as_slice),
+                _ => &[],
+            };
+            let other = same_name.first();
+            let by_code = same_code.first();
+            let alike = similar_name.first();
+            row.clashes = same_name
+                .iter()
+                .chain(&similar_name)
+                .map(|(n, _)| *n)
+                .chain(same_code.iter().copied())
+                .collect();
+            let said = match (other, by_code, alike) {
+                (Some((n, _)), ..) => Some(format!(
+                    "La fila {n} tiene el mismo nombre: no sé cuál es. Dejá una sola o poné sus códigos."
+                )),
+                (None, Some(n), _) => Some(format!(
+                    "Ese producto ya está en la fila {n}, por su código. Dejá una sola de las dos."
+                )),
+                (None, None, Some((n, _))) => Some(format!(
+                    "La fila {n} tiene un nombre parecido, con ñ donde este tiene n o al revés: no \
+                     sé si es el mismo. Dejá una sola o poné sus códigos."
+                )),
+                _ => None,
+            };
+            if let Some(said) = said {
+                row.problems.push(named.problem(&row.texts, NAME, said));
+                matched = Ok(None);
+            }
+            row.unsure = matched.is_err() || !row.clashes.is_empty();
+        }
+        // The same name written another way is not a change.
+        if named_by && matches!(matched, Ok(Some(_))) {
+            row.input.remove(NAME);
+        }
         rows.push(plan_row(principal, context, &named, setup, row, matched));
     }
     repeated_values(tx, context, &named, &mut rows).await?;
@@ -705,7 +890,20 @@ pub(crate) async fn build(
             }
         }
     }
-    Ok(Plan { rows, problems })
+    let without_code = rows
+        .iter()
+        .filter(|r| matches!(r.act, Act::New | Act::Update))
+        .filter(|r| {
+            match_fields(&context.object.api_name)
+                .iter()
+                .all(|(f, _)| r.texts.get(*f).and_then(|v| comparable(f, v)).is_none())
+        })
+        .count() as u32;
+    Ok(Plan {
+        rows,
+        problems,
+        without_code,
+    })
 }
 
 /// A value of a unique field that another record holds, or that the file says twice.
@@ -873,6 +1071,8 @@ fn plan_row(
         mut input,
         mut problems,
         warnings,
+        unsure,
+        clashes,
     } = row;
     let mut out = Planned {
         n,
@@ -883,6 +1083,7 @@ fn plan_row(
         record: None,
         input: Map::new(),
         new_category: None,
+        clashes,
     };
     if setup.left_out.contains(&n) {
         out.problems = problems;
@@ -913,11 +1114,13 @@ fn plan_row(
         ),
         None => {
             if !context.can_create {
-                problems.push(named.problem(
-                    &out.texts,
-                    NAME,
-                    "No existe y no tenés permiso para crear: dejá la fila afuera.",
-                ));
+                if !unsure {
+                    problems.push(named.problem(
+                        &out.texts,
+                        NAME,
+                        "No existe y no tenés permiso para crear: dejá la fila afuera.",
+                    ));
+                }
             } else if let Err(e) = records::prepare_create(&context.fields, &input) {
                 // A value already refused says why better than «obligatorio».
                 let refused: BTreeSet<Option<String>> =

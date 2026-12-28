@@ -37,6 +37,17 @@ const FILTERS = [
 
 type Filter = (typeof FILTERS)[number]['key'];
 
+/** How many rows nothing tells apart, and what bringing them again would do. */
+function withoutCodeNotice(n: number, object: ImportObject, byName: boolean): string {
+  if (object === 'Customer') {
+    return `${counted(n, 'cliente viene', 'clientes vienen')} sin identificación ni correo. Si traés este archivo otra vez, se crean repetidos.`;
+  }
+  const rows = `${counted(n, 'producto viene', 'productos vienen')} sin código (SKU)`;
+  return byName
+    ? `${rows}: ${n === 1 ? 'se busca' : 'se buscan'} por nombre.`
+    : `${rows}. Si traés este archivo otra vez, se crean repetidos, salvo que los busques por nombre.`;
+}
+
 export default function ReviewStep({
   load,
   object,
@@ -261,6 +272,12 @@ export default function ReviewStep({
       {newCategories.length > 0 ? (
         <p className="max-w-[65ch] text-sm text-text-main">
           {`Al guardar se ${newCategories.length === 1 ? 'crea' : 'crean'} ${counted(newCategories.length, 'categoría nueva', 'categorías nuevas')}: ${newCategories.map((c) => c.name).join(', ')}.`}
+        </p>
+      ) : null}
+
+      {review.withoutCode ? (
+        <p className="max-w-[65ch] text-sm text-text-main">
+          {withoutCodeNotice(review.withoutCode, object, load.matchByName ?? false)}
         </p>
       ) : null}
 

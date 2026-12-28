@@ -64,6 +64,20 @@ pub struct ImportDto {
     /// `update` or `skip`.
     #[serde(rename = "onExisting")]
     pub on_existing: String,
+    /// Products without a code are found by their name; absent when not.
+    #[serde(
+        rename = "matchByName",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub match_by_name: Option<bool>,
+    /// Some product row has no code, so that choice can be offered; absent when not.
+    #[serde(
+        rename = "matchByNameApplies",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub match_by_name_applies: Option<bool>,
     pub result: Option<ImportResultDto>,
     pub undo: Option<ImportUndoDto>,
 }
@@ -81,6 +95,9 @@ pub struct ImportSetupRequest {
     pub mapping: Option<BTreeMap<String, Option<String>>>,
     #[serde(rename = "onExisting")]
     pub on_existing: Option<String>,
+    /// Products only.
+    #[serde(rename = "matchByName")]
+    pub match_by_name: Option<bool>,
 }
 
 /// One problem of a row: which column, what it says and how to fix it.
@@ -148,6 +165,14 @@ pub struct ImportReviewDto {
     pub total_rows: u32,
     /// What concerns the whole file (a required column that is not mapped).
     pub problems: Vec<String>,
+    /// New or updated rows without a code (customers: without identification nor e-mail);
+    /// absent when none.
+    #[serde(
+        rename = "withoutCode",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub without_code: Option<u32>,
 }
 
 /// `PATCH …/imports/{id}/rows/{row}`: a `null` value empties the cell.

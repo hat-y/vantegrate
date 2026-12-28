@@ -12,7 +12,7 @@ mod read;
 mod save;
 
 pub(crate) use assistant::{
-    Change, Latest, Proposal, Refused, Screen, TOOL, bringable, commit_save,
+    Asked, Assign, Change, Latest, Proposal, Refused, Screen, TOOL, bringable, commit_save,
     correct as correct_load, latest, outline, propose, resolve_field, save_proposed,
 };
 pub(crate) use read::{OLD_FORMAT, is_csv, is_old_excel};
@@ -365,6 +365,56 @@ fn samples(sheet: &Sheet, header_row: u32, column: usize) -> Vec<String> {
         .collect()
 }
 
+/// Whether some product row may come without a code.
+fn may_match_by_name(loaded: &Loaded) -> bool {
+    let setup = &loaded.setup;
+    let Some(sheet) = loaded.sheets.get(setup.sheet) else {
+        return false;
+    };
+    if loaded.row.object != PRODUCT {
+        return false;
+    }
+    let code = setup.mapping.iter().find(|(_, field)| *field == "sku");
+    setup.match_by_name
+        || plan::data_rows(sheet, setup.header_row).any(|row| {
+            code.and_then(|(column, _)| row.cells.get(*column as usize))
+                .is_none_or(|cell| columns::text_of(cell).trim().is_empty())
+        })
+}
+
+/// The mapping those choices make: a column of the sheet, a field the person writes, and each
+/// field in one column.
+fn mapping_of(
+    context: &Context,
+    width: usize,
+    wanted: impl IntoIterator<Item = (String, Option<String>)>,
+) -> Result<BTreeMap<u32, String>, ApiError> {
+    let mut out = BTreeMap::new();
+    let mut used = BTreeSet::new();
+    for (column, field) in wanted {
+        let column: u32 = column
+            .parse()
+            .ok()
+            .filter(|c| (*c as usize) < width)
+            .ok_or_else(|| invalid("Esa columna no está en la hoja."))?;
+        let Some(field) = field else {
+            continue;
+        };
+        if context.target(&field).is_none() {
+            return Err(invalid(format!(
+                "El campo «{field}» no existe o no podés escribirlo."
+            )));
+        }
+        if !used.insert(field.clone()) {
+            return Err(invalid(
+                "Dos columnas no pueden ser el mismo campo: dejá una sola.",
+            ));
+        }
+        out.insert(column, field);
+    }
+    Ok(out)
+}
+
 /// The result and undo a saved load keeps.
 fn dto(loaded: &Loaded, context: Option<&Context>) -> Result<ImportDto, ApiError> {
     let row = &loaded.row;
@@ -429,6 +479,8 @@ fn dto(loaded: &Loaded, context: Option<&Context>) -> Result<ImportDto, ApiError
         columns,
         targets,
         on_existing: setup.on_existing.clone(),
+        match_by_name: setup.match_by_name.then_some(true),
+        match_by_name_applies: may_match_by_name(loaded).then_some(true),
         result: row
             .result
             .as_deref()
@@ -490,7 +542,7 @@ async fn create(
     .await?;
 
     let mut tx = begin(&state, &principal.tenant).await?;
-    let as_screen = (UPDATE, None);
+    let as_screen = (UPDATE, false, None);
     let (loaded, context) =
         new_draft(&mut tx, &principal, &object, &file_name, sheets, as_screen).await?;
     let body = dto(&loaded, Some(&context))?;
@@ -544,7 +596,7 @@ async fn new_draft(
     object: &str,
     file_name: &str,
     sheets: Vec<Sheet>,
-    (on_existing, of_chat): (&str, Option<(Uuid, Uuid)>),
+    (on_existing, match_by_name, of_chat): (&str, bool, Option<(Uuid, Uuid)>),
 ) -> Result<(Loaded, Context), ApiError> {
     let context = plan::context(tx, principal, object).await?;
     let index = sheets
@@ -554,6 +606,7 @@ async fn new_draft(
         .unwrap_or(0);
     let mut setup = recognised(&context, &sheets, index, None);
     setup.on_existing = on_existing.into();
+    setup.match_by_name = match_by_name;
     (setup.thread, setup.attachment) = of_chat.unzip();
     tx.purge_expired_imports().await.map_err(|e| internal(&e))?;
     let row = tx
@@ -654,38 +707,23 @@ async fn set_up(
         index != loaded.setup.sheet || header_row.is_some_and(|h| h != loaded.setup.header_row);
     if moved {
         let on_existing = loaded.setup.on_existing.clone();
+        let match_by_name = loaded.setup.match_by_name;
         // The rows the chat could change were those of the sheet as it was: none now.
         let (thread, attachment) = (loaded.setup.thread, loaded.setup.attachment);
         loaded.setup = recognised(&context, &loaded.sheets, index, header_row);
         loaded.setup.on_existing = on_existing;
+        loaded.setup.match_by_name = match_by_name;
         (loaded.setup.thread, loaded.setup.attachment) = (thread, attachment);
     }
     if let Some(mapping) = request.mapping {
         let width = plan::titles(&loaded.sheets[index], loaded.setup.header_row).len();
-        let mut out = BTreeMap::new();
-        let mut used = BTreeSet::new();
-        for (column, field) in mapping {
-            let column: u32 = column
-                .parse()
-                .ok()
-                .filter(|c| (*c as usize) < width)
-                .ok_or_else(|| invalid("Esa columna no está en la hoja."))?;
-            let Some(field) = field else {
-                continue;
-            };
-            if context.target(&field).is_none() {
-                return Err(invalid(format!(
-                    "El campo «{field}» no existe o no podés escribirlo."
-                )));
-            }
-            if !used.insert(field.clone()) {
-                return Err(invalid(
-                    "Dos columnas no pueden ser el mismo campo: dejá una sola.",
-                ));
-            }
-            out.insert(column, field);
+        loaded.setup.mapping = mapping_of(&context, width, mapping)?;
+    }
+    if let Some(match_by_name) = request.match_by_name {
+        if match_by_name && loaded.row.object != PRODUCT {
+            return Err(invalid("Buscar por nombre es solo para productos."));
         }
-        loaded.setup.mapping = out;
+        loaded.setup.match_by_name = match_by_name;
     }
     if let Some(on_existing) = request.on_existing {
         if on_existing != UPDATE && on_existing != SKIP {
@@ -741,6 +779,7 @@ fn review_dto(
         page_size,
         total_rows: matching.len() as u32,
         problems: plan.problems.clone(),
+        without_code: Some(plan.without_code).filter(|n| *n > 0),
     }
 }
 

@@ -186,6 +186,26 @@ export default function ColumnsStep({
         ))}
       </fieldset>
 
+      {load.matchByNameApplies ? (
+        <div className={`${CARD} space-y-1`}>
+          <label className="flex min-h-11 items-center gap-2 text-sm font-semibold text-text-main sm:min-h-9">
+            <input
+              type="checkbox"
+              className="size-4 shrink-0 accent-primary"
+              aria-describedby="match-by-name-description"
+              checked={load.matchByName ?? false}
+              disabled={saving}
+              onChange={(event) => void change({ matchByName: event.target.checked })}
+            />
+            Buscar por nombre los productos sin código
+          </label>
+          <p id="match-by-name-description" className="max-w-[65ch] text-sm text-text-muted">
+            Si en Sellium ya hay un producto con el mismo nombre, se usa ese en vez de crear otro. Las mayúsculas y los
+            acentos no cuentan. Los que tienen código se siguen buscando por código.
+          </p>
+        </div>
+      ) : null}
+
       <p className="text-sm text-text-muted">Todavía no se guardó nada.</p>
       <div className="flex flex-wrap justify-between gap-2">
         <button type="button" className={BUTTON} onClick={onBack}>
