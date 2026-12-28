@@ -18,7 +18,7 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -34,5 +34,5 @@ jobs:
           shared-key: backend-check
       - run: scripts/check.sh
         env:
-          # The shared runner takes 370-530 s for the same tree; the 480 s default is for a laptop.
-          CHECK_TIMEOUT_SECONDS: "780"
+          # The shared runner takes 420-780 s for the same tree; the 480 s default is for a laptop.
+          CHECK_TIMEOUT_SECONDS: "1200"
