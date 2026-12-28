@@ -298,20 +298,39 @@ impl TenantTx {
         Ok(())
     }
 
-    /// Puts a `running` reading whose file could not be got back to wait, without counting a
-    /// refusal; `false` once that has gone on for `grace_secs`.
-    pub async fn defer_lab_trial(&mut self, id: Uuid, grace_secs: i32) -> Result<bool, StoreError> {
-        let n = sqlx::query(
-            "UPDATE lab_trials SET state = 'pending', \
-               file_since = COALESCE(file_since, clock_timestamp()), \
-               not_before = clock_timestamp() + make_interval(secs => LEAST(GREATEST( \
-                 EXTRACT(EPOCH FROM clock_timestamp() - COALESCE(file_since, clock_timestamp())), \
-                 5), 30)::float8) \
-             WHERE tenant_id = $1 AND id = $2 AND state = 'running' \
-               AND COALESCE(file_since, clock_timestamp()) \
-                 > clock_timestamp() - make_interval(secs => $3)",
+    /// The storage gave a file of the test: its outage, if there was one, is over.
+    pub async fn end_lab_file_outage(&mut self, test: Uuid) -> Result<(), StoreError> {
+        sqlx::query(
+            "UPDATE lab_trials SET file_since = NULL \
+             WHERE tenant_id = $1 AND test_id = $2 AND file_since IS NOT NULL",
         )
         .bind(self.tenant_id)
+        .bind(test)
+        .execute(&mut **self)
+        .await?;
+        Ok(())
+    }
+
+    /// Puts a `running` reading whose file could not be got back to wait, without counting a
+    /// refusal; `false` once the outage of its test, the oldest `file_since` of its readings, has
+    /// gone on for `grace_secs`.
+    pub async fn defer_lab_trial(
+        &mut self,
+        test: Uuid,
+        id: Uuid,
+        grace_secs: i32,
+    ) -> Result<bool, StoreError> {
+        let n = sqlx::query(
+            "UPDATE lab_trials SET state = 'pending', file_since = o.since, \
+               not_before = clock_timestamp() + make_interval(secs => LEAST(GREATEST( \
+                 EXTRACT(EPOCH FROM clock_timestamp() - o.since), 5), 30)::float8) \
+             FROM (SELECT COALESCE(min(file_since), clock_timestamp()) AS since FROM lab_trials \
+                   WHERE tenant_id = $1 AND test_id = $2) o \
+             WHERE tenant_id = $1 AND test_id = $2 AND id = $3 AND state = 'running' \
+               AND o.since > clock_timestamp() - make_interval(secs => $4)",
+        )
+        .bind(self.tenant_id)
+        .bind(test)
         .bind(id)
         .bind(f64::from(grace_secs))
         .execute(&mut **self)

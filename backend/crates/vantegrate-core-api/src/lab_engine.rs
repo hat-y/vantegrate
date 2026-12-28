@@ -668,7 +668,9 @@ async fn file_of(
     })
 }
 
-/// How long a file that cannot be got is waited for before its reading spends its tries (S42).
+/// How long a test waits out a storage that gives no files before its readings spend their tries
+/// (S42). One wait for the whole test, renewed by any file got: a file missing alone waits while
+/// the others are read.
 const FILE_GRACE_SECS: i32 = 300;
 
 /// Why a reading cannot be asked.
@@ -854,6 +856,9 @@ async fn start(
     }
     let ids: Vec<Uuid> = slice.trials.iter().map(|t| t.id).collect();
     let mut started = tx.start_lab_trials(&ids).await?;
+    if files.values().any(|f| !matches!(f, Err(Unready::File))) {
+        tx.end_lab_file_outage(slice.test.id).await?;
+    }
     for trial in &slice.trials {
         let unready = match files.get(&trial.case_id) {
             Some(Ok(_)) => continue,
@@ -864,7 +869,9 @@ async fn start(
             continue;
         }
         let waits = matches!(unready, Unready::File)
-            && tx.defer_lab_trial(trial.id, FILE_GRACE_SECS).await?;
+            && tx
+                .defer_lab_trial(slice.test.id, trial.id, FILE_GRACE_SECS)
+                .await?;
         if !waits {
             tx.end_lab_trial(trial.id, &refused(trial, NO_FILE)).await?;
         }

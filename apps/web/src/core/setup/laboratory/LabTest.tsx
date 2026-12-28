@@ -29,7 +29,7 @@ import { POLL_MS, TESTS_KEY, tests } from './api';
 import { useModelName } from './useModelName';
 import { formatMicroUsd, formatSpent, labelOf, voucherOf } from './values';
 import { SETTINGS_HREF } from './section';
-import { casesHeadline, isRunning, progressOf, REASON_TEXT, VERDICT_LABEL } from './verdict';
+import { casesHeadline, isRunning, progressOf, reasonText, verdictLabel } from './verdict';
 
 const chip = 'inline-block rounded-full border px-2 py-0.5 text-xs font-semibold';
 const SERIOUS = `${chip} border-status-danger/30 bg-status-danger-soft text-status-danger`;
@@ -458,10 +458,10 @@ function Verdicts({ detail }: { detail: LabTestDetailDto }) {
         {/* Those that share the sentence under them stand together. */}
         {detail.results.map((r, index) => (
           <li key={r.model} className={index > 0 && detail.results[index - 1].reason !== r.reason ? 'mt-3' : ''}>
-            <p className="font-semibold [overflow-wrap:anywhere]">{`${triedName(r.model)}: ${VERDICT_LABEL[r.verdict]}`}</p>
+            <p className="font-semibold [overflow-wrap:anywhere]">{`${triedName(r.model)}: ${verdictLabel(r.verdict)}`}</p>
             {/* A sentence shared by results in a row is said once, under the last of them. */}
             {detail.results[index + 1]?.reason === r.reason ? null : (
-              <p className="text-sm text-panel-muted">{REASON_TEXT[r.reason](detail.marginPoints)}</p>
+              <p className="text-sm text-panel-muted">{reasonText(r.reason, detail.marginPoints)}</p>
             )}
           </li>
         ))}
@@ -488,8 +488,8 @@ function Ended({ detail, onOpen }: { detail: LabTestDetailDto; onOpen: (caseId: 
       <SetupPanel
         id="resultado"
         eyebrow={`Resultado · ${casesHeadline(test)}`}
-        title={several ? `${detail.results.length} modelos contra el de hoy` : VERDICT_LABEL[test.verdict!]}
-        subtitle={!several && test.reason ? REASON_TEXT[test.reason](detail.marginPoints) : undefined}
+        title={several ? `${detail.results.length} modelos contra el de hoy` : verdictLabel(test.verdict!)}
+        subtitle={!several && test.reason ? reasonText(test.reason, detail.marginPoints) : undefined}
         status={
           test.status === 'stopped' ? 'Frenada' : test.status === 'cap-reached' ? 'Llegó al máximo' : undefined
         }

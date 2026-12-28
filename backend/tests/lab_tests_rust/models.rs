@@ -545,6 +545,9 @@ async fn a_cut_of_the_storage_is_waited_out_for_five_minutes() {
     company.due_now().await;
     let done = company.ended(&id).await;
     assert_eq!(done["summary"]["status"], "finished");
+    // A file got ends the outage: the next one is waited for again.
+    let marked = "SELECT count(*) FROM lab_trials WHERE tenant_id = $1 AND file_since IS NOT NULL";
+    assert_eq!(company.count(marked).await, 0);
     assert_eq!(calls(&case, "read/good"), 6);
     assert_eq!(done["results"][0]["tried"]["connectionErrors"], 0);
     assert_eq!(company.ledger().await.len(), 6);
@@ -721,4 +724,74 @@ async fn a_test_of_the_first_version_reads_the_same() {
         verdicts(&done["results"]),
         [said(&tried, "undecided", "few-invoices")]
     );
+}
+
+/// S42: the wait is of the test, not of each reading: what had not been asked when the storage
+/// stopped does not get five more minutes of its own.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, OPENROUTER_STUB_ADDR and MinIO"]
+async fn one_outage_is_waited_for_once_by_the_whole_test() {
+    let company = Company::new().await;
+    let case = company.case(141).await;
+    company.reserve(&[&case]).await;
+    lose_files(&company, true).await;
+    let id = company.start("read/good").await;
+    let waiting = "SELECT count(*) FROM lab_trials WHERE tenant_id = $1 AND state = 'pending' \
+                   AND file_since IS NOT NULL AND not_before > now() + interval '1 second'";
+    let jobs = "SELECT count(*) FROM jobs WHERE tenant_id = $1 AND queue = 'lab.tests' \
+                AND state = 'running'";
+    company.until(waiting, 6).await;
+    company.until(jobs, 0).await;
+    // Only one reading saw the outage start, six minutes ago.
+    sqlx::query(
+        "UPDATE lab_trials SET file_since = CASE WHEN id = (SELECT id FROM lab_trials \
+           WHERE tenant_id = $1 ORDER BY id LIMIT 1) THEN now() - interval '6 minutes' END \
+         WHERE tenant_id = $1",
+    )
+    .bind(company.id)
+    .execute(&company.pool)
+    .await
+    .unwrap();
+    let refused = "SELECT count(*) FROM lab_trials WHERE tenant_id = $1 AND refusals > 0";
+    company.due_now().await;
+    company.until(refused, 6).await;
+    for _ in 0..2 {
+        company.until(jobs, 0).await;
+        company.due_now().await;
+    }
+    let done = company.ended(&id).await;
+    assert_eq!(done["summary"]["status"], "finished");
+    assert_eq!(done["results"][0]["tried"]["connectionErrors"], 3);
+    assert!(stub::requests_for(&case.file).is_empty());
+}
+
+/// S42: a file that never comes keeps nothing else from being read, and stopping does not wait
+/// for it.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, OPENROUTER_STUB_ADDR and MinIO"]
+async fn a_file_missing_for_ever_holds_up_no_other() {
+    let company = Company::new().await;
+    let cases = [company.case(118).await, company.case(119).await];
+    company.reserve(&[&cases[0], &cases[1]]).await;
+    sqlx::query(
+        "UPDATE stored_objects SET deleted_at = now() \
+         WHERE id = (SELECT object_id FROM lab_cases WHERE id = $1::uuid)",
+    )
+    .bind(&cases[0].id)
+    .execute(&company.pool)
+    .await
+    .unwrap();
+    let id = company.start("read/good").await;
+    asked(&cases[1], 6).await;
+    let read = "SELECT count(*) FROM lab_trials WHERE tenant_id = $1 AND state = 'done'";
+    company.until(read, 6).await;
+    assert_eq!(company.test(&id).await["summary"]["status"], "running");
+
+    let out = company.post(&format!("{TESTS}/{id}/stop"), json!({})).await;
+    out.ok(200);
+    let done = company.ended(&id).await;
+    assert_eq!(done["summary"]["status"], "stopped");
+    assert_eq!(done["summary"]["readingsDone"], 6);
+    assert_eq!(done["results"][0]["tried"]["connectionErrors"], 0);
+    assert!(stub::requests_for(&cases[0].file).is_empty());
 }

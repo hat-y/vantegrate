@@ -536,6 +536,14 @@ describe('Laboratorio › Pruebas', () => {
     expect(await screen.findByRole('heading', { name: 'Todavía no se puede decidir' })).toBeTruthy();
   });
 
+  it('shows a plain sentence for a verdict or a reason that a newer server sends', async () => {
+    at('&vista=pruebas&prueba=t1');
+    const summary = test_({ verdict: 'much-better' as never, reason: 'new-rule' as never });
+    open({ 'GET /tests': () => ({ body: { tests: [summary] } }), 'GET /tests/t1': () => ({ body: result({ summary }) }) });
+    expect(await screen.findByRole('heading', { name: 'Resultado nuevo' })).toBeTruthy();
+    expect(screen.getByText('Esta pantalla todavía no sabe explicar este resultado. Actualizá la página.')).toBeTruthy();
+  });
+
   const SENTENCES: Record<string, string> = {
     'serious-failure': 'En algunas facturas, el modelo probado se equivoca en datos graves más que el de hoy. Se confirmó leyéndolas varias veces más.',
     'loses-more': 'El modelo probado falla en bastantes más facturas de las que mejora.',
@@ -892,6 +900,27 @@ describe('Laboratorio › Nueva prueba con varios modelos y otros casos', () => 
     expect(modal.getByText(/Va a hacer 24 lecturas/)).toBeTruthy();
   });
 
+  it('drops the answers of an earlier form, also one that lands before the new form is asked', async () => {
+    const answers: ((reply: Reply) => void)[] = [];
+    const { estimates } = open({ 'POST /tests/estimate': () => new Promise<Reply>((done) => answers.push(done)) });
+    const modal = await newTest();
+    await waitFor(() => expect(answers).toHaveLength(1));
+    // The clock of the form stands still: the changed form is not asked yet.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      fireEvent.change(screen.getByLabelText('Facturas'), { target: { value: 'improve' } });
+      await act(async () => {
+        answers[0]({ body: estimate({ readings: 999 }) });
+        await vi.advanceTimersByTimeAsync(50);
+      });
+      expect(estimates()).toHaveLength(1);
+      expect(modal.queryByText(/999/)).toBeNull();
+      expect(modal.getByText('Calculando…')).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('asks once for a maximum typed letter by letter', async () => {
     const { estimates } = open();
     const modal = await newTest();
@@ -999,6 +1028,29 @@ describe('Laboratorio › una prueba de tres modelos', () => {
       'GPT Mini: ConvieneSale más barato o tarda menos, y no lee peor de lo que aceptás arriesgar (10 de cada 100 facturas).',
       'Llama: No convieneEl modelo probado falla en bastantes más facturas de las que mejora.',
     ]);
+  });
+
+  it('names a verdict it does not know beside the ones it does', async () => {
+    at('&vista=pruebas&prueba=t1');
+    const all = threeResult();
+    all.results[2].verdict = 'much-better' as never;
+    all.results[2].reason = 'new-rule' as never;
+    open({ 'GET /models': catalogue, 'GET /tests/t1': () => ({ body: all }) });
+    const verdicts = await screen.findByRole('list', { name: 'Resultado de cada modelo' });
+    await within(verdicts).findByText('Llama: Resultado nuevo');
+    expect(within(verdicts).getAllByRole('listitem')[2].textContent).toBe(
+      'Llama: Resultado nuevoEsta pantalla todavía no sabe explicar este resultado. Actualizá la página.',
+    );
+  });
+
+  it('names a verdict it does not know in the list of tests', async () => {
+    const models = [threeSummary.models[0], { model: TRIED, verdict: 'much-better', reason: 'new-rule' }];
+    const summary = { ...threeSummary, models: models as never };
+    open({ 'GET /models': catalogue, 'GET /tests': () => ({ body: { tests: [summary] } }) });
+    const table = await screen.findByRole('table', { name: 'Pruebas' });
+    await within(table).findByText('Claude Haiku');
+    const results = within(within(table).getAllByRole('row')[1]).getAllByRole('listitem');
+    expect(results[1].textContent).toBe('GPT MiniResultado nuevo');
   });
 
   it('does not say that when only one is better', async () => {

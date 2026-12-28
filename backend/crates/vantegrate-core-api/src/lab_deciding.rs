@@ -428,7 +428,21 @@ fn fields(cases: &[Case]) -> Vec<LabFieldFailuresDto> {
     out
 }
 
+/// The cases as this comparison takes them (S37): the one in use also reads again for the other
+/// models of the test, and those readings are not part of it.
+fn own(cases: &[Case]) -> Vec<Case> {
+    let mine = candidates(cases);
+    let mut out = cases.to_vec();
+    for (i, case) in out.iter_mut().enumerate() {
+        if !mine.contains(&i) {
+            case.used.retain(|t| t.number <= LAB_TEST_READINGS);
+        }
+    }
+    out
+}
+
 pub(crate) fn decide(cases: &[Case], rules: Rules) -> Decision {
+    let cases = &own(cases);
     let compared: Vec<Vec<&Case>> = invoices(cases)
         .into_values()
         .filter(|copies| {

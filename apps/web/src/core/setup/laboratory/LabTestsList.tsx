@@ -11,7 +11,7 @@ import { LoadFailure } from '@/core/setup/components/ui/LoadFailure';
 import { POLL_MS, TESTS_KEY, tests } from './api';
 import { useModelName } from './useModelName';
 import { formatSpent } from './values';
-import { casesLabel, isRunning, progressOf, VERDICT_LABEL } from './verdict';
+import { casesLabel, isRunning, progressOf, verdictLabel } from './verdict';
 
 const CHIP_TONE: Record<string, string> = {
   better: 'border-status-success/30 bg-status-success-soft text-status-success',
@@ -32,7 +32,7 @@ function ResultChip({ test, nameOf }: { test: LabTestDto; nameOf: (id: string) =
         {test.models.map((m) => (
           <li key={m.model} className="flex flex-wrap items-center gap-x-2">
             <span className="[overflow-wrap:anywhere]">{nameOf(m.model)}</span>
-            {m.verdict ? <span className={chipStyle(m.verdict)}>{VERDICT_LABEL[m.verdict]}</span> : null}
+            {m.verdict ? <span className={chipStyle(m.verdict)}>{verdictLabel(m.verdict)}</span> : null}
           </li>
         ))}
       </ul>
@@ -40,7 +40,7 @@ function ResultChip({ test, nameOf }: { test: LabTestDto; nameOf: (id: string) =
   }
   return (
     <span className={chipStyle(test.verdict)}>
-      {test.verdict ? VERDICT_LABEL[test.verdict] : `En curso · ${progressOf(test)}`}
+      {test.verdict ? verdictLabel(test.verdict) : `En curso · ${progressOf(test)}`}
     </span>
   );
 }

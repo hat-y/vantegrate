@@ -1,14 +1,20 @@
 import type { LabTestDto, LabVerdict, LabVerdictReason } from '@vantegrate/api-types';
 
-export const VERDICT_LABEL: Record<`${LabVerdict}`, string> = {
+const VERDICT_LABEL: Record<`${LabVerdict}`, string> = {
   'better': 'Conviene',
   'worse': 'No conviene',
   'no-difference': 'Sin diferencia comprobada',
   'undecided': 'Todavía no se puede decidir',
 };
 
+// The server is deployed first: it may send a verdict or a reason this page does not know.
+export const verdictLabel = (verdict: `${LabVerdict}`): string => VERDICT_LABEL[verdict] ?? 'Resultado nuevo';
+
+export const reasonText = (reason: `${LabVerdictReason}`, margin: number): string =>
+  REASON_TEXT[reason]?.(margin) ?? 'Esta pantalla todavía no sabe explicar este resultado. Actualizá la página.';
+
 /** One sentence per reason; `margin` is the points of quality the test accepted to risk. */
-export const REASON_TEXT: Record<`${LabVerdictReason}`, (margin: number) => string> = {
+const REASON_TEXT: Record<`${LabVerdictReason}`, (margin: number) => string> = {
   'serious-failure': () =>
     'En algunas facturas, el modelo probado se equivoca en datos graves más que el de hoy. Se confirmó leyéndolas varias veces más.',
   'loses-more': () => 'El modelo probado falla en bastantes más facturas de las que mejora.',

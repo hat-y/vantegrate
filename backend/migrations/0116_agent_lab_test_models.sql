@@ -8,7 +8,8 @@
 -- `picked` says the cases were not a whole group (`case_group` then means nothing), and `from_test`
 -- the test they failed in.
 -- `lab_trials`: `candidate` says which of the models tried reads; the readings of the one in use
--- are shared by all of them. `file_since` is when the file could first not be got.
+-- are shared by all of them. `file_since` marks a reading that waited for its file: the oldest of a
+-- test is when its storage stopped giving files, and all are cleared when it gives one.
 
 ALTER TABLE lab_tests
     ADD COLUMN more_models TEXT[] NOT NULL DEFAULT '{}' CHECK (cardinality(more_models) <= 2),

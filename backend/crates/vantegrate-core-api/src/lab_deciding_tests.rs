@@ -1112,3 +1112,44 @@ fn picked_cases_say_only_a_confirmed_serious_failure() {
     confirm(&mut cases[9], R::Pass, R::Serious);
     assert_eq!(said(&cases, picked), (Worse, Why::SeriousFailure));
 }
+
+#[test]
+fn the_saving_limit_is_divided_by_the_models_tried() {
+    let mut cases = good(40);
+    for c in cases.iter_mut().take(28) {
+        for t in &mut c.tried {
+            t.cost_micro_usd = Some(400);
+        }
+    }
+    assert_eq!(said(&cases, RULES), (Better, Why::Cheaper));
+    let three = Rules { models: 3, ..RULES };
+    assert_eq!(said(&cases, three), (NoDifference, Why::NotProven));
+}
+
+/// Fifty invoices of which the model costs half; it failed the first one seriously, so both read it
+/// ten more times.
+fn cheaper_with_a_confirmation_of_its_own() -> Vec<Case> {
+    let mut cases = half_price();
+    cases[0].tried[0] = trial(1, R::Serious, 500, 1000);
+    confirm(&mut cases[0], R::Pass, R::Pass);
+    cases
+}
+
+#[test]
+fn confirmations_made_for_another_model_change_nothing_of_this_one() {
+    let alone = cheaper_with_a_confirmation_of_its_own();
+    // The one in use read the second invoice again for another model: failing, and without a cost.
+    let mut beside = alone.clone();
+    for n in 4..14 {
+        let mut t = trial(n, R::Serious, 9000, 9000);
+        t.unknown_cost = true;
+        t.cost_micro_usd = None;
+        beside[1].used.push(t);
+    }
+    let whole = |cases: &[Case]| format!("{:?}", decide(cases, RULES));
+    assert_eq!(said(&alone, RULES), (Better, Why::Cheaper));
+    assert_eq!(whole(&beside), whole(&alone));
+    // Its own count.
+    beside[0].used[3].unknown_cost = true;
+    assert_eq!(said(&beside, RULES), (NoDifference, Why::NotProven));
+}
