@@ -11,8 +11,8 @@ Two deliveries: T1-T2, then T3-T4. Nothing is pushed or deployed without the own
 - S5 For S1 the model is told the titles of the columns it did not recognise («Hoy no los ve; no son las filas, pero es un poco más de información que sale del archivo», accepted by the owner, L2). Rows without problems never.
 
 ## Tasks
-- [ ] T1 (S1, S5) columns. Route: worker.
-- [ ] T2 (S2) products without a code. Route: the same worker, after T1.
+- [x] T1 (S1, S5) columns. Route: worker. afba0113, 278cede8, 2986a5dd.
+- [x] T2 (S2) products without a code. Route: the same worker, after T1. afba0113, 885c8b0a, 278cede8.
 - [ ] T3 (S3) sheets, and asking when it does not match. Route: worker, second delivery.
 - [ ] T4 (S4) categories alone. Route: worker, second delivery.
 - [ ] T5 independent verification and a talk with the real model, per delivery.
@@ -38,3 +38,4 @@ Two deliveries: T1-T2, then T3-T4. Nothing is pushed or deployed without the own
 - L5 A load whose sheet or titles were moved on the screen stays closed to the chat also after `columns` or `match_by_name`.
 - L6 The title of a field the person may not write («Costo») is told as not loaded, never its cells; assigning to it is refused like a field that does not exist.
 - L7 Native review of afba0113 and 885c8b0a: approved, four warnings, all fixed after it. Two rules changed: a row good in the file that a later change of the chat (columns, or looking up by name) makes wrong is told by number and reason, never what it says; and names equal only without the ñ («Caña», «Cana») are a problem of the row, not the same product.
+- L8 2986a5dd with `main` 7ce59488 merged, one step at a time: fmt, clippy, typeshare, typecheck and lint clean; unit 909; contracts core 683, vantios_a 118, vantios_b 287, vantios_c 99; web 5.638 (1 skipped). The review of 10.000 rows by name takes 1,1 s. Shards records and chat left to CI. Read three times by an independent verifier, without running; 2986a5dd itself, which closes what the third reading found, was not read again. Pending: the talk with the real model (the key of OpenRouter is not in the session).
