@@ -36,6 +36,7 @@ const TABLES: [(&str, &[&str]); 3] = [
             "latency_ms",
             "charged",
             "cost_micro_usd",
+            "file_since",
         ],
     ),
 ];
@@ -98,6 +99,9 @@ async fn the_tests_of_the_laboratory_force_rls_with_minimal_grants() {
     }
 }
 
+static MODELS: std::sync::LazyLock<Vec<String>> =
+    std::sync::LazyLock::new(|| vec!["c/d".to_string(), "e/f".to_string()]);
+
 async fn enter(tx: &mut TenantTx, tenant: Uuid) {
     sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
         .bind(tenant.to_string())
@@ -158,16 +162,21 @@ async fn a_test_stays_in_its_company_and_a_reading_is_written_once() {
     let new = |id| NewLabTest {
         id,
         used_model: "a/b",
-        tried_model: "c/d",
+        models: &MODELS,
         case_group: "reserved",
+        picked: None,
+        from_test: None,
         max_cost_cents: 100,
         settings: "{}",
         actor: user,
     };
     tx.insert_lab_test(&new(id)).await.unwrap();
-    let cases = tx.copy_lab_cases(id, "reserved").await.unwrap();
-    assert!(cases.contains(&case));
-    tx.insert_lab_trials(id, &[case], 1..=1).await.unwrap();
+    let cases = tx.lab_selected_cases(Some("reserved"), None).await.unwrap();
+    assert!(cases.iter().any(|c| c.0 == case));
+    tx.copy_lab_cases(id, &[case]).await.unwrap();
+    tx.insert_lab_trials(id, &[(case, false, 0)], 1..=1)
+        .await
+        .unwrap();
     let trial = tx.lab_trials(id, Some(case)).await.unwrap()[0].id;
     let done = LabTrialEnd {
         state: "failed",

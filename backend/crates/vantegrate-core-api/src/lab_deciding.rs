@@ -9,10 +9,10 @@ use vantegrate_core_types::agent_lab_tests::{
 
 use crate::lab_grading::Failure;
 
-/// One-tail level of every test of the decision.
+/// One-tail level of every test of the decision, shared by the models tried (S37).
 const ALPHA: f64 = 0.025;
-/// Half of it for each of cost and time: either one is enough to say «cheaper».
-const CHEAPER_ALPHA: f64 = ALPHA / 2.0;
+/// Tail of the limit of the invoices a cheaper model may lose, shared too.
+const MARGIN_TAIL: f64 = 0.05;
 
 /// A reading that came.
 #[derive(Debug, Clone, Default)]
@@ -61,6 +61,10 @@ pub(crate) struct Rules {
     /// Everything that had to be read was.
     pub finished: bool,
     pub margin_points: i32,
+    /// The cases were picked: nothing is recommended for or against but a serious failure.
+    pub picked: bool,
+    /// Models tried in the test: every limit of error is divided by them.
+    pub models: usize,
 }
 
 /// What one version did with one case, over the first rounds.
@@ -88,6 +92,8 @@ pub(crate) struct Decision {
     pub shown: Vec<usize>,
     /// Indexes of the cases whose serious failure was confirmed (`true`) or has to be looked at.
     pub serious: Vec<(usize, bool)>,
+    pub lost_invoices: BTreeSet<String>,
+    pub won_invoices: BTreeSet<String>,
 }
 
 /// A marked case fails seriously with any datum that counts.
@@ -201,7 +207,7 @@ type Again = ((usize, usize), (usize, usize));
 /// test over all of them together. When it does not prove it, each invoice is looked at: where the
 /// new one did not fail more times than the one in use in the ten, it is left out. Fewer than ten
 /// clear nothing: what was lost could have failed.
-fn confirmed(cases: &[Case]) -> Vec<(usize, bool)> {
+fn confirmed(cases: &[Case], alpha: f64) -> Vec<(usize, bool)> {
     let again: Vec<(usize, Option<Again>)> = candidates(cases)
         .into_iter()
         .map(|i| {
@@ -214,7 +220,7 @@ fn confirmed(cases: &[Case]) -> Vec<(usize, bool)> {
         .iter()
         .map(|(_, both)| both.map(|(t, u)| (t.0, u.0, t.1, u.1)))
         .collect();
-    let proven = strata.is_some_and(|s| stratified_tail(&s) <= ALPHA);
+    let proven = strata.is_some_and(|s| stratified_tail(&s) <= alpha);
     let whole = |(t, u): Again| t.1.min(u.1) >= LAB_TEST_CONFIRMATIONS as usize;
     let with_losses: BTreeSet<&str> = again
         .iter()
@@ -335,6 +341,7 @@ fn lower(
     compared: &[Vec<&Case>],
     medians: Option<(i64, i64)>,
     measure: fn(&Trial) -> Option<i64>,
+    alpha: f64,
 ) -> bool {
     let median_falls = medians.is_some_and(|(used, tried)| used > 0 && tried * 100 <= used * 80);
     let falls = compared
@@ -345,7 +352,7 @@ fn lower(
             used > 0 && m > 0 && tried * n * 100 <= used * m * 80
         })
         .count();
-    median_falls && sign_tail(count(falls), count(compared.len())) <= CHEAPER_ALPHA
+    median_falls && sign_tail(count(falls), count(compared.len())) <= alpha
 }
 
 /// Cheaper or quicker by a fifth, and the other measure's median not a fifth higher. With a cost
@@ -355,6 +362,8 @@ fn cheaper(
     compared: &[Vec<&Case>],
     used: &LabVersionResultDto,
     tried: &LabVersionResultDto,
+    // For each of cost and time: either one is enough to say «cheaper».
+    alpha: f64,
 ) -> bool {
     let unknown = cases
         .iter()
@@ -374,8 +383,8 @@ fn cheaper(
         Outcome::Read(m) => m.latency_ms.map(i64::from),
         _ => None,
     };
-    (lower(compared, cost, |t| t.cost_micro_usd) && !higher(time))
-        || (lower(compared, time, latency) && !higher(cost))
+    (lower(compared, cost, |t| t.cost_micro_usd, alpha) && !higher(time))
+        || (lower(compared, time, latency, alpha) && !higher(cost))
 }
 
 fn fields(cases: &[Case]) -> Vec<LabFieldFailuresDto> {
@@ -419,7 +428,21 @@ fn fields(cases: &[Case]) -> Vec<LabFieldFailuresDto> {
     out
 }
 
+/// The cases as this comparison takes them (S37): the one in use also reads again for the other
+/// models of the test, and those readings are not part of it.
+fn own(cases: &[Case]) -> Vec<Case> {
+    let mine = candidates(cases);
+    let mut out = cases.to_vec();
+    for (i, case) in out.iter_mut().enumerate() {
+        if !mine.contains(&i) {
+            case.used.retain(|t| t.number <= LAB_TEST_READINGS);
+        }
+    }
+    out
+}
+
 pub(crate) fn decide(cases: &[Case], rules: Rules) -> Decision {
+    let cases = &own(cases);
     let compared: Vec<Vec<&Case>> = invoices(cases)
         .into_values()
         .filter(|copies| {
@@ -442,22 +465,26 @@ pub(crate) fn decide(cases: &[Case], rules: Rules) -> Decision {
     let (won_n, lost_n) = (count(won.len()), count(lost.len()));
     let used = version(cases, &compared, false);
     let tried = version(cases, &compared, true);
-    let serious = confirmed(cases);
+    let shares = rules.models.max(1) as f64;
+    let alpha = ALPHA / shares;
+    let serious = confirmed(cases, alpha);
 
     let enough = comparable >= LAB_TEST_MIN_INVOICES;
     // Over the first three rounds of either version, more than 5 % never came.
     let lossy = [&used, &tried]
         .iter()
         .any(|v| v.connection_errors * 20 > v.readings + v.connection_errors);
-    let clearly = |a: i32, b: i32| sign_tail(a, a + b) <= ALPHA;
+    let clearly = |a: i32, b: i32| sign_tail(a, a + b) <= alpha;
     use LabVerdict::{Better, NoDifference, Undecided, Worse};
     use LabVerdictReason as Why;
     let (verdict, reason) = if serious.iter().any(|(_, proven)| *proven) {
         (Worse, Why::SeriousFailure)
-    } else if rules.finished && enough && clearly(lost_n, won_n) {
+    } else if rules.finished && !rules.picked && enough && clearly(lost_n, won_n) {
         (Worse, Why::LosesMore)
     } else if !rules.finished {
         (Undecided, Why::NotFinished)
+    } else if rules.picked {
+        (Undecided, Why::PickedCases)
     } else if rules.improve_group {
         (Undecided, Why::ImproveGroup)
     } else if lossy {
@@ -468,8 +495,9 @@ pub(crate) fn decide(cases: &[Case], rules: Rules) -> Decision {
         (NoDifference, Why::SeriousToReview)
     } else if clearly(won_n, lost_n) {
         (Better, Why::WinsMore)
-    } else if upper_bound(lost_n, comparable) <= f64::from(rules.margin_points) / 100.0
-        && cheaper(cases, &compared, &used, &tried)
+    } else if upper_bound_at(lost_n, comparable, MARGIN_TAIL / shares)
+        <= f64::from(rules.margin_points) / 100.0
+        && cheaper(cases, &compared, &used, &tried, alpha / 2.0)
     {
         (Better, Why::Cheaper)
     } else {
@@ -499,6 +527,8 @@ pub(crate) fn decide(cases: &[Case], rules: Rules) -> Decision {
         tried,
         shown,
         serious,
+        lost_invoices: lost.into_iter().map(str::to_string).collect(),
+        won_invoices: won.into_iter().map(str::to_string).collect(),
     }
 }
 
@@ -541,9 +571,24 @@ fn stratified_tail(strata: &[(usize, usize, usize, usize)]) -> f64 {
     total.iter().skip(observed).sum::<f64>().min(1.0)
 }
 
-/// Upper limit of Clopper-Pearson, one tail at 95 %: the largest rate that would still give
-/// `events` or fewer out of `trials` one time in twenty.
+/// Comparable invoices a model tried among `models` needs, losing none, to be recommended for
+/// being cheaper.
+pub(crate) fn invoices_for_cheaper(margin_points: i32, models: usize) -> i32 {
+    let tail = MARGIN_TAIL / models.max(1) as f64;
+    let margin = f64::from(margin_points.max(1)) / 100.0;
+    (LAB_TEST_MIN_INVOICES..10_000)
+        .find(|n| upper_bound_at(0, *n, tail) <= margin)
+        .unwrap_or(10_000)
+}
+
+/// [`upper_bound_at`] at 95 %.
 fn upper_bound(events: i32, trials: i32) -> f64 {
+    upper_bound_at(events, trials, MARGIN_TAIL)
+}
+
+/// Upper limit of Clopper-Pearson, one tail: the largest rate that would still give `events` or
+/// fewer out of `trials` with probability `tail`.
+fn upper_bound_at(events: i32, trials: i32, tail: f64) -> f64 {
     if events >= trials {
         return 1.0;
     }
@@ -560,7 +605,7 @@ fn upper_bound(events: i32, trials: i32) -> f64 {
     let (mut low, mut high) = (0.0f64, 1.0f64);
     for _ in 0..50 {
         let middle = (low + high) / 2.0;
-        if at_most(middle) > 0.05 {
+        if at_most(middle) > tail {
             low = middle;
         } else {
             high = middle;

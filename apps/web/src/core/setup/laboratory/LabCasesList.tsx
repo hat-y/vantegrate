@@ -29,10 +29,12 @@ export function LabCasesList({
   notice,
   onNotice,
   onOpen,
+  onTry,
 }: {
   notice: string | null;
   onNotice: (next: string | null) => void;
   onOpen: (id: string) => void;
+  onTry: (ids: string[]) => void;
 }) {
   const id = useId();
   const client = useQueryClient();
@@ -86,7 +88,7 @@ export function LabCasesList({
       {deleted ? (
         <span className="font-semibold [overflow-wrap:anywhere]">{nameOf(c)}</span>
       ) : (
-        <button type="button" className={setupRowLink} onClick={() => onOpen(c.id)}>
+        <button type="button" className={`${setupRowLink} whitespace-normal! [overflow-wrap:anywhere]`} onClick={() => onOpen(c.id)}>
           {nameOf(c)}
         </button>
       )}
@@ -109,7 +111,7 @@ export function LabCasesList({
     {
       key: 'case',
       header: 'Caso',
-      minWidth: 240,
+      minWidth: 180,
       rowHeader: true,
       cell: (c) => (
         <div className="whitespace-normal">
@@ -118,11 +120,11 @@ export function LabCasesList({
         </div>
       ),
     },
-    { key: 'issued', header: 'Emisión', minWidth: 100, cell: (c) => isoToDmy(c.issueDate) },
-    { key: 'total', header: 'Total', minWidth: 120, align: 'right', cell: totalOf },
-    { key: 'group', header: 'Grupo', minWidth: 120, cell: (c) => GROUP_LABEL[c.group] },
-    { key: 'origin', header: 'De dónde salió', minWidth: 130, cell: originOf },
-    { key: 'corrected', header: 'Corregido', minWidth: 110, cell: correctedOf },
+    { key: 'issued', header: 'Emisión', width: 110, cell: (c) => isoToDmy(c.issueDate) },
+    { key: 'total', header: 'Total', width: 110, align: 'right', cell: totalOf },
+    { key: 'group', header: 'Grupo', width: 125, cell: (c) => GROUP_LABEL[c.group] },
+    { key: 'origin', header: 'De dónde salió', headerNode: <span className="block whitespace-normal">De dónde salió</span>, width: 100, cell: originOf },
+    { key: 'corrected', header: 'Corregido', width: 115, cell: correctedOf },
     ...(deleted ? [{ key: 'actions', header: 'Acciones', minWidth: 140, cell: recover }] : []),
   ];
 
@@ -190,6 +192,9 @@ export function LabCasesList({
                 <span className="mr-auto text-sm font-semibold text-text-main">
                   {plural(ids.length, 'elegido', 'elegidos')}
                 </span>
+                <button type="button" className={setupBtn} onClick={() => onTry(ids)}>
+                  Probar estos
+                </button>
                 <button
                   type="button"
                   className={setupBtn}
