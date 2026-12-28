@@ -900,6 +900,19 @@ async fn store(state: &AppState, principal: &Principal, draft: Draft) -> Result<
     kept
 }
 
+/// [`clean_name`] without the zero-width and direction characters, which hide or reorder text.
+pub(crate) fn lab_file_name(raw: &str) -> String {
+    let visible: String = raw
+        .chars()
+        .filter(|c| {
+            !matches!(c,
+                '\u{61c}' | '\u{180e}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
+                | '\u{2060}'..='\u{2069}' | '\u{feff}')
+        })
+        .collect();
+    clean_name(&visible)
+}
+
 async fn create(
     State(state): State<AppState>,
     principal: Principal,
@@ -908,7 +921,7 @@ async fn create(
     gate(&principal)?;
     let req: LabCaseCreateRequest = parse_json(&body)?;
     drop(body);
-    let file_name = clean_name(&req.file_name.replace('\0', ""));
+    let file_name = lab_file_name(&req.file_name);
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(&req.base64)
         .map_err(|_| refuse("/base64", "Subí un PDF o una imagen JPG, PNG o WebP."))?;
@@ -1003,7 +1016,7 @@ async fn bring(
         .map(|(f, v)| (f.to_string(), v.filter(|v| !v.is_empty())))
         .collect();
     let draft = Draft {
-        file_name: clean_name(row.file_name.as_deref().unwrap_or_default()),
+        file_name: lab_file_name(row.file_name.as_deref().unwrap_or_default()),
         content_type,
         bytes,
         values,

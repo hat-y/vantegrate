@@ -294,4 +294,19 @@ describe('Laboratorio › los grupos (S48)', () => {
     const asked = await screen.findByRole('dialog');
     for (const line of LINES) expect(within(asked).getByText(line)).toBeTruthy();
   });
+
+  it('are explained above the ones to review, with no case yet', async () => {
+    open({ 'GET /cases/reviews': () => list(row('a')), 'GET /cases': () => ({ body: { cases: [], improveInvoices: 0, reservedInvoices: 0, reading: 0, toReview: 1 } }) });
+    const help = await screen.findByText(LINES[0]);
+    const pending = await screen.findByRole('heading', { name: 'Por revisar (1)' });
+    expect(help.compareDocumentPosition(pending) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByText(/para mejorar y/)).toBeNull();
+  });
+
+  it('are not said on an empty screen', async () => {
+    open();
+    expect(await screen.findByText('Todavía no hay casos')).toBeTruthy();
+    expect(screen.queryByText(LINES[0])).toBeNull();
+    expect(screen.queryByText(/para mejorar y/)).toBeNull();
+  });
 });

@@ -143,9 +143,11 @@ export function LabCasesList({
     ...(deleted ? [{ key: 'actions', header: 'Acciones', minWidth: 140, cell: recover }] : []),
   ];
 
-  const invoices = list.data
+  const invoices = list.data?.cases.length
     ? `${plural(list.data.improveInvoices, 'factura', 'facturas')} para mejorar y ${plural(list.data.reservedInvoices, 'reservada', 'reservadas')}`
     : undefined;
+  // With nothing uploaded yet there is nothing to explain.
+  const explain = !!invoices || !!(list.data && list.data.toReview + list.data.reading > 0);
 
   return (
     <div className="space-y-3">
@@ -154,13 +156,13 @@ export function LabCasesList({
           {notice}
         </p>
       ) : null}
-      <PendingReviews deleted={deleted} busy={act.isPending} onOpen={onReview} onRestore={restoreReview} />
-      {invoices && !deleted ? (
+      {explain && !deleted ? (
         <div className="space-y-1">
-          <p className="text-sm font-semibold text-text-main">{invoices}</p>
+          {invoices ? <p className="text-sm font-semibold text-text-main">{invoices}</p> : null}
           <GroupHelp />
         </div>
       ) : null}
+      <PendingReviews deleted={deleted} busy={act.isPending} onOpen={onReview} onRestore={restoreReview} />
       {failure && !asking ? (
         <p role="alert" className="text-sm font-medium text-status-danger">
           {failure}

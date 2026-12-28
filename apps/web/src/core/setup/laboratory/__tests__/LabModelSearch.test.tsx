@@ -147,6 +147,57 @@ describe('Laboratorio › elegir un modelo buscándolo (S43)', () => {
     expect([USED, OPENAI]).not.toContain(posts()[0].body?.model);
   });
 
+  const PRICE = 'US$ 0,20 / 0,80 por millón';
+  const described = (box: HTMLElement) =>
+    (box.getAttribute('aria-describedby') ?? '')
+      .split(' ')
+      .map((id) => document.getElementById(id)?.textContent ?? '')
+      .join(' ');
+
+  it('keeps the price of the chosen one in sight, in «Probar»', async () => {
+    open();
+    const box = await ready();
+    expect(screen.getByText('US$ 0,10 / 0,40 por millón')).toBeTruthy();
+    type(box, 'gpt');
+    key(box, 'Enter');
+    expect(screen.getByText(PRICE)).toBeTruthy();
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(described(box)).toContain(PRICE);
+  });
+
+  it('keeps it in «Nueva prueba» too', async () => {
+    at('&vista=pruebas');
+    open();
+    await click('Nueva prueba');
+    const box = await combo('Modelo a probar');
+    fireEvent.click(box);
+    fireEvent.click(await screen.findByRole('option', { name: /GPT Mini/ }));
+    expect(screen.getByText(PRICE)).toBeTruthy();
+  });
+
+  it('writes the whole name under a field too narrow for it', async () => {
+    vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockReturnValue(400);
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(200);
+    open();
+    await ready();
+    expect(screen.getByText('Gemini Lite, el de hoy · US$ 0,10 / 0,40 por millón')).toBeTruthy();
+    vi.restoreAllMocks();
+  });
+
+  it('shows the chosen one again on leaving without picking, however one leaves', async () => {
+    open();
+    const box = await ready();
+    box.focus();
+    type(box, 'gpt');
+    fireEvent.blur(box);
+    expect(box.value).toBe('Gemini Lite, el de hoy');
+    // Coming back, the search is still there to be picked from.
+    fireEvent.focus(box);
+    expect(box.value).toBe('gpt');
+    fireEvent.click(screen.getByRole('option', { name: /GPT Mini/ }));
+    expect(box.value).toBe('GPT Mini');
+  });
+
   it('brings the whole list into sight when it opens', async () => {
     const shown = vi.fn();
     Element.prototype.scrollIntoView = function (this: Element) {

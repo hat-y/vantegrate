@@ -51,6 +51,11 @@ export function ModelSearch({
   disabled?: boolean;
 }) {
   const listId = useId();
+  const underId = useId();
+  /** The focus left without a pick: the field says the chosen one again. */
+  const [left, setLeft] = useState(false);
+  /** The field is too narrow for the chosen name. */
+  const [cut, setCut] = useState(false);
   const field = useRef<HTMLInputElement>(null);
   const root = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLUListElement>(null);
@@ -59,6 +64,12 @@ export function ModelSearch({
   const chosen = choices.find((c) => c.id === value);
   const found = !open ? [] : open.query?.trim() ? choices.filter((c) => matches(c, open.query!)) : choices;
   const at = Math.min(open?.at ?? 0, found.length - 1);
+
+  const under = chosen ? [cut ? shown(chosen) : null, chosen.price].filter(Boolean).join(' · ') : '';
+  useLayoutEffect(() => {
+    const el = field.current;
+    if (el && (!open || left)) setCut(el.scrollWidth > el.clientWidth);
+  });
 
   // A press elsewhere, and not the focus leaving: closing before the press lands would move its target.
   useEffect(() => {
@@ -115,6 +126,7 @@ export function ModelSearch({
       <input
         ref={field}
         {...aria}
+        aria-describedby={[aria['aria-describedby'], under ? underId : null].filter(Boolean).join(' ') || undefined}
         type="text"
         role="combobox"
         aria-autocomplete="list"
@@ -125,17 +137,30 @@ export function ModelSearch({
         spellCheck={false}
         placeholder="Buscar un modelo"
         className={setupInput}
-        value={open?.query ?? (chosen ? shown(chosen) : '')}
+        value={(left ? null : open?.query) ?? (chosen ? shown(chosen) : '')}
         disabled={disabled}
         onClick={(event) => {
           // Selected, so that typing replaces the name instead of adding to it.
           event.currentTarget.select();
           show();
         }}
-        onFocus={(event) => event.currentTarget.select()}
-        onChange={(event) => setOpen({ query: event.target.value, at: 0 })}
+        onFocus={(event) => {
+          setLeft(false);
+          event.currentTarget.select();
+        }}
+        // Only the text changes: closing here would move what is being pressed.
+        onBlur={() => setLeft(true)}
+        onChange={(event) => {
+          setLeft(false);
+          setOpen({ query: event.target.value, at: 0 });
+        }}
         onKeyDown={onKeyDown}
       />
+      {under ? (
+        <p id={underId} className="mt-1 text-xs tabular-nums text-text-muted [overflow-wrap:anywhere]">
+          {under}
+        </p>
+      ) : null}
       {open ? (
         <>
           <ul

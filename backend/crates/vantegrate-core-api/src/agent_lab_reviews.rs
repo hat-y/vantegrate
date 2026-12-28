@@ -35,11 +35,12 @@ use vantegrate_core_types::modules::ARCONTE;
 
 use crate::agent_lab_cases::{
     Values, add_case, case_data, case_ids, checked, checked_lines, done, duplicate, ensure_room,
-    finish, format_tax_ids, full, gate, names, refuse, run_gate, running, stored, writing,
+    finish, format_tax_ids, full, gate, lab_file_name, names, refuse, run_gate, running, stored,
+    writing,
 };
 use crate::app::AppState;
 use crate::arconte::{iso, reading_available};
-use crate::arconte_intake::{clean_name, delete_quietly, judge};
+use crate::arconte_intake::{delete_quietly, judge};
 use crate::auth::parse_json;
 use crate::capability::Principal;
 use crate::error::{ApiError, code};
@@ -278,7 +279,7 @@ async fn upload(
     run_gate(&principal)?;
     let req: LabReviewUploadRequest = parse_json(&body)?;
     drop(body);
-    let file_name = clean_name(&req.file_name.replace('\0', ""));
+    let file_name = lab_file_name(&req.file_name);
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(&req.base64)
         .map_err(|_| refuse("/base64", "Subí un PDF o una imagen JPG, PNG o WebP."))?;

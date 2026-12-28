@@ -790,3 +790,26 @@ async fn one_deleted_while_read_and_refused_is_cancelled_and_costs_nothing() {
     assert_eq!(calls_for(&file), 1);
     assert!(company.ledger().await.is_empty());
 }
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, OPENROUTER_STUB_ADDR and MinIO"]
+async fn a_file_name_is_stored_without_characters_that_hide_or_reorder_text() {
+    let company = Company::new().await;
+    let dirty = "\u{202e}fac\u{200b}tu\u{2066}ra\u{2069}\u{feff}\u{7}.pdf";
+
+    let mut body = upload_body(&pdf(""));
+    body["fileName"] = json!(dirty);
+    let out = company.post(REVIEWS, body).await;
+    let id = out.ok(201)["summary"]["id"].as_str().unwrap().to_string();
+    assert_eq!(out.body["summary"]["fileName"], "factura.pdf");
+    read_done(&company, &id).await;
+
+    let mut body = upload_body(&pdf(""));
+    body["fileName"] = json!(dirty);
+    body["severe"] = json!(false);
+    body["fields"] = json!([{ "field": "supplierName", "value": "Uno" }]);
+    body["lines"] = json!([]);
+    body["reading"] = Value::Null;
+    let out = company.post(CASES, body).await;
+    assert_eq!(out.ok(201)["summary"]["fileName"], "factura.pdf");
+}

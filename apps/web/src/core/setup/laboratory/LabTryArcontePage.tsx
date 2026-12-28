@@ -436,7 +436,7 @@ export function LabTryArcontePage() {
               </span>
               {canRun ? (
                 <>
-                  <UploadButton disabled={upload.state.running} onFiles={upload.start} />
+                  <UploadButton onFiles={upload.start} />
                   <span className="sm:hidden">
                     <SetupRowMenu
                       label="Casos"

@@ -41,6 +41,10 @@ export function useUpload() {
   const client = useQueryClient();
   const [state, setState] = useState<Upload>(EMPTY);
   const busy = useRef(false);
+  const queue = useRef<File[]>([]);
+  const latest = useRef<Upload>(EMPTY);
+  /** The file whose answer never came: the server may hold it already. */
+  const unanswered = useRef<File | null>(null);
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -49,18 +53,25 @@ export function useUpload() {
     };
   }, []);
 
+  const tell = (patch: Partial<Upload>) => {
+    latest.current = { ...latest.current, ...patch };
+    setState(latest.current);
+  };
+
   const send = async (files: File[], from: Upload) => {
     busy.current = true;
-    let now: Upload = { ...from, running: true, missing: [], stopped: null };
-    const tell = (patch: Partial<Upload>) => {
-      now = { ...now, ...patch };
-      setState(now);
-    };
+    // Grows while it is sent: files added meanwhile go at its end.
+    queue.current = [...files];
+    latest.current = from;
+    tell({ running: true, missing: [], stopped: null, refused: null });
     const skip = (file: File, reason: string) =>
-      tell({ done: now.done + 1, skipped: [...now.skipped, { name: file.name, reason }] });
-    tell({});
-    for (let i = 0; i < files.length && alive.current; i += 1) {
-      const file = files[i];
+      tell({ done: latest.current.done + 1, skipped: [...latest.current.skipped, { name: file.name, reason }] });
+    const count = () => {
+      tell({ done: latest.current.done + 1, uploaded: latest.current.uploaded + 1 });
+      void client.invalidateQueries({ queryKey: CASES_KEY });
+    };
+    for (let i = 0; i < queue.current.length && alive.current; i += 1) {
+      const file = queue.current[i];
       const problem = fileProblem(file);
       if (problem) {
         skip(file, problem);
@@ -68,20 +79,24 @@ export function useUpload() {
       }
       try {
         await reviews.upload({ base64: await base64Of(file), fileName: file.name });
-        tell({ done: now.done + 1, uploaded: now.uploaded + 1 });
-        void client.invalidateQueries({ queryKey: CASES_KEY });
+        count();
       } catch (err) {
         const api = err instanceof AdminApiError ? err : null;
         const reason = api?.fieldErrors['/base64'] ?? userMessage(err, 'Se cortó la conexión.');
         if (api?.code === 'LAB_CASES_FULL') {
-          files.slice(i).forEach((left) => skip(left, reason));
+          queue.current.slice(i).forEach((left) => skip(left, reason));
           break;
+        }
+        if (api?.code === 'LAB_CASE_DUPLICATE' && unanswered.current === file) {
+          count();
+          continue;
         }
         if (api && SKIPPED.includes(api.status)) {
           skip(file, reason);
           continue;
         }
-        tell({ missing: files.slice(i), stopped: reason });
+        if (!api || api.status >= 500) unanswered.current = file;
+        tell({ missing: queue.current.slice(i), stopped: reason });
         break;
       }
     }
@@ -92,7 +107,19 @@ export function useUpload() {
   return {
     state,
     start: (files: File[]) => {
-      if (busy.current || files.length === 0) return;
+      if (files.length === 0) return;
+      if (busy.current) {
+        const total = latest.current.total + files.length;
+        if (total > MAX_FILES) {
+          tell({
+            refused: `Con esos serían ${total} archivos y se pueden subir hasta ${MAX_FILES} por vez. Los que agregaste recién no se suben.`,
+          });
+          return;
+        }
+        queue.current.push(...files);
+        tell({ total, refused: null });
+        return;
+      }
       if (files.length > MAX_FILES) {
         setState({
           ...EMPTY,
@@ -108,10 +135,10 @@ export function useUpload() {
   };
 }
 
-export function UploadButton({ disabled, onFiles }: { disabled: boolean; onFiles: (files: File[]) => void }) {
+export function UploadButton({ onFiles }: { onFiles: (files: File[]) => void }) {
   return (
     <label
-      className={`${setupBtnPrimary} relative cursor-pointer has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60 has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-primary`}
+      className={`${setupBtnPrimary} relative cursor-pointer has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-primary`}
     >
       Subir facturas
       <input
@@ -119,13 +146,12 @@ export function UploadButton({ disabled, onFiles }: { disabled: boolean; onFiles
         multiple
         aria-label="Subir facturas"
         accept={ACCEPTED.join(',')}
-        disabled={disabled}
         onChange={(event) => onFiles([...(event.target.files ?? [])])}
         // The same files can be chosen again.
         onClick={(event) => {
           event.currentTarget.value = '';
         }}
-        className="absolute inset-0 cursor-pointer opacity-0 disabled:cursor-not-allowed"
+        className="absolute inset-0 cursor-pointer opacity-0"
       />
     </label>
   );
@@ -160,14 +186,12 @@ export function useDropped(enabled: boolean, onFiles: (files: File[]) => void) {
 
 export function UploadStatus({ upload, onRetry }: { upload: Upload; onRetry: () => void }) {
   const { running, total, done, uploaded, skipped, missing, stopped, refused } = upload;
-  if (refused) {
-    return (
-      <p role="alert" className="text-sm font-medium text-status-danger">
-        {refused}
-      </p>
-    );
-  }
-  if (total === 0) return null;
+  const alert = refused ? (
+    <p role="alert" className="text-sm font-medium text-status-danger">
+      {refused}
+    </p>
+  ) : null;
+  if (total === 0) return alert;
   return (
     <div className="space-y-2 rounded-xl border border-border-subtle bg-surface p-4 text-sm text-text-main" data-setup-box="">
       <p role="status" className="font-semibold">
@@ -175,6 +199,7 @@ export function UploadStatus({ upload, onRetry }: { upload: Upload; onRetry: () 
           ? `Subiendo ${Math.min(done + 1, total)} de ${total}…`
           : `Se ${uploaded === 1 ? 'subió' : 'subieron'} ${uploaded} de ${total}.`}
       </p>
+      {alert}
       {stopped ? (
         <>
           <p role="alert" className="font-medium text-status-danger">{`${stopped} Faltan ${missing.length}.`}</p>

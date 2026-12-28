@@ -254,7 +254,66 @@ async fn the_two_new_grants_reach_the_sets_that_had_the_laboratory_and_no_other(
         }
     }
 
+    // A muting set that silences the first tool, and one that silences another.
+    let mut mutings = Vec::new();
+    for (slug, key, tool) in [("one", "with", "agent-lab"), ("two", "without", "vantios")] {
+        let tenant: uuid::Uuid = sqlx::query_scalar("SELECT id FROM tenants WHERE slug = $1")
+            .bind(slug)
+            .fetch_one(&mut db)
+            .await
+            .unwrap();
+        let (group, muting) = (id(), id());
+        sqlx::query(
+            "INSERT INTO permission_set_groups (id, tenant_id, key, label) VALUES ($1, $2, $3, 'G')",
+        )
+        .bind(group)
+        .bind(tenant)
+        .bind(key)
+        .execute(&mut db)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO muting_permission_sets (id, tenant_id, permission_set_group_id, key, label) \
+             VALUES ($1, $2, $3, $4, 'M')",
+        )
+        .bind(muting)
+        .bind(tenant)
+        .bind(group)
+        .bind(key)
+        .execute(&mut db)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO muting_permission_set_grants (id, tenant_id, muting_permission_set_id, \
+             resource_type, resource_key, actions_mask) VALUES ($1, $2, $3, 'tool', $4, 1024)",
+        )
+        .bind(id())
+        .bind(tenant)
+        .bind(muting)
+        .bind(tool)
+        .execute(&mut db)
+        .await
+        .unwrap();
+        mutings.push((muting, tool));
+    }
+
     all.run(&mut db).await.unwrap();
+
+    for (muting, tool) in mutings {
+        let tools: Vec<String> = sqlx::query_scalar(
+            "SELECT resource_key FROM muting_permission_set_grants \
+             WHERE muting_permission_set_id = $1 ORDER BY resource_key",
+        )
+        .bind(muting)
+        .fetch_all(&mut db)
+        .await
+        .unwrap();
+        let expected: &[&str] = match tool {
+            "agent-lab" => &["agent-lab", "agent-lab-run", "agent-lab-settings"],
+            _ => &["vantios"],
+        };
+        assert_eq!(tools, expected, "muting {tool}");
+    }
 
     for (slug, key, set) in sets {
         let tools: Vec<String> = sqlx::query_scalar(

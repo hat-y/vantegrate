@@ -156,6 +156,91 @@ describe('Laboratorio › subir facturas (S44)', () => {
     expect(leave()).toBe(false);
   });
 
+  const held = () => {
+    const waiting: (() => void)[] = [];
+    const opened = open({
+      'POST /cases/reviews': () => new Promise((done) => waiting.push(() => done({ status: 201, body: {} }))),
+    });
+    const answer = async (n: number) => {
+      for (let i = 0; i < n; i += 1) {
+        await waitFor(() => expect(waiting.length).toBeGreaterThan(0));
+        act(() => waiting.shift()!());
+      }
+    };
+    return { ...opened, waiting, answer };
+  };
+  const drop = (files: File[]) => fireEvent.drop(window, { dataTransfer: { files, types: ['Files'] } });
+
+  it('adds the files chosen or dropped while uploading to the same upload', async () => {
+    const { sent, answer } = held();
+    await choose(many(2));
+    await screen.findByText('Subiendo 1 de 2…');
+    expect((await input('Subir facturas')).disabled).toBe(false);
+    await choose([pdf('elegida.pdf')]);
+    drop([pdf('soltada.pdf')]);
+    expect(await screen.findByText('Subiendo 1 de 4…')).toBeTruthy();
+    await answer(4);
+    expect(await screen.findByText('Se subieron 4 de 4.')).toBeTruthy();
+    expect(uploads(sent)).toEqual(['f1.pdf', 'f2.pdf', 'elegida.pdf', 'soltada.pdf']);
+  });
+
+  it('says when the added ones pass the 50 of one upload, and takes none of them', async () => {
+    const { sent, answer } = held();
+    await choose(many(49));
+    await screen.findByText('Subiendo 1 de 49…');
+    drop([pdf('a.pdf'), pdf('b.pdf')]);
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Con esos serían 51 archivos y se pueden subir hasta 50 por vez. Los que agregaste recién no se suben.',
+    );
+    expect(screen.getByText('Subiendo 1 de 49…')).toBeTruthy();
+    drop([pdf('c.pdf')]);
+    expect(await screen.findByText('Subiendo 1 de 50…')).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+    await answer(50);
+    expect(await screen.findByText('Se subieron 50 de 50.')).toBeTruthy();
+    expect(uploads(sent)).toHaveLength(50);
+  });
+
+  const duplicate = { status: 409, body: { code: 'LAB_CASE_DUPLICATE', detail: 'Ese archivo ya está en los casos.' } };
+
+  it.each([
+    ['the connection is cut', () => { throw new TypeError('Failed to fetch'); }],
+    ['the server does not answer', () => ({ status: 504, body: {} })],
+  ] as [string, Route][])('counts as uploaded the stored file whose answer was lost when %s', async (_, lose) => {
+    const stored = new Set<unknown>(['vieja.pdf']);
+    let cut = true;
+    open({
+      'POST /cases/reviews': (s) => {
+        if (stored.has(s.body?.fileName)) return duplicate;
+        stored.add(s.body?.fileName);
+        if (cut && s.body?.fileName === 'f2.pdf') {
+          cut = false;
+          return lose(s);
+        }
+        return { status: 201, body: {} };
+      },
+    });
+    await choose([pdf('f1.pdf'), pdf('f2.pdf'), pdf('vieja.pdf')]);
+    await click('Reintentar');
+    expect(await screen.findByText('Se subieron 2 de 3.')).toBeTruthy();
+    expect(skipped()).toEqual(['vieja.pdf: Ese archivo ya está en los casos.']);
+  });
+
+  it('after a refusal that stored nothing, a repeated file is still said as repeated', async () => {
+    let first = true;
+    open({
+      'POST /cases/reviews': () => {
+        if (!first) return duplicate;
+        first = false;
+        return { status: 429, body: { code: 'RATE_LIMITED' } };
+      },
+    });
+    await choose(many(1));
+    await click('Reintentar');
+    expect(await screen.findByText('Se subieron 0 de 1.')).toBeTruthy();
+    expect(skipped()).toEqual(['f1.pdf: Ese archivo ya está en los casos.']);
+  });
+
   it('keeps a case by hand and «Desde Arconte», also in the menu of the phone', async () => {
     open();
     await input('Subir facturas');
