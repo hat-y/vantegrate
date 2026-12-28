@@ -331,8 +331,10 @@ async fn what_is_not_permitted_is_said_in_the_editors_words_instead_of_proposing
         .collect();
     let t = turn(&user_with(&grants).await, "orders.write", args.clone()).await;
     assert!(t.action.is_some(), "{}", t.told);
+    // The random end of the names can hold the digits of the price.
+    let shown = t.summary.replace(&who, "").replace(&what, "");
     assert!(
-        !t.summary.contains("987") && !t.summary.contains("Total"),
+        !shown.contains("987") && !shown.contains("Total"),
         "{}",
         t.summary
     );
