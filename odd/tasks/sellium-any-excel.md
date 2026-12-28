@@ -30,6 +30,22 @@ Two deliveries: T1-T2, then T3-T4. Nothing is pushed or deployed without the own
 - The card and the review say how many products come without a code, and that bringing the same file again would create them twice unless they are looked for by name. For customers without identification nor e-mail, only the notice.
 - 10.000 rows stay within seconds: one set look-up, not one per row.
 
+## Design of T3
+- `sellium.import` takes `sheet`, the name of a sheet as it was told: as written first, then compared normalised. One that is not there is refused with the names of the sheets, fenced. Another sheet than the one of the live draft makes a new review, like a first call; nothing of the earlier one passes over.
+- Without `sheet` and without a live draft: the only sheet with rows that fits the object; with two or more that fit, it stops and asks which, with their names and number of rows; with none, the rule below. A live draft keeps its sheet. The screen keeps its own choice of sheet.
+- A sheet does not fit the object asked when the other kind recognises more distinct fields in it, and either this kind has no column for its required name or both take the name from the same column. A sheet with a column for the customer and another for the product fits both. Nothing recognised is not a mismatch: the person may say what the columns are (T1).
+- When it does not fit, nothing is reviewed or kept and there is no card: the model is told what the sheet looks like, by labels of the system and never by cells, and asks. `even_so: true`, only when the person confirmed it, goes on.
+- Products and customers of one file are two calls, two drafts and two cards alive at once; approving, correcting or cancelling one does not touch the other. Two sheets of the same object go one at a time: the second cancels the card of the first, and that is said.
+- The card says the sheet when the book has more than one. The description of the tool says when to call twice, and never to choose a sheet for the person when it asks.
+
+## Design of T4
+- `Category` is a third kind of the import: Name, description and order; never the slug, which the server writes. Same steps, review, limits, all or nothing, earlier loads and undo; no second path that writes.
+- Permissions: the ones of the import (`tool.sellium-import:execute`, and in the chat `tool.vantios-sellium-import:execute` and the attachments) and create or edit on `categories` with its fields. No new grant (S4). A migration widens the CHECK of `sellium_imports.object`; its number is taken after looking at `main` (AGENTS lesson 12).
+- The existing one is the category with the same name, compared as products by name (accents and case do not count, the ñ does), always and without choice: a category has no code. It is updated or left as it is, as the person chooses. Two rows with the same name are a problem of the second.
+- Undo: as today for the categories a load creates. One changed since, or used by a product, is left and said.
+- The list of categories offers «Traer desde un archivo» with the same conditions as products and customers.
+- In the chat the outline tells categories as a kind only when the person may bring them. A sheet of products or customers does not pass for one of categories: the rule of T3 with the three kinds.
+
 ## Log
 - L1 Owner, 2026-12-27, verbatim: «Por cierto como sabe que son productos lo que carga? Esto te hablo del modelo, mira si le pasaba un excel de clientes o de categorias? o de ambas? podria hacerlo?» and «Y si el excel tiene todo junto es capaz de separarlo? En caso de que no tenga no se SKU o algo dque n o tengamos nostoros pero si ellos, es capaz de entenderlo?»
 - L2 Proposed the four points of S1-S4 in that order, saying that S1 shows the model the titles it does not recognise; asked «¿Hago las cuatro, o empiezo por la 1 y la 2?», verbatim: «Dale». Taken as the four, in order, in two deliveries.
@@ -40,3 +56,4 @@ Two deliveries: T1-T2, then T3-T4. Nothing is pushed or deployed without the own
 - L7 Native review of afba0113 and 885c8b0a: approved, four warnings, all fixed after it. Two rules changed: a row good in the file that a later change of the chat (columns, or looking up by name) makes wrong is told by number and reason, never what it says; and names equal only without the ñ («Caña», «Cana») are a problem of the row, not the same product.
 - L8 2986a5dd with `main` 7ce59488 merged, one step at a time: fmt, clippy, typeshare, typecheck and lint clean; unit 909; contracts core 683, vantios_a 118, vantios_b 287, vantios_c 99; web 5.638 (1 skipped). The review of 10.000 rows by name takes 1,1 s. Shards records and chat left to CI. Read three times by an independent verifier, without running; 2986a5dd itself, which closes what the third reading found, was not read again. Pending: the talk with the real model (the key of OpenRouter is not in the session).
 - L9 Asked how to try it with the real model and whether to open the PR, the owner chose first the talk, then, 2026-12-27: «Abrir el PR sin esa prueba» (the branch goes up and the PR is opened, neither merged nor deployed; he tries the real model in Bravik). T5 of this delivery keeps only its verification.
+- L10 PR #165 opened with T1 and T2 at 37409761. T3 and T4 go on `feat/sellium-sheets`, on top of it. Taken from S3, S4 and L2 without asking again: categories in the screen and the chat, no new grant, no hierarchy (the system has none), undo as it is.
