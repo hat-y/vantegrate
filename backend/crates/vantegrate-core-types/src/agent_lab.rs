@@ -186,6 +186,10 @@ pub struct LabCaseListDto {
     /// Live invoices of each group; the copies of an invoice count as one.
     pub improve_invoices: i32,
     pub reserved_invoices: i32,
+    /// Uploaded files still being read, and the ones waiting for a person (`/cases/reviews`). None
+    /// of them is in `cases` nor in the invoices.
+    pub reading: i32,
+    pub to_review: i32,
 }
 
 /// A datum of a case.
@@ -349,4 +353,119 @@ pub struct LabCaseActionDto {
     pub changed: i32,
     /// Others whose group changed with them, being of the same supplier.
     pub also_changed: i32,
+}
+
+/// Where a case to review is.
+#[typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum LabReviewState {
+    /// Its file waits for the model, or is being read. It cannot be confirmed yet.
+    Reading,
+    /// A person can confirm it, with what the model read or without a reading.
+    ToReview,
+}
+
+/// Why a case to review has no reading.
+#[typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum LabNoReadingReason {
+    /// The month cap of the Laboratory was reached: nothing was called.
+    CapReached,
+    /// The key that pays cannot be used (Laboratorio, Ajustes).
+    KeyUnavailable,
+    /// The model did not answer.
+    Failed,
+    /// The model answered, and was charged, but what it said could not be understood.
+    NotUnderstood,
+    /// The reading was cut before it was stored; it is not asked again by itself.
+    Cut,
+    /// The uploaded file could not be opened.
+    FileUnavailable,
+    /// It was deleted before being read.
+    Cancelled,
+}
+
+/// A file uploaded to become a case, until somebody confirms it. It has no group nor supplier, and
+/// enters no test, estimate or total; it counts for the 500 cases.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LabReviewDto {
+    pub id: String,
+    pub file_name: String,
+    pub state: LabReviewState,
+    /// Set when it is `to-review` without a reading.
+    pub no_reading: Option<LabNoReadingReason>,
+    /// What the model read, to tell the files apart; `null` without a reading.
+    pub supplier_name: Option<String>,
+    pub document_number: Option<String>,
+    pub total_amount: Option<String>,
+    pub created_at: String,
+    /// Set only in the list of deleted ones.
+    pub deleted_at: Option<String>,
+}
+
+/// `GET /api/v1/admin/lab/cases/reviews`; `?state=reading|to-review` filters, `?deleted=true` lists
+/// the deleted ones.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LabReviewListDto {
+    /// In the order they were uploaded.
+    pub reviews: Vec<LabReviewDto>,
+    /// Counts of the ones not deleted, whatever the filter.
+    pub reading: i32,
+    pub to_review: i32,
+}
+
+/// `GET /api/v1/admin/lab/cases/reviews/{id}`, and what uploading (201) or reading again answers.
+/// The file is at `…/{id}/file`.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LabReviewDetailDto {
+    pub summary: LabReviewDto,
+    pub content_type: String,
+    /// Every field, as in a case: `value` and `read` are what the model read, to start from.
+    pub fields: Vec<LabCaseFieldDto>,
+    pub lines: Vec<ArconteDocumentLine>,
+    /// The model that read it; `null` without a reading.
+    pub read_model: Option<String>,
+}
+
+/// Body of `POST /api/v1/admin/lab/cases/reviews`: one file, which is read later.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LabReviewUploadRequest {
+    /// The document: a PDF, JPEG, PNG or WebP.
+    pub base64: String,
+    pub file_name: String,
+}
+
+/// Body of `POST /api/v1/admin/lab/cases/reviews/{id}/confirm`, with the rules of creating a case.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LabReviewConfirmRequest {
+    pub severe: bool,
+    /// A field left out is `null`.
+    pub fields: Vec<LabCaseValue>,
+    pub lines: Vec<ArconteDocumentLine>,
+}
+
+/// Response (201) of confirming.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LabReviewConfirmResponse {
+    /// The case it became: its group is in `summary`, and `alsoMoved` says who followed it.
+    pub case: LabCaseDetailDto,
+    /// The next one to review, for «Guardar y seguir»: the first `to-review` uploaded after this
+    /// one, else the first of all; `null` when none is ready.
+    pub next_id: Option<String>,
+    pub reading: i32,
+    pub to_review: i32,
 }

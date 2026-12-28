@@ -122,20 +122,26 @@ impl TenantTx {
         )
     }
 
+    /// What the limit counts: live cases and the ones waiting to be reviewed.
     pub async fn live_lab_case_count(&mut self) -> Result<i64, StoreError> {
         Ok(sqlx::query_scalar(
-            "SELECT count(*) FROM lab_cases WHERE tenant_id = $1 AND deleted_at IS NULL",
+            "SELECT (SELECT count(*) FROM lab_cases \
+                      WHERE tenant_id = $1 AND deleted_at IS NULL) \
+                  + (SELECT count(*) FROM lab_case_reviews \
+                      WHERE tenant_id = $1 AND deleted_at IS NULL AND case_id IS NULL)",
         )
         .bind(self.tenant_id)
         .fetch_one(&mut **self)
         .await?)
     }
 
-    /// Whether a live case already holds this exact file.
+    /// Whether a live case, or one waiting to be reviewed, already holds this exact file.
     pub async fn lab_file_is_a_case(&mut self, sha256: &str) -> Result<bool, StoreError> {
         Ok(sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM lab_cases \
-             WHERE tenant_id = $1 AND sha256 = $2 AND deleted_at IS NULL)",
+             WHERE tenant_id = $1 AND sha256 = $2 AND deleted_at IS NULL) \
+             OR EXISTS (SELECT 1 FROM lab_case_reviews \
+             WHERE tenant_id = $1 AND sha256 = $2 AND deleted_at IS NULL AND case_id IS NULL)",
         )
         .bind(self.tenant_id)
         .bind(sha256)
@@ -395,6 +401,8 @@ impl TenantTx {
                AND d.status IN ('approved', 'exported') \
                AND NOT EXISTS (SELECT 1 FROM lab_cases c WHERE c.tenant_id = $1 \
                  AND c.deleted_at IS NULL AND c.sha256 = o.sha256) \
+               AND NOT EXISTS (SELECT 1 FROM lab_case_reviews r WHERE r.tenant_id = $1 \
+                 AND r.deleted_at IS NULL AND r.case_id IS NULL AND r.sha256 = o.sha256) \
                AND (COALESCE(d.supplier_name, '') ILIKE $2 \
                  OR COALESCE(d.document_number, '') ILIKE $2 \
                  OR COALESCE(d.file_name, '') ILIKE $2) \

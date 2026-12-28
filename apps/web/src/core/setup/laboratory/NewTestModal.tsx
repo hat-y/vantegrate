@@ -6,7 +6,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { LabCaseGroup, LabTestEstimateDto, LabTestEstimateRequest } from '@vantegrate/api-types';
 import { userMessage } from '@/core/lib/errors/userError';
 import { AdminApiError } from '@/core/modules/vantios/setup/adminClient';
-import { modelOption } from '@/core/modules/vantios/setup/ModelPicker';
 import { formatBusinessDate } from '@/core/modules/arconte/lib/format';
 import { formatCents, formatUsd, parseCents } from '@/core/modules/vantios/setup/money';
 import { DraftModal } from '@/core/setup/components/ui/DraftModal';
@@ -15,6 +14,7 @@ import { SetupField, setupBtn, setupBtnPrimary, setupInput } from '@/core/setup/
 import { microToCents } from '@/core/modules/vantios/setup/usageMath';
 import { MODELS_KEY, models, SETTINGS_KEY, settingsPage, TESTS_KEY, tests } from './api';
 import { useTests } from './LabTestsList';
+import { modelChoice, ModelSearch } from './ModelSearch';
 import { SETTINGS_HREF } from './section';
 import { isRunning } from './verdict';
 
@@ -248,7 +248,7 @@ export function NewTestModal({
           </p>
         ) : null}
         {picks.map((model, index) => (
-          <div key={index} className="flex items-end gap-2">
+          <div key={index} className="flex items-start gap-2">
             <div className="min-w-0 flex-1">
               <SetupField
                 id={`${id}-model-${index}`}
@@ -256,33 +256,27 @@ export function NewTestModal({
                 error={index === 0 ? (fields['/models'] ?? fields['/model']) : undefined}
               >
                 {(aria) => (
-                  <select
+                  <ModelSearch
                     {...aria}
-                    className={setupInput}
                     value={model}
-                    onChange={(e) => changePicks(picks.map((p, i) => (i === index ? e.target.value : p)))}
-                  >
-                    <option value="" disabled>
-                      Elegir
-                    </option>
-                    {picks.every((p, i) => i === index || p !== used) ? (
-                      <option value={used}>{`${nameOf(used)}, el de hoy, para comprobar`}</option>
-                    ) : null}
-                    {catalogue.data?.models
-                      .filter((m) => m.id !== used && picks.every((p, i) => i === index || p !== m.id))
-                      .map((m) => (
-                        <option key={m.id} value={m.id}>
-                          {modelOption(m)}
-                        </option>
-                      ))}
-                  </select>
+                    choices={[
+                      ...(picks.every((p, i) => i === index || p !== used)
+                        ? [modelChoice(used, catalogue.data?.models ?? [], 'El de hoy, para comprobar')]
+                        : []),
+                      ...(catalogue.data?.models ?? [])
+                        .filter((m) => m.id !== used && picks.every((p, i) => i === index || p !== m.id))
+                        .map((m) => modelChoice(m.id, catalogue.data!.models)),
+                    ]}
+                    onChange={(next) => changePicks(picks.map((p, i) => (i === index ? next : p)))}
+                  />
                 )}
               </SetupField>
             </div>
             {picks.length > 1 ? (
               <button
                 type="button"
-                className={setupBtn}
+                // Level with the field, under its label.
+                className={`${setupBtn} mt-6`}
                 aria-label={REMOVE_LABEL[index]}
                 onClick={() => changePicks(picks.filter((_, i) => i !== index))}
               >

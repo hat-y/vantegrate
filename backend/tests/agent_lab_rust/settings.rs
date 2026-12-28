@@ -73,8 +73,8 @@ async fn the_settings_need_the_grant_of_the_laboratory() {
 #[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
 async fn they_start_at_forty_dollars_and_keep_what_is_saved_in_that_company() {
     let (t, other) = (Tenant::new(&[]).await, Tenant::new(&[]).await);
-    let (_, token) = t.user(&[LAB]).await;
-    let (_, theirs) = other.user(&[LAB]).await;
+    let (_, token) = t.user(&[LAB, SET]).await;
+    let (_, theirs) = other.user(&[LAB, SET]).await;
     let first = json!({
         "settings": settings(4000, 80, Value::Null),
         "credentials": [],
@@ -108,7 +108,7 @@ async fn they_start_at_forty_dollars_and_keep_what_is_saved_in_that_company() {
 #[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
 async fn a_bad_value_is_refused_at_its_field_and_nothing_is_saved() {
     let t = Tenant::new(&[]).await;
-    let (_, token) = t.user(&[LAB]).await;
+    let (_, token) = t.user(&[LAB, SET]).await;
     for (body, pointer) in [
         (settings(-1, 80, Value::Null), "/monthlyCapCents"),
         (settings(1_000_001, 80, Value::Null), "/monthlyCapCents"),
@@ -136,7 +136,7 @@ async fn a_bad_value_is_refused_at_its_field_and_nothing_is_saved() {
 #[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
 async fn the_key_is_one_of_the_external_credentials_and_never_changes_by_itself() {
     let t = Tenant::new(&[]).await;
-    let (by, token) = t.user(&[LAB]).await;
+    let (by, token) = t.user(&[LAB, SET]).await;
     t.credential(by, "openrouter-lab", "OpenRouter pruebas", "bearer")
         .await;
     t.credential(by, "openrouter", "OpenRouter", "bearer").await;

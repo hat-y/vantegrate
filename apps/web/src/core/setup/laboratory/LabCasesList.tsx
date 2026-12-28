@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useId, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { LabCaseDto, LabCaseGroup } from '@vantegrate/api-types';
 import { ConfirmDialog } from '@/core/components/ui/ConfirmDialog';
@@ -9,8 +9,9 @@ import { userMessage } from '@/core/lib/errors/userError';
 import { fold, formatMoney, isoToDmy } from '@/core/modules/arconte/lib/format';
 import { SetupFilter, SetupList, SetupRowCard, SetupSearch, setupBtn, setupRowLink } from '@/core/setup/components/ui';
 import { LoadFailure } from '@/core/setup/components/ui/LoadFailure';
-import { CASES_KEY, cases } from './api';
-import { GROUP_LABEL, GroupModal, movedToo, othersMoved } from './GroupModal';
+import { CASES_KEY, cases, reviews } from './api';
+import { GROUP_LABEL, GroupHelp, GroupModal, movedToo, othersMoved } from './GroupModal';
+import { PendingReviews } from './PendingReviews';
 import { voucherOf } from './values';
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -29,12 +30,15 @@ export function LabCasesList({
   notice,
   onNotice,
   onOpen,
+  onReview,
   onTry,
 }: {
   notice: string | null;
   onNotice: (next: string | null) => void;
   onOpen: (id: string) => void;
-  onTry: (ids: string[]) => void;
+  onReview: (id: string) => void;
+  /** Absent for who may not call a model. */
+  onTry?: (ids: string[]) => void;
 }) {
   const id = useId();
   const client = useQueryClient();
@@ -44,6 +48,11 @@ export function LabCasesList({
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const [asking, setAsking] = useState<'group' | 'delete' | null>(null);
   const deleted = shown === 'deleted';
+  // What was done is said above the lists, and whoever acted far below is taken there.
+  const said = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (notice) said.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [notice]);
   const list = useQuery({ queryKey: [...CASES_KEY, deleted], queryFn: () => cases.list(deleted), retry: false });
 
   const rows = (list.data?.cases ?? []).filter(
@@ -81,6 +90,12 @@ export function LabCasesList({
       const now = await cases.get(c.id).catch(() => null);
       const where = now ? ` en «${GROUP_LABEL[now.summary.group]}»` : '';
       return `Caso recuperado${where}.${othersMoved(alsoChanged)}`;
+    });
+
+  const restoreReview = (reviewId: string) =>
+    act.mutate(async () => {
+      const { changed } = await reviews.restore([reviewId]);
+      return changed === 0 ? 'Ese caso ya no está en Eliminados.' : 'Recuperado en «Por revisar».';
     });
 
   const title = (c: LabCaseDto) => (
@@ -128,18 +143,26 @@ export function LabCasesList({
     ...(deleted ? [{ key: 'actions', header: 'Acciones', minWidth: 140, cell: recover }] : []),
   ];
 
-  const invoices = list.data
+  const invoices = list.data?.cases.length
     ? `${plural(list.data.improveInvoices, 'factura', 'facturas')} para mejorar y ${plural(list.data.reservedInvoices, 'reservada', 'reservadas')}`
     : undefined;
+  // With nothing uploaded yet there is nothing to explain.
+  const explain = !!invoices || !!(list.data && list.data.toReview + list.data.reading > 0);
 
   return (
     <div className="space-y-3">
-      {invoices && !deleted ? <p className="text-sm font-semibold text-text-main">{invoices}</p> : null}
       {notice ? (
-        <p role="status" className="text-sm text-text-main">
+        <p ref={said} role="status" className="scroll-mt-24 text-sm text-text-main">
           {notice}
         </p>
       ) : null}
+      {explain && !deleted ? (
+        <div className="space-y-1">
+          {invoices ? <p className="text-sm font-semibold text-text-main">{invoices}</p> : null}
+          <GroupHelp />
+        </div>
+      ) : null}
+      <PendingReviews deleted={deleted} busy={act.isPending} onOpen={onReview} onRestore={restoreReview} />
       {failure && !asking ? (
         <p role="alert" className="text-sm font-medium text-status-danger">
           {failure}
@@ -192,9 +215,11 @@ export function LabCasesList({
                 <span className="mr-auto text-sm font-semibold text-text-main">
                   {plural(ids.length, 'elegido', 'elegidos')}
                 </span>
-                <button type="button" className={setupBtn} onClick={() => onTry(ids)}>
-                  Probar estos
-                </button>
+                {onTry ? (
+                  <button type="button" className={setupBtn} onClick={() => onTry(ids)}>
+                    Probar estos
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   className={setupBtn}

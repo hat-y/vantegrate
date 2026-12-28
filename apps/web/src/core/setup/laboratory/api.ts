@@ -9,6 +9,9 @@ import type {
   LabCaseReading,
   LabReadResponse,
   LabReadingDto,
+  LabReviewConfirmResponse,
+  LabReviewDetailDto,
+  LabReviewListDto,
   LabSettingsPageDto,
   LabTestCaseDetailDto,
   LabTestCreateRequest,
@@ -62,6 +65,24 @@ export const cases = {
   documents: (q: string) => call<LabCaseCandidatesDto>(`${CASES}/documents?q=${encodeURIComponent(q)}`),
   fromDocuments: (documentIds: string[]) =>
     call<LabCaseFromDocumentsResponse>(`${CASES}/from-documents`, 'POST', { documentIds, severe: false }),
+};
+
+const REVIEWS = `${CASES}/reviews`;
+/** Apart from `CASES_KEY`: saving one must not ask again for the one that is no longer there. */
+export const REVIEW_KEY = ['setup', 'lab', 'review'] as const;
+export const reviewFileUrl = (id: string) => `${REVIEWS}/${encodeURIComponent(id)}/file`;
+const reviewUrl = (id: string) => `${REVIEWS}/${encodeURIComponent(id)}`;
+
+/** The uploaded files that wait to become cases. */
+export const reviews = {
+  list: (deleted: boolean) => call<LabReviewListDto>(deleted ? `${REVIEWS}?deleted=true` : REVIEWS),
+  get: (id: string) => call<LabReviewDetailDto>(reviewUrl(id)),
+  upload: (body: { base64: string; fileName: string }) => call<LabReviewDetailDto>(REVIEWS, 'POST', body),
+  readAgain: (id: string) => call<LabReviewDetailDto>(`${reviewUrl(id)}/read`, 'POST'),
+  confirm: (id: string, body: { severe: boolean; fields: CaseValue[]; lines: ArconteDocumentLine[] }) =>
+    call<LabReviewConfirmResponse>(`${reviewUrl(id)}/confirm`, 'POST', body),
+  remove: (ids: string[]) => call<LabCaseActionDto>(`${REVIEWS}/delete`, 'POST', { ids }),
+  restore: (ids: string[]) => call<LabCaseActionDto>(`${REVIEWS}/restore`, 'POST', { ids }),
 };
 
 export const models = () => call<VantiosModelCatalogDto>('/api/setup/lab/models');

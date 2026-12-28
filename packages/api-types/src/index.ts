@@ -2364,6 +2364,12 @@ export interface LabCaseListDto {
 	/** Live invoices of each group; the copies of an invoice count as one. */
 	improveInvoices: number;
 	reservedInvoices: number;
+	/**
+	 * Uploaded files still being read, and the ones waiting for a person (`/cases/reviews`). None
+	 * of them is in `cases` nor in the invoices.
+	 */
+	reading: number;
+	toReview: number;
 }
 
 /** Body of `PATCH /api/v1/admin/lab/cases/{id}` (200 `LabCaseDetailDto`): only what changes. */
@@ -2518,6 +2524,105 @@ export interface LabReadingDto {
 export interface LabReadResponse {
 	/** The model in use first, when it was asked. */
 	results: LabReadingDto[];
+}
+
+/** Body of `POST /api/v1/admin/lab/cases/reviews/{id}/confirm`, with the rules of creating a case. */
+export interface LabReviewConfirmRequest {
+	severe: boolean;
+	/** A field left out is `null`. */
+	fields: LabCaseValue[];
+	lines: ArconteDocumentLine[];
+}
+
+/** Response (201) of confirming. */
+export interface LabReviewConfirmResponse {
+	/** The case it became: its group is in `summary`, and `alsoMoved` says who followed it. */
+	case: LabCaseDetailDto;
+	/**
+	 * The next one to review, for «Guardar y seguir»: the first `to-review` uploaded after this
+	 * one, else the first of all; `null` when none is ready.
+	 */
+	nextId?: string;
+	reading: number;
+	toReview: number;
+}
+
+/** Where a case to review is. */
+export enum LabReviewState {
+	/** Its file waits for the model, or is being read. It cannot be confirmed yet. */
+	Reading = "reading",
+	/** A person can confirm it, with what the model read or without a reading. */
+	ToReview = "to-review",
+}
+
+/** Why a case to review has no reading. */
+export enum LabNoReadingReason {
+	/** The month cap of the Laboratory was reached: nothing was called. */
+	CapReached = "cap-reached",
+	/** The key that pays cannot be used (Laboratorio, Ajustes). */
+	KeyUnavailable = "key-unavailable",
+	/** The model did not answer. */
+	Failed = "failed",
+	/** The model answered, and was charged, but what it said could not be understood. */
+	NotUnderstood = "not-understood",
+	/** The reading was cut before it was stored; it is not asked again by itself. */
+	Cut = "cut",
+	/** The uploaded file could not be opened. */
+	FileUnavailable = "file-unavailable",
+	/** It was deleted before being read. */
+	Cancelled = "cancelled",
+}
+
+/**
+ * A file uploaded to become a case, until somebody confirms it. It has no group nor supplier, and
+ * enters no test, estimate or total; it counts for the 500 cases.
+ */
+export interface LabReviewDto {
+	id: string;
+	fileName: string;
+	state: LabReviewState;
+	/** Set when it is `to-review` without a reading. */
+	noReading?: LabNoReadingReason;
+	/** What the model read, to tell the files apart; `null` without a reading. */
+	supplierName?: string;
+	documentNumber?: string;
+	totalAmount?: string;
+	createdAt: string;
+	/** Set only in the list of deleted ones. */
+	deletedAt?: string;
+}
+
+/**
+ * `GET /api/v1/admin/lab/cases/reviews/{id}`, and what uploading (201) or reading again answers.
+ * The file is at `…/{id}/file`.
+ */
+export interface LabReviewDetailDto {
+	summary: LabReviewDto;
+	contentType: string;
+	/** Every field, as in a case: `value` and `read` are what the model read, to start from. */
+	fields: LabCaseFieldDto[];
+	lines: ArconteDocumentLine[];
+	/** The model that read it; `null` without a reading. */
+	readModel?: string;
+}
+
+/**
+ * `GET /api/v1/admin/lab/cases/reviews`; `?state=reading|to-review` filters, `?deleted=true` lists
+ * the deleted ones.
+ */
+export interface LabReviewListDto {
+	/** In the order they were uploaded. */
+	reviews: LabReviewDto[];
+	/** Counts of the ones not deleted, whatever the filter. */
+	reading: number;
+	toReview: number;
+}
+
+/** Body of `POST /api/v1/admin/lab/cases/reviews`: one file, which is read later. */
+export interface LabReviewUploadRequest {
+	/** The document: a PDF, JPEG, PNG or WebP. */
+	base64: string;
+	fileName: string;
 }
 
 /** Laboratorio → Ajustes. Also the body of `PUT /api/v1/admin/lab/settings`. */

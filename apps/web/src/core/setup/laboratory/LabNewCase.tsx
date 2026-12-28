@@ -37,7 +37,17 @@ export const UNSAVED = {
 };
 
 /** A case made by hand, or from a reading that was already paid for. */
-export function LabNewCase({ model, seed, onSaved }: { model: string; seed: CaseSeed | null; onSaved: (notice: string) => void }) {
+export function LabNewCase({
+  model,
+  seed,
+  canRun,
+  onSaved,
+}: {
+  model: string;
+  seed: CaseSeed | null;
+  canRun: boolean;
+  onSaved: (notice: string) => void;
+}) {
   const [file, setFile] = useState<File | null>(seed?.file ?? null);
   const [reading, setReading] = useState<LabReadingDto | null>(seed?.reading ?? null);
   const [severe, setSevere] = useState(false);
@@ -100,7 +110,7 @@ export function LabNewCase({ model, seed, onSaved }: { model: string; seed: Case
   const preview = (
     <>
       <FilePicker tall file={file} disabled={busy !== null} onChange={choose} />
-      {file && !reading ? (
+      {canRun && file && !reading ? (
         <button type="button" className={setupBtn} disabled={busy !== null} aria-busy={busy === 'read'} onClick={() => void read()}>
           {busy === 'read' ? 'Leyendo…' : 'Leer con el modelo de hoy'}
         </button>

@@ -4,7 +4,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { formatSize } from '@/core/modules/arconte/lib/format';
 import { setupBtn } from '@/core/setup/components/ui';
 
-const ACCEPTED = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'];
+export const ACCEPTED = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'];
 /** What Arconte takes per file. */
 const MAX_BYTES = 4 * 1024 * 1024;
 
@@ -17,7 +17,7 @@ export function base64Of(file: File): Promise<string> {
   });
 }
 
-function fileProblem(file: File): string | null {
+export function fileProblem(file: File): string | null {
   if (!ACCEPTED.includes(file.type)) return 'Subí un PDF o una imagen JPG, PNG o WebP.';
   if (file.size === 0) return 'El archivo está vacío.';
   if (file.size > MAX_BYTES) return 'El archivo pesa más de 4 MB. Subilo con menor resolución.';

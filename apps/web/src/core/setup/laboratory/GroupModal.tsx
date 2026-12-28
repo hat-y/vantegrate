@@ -22,6 +22,16 @@ export function movedToo(alsoChanged: number): string {
     : `Grupo cambiado. También cambiaron ${alsoChanged} casos más del mismo proveedor.`;
 }
 
+export function GroupHelp() {
+  return (
+    <div className="max-w-[56ch] space-y-1 text-sm text-text-muted">
+      <p>Para mejorar: las mirás para ajustar el agente.</p>
+      <p>Reservados: no las uses para ajustar; con ellas se decide si conviene cambiar de modelo.</p>
+      <p>El grupo se asigna solo.</p>
+    </div>
+  );
+}
+
 export function GroupModal({
   initial,
   busy,
@@ -56,6 +66,7 @@ export function GroupModal({
       }
     >
       <div className="space-y-3">
+        <GroupHelp />
         <SetupField id={`${id}-group`} label="Grupo">
           {(aria) => (
             <select {...aria} className={setupInput} value={group} onChange={(e) => setGroup(e.target.value as LabCaseGroup)}>

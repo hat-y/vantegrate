@@ -47,6 +47,8 @@ const OTHER_GRANTS: Record<string, string> = {
   'tool.email-mailbox:execute': 'Casillas de correo',
   'tool.user-photos:execute': 'Cambiar la foto de otras personas',
   'tool.agent-lab:execute': 'Usar el Laboratorio',
+  'tool.agent-lab-run:execute': 'Probar modelos en el Laboratorio',
+  'tool.agent-lab-settings:execute': 'Cambiar los ajustes del Laboratorio',
 };
 
 /** The `:available` key of a screen of an object: taking it away changes nothing, reading gets them in. */

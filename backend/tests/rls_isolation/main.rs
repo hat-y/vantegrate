@@ -23,6 +23,7 @@ mod external_credentials;
 mod field_index;
 mod jobs;
 mod lab_cases;
+mod lab_reviews;
 mod lab_spend;
 mod lab_tests;
 mod login_as;
@@ -730,6 +731,7 @@ async fn migrator_is_not_privileged_but_owns_the_schema() {
             "external_credentials",
             "field_definitions",
             "jobs",
+            "lab_case_reviews",
             "lab_case_suppliers",
             "lab_cases",
             "lab_settings",

@@ -535,6 +535,16 @@ type End = (&'static str, Option<LabVerdictReason>);
 
 const CAPPED: End = ("cap-reached", None);
 
+/// The refusals of `payer` that mean there is no key to pay with.
+pub(crate) fn key_unavailable(code: &str) -> bool {
+    [
+        code::LAB_KEY_UNAVAILABLE,
+        "UPSTREAM_NOT_CONFIGURED",
+        CREDENTIAL_UNREADABLE,
+    ]
+    .contains(&code)
+}
+
 /// The account that pays this slice, or how the test ends for lack of money or of a key.
 async fn pays(
     tx: &mut TenantTx,
@@ -555,14 +565,7 @@ async fn pays(
     let keys = server.keys.as_deref();
     match crate::agent_lab_try::payer(&server.outbound, keys, tx, &settings).await {
         Ok(payer) => Ok(Ok(payer)),
-        Err(e)
-            if [
-                code::LAB_KEY_UNAVAILABLE,
-                "UPSTREAM_NOT_CONFIGURED",
-                CREDENTIAL_UNREADABLE,
-            ]
-            .contains(&e.code) =>
-        {
+        Err(e) if key_unavailable(e.code) => {
             tracing::warn!(event = "lab.test.no_key", test = %test.id, code = %e.code);
             Ok(Err(("stopped", Some(LabVerdictReason::KeyUnavailable))))
         }

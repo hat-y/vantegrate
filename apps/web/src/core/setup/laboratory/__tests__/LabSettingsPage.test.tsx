@@ -23,7 +23,11 @@ const SAME_KEY = 'La misma que usa la empresa';
 type Reply = { status?: number; body: unknown };
 function open(page: unknown, onPut: (body: unknown) => Reply = (body) => ({ body }), statuses: number[] = []) {
   const puts: unknown[] = [];
-  vi.stubGlobal('fetch', async (_url: string, init?: RequestInit) => {
+  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+    if (url === '/api/auth/me') {
+      const permissions = ['tool.agent-lab:execute', 'tool.agent-lab-settings:execute'];
+      return new Response(JSON.stringify({ user: { permissions } }));
+    }
     if (init?.method !== 'PUT') return new Response(JSON.stringify(page), { status: statuses.shift() ?? 200 });
     const body = JSON.parse(String(init.body));
     puts.push(body);

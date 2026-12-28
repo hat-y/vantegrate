@@ -69,6 +69,12 @@ pub mod code {
     pub const LAB_TEST_RUNNING: &str = "LAB_TEST_RUNNING";
     /// There is no case in the group a test was asked over.
     pub const LAB_NO_CASES: &str = "LAB_NO_CASES";
+    /// Somebody already confirmed this case to review.
+    pub const LAB_REVIEW_DONE: &str = "LAB_REVIEW_DONE";
+    /// The case to review is still being read.
+    pub const LAB_REVIEW_READING: &str = "LAB_REVIEW_READING";
+    /// The case to review already has its reading: it is never paid twice.
+    pub const LAB_REVIEW_READ: &str = "LAB_REVIEW_READ";
     /// The write would hand out a tool only Vantegrate's people give (`PLATFORM_TOOLS`), or take
     /// over the account of a person who holds it, and the caller does not hold it.
     pub const PLATFORM_PERMISSION: &str = "PLATFORM_PERMISSION";

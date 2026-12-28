@@ -10,4 +10,6 @@ mod access;
 mod engine;
 mod migration;
 mod models;
+mod permissions;
+mod reviews;
 mod support;

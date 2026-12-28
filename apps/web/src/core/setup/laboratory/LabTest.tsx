@@ -40,7 +40,7 @@ const WHOLE = 'whitespace-normal! [overflow-wrap:anywhere]';
 const AFTER_LABEL = '[&>div:first-child]:inline';
 const heading = (name: string) => <span className={`block ${WHOLE}`}>{name}</span>;
 
-function Running({ detail }: { detail: LabTestDetailDto }) {
+function Running({ detail, canRun }: { detail: LabTestDetailDto; canRun: boolean }) {
   const client = useQueryClient();
   const [asking, setAsking] = useState(false);
   const test = detail.summary;
@@ -65,7 +65,7 @@ function Running({ detail }: { detail: LabTestDetailDto }) {
         {`Gastado ${formatSpent(test.costMicroUsd, test.unknownCosts)} de ${formatUsd(test.maxCostCents)}`}
       </p>
       {/* Asked to stop: it stays `running` until the readings in course are saved. */}
-      {stop.isSuccess ? (
+      {!canRun ? null : stop.isSuccess ? (
         <p role="status" className="text-sm text-text-main">
           Frenando…
         </p>
@@ -509,7 +509,15 @@ function Ended({ detail, onOpen }: { detail: LabTestDetailDto; onOpen: (caseId: 
   );
 }
 
-export function LabTest({ id, onOpen }: { id: string; onOpen: (caseId: string) => void }) {
+export function LabTest({
+  id,
+  canRun,
+  onOpen,
+}: {
+  id: string;
+  canRun: boolean;
+  onOpen: (caseId: string) => void;
+}) {
   const detail = useQuery({
     queryKey: [...TESTS_KEY, id],
     queryFn: () => tests.get(id),
@@ -518,7 +526,7 @@ export function LabTest({ id, onOpen }: { id: string; onOpen: (caseId: string) =
     refetchInterval: (query) => (query.state.data && isRunning(query.state.data.summary) ? POLL_MS : false),
   });
   if (detail.data) {
-    return isRunning(detail.data.summary) ? <Running detail={detail.data} /> : <Ended detail={detail.data} onOpen={onOpen} />;
+    return isRunning(detail.data.summary) ? <Running detail={detail.data} canRun={canRun} /> : <Ended detail={detail.data} onOpen={onOpen} />;
   }
   return detail.isError ? (
     <LoadFailure

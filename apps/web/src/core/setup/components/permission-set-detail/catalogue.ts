@@ -52,7 +52,21 @@ export const SETUP_ACTIONS: ActionEntry[] = [
   {
     key: 'tool.agent-lab:execute',
     label: 'Usar el Laboratorio',
-    hint: 'Ver y probar los agentes de IA de la empresa. Es para la gente de Vantegrate. Además hace falta «Administrar Configuración».',
+    hint: 'Entrar al Laboratorio, manejar los casos y ver los resultados. Es para la gente de Vantegrate. Además hace falta «Administrar Configuración».',
+    group: 'Organización',
+    sensitive: true,
+  },
+  {
+    key: 'tool.agent-lab-run:execute',
+    label: 'Probar modelos en el Laboratorio',
+    hint: 'Leer documentos y lanzar pruebas con modelos: gasta. Además hace falta «Usar el Laboratorio».',
+    group: 'Organización',
+    sensitive: true,
+  },
+  {
+    key: 'tool.agent-lab-settings:execute',
+    label: 'Cambiar los ajustes del Laboratorio',
+    hint: 'Cambiar los topes y la clave que paga. Además hace falta «Usar el Laboratorio».',
     group: 'Organización',
     sensitive: true,
   },

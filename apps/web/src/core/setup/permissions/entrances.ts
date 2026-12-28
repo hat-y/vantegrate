@@ -24,6 +24,8 @@ export const CONFIG_PAGE_GRANTS: ReadonlySet<string> = new Set([
   'tool.login-as:execute',
   'tool.user-photos:execute',
   'tool.agent-lab:execute',
+  'tool.agent-lab-run:execute',
+  'tool.agent-lab-settings:execute',
 ]);
 
 /**

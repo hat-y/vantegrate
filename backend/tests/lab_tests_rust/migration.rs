@@ -178,3 +178,163 @@ async fn the_stored_tests_survive_the_migration_and_the_first_version_still_writ
         .await
         .unwrap();
 }
+
+/// Migration 0117 (L7a): who had the Laboratory gets its two other tools, in every company, and
+/// nobody else; what was stored stays.
+#[tokio::test]
+#[ignore = "requires TENANCY_ADMIN_DATABASE_URL (superuser)"]
+async fn the_two_new_grants_reach_the_sets_that_had_the_laboratory_and_no_other() {
+    let admin = env("TENANCY_ADMIN_DATABASE_URL");
+    let mut server = PgConnection::connect(&admin).await.unwrap();
+    let name = format!("lab_mig_{}", uuid::Uuid::now_v7().simple());
+    sqlx::query(&format!("CREATE DATABASE {name}"))
+        .execute(&mut server)
+        .await
+        .unwrap();
+    let base = admin.rsplit_once('/').unwrap().0;
+    let mut db = PgConnection::connect(&format!("{base}/{name}"))
+        .await
+        .unwrap();
+    sqlx::query("CREATE EXTENSION vector WITH SCHEMA public")
+        .execute(&mut db)
+        .await
+        .unwrap();
+    let all = sqlx::migrate!("../migrations");
+    let mut before = sqlx::migrate!("../migrations");
+    before.migrations = Cow::Owned(
+        all.migrations
+            .iter()
+            .filter(|m| m.version < 117)
+            .cloned()
+            .collect(),
+    );
+    before.run(&mut db).await.unwrap();
+
+    let id = || uuid::Uuid::now_v7();
+    let mut sets = Vec::new();
+    for slug in ["one", "two"] {
+        let tenant = id();
+        sqlx::query("INSERT INTO tenants (id, slug, name) VALUES ($1, $2, 'mig')")
+            .bind(tenant)
+            .bind(slug)
+            .execute(&mut db)
+            .await
+            .unwrap();
+        // `(key, the tool it holds)`.
+        for (key, tool) in [
+            ("with", Some("agent-lab")),
+            ("without", Some("vantios")),
+            ("empty", None),
+        ] {
+            let set = id();
+            sqlx::query(
+                "INSERT INTO permission_sets (id, tenant_id, key, label) VALUES ($1, $2, $3, 'S')",
+            )
+            .bind(set)
+            .bind(tenant)
+            .bind(key)
+            .execute(&mut db)
+            .await
+            .unwrap();
+            if let Some(tool) = tool {
+                sqlx::query(
+                    "INSERT INTO permission_set_grants (id, tenant_id, permission_set_id, \
+                     resource_type, resource_key, actions_mask) \
+                     VALUES ($1, $2, $3, 'tool', $4, 1024)",
+                )
+                .bind(id())
+                .bind(tenant)
+                .bind(set)
+                .bind(tool)
+                .execute(&mut db)
+                .await
+                .unwrap();
+            }
+            sets.push((slug, key, set));
+        }
+    }
+
+    // A muting set that silences the first tool, and one that silences another.
+    let mut mutings = Vec::new();
+    for (slug, key, tool) in [("one", "with", "agent-lab"), ("two", "without", "vantios")] {
+        let tenant: uuid::Uuid = sqlx::query_scalar("SELECT id FROM tenants WHERE slug = $1")
+            .bind(slug)
+            .fetch_one(&mut db)
+            .await
+            .unwrap();
+        let (group, muting) = (id(), id());
+        sqlx::query(
+            "INSERT INTO permission_set_groups (id, tenant_id, key, label) VALUES ($1, $2, $3, 'G')",
+        )
+        .bind(group)
+        .bind(tenant)
+        .bind(key)
+        .execute(&mut db)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO muting_permission_sets (id, tenant_id, permission_set_group_id, key, label) \
+             VALUES ($1, $2, $3, $4, 'M')",
+        )
+        .bind(muting)
+        .bind(tenant)
+        .bind(group)
+        .bind(key)
+        .execute(&mut db)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO muting_permission_set_grants (id, tenant_id, muting_permission_set_id, \
+             resource_type, resource_key, actions_mask) VALUES ($1, $2, $3, 'tool', $4, 1024)",
+        )
+        .bind(id())
+        .bind(tenant)
+        .bind(muting)
+        .bind(tool)
+        .execute(&mut db)
+        .await
+        .unwrap();
+        mutings.push((muting, tool));
+    }
+
+    all.run(&mut db).await.unwrap();
+
+    for (muting, tool) in mutings {
+        let tools: Vec<String> = sqlx::query_scalar(
+            "SELECT resource_key FROM muting_permission_set_grants \
+             WHERE muting_permission_set_id = $1 ORDER BY resource_key",
+        )
+        .bind(muting)
+        .fetch_all(&mut db)
+        .await
+        .unwrap();
+        let expected: &[&str] = match tool {
+            "agent-lab" => &["agent-lab", "agent-lab-run", "agent-lab-settings"],
+            _ => &["vantios"],
+        };
+        assert_eq!(tools, expected, "muting {tool}");
+    }
+
+    for (slug, key, set) in sets {
+        let tools: Vec<String> = sqlx::query_scalar(
+            "SELECT resource_key FROM permission_set_grants WHERE permission_set_id = $1 \
+             ORDER BY resource_key",
+        )
+        .bind(set)
+        .fetch_all(&mut db)
+        .await
+        .unwrap();
+        let expected: &[&str] = match key {
+            "with" => &["agent-lab", "agent-lab-run", "agent-lab-settings"],
+            "without" => &["vantios"],
+            _ => &[],
+        };
+        assert_eq!(tools, expected, "{slug} {key}");
+    }
+
+    db.close().await.unwrap();
+    sqlx::query(&format!("DROP DATABASE {name} WITH (FORCE)"))
+        .execute(&mut server)
+        .await
+        .unwrap();
+}

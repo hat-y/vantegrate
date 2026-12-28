@@ -72,6 +72,14 @@ fn laboratory_sql() -> &'static str {
         .expect("marker in migration 0100")
 }
 
+/// The two other tools of the Laboratory (migration 0117): its grants only, not its table.
+fn laboratory_tools_sql() -> &'static str {
+    include_str!("../../migrations/0117_agent_lab_case_reviews.sql")
+        .split("-- @backfill\n")
+        .nth(1)
+        .expect("marker in migration 0117")
+}
+
 /// The tests that rewrite the administrator sets take turns (they run in parallel and would lock
 /// each other's rows in opposite order).
 async fn one_at_a_time(tx: &mut sqlx::PgConnection) {
@@ -286,6 +294,7 @@ async fn migration_0084_gives_every_grant_to_the_administrator_set_of_each_tenan
             stock_sql(),
             steps_sql(),
             laboratory_sql(),
+            laboratory_tools_sql(),
             export,
             import,
             vantios_import,
@@ -331,6 +340,7 @@ async fn migration_0084_gives_every_grant_to_the_administrator_set_of_each_tenan
         stock_sql(),
         steps_sql(),
         laboratory_sql(),
+        laboratory_tools_sql(),
     ] {
         sqlx::raw_sql(sql).execute(&mut *tx).await.unwrap();
     }

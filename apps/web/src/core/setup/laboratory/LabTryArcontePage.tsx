@@ -1,31 +1,37 @@
 'use client';
 
-import React, { useId, useState } from 'react';
+import React, { useId, useState, useLayoutEffect } from 'react';
+import { FolderInput, FilePlus } from 'lucide-react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import type { LabReadingDto } from '@vantegrate/api-types';
 import DataTable, { type DataTableColumn } from '@/core/components/ui/DataTable';
 import { formatSeconds } from '@/core/modules/arconte/lib/format';
-import { modelOption } from '@/core/modules/vantios/setup/ModelPicker';
 import {
   SetupColumns,
   SetupField,
   SetupPageHeader,
   SetupRowCard,
+  SetupRowMenu,
   SetupSection,
   SetupTabs,
   SwitchRow,
   setupBtn,
   setupBtnPrimary,
-  setupInput,
   setupPanelId,
   setupTabId,
+  useUnsavedChangesGuard,
 } from '@/core/setup/components/ui';
+import { ConfirmDialog } from '@/core/components/ui/ConfirmDialog';
 import { LoadFailure } from '@/core/setup/components/ui/LoadFailure';
 import { ARCONTE_FIELDS } from '@/core/setup/permissions/arconteFields';
 import { MODELS_KEY, models as labModels, readDocument, readFailure, type ReadFailure } from './api';
 import { FilePicker } from './document';
 import { FromDocumentsModal } from './FromDocumentsModal';
+import { useLabGrants } from './grants';
+import { LabReview } from './LabReview';
+import { UploadButton, UploadStatus, useDropped, useUpload } from './LabUpload';
+import { modelChoice, ModelSearch } from './ModelSearch';
 import { AGENTS_QUERY_KEY, fetchAgents } from './LabAgentsPage';
 import { LabCase } from './LabCase';
 import { LabCasesList } from './LabCasesList';
@@ -256,25 +262,19 @@ function TryForm({ used, onSave }: { used: string; onSave: (seed: CaseSeed) => v
     <SetupSection id="con-que" title="Con qué probás">
       <SetupField id={`${id}-model`} label="Modelo">
         {(aria) => (
-          <select
+          <ModelSearch
             {...aria}
-            className={setupInput}
             value={model}
             disabled={reading}
-            onChange={(e) => {
-              setModel(e.target.value);
+            choices={[
+              modelChoice(used, catalogue, 'El de hoy'),
+              ...catalogue.filter((m) => m.id !== used).map((m) => modelChoice(m.id, catalogue)),
+            ]}
+            onChange={(next) => {
+              setModel(next);
               forget();
             }}
-          >
-            <option value={used}>{`${nameOf(used)}, el de hoy`}</option>
-            {catalogue
-              .filter((m) => m.id !== used)
-              .map((m) => (
-                <option key={m.id} value={m.id}>
-                  {modelOption(m)}
-                </option>
-              ))}
-          </select>
+          />
         )}
       </SetupField>
       {models.isError ? (
@@ -353,7 +353,14 @@ export function LabTryArcontePage() {
   const agents = useQuery({ queryKey: AGENTS_QUERY_KEY, queryFn: fetchAgents, retry: false });
   const agent = agents.data?.find(({ key }) => key === TRY_ARCONTE);
   const used = agent?.models[0]?.model;
-  const { view, caso, prueba, go } = useLabUrl();
+  const url = useLabUrl();
+  const { caso, prueba, go } = url;
+  const grants = useLabGrants();
+  const canRun = grants.run;
+  // Without the grant to run there is nothing to try: the page starts at the cases.
+  const view: LabView = !canRun && url.view === 'probar' ? 'casos' : url.view;
+  const upload = useUpload();
+  const leaving = useUnsavedChangesGuard(upload.state.running);
   const [seed, setSeed] = useState<CaseSeed | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [bringing, setBringing] = useState(false);
@@ -361,16 +368,26 @@ export function LabTryArcontePage() {
   const [starting, setStarting] = useState<{ caseIds?: string[] } | null>(null);
   // Once shown it stays, so what was paid to read is still there after looking at the cases.
   const [tried, setTried] = useState(false);
-  if (view === 'probar' && !tried) setTried(true);
+  if (view === 'probar' && canRun && !tried) setTried(true);
 
-  const one = view === 'casos' ? caso : null;
+  const review = view === 'casos' ? url.revisar : null;
+  const one = view === 'casos' && !review ? caso : null;
   const test = view === 'pruebas' ? prueba : null;
   const invoice = test ? caso : null;
+  // What opens starts at its top: the page keeps the scroll of what was there before.
+  const opened = review ?? one ?? invoice ?? test;
+  useLayoutEffect(() => {
+    if (opened) document.documentElement.scrollTop = 0;
+  }, [opened]);
   const toList = (message: string | null) => {
     setSeed(null);
     setNotice(message);
     go('casos', undefined, true);
   };
+  const openReview = (id: string, replace = false) => go('casos', undefined, replace, undefined, id);
+  const inList = view === 'casos' && !one && !review;
+  const ready = !!used && !grants.loading;
+  useDropped(ready && inList && canRun, upload.start);
   const newCase = (from: CaseSeed | null) => {
     setSeed(from);
     setNotice(null);
@@ -382,13 +399,23 @@ export function LabTryArcontePage() {
     { label: LABORATORY_SETUP_SECTION.LABEL },
     { label: 'Agentes', href: AGENTS_HREF },
   ];
-  const backTo = one ? CASES_HREF : test ? TESTS_HREF : undefined;
+  const backTo = one || review ? CASES_HREF : test ? TESTS_HREF : undefined;
   const crumbs = [...agentCrumbs, { label: 'Lectura de facturas', ...(backTo ? { href: backTo } : {}) }];
   if (one) crumbs.push({ label: 'Caso' });
+  if (review) crumbs.push({ label: 'Por revisar' });
   if (test) crumbs.push({ label: 'Prueba', ...(invoice ? { href: testHref(test) } : {}) });
   if (invoice) crumbs.push({ label: 'Factura' });
-  const title =
-    one === 'nuevo' ? 'Nuevo caso' : one ? 'Caso' : invoice ? 'Factura' : test ? 'Prueba' : 'Lectura de facturas';
+  const title = review
+    ? 'Por revisar'
+    : one === 'nuevo'
+      ? 'Nuevo caso'
+      : one
+        ? 'Caso'
+        : invoice
+          ? 'Factura'
+          : test
+            ? 'Prueba'
+            : 'Lectura de facturas';
   return (
     <div className="space-y-5">
       <SetupPageHeader
@@ -396,29 +423,51 @@ export function LabTryArcontePage() {
         title={title}
         description={view === 'probar' ? 'Probá qué lee cada modelo en un documento, cuánto cuesta y cuánto tarda.' : undefined}
         actions={
-          used && view === 'casos' && !one ? (
+          ready && inList ? (
             <>
-              <button type="button" className={setupBtn} onClick={() => setBringing(true)}>
-                Desde Arconte
-              </button>
-              <button type="button" className={setupBtnPrimary} onClick={() => newCase(null)}>
-                Nuevo caso
-              </button>
+              {/* On a phone the two ways of adding one by one go into «···», so that uploading stands out. */}
+              <span className={canRun ? 'contents max-sm:hidden' : 'contents'}>
+                <button type="button" className={setupBtn} onClick={() => setBringing(true)}>
+                  Desde Arconte
+                </button>
+                <button type="button" className={canRun ? setupBtn : setupBtnPrimary} onClick={() => newCase(null)}>
+                  Nuevo caso
+                </button>
+              </span>
+              {canRun ? (
+                <>
+                  <UploadButton onFiles={upload.start} />
+                  <span className="sm:hidden">
+                    <SetupRowMenu
+                      label="Casos"
+                      items={[
+                        { label: 'Nuevo caso', icon: FilePlus, onSelect: () => newCase(null) },
+                        { label: 'Desde Arconte', icon: FolderInput, onSelect: () => setBringing(true) },
+                      ]}
+                    />
+                  </span>
+                </>
+              ) : null}
             </>
-          ) : used && view === 'pruebas' && !test ? (
+          ) : ready && canRun && view === 'pruebas' && !test ? (
             <button type="button" className={setupBtnPrimary} onClick={() => setStarting({})}>
               Nueva prueba
             </button>
           ) : undefined
         }
       />
-      {used ? (
+      {grants.error ? (
+        <p role="alert" className="text-sm font-medium text-status-danger">
+          {grants.error}
+        </p>
+      ) : null}
+      {ready ? (
         <>
-          {one || test ? null : (
+          {one || test || review ? null : (
             <SetupTabs
               label="Lectura de facturas"
               prefix="lectura"
-              tabs={TABS}
+              tabs={TABS.filter((tab) => canRun || tab.id !== 'probar')}
               value={view}
               onChange={(next) => {
                 setNotice(null);
@@ -426,7 +475,7 @@ export function LabTryArcontePage() {
               }}
             />
           )}
-          {tried ? (
+          {tried && canRun ? (
             <div
               role="tabpanel"
               id={setupPanelId('lectura', 'probar')}
@@ -440,7 +489,7 @@ export function LabTryArcontePage() {
           {view !== 'pruebas' ? null : invoice ? (
             <LabTestCase testId={test!} caseId={invoice} />
           ) : test ? (
-            <LabTest id={test} onOpen={(id) => go('pruebas', id, false, test)} />
+            <LabTest id={test} canRun={canRun} onOpen={(id) => go('pruebas', id, false, test)} />
           ) : (
             <div
               role="tabpanel"
@@ -465,8 +514,26 @@ export function LabTryArcontePage() {
               }}
             />
           ) : null}
-          {view !== 'casos' ? null : one === 'nuevo' ? (
-            <LabNewCase model={used} seed={seed} onSaved={toList} />
+          {view !== 'casos' ? null : review ? (
+            <>
+              {notice ? (
+                <p role="status" className="text-sm text-text-main">
+                  {notice}
+                </p>
+              ) : null}
+              <LabReview
+                key={review}
+                id={review}
+                canRun={canRun}
+                onLeave={(next, message) => {
+                  setNotice(message);
+                  if (next) openReview(next, true);
+                  else go('casos', undefined, true);
+                }}
+              />
+            </>
+          ) : one === 'nuevo' ? (
+            <LabNewCase model={used} seed={seed} canRun={canRun} onSaved={toList} />
           ) : one ? (
             <LabCase id={one} onDeleted={() => toList('Caso eliminado.')} />
           ) : (
@@ -474,16 +541,40 @@ export function LabTryArcontePage() {
               role="tabpanel"
               id={setupPanelId('lectura', 'casos')}
               aria-labelledby={setupTabId('lectura', 'casos')}
+              className="space-y-3"
             >
+              <UploadStatus upload={upload.state} onRetry={upload.retry} />
+              {canRun ? (
+                <p className="text-sm text-text-muted">
+                  Hasta 50 a la vez, PDF o foto de 4 MB como mucho.
+                  <span className="max-sm:hidden"> También podés arrastrarlas a esta pantalla.</span>
+                </p>
+              ) : null}
               <LabCasesList
                 notice={notice}
                 onNotice={setNotice}
                 onOpen={(id) => go('casos', id)}
-                onTry={(caseIds) => setStarting({ caseIds })}
+                onReview={(id) => {
+                  setNotice(null);
+                  openReview(id);
+                }}
+                onTry={canRun ? (caseIds) => setStarting({ caseIds }) : undefined}
               />
             </div>
           )}
           {bringing ? <FromDocumentsModal onClose={() => setBringing(false)} /> : null}
+          <ConfirmDialog
+            open={leaving.pendingHref !== null}
+            onClose={leaving.stay}
+            onCancel={leaving.stay}
+            onConfirm={leaving.leave}
+            title="¿Salir mientras se sube?"
+            description="Las facturas que faltan no se van a subir."
+            message={null}
+            confirmLabel="Salir"
+            cancelLabel="Seguir subiendo"
+            destructive
+          />
         </>
       ) : agents.isError ? (
         <LoadFailure
@@ -491,7 +582,7 @@ export function LabTryArcontePage() {
           busy={agents.isFetching}
           onRetry={() => void agents.refetch()}
         />
-      ) : agents.data ? (
+      ) : agents.data && !used ? (
         <p data-setup-box="" className="rounded-xl border border-border-subtle bg-surface p-5 text-sm text-text-main">
           Esta empresa no tiene contratado Arconte.
         </p>

@@ -28,6 +28,9 @@ pub fn runner(
     // Laboratory tests (L5b): a few readings per job, then the next slice.
     let runner =
         crate::lab_engine::register(runner, outbound.clone(), storage.clone(), keys.clone());
+    // Files uploaded to become cases (L7a): one reading per job.
+    let runner =
+        crate::lab_reading::register(runner, outbound.clone(), storage.clone(), keys.clone());
     // Sessions unused for 90 days (setup-vantegrate-look T13).
     let runner = crate::session_retention::register(runner);
     // Arconte WhatsApp intake (T11): downloads the media of an inbound message into a document.

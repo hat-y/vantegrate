@@ -2,6 +2,8 @@
 //! own copy of the file, what should be read from it and, when known, what a model read; the group
 //! («Para mejorar» / «Reservados») belongs to its supplier.
 //!
+//! The files uploaded to be read and reviewed are in `agent_lab_reviews`.
+//!
 //! Gate: `tool.agent-lab:execute` and the Arconte module; bringing a document of Arconte also asks
 //! to read it and all its fields. Every write takes the company's lock and reads the grant again.
 //! The audit names the fields that changed, never their values.
@@ -36,7 +38,9 @@ use vantegrate_core_types::arconte::{MAX_MODEL_CHARS, PROCESS_BODY_LIMIT};
 use vantegrate_core_types::arconte_documents::{
     ArconteDocumentLine, ArconteReadField, FIELD_KEYS, UPLOAD_CONTENT_TYPES, UPLOAD_MAX_BYTES,
 };
-use vantegrate_core_types::grants::{Action, ResourceType, TOOL_AGENT_LAB};
+use vantegrate_core_types::grants::{
+    Action, CapabilitySet, ResourceType, TOOL_AGENT_LAB, TOOL_AGENT_LAB_RUN,
+};
 use vantegrate_core_types::modules::ARCONTE;
 
 use crate::app::AppState;
@@ -95,6 +99,13 @@ pub(crate) fn gate(p: &Principal) -> Result<(), ApiError> {
     Ok(())
 }
 
+/// [`gate`] for what calls a model, which also asks the grant that spends.
+pub(crate) fn run_gate(p: &Principal) -> Result<(), ApiError> {
+    p.require(ResourceType::Tool, TOOL_AGENT_LAB, Action::Execute)?;
+    p.require(ResourceType::Tool, TOOL_AGENT_LAB_RUN, Action::Execute)?;
+    gate(p)
+}
+
 /// What reading a document of Arconte asks (`ArconteAccess` + read), and all of its fields.
 fn require_documents(p: &Principal) -> Result<(), ApiError> {
     p.require(ResourceType::App, ARCONTE, Action::Visible)?;
@@ -107,13 +118,31 @@ fn require_documents(p: &Principal) -> Result<(), ApiError> {
 
 /// The company's turn to write its cases, with the grant read again inside it.
 pub(crate) async fn writing(tx: &mut TenantTx, principal: &Principal) -> Result<(), ApiError> {
+    held(tx, principal).await.map(|_| ())
+}
+
+/// [`writing`] for a write that makes a model be called.
+pub(crate) async fn running(tx: &mut TenantTx, principal: &Principal) -> Result<(), ApiError> {
+    if held(tx, principal)
+        .await?
+        .allows(ResourceType::Tool, TOOL_AGENT_LAB_RUN, Action::Execute)
+    {
+        Ok(())
+    } else {
+        Err(ApiError::forbidden(
+            "No tenés permiso para probar modelos en el Laboratorio",
+        ))
+    }
+}
+
+async fn held(tx: &mut TenantTx, principal: &Principal) -> Result<CapabilitySet, ApiError> {
     tx.lock_lab_cases().await.map_err(|e| internal(&e))?;
     let held = tx
         .effective_capabilities(principal.user.id)
         .await
         .map_err(|e| internal(&e))?;
     if held.allows(ResourceType::Tool, TOOL_AGENT_LAB, Action::Execute) {
-        Ok(())
+        Ok(held)
     } else {
         Err(ApiError::forbidden(
             "No tenés permiso para cambiar los casos del Laboratorio",
@@ -121,7 +150,7 @@ pub(crate) async fn writing(tx: &mut TenantTx, principal: &Principal) -> Result<
     }
 }
 
-fn not_found() -> ApiError {
+pub(crate) fn not_found() -> ApiError {
     ApiError::new(StatusCode::NOT_FOUND, code::NOT_FOUND, "El caso no existe.")
 }
 
@@ -135,25 +164,25 @@ fn invalid(errors: Vec<FieldError>) -> ApiError {
     e
 }
 
-fn refuse(pointer: &str, detail: &str) -> ApiError {
+pub(crate) fn refuse(pointer: &str, detail: &str) -> ApiError {
     invalid(vec![FieldError {
         pointer: pointer.into(),
         detail: detail.into(),
     }])
 }
 
-fn finish(f: Fields) -> Result<(), ApiError> {
+pub(crate) fn finish(f: Fields) -> Result<(), ApiError> {
     f.finish().map_err(|e| invalid(e.errors))
 }
 
-fn duplicate() -> ApiError {
+pub(crate) fn duplicate() -> ApiError {
     ApiError::conflict(
         code::LAB_CASE_DUPLICATE,
         "Ya hay un caso con este mismo archivo.",
     )
 }
 
-fn full() -> ApiError {
+pub(crate) fn full() -> ApiError {
     ApiError::conflict(
         code::LAB_CASES_FULL,
         "Se llegó al máximo de 500 casos. Eliminá los que no uses.",
@@ -161,7 +190,7 @@ fn full() -> ApiError {
 }
 
 /// 409 when this file cannot become one more case.
-async fn ensure_room(tx: &mut TenantTx, sha256: &str) -> Result<(), ApiError> {
+pub(crate) async fn ensure_room(tx: &mut TenantTx, sha256: &str) -> Result<(), ApiError> {
     if tx
         .lab_file_is_a_case(sha256)
         .await
@@ -180,7 +209,7 @@ async fn ensure_room(tx: &mut TenantTx, sha256: &str) -> Result<(), ApiError> {
 /// What a document should give: every field of Arconte but the lines, which go apart.
 pub(crate) type Values = BTreeMap<String, Option<String>>;
 
-fn names() -> impl Iterator<Item = &'static str> {
+pub(crate) fn names() -> impl Iterator<Item = &'static str> {
     FIELD_KEYS.into_iter().filter(|f| *f != LINES)
 }
 
@@ -189,7 +218,7 @@ fn get_value<'a>(values: &'a Values, field: &str) -> Option<&'a str> {
 }
 
 /// The values a person wrote, checked; problems are recorded at `/fields/<field>`.
-fn checked(list: &[LabCaseValue], f: &mut Fields) -> Values {
+pub(crate) fn checked(list: &[LabCaseValue], f: &mut Fields) -> Values {
     let mut out = Values::new();
     for item in list {
         let pointer = format!("/fields/{}", item.field);
@@ -203,7 +232,7 @@ fn checked(list: &[LabCaseValue], f: &mut Fields) -> Values {
 }
 
 /// A CUIT is written as Arconte writes it, unless the supplier is from abroad.
-fn format_tax_ids(values: &mut Values) {
+pub(crate) fn format_tax_ids(values: &mut Values) {
     let foreign = get_value(values, "supplierForeign") == Some("true");
     for (field, keep) in [("supplierTaxId", foreign), ("buyerTaxId", false)] {
         if !keep && let Some(Some(value)) = values.get_mut(field) {
@@ -212,7 +241,10 @@ fn format_tax_ids(values: &mut Values) {
     }
 }
 
-fn checked_lines(lines: &[ArconteDocumentLine], f: &mut Fields) -> Vec<ArconteDocumentLine> {
+pub(crate) fn checked_lines(
+    lines: &[ArconteDocumentLine],
+    f: &mut Fields,
+) -> Vec<ArconteDocumentLine> {
     let mut json = serde_json::to_value(lines).unwrap_or_default();
     for line in json.as_array_mut().into_iter().flatten() {
         if let Some(members) = line.as_object_mut() {
@@ -305,7 +337,7 @@ fn identity(values: &Values) -> Result<(Option<String>, String), ApiError> {
 }
 
 /// Everything of a case that follows from its values, with `supplier_id` still to choose.
-fn case_data(
+pub(crate) fn case_data(
     values: &Values,
     lines: &[ArconteDocumentLine],
     severe: bool,
@@ -460,13 +492,13 @@ async fn audit_moved(tx: &mut TenantTx, actor: Uuid, moved: &[Uuid]) -> Result<(
     Ok(())
 }
 
-fn count(n: usize) -> i32 {
+pub(crate) fn count(n: usize) -> i32 {
     i32::try_from(n).unwrap_or(i32::MAX)
 }
 
 // ── Rows -> DTO ────────────────────────────────────────────────────────────────────────────────
 
-fn stored<T: serde::de::DeserializeOwned>(json: &str) -> Result<T, ApiError> {
+pub(crate) fn stored<T: serde::de::DeserializeOwned>(json: &str) -> Result<T, ApiError> {
     serde_json::from_str(json).map_err(|e| ApiError::internal(&e))
 }
 
@@ -563,7 +595,7 @@ fn detail_dto(row: &LabCaseRow) -> Result<LabCaseDetailDto, ApiError> {
     })
 }
 
-async fn live_case(tx: &mut TenantTx, id: &str) -> Result<LabCaseRow, ApiError> {
+pub(crate) async fn live_case(tx: &mut TenantTx, id: &str) -> Result<LabCaseRow, ApiError> {
     let id = Uuid::parse_str(id).map_err(|_| not_found())?;
     tx.lab_cases_by_id(&[id])
         .await
@@ -641,7 +673,11 @@ async fn list(
         .iter()
         .map(|row| Content::of(row).map(|content| summary(row, &content)))
         .collect::<Result<_, _>>()?;
+    let (reading, to_review) = crate::agent_lab_reviews::waiting(&mut tx).await?;
+    tx.commit().await.map_err(|e| internal(&e))?;
     Ok(Json(LabCaseListDto {
+        reading,
+        to_review,
         cases,
         improve_invoices,
         reserved_invoices,
@@ -743,9 +779,35 @@ struct Draft {
 }
 
 /// A case that was kept, and the other cases whose group followed it.
-struct Kept {
-    case: LabCaseDetailDto,
+pub(crate) struct Kept {
+    pub case: LabCaseDetailDto,
     moved: Vec<Uuid>,
+}
+
+/// The one way a case is born: placed with its supplier, stored and audited. The caller holds the
+/// company's lock and commits.
+pub(crate) async fn add_case(
+    tx: &mut TenantTx,
+    new: &NewLabCase<'_>,
+    data: &mut LabCaseData,
+    values: &Values,
+    lines: &[ArconteDocumentLine],
+) -> Result<Kept, ApiError> {
+    let identity = (data.tax_digits.as_deref(), data.name_key.as_str());
+    let (supplier, moved) = place(tx, new.id, identity, None).await?;
+    data.supplier_id = supplier;
+    tx.insert_lab_case(new, data)
+        .await
+        .map_err(|e| internal(&e))?;
+    let mut written: Vec<&str> = names().filter(|f| get_value(values, f).is_some()).collect();
+    if !lines.is_empty() {
+        written.push(LINES);
+    }
+    audit(tx, new.actor, "create", new.id, Some(&written)).await?;
+    audit_moved(tx, new.actor, &moved).await?;
+    let mut case = detail_dto(&live_or_deleted(tx, new.id).await?)?;
+    case.also_moved = count(moved.len());
+    Ok(Kept { case, moved })
 }
 
 /// Stores the file and the case on a task of its own: a request that is dropped (the client left,
@@ -800,15 +862,11 @@ async fn store(state: &AppState, principal: &Principal, draft: Draft) -> Result<
             })
             .await
             .map_err(|e| internal(&e))?;
-        let id = new_id();
-        let identity = (data.tax_digits.as_deref(), data.name_key.as_str());
-        let (supplier, moved) = place(&mut tx, id, identity, None).await?;
-        data.supplier_id = supplier;
         let reading = draft.reading.as_ref();
         let read_fields = reading.map(|r| json!(r.fields).to_string());
         let read_lines = reading.map(|r| json!(r.lines).to_string());
         let new = NewLabCase {
-            id,
+            id: new_id(),
             object_id: object.id,
             file_name: &draft.file_name,
             content_type: draft.content_type,
@@ -825,22 +883,10 @@ async fn store(state: &AppState, principal: &Principal, draft: Draft) -> Result<
             read_lines: read_lines.as_deref(),
             actor,
         };
-        tx.insert_lab_case(&new, &data)
-            .await
-            .map_err(|e| internal(&e))?;
-        let mut written: Vec<&str> = names()
-            .filter(|f| get_value(&draft.values, f).is_some())
-            .collect();
-        if !draft.lines.is_empty() {
-            written.push(LINES);
-        }
-        audit(&mut tx, actor, "create", id, Some(&written)).await?;
-        audit_moved(&mut tx, actor, &moved).await?;
-        let mut case = detail_dto(&live_or_deleted(&mut tx, id).await?)?;
-        case.also_moved = count(moved.len());
+        let added = add_case(&mut tx, &new, &mut data, &draft.values, &draft.lines).await?;
         committing = true;
         tx.commit().await.map_err(|e| internal(&e))?;
-        Ok::<_, ApiError>(Kept { case, moved })
+        Ok::<_, ApiError>(added)
     }
     .await;
     if kept.is_err() {
@@ -854,6 +900,19 @@ async fn store(state: &AppState, principal: &Principal, draft: Draft) -> Result<
     kept
 }
 
+/// [`clean_name`] without the zero-width and direction characters, which hide or reorder text.
+pub(crate) fn lab_file_name(raw: &str) -> String {
+    let visible: String = raw
+        .chars()
+        .filter(|c| {
+            !matches!(c,
+                '\u{61c}' | '\u{180e}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
+                | '\u{2060}'..='\u{2069}' | '\u{feff}')
+        })
+        .collect();
+    clean_name(&visible)
+}
+
 async fn create(
     State(state): State<AppState>,
     principal: Principal,
@@ -862,7 +921,7 @@ async fn create(
     gate(&principal)?;
     let req: LabCaseCreateRequest = parse_json(&body)?;
     drop(body);
-    let file_name = clean_name(&req.file_name.replace('\0', ""));
+    let file_name = lab_file_name(&req.file_name);
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(&req.base64)
         .map_err(|_| refuse("/base64", "Subí un PDF o una imagen JPG, PNG o WebP."))?;
@@ -957,7 +1016,7 @@ async fn bring(
         .map(|(f, v)| (f.to_string(), v.filter(|v| !v.is_empty())))
         .collect();
     let draft = Draft {
-        file_name: clean_name(row.file_name.as_deref().unwrap_or_default()),
+        file_name: lab_file_name(row.file_name.as_deref().unwrap_or_default()),
         content_type,
         bytes,
         values,
@@ -1091,13 +1150,13 @@ async fn patch(
 }
 
 /// Ids that are none are simply not counted.
-fn case_ids(raw: &[String]) -> Vec<Uuid> {
+pub(crate) fn case_ids(raw: &[String]) -> Vec<Uuid> {
     raw.iter()
         .filter_map(|id| Uuid::parse_str(id).ok())
         .collect()
 }
 
-fn done(changed: usize, also_changed: usize) -> Json<LabCaseActionDto> {
+pub(crate) fn done(changed: usize, also_changed: usize) -> Json<LabCaseActionDto> {
     Json(LabCaseActionDto {
         changed: count(changed),
         also_changed: count(also_changed),

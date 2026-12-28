@@ -51,9 +51,11 @@ function open(read: () => Reply = () => ({ body: { results: BOTH } }), models: {
       const reply = await read();
       return new Response(JSON.stringify(reply.body), { status: reply.status ?? 200 });
     }
-    const reply = url.endsWith('/agents')
-      ? { body: [{ key: 'arconte-reading', models: [{ model: USED }] }] }
-      : models;
+    const reply = url.endsWith('/api/auth/me')
+      ? { body: { user: { permissions: ['tool.agent-lab:execute', 'tool.agent-lab-run:execute', 'tool.agent-lab-settings:execute'] } } }
+      : url.endsWith('/agents')
+        ? { body: [{ key: 'arconte-reading', models: [{ model: USED }] }] }
+        : models;
     return new Response(JSON.stringify(reply.body), { status: ('status' in reply ? reply.status : undefined) ?? 200 });
   });
   render(
@@ -70,8 +72,12 @@ const file = (name = 'factura.pdf', type = 'application/pdf', size = 5) => {
   return f;
 };
 const choose = async (f: File) => fireEvent.change(await screen.findByLabelText('Elegir documento'), { target: { files: [f] } });
-const model = () => screen.findByLabelText<HTMLSelectElement>('Modelo');
-const pick = async (id: string) => fireEvent.change(await model(), { target: { value: id } });
+const model = () => screen.findByRole<HTMLInputElement>('combobox', { name: 'Modelo' });
+const pick = async (id: string) => {
+  fireEvent.click(await model());
+  const { name } = CATALOG.models.find((m) => m.id === id)!;
+  fireEvent.click(await screen.findByRole('option', { name: new RegExp(`^${name}`) }));
+};
 const go = () => screen.getByRole<HTMLButtonElement>('button', { name: /^(Leer|Leyendo…)$/ });
 
 beforeEach(() => {
@@ -85,8 +91,8 @@ afterEach(() => {
 describe('Laboratorio › Probar la lectura de facturas', () => {
   it('starts with the model in use and asks for a document first', async () => {
     const sent = open();
-    expect((await model()).value).toBe(USED);
-    expect((await model()).selectedOptions[0].textContent).toBe('Gemini 3.1 Flash Lite, el de hoy');
+    const box = await model();
+    await waitFor(() => expect(box.value).toBe('Gemini 3.1 Flash Lite, el de hoy'));
     expect(go().disabled).toBe(true);
     expect(sent).toEqual([]);
   });
@@ -232,6 +238,6 @@ describe('Laboratorio › Probar la lectura de facturas', () => {
   it('without the catalogue the model in use can still be tried', async () => {
     open(undefined, { status: 503, body: {} });
     expect(await screen.findByText('No se pudo cargar la lista de modelos.')).toBeTruthy();
-    expect((await model()).selectedOptions[0].textContent).toBe(`${USED}, el de hoy`);
+    expect((await model()).value).toBe(`${USED}, el de hoy`);
   });
 });

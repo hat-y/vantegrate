@@ -192,10 +192,7 @@ async fn read(
     principal: Principal,
     body: Bytes,
 ) -> Result<Json<LabReadResponse>, ApiError> {
-    principal.require(ResourceType::Tool, TOOL_AGENT_LAB, Action::Execute)?;
-    if !principal.modules.iter().any(|m| m == ARCONTE) {
-        return Err(ApiError::module_not_licensed(ARCONTE));
-    }
+    crate::agent_lab_cases::run_gate(&principal)?;
     let req: LabReadRequest = parse_json(&body)?;
     drop(body);
     validate(&req)?;

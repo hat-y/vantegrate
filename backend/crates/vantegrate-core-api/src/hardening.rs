@@ -53,9 +53,11 @@ fn is_lab_read(req: &Request) -> bool {
     req.method() == Method::POST && req.uri().path() == crate::agent_lab_try::READ_PATH
 }
 
-/// `POST /api/v1/admin/lab/cases`: a document in base64.
+/// `POST /api/v1/admin/lab/cases` and `…/cases/reviews`: a document in base64.
 fn is_lab_case_create(req: &Request) -> bool {
-    req.method() == Method::POST && req.uri().path() == crate::agent_lab_cases::PATH
+    let path = req.uri().path();
+    req.method() == Method::POST
+        && (path == crate::agent_lab_cases::PATH || path == crate::agent_lab_reviews::PATH)
 }
 
 /// Bringing documents to the Laboratory copies up to 20 files.

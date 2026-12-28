@@ -212,7 +212,9 @@ function open(routes: Record<string, Route> = {}) {
       const list = (await all['GET /cases'](s)).body as ReturnType<typeof caseList>;
       return { body: counted(s.body!, list) };
     },
+    'GET /api/auth/me': () => ({ body: { user: { permissions: ['tool.agent-lab:execute', 'tool.agent-lab-run:execute', 'tool.agent-lab-settings:execute'] } } }),
     'GET /agents': () => ({ body: [{ key: 'arconte-reading', models: [{ model: USED }] }] }),
+    'GET /cases/reviews': () => ({ body: { reviews: [], reading: 0, toReview: 0 } }),
     'GET /models': () => ({
       body: {
         source: 'openrouter',
@@ -271,9 +273,9 @@ const newTest = async () => {
   await click('Nueva prueba');
   return within(await dialog());
 };
-const pickModel = async (id = TRIED) => {
-  await screen.findByRole('option', { name: /GPT Mini/ });
-  await type('Modelo a probar', id);
+const pickModel = async () => {
+  fireEvent.click(await screen.findByRole('combobox', { name: 'Modelo a probar' }));
+  fireEvent.click(await screen.findByRole('option', { name: /^GPT Mini/ }));
 };
 const rowText = (table: HTMLElement, name: RegExp) => within(table).getByRole('row', { name }).textContent;
 
@@ -352,7 +354,8 @@ describe('Laboratorio › Pruebas', () => {
   it('lets the model in use be tried, named as a check', async () => {
     open();
     await newTest();
-    expect(await screen.findByRole('option', { name: 'Gemini Lite, el de hoy, para comprobar' })).toBeTruthy();
+    fireEvent.click(await screen.findByRole('combobox', { name: 'Modelo a probar' }));
+    expect(await screen.findByRole('option', { name: /^Gemini LiteEl de hoy, para comprobar/ })).toBeTruthy();
   });
 
   it.each([
@@ -695,17 +698,32 @@ const catalogue = () => ({
     ].map(([id, name]) => ({ id, name, inputPriceDisplay: 'US$ 0,10', outputPriceDisplay: 'US$ 0,40' })),
   },
 });
+const NAMES: Record<string, string> = {
+  [USED]: 'Gemini Lite',
+  [TRIED]: 'GPT Mini',
+  [THIRD]: 'Claude Haiku',
+  [FOURTH]: 'Llama',
+};
+const listOf = async (label: string) => {
+  fireEvent.click(await screen.findByRole('combobox', { name: label }));
+  const list = within(screen.getByRole('listbox'));
+  await list.findAllByRole('option', { name: /Claude Haiku|Llama/ });
+  return list.getAllByRole('option');
+};
 const choose = async (label: string, value: string) => {
-  await screen.findAllByRole('option', { name: /Claude Haiku/ });
-  await type(label, value);
+  await listOf(label);
+  fireEvent.click(screen.getByRole('option', { name: new RegExp(`^${NAMES[value]}`) }));
 };
 const startIt = async (modal: ReturnType<typeof within>) => {
   await modal.findByText(/Va a hacer/);
   fireEvent.click(modal.getByRole('button', { name: 'Empezar prueba' }));
 };
 const created = () => ({ status: 201, body: running() });
-const optionsOf = async (label: string) =>
-  [...(await screen.findByLabelText<HTMLSelectElement>(label)).options].map((o) => o.value).filter(Boolean);
+const optionsOf = async (label: string) => {
+  const ids = (await listOf(label)).map((o) => Object.keys(NAMES).find((id) => o.textContent?.startsWith(NAMES[id])));
+  fireEvent.keyDown(screen.getByRole('combobox', { name: label }), { key: 'Escape' });
+  return ids;
+};
 
 describe('Laboratorio › Nueva prueba con varios modelos y otros casos', () => {
   it('sends up to three different models in the order chosen', async () => {
@@ -733,7 +751,7 @@ describe('Laboratorio › Nueva prueba con varios modelos y otros casos', () => 
     await choose('Segundo modelo', TRIED);
     fireEvent.click(modal.getByRole('button', { name: 'Quitar el primer modelo' }));
     expect(modal.queryByLabelText('Segundo modelo')).toBeNull();
-    expect((await input('Modelo a probar')).value).toBe(TRIED);
+    expect((await input('Modelo a probar')).value).toBe('GPT Mini');
     await startIt(modal);
     await waitFor(() => expect(posts()).toHaveLength(1));
     expect(posts()[0].body).toEqual({ model: TRIED, group: 'reserved', maxCostCents: 500 });
@@ -764,7 +782,8 @@ describe('Laboratorio › Nueva prueba con varios modelos y otros casos', () => 
     await screen.findByText(/En curso/);
     await newTest();
     await type('Facturas', 'failed');
-    expect(await optionsOf('Prueba')).toEqual(['t8']);
+    const from = await input('Prueba');
+    expect([...(from as unknown as HTMLSelectElement).options].map((o) => o.value).filter(Boolean)).toEqual(['t8']);
     expect(screen.getByRole('option', { name: '20/12/2026 · GPT Mini' })).toBeTruthy();
   });
 

@@ -15,7 +15,7 @@
 //!   `read/minor`: `read/good` with another CUIT of the buyer (a datum that counts and is not
 //!   serious);
 //! - `read/low`: the same document with every confidence at 70 and the number at 60;
-//! - `hold/good` answers `read/good` once `release(true)` is called; `dear/good` is `read/good`
+//! - `hold/good` answers `read/good` once `release(true)` is called (`hold/429` refuses then); `dear/good` is `read/good`
 //!   costing US$ 0,05; `nocost/good` says no cost; `nul/good` puts NULs in the provider's names;
 //! - `ctrl/agree`: a control reading: same values as `read/low` except the total (1200.00), the
 //!   number rated 95, the date rated 95;
@@ -300,6 +300,16 @@ async fn answer(body: &Value) -> (u16, String) {
                 tokio::time::sleep(Duration::from_millis(50)).await;
             }
             ok(good(), model)
+        }
+        // Refused without a charge, once `release(true)` is called.
+        "hold/429" => {
+            while !RELEASED.load(Ordering::SeqCst) {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            (
+                429,
+                json!({"error": {"message": PROVIDER_TEXT}}).to_string(),
+            )
         }
         // A reading whose cost the provider does not say.
         "nocost/good" => {
