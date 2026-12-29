@@ -321,8 +321,8 @@ describe('Laboratorio › Pruebas', () => {
     await within(table).findAllByText('GPT Mini');
     const rows = within(table).getAllByRole('row').slice(1).map((r) => r.textContent);
     expect(rows[0]).toContain('En curso · 84 de 180 lecturas');
-    expect(rows[1]).toBe('GPT MiniContra Gemini LiteConvieneReservados20/12/2026180US$ 0,42');
-    expect(rows[2]).toContain('Para mejorar');
+    expect(rows[1]).toBe('GPT MiniContra Gemini LiteConvienePara decidir20/12/2026180US$ 0,42');
+    expect(rows[2]).toContain('Para ajustar');
     expect(rows[2]).toContain('Sin costo informado');
     expect(rows[2]).not.toContain('US$ 0,00');
     expect(rows[2]).toContain('No conviene');
@@ -380,7 +380,7 @@ describe('Laboratorio › Pruebas', () => {
       await modal.findByText('Con 12 facturas vas a ver qué falla, pero para recomendar un cambio hacen falta 30.'),
     ).toBeTruthy();
     await type('Facturas', 'improve');
-    expect(modal.getByText('Con las de «Para mejorar» vas a ver qué falla, pero no se puede recomendar un cambio.')).toBeTruthy();
+    expect(modal.getByText('Con las de «Para ajustar» vas a ver qué falla, pero no se puede recomendar un cambio.')).toBeTruthy();
     expect(await modal.findByText(/Va a hacer 240 lecturas/)).toBeTruthy();
   });
 
@@ -550,7 +550,7 @@ describe('Laboratorio › Pruebas', () => {
   const SENTENCES: Record<string, string> = {
     'serious-failure': 'En algunas facturas, el modelo probado se equivoca en datos graves más que el de hoy. Se confirmó leyéndolas varias veces más.',
     'loses-more': 'El modelo probado falla en bastantes más facturas de las que mejora.',
-    'improve-group': 'Se usaron las facturas «Para mejorar»: sirven para ver qué falla. Para decidir, probá con las reservadas.',
+    'improve-group': 'Se usaron las facturas «Para ajustar»: sirven para ver qué falla. Para recomendar un cambio, probá con las «Para decidir».',
     'not-finished': 'La prueba se cortó antes de terminar y no alcanza para decidir. Lo que quedó sin leer no cuenta como falla.',
     'connection-errors': 'Demasiadas lecturas no se pudieron hacer, y con las que quedaron no se puede decidir. Probá de nuevo.',
     'few-invoices': 'Se pudieron comparar menos de 30 facturas, y con tan pocas no se puede recomendar un cambio.',
@@ -558,7 +558,7 @@ describe('Laboratorio › Pruebas', () => {
     cheaper: 'Sale más barato o tarda menos, y no lee peor de lo que aceptás arriesgar (10 de cada 100 facturas).',
     'serious-to-review': 'En algunas facturas, el modelo probado tuvo errores graves más veces que el de hoy, pero no alcanza para confirmarlo. Miralas antes de cambiar.',
     'not-proven': 'Con estas facturas no se pudo comprobar que uno sea mejor que el otro. No quiere decir que sean iguales.',
-    'picked-cases': 'Se probó con facturas elegidas, y elegirlas cambia el resultado: sirve para ver qué falla. Para decidir, probá con las reservadas.',
+    'picked-cases': 'Se probó con facturas elegidas, y elegirlas cambia el resultado: sirve para ver qué falla. Para recomendar un cambio, probá con todas las «Para decidir».',
     'key-unavailable': 'La clave que paga las pruebas dejó de funcionar y la prueba se cortó antes de terminar.',
   };
 

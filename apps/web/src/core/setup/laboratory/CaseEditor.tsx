@@ -187,7 +187,6 @@ export function CaseEditor({
       <SwitchRow
         id={`${id}-severe`}
         label="Grave"
-        hint="Fallarlo es serio."
         checked={severe}
         disabled={disabled}
         onChange={onSevere}

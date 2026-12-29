@@ -92,7 +92,7 @@ export function PendingReviews({
   ];
   const title = deleted ? 'Por revisar eliminados' : `Por revisar (${rows.length})`;
   return (
-    <SetupList id="por-revisar" title={title} hint={deleted ? undefined : 'No entran en las pruebas hasta que las confirmes.'}>
+    <SetupList id="por-revisar" title={title}>
       <DataTable
         rows={rows}
         columns={columns}

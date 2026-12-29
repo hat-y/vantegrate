@@ -19,10 +19,10 @@ const REASON_TEXT: Record<`${LabVerdictReason}`, (margin: number) => string> = {
     'En algunas facturas, el modelo probado se equivoca en datos graves más que el de hoy. Se confirmó leyéndolas varias veces más.',
   'loses-more': () => 'El modelo probado falla en bastantes más facturas de las que mejora.',
   'picked-cases': () =>
-    'Se probó con facturas elegidas, y elegirlas cambia el resultado: sirve para ver qué falla. Para decidir, probá con las reservadas.',
+    'Se probó con facturas elegidas, y elegirlas cambia el resultado: sirve para ver qué falla. Para recomendar un cambio, probá con todas las «Para decidir».',
   'key-unavailable': () => 'La clave que paga las pruebas dejó de funcionar y la prueba se cortó antes de terminar.',
   'improve-group': () =>
-    'Se usaron las facturas «Para mejorar»: sirven para ver qué falla. Para decidir, probá con las reservadas.',
+    'Se usaron las facturas «Para ajustar»: sirven para ver qué falla. Para recomendar un cambio, probá con las «Para decidir».',
   'not-finished': () =>
     'La prueba se cortó antes de terminar y no alcanza para decidir. Lo que quedó sin leer no cuenta como falla.',
   'connection-errors': () =>
@@ -39,7 +39,7 @@ const REASON_TEXT: Record<`${LabVerdictReason}`, (margin: number) => string> = {
     'Con estas facturas no se pudo comprobar que uno sea mejor que el otro. No quiere decir que sean iguales.',
 };
 
-export const TEST_GROUP_LABEL: Record<string, string> = { improve: 'Para mejorar', reserved: 'Reservados' };
+export const TEST_GROUP_LABEL: Record<string, string> = { improve: 'Para ajustar', reserved: 'Para decidir' };
 
 /** Which cases a test read, as the list says it. */
 export const casesLabel = (test: LabTestDto) =>

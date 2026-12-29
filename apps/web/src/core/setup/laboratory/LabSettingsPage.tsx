@@ -162,7 +162,7 @@ function SettingsForm({ data, readOnly }: { data: LabSettingsPageDto; readOnly: 
 
   return (
     <form onSubmit={(event) => void submit(event)} noValidate autoComplete="off" className="space-y-6">
-      <SetupSection id="gasto" layout="split" title="Cuánto gastar" hint="Es aparte de lo que gasta la empresa. Al llegar al tope no corren más pruebas hasta el mes siguiente.">
+      <SetupSection id="gasto" layout="split" title="Cuánto gastar" hint="Al llegar al tope no corren más pruebas hasta el mes siguiente.">
         <div className="grid gap-4 sm:grid-cols-2">
           <SetupField id="lab-cap" label="Tope del mes (US$)" error={errors['/monthlyCapCents']}>
             {(aria) => (
@@ -227,7 +227,7 @@ function SettingsForm({ data, readOnly }: { data: LabSettingsPageDto; readOnly: 
           </SetupField>
         </div>
       </SetupSection>
-      <SetupSection id="clave" layout="split" title="Con qué clave se paga" hint="Una propia separa también la factura.">
+      <SetupSection id="clave" layout="split" title="Con qué clave se paga">
         <SetupField
           id="lab-key"
           label="Clave de OpenRouter"
@@ -305,7 +305,6 @@ export function LabSettingsPage() {
           { label: PAGE.LABEL },
         ]}
         title={PAGE.LABEL}
-        description={PAGE.DESCRIPTION}
       />
       {page.data ? (
         <>

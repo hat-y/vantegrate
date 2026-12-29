@@ -97,7 +97,7 @@ describe('Laboratorio › Por revisar (S45)', () => {
     expect(screen.getByTitle('Documento a.pdf').getAttribute('src')).toBe('/api/setup/lab/cases/reviews/a/file');
     await type('Total', '150');
     await click('Guardar y seguir');
-    expect(await screen.findByText('Caso guardado en «Para mejorar».')).toBeTruthy();
+    expect(await screen.findByText('Caso guardado en «Para ajustar».')).toBeTruthy();
     await screen.findByTitle('Documento b.pdf');
     expect(window.location.search).toContain('revisar=b');
     const body = posts()[0].body as { fields: unknown[]; lines: unknown[]; severe: boolean };
@@ -105,7 +105,7 @@ describe('Laboratorio › Por revisar (S45)', () => {
     expect(body.fields).toContainEqual({ field: 'totalAmount', value: '150.00' });
     expect(body.lines).toHaveLength(1);
     await click('Guardar y seguir');
-    expect(await screen.findByText('Caso guardado en «Para mejorar». No quedan más por revisar.')).toBeTruthy();
+    expect(await screen.findByText('Caso guardado en «Para ajustar». No quedan más por revisar.')).toBeTruthy();
     expect(window.location.search).not.toContain('revisar');
   });
 
@@ -129,8 +129,8 @@ describe('Laboratorio › Por revisar (S45)', () => {
     await screen.findByTitle('Documento b.pdf');
     expect(top).toBe(0);
     await click('Guardar y seguir');
-    await screen.findByText('Caso guardado en «Para mejorar». No quedan más por revisar.');
-    expect(shown).toHaveBeenLastCalledWith('Caso guardado en «Para mejorar». No quedan más por revisar.');
+    await screen.findByText('Caso guardado en «Para ajustar». No quedan más por revisar.');
+    expect(shown).toHaveBeenLastCalledWith('Caso guardado en «Para ajustar». No quedan más por revisar.');
     delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
     delete (document.documentElement as { scrollTop?: number }).scrollTop;
   });
@@ -156,7 +156,7 @@ describe('Laboratorio › Por revisar (S45)', () => {
     });
     await input('Proveedor');
     await click('Guardar y seguir');
-    expect(await screen.findByText('Caso guardado en «Para mejorar». No hay otro listo: quedan 2 leyéndose.')).toBeTruthy();
+    expect(await screen.findByText('Caso guardado en «Para ajustar». No hay otro listo: quedan 2 leyéndose.')).toBeTruthy();
   });
 
   it.each(['GET', 'POST'])('already reviewed by somebody else (%s): says it and goes to the next', async (when) => {
@@ -279,34 +279,17 @@ describe('Laboratorio › Por revisar (S45)', () => {
 });
 
 describe('Laboratorio › los grupos (S48)', () => {
-  const LINES = [
-    'Para mejorar: las mirás para ajustar el agente.',
-    'Reservados: no las uses para ajustar; con ellas se decide si conviene cambiar de modelo.',
-    'El grupo se asigna solo.',
-  ];
-
-  it('are explained in Casos and in «Cambiar grupo»', async () => {
+  it('are counted in the box of the list, with nothing loose around it', async () => {
     const c = { id: 'c1', fileName: 'a.pdf', supplierName: 'Norte', group: 'improve', copies: 1, origin: 'upload' };
     open({ 'GET /cases': () => ({ body: { cases: [c], improveInvoices: 1, reservedInvoices: 0 } }) });
-    for (const line of LINES) expect(await screen.findByText(line)).toBeTruthy();
-    fireEvent.click(await screen.findByRole('checkbox', { name: 'Elegir Norte' }));
-    await click('Cambiar grupo');
-    const asked = await screen.findByRole('dialog');
-    for (const line of LINES) expect(within(asked).getByText(line)).toBeTruthy();
+    const box = within(await screen.findByRole('region', { name: 'Casos' }));
+    expect(await box.findByText('1 factura · 0 para decidir · 1 para ajustar')).toBeTruthy();
+    expect(screen.queryByText(/se asigna solo|Hasta 50/)).toBeNull();
   });
 
-  it('are explained above the ones to review, with no case yet', async () => {
-    open({ 'GET /cases/reviews': () => list(row('a')), 'GET /cases': () => ({ body: { cases: [], improveInvoices: 0, reservedInvoices: 0, reading: 0, toReview: 1 } }) });
-    const help = await screen.findByText(LINES[0]);
-    const pending = await screen.findByRole('heading', { name: 'Por revisar (1)' });
-    expect(help.compareDocumentPosition(pending) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.queryByText(/para mejorar y/)).toBeNull();
-  });
-
-  it('are not said on an empty screen', async () => {
+  it('are not said with no case yet', async () => {
     open();
     expect(await screen.findByText('Todavía no hay casos')).toBeTruthy();
-    expect(screen.queryByText(LINES[0])).toBeNull();
-    expect(screen.queryByText(/para mejorar y/)).toBeNull();
+    expect(screen.queryByText(/para decidir ·/)).toBeNull();
   });
 });
