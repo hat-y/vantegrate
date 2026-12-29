@@ -308,7 +308,7 @@ function Failures({ results }: { results: LabModelResultDto[] }) {
   const informs = fields.filter((f) => f.onlyInforms);
   if (fields.length === 0) return null;
   return (
-    <SetupSection id="datos" title="Qué datos fallan" hint="Cuántas lecturas erraron cada uno.">
+    <SetupSection id="datos" title="Qué datos fallan">
       {counted.length > 0 ? <FailuresTable rows={counted} label="Datos que fallan" results={results} /> : null}
       {informs.length > 0 ? (
         <>

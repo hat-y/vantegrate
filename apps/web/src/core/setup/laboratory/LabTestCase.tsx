@@ -215,7 +215,7 @@ function Confirmations({
   const failed = new Set(trials.filter(came).flatMap((t) => t.failed));
   const label = 'Lecturas de confirmación';
   return (
-    <SetupSection id="confirmacion" title={label} hint="Para ver si el error grave se repite.">
+    <SetupSection id="confirmacion" title={label}>
       {trials.length > 0 && trials.every((t) => came(t) && t.passed) ? (
         <p className="text-sm text-text-main">El error no se repitió.</p>
       ) : null}

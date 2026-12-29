@@ -5,14 +5,14 @@ import type { LabCaseGroup } from '@vantegrate/api-types';
 import Modal from '@/core/components/ui/Modal';
 import { SetupField, setupBtn, setupBtnPrimary, setupInput } from '@/core/setup/components/ui';
 
-export const GROUP_LABEL: Record<string, string> = { improve: 'Para mejorar', reserved: 'Reservado' };
+export const GROUP_LABEL: Record<string, string> = { improve: 'Para ajustar', reserved: 'Para decidir' };
 
-/** Others that a write moved: two groups of one supplier always end in «Para mejorar». */
+/** Others that a write moved: two groups of one supplier always end in «Para ajustar». */
 export function othersMoved(count: number): string {
   if (count === 0) return '';
   return count === 1
-    ? ' Otro caso del mismo proveedor pasó a «Para mejorar».'
-    : ` Otros ${count} casos del mismo proveedor pasaron a «Para mejorar».`;
+    ? ' Otro caso del mismo proveedor pasó a «Para ajustar».'
+    : ` Otros ${count} casos del mismo proveedor pasaron a «Para ajustar».`;
 }
 
 export function movedToo(alsoChanged: number): string {
@@ -20,16 +20,6 @@ export function movedToo(alsoChanged: number): string {
   return alsoChanged === 1
     ? 'Grupo cambiado. También cambió 1 caso más del mismo proveedor.'
     : `Grupo cambiado. También cambiaron ${alsoChanged} casos más del mismo proveedor.`;
-}
-
-export function GroupHelp() {
-  return (
-    <div className="max-w-[56ch] space-y-1 text-sm text-text-muted">
-      <p>Para mejorar: las mirás para ajustar el agente.</p>
-      <p>Reservados: no las uses para ajustar; con ellas se decide si conviene cambiar de modelo.</p>
-      <p>El grupo se asigna solo.</p>
-    </div>
-  );
 }
 
 export function GroupModal({
@@ -66,12 +56,11 @@ export function GroupModal({
       }
     >
       <div className="space-y-3">
-        <GroupHelp />
         <SetupField id={`${id}-group`} label="Grupo">
           {(aria) => (
             <select {...aria} className={setupInput} value={group} onChange={(e) => setGroup(e.target.value as LabCaseGroup)}>
-              <option value="improve">Para mejorar</option>
-              <option value="reserved">Reservado</option>
+              <option value="reserved">{GROUP_LABEL.reserved}</option>
+              <option value="improve">{GROUP_LABEL.improve}</option>
             </select>
           )}
         </SetupField>

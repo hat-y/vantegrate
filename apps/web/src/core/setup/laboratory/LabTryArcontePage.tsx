@@ -287,7 +287,7 @@ function TryForm({ used, onSave }: { used: string; onSave: (seed: CaseSeed) => v
       <SwitchRow
         id={`${id}-compare`}
         label="Comparar con el de hoy"
-        hint={sameModel ? 'Elegí otro modelo para comparar.' : 'Lee el documento con los dos.'}
+        hint={sameModel ? 'Elegí otro modelo para comparar.' : undefined}
         checked={compare && !sameModel}
         disabled={reading || sameModel}
         onChange={(next) => {
@@ -319,7 +319,7 @@ function TryForm({ used, onSave }: { used: string; onSave: (seed: CaseSeed) => v
           ? 'Puede tardar hasta dos minutos.'
           : results
             ? 'Listo: el resultado está abajo.'
-            : 'Se paga del tope del Laboratorio, no del de la empresa.'}
+            : null}
       </p>
     </SetupSection>
   );
@@ -328,7 +328,7 @@ function TryForm({ used, onSave }: { used: string; onSave: (seed: CaseSeed) => v
   return (
     <>
       <SetupColumns aside={aside}>
-        <SetupSection id="documento" title="Documento" hint="Elegí uno para ver qué lee. No se guarda ni aparece en Arconte.">
+        <SetupSection id="documento" title="Documento" hint="No se guarda ni aparece en Arconte.">
           <FilePicker file={file} disabled={reading} onChange={choose} />
         </SetupSection>
       </SetupColumns>
@@ -421,7 +421,6 @@ export function LabTryArcontePage() {
       <SetupPageHeader
         crumbs={crumbs}
         title={title}
-        description={view === 'probar' ? 'Probá qué lee cada modelo en un documento, cuánto cuesta y cuánto tarda.' : undefined}
         actions={
           ready && inList ? (
             <>
@@ -544,12 +543,6 @@ export function LabTryArcontePage() {
               className="space-y-3"
             >
               <UploadStatus upload={upload.state} onRetry={upload.retry} />
-              {canRun ? (
-                <p className="text-sm text-text-muted">
-                  Hasta 50 a la vez, PDF o foto de 4 MB como mucho.
-                  <span className="max-sm:hidden"> También podés arrastrarlas a esta pantalla.</span>
-                </p>
-              ) : null}
               <LabCasesList
                 notice={notice}
                 onNotice={setNotice}

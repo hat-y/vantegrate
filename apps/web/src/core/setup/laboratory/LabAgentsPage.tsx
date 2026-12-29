@@ -82,7 +82,6 @@ export function LabAgentsPage() {
           { label: PAGE.LABEL },
         ]}
         title={PAGE.LABEL}
-        description={PAGE.DESCRIPTION}
       />
       {agents.data ? (
         agents.data.length > 0 ? (

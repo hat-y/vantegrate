@@ -201,7 +201,7 @@ export function NewTestModal({
   } else if (which === 'failed') {
     limit = 'Con las facturas que fallaron vas a ver qué falla, pero no se puede recomendar un cambio.';
   } else if (which === 'improve') {
-    limit = 'Con las de «Para mejorar» vas a ver qué falla, pero no se puede recomendar un cambio.';
+    limit = 'Con las de «Para ajustar» vas a ver qué falla, pero no se puede recomendar un cambio.';
   } else if (estimate) {
     const { invoices, invoicesForCheaper } = estimate;
     const count = `${invoices} ${invoices === 1 ? 'factura' : 'facturas'}`;
@@ -313,8 +313,8 @@ export function NewTestModal({
                   {caseIds.length === 1 ? 'El caso elegido en Casos' : `Los ${caseIds.length} elegidos en Casos`}
                 </option>
               ) : null}
-              <option value="reserved">Reservados</option>
-              <option value="improve">Para mejorar</option>
+              <option value="reserved">Para decidir</option>
+              <option value="improve">Para ajustar</option>
               <option value="failed">Los que fallaron en una prueba</option>
             </select>
           )}

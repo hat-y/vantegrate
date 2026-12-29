@@ -10,7 +10,7 @@ import { fold, formatMoney, isoToDmy } from '@/core/modules/arconte/lib/format';
 import { SetupFilter, SetupList, SetupRowCard, SetupSearch, setupBtn, setupRowLink } from '@/core/setup/components/ui';
 import { LoadFailure } from '@/core/setup/components/ui/LoadFailure';
 import { CASES_KEY, cases, reviews } from './api';
-import { GROUP_LABEL, GroupHelp, GroupModal, movedToo, othersMoved } from './GroupModal';
+import { GROUP_LABEL, GroupModal, movedToo, othersMoved } from './GroupModal';
 import { PendingReviews } from './PendingReviews';
 import { voucherOf } from './values';
 
@@ -136,7 +136,7 @@ export function LabCasesList({
       ),
     },
     { key: 'issued', header: 'Emisión', width: 110, cell: (c) => isoToDmy(c.issueDate) },
-    { key: 'total', header: 'Total', width: 110, align: 'right', cell: totalOf },
+    { key: 'total', header: 'Total', width: 160, align: 'right', cell: totalOf },
     { key: 'group', header: 'Grupo', width: 125, cell: (c) => GROUP_LABEL[c.group] },
     { key: 'origin', header: 'De dónde salió', headerNode: <span className="block whitespace-normal">De dónde salió</span>, width: 100, cell: originOf },
     { key: 'corrected', header: 'Corregido', width: 115, cell: correctedOf },
@@ -144,10 +144,8 @@ export function LabCasesList({
   ];
 
   const invoices = list.data?.cases.length
-    ? `${plural(list.data.improveInvoices, 'factura', 'facturas')} para mejorar y ${plural(list.data.reservedInvoices, 'reservada', 'reservadas')}`
+    ? `${plural(list.data.improveInvoices + list.data.reservedInvoices, 'factura', 'facturas')} · ${list.data.reservedInvoices} para decidir · ${list.data.improveInvoices} para ajustar`
     : undefined;
-  // With nothing uploaded yet there is nothing to explain.
-  const explain = !!invoices || !!(list.data && list.data.toReview + list.data.reading > 0);
 
   return (
     <div className="space-y-3">
@@ -155,12 +153,6 @@ export function LabCasesList({
         <p ref={said} role="status" className="scroll-mt-24 text-sm text-text-main">
           {notice}
         </p>
-      ) : null}
-      {explain && !deleted ? (
-        <div className="space-y-1">
-          {invoices ? <p className="text-sm font-semibold text-text-main">{invoices}</p> : null}
-          <GroupHelp />
-        </div>
       ) : null}
       <PendingReviews deleted={deleted} busy={act.isPending} onOpen={onReview} onRestore={restoreReview} />
       {failure && !asking ? (
@@ -176,7 +168,9 @@ export function LabCasesList({
         />
       ) : (
         <SetupList
-          label="Casos"
+          id="casos"
+          title={deleted ? 'Casos eliminados' : 'Casos'}
+          hint={deleted ? undefined : invoices}
           count={list.data ? plural(rows.length, 'caso', 'casos') : undefined}
           filters={
             <>
@@ -188,8 +182,8 @@ export function LabCasesList({
                 onChange={setGroup}
                 options={[
                   { value: '', label: 'Todos' },
-                  { value: 'improve', label: 'Para mejorar' },
-                  { value: 'reserved', label: 'Reservados' },
+                  { value: 'reserved', label: GROUP_LABEL.reserved },
+                  { value: 'improve', label: GROUP_LABEL.improve },
                 ]}
               />
               <SetupFilter
