@@ -269,7 +269,7 @@ export function ConversationsList({
           { label: 'Conversaciones' },
         ]}
         title="Conversaciones"
-        description="Qué preguntaron y qué respondió. Abrir una queda registrado."
+        description="Abrir una queda registrado."
       />
 
       {forbidden ? (

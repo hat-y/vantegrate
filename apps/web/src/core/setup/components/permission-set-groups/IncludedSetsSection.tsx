@@ -117,7 +117,6 @@ export function IncludedSetsSection({
       <SetupList
         id="conjuntos-incluidos"
         title="Conjuntos incluidos"
-        hint="Las personas del grupo reciben los permisos de todos."
         filters={
           <>
             <SetupSearch id="psg-sets-find" label="Buscar un conjunto" placeholder="Buscar un conjunto" value={query} onChange={setQuery} />

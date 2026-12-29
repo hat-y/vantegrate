@@ -183,7 +183,6 @@ export function PermissionSetsPage({
               { label: 'Conjuntos de permisos' },
             ]}
             title="Conjuntos de permisos"
-            description="Qué puede ver y hacer cada persona. Se asignan a usuarios o a grupos."
             actions={
               <button type="button" onClick={openCreate} className={setupBtnPrimary}>
                 Nuevo conjunto

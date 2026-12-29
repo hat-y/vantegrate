@@ -118,7 +118,6 @@ export function EmailMailboxesPage() {
           { label: 'Correo' },
         ]}
         title="Correo"
-        description="Reenviá tus facturas a una casilla y Arconte las lee solo."
         actions={
           canCreate && mailboxes.length > 0 ? (
             <button type="button" className={setupBtnPrimary} onClick={() => setCreating(true)}>

@@ -15,7 +15,7 @@ export function AlertasView({ editor }: { editor: Editor }) {
           hint="Apagadas, tampoco se cuentan en Estadísticas."
         />
       </Block>
-      <Block id="arconte-precios" title="Precios" hint="Comparados con ese proveedor.">
+      <Block id="arconte-precios" title="Precios">
         <NumberSetting
           editor={editor}
           name="amountPercent"
@@ -25,7 +25,7 @@ export function AlertasView({ editor }: { editor: Editor }) {
         />
         <NumberSetting editor={editor} name="pricePercent" label="Aumento de un precio" unit="%" hint="Entre 1 y 500." />
       </Block>
-      <Block id="arconte-fechas" title="Fechas" hint="Vencimientos y documentos viejos.">
+      <Block id="arconte-fechas" title="Fechas">
         <NumberSetting editor={editor} name="dueSoonDays" label="Vencimientos" unit="días antes" hint="Entre 1 y 60." />
         <NumberSetting editor={editor} name="oldDays" label="Documento antiguo" unit="días" hint="Entre 30 y 3650." />
       </Block>

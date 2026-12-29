@@ -185,7 +185,6 @@ export default function InsightsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Estadísticas"
-        description="Qué hizo Arconte con los documentos recibidos."
         actions={
           <>
           {data ? (

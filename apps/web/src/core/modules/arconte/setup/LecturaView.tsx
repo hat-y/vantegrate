@@ -63,7 +63,7 @@ export function LecturaView({ editor }: { editor: Editor }) {
       <Block id="arconte-aprobacion" title="Aprobación" hint="Apagado, siempre aprueba una persona.">
         <FeatureSwitch editor={editor} name="AutoApprove" label="Aprobar solo lo que pasa todos los controles" />
       </Block>
-      <Block id="arconte-controles" title="Controles" hint="Lo que se revisa antes de aprobar.">
+      <Block id="arconte-controles" title="Controles">
         <FeatureSwitch
           editor={editor}
           name="Reread"
@@ -89,11 +89,11 @@ export function LecturaView({ editor }: { editor: Editor }) {
           hint="Mismo CUIT, tipo, punto de venta y número que otro."
         />
       </Block>
-      <Block id="arconte-fiscal" title="Código fiscal" hint="Lo leído contra el código impreso en el documento.">
+      <Block id="arconte-fiscal" title="Código fiscal">
         <FeatureSwitch editor={editor} name="FiscalCode" label={FISCAL_LABEL} />
         <FiscalFormats editor={editor} />
       </Block>
-      <Block id="arconte-tiempo" title="Tiempo" hint="Cuánto se espera cada lectura.">
+      <Block id="arconte-tiempo" title="Tiempo">
         <NumberSetting
           editor={editor}
           name="timeoutSec"

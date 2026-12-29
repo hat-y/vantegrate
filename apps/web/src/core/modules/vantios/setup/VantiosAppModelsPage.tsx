@@ -124,7 +124,6 @@ function AppModelsCard({ app, current }: { app: VantiosAppSlug; current: Vantios
         id="modelo-ia"
         layout="split"
         title="Modelo"
-        hint="Vale para todas las personas que usan esta app."
       >
         <div role="radiogroup" aria-labelledby="h-modelo-ia">
           <SetupRadio
@@ -312,7 +311,6 @@ export function VantiosAppModelsPage({
           { label: item.LABEL },
         ]}
         title={`${item.LABEL} de ${APP_NAMES[app]}`}
-        description={`Con qué responde VantiOS cuando lo usan en ${APP_NAMES[app]}.`}
       />
       <VantiosAppModelsSection app={app} />
     </div>

@@ -333,7 +333,7 @@ describe('records of an object with the app closed (S17)', () => {
   });
 
   it('says in the table of the person that the screen opens by link', () => {
-    render(<AbilitiesSection hint="" emptyText="Nada" abilities={able(['orders:read'])} />);
+    render(<AbilitiesSection emptyText="Nada" abilities={able(['orders:read'])} />);
     expect(screen.getAllByText('Con un enlace, sin la app').length).toBeGreaterThan(0);
     expect(screen.queryByText('No puede abrirla')).toBeNull();
   });
@@ -386,7 +386,7 @@ describe('records of an object without a page, with the app closed (S17)', () =>
 
   it('says in the table of the person that it cannot be opened', () => {
     cleanup();
-    render(<AbilitiesSection hint="" emptyText="Nada" abilities={able(['obras:read'])} />);
+    render(<AbilitiesSection emptyText="Nada" abilities={able(['obras:read'])} />);
     expect(screen.getAllByText('No puede abrirla').length).toBeGreaterThan(0);
     expect(screen.queryByText('Con un enlace, sin la app')).toBeNull();
   });

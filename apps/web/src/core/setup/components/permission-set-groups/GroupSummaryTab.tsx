@@ -125,7 +125,6 @@ export function GroupSummaryTab(props: GroupSummaryTabProps) {
         </p>
       ) : detail ? (
         <AbilitiesSection
-          hint="Lo que recibe cada persona del grupo: los conjuntos incluidos menos las excepciones."
           abilities={result.abilities}
           emptyText="Todavía no pueden hacer nada: agregá un conjunto en «Conjuntos»."
         >

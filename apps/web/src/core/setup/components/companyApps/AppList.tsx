@@ -139,7 +139,6 @@ export function AppList() {
       <SetupPageHeader
         crumbs={[{ label: 'Configuración', href: '/setup' }, { label: 'Empresa' }, { label: 'Apps de la empresa' }]}
         title="Apps de la empresa"
-        description="Qué tenés contratado y cómo se ve en el menú de arriba."
       />
       {error ? (
         <p role="alert" className="text-sm font-medium text-status-danger">

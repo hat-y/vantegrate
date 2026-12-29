@@ -429,7 +429,6 @@ export function UserDetail({
   // «Ver detalle» trades the few lines for the full grid, which needs the whole width.
   const detail = accessFailed || !showDetail ? null : (
     <AbilitiesSection
-      hint="La suma de todo lo que tiene asignado, menos las excepciones de sus grupos."
       abilities={abilities}
       emptyText="Todavía no puede hacer nada en la plataforma."
       onRetry={retryCatalogs}

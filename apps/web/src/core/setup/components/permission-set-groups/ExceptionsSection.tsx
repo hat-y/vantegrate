@@ -89,7 +89,6 @@ export function ExceptionsSection({
       <SetupList
         id="excepciones"
         title="Excepciones"
-        hint="Lo que este grupo quita, aunque un conjunto lo permita."
         filters={
           <>
             <SetupSearch id="psg-mutes-find" label="Buscar una excepción" placeholder="Buscar una excepción" value={query} onChange={setQuery} />

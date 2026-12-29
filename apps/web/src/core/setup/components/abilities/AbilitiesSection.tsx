@@ -134,14 +134,12 @@ const FRAME = 'overflow-hidden rounded-lg border border-border-subtle';
  * so in its name.
  */
 export function AbilitiesSection({
-  hint,
   abilities,
   loadingText = 'Calculando lo que puede hacer…',
   emptyText,
   onRetry,
   children,
 }: {
-  hint: string;
   /** `null` while it is being worked out. */
   abilities: Abilities | null;
   loadingText?: string;
@@ -152,7 +150,7 @@ export function AbilitiesSection({
   children?: React.ReactNode;
 }) {
   return (
-    <SetupSection id="que-puede-hacer" title="Qué puede hacer" hint={hint}>
+    <SetupSection id="que-puede-hacer" title="Qué puede hacer">
       {onRetry ? (
         <LoadFailure message="No se pudo calcular lo que puede hacer." onRetry={onRetry} />
       ) : !abilities ? (

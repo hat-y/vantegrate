@@ -27,7 +27,7 @@ export function FolderList({
 }) {
   const sorted = [...folders].sort((a, b) => a.sortOrder - b.sortOrder);
   return (
-    <SetupSection id="carpetas" title="Carpetas" hint="Para ordenar los chats.">
+    <SetupSection id="carpetas" title="Carpetas">
       <ListBox
         empty={sorted.length === 0 ? 'Todavía no hay carpetas.' : undefined}
         add={canWrite ? { label: 'Agregar carpeta', onClick: onAdd } : undefined}

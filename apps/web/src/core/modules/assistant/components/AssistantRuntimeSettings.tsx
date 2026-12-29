@@ -653,7 +653,6 @@ function PageHeader(): React.ReactElement {
         { label: "Asistente del chat" },
       ]}
       title="Asistente del chat"
-      description="Responde primero en el chat."
     />
   );
 }

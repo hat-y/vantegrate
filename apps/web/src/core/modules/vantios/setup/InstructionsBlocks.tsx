@@ -188,7 +188,6 @@ export function ToneBlock({ content, errors, edit }: BlockProps) {
                 <Field
                   id="f-tone-note"
                   label="Nota de tono (opcional)"
-                  hint="Si querés, aclarale algo puntual."
                   error={errors['/toneNote']}
                 >
                   {(aria) => (

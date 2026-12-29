@@ -29,7 +29,6 @@ function PageHeader({ tenantName, actions }: { tenantName: string; actions?: Rea
         { label: 'Instrucciones' },
       ]}
       title="Instrucciones"
-      description={`Lo que VantiOS sabe de ${tenantName}.`}
       actions={actions}
     />
   );
