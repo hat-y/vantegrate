@@ -61,6 +61,29 @@ describe('Laboratorio › subir facturas (S44)', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it('sends nothing once the page is gone, not even the file it was preparing', async () => {
+    const { posts } = open({ 'POST /cases/reviews': ok });
+    // Held until the page is gone: a slow machine gets there on its own.
+    let prepared: (() => void) | undefined;
+    const read = FileReader.prototype.readAsDataURL;
+    const held = vi.spyOn(FileReader.prototype, 'readAsDataURL').mockImplementation(function (this: FileReader, file) {
+      prepared = () => read.call(this, file);
+    });
+    await choose(many(1));
+    await waitFor(() => expect(prepared).toBeDefined());
+    held.mockRestore();
+    cleanup();
+    const reader = new Promise((done) => {
+      const after = new FileReader();
+      after.onload = done;
+      prepared!();
+      after.readAsDataURL(many(1)[0]);
+    });
+    await reader;
+    await new Promise((done) => setTimeout(done));
+    expect(posts()).toEqual([]);
+  });
+
   it('skips a repeated one, a wrong type and a big one with their reason, and goes on', async () => {
     const { sent } = open({
       'POST /cases/reviews': (s) =>
