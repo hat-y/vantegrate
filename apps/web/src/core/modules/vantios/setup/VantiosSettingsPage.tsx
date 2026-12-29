@@ -70,7 +70,6 @@ function GeneralForm({ initial }: { initial: VantiosSettingsDto }) {
         <SwitchRow
           id="enabled"
           label="VantiOS encendido"
-          hint="Muestra el botón flotante y el panel de chat en todas las apps."
           checked={draft.enabled}
           onChange={(next) => void toggleEnabled(next)}
         />
@@ -100,11 +99,10 @@ function GeneralForm({ initial }: { initial: VantiosSettingsDto }) {
         </Section>
       ) : null}
 
-      <Section id="presentacion" title="Presentación" description="Cómo saluda a tu equipo.">
+      <Section id="presentacion" title="Presentación">
         <Field
           id="displayName"
           label="Nombre del asistente"
-          hint="Es el nombre que aparece en el encabezado del panel."
           error={errors['/displayName']}
         >
           {(aria) => (
@@ -199,7 +197,6 @@ function GeneralForm({ initial }: { initial: VantiosSettingsDto }) {
       <Section
         id="privacidad"
         title="Privacidad"
-        description="Qué se guarda y quién lo borra."
       >
         <Field
           id="retentionDays"
@@ -273,7 +270,6 @@ function GeneralForm({ initial }: { initial: VantiosSettingsDto }) {
         <SwitchRow
           id="allowUserHistoryDelete"
           label="Cada uno puede borrar su historial"
-          hint="Desde el panel de VantiOS, en «Historial»."
           checked={draft.allowUserHistoryDelete}
           onChange={(v) => update({ allowUserHistoryDelete: v })}
         />
@@ -289,7 +285,7 @@ function GeneralForm({ initial }: { initial: VantiosSettingsDto }) {
         </p>
       </Section>
 
-      <Section id="conocimiento" title="Conocimiento" description="Documentos que VantiOS consulta para responder.">
+      <Section id="conocimiento" title="Conocimiento">
         <p
           role="status"
           className="rounded-lg border border-dashed border-border-subtle bg-surface-alt p-4 text-sm text-text-muted"
@@ -348,7 +344,6 @@ export function VantiosSettingsPage() {
   return (
     <SettingsPageFrame
       title="VantiOS en general"
-      description="Cómo se presenta y qué guarda."
     >
       {(settings) => <GeneralForm initial={settings} />}
     </SettingsPageFrame>

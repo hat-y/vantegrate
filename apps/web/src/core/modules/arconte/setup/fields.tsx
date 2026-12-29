@@ -13,7 +13,7 @@ export function Block({
 }: {
   id: string;
   title: string;
-  hint: string;
+  hint?: string;
   children: React.ReactNode;
 }) {
   return (
@@ -22,7 +22,7 @@ export function Block({
         <h2 id={`h-${id}`} className="font-display text-base font-semibold text-primary">
           {title}
         </h2>
-        <p className="mt-1 max-w-[56ch] text-sm text-text-muted">{hint}</p>
+        {hint ? <p className="mt-1 max-w-[56ch] text-sm text-text-muted">{hint}</p> : null}
       </header>
       <div data-setup-box="" className="rounded-xl border border-border-subtle bg-surface p-4 sm:p-5 [&>div:first-child]:pt-0 [&>div:last-child]:pb-0">
         {children}

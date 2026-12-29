@@ -172,7 +172,6 @@ export function CanalesPage({
       <SetupPageHeader
         crumbs={[{ label: 'Configuración', href: '/setup' }, { label: 'Sellium' }, { label: 'Canales' }]}
         title="Canales"
-        description="Por dónde te escriben tus clientes."
         actions={channels.length > 0 ? newButton(setupBtnPrimary) : undefined}
       />
 

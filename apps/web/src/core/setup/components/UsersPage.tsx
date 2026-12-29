@@ -96,7 +96,6 @@ export function UsersPage() {
           { label: 'Usuarios' },
         ]}
         title="Usuarios"
-        description="Quién entra a Vantegrate."
         actions={
           <button type="button" className={setupBtnPrimary} onClick={() => setCreating(true)}>
             <Plus className="size-4" aria-hidden="true" />

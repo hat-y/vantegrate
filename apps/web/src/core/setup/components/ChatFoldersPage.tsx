@@ -109,7 +109,6 @@ export function ChatFoldersPage({
           { label: 'Carpetas y reglas' },
         ]}
         title="Carpetas y reglas"
-        description="Dónde va cada conversación."
       />
       {initialError ? (
         <LoadFailure

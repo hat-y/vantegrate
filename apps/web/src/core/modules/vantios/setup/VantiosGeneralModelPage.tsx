@@ -47,7 +47,7 @@ function WhoUsesIt() {
     states.filter((s) => s.isError).forEach((s) => void s.refetch());
   };
   return (
-    <SetupSection id="apps-modelo" layout="split" title="Quién lo usa" hint="Cada app puede elegir uno propio.">
+    <SetupSection id="apps-modelo" layout="split" title="Quién lo usa">
       {failed ? (
         <LoadFailure message="No pudimos saber qué usa cada app." onRetry={retry} />
       ) : loading ? (
@@ -124,7 +124,6 @@ export function VantiosGeneralModelPage() {
       <SetupPageHeader
         crumbs={[{ label: 'Configuración', href: '/setup' }, { label: 'VantiOS' }, { label: 'Modelo de IA' }]}
         title="Modelo de IA general"
-        description="El general: responde en todas las apps que no eligieron uno propio."
       />
       <VantiosModelsSection usage={usage.data} />
       <WhoUsesIt />

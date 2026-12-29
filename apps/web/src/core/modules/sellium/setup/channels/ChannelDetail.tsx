@@ -185,7 +185,7 @@ export function ChannelDetail({
           </SetupValueRow>
         </SetupGroup>
         {whatsApp ? (
-          <SetupGroup id="channel-meta" title="Conexión con Meta" hint="El número y las claves de tu app de Meta.">
+          <SetupGroup id="channel-meta" title="Conexión con Meta">
             <SetupValueRow label="Identificador del número" onClick={() => setOpen('ids')}>
               {channel.externalLineId}
             </SetupValueRow>
@@ -208,18 +208,18 @@ export function ChannelDetail({
         ) : null}
         {web ? (
           <>
-            <SetupGroup id="channel-where" title="Dónde aparece" hint="En qué sitios se puede usar el chat.">
+            <SetupGroup id="channel-where" title="Dónde aparece">
               <SetupValueRow label="Sitios autorizados" onClick={openSites}>
                 {sitesValue}
               </SetupValueRow>
             </SetupGroup>
-            <SetupGroup id="channel-code" title="Código para tu sitio" hint="Se pega una sola vez y el chat aparece.">
+            <SetupGroup id="channel-code" title="Código para tu sitio">
               <Snippet channel={channel} />
               <SetupValueRow label="Cómo instalarlo" onClick={() => setOpen('install')}>
                 Ver los pasos
               </SetupValueRow>
             </SetupGroup>
-            <SetupGroup id="channel-look" title="Cómo se ve" hint="El color del chat en tu sitio.">
+            <SetupGroup id="channel-look" title="Cómo se ve">
               <SetupValueRow label="Color" onClick={() => setOpen('color')}>
                 {channel.accentColor ? (
                   <span className="inline-flex items-center gap-2">
@@ -237,7 +237,7 @@ export function ChannelDetail({
             </SetupGroup>
           </>
         ) : null}
-        <SetupGroup id="channel-responder" title="Quién contesta" hint="Quién le responde a tus clientes.">
+        <SetupGroup id="channel-responder" title="Quién contesta">
           <SetupValueRow label="Responde" onClick={whatsApp || web ? () => setOpen('responder') : undefined}>
             {responderLabel(channel)}
           </SetupValueRow>
@@ -245,7 +245,7 @@ export function ChannelDetail({
             Ver ajustes
           </SetupValueRow>
         </SetupGroup>
-        <SetupGroup id="channel-data" title="Datos del canal" hint="Cómo se llama.">
+        <SetupGroup id="channel-data" title="Datos del canal">
           <SetupValueRow label="Nombre" onClick={() => setOpen('name')}>
             {channel.displayName}
           </SetupValueRow>

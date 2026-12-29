@@ -19,7 +19,7 @@ export function ReviewPanel({
   onRetry: () => void;
 }) {
   return (
-    <Section id="checks" title="Revisión antes de publicar" description="Se actualiza mientras escribís.">
+    <Section id="checks" title="Revisión antes de publicar">
       <div aria-live="polite">
         {!hasDraft ? (
           <p className="text-sm text-text-muted">Todavía no hay cambios para revisar.</p>

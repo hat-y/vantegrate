@@ -79,7 +79,6 @@ export function CompanySettingsPage() {
       <SetupPageHeader
         crumbs={[{ label: 'Configuración', href: '/setup' }, { label: 'Empresa' }, { label: 'Datos de la empresa' }]}
         title="Datos de la empresa"
-        description="Cómo se presenta tu organización."
       />
 
       {loading ? (
@@ -103,7 +102,7 @@ export function CompanySettingsPage() {
             // Two columns of the same weight: what is filled in, and what shows or goes with it.
             <div className="grid gap-5 @[960px]/workspace:grid-cols-2 @[960px]/workspace:items-start">
               <div className="min-w-0 space-y-5">
-              <SetupGroup id="identity" title="Identidad" hint="Lo que ve tu equipo al entrar.">
+              <SetupGroup id="identity" title="Identidad">
                 <SetupValueRow label={NAME_FIELD.row} onClick={() => setOpen(NAME_FIELD)}>
                   {profile.displayName}
                 </SetupValueRow>
@@ -111,7 +110,7 @@ export function CompanySettingsPage() {
                   {profile.hasLogo ? 'Cambiar' : 'Agregar'}
                 </SetupValueRow>
               </SetupGroup>
-              <SetupGroup id="contact" title="Datos fiscales y contacto" hint="Son opcionales.">
+              <SetupGroup id="contact" title="Datos fiscales y contacto">
                 {CONTACT_FIELDS.map((field) => (
                   <SetupValueRow key={field.id} label={field.row} onClick={() => setOpen(field)}>
                     {profile[field.id] || 'Agregar'}

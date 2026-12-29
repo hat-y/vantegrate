@@ -157,7 +157,6 @@ export default function ArconteSetupPage({ view, section, item, canManage }: Arc
           { label: item.LABEL },
         ]}
         title={item.LABEL}
-        description={item.DESCRIPTION}
       />
 
       {permissionsError ? <PermissionsUnavailable /> : null}

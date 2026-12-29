@@ -175,7 +175,7 @@ export function MailboxDetail({ mailbox, onRemove }: { mailbox: EmailMailboxDto;
               </button>
             </p>
           ) : null}
-          <SetupGroup id="email-state" title="Estado" hint="Cómo están llegando los correos.">
+          <SetupGroup id="email-state" title="Estado">
             <SetupValueRow label="Ingreso a Arconte" href={ARCONTE_CHANNELS_HREF} ariaLabel={
               intakeOn === undefined
                 ? 'Ingreso a Arconte. Cambiarlo en Arconte, Canales'
@@ -195,7 +195,7 @@ export function MailboxDetail({ mailbox, onRemove }: { mailbox: EmailMailboxDto;
               Ver los pasos
             </SetupValueRow>
           </SetupGroup>
-          <SetupGroup id="email-connection" title="Conexión y límites" hint="Cómo llegan y cuánto pesan.">
+          <SetupGroup id="email-connection" title="Conexión y límites">
             <SetupValueRow label="Leer el correo directamente" onClick={() => setOpen('imap')}>
               {readingLabel(mailbox)}
             </SetupValueRow>
@@ -206,7 +206,7 @@ export function MailboxDetail({ mailbox, onRemove }: { mailbox: EmailMailboxDto;
               Hasta {formatMegabytes(mailbox.maxAttachmentBytes)}
             </SetupValueRow>
           </SetupGroup>
-          <SetupGroup id="email-data" title="Datos de la casilla" hint="Cómo se llama y de dónde viene el correo.">
+          <SetupGroup id="email-data" title="Datos de la casilla">
             <SetupValueRow label="Nombre" onClick={() => setOpen('edit')}>
               {mailbox.name}
             </SetupValueRow>

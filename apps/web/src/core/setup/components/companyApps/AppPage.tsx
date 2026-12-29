@@ -93,7 +93,6 @@ export function AppPage({ slug }: { slug: string }) {
         ]}
         title={app?.label ?? 'App'}
         badge={app && !app.isActive ? <HiddenBadge /> : undefined}
-        description="El orden y los nombres valen para toda la empresa."
       />
       {error ? (
         <p role="alert" className="text-sm font-medium text-status-danger">
@@ -112,7 +111,6 @@ export function AppPage({ slug }: { slug: string }) {
             <SetupList
               id="company-app-screens"
               title="Pantallas"
-              hint="Para cambiar el orden, arrastralas o usá «···»."
               count={`${tabs.length} de ${tabs.length} pantallas`}
             >
               <DataTable

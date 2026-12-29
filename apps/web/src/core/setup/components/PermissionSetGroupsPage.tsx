@@ -192,7 +192,6 @@ export function PermissionSetGroupsPage({
           <SetupPageHeader
             crumbs={[...BASE_CRUMBS, { label: 'Grupos de conjuntos' }]}
             title="Grupos de conjuntos"
-            description="Reúnen varios conjuntos para darlos de una vez."
             actions={
               <button type="button" onClick={openCreate} className={setupBtnPrimary}>
                 <Plus className="size-4" aria-hidden="true" />

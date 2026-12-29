@@ -47,13 +47,11 @@ const usd = (micro: number) => formatUsd(microToCents(micro));
 function SpendFrame({
   crumb,
   title,
-  description,
   query,
   children,
 }: {
   crumb: string;
   title: string;
-  description: string;
   query: UseQueryResult<AiUsageDto>;
   children: (data: AiUsageDto) => React.ReactNode;
 }) {
@@ -63,7 +61,6 @@ function SpendFrame({
       <SetupPageHeader
         crumbs={[{ label: 'Configuración', href: '/setup' }, { label: crumb }, { label: title }]}
         title={title}
-        description={description}
       />
       {query.data ? (
         children(query.data)
@@ -286,7 +283,6 @@ export function CompanyAiUsagePage({
     <SpendFrame
       crumb="Aplicaciones"
       title="Consumo y topes"
-      description="Lo que gasta la empresa en inteligencia artificial, y hasta dónde."
       query={query}
     >
       {(data) => <CompanyView data={data} modules={modules} canChooseModels={canChooseModels} />}
@@ -410,7 +406,6 @@ export function AppAiUsagePage({ app }: { app: AiApp }) {
     <SpendFrame
       crumb={name}
       title={`Consumo y tope de ${name}`}
-      description={`Cuánto gasta ${name} en inteligencia artificial, y hasta dónde.`}
       query={waiting ? ({ ...query, data: undefined, isError: false, error: null } as UseQueryResult<AiUsageDto>) : query}
     >
       {(data) => <AppView data={data} app={app} cost={vantios.data?.costPerConversation} />}

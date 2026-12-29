@@ -40,7 +40,7 @@ export function NewFolderWindow({
           placeholder="Ventas"
         />
       </label>
-      <SetupField id="chat-folder-key" label="Clave" hint="Se completa sola a partir del nombre.">
+      <SetupField id="chat-folder-key" label="Clave">
         {(aria) => (
           <input {...aria} value={key} onChange={(e) => setKey(e.target.value)} className={`${setupInput} font-mono`} placeholder="ventas" />
         )}

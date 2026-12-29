@@ -137,7 +137,6 @@ export function SummaryTab(props: SummaryTabProps) {
 
           {detail ? (
             <AbilitiesSection
-              hint="Se arma solo con lo que elegís en «Permisos»."
               abilities={abilities}
               emptyText="Todavía no tiene permisos. Elegilos en «Permisos»."
             >

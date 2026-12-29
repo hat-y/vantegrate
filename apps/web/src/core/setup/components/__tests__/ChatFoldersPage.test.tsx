@@ -113,10 +113,10 @@ describe('ChatFoldersPage problem errors', () => {
 });
 
 describe('ChatFoldersPage layout and destructive actions', () => {
-  it('has one h1, says what the page does and which rule wins', () => {
+  it('has one h1, with nothing under it, and says which rule wins', () => {
     renderPage();
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Carpetas y reglas');
-    expect(screen.getByText('Dónde va cada conversación.')).toBeTruthy();
+    expect(screen.queryByText('Dónde va cada conversación.')).toBeNull();
     expect(screen.getByText('Si coinciden dos, vale la de más arriba.')).toBeTruthy();
   });
 

@@ -166,11 +166,9 @@ export function EditorForm({
  */
 export function SettingsPageFrame({
   title,
-  description,
   children,
 }: {
   title: string;
-  description: string;
   children: (settings: VantiosSettingsDto) => React.ReactNode;
 }) {
   const query = useQuery({ queryKey: SETTINGS_KEY, queryFn: vantiosAdmin.getSettings, retry: false });
@@ -185,7 +183,6 @@ export function SettingsPageFrame({
           { label: title },
         ]}
         title={title}
-        description={description}
       />
       {query.isPending ? (
         <p className="min-h-dvh text-sm text-text-muted">Cargando configuración de VantiOS…</p>
