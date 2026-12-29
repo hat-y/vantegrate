@@ -27,6 +27,13 @@ const SERIOUS: [&str; 9] = [
 ];
 /// They neither pay nor identify the invoice: told, never counted, invented ones neither.
 const INFORMS: [&str; 2] = ["buyerName", "paymentTerms"];
+/// Amounts where 0 and nothing are the same answer: they add up the same. Never the total.
+const ZERO_IS_NONE: [&str; 4] = [
+    "netAmount",
+    "nonTaxedAmount",
+    "vatAmount",
+    "perceptionsAmount",
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -97,7 +104,9 @@ fn same_value(field: &str, expected: &str, read: &str) -> bool {
 }
 
 fn differs(field: &str, expected: Option<&str>, read: Option<&str>) -> Option<Kind> {
-    match (comparable(field, expected), comparable(field, read)) {
+    let given =
+        |value| comparable(field, value).filter(|v| !(ZERO_IS_NONE.contains(&field) && v == "0"));
+    match (given(expected), given(read)) {
         (None, None) => None,
         (Some(_), None) => Some(Kind::Missing),
         (None, Some(_)) => Some(Kind::Invented),

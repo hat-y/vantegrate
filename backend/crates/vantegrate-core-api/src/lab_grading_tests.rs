@@ -108,7 +108,6 @@ fn the_other_data_that_count_fail_without_being_serious() {
         ("supplierName", "Ferretería Norte S.A."),
         ("buyerTaxId", "30361517430"),
         ("netAmount", "999.00"),
-        ("nonTaxedAmount", "1.00"),
         ("vatAmount", "211.00"),
         ("caeDueDate", "2026-06-29"),
     ] {
@@ -142,6 +141,50 @@ fn an_invented_datum_is_serious_unless_it_only_informs() {
         let g = graded(&with(field, Some("otra cosa")));
         assert_eq!(failures(&g), [(field, Kind::Wrong, false, true)]);
     }
+}
+
+/// The paper that says 0 and the one that says nothing add up the same: models give either.
+#[test]
+fn a_zero_and_an_empty_amount_are_the_same_answer_but_not_in_the_total() {
+    let against = |field: &str, paper: Option<&str>, read: Option<&str>| {
+        let mut case = expected();
+        case.insert(field.into(), paper.map(str::to_string));
+        grade(&case, &lines(), &with(field, read), &lines())
+    };
+    for field in [
+        "netAmount",
+        "nonTaxedAmount",
+        "vatAmount",
+        "perceptionsAmount",
+    ] {
+        let nothing = [None, Some("0"), Some("0.00"), Some("-0.00")];
+        for paper in nothing {
+            for read in nothing {
+                let g = against(field, paper, read);
+                assert_eq!(failures(&g), [], "{field}: {paper:?} and {read:?}");
+                assert!(g.passed() && !g.serious());
+            }
+            let g = against(field, paper, Some("0.01"));
+            assert_eq!(failures(&g), [(field, Kind::Invented, true, false)]);
+        }
+        for read in nothing {
+            let g = against(field, Some("500.00"), read);
+            assert_eq!(failures(&g), [(field, Kind::Missing, false, false)]);
+        }
+    }
+    let total = |paper, read| against("totalAmount", paper, read);
+    assert_eq!(
+        failures(&total(None, Some("0.00"))),
+        [("totalAmount", Kind::Invented, true, false)]
+    );
+    assert_eq!(
+        failures(&total(Some("0.00"), None)),
+        [("totalAmount", Kind::Missing, true, false)]
+    );
+    assert_eq!(
+        failures(&total(Some("1210.00"), Some("0.00"))),
+        [("totalAmount", Kind::Wrong, true, false)]
+    );
 }
 
 fn read_lines(change: impl Fn(&mut Vec<Value>)) -> Vec<ArconteDocumentLine> {
