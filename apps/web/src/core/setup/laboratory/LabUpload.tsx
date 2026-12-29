@@ -78,7 +78,10 @@ export function useUpload() {
         continue;
       }
       try {
-        await reviews.upload({ base64: await base64Of(file), fileName: file.name });
+        const base64 = await base64Of(file);
+        // The page may be gone by now, and whoever left was told the ones missing are not sent.
+        if (!alive.current) break;
+        await reviews.upload({ base64, fileName: file.name });
         count();
       } catch (err) {
         const api = err instanceof AdminApiError ? err : null;
