@@ -256,6 +256,21 @@ export type StatusFilter = 'all' | 'unassigned' | 'priority';
 export type FolderFilter = 'all' | 'none' | string;
 
 /**
+ * The folder the server list can be asked for: the chosen one, unless the panel
+ * holds another folder criterion (those filter the loaded rows only).
+ */
+export function folderToAsk(chosen: FolderFilter, criteria: FilterCriterion[]): FolderFilter {
+  const value = chosen === 'none' ? FOLDER_NONE_VALUE : chosen;
+  const other = criteria.some(
+    (c) =>
+      c.field === 'folderId' &&
+      isCriterionComplete(KIND_BY_FIELD.folderId!, c.operator, c.value) &&
+      !((c.operator === '__eq' || c.operator === '__in') && c.value.trim() === value),
+  );
+  return other ? 'all' : chosen;
+}
+
+/**
  * Derive chip state from applied criteria (last overlapping criterion wins).
  * Criteria that don't touch chip dimensions leave chips unchanged.
  */

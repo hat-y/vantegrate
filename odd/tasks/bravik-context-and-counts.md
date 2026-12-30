@@ -29,7 +29,7 @@ Block 3 (clarity) follows. Block 4 (the reload) goes in `feat/new-version-notice
 - [x] T2 (S1, S2) console, web and backend. Route: worker B.
 - [x] T3 whole checks: `scripts/check.sh`, console contract shard, independent verification.
 - [x] T4 (S7-S10) clarity, web only. Route: worker.
-- [ ] T5 (S11) folder filter from the server, web. Route: worker.
+- [x] T5 (S11) folder filter from the server, web. Route: worker.
 
 ## Log
 
@@ -44,3 +44,4 @@ Block 3 (clarity) follows. Block 4 (the reload) goes in `feat/new-version-notice
 - L9 (left out, a design decision): the ring «Por estado» of Estadísticas; the rule against rings is written for Setup.
 - L10 (user, on the before and after captures): "okey me gusta". `scripts/check.sh` exit 0; tabs, empty lists, folders and Estadísticas seen in a browser, 390 px included.
 - L11 (user, verbatim): "dale", to making a chosen folder look in every conversation and not only in the loaded ones. T1-T4 are in production (Bravik and Clisa, 2026-12-30 19:24).
+- L12 (evidence): in a browser with 190 chats, 70 of them old and in «Ventas»: 70 from the first page, no empty flash with a 900 ms list, a fast switch ends in the right folder, «Sin carpeta» (120) loads its second page within the folder, a move leaves at once and a failed one comes back, view and search combine, phone too. Known: the panel with several folders still filters loaded rows.

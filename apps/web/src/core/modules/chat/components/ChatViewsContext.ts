@@ -12,6 +12,7 @@ import { createContext } from 'react';
 import type { ChatViewCountsDto } from '@vantegrate/api-types';
 import type { ArconteFilters } from '@/core/modules/arconte/lib/console';
 import type { ChatViewKey } from './chatConsoleModel';
+import type { FolderFilter } from '@/core/modules/chat/lib/conversationFilterMatch';
 
 export interface ChatViewsState {
   counts: ChatViewCountsDto | undefined;
@@ -41,6 +42,13 @@ export interface ChatViewsState {
    * hide them while the new page is in flight, or the list flashes empty.
    */
   holdingPrevious: boolean;
+  /** The folder the server list is asked for. */
+  folder: FolderFilter;
+  setFolder: (folder: FolderFilter) => void;
+  /** The folder of the rows on screen: the previous one while the next loads. */
+  shownFolder: FolderFilter;
+  /** The list asked for has not arrived yet. */
+  listPending: boolean;
   /** Arconte mode only: the Canal / Estado / Proveedor filters of the server list. */
   arconte?: { filters: ArconteFilters; setFilters: (next: ArconteFilters) => void };
 }
