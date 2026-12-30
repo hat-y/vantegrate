@@ -19,6 +19,7 @@ import * as reviews from '../route';
 import { GET as one } from '../[id]/route';
 import { POST as confirm } from '../[id]/confirm/route';
 import { GET as file } from '../[id]/file/route';
+import { GET as fiscalCode } from '../[id]/fiscal-code/route';
 import { POST as readAgain } from '../[id]/read/route';
 import { POST as remove } from '../delete/route';
 import { POST as restore } from '../restore/route';
@@ -53,6 +54,7 @@ const all = () => [
   remove(req('/delete', 'POST')),
   restore(req('/restore', 'POST')),
   file(req('/r/file'), ctx),
+  fiscalCode(req('/r/fiscal-code'), ctx),
 ];
 
 beforeEach(() => {
@@ -79,6 +81,7 @@ it('relays each route with its method, query and body', async () => {
       ['POST', `${base}/delete`, BODY],
       ['POST', `${base}/restore`, BODY],
       ['GET', `${base}/r%201/file`, ''],
+      ['GET', `${base}/r%201/fiscal-code`, ''],
     ].sort(),
   );
 });

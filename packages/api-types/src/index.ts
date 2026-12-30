@@ -2403,6 +2403,32 @@ export interface LabFieldFailuresDto {
 	onlyInforms: boolean;
 }
 
+/** What the fiscal QR code of the file of a case could give. */
+export enum LabFiscalCodeStatus {
+	Found = "found",
+	/** The file has no QR code, or none that is fiscal. */
+	None = "none",
+	/** The file or its fiscal code could not be read. */
+	Failed = "failed",
+}
+
+/** What the fiscal code says about one datum of the case. */
+export interface LabFiscalCodeFieldDto {
+	field: string;
+	/**
+	 * The values the code takes as right, written as a case keeps them. More than one only for
+	 * `letter`, or when the file has several fiscal codes that disagree.
+	 */
+	accepts: string[];
+}
+
+/** `GET /api/v1/admin/lab/cases/{id}/fiscal-code` and `…/cases/reviews/{id}/fiscal-code`. */
+export interface LabFiscalCodeDto {
+	status: LabFiscalCodeStatus;
+	/** Only the data the code carries; empty unless `found`. */
+	fields: LabFiscalCodeFieldDto[];
+}
+
 /** Body of `POST /api/v1/admin/lab/instructions` (201 `LabInstructionsDto`). */
 export interface LabInstructionsCreateRequest {
 	/** Unique among the live ones, capitals apart. */

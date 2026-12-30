@@ -9,6 +9,7 @@ use sqlx::postgres::PgPoolOptions;
 use uuid::Uuid;
 
 mod cases;
+mod fiscal_code;
 mod reach;
 mod settings;
 
@@ -153,7 +154,7 @@ impl Tenant {
         user
     }
 
-    async fn call(
+    pub async fn call(
         &self,
         method: Method,
         path: &str,

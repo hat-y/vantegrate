@@ -32,7 +32,7 @@ use vantegrate_core_types::agent_lab::{
     LabCaseDetailDto, LabCaseDto, LabCaseFieldDto, LabCaseFromDocumentsRequest,
     LabCaseFromDocumentsResponse, LabCaseGroup, LabCaseGroupRequest, LabCaseIdsRequest,
     LabCaseListDto, LabCaseOrigin, LabCasePatchRequest, LabCaseReading, LabCaseSkippedDto,
-    LabCaseValue, MAX_LAB_CASE_DOCUMENTS, MAX_LAB_CASES,
+    LabCaseValue, LabFiscalCodeDto, MAX_LAB_CASE_DOCUMENTS, MAX_LAB_CASES,
 };
 use vantegrate_core_types::arconte::{MAX_MODEL_CHARS, PROCESS_BODY_LIMIT};
 use vantegrate_core_types::arconte_documents::{
@@ -54,6 +54,7 @@ use crate::arconte_reading::format_tax_id;
 use crate::auth::parse_json;
 use crate::capability::Principal;
 use crate::error::{ApiError, code};
+use crate::fiscal_code;
 use crate::permission_sets::{begin, internal};
 use crate::sellium_import::columns::normalize;
 use crate::validation::Fields;
@@ -89,6 +90,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/cases/restore", post(restore))
         .route("/cases/{id}", get(read).patch(patch))
         .route("/cases/{id}/file", get(file))
+        .route("/cases/{id}/fiscal-code", get(fiscal))
 }
 
 pub(crate) fn gate(p: &Principal) -> Result<(), ApiError> {
@@ -695,6 +697,38 @@ async fn read(
     Ok(Json(detail_dto(&row)?))
 }
 
+/// The stored copy `object_id`. Takes the transaction to end it before the storage is asked.
+pub(crate) async fn stored_file(
+    state: &AppState,
+    principal: &Principal,
+    mut tx: TenantTx,
+    object_id: Uuid,
+) -> Result<Vec<u8>, ApiError> {
+    let object = tx
+        .find_stored_object(object_id)
+        .await
+        .map_err(|e| internal(&e))?
+        .ok_or_else(not_found)?;
+    drop(tx);
+    let scope = Scope::new(principal.tenant.id(), ARCONTE).map_err(|e| ApiError::internal(&e))?;
+    let key = ObjectKey::parse(&object.object_key).map_err(|e| ApiError::internal(&e))?;
+    Ok(state.storage.get(&scope, &key).await?.bytes)
+}
+
+pub(crate) fn file_response(content_type: String, bytes: Vec<u8>) -> Response {
+    (
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, content_type),
+            (header::CACHE_CONTROL, "private, no-store".to_string()),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_string()),
+            (header::CONTENT_DISPOSITION, "inline".to_string()),
+        ],
+        bytes,
+    )
+        .into_response()
+}
+
 async fn file(
     State(state): State<AppState>,
     principal: Principal,
@@ -703,26 +737,20 @@ async fn file(
     gate(&principal)?;
     let mut tx = begin(&state, &principal.tenant).await?;
     let row = live_case(&mut tx, &id).await?;
-    let object = tx
-        .find_stored_object(row.object_id)
-        .await
-        .map_err(|e| internal(&e))?
-        .ok_or_else(not_found)?;
-    drop(tx);
-    let scope = Scope::new(principal.tenant.id(), ARCONTE).map_err(|e| ApiError::internal(&e))?;
-    let key = ObjectKey::parse(&object.object_key).map_err(|e| ApiError::internal(&e))?;
-    let found = state.storage.get(&scope, &key).await?;
-    Ok((
-        StatusCode::OK,
-        [
-            (header::CONTENT_TYPE, row.content_type),
-            (header::CACHE_CONTROL, "private, no-store".to_string()),
-            (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_string()),
-            (header::CONTENT_DISPOSITION, "inline".to_string()),
-        ],
-        found.bytes,
-    )
-        .into_response())
+    let bytes = stored_file(&state, &principal, tx, row.object_id).await?;
+    Ok(file_response(row.content_type, bytes))
+}
+
+async fn fiscal(
+    State(state): State<AppState>,
+    principal: Principal,
+    Path(id): Path<String>,
+) -> Result<Json<LabFiscalCodeDto>, ApiError> {
+    gate(&principal)?;
+    let mut tx = begin(&state, &principal.tenant).await?;
+    let row = live_case(&mut tx, &id).await?;
+    let bytes = stored_file(&state, &principal, tx, row.object_id).await?;
+    Ok(Json(fiscal_code::read(&bytes, &row.content_type).await))
 }
 
 #[derive(serde::Deserialize)]

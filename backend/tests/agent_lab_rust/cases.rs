@@ -35,6 +35,12 @@ fn routes() -> Vec<(Method, String, Option<Value>)> {
             Some(json!({ "revision": 1, "severe": true })),
         ),
         (Method::GET, format!("{CASES}/{id}/file"), None),
+        (Method::GET, format!("{CASES}/{id}/fiscal-code"), None),
+        (
+            Method::GET,
+            format!("{CASES}/reviews/{id}/fiscal-code"),
+            None,
+        ),
     ]
 }
 
