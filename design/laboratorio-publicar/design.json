@@ -1,0 +1,27 @@
+{
+  "title": "Laboratorio · Publicar en Arconte",
+  "brief": "Pasar a Arconte, en una sola empresa, las instrucciones que ganaron una prueba, y poder volver a las anteriores. Ejemplo: «Moneda en pesos». Las cifras y los proveedores son inventados.",
+  "artboards": [
+    {
+      "file": "01-resultado.html",
+      "title": "1 · El resultado, con «Publicar en Arconte»",
+      "tradeoff": "El botón está donde se decide: solo aparece si la prueba lo permite",
+      "width": 1440,
+      "height": 1100
+    },
+    {
+      "file": "02-confirmar.html",
+      "title": "2 · Confirmar qué se publica",
+      "tradeoff": "Un paso más, a cambio de ver qué cambia y desde cuándo",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "03-publicada.html",
+      "title": "3 · Publicada, y cómo volver atrás",
+      "tradeoff": "Una sola en uso a la vez; volver a las originales está a la vista",
+      "width": 1440,
+      "height": 700
+    }
+  ]
+}
