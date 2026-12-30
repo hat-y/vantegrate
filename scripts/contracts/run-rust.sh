@@ -29,7 +29,7 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # is built from, so a new shard needs no workflow edit). Balanced by CI durations (rough seconds):
 # records_rust ~295, vantios_* parts 60-180 each, chat_console_rust 120-180, the rest 10-120.
 # A new suite: add its `if step` block AND put its name in one shard here.
-SHARD_NAMES=(core records chat vantios_a vantios_b vantios_c)
+SHARD_NAMES=(core records chat vantios_a vantios_b vantios_c arconte)
 SHARD_core=(rls_isolation rbac_engine job_queue tenant_resolution http_hardening api_contracts auth_rust
   onboarding_rust roles_rust permission_sets_rust users_admin_rust account_rust login_as_rust groups_rust muting_rust custom_objects_rust
   navigation_admin_rust settings_rust integrations_rust modules_rust sellium_excel_rust)
@@ -42,8 +42,9 @@ SHARD_chat=(chat_console_rust chat_folders_rust chat_ingest_rust chat_summary_ru
 SHARD_vantios_a=(vantios_base vantios_writes_confirm vantios_setup_conversations)
 SHARD_vantios_c=(vantios_writes vantios_orders_stats)
 SHARD_vantios_b=(vantios_permissions vantios_knowledge vantios_attachments vantios_voice arconte_rust
-  arconte_documents_rust arconte_intake_rust arconte_console_rust email_intake_rust email_imap_rust
-  lab_tests_rust)
+  arconte_console_rust lab_tests_rust)
+# Out of vantios_b, which passed the 30 min of its CI job (documents 200 s, intake 400, email 150 + 160).
+SHARD_arconte=(arconte_documents_rust arconte_intake_rust email_intake_rust email_imap_rust)
 
 if [[ "${CONTRACT_SHARD_LIST:-}" == 1 ]]; then printf '%s\n' "${SHARD_NAMES[@]}"; exit 0; fi
 
