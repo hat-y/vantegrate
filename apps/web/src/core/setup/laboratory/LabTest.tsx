@@ -451,7 +451,7 @@ function FailedData({ tally, informing }: { tally: Tally | undefined; informing:
   }
   return (
     <>
-      {counted.length ? <p>{counted.join(' · ')}</p> : null}
+      {counted.length ? <p className="text-text-main">{counted.join(' · ')}</p> : null}
       {informs.length ? <p className="text-text-muted">{`Solo informa: ${informs.join(' · ')}`}</p> : null}
     </>
   );
