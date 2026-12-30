@@ -189,6 +189,21 @@ describe('the footer of a search', () => {
   });
 });
 
+describe('an empty list of low stock', () => {
+  const empty = () => within(screen.getByTestId('entity-list-empty'));
+
+  it('has a way out in the empty message too, and none without a search or filter', async () => {
+    rows = [];
+    total = () => 0;
+    await show('Product', 'products', PRODUCT, { lowStock: '1' });
+    expect(empty().getByRole('link', { name: 'Quitar búsqueda y filtros' }).getAttribute('href')).toBe('/sellium/products');
+    expect(screen.getByRole('link', { name: 'Ver todos los productos' })).toBeTruthy();
+    cleanup();
+    await show('Product', 'products', PRODUCT);
+    expect(empty().queryByRole('link', { name: 'Quitar búsqueda y filtros' })).toBeNull();
+  });
+});
+
 describe('a row', () => {
   const cells = (name: string) => within(screen.getByRole('row', { name: new RegExp(name) }));
 

@@ -382,6 +382,35 @@ describe('Setup › Usuarios: lista', () => {
     expect(vi.mocked(fetch).mock.calls.length).toBe(requests);
   });
 
+  it('nobody found: one press clears the search and the filters and leaves the focus on the search box', async () => {
+    const offer = () => screen.queryAllByRole('button', { name: 'Quitar búsqueda y filtros' });
+    window.history.replaceState(null, '', '/?q=nadie&estado=inactivos&conjunto=set%3Aventas&orden=persona');
+    renderPage();
+    await screen.findByText('Ninguna persona coincide con la búsqueda.');
+    await waitFor(() => expect((screen.getByLabelText('Conjunto') as HTMLSelectElement).value).toBe('set:ventas'));
+    offer()[0]!.focus();
+    fireEvent.click(offer()[0]!);
+    expect(window.location.search).toBe('?orden=persona');
+    expect(screen.getByText('2 de 2 usuarios')).toBeTruthy();
+    expect(offer()).toEqual([]);
+    expect(document.activeElement).toBe(screen.getByLabelText('Buscar usuarios'));
+  });
+
+  it('offers to clear with only a filter too, and nothing while there is no search or filter', async () => {
+    fake.users = [fake.users[0]!];
+    renderPage();
+    await screen.findByText('ana@acme.test');
+    expect(screen.queryByRole('button', { name: 'Quitar búsqueda y filtros' })).toBeNull();
+    fireEvent.change(screen.getByLabelText('Estado'), { target: { value: 'inactive' } });
+    expect(screen.getAllByRole('button', { name: 'Quitar búsqueda y filtros' }).length).toBeGreaterThan(0);
+    cleanup();
+    window.history.replaceState(null, '', '/');
+    fake.users = [];
+    renderPage();
+    await screen.findByText('Todavía no hay usuarios.');
+    expect(screen.queryByRole('button', { name: 'Quitar búsqueda y filtros' })).toBeNull();
+  });
+
   it('the row menu opens the person', async () => {
     renderPage();
     await screen.findByText('ana@acme.test');

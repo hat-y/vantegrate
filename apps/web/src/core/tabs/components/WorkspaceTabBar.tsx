@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { flushSync } from 'react-dom';
 import Link from 'next/link';
 import { Pin, PinOff, ChevronLeft, ChevronRight } from 'lucide-react';
+import { AppIcon } from '@/core/components/AppIcon';
 import { glide, useTabDrag } from './useTabDrag';
 
 export interface WorkspaceTabItem {
@@ -20,6 +21,8 @@ export interface WorkspaceTabItem {
   /** Source of the open action. When 'launcher' the tab bar paints a
    *  temporary "newly opened" highlight for a few seconds. */
   openedFrom?: 'launcher' | 'navigation' | 'auto';
+  /** The app it belongs to, when it is not the one on screen. */
+  otherApp?: { label: string; icon?: string | null };
 }
 
 export interface WorkspaceTabBarProps {
@@ -333,7 +336,8 @@ function WorkspaceTabPill(props: WorkspaceTabPillProps) {
     onClose,
     onTogglePin,
   } = props;
-  const { label, href, active, pinned, closeable } = item;
+  const { label, href, active, pinned, closeable, otherApp } = item;
+  const fullName = otherApp ? `${label}, en ${otherApp.label}` : label;
   const closeLabel = !closeable
     ? 'Esta página no se puede cerrar.'
     : `Cerrar ${label}`;
@@ -381,6 +385,15 @@ function WorkspaceTabPill(props: WorkspaceTabPillProps) {
         />
       ) : null}
       <span className="relative h-full flex items-center min-w-0">
+        {otherApp ? (
+          <span
+            aria-hidden="true"
+            data-testid="workspace-tab-other-app"
+            className="mr-1.5 flex size-4 shrink-0 items-center justify-center text-xs font-bold text-primary"
+          >
+            {otherApp.icon ? <AppIcon name={otherApp.icon} size={16} /> : otherApp.label.slice(0, 1).toUpperCase()}
+          </span>
+        ) : null}
         <span className="truncate">{label}</span>
         {active ? (
           <span
@@ -508,9 +521,9 @@ function WorkspaceTabPill(props: WorkspaceTabPillProps) {
           onClick={onActivate}
           draggable={false}
           className={innerInteractiveClass}
-          title={label}
+          title={fullName}
           aria-current={active ? 'page' : undefined}
-          aria-label={label}
+          aria-label={fullName}
           {...commonAriaProps}
         >
           {labelEl}
@@ -527,7 +540,8 @@ function WorkspaceTabPill(props: WorkspaceTabPillProps) {
         type="button"
         onClick={onActivate}
         className={innerInteractiveClass}
-        title={label}
+        title={fullName}
+        aria-label={fullName}
         aria-current={active ? 'page' : undefined}
         {...commonAriaProps}
       >

@@ -1,7 +1,7 @@
 # Bravik: keep the context, tell the right numbers
 
 Fixes blocks 1 and 2 of the Bravik audit (2026-12-30). Branch `fix/bravik-context-and-counts`, from `origin/main` ed805e55.
-Out of scope: block 3 (tabs, empty states, type sizes) and block 4 (the reload, to be measured apart).
+Block 3 (clarity) follows. Block 4 (the reload) goes in `feat/new-version-notice`.
 
 ## Specs
 
@@ -12,11 +12,19 @@ Out of scope: block 3 (tabs, empty states, type sizes) and block 4 (the reload, 
 - **S5 Footer of Mesa de entrada.** The pending work stays global (it does not follow the chip), and says so. "Revisión" (chip: `review`) and "para revisar" (footer: `review` + `validated`) no longer name two sets with the same word.
 - **S6 Chart of Estadísticas.** The big number is the total of the period by default (9, not 0 for today). It shows a day or week only while the person goes over it with the pointer or the arrows, and returns to the total on leaving, by pointer or by focus.
 
+### Block 3: clarity
+
+- **S7 Tabs say their app.** In the bar of open tabs, a tab of another app than the one on screen shows that app's icon before its name, and its accessible name and tooltip say it («Estadísticas, en Arconte»), before the click. Tabs of the app on screen stay as they are. The console is one screen of both apps: it says nothing. No change in which tabs are shown, their order or where they go.
+- **S8 The chosen folder is announced.** Every folder control of the console («Todas», «Sin carpeta» and each folder), on desktop and in the phone sheet, tells a screen reader which one is chosen. Its look does not change.
+- **S9 Empty lists have a way out.** `?lowStock=1` without products offers «Quitar búsqueda y filtros» in the empty message too. In Setup, Usuarios with a search or filter and nobody found offers the same, clears both, and leaves the focus on the search box (DESIGN.md, «Foco que no se pierde»). Without a search or filter nothing is offered.
+- **S10 Type sizes of Estadísticas.** Nothing under 12 px and no weight over 700 (DESIGN.md §2); numbers and labels keep their hierarchy and nothing is cut at 390 px.
+
 ## Tasks
 
 - [x] T1 (S3, S4, S5, S6) lists and Arconte, web only. Route: worker A.
 - [x] T2 (S1, S2) console, web and backend. Route: worker B.
 - [x] T3 whole checks: `scripts/check.sh`, console contract shard, independent verification.
+- [x] T4 (S7-S10) clarity, web only. Route: worker.
 
 ## Log
 
@@ -27,3 +35,6 @@ Out of scope: block 3 (tabs, empty states, type sizes) and block 4 (the reload, 
 - L5 (independent verification): S2-S6 PASS, S1 failed when a row was opened within the 300 ms of the search and the person pressed Back. Fixed with a synchronous `history.replaceState`: 20 of 20 in a real browser, both consoles.
 - L6 (native review, approved; two advisories, both fixed): folder counts that fail are «—» and not the ones of another view; on a phone a tap shows its day until touching elsewhere (S6 refined).
 - L7 (delivery): two independent PRs from `main`: console and backend (T2, `fix/console-context-and-folder-counts`), lists and Arconte (T1, `fix/list-and-arconte-totals`).
+- L8 (user, verbatim): "Si mergea ambos si funcionan y luego sigamos"; #176 and #177 merged. Block 3 starts.
+- L9 (left out, a design decision): the ring «Por estado» of Estadísticas; the rule against rings is written for Setup.
+- L10 (user, on the before and after captures): "okey me gusta". `scripts/check.sh` exit 0; tabs, empty lists, folders and Estadísticas seen in a browser, 390 px included.

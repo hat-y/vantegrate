@@ -64,9 +64,34 @@ async fn send(conversation: Uuid) -> (String, String) {
     (res.body["id"].as_str().unwrap().to_string(), tag)
 }
 
+/// Puts the next retry of a failed row an hour away, so it stays failed while it is read: here
+/// the server retries after half a second, and the console says no reason while it is trying.
+async fn hold_failed(conversation: Uuid) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(40);
+    loop {
+        let held = sqlx::query(
+            "UPDATE chat_outbound_messages SET next_attempt_at = now() + interval '1 hour' \
+             WHERE conversation_id = $1 AND status = 'failed'",
+        )
+        .bind(conversation)
+        .execute(&sql().await)
+        .await
+        .unwrap();
+        if held.rows_affected() == 1 {
+            return;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "no failed row to hold in {conversation}"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+}
+
 /// The row failed (and will be retried), nothing reached Meta, and the console says why.
 async fn assert_held(conversation: Uuid, stored: &str, told: &str) {
     let (message, tag) = send(conversation).await;
+    hold_failed(conversation).await;
     let row = wait_status(conversation, &tag, "failed").await;
     assert_eq!(row.last_error.as_deref(), Some(stored));
     assert!(meta_stub::calls_with(&tag).is_empty());
