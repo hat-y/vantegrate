@@ -83,11 +83,12 @@ const testCase = (over: Partial<LabTestCaseDto> = {}): LabTestCaseDto => {
   triedPassed: 1,
   triedRead: 3,
   usedFailed: [],
+  usedLines: [],
   triedFailed: ['totalAmount', 'cae'],
   ...over,
   } as LabTestCaseDto;
   const { triedPassed: passed, triedRead: read, triedFailed: failed, seriousConfirmed } = c;
-  return { ...c, models: over.models ?? [{ model: TRIED, passed, read, failed, seriousConfirmed }] };
+  return { ...c, models: over.models ?? [{ model: TRIED, passed, read, failed, lines: [], seriousConfirmed }] };
 };
 
 /** As the server: one result per model, and the fields of the first one repeated for an old web. */
@@ -279,13 +280,14 @@ const pickModel = async () => {
 };
 const rowText = (table: HTMLElement, name: RegExp) => within(table).getByRole('row', { name }).textContent;
 const headersOf = (table: HTMLElement) => within(table).getAllByRole('columnheader').map((h) => h.textContent);
+const textsOf = (cell: HTMLElement) => [...cell.querySelectorAll('p')].map((text) => text.textContent);
 const cellsOf = (table: HTMLElement, name: RegExp) =>
   within(within(table).getByRole('row', { name })).getAllByRole('cell');
-/** A version's cell: how often it passed and, one per line, the data it failed. */
+/** A version's cell: how often it passed and, under it, what counts and what only informs. */
 const versionsOf = (table: HTMLElement, name: RegExp) =>
   cellsOf(table, name)
     .slice(1)
-    .map((cell) => [cell.textContent, within(cell).queryAllByRole('listitem').map((li) => li.textContent)]);
+    .map((cell) => [cell.textContent, textsOf(cell)]);
 /** The cards of a narrow screen, one per invoice. */
 const phone = () => {
   vi.stubGlobal(
@@ -646,7 +648,7 @@ describe('Laboratorio › Pruebas', () => {
     expect(headersOf(table)).toEqual(['Factura', 'Qué pasó', 'El de hoy', 'A prueba']);
     expect(versionsOf(table, /Corralón/)).toEqual([
       ['3 de 3', []],
-      ['1 de 3TotalCAE', ['Total', 'CAE']],
+      ['1 de 3Total · CAE', ['Total · CAE']],
     ]);
     expect(versionsOf(table, /Ferretería/)).toEqual([
       ['0 de 3Renglones', ['Renglones']],
@@ -666,7 +668,81 @@ describe('Laboratorio › Pruebas', () => {
       }),
     });
     const table = await screen.findByRole('table', { name: 'Facturas con fallas' });
-    expect(versionsOf(table, /Corralón/).map(([, data]) => data)).toEqual([['Renglones'], ['Renglones (solo informa)']]);
+    expect(versionsOf(table, /Corralón/).map(([, data]) => data)).toEqual([['Renglones'], ['Solo informa: Renglones']]);
+  });
+
+  const failing = (used: Partial<LabTestCaseDto>, tried: { passed?: number; failed: string[]; lines?: string[] }) => {
+    const { passed = 1, failed, lines } = tried;
+    return testCase({ usedPassed: 1, ...used, models: [{ model: TRIED, passed, read: 3, failed, lines: lines! }] });
+  };
+  const show = async (c: LabTestCaseDto, over: Partial<LabTestDetailDto> = {}) => {
+    at('&vista=pruebas&prueba=t1');
+    open({ 'GET /tests/t1': () => ({ body: result({ cases: [c], ...over }) }) });
+    const table = await screen.findByRole('table', { name: 'Facturas con fallas' });
+    return versionsOf(table, /Corralón/).map(([, texts]) => texts);
+  };
+  const mixed = () =>
+    failing(
+      {
+        usedFailed: ['currency', 'buyerName', 'lines'],
+        usedLines: ['quantity', 'unitPrice', 'vatRate', 'amount', 'description', 'code', 'unit'],
+      },
+      { failed: ['lines'], lines: ['missing', 'extra'] },
+    );
+
+  it('says in one text what counts, with what of the lines, and apart what only informs', async () => {
+    expect(await show(mixed())).toEqual([
+      [
+        'Moneda · Renglones: cantidad, precio unitario, IVA e importe',
+        'Solo informa: Cliente · Renglones: descripción, código y unidad',
+      ],
+      ['Renglones: faltan y sobran'],
+    ]);
+  });
+
+  it.each([
+    [['missing'], 'Renglones: faltan'],
+    [['extra'], 'Renglones: sobran'],
+    [['quantity', 'vatRate'], 'Renglones: cantidad e IVA'],
+    [['vatRate', 'amount'], 'Renglones: IVA e importe'],
+    [['code'], 'Solo informa: Renglones: código'],
+  ])('tells the lines %s as «%s»', async (lines, text) => {
+    expect((await show(failing({}, { failed: ['lines'], lines })))[1]).toEqual([text]);
+  });
+
+  it('says everything only informs when every reading of that version passed', async () => {
+    const c = failing(
+      {},
+      { passed: 3, failed: ['cae', 'lines'], lines: ['quantity', 'description'] },
+    );
+    expect((await show(c))[1]).toEqual(['Solo informa: CAE · Renglones: cantidad y descripción']);
+  });
+
+  it('says plain «Renglones» without detail, where the result says they count', async () => {
+    const c = failing({ usedFailed: ['lines'], usedLines: [] }, { failed: ['lines'], lines: [] });
+    expect(await show(c)).toEqual([['Renglones'], ['Renglones']]);
+    cleanup();
+    const informs = [{ field: 'lines', used: 1, tried: 1, serious: false, onlyInforms: true }];
+    expect(await show(c, { fields: informs })).toEqual([['Solo informa: Renglones'], ['Solo informa: Renglones']]);
+  });
+
+  it('shows a test of a server that does not say what of the lines failed', async () => {
+    const c = failing({ usedFailed: ['lines'] }, { failed: ['lines'] });
+    delete (c as Partial<LabTestCaseDto>).usedLines;
+    delete (c.models[0] as { lines?: string[] }).lines;
+    expect(await show(c)).toEqual([['Renglones'], ['Renglones']]);
+  });
+
+  it('says the same about the lines on a phone', async () => {
+    at('&vista=pruebas&prueba=t1');
+    phone();
+    open({ 'GET /tests/t1': () => ({ body: result({ cases: [mixed()] }) }) });
+    const [card] = await invoiceCards();
+    expect(card.textContent).toContain(
+      'El de hoy: 1 de 3Moneda · Renglones: cantidad, precio unitario, IVA e importe' +
+        'Solo informa: Cliente · Renglones: descripción, código y unidad' +
+        'A prueba: 1 de 3Renglones: faltan y sobran',
+    );
   });
 
   it('says on a phone, per version, everything the table says', async () => {
@@ -677,8 +753,7 @@ describe('Laboratorio › Pruebas', () => {
     expect(within(lost).getByRole('button', { name: 'Corralón Norte' })).toBeTruthy();
     expect(lost.textContent).toContain('0001-00001234');
     expect(lost.textContent).toContain('La pierdePara mirar');
-    expect(lost.textContent).toContain('El de hoy: 3 de 3A prueba: 1 de 3TotalCAE');
-    expect(within(lost).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Total', 'CAE']);
+    expect(lost.textContent).toContain('El de hoy: 3 de 3A prueba: 1 de 3Total · CAE');
     expect(won.textContent).toContain('El de hoy: 0 de 3RenglonesA prueba: 3 de 3');
   });
 
@@ -1125,9 +1200,9 @@ const threeResult = () =>
     cases: [
       testCase({
         models: [
-          { model: THIRD, passed: 3, read: 3, failed: [] },
-          { model: TRIED, passed: 1, read: 3, failed: ['cae'], seriousConfirmed: false },
-          { model: FOURTH, passed: 0, read: 3, failed: ['totalAmount'], seriousConfirmed: true },
+          { model: THIRD, passed: 3, read: 3, failed: [], lines: [] },
+          { model: TRIED, passed: 1, read: 3, failed: ['cae'], lines: [], seriousConfirmed: false },
+          { model: FOURTH, passed: 0, read: 3, failed: ['totalAmount'], lines: [], seriousConfirmed: true },
         ],
       }),
     ],
@@ -1275,7 +1350,7 @@ describe('Laboratorio › una prueba de tres modelos', () => {
       ...models.map((model, i) => trial(true, 1, totals[i], { model })),
       trial(true, 2, '100.00', { model: FOURTH, passed: undefined, failed: [], error: 'El modelo no contestó.' }),
     ];
-    const summary = testCase({ models: models.map((model) => ({ model, passed: 1, read: 1, failed: [] })) });
+    const summary = testCase({ models: models.map((model) => ({ model, passed: 1, read: 1, failed: [], lines: [] })) });
     open({ 'GET /models': catalogue, 'GET /tests/t1/cases/c1': () => ({ body: { ...invoice, summary, trials } }) });
     const table = await screen.findByRole('table', { name: 'Las tres lecturas' });
     await within(table).findByRole('columnheader', { name: 'Claude Haiku' });
@@ -1356,7 +1431,7 @@ describe('Laboratorio › una prueba de instrucciones (S52, S53, S55)', () => {
     expect(headersOf(invoices)).toEqual(['Factura', 'Qué pasó', 'Las de hoy', 'A prueba']);
     expect(versionsOf(invoices, /Corralón/)).toEqual([
       ['3 de 3', []],
-      ['1 de 3TotalCAE', ['Total', 'CAE']],
+      ['1 de 3Total · CAE', ['Total · CAE']],
     ]);
     expect(versionsOf(invoices, /Ferretería/)[0]).toEqual(['0 de 3Renglones', ['Renglones']]);
     expect(document.body.textContent).not.toMatch(/[Ee]l de hoy|modelo probado/);

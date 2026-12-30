@@ -2749,6 +2749,8 @@ export interface LabTestCaseModelDto {
 	passed: number;
 	read: number;
 	failed: string[];
+	/** As `usedLines` of the case. */
+	lines: string[];
 	/** As `seriousConfirmed` of the case. */
 	seriousConfirmed?: boolean;
 }
@@ -2769,6 +2771,12 @@ export interface LabTestCaseDto {
 	usedRead: number;
 	/** What failed in some reading of the one in use, by field. */
 	usedFailed: string[];
+	/**
+	 * What of the lines failed in some of the first three readings of the one in use: `missing`,
+	 * `extra` (another number of lines, and then nothing else of that reading), `quantity`,
+	 * `unitPrice`, `vatRate`, `amount`, `description`, `code`, `unit`, in that order.
+	 */
+	usedLines: string[];
 	/** The models tried, in the order of the result. */
 	models: LabTestCaseModelDto[];
 	/** Of `triedModel`, for a web that knows one model. */

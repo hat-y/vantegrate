@@ -216,6 +216,28 @@ impl Company {
         change: &[(&str, &str)],
         markers: &str,
     ) -> Case {
+        let line = |code: &str, description: &str, quantity: &str, unit: &str, price: &str| {
+            json!({ "lineNumber": 1, "code": code, "description": description,
+                "quantity": quantity, "unit": unit, "unitPrice": price, "vatRate": "21",
+                "amount": "500" })
+        };
+        let lines = json!([
+            line("T-10", "Tornillos 10 mm", "10", "u", "50"),
+            line("F-01", "Flete", "1", "sv", "500"),
+        ]);
+        self.case_posted(number, severe, change, markers, lines)
+            .await
+    }
+
+    /// [`Company::case_of`] expecting `lines` instead of the ones `read/good` reads.
+    pub async fn case_posted(
+        &self,
+        number: u32,
+        severe: bool,
+        change: &[(&str, &str)],
+        markers: &str,
+        lines: Value,
+    ) -> Case {
         let number = format!("{number:08}");
         let file = vantegrate_core_qr::test_util::pdf(
             &format!("cuit={CUIT} number={number} {markers} {}", key("f")),
@@ -245,20 +267,12 @@ impl Company {
             fields.retain(|(f, _)| f != field);
             fields.push((field, value));
         }
-        let line = |code: &str, description: &str, quantity: &str, unit: &str, price: &str| {
-            json!({ "lineNumber": 1, "code": code, "description": description,
-                "quantity": quantity, "unit": unit, "unitPrice": price, "vatRate": "21",
-                "amount": "500" })
-        };
         let body = json!({
             "base64": base64::engine::general_purpose::STANDARD.encode(&file),
             "fileName": "factura.pdf", "severe": severe, "reading": null,
             "fields": fields.iter().map(|(f, v)| json!({ "field": f, "value": v }))
                 .collect::<Vec<_>>(),
-            "lines": [
-                line("T-10", "Tornillos 10 mm", "10", "u", "50"),
-                line("F-01", "Flete", "1", "sv", "500"),
-            ],
+            "lines": lines,
         });
         let out = self.post(CASES, body).await;
         let id = out.ok(201)["summary"]["id"].as_str().unwrap().to_string();

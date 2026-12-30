@@ -228,6 +228,102 @@ fn lines_count_by_number_quantity_price_vat_and_amount_and_the_rest_informs() {
     assert!(!g.passed() && !g.serious());
 }
 
+fn keys(change: impl Fn(&mut Vec<Value>)) -> Vec<&'static str> {
+    line_keys(&lines(), &read_lines(change))
+}
+
+#[test]
+fn each_datum_of_a_line_is_told_by_its_key_in_order() {
+    for (key, value) in [
+        ("quantity", json!("11")),
+        ("unitPrice", json!("99")),
+        ("vatRate", json!("10.5")),
+        ("amount", json!(null)),
+        ("description", json!("otra")),
+        ("code", json!("otro")),
+        ("unit", json!(null)),
+    ] {
+        assert_eq!(keys(|l| l[0][key] = value.clone()), [key]);
+    }
+    // In the order of the keys, each once, whatever the lines said first.
+    let two = read_lines(|l| l.push(l[0].clone()));
+    let read = read_lines(|l| {
+        l.push(l[0].clone());
+        l[0]["unit"] = json!("kg");
+        l[0]["vatRate"] = json!("10.5");
+        l[1]["quantity"] = json!("1");
+        l[1]["vatRate"] = json!("10.5");
+    });
+    assert_eq!(line_keys(&two, &read), ["quantity", "vatRate", "unit"]);
+}
+
+#[test]
+fn equal_numbers_written_differently_are_the_same_line() {
+    assert_eq!(keys(|_| {}), [""; 0]);
+    let got = keys(|l| {
+        l[0]["quantity"] = json!("10");
+        l[0]["unitPrice"] = json!("100.00");
+        l[0]["vatRate"] = json!("021");
+        l[0]["amount"] = json!("1000");
+    });
+    assert_eq!(got, [""; 0]);
+}
+
+/// With another number of lines the rest move up: nothing else is told.
+#[test]
+fn another_number_of_lines_is_only_missing_or_extra() {
+    let other = |l: &mut Vec<Value>| {
+        l[0]["quantity"] = json!("1");
+        l[0]["description"] = json!("otra");
+    };
+    assert_eq!(
+        keys(|l| {
+            other(l);
+            l.push(l[0].clone());
+        }),
+        ["extra"]
+    );
+    let two = read_lines(|l| l.push(l[0].clone()));
+    assert_eq!(line_keys(&two, &read_lines(other)), ["missing"]);
+    assert_eq!(line_keys(&lines(), &[]), ["missing"]);
+    assert_eq!(line_keys(&[], &lines()), ["extra"]);
+    assert_eq!(line_keys(&[], &[]), [""; 0]);
+}
+
+#[test]
+fn the_keys_say_what_the_grade_says() {
+    let two = read_lines(|l| l.push(l[0].clone()));
+    let mut variants = vec![Vec::new(), lines(), two];
+    for (key, value) in [
+        ("quantity", json!("11")),
+        ("unitPrice", json!(null)),
+        ("vatRate", json!("10.5")),
+        ("amount", json!("1")),
+        ("description", json!("otra")),
+        ("code", json!(null)),
+        ("unit", json!("kg")),
+    ] {
+        variants.push(read_lines(|l| l[0][key] = value.clone()));
+    }
+    variants.push(read_lines(|l| {
+        l[0]["code"] = json!("x");
+        l[0]["amount"] = json!("1");
+    }));
+    for expected_lines in &variants {
+        for read in &variants {
+            let found = line_keys(expected_lines, read);
+            let failure = line_failure(expected_lines, read);
+            assert_eq!(found.is_empty(), failure.is_none(), "{found:?}");
+            if let Some(failure) = failure {
+                let informs = found
+                    .iter()
+                    .all(|k| ["description", "code", "unit"].contains(k));
+                assert_eq!(informs, failure.only_informs, "{found:?}");
+            }
+        }
+    }
+}
+
 /// The ones after a missed line move up and would look made up.
 #[test]
 fn a_missed_line_is_not_an_invented_datum() {

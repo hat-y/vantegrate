@@ -1,5 +1,6 @@
 //! How one reading of a case is graded (S26) and whether Arconte would send it to a person. Pure.
 
+use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashMap};
 
 use chrono::Utc;
@@ -114,10 +115,71 @@ fn differs(field: &str, expected: Option<&str>, read: Option<&str>) -> Option<Ki
     }
 }
 
+pub(crate) const LINE_KEYS: [&str; 9] = [
+    "missing",
+    "extra",
+    "quantity",
+    "unitPrice",
+    "vatRate",
+    "amount",
+    "description",
+    "code",
+    "unit",
+];
+
+/// What of the lines one reading got wrong, in the order of [`LINE_KEYS`].
+pub(crate) fn line_keys(
+    expected: &[ArconteDocumentLine],
+    read: &[ArconteDocumentLine],
+) -> Vec<&'static str> {
+    // With another number of lines the rest move up, and nothing else can be told.
+    match read.len().cmp(&expected.len()) {
+        Ordering::Less => vec!["missing"],
+        Ordering::Greater => vec!["extra"],
+        Ordering::Equal => {
+            let found: Vec<&str> = line_differences(expected, read).map(|d| d.0).collect();
+            LINE_KEYS
+                .into_iter()
+                .filter(|k| found.contains(k))
+                .collect()
+        }
+    }
+}
+
+/// `(key, the paper does not have it)` of each datum that differs between the lines at the same
+/// places.
+fn line_differences<'a>(
+    expected: &'a [ArconteDocumentLine],
+    read: &'a [ArconteDocumentLine],
+) -> impl Iterator<Item = (&'static str, bool)> + 'a {
+    let number = |v: &Option<String>| v.as_deref().map(canonical_decimal);
+    expected.iter().zip(read).flat_map(move |(e, r)| {
+        let figures = [
+            ("quantity", &e.quantity, &r.quantity),
+            ("unitPrice", &e.unit_price, &r.unit_price),
+            ("vatRate", &e.vat_rate, &r.vat_rate),
+            ("amount", &e.amount, &r.amount),
+        ]
+        .into_iter()
+        .filter_map(move |(key, a, b)| {
+            let (a, b) = (number(a), number(b));
+            (a != b).then(|| (key, a.is_none()))
+        });
+        let texts = [
+            ("description", &e.description, &r.description),
+            ("code", &e.code, &r.code),
+            ("unit", &e.unit, &r.unit),
+        ]
+        .into_iter()
+        .filter(|(_, a, b)| a != b)
+        .map(|(key, a, _)| (key, a.is_none()));
+        figures.chain(texts)
+    })
+}
+
 /// One entry for all the lines. Number of lines, quantity, price, VAT and amount count; the rest
 /// informs.
 fn line_failure(expected: &[ArconteDocumentLine], read: &[ArconteDocumentLine]) -> Option<Failure> {
-    let number = |v: &Option<String>| v.as_deref().map(canonical_decimal);
     let mut counted = (expected.len() != read.len()).then_some(Kind::Wrong);
     if expected.is_empty() && !read.is_empty() {
         counted = Some(Kind::Invented);
@@ -125,22 +187,14 @@ fn line_failure(expected: &[ArconteDocumentLine], read: &[ArconteDocumentLine]) 
         counted = Some(Kind::Missing);
     }
     let mut informs = false;
-    for (e, r) in expected.iter().zip(read) {
-        for (a, b) in [
-            (&e.quantity, &r.quantity),
-            (&e.unit_price, &r.unit_price),
-            (&e.vat_rate, &r.vat_rate),
-            (&e.amount, &r.amount),
-        ] {
-            match (number(a), number(b)) {
-                (a, b) if a == b => {}
-                (None, Some(_)) => counted = Some(Kind::Invented),
-                _ => {
-                    counted.get_or_insert(Kind::Wrong);
-                }
-            }
+    for (key, invented) in line_differences(expected, read) {
+        if matches!(key, "description" | "code" | "unit") {
+            informs = true;
+        } else if invented {
+            counted = Some(Kind::Invented);
+        } else {
+            counted.get_or_insert(Kind::Wrong);
         }
-        informs |= e.description != r.description || e.code != r.code || e.unit != r.unit;
     }
     match counted {
         Some(kind) => Some(failure(LINES, kind, false, false)),

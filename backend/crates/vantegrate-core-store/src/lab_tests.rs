@@ -100,6 +100,15 @@ pub struct LabTrialRow {
     pub cost_micro_usd: Option<i64>,
 }
 
+/// The lines one reading gave.
+#[derive(Debug, Clone, FromRow)]
+pub struct LabLineReading {
+    pub case_id: Uuid,
+    pub tried: bool,
+    pub candidate: i16,
+    pub lines: String,
+}
+
 /// What a test of instructions copies when it starts.
 pub struct NewLabTestInstructions<'a> {
     pub id: Uuid,
@@ -414,6 +423,26 @@ impl TenantTx {
         .bind(self.tenant_id)
         .bind(test)
         .bind(case)
+        .fetch_all(&mut **self)
+        .await?)
+    }
+
+    /// The readings of `cases`, out of the first `rounds`, that came and failed their lines.
+    pub async fn lab_failed_line_readings(
+        &mut self,
+        test: Uuid,
+        cases: &[Uuid],
+        rounds: i32,
+    ) -> Result<Vec<LabLineReading>, StoreError> {
+        Ok(sqlx::query_as(
+            "SELECT case_id, tried, candidate, lines::text AS lines FROM lab_trials \
+             WHERE tenant_id = $1 AND test_id = $2 AND case_id = ANY($3) AND number <= $4 \
+               AND state = 'done' AND failed @> '[{\"field\": \"lines\"}]'",
+        )
+        .bind(self.tenant_id)
+        .bind(test)
+        .bind(cases.to_vec())
+        .bind(rounds)
         .fetch_all(&mut **self)
         .await?)
     }

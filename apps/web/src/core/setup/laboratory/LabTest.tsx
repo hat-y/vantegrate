@@ -386,13 +386,17 @@ function Outcome({ invoice: c, triedName }: { invoice: LabTestCaseDto; triedName
 }
 
 /** One version of a test on an invoice: how often it passed and what it failed. */
-type Tally = { passed: number; read: number; failed: string[] };
+type Tally = { passed: number; read: number; failed: string[]; lines?: string[] };
 type Version = { key: string; name: string; of: (c: LabTestCaseDto) => Tally | undefined };
 
 /** The one in use first, then each one tried, in the order of the test. */
 function versionsOf(test: LabTestDto, triedName: (model: string) => string): Version[] {
   return [
-    { key: 'used', name: usedName(test), of: (c) => ({ passed: c.usedPassed, read: c.usedRead, failed: c.usedFailed }) },
+    {
+      key: 'used',
+      name: usedName(test),
+      of: (c) => ({ passed: c.usedPassed, read: c.usedRead, failed: c.usedFailed, lines: c.usedLines }),
+    },
     ...test.models.map(({ model }) => ({
       key: model,
       name: triedName(model),
@@ -401,17 +405,56 @@ function versionsOf(test: LabTestDto, triedName: (model: string) => string): Ver
   ];
 }
 
-/** The data failed, one per line; nothing when none was. If every reading passed, they only inform. */
-function FailedData({ tally }: { tally: Tally | undefined }) {
-  const fields = tally?.failed ?? [];
-  const informs = tally?.passed === tally?.read;
-  return fields.length ? (
-    <ul>
-      {fields.map((field) => (
-        <li key={field}>{informs ? `${labelOf(field)} (solo informa)` : labelOf(field)}</li>
-      ))}
-    </ul>
-  ) : null;
+/** What can fail of the lines, as told; the last ones only inform, as in `line_failure`. */
+const LINE_PARTS = new Map([
+  ['missing', 'faltan'],
+  ['extra', 'sobran'],
+  ['quantity', 'cantidad'],
+  ['unitPrice', 'precio unitario'],
+  ['vatRate', 'IVA'],
+  ['amount', 'importe'],
+  ['description', 'descripción'],
+  ['code', 'código'],
+  ['unit', 'unidad'],
+]);
+const INFORMING_PARTS = ['description', 'code', 'unit'];
+const spanishList = new Intl.ListFormat('es');
+
+/** The data that every result saying something about says only inform. */
+function informingFields(results: LabModelResultDto[]): Set<string> {
+  const all = results.flatMap((r) => r.fields);
+  const counting = new Set(all.filter((f) => !f.onlyInforms).map((f) => f.field));
+  return new Set(all.map((f) => f.field).filter((field) => !counting.has(field)));
+}
+
+/**
+ * What a version failed, what counts apart from what only informs (S26). If every reading passed,
+ * it all only informs.
+ */
+function FailedData({ tally, informing }: { tally: Tally | undefined; informing: Set<string> }) {
+  const counted: string[] = [];
+  const informs: string[] = [];
+  const allPass = tally?.passed === tally?.read;
+  const tell = (text: string, onlyInforms: boolean) => (allPass || onlyInforms ? informs : counted).push(text);
+  for (const field of tally?.failed ?? []) {
+    // A server that does not say what of the lines failed leaves the list empty or out.
+    const parts = field === 'lines' ? (tally?.lines ?? []).filter((part) => LINE_PARTS.has(part)) : [];
+    if (parts.length === 0) {
+      tell(labelOf(field), informing.has(field));
+      continue;
+    }
+    const only = (part: string) => allPass || INFORMING_PARTS.includes(part);
+    for (const onlyInforms of [false, true]) {
+      const names = parts.filter((part) => only(part) === onlyInforms).map((part) => LINE_PARTS.get(part)!);
+      if (names.length) tell(`Renglones: ${spanishList.format(names)}`, onlyInforms);
+    }
+  }
+  return (
+    <>
+      {counted.length ? <p>{counted.join(' · ')}</p> : null}
+      {informs.length ? <p className="text-text-muted">{`Solo informa: ${informs.join(' · ')}`}</p> : null}
+    </>
+  );
 }
 
 const countOf = (tally: Tally | undefined) => (tally ? `${tally.passed} de ${tally.read}` : '—');
@@ -424,6 +467,7 @@ function Invoices({ detail, onOpen }: { detail: LabTestDetailDto; onOpen: (caseI
   const several = detail.results.length > 1;
   const triedName = useTriedName(detail.summary.usedModel, several);
   const versions = versionsOf(detail.summary, triedName);
+  const informing = informingFields(detail.results);
   if (detail.cases.length === 0) return null;
   const title = (c: LabTestCaseDto) => (
     <button type="button" className={`${setupRowLink} ${WHOLE}`} onClick={() => onOpen(c.id)}>
@@ -482,7 +526,7 @@ function Invoices({ detail, onOpen }: { detail: LabTestDetailDto; onOpen: (caseI
               return (
                 <div className={WHOLE}>
                   <span className="block font-semibold tabular-nums">{countOf(tally)}</span>
-                  <FailedData tally={tally} />
+                  <FailedData tally={tally} informing={informing} />
                 </div>
               );
             },
@@ -499,7 +543,7 @@ function Invoices({ detail, onOpen }: { detail: LabTestDetailDto; onOpen: (caseI
                 return (
                   <div key={version.key} className="[overflow-wrap:anywhere]">
                     <span className="font-semibold text-text-main">{`${version.name}: ${countOf(tally)}`}</span>
-                    <FailedData tally={tally} />
+                    <FailedData tally={tally} informing={informing} />
                   </div>
                 );
               }),
