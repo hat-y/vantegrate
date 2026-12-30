@@ -158,6 +158,37 @@ describe('states with their counts', () => {
   });
 });
 
+describe('the footer of a search', () => {
+  const footer = () => screen.getByTestId('pagination-count').textContent;
+  beforeEach(() => {
+    listRecords.mockImplementation(async () => ({ items: rows, nextCursor: 'c2', pageSize: 20 }));
+  });
+
+  it('says the count of the list on screen, with no request of its own', async () => {
+    total = (input) => (input.q ? 72 : 5007);
+    await show('Product', 'products', PRODUCT, { q: 'nitrilo' });
+    expect(footer()).toBe('72 registros');
+    expect(countRecords).toHaveBeenCalledTimes(5);
+  });
+
+  it('takes the count of the chosen state', async () => {
+    await show('Product', 'products', PRODUCT, { q: 'nitrilo', state: 'out' });
+    expect(footer()).toBe('12 registros');
+  });
+
+  it('a count that fails is not said: only what the page holds', async () => {
+    countRecords.mockRejectedValue(new Error('boom'));
+    await show('Product', 'products', PRODUCT, { q: 'nitrilo' });
+    expect(footer()).toBe('4 en esta página');
+  });
+
+  it('takes no count that answers another question', async () => {
+    // «Stock bajo» from the Panel together with a state: no button counts the two.
+    await show('Product', 'products', PRODUCT, { q: 'nitrilo', lowStock: '1', state: 'activo' });
+    expect(footer()).toBe('4 en esta página');
+  });
+});
+
 describe('a row', () => {
   const cells = (name: string) => within(screen.getByRole('row', { name: new RegExp(name) }));
 

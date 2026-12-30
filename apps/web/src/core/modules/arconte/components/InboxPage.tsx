@@ -949,18 +949,25 @@ export default function InboxPage() {
             {(base?.total ?? visible.length) === 1 ? 'documento' : 'documentos'}
           </span>
           {summary ? (
-            <span>
-              <b className="font-semibold tabular-nums text-text-main">{summary.toReview}</b> para
-              revisar ·{' '}
-              <b className="font-semibold tabular-nums text-text-main">
-                {summary.readyToExport}
-              </b>{' '}
-              listos para exportar ·{' '}
-              <b className="font-semibold tabular-nums text-text-main">
-                {summary.straightThroughPct}%
-              </b>{' '}
-              pasan sin que nadie los toque
-            </span>
+            <>
+              {/* Pending work counts every date and follows no chip; the share is of the period. */}
+              <span>
+                En toda la mesa:{' '}
+                <b className="font-semibold tabular-nums text-text-main">{summary.toReview}</b> por
+                revisar o aprobar ·{' '}
+                <b className="font-semibold tabular-nums text-text-main">
+                  {summary.readyToExport}
+                </b>{' '}
+                {summary.readyToExport === 1 ? 'listo' : 'listos'} para exportar
+              </span>
+              <span>
+                {days === ALL_DATES ? null : 'En el período, '}
+                <b className="font-semibold tabular-nums text-text-main">
+                  {summary.straightThroughPct}%
+                </b>{' '}
+                pasan sin que nadie los toque
+              </span>
+            </>
           ) : null}
         </div>
       </Card>

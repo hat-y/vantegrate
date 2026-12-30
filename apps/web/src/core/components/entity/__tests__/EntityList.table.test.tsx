@@ -230,7 +230,7 @@ describe('list footer', () => {
 
   it('without a total offers next and back to the start', async () => {
     await renderList(PRODUCT, [product], { cursor: 'c1' }, { nextCursor: 'c2', pageSize: 20 });
-    expect(screen.getByTestId('pagination-count').textContent).toBe('1 registro');
+    expect(screen.getByTestId('pagination-count').textContent).toBe('1 en esta página');
     expect(screen.getByRole('link', { name: 'Inicio' }).getAttribute('href')).toBe('?');
     expect(screen.getByRole('link', { name: 'Siguiente' }).getAttribute('href')).toBe('?cursor=c2');
   });
