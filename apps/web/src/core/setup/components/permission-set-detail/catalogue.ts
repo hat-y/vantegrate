@@ -70,6 +70,13 @@ export const SETUP_ACTIONS: ActionEntry[] = [
     group: 'Organización',
     sensitive: true,
   },
+  {
+    key: 'tool.agent-lab-publish:execute',
+    label: 'Publicar instrucciones en Arconte',
+    hint: 'Cambiar las instrucciones con las que Arconte lee en la empresa, y volver atrás. Además hace falta «Usar el Laboratorio».',
+    group: 'Organización',
+    sensitive: true,
+  },
 ];
 
 export type ScreenEntry = {

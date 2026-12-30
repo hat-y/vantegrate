@@ -5,6 +5,7 @@ pub mod agent_auth;
 mod agent_lab;
 mod agent_lab_cases;
 mod agent_lab_instructions;
+mod agent_lab_publications;
 mod agent_lab_reviews;
 mod agent_lab_tests;
 mod agent_lab_try;

@@ -36,11 +36,12 @@ use vantegrate_core_types::arconte::MAX_MODEL_CHARS;
 use vantegrate_core_types::arconte_documents::{ArconteDocumentLine, ArconteReadField, FIELD_KEYS};
 
 use crate::agent_lab_cases::{Values, gate, run_gate, running};
+use crate::agent_lab_publications::publishable;
 use crate::agent_lab_try::{ensure_open, offered, payer};
 use crate::app::AppState;
 use crate::arconte::{iso, reading_available};
 use crate::arconte_documents::default_settings;
-use crate::arconte_reading::rules_of_today;
+use crate::arconte_reading::rules_in_force;
 use crate::auth::parse_json;
 use crate::capability::Principal;
 use crate::error::{ApiError, code};
@@ -296,7 +297,7 @@ fn dollars(cents: i32) -> String {
 }
 
 /// The model Arconte reads with.
-async fn model_in_use(tx: &mut TenantTx) -> Result<String, ApiError> {
+pub(crate) async fn model_in_use(tx: &mut TenantTx) -> Result<String, ApiError> {
     let arconte = tx.find_arconte_settings().await.map_err(|e| internal(&e))?;
     Ok(arconte
         .and_then(|a| a.reading_models.into_iter().next())
@@ -530,6 +531,8 @@ async fn create(
     };
     let id = new_id();
     let snapshot = serde_json::to_string(&snapshot).map_err(|e| ApiError::internal(&e))?;
+    // Publications are written under the lock this transaction holds: the copy is what is in use.
+    let current_rules = rules_in_force(&mut tx).await.map_err(|e| internal(&e))?;
     tx.insert_lab_test(&NewLabTest {
         id,
         used_model: &used,
@@ -544,8 +547,8 @@ async fn create(
             id: v.id,
             name: &v.name,
             rules: &v.rules,
-            current_rules: rules_of_today(),
         }),
+        current_rules: &current_rules,
     })
     .await
     .map_err(|e| internal(&e))?;
@@ -741,6 +744,7 @@ async fn read(
     let snapshot: Snapshot = stored(&row.settings)?;
     let mut out = LabTestDetailDto {
         summary: summary(&mut tx, &row).await?,
+        publish: publishable(&mut tx, &row).await?,
         margin_points: snapshot.margin_points,
         instructions_rules: row
             .instructions_rules

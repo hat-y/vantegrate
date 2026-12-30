@@ -1,6 +1,6 @@
 //! Laboratorio → Instrucciones (L8a, S49-S51): `/api/v1/admin/lab/instructions`. A company's
-//! versions of the reading rules, to try them next to the ones of today. Nothing here changes what
-//! Arconte reads with.
+//! versions of the reading rules, to try them next to the ones in use. Nothing here changes what
+//! Arconte reads with: that is `agent_lab_publications`.
 //!
 //! Gate: `tool.agent-lab:execute` and the Arconte module. Every write takes the company's lock and
 //! reads the grant again. The audit names the version and what changed, never the rules.
@@ -14,19 +14,21 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
 use vantegrate_core_store::lab_instructions::{LabInstructionsRow, LabInstructionsTestRow};
+use vantegrate_core_store::lab_publications::LabPublicationRow;
 use vantegrate_core_store::setup_audit::SetupAuditEntry;
 use vantegrate_core_store::{TenantTx, new_id};
 use vantegrate_core_types::FieldError;
 use vantegrate_core_types::agent_lab::{
-    LabCurrentInstructionsDto, LabInstructionsCreateRequest, LabInstructionsDto,
-    LabInstructionsListDto, LabInstructionsTestDto, LabInstructionsUpdateRequest,
+    LabInstructionsCreateRequest, LabInstructionsDto, LabInstructionsListDto,
+    LabInstructionsTestDto, LabInstructionsUpdateRequest, LabPublishedDto,
     MAX_LAB_INSTRUCTIONS_NAME, MAX_LAB_INSTRUCTIONS_RULES,
 };
 
 use crate::agent_lab_cases::{gate, is_hidden, writing};
+use crate::agent_lab_publications::current_instructions;
 use crate::app::AppState;
 use crate::arconte::iso;
-use crate::arconte_reading::rules_of_today;
+use crate::arconte_reading::rules_in_force;
 use crate::auth::parse_json;
 use crate::capability::Principal;
 use crate::error::{ApiError, code};
@@ -141,12 +143,53 @@ fn last_test(row: &LabInstructionsTestRow) -> Result<LabInstructionsTestDto, Api
     })
 }
 
-fn dto(
-    row: LabInstructionsRow,
-    tests: &[LabInstructionsTestRow],
-) -> Result<LabInstructionsDto, ApiError> {
+/// What the versions of a company are shown with.
+struct Beside {
+    tests: Vec<LabInstructionsTestRow>,
+    publications: Vec<LabPublicationRow>,
+    /// The version Arconte reads with.
+    in_use: Option<Uuid>,
+}
+
+async fn beside(tx: &mut TenantTx) -> Result<Beside, ApiError> {
+    Ok(Beside {
+        tests: tx
+            .lab_instructions_last_tests()
+            .await
+            .map_err(|e| internal(&e))?,
+        publications: tx.lab_last_publications().await.map_err(|e| internal(&e))?,
+        in_use: tx
+            .lab_publication_in_force()
+            .await
+            .map_err(|e| internal(&e))?
+            .and_then(|p| p.instructions_id),
+    })
+}
+
+fn published(row: &LabPublicationRow, version: &LabInstructionsRow) -> Option<LabPublishedDto> {
+    let (name, rules) = (row.name.clone()?, row.rules.clone()?);
+    Some(LabPublishedDto {
+        publication_id: row.id.to_string(),
+        edited_since: version.rules != rules,
+        name,
+        rules,
+        published_at: iso(row.published_at),
+        published_by: row.published_by.clone(),
+    })
+}
+
+fn dto(row: LabInstructionsRow, beside: &Beside) -> Result<LabInstructionsDto, ApiError> {
+    let tests = &beside.tests;
+    let publication = beside
+        .publications
+        .iter()
+        .find(|p| p.instructions_id == Some(row.id))
+        .and_then(|p| published(p, &row));
     let tried = tests.iter().find(|t| t.instructions_id == row.id);
     Ok(LabInstructionsDto {
+        in_use: beside.in_use == Some(row.id),
+        published: publication,
+        current: None,
         id: row.id.to_string(),
         name: row.name,
         rules: row.rules,
@@ -165,11 +208,9 @@ async fn current(tx: &mut TenantTx, id: Uuid) -> Result<LabInstructionsDto, ApiE
         .await
         .map_err(|e| internal(&e))?
         .ok_or_else(not_found)?;
-    let tests = tx
-        .lab_instructions_last_tests()
-        .await
-        .map_err(|e| internal(&e))?;
-    dto(row, &tests)
+    let mut out = dto(row, &beside(tx).await?)?;
+    out.current = Some(current_instructions(tx).await?);
+    Ok(out)
 }
 
 async fn audit(
@@ -209,17 +250,12 @@ async fn list(
         .lab_instructions_list(query.deleted)
         .await
         .map_err(|e| internal(&e))?;
-    let tests = tx
-        .lab_instructions_last_tests()
-        .await
-        .map_err(|e| internal(&e))?;
+    let beside = beside(&mut tx).await?;
     Ok(Json(LabInstructionsListDto {
-        current: LabCurrentInstructionsDto {
-            rules: rules_of_today().to_string(),
-        },
+        current: current_instructions(&mut tx).await?,
         versions: rows
             .into_iter()
-            .map(|row| dto(row, &tests))
+            .map(|row| dto(row, &beside))
             .collect::<Result<_, _>>()?,
     }))
 }
@@ -242,11 +278,16 @@ async fn create(
 ) -> Result<(StatusCode, Json<LabInstructionsDto>), ApiError> {
     gate(&principal)?;
     let req: LabInstructionsCreateRequest = parse_json(&body)?;
-    let rules = req.rules.as_deref().unwrap_or_else(|| rules_of_today());
-    let name = checked(&req.name, rules)?;
     let actor = principal.user.id;
     let mut tx = begin(&state, &principal.tenant).await?;
     editing(&mut tx, &principal).await?;
+    // Without rules of its own it starts from the ones in use, read under the company's turn.
+    let rules = match req.rules {
+        Some(rules) => rules,
+        None => rules_in_force(&mut tx).await.map_err(|e| internal(&e))?,
+    };
+    let rules = rules.as_str();
+    let name = checked(&req.name, rules)?;
     let id = new_id();
     ensure_free(&mut tx, &name, id).await?;
     tx.insert_lab_instructions(id, &name, rules, actor)
@@ -313,6 +354,18 @@ async fn mark(
     editing(&mut tx, principal).await?;
     let row = find(&mut tx, id).await?;
     if row.deleted_at.is_some() != deleted {
+        let in_use = tx
+            .lab_publication_in_force()
+            .await
+            .map_err(|e| internal(&e))?
+            .and_then(|p| p.instructions_id);
+        if deleted && in_use == Some(row.id) {
+            return Err(ApiError::conflict(
+                code::LAB_INSTRUCTIONS_IN_USE,
+                "Arconte lee con esta versión. Publicá otra o volvé a las originales antes de \
+                 eliminarla.",
+            ));
+        }
         if !deleted {
             ensure_free(&mut tx, &row.name, row.id).await?;
         }

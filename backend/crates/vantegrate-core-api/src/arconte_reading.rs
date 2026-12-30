@@ -55,7 +55,7 @@ use vantegrate_core_store::arconte_documents::{
 use vantegrate_core_store::jobs::NewJob;
 use vantegrate_core_store::secrets::SecretKeys;
 use vantegrate_core_store::vantios::AiUsageEntry;
-use vantegrate_core_store::{TenantContext, TenantTx};
+use vantegrate_core_store::{StoreError, TenantContext, TenantTx};
 use vantegrate_core_types::arconte::ArconteProcessing;
 use vantegrate_core_types::arconte_documents::{ArconteDocumentLine, ArconteReadField};
 use vantegrate_core_types::modules;
@@ -103,12 +103,19 @@ fn format_and_rules() -> (&'static str, &'static str) {
     PROMPT.split_at(at)
 }
 
-/// What the Laboratory lets a company try to change.
-pub(crate) fn rules_of_today() -> &'static str {
+/// The rules of the code («Las originales»): the part of [`PROMPT`] a company can change.
+pub(crate) fn original_rules() -> &'static str {
     format_and_rules().1
 }
 
-/// [`PROMPT`] with `rules` instead of the ones of today.
+/// The rules a company reads with: what it published last (S66), else the ones of the code. Every
+/// reading of a document, and the Laboratory, ask here.
+pub(crate) async fn rules_in_force(tx: &mut TenantTx) -> Result<String, StoreError> {
+    let published = tx.lab_publication_in_force().await?.and_then(|p| p.rules);
+    Ok(published.unwrap_or_else(|| original_rules().to_string()))
+}
+
+/// [`PROMPT`] with `rules` instead of the original ones.
 pub(crate) fn prompt_with(rules: &str) -> String {
     format!("{}{rules}", format_and_rules().0)
 }
@@ -560,9 +567,9 @@ impl Reading {
     }
 }
 
-/// Start of the SHA-256 of [`PROMPT`]: tells apart the readings made with another text.
-fn prompt_version() -> String {
-    format!("{:x}", Sha256::digest(PROMPT))[..16].to_string()
+/// Start of the SHA-256 of the prompt sent: tells apart the readings made with another text.
+fn prompt_version(prompt: &str) -> String {
+    format!("{:x}", Sha256::digest(prompt))[..16].to_string()
 }
 
 /// The values the model gave, normalised, each with its own confidence and without the defaults of
@@ -606,11 +613,12 @@ pub(crate) fn kept(
     answer: &Value,
     kind: &'static str,
     model: &str,
+    prompt: &str,
 ) -> Result<NewArconteReading, serde_json::Error> {
     Ok(NewArconteReading {
         kind,
         model: model.to_string(),
-        prompt_version: prompt_version(),
+        prompt_version: prompt_version(prompt),
         fields: serde_json::to_string(&given(reading, answer))?,
         lines: serde_json::to_string(&lines_of(reading))?,
         answer: serde_json::to_string(answer)?,
@@ -816,11 +824,12 @@ async fn call(source: &Source<'_>, model: &str, prompt: &str) -> Call {
 
 async fn read_once(
     source: &Source<'_>,
+    prompt: &str,
     model: &str,
     note: Option<&str>,
     spent: &mut Vec<AiUsageEntry>,
 ) -> Result<(Reading, Value), String> {
-    let prompt = format!("{PROMPT}{}", note.unwrap_or_default());
+    let prompt = format!("{prompt}{}", note.unwrap_or_default());
     let call = call(source, model, &prompt).await;
     if call.billed {
         spent.push(ai_ledger::ARCONTE_READ.processing(&call.processing));
@@ -828,15 +837,15 @@ async fn read_once(
     call.read
 }
 
-/// The first reading of a document, with any model and storing nothing (the Laboratory). `rules`
-/// take the place of the ones of today.
+/// The first reading of a document, with any model and any rules, storing nothing (the
+/// Laboratory).
 pub(crate) async fn try_model(
     payer: &Payer,
     base64: String,
     mime: String,
     timeout: Duration,
     model: &str,
-    rules: Option<&str>,
+    rules: &str,
 ) -> Call {
     let source = Source {
         payer,
@@ -844,10 +853,7 @@ pub(crate) async fn try_model(
         mime,
         timeout,
     };
-    match rules {
-        Some(rules) => call(&source, model, &prompt_with(rules)).await,
-        None => call(&source, model, PROMPT).await,
-    }
+    call(&source, model, &prompt_with(rules)).await
 }
 
 /// What the worker stores when a document was read.
@@ -869,6 +875,7 @@ async fn read_document(
     tenant: &TenantContext,
     file: &ArconteFileRow,
     settings: &ArconteSettingsRow,
+    rules: &str,
     spent: &mut Vec<AiUsageEntry>,
 ) -> Result<Done, String> {
     const FILE_LOST: &str = "No se pudo recuperar el archivo subido. Probá volver a subirlo.";
@@ -909,10 +916,12 @@ async fn read_document(
             false => None,
         }
     };
-    let (first, fiscal_code) = tokio::join!(read_once(&source, &model, None, spent), code);
+    // Both readings ask with the same rules, whatever is published meanwhile.
+    let prompt = prompt_with(rules);
+    let (first, fiscal_code) = tokio::join!(read_once(&source, &prompt, &model, None, spent), code);
     let (first, answer) = first?;
     let keep = |reading: &Reading, answer: &Value, kind, model: &str| {
-        kept(reading, answer, kind, model).map_err(|e| {
+        kept(reading, answer, kind, model, &prompt).map_err(|e| {
             tracing::error!(event = "arconte.read.keep", error = %e);
             READ_FAILED.to_string()
         })
@@ -923,7 +932,7 @@ async fn read_document(
     if feature_on(&settings.features, "Reread") && Reading::overall(&confidence) < threshold {
         let note = reread_note(&first, threshold);
         let control = settings.control_model.as_str();
-        match read_once(&source, control, Some(&note), spent).await {
+        match read_once(&source, &prompt, control, Some(&note), spent).await {
             Ok((second, answer)) => {
                 readings.push(keep(&second, &answer, "control", control)?);
                 let r = reconcile(
@@ -1053,10 +1062,11 @@ async fn process(
         Err(e) if e.code == CREDENTIAL_UNREADABLE => Err(e.detail),
         Err(e) => return Err(JobError(e.detail)),
     };
+    let rules = rules_in_force(&mut tx).await?;
     drop(tx);
 
     let mut spent = Vec::new();
-    let outcome = read_document(payer, storage, tenant, &file, &settings, &mut spent).await;
+    let outcome = read_document(payer, storage, tenant, &file, &settings, &rules, &mut spent).await;
     ai_ledger::record(store, tenant, &spent).await;
     let mut tx = store.begin_tenant(tenant).await?;
     match outcome {
@@ -1110,14 +1120,14 @@ mod tests {
     /// S49: the two parts are the text of before, and what Arconte records of it did not move.
     #[test]
     fn the_format_and_the_rules_of_today_are_the_prompt_byte_for_byte() {
-        assert_eq!(prompt_version(), "5eac428cbfb586b1");
-        assert_eq!(prompt_with(rules_of_today()), PROMPT);
+        assert_eq!(prompt_version(PROMPT), "5eac428cbfb586b1");
+        assert_eq!(prompt_with(original_rules()), PROMPT);
         let format = prompt_with("");
         assert!(format.starts_with("Sos Arconte"));
         assert!(format.contains(r#"{"tipoDocumento":"#));
         assert!(format.ends_with("\nReglas:\n"), "{format}");
-        assert!(rules_of_today().starts_with("- El proveedor"));
-        assert!(!rules_of_today().contains(r#"{"tipoDocumento":"#));
+        assert!(original_rules().starts_with("- El proveedor"));
+        assert!(!original_rules().contains(r#"{"tipoDocumento":"#));
         assert_eq!(prompt_with("- otra"), format + "- otra");
     }
 
@@ -1170,7 +1180,7 @@ mod tests {
     }
 
     fn kept_fields(doc: &Value) -> (Vec<ArconteReadField>, Value) {
-        let kept = kept(&parse_reading(doc).unwrap(), doc, "first", "m").unwrap();
+        let kept = kept(&parse_reading(doc).unwrap(), doc, "first", "m", PROMPT).unwrap();
         (
             serde_json::from_str(&kept.fields).unwrap(),
             serde_json::from_str(&kept.answer).unwrap(),

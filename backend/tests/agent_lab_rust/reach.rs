@@ -8,10 +8,12 @@ const GROUPS: &str = "/api/v1/permission-set-groups";
 const MUTING: &str = "/api/v1/muting-permission-sets";
 const PEOPLE: &str = "/api/v1/admin/users";
 const GRANT: &str = "tool.agent-lab:execute";
-/// The other two tools of the Laboratory (L7a, S47): handed out by the same rule, each on its own.
-const OTHERS: [&str; 2] = [
+/// The other tools of the Laboratory (L7a, S47; L10a, S70): handed out by the same rule, each on
+/// its own.
+const OTHERS: [&str; 3] = [
     "tool.agent-lab-run:execute",
     "tool.agent-lab-settings:execute",
+    "tool.agent-lab-publish:execute",
 ];
 const REFUSED: &str = "PLATFORM_PERMISSION";
 
@@ -349,7 +351,13 @@ async fn an_administrator_without_it_cannot_extend_a_group_membership() {
 async fn running_and_settings_are_handed_out_only_by_who_has_each() {
     let c = Company::new().await;
     // The holder of the first one only is no better than the administrator for the others.
-    let vantegrate = c.t.manager(&[LAB, RUN, SET]).await;
+    let vantegrate = c.t.manager(&[LAB, RUN, SET, PUBLISH]).await;
+    // S70: nor do the three of before hand out publishing.
+    let three = c.t.manager(&[LAB, RUN, SET]).await;
+    let publish = json!({ "key": "publish-by-three", "label": "P", "grants": [OTHERS[2]] });
+    c.send(&three, Method::POST, SETS, publish)
+        .await
+        .refused(403, REFUSED);
     for (i, grant) in OTHERS.into_iter().enumerate() {
         let set = json!({ "key": format!("other-{i}"), "label": "O", "grants": [grant] });
         for who in [&c.admin, &c.holder] {

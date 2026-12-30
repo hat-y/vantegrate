@@ -34,7 +34,7 @@ use crate::ai_ledger::{self, Spend};
 use crate::app::AppState;
 use crate::arconte::{MAX_PROCESS_TIMEOUT, reading_available};
 use crate::arconte_documents::default_settings;
-use crate::arconte_reading::{Call, given, lines_of, try_model};
+use crate::arconte_reading::{Call, given, lines_of, rules_in_force, try_model};
 use crate::auth::parse_json;
 use crate::capability::Principal;
 use crate::error::{ApiError, code};
@@ -224,6 +224,7 @@ async fn read(
         .await
         .map_err(|e| internal(&e))?
         .unwrap_or_else(default_settings);
+    let in_use = rules_in_force(&mut tx).await.map_err(|e| internal(&e))?;
     drop(tx);
     let seconds = u64::try_from(arconte.timeout_sec).unwrap_or(0).max(1);
     let timeout = Duration::from_secs(seconds).min(MAX_PROCESS_TIMEOUT);
@@ -233,13 +234,13 @@ async fn read(
         .next()
         .unwrap_or_else(|| default_settings().reading_models.remove(0));
 
-    // `(model, in use, rules tried instead of the ones of today)`.
+    // `(model, in use, rules)`: the ones in use, or the ones on screen.
     let mut asked = Vec::new();
     if let Some(rules) = req.rules {
         if req.compare {
-            asked.push((used.clone(), true, None));
+            asked.push((used.clone(), true, in_use));
         }
-        asked.push((used, false, Some(rules)));
+        asked.push((used, false, rules));
     } else {
         let tried = req.model.unwrap_or_default().trim().to_string();
         if !offered(&list, &tried, &used) {
@@ -249,10 +250,10 @@ async fn read(
             }]));
         }
         if req.compare || tried == used {
-            asked.push((used.clone(), true, None));
+            asked.push((used.clone(), true, in_use.clone()));
         }
         if tried != used {
-            asked.push((tried, false, None));
+            asked.push((tried, false, in_use));
         }
     }
     let mime = document_mime(&req.base64, UNKNOWN).to_string();
@@ -261,11 +262,11 @@ async fn read(
     let tenant = principal.tenant.clone();
     // On its own: the models are paid even if the person leaves, so what they cost is stored.
     let work = tokio::spawn(async move {
-        let one = |model: String, rules: Option<String>| {
+        let one = |model: String, rules: String| {
             let (payer, base64, mime) = (payer.clone(), base64.clone(), mime.clone());
-            tokio::spawn(async move {
-                try_model(&payer, base64, mime, timeout, &model, rules.as_deref()).await
-            })
+            tokio::spawn(
+                async move { try_model(&payer, base64, mime, timeout, &model, &rules).await },
+            )
         };
         // All started before any is waited for: the models are asked at the same time.
         let running: Vec<_> = asked

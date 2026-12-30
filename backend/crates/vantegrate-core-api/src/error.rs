@@ -79,6 +79,17 @@ pub mod code {
     pub const LAB_INSTRUCTIONS_NAME_TAKEN: &str = "LAB_INSTRUCTIONS_NAME_TAKEN";
     /// The version of the reading rules changed since it was read.
     pub const LAB_INSTRUCTIONS_CHANGED: &str = "LAB_INSTRUCTIONS_CHANGED";
+    /// The version of the reading rules Arconte reads with cannot be deleted.
+    pub const LAB_INSTRUCTIONS_IN_USE: &str = "LAB_INSTRUCTIONS_IN_USE";
+    /// Why a test does not allow publishing what it tried, one code per reason (L10a, S67).
+    pub const LAB_PUBLISH_NOT_FINISHED: &str = "LAB_PUBLISH_NOT_FINISHED";
+    pub const LAB_PUBLISH_MODELS_TEST: &str = "LAB_PUBLISH_MODELS_TEST";
+    pub const LAB_PUBLISH_NOT_RESERVED: &str = "LAB_PUBLISH_NOT_RESERVED";
+    pub const LAB_PUBLISH_NOT_BETTER: &str = "LAB_PUBLISH_NOT_BETTER";
+    pub const LAB_PUBLISH_VERSION_DELETED: &str = "LAB_PUBLISH_VERSION_DELETED";
+    pub const LAB_PUBLISH_VERSION_CHANGED: &str = "LAB_PUBLISH_VERSION_CHANGED";
+    pub const LAB_PUBLISH_RULES_CHANGED: &str = "LAB_PUBLISH_RULES_CHANGED";
+    pub const LAB_PUBLISH_MODEL_CHANGED: &str = "LAB_PUBLISH_MODEL_CHANGED";
     /// The write would hand out a tool only Vantegrate's people give (`PLATFORM_TOOLS`), or take
     /// over the account of a person who holds it, and the caller does not hold it.
     pub const PLATFORM_PERMISSION: &str = "PLATFORM_PERMISSION";

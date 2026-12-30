@@ -142,6 +142,7 @@ grants = [
     "tool.agent-lab:execute",
     "tool.agent-lab-run:execute",
     "tool.agent-lab-settings:execute",
+    "tool.agent-lab-publish:execute",
     "tool.user-photos:execute", "tool.arconte_reprocess:execute", "tool.arconte_void:execute", "tool.arconte-settings:execute",
     "tool.chat-folders:execute", "tool.bot-environment:execute", "tool.assistant-runtime:execute",
     "tool.email-mailbox:execute", "tool.vantios-arconte-reprocess:execute",

@@ -516,7 +516,80 @@ pub const MAX_LAB_INSTRUCTIONS_RULES: usize = 20_000;
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LabCurrentInstructionsDto {
+    /// What Arconte reads with, and what the Laboratory compares against.
     pub rules: String,
+    /// Those of the code, whether or not something was published before.
+    pub originals: bool,
+    pub original_rules: String,
+    /// `null` while nothing was ever published, like `since` and `publishedBy`.
+    pub publication_id: Option<String>,
+    /// The version they came from; `null` with the originals, like `name`.
+    pub instructions_id: Option<String>,
+    /// The name the version had when published.
+    pub name: Option<String>,
+    pub since: Option<String>,
+    pub published_by: Option<String>,
+    /// The version's rules are no longer the ones published.
+    pub edited_since: bool,
+}
+
+/// The last publication of a version: what «Volver a esta» goes back to.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LabPublishedDto {
+    pub publication_id: String,
+    /// The copies published.
+    pub name: String,
+    pub rules: String,
+    pub published_at: String,
+    pub published_by: String,
+    /// The version's rules are no longer these.
+    pub edited_since: bool,
+}
+
+/// Body of `POST /api/v1/admin/lab/publications`: **exactly one** of the three. 201
+/// `LabCurrentInstructionsDto` with what is now in force; 200, changing nothing, when it already
+/// was.
+#[typeshare]
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LabPublishRequest {
+    /// An ended test of instructions that says «Conviene».
+    pub test_id: Option<String>,
+    /// One published before, as it was published.
+    pub publication_id: Option<String>,
+    /// `true`: back to the rules of the code.
+    pub originals: Option<bool>,
+}
+
+/// Why what a test tried cannot be published.
+#[typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum LabPublishBlock {
+    /// It is what Arconte reads with already.
+    InUse,
+    NotFinished,
+    ModelsTest,
+    /// It did not read the whole «Para decidir» group.
+    NotReserved,
+    NotBetter,
+    VersionDeleted,
+    VersionChanged,
+    /// The rules in use are no longer the ones it compared with.
+    RulesChanged,
+    /// Nor the model.
+    ModelChanged,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LabTestPublishDto {
+    pub can_publish: bool,
+    /// `null` when it can.
+    pub reason: Option<LabPublishBlock>,
 }
 
 /// The newest test that tried a version.
@@ -546,6 +619,13 @@ pub struct LabInstructionsDto {
     pub updated_at: String,
     pub deleted_at: Option<String>,
     pub last_test: Option<LabInstructionsTestDto>,
+    /// Arconte reads with a publication of this version.
+    pub in_use: bool,
+    /// Its last publication; `null` if it was never published.
+    pub published: Option<LabPublishedDto>,
+    /// What is in force; only in the answers about one version, not in the list.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub current: Option<LabCurrentInstructionsDto>,
 }
 
 /// `GET /api/v1/admin/lab/instructions` (`?deleted=true` for the deleted ones): the last edited
@@ -565,7 +645,7 @@ pub struct LabInstructionsListDto {
 pub struct LabInstructionsCreateRequest {
     /// Unique among the live ones, capitals apart.
     pub name: String,
-    /// Without it, the rules of today.
+    /// Without it, the rules in use.
     pub rules: Option<String>,
 }
 

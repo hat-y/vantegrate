@@ -103,6 +103,7 @@ POST   /api/v1/admin/lab/instructions grant tool.agent-lab
 PUT    /api/v1/admin/lab/instructions/{id} grant tool.agent-lab
 POST   /api/v1/admin/lab/instructions/{id}/delete grant tool.agent-lab
 POST   /api/v1/admin/lab/instructions/{id}/restore grant tool.agent-lab
+POST   /api/v1/admin/lab/publications grant tool.agent-lab, tool.agent-lab-publish
 POST   /api/v1/admin/lab/tests grant tool.agent-lab, tool.agent-lab-run
 POST   /api/v1/admin/lab/tests/estimate grant tool.agent-lab, tool.agent-lab-run
 POST   /api/v1/admin/lab/tests/{id}/stop grant tool.agent-lab, tool.agent-lab-run
