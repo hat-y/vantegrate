@@ -65,7 +65,13 @@ export function UsersList({
     ? access.sets.some((s) => wanted === `set:${s.key}`) || access.groups.some((g) => wanted === `group:${g.key}`)
     : !accessFailed && /^(set|group):./.test(wanted);
   const heldFilter = known ? wanted : 'all';
+  const narrowed = query.trim() !== '' || state !== 'all' || heldFilter !== 'all';
   const setQuery = (q: string) => writeUrl({ q });
+  // The button goes away under its own press: the focus moves to the search box first.
+  const clearSearch = () => {
+    document.getElementById('users-find')?.focus();
+    writeUrl({ q: null, estado: null, conjunto: null });
+  };
   const setState = (next: string) =>
     writeUrl({ estado: Object.keys(STATE_WORDS).find((word) => STATE_WORDS[word] === next) ?? null });
   const setHeld = (next: string) => writeUrl({ conjunto: next === 'all' ? null : next });
@@ -237,13 +243,20 @@ export function UsersList({
         onRowMouseEnter={onIntent}
         rowProps={(user) => ({ onFocus: () => onIntent?.(user) })}
         emptyNode={
-          <p className="p-6 text-center text-sm text-text-muted">
-            {users.length === 0
-              ? 'Todavía no hay usuarios.'
-              : !access && heldFilter !== 'all'
-                ? 'Cargando…'
-                : 'Ninguna persona coincide con la búsqueda.'}
-          </p>
+          users.length === 0 || (!access && heldFilter !== 'all') ? (
+            <p className="p-6 text-center text-sm text-text-muted">
+              {users.length === 0 ? 'Todavía no hay usuarios.' : 'Cargando…'}
+            </p>
+          ) : (
+            <div className="flex flex-col items-center gap-3 p-6 text-center">
+              <p className="text-sm text-text-muted">Ninguna persona coincide con la búsqueda.</p>
+              {narrowed ? (
+                <button type="button" className={setupBtn} onClick={clearSearch}>
+                  Quitar búsqueda y filtros
+                </button>
+              ) : null}
+            </div>
+          )
         }
         renderMobileCard={(user) => (
           <SetupRowCard

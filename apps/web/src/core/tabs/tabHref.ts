@@ -34,6 +34,11 @@ export function screenKey(appName: string, tabSlug: string): string {
   return route === 'arconte|consola' ? 'sellium|chat-console' : route;
 }
 
+/** A screen that more than one app lists: it belongs to none of them in particular. */
+export function isSharedScreen(appName: string, tabSlug: string): boolean {
+  return screenKey(appName, tabSlug) === 'sellium|chat-console';
+}
+
 export function hrefFor(app: NavApp, tab: NavTab): string {
   return buildTabHref(app.NAME, tab.SLUG);
 }

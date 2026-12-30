@@ -802,7 +802,7 @@ export default async function EntityList({
   const withoutState = new URLSearchParams(address);
   for (const key of ['state', 'page', 'cursor']) withoutState.delete(key);
   const clearable =
-    Boolean(url.activeSearch) || Boolean(applied) || Boolean(productName) || Object.keys(url.listFilter).length > 0;
+    url.lowStock || Boolean(url.activeSearch) || Boolean(applied) || Boolean(productName) || Object.keys(url.listFilter).length > 0;
   // Each state's own count, asked like the list: its search and filters, one row.
   const stateLinks: ListStateLink[] = [];
   // The one of those counts that asks what the rows on screen ask, if any and if it was read.
@@ -973,7 +973,7 @@ export default async function EntityList({
             grants={grants}
             objectKey={objectKey}
             objectLabels={objectLabels}
-            filtered={Boolean(productName) || url.lowStock || Boolean(applied) || Boolean(url.activeSearch) || Object.keys(url.listFilter).length > 0}
+            filtered={clearable}
             // Leaving the address clears them; a saved view's own filters are told to stay out.
             clearHref={clearable ? `/sellium/${slug}${viewFilters ? '?filters=none' : ''}` : null}
           />
