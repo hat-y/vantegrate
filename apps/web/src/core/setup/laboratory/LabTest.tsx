@@ -401,12 +401,14 @@ function versionsOf(test: LabTestDto, triedName: (model: string) => string): Ver
   ];
 }
 
-/** The data failed, one per line; nothing when none was. */
-function FailedData({ fields }: { fields: string[] }) {
+/** The data failed, one per line; nothing when none was. If every reading passed, they only inform. */
+function FailedData({ tally }: { tally: Tally | undefined }) {
+  const fields = tally?.failed ?? [];
+  const informs = tally?.passed === tally?.read;
   return fields.length ? (
     <ul>
       {fields.map((field) => (
-        <li key={field}>{labelOf(field)}</li>
+        <li key={field}>{informs ? `${labelOf(field)} (solo informa)` : labelOf(field)}</li>
       ))}
     </ul>
   ) : null;
@@ -480,7 +482,7 @@ function Invoices({ detail, onOpen }: { detail: LabTestDetailDto; onOpen: (caseI
               return (
                 <div className={WHOLE}>
                   <span className="block font-semibold tabular-nums">{countOf(tally)}</span>
-                  <FailedData fields={tally?.failed ?? []} />
+                  <FailedData tally={tally} />
                 </div>
               );
             },
@@ -497,7 +499,7 @@ function Invoices({ detail, onOpen }: { detail: LabTestDetailDto; onOpen: (caseI
                 return (
                   <div key={version.key} className="[overflow-wrap:anywhere]">
                     <span className="font-semibold text-text-main">{`${version.name}: ${countOf(tally)}`}</span>
-                    <FailedData fields={tally?.failed ?? []} />
+                    <FailedData tally={tally} />
                   </div>
                 );
               }),

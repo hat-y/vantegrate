@@ -7,6 +7,7 @@ import type {
   LabCaseGroup,
   LabCaseListDto,
   LabCaseReading,
+  LabFiscalCodeDto,
   LabInstructionsCreateRequest,
   LabInstructionsDto,
   LabInstructionsListDto,
@@ -49,9 +50,19 @@ export type CaseValue = { field: string; value: string | null };
 
 export const fileUrl = (id: string) => `${CASES}/${encodeURIComponent(id)}/file`;
 
+/** Apart from `CASES_KEY` and `REVIEW_KEY`: the file never changes, so saving does not ask again. */
+export const FISCAL_KEY = ['setup', 'lab', 'fiscal-code'] as const;
+export const FISCAL_QUERY = {
+  retry: false,
+  staleTime: Infinity,
+  refetchOnWindowFocus: false,
+  refetchOnReconnect: false,
+} as const;
+
 export const cases = {
   list: (deleted: boolean) => call<LabCaseListDto>(deleted ? `${CASES}?deleted=true` : CASES),
   get: (id: string) => call<LabCaseDetailDto>(`${CASES}/${encodeURIComponent(id)}`),
+  fiscalCode: (id: string) => call<LabFiscalCodeDto>(`${CASES}/${encodeURIComponent(id)}/fiscal-code`),
   create: (body: {
     base64: string;
     fileName: string;
@@ -82,6 +93,7 @@ const reviewUrl = (id: string) => `${REVIEWS}/${encodeURIComponent(id)}`;
 export const reviews = {
   list: (deleted: boolean) => call<LabReviewListDto>(deleted ? `${REVIEWS}?deleted=true` : REVIEWS),
   get: (id: string) => call<LabReviewDetailDto>(reviewUrl(id)),
+  fiscalCode: (id: string) => call<LabFiscalCodeDto>(`${reviewUrl(id)}/fiscal-code`),
   upload: (body: { base64: string; fileName: string }) => call<LabReviewDetailDto>(REVIEWS, 'POST', body),
   readAgain: (id: string) => call<LabReviewDetailDto>(`${reviewUrl(id)}/read`, 'POST'),
   confirm: (id: string, body: { severe: boolean; fields: CaseValue[]; lines: ArconteDocumentLine[] }) =>

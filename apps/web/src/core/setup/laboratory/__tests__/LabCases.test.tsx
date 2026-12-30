@@ -102,6 +102,16 @@ const pdf = () => new File(['%PDF-'], 'factura.pdf', { type: 'application/pdf' }
 const choose = async () => fireEvent.change(await input('Elegir documento'), { target: { files: [pdf()] } });
 const dialog = () => screen.findByRole('dialog');
 
+const datos = () => screen.getByRole('table', { name: 'Datos' });
+const rowOf = (label: string) => within(datos()).getByRole('rowheader', { name: label }).closest('tr')!;
+/** The cells of a datum after its name. */
+const cellsOf = (label: string) => within(rowOf(label)).getAllByRole('cell').map((c) => c.textContent);
+const headers = (name: string) => within(screen.getByRole('table', { name })).getAllByRole('columnheader').map((h) => h.textContent);
+const qr = (...fields: [string, ...string[]][]) => ({
+  body: { status: 'found', fields: fields.map(([field, ...accepts]) => ({ field, accepts })) },
+});
+const count = () => screen.queryByText(/no coinciden? con el QR fiscal/);
+
 beforeEach(() => {
   vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:doc', revokeObjectURL: () => undefined }));
   at('&vista=casos');
@@ -205,10 +215,11 @@ describe('Laboratorio › un caso', () => {
     const { posts } = open({ 'PATCH /cases/c1': () => ({ body: detail({ revision: 5 }) }) });
     expect((await input('CAE')).value).toBe('70123');
     expect(screen.getByTitle('Documento a.pdf').getAttribute('src')).toBe('/api/setup/lab/cases/c1/file');
-    expect(screen.getByText('Corregido. Leyó Corralon Nrte')).toBeTruthy();
+    expect(screen.getByText('Corregido')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Guardar cambios' })).toBeNull();
     await type('Total', '148.300,00');
-    expect(screen.getByText('Corregido. Leyó $ 143.300,00')).toBeTruthy();
+    expect(cellsOf('Total')[0]).toContain('Corregido');
+    expect(cellsOf('Total')[1]).toBe('$ 143.300,00');
     await click('Guardar cambios');
     expect(await screen.findByText('Cambios guardados.')).toBeTruthy();
     expect(posts()[0].body).toEqual({ revision: 4, fields: [{ field: 'totalAmount', value: '148300.00' }] });
@@ -228,7 +239,8 @@ describe('Laboratorio › un caso', () => {
       }),
     });
     expect((await input('CUIT del proveedor')).value).toBe('30-71234567-1');
-    expect(screen.getAllByText(/^Corregido\./).map((note) => note.textContent)).toEqual(['Corregido. Leyó Corralon Nrte']);
+    expect(screen.getAllByText(/^Corregido$/)).toHaveLength(1);
+    expect(cellsOf('Proveedor')).toEqual([expect.stringContaining('Corregido'), 'Corralon Nrte']);
   });
 
   it('says when a correction changed the group of this case and of others', async () => {
@@ -283,7 +295,7 @@ describe('Laboratorio › un caso', () => {
     await click('Guardar cambios');
     expect(await screen.findByText('Falta el nombre del proveedor.')).toBeTruthy();
     expect((await input('Proveedor')).getAttribute('aria-invalid')).toBe('true');
-    expect((await input('Importe')).getAttribute('aria-invalid')).toBe('true');
+    expect((await input('Renglón 1: Importe')).getAttribute('aria-invalid')).toBe('true');
   });
 
   it('a date or an amount that cannot be understood is not sent', async () => {
@@ -315,10 +327,10 @@ describe('Laboratorio › un caso', () => {
 
   it('lines can be changed, added and removed', async () => {
     const { posts } = open({ 'PATCH /cases/c1': () => ({ body: detail() }) });
-    await type('Cantidad', '25');
+    await type('Renglón 1: Cantidad', '25');
     expect(screen.getByText('Corregidos. Leyó 1 renglón')).toBeTruthy();
     await click('Agregar renglón');
-    fireEvent.change(screen.getAllByLabelText('Descripción')[1], { target: { value: 'Arena' } });
+    await type('Renglón 2: Descripción', 'Arena');
     await click('Quitar renglón 1');
     await click('Guardar cambios');
     await waitFor(() => expect(posts()).toHaveLength(1));
@@ -345,6 +357,179 @@ describe('Laboratorio › un caso', () => {
   });
 });
 
+describe('Laboratorio › el caso en tablas (S57, S59-S61, S63)', () => {
+  beforeEach(() => at('&vista=casos&caso=c1'));
+
+  const withData = (fields: LabCaseDetailDto['fields'], over: Partial<LabCaseDetailDto> = {}) => () => ({
+    body: detail({ fields, ...over }),
+  });
+
+  it('has a column for what the model read and one for the QR, only when they are known', async () => {
+    open({
+      'GET /cases/c1/fiscal-code': () => qr(['totalAmount', '143300.00'], ['currency', 'ARS'], ['letter', 'A', 'M']),
+    });
+    await screen.findByRole('columnheader', { name: 'Dice el QR' });
+    expect(headers('Datos')).toEqual(['Dato', 'Respuesta correcta', 'Leyó el modelo', 'Dice el QR']);
+    expect(cellsOf('Proveedor').slice(1)).toEqual(['Corralon Nrte', '']);
+    expect(cellsOf('CUIT del cliente').slice(1)).toEqual(['No lo leyó', '']);
+    expect(cellsOf('Letra')[2]).toContain('A o M');
+    expect(cellsOf('Total')[2]).toBe('$ 143.300,00');
+  });
+
+  it('without a reading there is no «Leyó el modelo»', async () => {
+    open({ 'GET /cases/c1': () => ({ body: detail({ readModel: undefined }) }) });
+    await input('Proveedor');
+    expect(headers('Datos')).toEqual(['Dato', 'Respuesta correcta']);
+  });
+
+  it('counts an empty currency against the pesos of the QR until it is chosen, before saving', async () => {
+    const { posts } = open({
+      'GET /cases/c1': withData([{ field: 'supplierName', value: 'Farmacia' }]),
+      'GET /cases/c1/fiscal-code': () => qr(['currency', 'ARS']),
+    });
+    expect((await screen.findByRole('status')).textContent).toBe('1 dato no coincide con el QR fiscal');
+    expect(cellsOf('Moneda')[2]).toContain('No coincide');
+    fireEvent.change(await input('Moneda'), { target: { value: 'ARS' } });
+    expect(count()).toBeNull();
+    expect(cellsOf('Moneda')[2]).toBe('ARS');
+    fireEvent.change(await input('Moneda'), { target: { value: 'USD' } });
+    expect(count()).toBeTruthy();
+    expect(posts()).toEqual([]);
+  });
+
+  it('other writings of the same datum agree with the QR', async () => {
+    open({
+      'GET /cases/c1': withData([
+        { field: 'pointOfSale', value: '0001' },
+        { field: 'documentNumber', value: 'N° 00001234' },
+        { field: 'supplierTaxId', value: '30-71234567-1' },
+        { field: 'buyerTaxId', value: '30361517438' },
+        { field: 'totalAmount', value: '-1500.00' },
+        { field: 'letter', value: 'm' },
+        { field: 'currency', value: 'ars' },
+      ]),
+      'GET /cases/c1/fiscal-code': () =>
+        qr(
+          ['pointOfSale', '1'],
+          ['documentNumber', '1234'],
+          ['supplierTaxId', '30712345671'],
+          ['buyerTaxId', '30-36151743-8'],
+          ['totalAmount', '1500.00'],
+          ['letter', 'A', 'M'],
+          ['currency', 'ARS'],
+        ),
+    });
+    await screen.findByRole('columnheader', { name: 'Dice el QR' });
+    expect(count()).toBeNull();
+    expect(screen.queryByText('No coincide')).toBeNull();
+    await type('Total', '1.600,00');
+    await type('Punto de venta', '10');
+    expect(count()?.textContent).toBe('2 datos no coinciden con el QR fiscal');
+    // What cannot be understood has its own error; it is not reported twice.
+    await type('Total', 'mil');
+    expect(cellsOf('Total')[cellsOf('Total').length - 1]).not.toContain('No coincide');
+  });
+
+  it.each([
+    ['failed', () => ({ body: { status: 'failed', fields: [] } })],
+    ['none', () => ({ body: { status: 'none', fields: [] } })],
+    ['an error', () => ({ status: 500, body: { detail: 'x' } })],
+  ])('with %s for a QR the case is corrected and saved as before', async (_, route) => {
+    const { sent, posts } = open({
+      'GET /cases/c1/fiscal-code': route,
+      'PATCH /cases/c1': () => ({ body: detail({ revision: 5 }) }),
+    });
+    await type('CAE', '999');
+    await waitFor(() => expect(sent.some((s) => s.url === '/cases/c1/fiscal-code')).toBe(true));
+    expect(headers('Datos')).toEqual(['Dato', 'Respuesta correcta', 'Leyó el modelo']);
+    expect(screen.queryByRole('alert')).toBeNull();
+    await click('Guardar cambios');
+    expect(await screen.findByText('Cambios guardados.')).toBeTruthy();
+    expect(posts()).toHaveLength(1);
+  });
+
+  it('asks for the QR once: saving does not ask again, the file is the same', async () => {
+    const { sent } = open({
+      'GET /cases/c1/fiscal-code': () => qr(['cae', '70123']),
+      'PATCH /cases/c1': () => ({ body: detail({ revision: 5 }) }),
+    });
+    await screen.findByRole('columnheader', { name: 'Dice el QR' });
+    await type('CAE', '999');
+    await click('Guardar cambios');
+    await screen.findByText('Cambios guardados.');
+    // Saving asks for the case again, and only for the case.
+    await waitFor(() => expect(sent.filter((s) => s.method === 'GET' && s.url === '/cases/c1')).toHaveLength(2));
+    expect(sent.filter((s) => s.url === '/cases/c1/fiscal-code')).toHaveLength(1);
+  });
+
+  it('edits the lines in a table, one row each, and takes the person to a wrong one', async () => {
+    const { posts } = open();
+    await screen.findByRole('table', { name: 'Renglones' });
+    expect(headers('Renglones')).toEqual([
+      'Descripción', 'Código', 'Unidad', 'Cantidad', 'Precio unitario', 'IVA %', 'Importe', 'Quitar',
+    ]);
+    await click('Agregar renglón');
+    expect(within(screen.getByRole('table', { name: 'Renglones' })).getAllByRole('row')).toHaveLength(3);
+    await type('Renglón 2: Importe', 'mil');
+    await click('Guardar cambios');
+    expect(await screen.findByText('Escribí un número.')).toBeTruthy();
+    const wrong = await input('Renglón 2: Importe');
+    expect(wrong.getAttribute('aria-invalid')).toBe('true');
+    await waitFor(() => expect(document.activeElement).toBe(wrong));
+    expect(posts()).toEqual([]);
+    await click('Quitar renglón 2');
+    await click('Quitar renglón 1');
+    expect(screen.queryByRole('table', { name: 'Renglones' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Agregar renglón' })).toBeTruthy();
+    expect(screen.queryByText('Sin resultados')).toBeNull();
+  });
+
+  it('keeps the focus and the input while several characters are typed', async () => {
+    open({ 'GET /cases/c1/fiscal-code': () => qr(['cae', '70123']) });
+    await screen.findByRole('columnheader', { name: 'Dice el QR' });
+    for (const name of ['CAE', 'Renglón 1: Descripción']) {
+      const field = await input(name);
+      field.focus();
+      for (const value of ['7', '70', '701']) fireEvent.change(field, { target: { value } });
+      expect(await input(name)).toBe(field);
+      expect(document.activeElement).toBe(field);
+      expect(field.value).toBe('701');
+    }
+  });
+
+  it('on a phone both tables are cards where everything is edited', async () => {
+    const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(358);
+    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+    const { posts } = open({
+      'GET /cases/c1/fiscal-code': () => qr(['currency', 'USD']),
+      'PATCH /cases/c1': () => ({ body: detail() }),
+    });
+    const data = await screen.findByRole('list', { name: 'Datos' });
+    await within(data).findByText('No coincide');
+    expect(within(data).getByText('Leyó el modelo: Corralon Nrte')).toBeTruthy();
+    expect(within(data).getByText('Dice el QR: USD')).toBeTruthy();
+    expect(screen.queryByRole('table')).toBeNull();
+    fireEvent.change(await input('Moneda'), { target: { value: 'USD' } });
+    expect(count()).toBeNull();
+    const lines = screen.getByRole('list', { name: 'Renglones' });
+    expect(within(lines).getByText('Renglón 1')).toBeTruthy();
+    await type('Renglón 1: Descripción', 'Cal');
+    expect(within(lines).getByRole('button', { name: 'Quitar renglón 1' })).toBeTruthy();
+    await click('Guardar cambios');
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(posts()[0].body).toMatchObject({ fields: [{ field: 'currency', value: 'USD' }], lines: [{ description: 'Cal' }] });
+    width.mockRestore();
+  });
+
+  it('a new case has no file kept, so no QR', async () => {
+    at('&vista=casos&caso=nuevo');
+    const { sent } = open();
+    await choose();
+    expect(headers('Datos')).toEqual(['Dato', 'Respuesta correcta']);
+    expect(sent.some((s) => s.url.endsWith('/fiscal-code'))).toBe(false);
+  });
+});
+
 describe('Laboratorio › caso nuevo', () => {
   const reading = {
     model: USED,
@@ -363,7 +548,7 @@ describe('Laboratorio › caso nuevo', () => {
     expect(window.location.search).toBe('?agente=arconte-reading&vista=casos&caso=nuevo');
     expect((await input('Proveedor')).value).toBe('Corralón Norte');
     await type('CUIT del proveedor', '30-1');
-    expect(screen.getByText('Corregido. No lo leyó')).toBeTruthy();
+    expect(cellsOf('CUIT del proveedor')).toEqual([expect.stringContaining('Corregido'), 'No lo leyó']);
     await click('Guardar caso');
     expect(await screen.findByText('Caso guardado en «Para ajustar».')).toBeTruthy();
     expect(posts().map((p) => p.url)).toEqual(['/arconte/read', '/cases']);

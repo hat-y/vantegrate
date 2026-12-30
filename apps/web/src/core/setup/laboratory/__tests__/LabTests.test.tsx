@@ -658,6 +658,17 @@ describe('Laboratorio › Pruebas', () => {
     ]);
   });
 
+  it('tells the data that only inform when every reading passed', async () => {
+    at('&vista=pruebas&prueba=t1');
+    open({
+      'GET /tests/t1': () => ({
+        body: result({ cases: [testCase({ usedPassed: 1, usedFailed: ['lines'], triedPassed: 3, triedFailed: ['lines'] })] }),
+      }),
+    });
+    const table = await screen.findByRole('table', { name: 'Facturas con fallas' });
+    expect(versionsOf(table, /Corralón/).map(([, data]) => data)).toEqual([['Renglones'], ['Renglones (solo informa)']]);
+  });
+
   it('says on a phone, per version, everything the table says', async () => {
     at('&vista=pruebas&prueba=t1');
     phone();

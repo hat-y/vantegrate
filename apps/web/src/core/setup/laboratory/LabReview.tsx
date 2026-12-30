@@ -9,7 +9,7 @@ import { userMessage } from '@/core/lib/errors/userError';
 import { AdminApiError } from '@/core/modules/vantios/setup/adminClient';
 import { setupBtn, setupBtnPrimary, useUnsavedChangesGuard } from '@/core/setup/components/ui';
 import { LoadFailure } from '@/core/setup/components/ui/LoadFailure';
-import { CASES_KEY, POLL_MS, REVIEW_KEY, reviewFileUrl, reviews } from './api';
+import { CASES_KEY, FISCAL_KEY, FISCAL_QUERY, POLL_MS, REVIEW_KEY, reviewFileUrl, reviews } from './api';
 import { CaseEditor } from './CaseEditor';
 import { useCaseDraft, type Values } from './caseDraft';
 import { DocumentView } from './document';
@@ -45,6 +45,13 @@ function Loaded({
   const { summary } = detail;
   const id = summary.id;
   const reading = isReading(summary);
+  // While it is being read there are no answers to compare yet.
+  const fiscal = useQuery({
+    queryKey: [...FISCAL_KEY, 'review', id],
+    queryFn: () => reviews.fiscalCode(id),
+    enabled: !reading,
+    ...FISCAL_QUERY,
+  });
   const [severe, setSevere] = useState(false);
   const [asking, setAsking] = useState<'read' | 'delete' | null>(null);
   const [gone, setGone] = useState(false);
@@ -147,6 +154,7 @@ function Loaded({
       ) : null}
       <CaseEditor
         draft={draft}
+        fiscal={reading ? undefined : fiscal.data}
         disabled={busy || reading}
         severe={severe}
         onSevere={setSevere}
