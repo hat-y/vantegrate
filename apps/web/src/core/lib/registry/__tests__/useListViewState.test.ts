@@ -258,7 +258,8 @@ describe('useListViewState (hook)', () => {
     const { result } = renderHook(() => useListViewState('Order'));
     act(() => result.current[1].cycleSort('Name', false));
     expect(currentMock.replace).toHaveBeenCalledTimes(1);
-    expect(currentMock.refresh).toHaveBeenCalledTimes(1);
+    // The new address already asks the server for the rows: a refresh asks for them twice.
+    expect(currentMock.refresh).not.toHaveBeenCalled();
     expect(currentMock.push).not.toHaveBeenCalled();
     expect(currentMock.replaceCalls[0]!.url).toBe('/sellium/orders?sort=Name');
   });
