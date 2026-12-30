@@ -101,7 +101,7 @@ Orden acordado con el dueño: A1 primero, después L1. Push y PR, solo con su pe
 - [x] **L9b** (S62, S63) «Facturas con fallas» por columnas. Independiente de L9a. Commit `accb5d85`.
 - [x] **L9c** (S57, S59-S61, S63) El caso en tablas, con el QR. Después de L9a. Commit `13bb33f2`.
 - [x] **L9d** (S63, S64) Los renglones de la factura de una prueba, comparados en una tabla. Commit `595f3916`.
-- [ ] **L9e** (S63, S65) «Facturas con fallas» dice qué falló de los renglones. Servidor y pantalla.
+- [x] **L9e** (S63, S65) «Facturas con fallas» dice qué falló de los renglones. Servidor y pantalla. Commit `2b3261a8`. Riesgo: item 3 (la comparación de renglones la comparten la corrección y el veredicto).
 
 ## Log
 
