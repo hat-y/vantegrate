@@ -5,13 +5,10 @@ import { FolderInput, FilePlus } from 'lucide-react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import type { LabReadingDto } from '@vantegrate/api-types';
-import DataTable, { type DataTableColumn } from '@/core/components/ui/DataTable';
-import { formatSeconds } from '@/core/modules/arconte/lib/format';
 import {
   SetupColumns,
   SetupField,
   SetupPageHeader,
-  SetupRowCard,
   SetupRowMenu,
   SetupSection,
   SetupTabs,
@@ -24,7 +21,6 @@ import {
 } from '@/core/setup/components/ui';
 import { ConfirmDialog } from '@/core/components/ui/ConfirmDialog';
 import { LoadFailure } from '@/core/setup/components/ui/LoadFailure';
-import { ARCONTE_FIELDS } from '@/core/setup/permissions/arconteFields';
 import { MODELS_KEY, models as labModels, readDocument, readFailure, type ReadFailure } from './api';
 import { FilePicker } from './document';
 import { FromDocumentsModal } from './FromDocumentsModal';
@@ -35,191 +31,16 @@ import { modelChoice, ModelSearch } from './ModelSearch';
 import { AGENTS_QUERY_KEY, fetchAgents } from './LabAgentsPage';
 import { LabCase } from './LabCase';
 import { LabCasesList } from './LabCasesList';
-import { Lines } from './Lines';
+import { LabInstructionsEditor } from './LabInstructionsEditor';
+import { LabInstructionsList } from './LabInstructionsList';
 import { LabNewCase, type CaseSeed } from './LabNewCase';
 import { AGENTS_HREF, LABORATORY_SETUP_SECTION, SETTINGS_HREF, TRY_ARCONTE } from './section';
-import { CASES_HREF, TESTS_HREF, testHref, useLabUrl, type LabView } from './useLabUrl';
+import { CASES_HREF, INSTRUCTIONS_HREF, TESTS_HREF, testHref, useLabUrl, type LabView } from './useLabUrl';
 import { LabTestCase } from './LabTestCase';
 import { LabTest } from './LabTest';
 import { LabTestsList } from './LabTestsList';
 import { NewTestModal } from './NewTestModal';
-import { fieldLabel, formatMicroUsd, formatValue, NOT_READ, warningOf } from './values';
-
-
-const costOf = ({ costMicroUsd }: LabReadingDto) =>
-  costMicroUsd === undefined || costMicroUsd === null ? 'Sin costo informado' : formatMicroUsd(costMicroUsd);
-
-const tookOf = (reading: LabReadingDto) =>
-  [
-    typeof reading.latencyMs === 'number' ? formatSeconds(reading.latencyMs) : null,
-    // A call that failed before any model worked has no cost to report.
-    reading.error && typeof reading.costMicroUsd !== 'number' ? null : costOf(reading),
-    reading.provider,
-  ]
-    .filter(Boolean)
-    .join(' · ');
-
-/** What a reading says of a datum; the lines count as one, with everything they say. */
-function valueIn(reading: LabReadingDto, field: string): string | undefined {
-  if (field !== 'lines') return reading.fields.find((f) => f.field === field)?.value;
-  return reading.lines.length > 0 ? JSON.stringify(reading.lines) : undefined;
-}
-
-function shownValue(reading: LabReadingDto, field: string): string {
-  const value = valueIn(reading, field);
-  if (value === undefined) return NOT_READ;
-  if (field === 'lines') return String(reading.lines.length);
-  return formatValue(field, value, valueIn(reading, 'currency'));
-}
-
-const warningIn = (reading: LabReadingDto, field: string) =>
-  warningOf(field, valueIn(reading, field), valueIn(reading, 'supplierForeign') === 'true');
-
-/** Two readings, both with data: otherwise there is nothing to compare. */
-const areComparable = (results: LabReadingDto[]) => results.length > 1 && results.every((r) => !r.error);
-
-type Row = { field: string; label: string; differs: boolean; warned: boolean };
-
-/** Every datum somebody read: first what differs or cannot be, then the order of the review screen. */
-function rowsOf(results: LabReadingDto[]): Row[] {
-  const comparable = areComparable(results);
-  const rows = ARCONTE_FIELDS.filter(({ apiName }) => results.some((r) => valueIn(r, apiName) !== undefined)).map(
-    ({ apiName, label }) => ({
-      field: apiName,
-      label: fieldLabel(apiName, label),
-      differs: comparable && new Set(results.map((r) => valueIn(r, apiName))).size > 1,
-      warned: results.some((r) => warningIn(r, apiName) !== undefined),
-    }),
-  );
-  const first = (r: Row) => r.differs || r.warned;
-  return [...rows.filter(first), ...rows.filter((r) => !first(r))];
-}
-
-function summary(results: LabReadingDto[], rows: Row[]): string | undefined {
-  const differences = rows.filter((r) => r.differs).length;
-  const warned = rows.filter((r) => r.warned).length;
-  const compared =
-    differences === 0
-      ? 'Los dos leyeron lo mismo'
-      : `${differences} ${differences === 1 ? 'dato distinto' : 'datos distintos'}`;
-  const parts = [
-    areComparable(results) ? compared : null,
-    warned > 0 ? `${warned} ${warned === 1 ? 'dato' : 'datos'} para revisar` : null,
-  ];
-  return parts.filter(Boolean).join(' · ') || undefined;
-}
-
-function Results({
-  results,
-  nameOf,
-  onSave,
-}: {
-  results: LabReadingDto[];
-  nameOf: (id: string) => string;
-  onSave: (reading: LabReadingDto) => void;
-}) {
-  const rows = rowsOf(results);
-  const heading = (r: LabReadingDto) => (r.inUse ? `${nameOf(r.model)}, el de hoy` : nameOf(r.model));
-  const short = (r: LabReadingDto) => (r.inUse ? 'El de hoy' : 'A prueba');
-  const readings = results.filter((r) => !r.error);
-  const columns: DataTableColumn<Row>[] = [
-    {
-      key: 'field',
-      header: 'Dato',
-      minWidth: 180,
-      rowHeader: true,
-      cell: (row) => (
-        <span className="flex flex-wrap items-center gap-2 font-semibold">
-          {row.label}
-          {row.differs ? (
-            <span className="rounded-full border border-border-subtle bg-surface-alt px-2 py-0.5 text-xs font-semibold text-text-main">
-              Distinto
-            </span>
-          ) : null}
-        </span>
-      ),
-    },
-    ...readings.map(
-      (reading): DataTableColumn<Row> => ({
-        key: reading.model,
-        header: short(reading),
-        minWidth: 200,
-        cell: (row) => {
-          const warning = warningIn(reading, row.field);
-          return (
-            <div className="whitespace-normal">
-              {shownValue(reading, row.field)}
-              {warning ? <span className="block text-sm font-medium text-status-warning">{warning}</span> : null}
-            </div>
-          );
-        },
-      }),
-    ),
-  ];
-  return (
-    <>
-      <SetupSection id="resultado" title="Lo que leyó" hint={summary(results, rows)}>
-        <ul className="grid gap-4 sm:grid-cols-2">
-          {results.map((r) => (
-            <li key={r.model} className="min-w-0 text-sm">
-              <p className="font-semibold text-text-main [overflow-wrap:anywhere]">{heading(r)}</p>
-              <p className="text-text-muted">{tookOf(r)}</p>
-              {r.error ? (
-                <p role="alert" className="font-medium text-status-danger">
-                  {r.error}
-                </p>
-              ) : (
-                <button
-                  type="button"
-                  className={`${setupBtn} mt-2`}
-                  aria-label={results.length > 1 ? `Guardar como caso lo que leyó ${nameOf(r.model)}` : undefined}
-                  onClick={() => onSave(r)}
-                >
-                  Guardar como caso
-                </button>
-              )}
-            </li>
-          ))}
-        </ul>
-        {rows.length > 0 ? (
-          <DataTable
-            rows={rows}
-            columns={columns}
-            rowKey={(row) => row.field}
-            ariaLabel="Lo que leyó cada modelo"
-            renderMobileCard={(row) => (
-              <SetupRowCard
-                dense
-                title={row.differs ? `${row.label} · Distinto` : row.label}
-                lines={readings.map((r) => {
-                  const warning = warningIn(r, row.field);
-                  return (
-                    <React.Fragment key={r.model}>
-                      {`${short(r)}: ${shownValue(r, row.field)}`}
-                      {warning ? <span className="block font-medium text-status-warning">{warning}</span> : null}
-                    </React.Fragment>
-                  );
-                })}
-              />
-            )}
-          />
-        ) : null}
-      </SetupSection>
-      {readings.length > 0 ? (
-        <SetupSection id="renglones" title="Renglones">
-          <div className="grid gap-6 sm:grid-cols-2">
-            {readings.map((r) => (
-              <div key={r.model} className="min-w-0">
-                <h3 className="mb-1 text-sm font-semibold text-text-main [overflow-wrap:anywhere]">{heading(r)}</h3>
-                <Lines lines={r.lines} currency={valueIn(r, 'currency')} />
-              </div>
-            ))}
-          </div>
-        </SetupSection>
-      ) : null}
-    </>
-  );
-}
+import { ReadingResults } from './readings';
 
 function TryForm({ used, onSave }: { used: string; onSave: (seed: CaseSeed) => void }) {
   const id = useId();
@@ -250,7 +71,7 @@ function TryForm({ used, onSave }: { used: string; onSave: (seed: CaseSeed) => v
     forget();
     setReading(true);
     try {
-      setResults(await readDocument(file, model, compare && !sameModel));
+      setResults(await readDocument(file, { model, compare: compare && !sameModel }));
     } catch (err) {
       setFailure(readFailure(err));
     } finally {
@@ -333,7 +154,19 @@ function TryForm({ used, onSave }: { used: string; onSave: (seed: CaseSeed) => v
         </SetupSection>
       </SetupColumns>
       {results && file ? (
-        <Results results={results} nameOf={nameOf} onSave={(result) => onSave({ file, reading: result })} />
+        <ReadingResults
+          results={results}
+          names={{
+            heading: (r) => (r.inUse ? `${nameOf(r.model)}, el de hoy` : nameOf(r.model)),
+            short: (r) => (r.inUse ? 'El de hoy' : 'A prueba'),
+            same: 'Los dos leyeron lo mismo',
+            table: 'Lo que leyó cada modelo',
+          }}
+          save={{
+            run: (result) => onSave({ file, reading: result }),
+            label: (r) => `Guardar como caso lo que leyó ${nameOf(r.model)}`,
+          }}
+        />
       ) : null}
     </>
   );
@@ -341,13 +174,14 @@ function TryForm({ used, onSave }: { used: string; onSave: (seed: CaseSeed) => v
 
 const TABS: { id: LabView; label: string }[] = [
   { id: 'probar', label: 'Probar' },
+  { id: 'instrucciones', label: 'Instrucciones' },
   { id: 'casos', label: 'Casos' },
   { id: 'pruebas', label: 'Pruebas' },
 ];
 
 /**
  * Setup → Laboratorio → Agentes → Lectura de facturas: a document read with any model, leaving no
- * trace in Arconte, and the cases the agent is measured with.
+ * trace in Arconte, the reading rules to try, and the cases and tests the agent is measured with.
  */
 export function LabTryArcontePage() {
   const agents = useQuery({ queryKey: AGENTS_QUERY_KEY, queryFn: fetchAgents, retry: false });
@@ -364,8 +198,8 @@ export function LabTryArcontePage() {
   const [seed, setSeed] = useState<CaseSeed | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [bringing, setBringing] = useState(false);
-  /** «Nueva prueba»; with `caseIds` when opened from the ones picked in Casos. */
-  const [starting, setStarting] = useState<{ caseIds?: string[] } | null>(null);
+  /** «Nueva prueba»; with what was picked in Casos or the version it was opened from. */
+  const [starting, setStarting] = useState<{ caseIds?: string[]; instructionsId?: string } | null>(null);
   // Once shown it stays, so what was paid to read is still there after looking at the cases.
   const [tried, setTried] = useState(false);
   if (view === 'probar' && canRun && !tried) setTried(true);
@@ -374,8 +208,9 @@ export function LabTryArcontePage() {
   const one = view === 'casos' && !review ? caso : null;
   const test = view === 'pruebas' ? prueba : null;
   const invoice = test ? caso : null;
+  const version = view === 'instrucciones' ? url.version : null;
   // What opens starts at its top: the page keeps the scroll of what was there before.
-  const opened = review ?? one ?? invoice ?? test;
+  const opened = review ?? one ?? invoice ?? test ?? version;
   useLayoutEffect(() => {
     if (opened) document.documentElement.scrollTop = 0;
   }, [opened]);
@@ -418,6 +253,8 @@ export function LabTryArcontePage() {
             : 'Lectura de facturas';
   return (
     <div className="space-y-5">
+      {/* The editor of a version has its own head, with what can be done with it. */}
+      {version && ready ? null : (
       <SetupPageHeader
         crumbs={crumbs}
         title={title}
@@ -448,6 +285,17 @@ export function LabTryArcontePage() {
                 </>
               ) : null}
             </>
+          ) : ready && view === 'instrucciones' ? (
+            <button
+              type="button"
+              className={setupBtnPrimary}
+              onClick={() => {
+                setNotice(null);
+                url.openVersion('nueva');
+              }}
+            >
+              Nueva versión
+            </button>
           ) : ready && canRun && view === 'pruebas' && !test ? (
             <button type="button" className={setupBtnPrimary} onClick={() => setStarting({})}>
               Nueva prueba
@@ -455,6 +303,7 @@ export function LabTryArcontePage() {
           ) : undefined
         }
       />
+      )}
       {grants.error ? (
         <p role="alert" className="text-sm font-medium text-status-danger">
           {grants.error}
@@ -462,7 +311,7 @@ export function LabTryArcontePage() {
       ) : null}
       {ready ? (
         <>
-          {one || test || review ? null : (
+          {one || test || review || version ? null : (
             <SetupTabs
               label="Lectura de facturas"
               prefix="lectura"
@@ -485,6 +334,35 @@ export function LabTryArcontePage() {
               <TryForm used={used} onSave={newCase} />
             </div>
           ) : null}
+          {view !== 'instrucciones' ? null : version ? (
+            <LabInstructionsEditor
+              key={version}
+              id={version}
+              used={used}
+              canRun={canRun}
+              crumbs={[...agentCrumbs, { label: 'Lectura de facturas', href: INSTRUCTIONS_HREF }, { label: 'Instrucciones' }]}
+              notice={notice}
+              onNotice={setNotice}
+              onSaved={(id) => url.openVersion(id, true)}
+              onTest={(instructionsId) => setStarting({ instructionsId })}
+            />
+          ) : (
+            <div
+              role="tabpanel"
+              id={setupPanelId('lectura', 'instrucciones')}
+              aria-labelledby={setupTabId('lectura', 'instrucciones')}
+            >
+              <LabInstructionsList
+                notice={notice}
+                onNotice={setNotice}
+                onOpen={(id) => {
+                  setNotice(null);
+                  url.openVersion(id);
+                }}
+                onOpenTest={(id) => go('pruebas', undefined, false, id)}
+              />
+            </div>
+          )}
           {view !== 'pruebas' ? null : invoice ? (
             <LabTestCase testId={test!} caseId={invoice} />
           ) : test ? (
@@ -502,6 +380,7 @@ export function LabTryArcontePage() {
             <NewTestModal
               used={used}
               caseIds={starting.caseIds}
+              instructionsId={starting.instructionsId}
               onClose={() => setStarting(null)}
               onOpen={(id) => {
                 setStarting(null);
@@ -510,6 +389,10 @@ export function LabTryArcontePage() {
               onCases={() => {
                 setStarting(null);
                 go('casos');
+              }}
+              onInstructions={() => {
+                setStarting(null);
+                go('instrucciones');
               }}
             />
           ) : null}

@@ -1,6 +1,7 @@
-//! Laboratorio → Probar (L3): a document read like Arconte does, with any model and next to the one
-//! in use. Nothing is stored but what it cost (`lab_test`), and the money is the Laboratory's: its
-//! cap and its key (Ajustes), never the company's cap.
+//! Laboratorio → Probar (L3): a document read like Arconte does, with any model, or with other
+//! reading rules and the model in use (S54), and next to what is in use. Nothing is stored but what
+//! it cost (`lab_test`), and the money is the Laboratory's: its cap and its key (Ajustes), never
+//! the company's cap.
 //!
 //! One test at a time per company: the cap is checked before calling, so tests sent together would
 //! all pass it. The API runs as one process, so the marks live in memory.
@@ -28,6 +29,7 @@ use vantegrate_core_types::grants::{Action, ResourceType, TOOL_AGENT_LAB};
 use vantegrate_core_types::modules::ARCONTE;
 use vantegrate_core_types::vantios::{VantiosModelCatalogDto, VantiosModelSource};
 
+use crate::agent_lab_instructions::rules_problem;
 use crate::ai_ledger::{self, Spend};
 use crate::app::AppState;
 use crate::arconte::{MAX_PROCESS_TIMEOUT, reading_available};
@@ -103,9 +105,21 @@ fn validate(req: &LabReadRequest) -> Result<(), ApiError> {
     if !readable {
         refuse("/base64", "Subí un PDF o una imagen JPG, PNG o WebP.");
     }
-    let model = req.model.trim();
-    if model.is_empty() || model.chars().count() > MAX_MODEL_CHARS || model.contains('\0') {
-        refuse("/model", "Elegí un modelo de la lista.");
+    match (&req.rules, req.model.as_deref().map(str::trim)) {
+        (Some(_), Some(_)) => refuse("/model", "Las reglas se prueban con el modelo en uso."),
+        (Some(rules), None) => {
+            if let Some(problem) = rules_problem(rules) {
+                refuse("/rules", problem);
+            }
+        }
+        (None, model) => {
+            let listable = model.is_some_and(|m| {
+                !m.is_empty() && m.chars().count() <= MAX_MODEL_CHARS && !m.contains('\0')
+            });
+            if !listable {
+                refuse("/model", "Elegí un modelo de la lista.");
+            }
+        }
     }
     if errors.is_empty() {
         Ok(())
@@ -219,19 +233,27 @@ async fn read(
         .next()
         .unwrap_or_else(|| default_settings().reading_models.remove(0));
 
-    let tried = req.model.trim().to_string();
-    if !offered(&list, &tried, &used) {
-        return Err(ApiError::validation(vec![FieldError {
-            pointer: "/model".into(),
-            detail: "Elegí un modelo de la lista.".into(),
-        }]));
-    }
+    // `(model, in use, rules tried instead of the ones of today)`.
     let mut asked = Vec::new();
-    if req.compare || tried == used {
-        asked.push((used.clone(), true));
-    }
-    if tried != used {
-        asked.push((tried, false));
+    if let Some(rules) = req.rules {
+        if req.compare {
+            asked.push((used.clone(), true, None));
+        }
+        asked.push((used, false, Some(rules)));
+    } else {
+        let tried = req.model.unwrap_or_default().trim().to_string();
+        if !offered(&list, &tried, &used) {
+            return Err(ApiError::validation(vec![FieldError {
+                pointer: "/model".into(),
+                detail: "Elegí un modelo de la lista.".into(),
+            }]));
+        }
+        if req.compare || tried == used {
+            asked.push((used.clone(), true, None));
+        }
+        if tried != used {
+            asked.push((tried, false, None));
+        }
     }
     let mime = document_mime(&req.base64, UNKNOWN).to_string();
     let base64 = req.base64;
@@ -239,15 +261,20 @@ async fn read(
     let tenant = principal.tenant.clone();
     // On its own: the models are paid even if the person leaves, so what they cost is stored.
     let work = tokio::spawn(async move {
-        let one = |model: String| {
+        let one = |model: String, rules: Option<String>| {
             let (payer, base64, mime) = (payer.clone(), base64.clone(), mime.clone());
-            tokio::spawn(async move { try_model(&payer, base64, mime, timeout, &model).await })
+            tokio::spawn(async move {
+                try_model(&payer, base64, mime, timeout, &model, rules.as_deref()).await
+            })
         };
         // All started before any is waited for: the models are asked at the same time.
-        let running: Vec<_> = asked.iter().map(|(model, _)| one(model.clone())).collect();
+        let running: Vec<_> = asked
+            .iter()
+            .map(|(model, _, rules)| one(model.clone(), rules.clone()))
+            .collect();
         let mut spent = Vec::new();
         let mut results = Vec::new();
-        for (call, (model, in_use)) in running.into_iter().zip(asked) {
+        for (call, (model, in_use, _)) in running.into_iter().zip(asked) {
             let call = call.await.unwrap_or_else(|e| {
                 tracing::error!(event = "lab.read.task", error = %e, model);
                 Call::failed(&model)

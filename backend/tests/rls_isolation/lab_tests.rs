@@ -169,6 +169,7 @@ async fn a_test_stays_in_its_company_and_a_reading_is_written_once() {
         max_cost_cents: 100,
         settings: "{}",
         actor: user,
+        instructions: None,
     };
     tx.insert_lab_test(&new(id)).await.unwrap();
     let cases = tx.lab_selected_cases(Some("reserved"), None).await.unwrap();

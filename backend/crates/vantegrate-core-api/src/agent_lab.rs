@@ -4,7 +4,8 @@
 //! `GET`/`PUT /settings` (L2): what the tests may cost and which key pays them.
 //!
 //! Trying an agent is in `agent_lab_try` (L3), the cases of documents in `agent_lab_cases` (L4a),
-//! the tests in `agent_lab_tests` (L5b).
+//! the tests in `agent_lab_tests` (L5b), the versions of the reading rules in
+//! `agent_lab_instructions` (L8a).
 //!
 //! Gate: `tool.agent-lab:execute`, on its own. What calls a model also asks
 //! `tool.agent-lab-run:execute`, and changing the settings `tool.agent-lab-settings:execute`.
@@ -43,6 +44,7 @@ pub fn routes() -> Router<AppState> {
         .merge(crate::agent_lab_cases::routes())
         .merge(crate::agent_lab_reviews::routes())
         .merge(crate::agent_lab_tests::routes())
+        .merge(crate::agent_lab_instructions::routes())
 }
 
 /// The model of an agent that uses the same one everywhere.

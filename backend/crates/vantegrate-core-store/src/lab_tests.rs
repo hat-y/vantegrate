@@ -20,6 +20,12 @@ pub struct LabTestRow {
     /// `failed` or `chosen` when the cases are not a whole group.
     pub picked: Option<String>,
     pub from_test: Option<Uuid>,
+    /// The version of the reading rules tried, and the copies the test reads with: all four are set
+    /// in a test of instructions and none in a test of models.
+    pub instructions_id: Option<Uuid>,
+    pub instructions_name: Option<String>,
+    pub instructions_rules: Option<String>,
+    pub current_rules: Option<String>,
     pub max_cost_cents: i32,
     /// What the test copied of the settings, as JSON.
     pub settings: String,
@@ -94,6 +100,14 @@ pub struct LabTrialRow {
     pub cost_micro_usd: Option<i64>,
 }
 
+/// What a test of instructions copies when it starts.
+pub struct NewLabTestInstructions<'a> {
+    pub id: Uuid,
+    pub name: &'a str,
+    pub rules: &'a str,
+    pub current_rules: &'a str,
+}
+
 pub struct NewLabTest<'a> {
     pub id: Uuid,
     pub used_model: &'a str,
@@ -105,6 +119,7 @@ pub struct NewLabTest<'a> {
     pub max_cost_cents: i32,
     pub settings: &'a str,
     pub actor: Uuid,
+    pub instructions: Option<NewLabTestInstructions<'a>>,
 }
 
 /// How a reading ended. `state` is `done` or `failed`, or `pending` again after a refusal.
@@ -130,7 +145,8 @@ pub struct LabTrialEnd {
 
 const TEST: &str = "SELECT id, used_model, tried_model, more_models, case_group, picked, \
     from_test, max_cost_cents, settings::text AS settings, status, stop_requested_at, verdict, reason, \
-    result::text AS result, created_by, created_at, finished_at FROM lab_tests WHERE tenant_id = $1";
+    result::text AS result, created_by, created_at, finished_at, instructions_id, \
+    instructions_name, instructions_rules, current_rules FROM lab_tests WHERE tenant_id = $1";
 
 impl TenantTx {
     /// The 50 newest.
@@ -190,8 +206,10 @@ impl TenantTx {
     pub async fn insert_lab_test(&mut self, t: &NewLabTest<'_>) -> Result<(), StoreError> {
         sqlx::query(
             "INSERT INTO lab_tests (id, tenant_id, used_model, tried_model, case_group, \
-               max_cost_cents, settings, created_by, more_models, picked, from_test) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7::text::jsonb, $8, $9, $10, $11)",
+               max_cost_cents, settings, created_by, more_models, picked, from_test, \
+               instructions_id, instructions_name, instructions_rules, current_rules) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7::text::jsonb, $8, $9, $10, $11, $12, $13, $14, \
+               $15)",
         )
         .bind(t.id)
         .bind(self.tenant_id)
@@ -204,6 +222,10 @@ impl TenantTx {
         .bind(t.models.get(1..).unwrap_or_default())
         .bind(t.picked)
         .bind(t.from_test)
+        .bind(t.instructions.as_ref().map(|i| i.id))
+        .bind(t.instructions.as_ref().map(|i| i.name))
+        .bind(t.instructions.as_ref().map(|i| i.rules))
+        .bind(t.instructions.as_ref().map(|i| i.current_rules))
         .execute(&mut **self)
         .await?;
         Ok(())

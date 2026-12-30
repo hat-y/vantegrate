@@ -35,12 +35,12 @@ const came = (t: LabTrialDto) => !t.error && typeof t.passed === 'boolean';
 type Version = { key: string; label: string; has: (t: LabTrialDto) => boolean };
 
 /** The one in use first, then the models tried in the order of the result. */
-function useVersions(c: LabTestCaseDto, trials: LabTrialDto[]): Version[] {
+function useVersions(c: LabTestCaseDto, trials: LabTrialDto[], instructions: boolean): Version[] {
   const nameOf = useModelName();
   const used = trials.find((t) => !t.tried)?.model;
   const several = c.models.length > 1;
   return [
-    { key: 'used', label: 'El de hoy', has: (t) => !t.tried },
+    { key: 'used', label: instructions ? 'Las de hoy' : 'El de hoy', has: (t) => !t.tried },
     ...(several
       ? c.models.map(({ model }) => ({
           key: model,
@@ -157,10 +157,12 @@ function LineSets({
   detail,
   trials,
   versions,
+  instructions,
 }: {
   detail: LabTestCaseDetailDto;
   trials: LabTrialDto[];
   versions: Version[];
+  instructions: boolean;
 }) {
   const currency = valueOf(detail.expected, 'currency');
   const sets = [
@@ -176,7 +178,10 @@ function LineSets({
             <h3 className="text-sm font-semibold text-text-main">{set.title}</h3>
             {set.all.map((lines, index) => (
               <div key={index}>
-                {set.all.length > 1 ? <p className="text-sm text-text-muted">{`Versión ${index + 1}`}</p> : null}
+                {set.all.length > 1 ? (
+                  // «Versión» is a version of the instructions in their tests.
+                  <p className="text-sm text-text-muted">{`${instructions ? 'Respuesta' : 'Versión'} ${index + 1}`}</p>
+                ) : null}
                 <Lines lines={lines} currency={currency} />
               </div>
             ))}
@@ -262,13 +267,19 @@ export function LabTestCase({ testId, caseId }: { testId: string; caseId: string
     queryFn: () => tests.invoice(testId, caseId),
     retry: false,
   });
+  // The test says whether what is compared are models or instructions.
+  const test = useQuery({ queryKey: [...TESTS_KEY, testId], queryFn: () => tests.get(testId), retry: false });
   const detail = query.data;
-  if (!detail) {
-    return query.isError ? (
+  if (!detail || !test.data) {
+    const error = query.error ?? test.error;
+    return error ? (
       <LoadFailure
-        message={userMessage(query.error, 'No se pudo cargar la factura.')}
-        busy={query.isFetching}
-        onRetry={() => void query.refetch()}
+        message={userMessage(error, 'No se pudo cargar la factura.')}
+        busy={query.isFetching || test.isFetching}
+        onRetry={() => {
+          void query.refetch();
+          void test.refetch();
+        }}
       />
     ) : (
       <p aria-busy="true" className="text-sm text-text-muted">
@@ -276,11 +287,19 @@ export function LabTestCase({ testId, caseId }: { testId: string; caseId: string
       </p>
     );
   }
-  return <Invoice detail={detail} caseId={caseId} />;
+  return <Invoice detail={detail} caseId={caseId} instructions={!!test.data.summary.instructions} />;
 }
 
-function Invoice({ detail, caseId }: { detail: LabTestCaseDetailDto; caseId: string }) {
-  const versions = useVersions(detail.summary, detail.trials);
+function Invoice({
+  detail,
+  caseId,
+  instructions,
+}: {
+  detail: LabTestCaseDetailDto;
+  caseId: string;
+  instructions: boolean;
+}) {
+  const versions = useVersions(detail.summary, detail.trials, instructions);
   const rounds = detail.trials.filter((t) => t.number <= ROUNDS);
   const confirmations = detail.trials.filter((t) => t.number > ROUNDS);
   const c = detail.summary;
@@ -294,7 +313,7 @@ function Invoice({ detail, caseId }: { detail: LabTestCaseDetailDto; caseId: str
         <NotRead trials={rounds} versions={versions} />
       </SetupSection>
       <Document caseId={caseId} />
-      <LineSets detail={detail} trials={rounds.filter(came)} versions={versions} />
+      <LineSets detail={detail} trials={rounds.filter(came)} versions={versions} instructions={instructions} />
       {confirmations.length > 0 ? (
         <Confirmations detail={detail} trials={confirmations} versions={versions} />
       ) : null}

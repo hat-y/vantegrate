@@ -3,6 +3,8 @@
 use serde::{Deserialize, Serialize};
 use typeshare::typeshare;
 
+use crate::agent_lab_tests::{LabTestStatus, LabVerdict};
+
 use crate::arconte_documents::{ArconteDocumentLine, ArconteReadField};
 
 /// The agents that run inside Vantegrate.
@@ -86,9 +88,11 @@ pub struct LabSettingsPageDto {
 pub struct LabReadRequest {
     /// The document: a PDF, JPEG, PNG or WebP.
     pub base64: String,
-    /// The OpenRouter id of the model to try.
-    pub model: String,
-    /// Read it also with the model in use.
+    /// The OpenRouter id of the model to try. Without it, `rules` says what is tried.
+    pub model: Option<String>,
+    /// Reading rules to try, saved or not, with the model in use.
+    pub rules: Option<String>,
+    /// Read it also with what is in use: the model, or with `rules`, the rules of today.
     pub compare: bool,
 }
 
@@ -98,7 +102,7 @@ pub struct LabReadRequest {
 #[serde(rename_all = "camelCase")]
 pub struct LabReadingDto {
     pub model: String,
-    /// The one Arconte reads with today.
+    /// The model, and the rules, Arconte reads with today.
     pub in_use: bool,
     /// Who served the model behind OpenRouter, when it says.
     pub provider: Option<String>,
@@ -468,4 +472,76 @@ pub struct LabReviewConfirmResponse {
     pub next_id: Option<String>,
     pub reading: i32,
     pub to_review: i32,
+}
+
+/// Longest name of a version of the reading rules, and longest rules, in characters.
+pub const MAX_LAB_INSTRUCTIONS_NAME: usize = 80;
+pub const MAX_LAB_INSTRUCTIONS_RULES: usize = 20_000;
+
+/// The reading rules Arconte uses today: always there, never edited or deleted.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LabCurrentInstructionsDto {
+    pub rules: String,
+}
+
+/// The newest test that tried a version.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LabInstructionsTestDto {
+    pub id: String,
+    pub status: LabTestStatus,
+    /// `null` while it runs.
+    pub verdict: Option<LabVerdict>,
+    pub created_at: String,
+}
+
+/// A version of the reading rules of a company.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LabInstructionsDto {
+    pub id: String,
+    pub name: String,
+    pub rules: String,
+    /// Sent back to change it.
+    pub revision: i32,
+    pub created_at: String,
+    /// When its name or rules last changed.
+    pub updated_at: String,
+    pub deleted_at: Option<String>,
+    pub last_test: Option<LabInstructionsTestDto>,
+}
+
+/// `GET /api/v1/admin/lab/instructions` (`?deleted=true` for the deleted ones): the last edited
+/// first.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LabInstructionsListDto {
+    pub current: LabCurrentInstructionsDto,
+    pub versions: Vec<LabInstructionsDto>,
+}
+
+/// Body of `POST /api/v1/admin/lab/instructions` (201 `LabInstructionsDto`).
+#[typeshare]
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LabInstructionsCreateRequest {
+    /// Unique among the live ones, capitals apart.
+    pub name: String,
+    /// Without it, the rules of today.
+    pub rules: Option<String>,
+}
+
+/// Body of `PUT /api/v1/admin/lab/instructions/{id}`.
+#[typeshare]
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LabInstructionsUpdateRequest {
+    pub name: String,
+    pub rules: String,
+    pub revision: i32,
 }

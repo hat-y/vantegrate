@@ -1,9 +1,10 @@
-//! Laboratorio → Pruebas (S22-S25, S35-S42): `/api/v1/admin/lab/tests`. A test reads some cases
-//! with the model in use and with one to three others; `lab_engine` runs it.
+//! Laboratorio → Pruebas (S22-S25, S35-S42, S52, S53): `/api/v1/admin/lab/tests`. A test reads
+//! some cases with the model in use and with one to three others, or with that model alone and the
+//! reading rules of today against a version of the company; `lab_engine` runs it.
 //!
 //! Gate: `tool.agent-lab:execute` and the Arconte module; starting, stopping and estimating also
 //! ask `tool.agent-lab-run:execute`. Every write takes the company's lock of the cases and reads
-//! the grants again. The audit names the models and the group, never a value.
+//! the grants again. The audit names the models, the group and the version, never a value.
 
 use axum::body::Bytes;
 use axum::extract::{Path, State};
@@ -13,8 +14,11 @@ use axum::{Json, Router};
 use serde_json::json;
 use uuid::Uuid;
 use vantegrate_core_storage::StorageError;
+use vantegrate_core_store::lab_instructions::LabInstructionsRow;
 use vantegrate_core_store::lab_settings::LabSettings;
-use vantegrate_core_store::lab_tests::{LabTestCaseRow, LabTestRow, LabTrialRow, NewLabTest};
+use vantegrate_core_store::lab_tests::{
+    LabTestCaseRow, LabTestRow, LabTrialRow, NewLabTest, NewLabTestInstructions,
+};
 use vantegrate_core_store::setup_audit::SetupAuditEntry;
 use vantegrate_core_store::{TenantTx, new_id};
 use vantegrate_core_types::FieldError;
@@ -23,7 +27,8 @@ use vantegrate_core_types::agent_lab_tests::{
     LAB_TEST_CHOSEN_CASES, LAB_TEST_MODELS, LAB_TEST_READINGS, LabCostSource, LabModelEstimateDto,
     LabModelResultDto, LabTestCaseDetailDto, LabTestCaseDto, LabTestCaseModelDto, LabTestCasesFrom,
     LabTestCreateRequest, LabTestDetailDto, LabTestDto, LabTestEstimateDto, LabTestEstimateRequest,
-    LabTestListDto, LabTestModelDto, LabTestStatus, LabTrialDto, LabVerdict, LabVerdictReason,
+    LabTestInstructionsDto, LabTestListDto, LabTestModelDto, LabTestRulesDto, LabTestStatus,
+    LabTrialDto, LabVerdict, LabVerdictReason,
 };
 use vantegrate_core_types::arconte::MAX_MODEL_CHARS;
 use vantegrate_core_types::arconte_documents::{ArconteReadField, FIELD_KEYS};
@@ -33,6 +38,7 @@ use crate::agent_lab_try::{ensure_open, offered, payer};
 use crate::app::AppState;
 use crate::arconte::{iso, reading_available};
 use crate::arconte_documents::default_settings;
+use crate::arconte_reading::rules_of_today;
 use crate::auth::parse_json;
 use crate::capability::Principal;
 use crate::error::{ApiError, code};
@@ -106,8 +112,16 @@ async fn summary(tx: &mut TenantTx, row: &LabTestRow) -> Result<LabTestDto, ApiE
         None => Some(word::<LabCaseGroup>(&row.case_group).map_err(read)?),
         Some(_) => None,
     };
+    let instructions = row
+        .instructions_id
+        .zip(row.instructions_name.clone())
+        .map(|(id, name)| LabTestInstructionsDto {
+            id: id.to_string(),
+            name,
+        });
     Ok(LabTestDto {
         id: row.id.to_string(),
+        instructions,
         used_model: row.used_model.clone(),
         models,
         tried_model: row.tried_model.clone(),
@@ -212,6 +226,7 @@ async fn audit(tx: &mut TenantTx, actor: Uuid, action: &str, id: Uuid) -> Result
         .ok_or_else(not_found)?;
     let after = json!({
         "models": test.models(),
+        "instructions": test.instructions_name,
         "cases": cases_from(&test),
         "group": test.picked.is_none().then_some(&test.case_group),
     });
@@ -283,6 +298,60 @@ fn checked_models(
     Ok(out)
 }
 
+/// What a test changes against what is in use (S52).
+enum Change<'a> {
+    /// The models asked, and where they came in the request.
+    Models(Vec<String>, &'static str),
+    /// The id of a version of the reading rules.
+    Instructions(&'a str),
+}
+
+fn change<'a>(
+    models: Option<&[String]>,
+    model: Option<&str>,
+    instructions_id: Option<&'a str>,
+) -> Result<Change<'a>, ApiError> {
+    match (instructions_id, models, model) {
+        (Some(id), None, None) => Ok(Change::Instructions(id)),
+        (Some(_), _, _) => Err(invalid(
+            "/instructionsId",
+            "Una prueba cambia las instrucciones o el modelo, no los dos.".into(),
+        )),
+        (None, Some(models), _) => Ok(Change::Models(models.to_vec(), "/models")),
+        (None, None, Some(model)) => Ok(Change::Models(vec![model.to_string()], "/model")),
+        (None, None, None) => Err(invalid(
+            "/models",
+            "Elegí qué cambia: las instrucciones o el modelo.".into(),
+        )),
+    }
+}
+
+/// The models a test reads with next to the one in use, and the version it tries, if it is one.
+async fn tried(
+    tx: &mut TenantTx,
+    change: Change<'_>,
+    list: &ModelList,
+    used: &str,
+) -> Result<(Vec<String>, Option<LabInstructionsRow>), ApiError> {
+    let id = match change {
+        Change::Models(asked, pointer) => {
+            return Ok((checked_models(&asked, list, used, pointer)?, None));
+        }
+        Change::Instructions(id) => Uuid::parse_str(id).ok(),
+    };
+    let version = match id {
+        Some(id) => tx.lab_instructions(id).await.map_err(|e| internal(&e))?,
+        None => None,
+    };
+    let Some(version) = version.filter(|v| v.deleted_at.is_none()) else {
+        return Err(invalid(
+            "/instructionsId",
+            "Esa versión ya no está. Elegí otra.".into(),
+        ));
+    };
+    Ok((vec![used.to_string()], Some(version)))
+}
+
 /// The cases a test would read now, and how they were chosen.
 struct Selection {
     group: &'static str,
@@ -351,7 +420,7 @@ async fn select(
     Ok(out)
 }
 
-/// `POST /tests`: copies the models, the cases, the reading settings of Arconte and the rules to
+/// `POST /tests`: copies the models, the reading rules when they are what is tried, the cases, the reading settings of Arconte and the rules to
 /// decide, and puts the first slice in the queue.
 async fn create(
     State(state): State<AppState>,
@@ -385,11 +454,13 @@ async fn create(
         .map_err(|e| internal(&e))?
         .unwrap_or_else(default_settings);
     let used = model_in_use(&mut tx).await?;
-    let (asked, pointer) = match (&req.models, &req.model) {
-        (Some(models), _) => (models.clone(), "/models"),
-        (None, model) => (vec![model.clone().unwrap_or_default()], "/model"),
-    };
-    let models = checked_models(&asked, &list, &used, pointer)?;
+    let asked = change(
+        req.models.as_deref(),
+        req.model.as_deref(),
+        req.instructions_id.as_deref(),
+    )?;
+    // Versions are written under the lock this transaction holds: the copy is what was asked.
+    let (models, version) = tried(&mut tx, asked, &list, &used).await?;
     if !(MIN_TEST_CENTS..=settings.max_test_cents).contains(&req.max_cost_cents) {
         return Err(invalid(
             "/maxCostCents",
@@ -438,6 +509,12 @@ async fn create(
         max_cost_cents: req.max_cost_cents,
         settings: &snapshot,
         actor,
+        instructions: version.as_ref().map(|v| NewLabTestInstructions {
+            id: v.id,
+            name: &v.name,
+            rules: &v.rules,
+            current_rules: rules_of_today(),
+        }),
     })
     .await
     .map_err(|e| internal(&e))?;
@@ -511,7 +588,8 @@ async fn estimate(
     let mut tx = begin(&state, &principal.tenant).await?;
     let settings = tx.lab_settings().await.map_err(|e| internal(&e))?;
     let used = model_in_use(&mut tx).await?;
-    let models = checked_models(&req.models, &list, &used, "/models")?;
+    let asked = change(req.models.as_deref(), None, req.instructions_id.as_deref())?;
+    let (models, _) = tried(&mut tx, asked, &list, &used).await?;
     let selection = select(
         &mut tx,
         req.group,
@@ -633,6 +711,11 @@ async fn read(
     let mut out = LabTestDetailDto {
         summary: summary(&mut tx, &row).await?,
         margin_points: snapshot.margin_points,
+        instructions_rules: row
+            .instructions_rules
+            .clone()
+            .zip(row.current_rules.clone())
+            .map(|(tried, current)| LabTestRulesDto { tried, current }),
         results: Vec::new(),
         cases: Vec::new(),
         comparable: 0,

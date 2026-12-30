@@ -57,7 +57,7 @@ describe('Laboratorio › permisos (S47)', () => {
   it.each(WITHOUT_RUN)('%s: nothing that calls a model is offered; cases by hand stay', async (_, grants) => {
     const { posts } = open(routes, grants);
     expect(await screen.findByRole('table', { name: 'Casos' })).toBeTruthy();
-    expect(tabs()).toEqual(['Casos', 'Pruebas']);
+    expect(tabs()).toEqual(['Instrucciones', 'Casos', 'Pruebas']);
     expect(screen.queryByRole('button', { name: 'Leer' })).toBeNull();
     expect(screen.queryByLabelText('Subir facturas')).toBeNull();
     expect(has('Nuevo caso')).toBe(true);
@@ -72,7 +72,7 @@ describe('Laboratorio › permisos (S47)', () => {
     at('&vista=casos');
     open(routes, grants);
     expect(await screen.findByLabelText('Subir facturas')).toBeTruthy();
-    expect(tabs()).toEqual(['Probar', 'Casos', 'Pruebas']);
+    expect(tabs()).toEqual(['Probar', 'Instrucciones', 'Casos', 'Pruebas']);
     (await screen.findByRole('checkbox', { name: 'Elegir Norte' })).click();
     expect(await button('Probar estos')).toBeTruthy();
   });

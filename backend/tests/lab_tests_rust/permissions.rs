@@ -113,7 +113,44 @@ fn routes() -> Vec<(Method, String, Option<Value>, Needs)> {
             Some(json!({})),
             Run,
         ),
-        (get, at(&format!("/tests/{id}/cases/{id}")), None, Lab),
+        (
+            get.clone(),
+            at(&format!("/tests/{id}/cases/{id}")),
+            None,
+            Lab,
+        ),
+        (get.clone(), at("/instructions"), None, Lab),
+        (
+            post.clone(),
+            at("/instructions"),
+            Some(json!({ "name": "" })),
+            Lab,
+        ),
+        (get, at(&format!("/instructions/{id}")), None, Lab),
+        (
+            Method::PUT,
+            at(&format!("/instructions/{id}")),
+            Some(json!({ "name": "A", "rules": "- r", "revision": 0 })),
+            Lab,
+        ),
+        (
+            post.clone(),
+            at(&format!("/instructions/{id}/delete")),
+            Some(json!({})),
+            Lab,
+        ),
+        (
+            post.clone(),
+            at(&format!("/instructions/{id}/restore")),
+            Some(json!({})),
+            Lab,
+        ),
+        (
+            post,
+            at("/arconte/read"),
+            Some(json!({ "base64": "aG9sYQ==", "rules": "- r", "compare": false })),
+            Run,
+        ),
     ]
 }
 
@@ -151,6 +188,7 @@ async fn each_route_asks_its_grants() {
         "lab_cases",
         "lab_case_reviews",
         "lab_settings",
+        "lab_instructions",
         "jobs",
     ] {
         let sql = format!("SELECT count(*) FROM {table} WHERE tenant_id = $1");

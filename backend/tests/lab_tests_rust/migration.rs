@@ -162,6 +162,15 @@ async fn the_stored_tests_survive_the_migration_and_the_first_version_still_writ
             row("running", None),
         ]
     );
+    // 0118: what was stored is a test of models.
+    let of_instructions: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM lab_tests WHERE num_nonnulls(instructions_id, instructions_name, \
+           instructions_rules, current_rules) > 0",
+    )
+    .fetch_one(&mut db)
+    .await
+    .unwrap();
+    assert_eq!(of_instructions, 0);
     // The first version still writes while the deploy lasts (one running test per company).
     sqlx::query(
         "UPDATE lab_tests SET status = 'stopped', verdict = 'undecided', \

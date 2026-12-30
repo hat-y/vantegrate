@@ -402,3 +402,98 @@ async fn a_company_tries_one_document_at_a_time() {
     read(&t, body(&second, "read/good", false)).await.ok(200);
     reset_settings().await;
 }
+
+/// The body of a try with the rules on screen.
+fn with_rules(file: &[u8], rules: &str, compare: bool) -> Value {
+    let base64 = base64::engine::general_purpose::STANDARD.encode(file);
+    json!({ "base64": base64, "rules": rules, "compare": compare })
+}
+
+/// S54: the rules on screen are read with the model in use, next to today's when asked, and kept
+/// nowhere.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn rules_on_screen_are_tried_with_the_model_in_use_and_nothing_is_stored() {
+    let t = start().await;
+    let versions = "SELECT count(*) FROM lab_instructions";
+    let stored = (arconte_rows().await, count(versions).await);
+    let rules = "- STUB-READ-BADTOTAL";
+    let file = pdf(&token("rules-"));
+    let out = read(&t, with_rules(&file, rules, true)).await.ok(200);
+    let results = out["results"].as_array().unwrap();
+    let who: Vec<_> = results
+        .iter()
+        .map(|r| (r["inUse"].clone(), r["model"].clone()))
+        .collect();
+    assert_eq!(
+        who,
+        [
+            (json!(true), json!("read/good")),
+            (json!(false), json!("read/good"))
+        ]
+    );
+    let totals: Vec<_> = results.iter().map(|r| value(r, "totalAmount")).collect();
+    assert_eq!(totals, ["1210.00", "1300.00"]);
+
+    // The one on screen alone, with the same answer format in front of it.
+    let alone = pdf(&token("rules-alone-"));
+    let out = read(&t, with_rules(&alone, "- solo esta", false))
+        .await
+        .ok(200);
+    assert_eq!(out["results"].as_array().unwrap().len(), 1, "{out}");
+    assert_eq!(out["results"][0]["inUse"], false);
+    let prompts: Vec<String> = [&file, &alone]
+        .iter()
+        .flat_map(|f| stub::requests_for(f))
+        .map(|r| r["prompt"].as_str().unwrap().to_string())
+        .collect();
+    let format = prompts
+        .iter()
+        .find_map(|p| p.strip_suffix("- solo esta"))
+        .expect("the rules on screen");
+    assert!(format.ends_with("\nReglas:\n"), "{format}");
+    assert_eq!(prompts.len(), 3);
+    assert!(prompts.contains(&format!("{format}{rules}")));
+    assert!(
+        prompts
+            .iter()
+            .any(|p| p.starts_with(&format!("{format}- El proveedor"))),
+        "today's"
+    );
+
+    assert_eq!((arconte_rows().await, count(versions).await), stored);
+    assert_eq!(
+        lab_rows().await,
+        vec![("read/good".into(), "arconte".into(), 1000, true); 3]
+    );
+    reset_settings().await;
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn rules_on_screen_come_without_a_model_and_have_their_limits() {
+    let t = start().await;
+    let file = pdf(&token("rules-refused-"));
+    let mut both = with_rules(&file, "- r", false);
+    both["model"] = json!("read/good");
+    let mut none = with_rules(&file, "- r", false);
+    none["rules"] = Value::Null;
+    for (wrong, pointer) in [
+        (both, "/model"),
+        (none, "/model"),
+        (with_rules(&file, "  ", false), "/rules"),
+        (with_rules(&file, &"ñ".repeat(20_001), false), "/rules"),
+        (with_rules(&file, "a\u{0}b", false), "/rules"),
+    ] {
+        let problem = read(&t, wrong).await.problem(400, "VALIDATION_ERROR");
+        assert_eq!(problem["errors"][0]["pointer"], pointer);
+    }
+    assert!(stub::requests_for(&file).is_empty());
+    save(&t, 0, Value::Null).await;
+    read(&t, with_rules(&file, "- r", true))
+        .await
+        .problem(429, "LAB_CAP_REACHED");
+    assert!(stub::requests_for(&file).is_empty());
+    start().await;
+    reset_settings().await;
+}

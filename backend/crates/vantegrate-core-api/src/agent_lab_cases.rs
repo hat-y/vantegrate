@@ -900,17 +900,16 @@ async fn store(state: &AppState, principal: &Principal, draft: Draft) -> Result<
     kept
 }
 
-/// [`clean_name`] without the zero-width and direction characters, which hide or reorder text.
+/// The zero-width and direction characters, which hide or reorder text.
+pub(crate) fn is_hidden(c: char) -> bool {
+    matches!(c,
+        '\u{61c}' | '\u{180e}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
+        | '\u{2060}'..='\u{2069}' | '\u{feff}')
+}
+
+/// [`clean_name`] of what is seen.
 pub(crate) fn lab_file_name(raw: &str) -> String {
-    let visible: String = raw
-        .chars()
-        .filter(|c| {
-            !matches!(c,
-                '\u{61c}' | '\u{180e}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
-                | '\u{2060}'..='\u{2069}' | '\u{feff}')
-        })
-        .collect();
-    clean_name(&visible)
+    clean_name(&raw.chars().filter(|c| !is_hidden(*c)).collect::<String>())
 }
 
 async fn create(

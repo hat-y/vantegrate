@@ -2387,6 +2387,11 @@ export interface LabCredentialDto {
 	label: string;
 }
 
+/** The reading rules Arconte uses today: always there, never edited or deleted. */
+export interface LabCurrentInstructionsDto {
+	rules: string;
+}
+
 /** How often a datum failed, over the readings of a version. */
 export interface LabFieldFailuresDto {
 	/** A key of the fields of Arconte's documents, or `lines`. */
@@ -2396,6 +2401,70 @@ export interface LabFieldFailuresDto {
 	serious: boolean;
 	/** Failing it does not make a reading fail. */
 	onlyInforms: boolean;
+}
+
+/** Body of `POST /api/v1/admin/lab/instructions` (201 `LabInstructionsDto`). */
+export interface LabInstructionsCreateRequest {
+	/** Unique among the live ones, capitals apart. */
+	name: string;
+	/** Without it, the rules of today. */
+	rules?: string;
+}
+
+export enum LabTestStatus {
+	Running = "running",
+	/** Everything was read. */
+	Finished = "finished",
+	/** A person stopped it, or its key stopped working (`reason` says which). */
+	Stopped = "stopped",
+	/** It reached its maximum, or the cap of the month. */
+	CapReached = "cap-reached",
+}
+
+export enum LabVerdict {
+	Better = "better",
+	Worse = "worse",
+	NoDifference = "no-difference",
+	Undecided = "undecided",
+}
+
+/** The newest test that tried a version. */
+export interface LabInstructionsTestDto {
+	id: string;
+	status: LabTestStatus;
+	/** `null` while it runs. */
+	verdict?: LabVerdict;
+	createdAt: string;
+}
+
+/** A version of the reading rules of a company. */
+export interface LabInstructionsDto {
+	id: string;
+	name: string;
+	rules: string;
+	/** Sent back to change it. */
+	revision: number;
+	createdAt: string;
+	/** When its name or rules last changed. */
+	updatedAt: string;
+	deletedAt?: string;
+	lastTest?: LabInstructionsTestDto;
+}
+
+/**
+ * `GET /api/v1/admin/lab/instructions` (`?deleted=true` for the deleted ones): the last edited
+ * first.
+ */
+export interface LabInstructionsListDto {
+	current: LabCurrentInstructionsDto;
+	versions: LabInstructionsDto[];
+}
+
+/** Body of `PUT /api/v1/admin/lab/instructions/{id}`. */
+export interface LabInstructionsUpdateRequest {
+	name: string;
+	rules: string;
+	revision: number;
 }
 
 /** Where a cost per reading comes from. */
@@ -2415,13 +2484,6 @@ export interface LabModelEstimateDto {
 	/** `null`, and `source` too: nobody knows. */
 	costPerReadingMicroUsd?: number;
 	source?: LabCostSource;
-}
-
-export enum LabVerdict {
-	Better = "better",
-	Worse = "worse",
-	NoDifference = "no-difference",
-	Undecided = "undecided",
 }
 
 /** Why the verdict is that one; the first that applies in the order of S29. */
@@ -2497,16 +2559,18 @@ export interface LabModelResultDto {
 export interface LabReadRequest {
 	/** The document: a PDF, JPEG, PNG or WebP. */
 	base64: string;
-	/** The OpenRouter id of the model to try. */
-	model: string;
-	/** Read it also with the model in use. */
+	/** The OpenRouter id of the model to try. Without it, `rules` says what is tried. */
+	model?: string;
+	/** Reading rules to try, saved or not, with the model in use. */
+	rules?: string;
+	/** Read it also with what is in use: the model, or with `rules`, the rules of today. */
 	compare: boolean;
 }
 
 /** What one model read, and what it took. */
 export interface LabReadingDto {
 	model: string;
-	/** The one Arconte reads with today. */
+	/** The model, and the rules, Arconte reads with today. */
 	inUse: boolean;
 	/** Who served the model behind OpenRouter, when it says. */
 	provider?: string;
@@ -2723,13 +2787,15 @@ export interface LabTestCaseDetailDto {
 
 /**
  * Body of `POST /api/v1/admin/lab/tests` (201 `LabTestDto`). Exactly one of `group`, `fromTestId`
- * and `caseIds` says which cases.
+ * and `caseIds` says which cases, and exactly one of `models` and `instructionsId` what changes.
  */
 export interface LabTestCreateRequest {
 	/** One to three different OpenRouter ids; one may be the model in use (a control). */
 	models?: string[];
 	/** One model, as the first version asked; not read when `models` is there. */
 	model?: string;
+	/** A live version of the reading rules, tried with the model in use. */
+	instructionsId?: string;
 	group?: LabCaseGroup;
 	/** An ended test: the live cases that failed something that counts in any of its readings. */
 	fromTestId?: string;
@@ -2737,6 +2803,12 @@ export interface LabTestCreateRequest {
 	caseIds?: string[];
 	/** At most what Ajustes allows per test. */
 	maxCostCents: number;
+}
+
+/** The version of the reading rules a test tries, as it was named when the test started. */
+export interface LabTestInstructionsDto {
+	id: string;
+	name: string;
 }
 
 /** One model of a test in the list. */
@@ -2757,19 +2829,14 @@ export enum LabTestCasesFrom {
 	Chosen = "chosen",
 }
 
-export enum LabTestStatus {
-	Running = "running",
-	/** Everything was read. */
-	Finished = "finished",
-	/** A person stopped it, or its key stopped working (`reason` says which). */
-	Stopped = "stopped",
-	/** It reached its maximum, or the cap of the month. */
-	CapReached = "cap-reached",
-}
-
 /** A row of the list of tests. */
 export interface LabTestDto {
 	id: string;
+	/**
+	 * `null`: the test changes the model. Otherwise it changes the reading rules, and every model
+	 * here is the one in use.
+	 */
+	instructions?: LabTestInstructionsDto;
 	usedModel: string;
 	/** The models tried. Once ended: the ones that are better first, then by invoices passed. */
 	models: LabTestModelDto[];
@@ -2797,11 +2864,20 @@ export interface LabTestDto {
 	finishedAt?: string;
 }
 
+/** The reading rules a test copied when it started. */
+export interface LabTestRulesDto {
+	tried: string;
+	/** The ones of that day. */
+	current: string;
+}
+
 /** The result; `results` and the parts below it are empty until the test ends. */
 export interface LabTestDetailDto {
 	summary: LabTestDto;
 	/** Points of quality the test accepted to risk. */
 	marginPoints: number;
+	/** Only in a test of instructions. */
+	instructionsRules?: LabTestRulesDto;
 	/**
 	 * One per model tried: the ones that are better first, then by invoices passed. The better
 	 * ones were not compared with each other.
@@ -2847,7 +2923,9 @@ export interface LabTestEstimateDto {
  * create, while the form is filled. Nothing is stored or spent.
  */
 export interface LabTestEstimateRequest {
-	models: string[];
+	/** As to create: this or `instructionsId`. */
+	models?: string[];
+	instructionsId?: string;
 	group?: LabCaseGroup;
 	fromTestId?: string;
 	caseIds?: string[];
