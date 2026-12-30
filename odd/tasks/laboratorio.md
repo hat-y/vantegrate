@@ -95,7 +95,7 @@ Orden acordado con el dueño: A1 primero, después L1. Push y PR, solo con su pe
 - [x] **L7b** (S43-S48) Pantalla. Después de L7a, nunca a la vez.
 - [x] **L8a** (S49-S54) Servidor: partir el prompt, migración `0118`, versiones, pruebas y Probar con instrucciones, contrato. Rama `feat/agent-lab-instructions`. Riesgo: item 1, 3 y 4 (guarda copias en pruebas; el prompt lo usa Arconte; gasto y concurrencia).
 - [x] **L8b** (S55, S56) Pantalla. Después de L8a, nunca a la vez.
-- [ ] **L9a** (S57-S59) Servidor: el QR fiscal de un caso y de uno por revisar, contrato y tipos. Rama `feat/agent-lab-case-tables`. Riesgo: a definir con la revisión (ruta nueva sobre documentos de clientes).
+- [x] **L9a** (S57-S59) Servidor: el QR fiscal de un caso y de uno por revisar, contrato y tipos. Rama `feat/agent-lab-case-tables`. Riesgo: a definir con la revisión (ruta nueva sobre documentos de clientes). Commit `18ea2489`.
 - [x] **L9b** (S62, S63) «Facturas con fallas» por columnas. Independiente de L9a. Commit `accb5d85`.
 - [ ] **L9c** (S57, S59-S61, S63) El caso en tablas, con el QR. Después de L9a.
 
