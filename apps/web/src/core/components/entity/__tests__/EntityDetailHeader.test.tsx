@@ -8,7 +8,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { hydrateRoot } from 'react-dom/client';
+import { renderToString } from 'react-dom/server';
 import { PermissionProvider } from '../PermissionProvider';
 
 const mockToast = vi.fn();
@@ -30,6 +32,45 @@ vi.mock('next/navigation', () => ({
 }));
 
 const { default: EntityDetailHeader } = await import('../EntityDetailHeader');
+const { rememberList } = await import('../listReturn');
+
+describe('EntityDetailHeader — the breadcrumb goes back to the list as it was left', () => {
+  const header = <EntityDetailHeader objectKey="Product" slug="products" record={null} fields={[]}
+    objectLabels={{ label: 'Producto', pluralLabel: 'Productos' }} />;
+  const crumb = () => screen.getByRole('link', { name: 'Productos' });
+  beforeEach(() => window.sessionStorage.clear());
+  afterEach(() => cleanup());
+
+  it('goes to the plain list with nothing remembered', () => {
+    render(header);
+    expect(crumb().getAttribute('href')).toBe('/sellium/products');
+  });
+
+  it('takes the remembered address after hydrating the plain one, without a mismatch', async () => {
+    rememberList('/sellium/products', '?q=guante&sort=-priceCents&state=low&page=2');
+    const host = document.body.appendChild(document.createElement('div'));
+    host.innerHTML = renderToString(header);
+    expect(host.querySelector('nav a')?.getAttribute('href')).toBe('/sellium/products');
+    const onRecoverableError = vi.fn();
+    const root = await act(async () => hydrateRoot(host, header, { onRecoverableError }));
+    expect(host.querySelector('nav a')?.getAttribute('href')).toBe(
+      '/sellium/products?q=guante&sort=-priceCents&state=low&page=2',
+    );
+    expect(onRecoverableError).not.toHaveBeenCalled();
+    act(() => root.unmount());
+    host.remove();
+  });
+
+  it.each([
+    ['pressing it', (el: HTMLElement) => fireEvent.pointerDown(el)],
+    ['reaching it with the keyboard', (el: HTMLElement) => fireEvent.focus(el)],
+  ])('reads the address again on %s', (_name, use) => {
+    render(header);
+    rememberList('/sellium/products', '?q=nitrilo');
+    use(crumb());
+    expect(crumb().getAttribute('href')).toBe('/sellium/products?q=nitrilo');
+  });
+});
 
 describe('EntityDetailHeader — FE-007 status toast', () => {
   beforeEach(() => {

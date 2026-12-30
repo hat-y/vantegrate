@@ -253,13 +253,30 @@ describe('filters and counts', () => {
     await waitFor(() => expect(f.last('GET', '/api/arconte/documents')?.url.searchParams.get('days')).toBe('all'));
   });
 
+  it('keeps the pending work global under a chip, in plural, and names no period for every date', async () => {
+    seedNav('days=0&status=review');
+    installFetch(
+      (c) => (c.url.pathname === '/api/arconte/settings' ? json(SETTINGS) : undefined),
+      (c) =>
+        c.url.pathname === '/api/arconte/documents'
+          ? json(listOf([], { summary: { toReview: 6, readyToExport: 3, straightThroughPct: 40 } }))
+          : undefined,
+    );
+    renderWithProviders(<InboxPage />);
+    expect((await screen.findByText(/En toda la mesa/)).textContent).toBe(
+      'En toda la mesa: 6 por revisar o aprobar · 3 listos para exportar',
+    );
+    expect(screen.getByText(/sin que nadie/).textContent).toBe('40% pasan sin que nadie los toque');
+  });
+
   it('shows the summary line of the API and hides a column chosen in Columnas', async () => {
     api();
     renderWithProviders(<InboxPage />);
     await screen.findByTestId('arconte-row-ARC-000005');
-    expect(screen.getByText(/para revisar/).textContent).toContain('2 para revisar');
-    expect(screen.getByText(/para revisar/).textContent).toContain('1 listos para exportar');
-    expect(screen.getByText(/para revisar/).textContent).toContain('50% pasan sin que nadie los toque');
+    expect(screen.getByText(/En toda la mesa/).textContent).toBe(
+      'En toda la mesa: 2 por revisar o aprobar · 1 listo para exportar',
+    );
+    expect(screen.getByText(/sin que nadie/).textContent).toBe('En el período, 50% pasan sin que nadie los toque');
 
     expect(screen.getByRole('columnheader', { name: 'Confianza' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Columnas' }));

@@ -539,6 +539,17 @@ function exportQuery(
   return query.toString();
 }
 
+/** What a count and a list ask, to tell whether one answers for the other. */
+function askedOf(
+  search: string,
+  filter: Record<string, unknown>,
+  logic: string | null,
+  lowStock: boolean,
+): string {
+  const conditions = Object.entries(filter).sort(([a], [b]) => a.localeCompare(b));
+  return JSON.stringify([search.trim(), conditions, logic, lowStock]);
+}
+
 /** The question of the list within the chosen state, when the two can be asked together. */
 function inState(url: ParsedUrlState, chosen: ListState | undefined): ParsedUrlState {
   const next = chosen ? withState(url, chosen) : undefined;
@@ -794,6 +805,8 @@ export default async function EntityList({
     Boolean(url.activeSearch) || Boolean(applied) || Boolean(productName) || Object.keys(url.listFilter).length > 0;
   // Each state's own count, asked like the list: its search and filters, one row.
   const stateLinks: ListStateLink[] = [];
+  // The one of those counts that asks what the rows on screen ask, if any and if it was read.
+  let countedRows: number | undefined;
   if (states.length > 0 && !badFilter) {
     // A link of the Panel lists without the view's filters: the other states keep it so.
     const keepsViewOut = address.get('lowStock') === '1' && view !== null && view.filters.clauses.length > 0;
@@ -822,7 +835,12 @@ export default async function EntityList({
         }
       }),
     );
-    offered.forEach(({ state }, i) => {
+    const listedNow = inState(url, chosen);
+    const rowsAsk = askedOf(listedNow.activeSearch, listedNow.listFilter, listedNow.filterLogic, listedNow.lowStock);
+    offered.forEach(({ state, question }, i) => {
+      if (askedOf(question.activeSearch, question.filter, question.filterLogic, question.lowStock) === rowsAsk) {
+        countedRows = counts[i] ?? undefined;
+      }
       const query = new URLSearchParams(address);
       for (const key of ['state', 'lowStock', 'page', 'cursor']) query.delete(key);
       if (state) query.set('state', state.id);
@@ -910,6 +928,7 @@ export default async function EntityList({
   let totalPages: number | undefined;
   let totalCount: number | undefined;
   if (isCursorEnvelope(result)) {
+    totalCount = countedRows;
     const cursorEnv: RecordListCursorEnvelope = result;
     const viewParams = url.flatParams;
     prevHref = url.cursor

@@ -47,7 +47,7 @@ export interface PaginationProps {
   /** Page numbers to render in legacy mode (pre-computed by the parent). */
   pageNumbers?: number[];
   mode: PaginationMode;
-  /** Records in the whole result, when the list knows it. */
+  /** Records in the whole result, when the list knows it. In cursor mode it is said without a range. */
   total?: number;
   /** What is being counted. */
   noun?: { one: string; other: string };
@@ -177,10 +177,19 @@ export default function Pagination({
   countTestId = 'pagination-count',
 }: PaginationProps) {
   const counted = (n: number) => (n === 1 ? noun.one : noun.other);
-  const countLabel =
-    total === undefined
-      ? `${itemCount} ${counted(itemCount)}`
-      : pageRangeLabel(currentPage ?? 1, pageSize, total, counted(total));
+  // Past the first page a cursor list does not know its position: the total, never a range.
+  const onePage = prevHref === null && nextHref === null;
+  let countLabel: string;
+  if (mode === 'cursor' && !onePage) {
+    countLabel =
+      total === undefined
+        ? `${itemCount} en esta página`
+        : `${total.toLocaleString('es-AR')} ${counted(total)}`;
+  } else if (mode === 'cursor' || total === undefined) {
+    countLabel = `${itemCount} ${counted(itemCount)}`;
+  } else {
+    countLabel = pageRangeLabel(currentPage ?? 1, pageSize, total, counted(total));
+  }
 
   const numbers =
     mode === 'legacy' && totalPages !== undefined && totalPages > 1
