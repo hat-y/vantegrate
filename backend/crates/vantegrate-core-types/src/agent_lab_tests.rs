@@ -1,5 +1,6 @@
 //! The tests of the Laboratory (`/api/v1/admin/lab/tests`): the model in use against one to three
-//! others, over the same cases. The one in use reads once for all of them.
+//! others, over the same cases, where the one in use reads once for all of them; or the reading
+//! rules of today against a version of the company, both read by the model in use.
 
 use serde::{Deserialize, Serialize};
 use typeshare::typeshare;
@@ -87,7 +88,7 @@ pub enum LabTestCasesFrom {
 }
 
 /// Body of `POST /api/v1/admin/lab/tests` (201 `LabTestDto`). Exactly one of `group`, `fromTestId`
-/// and `caseIds` says which cases.
+/// and `caseIds` says which cases, and exactly one of `models` and `instructionsId` what changes.
 #[typeshare]
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -96,6 +97,8 @@ pub struct LabTestCreateRequest {
     pub models: Option<Vec<String>>,
     /// One model, as the first version asked; not read when `models` is there.
     pub model: Option<String>,
+    /// A live version of the reading rules, tried with the model in use.
+    pub instructions_id: Option<String>,
     pub group: Option<LabCaseGroup>,
     /// An ended test: the live cases that failed something that counts in any of its readings.
     pub from_test_id: Option<String>,
@@ -111,7 +114,9 @@ pub struct LabTestCreateRequest {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LabTestEstimateRequest {
-    pub models: Vec<String>,
+    /// As to create: this or `instructionsId`.
+    pub models: Option<Vec<String>>,
+    pub instructions_id: Option<String>,
     pub group: Option<LabCaseGroup>,
     pub from_test_id: Option<String>,
     pub case_ids: Option<Vec<String>>,
@@ -181,12 +186,34 @@ pub struct LabTestModelDto {
     pub reason: Option<LabVerdictReason>,
 }
 
+/// The version of the reading rules a test tries, as it was named when the test started.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LabTestInstructionsDto {
+    pub id: String,
+    pub name: String,
+}
+
+/// The reading rules a test copied when it started.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LabTestRulesDto {
+    pub tried: String,
+    /// The ones of that day.
+    pub current: String,
+}
+
 /// A row of the list of tests.
 #[typeshare]
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LabTestDto {
     pub id: String,
+    /// `null`: the test changes the model. Otherwise it changes the reading rules, and every model
+    /// here is the one in use.
+    pub instructions: Option<LabTestInstructionsDto>,
     pub used_model: String,
     /// The models tried. Once ended: the ones that are better first, then by invoices passed.
     pub models: Vec<LabTestModelDto>,
@@ -333,6 +360,8 @@ pub struct LabTestDetailDto {
     pub summary: LabTestDto,
     /// Points of quality the test accepted to risk.
     pub margin_points: i32,
+    /// Only in a test of instructions.
+    pub instructions_rules: Option<LabTestRulesDto>,
     /// One per model tried: the ones that are better first, then by invoices passed. The better
     /// ones were not compared with each other.
     pub results: Vec<LabModelResultDto>,

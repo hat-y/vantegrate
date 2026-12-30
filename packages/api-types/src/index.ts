@@ -2787,13 +2787,15 @@ export interface LabTestCaseDetailDto {
 
 /**
  * Body of `POST /api/v1/admin/lab/tests` (201 `LabTestDto`). Exactly one of `group`, `fromTestId`
- * and `caseIds` says which cases.
+ * and `caseIds` says which cases, and exactly one of `models` and `instructionsId` what changes.
  */
 export interface LabTestCreateRequest {
 	/** One to three different OpenRouter ids; one may be the model in use (a control). */
 	models?: string[];
 	/** One model, as the first version asked; not read when `models` is there. */
 	model?: string;
+	/** A live version of the reading rules, tried with the model in use. */
+	instructionsId?: string;
 	group?: LabCaseGroup;
 	/** An ended test: the live cases that failed something that counts in any of its readings. */
 	fromTestId?: string;
@@ -2801,6 +2803,12 @@ export interface LabTestCreateRequest {
 	caseIds?: string[];
 	/** At most what Ajustes allows per test. */
 	maxCostCents: number;
+}
+
+/** The version of the reading rules a test tries, as it was named when the test started. */
+export interface LabTestInstructionsDto {
+	id: string;
+	name: string;
 }
 
 /** One model of a test in the list. */
@@ -2824,6 +2832,11 @@ export enum LabTestCasesFrom {
 /** A row of the list of tests. */
 export interface LabTestDto {
 	id: string;
+	/**
+	 * `null`: the test changes the model. Otherwise it changes the reading rules, and every model
+	 * here is the one in use.
+	 */
+	instructions?: LabTestInstructionsDto;
 	usedModel: string;
 	/** The models tried. Once ended: the ones that are better first, then by invoices passed. */
 	models: LabTestModelDto[];
@@ -2851,11 +2864,20 @@ export interface LabTestDto {
 	finishedAt?: string;
 }
 
+/** The reading rules a test copied when it started. */
+export interface LabTestRulesDto {
+	tried: string;
+	/** The ones of that day. */
+	current: string;
+}
+
 /** The result; `results` and the parts below it are empty until the test ends. */
 export interface LabTestDetailDto {
 	summary: LabTestDto;
 	/** Points of quality the test accepted to risk. */
 	marginPoints: number;
+	/** Only in a test of instructions. */
+	instructionsRules?: LabTestRulesDto;
 	/**
 	 * One per model tried: the ones that are better first, then by invoices passed. The better
 	 * ones were not compared with each other.
@@ -2901,7 +2923,9 @@ export interface LabTestEstimateDto {
  * create, while the form is filled. Nothing is stored or spent.
  */
 export interface LabTestEstimateRequest {
-	models: string[];
+	/** As to create: this or `instructionsId`. */
+	models?: string[];
+	instructionsId?: string;
 	group?: LabCaseGroup;
 	fromTestId?: string;
 	caseIds?: string[];

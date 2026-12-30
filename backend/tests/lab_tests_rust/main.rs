@@ -8,6 +8,7 @@ mod stub;
 
 mod access;
 mod engine;
+mod instruction_tests;
 mod instructions;
 mod migration;
 mod models;

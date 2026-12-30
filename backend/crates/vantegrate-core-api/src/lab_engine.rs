@@ -508,6 +508,16 @@ fn model_of<'a>(test: &'a LabTestRow, trial: &LabTrialRow) -> &'a str {
     }
 }
 
+/// The reading rules of a test of instructions, from its copies; `None` in a test of models, which
+/// reads like Arconte.
+fn rules_of<'a>(test: &'a LabTestRow, trial: &LabTrialRow) -> Option<&'a str> {
+    if trial.tried {
+        test.instructions_rules.as_deref()
+    } else {
+        test.current_rules.as_deref()
+    }
+}
+
 /// The readings left `running` by a slice that is gone.
 async fn bury(tx: &mut TenantTx, test: &LabTestRow) -> Result<(), StoreError> {
     for trial in tx.lab_trials(test.id, None).await? {
@@ -908,11 +918,11 @@ async fn read(
         let payer = slice.payer.clone();
         let mime = case.content_type.clone();
         let model = model_of(&slice.test, trial).to_string();
+        let rules = rules_of(&slice.test, trial).map(str::to_string);
         calls.spawn(async move {
-            (
-                i,
-                try_model(&payer, base64, mime, timeout, &model, None).await,
-            )
+            let rules = rules.as_deref();
+            let call = try_model(&payer, base64, mime, timeout, &model, rules).await;
+            (i, call)
         });
     }
     let mut failure = None;
