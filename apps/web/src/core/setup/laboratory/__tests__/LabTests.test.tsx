@@ -1157,3 +1157,100 @@ describe('Laboratorio › una prueba de tres modelos', () => {
     expect(await screen.findByText(eyebrow)).toBeTruthy();
   });
 });
+
+describe('Laboratorio › una prueba de instrucciones (S52, S53, S55)', () => {
+  const CURRENCY = '- "moneda" es el código ISO. El signo "$" solo es ARS.';
+  const instructions = { id: 'v1', name: 'Moneda en pesos' };
+  const summary = (over: Partial<LabTestDto> = {}) =>
+    test_({ instructions, triedModel: USED, models: [{ model: USED, verdict: 'better', reason: 'wins-more' }] as never, ...over });
+  const detail = (over: Partial<LabTestDetailDto> = {}) => {
+    const d = result({ summary: summary(), ...over });
+    return {
+      ...d,
+      instructionsRules: { current: CURRENCY, tried: `${CURRENCY}\n- Los sellos no cuentan.` },
+      results: d.results.map((r) => ({ ...r, model: USED, tried: { ...r.tried, model: USED } })),
+    };
+  };
+  const routes: Record<string, Route> = {
+    'GET /tests': () => ({ body: { tests: [summary()] } }),
+    'GET /tests/t1': () => ({ body: detail() }),
+  };
+
+  it('is listed with the name of the version, against today’s', async () => {
+    open(routes);
+    const table = await screen.findByRole('table', { name: 'Pruebas' });
+    expect(within(table).getAllByRole('columnheader')[0].textContent).toBe('Qué se probó');
+    expect(within(table).getAllByRole('row')[1].textContent).toContain('Moneda en pesosContra las de hoy');
+  });
+
+  it('says what changed with the copies of the test, and says «las de hoy» in the result', async () => {
+    at('&vista=pruebas&prueba=t1');
+    const { sent } = open(routes);
+    const changed = await screen.findByRole('region', { name: 'Qué cambió' });
+    expect(changed.textContent).toContain('Los sellos no cuentan.');
+    expect(sent.some((s) => s.url.startsWith('/instructions'))).toBe(false);
+    const panel = screen.getByRole('region', { name: 'Conviene' });
+    expect(panel.textContent).toContain('Lee bien bastantes más facturas que las de hoy.');
+    expect(panel.textContent).toContain('A pruebaMoneda en pesos');
+    await waitFor(() => expect(panel.textContent).toContain('ModeloGemini Lite'));
+    const sides = screen.getByRole('table', { name: 'Las dos' });
+    expect(within(sides).getAllByRole('columnheader').map((h) => h.textContent)).toEqual([
+      'Medida',
+      'Las de hoy',
+      'A prueba',
+    ]);
+    const failures = screen.getByRole('table', { name: 'Datos que fallan' });
+    expect(within(failures).getAllByRole('columnheader')[1].textContent).toBe('Las de hoy');
+    const invoices = screen.getByRole('table', { name: 'Facturas con fallas' });
+    expect(invoices.textContent).toContain('Pasó: las de hoy 3 de 3 · a prueba 1 de 3');
+    expect(invoices.textContent).toContain('Las de hoy: Renglones');
+    expect(document.body.textContent).not.toMatch(/[Ee]l de hoy|modelo probado/);
+  });
+
+  it.each([
+    ['serious-failure', 'En algunas facturas, esta versión se equivoca en datos graves más que las de hoy.'],
+    ['loses-more', 'Esta versión falla en bastantes más facturas de las que mejora.'],
+    ['cheaper', 'Sale más barata o tarda menos'],
+    ['serious-to-review', 'En algunas facturas, esta versión tuvo errores graves más veces que las de hoy'],
+    ['not-proven', 'no se pudo comprobar que una sea mejor que la otra. No quiere decir que sean iguales.'],
+  ])('gives the reason «%s» about the version, not about a model', async (reason, sentence) => {
+    at('&vista=pruebas&prueba=t1');
+    open({ ...routes, 'GET /tests/t1': () => ({ body: detail({ summary: summary({ reason: reason as never }) }) }) });
+    await screen.findByRole('region', { name: 'Qué cambió' });
+    expect(document.body.textContent).toContain(sentence);
+  });
+
+  it('shows the progress against today’s', async () => {
+    at('&vista=pruebas&prueba=t1');
+    const going = running({ instructions, triedModel: USED, models: [{ model: USED }] as never });
+    open({ 'GET /tests/t1': () => ({ body: detail({ summary: going, results: [], cases: [] }) }) });
+    expect(await screen.findByRole('heading', { name: 'Moneda en pesos contra las de hoy' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Qué cambió' })).toBeTruthy();
+  });
+
+  it('names the two sides of an invoice after the instructions', async () => {
+    at('&vista=pruebas&prueba=t1&caso=c1');
+    open({
+      ...routes,
+      'GET /tests/t1/cases/c1': () => ({
+        body: { ...invoice, trials: invoice.trials.map((t) => ({ ...t, model: USED })) },
+      }),
+    });
+    const table = await screen.findByRole('table', { name: 'Las tres lecturas' });
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual([
+      'Dato',
+      'Tenía que decir',
+      'Las de hoy',
+      'A prueba',
+    ]);
+    expect(document.body.textContent).toContain('A prueba, lectura 3: El modelo no contestó.');
+    expect(document.body.textContent).not.toMatch(/[Ee]l de hoy/);
+  });
+
+  it('is named by its version among the ones to take the failed invoices from', async () => {
+    open(routes);
+    const modal = await newTest();
+    fireEvent.change(modal.getByLabelText('Facturas'), { target: { value: 'failed' } });
+    expect(modal.getByRole('option', { name: /20\/12\/2026 · Moneda en pesos/ })).toBeTruthy();
+  });
+});

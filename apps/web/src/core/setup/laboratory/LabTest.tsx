@@ -8,6 +8,7 @@ import type {
   LabTestCaseDto,
   LabTestCaseModelDto,
   LabTestDetailDto,
+  LabTestDto,
   LabVerdictReason,
   LabVersionResultDto,
 } from '@vantegrate/api-types';
@@ -26,6 +27,7 @@ import {
 } from '@/core/setup/components/ui';
 import { LoadFailure } from '@/core/setup/components/ui/LoadFailure';
 import { POLL_MS, TESTS_KEY, tests } from './api';
+import { RulesChanges } from './RulesChanges';
 import { useModelName } from './useModelName';
 import { formatMicroUsd, formatSpent, labelOf, voucherOf } from './values';
 import { SETTINGS_HREF } from './section';
@@ -40,6 +42,19 @@ const WHOLE = 'whitespace-normal! [overflow-wrap:anywhere]';
 const AFTER_LABEL = '[&>div:first-child]:inline';
 const heading = (name: string) => <span className={`block ${WHOLE}`}>{name}</span>;
 
+/** What the models or versions tried are compared with. */
+const usedName = (test: LabTestDto) => (test.instructions ? 'Las de hoy' : 'El de hoy');
+
+/** What a test of instructions changed, from the copies it took when it started. */
+function Changed({ detail }: { detail: LabTestDetailDto }) {
+  const rules = detail.instructionsRules;
+  return rules ? (
+    <SetupSection id="que-cambio" title="Qué cambió">
+      <RulesChanges current={rules.current} tried={rules.tried} />
+    </SetupSection>
+  ) : null;
+}
+
 function Running({ detail, canRun }: { detail: LabTestDetailDto; canRun: boolean }) {
   const client = useQueryClient();
   const [asking, setAsking] = useState(false);
@@ -53,46 +68,56 @@ function Running({ detail, canRun }: { detail: LabTestDetailDto; canRun: boolean
     },
   });
   return (
-    <SetupSection id="avance" title={`${test.models.map((m) => nameOf(m.model)).join(', ')} contra ${nameOf(test.usedModel)}`}>
-      <p className="text-sm font-semibold text-text-main">{progressOf(test)}</p>
-      <progress
-        aria-label="Avance de la prueba"
-        className="h-2 w-full appearance-none overflow-hidden rounded-full bg-surface-alt [&::-moz-progress-bar]:bg-primary [&::-webkit-progress-bar]:bg-surface-alt [&::-webkit-progress-value]:bg-primary"
-        value={test.readingsDone}
-        max={test.readingsTotal}
-      />
-      <p className="text-sm text-text-muted">
-        {`Gastado ${formatSpent(test.costMicroUsd, test.unknownCosts)} de ${formatUsd(test.maxCostCents)}`}
-      </p>
-      {/* Asked to stop: it stays `running` until the readings in course are saved. */}
-      {!canRun ? null : stop.isSuccess ? (
-        <p role="status" className="text-sm text-text-main">
-          Frenando…
+    <>
+      <SetupSection
+        id="avance"
+        title={
+          test.instructions
+            ? `${test.instructions.name} contra las de hoy`
+            : `${test.models.map((m) => nameOf(m.model)).join(', ')} contra ${nameOf(test.usedModel)}`
+        }
+      >
+        <p className="text-sm font-semibold text-text-main">{progressOf(test)}</p>
+        <progress
+          aria-label="Avance de la prueba"
+          className="h-2 w-full appearance-none overflow-hidden rounded-full bg-surface-alt [&::-moz-progress-bar]:bg-primary [&::-webkit-progress-bar]:bg-surface-alt [&::-webkit-progress-value]:bg-primary"
+          value={test.readingsDone}
+          max={test.readingsTotal}
+        />
+        <p className="text-sm text-text-muted">
+          {`Gastado ${formatSpent(test.costMicroUsd, test.unknownCosts)} de ${formatUsd(test.maxCostCents)}`}
         </p>
-      ) : (
-        <button type="button" className={setupBtn} disabled={stop.isPending} onClick={() => setAsking(true)}>
-          Frenar
-        </button>
-      )}
-      {stop.error ? (
-        <p role="alert" className="text-sm font-medium text-status-danger">
-          {userMessage(stop.error, 'No se pudo frenar la prueba. Intentá de nuevo.')}
-        </p>
-      ) : null}
-      <ConfirmDialog
-        open={asking}
-        onClose={() => setAsking(false)}
-        onCancel={() => setAsking(false)}
-        onConfirm={() => {
-          setAsking(false);
-          stop.mutate();
-        }}
-        title="¿Frenar la prueba?"
-        description="Lo que ya se leyó se conserva."
-        message={null}
-        confirmLabel="Frenar"
-      />
-    </SetupSection>
+        {/* Asked to stop: it stays `running` until the readings in course are saved. */}
+        {!canRun ? null : stop.isSuccess ? (
+          <p role="status" className="text-sm text-text-main">
+            Frenando…
+          </p>
+        ) : (
+          <button type="button" className={setupBtn} disabled={stop.isPending} onClick={() => setAsking(true)}>
+            Frenar
+          </button>
+        )}
+        {stop.error ? (
+          <p role="alert" className="text-sm font-medium text-status-danger">
+            {userMessage(stop.error, 'No se pudo frenar la prueba. Intentá de nuevo.')}
+          </p>
+        ) : null}
+        <ConfirmDialog
+          open={asking}
+          onClose={() => setAsking(false)}
+          onCancel={() => setAsking(false)}
+          onConfirm={() => {
+            setAsking(false);
+            stop.mutate();
+          }}
+          title="¿Frenar la prueba?"
+          description="Lo que ya se leyó se conserva."
+          message={null}
+          confirmLabel="Frenar"
+        />
+      </SetupSection>
+      <Changed detail={detail} />
+    </>
   );
 }
 
@@ -190,7 +215,7 @@ function Versions({ detail }: { detail: LabTestDetailDto }) {
   const minWidth = several ? 130 : 180;
   const columns: DataTableColumn<Measure>[] = [
     { key: 'measure', header: 'Medida', minWidth: several ? 150 : 200, rowHeader: true, cell: (m) => heading(m.label) },
-    { key: 'used', header: 'El de hoy', minWidth, cell: used },
+    { key: 'used', header: usedName(summary), minWidth, cell: used },
     ...results.map((r) => ({
       key: r.model,
       header: triedName(r.model),
@@ -202,21 +227,25 @@ function Versions({ detail }: { detail: LabTestDetailDto }) {
   return (
     <SetupSection
       id="versiones"
-      title={several ? 'Lado a lado' : 'Los dos, lado a lado'}
-      hint={`El de hoy: ${nameOf(summary.usedModel)}.${several ? '' : ` A prueba: ${names[0]}.`}`}
+      title={several ? 'Lado a lado' : summary.instructions ? 'Las dos, lado a lado' : 'Los dos, lado a lado'}
+      hint={
+        summary.instructions
+          ? undefined
+          : `El de hoy: ${nameOf(summary.usedModel)}.${several ? '' : ` A prueba: ${names[0]}.`}`
+      }
     >
       <DataTable
         rows={measures}
         columns={columns}
         rowKey={(m) => m.key}
-        ariaLabel={several ? 'Los modelos' : 'Los dos modelos'}
+        ariaLabel={summary.instructions ? 'Las dos' : several ? 'Los modelos' : 'Los dos modelos'}
         renderMobileCard={(m) => (
           <SetupRowCard
             dense
             title={m.label}
             lines={[
               <div key="used" className={AFTER_LABEL}>
-                El de hoy: {used(m)}
+                {usedName(summary)}: {used(m)}
               </div>,
               ...results.map((r) => (
                 <div key={r.model} className={AFTER_LABEL}>
@@ -254,7 +283,9 @@ function failuresOf(results: LabModelResultDto[]): Failure[] {
   return results.length > 1 ? rows.sort((a, b) => most(b) - most(a)) : rows;
 }
 
-function FailuresTable({ rows, label, results }: { rows: Failure[]; label: string; results: LabModelResultDto[] }) {
+type FailureData = { results: LabModelResultDto[]; usedLabel: string };
+
+function FailuresTable({ rows, label, results, usedLabel }: { rows: Failure[]; label: string } & FailureData) {
   const nameOf = useModelName();
   const triedName = useTriedName(results[0].used.model, results.length > 1);
   const names = results.map((r) => nameOf(r.model));
@@ -272,7 +303,7 @@ function FailuresTable({ rows, label, results }: { rows: Failure[]; label: strin
       ariaLabel={label}
       columns={[
         { key: 'field', header: 'Dato', minWidth: 160, rowHeader: true, cell: name },
-        { key: 'used', header: 'El de hoy', minWidth: 100, align: 'right' as const, cell: used },
+        { key: 'used', header: usedLabel, minWidth: 100, align: 'right' as const, cell: used },
         ...results.map((r, index) => ({
           key: r.model,
           header: triedName(r.model),
@@ -290,11 +321,11 @@ function FailuresTable({ rows, label, results }: { rows: Failure[]; label: strin
             results.length > 1
               ? [
                   <div key="used" className={AFTER_LABEL}>
-                    El de hoy: {used(f)}
+                    {usedLabel}: {used(f)}
                   </div>,
                   ...results.map((r, i) => `${triedName(r.model)}: ${f.tried[i]}`),
                 ]
-              : [`El de hoy: ${f.used[0]} · A prueba: ${f.tried[0]}`]
+              : [`${usedLabel}: ${f.used[0]} · A prueba: ${f.tried[0]}`]
           }
         />
       )}
@@ -302,18 +333,18 @@ function FailuresTable({ rows, label, results }: { rows: Failure[]; label: strin
   );
 }
 
-function Failures({ results }: { results: LabModelResultDto[] }) {
+function Failures({ results, usedLabel }: FailureData) {
   const fields = failuresOf(results);
   const counted = fields.filter((f) => !f.onlyInforms);
   const informs = fields.filter((f) => f.onlyInforms);
   if (fields.length === 0) return null;
   return (
     <SetupSection id="datos" title="Qué datos fallan">
-      {counted.length > 0 ? <FailuresTable rows={counted} label="Datos que fallan" results={results} /> : null}
+      {counted.length > 0 ? <FailuresTable rows={counted} label="Datos que fallan" results={results} usedLabel={usedLabel} /> : null}
       {informs.length > 0 ? (
         <>
           <h3 className="text-sm font-semibold text-text-main">Solo informan, no deciden</h3>
-          <FailuresTable rows={informs} label="Datos que solo informan" results={results} />
+          <FailuresTable rows={informs} label="Datos que solo informan" results={results} usedLabel={usedLabel} />
         </>
       ) : null}
     </SetupSection>
@@ -354,18 +385,18 @@ function Outcome({ invoice: c, triedName }: { invoice: LabTestCaseDto; triedName
   );
 }
 
-function passedOf(c: LabTestCaseDto, triedName: (model: string) => string): string {
+function passedOf(c: LabTestCaseDto, triedName: (model: string) => string, used: string): string {
   const several = c.models.length > 1;
   return [
-    `Pasó: el de hoy ${c.usedPassed} de ${c.usedRead}`,
+    `Pasó: ${used.toLowerCase()} ${c.usedPassed} de ${c.usedRead}`,
     ...c.models.map((m) => `${several ? triedName(m.model) : 'a prueba'} ${m.passed} de ${m.read}`),
   ].join(' · ');
 }
 
-function failedOf(c: LabTestCaseDto, triedName: (model: string) => string): string {
+function failedOf(c: LabTestCaseDto, triedName: (model: string) => string, used: string): string {
   const list = (fields: string[]) => fields.map(labelOf).join(', ');
   return [
-    c.usedFailed.length ? `El de hoy: ${list(c.usedFailed)}` : null,
+    c.usedFailed.length ? `${used}: ${list(c.usedFailed)}` : null,
     ...c.models.map((m) => (m.failed.length ? `${triedName(m.model)}: ${list(m.failed)}` : null)),
   ]
     .filter(Boolean)
@@ -376,6 +407,7 @@ function Invoices({ detail, onOpen }: { detail: LabTestDetailDto; onOpen: (caseI
   const nameOf = useModelName();
   const several = detail.results.length > 1;
   const triedName = useTriedName(detail.summary.usedModel, several);
+  const used = usedName(detail.summary);
   if (detail.cases.length === 0) return null;
   const title = (c: LabTestCaseDto) => (
     <button type="button" className={`${setupRowLink} ${WHOLE}`} onClick={() => onOpen(c.id)}>
@@ -427,8 +459,8 @@ function Invoices({ detail, onOpen }: { detail: LabTestDetailDto; onOpen: (caseI
             minWidth: 260,
             cell: (c) => (
               <div className="whitespace-normal">
-                {failedOf(c, triedName)}
-                <span className="block text-text-muted">{passedOf(c, triedName)}</span>
+                {failedOf(c, triedName, used)}
+                <span className="block text-text-muted">{passedOf(c, triedName, used)}</span>
               </div>
             ),
           },
@@ -439,8 +471,8 @@ function Invoices({ detail, onOpen }: { detail: LabTestDetailDto; onOpen: (caseI
             lines={[
               voucherOf(c),
               <Outcome key="outcome" invoice={c} triedName={triedName} />,
-              failedOf(c, triedName),
-              passedOf(c, triedName),
+              failedOf(c, triedName, used),
+              passedOf(c, triedName, used),
             ]}
           />
         )}
@@ -479,7 +511,7 @@ function Ended({ detail, onOpen }: { detail: LabTestDetailDto; onOpen: (caseId: 
   const several = detail.results.length > 1;
   const reasons = several ? detail.results.map((r) => r.reason) : [test.reason];
   const facts: (readonly [string, React.ReactNode])[] = [
-    ['El de hoy', nameOf(test.usedModel)],
+    [test.instructions ? 'Modelo' : 'El de hoy', nameOf(test.usedModel)],
     ['Gastó', formatSpent(test.costMicroUsd, test.unknownCosts)],
     ['Fecha', formatBusinessDate(test.createdAt)],
   ];
@@ -489,7 +521,9 @@ function Ended({ detail, onOpen }: { detail: LabTestDetailDto; onOpen: (caseId: 
         id="resultado"
         eyebrow={`Resultado · ${casesHeadline(test)}`}
         title={several ? `${detail.results.length} modelos contra el de hoy` : verdictLabel(test.verdict!)}
-        subtitle={!several && test.reason ? reasonText(test.reason, detail.marginPoints) : undefined}
+        subtitle={
+          !several && test.reason ? reasonText(test.reason, detail.marginPoints, !!test.instructions) : undefined
+        }
         status={
           test.status === 'stopped' ? 'Frenada' : test.status === 'cap-reached' ? 'Llegó al máximo' : undefined
         }
@@ -500,10 +534,15 @@ function Ended({ detail, onOpen }: { detail: LabTestDetailDto; onOpen: (caseId: 
             Ir a Ajustes
           </Link>
         ) : null}
-        <SetupPanelFacts facts={several ? facts : [['A prueba', nameOf(test.triedModel)], ...facts]} />
+        <SetupPanelFacts
+          facts={
+            several ? facts : [['A prueba', test.instructions?.name ?? nameOf(test.triedModel)], ...facts]
+          }
+        />
       </SetupPanel>
+      <Changed detail={detail} />
       <Versions detail={detail} />
-      <Failures results={detail.results} />
+      <Failures results={detail.results} usedLabel={usedName(test)} />
       <Invoices detail={detail} onOpen={onOpen} />
     </>
   );
