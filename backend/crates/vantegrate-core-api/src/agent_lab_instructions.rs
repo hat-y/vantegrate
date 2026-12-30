@@ -97,6 +97,17 @@ fn not_found() -> ApiError {
     )
 }
 
+/// [`writing`], refused in the words of this page.
+async fn editing(tx: &mut TenantTx, principal: &Principal) -> Result<(), ApiError> {
+    writing(tx, principal).await.map_err(|e| {
+        if e.status == StatusCode::FORBIDDEN {
+            ApiError::forbidden("No tenés permiso para cambiar las instrucciones del Laboratorio")
+        } else {
+            e
+        }
+    })
+}
+
 async fn ensure_free(tx: &mut TenantTx, name: &str, except: Uuid) -> Result<(), ApiError> {
     if name.to_lowercase() == IN_USE
         || tx
@@ -235,7 +246,7 @@ async fn create(
     let name = checked(&req.name, rules)?;
     let actor = principal.user.id;
     let mut tx = begin(&state, &principal.tenant).await?;
-    writing(&mut tx, &principal).await?;
+    editing(&mut tx, &principal).await?;
     let id = new_id();
     ensure_free(&mut tx, &name, id).await?;
     tx.insert_lab_instructions(id, &name, rules, actor)
@@ -258,7 +269,7 @@ async fn update(
     let name = checked(&req.name, &req.rules)?;
     let actor = principal.user.id;
     let mut tx = begin(&state, &principal.tenant).await?;
-    writing(&mut tx, &principal).await?;
+    editing(&mut tx, &principal).await?;
     let row = find(&mut tx, &id).await?;
     if row.deleted_at.is_some() {
         return Err(not_found());
@@ -299,7 +310,7 @@ async fn mark(
     gate(principal)?;
     let actor = principal.user.id;
     let mut tx = begin(state, &principal.tenant).await?;
-    writing(&mut tx, principal).await?;
+    editing(&mut tx, principal).await?;
     let row = find(&mut tx, id).await?;
     if row.deleted_at.is_some() != deleted {
         if !deleted {
