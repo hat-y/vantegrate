@@ -430,7 +430,10 @@ const ANSWER_WITHIN: Duration = Duration::from_secs(20);
 /// [`find`] and [`answers`], for a request that waits.
 pub(crate) async fn read(file: &[u8], content_type: &str) -> LabFiscalCodeDto {
     let found = tokio::time::timeout(ANSWER_WITHIN, find(file, content_type)).await;
-    answers(&found.unwrap_or(Found::Failed))
+    answers(&found.unwrap_or_else(|_| {
+        tracing::warn!(event = "lab.fiscal_code.timeout", bytes = file.len());
+        Found::Failed
+    }))
 }
 
 // ── The process that opens the file ────────────────────────────────────────────────────────────
