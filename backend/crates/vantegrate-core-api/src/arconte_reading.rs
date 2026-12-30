@@ -93,6 +93,26 @@ Reglas:
 - "lineas" trae un elemento por renglón de producto o servicio, en el orden del documento. "alicuotaIva" es el porcentaje de IVA del renglón (21, 10.5, 27). Es null cuando el renglón no muestra su alícuota y el documento no la dice para ese renglón. Es 0 solo para un renglón que figura como exento o con 0 %. "importe" es el importe del renglón tal como figura.
 - "observaciones": una oración breve con lo que un administrativo debería mirar (anotaciones a mano, sellos, datos ilegibles), o cadena vacía. Habla del documento: nunca de vos, ni de qué sos, ni de cómo se lee."#;
 
+/// The last line of the answer format: [`PROMPT`] is that format followed by the reading rules.
+const RULES_HEADER: &str = "\nReglas:\n";
+
+fn format_and_rules() -> (&'static str, &'static str) {
+    let at = PROMPT
+        .find(RULES_HEADER)
+        .map_or(PROMPT.len(), |i| i + RULES_HEADER.len());
+    PROMPT.split_at(at)
+}
+
+/// What the Laboratory lets a company try to change.
+pub(crate) fn rules_of_today() -> &'static str {
+    format_and_rules().1
+}
+
+/// [`PROMPT`] with `rules` instead of the ones of today.
+pub(crate) fn prompt_with(rules: &str) -> String {
+    format!("{}{rules}", format_and_rules().0)
+}
+
 // ── Mapping (pure) ─────────────────────────────────────────────────────────────────────────────
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -765,12 +785,11 @@ impl Call {
     }
 }
 
-/// One call with `model`; `note` is appended to the prompt (re-reading).
-async fn call(source: &Source<'_>, model: &str, note: Option<&str>) -> Call {
-    let prompt = format!("{PROMPT}{}", note.unwrap_or_default());
+/// One call with `model` asking `prompt`.
+async fn call(source: &Source<'_>, model: &str, prompt: &str) -> Call {
     let request = DocumentRequest {
         model,
-        prompt: &prompt,
+        prompt,
         base64: &source.base64,
         declared_mime: &source.mime,
     };
@@ -801,20 +820,23 @@ async fn read_once(
     note: Option<&str>,
     spent: &mut Vec<AiUsageEntry>,
 ) -> Result<(Reading, Value), String> {
-    let call = call(source, model, note).await;
+    let prompt = format!("{PROMPT}{}", note.unwrap_or_default());
+    let call = call(source, model, &prompt).await;
     if call.billed {
         spent.push(ai_ledger::ARCONTE_READ.processing(&call.processing));
     }
     call.read
 }
 
-/// The first reading of a document, with any model and storing nothing (the Laboratory).
+/// The first reading of a document, with any model and storing nothing (the Laboratory). `rules`
+/// take the place of the ones of today.
 pub(crate) async fn try_model(
     payer: &Payer,
     base64: String,
     mime: String,
     timeout: Duration,
     model: &str,
+    rules: Option<&str>,
 ) -> Call {
     let source = Source {
         payer,
@@ -822,7 +844,10 @@ pub(crate) async fn try_model(
         mime,
         timeout,
     };
-    call(&source, model, None).await
+    match rules {
+        Some(rules) => call(&source, model, &prompt_with(rules)).await,
+        None => call(&source, model, PROMPT).await,
+    }
 }
 
 /// What the worker stores when a document was read.
@@ -1080,6 +1105,20 @@ mod tests {
         assert!(PROMPT.contains(
             "\"alicuotaIva\" es el porcentaje de IVA del renglón (21, 10.5, 27). Es null cuando el renglón no muestra su alícuota y el documento no la dice para ese renglón. Es 0 solo para un renglón que figura como exento o con 0 %."
         ));
+    }
+
+    /// S49: the two parts are the text of before, and what Arconte records of it did not move.
+    #[test]
+    fn the_format_and_the_rules_of_today_are_the_prompt_byte_for_byte() {
+        assert_eq!(prompt_version(), "5eac428cbfb586b1");
+        assert_eq!(prompt_with(rules_of_today()), PROMPT);
+        let format = prompt_with("");
+        assert!(format.starts_with("Sos Arconte"));
+        assert!(format.contains(r#"{"tipoDocumento":"#));
+        assert!(format.ends_with("\nReglas:\n"), "{format}");
+        assert!(rules_of_today().starts_with("- El proveedor"));
+        assert!(!rules_of_today().contains(r#"{"tipoDocumento":"#));
+        assert_eq!(prompt_with("- otra"), format + "- otra");
     }
 
     fn doc() -> Value {

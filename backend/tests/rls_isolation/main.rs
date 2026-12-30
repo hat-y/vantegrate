@@ -23,6 +23,7 @@ mod external_credentials;
 mod field_index;
 mod jobs;
 mod lab_cases;
+mod lab_instructions;
 mod lab_reviews;
 mod lab_spend;
 mod lab_tests;

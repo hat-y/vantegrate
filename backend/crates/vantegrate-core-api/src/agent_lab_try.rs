@@ -241,7 +241,9 @@ async fn read(
     let work = tokio::spawn(async move {
         let one = |model: String| {
             let (payer, base64, mime) = (payer.clone(), base64.clone(), mime.clone());
-            tokio::spawn(async move { try_model(&payer, base64, mime, timeout, &model).await })
+            tokio::spawn(
+                async move { try_model(&payer, base64, mime, timeout, &model, None).await },
+            )
         };
         // All started before any is waited for: the models are asked at the same time.
         let running: Vec<_> = asked.iter().map(|(model, _)| one(model.clone())).collect();

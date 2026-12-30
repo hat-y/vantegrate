@@ -290,6 +290,7 @@ async fn read(
         next.review.content_type.clone(),
         next.timeout,
         &next.model,
+        None,
     )
     .await;
     let entry = Spend::lab_test(ARCONTE, next.review.read_by).processing(&call.processing);

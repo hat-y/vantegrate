@@ -75,6 +75,10 @@ pub mod code {
     pub const LAB_REVIEW_READING: &str = "LAB_REVIEW_READING";
     /// The case to review already has its reading: it is never paid twice.
     pub const LAB_REVIEW_READ: &str = "LAB_REVIEW_READ";
+    /// Another live version of the reading rules of the company has that name.
+    pub const LAB_INSTRUCTIONS_NAME_TAKEN: &str = "LAB_INSTRUCTIONS_NAME_TAKEN";
+    /// The version of the reading rules changed since it was read.
+    pub const LAB_INSTRUCTIONS_CHANGED: &str = "LAB_INSTRUCTIONS_CHANGED";
     /// The write would hand out a tool only Vantegrate's people give (`PLATFORM_TOOLS`), or take
     /// over the account of a person who holds it, and the caller does not hold it.
     pub const PLATFORM_PERMISSION: &str = "PLATFORM_PERMISSION";

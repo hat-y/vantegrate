@@ -2387,6 +2387,11 @@ export interface LabCredentialDto {
 	label: string;
 }
 
+/** The reading rules Arconte uses today: always there, never edited or deleted. */
+export interface LabCurrentInstructionsDto {
+	rules: string;
+}
+
 /** How often a datum failed, over the readings of a version. */
 export interface LabFieldFailuresDto {
 	/** A key of the fields of Arconte's documents, or `lines`. */
@@ -2396,6 +2401,70 @@ export interface LabFieldFailuresDto {
 	serious: boolean;
 	/** Failing it does not make a reading fail. */
 	onlyInforms: boolean;
+}
+
+/** Body of `POST /api/v1/admin/lab/instructions` (201 `LabInstructionsDto`). */
+export interface LabInstructionsCreateRequest {
+	/** Unique among the live ones, capitals apart. */
+	name: string;
+	/** Without it, the rules of today. */
+	rules?: string;
+}
+
+export enum LabTestStatus {
+	Running = "running",
+	/** Everything was read. */
+	Finished = "finished",
+	/** A person stopped it, or its key stopped working (`reason` says which). */
+	Stopped = "stopped",
+	/** It reached its maximum, or the cap of the month. */
+	CapReached = "cap-reached",
+}
+
+export enum LabVerdict {
+	Better = "better",
+	Worse = "worse",
+	NoDifference = "no-difference",
+	Undecided = "undecided",
+}
+
+/** The newest test that tried a version. */
+export interface LabInstructionsTestDto {
+	id: string;
+	status: LabTestStatus;
+	/** `null` while it runs. */
+	verdict?: LabVerdict;
+	createdAt: string;
+}
+
+/** A version of the reading rules of a company. */
+export interface LabInstructionsDto {
+	id: string;
+	name: string;
+	rules: string;
+	/** Sent back to change it. */
+	revision: number;
+	createdAt: string;
+	/** When its name or rules last changed. */
+	updatedAt: string;
+	deletedAt?: string;
+	lastTest?: LabInstructionsTestDto;
+}
+
+/**
+ * `GET /api/v1/admin/lab/instructions` (`?deleted=true` for the deleted ones): the last edited
+ * first.
+ */
+export interface LabInstructionsListDto {
+	current: LabCurrentInstructionsDto;
+	versions: LabInstructionsDto[];
+}
+
+/** Body of `PUT /api/v1/admin/lab/instructions/{id}`. */
+export interface LabInstructionsUpdateRequest {
+	name: string;
+	rules: string;
+	revision: number;
 }
 
 /** Where a cost per reading comes from. */
@@ -2415,13 +2484,6 @@ export interface LabModelEstimateDto {
 	/** `null`, and `source` too: nobody knows. */
 	costPerReadingMicroUsd?: number;
 	source?: LabCostSource;
-}
-
-export enum LabVerdict {
-	Better = "better",
-	Worse = "worse",
-	NoDifference = "no-difference",
-	Undecided = "undecided",
 }
 
 /** Why the verdict is that one; the first that applies in the order of S29. */
@@ -2755,16 +2817,6 @@ export enum LabTestCasesFrom {
 	Failed = "failed",
 	/** Picked by hand. */
 	Chosen = "chosen",
-}
-
-export enum LabTestStatus {
-	Running = "running",
-	/** Everything was read. */
-	Finished = "finished",
-	/** A person stopped it, or its key stopped working (`reason` says which). */
-	Stopped = "stopped",
-	/** It reached its maximum, or the cap of the month. */
-	CapReached = "cap-reached",
 }
 
 /** A row of the list of tests. */

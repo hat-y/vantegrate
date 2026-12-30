@@ -145,7 +145,7 @@ async fn held(tx: &mut TenantTx, principal: &Principal) -> Result<CapabilitySet,
         Ok(held)
     } else {
         Err(ApiError::forbidden(
-            "No tenés permiso para cambiar los casos del Laboratorio",
+            "No tenés permiso para hacer cambios en el Laboratorio",
         ))
     }
 }

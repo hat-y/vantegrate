@@ -908,7 +908,12 @@ async fn read(
         let payer = slice.payer.clone();
         let mime = case.content_type.clone();
         let model = model_of(&slice.test, trial).to_string();
-        calls.spawn(async move { (i, try_model(&payer, base64, mime, timeout, &model).await) });
+        calls.spawn(async move {
+            (
+                i,
+                try_model(&payer, base64, mime, timeout, &model, None).await,
+            )
+        });
     }
     let mut failure = None;
     let mut key_refused = false;
