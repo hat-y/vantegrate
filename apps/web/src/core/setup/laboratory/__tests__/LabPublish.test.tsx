@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { focusManager } from '@tanstack/react-query';
 import type { LabCurrentInstructionsDto, LabInstructionsDto, LabTestDetailDto } from '@vantegrate/api-types';
 import { ALL, at, button, click, open, USED, type Route } from './harness';
 
@@ -551,6 +552,19 @@ describe('Laboratorio › Instrucciones: el editor con algo publicado (S71)', ()
     expect(screen.getByText('En uso')).toBeTruthy();
     fireEvent.click(await button('Volver a las de hoy'));
     expect((await rules()).value).toBe(PESOS);
+  });
+
+  it('follows what is in force while it is read, name and text together', async () => {
+    let current = nothing;
+    at('&vista=instrucciones&version=hoy');
+    open({ 'GET /instructions': () => ({ body: { current, versions: [] } }) }, GRANTS);
+    expect((await rules()).value).toBe(ORIGINALS);
+    current = pesosInForce;
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+    await screen.findByRole('heading', { level: 1, name: 'Moneda en pesos' });
+    expect((await rules()).value).toBe(PESOS);
+    focusManager.setFocused(undefined);
   });
 
   it('opens the originals, when not in force, to be read only', async () => {

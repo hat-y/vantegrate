@@ -169,7 +169,9 @@ function Editor({
   const [draft, setDraft] = useState(() => startOf(version));
   const [replacing, setReplacing] = useState(false);
   const [trying, setTrying] = useState(0);
-  const { name, rules } = draft;
+  const { name } = draft;
+  // What is only read follows what is in force.
+  const rules = shown?.rules ?? draft.rules;
   const start = startOf(base);
   const dirty = !shown && (name !== start.name || rules !== start.rules);
   const readOnly = !!shown || !!base?.deletedAt;
