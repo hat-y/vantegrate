@@ -385,29 +385,43 @@ function Outcome({ invoice: c, triedName }: { invoice: LabTestCaseDto; triedName
   );
 }
 
-function passedOf(c: LabTestCaseDto, triedName: (model: string) => string, used: string): string {
-  const several = c.models.length > 1;
+/** One version of a test on an invoice: how often it passed and what it failed. */
+type Tally = { passed: number; read: number; failed: string[] };
+type Version = { key: string; name: string; of: (c: LabTestCaseDto) => Tally | undefined };
+
+/** The one in use first, then each one tried, in the order of the test. */
+function versionsOf(test: LabTestDto, triedName: (model: string) => string): Version[] {
   return [
-    `Pasó: ${used.toLowerCase()} ${c.usedPassed} de ${c.usedRead}`,
-    ...c.models.map((m) => `${several ? triedName(m.model) : 'a prueba'} ${m.passed} de ${m.read}`),
-  ].join(' · ');
+    { key: 'used', name: usedName(test), of: (c) => ({ passed: c.usedPassed, read: c.usedRead, failed: c.usedFailed }) },
+    ...test.models.map(({ model }) => ({
+      key: model,
+      name: triedName(model),
+      of: (c: LabTestCaseDto) => c.models.find((m) => m.model === model),
+    })),
+  ];
 }
 
-function failedOf(c: LabTestCaseDto, triedName: (model: string) => string, used: string): string {
-  const list = (fields: string[]) => fields.map(labelOf).join(', ');
-  return [
-    c.usedFailed.length ? `${used}: ${list(c.usedFailed)}` : null,
-    ...c.models.map((m) => (m.failed.length ? `${triedName(m.model)}: ${list(m.failed)}` : null)),
-  ]
-    .filter(Boolean)
-    .join(' · ');
+/** The data failed, one per line; nothing when none was. */
+function FailedData({ fields }: { fields: string[] }) {
+  return fields.length ? (
+    <ul>
+      {fields.map((field) => (
+        <li key={field}>{labelOf(field)}</li>
+      ))}
+    </ul>
+  ) : null;
 }
+
+const countOf = (tally: Tally | undefined) => (tally ? `${tally.passed} de ${tally.read}` : '—');
+
+/** Side by side the counts stay on one line, whatever each version failed under them. */
+const TOP = 'align-top!';
 
 function Invoices({ detail, onOpen }: { detail: LabTestDetailDto; onOpen: (caseId: string) => void }) {
   const nameOf = useModelName();
   const several = detail.results.length > 1;
   const triedName = useTriedName(detail.summary.usedModel, several);
-  const used = usedName(detail.summary);
+  const versions = versionsOf(detail.summary, triedName);
   if (detail.cases.length === 0) return null;
   const title = (c: LabTestCaseDto) => (
     <button type="button" className={`${setupRowLink} ${WHOLE}`} onClick={() => onOpen(c.id)}>
@@ -436,6 +450,7 @@ function Invoices({ detail, onOpen }: { detail: LabTestDetailDto; onOpen: (caseI
             header: 'Factura',
             minWidth: 220,
             rowHeader: true,
+            cellClassName: TOP,
             cell: (c) => (
               <div className="whitespace-normal">
                 {title(c)}
@@ -447,23 +462,29 @@ function Invoices({ detail, onOpen }: { detail: LabTestDetailDto; onOpen: (caseI
             key: 'outcome',
             header: 'Qué pasó',
             minWidth: several ? 220 : 160,
+            cellClassName: TOP,
             cell: (c) => (
               <div className="space-y-1 whitespace-normal">
                 <Outcome invoice={c} triedName={triedName} />
               </div>
             ),
           },
-          {
-            key: 'failed',
-            header: 'Qué falló',
-            minWidth: 260,
-            cell: (c) => (
-              <div className="whitespace-normal">
-                {failedOf(c, triedName, used)}
-                <span className="block text-text-muted">{passedOf(c, triedName, used)}</span>
-              </div>
-            ),
-          },
+          ...versions.map((version) => ({
+            key: version.key,
+            header: version.name,
+            headerNode: heading(version.name),
+            minWidth: several ? 130 : 160,
+            cellClassName: TOP,
+            cell: (c: LabTestCaseDto) => {
+              const tally = version.of(c);
+              return (
+                <div className={WHOLE}>
+                  <span className="block font-semibold tabular-nums">{countOf(tally)}</span>
+                  <FailedData fields={tally?.failed ?? []} />
+                </div>
+              );
+            },
+          })),
         ]}
         renderMobileCard={(c) => (
           <SetupRowCard
@@ -471,8 +492,15 @@ function Invoices({ detail, onOpen }: { detail: LabTestDetailDto; onOpen: (caseI
             lines={[
               voucherOf(c),
               <Outcome key="outcome" invoice={c} triedName={triedName} />,
-              failedOf(c, triedName, used),
-              passedOf(c, triedName, used),
+              ...versions.map((version) => {
+                const tally = version.of(c);
+                return (
+                  <div key={version.key} className="[overflow-wrap:anywhere]">
+                    <span className="font-semibold text-text-main">{`${version.name}: ${countOf(tally)}`}</span>
+                    <FailedData fields={tally?.failed ?? []} />
+                  </div>
+                );
+              }),
             ]}
           />
         )}

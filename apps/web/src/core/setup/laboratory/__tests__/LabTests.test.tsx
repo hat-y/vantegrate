@@ -278,12 +278,34 @@ const pickModel = async () => {
   fireEvent.click(await screen.findByRole('option', { name: /^GPT Mini/ }));
 };
 const rowText = (table: HTMLElement, name: RegExp) => within(table).getByRole('row', { name }).textContent;
+const headersOf = (table: HTMLElement) => within(table).getAllByRole('columnheader').map((h) => h.textContent);
+const cellsOf = (table: HTMLElement, name: RegExp) =>
+  within(within(table).getByRole('row', { name })).getAllByRole('cell');
+/** A version's cell: how often it passed and, one per line, the data it failed. */
+const versionsOf = (table: HTMLElement, name: RegExp) =>
+  cellsOf(table, name)
+    .slice(1)
+    .map((cell) => [cell.textContent, within(cell).queryAllByRole('listitem').map((li) => li.textContent)]);
+/** The cards of a narrow screen, one per invoice. */
+const phone = () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(360);
+};
+const invoiceCards = async () =>
+  [...(await screen.findByRole('list', { name: 'Facturas con fallas' })).children] as HTMLElement[];
 
 beforeEach(() => at('&vista=pruebas'));
 afterEach(() => {
   router.query = '';
   cleanup();
   vi.useRealTimers();
+  vi.restoreAllMocks();
   focusManager.setFocused(undefined);
   vi.unstubAllGlobals();
 });
@@ -609,13 +631,44 @@ describe('Laboratorio › Pruebas', () => {
     expect(rows[0]).toContain('Corralón Norte');
     expect(rows[0]).toContain('La pierde');
     expect(rows[0]).toContain('Para mirar');
-    expect(rows[0]).toContain('Total, CAE');
     expect(rows[1]).toContain('La gana');
     expect(rows[1]).not.toContain('Para mirar');
     expect(rows[2]).not.toMatch(/La pierde|La gana/);
     expect(screen.getByText('De 30 facturas comparadas, pierde 2 y gana 5.')).toBeTruthy();
     fireEvent.click(within(table).getByRole('button', { name: 'Corralón Norte' }));
     expect(window.location.search).toContain('prueba=t1&caso=c1');
+  });
+
+  it('puts in a column per version how often it passed and the data it failed', async () => {
+    at('&vista=pruebas&prueba=t1');
+    open();
+    const table = await screen.findByRole('table', { name: 'Facturas con fallas' });
+    expect(headersOf(table)).toEqual(['Factura', 'Qué pasó', 'El de hoy', 'A prueba']);
+    expect(versionsOf(table, /Corralón/)).toEqual([
+      ['3 de 3', []],
+      ['1 de 3TotalCAE', ['Total', 'CAE']],
+    ]);
+    expect(versionsOf(table, /Ferretería/)).toEqual([
+      ['0 de 3Renglones', ['Renglones']],
+      ['3 de 3', []],
+    ]);
+    expect(versionsOf(table, /Maderas/)).toEqual([
+      ['1 de 3Renglones', ['Renglones']],
+      ['2 de 3Renglones', ['Renglones']],
+    ]);
+  });
+
+  it('says on a phone, per version, everything the table says', async () => {
+    at('&vista=pruebas&prueba=t1');
+    phone();
+    open();
+    const [lost, won] = await invoiceCards();
+    expect(within(lost).getByRole('button', { name: 'Corralón Norte' })).toBeTruthy();
+    expect(lost.textContent).toContain('0001-00001234');
+    expect(lost.textContent).toContain('La pierdePara mirar');
+    expect(lost.textContent).toContain('El de hoy: 3 de 3A prueba: 1 de 3TotalCAE');
+    expect(within(lost).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Total', 'CAE']);
+    expect(won.textContent).toContain('El de hoy: 0 de 3RenglonesA prueba: 3 de 3');
   });
 
   it('says a confirmed serious failure as such', async () => {
@@ -1099,9 +1152,25 @@ describe('Laboratorio › una prueba de tres modelos', () => {
     const row = rowText(invoices, /Corralón/);
     expect(row).toContain('GPT Mini: La pierdePara mirar');
     expect(row).toContain('Llama: La pierdeFalla grave confirmada');
-    expect(row).toContain('GPT Mini: CAE · Llama: Total');
-    expect(row).toContain('Pasó: el de hoy 3 de 3 · Claude Haiku 3 de 3 · GPT Mini 1 de 3 · Llama 0 de 3');
+    expect(headersOf(invoices)).toEqual(['Factura', 'Qué pasó', 'El de hoy', 'Claude Haiku', 'GPT Mini', 'Llama']);
+    expect(versionsOf(invoices, /Corralón/)).toEqual([
+      ['3 de 3', []],
+      ['3 de 3', []],
+      ['1 de 3CAE', ['CAE']],
+      ['0 de 3Total', ['Total']],
+    ]);
     expect(screen.getByText(/GPT Mini: de 30 comparadas, pierde 1 y gana 4\./)).toBeTruthy();
+  });
+
+  it('labels each version of an invoice on a phone', async () => {
+    at('&vista=pruebas&prueba=t1');
+    phone();
+    open({ 'GET /models': catalogue, 'GET /tests/t1': () => ({ body: threeResult() }) });
+    const [card] = await invoiceCards();
+    await within(card).findByText('Claude Haiku: 3 de 3');
+    expect(card.textContent).toContain(
+      'El de hoy: 3 de 3Claude Haiku: 3 de 3GPT Mini: 1 de 3CAELlama: 0 de 3Total',
+    );
   });
 
   it('says what the one in use did against each model when it differs', async () => {
@@ -1167,6 +1236,7 @@ describe('Laboratorio › una prueba de instrucciones (S52, S53, S55)', () => {
     const d = result({ summary: summary(), ...over });
     return {
       ...d,
+      cases: d.cases.map((c) => ({ ...c, models: c.models.map((m) => ({ ...m, model: USED })) })),
       instructionsRules: { current: CURRENCY, tried: `${CURRENCY}\n- Los sellos no cuentan.` },
       results: d.results.map((r) => ({ ...r, model: USED, tried: { ...r.tried, model: USED } })),
     };
@@ -1202,8 +1272,12 @@ describe('Laboratorio › una prueba de instrucciones (S52, S53, S55)', () => {
     const failures = screen.getByRole('table', { name: 'Datos que fallan' });
     expect(within(failures).getAllByRole('columnheader')[1].textContent).toBe('Las de hoy');
     const invoices = screen.getByRole('table', { name: 'Facturas con fallas' });
-    expect(invoices.textContent).toContain('Pasó: las de hoy 3 de 3 · a prueba 1 de 3');
-    expect(invoices.textContent).toContain('Las de hoy: Renglones');
+    expect(headersOf(invoices)).toEqual(['Factura', 'Qué pasó', 'Las de hoy', 'A prueba']);
+    expect(versionsOf(invoices, /Corralón/)).toEqual([
+      ['3 de 3', []],
+      ['1 de 3TotalCAE', ['Total', 'CAE']],
+    ]);
+    expect(versionsOf(invoices, /Ferretería/)[0]).toEqual(['0 de 3Renglones', ['Renglones']]);
     expect(document.body.textContent).not.toMatch(/[Ee]l de hoy|modelo probado/);
   });
 
