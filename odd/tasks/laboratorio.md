@@ -112,7 +112,7 @@ Orden acordado con el dueño: A1 primero, después L1. Push y PR, solo con su pe
 - [x] **L9e** (S63, S65) «Facturas con fallas» dice qué falló de los renglones. Servidor y pantalla. Commit `2b3261a8`. Riesgo: item 3 (la comparación de renglones la comparten la corrección y el veredicto).
 - [x] **L10a** (S66-S71) Servidor: migración, publicar y volver, lectura de Arconte, «las de hoy» del Laboratorio, permiso, contrato y tipos. Rama `feat/agent-lab-publish`. Riesgo: item 1, 2, 3 y 4 (cambia lo que lee Arconte con los clientes; permiso; migración; dos a la vez). Commit `74366804`.
 - [x] **L10b** (S67, S68, S70-S72) Pantallas. Después de L10a, nunca a la vez. Commit `db04daa5`.
-- [ ] **L10c** (S69, S73) Volver a cualquier texto publicado antes. Servidor y pantalla.
+- [x] **L10c** (S69, S73) Volver a cualquier texto publicado antes. Servidor y pantalla. Commit `9533b6b5`.
 
 ## Log
 
