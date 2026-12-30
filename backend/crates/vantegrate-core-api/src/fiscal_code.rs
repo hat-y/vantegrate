@@ -23,6 +23,9 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::process::Command;
 use tokio::sync::Semaphore;
 use vantegrate_core_store::arconte_documents::ArconteDocumentRow;
+use vantegrate_core_types::agent_lab::{
+    LabFiscalCodeDto, LabFiscalCodeFieldDto, LabFiscalCodeStatus,
+};
 
 use crate::arconte_reading::{format_tax_id, round_decimal, to_decimal_text};
 use crate::arconte_validation::{Amount, money, parse_amount};
@@ -170,6 +173,41 @@ pub(crate) fn sort_out(texts: &[String]) -> Found {
         return Found::Failed;
     }
     Found::Fiscal(codes)
+}
+
+impl FiscalCode {
+    /// `(field of a case, values)`.
+    fn data(&self) -> [(&'static str, Vec<String>); 10] {
+        let (document_type, letters) = type_of(self.type_code).unzip();
+        let one = |value: &str| vec![value.to_string()];
+        [
+            (
+                "documentType",
+                document_type.into_iter().map(Into::into).collect(),
+            ),
+            (
+                "letter",
+                letters.into_iter().flatten().map(|l| (*l).into()).collect(),
+            ),
+            ("supplierTaxId", one(&self.supplier_tax_id)),
+            (
+                "buyerTaxId",
+                self.buyer_tax_id.clone().into_iter().collect(),
+            ),
+            ("pointOfSale", one(&self.point_of_sale.to_string())),
+            ("documentNumber", one(&self.document_number.to_string())),
+            (
+                "issueDate",
+                one(&self.issue_date.format("%Y-%m-%d").to_string()),
+            ),
+            ("currency", self.currency.clone().into_iter().collect()),
+            (
+                "totalAmount",
+                one(self.total_amount.trim_start_matches('-')),
+            ),
+            ("cae", one(&self.cae)),
+        ]
+    }
 }
 
 // ── The comparison ─────────────────────────────────────────────────────────────────────────────
@@ -354,6 +392,50 @@ pub(crate) fn compare(d: &ArconteDocumentRow) -> Option<Vec<Difference>> {
         .min_by_key(Vec::len)
 }
 
+// ── What a case should say ─────────────────────────────────────────────────────────────────────
+
+/// What the codes of a file give as right for each datum of a Laboratory case, written as a case
+/// keeps it: what one code says, or each distinct value when several disagree. Unlike `compare`,
+/// pesos are a datum like any other. Numbers go without leading zeros and totals without sign, which
+/// is how both are compared.
+pub(crate) fn answers(found: &Found) -> LabFiscalCodeDto {
+    let (status, codes): (_, &[FiscalCode]) = match found {
+        Found::Fiscal(codes) => (LabFiscalCodeStatus::Found, codes),
+        Found::Nothing | Found::NotFiscal => (LabFiscalCodeStatus::None, &[]),
+        Found::Failed => (LabFiscalCodeStatus::Failed, &[]),
+    };
+    let all: Vec<_> = codes.iter().map(FiscalCode::data).collect();
+    let mut fields: Vec<LabFiscalCodeFieldDto> = Vec::new();
+    // Every code lists the same data in the same order; an empty one is a datum it does not say.
+    for (at, (field, _)) in all.first().into_iter().flatten().enumerate() {
+        let mut accepts: Vec<String> = Vec::new();
+        for value in all.iter().flat_map(|data| &data[at].1) {
+            if !accepts.contains(value) {
+                accepts.push(value.clone());
+            }
+        }
+        if !accepts.is_empty() {
+            fields.push(LabFiscalCodeFieldDto {
+                field: (*field).to_string(),
+                accepts,
+            });
+        }
+    }
+    LabFiscalCodeDto { status, fields }
+}
+
+/// Under the deadline of a request: a code that takes longer is told as `failed`, not as an error.
+const ANSWER_WITHIN: Duration = Duration::from_secs(20);
+
+/// [`find`] and [`answers`], for a request that waits.
+pub(crate) async fn read(file: &[u8], content_type: &str) -> LabFiscalCodeDto {
+    let found = tokio::time::timeout(ANSWER_WITHIN, find(file, content_type)).await;
+    answers(&found.unwrap_or_else(|_| {
+        tracing::warn!(event = "lab.fiscal_code.timeout", bytes = file.len());
+        Found::Failed
+    }))
+}
+
 // ── The process that opens the file ────────────────────────────────────────────────────────────
 
 /// `read-qr <content type>`: the file comes in, the texts of its codes go out as they are found, a
@@ -533,6 +615,105 @@ mod tests {
         }
         let both = sorted(&["https://pagos.example.test/x", &printed]);
         assert!(matches!(both, Found::Fiscal(codes) if codes.len() == 1));
+    }
+
+    fn answered(found: &Found) -> (LabFiscalCodeStatus, Vec<(String, Vec<String>)>) {
+        let dto = answers(found);
+        let fields = dto.fields.into_iter().map(|f| (f.field, f.accepts));
+        (dto.status, fields.collect())
+    }
+
+    fn rows(list: &[(&str, &[&str])]) -> Vec<(String, Vec<String>)> {
+        list.iter()
+            .map(|(f, v)| {
+                (
+                    (*f).to_string(),
+                    v.iter().map(ToString::to_string).collect(),
+                )
+            })
+            .collect()
+    }
+
+    fn found(changes: &[Value]) -> Found {
+        let texts: Vec<String> = changes
+            .iter()
+            .map(|change| {
+                let mut data = example();
+                for (key, value) in change.as_object().unwrap() {
+                    data[key] = value.clone();
+                }
+                address(&data)
+            })
+            .collect();
+        sort_out(&texts)
+    }
+
+    #[test]
+    fn a_code_says_what_a_case_should_keep_pesos_included() {
+        let (status, fields) = answered(&found(&[json!({ "moneda": "PES" })]));
+        assert_eq!(status, LabFiscalCodeStatus::Found);
+        assert_eq!(
+            fields,
+            rows(&[
+                ("documentType", &["Factura"]),
+                ("letter", &["A"]),
+                ("supplierTaxId", &["30-00000000-7"]),
+                ("buyerTaxId", &["20-00000000-1"]),
+                ("pointOfSale", &["10"]),
+                ("documentNumber", &["94"]),
+                ("issueDate", &["2020-10-13"]),
+                ("currency", &["ARS"]),
+                ("totalAmount", &["12100.00"]),
+                ("cae", &["70417054367476"]),
+            ])
+        );
+    }
+
+    #[test]
+    fn what_the_code_does_not_say_is_absent() {
+        let other = json!({ "moneda": "XYZ", "tipoCmp": 999, "tipoDocRec": 96 });
+        let (_, fields) = answered(&found(&[other]));
+        let keys: Vec<&str> = fields.iter().map(|f| f.0.as_str()).collect();
+        assert_eq!(
+            keys,
+            [
+                "supplierTaxId",
+                "pointOfSale",
+                "documentNumber",
+                "issueDate",
+                "totalAmount",
+                "cae"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_code_of_two_letters_and_a_credit_note() {
+        // The total of a credit note is given without sign, as `compare` takes it.
+        let note = json!({ "tipoCmp": 53, "importe": -12.5 });
+        let (_, fields) = answered(&found(&[note]));
+        assert_eq!(fields[0], rows(&[("documentType", &["NotaCredito"])])[0]);
+        assert_eq!(fields[1], rows(&[("letter", &["A", "M"])])[0]);
+        assert_eq!(fields[8], rows(&[("totalAmount", &["12.50"])])[0]);
+    }
+
+    #[test]
+    fn several_codes_give_each_value_once() {
+        let (_, fields) = answered(&found(&[json!({}), json!({ "nroCmp": 95, "tipoCmp": 6 })]));
+        assert_eq!(fields[1], rows(&[("letter", &["A", "B"])])[0]);
+        assert_eq!(fields[5], rows(&[("documentNumber", &["94", "95"])])[0]);
+        assert_eq!(fields[0], rows(&[("documentType", &["Factura"])])[0]);
+    }
+
+    #[test]
+    fn without_a_usable_code_there_are_no_data() {
+        for (found, status) in [
+            (Found::Nothing, LabFiscalCodeStatus::None),
+            (Found::NotFiscal, LabFiscalCodeStatus::None),
+            (Found::Failed, LabFiscalCodeStatus::Failed),
+        ] {
+            assert_eq!(answered(&found), (status, Vec::new()), "{found:?}");
+        }
     }
 
     #[tokio::test]

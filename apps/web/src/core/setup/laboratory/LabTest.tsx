@@ -385,29 +385,89 @@ function Outcome({ invoice: c, triedName }: { invoice: LabTestCaseDto; triedName
   );
 }
 
-function passedOf(c: LabTestCaseDto, triedName: (model: string) => string, used: string): string {
-  const several = c.models.length > 1;
+/** One version of a test on an invoice: how often it passed and what it failed. */
+type Tally = { passed: number; read: number; failed: string[]; lines?: string[] };
+type Version = { key: string; name: string; of: (c: LabTestCaseDto) => Tally | undefined };
+
+/** The one in use first, then each one tried, in the order of the test. */
+function versionsOf(test: LabTestDto, triedName: (model: string) => string): Version[] {
   return [
-    `Pasó: ${used.toLowerCase()} ${c.usedPassed} de ${c.usedRead}`,
-    ...c.models.map((m) => `${several ? triedName(m.model) : 'a prueba'} ${m.passed} de ${m.read}`),
-  ].join(' · ');
+    {
+      key: 'used',
+      name: usedName(test),
+      of: (c) => ({ passed: c.usedPassed, read: c.usedRead, failed: c.usedFailed, lines: c.usedLines }),
+    },
+    ...test.models.map(({ model }) => ({
+      key: model,
+      name: triedName(model),
+      of: (c: LabTestCaseDto) => c.models.find((m) => m.model === model),
+    })),
+  ];
 }
 
-function failedOf(c: LabTestCaseDto, triedName: (model: string) => string, used: string): string {
-  const list = (fields: string[]) => fields.map(labelOf).join(', ');
-  return [
-    c.usedFailed.length ? `${used}: ${list(c.usedFailed)}` : null,
-    ...c.models.map((m) => (m.failed.length ? `${triedName(m.model)}: ${list(m.failed)}` : null)),
-  ]
-    .filter(Boolean)
-    .join(' · ');
+/** What can fail of the lines, as told; the last ones only inform, as in `line_failure`. */
+const LINE_PARTS = new Map([
+  ['missing', 'faltan'],
+  ['extra', 'sobran'],
+  ['quantity', 'cantidad'],
+  ['unitPrice', 'precio unitario'],
+  ['vatRate', 'IVA'],
+  ['amount', 'importe'],
+  ['description', 'descripción'],
+  ['code', 'código'],
+  ['unit', 'unidad'],
+]);
+const INFORMING_PARTS = ['description', 'code', 'unit'];
+const spanishList = new Intl.ListFormat('es');
+
+/** The data that every result saying something about says only inform. */
+function informingFields(results: LabModelResultDto[]): Set<string> {
+  const all = results.flatMap((r) => r.fields);
+  const counting = new Set(all.filter((f) => !f.onlyInforms).map((f) => f.field));
+  return new Set(all.map((f) => f.field).filter((field) => !counting.has(field)));
 }
+
+/**
+ * What a version failed, what counts apart from what only informs (S26). If every reading passed,
+ * it all only informs.
+ */
+function FailedData({ tally, informing }: { tally: Tally | undefined; informing: Set<string> }) {
+  const counted: string[] = [];
+  const informs: string[] = [];
+  const allPass = tally?.passed === tally?.read;
+  const tell = (text: string, onlyInforms: boolean) => (allPass || onlyInforms ? informs : counted).push(text);
+  for (const field of tally?.failed ?? []) {
+    // A server that does not say what of the lines failed leaves the list empty or out.
+    const parts = field === 'lines' ? (tally?.lines ?? []).filter((part) => LINE_PARTS.has(part)) : [];
+    if (parts.length === 0) {
+      tell(labelOf(field), informing.has(field));
+      continue;
+    }
+    const only = (part: string) => allPass || INFORMING_PARTS.includes(part);
+    for (const onlyInforms of [false, true]) {
+      const names = parts.filter((part) => only(part) === onlyInforms).map((part) => LINE_PARTS.get(part)!);
+      if (names.length) tell(`Renglones: ${spanishList.format(names)}`, onlyInforms);
+    }
+  }
+  return (
+    <>
+      {counted.length ? <p className="text-text-main">{counted.join(' · ')}</p> : null}
+      {informs.length ? <p className="text-text-muted">{`Solo informa: ${informs.join(' · ')}`}</p> : null}
+    </>
+  );
+}
+
+const countOf = (tally: Tally | undefined) => (tally ? `${tally.passed} de ${tally.read}` : '—');
+
+/** Side by side the counts stay on one line, whatever each version failed under them. */
+const TOP = 'align-top!';
 
 function Invoices({ detail, onOpen }: { detail: LabTestDetailDto; onOpen: (caseId: string) => void }) {
   const nameOf = useModelName();
   const several = detail.results.length > 1;
   const triedName = useTriedName(detail.summary.usedModel, several);
-  const used = usedName(detail.summary);
+  const versions = versionsOf(detail.summary, triedName);
+  const informing = informingFields(detail.results);
   if (detail.cases.length === 0) return null;
   const title = (c: LabTestCaseDto) => (
     <button type="button" className={`${setupRowLink} ${WHOLE}`} onClick={() => onOpen(c.id)}>
@@ -436,6 +496,7 @@ function Invoices({ detail, onOpen }: { detail: LabTestDetailDto; onOpen: (caseI
             header: 'Factura',
             minWidth: 220,
             rowHeader: true,
+            cellClassName: TOP,
             cell: (c) => (
               <div className="whitespace-normal">
                 {title(c)}
@@ -447,23 +508,29 @@ function Invoices({ detail, onOpen }: { detail: LabTestDetailDto; onOpen: (caseI
             key: 'outcome',
             header: 'Qué pasó',
             minWidth: several ? 220 : 160,
+            cellClassName: TOP,
             cell: (c) => (
               <div className="space-y-1 whitespace-normal">
                 <Outcome invoice={c} triedName={triedName} />
               </div>
             ),
           },
-          {
-            key: 'failed',
-            header: 'Qué falló',
-            minWidth: 260,
-            cell: (c) => (
-              <div className="whitespace-normal">
-                {failedOf(c, triedName, used)}
-                <span className="block text-text-muted">{passedOf(c, triedName, used)}</span>
-              </div>
-            ),
-          },
+          ...versions.map((version) => ({
+            key: version.key,
+            header: version.name,
+            headerNode: heading(version.name),
+            minWidth: several ? 130 : 160,
+            cellClassName: TOP,
+            cell: (c: LabTestCaseDto) => {
+              const tally = version.of(c);
+              return (
+                <div className={WHOLE}>
+                  <span className="block font-semibold tabular-nums">{countOf(tally)}</span>
+                  <FailedData tally={tally} informing={informing} />
+                </div>
+              );
+            },
+          })),
         ]}
         renderMobileCard={(c) => (
           <SetupRowCard
@@ -471,8 +538,15 @@ function Invoices({ detail, onOpen }: { detail: LabTestDetailDto; onOpen: (caseI
             lines={[
               voucherOf(c),
               <Outcome key="outcome" invoice={c} triedName={triedName} />,
-              failedOf(c, triedName, used),
-              passedOf(c, triedName, used),
+              ...versions.map((version) => {
+                const tally = version.of(c);
+                return (
+                  <div key={version.key} className="[overflow-wrap:anywhere]">
+                    <span className="font-semibold text-text-main">{`${version.name}: ${countOf(tally)}`}</span>
+                    <FailedData tally={tally} informing={informing} />
+                  </div>
+                );
+              }),
             ]}
           />
         )}

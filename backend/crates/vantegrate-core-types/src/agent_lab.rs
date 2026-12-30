@@ -239,6 +239,39 @@ pub struct LabCaseValue {
     pub value: Option<String>,
 }
 
+/// What the fiscal QR code of the file of a case could give.
+#[typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum LabFiscalCodeStatus {
+    Found,
+    /// The file has no QR code, or none that is fiscal.
+    None,
+    /// The file or its fiscal code could not be read.
+    Failed,
+}
+
+/// What the fiscal code says about one datum of the case.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LabFiscalCodeFieldDto {
+    pub field: String,
+    /// The values the code takes as right, written as a case keeps them. More than one only for
+    /// `letter`, or when the file has several fiscal codes that disagree.
+    pub accepts: Vec<String>,
+}
+
+/// `GET /api/v1/admin/lab/cases/{id}/fiscal-code` and `…/cases/reviews/{id}/fiscal-code`.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LabFiscalCodeDto {
+    pub status: LabFiscalCodeStatus,
+    /// Only the data the code carries; empty unless `found`.
+    pub fields: Vec<LabFiscalCodeFieldDto>,
+}
+
 /// What a model read, as `LabReadingDto` gave it.
 #[typeshare]
 #[derive(Debug, Clone, PartialEq, Deserialize)]

@@ -109,6 +109,24 @@ describe('Laboratorio › Por revisar (S45)', () => {
     expect(window.location.search).not.toContain('revisar');
   });
 
+  it('says what the QR of its file says, once it has been read (S57)', async () => {
+    at('&vista=casos&revisar=a');
+    let now = detail('a', { state: 'reading' as never }, { fields: [], lines: [], readModel: undefined });
+    const fiscal = () => ({ body: { status: 'found', fields: [{ field: 'totalAmount', accepts: ['150.00'] }] } });
+    open({
+      'GET /cases/reviews/a': () => ({ body: now }),
+      'GET /cases/reviews/a/fiscal-code': fiscal,
+    });
+    await screen.findByText('Se está leyendo. Los datos van a aparecer acá.');
+    expect(screen.queryByText(/con el QR fiscal/)).toBeNull();
+    cleanup();
+    now = detail('a');
+    open({ 'GET /cases/reviews/a': () => ({ body: now }), 'GET /cases/reviews/a/fiscal-code': fiscal });
+    expect(await screen.findByText('1 dato no coincide con el QR fiscal')).toBeTruthy();
+    await type('Total', '150');
+    expect(screen.queryByText(/con el QR fiscal/)).toBeNull();
+  });
+
   it('starts the next one at the top, and brings what was said into sight', async () => {
     at('&vista=casos&revisar=a');
     let top = 0;

@@ -6,6 +6,8 @@
 //! ask `tool.agent-lab-run:execute`. Every write takes the company's lock of the cases and reads
 //! the grants again. The audit names the models, the group and the version, never a value.
 
+use std::collections::HashMap;
+
 use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
@@ -17,7 +19,7 @@ use vantegrate_core_storage::StorageError;
 use vantegrate_core_store::lab_instructions::LabInstructionsRow;
 use vantegrate_core_store::lab_settings::LabSettings;
 use vantegrate_core_store::lab_tests::{
-    LabTestCaseRow, LabTestRow, LabTrialRow, NewLabTest, NewLabTestInstructions,
+    LabLineReading, LabTestCaseRow, LabTestRow, LabTrialRow, NewLabTest, NewLabTestInstructions,
 };
 use vantegrate_core_store::setup_audit::SetupAuditEntry;
 use vantegrate_core_store::{TenantTx, new_id};
@@ -31,7 +33,7 @@ use vantegrate_core_types::agent_lab_tests::{
     LabTrialDto, LabVerdict, LabVerdictReason,
 };
 use vantegrate_core_types::arconte::MAX_MODEL_CHARS;
-use vantegrate_core_types::arconte_documents::{ArconteReadField, FIELD_KEYS};
+use vantegrate_core_types::arconte_documents::{ArconteDocumentLine, ArconteReadField, FIELD_KEYS};
 
 use crate::agent_lab_cases::{Values, gate, run_gate, running};
 use crate::agent_lab_try::{ensure_open, offered, payer};
@@ -44,6 +46,7 @@ use crate::capability::Principal;
 use crate::error::{ApiError, code};
 use crate::lab_deciding::{self, CaseTally};
 use crate::lab_engine::{self, ASSUMED_COST_MICRO_USD, Snapshot, StoredTried, result_of, word};
+use crate::lab_grading::{LINE_KEYS, LINES, line_keys};
 use crate::permission_sets::{begin, internal};
 use crate::vantios::models::{ModelList, load_with_images};
 use crate::vantios::pricing::cost_with_price;
@@ -153,21 +156,57 @@ async fn summary(tx: &mut TenantTx, row: &LabTestRow) -> Result<LabTestDto, ApiE
     })
 }
 
-/// `models` in the order of the result; `first` is the one the single-model fields speak of.
+/// What of the lines failed in the readings of one version of a case (`candidate` is `None` for the
+/// one in use).
+fn lines_failed(
+    expected: &[ArconteDocumentLine],
+    readings: &[LabLineReading],
+    candidate: Option<i16>,
+) -> Result<Vec<String>, ApiError> {
+    let mut found = Vec::new();
+    for r in readings {
+        if candidate.map_or(!r.tried, |c| r.tried && r.candidate == c) {
+            found.extend(line_keys(expected, &stored::<Vec<_>>(&r.lines)?));
+        }
+    }
+    Ok(LINE_KEYS
+        .into_iter()
+        .filter(|k| found.contains(k))
+        .map(String::from)
+        .collect())
+}
+
+/// `models`, each with its `candidate`, in the order of the result; `first` is the one the
+/// single-model fields speak of. `readings` are the ones of this case that failed its lines.
 fn case_dto(
     case: &LabTestCaseRow,
     used: CaseTally,
-    models: Vec<(String, StoredTried)>,
+    models: Vec<(i16, String, StoredTried)>,
     first: &str,
+    readings: &[LabLineReading],
 ) -> Result<LabTestCaseDto, ApiError> {
     let values: Values = stored(&case.fields)?;
     let v = |field: &str| values.get(field).cloned().flatten();
     let tried = models
         .iter()
-        .find(|(model, _)| model == first)
-        .map(|(_, tried)| tried.clone());
+        .find(|(_, model, _)| model == first)
+        .map(|(_, _, tried)| tried.clone());
     let (tried, serious_confirmed) =
         tried.map_or_else(Default::default, |t| (t.tally, t.serious_confirmed));
+    let expected: Vec<ArconteDocumentLine> = stored(&case.lines)?;
+    let models = models
+        .into_iter()
+        .map(|(candidate, model, t)| {
+            Ok(LabTestCaseModelDto {
+                model,
+                passed: t.tally.passed,
+                read: t.tally.read,
+                failed: t.tally.failed,
+                lines: lines_failed(&expected, readings, Some(candidate))?,
+                serious_confirmed: t.serious_confirmed,
+            })
+        })
+        .collect::<Result<_, ApiError>>()?;
     Ok(LabTestCaseDto {
         id: case.case_id.to_string(),
         file_name: case.file_name.clone(),
@@ -180,16 +219,8 @@ fn case_dto(
         used_passed: used.passed,
         used_read: used.read,
         used_failed: used.failed,
-        models: models
-            .into_iter()
-            .map(|(model, t)| LabTestCaseModelDto {
-                model,
-                passed: t.tally.passed,
-                read: t.tally.read,
-                failed: t.tally.failed,
-                serious_confirmed: t.serious_confirmed,
-            })
-            .collect(),
+        used_lines: lines_failed(&expected, readings, None)?,
+        models,
         tried_passed: tried.passed,
         tried_read: tried.read,
         tried_failed: tried.failed,
@@ -727,14 +758,36 @@ async fn read(
     };
     if let Some(result) = result_of(&row).map_err(|e| ApiError::internal(&e))? {
         let cases = tx.lab_test_cases(row.id).await.map_err(|e| internal(&e))?;
+        // One query for every case some version failed the lines of.
+        let lines = |failed: &[String]| failed.iter().any(|f| f == LINES);
+        let ids: Vec<Uuid> = result
+            .cases
+            .iter()
+            .filter(|c| lines(&c.used.failed) || c.models.iter().any(|m| lines(&m.tally.failed)))
+            .map(|c| c.id)
+            .collect();
+        let mut readings: HashMap<Uuid, Vec<LabLineReading>> = HashMap::new();
+        if !ids.is_empty() {
+            for reading in tx
+                .lab_failed_line_readings(row.id, &ids, LAB_TEST_READINGS)
+                .await
+                .map_err(|e| internal(&e))?
+            {
+                readings.entry(reading.case_id).or_default().push(reading);
+            }
+        }
         for shown in result.cases {
             if let Some(case) = cases.iter().find(|c| c.case_id == shown.id) {
-                let models = result.models.iter().map(|m| m.model.clone());
+                let models = result.models.iter().map(|m| (m.candidate, m.model.clone()));
                 out.cases.push(case_dto(
                     case,
                     shown.used,
-                    models.zip(shown.models).collect(),
+                    models
+                        .zip(shown.models)
+                        .map(|((candidate, model), t)| (candidate, model, t))
+                        .collect(),
                     &row.tried_model,
+                    readings.get(&shown.id).map_or(&[], Vec::as_slice),
                 )?);
             }
         }
@@ -841,7 +894,7 @@ async fn read_case(
                 .and_then(|c| c.models.get(i))
                 .and_then(|m| m.serious_confirmed),
         };
-        models.push((model.to_string(), tried));
+        models.push((candidate, model.to_string(), tried));
     }
     let values: Values = stored(&row.fields)?;
     let expected = FIELD_KEYS
@@ -855,8 +908,20 @@ async fn read_case(
             })
         })
         .collect();
+    let readings: Vec<LabLineReading> = trials
+        .iter()
+        .filter(|t| t.state == "done" && t.number <= LAB_TEST_READINGS)
+        .filter_map(|t| {
+            Some(LabLineReading {
+                case_id: t.case_id,
+                tried: t.tried,
+                candidate: t.candidate,
+                lines: t.lines.clone()?,
+            })
+        })
+        .collect();
     Ok(Json(LabTestCaseDetailDto {
-        summary: case_dto(row, used, models, &test.tried_model)?,
+        summary: case_dto(row, used, models, &test.tried_model, &readings)?,
         expected,
         expected_lines: stored(&row.lines)?,
         trials: trials

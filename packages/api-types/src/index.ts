@@ -2403,6 +2403,32 @@ export interface LabFieldFailuresDto {
 	onlyInforms: boolean;
 }
 
+/** What the fiscal QR code of the file of a case could give. */
+export enum LabFiscalCodeStatus {
+	Found = "found",
+	/** The file has no QR code, or none that is fiscal. */
+	None = "none",
+	/** The file or its fiscal code could not be read. */
+	Failed = "failed",
+}
+
+/** What the fiscal code says about one datum of the case. */
+export interface LabFiscalCodeFieldDto {
+	field: string;
+	/**
+	 * The values the code takes as right, written as a case keeps them. More than one only for
+	 * `letter`, or when the file has several fiscal codes that disagree.
+	 */
+	accepts: string[];
+}
+
+/** `GET /api/v1/admin/lab/cases/{id}/fiscal-code` and `…/cases/reviews/{id}/fiscal-code`. */
+export interface LabFiscalCodeDto {
+	status: LabFiscalCodeStatus;
+	/** Only the data the code carries; empty unless `found`. */
+	fields: LabFiscalCodeFieldDto[];
+}
+
 /** Body of `POST /api/v1/admin/lab/instructions` (201 `LabInstructionsDto`). */
 export interface LabInstructionsCreateRequest {
 	/** Unique among the live ones, capitals apart. */
@@ -2723,6 +2749,8 @@ export interface LabTestCaseModelDto {
 	passed: number;
 	read: number;
 	failed: string[];
+	/** As `usedLines` of the case. */
+	lines: string[];
 	/** As `seriousConfirmed` of the case. */
 	seriousConfirmed?: boolean;
 }
@@ -2743,6 +2771,12 @@ export interface LabTestCaseDto {
 	usedRead: number;
 	/** What failed in some reading of the one in use, by field. */
 	usedFailed: string[];
+	/**
+	 * What of the lines failed in some of the first three readings of the one in use: `missing`,
+	 * `extra` (another number of lines, and then nothing else of that reading), `quantity`,
+	 * `unitPrice`, `vatRate`, `amount`, `description`, `code`, `unit`, in that order.
+	 */
+	usedLines: string[];
 	/** The models tried, in the order of the result. */
 	models: LabTestCaseModelDto[];
 	/** Of `triedModel`, for a web that knows one model. */

@@ -16,6 +16,7 @@ vi.mock('next/headers', () => ({
 import * as cases from '../route';
 import * as one from '../[id]/route';
 import { GET as file } from '../[id]/file/route';
+import { GET as fiscalCode } from '../[id]/fiscal-code/route';
 import { POST as remove } from '../delete/route';
 import { GET as documents } from '../documents/route';
 import { POST as fromDocuments } from '../from-documents/route';
@@ -54,6 +55,7 @@ const all = () => [
   remove(req('/delete', 'POST')),
   restore(req('/restore', 'POST')),
   file(req('/c/file'), ctx),
+  fiscalCode(req('/c/fiscal-code'), ctx),
 ];
 
 beforeEach(() => {
@@ -82,6 +84,7 @@ it('relays each route with its method, query and body', async () => {
       ['POST', `${base}/delete`, BODY],
       ['POST', `${base}/restore`, BODY],
       ['GET', `${base}/c%201/file`, ''],
+      ['GET', `${base}/c%201/fiscal-code`, ''],
     ].sort(),
   );
 });

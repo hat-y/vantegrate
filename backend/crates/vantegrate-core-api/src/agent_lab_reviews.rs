@@ -8,8 +8,8 @@
 
 use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, Path, Query, State};
-use axum::http::{StatusCode, header};
-use axum::response::{IntoResponse, Response};
+use axum::http::StatusCode;
+use axum::response::Response;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use base64::Engine;
@@ -23,7 +23,7 @@ use vantegrate_core_store::setup_audit::SetupAuditEntry;
 use vantegrate_core_store::stored_objects::NewStoredObject;
 use vantegrate_core_store::{TenantTx, new_id};
 use vantegrate_core_types::agent_lab::{
-    LabCaseActionDto, LabCaseFieldDto, LabCaseIdsRequest, LabNoReadingReason,
+    LabCaseActionDto, LabCaseFieldDto, LabCaseIdsRequest, LabFiscalCodeDto, LabNoReadingReason,
     LabReviewConfirmRequest, LabReviewConfirmResponse, LabReviewDetailDto, LabReviewDto,
     LabReviewListDto, LabReviewState, LabReviewUploadRequest, MAX_LAB_CASES,
 };
@@ -35,8 +35,8 @@ use vantegrate_core_types::modules::ARCONTE;
 
 use crate::agent_lab_cases::{
     Values, add_case, case_data, case_ids, checked, checked_lines, done, duplicate, ensure_room,
-    finish, format_tax_ids, full, gate, lab_file_name, names, refuse, run_gate, running, stored,
-    writing,
+    file_response, finish, format_tax_ids, full, gate, lab_file_name, names, refuse, run_gate,
+    running, stored, stored_file, writing,
 };
 use crate::app::AppState;
 use crate::arconte::{iso, reading_available};
@@ -44,6 +44,7 @@ use crate::arconte_intake::{delete_quietly, judge};
 use crate::auth::parse_json;
 use crate::capability::Principal;
 use crate::error::{ApiError, code};
+use crate::fiscal_code;
 use crate::permission_sets::{begin, internal};
 use crate::validation::Fields;
 
@@ -62,6 +63,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/cases/reviews/restore", post(restore))
         .route("/cases/reviews/{id}", get(read))
         .route("/cases/reviews/{id}/file", get(file))
+        .route("/cases/reviews/{id}/fiscal-code", get(fiscal))
         .route("/cases/reviews/{id}/read", post(read_again))
         .route("/cases/reviews/{id}/confirm", post(confirm))
 }
@@ -249,26 +251,20 @@ async fn file(
     gate(&principal)?;
     let mut tx = begin(&state, &principal.tenant).await?;
     let row = find(&mut tx, &id, false).await?;
-    let object = tx
-        .find_stored_object(row.object_id)
-        .await
-        .map_err(|e| internal(&e))?
-        .ok_or_else(not_found)?;
-    drop(tx);
-    let scope = Scope::new(principal.tenant.id(), ARCONTE).map_err(|e| ApiError::internal(&e))?;
-    let key = ObjectKey::parse(&object.object_key).map_err(|e| ApiError::internal(&e))?;
-    let found = state.storage.get(&scope, &key).await?;
-    Ok((
-        StatusCode::OK,
-        [
-            (header::CONTENT_TYPE, row.content_type),
-            (header::CACHE_CONTROL, "private, no-store".to_string()),
-            (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_string()),
-            (header::CONTENT_DISPOSITION, "inline".to_string()),
-        ],
-        found.bytes,
-    )
-        .into_response())
+    let bytes = stored_file(&state, &principal, tx, row.object_id).await?;
+    Ok(file_response(row.content_type, bytes))
+}
+
+async fn fiscal(
+    State(state): State<AppState>,
+    principal: Principal,
+    Path(id): Path<String>,
+) -> Result<Json<LabFiscalCodeDto>, ApiError> {
+    gate(&principal)?;
+    let mut tx = begin(&state, &principal.tenant).await?;
+    let row = find(&mut tx, &id, false).await?;
+    let bytes = stored_file(&state, &principal, tx, row.object_id).await?;
+    Ok(Json(fiscal_code::read(&bytes, &row.content_type).await))
 }
 
 async fn upload(

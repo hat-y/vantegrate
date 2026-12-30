@@ -10,6 +10,7 @@ mod access;
 mod engine;
 mod instruction_tests;
 mod instructions;
+mod line_details;
 mod migration;
 mod models;
 mod permissions;

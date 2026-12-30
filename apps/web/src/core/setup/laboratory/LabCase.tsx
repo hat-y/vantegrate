@@ -8,7 +8,7 @@ import { userMessage } from '@/core/lib/errors/userError';
 import { AdminApiError } from '@/core/modules/vantios/setup/adminClient';
 import { SaveBar, setupBtn, useUnsavedChangesGuard } from '@/core/setup/components/ui';
 import { LoadFailure } from '@/core/setup/components/ui/LoadFailure';
-import { CASES_KEY, cases, fileUrl } from './api';
+import { CASES_KEY, cases, fileUrl, FISCAL_KEY, FISCAL_QUERY } from './api';
 import { CaseEditor } from './CaseEditor';
 import { useCaseDraft, type CaseData, type Values } from './caseDraft';
 import { DocumentView } from './document';
@@ -41,6 +41,7 @@ function Loaded({ initial, onDeleted }: { initial: LabCaseDetailDto; onDeleted: 
   const [deleted, setDeleted] = useState(false);
   const draft = useCaseDraft(dataOf(base));
   const id = base.summary.id;
+  const fiscal = useQuery({ queryKey: [...FISCAL_KEY, 'case', id], queryFn: () => cases.fiscalCode(id), ...FISCAL_QUERY });
   const isSevere = severe ?? base.summary.severe;
   const dirty = draft.dirty || isSevere !== base.summary.severe;
   const guard = useUnsavedChangesGuard(dirty && !deleted);
@@ -141,6 +142,7 @@ function Loaded({ initial, onDeleted }: { initial: LabCaseDetailDto; onDeleted: 
       ) : null}
       <CaseEditor
         draft={draft}
+        fiscal={fiscal.data}
         disabled={busy}
         severe={isSevere}
         onSevere={setSevere}

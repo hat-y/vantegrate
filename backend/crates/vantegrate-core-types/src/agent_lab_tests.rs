@@ -299,6 +299,8 @@ pub struct LabTestCaseModelDto {
     pub passed: i32,
     pub read: i32,
     pub failed: Vec<String>,
+    /// As `usedLines` of the case.
+    pub lines: Vec<String>,
     /// As `seriousConfirmed` of the case.
     pub serious_confirmed: Option<bool>,
 }
@@ -322,6 +324,10 @@ pub struct LabTestCaseDto {
     pub used_read: i32,
     /// What failed in some reading of the one in use, by field.
     pub used_failed: Vec<String>,
+    /// What of the lines failed in some of the first three readings of the one in use: `missing`,
+    /// `extra` (another number of lines, and then nothing else of that reading), `quantity`,
+    /// `unitPrice`, `vatRate`, `amount`, `description`, `code`, `unit`, in that order.
+    pub used_lines: Vec<String>,
     /// The models tried, in the order of the result.
     pub models: Vec<LabTestCaseModelDto>,
     /// Of `triedModel`, for a web that knows one model.

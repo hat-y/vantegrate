@@ -99,6 +99,7 @@ export function useCaseDraft(data: CaseData) {
   return {
     data,
     text,
+    value,
     lines,
     dirty,
     errors,

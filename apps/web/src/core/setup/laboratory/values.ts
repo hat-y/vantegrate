@@ -26,6 +26,28 @@ export function warningOf(field: string, value: string | undefined | null, forei
   return cuitProblem(value) ?? undefined;
 }
 
+/** What two writings of a datum share when one of them comes from a fiscal QR code. */
+function qrKey(field: string, value: string): string {
+  const text = value.trim();
+  if (field === 'supplierTaxId' || field === 'buyerTaxId') return text.replace(/\D/g, '');
+  if (field === 'pointOfSale' || field === 'documentNumber') return text.replace(/\D/g, '').replace(/^0+/, '');
+  // A credit note subtracts, whichever sign its total was written with.
+  if (field === 'totalAmount') return String(Math.abs(Number(text)));
+  if (AMOUNTS.includes(field)) return String(Number(text));
+  if (field === 'letter' || field === 'currency') return text.toUpperCase();
+  return text;
+}
+
+/**
+ * Whether a right answer says something else than the QR, an empty one included. `undefined` is a
+ * text nobody understood: it has its own error and is not reported twice.
+ */
+export function disagrees(field: string, value: string | null | undefined, accepts: string[]): boolean {
+  if (value === undefined || accepts.length === 0) return false;
+  if (!value?.trim()) return true;
+  return !accepts.some((accepted) => qrKey(field, accepted) === qrKey(field, value));
+}
+
 /** A value as a person reads it. */
 export function formatValue(field: string, value: string, currency: string | undefined | null): string {
   if (AMOUNTS.includes(field)) return formatMoney(value, currency);
