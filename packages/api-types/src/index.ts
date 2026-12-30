@@ -2559,16 +2559,18 @@ export interface LabModelResultDto {
 export interface LabReadRequest {
 	/** The document: a PDF, JPEG, PNG or WebP. */
 	base64: string;
-	/** The OpenRouter id of the model to try. */
-	model: string;
-	/** Read it also with the model in use. */
+	/** The OpenRouter id of the model to try. Without it, `rules` says what is tried. */
+	model?: string;
+	/** Reading rules to try, saved or not, with the model in use. */
+	rules?: string;
+	/** Read it also with what is in use: the model, or with `rules`, the rules of today. */
 	compare: boolean;
 }
 
 /** What one model read, and what it took. */
 export interface LabReadingDto {
 	model: string;
-	/** The one Arconte reads with today. */
+	/** The model, and the rules, Arconte reads with today. */
 	inUse: boolean;
 	/** Who served the model behind OpenRouter, when it says. */
 	provider?: string;

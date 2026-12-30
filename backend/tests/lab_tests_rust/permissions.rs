@@ -140,10 +140,16 @@ fn routes() -> Vec<(Method, String, Option<Value>, Needs)> {
             Lab,
         ),
         (
-            post,
+            post.clone(),
             at(&format!("/instructions/{id}/restore")),
             Some(json!({})),
             Lab,
+        ),
+        (
+            post,
+            at("/arconte/read"),
+            Some(json!({ "base64": "aG9sYQ==", "rules": "- r", "compare": false })),
+            Run,
         ),
     ]
 }

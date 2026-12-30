@@ -13,7 +13,7 @@
 //! - `read/badtotal`: `read/good` with a total of 1300 (the parts add up to 1210), confidence 95;
 //! - `read/marked`: `read/good` with the total the file says (`total=<4 digits>`), 1210 without it;
 //!   `read/minor`: `read/good` with another CUIT of the buyer (a datum that counts and is not
-//!   serious);
+//!   serious); a prompt with the words `STUB-READ-BADTOTAL` is answered like `read/badtotal`;
 //! - `read/low`: the same document with every confidence at 70 and the number at 60;
 //! - `hold/good` answers `read/good` once `release(true)` is called (`hold/429` refuses then); `dear/good` is `read/good`
 //!   costing US$ 0,05; `nocost/good` says no cost; `nul/good` puts NULs in the provider's names;
@@ -293,7 +293,12 @@ async fn answer(body: &Value) -> (u16, String) {
         .iter()
         .find(|(known, _)| known == model)
         .map(|(_, behavior)| behavior.clone());
-    match behavior.as_deref().unwrap_or(model) {
+    let prompt = body["prompt"].as_str().unwrap_or_default();
+    let behavior = match prompt.contains("STUB-READ-BADTOTAL") {
+        true => "read/badtotal",
+        false => behavior.as_deref().unwrap_or(model),
+    };
+    match behavior {
         "read/good" => ok(good(), model),
         "hold/good" => {
             while !RELEASED.load(Ordering::SeqCst) {
