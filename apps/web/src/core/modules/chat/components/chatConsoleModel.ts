@@ -273,3 +273,16 @@ export const CONSOLE_HOVER =
   'transition-colors duration-150 motion-reduce:transition-none hover:bg-hover-tint hover:text-primary';
 /** The chosen one: a soft blue box and a heavier name; the pointer changes nothing of it. */
 export const CONSOLE_CHOSEN = 'bg-primary-soft font-bold text-primary ring-1 ring-inset ring-primary/35';
+
+/**
+ * The address of the list or of one of its threads: `view` and `q` travel with the person, so the
+ * list keeps them. "Todas" without a search is the clean address.
+ */
+export function withListContext(path: string, view: string | null, q: string | null): string {
+  const params = new URLSearchParams();
+  if (view && view !== 'all') params.set('view', view);
+  const term = q?.trim();
+  if (term) params.set('q', term);
+  const qs = params.toString();
+  return qs ? `${path}?${qs}` : path;
+}

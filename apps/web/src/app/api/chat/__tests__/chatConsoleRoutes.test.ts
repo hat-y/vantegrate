@@ -213,6 +213,12 @@ describe('GET /api/chat/folders (chatProxy)', () => {
     expect(stub.requests[0].headers.cookie).toBe('vantegrate_session=tok');
   });
 
+  it('forwards the list filters as they come', async () => {
+    const query = '?scope=arconte&view=mine&search=ana%20p&assigned_to=me';
+    await folders.GET(incoming('GET', `/api/chat/folders${query}`));
+    expect(stub.requests[0].url).toBe(`/api/chat/folders${query}`);
+  });
+
   it('relays a 403 problem keeping status and code', async () => {
     backendReply = {
       status: 403,

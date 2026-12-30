@@ -9,7 +9,7 @@
  * paging go to the API.
  */
 
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
 import { CONSOLE_VIEW_NAMES, NO_FILTERS, type ArconteFilters } from '@/core/modules/arconte/lib/console';
@@ -84,7 +84,7 @@ export default function ChatConsoleInbox({
     setTerm(urlQuery.trim());
   }
 
-  function writeQuery(patch: { view?: string | null; q?: string | null }) {
+  function writeQuery(patch: { view?: string | null; q?: string | null }, now = false) {
     const next = new URLSearchParams(params.toString());
     if ('view' in patch) {
       if (!patch.view || patch.view === 'all') next.delete('view');
@@ -96,7 +96,10 @@ export default function ChatConsoleInbox({
     }
     const qs = next.toString();
     if (qs === params.toString()) return;
-    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+    const href = qs ? `${pathname}?${qs}` : pathname;
+    // A row is being opened: its navigation would overtake a router one, and "back" lose this.
+    if (now) window.history.replaceState(null, '', href);
+    else router.replace(href, { scroll: false });
   }
 
   function selectView(key: ChatViewKey) {
@@ -104,14 +107,22 @@ export default function ChatConsoleInbox({
     writeQuery({ view: key });
   }
 
+  // The pending search writes on the address of that moment, not of the last keystroke.
+  const writeQueryRef = useRef(writeQuery);
+  useLayoutEffect(() => {
+    writeQueryRef.current = writeQuery;
+  });
+  const searchTimer = useRef<number | undefined>(undefined);
+  function applySearch(now = false) {
+    window.clearTimeout(searchTimer.current);
+    const trimmed = search.trim();
+    setTerm(trimmed);
+    writeQueryRef.current({ q: trimmed || null }, now);
+  }
   useEffect(() => {
-    const t = window.setTimeout(() => {
-      const trimmed = search.trim();
-      setTerm(trimmed);
-      writeQuery({ q: trimmed || null });
-    }, SEARCH_DEBOUNCE_MS);
-    return () => window.clearTimeout(t);
-    // writeQuery closes over the latest params; the timer only re-arms when the box changes.
+    searchTimer.current = window.setTimeout(applySearch, SEARCH_DEBOUNCE_MS);
+    return () => window.clearTimeout(searchTimer.current);
+    // The timer only re-arms when the box changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [search]);
   // Arconte filters: typed values go out after the person stops typing.
@@ -122,9 +133,17 @@ export default function ChatConsoleInbox({
     return () => window.clearTimeout(t);
   }, [typedFilters]);
   // A search looks in every conversation: the view filters do not apply to it.
-  const list = useConversationsQuery(term ? 'all' : view, term, { mode, filters: arconte ? filters : undefined });
+  const listView = term ? 'all' : view;
+  const listFilters = arconte ? filters : undefined;
+  const list = useConversationsQuery(listView, term, { mode, filters: listFilters });
   const counts = useViewCountsQuery(mode);
-  const folders = useFoldersQuery(mode);
+  // The folders are counted with what the list is asking for.
+  const folders = useFoldersQuery(mode, true, { view: listView, search: term, filters: listFilters });
+  // A count that fails for a new view must not take the folders off the screen.
+  const [counted, setCounted] = useState(folders.data);
+  if (folders.data && folders.data !== counted) setCounted(folders.data);
+  const shownFolders = folders.data ?? counted;
+  const foldersFailed = folders.isError && !folders.data;
 
   const conversations = useMemo(
     () =>
@@ -134,19 +153,21 @@ export default function ChatConsoleInbox({
     [list.data, view, term],
   );
   const folderList = useMemo(
-    () => (folders.data?.folders ?? []).map((f) => toConsoleFolder(f, '')),
-    [folders.data],
+    () => (shownFolders?.folders ?? []).map((f) => toConsoleFolder(f, '')),
+    [shownFolders],
   );
   const loadFailed = list.isError && !list.data;
   const state = useMemo(
     () => ({
       loadFailed,
       countsFailed: counts.isError && !counts.data,
+      foldersFailed,
       counts: counts.data,
       view,
       select: selectView,
       search,
       setSearch,
+      commitSearch: () => applySearch(true),
       hasMore: list.hasNextPage,
       loadingMore: list.isFetchingNextPage,
       loadMoreFailed: list.isFetchNextPageError,
@@ -155,7 +176,7 @@ export default function ChatConsoleInbox({
       holdingPrevious: list.isPlaceholderData,
       arconte: arconte ? { filters: typedFilters, setFilters: setTypedFilters } : undefined,
     }),
-    [loadFailed, counts.isError, counts.data, view, search, list, queryClient, arconte, typedFilters],
+    [loadFailed, foldersFailed, counts.isError, counts.data, view, search, list, queryClient, arconte, typedFilters],
   );
 
   const problem = list.isError && !list.isFetchNextPageError
@@ -169,7 +190,7 @@ export default function ChatConsoleInbox({
     <ChatConsoleModeProvider mode={mode} basePath={basePath}>
     <ChatViewsContext.Provider value={state}>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        {folders.isError && !folders.data && !loadFailed ? (
+        {foldersFailed && !loadFailed ? (
           <p role="alert" className="px-3 py-1 text-xs text-status-danger">
             No se pudieron cargar las carpetas.{' '}
             <button type="button" className="font-semibold underline" onClick={() => void folders.refetch()}>
@@ -194,7 +215,7 @@ export default function ChatConsoleInbox({
             initialView={view}
             conversations={conversations}
             folders={folderList}
-            unfiledCount={folders.data?.unfiledCount ?? 0}
+            unfiledCount={shownFolders?.unfiledCount ?? 0}
             headerActions={headerActions}
           />
         </div>

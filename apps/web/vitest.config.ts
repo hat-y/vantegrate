@@ -10,6 +10,7 @@ export default defineConfig({
       'eslint-plugin-local/**/*.test.js',
     ],
     exclude: ['node_modules', '.next', 'dist', 'tests/e2e/**'],
+    setupFiles: ['./vitest.setup.ts'],
     testTimeout: 15000,
   },
   resolve: {

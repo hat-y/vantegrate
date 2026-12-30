@@ -8,6 +8,7 @@ import { clearPrefs, installLayoutStubs, setFrameWidth, setViewport } from './co
 
 const refresh = vi.fn();
 vi.mock('next/navigation', () => ({
+  useSearchParams: () => new URLSearchParams(),
   usePathname: () => '/sellium/chat-console/c1',
   useRouter: () => ({ refresh, push: vi.fn() }),
 }));

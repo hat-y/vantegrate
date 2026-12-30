@@ -21,10 +21,14 @@ export interface ChatViewsState {
   /** Text typed in the search box. The API does the search (`search` param). */
   search: string;
   setSearch: (value: string) => void;
+  /** Applies the typed search now, without waiting for the pause (a row is being opened). */
+  commitSearch: () => void;
   /** The list could not be loaded at all: its numbers are unknown. */
   loadFailed?: boolean;
   /** The view counts could not be loaded. */
   countsFailed?: boolean;
+  /** The folder counts of what the list asks for could not be loaded. */
+  foldersFailed?: boolean;
   /** More pages exist (`nextCursor`). */
   hasMore: boolean;
   loadingMore: boolean;

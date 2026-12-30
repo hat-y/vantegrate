@@ -125,22 +125,29 @@ export interface ListConversationsArgs {
   signal?: AbortSignal;
 }
 
-export function listConversations({
-  view,
-  mode = 'sellium',
-  filters = NO_FILTERS,
-  search,
-  cursor,
-  signal,
-}: ListConversationsArgs): Promise<ChatConversationPageDto> {
+/** What the list asks for, without the page: the folder counts ask the same. */
+export type ListFilters = Pick<ListConversationsArgs, 'view' | 'filters' | 'search'>;
+
+function listFilterParams(
+  mode: ChatConsoleMode,
+  { view, filters = NO_FILTERS, search }: ListFilters,
+): Record<string, string> {
   const term = search?.trim();
   // A search looks in every conversation of the scope: the view does not apply to it.
   const params =
     mode === 'arconte'
       ? arconteListParams(term ? 'all' : (view as ConsoleViewKey), filters)
       : viewListParams(view);
-  const qs = new URLSearchParams({ limit: String(LIST_LIMIT), ...params });
-  if (term) qs.set('search', term);
+  return term ? { ...params, search: term } : params;
+}
+
+export function listConversations({
+  mode = 'sellium',
+  cursor,
+  signal,
+  ...list
+}: ListConversationsArgs): Promise<ChatConversationPageDto> {
+  const qs = new URLSearchParams({ limit: String(LIST_LIMIT), ...listFilterParams(mode, list) });
   if (cursor) qs.set('cursor', cursor);
   return chatFetch<ChatConversationPageDto>(`/api/chat/conversations?${qs}`, { signal });
 }
@@ -156,8 +163,18 @@ export function getViewCounts(mode: ChatConsoleMode = 'sellium'): Promise<ChatVi
   return chatFetch<ChatViewCountsDto>(`/api/chat/views/counts${SCOPE[mode]}`);
 }
 
-export function listFolders(mode: ChatConsoleMode = 'sellium'): Promise<ChatFoldersDto> {
-  return chatFetch(`/api/chat/folders${SCOPE[mode]}`);
+/** Query string of the folders: the filters of the list to count, or only the scope. */
+export function folderListQuery(mode: ChatConsoleMode, list?: ListFilters): string {
+  if (!list) return SCOPE[mode];
+  const qs = new URLSearchParams(listFilterParams(mode, list)).toString();
+  return qs ? `?${qs}` : '';
+}
+
+export function listFolders(
+  mode: ChatConsoleMode = 'sellium',
+  list?: ListFilters,
+): Promise<ChatFoldersDto> {
+  return chatFetch(`/api/chat/folders${folderListQuery(mode, list)}`);
 }
 
 /** People the conversation can be assigned to, and who the caller is (D63). */
