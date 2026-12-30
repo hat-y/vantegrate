@@ -735,6 +735,7 @@ async fn migrator_is_not_privileged_but_owns_the_schema() {
             "lab_case_reviews",
             "lab_case_suppliers",
             "lab_cases",
+            "lab_instructions",
             "lab_settings",
             "lab_test_cases",
             "lab_tests",
