@@ -24,7 +24,7 @@ Block 3 (clarity) follows. Block 4 (the reload) goes in `feat/new-version-notice
 - [x] T1 (S3, S4, S5, S6) lists and Arconte, web only. Route: worker A.
 - [x] T2 (S1, S2) console, web and backend. Route: worker B.
 - [x] T3 whole checks: `scripts/check.sh`, console contract shard, independent verification.
-- [ ] T4 (S7-S10) clarity, web only. Route: worker.
+- [x] T4 (S7-S10) clarity, web only. Route: worker.
 
 ## Log
 
@@ -37,3 +37,4 @@ Block 3 (clarity) follows. Block 4 (the reload) goes in `feat/new-version-notice
 - L7 (delivery): two independent PRs from `main`: console and backend (T2, `fix/console-context-and-folder-counts`), lists and Arconte (T1, `fix/list-and-arconte-totals`).
 - L8 (user, verbatim): "Si mergea ambos si funcionan y luego sigamos"; #176 and #177 merged. Block 3 starts.
 - L9 (left out, a design decision): the ring «Por estado» of Estadísticas; the rule against rings is written for Setup.
+- L10 (user, on the before and after captures): "okey me gusta". `scripts/check.sh` exit 0; tabs, empty lists, folders and Estadísticas seen in a browser, 390 px included.
