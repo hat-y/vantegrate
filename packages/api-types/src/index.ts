@@ -2477,7 +2477,7 @@ export interface LabInstructionsTestDto {
 	createdAt: string;
 }
 
-/** The last publication of a version: what «Volver a esta» goes back to. */
+/** A publication «Volver a esta» goes back to. */
 export interface LabPublishedDto {
 	publicationId: string;
 	/** The copies published. */
@@ -2516,6 +2516,12 @@ export interface LabInstructionsDto {
 export interface LabInstructionsListDto {
 	current: LabCurrentInstructionsDto;
 	versions: LabInstructionsDto[];
+	/**
+	 * The other texts published before, newest first, that no version's `published` offers nor are
+	 * in force: of versions edited and published again, and of deleted ones. Empty with
+	 * `?deleted=true`.
+	 */
+	earlier: LabPublishedDto[];
 }
 
 /** Body of `PUT /api/v1/admin/lab/instructions/{id}`. */

@@ -533,7 +533,7 @@ pub struct LabCurrentInstructionsDto {
     pub edited_since: bool,
 }
 
-/// The last publication of a version: what «Volver a esta» goes back to.
+/// A publication «Volver a esta» goes back to.
 #[typeshare]
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -636,6 +636,10 @@ pub struct LabInstructionsDto {
 pub struct LabInstructionsListDto {
     pub current: LabCurrentInstructionsDto,
     pub versions: Vec<LabInstructionsDto>,
+    /// The other texts published before, newest first, that no version's `published` offers nor are
+    /// in force: of versions edited and published again, and of deleted ones. Empty with
+    /// `?deleted=true`.
+    pub earlier: Vec<LabPublishedDto>,
 }
 
 /// Body of `POST /api/v1/admin/lab/instructions` (201 `LabInstructionsDto`).

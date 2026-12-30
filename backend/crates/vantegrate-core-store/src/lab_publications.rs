@@ -20,6 +20,15 @@ pub struct LabPublicationRow {
     pub published_at: DateTime<Utc>,
 }
 
+/// A text published before that no other row of the list offers.
+#[derive(Debug, Clone, FromRow)]
+pub struct LabEarlierRow {
+    #[sqlx(flatten)]
+    pub publication: LabPublicationRow,
+    /// The version's rules are no longer these.
+    pub edited_since: bool,
+}
+
 pub struct NewLabPublication<'a> {
     pub id: Uuid,
     /// `(version, its name, its rules)`; `None` for the originals.
@@ -66,6 +75,32 @@ impl TenantTx {
              JOIN users u ON u.id = x.published_by AND u.tenant_id = x.tenant_id \
              WHERE x.tenant_id = $1 AND x.instructions_id IS NOT NULL \
              ORDER BY x.instructions_id, x.number DESC",
+        )
+        .bind(self.tenant_id)
+        .fetch_all(&mut **self)
+        .await?)
+    }
+
+    /// Every text published that nothing else offers (S73): each one of a version once, with its
+    /// last publication, newest first. Left out are the one in force and the last publication of
+    /// each version that is not deleted ([`Self::lab_last_publications`] offers that one).
+    pub async fn lab_earlier_publications(&mut self) -> Result<Vec<LabEarlierRow>, StoreError> {
+        Ok(sqlx::query_as(
+            "SELECT x.id, x.instructions_id, x.name, x.rules, x.test_id, \
+               u.display_name AS published_by, x.published_at, v.rules <> x.rules AS edited_since \
+             FROM (SELECT DISTINCT ON (p.instructions_id, p.rules) p.*, \
+                     p.number = max(p.number) OVER (PARTITION BY p.instructions_id) AS last \
+                   FROM lab_publications p \
+                   WHERE p.tenant_id = $1 AND p.instructions_id IS NOT NULL \
+                   ORDER BY p.instructions_id, p.rules, p.number DESC) x \
+             JOIN lab_instructions v ON v.id = x.instructions_id AND v.tenant_id = x.tenant_id \
+             JOIN users u ON u.id = x.published_by AND u.tenant_id = x.tenant_id \
+             WHERE NOT (x.last AND v.deleted_at IS NULL) \
+               AND NOT EXISTS (SELECT 1 FROM \
+                     (SELECT instructions_id, rules FROM lab_publications \
+                      WHERE tenant_id = $1 ORDER BY number DESC LIMIT 1) f \
+                   WHERE f.instructions_id = x.instructions_id AND f.rules = x.rules) \
+             ORDER BY x.number DESC",
         )
         .bind(self.tenant_id)
         .fetch_all(&mut **self)

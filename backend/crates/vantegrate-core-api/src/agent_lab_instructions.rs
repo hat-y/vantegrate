@@ -166,11 +166,12 @@ async fn beside(tx: &mut TenantTx) -> Result<Beside, ApiError> {
     })
 }
 
-fn published(row: &LabPublicationRow, version: &LabInstructionsRow) -> Option<LabPublishedDto> {
+/// `None` for a return to the originals.
+fn published(row: &LabPublicationRow, edited_since: bool) -> Option<LabPublishedDto> {
     let (name, rules) = (row.name.clone()?, row.rules.clone()?);
     Some(LabPublishedDto {
         publication_id: row.id.to_string(),
-        edited_since: version.rules != rules,
+        edited_since,
         name,
         rules,
         published_at: iso(row.published_at),
@@ -184,7 +185,7 @@ fn dto(row: LabInstructionsRow, beside: &Beside) -> Result<LabInstructionsDto, A
         .publications
         .iter()
         .find(|p| p.instructions_id == Some(row.id))
-        .and_then(|p| published(p, &row));
+        .and_then(|p| published(p, p.rules.as_ref() != Some(&row.rules)));
     let tried = tests.iter().find(|t| t.instructions_id == row.id);
     Ok(LabInstructionsDto {
         in_use: beside.in_use == Some(row.id),
@@ -251,7 +252,18 @@ async fn list(
         .await
         .map_err(|e| internal(&e))?;
     let beside = beside(&mut tx).await?;
+    let earlier = if query.deleted {
+        Vec::new()
+    } else {
+        tx.lab_earlier_publications()
+            .await
+            .map_err(|e| internal(&e))?
+    };
     Ok(Json(LabInstructionsListDto {
+        earlier: earlier
+            .iter()
+            .filter_map(|r| published(&r.publication, r.edited_since))
+            .collect(),
         current: current_instructions(&mut tx).await?,
         versions: rows
             .into_iter()

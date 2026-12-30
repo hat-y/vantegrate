@@ -64,6 +64,10 @@ const other = (over: Partial<LabInstructionsDto> = {}) =>
 const listOf =
   (current: unknown, ...versions: LabInstructionsDto[]): Route =>
   () => ({ body: { current, versions } });
+/** With the earlier published texts nobody else offers. */
+const listWith =
+  (current: unknown, earlier: ReturnType<typeof published>[], ...versions: LabInstructionsDto[]): Route =>
+  () => ({ body: { current, versions, earlier } });
 
 const problem = (status: number, code: string, detail: string) => ({ status, body: { code, detail } });
 
@@ -449,6 +453,88 @@ describe('Laboratorio › Instrucciones: lo que está en uso (S68, S71, S72)', (
     expect(within(originals).getByRole('button', { name: 'Volver a estas' })).toBeTruthy();
     expect(within(last).getByRole('button', { name: 'Volver a esta' })).toBeTruthy();
     expect(within(last).getByRole('button', { name: /Acciones/ })).toBeTruthy();
+  });
+});
+
+describe('Laboratorio › Instrucciones: lo publicado antes (S73)', () => {
+  const old = published({ publicationId: 'p7', name: 'Moneda vieja', rules: ORIGINALS });
+  const gone = published({ publicationId: 'p6', name: 'Borrada' });
+  const routes = (): Record<string, Route> => ({
+    'GET /instructions': listWith(pesosInForce, [old, gone], version({ inUse: true }), other()),
+  });
+
+  it('lists each after the versions, with who published it and what changes, and nothing to open', async () => {
+    open(routes(), GRANTS);
+    await screen.findByText('Moneda vieja');
+    const [, , mine, first, second, ...rest] = await rows();
+    expect(rest).toHaveLength(0);
+    expect(mine.textContent).toContain('Vacío en vez de 0,00');
+    const cells = [...first.querySelectorAll('th, td')].map((c) => c.textContent);
+    expect(cells).toEqual([
+      'Moneda viejaPublicada el 29/12/2026 por Ana',
+      // Against the one in force.
+      'Cambia «moneda»',
+      '—',
+      '—',
+      'Volver a esta',
+    ]);
+    expect(second.textContent).toContain('Borrada');
+    expect(second.textContent).toContain('1 regla cambiada · 1 agregada');
+    expect(within(first).queryByRole('button', { name: 'Moneda vieja' })).toBeNull();
+    expect(within(first).queryByRole('button', { name: /Acciones/ })).toBeNull();
+    expect(first.textContent).not.toContain('En uso');
+  });
+
+  it('goes back to it after showing what changes, by its publication', async () => {
+    const { posts } = open(
+      {
+        'GET /instructions': listWith(pesosInForce, [old], version({ inUse: true })),
+        'POST /publications': () => ({ status: 201, body: { ...pesosInForce, name: 'Moneda vieja' } }),
+      },
+      GRANTS,
+    );
+    await click('Volver a esta');
+    const confirm = await dialog();
+    expect(confirm.getByRole('heading', { name: '¿Volver a «Moneda vieja»?' })).toBeTruthy();
+    expect(screen.getByRole('dialog').querySelector('ins')?.textContent).toContain('solo');
+    expect(posts()).toHaveLength(0);
+    fireEvent.click(confirm.getByRole('button', { name: 'Volver a esta' }));
+    await screen.findByText('«Moneda vieja» publicada. Arconte ya lee con estas instrucciones.');
+    expect(posts().map((p) => [p.url, p.body])).toEqual([['/publications', { publicationId: 'p7' }]]);
+  });
+
+  it('shows them without going back to who has no grant', async () => {
+    open(routes(), ALL);
+    await screen.findByText('Moneda vieja');
+    absent(/^Volver/);
+  });
+
+  it('does not show them among the deleted versions', async () => {
+    open(routes(), GRANTS);
+    await screen.findByText('Moneda vieja');
+    fireEvent.change(screen.getByRole('combobox', { name: 'Ver' }), { target: { value: 'deleted' } });
+    await screen.findByRole('table', { name: 'Instrucciones eliminadas' });
+    await waitFor(() => expect(screen.queryByText('Moneda vieja')).toBeNull());
+  });
+
+  it('is as before with a server that does not send them', async () => {
+    open({ 'GET /instructions': listOf(pesosInForce, version({ inUse: true })) }, GRANTS);
+    await screen.findByText('Moneda en pesos');
+    expect(await rows()).toHaveLength(2);
+    expect((await rows())[1].textContent).toContain('Las originales');
+  });
+
+  it('says the same on the cards of a phone', async () => {
+    phone();
+    open(routes(), GRANTS);
+    const list = await screen.findByRole('list', { name: 'Instrucciones' });
+    const card = [...list.children][3] as HTMLElement;
+    expect(card.textContent).toContain('Moneda vieja');
+    expect(card.textContent).toContain('Publicada el 29/12/2026 por Ana');
+    expect(card.textContent).toContain('Cambia «moneda»');
+    expect(card.textContent).not.toContain('—');
+    expect(within(card).getByRole('button', { name: 'Volver a esta' })).toBeTruthy();
+    expect(within(card).queryByRole('button', { name: 'Moneda vieja' })).toBeNull();
   });
 });
 

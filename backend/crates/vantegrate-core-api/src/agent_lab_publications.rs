@@ -27,7 +27,7 @@ use crate::agent_lab_cases::{gate, refuse};
 use crate::agent_lab_tests::model_in_use;
 use crate::app::AppState;
 use crate::arconte::iso;
-use crate::arconte_reading::{original_rules, rules_in_force};
+use crate::arconte_reading::{original_rules, rules_in_force, rules_of};
 use crate::auth::parse_json;
 use crate::capability::Principal;
 use crate::error::{ApiError, code};
@@ -45,7 +45,8 @@ pub(crate) async fn current_instructions(
         .lab_publication_in_force()
         .await
         .map_err(|e| internal(&e))?;
-    let rules = rules_in_force(tx).await.map_err(|e| internal(&e))?;
+    // From the same row: another publication cannot land between the two.
+    let rules = rules_of(row.as_ref().and_then(|p| p.rules.clone()));
     let version = match row.as_ref().and_then(|p| p.instructions_id) {
         Some(id) => tx.lab_instructions(id).await.map_err(|e| internal(&e))?,
         None => None,

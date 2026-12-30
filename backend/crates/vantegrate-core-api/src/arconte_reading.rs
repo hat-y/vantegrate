@@ -112,7 +112,12 @@ pub(crate) fn original_rules() -> &'static str {
 /// reading of a document, and the Laboratory, ask here.
 pub(crate) async fn rules_in_force(tx: &mut TenantTx) -> Result<String, StoreError> {
     let published = tx.lab_publication_in_force().await?.and_then(|p| p.rules);
-    Ok(published.unwrap_or_else(|| original_rules().to_string()))
+    Ok(rules_of(published))
+}
+
+/// The rules of a publication's `rules`: `None` (the originals, or nothing published) is the code's.
+pub(crate) fn rules_of(published: Option<String>) -> String {
+    published.unwrap_or_else(|| original_rules().to_string())
 }
 
 /// [`PROMPT`] with `rules` instead of the original ones.

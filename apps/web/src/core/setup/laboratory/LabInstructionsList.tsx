@@ -3,7 +3,7 @@
 import React, { useId, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Trash2 } from 'lucide-react';
-import type { LabCurrentInstructionsDto, LabInstructionsDto, LabPublishRequest } from '@vantegrate/api-types';
+import type { LabCurrentInstructionsDto, LabInstructionsDto, LabPublishedDto, LabPublishRequest } from '@vantegrate/api-types';
 import { ConfirmDialog } from '@/core/components/ui/ConfirmDialog';
 import DataTable, { type DataTableColumn } from '@/core/components/ui/DataTable';
 import { userMessage } from '@/core/lib/errors/userError';
@@ -17,9 +17,10 @@ import { chipStyle, verdictLabel } from './verdict';
 
 /**
  * A version, or a row with none: the originals, the rules in force whose version is not listed, or
- * «Las de hoy» of a server that knows nothing of publishing.
+ * «Las de hoy» of a server that knows nothing of publishing. With `old`, a text published before
+ * that no other row offers.
  */
-type Row = { id: string; version?: LabInstructionsDto; inForce: boolean };
+type Row = { id: string; version?: LabInstructionsDto; old?: LabPublishedDto; inForce: boolean };
 
 /** What going back would put in force. */
 type Back = { title: string; label: string; body: LabPublishRequest; rules: string; notice: string };
@@ -79,15 +80,23 @@ export function LabInstructionsList({
     ? []
     : deleted
       ? versions.map((v) => ({ id: v.id, version: v, inForce: false }))
-      : rowsOf(current, versions);
+      : [
+          ...rowsOf(current, versions),
+          // A server that does not send them offers none.
+          ...(publishing ? (list.data?.earlier ?? []) : []).map(
+            (old): Row => ({ id: old.publicationId, old, inForce: false }),
+          ),
+        ];
 
   const nameOf = (row: Row) => {
+    if (row.old) return row.old.name;
     if (row.version) return row.version.name;
     if (!publishing) return 'Las de hoy';
     return row.inForce && !current!.originals ? current!.name! : 'Las originales';
   };
   const title = (row: Row) =>
-    deleted ? (
+    // An earlier text has no version to open.
+    deleted || row.old ? (
       <span className="font-semibold text-text-main [overflow-wrap:anywhere]">{nameOf(row)}</span>
     ) : (
       <span className="flex min-w-0 flex-wrap items-center gap-2">
@@ -106,21 +115,25 @@ export function LabInstructionsList({
         ) : null}
       </span>
     );
-  /** Since when and by whom, under the one in force; the originals never published say nothing. */
-  const since = (row: Row) =>
-    row.inForce && current?.since && current.publishedBy
-      ? [
-          `Publicada el ${formatBusinessDate(current.since)} por ${current.publishedBy}`,
-          ...(current.editedSince ? ['Tiene cambios sin publicar'] : []),
-        ]
-      : [];
+  const publishedLine = (at: string, by: string) => `Publicada el ${formatBusinessDate(at)} por ${by}`;
+  /** Since when and by whom, under the one in force and the earlier ones. */
+  const since = (row: Row) => {
+    if (row.old) return [publishedLine(row.old.publishedAt, row.old.publishedBy)];
+    // The originals never published say nothing.
+    if (!row.inForce || !current?.since || !current.publishedBy) return [];
+    return [
+      publishedLine(current.since, current.publishedBy),
+      ...(current.editedSince ? ['Tiene cambios sin publicar'] : []),
+    ];
+  };
   const changes = (row: Row) => {
     // The one in force is told apart from the originals, the others from the one in force.
     if (row.inForce && publishing && !current!.originals) {
       const told = summarizeRules(diffRules(current!.originalRules, current!.rules));
       return told === 'Igual a las de hoy' ? 'Igual a las originales' : told;
     }
-    return row.version ? summarizeRules(diffRules(current!.rules, row.version.rules)) : '—';
+    const rules = row.old?.rules ?? row.version?.rules;
+    return rules === undefined ? '—' : summarizeRules(diffRules(current!.rules, rules));
   };
   const lastTest = (row: Row) => {
     if (!row.version) return '—';
@@ -139,7 +152,7 @@ export function LabInstructionsList({
   const edited = (row: Row) => (row.version ? formatBusinessDate(row.version.updatedAt) : '—');
   const goBack = (row: Row) => {
     if (!canPublish || !publishing || deleted || row.inForce) return null;
-    const published = row.version?.published;
+    const published = row.old ?? row.version?.published;
     if (row.version && !published) return null;
     const label = published ? 'Volver a esta' : 'Volver a estas';
     return (
@@ -282,7 +295,7 @@ export function LabInstructionsList({
                   title={title(r)}
                   lines={[
                     ...since(r),
-                    ...(r.version || (r.inForce && publishing && !current!.originals)
+                    ...(r.version || r.old || (r.inForce && publishing && !current!.originals)
                       ? [changes(r)]
                       : []),
                     ...(r.version ? [lastTest(r), `Editada ${edited(r)}`] : []),

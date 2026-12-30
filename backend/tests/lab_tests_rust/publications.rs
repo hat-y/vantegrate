@@ -745,3 +745,152 @@ async fn arconte_reads_with_the_published_rules_only_in_that_company() {
     assert_eq!(prompts(&file)[0], original);
     assert_eq!(versions_of(&company, &last).await, today);
 }
+
+/// The list of versions, with what else one may go back to.
+async fn listed(company: &Company, query: &str) -> Value {
+    let list = company.get(&format!("{INSTRUCTIONS}{query}")).await;
+    list.ok(200).clone()
+}
+
+/// `(rules, publication id)` of the earlier texts offered, newest first.
+async fn earlier(company: &Company) -> Vec<(String, String)> {
+    let text = |v: &Value| v.as_str().unwrap().to_string();
+    listed(company, "").await["earlier"]
+        .as_array()
+        .unwrap_or_else(|| panic!("the list says no `earlier`"))
+        .iter()
+        .map(|p| (text(&p["rules"]), text(&p["publicationId"])))
+        .collect()
+}
+
+fn offered(rows: &[(&str, &str)]) -> Vec<(String, String)> {
+    rows.iter()
+        .map(|(rules, id)| (rules.to_string(), id.to_string()))
+        .collect()
+}
+
+/// Publishes what a new winning test of the version's `rules` found; the publication's id.
+async fn publish_edited(company: &Company, id: &str, rules: &str, revision: i32) -> String {
+    let body = json!({ "name": "Primera", "rules": rules, "revision": revision });
+    put(company, id, body).await.ok(200);
+    let test = run_test(company, body_of(id)).await;
+    force(company, &test, "verdict = 'better'").await;
+    let out = publish(company, json!({ "testId": test })).await;
+    out.ok(201)["publicationId"].as_str().unwrap().to_string()
+}
+
+async fn go_back(company: &Company, publication: &str) -> String {
+    let out = publish(company, json!({ "publicationId": publication })).await;
+    out.ok(201)["publicationId"].as_str().unwrap().to_string()
+}
+
+/// S73: every text published stays reachable, once, and never the one in force.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, OPENROUTER_STUB_ADDR and MinIO"]
+async fn every_text_published_before_can_be_found_to_go_back_to_it() {
+    let company = company().await;
+    let other = self::company().await;
+    reserved(&company, 209).await;
+    assert_eq!(earlier(&company).await, offered(&[]));
+
+    let (id, test) = winner(&company, "Primera", "- uno").await;
+    let out = publish(&company, json!({ "testId": test })).await;
+    let one = out.ok(201)["publicationId"].as_str().unwrap().to_string();
+    assert_eq!(earlier(&company).await, offered(&[]), "it is in force");
+
+    // The originals, then the same text again: it is offered by its version, not twice.
+    publish(&company, json!({ "originals": true }))
+        .await
+        .ok(201);
+    assert_eq!(
+        earlier(&company).await,
+        offered(&[]),
+        "its version offers it"
+    );
+    let again = go_back(&company, &one).await;
+
+    let two = publish_edited(&company, &id, "- dos", 0).await;
+    assert_eq!(earlier(&company).await, offered(&[("- uno", &again)]));
+    let list = listed(&company, "").await;
+    assert_eq!(list["versions"][0]["published"]["publicationId"], two);
+    let row = &list["earlier"][0];
+    assert_eq!(
+        (&row["name"], &row["publishedBy"], &row["editedSince"]),
+        (&json!("Primera"), &json!("Lab"), &json!(true))
+    );
+    assert!(row["publishedAt"].is_string(), "{row}");
+    assert_eq!(earlier(&other).await, offered(&[]));
+
+    // Going back to it by its id: now the second one is the one only this list offers, unless the
+    // version does. Its last publication is what is in force.
+    let back = go_back(&company, &again).await;
+    assert_eq!(in_force(&company).await["rules"], "- uno");
+    assert_eq!(earlier(&company).await, offered(&[("- dos", &two)]));
+
+    // A deleted version offers nothing of its own any more: every text of it is here.
+    publish(&company, json!({ "originals": true }))
+        .await
+        .ok(201);
+    assert_eq!(earlier(&company).await, offered(&[("- dos", &two)]));
+    mark(&company, &id, "delete").await.ok(200);
+    assert_eq!(
+        earlier(&company).await,
+        offered(&[("- uno", &back), ("- dos", &two)])
+    );
+    assert_eq!(
+        listed(&company, "?deleted=true").await["earlier"],
+        json!([])
+    );
+    assert_eq!(earlier(&other).await, offered(&[]));
+
+    go_back(&company, &two).await;
+    assert_eq!(in_force(&company).await["rules"], "- dos");
+    assert_eq!(earlier(&company).await, offered(&[("- uno", &back)]));
+}
+
+/// S71: publishing while a test reads does not move what that test reads with.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, OPENROUTER_STUB_ADDR and MinIO"]
+async fn a_test_running_while_something_is_published_keeps_its_copy() {
+    let company = company().await;
+    let case = reserved(&company, 210).await;
+    let originals = rules_of_today(&company).await;
+    let (_, winning) = winner(&company, "Gana", "- ganadora").await;
+    let used = "UPDATE arconte_settings SET reading_models = ARRAY[$2] WHERE tenant_id = $1";
+    let reading_with = async |model: &str| {
+        sqlx::query(used)
+            .bind(company.id)
+            .bind(model)
+            .execute(&company.pool)
+            .await
+            .unwrap();
+    };
+    let id = version(&company, "Probada", "- probada").await;
+    let before = prompts(&case.file).len();
+    stub::release(false);
+    reading_with("hold/good").await;
+    let out = company.post(TESTS, body_of(&id)).await;
+    let running = out.ok(201)["id"].as_str().unwrap().to_string();
+    // Four at a time: two readings are still to be asked when the publication lands.
+    asked(&case, before + 4).await;
+
+    reading_with("read/good").await;
+    publish(&company, json!({ "testId": winning }))
+        .await
+        .ok(201);
+    assert_eq!(in_force(&company).await["rules"], "- ganadora");
+    stub::release(true);
+    company.ended(&running).await;
+
+    let sent = prompts(&case.file)[before..].to_vec();
+    let format = format_of(&sent[0]);
+    let reading = |rules: &str| {
+        let prompt = format!("{format}{rules}");
+        sent.iter().filter(|p| **p == prompt).count()
+    };
+    assert_eq!(
+        (sent.len(), reading(&originals), reading("- probada")),
+        (6, 3, 3),
+        "{sent:#?}"
+    );
+}
