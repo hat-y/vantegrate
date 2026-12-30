@@ -37,10 +37,19 @@ describe('Pagination (RSC)', () => {
     expect(html).toContain('data-testid="pagination"');
     expect(html).toContain('data-mode="cursor"');
     expect(html).toContain('data-testid="pagination-count"');
-    expect(html).toContain('5 registros');
+    expect(html).toContain('5 en esta página');
     expect(html).toContain('data-testid="pagination-prev-disabled"'); // no prev
     expect(html).toContain('data-testid="pagination-next"'); // <a href> for next
     expect(html).toContain('data-testid="pagination-page-size-stub"');
+  });
+
+  it.each([
+    ['says the total of the question, without a range', { total: 72, nextHref: '/x?cursor=1' }, '>72 registros<'],
+    ['says the total on the last page too', { total: 72, prevHref: '/x', itemCount: 12 }, '>72 registros<'],
+    ['says one page is all there is', { itemCount: 1 }, '>1 registro<'],
+    ['never calls the rows of a later page the total', { prevHref: '/x', itemCount: 12 }, '>12 en esta página<'],
+  ])('cursor mode %s', (_name, props, text) => {
+    expect(render({ ...baseProps, prevHref: null, nextHref: null, itemCount: 20, ...props })).toContain(text);
   });
 
   it('renders both Prev and Next as <a href> in cursor mode when both are present', () => {

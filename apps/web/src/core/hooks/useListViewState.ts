@@ -150,19 +150,16 @@ export function useListViewState(
   const writeUrl = useCallback(
     (nextShown: URLSearchParams, options?: { scroll: boolean }) => {
       // Skip no-ops: SearchInput debounce / callback-identity churn must not
-      // replace+refresh the same URL in a loop (floods ?_rsc= GETs).
+      // replace the same URL in a loop (floods ?_rsc= GETs).
       if (nextShown.toString() === shown.toString()) return;
       const next = addressOf(nextShown, saved);
       // A link brings its own differences with the view: only the person's changes offer to save.
       if (isLinkedVisit(next)) next.set(EDITED, '1');
       const qs = next.toString();
       const href = qs ? `${pathname}?${qs}` : pathname;
+      // The new address asks the server for the rows; a refresh on top asks for them again.
       if (options) router.replace(href, options);
       else router.replace(href);
-      // EntityList is an RSC: replace updates the URL for client hooks, but
-      // the table payload can lag until refresh. Sort/filter/search all share
-      // this path.
-      router.refresh();
     },
     [router, pathname, shown, saved],
   );

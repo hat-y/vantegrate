@@ -133,18 +133,64 @@ describe('Estadísticas', () => {
     expect(channels.getByText('71 · 33%')).toBeTruthy();
   });
 
-  it('shows the volume of the last bucket and moves with the arrow keys', async () => {
+  it('shows the total of the period until a day is gone over, and returns to it', async () => {
     api({ 30: insights() });
     renderWithProviders(<InsightsPage />);
     await screen.findByTestId('kpi-received');
 
-    expect(screen.getByTestId('volume-selected').textContent).toBe('12');
-    expect(screen.getByText('03/06/2026', { selector: 'strong' })).toBeTruthy();
+    const headline = () => screen.getByTestId('volume-selected').parentElement!.textContent;
+    const total = '21documentos en el período';
     const chart = screen.getByRole('group', { name: /Gráfico de documentos recibidos por día: 21 en el período/ });
+    const marker = () => chart.querySelector('circle');
+    expect(headline()).toBe(total);
+    expect(marker()).toBeNull();
+
+    // From no selection, left and End start at the last day; right and Home at the first.
+    for (const [key, shown] of [['ArrowLeft', '12'], ['End', '12'], ['ArrowRight', '9'], ['Home', '9']]) {
+      fireEvent.keyDown(chart, { key });
+      expect(screen.getByTestId('volume-selected').textContent).toBe(shown);
+      expect(marker()).not.toBeNull();
+      fireEvent.blur(chart);
+      expect(headline()).toBe(total);
+      expect(marker()).toBeNull();
+    }
+
+    fireEvent.keyDown(chart, { key: 'End' });
     fireEvent.keyDown(chart, { key: 'ArrowLeft' });
-    expect(screen.getByTestId('volume-selected').textContent).toBe('0');
-    fireEvent.keyDown(chart, { key: 'Home' });
-    expect(screen.getByTestId('volume-selected').textContent).toBe('9');
+    expect(headline()).toBe('0documentos el 02/06/2026');
+    expect(screen.getByText('0 documentos el 02/06/2026', { selector: '[role="status"]' })).toBeTruthy();
+
+    chart.getBoundingClientRect = () => ({ left: 0, width: 700 }) as DOMRect;
+    fireEvent(chart, new MouseEvent('pointermove', { bubbles: true, clientX: 0 }));
+    expect(headline()).toBe('9documentos el 01/06/2026');
+    fireEvent.pointerLeave(chart);
+    expect(headline()).toBe(total);
+    expect(marker()).toBeNull();
+  });
+
+  it('a tap shows its day until the person touches elsewhere or scrolls', async () => {
+    api({ 30: insights() });
+    renderWithProviders(<InsightsPage />);
+    await screen.findByTestId('kpi-received');
+    const headline = () => screen.getByTestId('volume-selected').parentElement!.textContent;
+    const total = '21documentos en el período';
+    const chart = screen.getByRole('group', { name: /Gráfico de documentos recibidos por día/ });
+    chart.getBoundingClientRect = () => ({ left: 0, width: 700 }) as DOMRect;
+    // jsdom has no PointerEvent with a type.
+    const touch = (target: Element, type: string) =>
+      fireEvent(target, Object.assign(new MouseEvent(type, { bubbles: true, clientX: 0 }), { pointerType: 'touch' }));
+
+    touch(chart, 'pointerdown');
+    touch(chart, 'pointerup');
+    touch(chart, 'pointerout'); // React hears "leave" through it.
+    expect(headline()).toBe('9documentos el 01/06/2026');
+    touch(document.body, 'pointerdown');
+    expect(headline()).toBe(total);
+
+    touch(chart, 'pointerdown');
+    touch(chart, 'pointercancel'); // The browser took the gesture to scroll.
+    touch(chart, 'pointerout');
+    expect(headline()).toBe(total);
   });
 
   it('switches the period, asking the API for it, and labels weekly series', async () => {
@@ -169,7 +215,9 @@ describe('Estadísticas', () => {
     expect(fetch.last('GET', '/api/arconte/insights')?.url.searchParams.get('days')).toBe('365');
     expect(screen.getByRole('button', { name: '1 año' }).getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByText('Por semana, en el período elegido')).toBeTruthy();
-    expect(screen.getByText('la semana del', { exact: false })).toBeTruthy();
+    expect(screen.getByTestId('volume-selected').textContent).toBe('95');
+    fireEvent.keyDown(screen.getByRole('group', { name: /por semana/ }), { key: 'End' });
+    expect(screen.getByText('la semana del', { exact: false, selector: 'span:not([role])' })).toBeTruthy();
   });
 
   it('Actualizar asks again for the same period', async () => {

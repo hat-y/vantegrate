@@ -8,13 +8,14 @@
 
 import { userMessage } from '@/core/lib/errors/userError';
 import { rethrowNavigation } from './actionErrors';
-import { useTransition } from 'react';
+import { useCallback, useRef, useSyncExternalStore, useTransition } from 'react';
 import type { FieldDefinition, RecordEnvelope } from '@/core/types/customObjects';
 import { recordDisplayLabel } from '@/core/lib/registry/recordDisplayLabel';
 import { pluralLabelEs, singularLabelEs } from '@/core/lib/registry/entityLabels';
 import { recordLayoutFor } from '@/core/lib/registry/recordLayouts';
 import RecordHeader, { recordActionClass } from './RecordHeader';
 import { recordKeys } from './recordKeys';
+import { listAsLeft } from './listReturn';
 import Picture from '@/core/modules/pictures/components/Picture';
 import StatusBadge from '@/core/components/ui/StatusBadge';
 import StatusPath, { isToggleState } from '@/core/components/ui/StatusPath';
@@ -67,6 +68,15 @@ export default function EntityDetailHeader({
   const recordLabel = record ? recordDisplayLabel(record) : 'Registro';
   const data = recordData ?? record?.data ?? {};
   const { toast } = useToast();
+  // The list as the person left it. The server and hydration say the plain one; after that the
+  // address is read again, also when the breadcrumb is about to be used.
+  const plainList = `/sellium/${slug}`;
+  const readAgain = useRef(() => {});
+  const subscribe = useCallback((notify: () => void) => {
+    readAgain.current = notify;
+    return () => {};
+  }, []);
+  const listHref = useSyncExternalStore(subscribe, () => listAsLeft(plainList), () => plainList);
   const [, startTransition] = useTransition();
   const statusField = fields.find(
     (f) => f.apiName === 'status' || f.apiName === 'Status',
@@ -171,7 +181,11 @@ export default function EntityDetailHeader({
       {dialog}
       <RecordHeader
         testId="entity-detail-header"
-        list={{ href: `/sellium/${slug}`, label: pluralLabelEs(objectKey, objectLabels) }}
+        list={{
+          href: listHref,
+          label: pluralLabelEs(objectKey, objectLabels),
+          onUse: () => readAgain.current(),
+        }}
         icon={layout.icon}
         picture={
           record?.pictures?.[0] ? (

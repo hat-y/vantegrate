@@ -12,7 +12,7 @@
 //! | `GET /views/counts` | read | 200 counts of the caller |
 //! | `GET /conversations/{id}` | read | 200 one conversation (the list DTO) |
 //! | `GET /operators` | read | 200 assignable users + `currentUserId` |
-//! | `GET /folders` | read | 200 folders + `unfiledCount` |
+//! | `GET /folders` | read | 200 folders + `unfiledCount`, counted with the list's filters |
 //! | `GET /conversations/{id}/messages` | read | 200 page, oldest first (`order=desc`: newest page) |
 //! | `PUT /conversations/{id}/human-in-the-loop` | take-control (on) / return-control (off) | 200 conversation |
 //! | `POST /conversations/{id}/messages` | send | 201 message (stored + outbox row) |
@@ -976,28 +976,16 @@ async fn with_arconte_documents(
     Ok(())
 }
 
-// ---- Reads --------------------------------------------------------------------------------
-
-async fn list_conversations(
-    State(state): State<AppState>,
-    licence: ConsoleLicence,
-    guard: RequireCapability<ChatRead>,
-    Query(pairs): Query<Vec<(String, String)>>,
-) -> Result<Json<ChatConversationPageDto>, ApiError> {
-    let me = guard.principal.user.id;
-    let params = Params(pairs);
-    let limit = params.limit(25, 100)?;
+/// The filters of the conversation list, without its folder and page; the folder counts take the
+/// same ones. `None` when the Arconte filters contradict each other (nothing can match). The
+/// flag says whether the request runs in Arconte scope.
+fn conversation_filter(
+    params: &Params,
+    licence: &ConsoleLicence,
+    principal: &Principal,
+) -> Result<(Option<ConversationFilter>, bool), ApiError> {
+    let me = principal.user.id;
     let mut filter = ConversationFilter::default();
-    if let Some(raw) = params.get(&["cursor"])? {
-        filter.after = Some(decode_conversation_cursor(raw)?);
-    }
-    filter.folder = match params.get(&["folder", "folderId"])? {
-        None => FolderFilter::Any,
-        Some("none") => FolderFilter::Unfiled,
-        Some(raw) => FolderFilter::Folder(Uuid::parse_str(raw).map_err(|_| {
-            ApiError::validation(vec![field("/folder", "folder must be a UUID or none")])
-        })?),
-    };
     if let Some(raw) = params.get(&["channel"])? {
         filter.channel = Some(ChatChannel::parse(raw).ok_or_else(|| {
             ApiError::validation(vec![field(
@@ -1022,8 +1010,8 @@ async fn list_conversations(
         }
         filter.search = Some(search.to_string()).filter(|s| !s.trim().is_empty());
     }
-    filter.name = query_text(&params, &["name"], "/name")?;
-    filter.phone = query_text(&params, &["phone"], "/phone")?;
+    filter.name = query_text(params, &["name"], "/name")?;
+    filter.phone = query_text(params, &["phone"], "/phone")?;
     filter.assigned_to = match params.get(&["assigned_to"])? {
         None => None,
         Some("me") => Some(me),
@@ -1043,13 +1031,10 @@ async fn list_conversations(
         )]));
     }
     filter.unread_for = params.flag(&["unread"])?.filter(|v| *v).map(|_| me);
-    let in_arconte = arconte_scope(&licence, &params)?;
+    let in_arconte = arconte_scope(licence, params)?;
     if in_arconte {
-        if arconte_filter(&params, me, &guard.principal, &mut filter)?.is_none() {
-            return Ok(Json(ChatConversationPageDto {
-                conversations: Vec::new(),
-                next_cursor: None,
-            }));
+        if arconte_filter(params, me, principal, &mut filter)?.is_none() {
+            return Ok((None, in_arconte));
         }
     } else if let Some(key) = ["view", "estado", "proveedor"]
         .into_iter()
@@ -1060,6 +1045,40 @@ async fn list_conversations(
             format!("{key} needs scope=arconte"),
         )]));
     }
+    Ok((Some(filter), in_arconte))
+}
+
+// ---- Reads --------------------------------------------------------------------------------
+
+async fn list_conversations(
+    State(state): State<AppState>,
+    licence: ConsoleLicence,
+    guard: RequireCapability<ChatRead>,
+    Query(pairs): Query<Vec<(String, String)>>,
+) -> Result<Json<ChatConversationPageDto>, ApiError> {
+    let me = guard.principal.user.id;
+    let params = Params(pairs);
+    let limit = params.limit(25, 100)?;
+    let after = match params.get(&["cursor"])? {
+        Some(raw) => Some(decode_conversation_cursor(raw)?),
+        None => None,
+    };
+    let folder = match params.get(&["folder", "folderId"])? {
+        None => FolderFilter::Any,
+        Some("none") => FolderFilter::Unfiled,
+        Some(raw) => FolderFilter::Folder(Uuid::parse_str(raw).map_err(|_| {
+            ApiError::validation(vec![field("/folder", "folder must be a UUID or none")])
+        })?),
+    };
+    let (filter, in_arconte) = conversation_filter(&params, &licence, &guard.principal)?;
+    let Some(mut filter) = filter else {
+        return Ok(Json(ChatConversationPageDto {
+            conversations: Vec::new(),
+            next_cursor: None,
+        }));
+    };
+    filter.after = after;
+    filter.folder = folder;
 
     let mut tx = begin(&state, &guard.principal.tenant).await?;
     let page = tx
@@ -1197,14 +1216,10 @@ async fn list_folders(
     guard: RequireCapability<ChatRead>,
     Query(pairs): Query<Vec<(String, String)>>,
 ) -> Result<Json<ChatFoldersDto>, ApiError> {
-    let in_arconte = arconte_scope(&licence, &Params(pairs))?;
+    let (filter, _) = conversation_filter(&Params(pairs), &licence, &guard.principal)?;
     let mut tx = begin(&state, &guard.principal.tenant).await?;
-    let folders = tx
-        .list_chat_folders_in(false, in_arconte)
-        .await
-        .map_err(|e| internal(&e))?;
-    let unfiled_count = tx
-        .count_unfiled_chat_conversations_in(in_arconte)
+    let (folders, unfiled_count) = tx
+        .count_chat_folders_matching(filter.as_ref())
         .await
         .map_err(|e| internal(&e))?;
     Ok(Json(ChatFoldersDto {

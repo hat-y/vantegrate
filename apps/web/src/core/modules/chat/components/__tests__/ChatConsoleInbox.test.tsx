@@ -110,7 +110,7 @@ describe('view bar wired to the T61 API', () => {
       }
       return backend(url);
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Mías, 2' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Mías, 2' }));
     expect(screen.queryByText('Cargando conversaciones…')).toBeNull();
     expect(rows().length).toBeGreaterThan(0);
     expect(rows().some((text) => text.includes('Contacto c1'))).toBe(true);
@@ -317,7 +317,7 @@ describe('search goes to the API', () => {
       p.get('search') === 'mi pedido' ? { body: { conversations: [ALL[2]] } } : { body: { conversations: ALL } };
     inbox();
     await waitFor(() => expect(rows()).toHaveLength(3));
-    fireEvent.click(screen.getByRole('button', { name: 'Mías, 2' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Mías, 2' }));
     await waitFor(() => expect(listCalls().some((u) => u.searchParams.get('assigned_to') === 'me')).toBe(true));
     const before = listCalls().length;
 

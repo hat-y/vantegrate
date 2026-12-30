@@ -7,7 +7,7 @@
  * a literal color.
  */
 
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ArconteInsightsSlice } from '../lib/contract';
 import { SOURCE_LONG_LABEL, STATUS_LABEL, type DocumentSource, type DocumentStatus } from '../lib/contract';
 import { formatNumber, isoToDmy } from '../lib/format';
@@ -44,7 +44,10 @@ function curve(p: Point[]): string {
   return d;
 }
 
-/** Documents received per day or week. Left/right arrows, Home and End move the cursor. */
+/**
+ * Documents received per day or week. The headline is the total of the period until a day is gone
+ * over, with the pointer or with the arrows, Home and End.
+ */
 export function VolumeChart({ series, weekly }: { series: ArconteInsightsSlice[]; weekly: boolean }) {
   const [picked, setPicked] = useState<number | null>(null);
   const boxRef = useRef<HTMLDivElement>(null);
@@ -61,52 +64,91 @@ export function VolumeChart({ series, weekly }: { series: ArconteInsightsSlice[]
     return () => ro.disconnect();
   }, []);
   const last = series.length - 1;
-  const sel = Math.min(picked ?? last, last);
+  const sel = picked === null ? null : Math.min(picked, last);
+  // What the keyboard reaches is said aloud; the pointer is not narrated.
+  const [spoken, setSpoken] = useState('');
+  const leave = () => {
+    setPicked(null);
+    setSpoken('');
+  };
+  // A tap keeps its day when the finger is lifted; touching elsewhere lets it go.
+  useEffect(() => {
+    if (picked === null) return;
+    const outside = (ev: Event) => {
+      if (!boxRef.current?.contains(ev.target as Node)) leave();
+    };
+    document.addEventListener('pointerdown', outside);
+    return () => document.removeEventListener('pointerdown', outside);
+  }, [picked]);
   const total = series.reduce((sum, s) => sum + s.total, 0);
   const p = pointsOf(series, w);
-  const cur = p[sel];
+  const cur = sel === null ? null : p[sel];
   const unit = weekly ? 'la semana del' : 'el';
   const line = curve(p);
   const area = `${line} L ${p[last].x},${H - PB} L ${p[0].x},${H - PB} Z`;
   const step = Math.ceil(p.length / Math.max(2, Math.floor(w / 100)));
+  const pickAt = (ev: React.PointerEvent<HTMLDivElement>) => {
+    const box = ev.currentTarget.getBoundingClientRect();
+    if (!box.width) return;
+    const x = ((ev.clientX - box.left) / box.width) * w;
+    let best = 0;
+    let dist = Infinity;
+    p.forEach((q, i) => {
+      const d = Math.abs(q.x - x);
+      if (d < dist) {
+        dist = d;
+        best = i;
+      }
+    });
+    setPicked(best);
+    setSpoken('');
+  };
 
   return (
     <div>
       <div className="mb-4 flex items-baseline gap-3">
         <span data-testid="volume-selected" className="font-mono text-3xl font-extrabold leading-9 tracking-tight">
-          {formatNumber(cur.slice.total, 0, 0)}
+          {formatNumber(cur ? cur.slice.total : total, 0, 0)}
         </span>
         <span className="text-xs font-semibold text-text-muted">
-          documentos {unit} <strong className="font-semibold text-text-main">{isoToDmy(cur.slice.key)}</strong>
+          {cur ? (
+            <>
+              documentos {unit} <strong className="font-semibold text-text-main">{isoToDmy(cur.slice.key)}</strong>
+            </>
+          ) : (
+            'documentos en el período'
+          )}
         </span>
       </div>
+      <span role="status" className="sr-only">{spoken}</span>
       <div
         ref={boxRef}
         tabIndex={0}
         role="group"
         aria-label={`Gráfico de documentos recibidos ${weekly ? 'por semana' : 'por día'}: ${formatNumber(total, 0, 0)} en el período. Con las flechas izquierda y derecha recorrés los valores.`}
-        className="rounded-lg outline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
-        onMouseLeave={() => setPicked(null)}
-        onMouseMove={(ev) => {
-          const box = ev.currentTarget.getBoundingClientRect();
-          if (!box.width) return;
-          const x = ((ev.clientX - box.left) / box.width) * w;
-          let best = 0;
-          let dist = Infinity;
-          p.forEach((q, i) => {
-            const d = Math.abs(q.x - x);
-            if (d < dist) {
-              dist = d;
-              best = i;
-            }
-          });
-          setPicked(best);
+        // A finger goes over the days sideways and still scrolls the page up and down.
+        className="touch-pan-y rounded-lg outline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+        onPointerDown={pickAt}
+        onPointerMove={pickAt}
+        onPointerLeave={(ev) => {
+          if (ev.pointerType !== 'touch') leave();
         }}
+        onPointerCancel={leave}
+        onBlur={leave}
         onKeyDown={(ev) => {
-          const next = { ArrowLeft: sel - 1, ArrowRight: sel + 1, Home: 0, End: last }[ev.key];
+          // From no day, left starts at the last one and right at the first.
+          const next = {
+            ArrowLeft: sel === null ? last : sel - 1,
+            ArrowRight: sel === null ? 0 : sel + 1,
+            Home: 0,
+            End: last,
+          }[ev.key];
           if (next === undefined) return;
           ev.preventDefault();
-          setPicked(Math.max(0, Math.min(last, next)));
+          const to = Math.max(0, Math.min(last, next));
+          setPicked(to);
+          const { slice } = p[to];
+          setSpoken(`${formatNumber(slice.total, 0, 0)} documentos ${unit} ${isoToDmy(slice.key)}`);
         }}
       >
         <svg viewBox={`0 0 ${w} ${H}`} aria-hidden="true" className="block h-auto w-full overflow-visible text-primary">
@@ -122,18 +164,22 @@ export function VolumeChart({ series, weekly }: { series: ArconteInsightsSlice[]
           })}
           <path d={area} fill="url(#arconte-volume-fill)" />
           <path d={line} fill="none" className="stroke-primary" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" />
-          <line
-            x1={cur.x}
-            x2={cur.x}
-            y1={PT}
-            y2={H - PB}
-            className="stroke-primary"
-            strokeOpacity={0.4}
-            strokeDasharray="3 3"
-            strokeWidth={1.5}
-          />
-          <circle cx={cur.x} cy={cur.y} r={10} className="fill-primary" fillOpacity={0.15} />
-          <circle cx={cur.x} cy={cur.y} r={5} className="fill-surface stroke-primary" strokeWidth={3} />
+          {cur ? (
+            <>
+              <line
+                x1={cur.x}
+                x2={cur.x}
+                y1={PT}
+                y2={H - PB}
+                className="stroke-primary"
+                strokeOpacity={0.4}
+                strokeDasharray="3 3"
+                strokeWidth={1.5}
+              />
+              <circle cx={cur.x} cy={cur.y} r={10} className="fill-primary" fillOpacity={0.15} />
+              <circle cx={cur.x} cy={cur.y} r={5} className="fill-surface stroke-primary" strokeWidth={3} />
+            </>
+          ) : null}
           {p.map((q, i) =>
             (i % step === 0 && last - i >= step) || i === last ? (
               <text key={q.slice.key} x={q.x} y={H - 12} textAnchor="middle" className="fill-text-muted text-xs font-semibold">

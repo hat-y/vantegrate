@@ -18,6 +18,7 @@ mod licence_guard;
 mod setup_user;
 
 mod access;
+mod counts;
 mod folders;
 mod grants;
 mod isolation;

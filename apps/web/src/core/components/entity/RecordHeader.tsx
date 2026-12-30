@@ -23,8 +23,8 @@ export function recordActionClass(variant: 'primary' | 'secondary'): string {
 }
 
 export interface RecordHeaderProps {
-  /** The list the record belongs to. */
-  list: { href: string; label: string };
+  /** The list the record belongs to; `onUse` runs right before its link is followed. */
+  list: { href: string; label: string; onUse?: () => void };
   icon: RecordIconName;
   /** Takes the place of the icon. */
   picture?: ReactNode;
@@ -68,6 +68,8 @@ export default function RecordHeader({
       <nav aria-label="Migas de pan" className="text-sm leading-5 text-text-muted">
         <Link
           href={list.href}
+          onPointerDown={list.onUse}
+          onFocus={list.onUse}
           // 44 px to touch on a phone without pushing the page down.
           className="relative font-medium hover:text-primary hover:underline before:absolute before:inset-x-0 before:-inset-y-3 sm:before:hidden"
         >
