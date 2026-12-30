@@ -18,6 +18,7 @@ import { VantiosChatLoader } from '@/core/components/vantios/VantiosChatLoader';
 import { installJwt401Interceptor } from '@/core/tabs/hooks/useLogoutCleanup';
 import { useLogout } from '@/core/auth/useLogout';
 import { LoginAsBanner } from '@/core/components/LoginAsBanner';
+import { NewVersionNotice } from '@/core/version/NewVersionNotice';
 import '@/core/components/icons';
 
 export interface AppShellProps {
@@ -34,6 +35,8 @@ export interface AppShellProps {
   actingAsName?: string | null;
   /** `photoUrl` of `/me`: in the account menu and next to what one writes to VantiOS. */
   photoUrl?: string | null;
+  /** The build that rendered the page, to tell when the server moved on to another. */
+  buildId?: string | null;
 }
 
 export default function AppShell({
@@ -45,6 +48,7 @@ export default function AppShell({
   vantios = false,
   actingAsName = null,
   photoUrl = null,
+  buildId = null,
 }: AppShellProps) {
   const pathname = usePathname();
   const tabs = useTabs();
@@ -215,6 +219,7 @@ export default function AppShell({
         canManageSetup={canManageSetup}
       />
       {actingAsName ? <LoginAsBanner userName={actingAsName} /> : null}
+      <NewVersionNotice buildId={buildId} />
       {vantios ? (
         <VantiosChatLoader
           username={username}
