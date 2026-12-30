@@ -5,6 +5,7 @@ import { canManageSetup, canUseVantios, fetchMe, redirectWithoutSession } from '
 import { passwordChangeRedirect } from '@/core/auth/passwordGate';
 import AppShell from './AppShell';
 import { TabsIntegration } from '@/core/components/ui/TabsIntegration';
+import { buildId } from '@/core/version/buildId';
 
 export default async function AppLayout({
   children,
@@ -53,6 +54,7 @@ export default async function AppLayout({
         vantios={canUseVantios(me)}
         actingAsName={me.actingAs?.userDisplayName ?? null}
         photoUrl={me.user.photoUrl ?? null}
+        buildId={buildId()}
       >
         {children}
       </AppShell>

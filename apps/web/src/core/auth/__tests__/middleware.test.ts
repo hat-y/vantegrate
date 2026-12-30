@@ -119,3 +119,11 @@ describe('middleware session handling', () => {
     });
   });
 });
+
+describe('/api/version', () => {
+  it('answers a tab whose session expired, and only that exact path', () => {
+    const ask = (path: string) => middleware(new NextRequest(`http://web:3000${path}`, { headers: { host: 'acme.localhost' } }));
+    expect(ask('/api/version').headers.get('x-middleware-next')).toBe('1');
+    expect(ask('/api/versions').headers.get('location')).toContain('/login');
+  });
+});

@@ -80,6 +80,7 @@ export function middleware(req: NextRequest): NextResponse | Promise<NextRespons
     pathname.startsWith('/api/auth') ||
     pathname === CSP_REPORT_PATH ||           // browsers report with or without a session
     pathname.startsWith('/api/health') ||     // Docker HEALTHCHECK inside the container
+    pathname === '/api/version' ||            // a tab left open asks it with its session expired
     pathname.startsWith('/chat/') ||          // kept during migration window
     pathname.startsWith('/sellium/') ||       // Sellium routes (dev bypass)
     pathname.startsWith('/api/core/') ||       // BFF proxy to the backend
