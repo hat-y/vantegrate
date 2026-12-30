@@ -19,12 +19,17 @@ Block 3 (clarity) follows. Block 4 (the reload) goes in `feat/new-version-notice
 - **S9 Empty lists have a way out.** `?lowStock=1` without products offers «Quitar búsqueda y filtros» in the empty message too. In Setup, Usuarios with a search or filter and nobody found offers the same, clears both, and leaves the focus on the search box (DESIGN.md, «Foco que no se pierde»). Without a search or filter nothing is offered.
 - **S10 Type sizes of Estadísticas.** Nothing under 12 px and no weight over 700 (DESIGN.md §2); numbers and labels keep their hierarchy and nothing is cut at 390 px.
 
+### Folder of the console
+
+- **S11 A folder shows all its conversations.** Choosing a folder or «Sin carpeta» in the console, on desktop and phone, in Sellium and Arconte, asks the server for the conversations of that folder, with the active view, search and Arconte filters, page by page. The first page of a folder that says 40 is its first page, not the few of it that were already loaded in «Todas», and loading more goes on within the folder. «Todas» asks as today. The rows on screen stay while the folder loads, never a flash of an empty list or of «No hay conversaciones»; a late answer of another folder never wins. A chat moved out of the chosen folder leaves the list at once, comes back if the move fails, and a chat moved into it appears. The folder counts (S2) do not depend on the chosen folder. The address does not change.
+
 ## Tasks
 
 - [x] T1 (S3, S4, S5, S6) lists and Arconte, web only. Route: worker A.
 - [x] T2 (S1, S2) console, web and backend. Route: worker B.
 - [x] T3 whole checks: `scripts/check.sh`, console contract shard, independent verification.
 - [x] T4 (S7-S10) clarity, web only. Route: worker.
+- [ ] T5 (S11) folder filter from the server, web. Route: worker.
 
 ## Log
 
@@ -38,3 +43,4 @@ Block 3 (clarity) follows. Block 4 (the reload) goes in `feat/new-version-notice
 - L8 (user, verbatim): "Si mergea ambos si funcionan y luego sigamos"; #176 and #177 merged. Block 3 starts.
 - L9 (left out, a design decision): the ring «Por estado» of Estadísticas; the rule against rings is written for Setup.
 - L10 (user, on the before and after captures): "okey me gusta". `scripts/check.sh` exit 0; tabs, empty lists, folders and Estadísticas seen in a browser, 390 px included.
+- L11 (user, verbatim): "dale", to making a chosen folder look in every conversation and not only in the loaded ones. T1-T4 are in production (Bravik and Clisa, 2026-12-30 19:24).
