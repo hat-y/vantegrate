@@ -3,7 +3,6 @@
 import React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type {
-  ArconteDocumentLine,
   ArconteReadField,
   LabTestCaseDetailDto,
   LabTestCaseDto,
@@ -16,7 +15,7 @@ import { LoadFailure } from '@/core/setup/components/ui/LoadFailure';
 import { ARCONTE_FIELDS } from '@/core/setup/permissions/arconteFields';
 import { cases, fileUrl, TESTS_KEY, tests } from './api';
 import { DocumentView } from './document';
-import { Lines } from './Lines';
+import { LineDifferences } from './LineDifferences';
 import { useModelName } from './useModelName';
 import { formatValue, labelOf, NOT_READ, voucherOf } from './values';
 
@@ -148,50 +147,6 @@ function Compared({
   );
 }
 
-/** The different sets of lines a version read in the three rounds. */
-function linesRead(trials: LabTrialDto[]): ArconteDocumentLine[][] {
-  return [...new Map(trials.map((t) => [JSON.stringify(t.lines), t.lines])).values()];
-}
-
-function LineSets({
-  detail,
-  trials,
-  versions,
-  instructions,
-}: {
-  detail: LabTestCaseDetailDto;
-  trials: LabTrialDto[];
-  versions: Version[];
-  instructions: boolean;
-}) {
-  const currency = valueOf(detail.expected, 'currency');
-  const sets = [
-    { title: 'Tenían que decir', all: [detail.expectedLines] },
-    ...versions.map((v) => ({ title: v.label, all: linesRead(trials.filter(v.has)) })),
-  ];
-  if (sets.every((s) => s.all.every((lines) => lines.length === 0))) return null;
-  return (
-    <SetupSection id="renglones" title="Renglones">
-      <div className="grid gap-6 @[960px]/workspace:grid-cols-3">
-        {sets.map((set) => (
-          <div key={set.title} className="min-w-0 space-y-2">
-            <h3 className="text-sm font-semibold text-text-main">{set.title}</h3>
-            {set.all.map((lines, index) => (
-              <div key={index}>
-                {set.all.length > 1 ? (
-                  // «Versión» is a version of the instructions in their tests.
-                  <p className="text-sm text-text-muted">{`${instructions ? 'Respuesta' : 'Versión'} ${index + 1}`}</p>
-                ) : null}
-                <Lines lines={lines} currency={currency} />
-              </div>
-            ))}
-          </div>
-        ))}
-      </div>
-    </SetupSection>
-  );
-}
-
 /** The readings with nothing to compare, and why. */
 function NotRead({ trials, versions }: { trials: LabTrialDto[]; versions: Version[] }) {
   const missing = trials.filter((t) => !came(t));
@@ -312,8 +267,13 @@ function Invoice({
         <Compared label="Las tres lecturas" detail={detail} trials={rounds} versions={versions} />
         <NotRead trials={rounds} versions={versions} />
       </SetupSection>
+      <LineDifferences
+        expected={detail.expectedLines}
+        trials={rounds.filter(came)}
+        versions={versions}
+        currency={valueOf(detail.expected, 'currency')}
+      />
       <Document caseId={caseId} />
-      <LineSets detail={detail} trials={rounds.filter(came)} versions={versions} instructions={instructions} />
       {confirmations.length > 0 ? (
         <Confirmations detail={detail} trials={confirmations} versions={versions} />
       ) : null}

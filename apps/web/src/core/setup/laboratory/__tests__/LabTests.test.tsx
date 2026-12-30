@@ -682,6 +682,76 @@ describe('Laboratorio › Pruebas', () => {
     expect(won.textContent).toContain('El de hoy: 0 de 3RenglonesA prueba: 3 de 3');
   });
 
+  describe('the lines of an invoice', () => {
+    const line = (lineNumber: number, over = {}) => ({
+      lineNumber,
+      description: `Producto ${lineNumber}`,
+      quantity: '2.0000',
+      unitPrice: '50.00',
+      vatRate: '21.00',
+      amount: '100.00',
+      ...over,
+    });
+    const expectedLines = [line(1), line(2), line(3)];
+    const read = (tried: boolean, number: number, lines: unknown[]) => trial(tried, number, '100.00', { lines: lines as never });
+    const show = async (...trials: LabTrialDto[]) => {
+      at('&vista=pruebas&prueba=t1&caso=c1');
+      open({ 'GET /tests/t1/cases/c1': () => ({ body: { ...invoice, expectedLines, trials } }) });
+      return screen.findByRole('table', { name: 'Renglones' });
+    };
+    const right = [1, 2, 3].map((n) => read(false, n, expectedLines));
+    const row = (table: HTMLElement, name: RegExp) => [
+      within(table).getByRole('row', { name }).querySelector('th')!.textContent,
+      ...cellsOf(table, name).map((c) => c.textContent),
+    ];
+
+    it('compares in one table only the lines some reading said otherwise, datum by datum', async () => {
+      const wrong = [line(1), line(2, { vatRate: '0', amount: '90.00', description: 'Prod. 2' }), line(3)];
+      const table = await show(...right, read(true, 1, wrong), read(true, 2, wrong), read(true, 3, expectedLines));
+      expect(headersOf(table)).toEqual(['Tenía que decir', 'El de hoy', 'A prueba']);
+      expect(within(table).getAllByRole('row')).toHaveLength(2);
+      const [should, used, tried] = row(table, /Producto 2/);
+      expect(should).toMatch(/^2\. Producto 2/);
+      expect(should).toContain('IVA 21 %');
+      expect(used).toBe('Igual');
+      expect(tried).toContain('2 de 3');
+      expect(tried).toContain('Descripción: Prod. 2 (solo informa)');
+      expect(tried).toContain('IVA: 0 % · mal');
+      expect(tried).toMatch(/Importe: \$\s90,00 · mal/);
+      expect(tried).not.toContain('Cantidad');
+      expect(tried).toContain('1 de 3: Igual');
+      expect(screen.getByText('2 de 3 renglones salieron iguales en todas las lecturas.')).toBeTruthy();
+    });
+
+    it('takes as equal two writings of the same number', async () => {
+      const same = [line(1, { quantity: '2', vatRate: '21', amount: '100' }), line(2), line(3, { code: 'X' })];
+      const table = await show(...right, ...[1, 2, 3].map((n) => read(true, n, same)));
+      expect(within(table).getAllByRole('row')).toHaveLength(2);
+      expect(row(table, /Producto 3/)[2]).toBe('Código: X (solo informa)');
+    });
+
+    it('says the lines that were not read and the ones that are not on the paper', async () => {
+      const table = await show(
+        ...[1, 2, 3].map((n) => read(false, n, [line(1), line(2)])),
+        ...[1, 2, 3].map((n) => read(true, n, [...expectedLines, line(4)])),
+      );
+      expect(row(table, /Producto 3/).slice(1)).toEqual(['No lo leyó · mal', 'Igual']);
+      const [should, used, tried] = row(table, /^4\./);
+      expect(should).toBe('4. No lo trae');
+      expect(used).toBe('Igual');
+      expect(tried).toContain('Producto 4');
+      expect(tried).toContain('· mal');
+    });
+
+    it('says in one line that every reading agreed', async () => {
+      at('&vista=pruebas&prueba=t1&caso=c1');
+      const trials = [...right, ...[1, 2, 3].map((n) => read(true, n, expectedLines))];
+      open({ 'GET /tests/t1/cases/c1': () => ({ body: { ...invoice, expectedLines, trials } }) });
+      expect(await screen.findByText('Los 3 renglones salieron iguales en todas las lecturas.')).toBeTruthy();
+      expect(screen.queryByRole('table', { name: 'Renglones' })).toBeNull();
+    });
+  });
+
   it('says a confirmed serious failure as such', async () => {
     at('&vista=pruebas&prueba=t1');
     open({ 'GET /tests/t1': () => ({ body: result({ cases: [testCase({ seriousConfirmed: true })] }) }) });
