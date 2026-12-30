@@ -16,6 +16,7 @@ import { FOLDER, NOW, OPERATORS, conversationDto, problem, reply, type Reply } f
 
 const refresh = vi.fn();
 vi.mock('next/navigation', () => ({
+  useSearchParams: () => new URLSearchParams(),
   usePathname: () => '/sellium/chat-console/c1',
   useRouter: () => ({ refresh, push: vi.fn() }),
 }));

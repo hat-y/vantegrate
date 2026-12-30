@@ -4,7 +4,9 @@
 //! layer (T61+); these functions only keep the rows consistent.
 
 use chrono::{DateTime, Utc};
-use sqlx::FromRow;
+use sqlx::postgres::PgArguments;
+use sqlx::query::QueryAs;
+use sqlx::{FromRow, Postgres};
 use uuid::Uuid;
 
 use crate::chat_assign::unread_sql;
@@ -709,6 +711,79 @@ impl TenantTx {
     }
 }
 
+/// Which conversations a [`ConversationFilter`] selects (soft-deleted excluded), without the
+/// page: `$1`..`$16`, bound by [`bind_conversation_filter`]. The list and the folder counts share
+/// it, so they cannot disagree.
+fn conversation_where() -> String {
+    let unread = unread_sql("console_conversations", "$11");
+    let latest = "(SELECT d.{} FROM arconte_documents d \
+         WHERE d.conversation_id = console_conversations.id AND d.deleted_at IS NULL \
+         ORDER BY d.created_at DESC, d.id DESC LIMIT 1)";
+    let (latest_status, latest_supplier) = (
+        latest.replacen("{}", "status", 1),
+        latest.replacen("{}", "supplier_name", 1),
+    );
+    format!(
+        "deleted_at IS NULL \
+         AND (NOT $1 OR folder_id IS NULL) \
+         AND ($2::uuid IS NULL OR folder_id = $2) \
+         AND ($3::text IS NULL OR channel = $3) \
+         AND ($4::bool IS NULL OR needs_human_intervention = $4) \
+         AND ($5::bool IS NULL OR is_human_in_the_loop = $5) \
+         AND ($6::bool IS NULL OR is_closed = $6) \
+         AND ($7::text IS NULL \
+              OR strpos(lower(COALESCE(display_name, '')), lower($7)) > 0 \
+              OR strpos(lower(session_key), lower($7)) > 0 \
+              OR strpos(lower(COALESCE(last_message_preview, '')), lower($7)) > 0 \
+              OR ($13 AND EXISTS (SELECT 1 FROM arconte_documents d \
+                  WHERE d.conversation_id = console_conversations.id \
+                    AND d.deleted_at IS NULL \
+                    AND (strpos(lower(d.code), lower($7)) > 0 \
+                      OR strpos(lower(COALESCE(d.supplier_name, '')), lower($7)) > 0 \
+                      OR strpos(lower(COALESCE(d.file_name, '')), lower($7)) > 0)))) \
+         AND ($8::uuid IS NULL OR assigned_user_id = $8) \
+         AND (NOT $9 OR assigned_user_id IS NULL) \
+         AND (NOT $10 OR assigned_user_id IS NOT NULL) \
+         AND ($11::uuid IS NULL OR {unread}) \
+         AND ($12::text IS NULL OR strpos(lower(COALESCE(display_name, '')), lower($12)) > 0) \
+         AND (NOT $13 OR EXISTS (SELECT 1 FROM arconte_documents d \
+              WHERE d.conversation_id = console_conversations.id AND d.deleted_at IS NULL)) \
+         AND ($14::text IS NULL OR {latest_status} = $14) \
+         AND ($15::text IS NULL \
+              OR strpos(lower(COALESCE({latest_supplier}, '')), lower($15)) > 0) \
+         AND ($16::text IS NULL OR strpos(lower(session_key), lower($16)) > 0)"
+    )
+}
+
+/// The `$1`..`$16` of [`conversation_where`], in order.
+fn bind_conversation_filter<'q, O>(
+    query: QueryAs<'q, Postgres, O, PgArguments>,
+    filter: &'q ConversationFilter,
+) -> QueryAs<'q, Postgres, O, PgArguments> {
+    let (unfiled, folder) = match filter.folder {
+        FolderFilter::Any => (false, None),
+        FolderFilter::Unfiled => (true, None),
+        FolderFilter::Folder(id) => (false, Some(id)),
+    };
+    query
+        .bind(unfiled)
+        .bind(folder)
+        .bind(filter.channel.map(ChatChannel::as_str))
+        .bind(filter.needs_human)
+        .bind(filter.is_hitl)
+        .bind(filter.is_closed)
+        .bind(filter.search.as_deref())
+        .bind(filter.assigned_to)
+        .bind(filter.unassigned)
+        .bind(filter.assigned)
+        .bind(filter.unread_for)
+        .bind(filter.name.as_deref())
+        .bind(filter.arconte.is_some())
+        .bind(filter.arconte.as_ref().and_then(|a| a.status.as_deref()))
+        .bind(filter.arconte.as_ref().and_then(|a| a.supplier.as_deref()))
+        .bind(filter.phone.as_deref())
+}
+
 impl TenantTx {
     /// Inbox page: needs-human first, then newest, then id (TS conversations.repo.ts:99-107),
     /// soft-deleted rows excluded; `after` is the keyset cursor of the previous page's last row.
@@ -717,80 +792,69 @@ impl TenantTx {
         filter: &ConversationFilter,
         limit: i64,
     ) -> Result<Page<ChatConversation>, StoreError> {
-        let (unfiled, folder) = match filter.folder {
-            FolderFilter::Any => (false, None),
-            FolderFilter::Unfiled => (true, None),
-            FolderFilter::Folder(id) => (false, Some(id)),
-        };
         let after = filter.after.as_ref();
-        let unread = unread_sql("console_conversations", "$14");
-        let latest = "(SELECT d.{} FROM arconte_documents d \
-             WHERE d.conversation_id = console_conversations.id AND d.deleted_at IS NULL \
-             ORDER BY d.created_at DESC, d.id DESC LIMIT 1)";
-        let (latest_status, latest_supplier) = (
-            latest.replacen("{}", "status", 1),
-            latest.replacen("{}", "supplier_name", 1),
-        );
-        let rows: Vec<ChatConversation> = sqlx::query_as(&format!(
+        let sql = format!(
             "SELECT {CONV_COLS} FROM console_conversations \
-             WHERE deleted_at IS NULL \
-               AND (NOT $1 OR folder_id IS NULL) \
-               AND ($2::uuid IS NULL OR folder_id = $2) \
-               AND ($3::text IS NULL OR channel = $3) \
-               AND ($4::bool IS NULL OR needs_human_intervention = $4) \
-               AND ($5::bool IS NULL OR is_human_in_the_loop = $5) \
-               AND ($6::bool IS NULL OR is_closed = $6) \
-               AND ($7::text IS NULL \
-                    OR strpos(lower(COALESCE(display_name, '')), lower($7)) > 0 \
-                    OR strpos(lower(session_key), lower($7)) > 0 \
-                    OR strpos(lower(COALESCE(last_message_preview, '')), lower($7)) > 0 \
-                    OR ($16 AND EXISTS (SELECT 1 FROM arconte_documents d \
-                        WHERE d.conversation_id = console_conversations.id \
-                          AND d.deleted_at IS NULL \
-                          AND (strpos(lower(d.code), lower($7)) > 0 \
-                            OR strpos(lower(COALESCE(d.supplier_name, '')), lower($7)) > 0 \
-                            OR strpos(lower(COALESCE(d.file_name, '')), lower($7)) > 0)))) \
-               AND (NOT $16 OR EXISTS (SELECT 1 FROM arconte_documents d \
-                    WHERE d.conversation_id = console_conversations.id AND d.deleted_at IS NULL)) \
-               AND ($17::text IS NULL OR {latest_status} = $17) \
-               AND ($18::text IS NULL \
-                    OR strpos(lower(COALESCE({latest_supplier}, '')), lower($18)) > 0) \
-               AND ($19::text IS NULL OR strpos(lower(COALESCE(display_name, '')), lower($19)) > 0) \
-               AND ($20::text IS NULL OR strpos(lower(session_key), lower($20)) > 0) \
-               AND ($8::int IS NULL \
+             WHERE {matching} \
+               AND ($17::int IS NULL \
                     OR (CASE WHEN needs_human_intervention THEN 1 ELSE 0 END, \
-                        last_message_date, id) < ($8::int, $9::timestamptz, $10::uuid)) \
-               AND ($12::uuid IS NULL OR assigned_user_id = $12) \
-               AND (NOT $13 OR assigned_user_id IS NULL) \
-               AND (NOT $15 OR assigned_user_id IS NOT NULL) \
-               AND ($14::uuid IS NULL OR {unread}) \
+                        last_message_date, id) < ($17::int, $18::timestamptz, $19::uuid)) \
              ORDER BY (CASE WHEN needs_human_intervention THEN 1 ELSE 0 END) DESC, \
                       last_message_date DESC, id DESC \
-             LIMIT $11"
-        ))
-        .bind(unfiled)
-        .bind(folder)
-        .bind(filter.channel.map(ChatChannel::as_str))
-        .bind(filter.needs_human)
-        .bind(filter.is_hitl)
-        .bind(filter.is_closed)
-        .bind(filter.search.as_deref())
-        .bind(after.map(|c| i32::from(c.needs_human)))
-        .bind(after.map(|c| c.last_message_date))
-        .bind(after.map(|c| c.id))
-        .bind(limit.max(0) + 1)
-        .bind(filter.assigned_to)
-        .bind(filter.unassigned)
-        .bind(filter.unread_for)
-        .bind(filter.assigned)
-        .bind(filter.arconte.is_some())
-        .bind(filter.arconte.as_ref().and_then(|a| a.status.as_deref()))
-        .bind(filter.arconte.as_ref().and_then(|a| a.supplier.as_deref()))
-        .bind(filter.name.as_deref())
-        .bind(filter.phone.as_deref())
+             LIMIT $20",
+            matching = conversation_where()
+        );
+        let rows: Vec<ChatConversation> = bind_conversation_filter(sqlx::query_as(&sql), filter)
+            .bind(after.map(|c| i32::from(c.needs_human)))
+            .bind(after.map(|c| c.last_message_date))
+            .bind(after.map(|c| c.id))
+            .bind(limit.max(0) + 1)
+            .fetch_all(&mut **self)
+            .await?;
+        Ok(Page::from_rows(rows, limit))
+    }
+
+    /// The active folders with, in `conversation_count`, the conversations of each one that
+    /// [`Self::list_chat_conversations`] would list with `filter`, and the unfiled ones. Its
+    /// folder and cursor do not apply. `None` is a filter nothing matches: every count is 0.
+    pub async fn count_chat_folders_matching(
+        &mut self,
+        filter: Option<&ConversationFilter>,
+    ) -> Result<(Vec<ChatFolder>, i64), StoreError> {
+        let mut folders: Vec<ChatFolder> = sqlx::query_as(
+            "SELECT id, key, label, sort_order, archived_at, 0::bigint AS conversation_count \
+             FROM chat_folders WHERE archived_at IS NULL ORDER BY sort_order, id",
+        )
         .fetch_all(&mut **self)
         .await?;
-        Ok(Page::from_rows(rows, limit))
+        let Some(filter) = filter else {
+            return Ok((folders, 0));
+        };
+        let filter = ConversationFilter {
+            folder: FolderFilter::Any,
+            ..filter.clone()
+        };
+        let sql = format!(
+            "SELECT folder_id, count(*) FROM console_conversations \
+             WHERE {matching} GROUP BY folder_id",
+            matching = conversation_where()
+        );
+        let counts: Vec<(Option<Uuid>, i64)> =
+            bind_conversation_filter(sqlx::query_as(&sql), &filter)
+                .fetch_all(&mut **self)
+                .await?;
+        let mut unfiled = 0;
+        for (folder_id, count) in counts {
+            match folder_id {
+                None => unfiled = count,
+                Some(id) => {
+                    if let Some(folder) = folders.iter_mut().find(|f| f.id == id) {
+                        folder.conversation_count = count;
+                    }
+                }
+            }
+        }
+        Ok((folders, unfiled))
     }
 
     /// Messages of a conversation oldest first by (sent_date, id), soft-deleted excluded. `after`

@@ -14,6 +14,7 @@ import { NOW, OPERATORS, conversationDto, reply } from './chatApiFixtures';
 
 const refresh = vi.fn();
 vi.mock('next/navigation', () => ({
+  useSearchParams: () => new URLSearchParams(),
   usePathname: () => '/sellium/chat-console/c1',
   useRouter: () => ({ refresh, push: vi.fn() }),
 }));

@@ -47,6 +47,7 @@ import {
 type AiState = `${ChatAiState}`;
 import { useChatConsoleChrome } from './ChatConsoleChrome';
 import { getChannelIconSrc } from './ChannelGlyph';
+import { useListHref } from './BackToList';
 import { useChatConsoleMode } from './ChatConsoleMode';
 import ChatThreadMenu, { type ChatThreadMenuItem } from './ChatThreadMenu';
 import HitlControlButton from './HitlControlButton';
@@ -145,7 +146,8 @@ function Stars({ stats }: { stats: ChatRatingStatsDto }) {
 
 export default function ChatThreadHeader(props: ChatThreadHeaderProps) {
   const { breakpoint } = useChatConsoleChrome();
-  const { basePath: INBOX_HREF } = useChatConsoleMode();
+  const { basePath } = useChatConsoleMode();
+  const INBOX_HREF = useListHref(basePath);
   const phone = breakpoint === 'phone';
   const perms = useEffectivePermissions();
   const operators = useOperatorsQuery(true);

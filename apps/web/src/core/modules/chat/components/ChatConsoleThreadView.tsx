@@ -3,7 +3,6 @@
  * (messages + the conversation row), rendered inside the compact frame.
  */
 
-import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import type { ChatConversationDto, ChatMessageDto } from '@vantegrate/api-types';
 import { getConversationServer, listMessagesServer } from '@/core/modules/chat/lib/chatServer';
@@ -14,6 +13,7 @@ import {
   getContactDisplay,
   isWhatsAppChannel,
 } from '@/core/lib/format';
+import BackToList from './BackToList';
 import ChatConversationBody from './ChatConversationBody';
 import RetryButton from './RetryButton';
 import { CONSOLE_BASE_PATH, type ChatConsoleMode } from './chatConsoleModel';
@@ -57,13 +57,12 @@ export default async function ChatConsoleThreadView({
         </h2>
         <p className="max-w-md text-sm text-text-muted">{error}</p>
         <RetryButton />
-        <Link
-          href={INBOX_HREF}
-          scroll={false}
+        <BackToList
+          basePath={INBOX_HREF}
           className="mt-6 inline-flex h-11 items-center rounded-lg border border-primary bg-primary px-4 text-sm font-semibold text-surface hover:bg-primary/90"
         >
           Volver a la bandeja de entrada
-        </Link>
+        </BackToList>
       </section>
     );
   }

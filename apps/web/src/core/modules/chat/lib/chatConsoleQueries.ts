@@ -20,6 +20,8 @@ import {
   closeConversation,
   discardConversation,
   fileConversation,
+  folderListQuery,
+  type ListFilters,
   renameConversation,
   reopenConversation,
   getViewCounts,
@@ -142,11 +144,14 @@ export function useViewCountsQuery(mode: ChatConsoleMode = 'sellium') {
   return useQuery({ queryKey: chatKeys.counts(mode), queryFn: () => getViewCounts(mode), ...poll });
 }
 
-export function useFoldersQuery(mode: ChatConsoleMode = 'sellium', enabled = true) {
+/** Without `list` the counts are of every conversation of the scope. */
+export function useFoldersQuery(mode: ChatConsoleMode = 'sellium', enabled = true, list?: ListFilters) {
   return useQuery({
-    queryKey: chatKeys.folders(mode),
-    queryFn: () => listFolders(mode),
+    queryKey: [...chatKeys.folders(mode), folderListQuery(mode, list)],
+    queryFn: () => listFolders(mode, list),
     enabled,
+    // The previous counts stay until the new ones arrive.
+    placeholderData: keepPreviousData,
     ...poll,
   });
 }

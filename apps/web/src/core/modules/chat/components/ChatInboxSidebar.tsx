@@ -62,6 +62,7 @@ import { ChatApiError } from '@/core/modules/chat/lib/chatApi';
 import {
   availableViews,
   conversationExtras,
+  withListContext,
   type ChatViewKey,
 } from '@/core/modules/chat/components/chatConsoleModel';
 import type { FilterCriterion } from '@/core/lib/filterOperators';
@@ -214,9 +215,11 @@ export default function ChatInboxSidebar({
   }
 
   const [unfiled, setUnfiled] = useState(unfiledCount);
-  const [prevUnfiledProp, setPrevUnfiledProp] = useState(unfiledCount);
-  if (prevUnfiledProp !== unfiledCount) {
-    setPrevUnfiledProp(unfiledCount);
+  // Another set of counts (new answer, or another view) replaces the local adjustment, even when
+  // its unfiled number is the one the previous set had.
+  const [prevCounted, setPrevCounted] = useState({ foldersProp, unfiledCount });
+  if (prevCounted.foldersProp !== foldersProp || prevCounted.unfiledCount !== unfiledCount) {
+    setPrevCounted({ foldersProp, unfiledCount });
     setUnfiled(unfiledCount);
   }
 
@@ -348,7 +351,16 @@ export default function ChatInboxSidebar({
       queryKey: chatKeys.conversation(id),
       queryFn: ({ signal }) => getConversation(id, signal),
     });
-    if (typeof router.prefetch === 'function') router.prefetch(`${basePath}/${id}`);
+    if (typeof router.prefetch === 'function') router.prefetch(threadHref(id));
+  }
+
+  function threadHref(id: string) {
+    return withListContext(`${basePath}/${id}`, view, searchQuery);
+  }
+
+  /** Every cached set of folder counts is stale after a change: the server counts again. */
+  function refreshFolders() {
+    void queryClient.invalidateQueries({ queryKey: ['chat-console', 'folders'] });
   }
 
   function setFolderChip(value: FolderFilter) {
@@ -414,6 +426,7 @@ export default function ChatInboxSidebar({
         );
         setRenamingFolderId(null);
         setRenameLabel('');
+        refreshFolders();
       } catch {
         setManageError(folderErrorMessage(0, 'rename'));
       }
@@ -450,6 +463,7 @@ export default function ChatInboxSidebar({
           setRenamingFolderId(null);
           setRenameLabel('');
         }
+        refreshFolders();
       } catch {
         setManageError(folderErrorMessage(0, 'archive'));
       }
@@ -563,6 +577,7 @@ export default function ChatInboxSidebar({
           if (nextFolderId == null) next += 1;
           return next;
         });
+        refreshFolders();
       } catch {
         setDropFlash(null);
         setMoveError(fileErrorMessage(new ChatApiError(0, null, '')));
@@ -598,6 +613,7 @@ export default function ChatInboxSidebar({
         setNewFolderLabel('');
         setCreatingFolder(false);
         setFolderChip(folderId);
+        refreshFolders();
       } catch {
         setCreateFolderError(folderErrorMessage(0, 'create'));
       }
@@ -645,6 +661,7 @@ export default function ChatInboxSidebar({
           ),
         );
         if (results.some((r) => !r.ok)) rollback();
+        else refreshFolders();
       } catch {
         rollback();
       }
@@ -736,6 +753,7 @@ export default function ChatInboxSidebar({
             <ChatFolderPicker
               folders={railOrder.flatMap((id) => folders.filter((f) => sameFolderId(f.id, id)))}
               unfiled={unfiled}
+              countsUnknown={server?.foldersFailed}
               current={folderFilter}
               canManage={canManageFolders}
               pending={pending}
@@ -1070,7 +1088,7 @@ export default function ChatInboxSidebar({
                           ) : (
                             <Folder className="w-3 h-3 opacity-70" aria-hidden />
                           )}
-                          Sin carpeta{unfiled > 0 ? ` · ${unfiled}` : ''}
+                          Sin carpeta{server?.foldersFailed ? ' · —' : unfiled > 0 ? ` · ${unfiled}` : ''}
                         </FolderDropChip>
                       </div>
                       <FolderDropIndicator active={showAfter} />
@@ -1215,7 +1233,7 @@ export default function ChatInboxSidebar({
                           <Folder className="w-3 h-3 opacity-70" aria-hidden />
                         )}
                         {f.label}
-                        {` · ${f.conversationCount ?? 0}`}
+                        {` · ${server?.foldersFailed ? '—' : (f.conversationCount ?? 0)}`}
                       </FolderDropChip>
                     </div>
                     <FolderDropIndicator active={showAfter} />
@@ -1331,8 +1349,9 @@ export default function ChatInboxSidebar({
                 } ${isActive ? CONSOLE_CHOSEN : CONSOLE_HOVER}`}
               >
                 <Link
-                  href={`${basePath}/${c.id}`}
+                  href={threadHref(c.id)}
                   scroll={false}
+                  onClick={server?.commitSearch}
                   onMouseEnter={() => warmConversation(c.id)}
                   onFocus={() => warmConversation(c.id)}
                   aria-current={isActive ? 'true' : undefined}

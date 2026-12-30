@@ -25,6 +25,8 @@ export interface ChatFolderPickerProps {
   /** In the order they are shown. */
   folders: ChatFolder[];
   unfiled: number;
+  /** The counts could not be loaded: they are «—», never the ones of another view. */
+  countsUnknown?: boolean;
   current: FolderFilter;
   canManage: boolean;
   pending: boolean;
@@ -96,7 +98,7 @@ export default function ChatFolderPicker(props: ChatFolderPickerProps) {
       >
         <ul className="flex flex-col gap-1">
           <li className="flex">{choice('all', 'Todas')}</li>
-          <li className="flex">{choice('none', `Sin carpeta · ${props.unfiled}`)}</li>
+          <li className="flex">{choice('none', `Sin carpeta · ${props.countsUnknown ? '—' : props.unfiled}`)}</li>
           {folders.map((f, index) => {
             const id = String(f.id);
             return renamingId === id ? (
@@ -130,7 +132,7 @@ export default function ChatFolderPicker(props: ChatFolderPickerProps) {
               </li>
             ) : (
               <li key={id} className="flex items-center">
-                {choice(id, `${f.label} · ${f.conversationCount ?? 0}`)}
+                {choice(id, `${f.label} · ${props.countsUnknown ? '—' : (f.conversationCount ?? 0)}`)}
                 {canManage ? (
                   <>
                     <button
