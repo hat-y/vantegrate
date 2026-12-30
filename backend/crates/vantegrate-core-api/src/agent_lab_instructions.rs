@@ -23,7 +23,7 @@ use vantegrate_core_types::agent_lab::{
     MAX_LAB_INSTRUCTIONS_NAME, MAX_LAB_INSTRUCTIONS_RULES,
 };
 
-use crate::agent_lab_cases::{gate, writing};
+use crate::agent_lab_cases::{gate, is_hidden, writing};
 use crate::app::AppState;
 use crate::arconte::iso;
 use crate::arconte_reading::rules_of_today;
@@ -49,9 +49,18 @@ pub(crate) fn rules_problem(rules: &str) -> Option<&'static str> {
     (!fits).then_some("Escribí las reglas, hasta 20.000 caracteres.")
 }
 
-/// The name, trimmed, once both are fine.
+/// What the list calls the rules in use: no version may pass for them.
+const IN_USE: &str = "las de hoy";
+
+/// The name as it is seen, so that two that look the same are the same.
+fn visible_name(raw: &str) -> String {
+    let seen: String = raw.chars().filter(|c| !is_hidden(*c)).collect();
+    seen.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// The name as it is kept, once both are fine.
 fn checked(name: &str, rules: &str) -> Result<String, ApiError> {
-    let name = name.trim();
+    let name = visible_name(name);
     let mut errors = Vec::new();
     let mut refuse = |pointer: &str, detail: &str| {
         errors.push(FieldError {
@@ -59,14 +68,17 @@ fn checked(name: &str, rules: &str) -> Result<String, ApiError> {
             detail: detail.into(),
         });
     };
-    if name.is_empty() || name.chars().count() > MAX_LAB_INSTRUCTIONS_NAME || name.contains('\0') {
+    if name.is_empty()
+        || name.chars().count() > MAX_LAB_INSTRUCTIONS_NAME
+        || name.chars().any(char::is_control)
+    {
         refuse("/name", "Poné un nombre de hasta 80 caracteres.");
     }
     if let Some(problem) = rules_problem(rules) {
         refuse("/rules", problem);
     }
     if errors.is_empty() {
-        return Ok(name.to_string());
+        return Ok(name);
     }
     let mut e = ApiError::new(
         StatusCode::UNPROCESSABLE_ENTITY,
@@ -86,10 +98,11 @@ fn not_found() -> ApiError {
 }
 
 async fn ensure_free(tx: &mut TenantTx, name: &str, except: Uuid) -> Result<(), ApiError> {
-    if tx
-        .lab_instructions_name_taken(name, except)
-        .await
-        .map_err(|e| internal(&e))?
+    if name.to_lowercase() == IN_USE
+        || tx
+            .lab_instructions_name_taken(name, except)
+            .await
+            .map_err(|e| internal(&e))?
     {
         return Err(ApiError::conflict(
             code::LAB_INSTRUCTIONS_NAME_TAKEN,
@@ -317,4 +330,22 @@ async fn restore(
     Path(id): Path<String>,
 ) -> Result<Json<LabInstructionsDto>, ApiError> {
     mark(&state, &principal, &id, false).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::visible_name;
+
+    #[test]
+    fn two_names_that_look_the_same_are_the_same() {
+        for raw in [
+            "Moneda en pesos",
+            "  Moneda\u{a0}en \n pesos\t",
+            "Moneda\u{200b} en pesos\u{feff}",
+            "\u{202e}Moneda en pesos\u{2069}",
+        ] {
+            assert_eq!(visible_name(raw), "Moneda en pesos", "{raw:?}");
+        }
+        assert_eq!(visible_name("\u{200b} \u{2060}"), "");
+    }
 }

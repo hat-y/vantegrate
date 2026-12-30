@@ -123,6 +123,12 @@ async fn a_name_and_the_rules_have_their_limits_and_the_name_is_not_repeated() {
         .post(INSTRUCTIONS, json!({ "name": "áRBOL" }))
         .await
         .refused(409, "LAB_INSTRUCTIONS_NAME_TAKEN");
+    for same in ["Las de hoy", "Á\u{200b}rbol", " \u{202e}árbol\n"] {
+        company
+            .post(INSTRUCTIONS, json!({ "name": same }))
+            .await
+            .refused(409, "LAB_INSTRUCTIONS_NAME_TAKEN");
+    }
     put(
         &company,
         &other,
@@ -227,4 +233,35 @@ async fn a_version_of_a_company_is_not_seen_from_another() {
     assert_eq!(mine.get(&path).await.ok(200)["name"], "A");
     // And the same name is free there.
     version(&other, "A", "- r").await;
+}
+
+/// S50: the ones that arrive together: one keeps the name, one keeps the revision.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, OPENROUTER_STUB_ADDR and MinIO"]
+async fn writers_sent_together_get_one_name_and_one_revision() {
+    let company = Company::new().await;
+    let make =
+        |name: &'static str| company.post(INSTRUCTIONS, json!({ "name": name, "rules": "- r" }));
+    let out = tokio::join!(
+        make("Carrera"),
+        make("CARRERA"),
+        make("carrera"),
+        make("Carrera ")
+    );
+    let mut got = [out.0, out.1, out.2, out.3].map(|r| r.status.as_u16());
+    got.sort_unstable();
+    assert_eq!(got, [201, 409, 409, 409]);
+
+    let id = version(&company, "Revisión", "- r").await;
+    let edit = |rules: &'static str| {
+        put(
+            &company,
+            &id,
+            json!({ "name": "Revisión", "rules": rules, "revision": 0 }),
+        )
+    };
+    let out = tokio::join!(edit("- a"), edit("- b"), edit("- c"), edit("- d"));
+    let mut got = [out.0, out.1, out.2, out.3].map(|r| r.status.as_u16());
+    got.sort_unstable();
+    assert_eq!(got, [200, 409, 409, 409]);
 }
