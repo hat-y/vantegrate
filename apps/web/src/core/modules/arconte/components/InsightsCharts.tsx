@@ -107,7 +107,7 @@ export function VolumeChart({ series, weekly }: { series: ArconteInsightsSlice[]
   return (
     <div>
       <div className="mb-4 flex items-baseline gap-3">
-        <span data-testid="volume-selected" className="font-mono text-3xl font-extrabold leading-9 tracking-tight">
+        <span data-testid="volume-selected" className="font-mono text-3xl font-bold leading-9 tracking-tight">
           {formatNumber(cur ? cur.slice.total : total, 0, 0)}
         </span>
         <span className="text-xs font-semibold text-text-muted">
@@ -241,8 +241,8 @@ export function StatusDonut({ slices }: { slices: ArconteInsightsSlice[] }) {
           {total === 0 ? <circle cx={50} cy={50} r={R} fill="none" strokeWidth={12} className="stroke-surface-alt" /> : null}
         </svg>
         <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-          <b className="font-mono text-2xl font-extrabold leading-6">{formatNumber(total, 0, 0)}</b>
-          <span className="mt-1 text-[10px] font-semibold uppercase leading-3 tracking-wider text-text-muted">Documentos</span>
+          <b className="font-mono text-2xl font-bold leading-8">{formatNumber(total, 0, 0)}</b>
+          <span className="text-xs font-semibold uppercase leading-4 tracking-wider text-text-muted">Documentos</span>
         </div>
       </div>
       <ul className="m-0 flex w-full list-none flex-col gap-1 border-t border-border-subtle p-0 pt-2">
@@ -256,7 +256,7 @@ export function StatusDonut({ slices }: { slices: ArconteInsightsSlice[] }) {
               </span>
               <span className="flex items-center gap-2">
                 <span className="font-mono text-xs font-bold">{formatNumber(s.total, 0, 0)}</span>
-                <span className={`min-w-[46px] rounded px-2 py-0.5 text-center text-[10px] font-bold ${style?.chip ?? ''}`}>
+                <span className={`min-w-16 rounded px-2 py-0.5 text-center text-xs font-bold ${style?.chip ?? ''}`}>
                   {total ? formatNumber((s.total / total) * 100, 1, 1) : '0,0'}%
                 </span>
               </span>

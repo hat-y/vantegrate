@@ -133,6 +133,15 @@ describe('Estadísticas', () => {
     expect(channels.getByText('71 · 33%')).toBeTruthy();
   });
 
+  it('keeps the type on the scale: nothing under 12 px and no weight over 700', async () => {
+    api({ 30: insights() });
+    const { container } = renderWithProviders(<InsightsPage />);
+    await screen.findByTestId('kpi-received');
+    const classes = [...container.querySelectorAll('[class]')].flatMap((el) => (el.getAttribute('class') ?? '').split(/\s+/));
+    const offScale = classes.filter((c) => /(^|:)(text-\[\d+(\.\d+)?(px|rem)\]|font-(extrabold|black))$/.test(c));
+    expect(offScale).toEqual([]);
+  });
+
   it('shows the total of the period until a day is gone over, and returns to it', async () => {
     api({ 30: insights() });
     renderWithProviders(<InsightsPage />);

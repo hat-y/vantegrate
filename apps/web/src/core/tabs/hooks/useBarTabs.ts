@@ -4,7 +4,8 @@ import { useCallback, useMemo } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useTabs } from '@/core/tabs/useTabs';
 import { orderForBar } from '@/core/tabs/orderForBar';
-import { buildTabHref, screenKey } from '@/core/tabs/tabHref';
+import { useActiveApp, useNavigationApps } from '@/core/tabs/activeApp';
+import { buildTabHref, isSharedScreen, screenKey } from '@/core/tabs/tabHref';
 import type { Tab } from '@/core/tabs/types';
 
 /** The open tabs as the person sees them, and the rules for going to one and closing one. */
@@ -12,6 +13,8 @@ export function useBarTabs() {
   const pathname = usePathname();
   const router = useRouter();
   const { state, activateTab, closeTab } = useTabs();
+  const apps = useNavigationApps();
+  const activeApp = useActiveApp()?.NAME.toLowerCase();
 
   const items = useMemo(() => {
     const { pinned, normal } = orderForBar(state.tabs);
@@ -26,6 +29,10 @@ export function useBarTabs() {
       const t = doors.find((d) => d.pinned) ?? doors.reduce((a, b) => (b.lastAccessedAt > a.lastAccessedAt ? b : a));
       const here = doors.find((d) => buildTabHref(d.appName, d.tabSlug) === pathname);
       const shown = here ?? t;
+      const app = apps.find((a) => a.NAME.toLowerCase() === shown.appName.toLowerCase());
+      // Said only when going there changes the app.
+      const elsewhere =
+        app && activeApp !== undefined && app.NAME.toLowerCase() !== activeApp && !isSharedScreen(shown.appName, shown.tabSlug);
       return {
         id: t.id,
         appName: shown.appName,
@@ -40,9 +47,10 @@ export function useBarTabs() {
         openedFrom: t.openedFrom,
         href: buildTabHref(shown.appName, shown.tabSlug),
         active: Boolean(here),
+        otherApp: elsewhere ? { label: app.LABEL, icon: app.ICON } : undefined,
       };
     });
-  }, [pathname, state.tabs]);
+  }, [pathname, state.tabs, apps, activeApp]);
 
   const activate = useCallback(
     (id: string): void => {

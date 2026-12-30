@@ -1566,6 +1566,7 @@ function FolderDropChip({
     <button
       ref={chipRef}
       type="button"
+      aria-pressed={active}
       draggable={draggable}
       onClick={onClick}
       onContextMenu={onContextMenu}
