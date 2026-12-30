@@ -8,10 +8,12 @@ import type {
   LabCaseListDto,
   LabCaseReading,
   LabFiscalCodeDto,
+  LabCurrentInstructionsDto,
   LabInstructionsCreateRequest,
   LabInstructionsDto,
   LabInstructionsListDto,
   LabInstructionsUpdateRequest,
+  LabPublishRequest,
   LabReadRequest,
   LabReadResponse,
   LabReadingDto,
@@ -134,6 +136,12 @@ export const instructions = {
   update: (id: string, body: LabInstructionsUpdateRequest) => call<LabInstructionsDto>(versionUrl(id), 'PUT', body),
   remove: (id: string) => call<LabInstructionsDto>(`${versionUrl(id)}/delete`, 'POST', {}),
   restore: (id: string) => call<LabInstructionsDto>(`${versionUrl(id)}/restore`, 'POST', {}),
+};
+
+/** What Arconte reads with from now on: what a test tried, one published before, or the originals. */
+export const publications = {
+  publish: (body: LabPublishRequest) =>
+    call<LabCurrentInstructionsDto>('/api/setup/lab/publications', 'POST', body),
 };
 
 /** How often a running test is asked about. */

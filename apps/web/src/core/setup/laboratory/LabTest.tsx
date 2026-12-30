@@ -27,6 +27,7 @@ import {
 } from '@/core/setup/components/ui';
 import { LoadFailure } from '@/core/setup/components/ui/LoadFailure';
 import { POLL_MS, TESTS_KEY, tests } from './api';
+import { blockedText } from './publish';
 import { RulesChanges } from './RulesChanges';
 import { useModelName } from './useModelName';
 import { formatMicroUsd, formatSpent, labelOf, voucherOf } from './values';
@@ -579,7 +580,15 @@ function Verdicts({ detail }: { detail: LabTestDetailDto }) {
   );
 }
 
-function Ended({ detail, onOpen }: { detail: LabTestDetailDto; onOpen: (caseId: string) => void }) {
+function Ended({
+  detail,
+  canPublish,
+  onOpen,
+}: {
+  detail: LabTestDetailDto;
+  canPublish: boolean;
+  onOpen: (caseId: string) => void;
+}) {
   const nameOf = useModelName();
   const test = detail.summary;
   const several = detail.results.length > 1;
@@ -589,8 +598,10 @@ function Ended({ detail, onOpen }: { detail: LabTestDetailDto; onOpen: (caseId: 
     ['Gastó', formatSpent(test.costMicroUsd, test.unknownCosts)],
     ['Fecha', formatBusinessDate(test.createdAt)],
   ];
+  const blocked = canPublish ? blockedText(detail.publish?.reason) : undefined;
   return (
     <>
+      {blocked ? <p className="text-sm text-text-main">{blocked}</p> : null}
       <SetupPanel
         id="resultado"
         eyebrow={`Resultado · ${casesHeadline(test)}`}
@@ -625,10 +636,13 @@ function Ended({ detail, onOpen }: { detail: LabTestDetailDto; onOpen: (caseId: 
 export function LabTest({
   id,
   canRun,
+  canPublish,
   onOpen,
 }: {
   id: string;
   canRun: boolean;
+  /** The grant to publish: who has it is told why it can no longer be. */
+  canPublish: boolean;
   onOpen: (caseId: string) => void;
 }) {
   const detail = useQuery({
@@ -639,7 +653,7 @@ export function LabTest({
     refetchInterval: (query) => (query.state.data && isRunning(query.state.data.summary) ? POLL_MS : false),
   });
   if (detail.data) {
-    return isRunning(detail.data.summary) ? <Running detail={detail.data} canRun={canRun} /> : <Ended detail={detail.data} onOpen={onOpen} />;
+    return isRunning(detail.data.summary) ? <Running detail={detail.data} canRun={canRun} /> : <Ended detail={detail.data} canPublish={canPublish} onOpen={onOpen} />;
   }
   return detail.isError ? (
     <LoadFailure

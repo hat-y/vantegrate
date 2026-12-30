@@ -3,7 +3,7 @@
 import React, { useId, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Trash2 } from 'lucide-react';
-import type { LabInstructionsDto } from '@vantegrate/api-types';
+import type { LabCurrentInstructionsDto, LabInstructionsDto, LabPublishRequest } from '@vantegrate/api-types';
 import { ConfirmDialog } from '@/core/components/ui/ConfirmDialog';
 import DataTable, { type DataTableColumn } from '@/core/components/ui/DataTable';
 import { userMessage } from '@/core/lib/errors/userError';
@@ -12,19 +12,41 @@ import { SetupFilter, SetupList, SetupRowCard, SetupRowMenu, setupBtn, setupRowL
 import { LoadFailure } from '@/core/setup/components/ui/LoadFailure';
 import { INSTRUCTIONS_KEY, instructions } from './api';
 import { diffRules, summarizeRules } from './instructionsDiff';
+import { publishedNotice, PublishWindow } from './publish';
 import { chipStyle, verdictLabel } from './verdict';
 
-/** The rules Arconte reads with today, or a version of them. */
-type Row = { id: 'hoy' } | LabInstructionsDto;
+/**
+ * A version, or a row with none: the originals, the rules in force whose version is not listed, or
+ * «Las de hoy» of a server that knows nothing of publishing.
+ */
+type Row = { id: string; version?: LabInstructionsDto; inForce: boolean };
 
-const isVersion = (row: Row): row is LabInstructionsDto => row.id !== 'hoy';
+/** What going back would put in force. */
+type Back = { title: string; label: string; body: LabPublishRequest; rules: string; notice: string };
+
+/** A server that knows nothing of publishing says only `rules`. */
+function rowsOf(current: LabCurrentInstructionsDto, versions: LabInstructionsDto[]): Row[] {
+  const plain = (all: LabInstructionsDto[]): Row[] => all.map((v) => ({ id: v.id, version: v, inForce: false }));
+  if (typeof current.originals !== 'boolean' || current.originals) {
+    return [{ id: 'hoy', inForce: true }, ...plain(versions)];
+  }
+  const used = versions.find((v) => v.id === current.instructionsId);
+  return [
+    { id: used?.id ?? 'hoy', version: used, inForce: true },
+    { id: 'originales', inForce: false },
+    ...plain(versions.filter((v) => v !== used)),
+  ];
+}
 
 export function LabInstructionsList({
+  canPublish,
   notice,
   onNotice,
   onOpen,
   onOpenTest,
 }: {
+  /** The grant to publish and go back. */
+  canPublish: boolean;
   notice: string | null;
   onNotice: (next: string | null) => void;
   onOpen: (id: string) => void;
@@ -34,6 +56,7 @@ export function LabInstructionsList({
   const client = useQueryClient();
   const [shown, setShown] = useState('');
   const [asking, setAsking] = useState<LabInstructionsDto | null>(null);
+  const [back, setBack] = useState<Back | null>(null);
   const deleted = shown === 'deleted';
   const list = useQuery({
     queryKey: [...INSTRUCTIONS_KEY, deleted],
@@ -49,35 +72,59 @@ export function LabInstructionsList({
     },
   });
 
-  const current = list.data?.current.rules ?? '';
+  const current = list.data?.current;
   const versions = list.data?.versions ?? [];
-  const rows: Row[] = deleted ? versions : [{ id: 'hoy' }, ...versions];
+  const publishing = typeof current?.originals === 'boolean';
+  const rows: Row[] = !current
+    ? []
+    : deleted
+      ? versions.map((v) => ({ id: v.id, version: v, inForce: false }))
+      : rowsOf(current, versions);
 
+  const nameOf = (row: Row) => {
+    if (row.version) return row.version.name;
+    if (!publishing) return 'Las de hoy';
+    return row.inForce && !current!.originals ? current!.name! : 'Las originales';
+  };
   const title = (row: Row) =>
-    !isVersion(row) ? (
-      <span className="flex min-w-0 flex-wrap items-center gap-2">
-        <button type="button" className={setupRowLink} onClick={() => onOpen('hoy')}>
-          Las de hoy
-        </button>
-        <span className="rounded-full border border-border-subtle bg-surface-alt px-2 py-0.5 text-xs font-semibold text-text-main">
-          En uso
-        </span>
-      </span>
-    ) : deleted ? (
-      <span className="font-semibold text-text-main [overflow-wrap:anywhere]">{row.name}</span>
+    deleted ? (
+      <span className="font-semibold text-text-main [overflow-wrap:anywhere]">{nameOf(row)}</span>
     ) : (
-      <button
-        type="button"
-        className={`${setupRowLink} whitespace-normal! [overflow-wrap:anywhere]`}
-        onClick={() => onOpen(row.id)}
-      >
-        {row.name}
-      </button>
+      <span className="flex min-w-0 flex-wrap items-center gap-2">
+        <button
+          type="button"
+          className={`${setupRowLink} whitespace-normal! [overflow-wrap:anywhere]`}
+          // With no version of its own, what is in force is read as «hoy».
+          onClick={() => onOpen(row.version?.id ?? (row.inForce ? 'hoy' : 'originales'))}
+        >
+          {nameOf(row)}
+        </button>
+        {row.inForce ? (
+          <span className="rounded-full border border-border-subtle bg-surface-alt px-2 py-0.5 text-xs font-semibold text-text-main">
+            En uso
+          </span>
+        ) : null}
+      </span>
     );
-  const changes = (row: Row) => (isVersion(row) ? summarizeRules(diffRules(current, row.rules)) : '—');
+  /** Since when and by whom, under the one in force; the originals never published say nothing. */
+  const since = (row: Row) =>
+    row.inForce && current?.since && current.publishedBy
+      ? [
+          `Publicada el ${formatBusinessDate(current.since)} por ${current.publishedBy}`,
+          ...(current.editedSince ? ['Tiene cambios sin publicar'] : []),
+        ]
+      : [];
+  const changes = (row: Row) => {
+    // The one in force is told apart from the originals, the others from the one in force.
+    if (row.inForce && publishing && !current!.originals) {
+      const told = summarizeRules(diffRules(current!.originalRules, current!.rules));
+      return told === 'Igual a las de hoy' ? 'Igual a las originales' : told;
+    }
+    return row.version ? summarizeRules(diffRules(current!.rules, row.version.rules)) : '—';
+  };
   const lastTest = (row: Row) => {
-    if (!isVersion(row)) return '—';
-    const test = row.lastTest;
+    if (!row.version) return '—';
+    const test = row.version.lastTest;
     if (!test) return 'Sin probar';
     return (
       <button
@@ -89,37 +136,100 @@ export function LabInstructionsList({
       </button>
     );
   };
-  const edited = (row: Row) => (isVersion(row) ? formatBusinessDate(row.updatedAt) : '—');
-  const action = (row: Row) => {
-    if (!isVersion(row)) return null;
-    return deleted ? (
+  const edited = (row: Row) => (row.version ? formatBusinessDate(row.version.updatedAt) : '—');
+  const goBack = (row: Row) => {
+    if (!canPublish || !publishing || deleted || row.inForce) return null;
+    const published = row.version?.published;
+    if (row.version && !published) return null;
+    const label = published ? 'Volver a esta' : 'Volver a estas';
+    return (
       <button
         type="button"
         className={setupBtn}
-        disabled={act.isPending}
-        onClick={() =>
-          act.mutate(async () => {
-            await instructions.restore(row.id);
-            return 'Versión recuperada.';
-          })
-        }
+        onClick={() => {
+          onNotice(null);
+          setBack(
+            published
+              ? {
+                  title: `¿Volver a «${published.name}»?`,
+                  label,
+                  body: { publicationId: published.publicationId },
+                  rules: published.rules,
+                  notice: publishedNotice(published.name),
+                }
+              : {
+                  title: '¿Volver a las originales?',
+                  label,
+                  body: { originals: true },
+                  rules: current!.originalRules,
+                  notice: 'Arconte ya lee con las originales.',
+                },
+          );
+        }}
       >
-        Recuperar
+        {label}
       </button>
-    ) : (
-      <SetupRowMenu
-        label={row.name}
-        items={[{ label: 'Eliminar', icon: Trash2, onSelect: () => setAsking(row) }]}
-      />
     );
+  };
+  const action = (row: Row) => {
+    const version = row.version;
+    if (deleted) {
+      return (
+        <button
+          type="button"
+          className={setupBtn}
+          disabled={act.isPending}
+          onClick={() =>
+            act.mutate(async () => {
+              await instructions.restore(row.id);
+              return 'Versión recuperada.';
+            })
+          }
+        >
+          Recuperar
+        </button>
+      );
+    }
+    // Arconte reads with the one in force: it cannot be deleted.
+    return version && !row.inForce && !version.inUse ? (
+      <SetupRowMenu
+        label={version.name}
+        items={[{ label: 'Eliminar', icon: Trash2, onSelect: () => setAsking(version) }]}
+      />
+    ) : null;
   };
 
   const columns: DataTableColumn<Row>[] = [
-    { key: 'version', header: 'Versión', minWidth: 180, rowHeader: true, cell: (r) => <div className="whitespace-normal">{title(r)}</div> },
+    {
+      key: 'version',
+      header: 'Versión',
+      minWidth: 180,
+      rowHeader: true,
+      cell: (r) => (
+        <div className="whitespace-normal">
+          {title(r)}
+          {since(r).map((line) => (
+            <span key={line} className="block font-normal text-text-muted">
+              {line}
+            </span>
+          ))}
+        </div>
+      ),
+    },
     { key: 'changes', header: 'Qué cambia', minWidth: 180, cell: (r) => <span className="whitespace-normal">{changes(r)}</span> },
-    { key: 'test', header: 'Última prueba', width: 190, cell: lastTest },
+    { key: 'test', header: 'Última prueba', width: 230, cell: lastTest },
     { key: 'edited', header: 'Editada', width: 120, cell: edited },
-    { key: 'actions', header: 'Acciones', width: deleted ? 150 : 120, cell: action },
+    {
+      key: 'actions',
+      header: 'Acciones',
+      width: deleted ? 150 : canPublish && publishing ? 200 : 120,
+      cell: (r) => (
+        <div className="flex items-center gap-2">
+          {goBack(r)}
+          {action(r)}
+        </div>
+      ),
+    },
   ];
 
   return (
@@ -170,11 +280,15 @@ export function LabInstructionsList({
               renderMobileCard={(r) => (
                 <SetupRowCard
                   title={title(r)}
-                  lines={
-                    isVersion(r)
-                      ? [changes(r), lastTest(r), `Editada ${edited(r)}`, deleted ? action(r) : null]
-                      : []
-                  }
+                  lines={[
+                    ...since(r),
+                    ...(r.version || (r.inForce && publishing && !current!.originals)
+                      ? [changes(r)]
+                      : []),
+                    ...(r.version ? [lastTest(r), `Editada ${edited(r)}`] : []),
+                    goBack(r),
+                    deleted ? action(r) : null,
+                  ]}
                   aside={deleted ? undefined : action(r)}
                 />
               )}
@@ -186,6 +300,23 @@ export function LabInstructionsList({
           )}
         </SetupList>
       )}
+      {back && current ? (
+        <PublishWindow
+          title={back.title}
+          confirmLabel={back.label}
+          body={back.body}
+          current={current.rules}
+          next={back.rules}
+          onDone={() => {
+            setBack(null);
+            onNotice(back.notice);
+          }}
+          onClose={(refused) => {
+            setBack(null);
+            if (refused) void list.refetch();
+          }}
+        />
+      ) : null}
       <ConfirmDialog
         open={asking !== null}
         onClose={() => setAsking(null)}
