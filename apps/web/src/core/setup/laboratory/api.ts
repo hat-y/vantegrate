@@ -7,6 +7,11 @@ import type {
   LabCaseGroup,
   LabCaseListDto,
   LabCaseReading,
+  LabInstructionsCreateRequest,
+  LabInstructionsDto,
+  LabInstructionsListDto,
+  LabInstructionsUpdateRequest,
+  LabReadRequest,
   LabReadResponse,
   LabReadingDto,
   LabReviewConfirmResponse,
@@ -105,16 +110,33 @@ export const tests = {
     call<LabTestCaseDetailDto>(`${testUrl(id)}/cases/${encodeURIComponent(caseId)}`),
 };
 
+const INSTRUCTIONS = '/api/setup/lab/instructions';
+export const INSTRUCTIONS_KEY = ['setup', 'lab', 'instructions'] as const;
+const versionUrl = (id: string) => `${INSTRUCTIONS}/${encodeURIComponent(id)}`;
+
+/** The versions of the reading rules, with the rules of today to compare. */
+export const instructions = {
+  list: (deleted: boolean) => call<LabInstructionsListDto>(deleted ? `${INSTRUCTIONS}?deleted=true` : INSTRUCTIONS),
+  get: (id: string) => call<LabInstructionsDto>(versionUrl(id)),
+  create: (body: LabInstructionsCreateRequest) => call<LabInstructionsDto>(INSTRUCTIONS, 'POST', body),
+  update: (id: string, body: LabInstructionsUpdateRequest) => call<LabInstructionsDto>(versionUrl(id), 'PUT', body),
+  remove: (id: string) => call<LabInstructionsDto>(`${versionUrl(id)}/delete`, 'POST', {}),
+  restore: (id: string) => call<LabInstructionsDto>(`${versionUrl(id)}/restore`, 'POST', {}),
+};
+
 /** How often a running test is asked about. */
 export const POLL_MS = 3000;
 
-/** One document read by one model or two; it costs money. */
-export async function readDocument(file: File, model: string, compare: boolean): Promise<LabReadingDto[]> {
+/** One document read by one model or two, or with other rules; it costs money. */
+export async function readDocument(
+  file: File,
+  asked: Pick<LabReadRequest, 'model' | 'rules' | 'compare'>,
+): Promise<LabReadingDto[]> {
   const res = await fetch('/api/setup/lab/arconte/read', {
     method: 'POST',
     cache: 'no-store',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ base64: await base64Of(file), model, compare }),
+    body: JSON.stringify({ base64: await base64Of(file), ...asked }),
   });
   if (!res.ok) throw await parseError(res);
   return ((await res.json()) as LabReadResponse).results;

@@ -15,14 +15,15 @@ function subscribe(listener: () => void) {
   };
 }
 
-export type LabView = 'probar' | 'casos' | 'pruebas';
+export type LabView = 'probar' | 'instrucciones' | 'casos' | 'pruebas';
 
+export const INSTRUCTIONS_HREF = `${tryHref(TRY_ARCONTE)}&vista=instrucciones`;
 export const CASES_HREF = `${tryHref(TRY_ARCONTE)}&vista=casos`;
 export const TESTS_HREF = `${tryHref(TRY_ARCONTE)}&vista=pruebas`;
 export const testHref = (id: string) => `${TESTS_HREF}&prueba=${encodeURIComponent(id)}`;
 
 /**
- * Which tab, case and test the page of the agent shows, from its address. Changed with the history API,
+ * Which tab, version, case and test the page of the agent shows, from its address. Changed with the history API,
  * which the router of Next follows: the page is not loaded again and «Atrás» works.
  */
 export function useLabUrl() {
@@ -37,19 +38,28 @@ export function useLabUrl() {
     window.dispatchEvent(new Event(CHANGED));
   }, [routed]);
   const params = new URLSearchParams(search);
-  const go = useCallback((view: LabView, caso?: string, replace = false, prueba?: string, revisar?: string) => {
+  const write = useCallback((query: Record<string, string | undefined>, replace: boolean) => {
     const next = new URLSearchParams({ agente: TRY_ARCONTE });
-    if (view !== 'probar') next.set('vista', view);
-    if (prueba) next.set('prueba', prueba);
-    if (caso) next.set('caso', caso);
-    if (revisar) next.set('revisar', revisar);
+    for (const [name, value] of Object.entries(query)) if (value) next.set(name, value);
     const href = `${window.location.pathname}?${next.toString()}`;
     window.history[replace ? 'replaceState' : 'pushState'](null, '', href);
     window.dispatchEvent(new Event(CHANGED));
   }, []);
+  const go = useCallback(
+    (view: LabView, caso?: string, replace = false, prueba?: string, revisar?: string) =>
+      write({ vista: view === 'probar' ? undefined : view, prueba, caso, revisar }, replace),
+    [write],
+  );
+  const openVersion = useCallback(
+    (version: string, replace = false) => write({ vista: 'instrucciones', version }, replace),
+    [write],
+  );
   const asked = params.get('vista');
   return {
-    view: (asked === 'casos' || asked === 'pruebas' ? asked : 'probar') as LabView,
+    view: (asked === 'casos' || asked === 'pruebas' || asked === 'instrucciones' ? asked : 'probar') as LabView,
+    /** An id, `nueva` or `hoy`. */
+    version: params.get('version'),
+    openVersion,
     caso: params.get('caso'),
     prueba: params.get('prueba'),
     /** The case waiting for a person. */

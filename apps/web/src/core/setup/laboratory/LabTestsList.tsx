@@ -11,16 +11,12 @@ import { LoadFailure } from '@/core/setup/components/ui/LoadFailure';
 import { POLL_MS, TESTS_KEY, tests } from './api';
 import { useModelName } from './useModelName';
 import { formatSpent } from './values';
-import { casesLabel, isRunning, progressOf, verdictLabel } from './verdict';
+import { casesLabel, chipStyle, isRunning, progressOf, verdictLabel } from './verdict';
 
-const CHIP_TONE: Record<string, string> = {
-  better: 'border-status-success/30 bg-status-success-soft text-status-success',
-  worse: 'border-status-danger/30 bg-status-danger-soft text-status-danger',
-};
-const PLAIN_TONE = 'border-border-subtle bg-surface-alt text-text-main';
-
-const chipStyle = (verdict: string | undefined) =>
-  `inline-block rounded-full border px-2 py-0.5 text-xs font-semibold ${CHIP_TONE[verdict ?? ''] ?? PLAIN_TONE}`;
+/** The version of the rules, or the models, a test tried. */
+export const testedOf = (test: LabTestDto, nameOf: (id: string) => string) =>
+  test.instructions?.name ??
+  (severalEnded(test) ? `${test.models.length} modelos` : test.models.map((m) => nameOf(m.model)).join(', '));
 
 /** Several models have each their own result; one, or a running test, has a single chip. */
 const severalEnded = (test: LabTestDto) => !isRunning(test) && test.models.length > 1;
@@ -62,14 +58,14 @@ export function LabTestsList({ onOpen }: { onOpen: (id: string) => void }) {
 
   const title = (t: LabTestDto) => (
     <button type="button" className={`${setupRowLink} whitespace-normal! [overflow-wrap:anywhere]`} onClick={() => onOpen(t.id)}>
-      {severalEnded(t) ? `${t.models.length} modelos` : t.models.map((m) => nameOf(m.model)).join(', ')}
+      {testedOf(t, nameOf)}
     </button>
   );
-  const against = (t: LabTestDto) => `Contra ${nameOf(t.usedModel)}`;
+  const against = (t: LabTestDto) => (t.instructions ? 'Contra las de hoy' : `Contra ${nameOf(t.usedModel)}`);
   const columns: DataTableColumn<LabTestDto>[] = [
     {
       key: 'test',
-      header: 'Modelo probado',
+      header: rows.some((t) => t.instructions) ? 'Qué se probó' : 'Modelo probado',
       minWidth: 170,
       rowHeader: true,
       cell: (t) => (
@@ -90,7 +86,7 @@ export function LabTestsList({ onOpen }: { onOpen: (id: string) => void }) {
       ),
     },
     { key: 'group', header: 'Facturas', width: 105, cell: casesLabel },
-    { key: 'when', header: 'Cuándo', width: 100, cell: (t) => formatBusinessDate(t.createdAt) },
+    { key: 'when', header: 'Cuándo', width: 120, cell: (t) => formatBusinessDate(t.createdAt) },
     { key: 'readings', header: 'Lecturas', width: 100, align: 'right', cell: (t) => t.readingsDone },
     {
       key: 'cost',

@@ -10,8 +10,24 @@ const VERDICT_LABEL: Record<`${LabVerdict}`, string> = {
 // The server is deployed first: it may send a verdict or a reason this page does not know.
 export const verdictLabel = (verdict: `${LabVerdict}`): string => VERDICT_LABEL[verdict] ?? 'Resultado nuevo';
 
-export const reasonText = (reason: `${LabVerdictReason}`, margin: number): string =>
-  REASON_TEXT[reason]?.(margin) ?? 'Esta pantalla todavía no sabe explicar este resultado. Actualizá la página.';
+export const reasonText = (reason: `${LabVerdictReason}`, margin: number, instructions?: boolean): string =>
+  (instructions ? INSTRUCTIONS_REASON[reason]?.(margin) : undefined) ??
+  REASON_TEXT[reason]?.(margin) ??
+  'Esta pantalla todavía no sabe explicar este resultado. Actualizá la página.';
+
+/** What is said of a model, said of a version of the rules. */
+const INSTRUCTIONS_REASON: Partial<Record<`${LabVerdictReason}`, (margin: number) => string>> = {
+  'serious-failure': () =>
+    'En algunas facturas, esta versión se equivoca en datos graves más que las de hoy. Se confirmó leyéndolas varias veces más.',
+  'loses-more': () => 'Esta versión falla en bastantes más facturas de las que mejora.',
+  'wins-more': () => 'Lee bien bastantes más facturas que las de hoy.',
+  'cheaper': (margin) =>
+    `Sale más barata o tarda menos, y no lee peor de lo que aceptás arriesgar (${margin} de cada 100 facturas).`,
+  'serious-to-review': () =>
+    'En algunas facturas, esta versión tuvo errores graves más veces que las de hoy, pero no alcanza para confirmarlo. Miralas antes de cambiar.',
+  'not-proven': () =>
+    'Con estas facturas no se pudo comprobar que una sea mejor que la otra. No quiere decir que sean iguales.',
+};
 
 /** One sentence per reason; `margin` is the points of quality the test accepted to risk. */
 const REASON_TEXT: Record<`${LabVerdictReason}`, (margin: number) => string> = {
@@ -61,3 +77,12 @@ export const casesHeadline = (test: LabTestDto) =>
 export const isRunning = (test: LabTestDto) => !test.verdict;
 
 export const progressOf = (test: LabTestDto) => `${test.readingsDone} de ${test.readingsTotal} lecturas`;
+
+const CHIP_TONE: Record<string, string> = {
+  better: 'border-status-success/30 bg-status-success-soft text-status-success',
+  worse: 'border-status-danger/30 bg-status-danger-soft text-status-danger',
+};
+const PLAIN_TONE = 'border-border-subtle bg-surface-alt text-text-main';
+
+export const chipStyle = (verdict: string | undefined) =>
+  `inline-block rounded-full border px-2 py-0.5 text-xs font-semibold ${CHIP_TONE[verdict ?? ''] ?? PLAIN_TONE}`;

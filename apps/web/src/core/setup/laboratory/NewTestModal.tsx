@@ -10,10 +10,10 @@ import { formatBusinessDate } from '@/core/modules/arconte/lib/format';
 import { formatCents, formatUsd, parseCents } from '@/core/modules/vantios/setup/money';
 import { DraftModal } from '@/core/setup/components/ui/DraftModal';
 import { LoadFailure } from '@/core/setup/components/ui/LoadFailure';
-import { SetupField, setupBtn, setupBtnPrimary, setupInput } from '@/core/setup/components/ui';
+import { SetupField, SetupRadio, setupBtn, setupBtnPrimary, setupInput } from '@/core/setup/components/ui';
 import { microToCents } from '@/core/modules/vantios/setup/usageMath';
-import { MODELS_KEY, models, SETTINGS_KEY, settingsPage, TESTS_KEY, tests } from './api';
-import { useTests } from './LabTestsList';
+import { INSTRUCTIONS_KEY, instructions, MODELS_KEY, models, SETTINGS_KEY, settingsPage, TESTS_KEY, tests } from './api';
+import { testedOf, useTests } from './LabTestsList';
 import { modelChoice, ModelSearch } from './ModelSearch';
 import { SETTINGS_HREF } from './section';
 import { isRunning } from './verdict';
@@ -34,6 +34,8 @@ const COUNT_WORD = ['', 'el', 'los dos', 'los tres', 'los cuatro'];
 const SETTLE_MS = 300;
 
 type Which = 'reserved' | 'improve' | 'failed' | 'chosen';
+/** A test changes the reading rules or the model, never both. */
+type What = 'instructions' | 'model';
 
 /** `value` once it stops changing; with nothing asked yet, at once. */
 function useSettled(value: string | null): string | null {
@@ -50,7 +52,10 @@ function Estimate({
   estimate,
   priced,
   capped,
+  rules,
 }: {
+  /** Whether what changes are the instructions. */
+  rules: boolean;
   estimate: LabTestEstimateDto;
   priced: boolean;
   /** The start was refused for the cap of the month: that is said once, under the form. */
@@ -65,7 +70,7 @@ function Estimate({
         <p>No se sabe cuánto va a costar.</p>
       ) : (
         <p>
-          {`Entre ${COUNT_WORD[estimate.models.length]} modelos, ${
+          {`Entre ${rules ? 'las dos' : `${COUNT_WORD[estimate.models.length]} modelos`}, ${
             cost < 5_000 ? 'menos de US$ 0,01' : `unos ${formatUsd(microToCents(cost))}`
           }. Sin contar las confirmaciones.`}
         </p>
@@ -92,16 +97,21 @@ function Estimate({
 export function NewTestModal({
   used,
   caseIds,
+  instructionsId,
   onClose,
   onOpen,
   onCases,
+  onInstructions,
 }: {
   used: string;
   /** The ones picked in Casos. */
   caseIds?: string[];
+  /** The version it was opened from. */
+  instructionsId?: string;
   onClose: () => void;
   onOpen: (id: string) => void;
   onCases: () => void;
+  onInstructions: () => void;
 }) {
   const id = useId();
   const client = useQueryClient();
@@ -111,6 +121,15 @@ export function NewTestModal({
   const running = all.find(isRunning);
   const ended = all.filter((t) => !isRunning(t));
 
+  const [what, setWhat] = useState<What>(instructionsId ? 'instructions' : 'model');
+  const rules = what === 'instructions';
+  const [versionId, setVersionId] = useState(instructionsId ?? '');
+  const versions = useQuery({
+    queryKey: [...INSTRUCTIONS_KEY, false],
+    queryFn: () => instructions.list(false),
+    enabled: rules,
+    retry: false,
+  });
   const [picks, setPicks] = useState(['']);
   const [which, setWhich] = useState<Which>(caseIds ? 'chosen' : 'reserved');
   const [from, setFrom] = useState('');
@@ -122,6 +141,10 @@ export function NewTestModal({
   const max = typed ?? (allowed === undefined ? '' : formatCents(allowed));
   const chosen = picks.filter(Boolean);
   const nameOf = (id: string) => catalogue.data?.models.find((m) => m.id === id)?.name ?? id;
+  /** Whether something to try was chosen. */
+  const picked = rules ? !!versionId : chosen.length > 0;
+  const tried =
+    rules && versionId ? { instructionsId: versionId } : { models: !rules && chosen.length > 0 ? chosen : [used] };
   const selection =
     which === 'chosen'
       ? { caseIds }
@@ -132,11 +155,11 @@ export function NewTestModal({
         : { group: which as LabCaseGroup };
 
   const cents = parseCents(max);
-  // Before a model is chosen, the one in use stands in: the count does not depend on which.
+  // Before something is chosen, the model in use stands in: the count does not depend on which.
   const asked =
     selection && !settings.isPending
       ? JSON.stringify({
-          models: chosen.length > 0 ? chosen : [used],
+          ...tried,
           ...selection,
           ...(cents === null ? {} : { maxCostCents: cents }),
         } satisfies LabTestEstimateRequest)
@@ -155,7 +178,11 @@ export function NewTestModal({
   const start = useMutation({
     mutationFn: (maxCostCents: number) =>
       tests.create({
-        ...(chosen.length === 1 ? { model: chosen[0] } : { models: chosen }),
+        ...(rules
+          ? { instructionsId: versionId }
+          : chosen.length === 1
+            ? { model: chosen[0] }
+            : { models: chosen }),
         ...selection,
         maxCostCents,
       }),
@@ -207,9 +234,10 @@ export function NewTestModal({
     const count = `${invoices} ${invoices === 1 ? 'factura' : 'facturas'}`;
     if (invoices < MIN_INVOICES) {
       limit = `Con ${count} vas a ver qué falla, pero para recomendar un cambio hacen falta ${MIN_INVOICES}.`;
-    } else if (chosen.length > 0 && invoices < invoicesForCheaper) {
-      limit =
-        chosen.length === 1
+    } else if (picked && invoices < invoicesForCheaper) {
+      limit = rules
+        ? `Con ${count} no se puede recomendar esta versión por ser más barata: hacen falta ${invoicesForCheaper}.`
+        : chosen.length === 1
           ? `Con ${count} no se puede recomendar un modelo por ser más barato: hacen falta ${invoicesForCheaper}.`
           : `Con ${count} y ${chosen.length} modelos no se puede recomendar ninguno por ser más barato: hacen falta ${invoicesForCheaper}.`;
     }
@@ -217,10 +245,14 @@ export function NewTestModal({
 
   return (
     <DraftModal
-      dirty={chosen.length > 0 || typed !== null}
+      dirty={chosen.length > 0 || versionId !== (instructionsId ?? '') || typed !== null}
       onClose={onClose}
       title="Nueva prueba"
-      description="El modelo de hoy contra hasta tres más, con las mismas facturas."
+      description={
+        rules
+          ? 'Las de hoy contra una versión, con las mismas facturas.'
+          : 'El modelo de hoy contra hasta tres más, con las mismas facturas.'
+      }
       footer={(close) => (
         <>
           <button type="button" className={setupBtn} onClick={close}>
@@ -229,7 +261,7 @@ export function NewTestModal({
           <button
             type="button"
             className={setupBtnPrimary}
-            disabled={chosen.length === 0 || !selection || estimate?.cases === 0 || !!running || start.isPending}
+            disabled={!picked || !selection || estimate?.cases === 0 || !!running || start.isPending}
             aria-busy={start.isPending}
             onClick={submit}
           >
@@ -247,7 +279,68 @@ export function NewTestModal({
             </button>
           </p>
         ) : null}
-        {picks.map((model, index) => (
+        <div role="radiogroup" aria-label="Qué cambia">
+          <p aria-hidden="true" className="mb-2 text-sm font-semibold text-text-main">
+            Qué cambia
+          </p>
+          {(
+            [
+              ['instructions', 'Las instrucciones'],
+              ['model', 'El modelo'],
+            ] as const
+          ).map(([value, label]) => (
+            <SetupRadio
+              key={value}
+              name={`${id}-what`}
+              value={value}
+              label={label}
+              checked={what === value}
+              onChange={() => {
+                setWhat(value);
+                start.reset();
+              }}
+            />
+          ))}
+        </div>
+        {!rules ? null : versions.isError ? (
+          <LoadFailure
+            message="No se pudieron cargar las instrucciones."
+            busy={versions.isFetching}
+            onRetry={() => void versions.refetch()}
+          />
+        ) : versions.data?.versions.length === 0 ? (
+          <p className="text-sm text-text-main">
+            Todavía no hay versiones.{' '}
+            <button type="button" className={linkStyle} onClick={onInstructions}>
+              Ir a Instrucciones
+            </button>
+          </p>
+        ) : (
+          <SetupField id={`${id}-version`} label="Versión" error={fields['/instructionsId']}>
+            {(aria) => (
+              <select
+                {...aria}
+                className={setupInput}
+                // Shown once its option is there.
+                value={versions.data ? versionId : ''}
+                onChange={(e) => {
+                  setVersionId(e.target.value);
+                  start.reset();
+                }}
+              >
+                <option value="" disabled>
+                  Elegir
+                </option>
+                {versions.data?.versions.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.name}
+                  </option>
+                ))}
+              </select>
+            )}
+          </SetupField>
+        )}
+        {(rules ? [] : picks).map((model, index) => (
           <div key={index} className="flex items-start gap-2">
             <div className="min-w-0 flex-1">
               <SetupField
@@ -285,7 +378,7 @@ export function NewTestModal({
             ) : null}
           </div>
         ))}
-        {picks.length < MAX_MODELS && picks[picks.length - 1] ? (
+        {!rules && picks.length < MAX_MODELS && picks[picks.length - 1] ? (
           <button type="button" className={setupBtn} onClick={() => changePicks([...picks, ''])}>
             Agregar otro modelo
           </button>
@@ -338,7 +431,7 @@ export function NewTestModal({
                 </option>
                 {ended.map((t) => (
                   <option key={t.id} value={t.id}>
-                    {`${formatBusinessDate(t.createdAt)} · ${t.models.map((m) => nameOf(m.model)).join(', ')}`}
+                    {`${formatBusinessDate(t.createdAt)} · ${t.instructions ? testedOf(t, nameOf) : t.models.map((m) => nameOf(m.model)).join(', ')}`}
                   </option>
                 ))}
               </select>
@@ -370,7 +463,7 @@ export function NewTestModal({
         ) : (
           <div className="space-y-1 text-sm text-text-main">
             {estimate ? (
-              <Estimate estimate={estimate} priced={chosen.length > 0} capped={code === 'LAB_CAP_REACHED'} />
+              <Estimate estimate={estimate} priced={picked} rules={rules} capped={code === 'LAB_CAP_REACHED'} />
             ) : current && found.isError ? null : asked ? (
               <p aria-busy="true" className="text-text-muted">
                 Calculando…

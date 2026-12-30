@@ -72,7 +72,7 @@ export function LabNewCase({
     setBusy('read');
     setReadError(null);
     try {
-      const [result] = await readDocument(file, model, false);
+      const [result] = await readDocument(file, { model, compare: false });
       if (result && !result.error) setReading(result);
       else setReadError({ text: result?.error ?? 'No se pudo leer el documento.', settings: false });
     } catch (err) {
