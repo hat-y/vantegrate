@@ -6,6 +6,8 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { CHECK_EVERY_MS, NewVersionNotice } from '../NewVersionNotice';
 
 const fetchMock = vi.fn();
+let path: string;
+vi.mock('next/navigation', () => ({ usePathname: () => path }));
 let served: () => Response;
 let visible: DocumentVisibilityState;
 
@@ -23,6 +25,7 @@ const comeBack = () =>
 beforeEach(() => {
   vi.useFakeTimers();
   visible = 'visible';
+  path = '/inicio';
   vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visible);
   served = () => json('build-1');
   fetchMock.mockReset().mockImplementation(async () => served());
@@ -92,6 +95,43 @@ describe('NewVersionNotice', () => {
     await pass(CHECK_EVERY_MS);
     expect(notice()).not.toBeNull();
   });
+
+  // jsdom has no layout: what is pinned is where each screen asks the browser to draw it.
+  const shownAt = async (at: string) => {
+    path = at;
+    render(<NewVersionNotice buildId="build-1" />);
+    served = () => json('build-2');
+    await pass(CHECK_EVERY_MS);
+    return notice()!.className.split(/\s+/);
+  };
+  const ABOVE_THE_BAR = 'max-md:bottom-[calc(6rem+env(safe-area-inset-bottom))]';
+
+  it.each(['/sellium/chat-console/abc-1', '/arconte/consola/abc-1'])(
+    'with a chat open on a phone (%s) it sits over the app header, away from the reply box and the way back',
+    async (at) => {
+      const classes = await shownAt(at);
+      expect(classes).toContain('max-md:top-[env(safe-area-inset-top)]');
+      expect(classes).toContain('max-md:bottom-auto');
+      // Over the app header, which is z-50 and comes before it.
+      expect(classes).toContain('max-md:z-50');
+      expect(classes).not.toContain(ABOVE_THE_BAR);
+      // The full screen panel of details closes from that same band.
+      expect(classes).toContain('max-md:[body:has(aside_[role=tablist])_&]:hidden');
+      expect(screen.getByRole('button', { name: 'Actualizar' })).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: 'Cerrar aviso' }));
+      expect(notice()).toBeNull();
+    },
+  );
+
+  it.each(['/inicio', '/sellium/chat-console', '/arconte/consola', '/sellium/products/abc-1'])(
+    'on %s it stays at the bottom, above the bar of a phone',
+    async (at) => {
+      const classes = await shownAt(at);
+      expect(classes).toContain(ABOVE_THE_BAR);
+      expect(classes).toContain('bottom-4');
+      expect(classes.filter((c) => c.startsWith('max-md:top-'))).toEqual([]);
+    },
+  );
 
   it('does not ask when the tab does not know its own version (next dev)', async () => {
     render(<NewVersionNotice buildId={null} />);

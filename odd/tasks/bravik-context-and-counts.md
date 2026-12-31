@@ -30,6 +30,7 @@ Block 3 (clarity) follows. Block 4 (the reload) goes in `feat/new-version-notice
 - **S14 No console error in the empty pane.** `/arconte/consola` without a chat open logs «No queryFn was passed as an option…»: it stops, and the pane still tells «Aún no hay conversaciones activas» from «Elegí una conversación», without a request of its own.
 - **S15 The new version notice never covers what the person uses on a phone.** With a chat open at 390 px, the reply box, its send button and the way back stay free, also with the keyboard open; on the other screens it stays as it is. It is still seen, and «Actualizar» and closing it still work.
 - **S16 «Por estado» of Estadísticas in straight bars, not a ring.** One bar per status, in the order of today, against the total of the period, with its name, its colour as today, its count and its share; the total stays in sight. A status with 0 says 0 and draws nothing; without documents nothing breaks. Same data, no request.
+- **S17 «Es alguno de» lets the person choose several.** In the console's panel, that operator on Canal and Carpeta shows every option to tick, one or more, with the keyboard and a screen reader, and 44 px on a phone; what is chosen is asked to the server (S13) and can be read back and changed when the panel opens again. With several folders chosen, each of their chips (and rows of the phone sheet) is the chosen one, and «Todas» is not. The other operators and the panels of the entity lists stay exactly as they are.
 
 ## Tasks
 
@@ -38,8 +39,9 @@ Block 3 (clarity) follows. Block 4 (the reload) goes in `feat/new-version-notice
 - [x] T3 whole checks: `scripts/check.sh`, console contract shard, independent verification.
 - [x] T4 (S7-S10) clarity, web only. Route: worker.
 - [x] T5 (S11) folder filter from the server, web. Route: worker.
-- [ ] T6 (S12, S13, S14) console, web and backend. Route: worker.
-- [ ] T7 (S15, S16) notice and bars, web. Route: worker.
+- [x] T6 (S12, S13, S14) console, web and backend. Route: worker.
+- [x] T7 (S15, S16) notice and bars, web. Route: worker.
+- [ ] T8 (S17) multiple choice in the console's panel, web, after T6.
 
 ## Log
 
@@ -58,3 +60,4 @@ Block 3 (clarity) follows. Block 4 (the reload) goes in `feat/new-version-notice
 - L13 (T5 delivered): #181 merged, in production in Bravik and Clisa 2026-12-30 21:10.
 - L14 (user, verbatim): "Hace eso lo de lo sin urgencia para mi hay que tenerlo, los tab cyrcle tampoco estan bien dados". Read as: the five pending items, and the ring «Por estado» to bars (L9 decided).
 - L15 (found): the panel filters the loaded rows for every condition, not only for several folders; S13 covers them all.
+- L16 (found in T6): «es alguno de» shows a single select, so today nobody can choose several folders; T8 adds it, only for the console. `folder=any` answers «carpeta no está vacía».

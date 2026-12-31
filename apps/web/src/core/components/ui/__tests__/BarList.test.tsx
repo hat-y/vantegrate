@@ -30,6 +30,22 @@ describe('BarList', () => {
     expect(within(list).getByText('1 uso')).toBeTruthy();
   });
 
+  it.each(['beside', 'above'] as const)('paints a bar with its own colour and the rest as before (%s)', (layout) => {
+    const { container } = render(
+      <BarList
+        label="Estados"
+        layout={layout}
+        bars={[
+          { key: 'a', label: 'Error', value: 2, tone: 'bg-status-danger' },
+          { key: 'b', label: 'Otro', value: 1 },
+        ]}
+      />,
+    );
+    const [own, plain] = [...container.querySelectorAll('i')].map((i) => i.className);
+    expect(own).toBe('block h-full rounded-full bg-status-danger');
+    expect(plain).toBe('block h-full rounded-full bg-primary');
+  });
+
   it('draws nothing for zero and a visible sliver for a small value', () => {
     const { container } = render(
       <BarList

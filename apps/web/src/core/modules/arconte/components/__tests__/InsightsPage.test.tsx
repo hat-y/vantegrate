@@ -113,7 +113,7 @@ describe('Estadísticas', () => {
     expect(screen.getByText('En 159 documentos aprobados o exportados (más otras monedas)')).toBeTruthy();
   });
 
-  it('draws the suppliers, the status donut and the channels from the API', async () => {
+  it('draws the suppliers, the status bars and the channels from the API', async () => {
     api({ 30: insights() });
     renderWithProviders(<InsightsPage />);
     await screen.findByTestId('kpi-received');
@@ -123,14 +123,62 @@ describe('Estadísticas', () => {
     expect(suppliers.getByText('14.280.450,00')).toBeTruthy();
     expect(suppliers.getByText('38 doc.')).toBeTruthy();
 
-    const donut = screen.getByRole('img', { name: /Documentos por estado: Procesando 6, Revisión 17/ });
-    expect(donut.getAttribute('aria-label')).toContain('Aprobado 118');
-    expect(screen.getByText('55,1%')).toBeTruthy(); // 118 of 214
+    const states = within(screen.getByRole('list', { name: 'Documentos por estado' })).getAllByRole('listitem');
+    expect(states.map((li) => li.textContent)).toEqual([
+      'Procesando2,8%6',
+      'Revisión7,9%17',
+      'Validado10,7%23',
+      'Aprobado55,1%118',
+      'Exportado19,2%41',
+      'Error4,2%9',
+    ]);
 
     const channels = within(screen.getByRole('list', { name: 'Documentos por canal de ingreso' }));
     expect(channels.getByText('Subida manual')).toBeTruthy();
     expect(channels.getByText('96 · 45%')).toBeTruthy();
     expect(channels.getByText('71 · 33%')).toBeTruthy();
+  });
+
+  it('draws each status as a straight bar of its colour against the total of the period, and no ring', async () => {
+    const fetch = api({
+      30: insights({
+        byStatus: [
+          { key: 'review', total: 1500 },
+          { key: 'approved', total: 500 },
+          { key: 'error', total: 0 },
+        ].map((s) => ({ ...s, amount: undefined, currency: undefined })),
+      }),
+    });
+    renderWithProviders(<InsightsPage />);
+    await screen.findByTestId('kpi-received');
+
+    const list = screen.getByRole('list', { name: 'Documentos por estado' });
+    const bars = [...list.querySelectorAll('i')];
+    expect(bars.map((i) => i.style.width)).toEqual(['75%', '25%', '0px']);
+    expect(bars.map((i) => i.className.split(' ').pop())).toEqual([
+      'bg-status-warning',
+      'bg-status-success',
+      'bg-status-danger',
+    ]);
+    expect(within(list).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      'Revisión75,0%1.500',
+      'Aprobado25,0%500',
+      'Error0,0%0',
+    ]);
+    expect(screen.getByTestId('status-total').textContent).toBe('2.000documentos');
+    expect(screen.queryByRole('img', { name: /Documentos por estado/ })).toBeNull();
+    expect(list.closest('[aria-labelledby="arconte-h-status"]')!.querySelector('svg')).toBeNull();
+    expect(fetch.count('GET', '/api/arconte/insights')).toBe(1);
+  });
+
+  it('says zero for every status of a period whose documents have none', async () => {
+    api({ 30: insights({ byStatus: [{ key: 'review', total: 0, amount: undefined, currency: undefined }] }) });
+    renderWithProviders(<InsightsPage />);
+    await screen.findByTestId('kpi-received');
+    const list = screen.getByRole('list', { name: 'Documentos por estado' });
+    expect(list.textContent).toBe('Revisión0,0%0');
+    expect(list.querySelector('i')!.style.width).toBe('0px');
+    expect(screen.getByTestId('status-total').textContent).toBe('0documentos');
   });
 
   it('keeps the type on the scale: nothing under 12 px and no weight over 700', async () => {

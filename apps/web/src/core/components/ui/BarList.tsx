@@ -9,6 +9,8 @@ export interface BarItem {
   amount?: string;
   /** A second line under the bar (`above` layout). */
   note?: string;
+  /** Background class of this bar (a design-system token); `bg-primary` when omitted. */
+  tone?: string;
 }
 
 /**
@@ -44,7 +46,7 @@ export function BarList({
               ) : null}
             </div>
             <div aria-hidden="true" className="h-2 overflow-hidden rounded-full bg-surface-alt">
-              <i className="block h-full rounded-full bg-primary" style={{ width: width(b.value) }} />
+              <i className={`block h-full rounded-full ${b.tone ?? 'bg-primary'}`} style={{ width: width(b.value) }} />
             </div>
             {b.note ? <p className="mt-1 text-xs tabular-nums text-text-muted">{b.note}</p> : null}
           </li>
@@ -62,7 +64,7 @@ export function BarList({
           </div>
           <div className="flex items-center gap-3">
             <div aria-hidden="true" className="h-2.5 flex-1 overflow-hidden rounded-full bg-surface-alt">
-              <i className="block h-full rounded-full bg-primary" style={{ width: width(b.value) }} />
+              <i className={`block h-full rounded-full ${b.tone ?? 'bg-primary'}`} style={{ width: width(b.value) }} />
             </div>
             {b.amount ? <span className="min-w-[92px] text-right font-mono text-xs font-bold">{b.amount}</span> : null}
           </div>

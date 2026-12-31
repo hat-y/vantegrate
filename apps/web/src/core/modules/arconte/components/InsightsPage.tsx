@@ -27,7 +27,7 @@ import { arconteDocuments } from '../lib/client';
 import type { ArconteInsights } from '../lib/contract';
 import { NO_CURRENCY, formatMoney, formatNumber } from '../lib/format';
 import { BarList, type BarItem } from '@/core/components/ui/BarList';
-import { StatusDonut, VolumeChart, sourceLabel } from './InsightsCharts';
+import { StatusBars, VolumeChart, sourceLabel } from './InsightsCharts';
 import { readInsightDays, useUrlPatch } from '../lib/urlState';
 import { useArconteFieldAccess } from '../lib/fieldAccess';
 import PermissionsUnavailable from './PermissionsUnavailable';
@@ -293,7 +293,7 @@ export default function InsightsPage() {
                 </h2>
                 <p className="mt-0.5 text-xs text-text-muted">Dónde está cada documento ahora</p>
               </header>
-              <StatusDonut slices={data.byStatus} />
+              <StatusBars slices={data.byStatus} />
             </Card>
           </div>
 
