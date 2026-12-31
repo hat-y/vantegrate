@@ -45,6 +45,7 @@ pub fn routes() -> Router<AppState> {
         .merge(crate::agent_lab_reviews::routes())
         .merge(crate::agent_lab_tests::routes())
         .merge(crate::agent_lab_instructions::routes())
+        .merge(crate::agent_lab_publications::routes())
 }
 
 /// The model of an agent that uses the same one everywhere.

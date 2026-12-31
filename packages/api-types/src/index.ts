@@ -2389,7 +2389,21 @@ export interface LabCredentialDto {
 
 /** The reading rules Arconte uses today: always there, never edited or deleted. */
 export interface LabCurrentInstructionsDto {
+	/** What Arconte reads with, and what the Laboratory compares against. */
 	rules: string;
+	/** Those of the code, whether or not something was published before. */
+	originals: boolean;
+	originalRules: string;
+	/** `null` while nothing was ever published, like `since` and `publishedBy`. */
+	publicationId?: string;
+	/** The version they came from; `null` with the originals, like `name`. */
+	instructionsId?: string;
+	/** The name the version had when published. */
+	name?: string;
+	since?: string;
+	publishedBy?: string;
+	/** The version's rules are no longer the ones published. */
+	editedSince: boolean;
 }
 
 /** How often a datum failed, over the readings of a version. */
@@ -2433,7 +2447,7 @@ export interface LabFiscalCodeDto {
 export interface LabInstructionsCreateRequest {
 	/** Unique among the live ones, capitals apart. */
 	name: string;
-	/** Without it, the rules of today. */
+	/** Without it, the rules in use. */
 	rules?: string;
 }
 
@@ -2463,6 +2477,18 @@ export interface LabInstructionsTestDto {
 	createdAt: string;
 }
 
+/** A publication «Volver a esta» goes back to. */
+export interface LabPublishedDto {
+	publicationId: string;
+	/** The copies published. */
+	name: string;
+	rules: string;
+	publishedAt: string;
+	publishedBy: string;
+	/** The version's rules are no longer these. */
+	editedSince: boolean;
+}
+
 /** A version of the reading rules of a company. */
 export interface LabInstructionsDto {
 	id: string;
@@ -2475,6 +2501,12 @@ export interface LabInstructionsDto {
 	updatedAt: string;
 	deletedAt?: string;
 	lastTest?: LabInstructionsTestDto;
+	/** Arconte reads with a publication of this version. */
+	inUse: boolean;
+	/** Its last publication; `null` if it was never published. */
+	published?: LabPublishedDto;
+	/** What is in force; only in the answers about one version, not in the list. */
+	current?: LabCurrentInstructionsDto;
 }
 
 /**
@@ -2484,6 +2516,12 @@ export interface LabInstructionsDto {
 export interface LabInstructionsListDto {
 	current: LabCurrentInstructionsDto;
 	versions: LabInstructionsDto[];
+	/**
+	 * The other texts published before, newest first, that no version's `published` offers nor are
+	 * in force: of versions edited and published again, and of deleted ones. Empty with
+	 * `?deleted=true`.
+	 */
+	earlier: LabPublishedDto[];
 }
 
 /** Body of `PUT /api/v1/admin/lab/instructions/{id}`. */
@@ -2579,6 +2617,20 @@ export interface LabModelResultDto {
 	tried: LabVersionResultDto;
 	/** Only the data that failed some time, the most failed first. */
 	fields: LabFieldFailuresDto[];
+}
+
+/**
+ * Body of `POST /api/v1/admin/lab/publications`: **exactly one** of the three. 201
+ * `LabCurrentInstructionsDto` with what is now in force; 200, changing nothing, when it already
+ * was.
+ */
+export interface LabPublishRequest {
+	/** An ended test of instructions that says «Conviene». */
+	testId?: string;
+	/** One published before, as it was published. */
+	publicationId?: string;
+	/** `true`: back to the rules of the code. */
+	originals?: boolean;
 }
 
 /** Body of `POST /api/v1/admin/lab/arconte/read`. */
@@ -2898,6 +2950,29 @@ export interface LabTestDto {
 	finishedAt?: string;
 }
 
+/** Why what a test tried cannot be published. */
+export enum LabPublishBlock {
+	/** It is what Arconte reads with already. */
+	InUse = "in-use",
+	NotFinished = "not-finished",
+	ModelsTest = "models-test",
+	/** It did not read the whole «Para decidir» group. */
+	NotReserved = "not-reserved",
+	NotBetter = "not-better",
+	VersionDeleted = "version-deleted",
+	VersionChanged = "version-changed",
+	/** The rules in use are no longer the ones it compared with. */
+	RulesChanged = "rules-changed",
+	/** Nor the model. */
+	ModelChanged = "model-changed",
+}
+
+export interface LabTestPublishDto {
+	canPublish: boolean;
+	/** `null` when it can. */
+	reason?: LabPublishBlock;
+}
+
 /** The reading rules a test copied when it started. */
 export interface LabTestRulesDto {
 	tried: string;
@@ -2908,6 +2983,8 @@ export interface LabTestRulesDto {
 /** The result; `results` and the parts below it are empty until the test ends. */
 export interface LabTestDetailDto {
 	summary: LabTestDto;
+	/** Whether what it tried can be published to Arconte, and if not why. */
+	publish: LabTestPublishDto;
 	/** Points of quality the test accepted to risk. */
 	marginPoints: number;
 	/** Only in a test of instructions. */

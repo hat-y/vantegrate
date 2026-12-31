@@ -24,7 +24,7 @@ use vantegrate_core_types::modules::ARCONTE;
 use crate::ai_ledger::Spend;
 use crate::arconte::MAX_PROCESS_TIMEOUT;
 use crate::arconte_documents::default_settings;
-use crate::arconte_reading::{Call, given, lines_of, try_model};
+use crate::arconte_reading::{Call, given, lines_of, rules_in_force, try_model};
 use crate::error::code;
 use crate::external_credentials::Payer;
 use crate::lab_engine::{ASSUMED_COST_MICRO_USD, Error, key_unavailable};
@@ -122,6 +122,8 @@ struct Next {
     review: LabReviewRow,
     payer: Payer,
     model: String,
+    /// The reading rules in use.
+    rules: String,
     timeout: Duration,
 }
 
@@ -169,6 +171,7 @@ async fn take(
                         .find_arconte_settings()
                         .await?
                         .unwrap_or_else(default_settings);
+                    let rules = rules_in_force(&mut tx).await?;
                     tx.commit().await?;
                     let seconds = u64::try_from(arconte.timeout_sec).unwrap_or(0).max(1);
                     let model = arconte
@@ -180,6 +183,7 @@ async fn take(
                         review,
                         payer,
                         model,
+                        rules,
                         timeout: Duration::from_secs(seconds).min(MAX_PROCESS_TIMEOUT),
                     }));
                 }
@@ -290,7 +294,7 @@ async fn read(
         next.review.content_type.clone(),
         next.timeout,
         &next.model,
-        None,
+        &next.rules,
     )
     .await;
     let entry = Spend::lab_test(ARCONTE, next.review.read_by).processing(&call.processing);
