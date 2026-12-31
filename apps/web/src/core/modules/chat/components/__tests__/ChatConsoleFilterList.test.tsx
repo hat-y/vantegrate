@@ -293,3 +293,145 @@ describe('the search box says where it looks (S12)', () => {
     expect(says()).toBe('Buscar proveedor, comprobante o código');
   });
 });
+
+/** Opens the panel; `add` starts a row on `field` with «es alguno de». */
+function panelWith(add?: string) {
+  fireEvent.click(screen.getByTestId('chat-filter-panel-trigger'));
+  const panel = within(screen.getByRole('dialog', { name: 'Filtros' }));
+  if (add) {
+    fireEvent.click(panel.getByTestId('filter-panel-add'));
+    fireEvent.change(panel.getByRole('combobox', { name: /^Campo de la condición/ }), { target: { value: add } });
+    fireEvent.change(panel.getByRole('combobox', { name: /^Operador de/ }), { target: { value: '__in' } });
+  }
+  return panel;
+}
+
+type Panel = ReturnType<typeof panelWith>;
+const choices = (panel: Panel, field: string) =>
+  within(panel.getByRole('group', { name: `Valor de ${field}` }));
+const tick = (panel: Panel, field: string, ...labels: string[]) =>
+  labels.forEach((name) => fireEvent.click(choices(panel, field).getByRole('checkbox', { name })));
+const ticked = (panel: Panel, field: string) =>
+  choices(panel, field)
+    .getAllByRole('checkbox')
+    .filter((box) => (box as HTMLInputElement).checked)
+    .map((box) => box.closest('label')!.textContent);
+const applyPanel = (panel: Panel) => fireEvent.click(panel.getByTestId('filter-panel-apply'));
+const pressedChips = () =>
+  ['Todas', 'Sin carpeta', 'Reclamos', 'Ventas'].filter((l) => chip(l).getAttribute('aria-pressed') === 'true');
+
+describe('«es alguno de» lets the person choose several (S17)', () => {
+  it('asks for every ticked folder, reads them back and lets one be unticked', async () => {
+    await open();
+    let panel = panelWith('folderId');
+    expect(choices(panel, 'Carpeta').getAllByRole('checkbox').map((b) => b.closest('label')!.textContent)).toEqual([
+      'Sin carpeta',
+      'Reclamos',
+      'Ventas',
+    ]);
+    expect(panel.getByText('Una condición está sin completar y no se aplicará.')).toBeTruthy();
+    tick(panel, 'Carpeta', 'Ventas', 'Reclamos');
+    applyPanel(panel);
+    await shows('a1', 'b1');
+    expect(lists().at(-1)).toBe(`?folder=${encodeURIComponent(`${FOLDER.id},${OTHER.id}`)}`);
+    expect(count()).toBe('2+ conversaciones');
+    expect(says()).toBe('Buscar en las carpetas elegidas');
+    expect(pressedChips()).toEqual(['Reclamos', 'Ventas']);
+    expect(folderCounts().filter((u) => u.includes('folder='))).toEqual([]);
+
+    panel = panelWith();
+    expect(ticked(panel, 'Carpeta')).toEqual(['Reclamos', 'Ventas']);
+    tick(panel, 'Carpeta', 'Reclamos');
+    applyPanel(panel);
+    await shows('b1', 'b2');
+    expect(lists().at(-1)).toBe(`?folder=${OTHER.id}`);
+    expect(pressedChips()).toEqual(['Ventas']);
+  });
+
+  it('a chip chooses only its folder and «Todas» clears the condition', async () => {
+    await open();
+    const panel = panelWith('folderId');
+    tick(panel, 'Carpeta', 'Reclamos', 'Ventas');
+    applyPanel(panel);
+    await waitFor(() => expect(pressedChips()).toEqual(['Reclamos', 'Ventas']));
+    fireEvent.click(chip('Reclamos'));
+    expect(pressedChips()).toEqual(['Reclamos']);
+    await shows('a1');
+    fireEvent.click(chip('Todas'));
+    expect(pressedChips()).toEqual(['Todas']);
+    await shows('a1', 'u1');
+    expect(screen.getByTestId('chat-filter-panel-trigger').getAttribute('aria-label')).toMatch(/^Más filtros/);
+  });
+
+  it('«Sin carpeta» goes together with a folder', async () => {
+    await open();
+    const panel = panelWith('folderId');
+    tick(panel, 'Carpeta', 'Sin carpeta', 'Ventas');
+    applyPanel(panel);
+    await shows('u1', 'b1');
+    expect(lists().at(-1)).toBe(`?folder=${encodeURIComponent(`none,${OTHER.id}`)}`);
+    expect(pressedChips()).toEqual(['Sin carpeta', 'Ventas']);
+    expect(ticked(panelWith(), 'Carpeta')).toEqual(['Sin carpeta', 'Ventas']);
+  });
+
+  it('asks for several channels, and nothing ticked is no condition', async () => {
+    db = db.map((c) => (c.id === 'u1' ? { ...c, channel: 'Email' } : c.id === 'b1' ? { ...c, channel: 'Web' } : c));
+    await open();
+    let panel = panelWith('channel');
+    tick(panel, 'Canal', 'Web', 'Correo');
+    applyPanel(panel);
+    await shows('u1', 'b1');
+    expect(lists().at(-1)).toBe('?channel=Email%2CWeb');
+    expect(count()).toBe('2 conversaciones');
+
+    panel = panelWith();
+    expect(ticked(panel, 'Canal')).toEqual(['Correo', 'Web']);
+    tick(panel, 'Canal', 'Web', 'Correo');
+    applyPanel(panel);
+    await shows('a1', 'u1');
+    expect(screen.getByTestId('chat-filter-panel-trigger').getAttribute('aria-label')).toMatch(/^Más filtros/);
+  });
+
+  it('changing the operator starts the value again', async () => {
+    await open();
+    const panel = panelWith('folderId');
+    tick(panel, 'Carpeta', 'Ventas');
+    fireEvent.change(panel.getByRole('combobox', { name: /^Operador de/ }), { target: { value: '__eq' } });
+    expect((panel.getByRole('combobox', { name: 'Valor de Carpeta' }) as HTMLSelectElement).value).toBe('');
+    fireEvent.change(panel.getByRole('combobox', { name: /^Operador de/ }), { target: { value: '__in' } });
+    expect(ticked(panel, 'Carpeta')).toEqual([]);
+  });
+
+  it('on a phone, the sheet marks every chosen folder', async () => {
+    setViewport(390);
+    setFrameWidth(390);
+    renderWithQuery(inbox());
+    await shows('a1', 'u1');
+    await screen.findByRole('button', { name: /^Carpeta: Todas/ });
+    const panel = panelWith('folderId');
+    const box = choices(panel, 'Carpeta').getByRole('checkbox', { name: 'Ventas' });
+    expect(box.closest('label')!.className).toContain('min-h-11');
+    tick(panel, 'Carpeta', 'Reclamos', 'Ventas');
+    applyPanel(panel);
+    await shows('a1', 'b1');
+    fireEvent.click(screen.getByRole('button', { name: 'Carpeta: Reclamos, Ventas' }));
+    const sheet = within(screen.getByRole('dialog', { name: 'Carpetas' }));
+    const pressed = () =>
+      sheet
+        .getAllByRole('button')
+        .filter((b) => b.getAttribute('aria-pressed') === 'true')
+        .map((b) => b.textContent?.split(' · ')[0]);
+    expect(pressed()).toEqual(['Reclamos', 'Ventas']);
+    fireEvent.click(sheet.getByRole('button', { name: /^Ventas/ }));
+    await screen.findByRole('button', { name: 'Carpeta: Ventas' });
+    await shows('b1', 'b2');
+  });
+
+  it('Escape closes the panel back to its button', async () => {
+    await open();
+    const panel = panelWith('folderId');
+    fireEvent.keyDown(choices(panel, 'Carpeta').getByRole('checkbox', { name: 'Ventas' }), { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Filtros' })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByTestId('chat-filter-panel-trigger'));
+  });
+});

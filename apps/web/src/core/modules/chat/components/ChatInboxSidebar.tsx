@@ -74,6 +74,7 @@ import {
   conversationMatchesCriteria,
   criteriaFromChipChange,
   chipsFromCriteria,
+  splitListCriteria,
 } from '@/core/modules/chat/lib/conversationFilterMatch';
 
 import './chatFolderDnD.css';
@@ -704,6 +705,11 @@ export default function ChatInboxSidebar({
   const hasActiveFilters =
     searching || appliedCriteria.length > 0 || folderFilter !== 'all' || view !== 'all';
 
+  // Several folders come only from the panel: each of them is chosen, and «Todas» is not.
+  const saidFolders = splitListCriteria(appliedCriteria).filter.folder;
+  const shownFolder = saidFolders?.includes(',') ? saidFolders : folderFilter;
+  const folderChosen = (value: FolderFilter) => shownFolder.split(',').includes(value);
+
   // With the server, the folder it is asked for; alone, the chosen chip.
   const countedFolder = server ? server.folder : folderFilter;
   const oneFolder = folders.find((f) => sameFolderId(f.id, countedFolder));
@@ -811,7 +817,7 @@ export default function ChatInboxSidebar({
               folders={railOrder.flatMap((id) => folders.filter((f) => sameFolderId(f.id, id)))}
               unfiled={unfiled}
               countsUnknown={server?.foldersFailed}
-              current={folderFilter}
+              current={shownFolder}
               canManage={canManageFolders}
               pending={pending}
               error={manageError ?? createFolderError}
@@ -992,7 +998,7 @@ export default function ChatInboxSidebar({
                         }
                       >
                         <FolderDropChip
-                          active={folderFilter === 'all'}
+                          active={folderChosen('all')}
                           draggable={folderChipsReorderable}
                           onClick={() => {
                             if (suppressChipClickRef.current) {
@@ -1067,7 +1073,7 @@ export default function ChatInboxSidebar({
                         }
                       >
                         <FolderDropChip
-                          active={folderFilter === 'none'}
+                          active={folderChosen('none')}
                           highlight={convDropTarget === 'none'}
                           dropFlash={dropFlash === 'none'}
                           receiveTick={dropFlash === 'none' ? receiveTick : 0}
@@ -1195,7 +1201,7 @@ export default function ChatInboxSidebar({
                       }
                     >
                       <FolderDropChip
-                        active={folderFilter === folderId}
+                        active={folderChosen(folderId)}
                         highlight={convDropTarget === folderId}
                         dropFlash={dropFlash === folderId}
                         receiveTick={

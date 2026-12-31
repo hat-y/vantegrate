@@ -39,6 +39,7 @@ import {
   describeFilterLogicError,
   filterLogicForUrl,
 } from '@/core/lib/filterLogic';
+import FilterPanelMultiSelect from './FilterPanelMultiSelect';
 
 export interface FilterPanelProps {
   /** Filterable fields, already sorted by displayOrder. */
@@ -88,6 +89,11 @@ export interface FilterPanelProps {
   align?: 'start' | 'end';
   /** Empty-state copy when there are no draft criteria. */
   emptyMessage?: string;
+  /**
+   * Opt-in: «es alguno de» on a picklist lists its options to tick, up to the number given for
+   * that field apiName. Without it the panel draws a single select.
+   */
+  multipleChoice?: Record<string, number>;
 }
 
 const PANEL_MAX_WIDTH = 384;
@@ -184,7 +190,9 @@ function ValueInput({
   value,
   onChange,
   lookupOptions,
+  multipleChoice,
 }: {
+  multipleChoice?: Record<string, number>;
   field: FieldDefinition;
   operator: PanelOperator;
   value: string;
@@ -224,6 +232,17 @@ function ValueInput({
 
   if (field.kind === 'picklist') {
     const options = picklistOptions(field);
+    if (multipleChoice && operator === '__in') {
+      return (
+        <FilterPanelMultiSelect
+          label={`Valor de ${label}`}
+          options={options}
+          value={value}
+          max={multipleChoice[field.apiName]}
+          onChange={onChange}
+        />
+      );
+    }
     return (
       <PanelSelect
         value={value}
@@ -315,6 +334,7 @@ export default function FilterPanel({
   triggerRef,
   align = 'end',
   emptyMessage = 'Sin filtros. Agregá una condición para acotar la lista.',
+  multipleChoice,
 }: FilterPanelProps): React.ReactElement {
   const panelRef = useRef<HTMLDivElement | null>(null);
   const [position, setPosition] = useState<PanelBox & { placed: boolean }>({
@@ -550,6 +570,7 @@ export default function FilterPanel({
                         ))}
                       </PanelSelect>
                       <ValueInput
+                        multipleChoice={multipleChoice}
                         field={field}
                         operator={criterion.operator}
                         value={criterion.value}

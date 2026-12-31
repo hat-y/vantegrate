@@ -41,7 +41,7 @@ Block 3 (clarity) follows. Block 4 (the reload) goes in `feat/new-version-notice
 - [x] T5 (S11) folder filter from the server, web. Route: worker.
 - [x] T6 (S12, S13, S14) console, web and backend. Route: worker.
 - [x] T7 (S15, S16) notice and bars, web. Route: worker.
-- [ ] T8 (S17) multiple choice in the console's panel, web, after T6.
+- [x] T8 (S17) multiple choice in the console's panel, web, after T6.
 
 ## Log
 
