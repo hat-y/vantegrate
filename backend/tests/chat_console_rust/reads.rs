@@ -690,3 +690,104 @@ async fn messages_sharing_an_instant_are_never_missed_by_a_poller() {
     assert_eq!(message_ids(&rest), [a.to_string()]);
     assert_eq!(rest.body["nextCursor"], Value::Null);
 }
+
+/// A folder of acme, with `conversation` filed in it when given.
+async fn folder_with(conversation: Option<Uuid>) -> Uuid {
+    let pool = sql().await;
+    let folder = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO chat_folders (id, tenant_id, key, label) VALUES ($1, $2, $3, 'Folder')",
+    )
+    .bind(folder)
+    .bind(tenant_id(&pool, ACME).await)
+    .bind(base("fk-"))
+    .execute(&pool)
+    .await
+    .unwrap();
+    if let Some(conversation) = conversation {
+        sqlx::query("UPDATE console_conversations SET folder_id = $2 WHERE id = $1")
+            .bind(conversation)
+            .bind(folder)
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+    folder
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn several_folders_and_channels_are_listed_together() {
+    let s = seed_set().await;
+    let t = &s.me;
+    let (a, b, c, d) = (s.needs_human, s.hitl, s.closed, s.plain);
+    let folder = folder_with(Some(b)).await;
+    let other = folder_with(Some(c)).await;
+    let cases = [
+        (format!("&folder={folder},{other}"), vec![b, c]),
+        (format!("&folder={folder},none"), vec![a, b, d]),
+        // Repeated values change nothing.
+        (format!("&folder={folder},{folder}"), vec![b]),
+        ("&folder=any".to_string(), vec![b, c]),
+        (format!("&folderId={other},none"), vec![a, c, d]),
+        ("&channel=Whatsapp,Web".to_string(), vec![a, b, c, d]),
+        ("&channel=Whatsapp,Email,Whatsapp".to_string(), vec![a]),
+        ("&channel=Instagram,TikTok".to_string(), vec![]),
+        (
+            format!("&folder={folder},{other}&channel=Web,Email&is_closed=false"),
+            vec![b],
+        ),
+    ];
+    for (extra, expected) in cases {
+        assert_eq!(
+            sorted_ids(t, &s.tag, &extra).await,
+            sorted(expected),
+            "{extra}"
+        );
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn a_wrong_or_oversized_list_of_values_is_400() {
+    let t = user_with(ACME, &[READ]).await;
+    let uuid = Uuid::now_v7();
+    let many_folders = vec![uuid.to_string(); 51].join(",");
+    let many_channels = vec!["Web"; 21].join(",");
+    for (query, pointer) in [
+        ("folder=".to_string(), "/folder"),
+        ("folder=none,".to_string(), "/folder"),
+        (format!("folder={uuid},%20"), "/folder"),
+        (format!("folder={uuid},abc"), "/folder"),
+        ("folder=any,none".to_string(), "/folder"),
+        (format!("folder={uuid},any"), "/folder"),
+        (format!("folder={many_folders}"), "/folder"),
+        ("folder=none&folder=none".to_string(), "/folder"),
+        ("channel=".to_string(), "/channel"),
+        ("channel=Web,".to_string(), "/channel"),
+        ("channel=Web,Fax".to_string(), "/channel"),
+        (format!("channel={many_channels}"), "/channel"),
+        ("channel=Web&channel=Email".to_string(), "/channel"),
+    ] {
+        let res = get(ACME, &format!("{API}/conversations?{query}"), &t).await;
+        res.assert_problem(400, "VALIDATION_ERROR");
+        assert_eq!(res.pointers(), [pointer], "{query}");
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn several_values_never_reach_another_tenant() {
+    let s = seed_set().await;
+    let globex = admin(GLOBEX).await; // licensed, all console tools
+    let folder = folder_with(Some(s.plain)).await;
+    for extra in [
+        format!("folder={folder},none&channel=Web,Whatsapp"),
+        "folder=any&channel=Web,Whatsapp".to_string(),
+    ] {
+        let path = format!("{API}/conversations?limit=100&search={}&{extra}", s.tag);
+        let res = get(GLOBEX, &path, &globex).await;
+        res.assert_status(200);
+        assert_eq!(res.body["conversations"], json!([]), "{extra}");
+    }
+}

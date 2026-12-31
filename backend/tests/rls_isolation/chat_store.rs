@@ -426,7 +426,7 @@ async fn inbox_filters_order_needs_human_first_then_newest_and_page_by_cursor() 
     let r = tx
         .list_chat_conversations(
             &list(ConversationFilter {
-                channel: Some(ChatChannel::Whatsapp),
+                channels: vec![ChatChannel::Whatsapp],
                 ..Default::default()
             }),
             10,

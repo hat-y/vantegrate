@@ -2,7 +2,7 @@
 // Sellium (counted on the server) and Arconte (not counted) show the same empty pane.
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { QueryClientProvider, useInfiniteQuery } from '@tanstack/react-query';
 import { makeQueryClient } from '@/core/lib/query/makeQueryClient';
 import { chatKeys } from '@/core/modules/chat/lib/chatConsoleQueries';
@@ -61,5 +61,33 @@ describe('console empty pane', () => {
     await client.invalidateQueries({ queryKey });
     expect(load).toHaveBeenCalledTimes(2);
     expect(client.getQueryState(queryKey)?.status).toBe('success');
+  });
+
+  it('reads the list without a request or a console error of its own, and follows it (S14)', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const client = makeQueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <ChatInboxEmptyPane />
+      </QueryClientProvider>,
+    );
+    expect(screen.getByText('Elegí una conversación')).toBeTruthy();
+    // The console's list arrives later, and empties or fills.
+    const answer = (conversations: unknown[]) =>
+      act(async () => {
+        client.setQueryData(chatKeys.conversations('all', ''), {
+          pages: [{ conversations, nextCursor: null }],
+          pageParams: [undefined],
+        });
+      });
+    await answer([]);
+    await waitFor(() => expect(screen.getByText('Aún no hay conversaciones activas')).toBeTruthy());
+    await answer([{ id: 'c1' }]);
+    await waitFor(() => expect(screen.getByText('Elegí una conversación')).toBeTruthy());
+    await act(async () => {
+      await client.invalidateQueries();
+    });
+    expect(errors.mock.calls).toEqual([]);
+    errors.mockRestore();
   });
 });

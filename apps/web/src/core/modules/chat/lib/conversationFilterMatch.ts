@@ -1,5 +1,6 @@
 /**
- * Apply FilterPanel criteria (AND) to a Conversation.
+ * The filter panel of the console (every condition joined with AND): what the server list is asked
+ * and what is left to filter the loaded rows.
  */
 
 import type { Conversation } from '@/core/modules/chat/lib/chatClient';
@@ -9,7 +10,10 @@ import {
 } from '@/core/lib/filterOperators';
 import { FOLDER_NONE_VALUE } from '@/core/modules/chat/lib/conversationFilterCatalog';
 
-/** The list-route slice of a filter panel: one value per field the API can apply. */
+/**
+ * What the list route can apply. `channel` and `folder` take several values, comma separated;
+ * `folder` is ids and `none`, or `any` (in some folder).
+ */
 export interface ConsoleListFilter {
   channel?: string;
   folder?: string;
@@ -117,12 +121,9 @@ const KIND_BY_FIELD: Record<string, string> = {
   phoneNumber: 'text',
 };
 
-const CHANNELS = new Set(['Whatsapp', 'Instagram', 'TikTok', 'Web', 'Email']);
-
-function oneValue(value: string): string | null {
-  const parts = value.split(',').map((v) => v.trim()).filter(Boolean);
-  return parts.length === 1 ? parts[0] : null;
-}
+const CHANNELS = ['Whatsapp', 'Instagram', 'TikTok', 'Web', 'Email'];
+/** «No está vacío» of the folder: any folder. */
+const ANY_FOLDER = 'any';
 
 function phoneNeedle(value: string): string {
   const trimmed = value.replace(/%/g, '').trim();
@@ -130,113 +131,140 @@ function phoneNeedle(value: string): string {
   return digits.length >= 3 ? digits : trimmed;
 }
 
+function isComplete(criterion: FilterCriterion): boolean {
+  const kind = KIND_BY_FIELD[criterion.field];
+  return Boolean(kind) && isCriterionComplete(kind!, criterion.operator, criterion.value);
+}
+
+function listValues(value: string): string[] {
+  return value.split(',').map((v) => v.trim()).filter(Boolean);
+}
+
+/** The values a row of a field with fixed values allows; `all` is no condition. */
+type Allowed = string[] | 'all' | 'any';
+
+/** `null`: the server cannot be asked this row. */
+function allowedBy({ field, operator, value }: FilterCriterion): Allowed | null {
+  if (field === 'folderId') {
+    if (operator === '__null') return ['none'];
+    if (operator === '__notnull') return ANY_FOLDER;
+  }
+  // The other fields always have a value: nothing is empty, everything is not.
+  if (operator === '__notnull') return 'all';
+  if (operator !== '__eq' && operator !== '__in') return null;
+  const values = listValues(value);
+  if (values.length === 0) return null;
+  if (field === 'folderId') return values.map((v) => (v === FOLDER_NONE_VALUE ? 'none' : v));
+  if (field === 'channel') return values.every((v) => CHANNELS.includes(v)) ? values : null;
+  const flag = asBoolean(value);
+  return flag == null ? null : [String(flag)];
+}
+
+/** What two conditions share; an empty list is a contradiction. */
+function both(a: Allowed, b: Allowed): Allowed {
+  if (a === 'all') return b;
+  if (b === 'all') return a;
+  if (a === ANY_FOLDER) return b === ANY_FOLDER ? b : b.filter((v) => v !== 'none');
+  if (b === ANY_FOLDER) return a.filter((v) => v !== 'none');
+  return a.filter((v) => b.includes(v));
+}
+
+/** The panel fields with fixed values: their list-route parameter and their filter key. */
+const FIXED = [
+  { field: 'channel', key: 'channel', param: 'channel' },
+  { field: 'folderId', key: 'folder', param: 'folder' },
+  { field: 'isHumanInTheLoop', key: 'hitl', param: 'is_hitl' },
+  { field: 'needsHumanIntervention', key: 'priority', param: 'needs_human' },
+  { field: 'isClosed', key: 'closed', param: 'is_closed' },
+] as const;
+
 /**
- * Criteria the list route can apply (`channel`, `folder`, the three flags, name, phone).
- * Anything else (`__in` of several values, `__null`, a second copy of the same field) stays
- * client-side, on the loaded page.
+ * Splits the panel into what the list route answers (`filter`) and what only filters the loaded
+ * rows (`extra`). `base` is what the view, the search and Arconte already send: a parameter is
+ * never sent twice with another value, so a row that contradicts it stays local.
  */
-export function splitListCriteria(criteria: FilterCriterion[]): {
-  filter: ConsoleListFilter;
-  extra: FilterCriterion[];
-} {
+export function splitListCriteria(
+  criteria: FilterCriterion[],
+  base: Record<string, string> = {},
+): { filter: ConsoleListFilter; extra: FilterCriterion[] } {
   const filter: ConsoleListFilter = {};
-  const extra: FilterCriterion[] = [];
-  const taken = new Set<string>();
-  for (const criterion of [...criteria].reverse()) {
-    const kind = KIND_BY_FIELD[criterion.field];
-    if (!kind || !isCriterionComplete(kind, criterion.operator, criterion.value)) {
-      extra.push(criterion);
+  const extra = new Set<FilterCriterion>();
+  const complete = criteria.filter(isComplete);
+
+  for (const { field, key, param } of FIXED) {
+    let allowed: Allowed = 'all';
+    const asked: FilterCriterion[] = [];
+    for (const criterion of complete.filter((c) => c.field === field)) {
+      const values = allowedBy(criterion);
+      if (values === null) extra.add(criterion);
+      else {
+        allowed = both(allowed, values);
+        asked.push(criterion);
+      }
+    }
+    if (allowed !== 'all' && base[param] !== undefined) allowed = both(allowed, [base[param]!]);
+    if (allowed === 'all') continue;
+    if (allowed !== ANY_FOLDER && allowed.length === 0) {
+      asked.forEach((c) => extra.add(c));
       continue;
     }
-    const piece = serverPiece(criterion);
-    if (!piece || taken.has(piece.field)) {
-      extra.push(criterion);
-      continue;
+    const value = allowed === ANY_FOLDER ? ANY_FOLDER : [...new Set(allowed)].join(',');
+    if (key === 'channel' || key === 'folder') filter[key] = value;
+    else filter[key] = value === 'true';
+  }
+
+  // Name and phone are a single substring each: the last «contiene» goes, else an exact value,
+  // which narrows the list and is still compared on the loaded rows.
+  for (const field of ['displayName', 'phoneNumber'] as const) {
+    const key = field === 'displayName' ? 'name' : 'phone';
+    let taken = false;
+    const rows = complete.filter((c) => c.field === field).reverse();
+    rows.sort((a, b) => Number(b.operator === '__like') - Number(a.operator === '__like'));
+    for (const criterion of rows) {
+      const { operator, value } = criterion;
+      if (operator !== '__like' && operator !== '__eq') {
+        extra.add(criterion);
+        continue;
+      }
+      const needle = (
+        operator === '__eq'
+          ? value.trim()
+          : field === 'phoneNumber'
+            ? phoneNeedle(value)
+            : value.replace(/%/g, '').trim()
+      ).slice(0, 200);
+      // A pattern of only wildcards matches everything.
+      if (!needle) continue;
+      if (taken || operator === '__eq') extra.add(criterion);
+      if (!taken) filter[key] = needle;
+      taken = true;
     }
-    taken.add(piece.field);
-    Object.assign(filter, piece.patch);
   }
-  extra.reverse();
-  return { filter, extra };
+  return { filter, extra: criteria.filter((c) => extra.has(c)) };
 }
 
-function serverPiece(
-  criterion: FilterCriterion,
-): { field: string; patch: ConsoleListFilter } | null {
-  const op = criterion.operator;
-  if (op !== '__eq' && op !== '__in' && op !== '__like') return null;
-  const single = oneValue(criterion.value.replace(/%/g, ''));
-  if (
-    criterion.field === 'channel' &&
-    (op === '__eq' || op === '__in') &&
-    single &&
-    CHANNELS.has(single)
-  ) {
-    return { field: 'channel', patch: { channel: single } };
-  }
-  if (criterion.field === 'folderId' && (op === '__eq' || op === '__in') && single) {
-    return {
-      field: 'folderId',
-      patch: { folder: single === FOLDER_NONE_VALUE ? 'none' : single },
-    };
-  }
-  if (op !== '__eq' && op !== '__like') return null;
-  if (criterion.field === 'isHumanInTheLoop' && op === '__eq') {
-    const want = asBoolean(criterion.value);
-    return want == null ? null : { field: criterion.field, patch: { hitl: want } };
-  }
-  if (criterion.field === 'needsHumanIntervention' && op === '__eq') {
-    const want = asBoolean(criterion.value);
-    return want == null ? null : { field: criterion.field, patch: { priority: want } };
-  }
-  if (criterion.field === 'isClosed' && op === '__eq') {
-    const want = asBoolean(criterion.value);
-    return want == null ? null : { field: criterion.field, patch: { closed: want } };
-  }
-  if (criterion.field === 'displayName' && single) {
-    return { field: 'displayName', patch: { name: single.slice(0, 200) } };
-  }
-  if (criterion.field === 'phoneNumber') {
-    const needle = phoneNeedle(criterion.value);
-    return needle ? { field: 'phoneNumber', patch: { phone: needle.slice(0, 200) } } : null;
-  }
-  return null;
-}
-
-/** The panel rows that round-trip through the URL. */
+/** The panel rows that say what `filter` says. */
 export function criteriaFromListFilter(filter: ConsoleListFilter): FilterCriterion[] {
   const rows: FilterCriterion[] = [];
-  if (filter.channel) {
-    rows.push({ id: 'srv-channel', field: 'channel', operator: '__eq', value: filter.channel });
+  const add = (
+    id: string,
+    field: string,
+    value: string,
+    operator: FilterCriterion['operator'] = value.includes(',') ? '__in' : '__eq',
+  ) => rows.push({ id, field, operator, value });
+  if (filter.channel) add('srv-channel', 'channel', filter.channel);
+  if (filter.folder === ANY_FOLDER) add('srv-folder', 'folderId', '', '__notnull');
+  else if (filter.folder) {
+    const ids = filter.folder.split(',').map((v) => (v === 'none' ? FOLDER_NONE_VALUE : v));
+    add('srv-folder', 'folderId', ids.join(','));
   }
-  if (filter.folder) {
-    rows.push({
-      id: 'srv-folder',
-      field: 'folderId',
-      operator: '__eq',
-      value: filter.folder === 'none' ? FOLDER_NONE_VALUE : filter.folder,
-    });
-  }
-  if (filter.hitl !== undefined) {
-    rows.push({ id: 'srv-hitl', field: 'isHumanInTheLoop', operator: '__eq', value: String(filter.hitl) });
-  }
+  if (filter.hitl !== undefined) add('srv-hitl', 'isHumanInTheLoop', String(filter.hitl));
   if (filter.priority !== undefined) {
-    rows.push({
-      id: 'srv-priority',
-      field: 'needsHumanIntervention',
-      operator: '__eq',
-      value: String(filter.priority),
-    });
+    add('srv-priority', 'needsHumanIntervention', String(filter.priority));
   }
-  if (filter.closed !== undefined) {
-    rows.push({ id: 'srv-closed', field: 'isClosed', operator: '__eq', value: String(filter.closed) });
-  }
-  if (filter.name) {
-    rows.push({ id: 'srv-name', field: 'displayName', operator: '__like', value: filter.name });
-  }
-  if (filter.phone) {
-    rows.push({ id: 'srv-phone', field: 'phoneNumber', operator: '__like', value: filter.phone });
-  }
+  if (filter.closed !== undefined) add('srv-closed', 'isClosed', String(filter.closed));
+  if (filter.name) add('srv-name', 'displayName', filter.name, '__like');
+  if (filter.phone) add('srv-phone', 'phoneNumber', filter.phone, '__like');
   return rows;
 }
 
@@ -256,18 +284,50 @@ export type StatusFilter = 'all' | 'unassigned' | 'priority';
 export type FolderFilter = 'all' | 'none' | string;
 
 /**
- * The folder the server list can be asked for: the chosen one, unless the panel
- * holds another folder criterion (those filter the loaded rows only).
+ * The folders the server list is asked for: what the panel says about folders, else the one chosen
+ * in the rail. `all` when the panel's folder rows cannot all be met: they filter the loaded rows.
  */
 export function folderToAsk(chosen: FolderFilter, criteria: FilterCriterion[]): FolderFilter {
-  const value = chosen === 'none' ? FOLDER_NONE_VALUE : chosen;
-  const other = criteria.some(
-    (c) =>
-      c.field === 'folderId' &&
-      isCriterionComplete(KIND_BY_FIELD.folderId!, c.operator, c.value) &&
-      !((c.operator === '__eq' || c.operator === '__in') && c.value.trim() === value),
-  );
-  return other ? 'all' : chosen;
+  const says = criteria.some((c) => c.field === 'folderId' && isComplete(c));
+  return says ? (splitListCriteria(criteria).filter.folder ?? 'all') : chosen;
+}
+
+/** Everything one question to the server list takes from the panel and the folder rail. */
+export function listAsk(
+  chosen: FolderFilter,
+  criteria: FilterCriterion[],
+  base: Record<string, string> = {},
+): {
+  folder: FolderFilter;
+  /** Panel parameters the view, the search and Arconte do not send already. */
+  params: Record<string, string>;
+  /** What the server answers and the rows on screen must still meet (a chat that is closed, leaves). */
+  answered: FilterCriterion[];
+  /** Filtered on the loaded rows only. */
+  local: FilterCriterion[];
+} {
+  const { filter, extra } = splitListCriteria(criteria, base);
+  const folder = folderToAsk(chosen, criteria);
+  const sent: Record<string, string | boolean | undefined> = {
+    channel: filter.channel,
+    is_hitl: filter.hitl,
+    needs_human: filter.priority,
+    is_closed: filter.closed,
+    name: filter.name,
+    phone: filter.phone,
+  };
+  const params: Record<string, string> = {};
+  for (const [param, value] of Object.entries(sent)) {
+    if (value !== undefined && base[param] === undefined) params[param] = String(value);
+  }
+  // Name and phone are matched by the server's own rule, not again here.
+  const answered = criteriaFromListFilter({
+    ...filter,
+    folder: folder === 'all' ? undefined : folder,
+    name: undefined,
+    phone: undefined,
+  });
+  return { folder, params, answered, local: extra };
 }
 
 /**
@@ -301,6 +361,10 @@ export function chipsFromCriteria(
       else if (first) folder = first;
     }
   }
+
+  // One folder is a chip of the rail; several, or any, are none of them.
+  const said = splitListCriteria(criteria).filter.folder;
+  if (said) folder = said.includes(',') || said === ANY_FOLDER ? 'all' : said;
 
   return { status, folder };
 }

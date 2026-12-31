@@ -5,8 +5,8 @@
  * through the BFF with react-query: the list of the selected view (T61
  * filters), the view bar counts, and the folders (T62, as `GET /api/chat/folders`
  * exposes them). It hands the result to the core inbox sidebar, which keeps the
- * folder rail, drag and drop and rendering. Search (debounced), the chosen folder
- * and "Cargar más" paging go to the API.
+ * folder rail, drag and drop and rendering. Search (debounced), the chosen folder,
+ * the filter panel and "Cargar más" paging go to the API.
  */
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -24,7 +24,9 @@ import {
   toConsoleConversation,
   toConsoleFolder,
 } from '@/core/modules/chat/lib/consoleConversation';
-import type { FolderFilter } from '@/core/modules/chat/lib/conversationFilterMatch';
+import { listAsk, type FolderFilter } from '@/core/modules/chat/lib/conversationFilterMatch';
+import { listFilterParams } from '@/core/modules/chat/lib/chatApi';
+import type { FilterCriterion } from '@/core/lib/filterOperators';
 import { ChatConsoleModeProvider } from './ChatConsoleMode';
 import { ChatViewsContext } from './ChatViewsContext';
 import { type ChatConsoleMode, type ChatViewKey } from './chatConsoleModel';
@@ -136,13 +138,24 @@ export default function ChatConsoleInbox({
   // A search looks in every conversation: the view filters do not apply to it.
   const listView = term ? 'all' : view;
   const listFilters = arconte ? filters : undefined;
-  const [folder, setFolder] = useState<FolderFilter>('all');
-  const list = useConversationsQuery(listView, term, { mode, filters: listFilters, folder });
-  const [shownFolder, setShownFolder] = useState<FolderFilter>('all');
-  if (list.data && !list.isPlaceholderData && shownFolder !== folder) setShownFolder(folder);
+  const [chosenFolder, setFolder] = useState<FolderFilter>('all');
+  const [criteria, setCriteria] = useState<FilterCriterion[]>([]);
+  const ask = listAsk(
+    chosenFolder,
+    criteria,
+    listFilterParams(mode, { view: listView, search: term, filters: listFilters }),
+  );
+  const { folder, params: panel } = ask;
+  const list = useConversationsQuery(listView, term, { mode, filters: listFilters, folder, panel });
+  // The question the rows on screen answer.
+  const askKey = JSON.stringify([ask.answered, panel.name, panel.phone]);
+  const [shown, setShown] = useState({ key: '[[],null,null]', answered: [] as FilterCriterion[] });
+  if (list.data && !list.isPlaceholderData && shown.key !== askKey) {
+    setShown({ key: askKey, answered: ask.answered });
+  }
   const counts = useViewCountsQuery(mode);
   // The folders are counted with what the list is asking for.
-  const folders = useFoldersQuery(mode, true, { view: listView, search: term, filters: listFilters });
+  const folders = useFoldersQuery(mode, true, { view: listView, search: term, filters: listFilters, panel });
   // A count that fails for a new view must not take the folders off the screen.
   const [counted, setCounted] = useState(folders.data);
   if (folders.data && folders.data !== counted) setCounted(folders.data);
@@ -180,11 +193,16 @@ export default function ChatConsoleInbox({
       holdingPrevious: list.isPlaceholderData,
       folder,
       setFolder,
-      shownFolder,
+      criteria,
+      setCriteria,
+      narrowed: folder !== 'all' || Object.keys(panel).length > 0,
+      stale: shown.key !== askKey,
+      answered: shown.answered,
+      local: ask.local,
       listPending: list.isPending || list.isPlaceholderData,
       arconte: arconte ? { filters: typedFilters, setFilters: setTypedFilters } : undefined,
     }),
-    [loadFailed, foldersFailed, counts.isError, counts.data, view, search, list, queryClient, arconte, typedFilters, folder, shownFolder],
+    [loadFailed, foldersFailed, counts.isError, counts.data, view, search, list, queryClient, arconte, typedFilters, folder, panel, criteria, askKey, shown, ask.local],
   );
 
   const problem = list.isError && !list.isFetchNextPageError

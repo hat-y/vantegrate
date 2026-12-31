@@ -40,13 +40,15 @@ export const chatKeys = {
     mode: ChatConsoleMode = 'sellium',
     filters?: ArconteFilters,
     folder = 'all',
+    panel: Record<string, string> = {},
   ) => {
     const key =
       mode === 'arconte'
         ? (['chat-console', 'conversations', view, search, 'arconte', filters ?? null] as const)
         : (['chat-console', 'conversations', view, search] as const);
-    // Without a folder the key is the one the empty pane reads.
-    return folder === 'all' ? key : ([...key, { folder }] as const);
+    // Without a folder or a panel filter the key is the one the empty pane reads.
+    const narrowed = { ...panel, ...(folder === 'all' ? {} : { folder }) };
+    return Object.keys(narrowed).length === 0 ? key : ([...key, narrowed] as const);
   },
   counts: (mode: ChatConsoleMode = 'sellium') =>
     mode === 'arconte'
@@ -109,16 +111,22 @@ export function mergeFirstPage(
 export function useConversationsQuery(
   view: ChatViewKey,
   search = '',
-  options: { mode?: ChatConsoleMode; filters?: ArconteFilters; folder?: string } = {},
+  options: {
+    mode?: ChatConsoleMode;
+    filters?: ArconteFilters;
+    folder?: string;
+    panel?: Record<string, string>;
+  } = {},
 ) {
-  const { mode = 'sellium', filters, folder = 'all' } = options;
+  const { mode = 'sellium', filters, folder = 'all', panel } = options;
   const term = search.trim();
   const queryClient = useQueryClient();
-  const queryKey = chatKeys.conversations(view, term, mode, filters, folder);
+  const queryKey = chatKeys.conversations(view, term, mode, filters, folder, panel);
+  const narrowed = folder !== 'all' || Object.keys(panel ?? {}).length > 0;
   const query = useInfiniteQuery({
     queryKey,
     queryFn: ({ pageParam, signal }) =>
-      listConversations({ view, mode, filters, folder, search: term, cursor: pageParam, signal }),
+      listConversations({ view, mode, filters, folder, panel, search: term, cursor: pageParam, signal }),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.nextCursor ?? undefined,
     // A new view keeps the rows already on screen until its own page arrives.
@@ -130,12 +138,13 @@ export function useConversationsQuery(
     let stopped = false;
     const timer = setInterval(() => {
       if (!shouldPoll(queryClient.getQueryState(queryKey)?.fetchStatus, document.hidden)) return;
-      listConversations({ view, mode, filters, folder, search: term })
+      listConversations({ view, mode, filters, folder, panel, search: term })
         .then((fresh) => {
           if (stopped) return;
           queryClient.setQueryData<ConversationPages>(queryKey, (data) =>
-            // A chat can leave a folder: with one page loaded, the fresh one is the whole list.
-            data && folder !== 'all' && data.pages.length === 1
+            // A chat can leave a folder or a filter: with one page loaded, the fresh one is the
+            // whole list.
+            data && narrowed && data.pages.length === 1
               ? { ...data, pages: [fresh] }
               : mergeFirstPage(data, fresh),
           );

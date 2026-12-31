@@ -5,7 +5,8 @@
  * Arconte: a route that did not count the conversations reads the list the console already loads.
  */
 
-import { useInfiniteQuery } from '@tanstack/react-query';
+import { useCallback, useSyncExternalStore } from 'react';
+import { notifyManager, useQueryClient } from '@tanstack/react-query';
 import { chatKeys } from '@/core/modules/chat/lib/chatConsoleQueries';
 import type { ConversationPages } from '@/core/modules/chat/lib/chatConsoleQueries';
 import EmptyState from '@/core/components/ui/EmptyState';
@@ -36,15 +37,20 @@ export default function ChatInboxEmptyPane({
 }
 
 function ListedPane() {
-  const list = useInfiniteQuery<unknown, Error, ConversationPages, readonly unknown[], string | undefined>({
-    queryKey: chatKeys.conversations('all', '', 'sellium', undefined),
-    // Only reads. Without a `queryFn` of its own a refresh uses the console's; `skipToken` would break it.
-    enabled: false,
-    initialPageParam: undefined,
-    getNextPageParam: () => undefined,
-  });
+  // Only reads the cache: an observer would need a `queryFn` of its own, and `skipToken` in one
+  // would break the refresh of the console's list.
+  const client = useQueryClient();
+  const subscribe = useCallback(
+    (changed: () => void) => client.getQueryCache().subscribe(notifyManager.batchCalls(changed)),
+    [client],
+  );
+  const list = useSyncExternalStore(
+    subscribe,
+    () => client.getQueryData<ConversationPages>(chatKeys.conversations('all', '')),
+    () => undefined,
+  );
   // Only a list that was read and came back empty says there are no conversations.
-  const empty = list.data?.pages.every((page) => page.conversations.length === 0) ?? false;
+  const empty = list?.pages.every((page) => page.conversations.length === 0) ?? false;
   return <Pane hasChats={!empty} />;
 }
 

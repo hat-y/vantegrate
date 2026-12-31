@@ -13,9 +13,13 @@ describe('folderToAsk (S11)', () => {
     expect(folderToAsk('f1', [row('__eq', '')])).toBe('f1');
   });
 
-  it('asks for every folder when the panel filters them its own way', () => {
-    expect(folderToAsk('f1', [row('__in', 'f1,f2')])).toBe('all');
-    expect(folderToAsk('f1', [row('__eq', 'f2')])).toBe('all');
-    expect(folderToAsk('all', [row('__null', '')])).toBe('all');
+  it('asks for the folders of the panel, which the server answers (S13)', () => {
+    expect(folderToAsk('f1', [row('__in', 'f1,f2')])).toBe('f1,f2');
+    expect(folderToAsk('f1', [row('__eq', 'f2')])).toBe('f2');
+    expect(folderToAsk('all', [row('__null', '')])).toBe('none');
+  });
+
+  it('asks for every folder when the rows contradict each other: they filter the loaded ones', () => {
+    expect(folderToAsk('f1', [row('__eq', 'f1'), row('__eq', 'f2')])).toBe('all');
   });
 });

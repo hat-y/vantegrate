@@ -221,3 +221,37 @@ async fn filtered_counts_never_reach_another_tenant() {
     let folders = body["folders"].as_array().unwrap();
     assert!(folders.iter().all(|f| f["conversationCount"] == 0));
 }
+
+/// The folder counts follow the panel filter of the list (S13), and never its folder.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn the_counts_follow_the_panel_but_not_its_folders() {
+    let s = seed().await;
+    let search = format!("search={}", s.tag);
+    for (query, (unfiled, full)) in [
+        (format!("{search}&channel=Web,Email"), (3, 3)),
+        (format!("{search}&channel=Whatsapp,Email"), (0, 0)),
+        (format!("{search}&is_hitl=false&needs_human=false"), (3, 3)),
+        (format!("{search}&name={}&is_closed=false", s.tag), (3, 2)),
+    ] {
+        let body = read(ACME, &s.me, &query).await;
+        assert_eq!(
+            counted(&body, &s),
+            (unfiled, Some(full), Some(0)),
+            "{query}"
+        );
+        let both = format!("{},none", s.full);
+        assert_eq!(
+            listed(&s.me, &query, &both).await,
+            unfiled + full,
+            "{query}"
+        );
+        let narrowed = format!("{query}&folder={},none", s.empty);
+        let body = read(ACME, &s.me, &narrowed).await;
+        assert_eq!(
+            counted(&body, &s),
+            (unfiled, Some(full), Some(0)),
+            "{narrowed}"
+        );
+    }
+}
