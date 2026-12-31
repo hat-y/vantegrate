@@ -14,5 +14,6 @@ mod line_details;
 mod migration;
 mod models;
 mod permissions;
+mod publications;
 mod reviews;
 mod support;

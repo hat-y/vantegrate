@@ -11,5 +11,7 @@ export function useLabGrants() {
     /** Everything that calls a model. */
     run: has('tool.agent-lab-run:execute'),
     settings: has('tool.agent-lab-settings:execute'),
+    /** Publishing to Arconte and going back. */
+    publish: has('tool.agent-lab-publish:execute'),
   };
 }

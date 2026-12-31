@@ -40,6 +40,7 @@ import { LabTestCase } from './LabTestCase';
 import { LabTest } from './LabTest';
 import { LabTestsList } from './LabTestsList';
 import { NewTestModal } from './NewTestModal';
+import { PublishTest } from './publish';
 import { ReadingResults } from './readings';
 
 function TryForm({ used, onSave }: { used: string; onSave: (seed: CaseSeed) => void }) {
@@ -300,6 +301,15 @@ export function LabTryArcontePage() {
             <button type="button" className={setupBtnPrimary} onClick={() => setStarting({})}>
               Nueva prueba
             </button>
+          ) : ready && grants.publish && test && !invoice ? (
+            <PublishTest
+              key={test}
+              testId={test}
+              onPublished={(done) => {
+                setNotice(done);
+                go('instrucciones');
+              }}
+            />
           ) : undefined
         }
       />
@@ -353,6 +363,7 @@ export function LabTryArcontePage() {
               aria-labelledby={setupTabId('lectura', 'instrucciones')}
             >
               <LabInstructionsList
+                canPublish={grants.publish}
                 notice={notice}
                 onNotice={setNotice}
                 onOpen={(id) => {
@@ -366,7 +377,7 @@ export function LabTryArcontePage() {
           {view !== 'pruebas' ? null : invoice ? (
             <LabTestCase testId={test!} caseId={invoice} />
           ) : test ? (
-            <LabTest id={test} canRun={canRun} onOpen={(id) => go('pruebas', id, false, test)} />
+            <LabTest id={test} canRun={canRun} canPublish={grants.publish} onOpen={(id) => go('pruebas', id, false, test)} />
           ) : (
             <div
               role="tabpanel"

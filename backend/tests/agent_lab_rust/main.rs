@@ -17,6 +17,7 @@ const AGENTS: &str = "/api/v1/admin/lab/agents";
 const LAB: &str = "agent-lab";
 const RUN: &str = "agent-lab-run";
 const SET: &str = "agent-lab-settings";
+const PUBLISH: &str = "agent-lab-publish";
 
 pub fn env(name: &str) -> String {
     std::env::var(name).unwrap_or_else(|_| panic!("{name} is required"))

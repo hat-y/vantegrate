@@ -229,9 +229,17 @@ pub const TOOL_AGENT_LAB_RUN: &str = "agent-lab-run";
 /// `tool.agent-lab-settings:execute`: changing the settings of the laboratory (caps, key). Asks for
 /// [`TOOL_AGENT_LAB`] too.
 pub const TOOL_AGENT_LAB_SETTINGS: &str = "agent-lab-settings";
+/// `tool.agent-lab-publish:execute`: publishing reading rules to Arconte and going back. Asks for
+/// [`TOOL_AGENT_LAB`] too.
+pub const TOOL_AGENT_LAB_PUBLISH: &str = "agent-lab-publish";
 /// The tools only a person who already holds them can hand out: `setup:manage` is not enough, or
 /// a company's administrator could give themselves what belongs to Vantegrate's people.
-pub const PLATFORM_TOOLS: [&str; 3] = [TOOL_AGENT_LAB, TOOL_AGENT_LAB_RUN, TOOL_AGENT_LAB_SETTINGS];
+pub const PLATFORM_TOOLS: [&str; 4] = [
+    TOOL_AGENT_LAB,
+    TOOL_AGENT_LAB_RUN,
+    TOOL_AGENT_LAB_SETTINGS,
+    TOOL_AGENT_LAB_PUBLISH,
+];
 /// The Arconte screen grants (not the VantiOS action grants of the same verbs).
 pub const TOOL_ARCONTE_SCREEN_APPROVE: &str = "arconte_approve";
 pub const TOOL_ARCONTE_SCREEN_EXPORT: &str = "arconte_export";
@@ -279,6 +287,7 @@ pub fn all_tools() -> Vec<&'static str> {
         TOOL_AGENT_LAB,
         TOOL_AGENT_LAB_RUN,
         TOOL_AGENT_LAB_SETTINGS,
+        TOOL_AGENT_LAB_PUBLISH,
         TOOL_ARCONTE_SCREEN_APPROVE,
         TOOL_ARCONTE_SCREEN_EXPORT,
         TOOL_ARCONTE_SCREEN_REPROCESS,

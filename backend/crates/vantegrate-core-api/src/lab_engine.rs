@@ -38,7 +38,7 @@ use crate::agent_lab_cases::Values;
 use crate::ai_ledger::Spend;
 use crate::arconte::MAX_PROCESS_TIMEOUT;
 use crate::arconte_documents::feature_on;
-use crate::arconte_reading::{Call, given, lines_of, try_model};
+use crate::arconte_reading::{Call, given, lines_of, original_rules, try_model};
 use crate::error::{ApiError, code};
 use crate::external_credentials::{CREDENTIAL_UNREADABLE, Payer};
 use crate::fiscal_code;
@@ -508,14 +508,13 @@ fn model_of<'a>(test: &'a LabTestRow, trial: &LabTrialRow) -> &'a str {
     }
 }
 
-/// The reading rules of a test of instructions, from its copies; `None` in a test of models, which
-/// reads like Arconte.
-fn rules_of<'a>(test: &'a LabTestRow, trial: &LabTrialRow) -> Option<&'a str> {
-    if trial.tried {
-        test.instructions_rules.as_deref()
-    } else {
-        test.current_rules.as_deref()
-    }
+/// The reading rules of a reading, from the copies of its test (S53, S71): the version tried, else
+/// the ones in use when it started. A test stored without them reads with the originals.
+fn rules_of<'a>(test: &'a LabTestRow, trial: &LabTrialRow) -> &'a str {
+    let tried = test.instructions_rules.as_deref().filter(|_| trial.tried);
+    tried
+        .or(test.current_rules.as_deref())
+        .unwrap_or_else(|| original_rules())
 }
 
 /// The readings left `running` by a slice that is gone.
@@ -918,10 +917,9 @@ async fn read(
         let payer = slice.payer.clone();
         let mime = case.content_type.clone();
         let model = model_of(&slice.test, trial).to_string();
-        let rules = rules_of(&slice.test, trial).map(str::to_string);
+        let rules = rules_of(&slice.test, trial).to_string();
         calls.spawn(async move {
-            let rules = rules.as_deref();
-            let call = try_model(&payer, base64, mime, timeout, &model, rules).await;
+            let call = try_model(&payer, base64, mime, timeout, &model, &rules).await;
             (i, call)
         });
     }
@@ -950,4 +948,75 @@ async fn read(
         }
     }
     failure.map_or(Ok(key_refused), Err)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test(instructions: Option<&str>, current: Option<&str>) -> LabTestRow {
+        LabTestRow {
+            id: Uuid::nil(),
+            used_model: "used".into(),
+            tried_model: "used".into(),
+            more_models: Vec::new(),
+            case_group: "reserved".into(),
+            picked: None,
+            from_test: None,
+            instructions_id: instructions.map(|_| Uuid::nil()),
+            instructions_name: instructions.map(|_| "v".into()),
+            instructions_rules: instructions.map(str::to_string),
+            current_rules: current.map(str::to_string),
+            max_cost_cents: 100,
+            settings: "{}".into(),
+            status: "running".into(),
+            stop_requested_at: None,
+            verdict: None,
+            reason: None,
+            result: None,
+            created_by: Uuid::nil(),
+            created_at: chrono::DateTime::UNIX_EPOCH,
+            finished_at: None,
+        }
+    }
+
+    fn trial(tried: bool) -> LabTrialRow {
+        LabTrialRow {
+            id: Uuid::nil(),
+            case_id: Uuid::nil(),
+            tried,
+            candidate: 0,
+            number: 1,
+            state: "pending".into(),
+            refusals: 0,
+            due: true,
+            passed: None,
+            serious: None,
+            silent: None,
+            sent_to_review: None,
+            failed: None,
+            fields: None,
+            lines: None,
+            error: None,
+            provider: None,
+            latency_ms: None,
+            charged: false,
+            cost_micro_usd: None,
+        }
+    }
+
+    /// S71: each side reads with its copy, and a test stored without one reads as it did.
+    #[test]
+    fn a_reading_asks_with_the_copies_of_its_test_and_without_them_with_the_originals() {
+        let of_instructions = test(Some("new"), Some("in use"));
+        assert_eq!(rules_of(&of_instructions, &trial(true)), "new");
+        assert_eq!(rules_of(&of_instructions, &trial(false)), "in use");
+        for tried in [false, true] {
+            assert_eq!(
+                rules_of(&test(None, Some("in use")), &trial(tried)),
+                "in use"
+            );
+            assert_eq!(rules_of(&test(None, None), &trial(tried)), original_rules());
+        }
+    }
 }

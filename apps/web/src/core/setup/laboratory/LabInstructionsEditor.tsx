@@ -3,7 +3,7 @@
 import React, { useDeferredValue, useEffect, useId, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { LabInstructionsDto, LabReadingDto } from '@vantegrate/api-types';
+import type { LabCurrentInstructionsDto, LabInstructionsDto, LabReadingDto } from '@vantegrate/api-types';
 import { ConfirmDialog } from '@/core/components/ui/ConfirmDialog';
 import { userMessage } from '@/core/lib/errors/userError';
 import { AdminApiError } from '@/core/modules/vantios/setup/adminClient';
@@ -116,9 +116,24 @@ function TryRules({ rules, used, asked }: { rules: string; used: string; asked: 
 
 type Draft = { name: string; rules: string };
 
+/** Rules that are only read: what is in force, or the originals. */
+type ReadOnly = { title: string; rules: string; inForce: boolean };
+
+/** `null` for the address of a version or of a new one. */
+function readOnlyOf(id: string, current: LabCurrentInstructionsDto): ReadOnly | null {
+  if (id !== 'hoy' && id !== 'originales') return null;
+  // A server that knows nothing of publishing says only `rules`.
+  if (typeof current.originals !== 'boolean') return { title: 'Las de hoy', rules: current.rules, inForce: true };
+  if (id === 'originales' && !current.originals) {
+    return { title: 'Las originales', rules: current.originalRules, inForce: false };
+  }
+  return { title: current.originals ? 'Las originales' : current.name!, rules: current.rules, inForce: true };
+}
+
 function Editor({
   version,
-  today,
+  shown,
+  inForce,
   current,
   used,
   canRun,
@@ -128,10 +143,12 @@ function Editor({
   onSaved,
   onTest,
 }: {
-  /** `null` for a new one, and for the rules of today. */
+  /** `null` for a new one, and for what is only read. */
   version: LabInstructionsDto | null;
-  /** The rules of today, shown to be read only. */
-  today: boolean;
+  shown: ReadOnly | null;
+  /** The id of the version Arconte reads with. */
+  inForce: string | undefined;
+  /** The rules in force, «las de hoy». */
   current: string;
   used: string;
   canRun: boolean;
@@ -145,17 +162,21 @@ function Editor({
   const client = useQueryClient();
   const startOf = (from: LabInstructionsDto | null): Draft => ({
     name: from?.name ?? '',
-    rules: from?.rules ?? current,
+    rules: from?.rules ?? shown?.rules ?? current,
   });
   // What the person is editing over: replaced only when they save or ask for the current one.
   const [base, setBase] = useState(version);
   const [draft, setDraft] = useState(() => startOf(version));
   const [replacing, setReplacing] = useState(false);
   const [trying, setTrying] = useState(0);
-  const { name, rules } = draft;
+  const { name } = draft;
+  // What is only read follows what is in force.
+  const rules = shown?.rules ?? draft.rules;
   const start = startOf(base);
-  const dirty = !today && (name !== start.name || rules !== start.rules);
-  const readOnly = today || !!base?.deletedAt;
+  const dirty = !shown && (name !== start.name || rules !== start.rules);
+  const readOnly = !!shown || !!base?.deletedAt;
+  const isUsed = shown ? shown.inForce : !!base && (base.inUse || base.id === inForce);
+  const badge = base?.deletedAt ? 'Eliminada' : isUsed ? 'En uso' : null;
   const guard = useUnsavedChangesGuard(dirty);
   // Comparing a long text must not hold the typing back.
   const compared = useDeferredValue(rules);
@@ -218,16 +239,16 @@ function Editor({
     <>
       <SetupPageHeader
         crumbs={crumbs}
-        title={today ? 'Las de hoy' : base ? base.name : 'Nueva versión'}
+        title={shown ? shown.title : base ? base.name : 'Nueva versión'}
         badge={
-          today || base?.deletedAt ? (
+          badge ? (
             <span className="rounded-full border border-border-subtle bg-surface-alt px-2 py-0.5 text-xs font-semibold text-text-main">
-              {today ? 'En uso' : 'Eliminada'}
+              {badge}
             </span>
           ) : undefined
         }
         actions={
-          today ? undefined : base?.deletedAt ? (
+          shown ? undefined : base?.deletedAt ? (
             <button type="button" className={setupBtn} disabled={busy} onClick={() => restore.mutate(undefined, { onSuccess: () => onNotice('Versión recuperada.') })}>
               Recuperar
             </button>
@@ -284,7 +305,7 @@ function Editor({
       ) : null}
       <SetupColumns
         aside={
-          today ? null : (
+          shown ? null : (
             <SetupSection id="que-cambia" title="Qué cambia">
               <RulesChanges current={current} tried={compared} />
             </SetupSection>
@@ -302,7 +323,7 @@ function Editor({
             )
           }
         >
-          {today ? null : (
+          {shown ? null : (
             <SetupField id={`${id}-name`} label="Nombre" error={nameError} warning={tooLong(name, MAX_NAME)}>
               {(aria) => (
                 <input
@@ -361,12 +382,12 @@ function Editor({
   );
 }
 
-/** `id` is a version, `nueva`, or `hoy` for the rules in use. */
+/** `id` is a version, `nueva`, `hoy` for the rules in use, or `originales`. */
 export function LabInstructionsEditor({
   id,
   ...props
-}: Omit<React.ComponentProps<typeof Editor>, 'version' | 'today' | 'current'> & { id: string }) {
-  const saved = id !== 'hoy' && id !== 'nueva';
+}: Omit<React.ComponentProps<typeof Editor>, 'version' | 'shown' | 'inForce' | 'current'> & { id: string }) {
+  const saved = id !== 'hoy' && id !== 'originales' && id !== 'nueva';
   const list = useQuery({
     queryKey: [...INSTRUCTIONS_KEY, false],
     queryFn: () => instructions.list(false),
@@ -386,7 +407,8 @@ export function LabInstructionsEditor({
       <Editor
         {...props}
         version={saved ? one.data! : null}
-        today={id === 'hoy'}
+        shown={readOnlyOf(id, list.data.current)}
+        inForce={list.data.current.instructionsId}
         current={list.data.current.rules}
       />
     );

@@ -20,8 +20,8 @@ pub struct LabTestRow {
     /// `failed` or `chosen` when the cases are not a whole group.
     pub picked: Option<String>,
     pub from_test: Option<Uuid>,
-    /// The version of the reading rules tried, and the copies the test reads with: all four are set
-    /// in a test of instructions and none in a test of models.
+    /// The version of the reading rules tried and its copies (a test of instructions), and the copy
+    /// of the rules in use, which tests of models stored before 0119 do not have.
     pub instructions_id: Option<Uuid>,
     pub instructions_name: Option<String>,
     pub instructions_rules: Option<String>,
@@ -114,7 +114,6 @@ pub struct NewLabTestInstructions<'a> {
     pub id: Uuid,
     pub name: &'a str,
     pub rules: &'a str,
-    pub current_rules: &'a str,
 }
 
 pub struct NewLabTest<'a> {
@@ -129,6 +128,8 @@ pub struct NewLabTest<'a> {
     pub settings: &'a str,
     pub actor: Uuid,
     pub instructions: Option<NewLabTestInstructions<'a>>,
+    /// The reading rules in use when it starts.
+    pub current_rules: &'a str,
 }
 
 /// How a reading ended. `state` is `done` or `failed`, or `pending` again after a refusal.
@@ -234,7 +235,7 @@ impl TenantTx {
         .bind(t.instructions.as_ref().map(|i| i.id))
         .bind(t.instructions.as_ref().map(|i| i.name))
         .bind(t.instructions.as_ref().map(|i| i.rules))
-        .bind(t.instructions.as_ref().map(|i| i.current_rules))
+        .bind(t.current_rules)
         .execute(&mut **self)
         .await?;
         Ok(())

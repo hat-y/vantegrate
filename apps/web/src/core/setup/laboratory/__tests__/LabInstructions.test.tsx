@@ -23,6 +23,7 @@ const version = (over: Partial<LabInstructionsDto> = {}): LabInstructionsDto => 
   revision: 2,
   createdAt: '2026-12-28T15:00:00Z',
   updatedAt: '2026-12-29T15:00:00Z',
+  inUse: false,
   ...over,
 });
 

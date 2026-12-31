@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useLayoutEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 
 const LEAVE = 'setup:leave';
@@ -26,7 +26,8 @@ export function useUnsavedChangesGuard(dirty: boolean): {
   const router = useRouter();
   const [pendingHref, setPendingHref] = useState<string | null>(null);
 
-  useEffect(() => {
+  // Not a passive effect: it would still warn, or not yet, once the screen shows the change.
+  useLayoutEffect(() => {
     if (!dirty) return;
     const onBeforeUnload = (ev: BeforeUnloadEvent) => {
       ev.preventDefault();

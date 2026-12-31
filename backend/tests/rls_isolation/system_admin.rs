@@ -80,6 +80,14 @@ fn laboratory_tools_sql() -> &'static str {
         .expect("marker in migration 0117")
 }
 
+/// The publishing tool of the Laboratory (migration 0119): its grants only, not its table.
+fn laboratory_publish_sql() -> &'static str {
+    include_str!("../../migrations/0119_agent_lab_publications.sql")
+        .split("-- @backfill\n")
+        .nth(1)
+        .expect("marker in migration 0119")
+}
+
 /// The tests that rewrite the administrator sets take turns (they run in parallel and would lock
 /// each other's rows in opposite order).
 async fn one_at_a_time(tx: &mut sqlx::PgConnection) {
@@ -295,6 +303,7 @@ async fn migration_0084_gives_every_grant_to_the_administrator_set_of_each_tenan
             steps_sql(),
             laboratory_sql(),
             laboratory_tools_sql(),
+            laboratory_publish_sql(),
             export,
             import,
             vantios_import,

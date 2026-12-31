@@ -5,7 +5,7 @@
 use serde::{Deserialize, Serialize};
 use typeshare::typeshare;
 
-use crate::agent_lab::LabCaseGroup;
+use crate::agent_lab::{LabCaseGroup, LabTestPublishDto};
 use crate::arconte_documents::{ArconteDocumentLine, ArconteReadField};
 
 /// Times each model reads each case.
@@ -364,6 +364,8 @@ pub struct LabModelResultDto {
 #[serde(rename_all = "camelCase")]
 pub struct LabTestDetailDto {
     pub summary: LabTestDto,
+    /// Whether what it tried can be published to Arconte, and if not why.
+    pub publish: LabTestPublishDto,
     /// Points of quality the test accepted to risk.
     pub margin_points: i32,
     /// Only in a test of instructions.

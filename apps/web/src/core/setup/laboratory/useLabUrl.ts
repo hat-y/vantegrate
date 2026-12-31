@@ -57,7 +57,7 @@ export function useLabUrl() {
   const asked = params.get('vista');
   return {
     view: (asked === 'casos' || asked === 'pruebas' || asked === 'instrucciones' ? asked : 'probar') as LabView,
-    /** An id, `nueva` or `hoy`. */
+    /** An id, `nueva`, `hoy` (what is in force) or `originales`. */
     version: params.get('version'),
     openVersion,
     caso: params.get('caso'),
