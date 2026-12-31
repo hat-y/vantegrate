@@ -236,8 +236,9 @@ export default function ChatConsoleLayout({
         data-breakpoint={breakpoint}
         style={{ '--chat-list-width': `${listWidth}px` } as CSSProperties}
         // Full-bleed: AppShell centers <main> (max-w-7xl + padding); this frame
-        // spans the viewport width and cancels the vertical padding instead.
-        className={`relative -my-8 ml-[calc(50%-50vw)] h-[calc(100dvh-8rem)] w-screen overflow-hidden ${
+        // spans the viewport width and cancels the vertical padding instead (16 px on top in a phone,
+        // 32 px from `sm`).
+        className={`relative -mb-8 -mt-4 ml-[calc(50%-50vw)] sm:-mt-8 h-[calc(100dvh-8rem)] w-screen overflow-hidden ${
           phone ? 'grid grid-cols-1 grid-rows-[minmax(0,1fr)]' : 'flex'
         } ${mounted ? '' : 'invisible'}`}
       >
