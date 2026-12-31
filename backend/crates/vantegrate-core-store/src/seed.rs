@@ -1610,6 +1610,17 @@ mod tests {
                         .filter(|g| !set.grants.contains(g))
                         .map(|g| format!("{} {}: {g}", file.display(), set.key)),
                 );
+                // Migration 0083 left both in the sets that existed: without `available`,
+                // `provision` would take it from them.
+                if !set.grants.iter().any(|g| g == "setup:manage") {
+                    missing.extend(
+                        crate::navigation::core_object_tab_grants(&set.grants)
+                            .into_iter()
+                            .map(|g| g.replace(":visible", ":available"))
+                            .filter(|g| !set.grants.contains(g))
+                            .map(|g| format!("{} {}: {g}", file.display(), set.key)),
+                    );
+                }
             }
         }
         assert!(missing.is_empty(), "{missing:#?}");

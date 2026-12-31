@@ -173,8 +173,12 @@ grants = [
     "tool.chat-console-close:execute", "tool.chat-console-dismiss:execute",
     # The Sellium app and every tab.
     "app.sellium:visible",
-    "tab.sellium.panel:visible", "tab.sellium.chat-console:visible", "tab.sellium.customers:visible",
-    "tab.sellium.products:visible", "tab.sellium.categories:visible", "tab.sellium.orders:visible",
+    # `available` + `visible` on the object tabs, as migration 0083 left them.
+    "tab.sellium.panel:visible", "tab.sellium.chat-console:visible",
+    "tab.sellium.customers:available", "tab.sellium.customers:visible",
+    "tab.sellium.products:available", "tab.sellium.products:visible",
+    "tab.sellium.categories:available", "tab.sellium.categories:visible",
+    "tab.sellium.orders:available", "tab.sellium.orders:visible",
     # Every action on the Sellium objects.
     "categories:read", "categories:create", "categories:edit", "categories:delete", "categories:view_all", "categories:modify_all",
     "customers:read", "customers:create", "customers:edit", "customers:delete", "customers:view_all", "customers:modify_all",
@@ -244,7 +248,9 @@ grants = [
     "orders:read", "orders:create", "orders:edit",
     "products:read",
     "app.sellium:visible",
-    "tab.sellium.orders:visible", "tab.sellium.customers:visible", "tab.sellium.products:visible",
+    "tab.sellium.orders:available", "tab.sellium.orders:visible",
+    "tab.sellium.customers:available", "tab.sellium.customers:visible",
+    "tab.sellium.products:available", "tab.sellium.products:visible",
     "tool.sellium-orders-confirm:execute", "tool.sellium-orders-dispatch:execute",
     "tool.sellium-orders-cancel:execute",
 ]
