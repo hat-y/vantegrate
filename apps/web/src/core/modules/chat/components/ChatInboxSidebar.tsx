@@ -46,7 +46,7 @@ import { Avatar } from '@/core/components/ui/Avatar';
 import ChatFilterPanelTrigger from '@/core/modules/chat/components/ChatFilterPanelTrigger';
 import { useChatConsoleChrome } from '@/core/modules/chat/components/ChatConsoleChrome';
 import ChatViewBar from '@/core/modules/chat/components/ChatViewBar';
-import { chatKeys, useOperatorsQuery } from '@/core/modules/chat/lib/chatConsoleQueries';
+import { chatKeys, fileCachedConversation, useOperatorsQuery } from '@/core/modules/chat/lib/chatConsoleQueries';
 import { getConversation } from '@/core/modules/chat/lib/chatApi';
 
 import ChatFolderPicker from '@/core/modules/chat/components/ChatFolderPicker';
@@ -74,6 +74,7 @@ import {
   conversationMatchesCriteria,
   criteriaFromChipChange,
   chipsFromCriteria,
+  folderToAsk,
 } from '@/core/modules/chat/lib/conversationFilterMatch';
 
 import './chatFolderDnD.css';
@@ -236,6 +237,8 @@ export default function ChatInboxSidebar({
   const [folderFilter, setFolderFilter] = useState<FolderFilter>('all');
   const [appliedCriteria, setAppliedCriteria] = useState<FilterCriterion[]>([]);
   const [moveError, setMoveError] = useState<string | null>(null);
+  // Moves the server has not confirmed: shown at once, dropped if they fail.
+  const [moving, setMoving] = useState<ReadonlyMap<string, string | null>>(new Map());
   const [pending, startTransition] = useTransition();
 
   const [draggingFolderId, setDraggingFolderId] = useState<string | null>(null);
@@ -299,11 +302,24 @@ export default function ChatInboxSidebar({
   };
 
   const views = useMemo(() => availableViews(undefined, mode), [mode]);
+  const rows = useMemo(
+    () =>
+      moving.size === 0
+        ? conversations
+        : conversations.map((c) => (moving.has(c.id) ? { ...c, folderId: moving.get(c.id) ?? null } : c)),
+    [conversations, moving],
+  );
   const filtered = useMemo(() => {
+    // The server filters by the folder it is asked for. Here the rows only have to still be of
+    // the folder they came for, so one that was just moved out leaves at once.
+    const byServer = server != null && (server.folder !== 'all' || server.shownFolder !== 'all');
+    const criteria = byServer ? appliedCriteria.filter((c) => c.field !== 'folderId') : appliedCriteria;
     const q = searchQuery.trim().toLowerCase();
     const qDigits = q.replace(/\D/g, '');
-    return conversations.filter((c) => {
-      if (!conversationMatchesCriteria(c, appliedCriteria)) return false;
+    return rows.filter((c) => {
+      if (!conversationMatchesCriteria(c, criteria)) return false;
+      const shown = server?.shownFolder ?? 'all';
+      if (shown !== 'all' && !sameFolderId(c.folderId, shown === 'none' ? null : shown)) return false;
       // A search looks in every loaded conversation; the view only applies without one.
       const viewDef = views.find((v) => v.key === view);
       // While the new page is in flight the rows are the previous view. Dropping
@@ -323,7 +339,7 @@ export default function ChatInboxSidebar({
       }
       return true;
     });
-  }, [conversations, searchQuery, appliedCriteria, view, views, server]);
+  }, [rows, searchQuery, appliedCriteria, view, views, server]);
 
   const queryClient = useQueryClient();
   // Only asked when a row has someone: their photo comes with the operators of the chat.
@@ -365,6 +381,7 @@ export default function ChatInboxSidebar({
 
   function setFolderChip(value: FolderFilter) {
     setFolderFilter(value);
+    server?.setFolder(value);
     setAppliedCriteria((prev) =>
       criteriaFromChipChange(prev, { kind: 'folder', value }),
     );
@@ -377,6 +394,7 @@ export default function ChatInboxSidebar({
       folder: folderFilter,
     });
     setFolderFilter(chips.folder);
+    server?.setFolder(folderToAsk(chips.folder, next));
   }
 
   function openFolderMenu(folderId: string, x: number, y: number) {
@@ -458,6 +476,7 @@ export default function ChatInboxSidebar({
           ),
         );
         if (cleared > 0) setUnfiled((u) => u + cleared);
+        void queryClient.invalidateQueries({ queryKey: ['chat-console', 'conversations'] });
         if (folderFilter === folderId) setFolderChip('all');
         if (renamingFolderId === folderId) {
           setRenamingFolderId(null);
@@ -529,7 +548,7 @@ export default function ChatInboxSidebar({
     setMoveError(null);
     const nextFolderId = folderId == null ? null : String(folderId);
     const previousFolderId =
-      conversations.find((c) => c.id === conversationId)?.folderId ?? null;
+      rows.find((c) => c.id === conversationId)?.folderId ?? null;
     const previousNormalized =
       previousFolderId == null ? null : String(previousFolderId);
     if (sameFolderId(previousNormalized, nextFolderId)) {
@@ -539,6 +558,14 @@ export default function ChatInboxSidebar({
     }
 
     playFolderReceive(nextFolderId ?? 'none');
+
+    setMoving((prev) => new Map(prev).set(conversationId, nextFolderId));
+    const settle = () =>
+      setMoving((prev) => {
+        const next = new Map(prev);
+        next.delete(conversationId);
+        return next;
+      });
 
     startTransition(async () => {
       try {
@@ -552,6 +579,7 @@ export default function ChatInboxSidebar({
           setMoveError(
             fileErrorMessage(new ChatApiError(res.status, body.code ?? null, '')),
           );
+          settle();
           return;
         }
         setConversations((prev) =>
@@ -559,6 +587,11 @@ export default function ChatInboxSidebar({
             c.id === conversationId ? { ...c, folderId: nextFolderId } : c,
           ),
         );
+        fileCachedConversation(queryClient, conversationId, nextFolderId);
+        // The lists are asked again: the chat joins its new folder. Shown as moved until then.
+        void queryClient
+          .invalidateQueries({ queryKey: ['chat-console', 'conversations'] })
+          .finally(settle);
         // Keep chip counts in sync without waiting for a full page refresh.
         setFolders((prev) =>
           prev.map((f) => {
@@ -581,6 +614,7 @@ export default function ChatInboxSidebar({
       } catch {
         setDropFlash(null);
         setMoveError(fileErrorMessage(new ChatApiError(0, null, '')));
+        settle();
       }
     });
   }
@@ -670,6 +704,15 @@ export default function ChatInboxSidebar({
 
   const hasActiveFilters =
     searching || appliedCriteria.length > 0 || folderFilter !== 'all' || view !== 'all';
+
+  // With the server, the folder it is asked for; alone, the chosen chip.
+  const countedFolder = server ? server.folder : folderFilter;
+  const resultsIn =
+    countedFolder === 'all' ? 'en todas' : countedFolder === 'none' ? 'sin carpeta' : 'en la carpeta';
+  // The rows on screen are of another folder: their number would not be true.
+  const countUnknown = server?.loadFailed || (server != null && server.folder !== server.shownFolder);
+  const loadingList =
+    server != null && (server.holdingPrevious || (server.folder !== 'all' && server.listPending));
 
   // A phone has one control for the folders (ChatFolderPicker) instead of the row of chips.
   const showFolderRail = !phone;
@@ -783,10 +826,10 @@ export default function ChatInboxSidebar({
             />
           ) : null}
           <span className={phone ? 'shrink-0' : 'min-w-0 flex-1 truncate'} role="status">
-            {server?.loadFailed
+            {countUnknown
               ? '— conversaciones'
               : searching
-              ? `${filtered.length}${server?.hasMore ? '+' : ''} ${filtered.length === 1 ? 'resultado' : 'resultados'} en todas`
+              ? `${filtered.length}${server?.hasMore ? '+' : ''} ${filtered.length === 1 ? 'resultado' : 'resultados'} ${resultsIn}`
               : `${filtered.length}${server?.hasMore ? '+' : ''} ${filtered.length === 1 ? 'conversación' : 'conversaciones'}`}
           </span>
           {headerActions}
@@ -1296,7 +1339,9 @@ export default function ChatInboxSidebar({
           </div>
         ) : filtered.length === 0 ? (
           <div className="p-4 text-center text-sm text-text-muted">
-            {hasActiveFilters
+            {loadingList
+              ? 'Cargando conversaciones…'
+              : hasActiveFilters
               ? 'Sin resultados'
               : arconte
                 ? 'No hay conversaciones con documentos para este filtro.'

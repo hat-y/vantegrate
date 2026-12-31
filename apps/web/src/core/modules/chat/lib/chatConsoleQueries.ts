@@ -34,10 +34,20 @@ import {
 
 export const chatKeys = {
   all: ['chat-console'] as const,
-  conversations: (view: ChatViewKey, search: string, mode: ChatConsoleMode = 'sellium', filters?: ArconteFilters) =>
-    mode === 'arconte'
-      ? (['chat-console', 'conversations', view, search, 'arconte', filters ?? null] as const)
-      : (['chat-console', 'conversations', view, search] as const),
+  conversations: (
+    view: ChatViewKey,
+    search: string,
+    mode: ChatConsoleMode = 'sellium',
+    filters?: ArconteFilters,
+    folder = 'all',
+  ) => {
+    const key =
+      mode === 'arconte'
+        ? (['chat-console', 'conversations', view, search, 'arconte', filters ?? null] as const)
+        : (['chat-console', 'conversations', view, search] as const);
+    // Without a folder the key is the one the empty pane reads.
+    return folder === 'all' ? key : ([...key, { folder }] as const);
+  },
   counts: (mode: ChatConsoleMode = 'sellium') =>
     mode === 'arconte'
       ? (['chat-console', 'view-counts', 'arconte'] as const)
@@ -99,16 +109,16 @@ export function mergeFirstPage(
 export function useConversationsQuery(
   view: ChatViewKey,
   search = '',
-  options: { mode?: ChatConsoleMode; filters?: ArconteFilters } = {},
+  options: { mode?: ChatConsoleMode; filters?: ArconteFilters; folder?: string } = {},
 ) {
-  const { mode = 'sellium', filters } = options;
+  const { mode = 'sellium', filters, folder = 'all' } = options;
   const term = search.trim();
   const queryClient = useQueryClient();
-  const queryKey = chatKeys.conversations(view, term, mode, filters);
+  const queryKey = chatKeys.conversations(view, term, mode, filters, folder);
   const query = useInfiniteQuery({
     queryKey,
     queryFn: ({ pageParam, signal }) =>
-      listConversations({ view, mode, filters, search: term, cursor: pageParam, signal }),
+      listConversations({ view, mode, filters, folder, search: term, cursor: pageParam, signal }),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.nextCursor ?? undefined,
     // A new view keeps the rows already on screen until its own page arrives.
@@ -120,10 +130,15 @@ export function useConversationsQuery(
     let stopped = false;
     const timer = setInterval(() => {
       if (!shouldPoll(queryClient.getQueryState(queryKey)?.fetchStatus, document.hidden)) return;
-      listConversations({ view, mode, filters, search: term })
+      listConversations({ view, mode, filters, folder, search: term })
         .then((fresh) => {
           if (stopped) return;
-          queryClient.setQueryData<ConversationPages>(queryKey, (data) => mergeFirstPage(data, fresh));
+          queryClient.setQueryData<ConversationPages>(queryKey, (data) =>
+            // A chat can leave a folder: with one page loaded, the fresh one is the whole list.
+            data && folder !== 'all' && data.pages.length === 1
+              ? { ...data, pages: [fresh] }
+              : mergeFirstPage(data, fresh),
+          );
         })
         .catch(() => {
           // The next tick tries again; the loaded rows stay.
@@ -135,7 +150,7 @@ export function useConversationsQuery(
     };
     // `key` stands for the query key (a new array each render).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [queryClient, view, term, key, mode, filters]);
+  }, [queryClient, view, term, key, mode, filters, folder]);
 
   return query;
 }
@@ -180,6 +195,22 @@ export function patchConversation(queryClient: QueryClient, conversation: ChatCo
       }),
     }));
     return touched ? { ...data, pages } : data;
+  });
+}
+
+/** Files one conversation in every loaded page (`null`: "Sin carpeta"). Does not refetch the list. */
+export function fileCachedConversation(queryClient: QueryClient, conversationId: string, folderId: string | null) {
+  queryClient.setQueriesData<ConversationPages>({ queryKey: ['chat-console', 'conversations'] }, (data) => {
+    if (!data?.pages) return data;
+    return {
+      ...data,
+      pages: data.pages.map((page) => ({
+        ...page,
+        conversations: page.conversations.map((row) =>
+          row.id === conversationId ? { ...row, folderId: folderId ?? undefined } : row,
+        ),
+      })),
+    };
   });
 }
 
@@ -309,18 +340,7 @@ export function useFileMutation(conversationId: string, onFiled: (folderId: stri
       const snapshots = queryClient.getQueriesData<ConversationPages>({
         queryKey: ['chat-console', 'conversations'],
       });
-      queryClient.setQueriesData<ConversationPages>({ queryKey: ['chat-console', 'conversations'] }, (data) => {
-        if (!data?.pages) return data;
-        return {
-          ...data,
-          pages: data.pages.map((page) => ({
-            ...page,
-            conversations: page.conversations.map((row) =>
-              row.id === conversationId ? { ...row, folderId: folderId ?? undefined } : row,
-            ),
-          })),
-        };
-      });
+      fileCachedConversation(queryClient, conversationId, folderId);
       return { snapshots };
     },
     onError: (_err, _folderId, context) => {
