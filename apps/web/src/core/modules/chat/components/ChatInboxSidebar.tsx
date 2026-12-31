@@ -389,10 +389,8 @@ export default function ChatInboxSidebar({
 
   function applyPanelCriteria(next: FilterCriterion[]) {
     setAppliedCriteria(next);
-    const chips = chipsFromCriteria(next, {
-      status: 'all',
-      folder: folderFilter,
-    });
+    // The chosen chip is one of the conditions: without a folder in them there is none.
+    const chips = chipsFromCriteria(next, { status: 'all', folder: 'all' });
     setFolderFilter(chips.folder);
     server?.setFolder(chips.folder);
   }
@@ -705,9 +703,9 @@ export default function ChatInboxSidebar({
   const hasActiveFilters =
     searching || appliedCriteria.length > 0 || folderFilter !== 'all' || view !== 'all';
 
-  // Several folders come only from the panel: each of them is chosen, and «Todas» is not.
+  // Several folders, or any of them, come only from the panel: «Todas» is not what is asked.
   const saidFolders = splitListCriteria(appliedCriteria).filter.folder;
-  const shownFolder = saidFolders?.includes(',') ? saidFolders : folderFilter;
+  const shownFolder = saidFolders ?? folderFilter;
   const folderChosen = (value: FolderFilter) => shownFolder.split(',').includes(value);
 
   // With the server, the folder it is asked for; alone, the chosen chip.

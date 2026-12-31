@@ -27,7 +27,7 @@ export interface ChatFolderPickerProps {
   unfiled: number;
   /** The counts could not be loaded: they are «—», never the ones of another view. */
   countsUnknown?: boolean;
-  /** One folder, `none`, `all`, or several of them comma separated. */
+  /** One folder, `none`, `any`, `all`, or several of them comma separated. */
   current: FolderFilter;
   canManage: boolean;
   pending: boolean;
@@ -52,7 +52,11 @@ export default function ChatFolderPicker(props: ChatFolderPickerProps) {
   const { folders, current, canManage, renamingId } = props;
   const chosen = current.split(',');
   const nameOf = (value: string) =>
-    value === 'none' ? 'Sin carpeta' : folders.find((f) => String(f.id) === value)?.label;
+    value === 'none'
+      ? 'Sin carpeta'
+      : value === 'any'
+        ? 'En alguna'
+        : folders.find((f) => String(f.id) === value)?.label;
   const currentName = chosen.map(nameOf).filter(Boolean).join(', ') || 'Todas';
 
   function close() {

@@ -427,6 +427,25 @@ describe('«es alguno de» lets the person choose several (S17)', () => {
     await shows('b1', 'b2');
   });
 
+  it.each([
+    ['está vacío', undefined, '__null', 'Buscar en Sin carpeta'],
+    ['es igual a', OTHER.id, '__eq', 'Buscar en Ventas'],
+  ])('«Quitar todo» takes off a folder asked with «%s»', async (_, value, operator, asked) => {
+    await open();
+    filterBy('folderId', value, operator);
+    await waitFor(() => expect(says()).toBe(asked));
+    clearFilters();
+    await waitFor(() => expect(says()).toBe('Buscar en todas las conversaciones'));
+    expect(pressedChips()).toEqual(['Todas']);
+  });
+
+  it('«no está vacío» marks no chip: neither «Todas» nor one folder is what is asked', async () => {
+    await open();
+    filterBy('folderId', undefined, '__notnull');
+    await waitFor(() => expect(says()).toBe('Buscar en las carpetas elegidas'));
+    expect(pressedChips()).toEqual([]);
+  });
+
   it('Escape closes the panel back to its button', async () => {
     await open();
     const panel = panelWith('folderId');

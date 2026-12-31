@@ -61,3 +61,5 @@ Block 3 (clarity) follows. Block 4 (the reload) goes in `feat/new-version-notice
 - L14 (user, verbatim): "Hace eso lo de lo sin urgencia para mi hay que tenerlo, los tab cyrcle tampoco estan bien dados". Read as: the five pending items, and the ring «Por estado» to bars (L9 decided).
 - L15 (found): the panel filters the loaded rows for every condition, not only for several folders; S13 covers them all.
 - L16 (found in T6): «es alguno de» shows a single select, so today nobody can choose several folders; T8 adds it, only for the console. `folder=any` answers «carpeta no está vacía».
+- L17 (evidence): `scripts/check.sh` exit 0 on dd81eeb7; contracts `chat` (268) and `core` (716, `rls_isolation` included) exit 0; native review approved without findings. Independent verification with a browser: S12-S16 PASS, S17 failed in one case, «Quitar todo» kept a folder asked with «está vacío» or «es igual a»; fixed with tests, and «no está vacío» no longer marks «Todas».
+- L18 (found, there before, not touched): on a phone the top 16 px of the thread header sit under the app header and cut the name.
