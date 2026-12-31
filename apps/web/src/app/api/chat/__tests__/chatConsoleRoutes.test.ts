@@ -40,6 +40,14 @@ afterEach(async () => {
   await stub.close();
 });
 
+describe('GET /api/chat/conversations: the folder of the list (S11)', () => {
+  it('forwards folder with the rest of the query', async () => {
+    const query = `?limit=100&scope=arconte&view=review&folder=${ID}&cursor=abc`;
+    await list.GET(incoming('GET', `/api/chat/conversations${query}`));
+    expect(stub.requests.at(-1)!.url).toBe(`/api/chat/conversations${query}`);
+  });
+});
+
 describe('POST /api/chat/conversations/[id]/summarize (T65 Next BFF route)', () => {
   it('forwards Host and the session cookie, relays status and body', async () => {
     backendReply = {

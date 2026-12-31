@@ -119,6 +119,8 @@ export interface ListConversationsArgs {
   filters?: ArconteFilters;
   /** Server-side text search (`search` param of the list route). */
   search?: string;
+  /** One folder, or `none` for the unfiled ones; absent or `all` asks for every folder. */
+  folder?: string;
   /** `nextCursor` of the previous page. */
   cursor?: string;
   /** Aborted when the view or the search changes, so the old page cannot land late. */
@@ -145,9 +147,12 @@ export function listConversations({
   mode = 'sellium',
   cursor,
   signal,
+  folder,
   ...list
 }: ListConversationsArgs): Promise<ChatConversationPageDto> {
   const qs = new URLSearchParams({ limit: String(LIST_LIMIT), ...listFilterParams(mode, list) });
+  // Only the list: the folder counts are of every folder.
+  if (folder && folder !== 'all') qs.set('folder', folder);
   if (cursor) qs.set('cursor', cursor);
   return chatFetch<ChatConversationPageDto>(`/api/chat/conversations?${qs}`, { signal });
 }

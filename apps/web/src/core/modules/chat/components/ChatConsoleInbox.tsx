@@ -5,8 +5,8 @@
  * through the BFF with react-query: the list of the selected view (T61
  * filters), the view bar counts, and the folders (T62, as `GET /api/chat/folders`
  * exposes them). It hands the result to the core inbox sidebar, which keeps the
- * folder rail, drag and drop and rendering. Search (debounced) and "Cargar más"
- * paging go to the API.
+ * folder rail, drag and drop and rendering. Search (debounced), the chosen folder
+ * and "Cargar más" paging go to the API.
  */
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -24,6 +24,7 @@ import {
   toConsoleConversation,
   toConsoleFolder,
 } from '@/core/modules/chat/lib/consoleConversation';
+import type { FolderFilter } from '@/core/modules/chat/lib/conversationFilterMatch';
 import { ChatConsoleModeProvider } from './ChatConsoleMode';
 import { ChatViewsContext } from './ChatViewsContext';
 import { type ChatConsoleMode, type ChatViewKey } from './chatConsoleModel';
@@ -135,7 +136,10 @@ export default function ChatConsoleInbox({
   // A search looks in every conversation: the view filters do not apply to it.
   const listView = term ? 'all' : view;
   const listFilters = arconte ? filters : undefined;
-  const list = useConversationsQuery(listView, term, { mode, filters: listFilters });
+  const [folder, setFolder] = useState<FolderFilter>('all');
+  const list = useConversationsQuery(listView, term, { mode, filters: listFilters, folder });
+  const [shownFolder, setShownFolder] = useState<FolderFilter>('all');
+  if (list.data && !list.isPlaceholderData && shownFolder !== folder) setShownFolder(folder);
   const counts = useViewCountsQuery(mode);
   // The folders are counted with what the list is asking for.
   const folders = useFoldersQuery(mode, true, { view: listView, search: term, filters: listFilters });
@@ -174,9 +178,13 @@ export default function ChatConsoleInbox({
       loadMore: () => void list.fetchNextPage(),
       refresh: () => void invalidateConsole(queryClient),
       holdingPrevious: list.isPlaceholderData,
+      folder,
+      setFolder,
+      shownFolder,
+      listPending: list.isPending || list.isPlaceholderData,
       arconte: arconte ? { filters: typedFilters, setFilters: setTypedFilters } : undefined,
     }),
-    [loadFailed, foldersFailed, counts.isError, counts.data, view, search, list, queryClient, arconte, typedFilters],
+    [loadFailed, foldersFailed, counts.isError, counts.data, view, search, list, queryClient, arconte, typedFilters, folder, shownFolder],
   );
 
   const problem = list.isError && !list.isFetchNextPageError
