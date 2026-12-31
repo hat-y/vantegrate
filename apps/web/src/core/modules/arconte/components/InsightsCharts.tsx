@@ -2,12 +2,13 @@
 
 /**
  * Charts of Estadísticas, as small SVG components (the app has no chart library): an area chart
- * with a keyboard-reachable cursor and a donut with its legend. Colors are the
- * design-system tokens, through Tailwind classes (`stroke-primary`, `bg-status-info`...), never
+ * with a keyboard-reachable cursor and the straight bars of the statuses. Colors are
+ * the design-system tokens, through Tailwind classes (`stroke-primary`, `bg-status-info`...), never
  * a literal color.
  */
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { BarList } from '@/core/components/ui/BarList';
 import type { ArconteInsightsSlice } from '../lib/contract';
 import { SOURCE_LONG_LABEL, STATUS_LABEL, type DocumentSource, type DocumentStatus } from '../lib/contract';
 import { formatNumber, isoToDmy } from '../lib/format';
@@ -193,77 +194,34 @@ export function VolumeChart({ series, weekly }: { series: ArconteInsightsSlice[]
   );
 }
 
-const STATUS_STYLE: Record<DocumentStatus, { stroke: string; dot: string; chip: string }> = {
-  processing: { stroke: 'stroke-status-info', dot: 'bg-status-info', chip: 'bg-status-info-soft text-status-info' },
-  review: { stroke: 'stroke-status-warning', dot: 'bg-status-warning', chip: 'bg-status-warning-soft text-status-warning' },
-  validated: { stroke: 'stroke-text-muted', dot: 'bg-text-muted', chip: 'bg-surface-alt text-text-muted' },
-  approved: { stroke: 'stroke-status-success', dot: 'bg-status-success', chip: 'bg-status-success-soft text-status-success' },
-  exported: { stroke: 'stroke-primary', dot: 'bg-primary', chip: 'bg-primary-soft text-primary' },
-  error: { stroke: 'stroke-status-danger', dot: 'bg-status-danger', chip: 'bg-status-danger-soft text-status-danger' },
-  voided: { stroke: 'stroke-text-muted', dot: 'bg-text-muted', chip: 'bg-surface-alt text-text-muted' },
+const STATUS_STYLE: Record<DocumentStatus, string> = {
+  processing: 'bg-status-info',
+  review: 'bg-status-warning',
+  validated: 'bg-text-muted',
+  approved: 'bg-status-success',
+  exported: 'bg-primary',
+  error: 'bg-status-danger',
+  voided: 'bg-text-muted',
 };
 
-/** Documents per status: donut and legend with counts and share. */
-export function StatusDonut({ slices }: { slices: ArconteInsightsSlice[] }) {
+/** Documents per status: the total, and one bar each with its count and share of that total. */
+export function StatusBars({ slices }: { slices: ArconteInsightsSlice[] }) {
   const total = slices.reduce((sum, s) => sum + s.total, 0);
-  const R = 40;
-  const C = 2 * Math.PI * R;
-  const gap = 1.2;
-  const offsets = slices.map((_, i) =>
-    slices.slice(0, i).reduce((sum, s) => sum + (total ? s.total / total : 0) * C, 0),
-  );
-  const label = `Documentos por estado: ${slices.map((s) => `${STATUS_LABEL[s.key as DocumentStatus] ?? s.key} ${s.total}`).join(', ')}`;
+  const bars = slices.map((s) => ({
+    key: s.key,
+    label: STATUS_LABEL[s.key as DocumentStatus] ?? s.key,
+    value: s.total,
+    detail: `${total ? formatNumber((s.total / total) * 100, 1, 1) : '0,0'}%`,
+    amount: formatNumber(s.total, 0, 0),
+    tone: STATUS_STYLE[s.key as DocumentStatus] ?? 'bg-text-muted',
+  }));
   return (
-    <div className="flex flex-1 flex-col items-center gap-6 p-6">
-      <div className="relative size-44">
-        <svg viewBox="0 0 100 100" role="img" aria-label={label} className="size-full -rotate-90">
-          {slices.map((s, i) => {
-            const style = STATUS_STYLE[s.key as DocumentStatus];
-            const share = total ? s.total / total : 0;
-            const len = Math.max(0, share * C - gap);
-            const node = style && s.total > 0 ? (
-              <circle
-                key={s.key}
-                cx={50}
-                cy={50}
-                r={R}
-                fill="none"
-                strokeWidth={12}
-                className={style.stroke}
-                strokeDasharray={`${len} ${C - len}`}
-                strokeDashoffset={-offsets[i]}
-              >
-                <title>{`${STATUS_LABEL[s.key as DocumentStatus]}: ${s.total}`}</title>
-              </circle>
-            ) : null;
-            return node;
-          })}
-          {total === 0 ? <circle cx={50} cy={50} r={R} fill="none" strokeWidth={12} className="stroke-surface-alt" /> : null}
-        </svg>
-        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-          <b className="font-mono text-2xl font-bold leading-8">{formatNumber(total, 0, 0)}</b>
-          <span className="text-xs font-semibold uppercase leading-4 tracking-wider text-text-muted">Documentos</span>
-        </div>
-      </div>
-      <ul className="m-0 flex w-full list-none flex-col gap-1 border-t border-border-subtle p-0 pt-2">
-        {slices.map((s) => {
-          const style = STATUS_STYLE[s.key as DocumentStatus];
-          return (
-            <li key={s.key} className="flex items-center justify-between rounded-lg px-2 py-1.5 hover:bg-surface-alt">
-              <span className="flex items-center gap-2.5 text-xs font-semibold">
-                <span aria-hidden="true" className={`size-3 flex-none rounded-full ${style?.dot ?? 'bg-text-muted'}`} />
-                {STATUS_LABEL[s.key as DocumentStatus] ?? s.key}
-              </span>
-              <span className="flex items-center gap-2">
-                <span className="font-mono text-xs font-bold">{formatNumber(s.total, 0, 0)}</span>
-                <span className={`min-w-16 rounded px-2 py-0.5 text-center text-xs font-bold ${style?.chip ?? ''}`}>
-                  {total ? formatNumber((s.total / total) * 100, 1, 1) : '0,0'}%
-                </span>
-              </span>
-            </li>
-          );
-        })}
-      </ul>
+    <div className="p-5">
+      <p data-testid="status-total" className="mb-4 flex items-baseline gap-2">
+        <b className="font-mono text-2xl font-bold leading-8 tabular-nums">{formatNumber(total, 0, 0)}</b>
+        <span className="text-xs font-semibold text-text-muted">documentos</span>
+      </p>
+      <BarList bars={bars} label="Documentos por estado" max={total} layout="above" />
     </div>
   );
 }

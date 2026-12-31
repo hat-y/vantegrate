@@ -2,7 +2,7 @@
 
 /**
  * ChatInboxSidebar — conversation list with HITL chips + org folders +
- * Salesforce-like FilterPanel (AND-only, local criteria).
+ * Salesforce-like FilterPanel (AND-only; asked to the server when wired to it).
  *
  * Lives in src/core — shared console chrome (folder rail + DnD).
  * Folder manage matches back `requireAdmin` (no seeded manage_folders grant).
@@ -74,7 +74,7 @@ import {
   conversationMatchesCriteria,
   criteriaFromChipChange,
   chipsFromCriteria,
-  folderToAsk,
+  splitListCriteria,
 } from '@/core/modules/chat/lib/conversationFilterMatch';
 
 import './chatFolderDnD.css';
@@ -235,7 +235,9 @@ export default function ChatInboxSidebar({
   const { breakpoint, listWidth } = useChatConsoleChrome();
   const phone = breakpoint === 'phone';
   const [folderFilter, setFolderFilter] = useState<FolderFilter>('all');
-  const [appliedCriteria, setAppliedCriteria] = useState<FilterCriterion[]>([]);
+  const [localCriteria, setLocalCriteria] = useState<FilterCriterion[]>([]);
+  const appliedCriteria = server?.criteria ?? localCriteria;
+  const setAppliedCriteria = server?.setCriteria ?? setLocalCriteria;
   const [moveError, setMoveError] = useState<string | null>(null);
   // Moves the server has not confirmed: shown at once, dropped if they fail.
   const [moving, setMoving] = useState<ReadonlyMap<string, string | null>>(new Map());
@@ -310,16 +312,14 @@ export default function ChatInboxSidebar({
     [conversations, moving],
   );
   const filtered = useMemo(() => {
-    // The server filters by the folder it is asked for. Here the rows only have to still be of
-    // the folder they came for, so one that was just moved out leaves at once.
-    const byServer = server != null && (server.folder !== 'all' || server.shownFolder !== 'all');
-    const criteria = byServer ? appliedCriteria.filter((c) => c.field !== 'folderId') : appliedCriteria;
+    // The server answers most conditions. Here the rows only have to still meet what they came
+    // for, so a chat just moved, closed or taken leaves at once; rows held from the previous
+    // question are not filtered by the next one.
+    const criteria = server ? [...server.answered, ...server.local] : appliedCriteria;
     const q = searchQuery.trim().toLowerCase();
     const qDigits = q.replace(/\D/g, '');
     return rows.filter((c) => {
       if (!conversationMatchesCriteria(c, criteria)) return false;
-      const shown = server?.shownFolder ?? 'all';
-      if (shown !== 'all' && !sameFolderId(c.folderId, shown === 'none' ? null : shown)) return false;
       // A search looks in every loaded conversation; the view only applies without one.
       const viewDef = views.find((v) => v.key === view);
       // While the new page is in flight the rows are the previous view. Dropping
@@ -389,12 +389,10 @@ export default function ChatInboxSidebar({
 
   function applyPanelCriteria(next: FilterCriterion[]) {
     setAppliedCriteria(next);
-    const chips = chipsFromCriteria(next, {
-      status: 'all',
-      folder: folderFilter,
-    });
+    // The chosen chip is one of the conditions: without a folder in them there is none.
+    const chips = chipsFromCriteria(next, { status: 'all', folder: 'all' });
     setFolderFilter(chips.folder);
-    server?.setFolder(folderToAsk(chips.folder, next));
+    server?.setFolder(chips.folder);
   }
 
   function openFolderMenu(folderId: string, x: number, y: number) {
@@ -705,14 +703,34 @@ export default function ChatInboxSidebar({
   const hasActiveFilters =
     searching || appliedCriteria.length > 0 || folderFilter !== 'all' || view !== 'all';
 
+  // Several folders, or any of them, come only from the panel: «Todas» is not what is asked.
+  const saidFolders = splitListCriteria(appliedCriteria).filter.folder;
+  const shownFolder = saidFolders ?? folderFilter;
+  const folderChosen = (value: FolderFilter) => shownFolder.split(',').includes(value);
+
   // With the server, the folder it is asked for; alone, the chosen chip.
   const countedFolder = server ? server.folder : folderFilter;
+  const oneFolder = folders.find((f) => sameFolderId(f.id, countedFolder));
   const resultsIn =
-    countedFolder === 'all' ? 'en todas' : countedFolder === 'none' ? 'sin carpeta' : 'en la carpeta';
+    countedFolder === 'all'
+      ? 'en todas'
+      : countedFolder === 'none'
+        ? 'sin carpeta'
+        : oneFolder
+          ? 'en la carpeta'
+          : 'en las carpetas elegidas';
+  // The search looks where the list does.
+  const searchLabel = arconte
+    ? 'Buscar proveedor, comprobante o código'
+    : countedFolder === 'all'
+      ? 'Buscar en todas las conversaciones'
+      : `Buscar en ${countedFolder === 'none' ? 'Sin carpeta' : (oneFolder?.label ?? 'las carpetas elegidas')}`;
   // The rows on screen are of another folder: their number would not be true.
-  const countUnknown = server?.loadFailed || (server != null && server.folder !== server.shownFolder);
+  const countUnknown = server?.loadFailed || server?.stale;
   const loadingList =
-    server != null && (server.holdingPrevious || (server.folder !== 'all' && server.listPending));
+    server != null && (server.holdingPrevious || (server.narrowed && server.listPending));
+  // Some condition only filtered the loaded rows: their number is not a total.
+  const partial = (server?.local.length ?? 0) > 0;
 
   // A phone has one control for the folders (ChatFolderPicker) instead of the row of chips.
   const showFolderRail = !phone;
@@ -766,10 +784,10 @@ export default function ChatInboxSidebar({
             className={`w-full rounded-lg border border-border-subtle bg-surface pl-9 pr-9 text-text-main outline-none placeholder:text-text-placeholder focus:border-primary focus:ring-1 focus:ring-primary ${
               phone ? 'h-11 text-base' : 'h-8 text-sm'
             }`}
-            placeholder={arconte ? 'Buscar proveedor, comprobante o código' : 'Buscar en todas las conversaciones'}
+            placeholder={searchLabel}
             type="search"
             data-search="list"
-            aria-label={arconte ? 'Buscar proveedor, comprobante o código' : 'Buscar en todas las conversaciones'}
+            aria-label={searchLabel}
           />
           {searching ? (
             <button
@@ -797,7 +815,7 @@ export default function ChatInboxSidebar({
               folders={railOrder.flatMap((id) => folders.filter((f) => sameFolderId(f.id, id)))}
               unfiled={unfiled}
               countsUnknown={server?.foldersFailed}
-              current={folderFilter}
+              current={shownFolder}
               canManage={canManageFolders}
               pending={pending}
               error={manageError ?? createFolderError}
@@ -828,6 +846,8 @@ export default function ChatInboxSidebar({
           <span className={phone ? 'shrink-0' : 'min-w-0 flex-1 truncate'} role="status">
             {countUnknown
               ? '— conversaciones'
+              : partial
+              ? `${filtered.length} entre las cargadas`
               : searching
               ? `${filtered.length}${server?.hasMore ? '+' : ''} ${filtered.length === 1 ? 'resultado' : 'resultados'} ${resultsIn}`
               : `${filtered.length}${server?.hasMore ? '+' : ''} ${filtered.length === 1 ? 'conversación' : 'conversaciones'}`}
@@ -976,7 +996,7 @@ export default function ChatInboxSidebar({
                         }
                       >
                         <FolderDropChip
-                          active={folderFilter === 'all'}
+                          active={folderChosen('all')}
                           draggable={folderChipsReorderable}
                           onClick={() => {
                             if (suppressChipClickRef.current) {
@@ -1051,7 +1071,7 @@ export default function ChatInboxSidebar({
                         }
                       >
                         <FolderDropChip
-                          active={folderFilter === 'none'}
+                          active={folderChosen('none')}
                           highlight={convDropTarget === 'none'}
                           dropFlash={dropFlash === 'none'}
                           receiveTick={dropFlash === 'none' ? receiveTick : 0}
@@ -1179,7 +1199,7 @@ export default function ChatInboxSidebar({
                       }
                     >
                       <FolderDropChip
-                        active={folderFilter === folderId}
+                        active={folderChosen(folderId)}
                         highlight={convDropTarget === folderId}
                         dropFlash={dropFlash === folderId}
                         receiveTick={

@@ -27,6 +27,7 @@ export interface ChatFolderPickerProps {
   unfiled: number;
   /** The counts could not be loaded: they are «—», never the ones of another view. */
   countsUnknown?: boolean;
+  /** One folder, `none`, `any`, `all`, or several of them comma separated. */
   current: FolderFilter;
   canManage: boolean;
   pending: boolean;
@@ -49,12 +50,14 @@ export interface ChatFolderPickerProps {
 export default function ChatFolderPicker(props: ChatFolderPickerProps) {
   const [open, setOpen] = useState(false);
   const { folders, current, canManage, renamingId } = props;
-  const currentName =
-    current === 'all'
-      ? 'Todas'
-      : current === 'none'
-        ? 'Sin carpeta'
-        : (folders.find((f) => String(f.id) === current)?.label ?? 'Todas');
+  const chosen = current.split(',');
+  const nameOf = (value: string) =>
+    value === 'none'
+      ? 'Sin carpeta'
+      : value === 'any'
+        ? 'En alguna'
+        : folders.find((f) => String(f.id) === value)?.label;
+  const currentName = chosen.map(nameOf).filter(Boolean).join(', ') || 'Todas';
 
   function close() {
     setOpen(false);
@@ -65,14 +68,14 @@ export default function ChatFolderPicker(props: ChatFolderPickerProps) {
   const choice = (value: FolderFilter, label: string) => (
     <button
       type="button"
-      aria-pressed={current === value}
+      aria-pressed={chosen.includes(value)}
       onClick={() => {
         props.onSelect(value);
         close();
       }}
-      className={`${ROW} ${current === value ? 'bg-primary-soft font-semibold' : ''}`}
+      className={`${ROW} ${chosen.includes(value) ? 'bg-primary-soft font-semibold' : ''}`}
     >
-      <Check className={`h-4 w-4 shrink-0 ${current === value ? '' : 'invisible'}`} aria-hidden />
+      <Check className={`h-4 w-4 shrink-0 ${chosen.includes(value) ? '' : 'invisible'}`} aria-hidden />
       <span className="min-w-0 break-words">{label}</span>
     </button>
   );

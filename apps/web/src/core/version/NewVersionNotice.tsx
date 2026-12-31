@@ -7,9 +7,28 @@
  */
 
 import React, { useEffect, useState } from 'react';
+import { usePathname } from 'next/navigation';
 import { X } from 'lucide-react';
 
 export const CHECK_EVERY_MS = 5 * 60_000;
+
+/** A chat open in either app: `/sellium/chat-console/<id>` or `/arconte/consola/<id>`. */
+const OPEN_CHAT = /^\/(?:sellium\/chat-console|arconte\/consola)\/[^/]/;
+
+/** On a phone, above the bottom bar. */
+const ABOVE_BOTTOM_BAR =
+  'max-md:bottom-[calc(6rem+env(safe-area-inset-bottom))] max-md:right-4';
+
+/**
+ * On a phone with a chat open the bottom holds the reply box, and the top of the chat the way back:
+ * the only free band is the app header (56 px, z-50), so the notice sits over it, no taller. It steps
+ * aside while the full screen panel of details (a side panel with tabs) closes from that band.
+ */
+const OVER_APP_HEADER = [
+  'max-md:bottom-auto max-md:top-[env(safe-area-inset-top)] max-md:left-2 max-md:right-2 max-md:z-50',
+  'max-md:gap-2 max-md:py-0 max-md:pl-3',
+  'max-md:[body:has(aside_[role=tablist])_&]:hidden',
+].join(' ');
 
 /** The build that is serving; `null` when it could not be known (restarting, no network, no session). */
 async function servedBuild(): Promise<string | null> {
@@ -34,6 +53,7 @@ export function NewVersionNotice({
   const [own] = useState(buildId);
   const [served, setServed] = useState<string | null>(null);
   const [closed, setClosed] = useState<string | null>(null);
+  const chatOpen = OPEN_CHAT.test(usePathname() ?? '');
 
   useEffect(() => {
     if (own === null) return;
@@ -63,12 +83,15 @@ export function NewVersionNotice({
       {behind ? (
         <section
           aria-label="Versión nueva"
-          // Below, away from the search, the filters and «Nuevo»; on a phone, above the bottom bar.
-          className="fixed bottom-4 left-4 z-40 flex max-w-sm items-center gap-3 rounded-xl border border-border-subtle bg-surface py-2 pl-4 pr-1 shadow-card max-md:bottom-[calc(6rem+env(safe-area-inset-bottom))] max-md:right-4 max-md:max-w-none"
+          // Below, away from the search, the filters and «Nuevo»; a phone has its own places.
+          className={`fixed bottom-4 left-4 z-40 flex max-w-sm items-center gap-3 rounded-xl border border-border-subtle bg-surface py-2 pl-4 pr-1 shadow-card max-md:max-w-none ${
+            chatOpen ? OVER_APP_HEADER : ABOVE_BOTTOM_BAR
+          }`}
         >
           <div className="min-w-0 flex-1">
             <p className="text-sm font-semibold text-text-main">Hay una versión nueva</p>
-            <p className="text-xs text-text-muted">Guardá lo que estés escribiendo.</p>
+            {/* On the narrowest phones it does not fit in the header; the live region still says it. */}
+            <p className={`text-xs text-text-muted ${chatOpen ? 'max-[359px]:hidden' : ''}`}>Guardá lo que estés escribiendo.</p>
           </div>
           <button
             type="button"

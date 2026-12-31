@@ -976,6 +976,64 @@ async fn with_arconte_documents(
     Ok(())
 }
 
+/// Most values one comma separated filter takes.
+const MAX_CHANNEL_VALUES: usize = 20;
+const MAX_FOLDER_VALUES: usize = 50;
+
+/// `channel`: one channel or several, comma separated.
+fn channels_filter(raw: &str) -> Result<Vec<ChatChannel>, ApiError> {
+    let invalid = || {
+        ApiError::validation(vec![field(
+            "/channel",
+            "channel must be Whatsapp, Instagram, TikTok, Web or Email, or up to 20 of them separated by commas",
+        )])
+    };
+    if raw.split(',').count() > MAX_CHANNEL_VALUES {
+        return Err(invalid());
+    }
+    let mut channels = Vec::new();
+    for value in raw.split(',') {
+        let channel = ChatChannel::parse(value).ok_or_else(invalid)?;
+        if !channels.contains(&channel) {
+            channels.push(channel);
+        }
+    }
+    Ok(channels)
+}
+
+/// `folder`: a folder id or `none` (unfiled), several of them comma separated, or `any` alone
+/// (in some folder).
+fn folder_filter(raw: &str) -> Result<FolderFilter, ApiError> {
+    let invalid = || {
+        ApiError::validation(vec![field(
+            "/folder",
+            "folder must be a UUID or none, up to 50 of them separated by commas, or any",
+        )])
+    };
+    if raw == "any" {
+        return Ok(FolderFilter::Filed);
+    }
+    if raw.split(',').count() > MAX_FOLDER_VALUES {
+        return Err(invalid());
+    }
+    let (mut ids, mut unfiled) = (Vec::new(), false);
+    for value in raw.split(',') {
+        if value == "none" {
+            unfiled = true;
+        } else {
+            let id = Uuid::parse_str(value).map_err(|_| invalid())?;
+            if !ids.contains(&id) {
+                ids.push(id);
+            }
+        }
+    }
+    Ok(match ids[..] {
+        [] => FolderFilter::Unfiled,
+        [id] if !unfiled => FolderFilter::Folder(id),
+        _ => FolderFilter::Among { ids, unfiled },
+    })
+}
+
 /// The filters of the conversation list, without its folder and page; the folder counts take the
 /// same ones. `None` when the Arconte filters contradict each other (nothing can match). The
 /// flag says whether the request runs in Arconte scope.
@@ -987,12 +1045,7 @@ fn conversation_filter(
     let me = principal.user.id;
     let mut filter = ConversationFilter::default();
     if let Some(raw) = params.get(&["channel"])? {
-        filter.channel = Some(ChatChannel::parse(raw).ok_or_else(|| {
-            ApiError::validation(vec![field(
-                "/channel",
-                "channel must be Whatsapp, Instagram, TikTok, Web or Email",
-            )])
-        })?);
+        filter.channels = channels_filter(raw)?;
     }
     // `onlyNeedsHuman=false` is no filter (TS); `needs_human=false` filters.
     filter.needs_human = match params.flag(&["needs_human"])? {
@@ -1065,10 +1118,7 @@ async fn list_conversations(
     };
     let folder = match params.get(&["folder", "folderId"])? {
         None => FolderFilter::Any,
-        Some("none") => FolderFilter::Unfiled,
-        Some(raw) => FolderFilter::Folder(Uuid::parse_str(raw).map_err(|_| {
-            ApiError::validation(vec![field("/folder", "folder must be a UUID or none")])
-        })?),
+        Some(raw) => folder_filter(raw)?,
     };
     let (filter, in_arconte) = conversation_filter(&params, &licence, &guard.principal)?;
     let Some(mut filter) = filter else {

@@ -8,7 +8,8 @@
  * provider the bar keeps counting the loaded conversations.
  */
 
-import { createContext } from 'react';
+import { createContext, type Dispatch, type SetStateAction } from 'react';
+import type { FilterCriterion } from '@/core/lib/filterOperators';
 import type { ChatViewCountsDto } from '@vantegrate/api-types';
 import type { ArconteFilters } from '@/core/modules/arconte/lib/console';
 import type { ChatViewKey } from './chatConsoleModel';
@@ -42,11 +43,21 @@ export interface ChatViewsState {
    * hide them while the new page is in flight, or the list flashes empty.
    */
   holdingPrevious: boolean;
-  /** The folder the server list is asked for. */
+  /** The folders the server list is asked for. */
   folder: FolderFilter;
+  /** The folder chosen in the rail. */
   setFolder: (folder: FolderFilter) => void;
-  /** The folder of the rows on screen: the previous one while the next loads. */
-  shownFolder: FolderFilter;
+  /** The conditions of the filter panel. */
+  criteria: FilterCriterion[];
+  setCriteria: Dispatch<SetStateAction<FilterCriterion[]>>;
+  /** The server list is asked for a folder or a panel condition. */
+  narrowed: boolean;
+  /** The rows on screen answer the previous folder or panel filter, while the next loads. */
+  stale: boolean;
+  /** What the server answered for the rows on screen: a chat that stops meeting it leaves. */
+  answered: FilterCriterion[];
+  /** The panel conditions only the loaded rows are filtered by. */
+  local: FilterCriterion[];
   /** The list asked for has not arrived yet. */
   listPending: boolean;
   /** Arconte mode only: the Canal / Estado / Proveedor filters of the server list. */

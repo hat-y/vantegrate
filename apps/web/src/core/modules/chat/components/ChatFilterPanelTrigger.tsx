@@ -15,6 +15,9 @@ import {
   isCriterionComplete,
 } from '@/core/lib/filterOperators';
 
+/** The most values of one field the list route accepts. */
+const MULTIPLE_CHOICE = { folderId: 50, channel: 20 };
+
 export interface ChatFilterPanelTriggerProps {
   folders: ChatFolder[];
   criteria: FilterCriterion[];
@@ -88,6 +91,7 @@ export default function ChatFilterPanelTrigger({
       {open ? (
         <FilterPanel
           fields={fields}
+          multipleChoice={MULTIPLE_CHOICE}
           criteria={draft}
           onChange={setDraft}
           logicMode="and"

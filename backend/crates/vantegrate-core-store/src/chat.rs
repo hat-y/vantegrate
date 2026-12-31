@@ -437,13 +437,20 @@ impl TenantTx {
     }
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum FolderFilter {
     #[default]
     Any,
     /// TS `folderId=none`: conversations in no folder.
     Unfiled,
     Folder(Uuid),
+    /// Conversations in any of these folders, or also in no folder when `unfiled`.
+    Among {
+        ids: Vec<Uuid>,
+        unfiled: bool,
+    },
+    /// Conversations in some folder.
+    Filed,
 }
 
 /// Position after which the next page starts: the last row of the previous page.
@@ -457,7 +464,8 @@ pub struct ConversationCursor {
 #[derive(Debug, Clone, Default)]
 pub struct ConversationFilter {
     pub folder: FolderFilter,
-    pub channel: Option<ChatChannel>,
+    /// Any of these channels; empty is every channel.
+    pub channels: Vec<ChatChannel>,
     pub needs_human: Option<bool>,
     pub is_hitl: Option<bool>,
     pub is_closed: Option<bool>,
@@ -712,7 +720,7 @@ impl TenantTx {
 }
 
 /// Which conversations a [`ConversationFilter`] selects (soft-deleted excluded), without the
-/// page: `$1`..`$16`, bound by [`bind_conversation_filter`]. The list and the folder counts share
+/// page: `$1`..`$17`, bound by [`bind_conversation_filter`]. The list and the folder counts share
 /// it, so they cannot disagree.
 fn conversation_where() -> String {
     let unread = unread_sql("console_conversations", "$11");
@@ -725,9 +733,9 @@ fn conversation_where() -> String {
     );
     format!(
         "deleted_at IS NULL \
-         AND (NOT $1 OR folder_id IS NULL) \
-         AND ($2::uuid IS NULL OR folder_id = $2) \
-         AND ($3::text IS NULL OR channel = $3) \
+         AND ((NOT $1 AND $2::uuid[] IS NULL) OR ($1 AND folder_id IS NULL) \
+              OR ($2::uuid[] IS NOT NULL AND folder_id = ANY($2::uuid[]))) \
+         AND ($3::text[] IS NULL OR channel = ANY($3::text[])) \
          AND ($4::bool IS NULL OR needs_human_intervention = $4) \
          AND ($5::bool IS NULL OR is_human_in_the_loop = $5) \
          AND ($6::bool IS NULL OR is_closed = $6) \
@@ -751,24 +759,28 @@ fn conversation_where() -> String {
          AND ($14::text IS NULL OR {latest_status} = $14) \
          AND ($15::text IS NULL \
               OR strpos(lower(COALESCE({latest_supplier}, '')), lower($15)) > 0) \
-         AND ($16::text IS NULL OR strpos(lower(session_key), lower($16)) > 0)"
+         AND ($16::text IS NULL OR strpos(lower(session_key), lower($16)) > 0) \
+         AND (NOT $17 OR folder_id IS NOT NULL)"
     )
 }
 
-/// The `$1`..`$16` of [`conversation_where`], in order.
+/// The `$1`..`$17` of [`conversation_where`], in order.
 fn bind_conversation_filter<'q, O>(
     query: QueryAs<'q, Postgres, O, PgArguments>,
     filter: &'q ConversationFilter,
 ) -> QueryAs<'q, Postgres, O, PgArguments> {
-    let (unfiled, folder) = match filter.folder {
-        FolderFilter::Any => (false, None),
+    let (unfiled, folders) = match &filter.folder {
+        FolderFilter::Any | FolderFilter::Filed => (false, None),
         FolderFilter::Unfiled => (true, None),
-        FolderFilter::Folder(id) => (false, Some(id)),
+        FolderFilter::Folder(id) => (false, Some(vec![*id])),
+        FolderFilter::Among { ids, unfiled } => (*unfiled, Some(ids.clone())),
     };
+    let channels: Option<Vec<&str>> =
+        (!filter.channels.is_empty()).then(|| filter.channels.iter().map(|c| c.as_str()).collect());
     query
         .bind(unfiled)
-        .bind(folder)
-        .bind(filter.channel.map(ChatChannel::as_str))
+        .bind(folders)
+        .bind(channels)
         .bind(filter.needs_human)
         .bind(filter.is_hitl)
         .bind(filter.is_closed)
@@ -782,6 +794,7 @@ fn bind_conversation_filter<'q, O>(
         .bind(filter.arconte.as_ref().and_then(|a| a.status.as_deref()))
         .bind(filter.arconte.as_ref().and_then(|a| a.supplier.as_deref()))
         .bind(filter.phone.as_deref())
+        .bind(filter.folder == FolderFilter::Filed)
 }
 
 impl TenantTx {
@@ -796,12 +809,12 @@ impl TenantTx {
         let sql = format!(
             "SELECT {CONV_COLS} FROM console_conversations \
              WHERE {matching} \
-               AND ($17::int IS NULL \
+               AND ($18::int IS NULL \
                     OR (CASE WHEN needs_human_intervention THEN 1 ELSE 0 END, \
-                        last_message_date, id) < ($17::int, $18::timestamptz, $19::uuid)) \
+                        last_message_date, id) < ($18::int, $19::timestamptz, $20::uuid)) \
              ORDER BY (CASE WHEN needs_human_intervention THEN 1 ELSE 0 END) DESC, \
                       last_message_date DESC, id DESC \
-             LIMIT $20",
+             LIMIT $21",
             matching = conversation_where()
         );
         let rows: Vec<ChatConversation> = bind_conversation_filter(sqlx::query_as(&sql), filter)

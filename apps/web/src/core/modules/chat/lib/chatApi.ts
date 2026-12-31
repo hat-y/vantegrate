@@ -119,8 +119,10 @@ export interface ListConversationsArgs {
   filters?: ArconteFilters;
   /** Server-side text search (`search` param of the list route). */
   search?: string;
-  /** One folder, or `none` for the unfiled ones; absent or `all` asks for every folder. */
+  /** Folder ids and `none` (comma separated), or `any`; absent or `all` asks for every folder. */
   folder?: string;
+  /** The filter panel's parameters (`listAsk`). */
+  panel?: Record<string, string>;
   /** `nextCursor` of the previous page. */
   cursor?: string;
   /** Aborted when the view or the search changes, so the old page cannot land late. */
@@ -128,11 +130,12 @@ export interface ListConversationsArgs {
 }
 
 /** What the list asks for, without the page: the folder counts ask the same. */
-export type ListFilters = Pick<ListConversationsArgs, 'view' | 'filters' | 'search'>;
+export type ListFilters = Pick<ListConversationsArgs, 'view' | 'filters' | 'search' | 'panel'>;
 
-function listFilterParams(
+/** What the view, the search and the Arconte filters send. */
+export function listFilterParams(
   mode: ChatConsoleMode,
-  { view, filters = NO_FILTERS, search }: ListFilters,
+  { view, filters = NO_FILTERS, search }: Omit<ListFilters, 'panel'>,
 ): Record<string, string> {
   const term = search?.trim();
   // A search looks in every conversation of the scope: the view does not apply to it.
@@ -148,9 +151,14 @@ export function listConversations({
   cursor,
   signal,
   folder,
+  panel,
   ...list
 }: ListConversationsArgs): Promise<ChatConversationPageDto> {
-  const qs = new URLSearchParams({ limit: String(LIST_LIMIT), ...listFilterParams(mode, list) });
+  const qs = new URLSearchParams({
+    limit: String(LIST_LIMIT),
+    ...listFilterParams(mode, list),
+    ...panel,
+  });
   // Only the list: the folder counts are of every folder.
   if (folder && folder !== 'all') qs.set('folder', folder);
   if (cursor) qs.set('cursor', cursor);
@@ -171,7 +179,7 @@ export function getViewCounts(mode: ChatConsoleMode = 'sellium'): Promise<ChatVi
 /** Query string of the folders: the filters of the list to count, or only the scope. */
 export function folderListQuery(mode: ChatConsoleMode, list?: ListFilters): string {
   if (!list) return SCOPE[mode];
-  const qs = new URLSearchParams(listFilterParams(mode, list)).toString();
+  const qs = new URLSearchParams({ ...listFilterParams(mode, list), ...list.panel }).toString();
   return qs ? `?${qs}` : '';
 }
 
