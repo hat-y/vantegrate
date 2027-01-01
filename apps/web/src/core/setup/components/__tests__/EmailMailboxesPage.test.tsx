@@ -181,6 +181,25 @@ const backToList = () => {
 const openDetail = async (name: RegExp | string = 'Facturas de proveedores') =>
   fireEvent.click(await screen.findByRole('button', { name: `Abrir casilla ${name}` }));
 
+/** Pins «today» without freezing timers. `Date.now` and `new Date()` move; explicit dates stay. */
+function pinToday(iso: string) {
+  const RealDate = globalThis.Date;
+  const fixed = RealDate.parse(iso);
+  class PinnedDate extends RealDate {
+    constructor(...args: [] | ConstructorParameters<typeof Date>) {
+      if (args.length === 0) super(fixed);
+      else super(...args);
+    }
+    static now() {
+      return fixed;
+    }
+  }
+  vi.stubGlobal('Date', PinnedDate);
+  return () => {
+    vi.stubGlobal('Date', RealDate);
+  };
+}
+
 describe('EmailMailboxesPage', () => {
   it('shows an empty state and creates the first mailbox with key, name and the Arconte destination', async () => {
     renderPage();
@@ -363,20 +382,39 @@ describe('EmailMailboxesPage', () => {
   });
 
   it('shows the status of the mailbox: address with copy, destination, reception, last mail', async () => {
-    mailboxes = [FACTURAS, REMITOS];
-    messages = { 'mb-1': [CONFIRMATION_MAIL, CREATED_MAIL] };
-    renderPage();
-    await openDetail();
-    const address = await screen.findByRole('region', { name: FACTURAS_ALIAS });
-    expect((await screen.findByRole('button', { name: /A dónde van los adjuntos/ })).textContent).toContain('Arconte');
-    expect(screen.getAllByText('Falta confirmar').length).toBeGreaterThan(0);
-    const latest = screen.getByRole('region', { name: 'Últimos correos' });
-    expect(within(latest).getByText('forwarding-noreply@google.com')).toBeTruthy();
-    expect(within(latest).getAllByText('12/06')).toHaveLength(2);
+    const restoreDate = pinToday('2026-12-15T15:00:00Z');
+    try {
+      mailboxes = [FACTURAS, REMITOS];
+      messages = { 'mb-1': [CONFIRMATION_MAIL, CREATED_MAIL] };
+      renderPage();
+      await openDetail();
+      const address = await screen.findByRole('region', { name: FACTURAS_ALIAS });
+      expect((await screen.findByRole('button', { name: /A dónde van los adjuntos/ })).textContent).toContain('Arconte');
+      expect(screen.getAllByText('Falta confirmar').length).toBeGreaterThan(0);
+      const latest = screen.getByRole('region', { name: 'Últimos correos' });
+      expect(within(latest).getByText('forwarding-noreply@google.com')).toBeTruthy();
+      expect(within(latest).getAllByText('12/06')).toHaveLength(2);
 
-    fireEvent.click(within(address).getByRole('button', { name: /Copiar la dirección de Facturas de proveedores/ }));
-    await waitFor(() => expect(navigator.clipboard.writeText).toHaveBeenCalledWith(FACTURAS_ALIAS));
-    expect(await within(address).findByRole('button', { name: 'Dirección copiada' })).toBeTruthy();
+      fireEvent.click(within(address).getByRole('button', { name: /Copiar la dirección de Facturas de proveedores/ }));
+      await waitFor(() => expect(navigator.clipboard.writeText).toHaveBeenCalledWith(FACTURAS_ALIAS));
+      expect(await within(address).findByRole('button', { name: 'Dirección copiada' })).toBeTruthy();
+    } finally {
+      restoreDate();
+    }
+  });
+
+  it('shows the year on a mail from another year', async () => {
+    const restoreDate = pinToday('2027-01-01T15:00:00Z');
+    try {
+      mailboxes = [FACTURAS, REMITOS];
+      messages = { 'mb-1': [CONFIRMATION_MAIL, CREATED_MAIL] };
+      renderPage();
+      await openDetail();
+      const latest = await screen.findByRole('region', { name: 'Últimos correos' });
+      expect(within(latest).getAllByText('12/06/2026')).toHaveLength(2);
+    } finally {
+      restoreDate();
+    }
   });
 
   it('copies the address from the list', async () => {
